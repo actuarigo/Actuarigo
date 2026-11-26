@@ -1,0 +1,215 @@
+// Package aoc is the analysis of change's ladder (VB01_8a; handoff 01 §9):
+// a chain of full valuations, each on the previous rung's inputs with one
+// input set changed, ending at the period's own valuation. Every rung is
+// compiled into the period's one graph, so a rung's node whose key another
+// rung (or the base) already has is that node: a rung that changes nothing a
+// node reads costs nothing for that node. The last rung is the base itself,
+// so the ladder reconciles with no residual by construction: no plug.
+//
+// The canonical rows, regime names, endpoints with unwind, the entity
+// ladder and the binding-scenario switch are VB01_9a's (movements.go).
+// Nothing here runs with the model's valuations: list absent.
+package aoc
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/actuarigo/actuarigo/reporting/plan"
+)
+
+// InputRole is a period input's role (inputs.csv's role column): the
+// runner's roles (inforce, layout, assumptions, table, scenarios,
+// holdings, ...), the period's (model, setup, plan) and a snapshot source
+// the model does not name (input:<source>, e.g. input:market).
+type InputRole string
+
+// Rung is one valuation of the ladder: the input roles it changes from the
+// rung before.
+type Rung struct {
+	Name    string
+	Changes []InputRole
+}
+
+// Ladder is a basis's rungs in order: opening first, closing last.
+type Ladder struct {
+	Basis string
+	Rungs []Rung
+}
+
+// The canonical rungs' names.
+const (
+	Opening             = "opening"
+	ModelSetup          = "model_setup"
+	Expected            = "expected"
+	NewBusiness         = "new_business"
+	ExperienceLiability = "experience_liability"
+	ExperienceAsset     = "experience_asset"
+	NonEconomic         = "non_economic"
+	Economic            = "economic"
+	Closing             = "closing"
+)
+
+// The ladder's settings in a basis's settings: (reporting setup settings:
+// <regime>: aoc_order: [...]). The compiler leaves them to the ladder
+// (compile.LadderSettings).
+const (
+	SettingOrder          = "aoc_order"
+	SettingFullComponents = "aoc_full_components" // read by BuildMovements (VB01_9a)
+)
+
+// Canonical is the canonical order with each rung's input roles. opening
+// reads the prior's results and changes nothing; expected and new_business
+// are built from the rolled snapshot of the prior's base run (inputs.go:
+// expected rolls the in-force, the scenarios, the market snapshot's curves,
+// the holdings and the portfolios' default scalars, VB01_12b, which
+// non_economic, the assumption change, takes back to the period's);
+// closing is the period's own valuation (every input).
+var Canonical = []Rung{
+	{Name: Opening},
+	{Name: ModelSetup, Changes: []InputRole{"setup", "plan"}},
+	{Name: Expected, Changes: []InputRole{"model", "inforce", "layout", "scenarios", "input:market", "holdings"}},
+	{Name: NewBusiness, Changes: []InputRole{"inforce"}},
+	{Name: ExperienceLiability, Changes: []InputRole{"inforce", "layout"}},
+	{Name: ExperienceAsset, Changes: []InputRole{"holdings"}},
+	{Name: NonEconomic, Changes: []InputRole{"assumptions", "table", "reinsurance", "portfolio"}},
+	{Name: Economic, Changes: []InputRole{"scenarios", "input:market"}},
+	{Name: Closing},
+}
+
+// rowRung maps a plan's movement row onto its rung: the rung's own name,
+// or the handoff's row names (expected_movement, model_and_setup).
+func rowRung(row string) (string, bool) {
+	switch row {
+	case "expected_movement":
+		return Expected, true
+	case "model_and_setup":
+		return ModelSetup, true
+	}
+	for _, r := range Canonical {
+		if r.Name == row {
+			return row, true
+		}
+	}
+	return "", false
+}
+
+func canonical(name string) (Rung, bool) {
+	for _, r := range Canonical {
+		if r.Name == name {
+			return Rung{Name: r.Name, Changes: slices.Clone(r.Changes)}, true
+		}
+	}
+	return Rung{}, false
+}
+
+// LadderOf is a basis's ladder: the package's order (its movements' rows
+// mapped onto rungs, in the order the plan lists them; a rung no movement
+// names keeps its canonical place after the rung before it), then the
+// setup's aoc_order in its place when given (settings are the basis's
+// settings as the reporting setup gives them). Either order is checked:
+// every canonical rung once, opening first, closing last; a wrong order is
+// an error naming what is missing, repeated or unknown.
+func LadderOf(p *plan.Plan, settings map[string]any) (Ladder, error) {
+	order, err := packageOrder(p)
+	if err != nil {
+		return Ladder{}, fmt.Errorf("%s: movements: %w", p.File, err)
+	}
+	if v, ok := settings[SettingOrder]; ok {
+		list, ok := v.([]any)
+		if !ok {
+			return Ladder{}, fmt.Errorf("reporting setup: settings: %s: %s: a list of rung names", p.Regime, SettingOrder)
+		}
+		order = order[:0:0]
+		for _, x := range list {
+			s, ok := x.(string)
+			if !ok {
+				return Ladder{}, fmt.Errorf("reporting setup: settings: %s: %s: %v is not a rung name", p.Regime, SettingOrder, x)
+			}
+			order = append(order, s)
+		}
+		if err := CheckOrder(order); err != nil {
+			return Ladder{}, fmt.Errorf("reporting setup: settings: %s: %s: %w", p.Regime, SettingOrder, err)
+		}
+	}
+	l := Ladder{Basis: p.Regime}
+	for _, n := range order {
+		r, _ := canonical(n)
+		l.Rungs = append(l.Rungs, r)
+	}
+	return l, nil
+}
+
+// packageOrder is the plan's order (LadderOf).
+func packageOrder(p *plan.Plan) ([]string, error) {
+	var named []string
+	for _, m := range p.Movements {
+		for _, row := range m.Rows {
+			if r, ok := rowRung(row); ok && !slices.Contains(named, r) {
+				named = append(named, r)
+			}
+		}
+	}
+	order := slices.Clone(named)
+	for i, r := range Canonical {
+		if slices.Contains(order, r.Name) {
+			continue
+		}
+		at := 0 // after the nearest canonical rung before it already placed
+		for j := i - 1; j >= 0; j-- {
+			if k := slices.Index(order, Canonical[j].Name); k >= 0 {
+				at = k + 1
+				break
+			}
+		}
+		if r.Name == Closing {
+			at = len(order)
+		}
+		order = slices.Insert(order, at, r.Name)
+	}
+	if err := CheckOrder(order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// CheckOrder checks a ladder order: every canonical rung once, opening
+// first and closing last; the error lists every fault.
+func CheckOrder(order []string) error {
+	var faults []string
+	seen := map[string]bool{}
+	for _, n := range order {
+		if _, ok := canonical(n); !ok {
+			faults = append(faults, fmt.Sprintf("%q is not a rung", n))
+			continue
+		}
+		if seen[n] {
+			faults = append(faults, fmt.Sprintf("%s is named twice", n))
+		}
+		seen[n] = true
+	}
+	var missing []string
+	for _, r := range Canonical {
+		if !seen[r.Name] {
+			missing = append(missing, r.Name)
+		}
+	}
+	if len(missing) > 0 {
+		faults = append(faults, "missing "+strings.Join(missing, ", "))
+	}
+	if len(order) > 0 && order[0] != Opening {
+		faults = append(faults, "opening must be first")
+	}
+	if len(order) > 0 && order[len(order)-1] != Closing {
+		faults = append(faults, "closing must be last")
+	}
+	if len(faults) > 0 {
+		var all []string
+		for _, r := range Canonical {
+			all = append(all, r.Name)
+		}
+		return fmt.Errorf("%s (the rungs: %s)", strings.Join(faults, "; "), strings.Join(all, ", "))
+	}
+	return nil
+}

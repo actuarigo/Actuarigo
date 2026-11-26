@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (face_negative) for TestRejectionFields (projection/rowfields_test.go).
+product: ul
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium
+  G1,M,40,2021-05-15,200000,1,monthly,60,180,9500,A,1800
+  BAD,M,40,2021-05-15,-200000,1,monthly,60,180,9500,A,1800
+reason: "BAD: face -200000 must be above 0 for product ul"
+fields: [face]

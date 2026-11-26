@@ -1,0 +1,10 @@
+# PLACEHOLDER (TestAIRGCalibration skips, reporting FAILING, while this line is here).
+# To be replaced: the statistics of a 10,000-scenario, 30-year, monthly run of the
+# Academy's AIRG workbook (version 7.1.202506) on testdata/generate/airg.yaml's starting curve
+# (December 2024, mean reversion point 0.0375), in the shape actuarigo generate writes its
+# output.stats: variable,month,statistic,value, with variable ust_1y, ust_10y, ust_20y or a fund
+# (us_equity, international_equity, intermediate_risk_equity, aggressive_equity, money_market,
+# us_itgovt, us_ltcorp, diversified_fixed, diversified_balanced), month 12, 60, 120, 240 or 360,
+# statistic p1, p2.5, p5, p10, p25, p50, p75, p90, p95, p97.5 or p99 (linear between order
+# statistics, Excel's PERCENTILE.INC), and the fund's cumulative wealth ratio (1 at month 0).
+variable,month,statistic,value

@@ -1,0 +1,10 @@
+# TEST FIXTURE (SPEC_7 review): liability_assumptions_ul.yaml with the net amount at risk and the
+# % of AV charge on the value after premium, and the per-1,000 charge on the face at issue.
+format_version: 2
+extends: liability_assumptions_ul.yaml
+basis_name: ul_bases_after_premium_illustrative
+universal_life:
+  nar_on: after_premium
+  pct_of_av_on: after_premium
+  charges:
+    per_1000_on: initial_face

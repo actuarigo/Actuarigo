@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,riders,rider_life_sex,rider_life_issue_age
+RT20_M35_M,T20,M,35,2012-05-01,500000,0.00,150,monthly,20,38,N,,,N,,20,,standard,nonsmoker,test,TERM_SPOUSE=100000,F,33
+RT10_F45_M,T10,F,45,2021-07-01,500000,0.00,80,monthly,10,48,N,,,N,,10,,standard,nonsmoker,test,TERM_INS=100000|ADB=250000,,
+RT20_F40_A,T20,F,40,2016-09-01,250000,0.00,110,annual,20,290,N,,,N,,20,,standard,nonsmoker,test,ADB=250000|TERM_SPOUSE=50000,M,42
+RT30_F30_M,T30,F,30,2019-11-01,750000,0.00,95,monthly,30,42,N,,,N,,30,,standard,nonsmoker,test,,,

@@ -1,0 +1,17 @@
+# TEST FIXTURE (UC2d): Appendix A D1's MYGA (../d1_fda.yaml) with a GLWB rider: 7% compound
+# roll-up for ten years from issue until the first withdrawal, an annual ratchet, a withdrawal
+# share by attained age, a 1% fee on the benefit base. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../d1_fda.yaml
+basis_name: uc2d_glwb
+account_value:
+  contract:
+    glwb:
+      roll_up: {rate: 0.07, type: compound, years: 10, until_first_withdrawal: true, from: issue}
+      ratchet: annual
+      withdrawal_pct_by_age:
+        - {age: 55, value: 0.040}
+        - {age: 65, value: 0.050}
+        - {age: 70, value: 0.055}
+      utilisation_by_age: [{age: 0, value: 0.0}]
+      fee_pct_of_benefit_base: 0.01

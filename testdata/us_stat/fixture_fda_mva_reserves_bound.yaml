@@ -1,0 +1,3 @@
+# TEST FIXTURE (UC2e): the us_stat reserve config of fixture_fda_mva.yaml's us_fda_mva_bound line.
+method: us_stat
+valuation_basis: fixture_fda_mva_basis_bound.yaml

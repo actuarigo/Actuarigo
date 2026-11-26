@@ -1,0 +1,15 @@
+# Starter FIA run. Paths are relative to this file; "none" turns off a basis.
+# Run it from the repository root with:
+#   go run ./cmd/actuarigo -run examples/starter/fia/run.yaml
+# The results go to output/starter_fia/ (the line's files in output/starter_fia/fia/).
+
+projection: projection.yaml
+reserves: none                 # the line sets its own (reserves.yaml)
+nonforfeiture: none
+financials: financials.yaml
+out: ../../../output/starter_fia
+lines: []                      # every line
+detail: INFORCE_M60,JUST_ISSUED_M60   # list the policies you want monthly detail for (comma-separated IDs)
+policy_summary: true
+seriatim: false
+workers: 0

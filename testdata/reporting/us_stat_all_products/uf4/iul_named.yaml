@@ -1,0 +1,57 @@
+# TEST FIXTURE (UC2b): the indexed universal life basis of the AG 36 fixture line
+# (fixture_iul_reserve.yaml): a fixed account and two index strategies on a fixed index growth
+# (a one-year cap and a two-year participation point-to-point), the UL fixture's guaranteed COI
+# table (ul_guaranteed_coi.csv) and guaranteed maximum charges, level death benefit, no secondary
+# guarantee. EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+format_version: 2
+
+basis_name: uf4_named_iul
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year: [0.05, 0.04, 0.03]
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0
+expenses:
+  per_policy_annual: 50.00
+commissions:
+  upfront_pct_of_premium: 0
+mortality:
+  table: ../../../../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar: 1.00
+indexed_universal_life:
+  coi:
+    table: ../../../ul_coi_select_ultimate.csv
+    guaranteed_table: ../../../ul_guaranteed_coi.csv
+    scalar: 1.00
+  charges:
+    premium_load_by_policy_year: [0.08, 0.08, 0.08, 0.08, 0.08, 0.04]
+    policy_fee_monthly: 9.00
+    per_1000_face_monthly_by_policy_year: [0.07, 0.07, 0.07, 0.07, 0.07, 0.00]
+    pct_of_av_annual: 0.0010
+    guaranteed:
+      premium_load_by_policy_year: [0.10]
+      policy_fee_monthly: 12.00
+      per_1000_face_monthly_by_policy_year: [0.08]
+      pct_of_av_annual: 0.0025
+  surrender_charge_per_1000:
+    table: ../../../ul_sc_per_1000.csv
+  premium_stop_age: 95
+  corridor: gpt
+  maturity_age: 121
+  strategies:
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.035]
+      floor: 0.02
+    - name: CAP1Y
+      method: cap
+      term_months: 12
+      index: SP500
+      cap_by_policy_year: [0.10]
+    - name: PAR2Y
+      method: participation
+      term_months: 24
+      index: {fixed_growth: 0.06}
+      participation_by_policy_year: [0.60]
+  charge_source: pro_rata

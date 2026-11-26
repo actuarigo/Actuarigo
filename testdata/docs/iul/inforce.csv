@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,db_option,strategies,strategy_values
+EX1,IUL,M,45,2015-03-01,250000,1000,monthly,50,500.00,A,FIXED|SP500_CAP,10000.00|30000.00

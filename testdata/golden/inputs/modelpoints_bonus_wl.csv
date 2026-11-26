@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,dividend_option,pua_face,dividend_accumulations,premium_credit
+WLWP_M40_Y5,WLWP,M,40,2021-03-01,100000,0.00,50,annual,60,2400.00,N,,,N,,,,standard,nonsmoker,wp,,8000,,
+WLWP_F55_Y20,WLWP,F,55,2006-07-01,75000,0.00,30,quarterly,30,900.00,N,,,N,,,,standard,nonsmoker,wp,,30000,,
+WLWP_M35_NEW,WLWP,M,35,2025-10-01,150000,0.00,80,monthly,65,210.00,N,,,N,,,,standard,nonsmoker,wp,,,,

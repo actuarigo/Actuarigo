@@ -1,0 +1,4 @@
+format_version: 1
+entities:
+  - {name: reinsurer_a}
+  - {name: company_b}

@@ -1,0 +1,21 @@
+# UF4 controls. Every input is synthetic. Joint life is rejected when the product loads.
+lines:
+  - case: ag38_method_ii
+    block: ul
+    line: {name: r_ul_method_ii, product: ul, inforce: refused/ul_method_ii.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ulsg.yaml, reserves: refused/ul_method_ii_reserves.yaml}
+  - case: fia_index_rollup
+    block: fia
+    line: {name: fia_index_rollup, product: fia, inforce: uf4/fia_index_rollup.csv, inforce_layout: ../../us_stat/combinations/fia_glwb_layout.yaml, assumptions: uf4/fia_index_rollup.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: fia_income_increase
+    block: fia
+    line: {name: fia_income_increase, product: fia, inforce: uf4/fia_income_increase.csv, inforce_layout: ../../us_stat/combinations/fia_glwb_layout.yaml, assumptions: uf4/fia_income_increase.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: ul_increasing_sg
+    block: ul
+    line: {name: ul_increasing_sg, product: ul, inforce: refused/ul_increasing_sg.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ulsg.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: fia_specified
+    block: fia
+    line: {name: fia_specified, product: fia, inforce: refused/fia_specified.csv, inforce_layout: ../../inforce/actuarigo_fia.yaml, assumptions: refused/fia_specified.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+as_built:
+  - case: joint_glwb
+    block: fda
+    line: {name: r_glwb_joint, product: fda, inforce: ../../us_stat/glwb/glwb.csv, inforce_layout: ../../us_stat/glwb/glwb_layout.yaml, assumptions: refused/glwb_joint.yaml, reserves: ../../us_stat/fixture_reserves.yaml}

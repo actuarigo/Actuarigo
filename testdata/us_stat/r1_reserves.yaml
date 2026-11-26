@@ -1,0 +1,3 @@
+# A us_stat reserve config on Appendix A R1's valuation basis (reserves/us_stat_test.go).
+method: us_stat
+valuation_basis: r1_basis.yaml

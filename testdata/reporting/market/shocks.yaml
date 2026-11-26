@@ -1,0 +1,12 @@
+# TEST FIXTURE (VB01_11c): a market data snapshot with a base curve and two shocks, for the named
+# scenario set tests (reporting/compile/scenarioset_test.go). Made-up numbers, not market data and
+# not an assumption.
+format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - name: rf
+    source: test fixture
+    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}
+shocks:
+  - {name: up, base: rf, kind: parallel, shift: 0.02}
+  - {name: down, base: rf, kind: parallel, shift: -0.02}

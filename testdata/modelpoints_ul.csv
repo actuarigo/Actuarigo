@@ -1,0 +1,13 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort
+UL_A_M35_NEW,UL1,M,35,2026-01-31,250000,40,annual,65,2400,0,,A,2000,,standard,nonsmoker,test
+UL_B_F40,UL1,F,40,2021-05-15,200000,25,monthly,60,180,9500,0.0425,B,1800,,standard,nonsmoker,test
+UL_A_M55_PREF,UL1,M,55,2016-09-01,500000,10,annual,45,6000,62000,,A,5000,,preferred,nonsmoker,test
+UL_A_M50_CORRIDOR,UL1,M,50,1996-03-01,50000,8,annual,50,0,140000,,A,1500,,standard,nonsmoker,test
+UL_A_M45_LOWPREM,UL1,M,45,2011-07-01,300000,12,annual,55,300,3000,,A,3500,,standard,nonsmoker,test
+UL_B_M40_PAY20,UL1,M,40,2010-10-01,150000,15,semiannual,20,900,28000,,B,1500,,standard,nonsmoker,test
+UL_A_M50_PERSIST,ULP,M,50,2024-02-01,200000,30,monthly,50,250,4200,,A,2400,,standard,nonsmoker,test
+UL_A_F50_PW,ULPW,F,50,2014-06-15,150000,12,annual,50,3000,80000,,A,2000,,standard,nonsmoker,test
+UL_B_M30_SC,UL1,M,30,2019-04-01,200000,20,quarterly,70,450,11000,,B,1600,150000,standard,nonsmoker,test
+UL_A_M70_MATURE,UL1,M,70,2006-02-01,100000,6,annual,51,0,160000,,A,4000,,standard,nonsmoker,test
+UL_A_F60_SMOKER,UL1,F,60,2018-11-01,120000,9,annual,40,4800,21000,,A,4000,,standard,smoker,test
+UL_A_F86_STOP,UL1,F,86,2020-01-15,60000,4,annual,30,7200,30000,,A,6000,,standard,nonsmoker,test

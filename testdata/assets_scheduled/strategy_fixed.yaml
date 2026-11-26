@@ -1,0 +1,12 @@
+# TEST FIXTURE (AM2d): new money kept in cash (the one template weighs 0, so nothing is bought),
+# shortfalls below the floor sold pro rata, so sales take a share of each scheduled holding.
+# EVERY VALUE IS MADE UP.
+format_version: 3
+kind: invest_new_money
+templates:
+  - {name: corp_a_10y, term_years: 10, frequency: 2, rating: A, spread: 0.0110}
+weights: {corp_a_10y: 0.0, cash: 1.0}
+shortfall: sell_pro_rata
+min_trade: 1000
+transaction_costs_bps: 10
+cash: {rate: 0.03, minimum_pct: 0.25}

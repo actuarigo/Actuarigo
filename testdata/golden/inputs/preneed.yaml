@@ -1,0 +1,22 @@
+# GOLDEN INPUT (internal/drift): the preneed basis with riders (riders_preneed.yaml), the policy
+# loans of wl_loans.yaml and the commission chargebacks of chargebacks_term.yaml copied onto it,
+# and a face pattern.
+# EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: riders_preneed.yaml
+basis_name: golden_preneed
+policy_loans:
+  charged_rate: 0.06
+commissions:
+  chargebacks:
+    base:
+      - {plan: T10, value: upfront}
+      - {value: all}
+    death_by_policy_year: []
+    lapse_by_policy_year:
+      - {plan: T10, value: [1.00, 0.50]}
+      - {value: [1.00, 0.75, 0.50, 0.25]}
+# The face pattern of the README's death_benefit table (no fixture sets the block).
+death_benefit:
+  face_growth: {basis: simple, step: annual, to_policy_year: 10, max_multiple: 1.5}

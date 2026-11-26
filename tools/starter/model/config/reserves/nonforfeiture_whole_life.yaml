@@ -1,0 +1,39 @@
+# The whole life line's minimum cash surrender values, the values a surrender pays in the projection.
+# Product: whole life (life pay and 20-pay). Valuation basis: minimum nonforfeiture values (the
+# Standard Nonforfeiture Law's adjusted premium method). Regulatory regime: US statutory (NAIC),
+# unvetted. These calculations have not been vetted. Do not rely on them for valuation reporting.
+#
+# The bands follow the legacy reserve basis's (legacy_basis.yaml): issues to 2008 on the 1980 CSO
+# (age nearest birthday, its nonsmoker block, as every record is a nonsmoker) at 5.75%; issues from
+# 2009 on the 2017 CSO loaded ANB, standing in for the 2001 CSO as in the reserve basis, at 5%. The
+# rates are illustrations, not any year's prescribed nonforfeiture rate. Paths are relative to
+# this file. Made up.
+label:
+  product: "Whole life"
+  valuation_basis: "Minimum nonforfeiture values (SNFL adjusted premium)"
+  regulatory_regime: "US statutory (NAIC), unvetted"
+
+nonforfeiture_bands:
+  - issued_from: 1989-01-01
+    issued_to: 2008-12-31
+    mortality: @R@tables/USA_Mortality/1980_cso_anb.csv
+    interest_rate: 0.0575
+  - issued_from: 2009-01-01
+    issued_to: 2099-12-31
+    mortality: @R@tables/USA_Mortality/2017_cso_loaded_anb.csv
+    interest_rate: 0.05
+
+fractional_ages: udd
+include_face_growth: false
+
+expense_allowance:
+  pct_of_average_amount: 0.01
+  pct_of_nonforfeiture_premium: 1.25
+  nonforfeiture_premium_cap_pct_of_amount: 0.04
+
+cash_values_from_policy_month: 0
+issue_age_adjustment: 0
+
+term_without_cash_values:
+  max_years: 20
+  expiring_before_age: 71

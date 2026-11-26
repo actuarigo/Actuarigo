@@ -1,0 +1,261 @@
+package gui
+
+import (
+	"maps"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/actuarigo/actuarigo/internal/runner"
+)
+
+// runSummaries are the files that make a folder a run folder: a run writes
+// at least one of them at its top level. The newest one's modification time
+// is when the folder was written.
+var runSummaries = []string{"aggregate_summary.csv", "scenario_summary.csv", "sensitivity_summary.csv"}
+
+// maxOutputs is how many output folders the preferences remember.
+const maxOutputs = 50
+
+// runFolder is one run folder as the Outputs pages list it, read from the
+// folder's names only (no file contents).
+type runFolder struct {
+	Dir           string    `json:"dir"`
+	Written       time.Time `json:"written"`
+	Lines         []string  `json:"lines"`         // top-level folders other than scenario_* and sensitivities
+	Scenarios     []int     `json:"scenarios"`     // the n of each scenario_<n>, in order
+	Sensitivities []string  `json:"sensitivities"` // the folders under sensitivities/
+	// Incomplete is why the run that wrote the folder did not finish
+	// (runner.IncompleteFile); "" for a run that finished.
+	Incomplete string `json:"incomplete,omitempty"`
+	// Projection is the projection that wrote the folder (its run file's
+	// name), when known: remembered from the run, else the projection
+	// whose output folder it is.
+	Projection string `json:"projection,omitempty"`
+	// PolicyProjections and Seconds are the size and length of the
+	// finished run that wrote the folder, when this app ran it
+	// (prefs.OutputSpeeds); 0 when not known.
+	PolicyProjections int64   `json:"policy_projections,omitempty"`
+	Seconds           float64 `json:"seconds,omitempty"`
+}
+
+// runSpeed is a finished run's size and length: its policy projections
+// (the in-force records projected in each scenario, times the base and
+// each sensitivity run) and the seconds it took, and when it ended.
+type runSpeed struct {
+	PolicyProjections int64     `json:"policy_projections"`
+	Seconds           float64   `json:"seconds"`
+	Ended             time.Time `json:"ended"`
+}
+
+// recordSpeed keeps a finished run's speed with its output folder.
+func (s *Server) recordSpeed(dir string, records int64, took time.Duration) {
+	if records <= 0 || took <= 0 {
+		return
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	runs := int64(1)
+	if rf, ok := readRunFolder(dir); ok {
+		runs += int64(len(rf.Sensitivities))
+	}
+	if s.prefs.OutputSpeeds == nil {
+		s.prefs.OutputSpeeds = map[string]runSpeed{}
+	}
+	s.prefs.OutputSpeeds[dir] = runSpeed{PolicyProjections: records * runs, Seconds: took.Seconds(), Ended: time.Now()}
+	s.savePrefs()
+}
+
+// withSpeed sets a finished run folder's speed, when this app ran the run
+// that wrote it (a later run from elsewhere wrote it after: unknown).
+func (s *Server) withSpeed(rf *runFolder) {
+	sp, ok := s.prefs.OutputSpeeds[rf.Dir]
+	if !ok || rf.Incomplete != "" || rf.Written.After(sp.Ended.Add(time.Minute)) {
+		return
+	}
+	rf.PolicyProjections, rf.Seconds = sp.PolicyProjections, sp.Seconds
+}
+
+// readRunFolder reads dir as a run folder; ok is false when it is not one.
+func readRunFolder(dir string) (runFolder, bool) {
+	rf := runFolder{Dir: dir, Lines: []string{}, Scenarios: []int{}, Sensitivities: []string{}}
+	found := false
+	for _, n := range runSummaries {
+		if fi, err := disk.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() {
+			found = true
+			if fi.ModTime().After(rf.Written) {
+				rf.Written = fi.ModTime()
+			}
+		}
+	}
+	if fi, err := disk.Stat(filepath.Join(dir, runner.IncompleteFile)); err == nil && !fi.IsDir() {
+		found = true // a first run that failed has no summary yet
+		rf.Incomplete = "the run did not finish"
+		if raw, err := disk.Read(filepath.Join(dir, runner.IncompleteFile)); err == nil {
+			rf.Incomplete = runner.IncompleteReason(raw)
+		}
+		if fi.ModTime().After(rf.Written) {
+			rf.Written = fi.ModTime()
+		}
+	}
+	if !found {
+		return rf, false
+	}
+	des, err := disk.ReadDir(dir)
+	if err != nil {
+		return rf, false
+	}
+	for _, de := range des {
+		name := de.Name()
+		if !de.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		switch {
+		case name == "sensitivities":
+			subs, _ := disk.ReadDir(filepath.Join(dir, name))
+			for _, s := range subs {
+				if s.IsDir() && !strings.HasPrefix(s.Name(), ".") {
+					rf.Sensitivities = append(rf.Sensitivities, s.Name())
+				}
+			}
+		case strings.HasPrefix(name, "scenario_"):
+			if n, err := strconv.Atoi(strings.TrimPrefix(name, "scenario_")); err == nil {
+				rf.Scenarios = append(rf.Scenarios, n)
+			}
+		default:
+			rf.Lines = append(rf.Lines, name)
+		}
+	}
+	sort.Strings(rf.Lines)
+	sort.Ints(rf.Scenarios)
+	sort.Strings(rf.Sensitivities)
+	return rf, true
+}
+
+// runFileOut is the run file's output folder, absolute; "" when it has none.
+func (s *Server) runFileOut() string {
+	if s.prefs.RunFile == "" {
+		return ""
+	}
+	rf, err := loadRunFileOrDefault(s.prefs.RunFile)
+	if err != nil {
+		return ""
+	}
+	out := rf.Options(s.prefs.RunFile).Out
+	if out == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(out)
+	if err != nil {
+		return out
+	}
+	return abs
+}
+
+// runs lists the run folders newest first: the run file's output folder,
+// the folders next to it, every output folder a run from this app wrote,
+// and the folder the page asks about (?dir=, echoed back absolute as dir,
+// so the page can find its row). Remembered folders that are
+// gone are dropped from the preferences.
+func (s *Server) runs(r *http.Request) (any, error) {
+	latest := s.runFileOut()
+	var candidates []string
+	if latest != "" {
+		candidates = append(candidates, latest)
+		parent := filepath.Dir(latest)
+		if des, err := disk.ReadDir(parent); err == nil {
+			for _, de := range des {
+				if de.IsDir() && !strings.HasPrefix(de.Name(), ".") {
+					candidates = append(candidates, filepath.Join(parent, de.Name()))
+				}
+			}
+		}
+	}
+	kept := s.prefs.Outputs[:0:0]
+	for _, d := range s.prefs.Outputs {
+		if fi, err := disk.Stat(d); err == nil && fi.IsDir() {
+			kept = append(kept, d)
+		}
+	}
+	if len(kept) != len(s.prefs.Outputs) {
+		s.prefs.Outputs = kept
+		for d := range s.prefs.OutputRuns {
+			if !slices.Contains(kept, d) {
+				delete(s.prefs.OutputRuns, d)
+			}
+		}
+		s.savePrefs()
+	}
+	candidates = append(candidates, kept...)
+	// Each projection's output folder, and which projection a folder is.
+	names := map[string]string{}
+	for _, p := range s.projections().Projections {
+		if p.Out != "" {
+			candidates = append(candidates, p.Out)
+			names[p.Out] = p.Name
+		}
+	}
+	for d, run := range s.prefs.OutputRuns {
+		names[d] = projectionNameOf(run)
+	}
+	asked := r.URL.Query().Get("dir")
+	if asked != "" {
+		if abs, err := filepath.Abs(asked); err == nil {
+			asked = abs
+		}
+		candidates = append(candidates, asked)
+	}
+	known := slices.Concat(kept, slices.Collect(maps.Keys(names)))
+	seen := map[string]bool{}
+	out := []runFolder{}
+	for _, d := range candidates {
+		if abs, err := filepath.Abs(d); err == nil {
+			d = abs
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		if rf, ok := readRunFolder(d); ok {
+			rf.Projection = names[d]
+			// Another run's folder inside this one (a projection's
+			// output/p2) is not a line.
+			rf.Lines = slices.DeleteFunc(rf.Lines, func(l string) bool { return slices.Contains(known, filepath.Join(d, l)) })
+			out = append(out, rf)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Written.After(out[j].Written) })
+	return map[string]any{"latest": latest, "dir": asked, "runs": out}, nil
+}
+
+// rememberOutput puts a run's output folder first in the preferences' list,
+// with the run file that wrote it.
+func (s *Server) rememberOutput(dir, runFile string) {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	outs := append([]string{dir}, slices.DeleteFunc(slices.Clone(s.prefs.Outputs), func(d string) bool { return d == dir })...)
+	if len(outs) > maxOutputs {
+		for _, d := range outs[maxOutputs:] {
+			delete(s.prefs.OutputRuns, d)
+			delete(s.prefs.OutputSpeeds, d)
+		}
+		outs = outs[:maxOutputs]
+	}
+	s.prefs.Outputs = outs
+	if runFile != "" {
+		if abs, err := filepath.Abs(runFile); err == nil {
+			runFile = abs
+		}
+		if s.prefs.OutputRuns == nil {
+			s.prefs.OutputRuns = map[string]string{}
+		}
+		s.prefs.OutputRuns[dir] = runFile
+	}
+	s.savePrefs()
+}

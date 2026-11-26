@@ -1,0 +1,7 @@
+# TEST FIXTURE (VB01_5a): a stress file is a sensitivities file of one
+# sensitivity. Made up for testing; not a regime's stress.
+format_version: 2
+sensitivities:
+  - name: whole_life_lapse_down
+    lines:
+      whole_life: ../../sens/whole_life_lapse_down_20.yaml

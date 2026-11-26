@@ -1,0 +1,10 @@
+# TEST FIXTURE (US4): a prudent-estimate overlay (VM-20 9): the whole life lines' lapses 20% lower
+# (a margin on lapse, 9.D, made up), and the term line's (pe_term.yaml), as a sensitivities file of one
+# sensitivity.
+format_version: 2
+sensitivities:
+  - name: prudent_estimate
+    lines:
+      vm20_wl: ../../sens/whole_life_lapse_down_20.yaml
+      vm20_wl_u: ../../sens/whole_life_lapse_down_20.yaml
+      vm20_term: pe_term.yaml

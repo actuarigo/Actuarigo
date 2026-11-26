@@ -1,0 +1,7 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,modal_premium_by_policy_year
+FE5_M65_NEW,FE_MOD5,M,65,2025-12-01,10000,0.00,120,monthly,30,45.00,N,,,N,,,,standard,nonsmoker,test,
+FE5_F70_Q,FE_MOD5,F,70,2022-06-01,15000,0.00,80,quarterly,25,210.00,N,,,N,,,,standard,nonsmoker,test,
+FE5_M60_ROP,FE_MOD5,M,60,2018-03-01,20000,0.00,40,annual,30,600.00,Y,10,0.02,N,,,,standard,nonsmoker,test,
+FE5_F55_ROP_NEW,FE_MOD5,F,55,2024-09-01,12000,0.00,60,monthly,20,30.00,Y,10,0,N,,,,standard,nonsmoker,test,
+WLSCH_M50_HOL,WL20,M,50,2023-04-01,50000,0.00,30,annual,20,1200.00,N,,,N,,,,standard,nonsmoker,test,1200|1200|1200|0|1800
+WL20_M50_LEVEL,WL20,M,50,2012-02-01,50000,0.00,40,annual,20,1700.00,N,,,N,,,,standard,nonsmoker,test,

@@ -1,0 +1,13 @@
+format_version: 2
+generator: forward
+months: 120
+valuation_date: "2026-01-31"
+starting_curve:
+  rates: {type: par, compounding: semiannual}
+  values: {3m: 0.0430, 6m: 0.0425, 1y: 0.0415, 2y: 0.0400, 3y: 0.0395, 5y: 0.0390,
+           7y: 0.0395, 10y: 0.0405, 20y: 0.0440, 30y: 0.0450}
+forward:
+  shifts: [0, 0.01, -0.01]
+  floor: 0.0
+output:
+  interest: out/forward_interest.yaml

@@ -1,0 +1,18 @@
+# TEST FIXTURE. Made up for testing: liability_assumptions_iul.yaml with guaranteed maximum charges.
+# The maximum COI table (ul_guaranteed_coi.csv, the UL fixture's: twice the current table's rates at
+# attained ages below 75, 95% of them from 75) caps the COI from age 75 for the policies whose COI
+# scalar is above 0.95; the maximum policy fee (8 a month, against 9) caps it every month; the
+# maximum premium load (6%) caps the load in policy years 1 to 10 (8%) but not from year 11 (4%);
+# the maximum % of account value charge is above the current one and leaves it free.
+format_version: 2
+
+extends: liability_assumptions_iul.yaml
+basis_name: iul_guaranteed
+indexed_universal_life:
+  coi:
+    guaranteed_table: ul_guaranteed_coi.csv
+  charges:
+    guaranteed:
+      premium_load_by_policy_year: [0.06]
+      policy_fee_monthly: 8.00
+      pct_of_av_annual: 0.0015

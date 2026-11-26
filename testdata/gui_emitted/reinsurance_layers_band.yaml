@@ -1,0 +1,12 @@
+# TEST FIXTURE. EVERY SHARE AND RATE IS MADE UP FOR TESTING.
+#
+# A coinsurance band (SPEC_45a): all of the first 500,000 of each policy, proportional. On a face of
+# 800,000 the share is 500,000 / 800,000 = 0.625, fixed in every month.
+
+format_version: 2
+
+treaties:
+  - name: band_coins
+    form: coinsurance
+    layer_limit: 500000
+    allowance_pct_of_premium_by_policy_year: [0.40, 0.10]

@@ -1,0 +1,64 @@
+# FROZEN for the AM4a tests (internal/runner/asset_output_am4a_test.go): ../projection.yaml as AM2d
+# left it, before AM4d added its own loans and rules to the shared files; the same model on the
+# frozen AM2d assumptions and loans here, the other files shared. Never edited.
+# TEST FIXTURE (AM2d): the model check/independent_scheduled_assets.py runs: a short whole life
+# line for the liability cash flows, and the scheduled asset pool (sinking funds, a principal
+# schedule, par calls, a step-down call schedule, a make-whole bond, level-payment mortgage loans
+# and a bullet) on three curves. Two portfolios over the same holdings: scheduled (defaults by
+# haircut) and scheduled_par (by par decrement); a run selects one (-portfolios). The strategy is
+# none (held to maturity) unless a run selects fixed (-strategy). With the statements of
+# ../financials_assets_scheduled.yaml. EVERY VALUE IS MADE UP.
+format_version: 2
+
+valuation_date: 2026-01-31
+horizon_years: 20
+time_step: monthly
+
+scenarios:
+  interest: ../interest_scenarios.yaml
+  run: 1-3
+
+lines_of_business:
+  - name: whole_life
+    product: whole_life
+    inforce: ../modelpoints_wl.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../wl.yaml
+
+asset_portfolios:
+  - name: scheduled
+    classes:
+      - name: scheduled_bonds
+        type: bonds
+        file: ../bonds.csv
+        layout: ../formats/bonds.yaml
+        assumptions: class_assumptions.yaml
+        companions:
+          - {file: ../principal_schedule.csv, layout: ../formats/principal_schedule.yaml}
+          - {file: ../call_schedule.csv, layout: ../formats/call_schedule.yaml}
+      - name: scheduled_mortgages
+        type: cml
+        file: mortgages.csv
+        layout: formats/mortgages.yaml
+        assumptions: class_assumptions.yaml
+    assumptions: portfolio_assumptions.yaml
+  - name: scheduled_par
+    classes:
+      - name: par_bonds
+        type: bonds
+        file: ../bonds.csv
+        layout: ../formats/bonds.yaml
+        assumptions: class_assumptions.yaml
+        companions:
+          - {file: ../principal_schedule.csv, layout: ../formats/principal_schedule.yaml}
+          - {file: ../call_schedule.csv, layout: ../formats/call_schedule.yaml}
+      - name: par_mortgages
+        type: cml
+        file: mortgages.csv
+        layout: formats/mortgages.yaml
+        assumptions: class_assumptions.yaml
+    assumptions: portfolio_assumptions_par.yaml
+
+asset_strategies:
+  - name: fixed
+    file: ../strategy_fixed.yaml

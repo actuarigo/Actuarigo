@@ -1,0 +1,20 @@
+# Coverage example's portfolio assumptions: what is portfolio-wide, the rating scheme, the
+# default method and which holdings are sold first. What each holding costs and how it defaults,
+# calls, prepays and extends is its asset class's (projection.yaml's classes: bonds_assumptions.yaml,
+# mortgage_assumptions.yaml, structured_assumptions.yaml). These are calculation methods with
+# ILLUSTRATIVE VALUES: every number below is an example to replace with your own assumption, not
+# a recommended or prescribed value.
+format_version: 3
+
+ratings: {scheme: letters}   # bonds and structured in letters; mortgage loans CM1 to CM5
+
+defaults:
+  method: par_decrement
+
+# Which holdings a strategy sells first when cash runs short: tier 1 first. Example: bonds
+# first, structured tranches next, mortgage loans last. Every holding needs a tier once one is
+# given (the last row), and the strategy gives the bonds it buys theirs (bought_assets).
+sale_priority:
+  - {kind: mortgages, value: 3}
+  - {kind: structured, value: 2}
+  - {value: 1}

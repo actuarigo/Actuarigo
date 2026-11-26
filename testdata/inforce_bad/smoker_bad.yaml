@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (smoker_bad) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,smoker
+  G1,M,50,2020-01-01,1000,1,single,1,750,nonsmoker
+  BAD,M,50,2020-01-01,1000,1,single,1,750,sometimes
+reason: "BAD: smoker: smoker \"sometimes\" must be smoker or nonsmoker"
+fields: [smoker]

@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (date_unparseable) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium
+  G1,M,50,2020-01-01,1000,1,single,1,750
+  BAD,M,50,2026-13-45,1000,1,single,1,750
+reason: "issue_date: \"2026-13-45\" does not match its date_format"
+fields: [issue_date]

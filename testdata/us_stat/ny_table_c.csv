@@ -1,0 +1,14 @@
+# Source: NY DFS Table C (single premium immediate annuity valuation rates), read via the research
+# notes 2026-10-28 (rates_and_tables.md section 3; the NY_SPIA table of
+# docs/specs/done/us_stat/oracles/appendix_a_rates.py); as decimals.
+# Test data for reserves/us_stat_rates_test.go, not an engine default: the engine embeds no
+# published series; a user supplies their own reference series as a CSV like this one.
+year,spia
+2012,0.0425
+2013,0.04
+2014,0.045
+2015,0.04
+2016,0.04
+2017,0.0375
+2018,0.0375
+2019,0.04

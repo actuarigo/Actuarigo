@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: a sensitivity on the ULSG test line's lapse at a zero
+# account value under the guarantee.
+format_version: 2
+
+sensitivities:
+  - name: ulsg_zero_av_lapse_up
+    lines:
+      ulsg: sens/ulsg_zero_av_lapse_up.yaml

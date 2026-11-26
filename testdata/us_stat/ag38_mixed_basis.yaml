@@ -1,0 +1,19 @@
+# Two filed forms identified by distinct plan_code values in one UL band.
+# Synthetic fixture only; no index test or actuarial opinion is supplied.
+extends: fixture_basis.yaml
+products:
+  ul:
+    bands:
+      - name: mixed
+        issued_from: 2000-01-01
+        issued_to: 2099-12-31
+        mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv
+        valuation_rate: {fixed: 0.0375}
+        options:
+          method: crvm
+          table_age_basis: anb
+          policy_age_basis: anb
+          deficiency: svl
+          ag38_method_by_plan:
+            UL1: method_i_design_2
+            SHADOW: method_i_design_1

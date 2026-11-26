@@ -1,0 +1,9 @@
+# actuarigo table: 1
+# name: table male only
+# source: Actuarigo test fixture
+# units: rate
+# between rows: step
+# past last row: hold
+# past last column: hold
+sex,attained_age,rate
+M,40,0.002

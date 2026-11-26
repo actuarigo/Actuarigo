@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: the ULSG basis with five times the lapse rate of policies
+# held in force by a secondary guarantee at a zero account value.
+format_version: 2
+
+extends: ../liability_assumptions_ulsg.yaml
+basis_name: "ulsg zero_av_lapse_up"
+lapse:
+  when_guaranteed_zero_av_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.025]

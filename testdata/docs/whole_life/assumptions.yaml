@@ -1,0 +1,21 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank. Paths are relative to this file. The dividend scale
+# and purchase rates are made up for the example.
+format_version: 2
+discount_rate: 0.04
+mortality:
+  table: ../../../tables/USA_Mortality/2017_cso_loaded_alb.csv
+  scalar: 1.00
+lapse:
+  rates_by_policy_year:
+    - {value: [0.03]}
+expenses:
+  per_policy_annual: 60.00
+commissions:
+  trail_pct_of_premium_by_policy_year: [0.02]
+cash_values:
+  pct_of_face: {by_policy_year: [0, 0.01, 0.03, 0.05, 0.08, 0.11, 0.14, 0.17, 0.20, 0.23, 0.26, 0.29], interpolate: true}
+dividends:
+  method: scale
+  scale: {table: dividend_scale.csv}
+  pua_purchase_rate: {table: pua_purchase_rate.csv}

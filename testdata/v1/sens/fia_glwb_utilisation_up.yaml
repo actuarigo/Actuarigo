@@ -1,0 +1,6 @@
+# TEST FIXTURE. Made up for testing: the FIA GLWB line with more contracts withdrawing at every age.
+extends: ../fia_glwb.yaml
+basis_name: "fia_glwb utilisation_up"
+fixed_indexed_annuity:
+  glwb:
+    utilisation_by_age: [{age: 60, value: 0.20}, {age: 65, value: 0.70}, {age: 70, value: 0.95}, {age: 75, value: 1.0}]

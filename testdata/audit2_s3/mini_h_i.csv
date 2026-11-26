@@ -1,0 +1,4 @@
+# Synthetic VM-20 audit fixture (made-up values, not NAIC prescribed rates).
+rating,wal_at_valuation,spread
+PBR3,1,0.002
+PBR9,1,0.002

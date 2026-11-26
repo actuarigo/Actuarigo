@@ -1,0 +1,21 @@
+# TEST FIXTURE (US5): entity a's US stat valuation: horizon 60 years; the NPR's interest rate inputs
+# (the Moody's averages test series and a made-up 2020 seed); a prudent-estimate overlay; the
+# company's asset rules naming the close's NAIC tables; one SR aggregation subgroup joining the ULSG
+# and whole life blocks (5.A); every election left blank (each block its own exclusion test groups,
+# the tests run, both investment strategies run). Each close's market data (the GOES files) by date.
+# EVERY VALUE IS MADE UP.
+format_version: 1
+basis: us_stat
+entities: [a]
+horizon_years: 60
+closes: closes
+us_stat:
+  vm20:
+    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}
+    prudent_estimate: pe.yaml
+    asset_rules: asset_rules.yaml
+    subgroups:
+      - {name: ulsg_and_wl, blocks: [a_ulsg, a_wl]}
+at_close:
+  2026-01-31:
+    market: ../market/2026-01-31.yaml

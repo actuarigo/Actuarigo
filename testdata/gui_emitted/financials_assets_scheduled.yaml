@@ -1,0 +1,8 @@
+# TEST FIXTURE (AM2d): statements on the scheduled asset pool (testdata/assets_scheduled/), for
+# check/independent_scheduled_assets.py. The pool, its strategy and the scenarios are in its
+# projection file, testdata/assets_scheduled/projection.yaml. The surplus covers the AM4d holdings.
+
+format_version: 3
+
+investment_income: asset_portfolio
+initial_surplus: 14000000

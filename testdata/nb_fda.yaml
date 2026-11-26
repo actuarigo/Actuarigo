@@ -1,0 +1,9 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# Sales plan for the single premium deferred annuity line, in single premium dollars: $5m a
+# month in 2026, then $50m a year growing 5% a year, issued evenly through the year.
+cells: nb_cells_fda.csv
+issues:
+  - {from: 2026-02, to: 2026-12, policies_per_month: 5000000}
+  - {from: 2027-01, to: 2028-12, policies_per_year: 50000000, growth_per_year: 0.05}
+size: annual_premium                  # the counts are premium dollars; a single premium counts as it is

@@ -1,0 +1,11 @@
+# TEST FIXTURE: made-up assumptions for the IUL tests: liability_assumptions_iul.yaml with the
+# monthly deductions taken from the fixed strategy first. EVERY VALUE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: liability_assumptions_iul.yaml
+
+basis_name: iul_fixed_first_illustrative_v1
+
+indexed_universal_life:
+  charge_source: fixed_first

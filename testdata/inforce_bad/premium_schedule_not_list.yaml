@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (premium_schedule_not_list) for TestRejectionFields (projection/rowfields_test.go).
+product: whole_life
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,modal_premium_by_policy_year
+  G1,M,40,2016-03-01,100000,1,annual,60,2100,
+  BAD,M,40,2016-03-01,100000,1,annual,60,2100,2100|x
+reason: "BAD: modal_premium_by_policy_year must be a list of numbers separated by |"
+fields: [modal_premium_by_policy_year]

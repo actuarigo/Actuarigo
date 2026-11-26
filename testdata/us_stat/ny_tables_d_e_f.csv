@@ -1,0 +1,9 @@
+# Source: NY DFS Tables D, E and F (annuity and GIC valuation rates, issue-year basis), read via the research notes 2026-10-28 (rates_and_tables.md section 3;
+# the NY_ANN table of docs/specs/done/us_stat/oracles/appendix_a_rates.py). Columns are
+# <table>_<plan>_<guarantee duration: 5 years or less, over 5 to 10, over 10 to 20, over 20>; as decimals.
+# Test data for reserves/us_stat_rates_test.go, not an engine default: the engine embeds no
+# published series; a user supplies their own reference series as a CSV like this one.
+year,D_A_le5,D_A_5to10,D_A_10to20,D_A_gt20,D_B_le5,D_B_5to10,D_B_10to20,D_B_gt20,D_C_le5,D_C_5to10,D_C_10to20,D_C_gt20,E_A_le5,E_A_5to10,E_A_10to20,E_A_gt20,E_B_le5,E_B_5to10,E_B_10to20,E_B_gt20,E_C_le5,E_C_5to10,E_C_10to20,E_C_gt20,F_le5,F_5to10,F_10to20,F_gt20
+2023,0.0475,0.045,0.035,0.035,0.0425,0.0425,0.035,0.0325,0.04,0.04,0.035,0.0325,0.0475,0.0475,0.035,0.035,0.045,0.045,0.035,0.0325,0.0425,0.0425,0.035,0.0325,0.0475,0.045,0.045,0.04
+2024,0.05,0.05,0.0425,0.0375,0.045,0.045,0.0375,0.035,0.0425,0.0425,0.0375,0.035,0.0525,0.05,0.0425,0.0375,0.0475,0.0475,0.04,0.0375,0.045,0.045,0.0375,0.0375,0.05,0.05,0.0475,0.0425
+2025,0.05,0.05,0.045,0.04,0.045,0.045,0.0425,0.0375,0.0425,0.0425,0.04,0.0375,0.0525,0.05,0.0475,0.0425,0.0475,0.0475,0.0425,0.04,0.045,0.045,0.0425,0.04,0.05,0.05,0.0475,0.0425

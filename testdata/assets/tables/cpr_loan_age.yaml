@@ -1,0 +1,4 @@
+# TB1b: prepayment.cpr by loan age (whole years since origination_date).
+format_version: 3
+prepayment:
+  cpr: {from_table: cpr_by_loan_age.csv}

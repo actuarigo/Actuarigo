@@ -1,0 +1,14 @@
+# Universal life with one secondary guarantee: a specified premium of 2,400 a year to age 90 with
+# no catch-up, over universal_life_maximum_charges.yaml (the guaranteed cost of insurance table and
+# maximum charges). Every value is made up for illustration.
+format_version: 2
+
+extends: universal_life_maximum_charges.yaml
+basis_name: universal_life_guarantee
+universal_life:
+  secondary_guarantees:
+    - name: spec
+      kind: specified_premium
+      to_age: 90
+      specified_premium_annual: 2400
+      catch_up: not_allowed

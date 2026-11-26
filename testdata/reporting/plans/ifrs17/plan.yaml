@@ -1,0 +1,25 @@
+# IFRS 17 (general model): groups, fulfilment cash flows, CSM roll-forward.
+format_version: 1
+regime: ifrs17
+label: IFRS 17
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: market, kind: snapshot, source: market, curves: [ifrs_current]}
+  - {id: actuals, kind: snapshot, source: actuals}
+  - {id: locked, kind: balances, read: [locked_in_curves]}
+  - {id: base, kind: run, scenarios: market.ifrs_current}
+  - {id: stresses, kind: run, per: stress, stresses: regime_required}
+  - {id: profit, kind: derived, fn: pv_at_curve, of: [base], args: {curve: market.ifrs_current}, scope: {new_this_period: true}}
+  - {id: groups, kind: derived, fn: group, of: [inforce], uses: [profit], sticky: true, args: {rules: groups/ifrs17.yaml}}
+  - {id: fcf_cur, kind: derived, per: "unit:ifrs17", fn: pv_at_curve, of: [base], args: {curve: market.ifrs_current}}
+  - {id: fcf_lck, kind: derived, per: "unit:ifrs17", fn: pv_at_curve, of: [base, locked], args: {curve: locked}}
+  - {id: ra, kind: derived, per: "unit:ifrs17", fn: cost_of_capital, of: [stresses]}
+  - id: csm
+    kind: compose
+    per: "unit:ifrs17"
+    fn: rule_balance
+    rules: rules/csm_rollforward.yaml
+    reads: [balances.csm, balances.coverage_units]
+    of: [fcf_lck, ra, actuals]
+  - {id: close, kind: balances, of: [csm, locked], write: [csm, loss_component, locked_in_curves, coverage_units]}
+output: matrix

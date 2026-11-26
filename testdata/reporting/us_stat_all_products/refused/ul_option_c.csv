@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort
+UF4_UL_OPTION_C,UL1,F,50,2021-03-01,200000,15,annual,50,2400,3800,,C,2400,,,nonsmoker,vm20

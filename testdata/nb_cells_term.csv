@@ -1,0 +1,5 @@
+plan_code,sex,issue_age,face,face_growth,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,weight
+T10,M,35,250000,0.00,annual,10,190.00,N,,,N,,10,,standard,nonsmoker,,0.3
+T20,F,40,500000,0.00,monthly,20,42.00,N,,,N,,20,,standard,nonsmoker,,0.3
+T20,M,45,1000000,0.00,annual,20,1450.00,N,,,N,,20,,standard,nonsmoker,,0.2
+T30,F,30,750000,0.00,monthly,30,48.00,N,,,N,,30,,standard,nonsmoker,,0.2

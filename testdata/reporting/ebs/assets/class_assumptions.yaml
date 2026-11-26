@@ -1,0 +1,4 @@
+# Synthetic values, not assumptions: the fw_7 class's investment expense and default rate.
+format_version: 3
+investment_expense: 0
+defaults: {rate: 0}

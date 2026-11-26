@@ -1,0 +1,31 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank.
+format_version: 2
+discount_rate: 0.045
+mortality:
+  table: 0.003
+lapse:
+  rates_by_policy_year:
+    - {value: [0.04]}
+expenses:
+  per_policy_annual: 60.00
+indexed_universal_life:
+  coi:
+    table: 3.6
+  charges:
+    premium_load_by_policy_year: [0.06]
+    policy_fee_monthly: 10.00
+    per_1000_face_monthly_by_policy_year: [0.05]
+  surrender_charge_per_1000:
+    table: 4.0
+  corridor: gpt
+  maturity_age: 121
+  strategies:
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.035]
+    - name: SP500_CAP
+      method: cap
+      term_months: 12
+      index: {specified_by_policy_year: [0.12]}
+      cap_by_policy_year: [0.09]

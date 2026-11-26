@@ -1,0 +1,7 @@
+# TB1a fixture: the FDA basis with its partial withdrawals from a table by
+# projection year (pw_projection_year.csv), through from_table: projection
+# year (m - 1)/12 + 1 from the valuation date.
+extends: ../liability_assumptions_fda.yaml
+account_value:
+  contract:
+    partial_withdrawal_by_policy_year: {from_table: pw_projection_year.csv}

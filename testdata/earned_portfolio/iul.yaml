@@ -1,0 +1,76 @@
+# TEST FIXTURE (SPEC_C2a): the starter IUL (testdata/examples_legacy/iul) without policy loans, on a fixed
+# index growth rate, its fixed strategy declared at the asset pool's earned rate less a target
+# spread and its cap solved at each renewal on the pool's earned rate less a target spread.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+basis_name: earned_portfolio_iul
+
+discount_rate: 0.05
+
+lapse:
+  rates_by_policy_year: [0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.03, 0.03, 0.03, 0.03, 0.025]
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0
+
+expenses:
+  per_policy_annual: 65.00
+  pct_of_premium: 0.02
+  pct_of_av: 0.0005
+  premium_tax: 0.0225
+  inflation: 0.02
+  acquisition:
+    per_policy: 300.00
+    per_1000_face: 1.50
+    pct_of_first_year_premium: 0.15
+
+commissions:
+  upfront_pct_of_premium: 0
+  trail_pct_of_premium_by_policy_year: []
+  trail_pct_of_av_by_policy_year: [0, 0.001]
+
+mortality:
+  table: ../../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar: 1.00
+  improvement: {rate: 0.0, type: generational, base_year: 2015}
+
+indexed_universal_life:
+  coi:
+    table: coi_select_ultimate.csv
+    scalar: 1.00
+  nar_discount_rate: 0.0025
+  nar_on: start_of_month
+  charges:
+    premium_load_by_policy_year: [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.04]
+    policy_fee_monthly: 9.00
+    per_1000_face_monthly_by_policy_year: [0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.00]
+    pct_of_av_annual: 0.0010
+  surrender_charge_per_1000:
+    table: surrender_charge_per_1000.csv
+  partial_withdrawal_by_policy_year: []
+  premium_persistency_by_policy_year: [1.0, 0.95, 0.90]
+  premium_stop_age: 95
+  corridor: gpt
+  maturity_age: 121
+  commissions_on_premium:
+    up_to_target_by_policy_year: [0.90, 0.05, 0.05, 0.05, 0.05, 0.02]
+    excess_by_policy_year: [0.03, 0.02]
+  strategies:
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: {earned_rate: portfolio, target_spread: 0.01}
+      floor: 0.02
+    - name: SP500_CAP
+      method: cap
+      term_months: 12
+      index: {fixed_growth: 0.06}
+      cap_by_policy_year: [0.095]
+      renewal:
+        solve: cap
+        guaranteed: 0.02
+        budget: {earned_rate: portfolio, target_spread: 0.0}
+        pricing: {volatility: 0.17, risk_free: {tenor: 1y}}
+  default_premium_allocation: {FIXED: 0.25, SP500_CAP: 0.75}
+  charge_source: pro_rata

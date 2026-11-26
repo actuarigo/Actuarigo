@@ -1,0 +1,9 @@
+# Coverage example's prepayment penalty format: assets/mortgage_penalties.csv, one row per
+# step_down loan and date, the penalty a share of the prepaid balance from that date on.
+name: Coverage mortgage penalties
+record: mortgage_penalties
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  start_date: {column: start_date}
+  penalty: {column: penalty}

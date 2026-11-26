@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (joint_sex_without_age) for TestRejectionFields (projection/rowfields_test.go).
+product: spia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,annuity_form,annuity_payment,annuity_frequency,joint_sex,joint_issue_age
+  G1,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,,
+  BAD,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,F,
+reason: "BAD: joint_sex: needs joint_issue_age"
+fields: [joint_sex, joint_issue_age]

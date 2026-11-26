@@ -1,0 +1,14 @@
+# Actuarigo run. Paths are relative to this file; "none" turns off the
+# reserves, nonforfeiture or financials basis. lines: [] runs every line.
+# Run it with:  actuarigo -run all_blocks.yaml
+
+projection: ../projection.yaml
+reserves: none
+nonforfeiture: none
+financials: ../financials.yaml
+out: ../../output
+lines: []
+detail: ""
+policy_summary: true
+seriatim: false
+workers: 0

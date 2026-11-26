@@ -1,0 +1,20 @@
+# Unvetted transcription of the scenario shapes only, not user assumptions.
+name: BMA SBA nine scenarios
+source:
+  document: "BMA Insurance (Prudential Standards) (Class C, D and E Solvency Requirement) Rules, Schedule XXVI para 28(7)-(8)"
+  version: "2026 consolidation"
+  transcribed: "2026-11-05"
+note: "These calculations have not been vetted. Do not rely on them for valuation reporting."
+base: forward
+grading: annual
+scenarios:
+  # Schedule XXVI para 28(7)(a)-(i), in the Rules' order. No prescribed floor or cap.
+  - {number: 1, name: "(a) base", steps: []}
+  - {number: 2, name: "(b) decrease", steps: [{months: 120, shift_per_year: -0.0015}]}
+  - {number: 3, name: "(c) increase", steps: [{months: 120, shift_per_year: 0.0015}]}
+  - {number: 4, name: "(d) decrease then return", steps: [{months: 60, shift_per_year: -0.003}, {months: 60, shift_per_year: 0.003}]}
+  - {number: 5, name: "(e) increase then return", steps: [{months: 60, shift_per_year: 0.003}, {months: 60, shift_per_year: -0.003}]}
+  - {number: 6, name: "(f) decrease positive twist", steps: [{months: 120, shift_per_year: {1y: -0.0015, 10y: -0.0010, 30y: -0.0005}}]}
+  - {number: 7, name: "(g) decrease negative twist", steps: [{months: 120, shift_per_year: {1y: -0.0005, 10y: -0.0010, 30y: -0.0015}}]}
+  - {number: 8, name: "(h) increase positive twist", steps: [{months: 120, shift_per_year: {1y: 0.0005, 10y: 0.0010, 30y: 0.0015}}]}
+  - {number: 9, name: "(i) increase negative twist", steps: [{months: 120, shift_per_year: {1y: 0.0015, 10y: 0.0010, 30y: 0.0005}}]}

@@ -1,0 +1,17 @@
+# GOLDEN INPUT (internal/drift): the av run's iswl line (SPEC_30e). EVERY RATE IS MADE UP FOR TESTING.
+#
+# YRT above a retention of 4,000,000 per policy on the death benefit, given no retention_basis: an
+# ISWL death benefit grows with its increased sum assured, so the retention is held constant on it
+# (the ceded NAR is the death benefit at the start of each month less 4,000,000). The rates are
+# reinsurance_term_plt.yaml's table.
+
+format_version: 2
+
+treaties:
+  - name: yrt_iswl_xs_4m
+    form: yrt
+    excess_of_retention: 4000000
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00

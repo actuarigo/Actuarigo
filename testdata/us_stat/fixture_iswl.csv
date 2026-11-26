@@ -1,0 +1,7 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,guaranteed_fund,increased_face,credited_rate,db_option,cohort
+ISWL_WL_M40,ISWL1,M,40,2015-04-01,100000,20,annual,81,1500,15000,14800,,0.025,A,usstat
+ISWL_LTD_F45,ISWL1,F,45,2012-07-01,100000,15,monthly,20,250,40000,39500,1500,0.025,A,usstat
+ISWL_PAIDUP_M55,ISWL1,M,55,2006-10-01,100000,10,annual,10,6000,70000,69000,3000,0.025,A,usstat
+ISWL_SINGLE_F60,ISWL1,F,60,2016-01-01,100000,12,single,1,40000,48000,47500,1000,0.025,A,usstat
+ISWL_V20_M35,ISWL1,M,35,2021-05-01,100000,25,annual,30,1200,6000,5900,,0.025,A,usstat
+ISWL_V20_F50,ISWL1,F,50,2023-09-01,100000,18,annual,71,2500,6500,6450,200,0.025,A,usstat

@@ -1,0 +1,8 @@
+# TEST FIXTURE (AM2d): S3's irregular principal schedule.
+name: Principal schedule
+record: bond_principal_schedule
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  date: {column: date}
+  amount: {column: amount}

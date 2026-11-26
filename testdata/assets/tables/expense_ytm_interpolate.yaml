@@ -1,0 +1,3 @@
+# TB1b: investment_expense interpolated along years to maturity.
+format_version: 3
+investment_expense: {from_table: expense_by_ytm.csv, between: interpolate}

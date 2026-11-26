@@ -1,0 +1,5 @@
+# TEST FIXTURE. EVERY SENSITIVITY IS MADE UP FOR TESTING: a sensitivity on the FIA test line.
+sensitivities:
+  - name: fia_cap_down_1pct
+    lines:
+      fia: sens/fia_cap_down_1pct.yaml

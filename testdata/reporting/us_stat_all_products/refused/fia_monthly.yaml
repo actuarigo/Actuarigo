@@ -1,0 +1,13 @@
+# TEST FIXTURE (UC3 §4): the AG 35 fixture contract with its one strategy on a monthly average of
+# the index (AG 35's pricing has no path-dependent option). EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../../../us_stat/ag35_fia.yaml
+basis_name: uc3_fia_monthly_average
+fixed_indexed_annuity:
+  strategies:
+    - name: CAP_AVG
+      method: cap
+      term_months: 12
+      index: {fixed_growth: 0.03, measure: monthly_average}
+      cap_by_policy_year: [0.08]
+      option_budget_pct_by_policy_year: [0.03]

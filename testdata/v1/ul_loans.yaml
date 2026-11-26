@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: the universal life basis with policy loans: the in-force
+# balances grow at 6% capitalised (no new loans); the collateral is credited 4%.
+extends: liability_assumptions_ul.yaml
+basis_name: ul_loans
+policy_loans:
+  charged_rate: 0.06
+  credited_rate_on_collateral: 0.04

@@ -1,0 +1,11 @@
+asset_id,source,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,accrued_interest,apply_defaults,cashflow_id,vendor_duration
+T1,bond,fixed,600000,600000,602000,0.0420,2,2027-07-31,,,AA,,,,,
+C1,bond,fixed,1000000,980000,990000,0.0500,2,2031-08-31,,,A,,,,,
+C2,bond,fixed,500000,520000,515000,0.0600,2,2036-03-15,,,BBB,,,,,
+C3,bond,fixed,250000,250000,245000,0.0450,1,2028-06-30,,,BBB,0.0030,,,,
+C4,bond,fixed,800000,790000,770000,0.0550,2,2045-11-15,,,A,,,,,
+C5,bond,fixed,400000,400000,380000,0.0650,2,2033-05-31,,,BB,,,,,
+F1,bond,float,750000,749000,748000,0.0545,4,2029-04-30,3m,0.0120,A,,,,,
+F2,bond,float,300000,300000,299000,0.0600,4,2030-10-31,3m,0.0150,,,,,,
+RMBS1,external,,900000,880000,870000,,,,,,AAA,,1500,,,4.8
+PP1,external,,500000,505000,498000,,,,,,BBB,,5000,true,,6.1

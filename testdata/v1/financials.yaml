@@ -1,0 +1,12 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Financial statement assumptions used by financials/statements.go
+#
+# PRODUCT:            Every product (all lines in the run)
+# VALUATION BASIS:    Simplified statutory income statement and balance sheet
+# REGULATORY REGIME:  US statutory (NAIC), simplified
+#
+# Every key is required. Rates are decimals, annual effective.
+
+nier: 0.05             # net investment earned rate on assets backing reserves (compounded monthly)
+initial_surplus: 0     # company capital and surplus at the valuation date (held in the ALL group only)

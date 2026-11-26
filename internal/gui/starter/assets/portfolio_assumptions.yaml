@@ -1,0 +1,10 @@
+# Starter portfolio assumptions: what is portfolio-wide, the rating scheme and the default
+# method. The holdings are the model's (projection.yaml's asset_portfolios), each asset class
+# with its own assumptions (bonds_assumptions.yaml); the strategy, cash and trading are the
+# strategy file's (../strategies/starter_fixed.yaml). EVERY VALUE IS MADE UP.
+format_version: 3
+
+ratings: {scheme: letters}
+
+defaults:
+  method: par_decrement

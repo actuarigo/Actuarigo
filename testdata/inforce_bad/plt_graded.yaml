@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (plt_graded) for TestRejectionFields (projection/rowfields_test.go).
+product: term
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,coverage_years,graded,graded_pcts,plt_to_age
+  G1,M,40,2020-01-01,100000,1,annual,20,300,20,N,,
+  BAD,M,40,2020-01-01,100000,1,annual,20,300,20,Y,0.5|0.75,80
+reason: "BAD: post-level term supports a level face only, with no face growth, ROP or grading"
+fields: [plt_to_age, graded]

@@ -1,0 +1,9 @@
+# TEST FIXTURE (UC3 §4): UC2d's GLWB contract (../../../us_stat/glwb/glwb_fda.yaml) on two lives.
+# EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../../../us_stat/glwb/glwb_fda.yaml
+basis_name: uc3_glwb_joint
+account_value:
+  contract:
+    glwb:
+      lives: joint

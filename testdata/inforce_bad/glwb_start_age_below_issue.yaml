@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (glwb_start_age_below_issue) for TestRejectionFields (projection/rowfields_test.go).
+product: fda
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,glwb_start_age,glwb_withdrawals_started
+  G1,M,60,2023-03-15,0,1,single,1,100000,111450,,N
+  BAD,M,60,2023-03-15,0,1,single,1,100000,111450,55,Y
+reason: "BAD: glwb_start_age 55 is below the issue age 60"
+fields: [glwb_start_age, issue_age]

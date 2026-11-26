@@ -1,0 +1,13 @@
+# Illustrative Plan Type A (no cash settlement) valuation rates by guarantee
+# duration, issue year 2026: Appendix A P15 and P16's stated table
+# (docs/specs/done/us_stat/appendix_a_worked_examples.md, "P15 AG IX-B
+# method (a)"), our own illustration. It is not any year's published table.
+issue_year,duration_band,rate
+2026,le5,0.0525
+2026,5to10,0.0500
+2026,10to20,0.0475
+2026,gt20,0.0425
+2027,le5,0.0525
+2027,5to10,0.0500
+2027,10to20,0.0475
+2027,gt20,0.0425

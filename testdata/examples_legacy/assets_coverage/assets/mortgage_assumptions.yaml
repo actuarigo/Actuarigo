@@ -1,0 +1,25 @@
+# Coverage example's commercial mortgage loan class assumptions (assets/mortgages.csv): what the
+# loans cost, how they default, prepay and when a balloon extends. ILLUSTRATIVE VALUES: every
+# number is an example to replace with your own assumption.
+format_version: 3
+
+investment_expense: 0.0010   # example: 10 bps a year on book value
+
+defaults:
+  rate:                      # examples: annual, by CM rating; the last row is every other loan
+    - {rating: CM1, value: 0.0010}
+    - {rating: CM2, value: 0.0025}
+    - {value: 0.0020}
+
+# Prepayment: a CPR by loan year from origination, the last carrying forward, on the loans'
+# payment dates after any lockout. Example: none in year 1, 2% in year 2, 5% after.
+prepayment:
+  cpr: [0, 0.02, 0.05]
+
+# Balloon extension: at the balloon, the share extends by the months when the scenario rate at
+# the refinance term plus the loan's market spread is above its note rate by the trigger.
+# Examples: 0.01, 0.5 and 24; off unless all three are given.
+extension:
+  trigger: 0.01
+  share: 0.5
+  months: 24

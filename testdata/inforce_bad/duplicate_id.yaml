@@ -1,0 +1,9 @@
+# TEST FIXTURE: a bad in-force row (duplicate_id) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium
+  G1,M,50,2020-01-01,1000,1,single,1,750
+  G1,M,50,2020-01-01,1000,1,single,1,750
+reason: "duplicate id \"G1\""
+fields: [id]
+values: {id: "G1"}

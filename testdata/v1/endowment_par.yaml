@@ -1,0 +1,19 @@
+# TEST FIXTURE. Made up for testing: participating endowments, the endowment basis with the
+# participating whole life test tables (par/README.md). The maturity benefit pays the paid-up
+# additions face and the dividend accumulations with the base maturity benefit.
+extends: liability_assumptions_endowment.yaml
+basis_name: endowment_par_illustrative_v1
+dividends:
+  method: scale
+  scale: {table: par/div_scale_wl.csv}
+  pua_scale: {table: par/div_scale_pua.csv}
+  dividend_scale_scalar:
+    - {plan: PAR0, value: 0}
+    - {value: 1.0}
+  first_dividend_year: 2
+  pua_purchase_rate: {table: par/pua_purchase_rate.csv}
+  pua_cash_value_rate: {table: par/pua_cash_value_rate.csv}
+  accumulation_rate: 0.035
+  terminal_dividend_per_1000_by_policy_year: [0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30]
+  terminal_dividend_from_year: 10
+  terminal_dividend_on_maturity: true

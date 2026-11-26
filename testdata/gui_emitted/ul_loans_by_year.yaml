@@ -1,0 +1,16 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: ul_loans.yaml
+
+basis_name: ul_loans_by_year
+
+policy_loans:
+  charged_rate: ~
+  charged_rate_by_policy_year: [0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
+  credited_rate_on_collateral: ~
+  credited_rate_on_collateral_by_policy_year: [0.04, 0.04, 0.04, 0.04, 0.04, 0.04]

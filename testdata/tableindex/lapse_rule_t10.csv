@@ -1,0 +1,8 @@
+plan_code,sex,policy_year,rate
+T10,male,1,0.10
+T10,male,2,0.08
+T10,male,3,0.06
+T10,female,1,0.09
+T10,female,2,0.07
+T20,male,1,0.05
+T20,male,2,0.04

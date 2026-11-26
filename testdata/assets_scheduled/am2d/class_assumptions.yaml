@@ -1,0 +1,15 @@
+# FROZEN for the AM4a tests: the per-holding keys of portfolio_assumptions.yaml as AM2d left it
+# (AC1 moved them here), every class of both portfolios. EVERY VALUE IS MADE UP.
+format_version: 3
+investment_expense: 0.0010
+defaults:
+  rate:
+    - {rating: AA, value: 0.0002}
+    - {rating: A, value: 0.0005}
+    - {rating: BBB, value: 0.0015}
+    - {rating: CM1, value: 0.0010}
+    - {rating: CM2, value: 0.0025}
+    - {rating: CM3, value: 0.0050}
+    - {value: 0.0020}
+calls:
+  threshold: 0.01

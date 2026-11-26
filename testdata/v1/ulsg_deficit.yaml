@@ -1,0 +1,10 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit config/ulsg_deficit.yaml to change a run.
+#
+# The ULSG test basis with the charges an exhausted account value cannot cover, while a guarantee
+# holds the policy, carried in a deficit at 3% rather than waived. MADE UP FOR TESTING.
+
+extends: liability_assumptions_ulsg.yaml
+basis_name: ulsg_deficit_illustrative_v1
+universal_life:
+  zero_av_charges: deficit
+  deficit_interest_rate: 0.03

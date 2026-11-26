@@ -1,0 +1,7 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# The FDA sales plan with sales down 20%.
+extends: nb_fda.yaml
+issues:
+  - {from: 2026-02, to: 2026-12, policies_per_month: 4000000}
+  - {from: 2027-01, to: 2028-12, policies_per_year: 40000000, growth_per_year: 0.05}

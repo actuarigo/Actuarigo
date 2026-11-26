@@ -1,0 +1,11 @@
+# The Bermuda reinsurer's scenario-based approach asset rules: reinvestment half short, half
+# middle, the spreads table, transaction costs and cash. Made up.
+format_version: 1
+asset_overlay: bermuda_sba
+replace:
+  strategy: {kind: invest_new_money, weights: {short: 0.5, middle: 0.5}, shortfall: sell_pro_rata, min_trade: 0.000001}
+  spreads: {table: ../assets/spreads.csv, long_term_table: ../assets/spreads.csv, grade_months: 60}
+  transaction_costs_bps: 2
+  # Blank: the segment's own investment expense.
+  investment_expense:
+cash: {rate: 0.02, minimum_pct: 0.01}

@@ -1,0 +1,8 @@
+# TEST FIXTURE (US4): the US1c ULSG fixture line's assumptions with the interest rate scenarios the
+# run gives it (VM-20's named scenario sets), not its own file. Made up.
+format_version: 2
+extends: ../../us_stat/fixture_ulsg.yaml
+basis_name: vm20_ulsg_fixture
+universal_life:
+  interest_scenarios: ~
+  scenario: ~

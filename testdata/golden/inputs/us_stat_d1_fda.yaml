@@ -1,0 +1,56 @@
+# GOLDEN INPUT (USL01_5a): a copy of testdata/us_stat/d1_fda.yaml.
+#
+# TEST FIXTURE (USL01_3d): Appendix A D1's 5-year MYGA as an FDA line, for the CARVM tests
+# (reserves/us_stat_carvm_test.go). docs/specs/done/us_stat/appendix_a_worked_examples.md, D1:
+# single premium 100,000, 5% guaranteed for durations 0-5 then 1%, surrender charges 5/4/3/2/1%,
+# death benefit the account value, guaranteed purchase basis static 2012 IAM male at 1.5%.
+# The experience assumptions (lapse, mortality, expenses) do not enter the reserve per policy.
+# EVERY OTHER VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+basis_name: usl01_3d_d1
+
+discount_rate: 0.045
+
+lapse:
+  rates_by_policy_year: [0.02, 0.03, 0.035, 0.04, 0.05, 0.20, 0.08]
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+
+expenses:
+  per_policy_annual: 0.00
+  pct_of_premium: 0.00
+  pct_of_av: 0.00
+  premium_tax: 0.00
+  inflation: 0.00
+  acquisition:
+    per_policy: 0.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.00
+
+commissions:
+  upfront_pct_of_premium: 0.00
+  trail_pct_of_premium_by_policy_year: []
+  upfront_pct_of_av: 0.00
+  trail_pct_of_av_by_policy_year: []
+
+mortality:
+  table: ../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+
+account_value:
+  premium_type: single
+  crediting:
+    guarantee_months: 60
+    stub:    {rate: 0.05}
+    issue:   {rate: 0.05}
+    renewal: {rate: 0.01}
+    floor: 0.01
+  contract:
+    policy_fee: 0.00
+    free_withdrawal: 0.00
+    surrender_charge_by_policy_year: [0.05, 0.04, 0.03, 0.02, 0.01]
+    partial_withdrawal_by_policy_year: []
+    annuitization_purchase: {mortality: ../../../tables/USA_Mortality/2012_iam_period_anb.csv, rate: 0.015}

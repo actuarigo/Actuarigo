@@ -1,0 +1,10 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank. Paths are relative to this file.
+format_version: 2
+discount_rate: 0.045
+mortality:
+  table: ../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  improvement: {scale: ../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
+expenses:
+  per_policy_annual: 60.00

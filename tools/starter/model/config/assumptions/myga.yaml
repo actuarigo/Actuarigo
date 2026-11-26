@@ -1,0 +1,84 @@
+# Multi-year guaranteed annuity (Bermuda): a single premium deferred annuity with one fixed account
+# and a guarantee period of 3, 5 or 7 years (plans MYGA3, MYGA5, MYGA7). The rate declared at the
+# start of each guarantee period holds for the period (the record's credited_rate for the period in
+# progress); after the first period each new one is declared at the scenario's 5-year rate less
+# 1%, never below the contract's 1% minimum. A surrender charge as long as the guarantee period, a
+# 10% free withdrawal, and a market value adjustment over the first guarantee period against the
+# scenario's 5-year rate plus 0.5%, so a surrender's value follows each scenario's rates. Lapses
+# step up in the year after the surrender charge ends. The contract matures at age 95, paying its
+# account value. Every value is made up for illustration. Rates are decimals (0.05 = 5%), annual
+# effective. Paths are relative to this file.
+format_version: 2
+
+basis_name: myga
+
+discount_rate: 0.045
+
+maturity_age: 95
+
+lapse:
+  # Full surrender rates by policy year: low while the charge applies, a step up in the year after
+  # it ends (the guarantee period's end), then a level rate.
+  rates_by_policy_year:
+    - {plan: MYGA3, value: [0.02, 0.03, 0.04, 0.25, 0.08]}
+    - {plan: MYGA5, value: [0.02, 0.025, 0.03, 0.035, 0.04, 0.25, 0.08]}
+    - {plan: MYGA7, value: [0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.25, 0.08]}
+paid_up_lapse:
+  # A deferred annuity has no reduced paid-up: these must stay empty / zero.
+  rates_by_policy_year: []
+rpu_election: 0.00
+
+expenses:
+  per_policy_annual: 75.00     # maintenance per contract in force
+  pct_of_premium: 0.00
+  pct_of_av: 0.0010            # maintenance, annual share of the account value
+  premium_tax: 0.00
+  inflation: 0.02
+  acquisition:                 # per-policy amount: issue month only
+    per_policy: 150.00
+    per_1000_face: 0.00        # a deferred annuity has no face; leave 0
+    pct_of_first_year_premium: 0.01
+
+commissions:
+  upfront_pct_of_premium: 0.05
+  trail_pct_of_premium_by_policy_year: []      # single premium: no renewal premiums
+  upfront_pct_of_av: 0.00
+  trail_pct_of_av_by_policy_year: [0.0025]     # 25 bp a year of the account value from year 2
+
+mortality:
+  # 2012 IAR: the 2012 IAM Period table (from the Society of Actuaries collection), age nearest
+  # birthday, projected generationally from 2012 with Projection Scale G2 (both shipped in the
+  # repository's tables/). issue_age in the in-force file is age nearest birthday.
+  table: @R@tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  improvement: {scale: @R@tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
+
+account_value:
+  premium_type: single
+  crediting:
+    # Each plan's guarantee period. The stub is the period in progress at the valuation date when
+    # a record gives no credited_rate.
+    - {plan: MYGA3, value: {guarantee_months: 36, stub: {rate: 0.04}, renewal: {tenor: 5y, spread: -0.01}, floor: 0.01}}
+    - {plan: MYGA5, value: {guarantee_months: 60, stub: {rate: 0.04}, renewal: {tenor: 5y, spread: -0.01}, floor: 0.01}}
+    - {plan: MYGA7, value: {guarantee_months: 84, stub: {rate: 0.04}, renewal: {tenor: 5y, spread: -0.01}, floor: 0.01}}
+  contract:
+    policy_fee: 0.00
+    # A contractual 10% free withdrawal allowance, on a full surrender too.
+    free_withdrawal: 0.10
+    surrender_charge_by_policy_year:
+      - {plan: MYGA3, value: [0.07, 0.06, 0.05]}
+      - {plan: MYGA5, value: [0.07, 0.06, 0.05, 0.04, 0.03]}
+      - {plan: MYGA7, value: [0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]}
+    partial_withdrawal_by_policy_year: [0.00, 0.02]  # 2% of the account value a year from year 2
+    # The market value adjustment: ((1 + I) / (1 + J))^N − 1, I the rate declared for the
+    # guarantee period, J the scenario's 5-year rate plus 0.5%, N the years left in the period.
+    # The period is left blank: the guarantee period. It does not renew: no adjustment after the
+    # first guarantee period, when the surrender charge has ended too.
+    market_value_adjustment:
+      market_rate: {tenor: 5y, spread: 0.005}
+      floor: -0.10
+      cap: 0.10
+    minimum_cash_value:                              # standard nonforfeiture law minimum
+      premium_pct: 0.875
+      rate: 0.01
+      annual_fee: 0.00

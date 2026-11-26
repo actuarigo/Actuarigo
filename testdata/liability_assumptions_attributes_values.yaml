@@ -1,0 +1,16 @@
+# TEST FIXTURE. Made up for testing: liability_assumptions_attributes.yaml with values read from
+# the in-force file: the mortality scalar from each record's mort_adj (1.0 when blank), and the
+# bank channel's lapse scalar from its lapse_adj (1.2 when blank).
+format_version: 2
+
+extends: liability_assumptions_attributes.yaml
+
+basis_name: term_attribute_values_v1
+
+lapse:
+  scalar:
+    - {channel: bank, from_inforce: lapse_adj, default: 1.2}
+    - {value: 1.0}
+
+mortality:
+  scalar: {from_inforce: mort_adj, default: 1.0}

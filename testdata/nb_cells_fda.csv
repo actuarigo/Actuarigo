@@ -1,0 +1,4 @@
+plan_code,sex,issue_age,premium_mode,pay_years,modal_premium,cohort,weight
+SPDA7,M,60,single,1,100000.00,,0.5
+SPDA7,F,55,single,1,50000.00,,0.3
+SPDA5,M,70,single,1,75000.00,,0.2

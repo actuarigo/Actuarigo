@@ -1,0 +1,64 @@
+# TEST FIXTURE. The stress-test bases (internal/gui stress_test.go): every one, saved through the
+# GUI's emitters, must load and project byte-identically to itself as written here. One line per
+# basis, on the fixtures' in-force files; 10 years. term_a to ulsg_d5 stand for the product
+# reviews' stress-test bases (Term A/B, UL KS1-KS3, IUL kitchen sink, ISWL KS1-KS3, endowment
+# E1-E3, WL A-C, FDA A, FIA A-D, SPIA A, ULSG D1-D5), built from the fixtures with the features
+# the reviews' emitter findings name; the fx_ lines are other fixtures' features. Each basis is
+# its fixture as one file (no extends), its scenario keys removed: this file names the scenario
+# files once.
+format_version: 2
+
+valuation_date: 2026-01-31
+horizon_years: 10
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: ../interest_scenarios_3.yaml
+  index: ../index_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - {name: term_a, product: term, inforce: ../modelpoints_term.csv, inforce_layout: ../inforce/actuarigo_standard.yaml, assumptions: term_a.yaml}
+  - {name: term_b, product: term, inforce: ../modelpoints_term_plt.csv, inforce_layout: ../inforce/actuarigo_term_plt.yaml, assumptions: term_b.yaml}
+  - {name: ul_ks1, product: ul, inforce: ../modelpoints_ul_loans.csv, inforce_layout: ../inforce/actuarigo_ul_loans.yaml, assumptions: ul_ks1.yaml}
+  - {name: ul_ks2, product: ul, inforce: ../modelpoints_ul_loans.csv, inforce_layout: ../inforce/actuarigo_ul_loans.yaml, assumptions: ul_ks2.yaml}
+  - {name: ul_ks3, product: ul, inforce: ../modelpoints_riders_ul.csv, inforce_layout: ../inforce/actuarigo_ul_riders.yaml, assumptions: ul_ks3.yaml}
+  - {name: iul_ks, product: iul, inforce: ../modelpoints_iul.csv, inforce_layout: ../inforce/actuarigo_iul.yaml, assumptions: iul_ks.yaml}
+  - {name: iswl_ks1, product: iswl, inforce: ../modelpoints_iswl.csv, inforce_layout: ../inforce/actuarigo_iswl.yaml, assumptions: iswl_ks1.yaml}
+  - {name: iswl_ks2, product: iswl, inforce: ../modelpoints_iswl_mva.csv, inforce_layout: ../inforce/actuarigo_iswl_mva.yaml, assumptions: iswl_ks2.yaml}
+  - {name: iswl_ks3, product: iswl, inforce: ../modelpoints_iswl.csv, inforce_layout: ../inforce/actuarigo_iswl.yaml, assumptions: iswl_ks3.yaml}
+  - {name: endowment_e1, product: endowment, inforce: ../modelpoints_endowment.csv, inforce_layout: ../inforce/actuarigo_standard.yaml, assumptions: endowment_e1.yaml}
+  - {name: endowment_e2, product: endowment, inforce: ../modelpoints_endowment_par.csv, inforce_layout: ../inforce/actuarigo_par.yaml, assumptions: endowment_e2.yaml}
+  - {name: endowment_e3, product: endowment, inforce: ../modelpoints_bonus_money_back.csv, inforce_layout: ../inforce/actuarigo_par.yaml, assumptions: endowment_e3.yaml}
+  - {name: wl_a, product: whole_life, inforce: ../modelpoints_wl_loans.csv, inforce_layout: ../inforce/actuarigo_loans.yaml, assumptions: wl_a.yaml}
+  - {name: wl_b, product: whole_life, inforce: ../modelpoints_wl_loans.csv, inforce_layout: ../inforce/actuarigo_loans.yaml, assumptions: wl_b.yaml}
+  - {name: wl_c, product: whole_life, inforce: ../modelpoints_wl_modprem.csv, inforce_layout: ../inforce/actuarigo_modprem.yaml, assumptions: wl_c.yaml}
+  - {name: fda_a, product: fda, inforce: ../modelpoints_fda_glwb.csv, inforce_layout: ../inforce/actuarigo_fda_glwb.yaml, assumptions: fda_a.yaml}
+  - {name: fia_a, product: fia, inforce: ../modelpoints_fia.csv, inforce_layout: ../inforce/actuarigo_fia.yaml, assumptions: fia_a.yaml}
+  - {name: fia_b, product: fia, inforce: ../modelpoints_fia_glwb.csv, inforce_layout: ../inforce/actuarigo_fia_glwb.yaml, assumptions: fia_b.yaml}
+  - {name: fia_c, product: fia, inforce: ../modelpoints_fia_flex.csv, inforce_layout: ../inforce/actuarigo_fia.yaml, assumptions: fia_c.yaml}
+  - {name: fia_d, product: fia, inforce: ../modelpoints_fia_glwb_income.csv, inforce_layout: ../inforce/actuarigo_fia_glwb.yaml, assumptions: fia_d.yaml}
+  - {name: spia_a, product: spia, inforce: ../modelpoints_spia.csv, inforce_layout: ../inforce/actuarigo_spia.yaml, assumptions: spia_a.yaml}
+  - {name: ulsg_d1, product: ul, inforce: ../modelpoints_ulsg.csv, inforce_layout: ../inforce/actuarigo_ulsg.yaml, assumptions: ulsg_d1.yaml}
+  - {name: ulsg_d2, product: ul, inforce: ../modelpoints_ulsg_deficit.csv, inforce_layout: ../inforce/actuarigo_ulsg_ext.yaml, assumptions: ulsg_d2.yaml}
+  - {name: ulsg_d3, product: ul, inforce: ../modelpoints_ulsg_deficit_loans.csv, inforce_layout: ../inforce/actuarigo_ulsg_ext.yaml, assumptions: ulsg_d3.yaml}
+  - {name: ulsg_d4, product: ul, inforce: ../modelpoints_ulsg_shadow.csv, inforce_layout: ../inforce/actuarigo_ulsg.yaml, assumptions: ulsg_d4.yaml}
+  - {name: ulsg_d5, product: ul, inforce: ../modelpoints_ulsg.csv, inforce_layout: ../inforce/actuarigo_ulsg.yaml, assumptions: ulsg_d5.yaml}
+  - {name: fx_iswl_per_1000, product: iswl, inforce: ../modelpoints_iswl.csv, inforce_layout: ../inforce/actuarigo_iswl.yaml, assumptions: fx_iswl_per_1000.yaml}
+  - {name: fx_ul_part, product: ul, inforce: ../modelpoints_ul_loans.csv, inforce_layout: ../inforce/actuarigo_ul_loans.yaml, assumptions: fx_ul_part.yaml}
+  - {name: fx_ul_grace, product: ul, inforce: ../modelpoints_ul.csv, inforce_layout: ../inforce/actuarigo_ul.yaml, assumptions: fx_ul_grace.yaml}
+  - {name: fx_ul_bonus, product: ul, inforce: ../modelpoints_ul.csv, inforce_layout: ../inforce/actuarigo_ul.yaml, assumptions: fx_ul_bonus.yaml}
+  - {name: fx_ul_after, product: ul, inforce: ../modelpoints_ul.csv, inforce_layout: ../inforce/actuarigo_ul.yaml, assumptions: fx_ul_after.yaml}
+  - {name: fx_fda_cb, product: fda, inforce: ../modelpoints_fda_chargebacks.csv, inforce_layout: ../inforce/actuarigo_fda_chargebacks.yaml, assumptions: fx_fda_cb.yaml}
+  - {name: fx_ul_cb, product: ul, inforce: ../modelpoints_ul.csv, inforce_layout: ../inforce/actuarigo_ul.yaml, assumptions: fx_ul_cb.yaml}
+  - {name: fx_preneed, product: preneed, inforce: ../modelpoints_riders_preneed.csv, inforce_layout: ../inforce/actuarigo_riders.yaml, assumptions: fx_preneed.yaml}
+  - {name: fx_wl_par, product: whole_life, inforce: ../modelpoints_wl_par.csv, inforce_layout: ../inforce/actuarigo_par.yaml, assumptions: fx_wl_par.yaml}
+  - {name: fx_bonus_wl, product: whole_life, inforce: ../modelpoints_bonus_wl.csv, inforce_layout: ../inforce/actuarigo_par.yaml, assumptions: fx_bonus_wl.yaml}
+  - {name: fx_bonus_uk, product: endowment, inforce: ../modelpoints_bonus_endowment.csv, inforce_layout: ../inforce/actuarigo_par.yaml, assumptions: fx_bonus_uk.yaml}
+  - {name: fx_iul_ff, product: iul, inforce: ../modelpoints_iul.csv, inforce_layout: ../inforce/actuarigo_iul.yaml, assumptions: fx_iul_ff.yaml}
+  - {name: fx_iswl_mvac, product: iswl, inforce: ../modelpoints_iswl_mva.csv, inforce_layout: ../inforce/actuarigo_iswl_mva.yaml, assumptions: fx_iswl_mvac.yaml}
+  - {name: fx_fda_flex, product: fda, inforce: ../modelpoints_fda_flex.csv, inforce_layout: ../inforce/actuarigo_fda.yaml, assumptions: fx_fda_flex.yaml}
+  - {name: fx_term_plt_every, product: term, inforce: ../modelpoints_term_plt_every_jump.csv, inforce_layout: ../inforce/actuarigo_term_plt.yaml, assumptions: fx_term_plt_every.yaml}
+  - {name: fx_wl_riders, product: whole_life, inforce: ../modelpoints_riders_wl.csv, inforce_layout: ../inforce/actuarigo_riders.yaml, assumptions: fx_wl_riders.yaml}
+  - {name: fx_term_riders, product: term, inforce: ../modelpoints_riders_term.csv, inforce_layout: ../inforce/actuarigo_riders.yaml, assumptions: fx_term_riders.yaml}

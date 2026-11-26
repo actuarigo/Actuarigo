@@ -1,0 +1,11 @@
+# GOLDEN INPUT (internal/drift): fia_flex.yaml with the README's front-end load
+# (premium.front_end_load_by_policy_year) and the loader test's upfront commission on the account
+# value (assumptions/assumptions_test.go): no fixture sets either. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: fia_flex.yaml
+basis_name: golden_fia_flex
+premium:
+  front_end_load_by_policy_year: [0.02, 0]
+commissions:
+  upfront_pct_of_av: 0.01

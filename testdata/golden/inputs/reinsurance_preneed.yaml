@@ -1,0 +1,25 @@
+# TEST FIXTURE: a frozen copy for the Go tests. EVERY SHARE, ALLOWANCE AND RATE IS MADE UP FOR TESTING.
+#
+# Reinsurance treaties for the reinsured preneed test line (preneed_re in projection.yaml):
+# 50% coinsurance of plan MP5 with allowances, and YRT on every plan above a retention of 600
+# per policy (so 40% of a 1,000 face), recaptured after policy year 10.
+
+format_version: 2
+
+treaties:
+  - name: coins_mp5_50
+    form: coinsurance
+    quota_share:
+      - {plan: MP5, value: 0.50}
+      - {value: 0.00}
+    allowance_pct_of_premium_by_policy_year: [0.60, 0.10]
+  - name: yrt_xs_600
+    form: yrt
+    applies_to_retained: true    # on the NAR the coinsurance leaves: mortality is ceded at most once
+    excess_of_retention: 600
+    nar_basis: death_benefit_less_cash_value
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00
+    per_policy_annual: 1.00
+    recapture_after_policy_year: 10

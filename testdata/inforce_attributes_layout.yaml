@@ -1,0 +1,39 @@
+# TEST FIXTURE: the Actuarigo standard model point CSV (inforce/actuarigo_standard.yaml) with four
+# in-force attributes: named columns that assumptions can vary by (rules on mort_table, channel)
+# or read values from (from_inforce on mort_adj, lapse_adj). Made up for testing.
+
+name: "Actuarigo standard model point CSV with attributes"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:            {column: id}
+  plan_code:     {column: plan_code}
+  sex:           {column: sex}
+  issue_age:     {column: issue_age}
+  issue_date:    {column: issue_date, date_format: YYYY-MM-DD}
+  face:          {column: face}
+  face_growth:   {column: face_growth}
+  policy_count:  {column: policy_count}
+  premium_mode:  {column: premium_mode}
+  pay_years:     {column: pay_years}
+  modal_premium: {column: modal_premium}
+  rop:           {column: rop}
+  rop_years:     {column: rop_years}
+  rop_interest:  {column: rop_interest}
+  graded:        {column: graded}
+  graded_pcts:   {column: graded_pcts, separator: "|"}
+  coverage_years:  {column: coverage_years}
+  coverage_to_age: {column: coverage_to_age}
+  uw_class:        {column: uw_class}
+  smoker:          {column: smoker}
+  cohort:          {column: cohort}
+
+attributes:
+  mort_table: {column: MortTable}
+  channel:    {column: Channel, default: direct}   # a blank cell is direct
+  mort_adj:   {column: MortAdj}
+  lapse_adj:  {column: LapseAdj}

@@ -1,0 +1,46 @@
+# TEST FIXTURE. A stress-test basis for the GUI's emitters (internal/gui stress_test.go): riders_preneed.yaml
+# as one file, its scenario keys removed (the projection names the files once).
+format_version: 2
+basis_name: "preneed_riders_illustrative_v1"
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year: []
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+expenses:
+  per_policy_annual: 10.00
+  pct_of_premium: 0.00
+  inflation: 0.00
+  acquisition:
+    per_policy: 0.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.00
+commissions:
+  upfront_pct_of_premium: 0.00
+  trail_pct_of_premium_by_policy_year: []
+mortality:
+  table: "../../tables/USA_Mortality/2015_preneed_basic_alb.csv"
+  scalar: 1.00
+  improvement:
+    rate: 0.00
+    type: "generational"
+    base_year: 2000
+riders:
+  -
+    name: "ADB"
+    kind: "accidental_death"
+    claim_rate:
+      table: "../riders/adb_q.csv"
+    premium_per_1000:
+      table: "../riders/adb_prem_per_1000.csv"
+    to_age: 70
+  -
+    name: "WP"
+    kind: "claim_cost"
+    claim_cost_per_1000:
+      table: "../riders/wp_cost_per_1000.csv"
+    benefit_basis: "annual_premium"
+    premium_pct_of_base_premium: 0.06
+    commission_pct_of_premium: 0.10
+    to_age: 65

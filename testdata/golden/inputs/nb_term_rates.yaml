@@ -1,0 +1,7 @@
+# GOLDEN INPUT (internal/drift): the rate book term line's sales plan, in premium dollars ($150,000 of
+# annual premium a month for two years), each cell's annual premium from the rate table
+# (premium.type: rate_per_1000), so the cells give no modal_premium.
+cells: nb_cells_term_rates.csv
+issues:
+  - {from: 2026-02, to: 2028-01, policies_per_month: 150000}
+size: annual_premium

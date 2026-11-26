@@ -1,0 +1,16 @@
+# TEST FIXTURE. Made up for testing: the with-profits lines' treaties, a 40% coinsurance quota
+# share and YRT on the death benefit above 60,000 (the made-up preneed YRT rates).
+treaties:
+  - name: coins_wp_40
+    form: coinsurance
+    quota_share: 0.40
+    allowance_pct_of_premium_by_policy_year: [0.40, 0.08]
+  - name: yrt_xs_60k
+    form: yrt
+    applies_to_retained: true    # on the NAR the coinsurance leaves: mortality is ceded at most once
+    excess_of_retention: 60000
+    nar_basis: death_benefit_less_cash_value
+    rates:
+      table: yrt_rates_made_up.csv
+      scalar: 1.00
+    per_policy_annual: 1.00

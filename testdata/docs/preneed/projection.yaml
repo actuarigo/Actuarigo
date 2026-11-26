@@ -1,0 +1,16 @@
+# The worked example of docs/actuarial/products/preneed.md (section 5):
+# one record of 100 multi-pay preneed policies, one line.
+# internal/docscheck (TestWorkedExamples) runs it through the engine and
+# checks every figure the document tags. Change the inputs and the
+# document together.
+format_version: 2
+valuation_date: 2026-01-31
+horizon_years: 1
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: preneed
+    product: preneed
+    inforce: inforce.csv
+    inforce_layout: layout.yaml
+    assumptions: assumptions.yaml

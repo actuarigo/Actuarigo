@@ -1,0 +1,7 @@
+# TEST FIXTURE (SPEC_7 review): liability_assumptions_ul.yaml with a two-month grace period, so
+# that policies whose account value runs out go into grace, owe arrears, cure or lapse.
+format_version: 2
+extends: liability_assumptions_ul.yaml
+basis_name: ul_grace_illustrative
+universal_life:
+  grace_period_months: 2

@@ -1,0 +1,10 @@
+# TEST FIXTURE: three of the BMA SBA shapes (base, (b) and (c)) for tests that check ladder
+# mechanics, not the nine-scenario valuation. Not the BMA set; the nine ship as bma_sba.
+name: test fixture three SBA shapes
+source: {document: "test fixture: scenarios 1-3 of the bma_sba definition"}
+base: forward
+grading: annual
+scenarios:
+  - {number: 1, name: "(a) base", steps: []}
+  - {number: 2, name: "(b) down 1.5% by year 10", steps: [{months: 120, shift_per_year: -0.0015}]}
+  - {number: 3, name: "(c) up 1.5% by year 10", steps: [{months: 120, shift_per_year: 0.0015}]}

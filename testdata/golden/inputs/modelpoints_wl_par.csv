@@ -1,0 +1,11 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,dividend_option,pua_face,dividend_accumulations,premium_credit
+PAR_CASH_M40_A,PARWL,M,40,2016-03-01,100000,0.00,50,annual,60,2100.00,N,,,N,,,,standard,nonsmoker,par,cash,,,
+PAR_PUA_M35_M,PARWL,M,35,2019-07-01,150000,0.00,80,monthly,65,190.00,N,,,N,,,,standard,nonsmoker,par,,,,
+PAR_PUA_F50_OPEN,PARWL,F,50,2008-05-01,75000,0.00,30,annual,50,2400.00,N,,,N,,,,standard,nonsmoker,par,pua,6000,,
+PAR_ACC_F45_OPEN,PARWL,F,45,2011-10-01,100000,0.00,40,quarterly,55,700.00,N,,,N,,,,standard,nonsmoker,par,accumulate,2500,1800,
+PAR_PREM_M55_A,PARWL,M,55,2014-01-01,50000,0.00,35,annual,45,2300.00,N,,,N,,,,standard,nonsmoker,par,premium_reduction,,,
+PAR_PREM_BIG_M60_M,PAR10,M,60,2017-08-01,40000,0.00,25,monthly,10,260.00,N,,,N,,,,standard,nonsmoker,par,premium_reduction,,,4000
+PAR_ACC_WD_F38_A,PARWD,F,38,2013-02-01,120000,0.00,45,annual,62,1500.00,N,,,N,,,,standard,nonsmoker,par,accumulate,,3000,
+PAR_TD_M42_A,PARTD,M,42,2005-06-01,100000,0.00,30,annual,58,2000.00,N,,,N,,,,standard,nonsmoker,par,cash,,,
+PAR_ZERO_M40_A,PAR0,M,40,2016-03-01,100000,0.00,50,annual,60,2100.00,N,,,N,,,,standard,nonsmoker,par,,,,
+PAR_SP_F65,PARSP,F,65,2020-01-01,25000,0.00,20,single,1,14000.00,N,,,N,,,,standard,nonsmoker,par,pua,,,

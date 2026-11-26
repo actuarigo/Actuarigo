@@ -1,0 +1,244 @@
+# TEST FIXTURE. A stress-test basis for the GUI's emitters (internal/gui stress_test.go): bonus_money_back.yaml
+# as one file, its scenario keys removed (the projection names the files once).
+format_version: 2
+basis_name: "money_back_with_profits_illustrative_v1"
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year:
+    -
+      plan: "ESP10"
+      value:
+        - 0.02
+    -
+      plan:
+        - "MB20"
+        - "MB20L"
+      value:
+        - 0.08
+        - 0.06
+        - 0.05
+        - 0.04
+        - 0.03
+        - 0.10
+        - 0.03
+        - 0.03
+        - 0.03
+        - 0.03
+        - 0.10
+        - 0.03
+        - 0.03
+        - 0.03
+        - 0.03
+        - 0.10
+        - 0.03
+    -
+      value:
+        - 0.08
+        - 0.06
+        - 0.05
+        - 0.04
+        - 0.035
+        - 0.03
+        - 0.025
+        - 0.02
+  skew_by_policy_year:
+    -
+      plan:
+        - "MB20"
+        - "MB20L"
+      value:
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0.5
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0.5
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0.5
+        - 0
+    -
+      value: []
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.025
+  inflation: 0.02
+  acquisition:
+    per_policy: 150.00
+    per_1000_face: 1.00
+    pct_of_first_year_premium: 0.10
+commissions:
+  upfront_pct_of_premium:
+    -
+      plan: "ESP10"
+      value: 0.04
+    -
+      value: 0.40
+  trail_pct_of_premium_by_policy_year:
+    -
+      plan: "ESP10"
+      value: []
+    -
+      value:
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.02
+mortality:
+  table: "../../tables/USA_Mortality/2015_preneed_basic_alb.csv"
+  scalar:
+    -
+      issue_age:
+        - 0
+        - 39
+      value: 0.15
+    -
+      value: 0.20
+  improvement:
+    rate: 0.01
+    type: "generational"
+    base_year: 2015
+cash_values:
+  -
+    plan: "ESP10"
+    value:
+      pct_of_face:
+        by_policy_year:
+          - 0.78
+          - 0.80
+          - 0.82
+          - 0.84
+          - 0.86
+          - 0.88
+          - 0.90
+          - 0.93
+          - 0.96
+          - 1.00
+        interpolate: true
+  -
+    plan:
+      - "MB20"
+      - "MB20L"
+    value:
+      pct_of_face:
+        by_policy_year:
+          - 0
+          - 0.02
+          - 0.05
+          - 0.09
+          - 0.13
+          - 0.00
+          - 0.04
+          - 0.08
+          - 0.12
+          - 0.16
+          - 0.00
+          - 0.05
+          - 0.10
+          - 0.15
+          - 0.20
+          - 0.00
+          - 0.10
+          - 0.20
+          - 0.30
+          - 0.40
+        interpolate: true
+  -
+    value:
+      pct_of_face:
+        by_policy_year:
+          - 0
+          - 0.03
+          - 0.07
+          - 0.12
+          - 0.17
+          - 0.22
+          - 0.27
+          - 0.32
+          - 0.37
+          - 0.42
+          - 0.47
+          - 0.52
+          - 0.57
+          - 0.62
+          - 0.67
+          - 0.72
+          - 0.78
+          - 0.84
+          - 0.90
+          - 0.96
+          - 1.00
+        interpolate: true
+endowment:
+  maturity_pct_of_face:
+    -
+      plan:
+        - "MB20"
+        - "MB20L"
+      value: 0.40
+    -
+      value: 1.0
+  survival_benefits:
+    -
+      plan:
+        - "MB20"
+        - "MB20L"
+      value:
+        -
+          policy_year: 5
+          pct_of_face: 0.20
+        -
+          policy_year: 10
+          pct_of_face: 0.20
+        -
+          policy_year: 15
+          pct_of_face: 0.20
+    -
+      value: []
+  face_after_survival_benefit: "unchanged"
+  death_benefit: "face"
+dividends:
+  method: "reversionary_bonus"
+  bonus:
+    kind: "simple"
+    rate_by_policy_year:
+      - 0.045
+    interim_bonus: "pro_rata"
+    cash_value_rate:
+      table: "../par/bonus_cv_years.csv"
+  terminal_bonus:
+    pct_of_total_by_policy_year:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.02
+      - 0.025
+      - 0.03
+      - 0.035
+      - 0.04
+    on:
+      - "maturity"
+    from_year: 15

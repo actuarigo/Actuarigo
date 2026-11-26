@@ -1,0 +1,15 @@
+# The US life company's market data at the @DATE@ close: the risk-free curve (the same curve as
+# the Bermuda entity's and the projection scenario's month 0), the exclusion test
+# scenarios (16 scenarios, scenario 12 the deterministic one) and @N@ stochastic scenarios, in the
+# published layout (goes/). ILLUSTRATIVE MARKET DATA, MADE UP: not any published curve or scenario
+# set.
+format_version: 1
+valuation_date: @DATE@
+curves:
+  - name: rf
+    source: illustrative (made up)
+    values: @RF@
+shock_sets:
+  vm20_exclusion: {goes: {file: goes/goes_exclusion_test_@DATE8@.csv, set: exclusion_test}}
+  vm20_deterministic: {goes: {file: goes/goes_exclusion_test_@DATE8@.csv, set: scenario_12}}
+  vm20_stochastic: {goes: {file: @STOCH@, set: stochastic}}

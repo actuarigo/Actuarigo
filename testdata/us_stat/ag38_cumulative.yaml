@@ -1,0 +1,13 @@
+# Synthetic Method I Design 2 contract. All values are made up.
+format_version: 2
+extends: fixture_ulsg.yaml
+universal_life:
+  secondary_guarantees:
+    - name: cumulative
+      kind: cumulative_premium
+      to_age: 90
+      minimum_premium_annual: 2400
+      accrual: monthly
+      interest_rate: 0.03
+      withdrawals_reduce_premiums_paid: true
+      catch_up: allowed

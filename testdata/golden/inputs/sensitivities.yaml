@@ -1,0 +1,13 @@
+# GOLDEN INPUT (internal/drift): two sensitivities on the par lines (projection_par.yaml): the
+# dividend scale down 20% (as testdata/sens/endowment_par_dividend_down_20.yaml) and the bonus
+# rates down (testdata/sens/bonus_wl_rate_down.yaml). On the par run so that their outputs are
+# two lines' and not every line's statements again.
+format_version: 2
+
+sensitivities:
+  - name: dividend_down_20
+    lines:
+      wl_par: sens/wl_par_dividend_down_20.yaml
+  - name: bonus_rate_down
+    lines:
+      wl_bonus: sens/bonus_wl_rate_down.yaml

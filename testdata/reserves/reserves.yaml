@@ -1,0 +1,10 @@
+# Reserve method, for the lines in the run that set no reserves of their own.
+#
+#   pv_cash_flows  PV of each policy's projected future net cash flows (death
+#                  benefits, surrenders, annuity payments, expenses and
+#                  commissions, less premiums) at the line's discount_rate
+#                  (its liability assumptions)
+#   account_value  the account value (contracts without one hold 0)
+#   cash_value     the cash surrender value (policies without one hold 0)
+
+method: pv_cash_flows

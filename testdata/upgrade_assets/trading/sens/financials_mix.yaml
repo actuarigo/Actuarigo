@@ -1,0 +1,3 @@
+# TEST FIXTURE (internal/upgrade, spec 18a): the target mix strategy on the same holdings.
+extends: ../financials.yaml
+assets: ../legacy/assets_mix.yaml

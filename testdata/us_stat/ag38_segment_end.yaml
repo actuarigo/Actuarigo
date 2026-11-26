@@ -1,0 +1,14 @@
+# Synthetic two-segment guarantee: at issue age 55, an eight-year first
+# segment followed by a higher minimum. The final first-segment year is
+# reached at valuation 2026-01-31 on a 2018-06-01 issue.
+format_version: 2
+extends: fixture_ulsg.yaml
+universal_life:
+  secondary_guarantees:
+    - name: segment
+      kind: cumulative_premium
+      to_age: 90
+      minimum_premium_annual: {table: ag38_segment_minimum.csv}
+      accrual: monthly
+      interest_rate: 0
+      catch_up: not_allowed

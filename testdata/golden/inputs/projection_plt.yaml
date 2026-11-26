@@ -1,0 +1,27 @@
+# GOLDEN INPUT (internal/drift): the golden subset's post-level term run (SPEC_3b item 4), on a
+# basis of its own (liability_assumptions_term_plt.yaml, over liability_assumptions_term.yaml) so
+# that the other runs do not move: the ART policy fee and modal factors, the study jump ratio, the
+# shock lapse table as the year's total, cohort deterioration with an excess lapse reference, YRT
+# above a retention; a second line shock-lapses at every ART anniversary. Statements on a flat
+# earned rate (financials.yaml).
+# The run's reserve and nonforfeiture bases are reserves/reserves.yaml and
+# nonforfeiture/preneed_us_snfl.yaml (internal/drift/golden_test.go).
+# Copies of the fixtures in testdata/; see testdata/golden/README.md.
+
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: term_plt             # T10 at 35 (annual, monthly) and 55, T20 at 45 (to 95), one past its jump; YRT
+    product: term
+    inforce: modelpoints_term_plt.csv
+    inforce_layout: inforce/actuarigo_term_plt.yaml
+    assumptions: liability_assumptions_term_plt.yaml
+    reinsurance: reinsurance_term_plt.yaml
+  - name: term_plt_every_jump  # a shock lapse at every ART anniversary
+    product: term
+    inforce: modelpoints_term_plt_every_jump.csv
+    inforce_layout: inforce/actuarigo_term_plt.yaml
+    assumptions: liability_assumptions_term_plt_every_jump.yaml

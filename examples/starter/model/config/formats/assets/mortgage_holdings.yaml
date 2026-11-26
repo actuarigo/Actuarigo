@@ -1,0 +1,23 @@
+# Commercial mortgage loan format: how the assets/mortgages_*.csv files' columns are read: fixed
+# loans with level monthly payments and a balloon at maturity, rated CM1 or CM2. Their headers name
+# the engine's own fields; open it in Assets › File formats to see or change where each comes from.
+name: Commercial mortgage loans
+record: mortgage_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  payment_frequency: {column: payment_frequency}
+  origination_date: {column: origination_date}
+  maturity_date: {column: maturity_date}
+  amortization_months: {column: amortization_months}
+  io_months: {column: io_months}
+  rating: {column: rating}
+  property_type: {column: property_type}
+  ltv: {column: ltv}
+  dscr: {column: dscr}
+  sba_category: {column: sba_category}

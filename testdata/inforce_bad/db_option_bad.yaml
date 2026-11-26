@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (db_option_bad) for TestRejectionFields (projection/rowfields_test.go).
+product: ul
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium
+  G1,M,35,2020-01-01,250000,1,annual,65,2400,1000,A,2000
+  BAD,M,35,2020-01-01,250000,1,annual,65,2400,1000,Z,2000
+reason: "BAD: db_option: \"Z\" must be A (level), B (increasing) or C (return of premium)"
+fields: [db_option]

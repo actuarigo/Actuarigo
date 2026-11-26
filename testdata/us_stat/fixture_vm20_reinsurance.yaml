@@ -1,0 +1,12 @@
+# TEST FIXTURE (US1b): YRT above a retention of 200,000 per policy on the VM-20 term fixture line
+# (made-up rates): the reinsurance credit to the NPR (VM-20 8.B) on the ceded net amount at risk.
+format_version: 2
+
+treaties:
+  - name: yrt_xs_200k
+    form: yrt
+    excess_of_retention: 200000
+    nar_basis: death_benefit
+    rates:
+      table: ../yrt_rates_made_up.csv
+      scalar: 1.00

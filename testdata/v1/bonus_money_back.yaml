@@ -1,0 +1,17 @@
+# TEST FIXTURE. Made up for testing: an Indian-style money-back plan (MB20: 20% of the sum
+# assured at the end of years 5, 10 and 15, 40% at maturity) with a simple reversionary bonus of
+# 45 per 1,000 of sum assured a year, and a final (terminal) bonus at maturity only. The survival
+# benefits leave the bonus base unchanged (face_after_survival_benefit: unchanged). Made up.
+extends: liability_assumptions_endowment.yaml
+basis_name: money_back_with_profits_illustrative_v1
+dividends:
+  method: reversionary_bonus
+  bonus:
+    kind: simple
+    rate_by_policy_year: [0.045]
+    interim_bonus: pro_rata
+    cash_value_rate: {table: par/bonus_cv_years.csv}
+  terminal_bonus:
+    pct_of_total_by_policy_year: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.025, 0.03, 0.035, 0.04]
+    on: [maturity]
+    from_year: 15

@@ -1,0 +1,8 @@
+# TB1a fixture: the FDA basis with its partial withdrawals from a 2-D
+# table, attained age × calendar year (pw_age_calendar_year.csv, long
+# format, a full grid): each axis steps, the first row before it, the last
+# held past it, read month by month.
+extends: ../liability_assumptions_fda.yaml
+account_value:
+  contract:
+    partial_withdrawal_by_policy_year: {from_table: pw_age_calendar_year.csv}

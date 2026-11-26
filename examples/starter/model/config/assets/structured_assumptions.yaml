@@ -1,0 +1,5 @@
+# The CLO and ABS tranches' investment expense and default rate, as the bonds'. Made up for
+# illustration.
+format_version: 3
+investment_expense: 0
+defaults: {rate: 0}

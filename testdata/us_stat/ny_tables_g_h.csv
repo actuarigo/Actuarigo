@@ -1,0 +1,7 @@
+# Source: NY DFS Tables G and H (annuity and GIC valuation rates, change-in-fund basis), read via the research notes 2026-10-28 (rates_and_tables.md section 3;
+# the NY_ANN table of docs/specs/done/us_stat/oracles/appendix_a_rates.py). Columns are
+# <table>_<plan>_<guarantee duration: 5 years or less, over 5 to 10, over 10 to 20, over 20>; as decimals.
+# Test data for reserves/us_stat_rates_test.go, not an engine default: the engine embeds no
+# published series; a user supplies their own reference series as a CSV like this one.
+year,G_A_le5,G_A_5to10,G_A_10to20,G_A_gt20,G_B_le5,G_B_5to10,G_B_10to20,G_B_gt20,G_C_le5,G_C_5to10,G_C_10to20,G_C_gt20,H_A_le5,H_A_5to10,H_A_10to20,H_A_gt20,H_B_le5,H_B_5to10,H_B_10to20,H_B_gt20,H_C_le5,H_C_5to10,H_C_10to20,H_C_gt20
+2025,0.055,0.0525,0.05,0.045,0.0525,0.0525,0.05,0.045,0.045,0.045,0.0425,0.04,0.055,0.055,0.0525,0.0475,0.0525,0.0525,0.05,0.0475,0.045,0.045,0.045,0.0425

@@ -1,0 +1,16 @@
+# TEST FIXTURE (UC3): the entity's US stat valuation at a 3-year horizon: the NPR's interest rate
+# inputs (the Moody's averages test series and the made-up 2020 seed of the two-entity fixture),
+# the two-entity fixture's company asset rules and market data (its NAIC tables and GOES files),
+# every election left blank. EVERY VALUE IS MADE UP.
+format_version: 1
+basis: us_stat
+entities: [co]
+horizon_years: 3
+closes: closes
+us_stat:
+  vm20:
+    npr_rates: {series: ../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}
+    asset_rules: ../us_stat_two_entities/a/asset_rules.yaml
+at_close:
+  2026-01-31:
+    market: ../us_stat_two_entities/market/2026-01-31.yaml

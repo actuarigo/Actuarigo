@@ -1,0 +1,24 @@
+# TEST FIXTURE (UC2b): the valuation basis of the AG 36 fixture line (fixture_iul_reserve.yaml).
+# Product: indexed universal life. Valuation basis: Model 585 on AG 36's CRVM with updated market
+# values (issues to 2019, band L) and the VM-20 net premium reserve, All Other (issues from 2020,
+# band V: the same reserve on the 2017 CSO at the standard valuation rate). Regulatory regime: US
+# statutory (NAIC). These calculations have not been vetted. Do not rely on them for valuation reporting.
+#
+# The 2017 CSO loaded ANB (shipped) is the valuation table of both bands; the legacy band's
+# valuation rate and every option pricing input, and the Moody's seed, are MADE UP FOR TESTING.
+label: {valuation_basis: "AG 36 and VM-20 NPR, indexed universal life (UC2b fixture line)", regulatory_regime: "US statutory (NAIC); unvetted"}
+rate_tables:
+  moodys: moodys_june30.csv
+products:
+  iul:
+    bands:
+      - {name: L, issued_from: 1990-01-01, issued_to: 2019-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.04},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb, ag38_method: method_i_design_2},
+         ag35_pricing: {risk_free: 0.035, volatility: 0.18, dividend_yield: 0.01}}
+      - {name: V, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: life_svl, series: moodys, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb},
+         ag35_pricing: {risk_free: 0.035, volatility: 0.18, dividend_yield: 0.01}}

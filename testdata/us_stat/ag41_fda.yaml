@@ -1,0 +1,10 @@
+# Synthetic FDA AG41 regression: future CMT falls at a two-year redetermination.
+# Valuation holds the known 2.5% minimum rate, rather than using future CMT.
+extends: d1_fda.yaml
+basis_name: ag41_fda_redetermination
+account_value:
+  contract:
+    minimum_cash_value:
+      premium_pct: 1
+      rate: {model805: {cmt: 0.0375, floor: 0.0015}}
+      redetermination: {every_years: 2, cmt_series: ag41_cmt.csv}

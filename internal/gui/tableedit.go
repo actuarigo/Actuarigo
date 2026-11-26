@@ -1,0 +1,751 @@
+package gui
+
+// GET /api/table/input describes the input and its side's choices.
+// POST /api/table/write saves the long-format grid and its metadata.
+// Inline lists keep their existing representation while their shape fits it.
+
+import (
+	"bytes"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
+)
+
+// listIndexOf is the index of a list key whose positions are years from 1
+// (its value written inline: TB2b §3's first row), "" for none.
+func listIndexOf(key string) string {
+	switch {
+	case strings.HasSuffix(key, "_by_policy_year"):
+		return assumptions.IndexPolicyYear
+	case strings.HasSuffix(key, "_by_projection_year"):
+		return assumptions.IndexProjectionYear
+	}
+	return ""
+}
+
+// tableInput is what an input's table may be (GET /api/table/input).
+type tableInput struct {
+	Key string `json:"key"`
+	// Format is list, generic or a dedicated format's id; Label the
+	// dedicated format's name.
+	Format string `json:"format"`
+	Label  string `json:"label,omitempty"`
+	// Writable says the page may save it; ReadOnly, when not, why in one
+	// line.
+	Writable bool   `json:"writable"`
+	ReadOnly string `json:"read_only,omitempty"`
+	// Indexes are the common choices for the policy or holdings side.
+	// Interpolate and Default describe legacy storage, where needed to
+	// identify its existing shape.
+	Indexes     []string `json:"indexes"`
+	Interpolate []string `json:"interpolate"`
+	Default     string   `json:"default"`
+	// ListIndex is a list key's own index (policy_year): a 1-D table on it
+	// with no varies-by is written inline in the key.
+	ListIndex string `json:"list_index,omitempty"`
+	// Value is a generic table's value column (rate over time, value for
+	// one per record and on every holdings table).
+	Value string `json:"value"`
+	Units string `json:"units,omitempty"`
+	// Rows and Columns are a dedicated format's fixed axes in words.
+	Rows    string `json:"rows,omitempty"`
+	Columns string `json:"columns,omitempty"`
+	// Holdings: the input is an asset class key (its Varies by fields are
+	// the holdings').
+	Holdings bool `json:"holdings,omitempty"`
+	// ListForm is how a list key writes its rows inline (TB2b §3's first
+	// row, each in the key's own form): years (a list, position 1 at
+	// ListStart: policy year 1, loan age 0), art ({start_age, rates}: by
+	// attained age from start_age), map ({year: value}: calendar years,
+	// each held until the next), steps ([{age, value}]: by attained age,
+	// each held until the next).
+	ListForm  string `json:"list_form,omitempty"`
+	ListStart int    `json:"list_start"`
+	// Generic: the input also reads a generic table (a from_table pick),
+	// so its index can change and it can vary by a field; else its shape
+	// is its list form's.
+	Generic bool `json:"generic"`
+	// OwnOnly: the input reads no table file at all, only its own list
+	// (an asset class's default multiplier, a list by post-level year):
+	// the drawer offers it a New table only.
+	OwnOnly bool `json:"own_only,omitempty"`
+	// Ending: a list whose value is 0 after its last year (a surrender
+	// charge), not its last year's held.
+	Ending bool `json:"ending,omitempty"`
+	// A standard table's input (TB5): Columns0 the legacy second index
+	// ("" for none); Outside the rule past each index's rows its field
+	// declares (stop, zero; an index not named holds); KeyColumns the only
+	// key columns it may vary by (nil for any field); OneIndex: it steps
+	// along exactly one of its indexes.
+	Columns0   string            `json:"default_columns,omitempty"`
+	Outside    map[string]string `json:"outside,omitempty"`
+	KeyColumns []string          `json:"key_columns,omitempty"`
+	OneIndex   bool              `json:"one_index,omitempty"`
+	// A table of a declared shape (assumptionField.TableShape, a spread
+	// table: spreadtable.go): Shape the shape; Between how it is always
+	// read between rows (no choice on the page, nothing written in the
+	// key: the saved value stays the file's name), BetweenLabel that on
+	// the Shape group's row and BetweenWords in the read-back; ValueLabel
+	// the value column's heading.
+	Shape        string `json:"shape,omitempty"`
+	Between      string `json:"between,omitempty"`
+	BetweenLabel string `json:"between_label,omitempty"`
+	BetweenWords string `json:"between_words,omitempty"`
+	ValueLabel   string `json:"value_label,omitempty"`
+	// IndexWords are a declared shape's own names for its indexes
+	// (projection_year: "Year"); RowsNote a line under its Rows row.
+	IndexWords map[string]string `json:"index_words,omitempty"`
+	RowsNote   string            `json:"rows_note,omitempty"`
+	// A shape whose row index is a label, not a number (a curve's tenor,
+	// 3m or 10y: VP2d): IndexPattern the labels it takes (a regular
+	// expression; the rows saved are those matching, each once by its
+	// text), IndexFirst a new table's first row.
+	IndexPattern string `json:"index_pattern,omitempty"`
+	IndexFirst   string `json:"index_first,omitempty"`
+	// A shape whose file holds its values in columns of their own (UP1c's
+	// yearly averages, shown as the file holds it): ColumnWords each
+	// column's heading (any UP1c shape's, the drawer's preview), NewHeader a new table's columns (its rows none),
+	// AddRows its rows added and removed on the page, NoPast no "Past the
+	// last row" line. Checked: a table of the shape is read through its
+	// reader before it is written (POST /api/table/check), and refused in
+	// words (a percent typed for a decimal).
+	ColumnWords map[string]string `json:"column_words,omitempty"`
+	NewHeader   []string          `json:"new_header,omitempty"`
+	AddRows     bool              `json:"add_rows,omitempty"`
+	NoPast      bool              `json:"no_past,omitempty"`
+	Checked     bool              `json:"checked,omitempty"`
+}
+
+// tableInputAt answers GET /api/table/input?key=&class=.
+func (s *Server) tableInputAt(r *http.Request) (any, error) {
+	key := strings.TrimSpace(r.URL.Query().Get("key"))
+	if key == "" {
+		return nil, errors.New("key: give an input")
+	}
+	class := strings.TrimSpace(r.URL.Query().Get("class"))
+	typ := ""
+	if class != "" {
+		if model := s.modelPath(); model != "" {
+			if ps, _, err := modelAssets(s.files(), model); err == nil {
+				for _, p := range ps {
+					for _, c := range p.Classes {
+						if c.Name == class {
+							typ = c.Type
+						}
+					}
+				}
+			}
+		}
+	}
+	return inputOf(key, class != "" || r.URL.Query().Get("side") == "holdings", typ), nil
+}
+
+// inputOf combines the storage description with the common side choices.
+func inputOf(key string, holdings bool, typ string) tableInput {
+	in := storedTableInput(key, holdings, typ)
+	if holdings || in.Holdings || in.Shape == tableCurve || in.Shape == tableAverages || tableValuationKey(key) {
+		in.Holdings = true
+		in.Indexes = slices.Clone(assumptions.HoldingIndexes)
+		in.IndexPattern, in.IndexFirst = assumptions.TenorIndexPattern, assumptions.TenorIndexFirst
+	} else {
+		in.Indexes = assumptions.PolicyTableIndexes()
+	}
+	return in
+}
+
+func tableValuationKey(key string) bool {
+	return strings.HasPrefix(key, "us_stat.")
+}
+
+func storedTableInput(key string, holdings bool, typ string) tableInput {
+	if shape := tableShapeOf(key); shape != "" {
+		return inputOfShape(key, shape)
+	}
+	in := tableInput{Key: key, Indexes: []string{}, Interpolate: []string{}, Holdings: holdings, Writable: true}
+	if holdings {
+		in.Value = "value"
+		for _, f := range documentSchemas[docAssetClass].Fields {
+			if f.Key == key && f.BlankDefault != nil {
+				in.Units = f.BlankDefault.TableUnits()
+				break
+			}
+		}
+		if f, ok := classFieldIndexes()[key]; ok {
+			in.Indexes = f
+		}
+		if typ != "" {
+			in.Indexes = assets.KeyIndexes(key, typ)
+		}
+		if in.Indexes == nil {
+			in.Indexes = []string{}
+		}
+		if slices.Contains(in.Indexes, assumptions.IndexYearsToMaturity) {
+			in.Interpolate = append(in.Interpolate, assumptions.IndexYearsToMaturity)
+			in.Default = assumptions.IndexYearsToMaturity
+		} else if len(in.Indexes) > 0 {
+			in.Default = in.Indexes[0]
+		}
+		in.Format, in.Generic = "generic", true
+		switch {
+		case key == "defaults.scalar_by_projection_year":
+			// A list by projection year that takes no table (TB1b).
+			in.Format, in.ListIndex, in.ListForm, in.ListStart, in.Generic, in.OwnOnly = "list", assumptions.IndexProjectionYear, "years", 1, false, true
+			in.Indexes, in.Interpolate, in.Default = []string{assumptions.IndexProjectionYear}, []string{}, assumptions.IndexProjectionYear
+		case key == "prepayment.cpr" || strings.HasSuffix(key, "_by_loan_year"):
+			// A list by loan year: loan year 1 is loan age 0.
+			in.Format, in.ListIndex, in.ListForm, in.ListStart = "list", assumptions.IndexLoanAge, "years", 0
+			if !slices.Contains(in.Indexes, assumptions.IndexLoanAge) {
+				in.Indexes = append([]string{assumptions.IndexLoanAge}, in.Indexes...)
+			}
+			// A new table starts on the key's own index, so it stays the
+			// key's list until its shape changes (TB3).
+			in.Default = assumptions.IndexLoanAge
+		}
+		return in
+	}
+	// A treaty file's list key (TB4: treaty.<key>, the treaty page's table
+	// page): its list by policy year, written inline in the treaty, its
+	// shape its own (a treaty reads no table file for it).
+	if k, ok := strings.CutPrefix(key, "treaty."); ok && strings.HasSuffix(k, "_by_policy_year") {
+		in.Format, in.ListIndex, in.ListForm, in.ListStart, in.Default, in.Value, in.OwnOnly = "list", assumptions.IndexPolicyYear, "years", 1, assumptions.IndexPolicyYear, "rate", true
+		in.Indexes = []string{assumptions.IndexPolicyYear}
+		return in
+	}
+	f, isField := fieldByKey(key)
+	if f.BlankDefault != nil {
+		in.Units = f.BlankDefault.TableUnits()
+	}
+	// The dedicated list forms (TB1a: each reader declares its own index):
+	// written inline in their own form, their shape fixed (no generic table
+	// form to turn into).
+	if li, form := dedicatedListOf(key, f.Kind); form != "" {
+		in.Format, in.ListIndex, in.ListForm, in.Default, in.Value = "list", li, form, li, "rate"
+		in.Indexes = []string{li}
+		return in
+	}
+	// A list a widget draws inside a block or a list's item (TB3: a
+	// guarantee's credited rate, an index strategy's cap by policy year:
+	// account_value.contract.glwb[1].utilisation_by_policy_year), or one
+	// whose rows are years of their own (post_level_term.flat_multiple, by
+	// post-level year): written inline, its shape its own.
+	if li := nestedListOf(key, f, isField); li != "" {
+		in.Format, in.ListIndex, in.ListForm, in.ListStart, in.Default, in.Value, in.OwnOnly = "list", li, "years", 1, li, "rate", li == postLevelYear
+		in.Indexes = []string{li}
+		// One rule's list of a list key (lapse.rates_by_policy_year[2]):
+		// the key's own first year and ending.
+		if rf, ok := fieldByKey(trailingIndex.ReplaceAllString(key, "")); ok && !isField {
+			if rf.VecStart > 0 {
+				in.ListStart = rf.VecStart
+			}
+			in.Ending = rf.Kind == kindVVectorEnding
+		}
+		return in
+	}
+	if key == "treaty.rates" {
+		in.Format, in.Generic, in.Value = "generic", true, "rate"
+		in.Units = yamlx.TableUnitPerThousand
+		return in
+	}
+	if si, ok := assumptions.StandardInputOf(key); ok {
+		// A standard table (TB5): long, its field's indexes as rows and
+		// columns, its key columns as Varies by; read stepping between
+		// rows, or interpolating along an attained or issue age it
+		// declares (the key {file, between: interpolate}).
+		in.Format, in.Label, in.Generic, in.Value = "generic", si.Label, true, "rate"
+		in.Units = si.Units
+		in.Indexes, in.Outside, in.OneIndex = slices.Clone(si.Indexes), si.Outside, si.OneIndex
+		for _, ix := range si.Indexes {
+			if ix == assumptions.IndexAttainedAge || ix == assumptions.IndexIssueAge {
+				in.Interpolate = append(in.Interpolate, ix)
+			}
+		}
+		in.Default = si.Indexes[0]
+		if len(si.Indexes) > 1 && !si.OneIndex {
+			in.Columns0 = si.Indexes[1]
+		}
+		if si.SexOnly {
+			in.KeyColumns = []string{"sex"}
+		}
+		return in
+	}
+	if assumptions.TablePickHasFile(key) {
+		in.Format, in.Generic, in.Value = "generic", true, "rate"
+		in.Units = yamlx.TableUnitRate
+		if strings.Contains(key, ".coi.") || strings.Contains(key, "_per_1000.") {
+			in.Units = yamlx.TableUnitPerThousand
+		}
+		return in
+	}
+	if ix := assumptions.OverTimeKeys()[key]; len(ix) > 0 {
+		in.Indexes = slices.Clone(ix)
+	} else if f, ok := fieldByKey(key); ok && len(f.Indexes) > 0 {
+		in.Indexes = slices.Clone(f.Indexes)
+	}
+	if t, ok := rateTableKeys[key]; ok && len(in.Indexes) == 0 {
+		in.Indexes = slices.Clone(assumptions.OverTimeKeys()[t])
+	}
+	if _, ok := rateTableKeys[key]; ok {
+		in.Units = yamlx.TableUnitRate
+	}
+	in.Value = "value"
+	if len(in.Indexes) > 0 {
+		in.Value = "rate"
+		in.Default = in.Indexes[0]
+		if slices.Contains(in.Indexes, assumptions.IndexPolicyYear) {
+			in.Default = assumptions.IndexPolicyYear
+		}
+	}
+	if slices.Contains(in.Indexes, assumptions.IndexAttainedAge) {
+		in.Interpolate = append(in.Interpolate, assumptions.IndexAttainedAge)
+	}
+	in.Format = "generic"
+	in.Generic = true
+	if li := listIndexOf(key); li != "" {
+		if f, ok := fieldByKey(key); ok && (f.Kind == kindVector || f.Kind == kindVVector || f.Kind == kindVVectorEnding) {
+			in.Format, in.ListIndex, in.ListForm, in.ListStart, in.Ending = "list", li, "years", 1, f.Kind == kindVVectorEnding
+			if f.VecStart > 0 {
+				in.ListStart = f.VecStart // a trail commission's list starts at year 2
+			}
+			if !slices.Contains(in.Indexes, li) {
+				in.Indexes = append([]string{li}, in.Indexes...)
+			}
+			if in.Default == "" {
+				in.Default = li
+			}
+		}
+	}
+	return in
+}
+
+// dedicatedListOf is a dedicated list key's index and inline form ("" for
+// none): an ART scale ({start_age, rates}: the post-level-term ART
+// premiums, a secondary guarantee's shadow COI by attained age), the
+// dividend scale's changes by calendar year ({year: value}), a GLWB's
+// steps by attained age ([{age, value}]).
+func dedicatedListOf(key, kind string) (index, form string) {
+	switch {
+	case kind == kindVART || strings.HasSuffix(key, "coi_by_attained_age"):
+		return assumptions.IndexAttainedAge, "art"
+	case strings.HasSuffix(key, "_by_calendar_year"):
+		return assumptions.IndexCalendarYear, "map"
+	case strings.HasSuffix(key, "withdrawal_pct_by_age"), strings.HasSuffix(key, "utilisation_by_age"):
+		return assumptions.IndexAttainedAge, "steps"
+	}
+	return "", ""
+}
+
+// trailingIndex is a key's places in lists at its end ([2]: one rule of a
+// list key, or one item).
+var trailingIndex = regexp.MustCompile(`(\[\d+\])+$`)
+
+// postLevelYear is the index of a list by post-level year (the years
+// after a level term ends): a page's word only, no table file reads it.
+const postLevelYear = "post_level_year"
+
+// nestedListOf is the index of a list key that is no field of its own (a
+// key inside a block or an item, by its place) or whose rows step along a
+// year no table reads (by post-level year), "" for any other.
+func nestedListOf(key string, f assumptionField, isField bool) string {
+	if isField {
+		if (f.Kind == kindVVector || f.Kind == kindVector) && strings.HasPrefix(key, "post_level_term.") && listIndexOf(key) == "" {
+			return postLevelYear
+		}
+		return ""
+	}
+	// A rule's list (a list key's rule by its place: key[2]) is named by
+	// its key.
+	k := trailingIndex.ReplaceAllString(key, "")
+	last := k[strings.LastIndexAny(k, ".]")+1:]
+	switch {
+	case last == "by_policy_year" || strings.HasSuffix(last, "_by_policy_year"):
+		return assumptions.IndexPolicyYear
+	case strings.HasSuffix(last, "_by_projection_year"):
+		return assumptions.IndexProjectionYear
+	}
+	return ""
+}
+
+// classFieldIndexes are the indexes each class key declares (the class
+// file's fields' indexes tag), by dotted key.
+func classFieldIndexes() map[string][]string {
+	out := map[string][]string{}
+	for k, ix := range assets.ClassKeyIndexes() {
+		out[k] = ix
+	}
+	return out
+}
+
+// indexColumn reports whether a header cell names an index a table's rows
+// can step along (a policy's or a holding's, or one of extra: a standard
+// table's own indexes, TB5).
+func indexColumn(c string, extra ...string) bool {
+	c = strings.ToLower(strings.TrimSpace(c))
+	return slices.Contains(assumptions.PolicyTableIndexes(), c) || slices.Contains(assumptions.HoldingIndexes, c) || slices.Contains(extra, c)
+}
+
+// tableWriteReq is a table as the page holds it, to be written in key's
+// format at path.
+type tableWriteReq struct {
+	Path   string     `json:"path"`
+	Key    string     `json:"key"`
+	Header []string   `json:"header"`
+	Rows   [][]string `json:"rows"`
+	// ForSensitivity is the sensitivity file (one product's override or
+	// an every-product file) the table is changed in (SN1a §5, P9): the
+	// table is then written as the sensitivity's own copy
+	// (sensitivityCopy), never over Path, and the answer's path and rel
+	// name the copy for the page to set on the key.
+	ForSensitivity string               `json:"for_sensitivity,omitempty"`
+	Metadata       *yamlx.TableMetadata `json:"metadata,omitempty"`
+}
+
+// tableWrite answers POST /api/table/write through the shared CSV writer.
+func (s *Server) tableWrite(r *http.Request) (any, error) {
+	req, err := decode[tableWriteReq](r)
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(req.Path) {
+		return nil, errors.New("internal error: path must be absolute")
+	}
+	if !strings.EqualFold(filepath.Ext(req.Path), ".csv") {
+		return nil, errors.New("a table is a .csv file")
+	}
+	if len(req.Header) == 0 {
+		return nil, errors.New("the table has no columns")
+	}
+	if req.Metadata != nil {
+		if err := req.Metadata.CheckUnits(storedTableInput(req.Key, false, "").Units); err != nil {
+			return nil, err
+		}
+	}
+	// A table of a checked shape is written only as its reader takes it
+	// (UP1c; the page asks first, POST /api/table/check).
+	if c, err := s.checkShaped(tableCheckReq{Path: req.Path, Key: req.Key, Header: req.Header, Rows: req.Rows}); err != nil {
+		return nil, err
+	} else if c.Problem != "" {
+		return nil, errors.New(c.Problem)
+	}
+	orig, _ := disk.Read(req.Path) // a new file has none
+	out, err := writeTableCSV(orig, req.Header, req.Rows, req.Metadata)
+	if err != nil {
+		return nil, err
+	}
+	target := req.Path
+	if req.ForSensitivity != "" {
+		if !filepath.IsAbs(req.ForSensitivity) {
+			return nil, errors.New("internal error: path must be absolute")
+		}
+		target = sensitivityCopy(req.ForSensitivity, req.Path)
+	}
+	if err := disk.MkdirAll(filepath.Dir(target)); err != nil {
+		return nil, err
+	}
+	if err := disk.Write(target, out); err != nil {
+		return nil, err
+	}
+	resp := map[string]any{"ok": true, "path": target}
+	if req.ForSensitivity != "" {
+		resp["rel"] = filepath.ToSlash(relTo(filepath.Dir(req.ForSensitivity), target))
+	}
+	return resp, nil
+}
+
+// sensitivityCopy is where a table a sensitivity changes is written (P9:
+// a sensitivity never writes to a file the base reads): table, when it is
+// already the sensitivity's own (in its folder's tables/ and named by the
+// file), else <sensitivity's folder>/tables/<table>_<sensitivity>.csv, a
+// number added when that name is taken by a file the sensitivity does not
+// name.
+func sensitivityCopy(sens, table string) string {
+	dir := filepath.Join(filepath.Dir(sens), "tables")
+	stem := strings.TrimSuffix(filepath.Base(sens), filepath.Ext(sens))
+	if filepath.Dir(table) == dir && strings.HasSuffix(strings.TrimSuffix(filepath.Base(table), filepath.Ext(table)), "_"+stem) {
+		return table // a second edit: the sensitivity's own copy again
+	}
+	name := strings.TrimSuffix(filepath.Base(table), filepath.Ext(table))
+	if i := strings.LastIndex(name, "_"+stem); i > 0 { // a copy of a copy: its first name
+		name = name[:i]
+	}
+	raw, _ := disk.Read(sens)
+	for n := 1; ; n++ {
+		base := name + "_" + stem
+		if n > 1 {
+			base = fmt.Sprintf("%s_%d_%s", name, n, stem)
+		}
+		p := filepath.Join(dir, base+".csv")
+		if !disk.Exists(p) || strings.Contains(string(raw), "tables/"+base+".csv") {
+			return p
+		}
+	}
+}
+
+// writeTableCSV is the table writer: header and rows as CSV, written as
+// orig (the file as it is, nil for a new one) writes its own: its UTF-8
+// byte-order mark, its line ending (\r\n or \n), a final line ending or
+// none, and the exact text of each record (the header first) whose cells
+// are unchanged at the same place. An optional metadata update goes above the header.
+func writeTableCSV(orig []byte, header []string, rows [][]string, metadata ...*yamlx.TableMetadata) ([]byte, error) {
+	if len(header) == 0 && len(rows) == 0 {
+		return slices.Clone(orig), nil
+	}
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	var out bytes.Buffer
+	eol, final := "\n", true
+	var raws []string
+	var recs [][]string
+	var update *yamlx.TableMetadata
+	if len(metadata) > 0 {
+		update = metadata[0]
+	}
+	if len(orig) > 0 {
+		body := orig
+		if bytes.HasPrefix(body, bom) {
+			out.Write(bom)
+			body = body[len(bom):]
+		}
+		if i := bytes.IndexByte(body, '\n'); i > 0 && body[i-1] == '\r' {
+			eol = "\r\n"
+		}
+		final = bytes.HasSuffix(body, []byte("\n"))
+		old, _, skipped, err := yamlx.TableMetadataReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		if update != nil && old == *update {
+			update = nil
+		}
+		declared := false
+		for range skipped {
+			end := bytes.IndexByte(body, '\n') + 1
+			line := body[:end]
+			key := tableCommentKey(line)
+			if key == "actuarigo table" {
+				declared = true
+			}
+			if update == nil || !declared || key == "" {
+				out.Write(line)
+			}
+			body = body[end:]
+		}
+		raws, recs = rawRecords(body)
+	}
+	if update != nil {
+		var block bytes.Buffer
+		if _, err := update.WriteTo(&block); err != nil {
+			return nil, err
+		}
+		out.WriteString(strings.ReplaceAll(block.String(), "\n", eol))
+	}
+	all := append([][]string{header}, rows...)
+	for i, rec := range all {
+		if i > 0 {
+			out.WriteString(eol)
+		}
+		if i < len(recs) && slices.Equal(recs[i], rec) {
+			out.WriteString(raws[i])
+			continue
+		}
+		var b bytes.Buffer
+		w := csv.NewWriter(&b)
+		if err := w.Write(rec); err != nil {
+			return nil, err
+		}
+		w.Flush()
+		out.WriteString(strings.TrimRight(b.String(), "\r\n"))
+	}
+	if final {
+		out.WriteString(eol)
+	}
+	return out.Bytes(), nil
+}
+
+func commentLead(recs [][]string) int {
+	n := 0
+	for n < len(recs) && yamlx.CommentRecord(recs[n]) {
+		n++
+	}
+	return n
+}
+
+// tableCommentKey identifies a line belonging to the metadata declaration.
+func tableCommentKey(line []byte) string {
+	key, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(line)), "#")), ":")
+	key = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "_", " "))
+	switch key {
+	case "actuarigo table", "name", "source", "units", "between", "between rows", "past last row", "past last column":
+		return key
+	}
+	return ""
+}
+
+// rawRecords splits a CSV body into its records' own text (line endings
+// dropped) and their cells, skipping blank lines as the grid does; a
+// body that does not read as CSV gives none (every record written anew).
+func rawRecords(body []byte) (raws []string, recs [][]string) {
+	cr := yamlx.NewCSVReader(bytes.NewReader(body))
+	cr.FieldsPerRecord = -1
+	var start int64
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, nil
+		}
+		end := cr.InputOffset()
+		raw := strings.TrimRight(string(body[start:end]), "\r\n")
+		// A blank line before the record belongs to no record: the record's
+		// text starts after it.
+		raw = strings.TrimLeft(raw, "\r\n")
+		start = end
+		if len(rec) == 1 && strings.TrimSpace(rec[0]) == "" {
+			continue
+		}
+		raws, recs = append(raws, raw), append(recs, rec)
+	}
+	return raws, recs
+}
+
+// shapeWords are a table's shape in words for the drawer's preview and
+// the page's read-back: "Rows: attained age 0–120 · Columns: duration
+// 1–25, then ultimate · Varies by sex".
+func shapeWords(g tableGrid, colWord string, extra ...string) string {
+	words := func(c string) string { return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(c)), "_", " ") }
+	span := func(col int) string { return indexSpan(g.Rows, col) }
+	var parts, keys []string
+	// A long table: its index columns as rows and columns.
+	var ix []int
+	for i, c := range g.Header {
+		if indexColumn(c, extra...) && (g.Select == 0 || g.Age != i) {
+			ix = append(ix, i)
+		}
+	}
+	if len(ix) > 0 && !(g.Age >= 0 && !indexColumn(g.Header[g.Age], extra...)) {
+		parts = append(parts, "Rows: "+words(g.Header[ix[0]])+span(ix[0]))
+		if len(ix) > 1 {
+			tail := span(ix[1])
+			if g.Metadata.PastLastColumn == yamlx.PastColumnContinueByAge {
+				selectRows := g
+				selectRows.Rows = nil
+				var ultimate float64
+				for _, row := range g.Rows {
+					if ix[1] < len(row) {
+						year, err := yamlx.ParseFinite(row[ix[1]])
+						if err == nil {
+							ultimate = max(ultimate, year)
+						}
+					}
+				}
+				for _, row := range g.Rows {
+					if ix[1] < len(row) {
+						year, err := yamlx.ParseFinite(row[ix[1]])
+						if err == nil && year < ultimate {
+							selectRows.Rows = append(selectRows.Rows, row)
+						}
+					}
+				}
+				tail = indexSpan(selectRows.Rows, ix[1]) + ", then ultimate by attained age"
+			}
+			parts = append(parts, "Columns: "+words(g.Header[ix[1]])+tail)
+		}
+		values := []string{"rate", "value"}
+		if g.Input != nil && g.Input.Value != "" {
+			values = append(values, g.Input.Value) // a declared shape's own (a spread by WAL's spread, UP1c)
+		}
+		for i, c := range g.Header {
+			if !slices.Contains(ix, i) && !slices.Contains(values, strings.ToLower(strings.TrimSpace(c))) {
+				keys = append(keys, words(c))
+			}
+		}
+	} else if g.Age >= 0 {
+		parts = append(parts, "Rows: "+words(g.Header[g.Age])+span(g.Age))
+		var vals []string
+		for i := g.Age + 1; i < len(g.Header); i++ {
+			vals = append(vals, strings.TrimSpace(g.Header[i]))
+		}
+		switch {
+		case g.Select > 0:
+			parts = append(parts, fmt.Sprintf("Columns: %s 1–%d, then ultimate", map[bool]string{true: colWord, false: "duration"}[colWord != ""], g.Select))
+		case len(vals) > 1 && allNumbers(vals):
+			w := colWord
+			if w == "" {
+				w = "column"
+			}
+			parts = append(parts, "Columns: "+w+" "+vals[0]+"–"+vals[len(vals)-1])
+		case len(vals) > 1:
+			parts = append(parts, "Columns: "+strings.Join(vals, ", "))
+		default:
+			parts = append(parts, "one value column")
+		}
+		for _, k := range g.Keys {
+			keys = append(keys, words(k.Name))
+		}
+	} else if v := slices.IndexFunc(g.Header, func(c string) bool {
+		return slices.Contains([]string{"rate", "value"}, strings.ToLower(strings.TrimSpace(c)))
+	}); v >= 0 {
+		// One value per record, split by its key columns.
+		parts = append(parts, "One value")
+		for i, c := range g.Header {
+			if i != v {
+				keys = append(keys, words(c))
+			}
+		}
+	} else {
+		var cols []string
+		for _, c := range g.Header {
+			cols = append(cols, words(c))
+		}
+		parts = append(parts, fmt.Sprintf("%d rows", len(g.Rows)), "Columns: "+strings.Join(cols, ", "))
+	}
+	if len(keys) > 0 {
+		parts = append(parts, "Varies by "+strings.Join(keys, ", "))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func indexSpan(rows [][]string, col int) string {
+	lo, hi, n := 0.0, 0.0, 0
+	for _, r := range rows {
+		if col >= len(r) {
+			continue
+		}
+		x, err := yamlx.ParseFinite(strings.TrimSpace(r[col]))
+		if err != nil {
+			continue
+		}
+		if n == 0 || x < lo {
+			lo = x
+		}
+		if n == 0 || x > hi {
+			hi = x
+		}
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	return " " + strconv.FormatFloat(lo, 'f', -1, 64) + "–" + strconv.FormatFloat(hi, 'f', -1, 64)
+}
+
+// allNumbers reports whether every text reads as a number.
+func allNumbers(xs []string) bool {
+	for _, x := range xs {
+		if _, err := yamlx.ParseFinite(x); err != nil {
+			return false
+		}
+	}
+	return true
+}

@@ -1,0 +1,22 @@
+# GOLDEN INPUT (internal/drift): the golden subset's rate book run (SPEC_44b), on a basis of its own
+# (liability_assumptions_term_rates.yaml, over liability_assumptions_term.yaml) so that the other
+# runs do not move: term premiums from a rate table per 1,000 of face keyed by sex and smoker
+# (premium.type: rate_per_1000), a T20 table stepping at policy year 11, a policy fee and modal
+# factors, records with modal_premium blank, and a sales plan in premium dollars. Statements on a
+# flat earned rate (financials.yaml).
+# The run's reserve and nonforfeiture bases are reserves/reserves.yaml and
+# nonforfeiture/preneed_us_snfl.yaml (internal/drift/golden_test.go).
+# Copies of the fixtures in testdata/; see testdata/golden/README.md.
+
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: term_rates           # the term records on the rate book, four with no modal_premium; a sales plan
+    product: term
+    inforce: modelpoints_term_rates.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions_term_rates.yaml
+    new_business: nb_term_rates.yaml

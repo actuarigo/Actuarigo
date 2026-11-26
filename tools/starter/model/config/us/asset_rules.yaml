@@ -1,0 +1,8 @@
+# The US life company's VM-20 asset rules: VM-20 default costs and reinvestment spreads on the
+# @DATE@ close's tables (naic/, made up in the published layout). Made up.
+format_version: 1
+asset_overlay: vm20_company
+label: VM-20 asset rules
+replace:
+  defaults: {method: vm20, baseline_table: naic/default_costs.csv, current_spread_table: naic/current_spreads.csv, long_term_spread_table: naic/long_term_spreads.csv}
+  spreads: {method: vm20, table: naic/current_spreads.csv, long_term_table: naic/long_term_spreads.csv}

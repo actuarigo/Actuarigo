@@ -1,0 +1,6 @@
+format_version: 1
+asset_overlay: vm20_mini
+label: mini nonzero VM-20 costs
+replace:
+  defaults: {method: vm20, baseline_table: mini_table_a.csv, current_spread_table: mini_f_g.csv, long_term_spread_table: mini_h_i.csv}
+  spreads: {method: vm20, table: mini_f_g.csv, long_term_table: mini_h_i.csv}

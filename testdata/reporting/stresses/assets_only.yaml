@@ -1,0 +1,6 @@
+# TEST FIXTURE (VB01_5a): an asset-only stress (no liability change): it
+# adds no LCF node for a line reading no earned rate. Made up for testing.
+format_version: 2
+sensitivities:
+  - name: assets_only
+    financials: ../../sens/financials_nier_down_100bp.yaml

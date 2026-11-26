@@ -1,0 +1,11 @@
+# 5-year CMT by year: test fixture for reserves/us_model805_test.go and
+# projection/cashvalue_model805_test.go (Appendix A D7).
+# Source: Appendix A D7's own illustration (docs/specs/done/us_stat/appendix_a_worked_examples.md,
+# "### D7 "): CMT 4.00% at issue, and the other CMTs D7 shows (1.20%, 0.00%, 6.50%) in other years.
+# These are illustrative values, not the published Federal Reserve H.15 series: a test fixture,
+# never an engine default.
+year,cmt_5y
+2023,0.0650
+2024,0.0000
+2025,0.0400
+2026,0.0120

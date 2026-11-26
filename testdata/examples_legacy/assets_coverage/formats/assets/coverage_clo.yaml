@@ -1,0 +1,27 @@
+# Coverage example's CLO holdings format: assets/clo.csv, a CLO tranche whose principal is paid
+# in equal parts over its expected window, after its reinvestment period. The BBB CLO is below the
+# yellow line: it loads and runs with a warning that recommends external cash flows. structure is a
+# constant here (every row is a CLO tranche), so the class is type clo.
+name: Coverage CLO tranches
+record: structured_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  structure: {value: clo}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  index: {column: index}
+  spread: {column: spread}
+  cap: {column: cap}
+  floor: {column: floor}
+  window_start_date: {column: window_start_date}
+  window_end_date: {column: window_end_date}
+  legal_final_date: {column: legal_final_date}
+  rating: {column: rating}
+  reinvestment_end_date: {column: reinvestment_end_date}
+  expected_call_date: {column: expected_call_date}
+  collateral: {column: collateral}

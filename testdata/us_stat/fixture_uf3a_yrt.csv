@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort
+UF3A_YRT,UL1,M,45,2021-02-01,250000,5,annual,55,9000,2000,,A,2400,,,nonsmoker,vm20

@@ -1,0 +1,8 @@
+# TEST FIXTURE (SPEC_2): statements on the projection's asset pool (the starter ALM pool), the
+# holdings scaled to the opening reserves plus surplus (about 12% of the FDA's account value), so
+# the pool is about the FDA's size and can pay the surrenders the rising rates bring.
+format_version: 3
+
+investment_income: asset_portfolio
+opening_assets: {scale_to: liabilities_plus_surplus}
+initial_surplus: 8000000

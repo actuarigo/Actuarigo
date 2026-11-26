@@ -1,0 +1,8 @@
+# TEST FIXTURE (UC3): each VM-20 block's segment. Made up.
+format_version: 1
+segments:
+  - {name: s_term, entity: co, portfolios: [p_term]}
+  - {name: s_wl, entity: co, portfolios: [p_wl]}
+  - {name: s_ul, entity: co, portfolios: [p_ul]}
+  - {name: s_iul, entity: co, portfolios: [p_iul]}
+  - {name: s_iswl, entity: co, portfolios: [p_iswl]}

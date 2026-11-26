@@ -1,0 +1,84 @@
+# TEST FIXTURE. A stress-test basis for the GUI's emitters (internal/gui stress_test.go): wl_loans_variable.yaml
+# as one file, its scenario keys removed (the projection names the files once).
+format_version: 2
+basis_name: "whole_life_loans_variable"
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year:
+    -
+      plan: "WLSP"
+      value:
+        - 0.02
+    -
+      value:
+        - 0.08
+        - 0.06
+        - 0.05
+        - 0.04
+        - 0.035
+        - 0.03
+        - 0.025
+        - 0.02
+paid_up_lapse:
+  rates_by_policy_year:
+    - 0.02
+expenses:
+  per_policy_annual:
+    -
+      plan: "WLGD"
+      value: 40.00
+    -
+      value: 75.00
+  pct_of_premium: 0.025
+  inflation: 0.02
+  acquisition:
+    per_policy: 200.00
+    per_1000_face: 1.50
+    pct_of_first_year_premium: 0.10
+commissions:
+  upfront_pct_of_premium:
+    -
+      plan: "WLSP"
+      value: 0.06
+    -
+      plan: "WLGD"
+      value: 0.50
+    -
+      value: 0.90
+  trail_pct_of_premium_by_policy_year:
+    -
+      plan: "WLSP"
+      value: []
+    -
+      value:
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.02
+mortality:
+  table: "../../tables/USA_Mortality/2015_preneed_basic_alb.csv"
+  scalar:
+    -
+      plan: "WLGD"
+      value: 1.00
+    -
+      sex: "male"
+      value: 0.35
+    -
+      sex: "female"
+      value: 0.32
+  improvement:
+    rate: 0.01
+    type: "generational"
+    base_year: 2015
+policy_loans:
+  charged_rate:
+    tenor: "5y"
+    scalar: 1.0
+    spread: 0.02

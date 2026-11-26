@@ -1,0 +1,9 @@
+# TEST FIXTURE for the upgrade-scenarios test (internal/runner/upgrade_test.go): legacy_scenarios/ holds
+# the old shape (scenario keys in each assumption and asset file), run_scenarios/ the same files
+# after actuarigo upgrade-scenarios (the keys in the projection's scenarios: block); both give the
+# same results. This file: statements on the trading asset portfolio.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+investment_income: asset_portfolio
+assets: assets_trading.yaml
+initial_surplus: 500000

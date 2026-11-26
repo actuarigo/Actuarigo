@@ -1,0 +1,3 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,strategies,strategy_values,strategy_current_rates,term_months_elapsed,cohort,strategy_term_returns_to_date,glwb_benefit_base,glwb_withdrawals_started,glwb_guaranteed_amount
+COMBO_FIA_GLWB_FIX,FIA_CAP,M,65,2025-01-31,1,single,1,100000,100000,98000,FIXED|CAP,50000|50000,0.03|0.08,1,usstat,|0.0024662697723036864,105000,N,
+COMBO_FIA_GLWB_TWO,FIA_CAP,M,65,2025-01-31,1,single,1,100000,100000,98000,CAP|CAP_B,60000|40000,0.08|0.08,1,usstat,0.0024662697723036864|0.0040741237836483535,105000,N,

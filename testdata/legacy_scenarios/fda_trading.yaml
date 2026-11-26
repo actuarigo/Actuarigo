@@ -1,0 +1,12 @@
+# TEST FIXTURE for the upgrade-scenarios test (internal/runner/upgrade_test.go): legacy_scenarios/ holds
+# the old shape (scenario keys in each assumption and asset file), run_scenarios/ the same files
+# after actuarigo upgrade-scenarios (the keys in the projection's scenarios: block); both give the
+# same results. This file: fda.yaml on the asset trading curves: a child overriding its base's scenario file.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+extends: fda.yaml
+
+basis_name: fda_trading_scenarios_v1
+
+account_value:
+  interest_scenarios: ../assets/interest_scenarios_trading.yaml

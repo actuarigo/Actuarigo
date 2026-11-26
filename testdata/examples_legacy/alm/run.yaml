@@ -1,0 +1,17 @@
+# Starter ALM run: an FDA line whose statements earn the projected asset portfolio's income.
+# Paths are relative to this file; "none" turns off a basis. Run it from the repository root with:
+#   go run ./cmd/actuarigo -run examples/starter/alm/run.yaml
+# The results go to output/starter_alm/ (the line's files in output/starter_alm/fda/, the asset
+# portfolio's beside them).
+
+projection: projection.yaml
+reserves: none                 # the line sets its own (reserves.yaml)
+nonforfeiture: none
+financials: financials.yaml
+out: ../../../output/starter_alm
+lines: []                      # every line
+portfolios: []                 # every asset portfolio
+strategy: starter_fixed        # the reinvestment strategy (none: hold to maturity)
+policy_summary: true
+seriatim: false
+workers: 0

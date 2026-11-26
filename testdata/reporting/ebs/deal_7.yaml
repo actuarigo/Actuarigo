@@ -1,0 +1,6 @@
+# Synthetic deal, not an insurer's contract.
+format_version: 2
+deal: deal_7
+assets: {kind: funds_withheld, portfolio: fw_7}
+treaties:
+  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}

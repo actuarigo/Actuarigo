@@ -1,0 +1,26 @@
+# US statutory: legacy formulaic, VM-20, VM-22, AAT, RBC. Unvetted.
+format_version: 1
+regime: us_stat
+label: US statutory
+capabilities: [solve_loop]
+settings:
+  - {name: vm22_date, kind: date, label: VM-22 effective issue date}
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: holdings, kind: snapshot, source: holdings}
+  - {id: legacy, kind: plan, plan: ../legacy_formulaic/plan.yaml, scope: {issue_date: {before: 2017-01-01}}}
+  - {id: vm20, kind: plan, plan: ../vm20/plan.yaml, scope: {product: [term, ulsg], issue_date: {from: 2017-01-01}}}
+  - {id: vm22, kind: plan, plan: ../vm22/plan.yaml, scope: {product: [fda, fia, spia], issue_date: {from: setting.vm22_date}}}
+  - {id: carvm, kind: plan, plan: ../legacy_formulaic/plan.yaml, scope: {product: [fda, fia, spia], issue_date: {before: setting.vm22_date}}}
+  - {id: reserve, kind: compose, level: entity, fn: sum, of: [legacy, vm20, vm22, carvm]}
+  - {id: aat, kind: run, scenarios: ny7, assets: holdings, solve: {target: sufficiency}, of: [reserve]}
+  - {id: avr_imr, kind: compose, fn: rule_balance, rules: tables/avr_imr.yaml, reads: [balances.avr_imr]}
+  - {id: tax, kind: compose, fn: sum, of: [legacy.tax, vm20.npr], label: tax_reserve}
+  - {id: c1, kind: derived, fn: rbc_component, of: [holdings], args: {component: c1}}
+  - {id: c2, kind: derived, fn: rbc_component, of: [holdings], args: {component: c2}}
+  - {id: c3, kind: derived, fn: rbc_component, of: [reserve], args: {component: c3}}
+  - {id: c4, kind: derived, fn: rbc_component, of: [reserve], args: {component: c4}}
+  - {id: rbc, kind: compose, level: entity, fn: correlation, of: [c1, c2, c3, c4], matrix: tables/rbc_covariance.csv}
+  - {id: close, kind: balances, write: [reserve, avr_imr]}
+  - {id: blue, kind: pack, template: packs/blue_book.yaml}
+output: waterfall

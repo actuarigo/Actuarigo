@@ -1,0 +1,5 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,rating,sink_start_date,sink_amount,sink_frequency,call_date,call_price
+B_BULLET,fixed,800000,798000,801000,0.0460,2,2033-07-31,AA,,,,,
+B_SINKER,fixed,1000000,985000,990000,0.0520,2,2036-06-30,A,2028-06-30,100000,1,,
+B_SCHEDULE,fixed,600000,600000,596000,0.0480,4,2034-09-30,A,,,,,
+B_CALLABLE,fixed,700000,705000,712000,0.0575,2,2037-01-31,BBB,,,,2030-01-31,1.00

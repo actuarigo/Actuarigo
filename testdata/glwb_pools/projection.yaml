@@ -1,0 +1,11 @@
+# TEST FIXTURE (SPEC_40a): the FIA review's GLWB case, the FIA worked example's GLWB variant on a
+# 45-year horizon (docs/actuarial/examples/fia/projection_glwb.yaml), frozen for the two-pool tests.
+valuation_date: 2026-12-31
+horizon_years: 45
+time_step: monthly
+cash_flow_timing: 0.5
+scenarios:
+  interest: interest_scenarios.yaml
+  index: index_scenarios.yaml
+lines_of_business:
+  - {name: glwb, product: fia, inforce: inforce_glwb.csv, inforce_layout: layout.yaml, assumptions: glwb.yaml, reserves: reserves_cv.yaml}

@@ -1,0 +1,18 @@
+# Starter preneed run. Paths are relative to this file; "none" turns off a basis.
+# Run it from the repository root with:
+#   go run ./cmd/actuarigo -run examples/starter/preneed/run.yaml
+# The results go to output/starter_preneed/ (the line's files in output/starter_preneed/preneed/).
+
+projection: projection.yaml
+reserves: reserves.yaml
+nonforfeiture: none
+financials: financials.yaml
+sensitivities: sensitivities.yaml
+sensitivities_run: [lapse_up_10]
+out: ../../../output/starter_preneed
+lines: []                      # every line
+detail: SML100000,SML100002    # list the policies you want monthly detail for (comma-separated IDs)
+policy_summary: true
+seriatim: false
+workers: 0
+reject_rows: true              # skip a row that fails to load, listing it in preneed/rejected_records.csv

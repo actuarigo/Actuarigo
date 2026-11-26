@@ -1,0 +1,5 @@
+# TEST FIXTURE. Made up for testing: endowment lapses -20%.
+sensitivities:
+  - name: endowment_lapse_down_20
+    lines:
+      endowment: sens/endowment_lapse_down_20.yaml

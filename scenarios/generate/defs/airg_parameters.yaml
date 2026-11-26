@@ -1,0 +1,74 @@
+# The American Academy of Actuaries' Interest Rate Generator (AIRG): the Academy's published
+# parameters, shipped as a labelled default (airg.parameters: default).
+#
+# Transcribed 2026-10-18 from the Academy's workbook "Academy's Interest Rate Generator (AIRG)
+# Version 7.1.202506" (Academys-Interest-Rate-Generator-AIRG-Version-7_1_202506.xls, last saved
+# 2025-06-02): the Parameters sheet's "Defaults" column (interest rate generator) and its equity
+# and fund return generator tables, and the fixed values in the workbook's VBA (YieldCurveClass:
+# the Nelson-Siegel coefficient and the 0.01% floor on every curve point; IntScenarioClass: the
+# 12-month fit to the starting curve; FundScenarioClass: the blended funds' weights).
+#
+# These are inputs: the user owns them. Copy this file, change it, and name the copy in the
+# config's airg.parameters. The mean reversion point is the config's (airg.mean_reversion_point),
+# never this file's.
+#
+# The NAIC retired the AIRG for statutory reserves and capital on 1 January 2026 (GOES replaced
+# it across VM-20, VM-21 and VM-22, with phase-in elections). These parameters are the
+# Academy's; they are not the current NAIC prescribed generator.
+
+interest:
+  beta1: 0.00509          # mean reversion strength of the log long (20-year) rate
+  theta: 1.0              # power of the long rate scaling the slope's volatility
+  tau2: 0.01              # mean reversion point of the slope (long rate - short rate)
+  beta2: 0.02685          # mean reversion strength of the slope
+  sigma2: 0.04148         # volatility of the slope
+  tau3: 0.0287            # mean reversion point of the volatility of the log long rate
+  beta3: 0.04001          # mean reversion strength of the log volatility
+  sigma3: 0.11489         # volatility of the log volatility
+  correl12: -0.19197      # correlation of the long rate's and the slope's shocks
+  correl13: 0.0           # long rate and volatility
+  correl23: 0.0           # slope and volatility
+  psi: 0.25164            # steepness adjustment: pull of the slope's gap on the long rate
+  phi: 0.0002             # tilt: pull of the long rate's gap on the slope
+  short_rate_floor: 0.0001       # Minr2: floor on the short (1-year) rate
+  long_rate_floor: 0.0115        # Minr1: soft floor on the long rate, before the shock
+  long_rate_cap: 0.18            # Maxr1: soft cap on the long rate, before the shock
+  initial_volatility: 0.0287     # InitialVol: starting volatility of the log long rate
+  curve_floor: 0.0001            # every point of every generated curve
+  nelson_siegel_k: 0.4           # the Nelson-Siegel interpolation's decay
+  initial_fit_months: 12         # months over which the fit to the starting curve grades off
+
+bond_funds:                      # Parameters for bond index returns
+  money_market: {maturity_years: 0.25, monthly_factor: 0.08333, spread: -0.00445, duration: -0.07148, volatility: 0.0037}
+  us_itgovt:    {maturity_years: 7.0,  monthly_factor: 0.08333, spread: -0.00153, duration: 3.65043,  volatility: 0.05239}
+  us_ltcorp:    {maturity_years: 10.0, monthly_factor: 0.08333, spread: 0.00704,  duration: 5.81293,  volatility: 0.08282}
+
+equity_funds:                    # Parameters for equity fund returns (stochastic log volatility)
+  us_equity:                {target_volatility: 0.12515, mean_reversion: 0.35229, log_volatility_sd: 0.32645, a: 0.055, b: 0.56,  c: -0.9,  initial_volatility: 0.1476, min_volatility: 0.0305, max_volatility_before_shock: 0.3,  max_volatility_after_shock: 0.7988}
+  international_equity:     {target_volatility: 0.14506, mean_reversion: 0.41676, log_volatility_sd: 0.32634, a: 0.055, b: 0.466, c: -0.9,  initial_volatility: 0.1688, min_volatility: 0.0354, max_volatility_before_shock: 0.3,  max_volatility_after_shock: 0.4519}
+  intermediate_risk_equity: {target_volatility: 0.16341, mean_reversion: 0.3632,  log_volatility_sd: 0.35789, a: 0.055, b: 0.67,  c: -0.95, initial_volatility: 0.2049, min_volatility: 0.0403, max_volatility_before_shock: 0.4,  max_volatility_after_shock: 0.9463}
+  aggressive_equity:        {target_volatility: 0.20201, mean_reversion: 0.35277, log_volatility_sd: 0.34302, a: 0.055, b: 0.715, c: -1.0,  initial_volatility: 0.2496, min_volatility: 0.0492, max_volatility_before_shock: 0.55, max_volatility_after_shock: 1.1387}
+
+blends:                          # blended funds: weights of the other funds' monthly returns
+  diversified_fixed:    {us_itgovt: 0.65, us_ltcorp: 0.35}
+  diversified_balanced: {us_equity: 0.6, diversified_fixed: 0.4}
+
+# Correlation matrix for the random component of fund returns and the shocks to volatility, in
+# this order (the workbook's US, Int'l, Small (intermediate risk), Aggr, Money, IT Govt, LT Corp).
+# The fund shocks are independent of the interest rate shocks, as in the workbook.
+fund_correlation:
+  order: [us_equity_log_vol, us_equity_return, international_equity_log_vol, international_equity_return,
+          intermediate_risk_equity_log_vol, intermediate_risk_equity_return, aggressive_equity_log_vol,
+          aggressive_equity_return, money_market_return, us_itgovt_return, us_ltcorp_return]
+  matrix:
+    - [1.0, -0.249, 0.318, -0.082, 0.625, -0.169, 0.309, -0.183, 0.023, 0.075, 0.08]
+    - [-0.249, 1.0, -0.046, 0.63, -0.123, 0.829, -0.136, 0.665, -0.12, 0.192, 0.393]
+    - [0.318, -0.046, 1.0, -0.157, 0.259, -0.05, 0.236, -0.074, -0.066, 0.034, 0.044]
+    - [-0.082, 0.63, -0.157, 1.0, -0.063, 0.515, -0.098, 0.558, -0.105, 0.13, 0.234]
+    - [0.625, -0.123, 0.259, -0.063, 1.0, -0.276, 0.377, -0.18, 0.034, 0.028, 0.054]
+    - [-0.169, 0.829, -0.05, 0.515, -0.276, 1.0, -0.142, 0.649, -0.106, 0.067, 0.267]
+    - [0.309, -0.136, 0.236, -0.098, 0.377, -0.142, 1.0, -0.284, 0.026, 0.006, 0.045]
+    - [-0.183, 0.665, -0.074, 0.558, -0.18, 0.649, -0.284, 1.0, 0.034, -0.091, -0.002]
+    - [0.023, -0.12, -0.066, -0.105, 0.034, -0.106, 0.026, 0.034, 1.0, 0.047, -0.028]
+    - [0.075, 0.192, 0.034, 0.13, 0.028, 0.067, 0.006, -0.091, 0.047, 1.0, 0.697]
+    - [0.08, 0.393, 0.044, 0.234, 0.054, 0.267, 0.045, -0.002, -0.028, 0.697, 1.0]

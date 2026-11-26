@@ -1,0 +1,7 @@
+# TEST FIXTURE. EVERY SENSITIVITY IS MADE UP FOR TESTING: a sensitivity on the FIA GLWB test line.
+format_version: 2
+
+sensitivities:
+  - name: glwb_utilisation_up
+    lines:
+      fia_glwb: sens/fia_glwb_utilisation_up.yaml

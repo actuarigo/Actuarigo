@@ -1,0 +1,6 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# The term sales plan with sales down 20%.
+extends: nb_term.yaml
+issues:
+  - {from: 2026-02, to: 2029-01, policies_per_month: 32000000}

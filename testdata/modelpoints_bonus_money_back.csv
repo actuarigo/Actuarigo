@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,dividend_option,pua_face,dividend_accumulations,premium_credit
+MB20_M30_Y3,MB20,M,30,2023-01-01,500000,0.00,200,annual,20,30000.00,N,,,N,,20,,standard,nonsmoker,mb,,60000,,
+MB20_F35_Y12,MB20,F,35,2014-02-01,400000,0.00,100,annual,20,25000.00,N,,,N,,20,,standard,nonsmoker,mb,,200000,,
+MB20_M40_NEW,MB20,M,40,2025-11-01,300000,0.00,150,monthly,20,1600.00,N,,,N,,20,,standard,nonsmoker,mb,,,,

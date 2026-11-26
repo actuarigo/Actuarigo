@@ -1,0 +1,8 @@
+# TEST FIXTURE (US5): entity a's valuation (valuation.yaml) at a 3-year horizon, every election
+# still blank: the copy the tests of several closes run on (the timetables, the analysis of
+# change), where the 60 years as built would take the test suite past its time limit. The first
+# closes as built are TestUSStatTwoEntities's. The tests name this file in place of
+# valuation.yaml. EVERY VALUE IS MADE UP.
+format_version: 1
+extends: valuation.yaml
+horizon_years: 3

@@ -1,0 +1,41 @@
+# UF4 valued additions to the UC3 stock close. Every input is synthetic.
+lines:
+  - case: ulsg_yrt
+    block: ul
+    line: {name: r_ulsg_yrt, product: ul, inforce: refused/ulsg_yrt.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ulsg.yaml, reserves: ../../us_stat/fixture_reserves.yaml, reinsurance: ../../us_stat/fixture_vm20_reinsurance.yaml}
+  - case: ul_two_sg
+    block: ul
+    line: {name: r_ul_two_sg, product: ul, inforce: refused/ul_two_sg.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: refused/ul_two_sg.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: glwb_part
+    block: fda
+    line: {name: r_glwb_part, product: fda, inforce: refused/glwb_part.csv, inforce_layout: refused/glwb_part_layout.yaml, assumptions: ../../us_stat/glwb/glwb_fda.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: iul_sg
+    block: iul
+    line: {name: r_iul_sg, product: iul, inforce: refused/iul_sg.csv, inforce_layout: ../../inforce/actuarigo_iul.yaml, assumptions: refused/iul_sg.yaml, reserves: ../../us_stat/fixture_iul_reserves.yaml}
+  - case: fia_average
+    block: fia
+    line: {name: r_fia_avg, product: fia, inforce: refused/fia_monthly.csv, inforce_layout: ../../inforce/actuarigo_fia.yaml, assumptions: refused/fia_monthly.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: fia_free
+    block: fia
+    line: {name: r_fia_free, product: fia, inforce: refused/fia_free.csv, inforce_layout: ../../inforce/actuarigo_fia.yaml, assumptions: refused/fia_free.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: fia_av_fee
+    block: fia
+    line: {name: r_fia_avfee, product: fia, inforce: refused/fia_av_fee.csv, inforce_layout: ../../inforce/actuarigo_fia.yaml, assumptions: refused/fia_av_fee.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: fia_change_in_fund
+    block: fia
+    line: {name: r_fia_cif, product: fia, inforce: refused/fia_cif.csv, inforce_layout: ../../inforce/actuarigo_fia.yaml, assumptions: ../../us_stat/ag35_fia.yaml, reserves: refused/fia_cif_reserves.yaml}
+  - case: fia_mva
+    block: fia
+    line: {name: r_fia_mva, product: fia, inforce: refused/fia_mva.csv, inforce_layout: ../../inforce/actuarigo_fia.yaml, assumptions: refused/fia_mva.yaml, reserves: ../../us_stat/fixture_reserves.yaml}
+  - case: iul_named
+    block: iul
+    line: {name: iul_named, product: iul, inforce: uf4/iul_named.csv, inforce_layout: ../../inforce/actuarigo_iul.yaml, assumptions: uf4/iul_named.yaml, reserves: ../../us_stat/fixture_iul_reserves.yaml}
+  - case: iul_increasing_sg
+    block: iul
+    line: {name: iul_increasing_sg, product: iul, inforce: uf4/iul_increasing_sg.csv, inforce_layout: ../../inforce/actuarigo_iul.yaml, assumptions: uf4/iul_increasing_sg.yaml, reserves: ../../us_stat/fixture_iul_reserves.yaml}
+  - case: fia_combination
+    block: fia
+    line: {name: fia_combination, product: fia, inforce: uf4/fia_combined.csv, inforce_layout: ../../us_stat/combinations/fia_glwb_layout.yaml, assumptions: uf4/fia_combined.yaml, reserves: uf4/fia_held_reserves.yaml}
+  - case: fda_combination
+    block: fda
+    line: {name: fda_combination, product: fda, inforce: uf4/fda_mixed_cif.csv, inforce_layout: refused/glwb_part_layout.yaml, assumptions: ../../us_stat/glwb/glwb_fda.yaml, reserves: ../../us_stat/combinations/cif_reserves.yaml, fund_by_deposit_year: uf4/fda_mixed_cif_fund.csv}

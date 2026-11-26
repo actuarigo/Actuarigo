@@ -1,0 +1,15 @@
+# TEST FIXTURE (US1a): a market data snapshot naming the made-up GOES files (testdata/generate/goes_*.csv)
+# under the US series' reserved shock-set names, for reporting/compile/goes_sets_test.go and
+# scenarios/shocksets_test.go. Made-up numbers, not the NAIC's scenarios, in the published layout
+# (OT1e); the scenarios start on the date in each file's name.
+format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - name: rf
+    source: test fixture
+    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}
+shock_sets:
+  vm20_exclusion: {goes: {file: ../../generate/goes_exclusion_test_20261130.csv, set: exclusion_test}}
+  vm20_deterministic: {goes: {file: ../../generate/goes_exclusion_test_20261130.csv, set: scenario_12}}
+  vm20_stochastic: {goes: {file: ../../generate/goes_stochastic_20261130.csv, set: stochastic}}
+  twelve_alone: {goes: {file: ../../generate/goes_scenario_12_20261130.csv, set: scenario_12}}

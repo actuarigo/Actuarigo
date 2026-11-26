@@ -1,0 +1,37 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit config/interest_scenarios.yaml to change a run.
+#
+#
+# The CSV has a scenario number, a time index and one rate per tenor on each row.
+#   scenario: numbered 1, 2, ..., with each scenario's rows together.
+#   time:     the projection month, 0 = the valuation date. Each scenario starts at
+#             time 0 and its times increase. Rows may be sparse: a skipped month
+#             repeats the month before, and months after a scenario's last row
+#             repeat its last rates.
+#   rates:    annual effective decimals (0.05 = 5%), after scale.
+#
+# file:
+#   path: <csv>                  relative to this file
+#   delimiter: ","               any single character (default ,)
+#   header: true                 the first row (after skip_rows) names the columns (default true)
+#   skip_rows: 0                 title or comment rows to skip first (default 0)
+# scenario, time and each tenor take exactly one source:
+#   column: <header name>        files with a header row
+#   position: <n>                1-based column number
+# tenors: one entry per tenor, shortest first. tenor is a whole number of months
+#   (3m) or years (10y). Optional scale multiplies the rate (0.01 for percents,
+#   0.0001 for basis points).
+
+name: "Level 5% template"
+
+file:
+  path: interest_scenarios.csv
+  delimiter: ","
+  header: true
+
+scenario: {column: scenario}
+time:     {column: time}
+
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}

@@ -1,0 +1,9 @@
+# TEST FIXTURE: a bad in-force row (issue_age_above_mortality_table) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+basis: liability_assumptions.yaml
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium
+  G1,M,80,2020-01-01,1000,1,single,1,750
+  BAD,M,103,2020-01-01,1000,1,single,1,750
+reason: "BAD: ../tables/USA_Mortality/2015_preneed_basic_alb.csv: issue age 103 is outside the table (issue ages 0 to 100)"
+fields: [issue_age]

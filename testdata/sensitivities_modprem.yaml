@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: a smaller step on the modified premium plan.
+format_version: 2
+
+sensitivities:
+  - name: wl_modprem_step_1_4
+    lines:
+      wl_modprem: sens/wl_modprem_step_1_4.yaml

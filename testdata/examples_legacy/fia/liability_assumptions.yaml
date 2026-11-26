@@ -1,0 +1,74 @@
+# Starter FIA liability assumptions: a single premium fixed indexed annuity with three buckets.
+# Rates are decimals (0.05 = 5%), annual effective. Paths are relative to this file.
+# EVERY VALUE IN THIS FILE IS MADE UP: edit them to your product.
+#
+#   FIXED          a fixed account, declared 3%, credited monthly
+#   SP500_CAP      annual point-to-point on SP500, capped at 8%
+#   SP500_TRIGGER  annual binary trigger: 5% when SP500 does not fall over the year, else 0
+#
+# A sale's premium is split by its strategy_premium_allocation, else by the
+# default_premium_allocation below.
+
+format_version: 2
+
+basis_name: starter_fia
+
+discount_rate: 0.045           # for the PVs
+
+lapse:
+  # Full surrender rates by policy year, with a shock the year after the surrender charge ends.
+  rates_by_policy_year: [0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.20, 0.08]
+paid_up_lapse:
+  rates_by_policy_year: []     # not used by an FIA
+rpu_election: 0.00             # not used by an FIA
+
+expenses:
+  per_policy_annual: 75.00
+  pct_of_premium: 0.00
+  pct_of_av: 0.0010
+  premium_tax: 0.00
+  inflation: 0.02
+  acquisition:
+    per_policy: 150.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.01
+
+commissions:
+  upfront_pct_of_premium: 0.06
+  trail_pct_of_premium_by_policy_year: []
+  upfront_pct_of_av: 0.00
+  trail_pct_of_av_by_policy_year: [0.0025]
+
+mortality:
+  table: ../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  improvement: {scale: ../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
+
+fixed_indexed_annuity:
+  premium_type: single
+  strategies:
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.03]
+    - name: SP500_CAP
+      method: cap
+      term_months: 12
+      index: SP500
+      cap_by_policy_year: [0.08]
+      option_budget_pct_by_policy_year: [0.035]
+    - name: SP500_TRIGGER
+      method: trigger
+      term_months: 12
+      index: SP500
+      trigger_rate_by_policy_year: [0.05]
+      trigger_level: 0.0
+      option_budget_pct_by_policy_year: [0.030]
+  default_premium_allocation: {FIXED: 0.10, SP500_CAP: 0.40, SP500_TRIGGER: 0.50}
+  contract:
+    surrender_charge_by_policy_year: [0.09, 0.08, 0.07, 0.06, 0.05, 0.04, 0.03]
+    free_withdrawal: 0.10
+    minimum_cash_value: {premium_pct: 0.875, rate: 0.01, annual_fee: 0.0}
+    annuitization_rate: 0.005  # a year's share of contracts annuitizing: their account value is paid out
+    partial_withdrawal_by_policy_year: []
+    policy_fee: 0.0
+  rider_fee_pct_of_av: 0.0

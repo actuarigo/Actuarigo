@@ -1,0 +1,10 @@
+# TEST FIXTURE. Made up for testing: the UK-style endowment's compound bonus rate cut to 2%.
+format_version: 2
+
+extends: ../bonus_endowment_uk.yaml
+basis_name: "endowment_with_profits bonus_rate_down"
+dividends:
+  bonus:
+    rate_by_policy_year:
+      - {plan: WP25Z, value: [0]}
+      - {value: [0.02]}

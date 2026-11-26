@@ -1,0 +1,12 @@
+# TEST FIXTURE. Made up for testing: ul_loans.yaml with both loan rates given by policy year, every
+# value equal (6% charged, 4% credited on the collateral), read as the one rate: the same
+# projection as ul_loans.yaml.
+format_version: 2
+
+extends: ul_loans.yaml
+basis_name: ul_loans_by_year
+policy_loans:
+  charged_rate: ~
+  charged_rate_by_policy_year: [0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
+  credited_rate_on_collateral: ~
+  credited_rate_on_collateral_by_policy_year: [0.04, 0.04, 0.04, 0.04, 0.04, 0.04]

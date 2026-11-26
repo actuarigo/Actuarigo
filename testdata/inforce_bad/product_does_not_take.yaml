@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (product_does_not_take) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value
+  G1,M,50,2020-01-01,1000,1,single,1,750,
+  BAD,M,50,2020-01-01,1000,1,single,1,750,500
+reason: "BAD: product preneed does not take account_value"
+fields: [account_value]

@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: the participating endowments' dividend scale -20% (the PAR0
+# cell keeps no dividends). A rule list replaces the base's whole.
+extends: ../endowment_par.yaml
+basis_name: "endowment_par dividend_down_20"
+dividends:
+  dividend_scale_scalar:
+    - {plan: PAR0, value: 0}
+    - {value: 0.8}

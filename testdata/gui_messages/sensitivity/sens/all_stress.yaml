@@ -1,0 +1,13 @@
+# SN1a guard test: every product's lapse scale × 1.1, one mortality scale for all, lapses before
+# the premium and a flat mortality improvement. Made up for testing.
+format_version: 2
+
+lapse:
+  scalar: {times: 1.1}
+  on_due_date: before_premium
+mortality:
+  scalar: 1.2
+  improvement:
+    rate: 0.01
+    type: generational
+    base_year: 2015

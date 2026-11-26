@@ -1,0 +1,27 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_fia.yaml
+
+basis_name: fia_flex_illustrative_v1
+
+lapse:
+  dynamic:
+    - {value: {market_rate: {tenor: 5y, scalar: 1, spread: -0.01}, sensitivity: 10, floor: 0.5, cap: 3}}
+
+commissions:
+  trail_pct_of_premium_by_policy_year: [0.02]
+
+premium:
+  type: fixed_amount
+  bonus_by_policy_year: [0.05, 0]
+
+fixed_indexed_annuity:
+  premium_type: flexible
+  rider_fee_pct_of_av: 0.0025
+  contract:
+    policy_fee: 30

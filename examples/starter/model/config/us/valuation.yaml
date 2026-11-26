@@ -1,0 +1,20 @@
+# The US life company's US statutory valuation: horizon 60 years; the VM-20 net premium reserve's
+# reference rate series (npr_reference_rates.csv) and seed; a prudent-estimate overlay (pe.yaml);
+# VM-20 asset rules (asset_rules.yaml); every election blank. Every value is made up and the market
+# data is illustrative. These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+basis: us_stat
+entities: [us]
+horizon_years: 60
+closes: closes
+# The model's dry load reads every line, and the Bermuda deferred annuity's crediting follows its
+# pool's earned rate, which needs a financials file: the model's own.
+financials: ../financials.yaml
+us_stat:
+  vm20:
+    npr_rates: {series: npr_reference_rates.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}
+    prudent_estimate: pe.yaml
+    asset_rules: asset_rules.yaml
+at_close:
+  2025-12-31:
+    market: market.yaml

@@ -1,0 +1,20 @@
+# TEST FIXTURE (ST4): the ALM holdings (testdata/assets/asset_inforce.csv) with their coupon type
+# read as the column that splits the portfolio between blocks.
+name: Split bond holdings
+record: bond_holdings
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  maturity_date: {column: maturity_date}
+  index: {column: index}
+  spread: {column: spread}
+  segment: {column: coupon_type}

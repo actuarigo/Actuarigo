@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+PN_L16_M65_10P,PN10,M,65,2014-01-01,10000,0.00,20,annual,10,900.00,N,,,Y,0.35|0.75,,,standard,nonsmoker,usstat
+PN_L16_M65_SP,PNSP,M,65,2016-06-01,10000,0.00,15,single,1,7000.00,N,,,Y,0.35|0.75,,,standard,nonsmoker,usstat
+PN_F60_5P,PN5,F,60,2020-04-01,10000,0.00,25,annual,5,1900.00,N,,,N,,,,standard,nonsmoker,usstat
+PN_M70_SP,PNSP,M,70,2023-02-01,8000,0.00,10,single,1,6000.00,N,,,N,,,,standard,nonsmoker,usstat

@@ -1,0 +1,7 @@
+# TB1a fixture: the FDA basis with 1% partial withdrawals every year, the
+# first row of the calendar and projection year tables, for the engine
+# test's comparison.
+extends: ../liability_assumptions_fda.yaml
+account_value:
+  contract:
+    partial_withdrawal_by_policy_year: [0.01]

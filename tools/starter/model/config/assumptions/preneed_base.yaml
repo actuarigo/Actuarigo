@@ -1,0 +1,87 @@
+# Preneed whole life (single and multi-pay), growing death benefit: the basis preneed.yaml
+# extends. Face growth is a contract feature, so it is set per record, not here. Every value is
+# made up for illustration. Rates are decimals (0.05 = 5%), annual effective. Paths are relative
+# to this file.
+#
+# The mortality table, scalar and improvement, the lapse rates, rpu_election and every expense and
+# commission rate (not inflation) can each be one value for every policy, or a list of rules that
+# vary it by sex, issue age, plan code, underwriting class (uw_class), smoker status and cohort.
+# The first matching rule applies; a key a rule leaves out matches every policy.
+#   rpu_election:
+#     - {plan: [A1, A2], issue_age: [0, 59], value: 0.50}   # issue_age is [min, max], inclusive
+#     - {uw_class: [preferred, super_preferred], smoker: nonsmoker, value: 0.45}
+#     - {value: 0.30}                                       # everyone else
+format_version: 2
+
+basis_name: preneed_base
+
+discount_rate: 0.05
+
+lapse:
+  rates_by_policy_year: []       # [] = no lapse; otherwise rates for year 1, 2, ... (last repeats)
+paid_up_lapse:
+  rates_by_policy_year: []   # surrender rates for policies converted to reduced paid-up
+rpu_election: 0.00             # share of lapses in the premium-paying period taking reduced paid-up;
+                               # the rest surrender for the cash value. Lapses after the premium
+                               # period (and single pay) always surrender for the cash value.
+
+expenses:
+  per_policy_annual: 10.00     # per policy in force, paid monthly (10/12)
+  pct_of_premium: 0.00         # maintenance as a share of each premium (e.g. premium tax)
+  inflation: 0.00              # annual expense inflation, compounded monthly from the projection start
+  acquisition:                 # the per-policy and per-1000 amounts apply in the issue month only
+    per_policy: 0.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.00   # share of each premium received in policy year 1
+
+commissions:
+  upfront_pct_of_premium: 0.00              # share of each premium received in policy year 1
+  trail_pct_of_premium_by_policy_year: []   # share of each premium in policy years 2, 3, ... (last repeats); [] = none
+
+mortality:
+  table: @R@tables/USA_Mortality/2015_preneed_basic_alb.csv  # select & ultimate CSV: sex,issue_age,dur1..durN,ultimate
+                               # SOA/AAA 2015 Preneed Basic, composite (not smoker-distinct), ALB
+  scalar: 1.00                 # multiplies every table rate (1.00 = table as published)
+  improvement:                 # q = q_table x scalar x improvement factor, capped at 1
+    rate: 0.00                 # flat annual improvement (0.01 = rates fall 1% a year):
+                               #   factor = (1 - rate)^(year - base_year)
+                               # or, instead of rate, scale: <CSV> of rates by attained age (rows) and
+                               #   calendar year (header age,2015,2016,...; years after the last column
+                               #   use the last column): factor = product of (1 - rate(attained age, y))
+                               #   for y = base_year + 1 .. year
+    type: generational         # generational: year = calendar year of each projection month
+                               # static: year = valuation year, held fixed for the whole projection
+    base_year: 2000            # year the table rates apply to before improvement
+  # improvement can also be a rule list, e.g.
+  #   - {smoker: smoker, value: {rate: 0.005, type: generational, base_year: 2015}}
+  #   - {value: {scale: my_scale.csv, type: generational, base_year: 2015}}
+
+# The death benefit limit, by the records' rop, rop_years and graded_pcts (schedules written
+# 0.10|0.30 or 0.10/0.30, the latter with return of premium for 2 years): a
+# yearly schedule is twelve months a year; return of premium only is face_share 0,
+# premiums_multiple 1; graded with return of premium is the greater of the two while both apply;
+# rop_interest is not converted (no interest on premiums). Varied by the layouts' attributes
+# rop_flag (the return of premium switch) and graded_schedule (the graded schedule).
+limited_death_benefit:
+  - graded_schedule: ["0.10|0.30", "0.10/0.30"]
+    rop_flag: N
+    value: {periods: [{to_month: 12, face_share: 0.10}, {to_month: 24, face_share: 0.30}]}
+  - graded_schedule: ["0.10|0.30", "0.10/0.30"]   # with return of premium for 2 years
+    value: {periods: [{to_month: 12, face_share: 0.10, premiums_multiple: 1}, {to_month: 24, face_share: 0.30, premiums_multiple: 1}]}
+  - graded_schedule: "0.30|0.70"   # with return of premium for 3 years
+    value: {periods: [{to_month: 12, face_share: 0.30, premiums_multiple: 1}, {to_month: 24, face_share: 0.70, premiums_multiple: 1}, {to_month: 36, face_share: 1, premiums_multiple: 1}]}
+  - graded_schedule: ["0.25|0.50|0.75", "0.25/0.50/0.75"]
+    rop_flag: N
+    value: {periods: [{to_month: 12, face_share: 0.25}, {to_month: 24, face_share: 0.50}, {to_month: 36, face_share: 0.75}]}
+  - graded_schedule: "0.25|0.50|0.75"   # with return of premium for 3 years
+    value: {periods: [{to_month: 12, face_share: 0.25, premiums_multiple: 1}, {to_month: 24, face_share: 0.50, premiums_multiple: 1}, {to_month: 36, face_share: 0.75, premiums_multiple: 1}]}
+  - graded_schedule: "0.25/0.50/0.75"   # with return of premium for 2 years
+    value: {periods: [{to_month: 12, face_share: 0.25, premiums_multiple: 1}, {to_month: 24, face_share: 0.50, premiums_multiple: 1}, {to_month: 36, face_share: 0.75}]}
+  - graded_schedule: "0.50"
+    rop_flag: N
+    value: {periods: [{to_month: 12, face_share: 0.50}]}
+  - graded_schedule: "0.50"   # with return of premium for 2 years
+    value: {periods: [{to_month: 12, face_share: 0.50, premiums_multiple: 1}, {to_month: 24, face_share: 1, premiums_multiple: 1}]}
+  - rop_flag: Y               # return of premium for 2 years
+    value: {periods: [{to_month: 24, face_share: 0, premiums_multiple: 1}]}
+  - value: none

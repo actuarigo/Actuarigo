@@ -1,0 +1,9 @@
+# TEST FIXTURE (UC3 §1): Appendix A D1's MYGA terms (../d1_fda.yaml) as a flexible premium contract,
+# with an interest guarantee on future premiums. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../d1_fda.yaml
+basis_name: uc3_cif_flex
+account_value:
+  premium_type: flexible
+  contract:
+    future_premium_rate_guarantee: true

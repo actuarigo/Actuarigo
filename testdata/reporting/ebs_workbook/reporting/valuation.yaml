@@ -1,0 +1,19 @@
+# Synthetic inputs only, not assumptions (EB3 §3): the BMA's Simplified
+# Example's bond as one valuation's only holding. No SBA asset rules: the
+# program's shipped tables by method 1.B apply.
+format_version: 1
+basis: ebs
+horizon_years: 11
+closes: closes
+settings:
+  bel_method: sba
+  sa_curve: rf
+  sba_curve: rf
+  lapse_sigma: 0.10
+  # Synthetic capital inputs, not regulatory assumptions.
+  coc_rate: 0.06
+  rm_curve: rf
+at_close:
+  2026-01-31:
+    market: market.yaml
+    ecr: {entities: {workbook: 10}}

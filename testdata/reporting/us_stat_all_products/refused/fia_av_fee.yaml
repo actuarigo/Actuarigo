@@ -1,0 +1,7 @@
+# TEST FIXTURE (UC3 §4): the AG 35 fixture contract with a rider fee of 1% of the account value a
+# year. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../../../us_stat/ag35_fia.yaml
+basis_name: uc3_fia_av_fee
+fixed_indexed_annuity:
+  rider_fee_pct_of_av: 0.01

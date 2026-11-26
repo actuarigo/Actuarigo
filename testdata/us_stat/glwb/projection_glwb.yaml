@@ -1,0 +1,15 @@
+# TEST FIXTURE (UC2d): two fixed deferred annuities with a GLWB rider on the us_stat CARVM band
+# of the fixture lines, for check/independent_carvm.py's income stream gate (it runs this file
+# itself; tools/run_outputs.sh does not). In a subfolder so the check's scan of the us_stat
+# fixture lines does not read it. EVERY VALUE IS MADE UP FOR TESTING.
+valuation_date: 2026-01-31
+horizon_years: 2
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_glwb
+    product: fda
+    inforce: glwb.csv
+    inforce_layout: glwb_layout.yaml
+    assumptions: glwb_fda.yaml
+    reserves: ../fixture_reserves.yaml

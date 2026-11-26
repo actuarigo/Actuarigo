@@ -1,0 +1,5 @@
+# TEST FIXTURE (US2b): made-up entities.
+format_version: 1
+entities:
+  - {name: us_life}
+  - {name: us_legacy}

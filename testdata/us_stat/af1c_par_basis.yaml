@@ -1,0 +1,12 @@
+# Illustrative 1980 CSO / 4.5% CRVM basis, unvetted; AF1c audit reproduction.
+label: {valuation_basis: AF1c illustrative, regulatory_regime: "US statutory, unvetted"}
+products:
+  whole_life:
+    bands:
+      - name: par
+        issued_from: 1900-01-01
+        issued_to: 2099-12-31
+        mortality: ../../tables/USA_Mortality/1980_cso_ultimate_alb.csv
+        valuation_rate: {fixed: 0.045}
+        nonforfeiture_rate: {fixed: 0.045}
+        options: {method: crvm, table_age_basis: alb, policy_age_basis: alb, timing: terminal_interpolated}

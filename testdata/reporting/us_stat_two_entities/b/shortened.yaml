@@ -1,0 +1,6 @@
+# TEST FIXTURE (US5): entity b's valuation (valuation.yaml) at a 3-year horizon, every election
+# still blank: the copy the tests of several closes run on (see a/shortened.yaml). The tests name
+# this file in place of valuation.yaml. EVERY VALUE IS MADE UP.
+format_version: 1
+extends: valuation.yaml
+horizon_years: 3

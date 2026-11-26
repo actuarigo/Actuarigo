@@ -1,0 +1,7 @@
+# TEST FIXTURE (SPEC_C2a): statements on the projection's asset pool (the starter ALM pool), the
+# holdings scaled to the opening reserves plus surplus.
+format_version: 3
+
+investment_income: asset_portfolio
+opening_assets: {scale_to: liabilities_plus_surplus}
+initial_surplus: 25000

@@ -1,0 +1,17 @@
+# TEST FIXTURE (internal/upgrade, spec 18a): the FDA line of the golden ALM model, 5 years.
+
+valuation_date: 2026-01-31
+horizon_years: 5
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: ../shared/interest_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - name: fda
+    product: fda
+    inforce: ../shared/modelpoints_fda.csv
+    inforce_layout: ../shared/inforce/actuarigo_fda.yaml
+    assumptions: ../shared/liability_assumptions_fda.yaml

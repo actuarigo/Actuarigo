@@ -1,0 +1,82 @@
+# Starter preneed liability assumptions: preneed whole life (single and multi-pay) with a
+# growing death benefit, on the Sunset extract (sunset_preneed.txt). Rates are decimals
+# (0.05 = 5%), annual effective. Paths are relative to this file.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR ILLUSTRATION: edit them to your product.
+#
+# Several values vary by the record (a list of rules, the first match applies, a rule's left-out
+# keys match every policy): by plan code (SP, MP3, MP5, MP10) and by the extract's attributes
+# declared in inforce_layout.yaml: state, channel (FH, DIRECT, blank) and assign (IRREV, REV,
+# blank).
+
+format_version: 2
+
+basis_name: starter_preneed
+
+discount_rate: 0.045           # for the PVs
+
+lapse:
+  # Surrender rates by policy year (the last repeats), by plan.
+  rates_by_policy_year:
+    - {plan: SP,   value: [0.010, 0.010, 0.008, 0.006, 0.005]}
+    - {plan: MP3,  value: [0.060, 0.040, 0.030, 0.015, 0.010]}
+    - {plan: MP5,  value: [0.080, 0.050, 0.040, 0.030, 0.020, 0.010]}
+    - {value: [0.100, 0.060, 0.050, 0.040, 0.030, 0.020, 0.015, 0.010]}   # MP10
+  # An irrevocably assigned policy cannot be surrendered for cash; a direct sale lapses more.
+  scalar:
+    - {assign: IRREV, value: 0.20}
+    - {channel: DIRECT, value: 1.25}
+    - {value: 1.00}
+# A lapse takes the cash value (eti_election 0, the default).
+
+maturity_age: 0                # no maturity: a policy runs to the end of the mortality table
+lapse_at_horizon: true         # the policies still in force after 30 years lapse then, paid their cash value
+
+expenses:
+  per_policy_annual: 18.00     # per policy in force, paid monthly
+  pct_of_premium: 0.00
+  premium_tax:                 # a share of each premium, by the policy's state
+    - {state: CA, value: 0.0235}
+    - {state: FL, value: 0.0175}
+    - {state: TX, value: 0.0175}
+    - {value: 0.0200}
+  inflation: 0.02              # annual expense inflation, compounded monthly from the projection start
+  acquisition:                 # the per-policy and per-1000 amounts apply in the issue month only
+    per_policy: 60.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.00
+
+commissions:
+  upfront_pct_of_premium:      # share of each premium received in policy year 1, by plan
+    - {plan: SP,   value: 0.04}
+    - {plan: MP3,  value: 0.08}
+    - {plan: MP5,  value: 0.10}
+    - {value: 0.12}            # MP10
+  trail_pct_of_premium_by_policy_year: [0.02]   # share of each premium in policy years 2, 3, ...
+
+cash_values:                   # the cash surrender value, a share of the face by policy year (interpolated)
+  pct_of_face: {by_policy_year: [0, 0.10, 0.20, 0.30, 0.38, 0.46, 0.53, 0.60, 0.66, 0.72, 0.77, 0.82, 0.86, 0.90, 0.93, 0.96, 0.98, 1.0], interpolate: true}
+
+mortality:
+  table: ../../../tables/USA_Mortality/2015_preneed_basic_alb.csv  # SOA/AAA 2015 Preneed Basic, composite, ALB
+  scalar:                      # multiplies every table rate, by sales channel
+    - {channel: FH, value: 0.95}
+    - {channel: DIRECT, value: 1.10}
+    - {value: 1.00}
+  improvement:
+    rate: 0.005                # flat annual improvement: rates fall 0.5% a year
+    type: generational
+    base_year: 2015
+
+# The limited death benefit in the first policy months, by the extract's graded schedule and
+# return of premium switch: in each period a share of the face, or with the return of premium
+# the greater of that share and the premiums paid to date (the month's premium included, no
+# interest). After the last period, the full face.
+limited_death_benefit:
+  - {graded_schedule: "0.10/0.30", rop_flag: N, value: {periods: [{to_month: 12, face_share: 0.10}, {to_month: 24, face_share: 0.30}]}}
+  - {graded_schedule: "0.10/0.30", value: {periods: [{to_month: 12, face_share: 0.10, premiums_multiple: 1}, {to_month: 24, face_share: 0.30, premiums_multiple: 1}]}}
+  - {graded_schedule: "0.25/0.50/0.75", rop_flag: N, value: {periods: [{to_month: 12, face_share: 0.25}, {to_month: 24, face_share: 0.50}, {to_month: 36, face_share: 0.75}]}}
+  - {graded_schedule: "0.25/0.50/0.75", value: {periods: [{to_month: 12, face_share: 0.25, premiums_multiple: 1}, {to_month: 24, face_share: 0.50, premiums_multiple: 1}, {to_month: 36, face_share: 0.75}]}}
+  - {graded_schedule: "0.50", rop_flag: N, value: {periods: [{to_month: 12, face_share: 0.50}]}}
+  - {graded_schedule: "0.50", value: {periods: [{to_month: 12, face_share: 0.50, premiums_multiple: 1}, {to_month: 24, face_share: 1, premiums_multiple: 1}]}}
+  - {rop_flag: Y, value: {periods: [{to_month: 24, face_share: 0, premiums_multiple: 1}]}}
+  - {value: none}

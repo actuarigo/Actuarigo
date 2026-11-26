@@ -1,0 +1,404 @@
+package gui
+
+// A valuation close's requirement lines in its basis's words (VP3a, D28,
+// QA 1 and 2): what a blank input leaves not calculated, said by the
+// input's label, the member it is blank for and the results the close
+// reports, by their labels; no basis key, no engine key, no node id.
+//
+// One rule reads every requirement the engine writes (compile's
+// requirement and consequence sentences, period's opening line): its
+// cause (a setting not set, for a block or entity or not; no curves; the
+// earlier close not signed off) and the steps it leaves not computed (the
+// nodes it lists, the step it names). A close's run log (closeReport)
+// says one line per cause, its steps gathered from every line with that
+// cause; a page (plain) says each line as it comes. A line whose cause is
+// none of these is left to plain's general replacements.
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/actuarigo/actuarigo/reporting/period"
+	"github.com/actuarigo/actuarigo/reporting/plan"
+)
+
+var (
+	// A trailing list of the nodes or steps left not computed.
+	requirementNodes = regexp.MustCompile(`^(.*?)(?: \(([^()]+)\))?$`)
+	// The causes, found anywhere in a sentence (a consequence repeats
+	// its cause after its own leads).
+	causeSetting  = regexp.MustCompile(`(?:^|: )(?:curve setting )?([a-z][a-z0-9_]*) is not set(?: to a market snapshot curve name)?(?: for (block|entity) ([^\s:]+))?:`)
+	causeNoMarket = regexp.MustCompile(`(?:^|: )(?:(scenario set|curve) \S+: )?no market snapshot is named`)
+	causePrior    = regexp.MustCompile(`the prior period (\S+) is not signed: its closing balances are not final \(sign it, then run this period\)`)
+	// The step a sentence names: "<step> for <member> not computed".
+	causeStep = regexp.MustCompile(`: ([a-z][a-z0-9_.]*) for \S+ not computed`)
+	// A result a sentence names in words: "…: risk margin not computed".
+	causeResult = regexp.MustCompile(`: ([a-z][a-z ]+) not computed$`)
+
+	// The solves' line on asset rules left blank (compile's
+	// overlayInformationNode): its words, by the pages that hold the rules.
+	rulesBlankLine = regexp.MustCompile(`^\S+ · [^:]+: the solves used the segment's own (.+): (?:the .+ file \S+ leaves them blank|no .+ file is given)$`)
+
+	// An engine date, "31 Jan 2041" (compile.DayText): written
+	// year-month-day (D13).
+	engineDate = regexp.MustCompile(`\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4})\b`)
+)
+
+// resultWords are the plan's short labels written out, as a sentence
+// names a result.
+var resultWords = map[string]string{
+	"BEL": "best estimate liability", "SBA BEL": "scenario-based best estimate liability",
+	"Standard approach BEL":    "standard approach best estimate liability",
+	"BEL including lapse cost": "best estimate liability including lapse cost",
+	"TP":                       "technical provisions", "Opening TP": "opening technical provisions",
+}
+
+// The sentences.
+const (
+	reqBlankWords = "%s is blank, so %s %s not calculated"
+	// unreadRequirementWords is what a requirement the rule cannot read
+	// says.
+	unreadRequirementWords = "Something could not be calculated; see the close's log"
+	reqBlankForWord        = "%s is blank for %s, so %s %s not calculated"
+	reqNoCurves            = "No curves are given for this close, so %s %s not calculated"
+	reqReadsIt             = "the values that read it"
+	reqNoCurvesScenarios   = "No curves are given for this close, so the scenarios are not built"
+	rulesBlankWords        = "Assets and Reinvestment: the solves used each portfolio's own %s, as left blank"
+	// priorUnsignedWords is the opening's line: the earlier close's date
+	// and what that leaves.
+	priorUnsignedWords = "The %s close before it has not been signed off, so %s"
+)
+
+// reqCause is what a requirement line says is missing.
+type reqCause struct {
+	kind   string // "setting", "curves" or "prior"
+	ref    string // a setting's name
+	member string // the block or entity it is blank for, "" for none
+	date   string // the earlier close's date
+}
+
+func (c reqCause) key() string { return c.kind + "\x00" + c.ref + "\x00" + c.member + "\x00" + c.date }
+
+// parseRequirement reads a requirement line: its cause and the steps it
+// leaves not computed (by id), false when its cause is none of the three.
+func parseRequirement(msg string) (reqCause, []string, []string, bool) {
+	m := requirementNodes.FindStringSubmatch(msg)
+	if m == nil { // a message of several lines: not a requirement line
+		return reqCause{}, nil, nil, false
+	}
+	body := m[1]
+	var c reqCause
+	switch {
+	case causePrior.MatchString(body):
+		c = reqCause{kind: "prior", date: causePrior.FindStringSubmatch(body)[1]}
+	case causeSetting.MatchString(body):
+		x := causeSetting.FindStringSubmatch(body)
+		c = reqCause{kind: "setting", ref: x[1], member: x[3]}
+	case causeNoMarket.MatchString(body):
+		c = reqCause{kind: "curves"}
+	default:
+		return reqCause{}, nil, nil, false
+	}
+	var steps, words []string
+	if m[2] != "" {
+		for _, id := range strings.Split(m[2], ", ") {
+			steps = append(steps, strings.TrimSpace(id))
+		}
+	}
+	if x := causeStep.FindStringSubmatch(body); x != nil {
+		steps = append(steps, x[1])
+	}
+	if x := causeResult.FindStringSubmatch(body); x != nil && !strings.Contains(x[1], " is ") && x[1] != "affected value" {
+		words = append(words, x[1])
+	}
+	return c, steps, words, true
+}
+
+// requirementWords is a requirement line in the basis's words, false when
+// it is not one the rule reads (plain's first step).
+func (w *reportingWords) requirementWords(msg string) (string, bool) {
+	if x := rulesBlankLine.FindStringSubmatch(msg); x != nil {
+		return fmt.Sprintf(rulesBlankWords, x[1]), true
+	}
+	c, steps, words, ok := parseRequirement(msg)
+	if !ok {
+		return "", false
+	}
+	return w.causeSentence(c, steps, words, causeNoMarket.FindStringSubmatch(msg)), true
+}
+
+// causeSentence is one cause in words with what it leaves not calculated.
+func (w *reportingWords) causeSentence(c reqCause, steps, words []string, market []string) string {
+	results := w.reported(steps)
+	if len(results) == 0 {
+		results = words
+	}
+	what, verb := resultList(results)
+	switch c.kind {
+	case "prior":
+		if len(results) == 0 {
+			return fmt.Sprintf(priorUnsignedWords, c.date, "its closing balances are not final")
+		}
+		return fmt.Sprintf(priorUnsignedWords, c.date, what+" "+verb+" not calculated")
+	case "curves":
+		if len(results) == 0 && market != nil && market[1] == "scenario set" {
+			return reqNoCurvesScenarios
+		}
+		if len(results) == 0 {
+			what = "the values that read them"
+		}
+		return fmt.Sprintf(reqNoCurves, what, verb)
+	}
+	if c.member != "" {
+		return fmt.Sprintf(reqBlankForWord, w.settingWords(c.ref), c.member, what, verb)
+	}
+	return fmt.Sprintf(reqBlankWords, w.settingWords(c.ref), what, verb)
+}
+
+// closeReport is a close's requirements file for its run's log: its
+// information lines and what it left not calculated, one line for each
+// cause (its steps gathered from every line saying it), in the basis's
+// words. The earlier close's sign-off with no step reading its balances
+// leaves nothing uncalculated (sign-off is not on the pages, P1): it is
+// not said.
+func (w *reportingWords) closeReport(entries []period.RequirementEntry) (info, notCalc []string) {
+	info, causes := w.closeCauses(entries)
+	for _, c := range causes {
+		notCalc = append(notCalc, c.text)
+	}
+	return info, notCalc
+}
+
+// closeCause is one line of what a close left not calculated: its words
+// and its cause (known false for the one plain line a requirement the
+// rule cannot read says), and the results it names (VP3b: a page says a
+// cause only where it shows one of them).
+type closeCause struct {
+	text    string
+	cause   reqCause
+	known   bool
+	results []string
+}
+
+// closeCauses are closeReport's lines with the cause each says (VP3b: a
+// page links each to where its input is entered).
+func (w *reportingWords) closeCauses(entries []period.RequirementEntry) (info []string, notCalc []closeCause) {
+	type group struct {
+		cause        reqCause
+		steps, words []string
+		market       []string
+	}
+	var order []*group
+	groups := map[string]*group{}
+	add := func(list *[]string, t string) {
+		if !slices.Contains(*list, t) {
+			*list = append(*list, t)
+		}
+	}
+	addCause := func(c closeCause) {
+		if !slices.ContainsFunc(notCalc, func(x closeCause) bool { return x.text == c.text }) {
+			notCalc = append(notCalc, c)
+		}
+	}
+	for _, e := range entries {
+		if e.Category == "information" {
+			add(&info, lineStart(w.plain(e.Text)))
+			continue
+		}
+		c, steps, words, ok := parseRequirement(e.Text)
+		if !ok {
+			// A requirement the rule cannot read is never said in the
+			// engine's own text (QA 3): one plain line for them all.
+			addCause(closeCause{text: unreadRequirementWords})
+			continue
+		}
+		if c.kind == "prior" && len(steps) == 0 && len(e.Nodes) == 0 {
+			continue
+		}
+		g, ok := groups[c.key()]
+		if !ok {
+			g = &group{cause: c}
+			groups[c.key()] = g
+			order = append(order, g)
+		}
+		g.steps = append(append(g.steps, steps...), e.Nodes...)
+		g.words = append(g.words, words...)
+		if g.market == nil {
+			g.market = causeNoMarket.FindStringSubmatch(e.Text)
+		}
+	}
+	for _, g := range order {
+		results := w.reported(g.steps)
+		if len(results) == 0 {
+			results = g.words
+		}
+		addCause(closeCause{text: plainMessage(w.causeSentence(g.cause, g.steps, g.words, g.market)), cause: g.cause, known: true, results: results})
+	}
+	return info, notCalc
+}
+
+// lineStart is a log line starting with a capital ("These calculations
+// have not been vetted. …"), unless it starts with a name ("fda: …", a product's
+// name as written) or a number.
+func lineStart(line string) string {
+	first, _, _ := strings.Cut(line, " ")
+	if line == "" || strings.HasSuffix(first, ":") || line[0] < 'a' || line[0] > 'z' {
+		return line
+	}
+	return strings.ToUpper(line[:1]) + line[1:]
+}
+
+// settingWords is a setting's label as a sentence starts with it.
+func (w *reportingWords) settingWords(key string) string {
+	label, ok := w.settings[key]
+	if !ok || label == "" {
+		label = strings.ReplaceAll(key, "_", " ")
+	}
+	// The plan's short words written out ("BEL method").
+	words := strings.Fields(label)
+	for i, x := range words {
+		if full, ok := resultWords[x]; ok {
+			words[i] = full
+		}
+	}
+	label = strings.Join(words, " ")
+	return strings.ToUpper(label[:1]) + label[1:]
+}
+
+// stepOf is the step a node id or step id names, nil for none.
+func (w *reportingWords) stepOf(id string) *plan.Step {
+	if strings.Contains(id, "/") {
+		return period.Declaration(w.plans, id)
+	}
+	for _, p := range w.plans {
+		if p == nil {
+			continue
+		}
+		for i := range p.Steps {
+			if p.Steps[i].ID == id {
+				return &p.Steps[i]
+			}
+		}
+	}
+	return nil
+}
+
+// stepLabel is a step's label, else the label of the step that composes
+// it alone (an unlabelled block step summed per entity, "Lapse cost").
+func (w *reportingWords) stepLabel(id string) string {
+	if st := w.stepOf(id); st != nil {
+		if st.Label != "" {
+			return st.Label
+		}
+		id = st.ID
+	}
+	for _, p := range w.plans {
+		if p == nil {
+			continue
+		}
+		for _, st := range p.Steps {
+			if st.Label != "" && len(st.Of) == 1 && st.Of[0] == id {
+				return st.Label
+			}
+		}
+	}
+	return ""
+}
+
+// closeResults are the results a basis's close writes, by their labels,
+// in the order a sentence names them: what is summed from the others
+// last ("best estimate liability, lapse cost, risk margin and technical
+// provisions").
+func (w *reportingWords) closeResults() []string {
+	var first, last []string
+	for _, p := range w.plans {
+		if p == nil {
+			continue
+		}
+		for _, st := range p.Steps {
+			if st.Balances == nil {
+				continue
+			}
+			for _, id := range st.Balances.Write {
+				label := w.stepLabel(id)
+				if label == "" || slices.Contains(first, label) || slices.Contains(last, label) {
+					continue
+				}
+				summed := false
+				if s := w.stepOf(id); s != nil {
+					for _, of := range s.Of {
+						summed = summed || slices.Contains(st.Balances.Write, of)
+					}
+				}
+				if summed {
+					last = append(last, label)
+				} else {
+					first = append(first, label)
+				}
+			}
+		}
+	}
+	return append(first, last...)
+}
+
+// reported are the results steps leave not computed, by their labels:
+// those the close reports, in its order, when any is among them; else
+// every labelled one, once each.
+func (w *reportingWords) reported(steps []string) []string {
+	var labels []string
+	for _, id := range steps {
+		if l := w.stepLabel(id); l != "" && !slices.Contains(labels, l) {
+			labels = append(labels, l)
+		}
+	}
+	var out []string
+	for _, l := range w.closeResults() {
+		if slices.Contains(labels, l) {
+			out = append(out, l)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return labels
+}
+
+// resultList is results named in a sentence, "the a", "the a and b",
+// "the a, b and c", with its verb.
+func resultList(results []string) (string, string) {
+	var words []string
+	for _, r := range results {
+		if full, ok := resultWords[r]; ok {
+			r = full
+		}
+		if r = labelInSentence(r, false); !slices.Contains(words, r) {
+			words = append(words, r)
+		}
+	}
+	switch len(words) {
+	case 0:
+		return reqReadsIt, "are"
+	case 1:
+		verb := "is"
+		if strings.HasSuffix(words[0], "provisions") {
+			verb = "are"
+		}
+		return "the " + words[0], verb
+	}
+	return "the " + strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1], "are"
+}
+
+// isoDates writes the engine's dates year-month-day (D13).
+func isoDates(msg string) string {
+	months := map[string]string{"Jan": "01", "Feb": "02", "Mar": "03", "Apr": "04", "May": "05", "Jun": "06", "Jul": "07", "Aug": "08", "Sep": "09", "Oct": "10", "Nov": "11", "Dec": "12"}
+	return engineDate.ReplaceAllStringFunc(msg, func(s string) string {
+		x := engineDate.FindStringSubmatch(s)
+		d := x[1]
+		if len(d) == 1 {
+			d = "0" + d
+		}
+		return x[3] + "-" + months[x[2]] + "-" + d
+	})
+}

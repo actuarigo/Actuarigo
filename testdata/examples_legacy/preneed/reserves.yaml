@@ -1,0 +1,4 @@
+# The reserve is the PV of each policy's projected future net cash flows (death benefits,
+# surrenders, expenses and commissions, less premiums) at the line's discount_rate (its
+# liability assumptions).
+method: pv_cash_flows

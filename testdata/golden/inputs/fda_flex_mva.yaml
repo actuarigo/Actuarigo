@@ -1,0 +1,15 @@
+# GOLDEN INPUT (internal/drift): the flexible premium FDA basis (liability_assumptions_fda_flex.yaml)
+# with a market value adjustment on the surrender value over the crediting's 12-month guarantee
+# period, renewing. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: liability_assumptions_fda_flex.yaml
+basis_name: golden_fda_flex_mva
+account_value:
+  contract:
+    market_value_adjustment:
+      period_months: 12
+      renews: true
+      market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}
+      floor: -0.10
+      cap: 0.10

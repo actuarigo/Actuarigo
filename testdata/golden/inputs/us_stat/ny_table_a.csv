@@ -1,0 +1,13 @@
+# Valuation interest rates by issue year and guarantee duration band: test fixture for
+# reserves/us_stat_test.go (TestUSStatR1Bands), Appendix A R1.
+# Source: New York State Department of Financial Services (NY DFS), Table A, valuation rates,
+# as quoted in docs/specs/done/us_stat/appendix_a_worked_examples.md (R1). Only the cells R1
+# needs. A test fixture, never a default: check the NY DFS publication before any other use.
+issue_year,duration_band,rate
+2009,gt20,0.04
+2016,gt20,0.035
+2019,10to20,0.0375
+2020,10to20,0.0375
+2026,le10,0.0425
+2026,10to20,0.0375
+2026,gt20,0.035

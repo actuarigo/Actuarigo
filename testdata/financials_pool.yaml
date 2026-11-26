@@ -1,0 +1,7 @@
+# TEST FIXTURE: statements on the asset pool a projection selects (the model's asset_portfolios and
+# asset_strategies, its portfolios: and strategy:; spec 18a), scaled to the opening liabilities.
+format_version: 3
+
+investment_income: asset_portfolio
+initial_surplus: 500000
+opening_assets: {scale_to: liabilities}

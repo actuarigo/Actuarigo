@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (account_value_negative) for TestRejectionFields (projection/rowfields_test.go).
+product: fda
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value
+  G1,M,60,2023-03-15,0,1,single,1,100000,111450
+  BAD,M,60,2023-03-15,0,1,single,1,100000,-1
+reason: "BAD: account_value = -1 must not be negative"
+fields: [account_value]

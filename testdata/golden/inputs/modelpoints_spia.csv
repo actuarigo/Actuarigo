@@ -1,0 +1,11 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,single_premium,annuity_form,annuity_payment,annuity_frequency,certain_years,temporary_years,cohort,joint_sex,joint_issue_age,survivor_pct,reduce_on,annuitant_status,payment_timing,first_payment_date,cola_rate,cola_type,refund_type,deferral_death_benefit,rop_interest,payments_to_date,payment_basis
+SPC10_M65_M,SPIA_C,M,65,2022-06-01,40,94500.00,certain,1000.00,monthly,10,,test,,,,,,,,,,,,,,
+SPCT10_F70_M,SPIA_CT,F,70,2020-03-01,25,111000.00,certain_temporary,800.00,monthly,10,10,test,,,,,,,,,,,,,,
+SPL_M75_M,SPIA_L,M,75,2019-09-01,60,180000.00,life,1500.00,monthly,,,test,,,,,,,,,,,,,,
+SPJ100_M65_F62_M,SPIA_J,M,65,2025-06-01,20,420000.00,life,2000.00,monthly,,,test,F,62,,,,,,,,,,,,
+SPJ50_M70_F68_Q,SPIA_J,M,70,2024-03-01,12,310000.00,life,6000.00,quarterly,,,test,F,68,0.5,any_death,,,,,,,,,,
+SPDIA_M55_M,SPIA_DIA,M,55,2026-01-15,30,100000.00,life,1200.00,monthly,,,test,,,,,,,2036-01-15,,,,return_of_premium,0.03,,
+SPCOLAC_F65_M,SPIA_COLA,F,65,2023-07-01,15,260000.00,life,1326.125,monthly,,,test,,,,,,,,0.03,,,,,,current
+SPCR_F70_M,SPIA_R,F,70,2024-02-01,18,250000.00,life,1500.00,monthly,,,test,,,,,,,,,,cash_refund,,,,
+SPIR_M72_M,SPIA_R,M,72,2018-04-01,14,200000.00,life,1400.00,monthly,,,test,,,,,,,,0.01,,installment_refund,,,,
+SPJ50CR_M68_F65_M,SPIA_JR,M,68,2024-06-01,12,400000.00,life,2200.00,monthly,,,test,F,65,0.5,,,,,,,cash_refund,,,,

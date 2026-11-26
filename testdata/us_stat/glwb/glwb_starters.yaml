@@ -1,0 +1,6 @@
+# UF2c check: all contracts start at age 55, at or after issue.
+extends: glwb_fda.yaml
+account_value:
+  contract:
+    glwb:
+      utilisation_by_age: [{age: 55, value: 1.0}]

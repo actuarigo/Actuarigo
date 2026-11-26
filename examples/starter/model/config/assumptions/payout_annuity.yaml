@@ -1,0 +1,42 @@
+# Single premium immediate annuity, payout only. Every value is made up for illustration. Rates are
+# decimals (0.05 = 5%), annual effective. Paths are relative to this file.
+#
+# A payout annuity pays annuity benefits only: no death benefit, no surrender. The payout form
+# (certain, certain_temporary or life) is set per record; mortality is applied only while a
+# life-contingent payment is still ahead.
+format_version: 2
+
+basis_name: payout_annuity
+
+discount_rate: 0.05            # fixed annual effective discount rate
+
+lapse:
+  # No lapses: a payout annuity cannot be surrendered. These must stay empty / zero; any lapse
+  # rate on a payout annuity is an error.
+  rates_by_policy_year: []
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+
+# Maintenance expenses only (the contracts are in payment); no commissions.
+expenses:
+  per_policy_annual: 60.00     # maintenance per contract in force
+  pct_of_premium: 0.00         # share of the single premium (e.g. premium tax)
+  inflation: 0.02
+  acquisition:                 # per-policy amount: issue month only
+    per_policy: 0.00
+    per_1000_face: 0.00        # no face; leave 0
+    pct_of_first_year_premium: 0.00
+
+commissions:
+  upfront_pct_of_premium: 0.00                 # share of the single premium
+  trail_pct_of_premium_by_policy_year: []      # single premium: no trail
+
+mortality:
+  # 2012 IAR: the 2012 IAM Period table (from the Society of Actuaries collection), age nearest
+  # birthday, projected generationally from 2012 with Projection Scale G2 (both shipped in the
+  # repository's tables/). issue_age in the in-force file is age nearest birthday.
+  table: ../../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00                 # q scale
+  additive: 0.00               # COVID excess deaths (CED) load on the annual q
+  improvement: {scale: ../../../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}

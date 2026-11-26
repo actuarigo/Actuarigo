@@ -1,0 +1,8 @@
+# TEST FIXTURE (UC3 §4): the AG 35 fixture contract with a 10% free withdrawal beside its guaranteed
+# minimum value. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../../../us_stat/ag35_fia.yaml
+basis_name: uc3_fia_free_withdrawal
+fixed_indexed_annuity:
+  contract:
+    free_withdrawal: 0.10

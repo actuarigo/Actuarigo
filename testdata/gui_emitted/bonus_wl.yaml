@@ -1,0 +1,25 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_wl.yaml
+
+basis_name: whole_life_with_profits_illustrative_v1
+
+dividends:
+  method: reversionary_bonus
+  bonus:
+    kind: super_compound
+    rate_by_policy_year: [0.015]
+    rate_on_bonuses_by_policy_year: [0.04]
+    first_bonus_year: 2
+    interim_bonus: pro_rata
+    cash_value_rate:
+      table: par/bonus_cv_attained.csv
+  terminal_bonus:
+    pct_of_total_by_policy_year: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.04, 0.05, 0.06, 0.08, 0.1]
+    on: [death, surrender]
+    from_year: 10

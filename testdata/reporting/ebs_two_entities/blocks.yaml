@@ -1,0 +1,10 @@
+# Synthetic structure, not an insurer's (EB3): each entity has one SBA block on
+# its own holdings and one standard-approach block. Company B's standard
+# block holds an FDA credited off the scenario's rates (fda_std), so its cash
+# flows read the forward path the standard approach projects on.
+format_version: 1
+blocks:
+  - {name: deal_7, entity: reinsurer_a, fungibility: standalone, segment: fw_7, strategy: synthetic_strategy, lines: [spia, fda]}
+  - {name: general_re, entity: reinsurer_a, fungibility: pooled, lines: [term]}
+  - {name: annuity_life, entity: company_b, fungibility: standalone, segment: fw_8, strategy: synthetic_strategy, lines: [fda_life]}
+  - {name: general_life, entity: company_b, fungibility: pooled, lines: [wl, fda_std]}

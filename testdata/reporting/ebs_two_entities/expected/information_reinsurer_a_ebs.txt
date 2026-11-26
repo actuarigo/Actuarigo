@@ -1,0 +1,4 @@
+ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_re.yaml leaves them blank
+ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for deal_7
+1 holding in segment fw_7 has SBA category not eligible: left out (market value 25,000,000); block deal_7
+These calculations have not been vetted. Do not rely on them for valuation reporting.

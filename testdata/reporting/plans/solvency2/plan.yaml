@@ -1,0 +1,18 @@
+# Solvency II: EBS's plan with the SBA BEL replaced by a curve PV at the
+# EIOPA curve, the factor set swapped and the total re-stated.
+format_version: 1
+regime: solvency2
+label: Solvency II
+extends: ../ebs/plan.yaml
+remove: [bel_sba]
+steps:
+  - {id: market, kind: snapshot, source: market, curves: [eiopa, eiopa_va]}
+  - {id: factors, kind: snapshot, source: tables, set: scr_factors}
+  - id: bel_sa
+    kind: derived
+    per: block
+    fn: pv_at_curve
+    of: [base]
+    args: {curve: market.eiopa_va}
+  - {id: tp, kind: compose, level: entity, fn: sum, of: [bel_sa, lapc, rm_by_block]}
+  - {id: rm_by_block, kind: compose, fn: allocate, of: [rm], level: entity, allocate_to: block, by: bel_sa}

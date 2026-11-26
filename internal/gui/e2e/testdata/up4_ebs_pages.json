@@ -1,0 +1,161 @@
+{
+  "assets": {
+    "title": "Assets",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "Rules for the assets a block holds at the valuation date. They apply to blocks on the scenario-based approach. These calculations have not been vetted. Do not rely on them for valuation reporting. Credit Default and downgrade costs Expected loss and cost of downgrade tables, by rating and year One rate for each rating · 2 ratings › Downgrade cost phase-in Not read: one rate for each rating has no cost of downgrade table to scale Each block takes this share of the cost of downgrade table. The table itself does not change, and the expected loss table is always taken in full. Costs Transaction costs On every sale and purchase Value basis points Investment expense A share of assets a year Value a year Cash Rate cash earns Value a year Minimum cash share A share of assets Value share Maximum cash share A share of assets Value share Minimum cash amount Value Borrowing Not allowed in a scenario-based solve. Nothing is entered here. None Solve Solve tolerance How close to zero the lowest month-end asset value must be for a scenario's solve to stop. Blank: 1,000. 0 or less: 0.01. Value currency units"
+  },
+  "assets/costs": {
+    "title": "Default and downgrade costs",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting. Method Method BMA tables, method 1.B One rate for each rating One rate for each rating: each holding's nominal amount is written down, month by month, at the annual rate for its rating; a rating the table does not list takes the rate for any other rating. A holding that carries its own default rate keeps it, and there is no cost of downgrade. Rates Annual default rate by rating Rating Annual rate ⋯ ⋯ Add a rating Any other rating A rating the table does not list Value a year"
+  },
+  "capital": {
+    "title": "Capital",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "What the risk margin is calculated from. The program does not calculate the BSCR. These calculations have not been vetted. Do not rely on them for valuation reporting. Risk margin Cost of capital rate Blank: 0, so the risk margin is zero Value a year Risk margin curve Set in Scenarios and rates None yet › Modified ECR at 2026-01-31 Legal entity Modified ECR reinsurer_a Enter the modified ECR, not the full ECR: the capital requirement without the market risk that could be avoided. The full ECR overstates the risk margin. It runs off in proportion to the entity's best estimate liability, and each year's amount is charged at the cost of capital rate and discounted on the risk margin curve."
+  },
+  "covered": {
+    "title": "Covered business",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting. Legal entities Legal entity Products Covered reinsurer_a deal_7 Standalone 2 products › general Pooled 2 products ›"
+  },
+  "home": {
+    "title": "",
+    "rail": [],
+    "text": "Valuations Valuation Valuation date Status Result Bermuda EBS ⋯ Bermuda EBS · reinsurer_a · 2 blocks No close yet Not run — Run Bermuda EBS: These calculations have not been vetted. Do not rely on them for valuation reporting."
+  },
+  "liabilities": {
+    "title": "Liabilities",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting. Best estimate liability Block Method deal_7 Standalone Scenario-based Standard general Pooled Scenario-based Standard Lapse cost Lapse cost Sigma and the two shocks, for each scenario-based block 1 block ›"
+  },
+  "liabilities/lapse_cost": {
+    "title": "Lapse cost",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting. Scenario-based blocks Block Sigma Lapse increase shock Lapse decrease shock deal_7 Each scenario-based block is valued again with its lapse rates raised by the increase shock and again with them lowered by the decrease shock. The larger rise in its best estimate liability, never below zero, times sigma over that shock is the block's lapse cost."
+  },
+  "methodology": {
+    "title": "Methodology",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting. Dates Valuation date The current close's date 2026-01-31 New close… Projection horizon Blank: 50 years Value years"
+  },
+  "reinvestment": {
+    "title": "Reinvestment",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "What a scenario-based solve buys with a block's cash, and at what spread. These calculations have not been vetted. Do not rely on them for valuation reporting. Spreads on new purchases Current spreads years to maturity · 4 rows · by rating Table ▾ table › Long-term spreads years to maturity · 4 rows · by rating Table ▾ table › Grade-in period Time for current spreads to reach the long-term spreads Value months Strategy Reinvestment strategy What is bought: asset type, rating and years to maturity The asset rules' own › A block's own strategy is set in Structure › Entities. The program does not check a strategy against the BMA's allocation and tenor rules."
+  },
+  "reinvestment/strategy": {
+    "title": "Reinvestment strategy",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting. Strategy Reinvestment strategy Each block's own synthetic_strategy The strategy the asset rules give, kept as it is"
+  },
+  "results": {
+    "title": "Results",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "Valuation date 2026-01-31 · not run These calculations have not been vetted. Do not rely on them for valuation reporting. This valuation has not been run yet. Run it to see its results."
+  },
+  "scenarios": {
+    "title": "Scenarios and rates",
+    "rail": [
+      "Results",
+      "Covered business",
+      "Methodology",
+      "Liabilities",
+      "Assets",
+      "Reinvestment",
+      "Scenarios and rates",
+      "Capital"
+    ],
+    "text": "The scenarios and curves for the current close, 2026-01-31. A new close gets its own. These calculations have not been vetted. Do not rely on them for valuation reporting. Scenario-based approach scenarios The nine scenarios Built from the risk-free curve From a scenario file The program rolls the risk-free curve forward for the base scenario and applies the BMA's eight shifts to it. Nothing else is entered. Curves at 2026-01-31 Risk-free curve Spot rates · the base scenario follows its forward rates Table ▾ table Standard approach discount curve Spot rates Table ▾ table Risk margin curve Risk-free, with no illiquidity premium · Spot rates Table ▾ table The standard approach projects cash flows on the risk-free curve's forward rates and discounts them at the standard approach discount curve, so it is expected to differ from the scenario-based approach's base scenario."
+  }
+}

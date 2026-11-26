@@ -1,0 +1,13 @@
+# Synthetic single-charge Method I Design 1 contract. All values are made up.
+format_version: 2
+extends: fixture_ulsg.yaml
+universal_life:
+  secondary_guarantees:
+    - name: shadow
+      kind: shadow_account
+      to_age: 90
+      credited_rate_by_policy_year: [0.04]
+      premium_load_by_policy_year: [0.10]
+      policy_fee_monthly: 7.50
+      coi: {table: ../ulsg_coi.csv, scalar: 1.0}
+      catch_up: not_allowed

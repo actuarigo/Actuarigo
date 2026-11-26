@@ -1,0 +1,29 @@
+# TEST FIXTURE. A stress-test basis for the GUI's emitters (internal/gui stress_test.go): liability_assumptions_spia.yaml
+# as one file, its scenario keys removed (the projection names the files once).
+format_version: 2
+basis_name: "spia_iar2012_v1"
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year: []
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+expenses:
+  per_policy_annual: 0.00
+  pct_of_premium: 0.00
+  inflation: 0.00
+  acquisition:
+    per_policy: 0.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.00
+commissions:
+  upfront_pct_of_premium: 0.00
+  trail_pct_of_premium_by_policy_year: []
+mortality:
+  table: "../../tables/USA_Mortality/2012_iam_period_anb.csv"
+  scalar: 1.00
+  additive: 0.00
+  improvement:
+    scale: "../../tables/USA_Improvements/scale_g2_anb.csv"
+    type: "generational"
+    base_year: 2012

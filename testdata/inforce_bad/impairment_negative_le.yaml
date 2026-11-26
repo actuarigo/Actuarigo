@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (impairment_negative_le) for TestRejectionFields (projection/rowfields_test.go).
+product: spia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,annuity_form,annuity_payment,annuity_frequency,impairment_basis,underwritten_life_expectancy
+  G1,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,ix_a,25
+  BAD,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,ix_a,-3
+reason: "BAD: underwritten_life_expectancy = -3 must be positive"
+fields: [underwritten_life_expectancy]

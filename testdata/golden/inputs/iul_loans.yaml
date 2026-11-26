@@ -1,0 +1,26 @@
+# GOLDEN INPUT (internal/drift): the IUL basis (liability_assumptions_iul.yaml) with the monthly
+# deductions taken from the fixed strategies first (charge_source fixed_first, as iul_av.yaml) and
+# standard policy loans (iswl_av.yaml's rates) whose collateral comes from every strategy pro rata
+# (policy_loans.collateral_from: pro_rata, SPEC_40g). EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: liability_assumptions_iul.yaml
+basis_name: golden_iul_loans
+indexed_universal_life:
+  charge_source: fixed_first
+  secondary_guarantees:                # liability_assumptions_iul.yaml's, tested net of loans (as iul_av.yaml)
+    - name: nlg
+      kind: shadow_account
+      to_age: 100
+      credited_rate_by_policy_year: [0.045]
+      premium_load_by_policy_year: [0.10, 0.05]
+      per_1000_face_monthly_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+      policy_fee_monthly: 7.50
+      pct_of_av_annual: 0.001
+      coi: {table: ulsg_coi.csv, scalar: 1.0}
+      catch_up: allowed
+      loans: subtract
+policy_loans:
+  charged_rate: 0.06
+  credited_rate_on_collateral: 0.04
+  collateral_from: pro_rata

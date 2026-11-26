@@ -1,0 +1,12 @@
+# TEST FIXTURE. EVERY SHARE AND ALLOWANCE IS MADE UP FOR TESTING.
+#
+# 50% coinsurance of the FDA GLWB test line: the GLWB's payments after exhaustion are annuity
+# payments, so they are ceded with the rest.
+
+format_version: 2
+
+treaties:
+  - name: coins_glwb_50
+    form: coinsurance
+    quota_share: 0.50
+    allowance_pct_of_premium_by_policy_year: [0.02]

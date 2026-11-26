@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: liability_assumptions_ul.yaml with an account value bonus of
+# 25 bp in policy years 6-10 and 50 bp from year 11.
+format_version: 2
+
+extends: liability_assumptions_ul.yaml
+basis_name: ul_bonus
+universal_life:
+  account_value_bonus_pct_by_policy_year: [0, 0, 0, 0, 0, 0.0025, 0.0025, 0.0025, 0.0025, 0.0025, 0.005]

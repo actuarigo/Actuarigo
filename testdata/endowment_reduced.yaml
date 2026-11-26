@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: the endowment basis with the death benefit reduced by the
+# survival benefits paid (the money-back plans' face falls to 40% after the third).
+format_version: 2
+
+extends: liability_assumptions_endowment.yaml
+basis_name: endowment_reduced_illustrative_v1
+endowment:
+  face_after_survival_benefit: reduced

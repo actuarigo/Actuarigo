@@ -1,0 +1,32 @@
+# TEST FIXTURE (USL01_5a): the in-force layout of the us_stat spia fixture line (fixture_spia.csv):
+# the SPIA fields of inforce/actuarigo_spia.yaml that the fixture uses, with lump sums (AG IX-B) and
+# the impairment fields (AG IX-C).
+name: "us_stat SPIA fixture"
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  id:                {column: id}
+  plan_code:         {column: plan_code}
+  sex:               {column: sex}
+  issue_age:         {column: issue_age}
+  issue_date:        {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:      {column: policy_count}
+  modal_premium:     {column: single_premium}
+  face:              {value: 0}
+  premium_mode:      {value: single}
+  pay_years:         {value: 1}
+  cohort:            {column: cohort}
+  annuity_form:      {column: annuity_form}
+  annuity_payment:   {column: annuity_payment}
+  annuity_frequency: {column: annuity_frequency}
+  certain_years:     {column: certain_years}
+  temporary_years:   {column: temporary_years}
+  joint_sex:         {column: joint_sex}
+  joint_issue_age:   {column: joint_issue_age}
+  survivor_pct:      {column: survivor_pct}
+  first_payment_date: {column: first_payment_date, date_format: YYYY-MM-DD}
+  lump_sums:         {column: lump_sums}
+  impairment_basis:  {column: impairment_basis}
+  medical_le_reduction: {column: medical_le_reduction}

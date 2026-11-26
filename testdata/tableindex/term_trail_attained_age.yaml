@@ -1,0 +1,8 @@
+# TB1c fixture: the term basis with its trail commissions from a table by
+# attained age (trail_attained_age.csv). The trail's list starts at policy
+# year 2, so each trail year reads the table at the attained age of its own
+# policy year (issue age + policy year − 1), each row from its age to the
+# next, the first before it, the last held.
+extends: ../liability_assumptions_term.yaml
+commissions:
+  trail_pct_of_premium_by_policy_year: {from_table: trail_attained_age.csv}

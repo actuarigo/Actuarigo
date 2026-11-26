@@ -1,0 +1,27 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank. Paths are relative to this file.
+format_version: 2
+discount_rate: 0.045
+mortality:
+  table: ../../../tables/USA_Mortality/2015_vbt_anb.csv
+lapse:
+  rates_by_policy_year: [0.05]
+expenses:
+  per_policy_annual: 60.00
+universal_life:
+  crediting:
+    guarantee_months: 12
+    renewal: {rate: 0.04}
+  coi:
+    table: coi.csv
+  nar_discount_rate: 0.0025
+  charges:
+    premium_load_by_policy_year: [0.05]
+    policy_fee_monthly: 10.00
+    per_1000_face_monthly_by_policy_year: [0.05]
+  surrender_charge_per_1000:
+    table: sc_per_1000.csv
+  corridor: gpt
+  commissions_on_premium:
+    up_to_target_by_policy_year: [0.50, 0.05]
+    excess_by_policy_year: [0.02]

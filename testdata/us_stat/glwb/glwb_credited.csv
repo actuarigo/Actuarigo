@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort,glwb_benefit_base,glwb_withdrawals_started,glwb_guaranteed_amount
+GLWB_CREDITED,MYGA5,F,53,2025-01-31,1,single,1,100000.00,100000.00,,usstat,160000.00,N,

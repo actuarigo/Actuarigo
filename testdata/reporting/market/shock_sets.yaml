@@ -1,0 +1,20 @@
+# TEST FIXTURE (VB01_12f): a market data snapshot with one curve, five shocks and named shock sets,
+# for the shock set tests (reporting/compile/shocksets_test.go, scenarios/shocksets_test.go).
+# Made-up numbers, not market data, not a regulator's scenarios and not an assumption.
+format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - name: rf
+    source: test fixture
+    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}
+shocks:
+  - {name: s1, base: rf, kind: parallel, shift: 0.01}
+  - {name: s2, base: rf, kind: parallel, shift: -0.01}
+  - {name: s3, base: rf, kind: parallel, shift: 0.02}
+  - {name: s4, base: rf, kind: parallel, shift: -0.02}
+  - {name: s5, base: rf, kind: twist, pivot: 5y, short: -0.005, long: 0.005}
+shock_sets:
+  three: {curve: rf, shocks: [s3, s1, s5]}
+  three_no_base: {curve: rf, shocks: [s3, s1, s5], base: false}
+  graded: {curve: rf, deterministic: graded_definition.yaml}
+  ny7: {curve: rf, deterministic: ny7}

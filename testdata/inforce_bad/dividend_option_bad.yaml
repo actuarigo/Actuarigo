@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (dividend_option_bad) for TestRejectionFields (projection/rowfields_test.go).
+product: whole_life
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,dividend_option
+  G1,M,40,2016-03-01,100000,1,annual,60,2100,cash
+  BAD,M,40,2016-03-01,100000,1,annual,60,2100,beer
+reason: "BAD: dividend_option: dividend_option \"beer\" must be cash, pua, premium_reduction or accumulate"
+fields: [dividend_option]

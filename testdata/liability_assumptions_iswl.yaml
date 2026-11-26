@@ -1,0 +1,74 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit config/liability_assumptions_iswl.yaml to change a run.
+#
+# Interest-sensitive whole life (product iswl) liability assumptions. EVERY VALUE IS MADE UP FOR
+# TESTING: the COI table (ul_coi_select_ultimate.csv, read here as a guaranteed-basis COI), the PUA
+# purchase and cash value tables (par/), the accumulation rate, charges, surrender charges, lapses,
+# expenses and commissions illustrate the method only. Mortality is the 2015 Preneed Basic table,
+# used here only because it ships with the repo.
+#
+# Plans: ISWL1 level or single premium, % of fund surrender charge; ISWL_LOWCV the low-cash-value
+# design (70% of the fund's surrender value while premiums are paid); ISWL5 a 5-year guarantee
+# period reset at the 10-year rate, its surrender charge per 1,000 of base sum assured.
+
+format_version: 2
+
+basis_name: iswl_illustrative_v1
+discount_rate: 0.04
+lapse:
+  rates_by_policy_year: [0.06, 0.05, 0.04, 0.035, 0.03, 0.025, 0.02]
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0
+expenses:
+  per_policy_annual: 50.00
+  pct_of_premium: 0.02
+  pct_of_av: 0.0005
+  premium_tax: 0
+  inflation: 0.01
+  acquisition:
+    per_policy: 200.00
+    per_1000_face: 1.00
+    pct_of_first_year_premium: 0.10
+commissions:
+  upfront_pct_of_premium: 0.40
+  trail_pct_of_premium_by_policy_year: [0.05, 0.05, 0.02]
+  trail_pct_of_av_by_policy_year: [0, 0.001]
+mortality:
+  table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar: 1.00
+  improvement: {rate: 0.0, type: generational, base_year: 2015}
+interest_sensitive_whole_life:
+  interest_scenarios: interest_scenarios_3.yaml
+  scenario: 1
+  accumulation_rate:
+    - plan: ISWL5
+      value:
+        guarantee_months: 60
+        stub:    {rate: 0.030}
+        issue:   {tenor: 10y, scalar: 1.0, spread: -0.015}
+        renewal: {tenor: 10y, scalar: 1.0, spread: -0.015}
+        floor: 0.015
+    - value:
+        guarantee_months: 12
+        stub:    {rate: 0.025}
+        issue:   {tenor: 10y, scalar: 1.0, spread: -0.020}
+        renewal: {tenor: 10y, scalar: 1.0, spread: -0.020}
+        floor: 0.015
+  guaranteed_rate: 0.015
+  coi:
+    table: ul_coi_select_ultimate.csv
+    scalar:
+      - {sex: female, value: 0.90}
+      - {value: 1.00}
+  premium_load_by_policy_year: [0.08, 0.05]
+  policy_fee_monthly: 3.00
+  pct_of_fund_annual: 0.001
+  increase: paid_up_additions
+  conversion: annual
+  pua_purchase_rate: {table: par/pua_purchase_rate.csv}
+  pua_cash_value_rate: {table: par/pua_cash_value_rate.csv}
+  death_benefit_fund_factor: 1.0
+  surrender_charge_by_policy_year: [0.08, 0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]
+  surrender_value_factor_while_paying:
+    - {plan: ISWL_LOWCV, value: 0.70}
+    - {value: 1.0}

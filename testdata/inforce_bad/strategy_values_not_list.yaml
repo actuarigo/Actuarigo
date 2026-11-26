@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (strategy_values_not_list) for TestRejectionFields (projection/rowfields_test.go).
+product: fia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,strategies,strategy_values
+  G1,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,104500
+  BAD,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,lots
+reason: "BAD: strategy_values must be a list of numbers separated by |"
+fields: [strategy_values]

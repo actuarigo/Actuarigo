@@ -1,0 +1,51 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit config/ulsg_shadow.yaml to change a run.
+#
+# The ULSG test basis with a fourth tier, a shadow fund to age 90 with the shadow account conventions:
+# its premium load split at the record's target premium, a negative balance charged 8%, and COI on
+# the shadow value floored at 0. Run on modelpoints_ulsg_shadow.csv (plan SGCV). MADE UP FOR TESTING.
+
+extends: liability_assumptions_ulsg.yaml
+basis_name: ulsg_shadow_illustrative_v1
+universal_life:
+  secondary_guarantees:
+    - name: nlg
+      kind: shadow_account
+      to_age: 100
+      credited_rate_by_policy_year:
+        - {plan: SGRS, value: {tenor: 5y, scalar: 1.0, spread: 0.01}}
+        - {value: [0.05]}
+      interest_bonus_from_year: 11
+      interest_bonus: 0.005
+      premium_load_by_policy_year: [0.10, 0.05]
+      per_1000_face_monthly_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+      policy_fee_monthly: 7.50
+      pct_of_av_annual: 0.001
+      coi: {table: ulsg_coi.csv, scalar: 1.0}
+      catch_up: allowed
+    - name: min85
+      kind: cumulative_premium
+      to_age: 85
+      minimum_premium_annual: {table: ulsg_min_prem.csv}
+      accrual: monthly
+      interest_rate: 0.02
+      withdrawals_reduce_premiums_paid: true
+      catch_up: allowed
+    - name: spec
+      kind: specified_premium
+      to_age: 121
+      specified_premium_annual:
+        - {sex: female, value: 1800}
+        - {value: 2400}
+      catch_up: not_allowed
+    - name: fund
+      kind: shadow_account
+      to_age: 90
+      credited_rate_by_policy_year: [0.04]
+      premium_load_up_to_target_by_policy_year: [0.35, 0.10]
+      premium_load_excess_by_policy_year: [0.04]
+      per_1000_face_monthly_by_policy_year: [0.06]
+      policy_fee_monthly: 6.00
+      coi: {table: ulsg_coi.csv, scalar: 1.2}
+      negative_balance_rate: 0.08
+      coi_on: shadow_value_floored
+      catch_up: allowed

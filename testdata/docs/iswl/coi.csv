@@ -1,0 +1,12 @@
+# actuarigo table: 1
+# name: worked example guaranteed cost of insurance
+# source: made up for the worked example
+# units: per 1,000
+# between rows: step
+# past last row: hold
+# past last column: continue_by_attained_age
+issue_age,policy_year,rate
+60,1,9.00
+60,2,10.50
+60,3,12.00
+60,4,13.50

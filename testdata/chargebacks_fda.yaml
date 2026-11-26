@@ -1,0 +1,15 @@
+# TEST FIXTURE: liability_assumptions_fda.yaml with commission chargebacks.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# The upfront commission (5% of the single premium) is charged back in full on a death or surrender
+# in policy year 1, half in year 2; surrenders a quarter in year 3. After each vector's last entry
+# nothing is charged back (the last rate does not repeat).
+format_version: 2
+
+extends: liability_assumptions_fda.yaml
+basis_name: fda_chargebacks_illustrative_v1
+commissions:
+  chargebacks:
+    base: upfront
+    death_by_policy_year: [1.00, 0.50]
+    lapse_by_policy_year: [1.00, 0.50, 0.25]

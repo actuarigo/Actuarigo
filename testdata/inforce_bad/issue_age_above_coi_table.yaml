@@ -1,0 +1,9 @@
+# TEST FIXTURE: a bad in-force row (issue_age_above_coi_table) for TestRejectionFields (projection/rowfields_test.go).
+product: ul
+basis: ul_coi_to_age_39.yaml
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium
+  G1,M,35,2021-05-15,200000,1,monthly,60,180,9500,A,1800
+  BAD,M,45,2021-05-15,200000,1,monthly,60,180,9500,A,1800
+reason: "BAD: ../testdata/ul_coi_to_age_39.csv: issue age 45 is outside the table (issue ages 0 to 39)"
+fields: [issue_age]

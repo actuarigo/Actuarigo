@@ -1,0 +1,16 @@
+# TEST FIXTURE: the preneed line with a ledger, for the anchoring, load report
+# and opening reconciliation tests. Run it with -reserves reserves/pv_anchored.yaml
+# to anchor the reserves to the ledger.
+
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: preneed
+    product: preneed
+    inforce: modelpoints.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions_ledger.yaml   # the preneed basis at 4%, the ledger's rate
+    ledger: ledger_preneed.csv   # booked opening values by plan code (made up)

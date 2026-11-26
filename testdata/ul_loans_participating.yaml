@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: ul_loans.yaml with participating loans: no collateral account,
+# the loaned value stays in the account value, credited at its rate.
+format_version: 2
+
+extends: ul_loans.yaml
+basis_name: ul_loans_participating
+policy_loans:
+  type: participating
+  credited_rate_on_collateral: ~

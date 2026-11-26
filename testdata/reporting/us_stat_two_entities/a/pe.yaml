@@ -1,0 +1,8 @@
+# TEST FIXTURE (US5): entity a's prudent-estimate overlay (VM-20 9): lapse margins on the term and
+# whole life lines (9.D; made up, VM-20 prescribes no lapse numbers); the ULSG line is given none.
+format_version: 2
+sensitivities:
+  - name: prudent_estimate
+    lines:
+      a_term: ../../vm20/pe_term.yaml
+      a_wl: ../../../sens/whole_life_lapse_down_20.yaml

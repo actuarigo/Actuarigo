@@ -1,0 +1,9 @@
+# TB1c fixture: the term basis with its lapse rates from a table by
+# calendar year (lapse_calendar_year.csv). Lapse is an annual rate spread
+# over the policy year's months, so each policy year reads the row in force
+# at its anniversary: a row starting part-way through a policy year applies
+# from the next anniversary; the first row before the table; the last held.
+extends: ../liability_assumptions_term.yaml
+lapse:
+  rates_by_policy_year: ~
+  rates_table: lapse_calendar_year.csv

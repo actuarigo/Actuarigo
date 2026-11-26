@@ -1,0 +1,23 @@
+# Synthetic inputs only, not assumptions (EB3): Reinsurer A's valuation. No
+# lapse shock, downgrade share, stress file, scenario declaration or default
+# cost is given: the program supplies them.
+format_version: 1
+basis: ebs
+entities: [reinsurer_a]
+horizon_years: 30
+closes: re_closes
+financials: ../financials.yaml
+settings:
+  bel_method: {default: standard, blocks: {deal_7: sba}}
+  sa_curve: sa
+  sba_curve: rf
+  sba_asset_rules: rules_re.yaml
+  lapse_sigma: {blocks: {deal_7: 0.10}}
+  # Synthetic capital inputs, not regulatory assumptions.
+  coc_rate: 0.06
+  rm_curve: rf
+at_close:
+  2026-01-31:
+    market: market.yaml
+    # Synthetic capital inputs, not regulatory assumptions.
+    ecr: {entities: {reinsurer_a: 5000}}

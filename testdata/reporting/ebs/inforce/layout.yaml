@@ -1,0 +1,55 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# In-force file layout: the Actuarigo standard model point CSV (examples/modelpoints.csv).
+#
+# A layout maps each engine field to where it is in the file. Every field takes
+# exactly one source:
+#   column: <header name>        delimited files with a header row
+#   position: <n>                delimited files, 1-based column number
+#   start: <n> + length: <n>     fixed_width files, 1-based character positions
+#   value: <constant>            the same value for every record
+# Optional per field:
+#   values: {code: value, ...}   code table (e.g. sex 1/2, premium mode codes, Y/N)
+#   scale: <x>                   multiply a number (e.g. 1000 for face in thousands, 0.01 for implied decimals)
+#   blank: <value>               engine value to use when the file is blank (not looked up in values)
+#   date_format: <tokens>        issue_date only; YYYY, YY, MM, DD and separators (default YYYY-MM-DD)
+#
+# Required fields: id, sex, issue_age, issue_date, face, policy_count, premium_mode,
+# pay_years, modal_premium. Optional fields and their defaults when not mapped:
+# plan_code (blank), face_growth (0),
+# coverage_years and coverage_to_age (blank: no limit; with both blank the policy is whole life),
+# uw_class (substandard, standard, standard_plus, preferred or super_preferred), smoker
+# (smoker or nonsmoker) and cohort. A blank or unmapped uw_class, smoker or cohort matches
+# only assumption rules that do not name that key.
+
+name: "Actuarigo standard model point CSV"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+# The columns that held the record's return of premium and grading (rop, graded_pcts): on preneed
+# and whole life the death benefit limit is the product's input (limited_death_benefit), varied by
+# these attributes where a fixture's records each had their own schedule (SPEC_L2).
+attributes:
+  rop_flag:        {column: rop}
+  graded_schedule: {column: graded_pcts}
+
+fields:
+  id:            {column: id}
+  plan_code:     {column: plan_code}
+  sex:           {column: sex}
+  issue_age:     {column: issue_age}
+  issue_date:    {column: issue_date, date_format: YYYY-MM-DD}
+  face:          {column: face}
+  face_growth:   {column: face_growth}
+  policy_count:  {column: policy_count}
+  premium_mode:  {column: premium_mode}
+  pay_years:     {column: pay_years}
+  modal_premium: {column: modal_premium}
+  coverage_years:  {column: coverage_years}
+  coverage_to_age: {column: coverage_to_age}
+  uw_class:        {column: uw_class}
+  smoker:          {column: smoker}
+  cohort:          {column: cohort}

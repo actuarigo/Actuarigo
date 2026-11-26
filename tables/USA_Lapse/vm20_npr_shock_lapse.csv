@@ -1,0 +1,21 @@
+# VM-20 net premium reserve, Term reserving category: the lapse rate for the final year of a level
+# premium period (the shock lapse), by the level premium periods before and after the premium
+# increase and the percent increase in the gross premium (policy fee included) per $1,000 of face.
+# Source: NAIC Valuation Manual, Jan. 1, 2026 edition, VM-20 Section 3.C.3.b.vi (printed p. 20-20,
+# PDF pp. 64-65; a reference library copy, naic/vm/2026/vm-20/tables/03-c-p64-lapse-shock.csv),
+# transcribed 2026-11-12 for Actuarigo. Prescribed by VM-20: not a user input.
+# Columns: a level premium period of PP whole years is in a row when from < PP <= to (to blank: no
+# upper limit); the increase, a decimal (4.00 = 400%), when increase_from <= increase < increase_to
+# (blank: any). shock_lapse is the annual lapse rate, a decimal.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+level_before_from,level_before_to,level_after_from,level_after_to,increase_from,increase_to,shock_lapse
+1,5,0,1,,,0.50
+1,5,1,,,,0.25
+5,10,0,1,,4.00,0.70
+5,10,0,1,4.00,,0.80
+5,10,1,5,,,0.50
+5,10,5,,,,0.25
+10,,0,1,,4.00,0.70
+10,,0,1,4.00,,0.80
+10,,1,5,,,0.70
+10,,5,,,,0.50

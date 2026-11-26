@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (graded_pcts_above_one) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,graded,graded_pcts
+  G1,M,50,2020-01-01,1000,1,single,1,750,N,
+  BAD,M,50,2020-01-01,1000,1,single,1,750,Y,0.5|1.5
+reason: "BAD: graded_pcts[1] = 1.5 is outside [0, 1]"
+fields: [graded_pcts]

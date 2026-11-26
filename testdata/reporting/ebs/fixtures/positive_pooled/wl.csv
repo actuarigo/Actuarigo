@@ -1,0 +1,10 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+WL20_M35_A,WL20,M,35,2015-04-01,100000,0.00,85,annual,20,145000.00,N,,,N,,,,standard,nonsmoker,test
+WLP100_F45_A,WLP100,F,45,2010-11-01,100000,0.00,75,annual,55,130000.00,N,,,N,,,,standard,nonsmoker,test
+WLP100_M60_Q,WLP100,M,60,2008-03-01,50000,0.00,30,quarterly,40,62000.00,N,,,N,,,,standard,nonsmoker,test
+WLSP_M70,WLSP,M,70,2022-07-01,25000,0.00,25,single,1,1450000.00,N,,,N,,,,standard,nonsmoker,test
+WLINC_M45_A,WLINC,M,45,2019-10-01,100000,0.03,35,annual,20,290000.00,N,,,N,,,,standard,nonsmoker,test
+WLGD_F65_M,WLGD,F,65,2023-08-01,15000,0.00,150,monthly,35,6200.00,N,,,Y,0.30|0.70,,,standard,nonsmoker,test
+WLP100_M88_A,WLP100,M,88,2020-03-01,20000,0.00,20,annual,12,240000.00,N,,,N,,,,standard,nonsmoker,test
+WLSP_F91,WLSP,F,91,2019-06-01,10000,0.00,15,single,1,890000.00,N,,,N,,,,standard,nonsmoker,test
+WL20_M40_A15,WL20,M,40,2016-01-15,100000,0.00,25,annual,20,155000.00,N,,,N,,,,standard,nonsmoker,test

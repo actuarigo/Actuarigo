@@ -1,0 +1,10 @@
+# TEST FIXTURE: fda_three_scenarios.yaml on the asset trading curves (assets/interest_scenarios_trading.yaml),
+# so that scenario n is the same rate path for the FDA line and the trading asset portfolios.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+extends: fda_three_scenarios.yaml
+
+basis_name: fda_trading_scenarios_v1
+
+account_value:
+  interest_scenarios: assets/interest_scenarios_trading.yaml

@@ -1,0 +1,19 @@
+# Coverage example's bond class assumptions (assets/bonds.csv): what the bonds cost, how they
+# default and when the callable bond is called. ILLUSTRATIVE VALUES: every number is an example
+# to replace with your own assumption.
+format_version: 3
+
+investment_expense: 0.0010   # example: 10 bps a year on book value
+
+defaults:
+  rate:                      # examples: annual, by rating; the last row is every other holding
+    - {rating: AAA, value: 0.0001}
+    - {rating: AA, value: 0.0002}
+    - {rating: A, value: 0.0005}
+    - {rating: BBB, value: 0.0015}
+    - {value: 0.0020}
+
+# A callable bond is called on a coupon date on or after its call date when its clean value
+# is above call price × par × (1 + threshold). Example: 0.01 (also what a blank means).
+calls:
+  threshold: 0.01

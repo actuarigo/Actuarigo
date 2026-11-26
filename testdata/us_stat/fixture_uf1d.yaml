@@ -1,0 +1,24 @@
+# UF1d: specified amount plus fund under legacy Model 585 and both VM-20 routes.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: uf1d_legacy
+    product: ul
+    inforce: fixture_uf1d.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: ../liability_assumptions_ul_guaranteed.yaml
+    reserves: fixture_reserves.yaml
+  - name: uf1d_vm20_other
+    product: ul
+    inforce: fixture_uf1d_vm20.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: ../liability_assumptions_ul_guaranteed.yaml
+    reserves: fixture_vm20_other_reserves.yaml
+  - name: uf1d_vm20_ulsg
+    product: ul
+    inforce: fixture_uf1d_vm20_sg.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: fixture_ulsg.yaml
+    reserves: fixture_vm20_other_reserves.yaml

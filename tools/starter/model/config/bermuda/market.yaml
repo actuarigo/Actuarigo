@@ -1,0 +1,12 @@
+# The Bermuda entity's market data at the @DATE@ close: the risk-free curve (the same curve as the
+# US entity's and the projection scenario's month 0) and the standard approach curve.
+# ILLUSTRATIVE MARKET DATA, MADE UP: not any published curve, and no prescribed assumption.
+format_version: 1
+valuation_date: @DATE@
+curves:
+  - {name: rf, source: illustrative (made up), values: @RF@}
+  # The standard approach curve: the risk-free curve plus 0.5%, month by month.
+  - name: sa
+    source: illustrative (made up)
+    values:
+@SA@

@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: the FE_MOD5 step from year 6 at x1.4 in place of x1.6.
+format_version: 2
+
+extends: ../wl_modprem.yaml
+basis_name: "whole_life_modified_premium step_1_4"
+premium:
+  scale_by_policy_year:
+    - {plan: FE_MOD5, value: [1.0, 1.0, 1.0, 1.0, 1.0, 1.40]}
+    - {value: [1.0]}

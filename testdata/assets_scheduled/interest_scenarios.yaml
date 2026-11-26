@@ -1,0 +1,14 @@
+# TEST FIXTURE (AM2d): three asset curves for check/independent_scheduled_assets.py: 1 base
+# (level), 2 rates down 150 bp at month 12 and 300 bp from month 24, 3 rates up by the same.
+# Annual effective spot rates by tenor. EVERY VALUE IS MADE UP.
+name: "Scheduled assets check curves: base, down, up"
+file:
+  path: interest_scenarios.csv
+scenario: {column: scenario}
+time:     {column: time}
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 1y,  column: 1y}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}
+  - {tenor: 30y, column: 30y}

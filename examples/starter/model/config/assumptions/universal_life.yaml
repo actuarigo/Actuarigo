@@ -1,0 +1,8 @@
+# Universal life with a secondary guarantee: universal_life_guarantee.yaml with the interest rate
+# scenarios the valuation gives it (VM-20's scenario sets), not its own file. Made up.
+format_version: 2
+extends: universal_life_guarantee.yaml
+basis_name: universal_life
+universal_life:
+  interest_scenarios: ~
+  scenario: ~

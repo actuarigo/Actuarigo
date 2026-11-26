@@ -1,0 +1,12 @@
+# Sensitivities, saved by the Actuarigo GUI. Each names the lines it changes and the
+# assumptions file to use for each; an override file extends the line's assumptions and
+# changes one thing. Paths are relative to this file.
+
+format_version: 2
+
+sensitivities:
+  - name: sales_down_20
+    lines:
+      preneed_nb: ""
+      term_re_nb: ""
+      fda_3_nb: ""

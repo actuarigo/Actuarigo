@@ -1,0 +1,14 @@
+# TEST FIXTURE (SPEC_2): 50 rising interest rate scenarios for the strong feedback fixture: the 5y
+# rate starts at 3.00% + 0.05% x (scenario - 1) and rises 1.5% a year in each of the first three
+# years, level after; the other tenors sit around it. EVERY VALUE IS MADE UP.
+name: "Rising 1.5% a year for three years"
+file:
+  path: interest_scenarios.csv
+scenario: {column: scenario}
+time:     {column: time}
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 1y,  column: 1y}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}
+  - {tenor: 30y, column: 30y}

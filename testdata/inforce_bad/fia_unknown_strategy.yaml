@@ -1,0 +1,9 @@
+# TEST FIXTURE: a bad in-force row (fia_unknown_strategy) for TestRejectionFields (projection/rowfields_test.go).
+product: fia
+basis: liability_assumptions_fia.yaml
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,strategies,strategy_values
+  G1,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,104500
+  BAD,M,60,2024-03-15,0,1,single,1,100000,104500,NOPE,104500
+reason: "BAD: strategy NOPE is not in the basis' fixed_indexed_annuity.strategies (SP500_CAP, SP500_PAR, SP500_SPREAD, SP500_TRIGGER, NDX_PAR_2Y, NDX_CAP, STATIC_CAP, SPEC_3Y, SP500_AVG, SP500_SUM, SP500_PAR_SPREAD, FIXED, FIXED_MKT)"
+fields: [strategies]

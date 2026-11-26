@@ -1,0 +1,11 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# Sales plan for the preneed line. Counts are expected policies per period; cells are templates
+# in the line's in-force layout. Paths relative to this file.
+cells: nb_cells_preneed.csv          # the in-force layout's fields, less id and issue_date, plus weight
+issues:
+  - {from: 2026-02, to: 2026-12, policies_per_month: 150}
+  - {from: 2027-01, to: 2030-12, policies_per_year: 2400, growth_per_year: 0.03}
+seasonality: [0.08, 0.07, 0.08, 0.08, 0.09, 0.09, 0.08, 0.08, 0.09, 0.09, 0.08, 0.09]   # optional, sums to 1
+issue_day: first
+size: policies                        # policies | annual_premium | face: what the counts measure

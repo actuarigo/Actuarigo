@@ -1,0 +1,19 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# A sales plan whose mix is built from parts (mix:): the spec 45 example, on the FDA fixture.
+issues:
+  - {from: 2026-02, to: 2026-12, policies_per_month: 5000000}
+  - {from: 2027-01, to: 2028-12, policies_per_year: 50000000, growth_per_year: 0.05}
+size: annual_premium
+mix:
+  every_policy:
+    premium_mode: single
+    pay_years: 1
+  splits:
+    plan_code: {SPDA7: 0.70, SPDA5: 0.30}
+    sex: {M: 0.55, F: 0.45}
+    issue_age: {45-49: 0.06, 50-54: 0.10, 55-59: 0.17, 60-64: 0.24, 65-69: 0.21, 70-74: 0.13, 75-79: 0.06, 80-84: 0.03}
+    modal_premium: {25000: 0.20, 50000: 0.35, 100000: 0.30, 250000: 0.15}
+  only:
+    - when: {plan_code: SPDA5}
+      issue_age: [60-64, 65-69, 70-74, 75-79, 80-84]

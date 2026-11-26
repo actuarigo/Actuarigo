@@ -1,0 +1,6 @@
+# Synthetic structure, not an insurer's (EB3).
+format_version: 1
+group: {name: bermuda_group, label: Group A}
+entities:
+  - {name: reinsurer_a, label: Reinsurer A}
+  - {name: company_b, label: Company B}

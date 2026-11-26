@@ -1,0 +1,11 @@
+# TEST FIXTURE (US4): a US stat valuation of the VM-20 fixture: the NPR's interest rate inputs (the
+# Moody's averages test series and a made-up 2020 seed) and a prudent-estimate overlay. Made up.
+format_version: 1
+basis: us_stat
+horizon_years: 15
+closes: closes
+us_stat:
+  vm20:
+    npr_rates: {series: ../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}
+    prudent_estimate: pe.yaml
+    asset_rules: vm20_rules.yaml

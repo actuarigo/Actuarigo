@@ -1,0 +1,3 @@
+# TEST FIXTURE (USL01_5a): the us_stat reserve config of the fixture lines (projection_us_stat.yaml).
+method: us_stat
+valuation_basis: fixture_basis.yaml

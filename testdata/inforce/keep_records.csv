@@ -1,0 +1,8 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort,status
+K1,SPDA7,M,60,2023-03-15,1,single,1,1000,1100,,test,ACT
+K2,SPDA7,F,55,2023-03-15,2,single,1,500,0,,test,ACT
+K3,SPDA7,M,45,2023-03-15,1,single,1,500,520,,test,SUR
+K4,SPDA7,F,70,2023-03-15,1,single,1,200,210,,test,PND
+K5,SPDA7,M,50,2023-03-15,1,single,1,300,310,,test,
+K6,SPDA7,F,65,2023-03-15,3,single,1,2000,2150,,test,ACT
+K7,SPDA7,M,40,2023-03-15,1,single,1,100,abc,,test,DTH

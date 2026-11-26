@@ -1,0 +1,10 @@
+# TEST FIXTURE: a bad in-force row (attribute_no_rule) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+basis: liability_assumptions_attributes.yaml
+attributes: [mort_table, channel, mort_adj, lapse_adj]
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,@mort_table,@channel,@mort_adj,@lapse_adj
+  G1,M,50,2020-01-01,1000,1,single,1,750,GI,bank,0.9,0.8
+  BAD,M,50,2020-01-01,1000,1,single,1,750,XX,bank,0.9,0.8
+reason: "BAD: mortality.table: no rule matches sex M, issue age 50, plan \"\", uw class \"\", smoker \"\", cohort \"\", channel \"bank\", lapse_adj \"0.8\", mort_adj \"0.9\", mort_table \"XX\""
+fields: [mort_table]

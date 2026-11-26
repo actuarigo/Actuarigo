@@ -1,0 +1,6 @@
+# TEST FIXTURE. Made up for testing: a sensitivity on the accelerated CI incidence of the whole
+# life rider test line (riders_wl), 20% up.
+sensitivities:
+  - name: riders_ci_incidence_up_20
+    lines:
+      riders_wl: sens/riders_ci_incidence_up_20.yaml

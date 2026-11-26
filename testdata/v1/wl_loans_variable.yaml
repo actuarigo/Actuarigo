@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: wl_loans.yaml with a variable loan rate, the 5-year scenario
+# rate plus 2%, from its own scenario file (the whole life basis names none): three scenarios, the falling one (3) by default.
+extends: wl_loans.yaml
+basis_name: whole_life_loans_variable
+policy_loans:
+  charged_rate: {tenor: 5y, scalar: 1.0, spread: 0.02}
+  interest_scenarios: interest_scenarios_3.yaml
+  scenario: 3                  # rates fall to 3% from month 13

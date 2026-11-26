@@ -1,0 +1,364 @@
+[
+  {
+    "name": "minimum_and_fee",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 98000.0,
+      "fee": 60.01,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.06,
+      "qx": 0.02,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.04,
+      "ia": 0.05
+    },
+    "reserve": 101516.57006858826,
+    "binding": "surrender",
+    "benefits": {
+      "cash_value": 98000.0,
+      "surrender": 101516.57006858826
+    }
+  },
+  {
+    "name": "stub_current_index",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 98000.0,
+      "fee": 60.01,
+      "k": 5,
+      "progress": 0.03,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.06,
+      "qx": 0.02,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.04,
+      "ia": 0.05
+    },
+    "reserve": 102216.22429424193,
+    "binding": "surrender",
+    "benefits": {
+      "cash_value": 98000.0,
+      "surrender": 102216.22429424193
+    }
+  },
+  {
+    "name": "zero_volatility",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 98000.0,
+      "fee": 60.01,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.04,
+      "vol": 0.0,
+      "cap": 0.08,
+      "minimum_rate": 0.06,
+      "qx": 0.02,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.04,
+      "ia": 0.05
+    },
+    "reserve": 99921.15669871792,
+    "binding": "surrender",
+    "benefits": {
+      "cash_value": 98000.0,
+      "surrender": 99921.15669871792
+    }
+  },
+  {
+    "name": "depleted_account",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 98000.0,
+      "fee": 200000.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.06,
+      "qx": 0.02,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.04,
+      "ia": 0.05
+    },
+    "reserve": 99865.58974358974,
+    "binding": "surrender",
+    "benefits": {
+      "cash_value": 98000.0,
+      "surrender": 99865.58974358974
+    }
+  },
+  {
+    "name": "annuitization",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 98000.0,
+      "fee": 60.01,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.06,
+      "qx": 0.02,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.04,
+      "ia": 0.05,
+      "purchase_rate": 0.1
+    },
+    "reserve": 106435.84311712568,
+    "binding": "annuitization",
+    "benefits": {
+      "cash_value": 98000.0,
+      "surrender": 101516.57006858826,
+      "annuitization": 106435.84311712568
+    }
+  },
+  {
+    "name": "purchase_floor",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 70000.0,
+      "fee": 60.01,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.0,
+      "vol": 0.01,
+      "cap": 0.08,
+      "minimum_rate": 0.01,
+      "qx": 0.02,
+      "charge_now": 0.3,
+      "charge_end": 0.0,
+      "ic": 0.2,
+      "ia": 0.2,
+      "purchase_rate": 0.0,
+      "current_rates_if_better": true
+    },
+    "reserve": 93000.0,
+    "binding": "expense_floor",
+    "benefits": {
+      "cash_value": 70000.0,
+      "surrender": 83682.04616423862,
+      "annuitization": 78638.80812445724,
+      "expense_floor": 93000.0
+    }
+  },
+  {
+    "name": "withdrawal_blend",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 0.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.2,
+      "charge_end": 0.15,
+      "ic": 0.04,
+      "ia": 0.05,
+      "horizon": 2,
+      "withdrawal_share": 0.1
+    },
+    "reserve": 99429.35103950625,
+    "binding": "withdrawal"
+  },
+  {
+    "name": "withdrawal_blend_with_fee",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 0.0,
+      "fee": 60.01,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.2,
+      "charge_end": 0.15,
+      "ic": 0.04,
+      "ia": 0.05,
+      "horizon": 2,
+      "withdrawal_share": 0.1
+    },
+    "reserve": 99312.50241133262,
+    "binding": "withdrawal"
+  },
+  {
+    "name": "withdrawal_with_minimum",
+    "inputs": {
+      "av": 100.0,
+      "mcv": 90.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.08,
+      "vol": 0.0,
+      "cap": 0.08,
+      "minimum_rate": 0.06,
+      "qx": 0.0,
+      "charge_now": 0.3,
+      "charge_end": 0.3,
+      "ic": 0.0,
+      "ia": 0.05,
+      "charge_year_two": 0.3,
+      "horizon": 2,
+      "withdrawal_share": 0.1
+    },
+    "binding": "withdrawal",
+    "reserve": 101.75234074074075
+  },
+  {
+    "name": "account_value_fee_on_index_distribution",
+    "inputs": {
+      "av": 100.0,
+      "mcv": 0.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.08,
+      "vol": 0.0,
+      "cap": 0.08,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.2,
+      "charge_end": 0.2,
+      "ic": 0.0,
+      "ia": 0.05,
+      "horizon": 2,
+      "indexed_fee": 0.024
+    },
+    "binding": "surrender",
+    "reserve": 108.90566317715779
+  },
+  {
+    "name": "monthly_average",
+    "inputs": {
+      "av": 100.0,
+      "mcv": 0.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.12,
+      "vol": 0.0,
+      "cap": 0.2,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.3,
+      "charge_end": 0.3,
+      "ic": 0.0,
+      "ia": 0.05,
+      "horizon": 2,
+      "measure": "monthly_average"
+    },
+    "binding": "surrender",
+    "reserve": 110.50937856743488
+  },
+  {
+    "name": "monthly_sum",
+    "inputs": {
+      "av": 100.0,
+      "mcv": 0.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.12,
+      "vol": 0.0,
+      "cap": 0.2,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.3,
+      "charge_end": 0.3,
+      "ic": 0.0,
+      "ia": 0.05,
+      "horizon": 2,
+      "monthly_cap": 0.02
+    },
+    "binding": "surrender",
+    "reserve": 119.18816852560344
+  },
+  {
+    "name": "index_two_deposit_years",
+    "inputs": {
+      "av": 100.0,
+      "mcv": 0.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.08,
+      "vol": 0.0,
+      "cap": 0.08,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.0475,
+      "ia": 0.05,
+      "two_deposit_years": true
+    },
+    "binding": "surrender",
+    "reserve": 103.33287538911944
+  },
+  {
+    "name": "market_value_adjustment_none",
+    "inputs": {
+      "av": 100.0,
+      "mcv": 0.0,
+      "fee": 0.0,
+      "k": 0,
+      "progress": 0.0,
+      "rf": 0.08,
+      "vol": 0.0,
+      "cap": 0.08,
+      "minimum_rate": 0.0,
+      "qx": 0.0,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.04,
+      "ia": 0.05,
+      "adjustment": true
+    },
+    "binding": "surrender",
+    "reserve": 103.56125356125355
+  },
+  {
+    "name": "multi_year_reset_and_later_fees",
+    "inputs": {
+      "av": 100000.0,
+      "mcv": 98000.0,
+      "fee": 60.01,
+      "k": 5,
+      "progress": 0.03,
+      "rf": 0.04,
+      "vol": 0.2,
+      "cap": 0.08,
+      "minimum_rate": 0.02,
+      "qx": 0.0,
+      "charge_now": 0.1,
+      "charge_end": 0.0,
+      "ic": 0.015,
+      "ia": 0.025,
+      "term_months": 24,
+      "horizon": 3
+    },
+    "reserve": 102101.68197009547,
+    "binding": "surrender"
+  }
+]

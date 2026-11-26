@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: endowment lapses -20%, as a one-rule varies-by override.
+format_version: 2
+
+extends: ../liability_assumptions_endowment.yaml
+basis_name: "endowment lapse_down_20"
+lapse:
+  scalar:
+    - {value: 0.80}

@@ -1,0 +1,17 @@
+# TEST FIXTURE (UC3 §4): the us_stat fixture's AG 35 band (../../../us_stat/fixture_basis.yaml) on
+# the change-in-fund basis. Product: fia. Valuation basis: US statutory AG 35 CARVM-UMV. Regulatory
+# regime: US statutory (NAIC), unvetted. These calculations have not been vetted. Do not rely on them for valuation reporting.
+label: {valuation_basis: "US statutory AG 35, change in fund (UC3 fixture)", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  fia:
+    bands:
+      - name: AG35
+        issued_from: 2000-01-01
+        issued_to: 2099-12-31
+        mortality: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+        surrender_rate: {fixed: 0.0425}
+        plan_a_rate: {fixed: 0.05}
+        annuity_rate_basis: change_in_fund
+        ag35_method: carvm_umv
+        ag35_pricing: {risk_free: 0.04, volatility: 0.20, grid_points: 64, integration_points: 32}
+        options: {stream_horizon_years: 3, guarantee_duration_years: 1}

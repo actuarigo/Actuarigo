@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: SPIA mortality −10%.
+format_version: 2
+
+extends: ../liability_assumptions_spia.yaml
+basis_name: "spia mort_down_10"
+mortality:
+  scalar: 0.90

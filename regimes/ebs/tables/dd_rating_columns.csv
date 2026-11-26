@@ -1,0 +1,23 @@
+# Which row of the default and downgrade cost tables a holding's rating reads.
+# Actuarigo's own reading, not a BMA table. NAIC designations are written as the holdings carry them (1 to 6); the blank rating is the row with an empty rating.
+rating,column
+AAA,AAA
+AA,AA
+A,A
+BBB,BBB
+BB,BB
+B,B
+CCC,CCC
+NR,B
+,B
+1,A
+2,BBB
+3,BB
+4,B
+5,CCC
+6,CC/C
+CM1,A
+CM2,BBB
+CM3,BB
+CM4,B
+CM5,CCC

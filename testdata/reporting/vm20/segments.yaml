@@ -1,0 +1,6 @@
+# TEST FIXTURE (US4): each block's segment. Made up.
+format_version: 1
+segments:
+  - {name: s_t, entity: co, portfolios: [p_t]}
+  - {name: s_u, entity: co, portfolios: [p_u]}
+  - {name: s_w, entity: co, portfolios: [p_w]}

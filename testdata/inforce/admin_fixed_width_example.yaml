@@ -1,0 +1,31 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# In-force file layout: an example fixed-width admin system extract
+# (examples/admin_extract_example.txt). It holds the same 29 policies as
+# examples/modelpoints.csv, coded the way admin systems often are, to show
+# what a layout can describe. See actuarigo_standard.yaml for every option.
+
+name: "Example admin extract (fixed width)"
+
+file:
+  type: fixed_width
+  skip_rows: 2            # a title line and a column ruler
+
+fields:
+  id:            {start: 1,  length: 18}
+  plan_code:     {start: 19, length: 5}
+  sex:           {start: 24, length: 2, values: {"1": M, "2": F}}
+  issue_age:     {start: 26, length: 4}
+  issue_date:    {start: 30, length: 11, date_format: MM/DD/YYYY}
+  face:          {start: 41, length: 11, scale: 0.01}       # cents, no decimal point
+  face_growth:   {start: 52, length: 7,  scale: 0.0001}     # basis points
+  policy_count:  {start: 59, length: 6}
+  premium_mode:  {start: 65, length: 3,  values: {SP: single, AN: annual, SA: semiannual, QT: quarterly, MO: monthly}}
+  pay_years:     {start: 68, length: 3}
+  modal_premium: {start: 71, length: 10, scale: 0.01}       # cents
+  uw_class:      {value: standard}    # not in this extract: the same for every record
+  smoker:        {value: nonsmoker}
+  cohort:        {value: test}
+  # characters 81-109 (return of premium and graded schedule) are not read: on preneed the death
+  # benefit limit is the product's input (limited_death_benefit; SPEC_L2)
+  # characters 110-121 (funeral home) are not used by the engine

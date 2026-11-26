@@ -1,0 +1,11 @@
+[
+ {"id":"wl_annual","product":"whole_life","issue_age":50,"issue_date":"2026-01-01","face":10000,"policy_count":3,"premium_mode":"annual","pay_years":3,"modal_premium":900},
+ {"id":"wl_semi","product":"whole_life","issue_age":50,"issue_date":"2024-08-15","face":12000,"policy_count":2,"premium_mode":"semiannual","pay_years":3,"modal_premium":500},
+ {"id":"wl_quarter","product":"whole_life","issue_age":50,"issue_date":"2025-05-01","face":9000,"policy_count":4,"premium_mode":"quarterly","pay_years":2,"modal_premium":300},
+ {"id":"wl_monthly","product":"whole_life","issue_age":50,"issue_date":"2026-01-01","face":1000,"policy_count":2,"premium_mode":"monthly","pay_years":10,"modal_premium":200},
+ {"id":"wl_single","product":"whole_life","issue_age":50,"issue_date":"2026-01-01","face":15000,"policy_count":2,"premium_mode":"single","pay_years":1,"modal_premium":8000},
+ {"id":"wl_paid","product":"whole_life","issue_age":50,"issue_date":"2020-02-01","face":10000,"policy_count":5,"premium_mode":"monthly","pay_years":5,"modal_premium":100},
+ {"id":"wl_mature","product":"whole_life","issue_age":98,"issue_date":"2025-02-01","face":10000,"policy_count":2,"premium_mode":"annual","pay_years":2,"modal_premium":1000,"maturity_age":100},
+ {"id":"preneed","product":"preneed","issue_age":70,"issue_date":"2025-04-12","face":7000,"policy_count":3,"premium_mode":"monthly","pay_years":3,"modal_premium":120},
+ {"id":"term","product":"term","issue_age":40,"issue_date":"2024-02-01","face":20000,"policy_count":4,"premium_mode":"quarterly","pay_years":4,"modal_premium":90,"coverage_years":4}
+]

@@ -1,0 +1,18 @@
+# Built-in layout: the legacy external cash flow CSV
+# (external_cashflows.file in assets.yaml), keyed by cashflow_id. A file
+# gives date or month, and default_loss and scenario only when it has them:
+# the legacy reader leaves out the columns a file does not have.
+name: Legacy external cash flows
+record: external_cashflows
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  asset_id: {column: cashflow_id}
+  date: {column: date}
+  month: {column: month}
+  scenario: {column: scenario}
+  interest: {column: interest}
+  principal: {column: principal}
+  default_loss: {column: default_loss}

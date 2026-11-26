@@ -1,0 +1,4 @@
+# Experience basis for independent structured settlement benefit records.
+extends: ../liability_assumptions_spia.yaml
+mortality:
+  rated_age_grade_off: {start_age: 80, end_age: 90}

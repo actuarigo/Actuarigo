@@ -1,0 +1,16 @@
+# TEST FIXTURE for the upgrade-scenarios test (internal/runner/upgrade_test.go): legacy_scenarios/ holds
+# the old shape (scenario keys in each assumption and asset file), run_scenarios/ the same files
+# after actuarigo upgrade-scenarios (the keys in the projection's scenarios: block); both give the
+# same results. This file: the FDA line on the asset trading curves, with the trading asset portfolio.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+valuation_date: 2026-01-31
+horizon_years: 30
+time_step: monthly
+
+lines_of_business:
+  - name: fda
+    product: fda
+    inforce: ../modelpoints_fda.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: fda_trading.yaml

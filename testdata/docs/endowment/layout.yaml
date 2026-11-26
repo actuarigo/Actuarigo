@@ -1,0 +1,18 @@
+# The worked example's in-force layout (projection.yaml).
+name: "Worked example in-force file"
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  id:             {column: id}
+  plan_code:      {column: plan_code}
+  sex:            {column: sex}
+  issue_age:      {column: issue_age}
+  issue_date:     {column: issue_date, date_format: YYYY-MM-DD}
+  face:           {column: face}
+  policy_count:   {column: policy_count}
+  premium_mode:   {column: premium_mode}
+  pay_years:      {column: pay_years}
+  modal_premium:  {column: modal_premium}
+  coverage_years: {column: coverage_years}

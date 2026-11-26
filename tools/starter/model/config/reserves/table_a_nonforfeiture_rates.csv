@@ -1,0 +1,11 @@
+# Nonforfeiture interest rates by issue year and guarantee duration band, for the legacy term
+# basis. Source: New York State Department of Financial Services, Table A, nonforfeiture rates:
+# only the cells this model needs. Check the publication before any other use.
+issue_year,duration_band,rate
+2009,gt20,0.05
+2016,gt20,0.045
+2019,10to20,0.0475
+2020,10to20,0.0475
+2026,le10,0.0525
+2026,10to20,0.0475
+2026,gt20,0.045

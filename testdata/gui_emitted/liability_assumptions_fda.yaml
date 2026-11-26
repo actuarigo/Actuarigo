@@ -1,0 +1,130 @@
+# Liability assumptions, saved by the Actuarigo GUI assumption manager.
+# Rates are decimals (0.05 = 5%), annual effective. Paths are relative to this file.
+#
+# A Varying assumption is one value for every policy, or a list of rules
+#   - {sex: male, issue_age: [0, 59], plan: [A1, A2], uw_class: preferred, smoker: nonsmoker, cohort: X, value: ...}
+# The first matching rule applies; a key a rule leaves out matches every policy; a policy that
+# matches no rule is an error.
+
+format_version: 2
+
+# Name recorded in every output file, for audit.
+basis_name: fda_illustrative_v1
+
+# Annual effective rate for present values (0.05 = 5%).
+discount_rate: 0.045
+
+# Yes: every policy still in force at the end of the projection lapses then, paid its account value before surrender charges and MVA, or its cash surrender value, net of any loan. No: they stay in force; the run warns if 1% or more does.
+lapse_at_horizon: "false"
+
+mortality:
+  # A CSV of annual rates by attained age, or by issue age and policy year. A select table can continue by attained age after its last column. A table that varies by sex reads each policy's own sex.
+  table: ../tables/USA_Mortality/2012_iam_period_anb.csv
+  # Multiplies every table rate (1.00 = table as published).
+  scalar: 1
+  # Added after the table, scale and improvement; not improved. 0.0005 is 0.5 per 1,000, e.g. excess deaths.
+  additive: 0
+  # Exponential: a constant rate within the year. UDD: deaths spread evenly through the year. Both give the table's annual rate exactly.
+  monthly_conversion: exponential
+  # A flat annual rate, or a scale of rates by attained age and calendar year. Generational improves each calendar year; static holds the valuation-year factor. A scale with a sex column reads each policy's own sex; no sex rule is needed.
+  improvement:
+    scale: ../tables/USA_Improvements/scale_g2_anb.csv
+    type: generational
+    base_year: 2012
+
+lapse:
+  # Annual lapse rates for policy years 1, 2, …: full lapses on life products, full surrenders on annuities.
+  rates_by_policy_year:
+    - {plan: SPDA5, value: [0.02, 0.03, 0.035, 0.04, 0.05, 0.2, 0.08]}
+    - {value: [0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.2, 0.08]}
+  # Multiplies every lapse rate (1.00 = rates as given).
+  scalar: 1
+  # Added after the rates and scale; not scaled. 0.01 is 1% a year.
+  additive: 0
+  # How annual lapse and paid-up surrender rates become monthly. Exponential: a constant rate within the year. UDD: lapses spread evenly through the year. Both give the annual rate exactly; a skewed year keeps its skew.
+  monthly_conversion: exponential
+  # 'after premium': that month's lapses pay its premium. 'before premium': they do not, and are paid the cash value before it; for lapses that mean a due premium not paid, usually with lapses at the anniversary. Traditional products only.
+  on_due_date: after_premium
+  # Share of each policy year's lapses that fall in its first month, by policy year: 1 puts them all there. The other 11 months share the rest evenly, so the year's total is unchanged. 0 spreads the year evenly.
+  skew_by_policy_year: []
+
+paid_up_lapse:
+  # Annual surrender rates for policies on extended term insurance.
+  rates_by_policy_year: []
+  # Multiplies every extended term lapse rate (1.00 = rates as given).
+  scalar: 1
+  # Added after the rates and scale; not scaled. 0.01 is 1% a year.
+  additive: 0
+
+# 0: a lapse takes the cash value. 1: a lapse during the premium period goes to extended term insurance, the amount for as long as its cash value buys on the nonforfeiture basis. After premiums end, a lapse takes the cash value. Nothing between: reduced paid-up and a mix of the two are not supported.
+eti_election: 0
+
+# What extended term insurance covers. 'face less debt': the face less any loan. 'face': the full face.
+eti_amount: face_less_debt
+
+# Multiplies the experience mortality of policies on extended term insurance (1.00 = the same as premium-paying policies).
+eti_mortality_scalar: 1
+
+expenses:
+  # Per policy in force, per year, paid monthly.
+  per_policy_annual: 75
+  # Share of each premium.
+  pct_of_premium: 0
+  # Annual share of the account value, charged monthly. FDA and UL.
+  pct_of_av: 0.001
+  # Share of each premium, paid with the premium.
+  premium_tax: 0
+  # Applies to per-policy amounts, compounded monthly from the projection start.
+  inflation: 0.02
+  acquisition:
+    # Incurred in the issue month only.
+    per_policy: 150
+    # Incurred in the issue month only.
+    per_1000_face: 0
+    # Share of each premium received in policy year 1.
+    pct_of_first_year_premium: 0.01
+
+commissions:
+  # Share of each premium received in policy year 1.
+  upfront_pct_of_premium: 0.05
+  # Share of each premium, by policy year, from year 2.
+  trail_pct_of_premium_by_policy_year: []
+  # Annual share of the account value in policy year 1, paid monthly. FDA and UL.
+  upfront_pct_of_av: 0
+  # Annual share of the account value by policy year, from year 2, paid monthly. FDA and UL.
+  trail_pct_of_av_by_policy_year: [0.0025]
+
+# Attained age at whose policy anniversary a policy matures: a whole life or preneed policy is paid its face (100 on older tables, for example), an annuity its account value. 0: no maturity; a life policy runs to the end of the mortality table.
+maturity_age: 0
+
+account_value:
+  # 'single': one premium at issue (every record single premium, paying 1 year). 'flexible': premiums by a mode over the premium-paying years. One choice for the whole product.
+  premium_type: single
+  # An older file names its own scenario file here; Projections › Settings names them for every product now.
+  interest_scenarios: interest_scenarios.yaml
+  # An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now.
+  scenario: 1
+  # The credited rate, declared each guarantee period from issue. Current (stub) rate: the period in progress at the valuation date. Renewal rate: every later period. New business (issue) rate: a policy issued in the projection's first period; blank: the renewal rate. Each rate is declared, a tenor of the interest rate scenarios, or (renewal and new business) the portfolio's earned rate, scaled, plus a spread.
+  crediting: {guarantee_months: 12, stub: {rate: 0.0425}, issue: {rate: 0.045}, renewal: {tenor: 5y, scalar: 1, spread: -0.01}, floor: 0.01, ceiling: 0.2}
+  contract:
+    # Per contract per year, deducted monthly from the account value.
+    policy_fee: 0
+    # Share of the account value that can be taken out each year without a surrender charge: a full surrender is charged only on the rest. 0 charges the whole account value.
+    free_withdrawal: 0.1
+    # Yes: a full surrender is charged only on the account value above the free amount. No: it is charged on all of it, and the free amount is allowed only as a partial withdrawal.
+    free_withdrawal_on_full_surrender: "true"
+    # Constant annual share of contracts that annuitize. Their account value is paid out that month as an annuitization benefit (a cash flow, in the reserves and statements); no payout annuity is projected.
+    annuitization_rate: 0
+    # Share of the account value charged on full surrender, by policy year.
+    surrender_charge_by_policy_year:
+      - {plan: SPDA5, value: [0.06, 0.05, 0.04, 0.03, 0.02]}
+      - {value: [0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]}
+    # Annual share of the account value withdrawn, by policy year. Withdrawals take no surrender charge.
+    partial_withdrawal_by_policy_year: [0, 0.02]
+    minimum_cash_value:
+      # Guaranteed minimum cash value: this share of premiums, less withdrawals and the fee, accumulated at the rate below (0.875 under the standard nonforfeiture law). 0: none.
+      premium_pct: 0.875
+      # Rate the minimum cash value accumulates at (1% to 3% under the standard nonforfeiture law).
+      rate: 0.01
+      # Per contract per year, taken off the minimum cash value.
+      annual_fee: 0

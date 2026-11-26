@@ -1,0 +1,7 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Statements with investment income from the in-force asset portfolio.
+
+investment_income: asset_portfolio
+assets: assets/assets.yaml
+initial_surplus: 100000

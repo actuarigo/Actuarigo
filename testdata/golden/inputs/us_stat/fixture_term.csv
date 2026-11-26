@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+T30_M35_A,T30,M,35,1997-03-01,250000,0.00,60,annual,30,650.00,N,,,N,,30,,standard,nonsmoker,usstat
+T20_M45_B,T20,M,45,2019-05-01,250000,0.00,40,annual,20,700.00,N,,,N,,20,,,nonsmoker,usstat
+T20_M40_C,T20,M,40,2021-05-01,500000,0.00,50,annual,20,420.00,N,,,N,,20,,,nonsmoker,usstat

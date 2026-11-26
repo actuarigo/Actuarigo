@@ -1,0 +1,33 @@
+# VM-20 (principle-based reserves); nested by us_stat. Unvetted.
+format_version: 1
+regime: vm20
+capabilities: [solve_loop]
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: holdings, kind: snapshot, source: holdings}
+  - {id: cats, kind: derived, fn: group, of: [inforce], args: {rules: groups/vm20_categories.yaml}}
+  - {id: npr, kind: derived, per: "unit:vm20_categories", fn: formula_reserve, of: [cats], args: {method: vm20_npr}}
+  - {id: pe, kind: snapshot, source: assumptions, overlay: overlays/vm20_margins.yaml}
+  - {id: set, kind: run, per: "unit:vm20_categories", scenarios: vm20_set_16, assumptions: pe}
+  - {id: set_ok, kind: derived, fn: exclusion_ratio, of: [set]}
+  - {id: det_ok, kind: derived, fn: det_test, of: [npr]}
+  - id: dr
+    kind: run
+    per: "unit:vm20_categories"
+    scenarios: vm20_deterministic
+    assumptions: pe
+    assets: holdings
+    asset_overlay: overlays/vm20_reinvestment.yaml
+    solve: {target: collar}
+    when: "not det_ok"
+  - id: sr
+    kind: run
+    per: "unit:vm20_categories"
+    scenarios: airg_1000
+    assumptions: pe
+    assets: holdings
+    asset_overlay: overlays/vm20_reinvestment.yaml
+    solve: {target: collar, statistic: {cte: 0.70}}
+    when: "not set_ok"
+  - {id: res, kind: compose, per: "unit:vm20_categories", fn: max, of: [npr, dr, sr]}
+output: matrix

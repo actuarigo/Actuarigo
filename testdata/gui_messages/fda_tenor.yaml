@@ -1,0 +1,11 @@
+# EM_1 guard test: an FDA whose crediting rates and dynamic lapse read scenario rates, in a
+# projection with no interest rate scenarios. Made up for testing.
+lapse:
+  dynamic:
+    market_rate: {tenor: 5y}
+    sensitivity: 10
+account_value:
+  crediting:
+    stub: {tenor: 5y}
+    issue: {tenor: 5y}
+    renewal: {tenor: 5y}

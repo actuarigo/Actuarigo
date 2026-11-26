@@ -1,0 +1,8 @@
+# 5-year CMT by year for redetermination: test fixture for reserves/us_model805_test.go
+# (Appendix A D7, step 5: redetermined at duration 5 to CMT 2.00%).
+# Source: Appendix A D7's own illustration (docs/specs/done/us_stat/appendix_a_worked_examples.md,
+# "### D7 "). Illustrative values, not the published Federal Reserve H.15 series: a test fixture,
+# never an engine default. 2035 is left out on purpose: a redetermination in a year the series
+# does not list keeps the rate in force.
+year,cmt_5y
+2030,0.0200

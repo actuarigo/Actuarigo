@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: ul_loans.yaml with a variable loan rate, the 5-year scenario
+# rate plus 2% (the universal life block's scenario file), on the account value basis.
+extends: ul_loans.yaml
+basis_name: ul_loans_variable
+policy_loans:
+  charged_rate: {tenor: 5y, scalar: 1.0, spread: 0.02}
+  loan_basis: account_value

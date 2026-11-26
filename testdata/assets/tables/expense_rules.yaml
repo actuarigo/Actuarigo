@@ -1,0 +1,5 @@
+# TB1b: the values of expense_by_rating.csv as holding rules.
+format_version: 3
+investment_expense:
+  - {rating: A, value: 0.0010}
+  - {rating: BBB, value: 0.0025}

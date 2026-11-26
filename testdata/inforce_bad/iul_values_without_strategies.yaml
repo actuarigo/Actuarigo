@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (iul_values_without_strategies) for TestRejectionFields (projection/rowfields_test.go).
+product: iul
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium,strategies,strategy_values
+  G1,M,45,2020-06-01,250000,1,annual,50,3000,14500,A,2500,FIXED,14500
+  BAD,M,45,2020-06-01,250000,1,annual,50,3000,14500,A,2500,,14500
+reason: "BAD: strategy_values, strategy_current_rates, strategy_term_returns_to_date and strategy_premium_allocation need strategies"
+fields: [strategy_values, strategy_current_rates, strategy_term_returns_to_date, strategy_premium_allocation, strategies]

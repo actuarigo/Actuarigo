@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,strategies,strategy_values,strategy_current_rates,term_months_elapsed,cohort,glwb_benefit_base,glwb_withdrawals_started,glwb_start_age
+BONUS_F58,FIA7,F,58,2026-01-31,30,single,1,100000.00,,,SP500_CAP|FIXED,0|0,,,test,,N,
+WAIT_M57,FIA7,M,57,2023-03-01,20,single,1,120000.00,,,SP500_CAP|SP500_PAR|FIXED,50000.00|40000.00|36000.00,,,test,175000.00,N,
+STARTED_F66,FIA7,F,61,2020-05-01,15,single,1,150000.00,,118500.00,SP500_CAP|FIXED,90000.00|50000.00,,,test,205000.00,Y,66
+YOUNG_M50,FIA7,M,50,2024-09-01,25,single,1,80000.00,,,SP500_TRIGGER|FIXED,50000.00|35000.00,,,test,,N,

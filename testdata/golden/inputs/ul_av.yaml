@@ -1,0 +1,9 @@
+# GOLDEN INPUT (internal/drift): the plain universal life basis (liability_assumptions_ul.yaml, no
+# secondary guarantee, no loans) maturing at 100, so that a record matures within the av run's
+# horizon (the maturity value paid through surrenders). EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: liability_assumptions_ul.yaml
+basis_name: golden_ul_av
+universal_life:
+  maturity_age: 100

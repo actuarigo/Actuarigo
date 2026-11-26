@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+L_800K,T20,M,40,2020-03-01,800000,0.00,4,monthly,20,70.00,N,,,N,,20,,standard,nonsmoker,test
+L_2M,T20,F,45,2019-07-01,2000000,0.00,3,annual,20,2100.00,N,,,N,,20,,standard,nonsmoker,test
+L_15M,T20,M,50,2021-02-01,15000000,0.00,1,quarterly,20,12500.00,N,,,N,,20,,standard,nonsmoker,test

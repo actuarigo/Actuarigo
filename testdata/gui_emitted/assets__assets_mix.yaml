@@ -1,0 +1,35 @@
+# TEST FIXTURE: a frozen copy for the Go tests. A trading portfolio: rated holdings, cash at
+# the 3m rate (at least 1% of total assets and 50,000), a target mix of three buckets,
+# rebalanced yearly; shortfalls sold shortest first.
+
+format_version: 2
+
+inforce: asset_inforce_rated.csv
+valuation_date: "2026-01-31"
+investment_expense: 0.0010
+interest_scenarios: interest_scenarios_trading.yaml
+scenario: 1
+ratings: {scheme: letters}
+defaults: {method: par_decrement, rate: 0.0020, by_rating: {AAA: 0.0001, AA: 0.0002, A: 0.0005, BBB: 0.0015, BB: 0.0060}}
+spreads: {table: spreads_by_rating_term.csv}
+transaction_costs_bps: 10
+realised_gains: immediate
+cash: {rate: {tenor: 3m, scalar: 1.0, spread: -0.0025}, minimum: 50000, minimum_pct: 0.01}
+templates:
+  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}
+  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}
+  - {name: float_3m_5y, term_years: 5,  frequency: 4, rating: A, floating: {index: 3m}}
+  - {name: corp_aa_30y, term_years: 30, frequency: 2, rating: AA}
+strategy:
+  kind: target_mix
+  weights: {corp_a_10y: 0.4, corp_bbb_5y: 0.3, corp_aa_30y: 0.3}
+  shortfall: sell_shortest
+  min_trade: 1000
+  targets: {short: 0.3, medium: 0.4, long: 0.3}
+  buckets:
+    - {name: short,  term_band: [0, 5],   templates: [corp_bbb_5y]}
+    - {name: medium, term_band: [5, 12],  templates: [corp_a_10y]}
+    - {name: long,   term_band: [12, 100], templates: [corp_aa_30y]}
+  tolerance: 0.05
+  rebalance_months: 12
+  measure: market

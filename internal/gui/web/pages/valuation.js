@@ -1,0 +1,804 @@
+// pages/valuation.js: a valuation's page (VP1), #/valuation/<name>[/<section>
+// [/<sub>]], on the asset class page's frame: the rail (the valuation's
+// name, "<basis> valuation · close <date>", Results, a divider, the
+// sections), the crumb, grouped rows, Save and Reset, the basis's note
+// above the first group. Each section is drawn from the server's placement
+// table alone (GET /api/valuation, valuation.go): its groups, rows, labels,
+// small print, units and blank meanings, the current close's date in a
+// per-close group's heading. A row is the standard field (ui.js field on a
+// kit page); a row per block or per entity the kit's control table with
+// control cells. Save sends the changed inputs (POST /api/valuation); the
+// server writes each into the file it belongs to. The page computes
+// nothing.
+//
+// VP2c: a section's subpages (#/valuation/<name>/<section>/<sub>: Assets ›
+// Default and downgrade costs, Reinvestment › Reinvestment strategy), each
+// reached from a row of its own whose words on the right are the server's;
+// a row's line of the basis's text beneath it; a row drawn only while
+// another input holds one of some values (show_when), or read only while
+// one is blank (needs); a table row's table page (#/valuation/<name>/
+// <section>/table:<key>: the standard table page, openTablePage, on the
+// valuation's rules file); "Copy from another valuation…" in the footer of
+// Assets and Reinvestment (POST /api/valuation/copy).
+
+// VP2d: a section's line under its title (the server's subtitle); a row's
+// line of the basis's text beneath it (r.note); a row drawn only while
+// another input holds one of some values (show_when); the nine scenarios'
+// two-way choice and the scenario file (the model's scenario import,
+// scenariosheet.js chooseScenarioFile, its words the server's); a curve,
+// the standard table field on a declared shape (r.table_shape), whose
+// table page (#/valuation/<name>/<section>/table:<key>) is the standard
+// table page (tablepage.js, the "table_page" editor) drawn in this page
+// and saved by its Save: the table first, then the inputs; a read-only
+// row pointing to where an input is set (kit.js linkRow).
+
+// VP3b: Results, the current close's result as its last run left it, all
+// of it the server's (valuation_results.go): the line under the title
+// (the valuation date, when it ran, its status); never run, running or a
+// last run not finished one sentence; else what was not calculated as
+// lines of the page's one note (kit.js requirementsNote, each reason
+// linking to its section), the technical provisions (kit.js amountsTable),
+// each scenario-based block's scenarios chosen by block (kit.js
+// scenarioTable) with what its solve left out, and the run's other lines
+// under "This run". Its footer New close… and Run. Nothing is added up
+// here.
+
+
+import { api } from "../api.js";
+import { pages, shell } from "../shell.js";
+import { h, fill, field, switchInput, segmented, modal, toast, resolvePath, dirname } from "../ui.js";
+import { kgroup, krows, row, mutedRow, linkRow, note, controlTable, textCell, dropdown, blankShort, sourceField, fileNote, formula, tablePages, TABLE_SUB, requirementsNote, scenarioTable, amountsTable } from "../kit.js";
+import { editor } from "../form.js";
+import { leaveTablePage } from "../tablepage.js";
+import { chooseScenarioFile } from "../scenariosheet.js";
+import { searcher } from "../search.js";
+import { resolveSection, sectionFrame, sectionIndex, sectionNav, footButton } from "./sectioned.js";
+import { openTablePage } from "./doc.js";
+import { freshDot } from "./homemenu.js";
+import { TONES, runValuation, runButton } from "./valuations_home.js";
+import { rowKinds } from "./valuation_kinds.js";
+import { statementGroups } from "./valuation_results.js";
+// The row kinds drawn in files of their own (valuation_kinds.js): one line
+// each.
+import "./valuation_line.js";
+import "./valuation_covered.js";
+import "./valuation_groups.js";
+import "./valuation_dated.js";
+import "./valuation_liabilities.js";
+import "./valuation_assets.js";
+
+const enc = encodeURIComponent;
+
+// inPageTable says whether a row is a table drawn and edited within the
+// valuation's page and saved by its Save: a curve's (VP2d), or another
+// the server marks so (r.in_page: a table of the close, UP2d).
+const inPageTable = (r) => r.kind === "table" && (r.table_shape === "curve" || !!r.in_page);
+// curveTablePage says whether a section's sub (table:<key>) is such a
+// table's page (inPageTable), not a rules table's (VP2c: openTablePage, a
+// page of its own).
+const curveTablePage = (data, sub) => TABLE_SUB.test(sub || "") && data.sections.some((s) => s.groups.some((g) => g.rows.some((r) => inPageTable(r) && r.input.replace(/^[a-z_]+:/, "") === sub.slice(6))));
+export const valuationHref = (name, sec, sub) => "#/valuation/" + enc(name) + (sec ? "/" + enc(sec) : "") + (sub ? "/" + (TABLE_SUB.test(sub) ? sub : enc(sub)) : "");
+
+// tableKey is a table row's key as its table page names it (its input
+// without "<in>:").
+const tableKey = (input) => input.replace(/^[a-z_]+:/, "");
+
+// defOf is a row as the standard field's definition (ui.js field).
+const defOf = (r) => ({
+  key: r.kind === "table" ? tableKey(r.input) : r.input, name: r.label, label: r.label, unit: r.unit || "", unit_tab: r.unit || undefined, blank: r.blank || "",
+  kind: r.kind === "rate" || r.kind === "number" ? "number" : r.kind === "table" ? "path" : r.kind,
+  rate: r.kind === "rate", table_file: r.kind === "table", table_shape: r.table_shape || "", toggle: r.kind === "bool", options: r.options || [],
+});
+
+// cellText is a member's value as a text cell shows it.
+const cellText = (v) => (v === null || v === undefined ? "" : String(v));
+
+// The sections whose footer offers "Copy from another valuation…" (D23).
+const COPY_SECTIONS = ["assets", "reinvestment"];
+
+pages.register("valuation", async ({ args }) => {
+  const name = args[0] || "";
+  const main = shell.main();
+  fill(main, h("p", { class: "muted", text: "Opening…" }));
+  let data;
+  try {
+    data = await api.valuation(name);
+  } catch (e) {
+    // An unknown name: the kit's plain "not found", with a way Home. Any
+    // other failure is a file that cannot be read, named in the server's
+    // words (the one red, kit.js fileNote).
+    if (e.status === 404) fill(main, h("p", { class: "muted", "data-not-found": "" }, `The model has no valuation ${name}. `, h("a", { href: "#/", text: "Home" })));
+    else fill(main, fileNote(e.message || String(e)));
+    return;
+  }
+  const href = (sec, sub) => valuationHref(name, sec, sub);
+  const railSections = (at) => data.sections.map((s, i) => ({ id: s.id, label: s.title, href: href(s.id), active: s.id === at, rule: i === 1 }));
+
+  // A table row's table page: the standard table page (VP1b's
+  // openTablePage) on the document the row's table is named in, in the
+  // valuation's rail: the valuation's SBA asset rules file, or, for a key
+  // of the valuation file's own block (block:, UP2b), the valuation's own
+  // file. (A curve's table page is drawn in this page: curveTablePage.)
+  if (args[2] && TABLE_SUB.test(args[2]) && !curveTablePage(data, args[2])) {
+    const key = args[2].slice(6);
+    const sec = data.sections.find((s) => s.id === args[1]) || data.sections[0];
+    // The row, on the section's page or one of its subpages.
+    const inSub = (sec.subs || []).find((x) => x.groups.some((g) => g.rows.some((y) => tableKey(y.input) === key))) || null;
+    const r = (inSub ? inSub.groups : sec.groups).flatMap((g) => g.rows).find((x) => tableKey(x.input) === key);
+    const subOf = inSub ? { value: inSub.id, label: inSub.title } : null;
+    const backHref = href(sec.id, subOf ? subOf.value : "");
+    const backLabel = subOf ? subOf.label : sec.title;
+    const own = !!r && r.input.startsWith("block:");
+    // A row on Default whose blank is a shipped table (the cost tables):
+    // the basis's own rules' table, read only, its source in the read-back.
+    const shipped = (r && !own && (r.value === null || r.value === undefined) && r.table_shape === "cost") ? data.base_rules_file : "";
+    const doc = own ? { kind: "valuation", path: data.file } : { kind: "asset_overlay", path: shipped || data.rules_file };
+    if (!r || !doc.path) { location.hash = backHref; return; }
+    tablePages.href = (k, q) => href(sec.id, "table:" + k) + (q || "");
+    tablePages.separate = true;
+    return openTablePage({ kind: doc.kind, path: doc.path, readOnly: !!shipped, key, href: (sub) => href(sec.id, sub), name: data.label, title: r.label,
+      above: data.note ? note("warn", data.note) : null,
+      crumbs: [{ label: data.label, href: href(data.first) }, { label: sec.title, href: href(sec.id) }, ...(subOf ? [{ label: subOf.label, href: backHref }] : [])],
+      back: { href: backHref, label: "‹ Back to " + backLabel }, rail: () => railSections(sec.id), railProduct: { name: data.label, type: data.subtitle } });
+  }
+
+  // edits: the changed inputs since the last save, by input; members by
+  // input and member.
+  let edits = { values: {}, members: {} };
+  const changed = () => Object.keys(edits.values).length + Object.keys(edits.members).length > 0;
+  // A section's subpages are its layout's blocks with a sub (sectioned.js
+  // routes and titles them).
+  const layoutOf = () => ({ sections: data.sections.map((s) => ({ id: s.id, title: s.title, blocks: (s.subs || []).map((x) => ({ sub: x.id, title: x.title })) })) });
+  let layout = layoutOf();
+  const hooks = () => ({ first: data.first });
+  const q0 = new URLSearchParams(location.hash.split("?")[1] || "");
+  let at = resolveSection(layout, args, q0, hooks());
+  if (args[1] !== at.section || (args[2] || "") !== at.sub) shell.replaceRoute(href(at.section, at.sub));
+
+  const search = searcher({ features: [] });
+  const searching = () => !!search.query;
+  // A table page's title: its row's label.
+  const tableRow = (key) => { for (const s of data.sections) for (const g of s.groups) for (const r of g.rows) if (inPageTable(r) && tableKey(r.input) === key) return r; return null; };
+  const frameFor = (a) => sectionFrame(layout, a, { name: data.label, home: data.first, href, itemName: () => "", tableTitle: (key) => (tableRow(key) || {}).label || "" });
+  const frame = shell.frame(frameFor(at));
+  fill(main, frame.el);
+  const body = h("div", { class: "kpage", id: "valuation-page", "data-valuation": name });
+  frame.body.append(body);
+  // A table row's drawer opens its table page in this page (Edit: the
+  // table the field names; New table…), saved by the page's Save.
+  tablePages.href = (k, q) => href(at.section, "table:" + k) + (q || "");
+  tablePages.separate = true;
+  // The open table page's save hooks (its CSV written before the inputs)
+  // and whether its grid was changed.
+  const tableHooks = new Set();
+  let tableDirty = false;
+
+  // The rows' values: an edit, else the saved one.
+  const valueOf = (r) => (r.input in edits.values ? edits.values[r.input] : r.value);
+  const memberOf = (r, m) => {
+    const e = edits.members[r.input];
+    return e && m.name in e ? e[m.name] : m.value;
+  };
+  const edit = (input, v) => { edits.values[input] = v; shell.setDirty(true); };
+  const editMember = (input, m, v) => { (edits.members[input] ||= {})[m] = v; shell.setDirty(true); };
+  // current is another input's value as a condition reads it ("" blank).
+  // groupsIn are a section's groups and its subpages'.
+  const groupsIn = (s) => [...s.groups, ...(s.subs || []).flatMap((x) => x.groups)];
+  const rowOf = (input) => { for (const s of data.sections) for (const g of groupsIn(s)) for (const r of g.rows) if (r.input === input) return r; return null; };
+  const current = (input) => { const r = rowOf(input); const v = r ? valueOf(r) : null; return v === null || v === undefined ? "" : String(v); };
+  const shown = (r) => !r.show_when || r.show_when.values.includes(current(r.show_when.input));
+  const need = (r) => (r.needs || []).find((n) => (n.values ? !n.values.includes(current(n.input)) : current(n.input) === ""));
+  // noteOf is the row's line beneath: by its own value where it has one
+  // per value (the cost method's), else its one line.
+  const noteOf = (r) => (r.notes ? r.notes[current(r.input)] ?? r.notes[""] : r.note);
+  const W = (k, ...xs) => xs.reduce((t, x) => t.replace(/%[sd]/, String(x)), (data.words || {})[k] || "");
+
+  // entitiesTable: the model's legal entities, each with its tick ("In
+  // <valuation>" beside it for one another valuation on the basis
+  // values: ticking it moves it here, P5), and under each ticked entity
+  // its blocks, read only, each leading to Structure › Entities. With none
+  // declared, the one implied entity with the model's products.
+  const entitiesTable = (r) => {
+    const covered = () => (r.input in edits.values ? edits.values[r.input] : r.members.filter((m) => m.covered).map((m) => m.name));
+    const rows = [];
+    for (const m of r.members) {
+      const on = covered().includes(m.name);
+      rows.push({ key: m.name, cells: [m.label, m.count || "", h("span", { class: "covered" }, m.small ? h("small", { class: "muted", "data-held": "", text: m.small }) : null,
+        switchInput("Covered: " + m.label, on, (tick) => {
+          const next = covered().filter((x) => x !== m.name);
+          if (tick) next.push(m.name);
+          edit(r.input, r.members.map((x) => x.name).filter((x) => next.includes(x)));
+          draw();
+        }))] });
+      if (on) for (const b of m.blocks || []) rows.push({ key: m.name + "/" + b.name, readOnly: true, href: b.href, cells: [b.name, b.products, null], small: [b.kind, null, null] });
+    }
+    return h("div", { class: "entities" }, controlTable({ name: r.input, columns: [{ label: "Legal entity" }, { label: "Products" }, { label: "Covered", align: "right" }], rows }),
+      r.foot ? h("p", { class: "muted small", "data-foot": "" }, r.foot + " ", h("a", { href: r.foot_href, text: r.foot_link })) : null);
+  };
+
+  // memberCell is a member's control: a choice the kit's two-way choice
+  // (a blank the file's default, shown as its unselected default; the
+  // blank's meaning beneath when there is none), anything else the
+  // standard cell with the blank's meaning greyed in it.
+  const memberCell = (r, m) => {
+    const v = memberOf(r, m);
+    const label = r.label + ": " + m.label;
+    if (r.kind !== "choice") return { cell: textCell(label, cellText(v), (x) => editMember(r.input, m.name, x === "" ? null : x), { placeholder: blankShort(m.blank) }) };
+    const blank = v === null || v === undefined || v === "";
+    const dflt = blank && m.default !== undefined && m.default !== null ? String(m.default) : null;
+    const opts = (r.options || []).map((o) => ({ value: o.value, label: o.label, attrs: o.value === dflt ? { "data-blank-default": "", title: "Blank: " + m.blank } : {} }));
+    return { cell: segmented(label, opts, blank ? undefined : String(v), (x) => editMember(r.input, m.name, x)), small: blank && dflt === null ? "Blank: " + m.blank : null };
+  };
+
+  // membersTable: a row per block or entity, with the kit's control cells;
+  // rows joined (r.joined) are one table, a column each.
+  const membersTable = (r, joined) => {
+    const cols = joined || [r];
+    return controlTable({ name: cols.map((c) => c.input).join(" "),
+      columns: [{ label: r.per === "entity" ? "Legal entity" : "Block" }, ...cols.map((c) => ({ label: joined ? c.label : c.column || c.label, align: c.kind === "choice" ? null : "right" }))],
+      rows: (r.members || []).map((m) => {
+        const cells = cols.map((c) => memberCell(c, (c.members || []).find((x) => x.name === m.name) || m));
+        return { key: m.name, cells: [m.label, ...cells.map((x) => x.cell)], small: [m.small || null, ...cells.map((x) => x.small)] };
+      }) });
+  };
+
+  // fileSaid: a scenario file picked and not saved yet, in the server's
+  // words ({name, small, error}), by input.
+  const fileSaid = {};
+
+  // scenariosRow is the nine scenarios' source: the kit's two-way choice;
+  // its line (the server's) while they are built.
+  const scenariosRow = (r) => {
+    const v = valueOf(r) ?? r.blank_value ?? "";
+    const el = row(r.label, segmented(r.label, (r.options || []).map((o) => [o.value, o.label]), v, (x) => { edit(r.input, x); draw(); }, { idPrefix: "vp-scenarios" }), { note: r.small || null, key: r.input });
+    return v === r.blank_value && r.note ? [el, formula(r.note)] : el;
+  };
+
+  // scenarioFileRow is the scenario file: its name on the right (the
+  // server's), what it holds beneath its label; choosing one is the
+  // model's scenario import (SCN_1's picker and sheet). A row kind of its
+  // own (valuation_kinds.js) may give how: choose(start, el), its own
+  // choice ({path}, a path "" for none, with said its words; {message};
+  // undefined), in place of the import.
+  const scenarioFileRow = (r, how = {}) => {
+    const said = fileSaid[r.input] || { name: r.value_name || "", small: r.small || "", error: r.error || "" };
+    // (No file named: the row's small print is its blank's words.)
+    const blankSmall = r.value ? "" : r.small || "";
+    const el = linkRow({ label: r.label, small: said.small || (said.name ? "" : blankSmall), state: said.name || W("choose_file"), href: "#", name: r.input });
+    el.dataset.row = r.input;
+    el.addEventListener("click", async (e) => {
+      e.preventDefault();
+      const v = valueOf(r);
+      const got = await (how.choose ? how.choose(v ? dirname(v) : data.dir, el) : chooseScenarioFile("interest", v ? dirname(v) : data.dir));
+      if (!got) return;
+      if (got.message) { fileSaid[r.input] = { name: "", small: "", error: got.message }; draw(); return; }
+      edit(r.input, got.path || null);
+      fileSaid[r.input] = got.said || await api.valuationScenarioFile(name, got.path).catch((x) => ({ name: "", small: "", error: String(x.message || x) }));
+      draw();
+    });
+    redLine(el, said.error || fileRefused(r.input), r.input);
+    return [el, r.note ? formula(r.note) : null];
+  };
+
+  // fileRefused is what the last save refused for a row as a file that
+  // cannot be found or read ("" for none).
+  const fileRefused = (input) => (refusedNow.find((x) => x.file && x.input === input) || {}).text || "";
+  // redLine puts a row's one red line, a file that cannot be found or
+  // read (the server's words), under its label: the page's one red
+  // (data-file-error), not a note of its own; the same words once a page
+  // (the close's curves file refusing each input it holds: on the first).
+  const redSaid = new Set();
+  const redLine = (el, text, input) => {
+    if (!text || redSaid.has(text)) return;
+    redSaid.add(text);
+    const lbl = el.querySelector(".lbl");
+    if (lbl) lbl.append(h("small", { class: "errtext", role: "alert", "data-file-error": "", "data-red-line": input, text }));
+  };
+
+  // curveRow is a curve: the standard table field on its declared shape,
+  // shown by the table's name (#risk_free), the drawer in the close's
+  // curve tables' folder (or the table's own); a saved table's chevron to
+  // its table page.
+  // (A curve given by its rates in the curves file: its value is its place
+  // there, r.inline; its tables are picked in the close's folder.)
+  const inlineNow = (r) => r.inline && valueOf(r) === r.value;
+  const curveDir = (r) => { const v = valueOf(r); return v && !inlineNow(r) ? dirname(v) : data.curves_dir || data.dir; };
+  const curveRow = (r) => {
+    const v = valueOf(r);
+    const dir = curveDir(r);
+    const key = tableKey(r.input);
+    const ctx = { kit: true, dir, named: true, pageHref: v ? href(at.section, "table:" + key) : null };
+    const ctl = field(defOf(r), v, (x) => { edit(r.input, x === undefined || x === null || x === "" ? null : resolvePath(dir, x)); draw(); }, ctx);
+    const el = row(r.label, ctl, { note: r.small || null, key: r.input });
+    el.dataset.tableKey = key;
+    redLine(el, r.error || fileRefused(r.input), r.input);
+    // What the last save made of a change to it (a blank not kept: what
+    // the run reads), the server's words, else the basis's line.
+    const line = (data.said || {})[r.input] || (r.notes?.[current(r.input)] ?? r.note);
+    return [el, line ? formula(line) : null];
+  };
+
+  // tablePageEl is a table row's table page: the standard table page
+  // (tablepage.js) on the row's value, its Save the page's (the table
+  // written first, then the row's value with the other inputs).
+  const tablePageEl = (key) => {
+    const r = tableRow(key);
+    if (!r) return h("p", { class: "muted", text: W("no_table") });
+    tableHooks.clear();
+    tableDirty = false;
+    const f = { key, name: r.label, label: r.label, kind: "path", table_shape: r.table_shape, blank: r.blank || "" };
+    const dir = curveDir(r);
+    // A curve given as rates, or a table outside this close's own folder
+    // (carried from an earlier close): its Save writes a new table of this
+    // close's and points the curve at it (the answer to question 26).
+    const copy = inlineNow(r) || (r.copy_on_save && valueOf(r) === r.value);
+    const ctx = { dir, values: { [key]: valueOf(r) ?? null }, docPath: "", tableOnly: true, sourceOnly: copy, sourceWords: copy ? r.source_words || "" : "",
+      set: (_f, x) => { edit(r.input, x === undefined || x === null || x === "" ? null : resolvePath(dir, String(x))); },
+      form: { fields: [f], redraw: () => draw() }, beforeSave: (fn) => tableHooks.add(fn), dirty: () => { tableDirty = true; shell.setDirty(true); },
+      newTable: () => { const p = (data.new_tables || {})[key] || r.new_table; return { abs: p, rel: p }; },
+      newTableWords: W("new_table_saved") };
+    // A curve's table is checked by the server as a picked table is, before
+    // it is written (the same file edited in place reaches no other check);
+    // refused, nothing is written, the edits stay and the page's note says
+    // why in the row's words.
+    if (r.table_shape === "curve") ctx.checkTable = async (abs, header, rows) => {
+      const res = await api.valuationCurveCheck(name, r.input, abs, header, rows).catch(() => null);
+      if (!res) return false; // the server's reason is in the banner
+      if (!res.problem) return true;
+      refusedNow = [{ input: r.input, text: res.problem }];
+      const n = noteEl();
+      if (tableNote && tableNote.isConnected) tableNote.replaceWith(n);
+      else body.prepend(n);
+      tableNote = n;
+      return false;
+    };
+    return editor("table_page")({ sub: "table:" + key, table_of: key, items: [], generic: true }, f, null, ctx);
+  };
+
+  // ratingsTable: a rating and its annual rate a line (a map in the file),
+  // a line added and removed; the whole map is the row's value.
+  const ratingsTable = (r) => {
+    const v = valueOf(r) || {};
+    const lines = Object.keys(v).sort().map((k) => [k, v[k]]);
+    const put = () => edit(r.input, Object.fromEntries(lines.filter(([k]) => String(k).trim() !== "").map(([k, x]) => [String(k).trim(), x === "" || x === null ? null : x])));
+    const box = h("div", { class: "ratings-box" });
+    const drawLines = () => fill(box, controlTable({ name: r.input, columns: [{ label: W("rating") }, { label: r.column, align: "right" }],
+      rows: lines.map((ln, i) => ({ key: String(i), cells: [
+        textCell(r.label + ": " + W("rating_n", i + 1), cellText(ln[0]), (x) => { ln[0] = x; put(); }),
+        textCell(r.label + ": " + (ln[0] || W("rating_n", i + 1)), cellText(ln[1]), (x) => { ln[1] = x === "" ? null : x; put(); })],
+      menu: [{ label: W("remove"), run: () => { lines.splice(i, 1); put(); drawLines(); } }] })),
+      add: { label: W("add_rating"), id: "add-rating", run: () => { lines.push(["", null]); drawLines(); box.querySelector("tbody tr:nth-last-child(2) input")?.focus(); } } }));
+    drawLines();
+    return box;
+  };
+
+  // strategyChoice: one choice, each block's own or one of the model's
+  // strategies by name, with a link to that strategy's page.
+  const strategyChoice = (r) => {
+    const v = cellText(valueOf(r));
+    const link = r.links && r.links[v] ? h("a", { href: r.links[v], "data-strategy-link": v, text: W("open_strategy", v) }) : null;
+    return h("div", { class: "strategy-choice" }, dropdown(r.label, (r.options || []).map((o) => [o.value, o.label]), v, (x) => { edit(r.input, x); draw(); }), link);
+  };
+
+  // rowView is what a row kind's drawing function is given (valuation_kinds.js).
+  const rowView = (sec) => ({ sec, data, name, href, W, valueOf, edit, memberOf, editMember, current, draw: () => draw(),
+    row, formula, withNote: (r, el) => { const line = noteOf(r); return line ? [el, formula(line)] : el; }, membersTable, scenarioFile: scenarioFileRow });
+
+  // rowEl is one row of a group (sec its section), with its line beneath.
+  const rowEl = (r, sec) => {
+    if (!shown(r)) return null;
+    const line = inPageTable(r) ? (r.notes?.[current(r.input)] ?? r.note) : noteOf(r);
+    const withNote = (el) => (line ? [el, formula(line)] : el);
+    // Read only while an input it needs is blank (or holds none of the
+    // values it needs): the first such need's words.
+    const n = need(r);
+    if (n) {
+      const el = row(r.label, h("span", { class: "val", "data-needs": n.input, text: n.blank }), { note: r.small || null, key: r.input, dim: true });
+      return withNote(el);
+    }
+    // A kind drawn in a file of its own (valuation_kinds.js).
+    const own = rowKinds.get(r.kind);
+    if (own) return own(r, rowView(sec));
+    // A row whose kind no page draws yet (UP1a): plain and read only, its
+    // saved value in the server's words.
+    if (r.plain) return withNote(row(r.label, h("span", { class: "val", "data-plain": "", text: r.words || "" }), { note: r.small || null, key: r.member ? r.input + "@" + r.member : r.input, dim: true }));
+    if (r.kind === "entities") return row(r.label, entitiesTable(r), { wide: true, key: r.input });
+    // A subpage's row: its count, or what it holds in words, on the right,
+    // opening it.
+    if (r.kind === "sub") return withNote(linkRow({ label: r.label, small: r.small, state: r.value || "", href: href(sec.id, r.sub), name: r.sub }));
+    if (r.kind === "scenarios") return scenariosRow(r);
+    if (r.kind === "scenario_file") return scenarioFileRow(r);
+    if (inPageTable(r)) return curveRow(r);
+    // A read-only pointer to where an input is set: its value and the way
+    // there.
+    if (r.kind === "see") {
+      const el = linkRow({ label: r.label, small: r.small, state: String(r.value ?? ""), href: href(r.href), name: r.input });
+      el.dataset.row = r.input;
+      return el;
+    }
+    // The best estimate liability's table is its group's only row: the
+    // group's heading names it (no label of its own).
+    if (r.per && r.kind === "choice") return row(r.label, membersTable(r), { wide: true, key: r.input });
+    // A table of the close's values per entity: its group's heading names
+    // it; each member's carried words beneath its name; the basis's line
+    // beneath the table.
+    if (r.per && r.per_close) return withNote(row(r.label, membersTable(r), { wide: true, key: r.input }));
+    if (r.per) {
+      const el = h("div", { class: "row wide", "data-row": r.input }, h("div", { class: "lbl" }, h("span", { text: r.label }), r.small ? h("small", { text: r.small }) : null),
+        (r.members || []).length || !r.empty ? membersTable(r) : h("p", { class: "muted", "data-empty": "", text: r.empty }));
+      return withNote(el);
+    }
+    // The current close's date, read only, with New close… beside it.
+    if (r.action === "new_close") return row(r.label, h("span", { class: "val" }, h("span", { class: "mono", "data-close-date": "", text: String(r.value ?? "") }), " ",
+      h("button", { type: "button", class: "link", id: "new-close", onclick: newClose, text: r.action_label })), { note: r.small || null, key: r.input });
+    if (r.kind === "ratings") return withNote(h("div", { class: "row wide", "data-row": r.input }, h("div", { class: "lbl" }, h("span", { text: r.label })), ratingsTable(r)));
+    if (r.read_only) {
+      const el = row(r.label, h("span", { class: "val", text: String(r.value ?? "") }), { note: r.small || null, key: r.input, dim: true });
+      return withNote(el);
+    }
+    if (r.kind === "strategy") return withNote(row(r.label, strategyChoice(r), { note: r.small || null, key: r.input }));
+    const v = valueOf(r);
+    // A name (a curve's) is the source field on Value, untinted (kit.js
+    // sourceField's o.text); anything else ui.js field's standard field, a
+    // table shown by its name (#name, ctx.named), never the path of a file
+    // the user does not see (D14); a saved table's chevron to its table
+    // page.
+    const onPick = (x) => { edit(r.input, x === undefined ? null : x); if (dependents.has(r.input)) draw(); };
+    // (A table named in the valuation's own file, block:, opens its page
+    // there, UP2b.)
+    const docOf = (x) => (x.input.startsWith("block:") ? data.file : data.rules_file);
+    const ctx = { kit: true, dir: data.dir, named: true, pageHref: r.kind === "table" && r.value && v === r.value && docOf(r) ? href(at.section, "table:" + tableKey(r.input)) : null };
+    // A table's whole value is the row's own: its source menu offers
+    // Default (the row's blank: the shipped table, each portfolio's own),
+    // as an item page's table does (itempage.js).
+    // (A key of the valuation file's own block, block:, may always be left
+    // blank: Default, its blank's meaning, is offered with a table named.)
+    const atRest = (x) => (x !== null && x !== undefined && r.input.startsWith("block:") ? [{ when: {}, value: x }] : x ?? null);
+    if (r.kind === "table") Object.assign(ctx, { tableWhole: true, form: { setValue: () => {} }, values: { [tableKey(r.input)]: atRest(v) } });
+    // A cost table on Default opens the shipped table, read only.
+    if (r.kind === "table" && r.table_shape === "cost" && (r.value === null || r.value === undefined) && (v === null || v === undefined) && data.base_rules_file) ctx.defaultHref = href(at.section, "table:" + tableKey(r.input));
+    const ctl = r.kind === "text" ? sourceField({ name: r.label, value: v ?? "", text: true, tab: "Value", blankMeaning: r.blank, onValue: (t) => edit(r.input, t.trim() === "" ? null : t.trim()) })
+      : field(defOf(r), r.kind === "bool" ? (v ?? r.blank_value) === true : r.kind === "choice" ? (v ?? r.blank_value) : v, onPick, ctx);
+    const el = row(r.label, ctl, { note: r.small || null, key: r.input });
+    if (r.kind === "table") el.dataset.tableKey = tableKey(r.input);
+    return withNote(el);
+  };
+  // dependents are the inputs another row's show_when or needs reads: a
+  // change to one redraws the page.
+  const dependents = new Set();
+  const noteDependents = () => {
+    dependents.clear();
+    for (const s of data.sections) for (const g of groupsIn(s)) for (const r of g.rows) {
+      if (r.show_when) dependents.add(r.show_when.input);
+      for (const n of r.needs || []) dependents.add(n.input);
+    }
+  };
+  noteDependents();
+
+  // The basis's note; under it what the last save refused, in the server's
+  // words (a file that cannot be found or read is said on its row instead,
+  // the page's one red: redLine).
+  let refusedNow = [];
+  // tableNote: the note above an open table page (replaced in place when
+  // its table is refused, so the grid and its edits stay).
+  let tableNote = null;
+  const noteEl = (onResults) => {
+    const quiet = refusedNow.filter((x) => !x.file);
+    // (One quiet note: the refusals are a line of the basis's note; on
+    // Results, what was not calculated too, VP3b.)
+    const said = quiet.length ? h("div", { id: "valuation-refused", text: "Not saved: " + quiet.map((x) => x.text).join(" ") }) : null;
+    const missing = onResults && data.results ? requirementsNote({ items: data.results.missing || [], inline: true }) : null;
+    return data.note || said || missing ? note("warn", data.note || "", said, missing) : null;
+  };
+  // statusEl is Results' status line (VP3a): the server's status, as
+  // Home's row says it, and Run.
+  const statusEl = () => {
+    const st = data.status || {};
+    return h("div", { class: "row vrunstatus", id: "valuation-status" }, freshDot(TONES[st.state] || "none", st.state, st.status || "", st.why),
+      h("span", { class: "grow" }), runButton(data.label, run, { "data-run-valuation": name, id: "valuation-run" }));
+  };
+  // resultsEl is Results' summary (VP3b): the server's sentence when
+  // there is nothing to show, else its groups and the run's lines.
+  let chosen = "";
+  const resultsEl = () => {
+    const r = data.results;
+    if (r.empty) return h("p", { class: "muted", id: "results-empty", text: r.empty });
+    const box = (...xs) => h("div", { class: "vbox" }, ...xs);
+    const groups = [];
+    if ((r.lines || []).length) groups.push(kgroup(r.heading, box(amountsTable({ columns: r.columns, lines: r.lines }))));
+    groups.push(...statementGroups(r));
+    const sc = r.scenarios || [];
+    if (sc.length) {
+      if (!sc.some((x) => x.block === chosen)) chosen = sc[0].block;
+      const c = sc.find((x) => x.block === chosen);
+      const pick = segmented(r.scenario_heading, sc.map((x) => [x.block, x.label]), chosen, (v) => { chosen = v; draw(); }, { idPrefix: "vp-results-block" });
+      pick.dataset.resultsChooser = "";
+      groups.push(kgroup(c.heading, box(
+        h("div", { class: "chooser" }, pick, h("span", { class: "grow" }), c.holdings ? h("span", { class: "muted small", "data-holdings": "", text: c.holdings }) : null),
+        h("div", { "data-results-scenarios": c.block }, scenarioTable({ columns: r.scenario_columns, binding: r.binding, rows: c.rows })),
+        c.line ? h("p", { class: "vline", "data-results-line": "", text: c.line }) : null)));
+    }
+    const run = (r.this_run || []).length ? h("div", { class: "thisrun", id: "results-this-run" }, h("h3", { text: r.this_run_heading }), h("ul", {}, r.this_run.map((x) => h("li", { text: x })))) : null;
+    return h("div", { class: "vresults", id: "valuation-results" }, ...groups, run);
+  };
+  // resultsFoot is Results' footer (VP3b): New close… and Run; Save only
+  // while another section has unsaved changes, no Reset. Another section
+  // its own footer back.
+  const resultsFoot = (on) => {
+    const foot = frame.foot;
+    if (!foot) return;
+    shell.setSave(on && !changed() ? null : save, "Save", data.label);
+    footButton(page, !on, "Reset", reset, "valuation-reset");
+    footButton(page, on, W("new_close_link"), newClose, "results-new-close");
+    const btn = foot.querySelector("#valuation-run");
+    if (on && !btn) {
+      const b = runButton(data.label, run, { "data-run-valuation": name, id: "valuation-run" });
+      b.classList.remove("small");
+      foot.querySelector("#btnSave")?.before(b);
+    }
+    if (!on && btn) btn.remove();
+  };
+  // run is Results' Run: unsaved changes asked about first (Save or
+  // Discard, the page's own question, as New close…), then the close run
+  // on its inputs as saved.
+  async function run() {
+    if (changed() || shell.dirty) {
+      if (!(await shell.askToLeave())) return;
+      if (changed()) reset();
+    }
+    await runValuation(name);
+  }
+  // groupsOf draws groups: the joined per-member rows of a group one table
+  // (the lapse cost subpage's), every other row its own.
+  const groupsOf = (sec, groups) => (groups || []).map((g) => {
+    const joined = g.rows.filter((r) => r.joined && r.per);
+    const rows = g.rows.filter((r) => !(r.joined && r.per)).map((r) => rowEl(r, sec));
+    if (joined.length) rows.unshift(row("", membersTable(joined[0], joined), { wide: true, key: joined.map((r) => r.input).join(" ") }));
+    return kgroup(g.heading, ...rows);
+  });
+
+  // subOf draws a subpage: its groups and the line beneath them, or its
+  // one sentence when it lists no member.
+  const subOf = (sec, sub) => {
+    const listed = sub.groups.some((g) => g.rows.some((r) => !r.per || (r.members || []).length));
+    if (!listed) return [h("p", { class: "muted", "data-sub-empty": "", text: sub.empty })];
+    return [...groupsOf(sec, sub.groups), sub.foot ? h("p", { class: "muted small", "data-sub-foot": "", text: sub.foot }) : null];
+  };
+
+  // allRows are every row with its section, for the rail's search (the
+  // one matching rule, search.js); a subpage's rows too.
+  const allRows = () => data.sections.flatMap((s) => [...s.groups, ...(s.subs || []).flatMap((x) => x.groups)].flatMap((g) => g.rows.map((r) => ({ sec: s, group: g, r, f: { name: r.label, help: r.small || "", section: s.title, terms: g.heading, key: r.input } }))));
+
+  // The footer's "Copy from another valuation…", before Reset, on Assets
+  // and Reinvestment when the model has another valuation on the basis.
+  const copyButton = () => {
+    const on = !searching() && !at.sub && COPY_SECTIONS.includes(at.section) && (data.copy_from || []).length > 0;
+    footButton(page, on, W("copy_button"), copy, "valuation-copy");
+    const btn = frame.foot && frame.foot.querySelector("#valuation-copy");
+    const reset = frame.foot && frame.foot.querySelector("#valuation-reset");
+    if (btn && reset && btn.nextElementSibling !== reset) reset.before(btn);
+  };
+  const copy = async () => {
+    let from = data.copy_from[0].value;
+    const pick = dropdown(W("copy_from"), data.copy_from.map((c) => [c.value, c.label]), from, (v) => { from = v; });
+    pick.dataset.copyFrom = "";
+    let next = null;
+    const ok = await modal({ title: W("copy_title"), body: [
+      h("label", { class: "row small" }, h("span", { text: W("copy_from") }), pick),
+      h("p", { class: "muted small", "data-copy-note": "", text: data.copy_note || "" })],
+    actions: [{ label: W("cancel") }, { label: W("copy"), primary: true, value: true, run: async () => {
+      try { next = await api.copyValuation(name, from); } catch (e) { return false; }
+      return true;
+    } }] });
+    if (!ok || !next) return;
+    // What Copy replaced: the rules and the phase-in; other edits stay.
+    for (const k of Object.keys(edits.values)) if (k.startsWith("rules:")) delete edits.values[k];
+    delete edits.members["setting:dd_downgrade_share"];
+    data = next;
+    layout = layoutOf();
+    noteDependents();
+    shell.setDirty(changed());
+    shell.changed();
+    toast(W("copied"));
+    draw();
+    drawRail();
+  };
+
+  const draw = () => {
+    redSaid.clear();
+    if (searching()) {
+      const match = search.match();
+      const found = allRows().filter((x) => match(x.f));
+      const bySection = data.sections.map((s) => [s, found.filter((x) => x.sec === s)]).filter(([, xs]) => xs.length);
+      fill(body, noteEl(), bySection.length ? bySection.map(([s, xs]) => h("div", { class: "search-section" }, h("h2", {}, h("a", { href: href(s.id), text: s.title })),
+        kgroup("", ...xs.map((x) => rowEl(x.r, x.sec))))) : h("p", { class: "muted", text: "No input matches." }));
+      copyButton();
+      return;
+    }
+    const sec = data.sections.find((s) => s.id === at.section) || data.sections[0];
+    // A table row's table page, else the section or a subpage: the
+    // section's line under the title (the server's), its groups.
+    if (TABLE_SUB.test(at.sub || "")) {
+      tableNote = noteEl();
+      fill(body, tableNote, tablePageEl(at.sub.slice(6)));
+      return;
+    }
+    const sub = at.sub && (sec.subs || []).find((x) => x.id === at.sub);
+    const results = sec.id === "results" && !sub && !!data.results;
+    const subtitleText = sub ? sub.subtitle : sec.subtitle;
+    const subtitle = subtitleText ? h("p", { class: "muted", "data-subtitle": "", id: results ? "valuation-status" : null, text: subtitleText }) : null;
+    fill(body, subtitle, noteEl(results), sec.id === "results" && !sub && !data.results ? statusEl() : null, results ? resultsEl() : null, ...(sub ? subOf(sec, sub) : groupsOf(sec, sec.groups)));
+    resultsFoot(results);
+    copyButton();
+  };
+
+  // newClose is New close… (D11), the kit's dialog: one field, the new
+  // close's valuation date, pre-filled by the server; the sentence on what
+  // the close starts with beneath it. A date the server refuses is said in
+  // the dialog in its words and Create does nothing; a close made, the
+  // page is read again on it.
+  async function newClose() {
+    // Unsaved changes are the current close's: asked about first (Save or
+    // Discard, the page's own question), never carried to the new close.
+    if (changed() || shell.dirty) {
+      if (!(await shell.askToLeave())) return;
+      if (changed()) reset();
+    }
+    const nc = data.new_close;
+    const input = h("input", { type: "text", class: "mono", value: nc.date, "aria-label": nc.label, spellcheck: false, "data-close-input": "" });
+    const problem = h("p", { class: "muted", "data-close-problem": "" });
+    let asked = 0;
+    const check = async () => {
+      const n = ++asked;
+      const r = await api.newClose(name, { date: input.value, dry: true }).catch(() => ({ problem: "" }));
+      if (n === asked) problem.textContent = r.problem || "";
+    };
+    input.addEventListener("input", check);
+    const made = await modal({ title: nc.title, body: h("div", { class: "newclose" },
+      krows(row(nc.label, input, { note: nc.small })), problem, h("p", { class: "muted", "data-close-sentence": "", text: nc.sentence })),
+    actions: [{ label: "Cancel" }, { label: nc.create, primary: true, value: true, run: async () => {
+      const r = await api.newClose(name, { date: input.value }).catch(() => null);
+      if (!r) return false; // the server's reason is in the banner
+      if (r.problem) { problem.textContent = r.problem; return false; }
+    } }] });
+    if (!made) return;
+    try { data = await api.valuation(name); } catch (e) { return; }
+    layout = layoutOf();
+    edits = { values: {}, members: {} };
+    // (VP2d) The last save's refusals and picked files were the old close's.
+    refusedNow = [];
+    for (const k of Object.keys(fileSaid)) delete fileSaid[k];
+    shell.setDirty(false);
+    shell.changed();
+    toast("New close made");
+    draw();
+    drawRail();
+  }
+
+  const drawRail = () => shell.rail({
+    keepSearch: true, query: search.query, product: { name: data.label, type: data.subtitle },
+    sections: sectionIndex(layout, { href, searching, at: () => at }).map((s, i) => ({ ...s, rule: i === 1 })),
+    onSearch: (q) => {
+      search.set(q);
+      const fr = searching() ? { crumbs: [{ label: data.label, href: href(at.section) }, { label: "Search results" }], title: "Search results", back: null } : frameFor(at);
+      frame.set(fr.crumbs, fr.title, fr.back);
+      draw();
+      drawRail();
+    },
+    onEnter: () => { const a = body.querySelector(".search-section h2 a"); if (a) a.click(); },
+  });
+
+  const reset = () => {
+    edits = { values: {}, members: {} };
+    refusedNow = [];
+    for (const k of Object.keys(fileSaid)) delete fileSaid[k];
+    shell.setDirty(false);
+    draw();
+  };
+  const save = async () => {
+    // An open table page writes its table first (its file, and the row's
+    // value when it is a new one).
+    const wrote = tableDirty;
+    for (const fn of [...tableHooks]) if ((await fn()) === false) return false;
+    tableDirty = false;
+    if (!changed()) {
+      if (wrote) { shell.setDirty(false); shell.changed(); toast("Saved"); data = await api.valuation(name); draw(); return true; }
+      toast("Nothing to save");
+      return true;
+    }
+    let next;
+    try {
+      next = await api.saveValuation(name, edits);
+    } catch (e) {
+      return false; // the server's reason is in the banner; the edits stay
+    }
+    data = next;
+    layout = layoutOf();
+    noteDependents();
+    // A change the server refused stays on the page, its reason said in
+    // the server's words; the rest is saved.
+    const kept = { values: {}, members: {} };
+    for (const x of next.refused || []) {
+      for (const input of [x.input, ...(x.keep || [])]) {
+        if (input in edits.values) kept.values[input] = edits.values[input];
+        if (input in edits.members) kept.members[input] = edits.members[input];
+      }
+    }
+    edits = kept;
+    for (const k of Object.keys(fileSaid)) if (!(k in kept.values)) delete fileSaid[k];
+    shell.setDirty(changed());
+    shell.changed();
+    refusedNow = next.refused || [];
+    if (!refusedNow.length) toast("Saved");
+    draw();
+    drawRail();
+    return true;
+  };
+  shell.setSave(save, "Save", data.label);
+  const page = { frame, form: { set: () => draw() }, clearSearch: () => { if (search.query) { search.set(""); const s = document.getElementById("search"); if (s) s.value = ""; } }, drawRail };
+  // Leaving a table page with its grid changed asks first; Leave drops its
+  // changes: its save hooks and its dirty mark go with it, so the next
+  // Save writes only the inputs.
+  const before = async () => {
+    if (!TABLE_SUB.test(at.sub || "")) return true;
+    if (!(await leaveTablePage())) return false;
+    tableHooks.clear();
+    if (tableDirty) {
+      tableDirty = false;
+      shell.setDirty(changed());
+    }
+    return true;
+  };
+  const { go } = sectionNav({ href, resolve: (parts, q) => resolveSection(layout, parts, q, hooks()), at: () => at, setAt: (x) => { at = x; }, page: () => page, frameFor, before });
+  footButton(page, true, "Reset", reset, "valuation-reset");
+  draw();
+  drawRail();
+  // A run starting or ending (or a new run seen already ended): the
+  // status read again, the edits kept; only the latest read is shown.
+  const known = await shell.runPanel.status().catch(() => null);
+  let wasRunning = shell.runPanel.running, lastSeq = known ? known.seq : null, reads = 0;
+  const offRun = shell.runPanel.onStatus(async (st) => {
+    if (!!st.running === wasRunning && st.seq === lastSeq) return;
+    wasRunning = !!st.running;
+    lastSeq = st.seq;
+    const n = ++reads;
+    const readFrom = data;
+    const fresh = await api.valuation(name).catch(() => null);
+    if (!fresh || n !== reads || data !== readFrom) return;
+    data.status = fresh.status;
+    data.results = fresh.results;
+    // Read-only rows are refreshed from disk. Keep editable rows and their
+    // unsaved values, including the grid on an open table page.
+    const refreshGroups = (groups, next) => {
+      const key = (r) => JSON.stringify([r.input, r.member]);
+      const rows = new Map(next.flatMap((g) => g.rows.filter((r) => r.read_only).map((r) => [key(r), r])));
+      let changed = false;
+      for (const g of groups) {
+        g.rows = g.rows.map((r) => {
+          const fresh = r.read_only && rows.get(key(r));
+          if (!fresh || JSON.stringify(fresh) === JSON.stringify(r)) return r;
+          changed = true;
+          return fresh;
+        });
+      }
+      return changed;
+    };
+    let redraw = false;
+    for (const sec of data.sections) {
+      const next = fresh.sections.find((s) => s.id === sec.id);
+      if (!next) continue;
+      if (sec.id === "results") sec.subtitle = next.subtitle;
+      const changed = refreshGroups(sec.groups, next.groups);
+      if (sec.id === at.section && !at.sub && (changed || sec.id === "results")) redraw = true;
+      for (const sub of sec.subs || []) {
+        const newer = (next.subs || []).find((s) => s.id === sub.id);
+        if (newer && refreshGroups(sub.groups, newer.groups) && sec.id === at.section && sub.id === at.sub) redraw = true;
+      }
+    }
+    if (redraw && !searching()) draw();
+  });
+  const base = valuationHref(name);
+  // A rules table's page is a page of its own (openTablePage): not
+  // within; a curve's is.
+  return { go, within: (hash) => { const p = hash.split("?")[0]; return (p === base || p.startsWith(base + "/")) && (!/\/table:/.test(p) || curveTablePage(data, p.slice(p.lastIndexOf("/") + 1))); }, leave: offRun };
+});

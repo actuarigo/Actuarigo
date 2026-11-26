@@ -1,0 +1,6 @@
+label: {valuation_basis: "US statutory UL, AG 38 Method II (UF4 fixture)", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  ul:
+    bands:
+      - {name: A, issued_from: 2000-01-01, issued_to: 2099-12-31, mortality: ../../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.0375}, nonforfeiture_rate: {fixed: 0.05}, options: {method: crvm, table_age_basis: anb, policy_age_basis: anb, ag38_method: method_ii}}

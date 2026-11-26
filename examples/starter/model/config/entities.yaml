@@ -1,0 +1,6 @@
+# The model's two legal entities. Made up.
+format_version: 1
+group: {name: group, label: Group}
+entities:
+  - {name: us, label: US life company}
+  - {name: bermuda, label: Bermuda reinsurer}

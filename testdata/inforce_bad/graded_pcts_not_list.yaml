@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (graded_pcts_not_list) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,graded,graded_pcts
+  G1,M,50,2020-01-01,1000,1,single,1,750,N,
+  BAD,M,50,2020-01-01,1000,1,single,1,750,Y,0.5|x
+reason: "BAD: graded_pcts must be a list of numbers separated by |"
+fields: [graded_pcts]

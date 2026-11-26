@@ -1,0 +1,10 @@
+# TEST FIXTURE. Made up for testing: liability_assumptions_ul.yaml on a COI table whose issue
+# ages end at 39 (ul_coi_to_age_39.csv, the first rows of ul_coi_select_ultimate.csv), for
+# issue_age_above_coi_table (projection/rowfields_test.go).
+format_version: 2
+
+extends: liability_assumptions_ul.yaml
+basis_name: ul_coi_to_age_39
+universal_life:
+  coi:
+    table: ul_coi_to_age_39.csv

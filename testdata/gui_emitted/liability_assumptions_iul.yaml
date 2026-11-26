@@ -1,0 +1,187 @@
+# Liability assumptions, saved by the Actuarigo GUI assumption manager.
+# Rates are decimals (0.05 = 5%), annual effective. Paths are relative to this file.
+#
+# A Varying assumption is one value for every policy, or a list of rules
+#   - {sex: male, issue_age: [0, 59], plan: [A1, A2], uw_class: preferred, smoker: nonsmoker, cohort: X, value: ...}
+# The first matching rule applies; a key a rule leaves out matches every policy; a policy that
+# matches no rule is an error.
+
+format_version: 2
+
+# Name recorded in every output file, for audit.
+basis_name: iul_illustrative_v1
+
+# Annual effective rate for present values (0.05 = 5%).
+discount_rate: 0.05
+
+# Yes: every policy still in force at the end of the projection lapses then, paid its account value before surrender charges and MVA, or its cash surrender value, net of any loan. No: they stay in force; the run warns if 1% or more does.
+lapse_at_horizon: "false"
+
+mortality:
+  # A CSV of annual rates by attained age, or by issue age and policy year. A select table can continue by attained age after its last column. A table that varies by sex reads each policy's own sex.
+  table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  # Multiplies every table rate (1.00 = table as published).
+  scalar:
+    - {uw_class: preferred, value: 0.8}
+    - {value: 1}
+  # Added after the table, scale and improvement; not improved. 0.0005 is 0.5 per 1,000, e.g. excess deaths.
+  additive: 0
+  # Exponential: a constant rate within the year. UDD: deaths spread evenly through the year. Both give the table's annual rate exactly.
+  monthly_conversion: exponential
+  # A flat annual rate, or a scale of rates by attained age and calendar year. Generational improves each calendar year; static holds the valuation-year factor. A scale with a sex column reads each policy's own sex; no sex rule is needed.
+  improvement:
+    rate: 0
+    type: generational
+    base_year: 2015
+
+lapse:
+  # Annual lapse rates for policy years 1, 2, …: full lapses on life products, full surrenders on annuities.
+  rates_by_policy_year: [0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.03, 0.03, 0.03, 0.03, 0.025]
+  # Multiplies every lapse rate (1.00 = rates as given).
+  scalar: 1
+  # Added after the rates and scale; not scaled. 0.01 is 1% a year.
+  additive: 0
+  # How annual lapse and paid-up surrender rates become monthly. Exponential: a constant rate within the year. UDD: lapses spread evenly through the year. Both give the annual rate exactly; a skewed year keeps its skew.
+  monthly_conversion: exponential
+  # 'after premium': that month's lapses pay its premium. 'before premium': they do not, and are paid the cash value before it; for lapses that mean a due premium not paid, usually with lapses at the anniversary. Traditional products only.
+  on_due_date: after_premium
+  # Share of each policy year's lapses that fall in its first month, by policy year: 1 puts them all there. The other 11 months share the rest evenly, so the year's total is unchanged. 0 spreads the year evenly.
+  skew_by_policy_year: []
+  # Universal life with secondary guarantees: the lapse rate in policy years 1, 2, … in months a policy is in force only because a guarantee passed, its account value run out. Blank: the base rate.
+  when_guaranteed_zero_av_by_policy_year: [0.01]
+  # Universal life with secondary guarantees: multiplies the base lapse rate while any guarantee passes and the account value is above 0 (1 = no change).
+  scalar_while_guaranteed: 0.9
+
+paid_up_lapse:
+  # Annual surrender rates for policies on extended term insurance.
+  rates_by_policy_year: []
+  # Multiplies every extended term lapse rate (1.00 = rates as given).
+  scalar: 1
+  # Added after the rates and scale; not scaled. 0.01 is 1% a year.
+  additive: 0
+
+# 0: a lapse takes the cash value. 1: a lapse during the premium period goes to extended term insurance, the amount for as long as its cash value buys on the nonforfeiture basis. After premiums end, a lapse takes the cash value. Nothing between: reduced paid-up and a mix of the two are not supported.
+eti_election: 0
+
+# What extended term insurance covers. 'face less debt': the face less any loan. 'face': the full face.
+eti_amount: face_less_debt
+
+# Multiplies the experience mortality of policies on extended term insurance (1.00 = the same as premium-paying policies).
+eti_mortality_scalar: 1
+
+expenses:
+  # Per policy in force, per year, paid monthly.
+  per_policy_annual: 65
+  # Share of each premium.
+  pct_of_premium: 0.02
+  # Annual share of the account value, charged monthly. FDA and UL.
+  pct_of_av: 0.0005
+  # Share of each premium, paid with the premium.
+  premium_tax: 0.0225
+  # Applies to per-policy amounts, compounded monthly from the projection start.
+  inflation: 0.02
+  acquisition:
+    # Incurred in the issue month only.
+    per_policy: 300
+    # Incurred in the issue month only.
+    per_1000_face: 1.5
+    # Share of each premium received in policy year 1.
+    pct_of_first_year_premium: 0.15
+
+commissions:
+  # Share of each premium received in policy year 1.
+  upfront_pct_of_premium: 0
+  # Share of each premium, by policy year, from year 2.
+  trail_pct_of_premium_by_policy_year: []
+  # Annual share of the account value in policy year 1, paid monthly. FDA and UL.
+  upfront_pct_of_av: 0
+  # Annual share of the account value by policy year, from year 2, paid monthly. FDA and UL.
+  trail_pct_of_av_by_policy_year: [0, 0.001]
+
+# Attained age at whose policy anniversary a policy matures: a whole life or preneed policy is paid its face (100 on older tables, for example), an annuity its account value. 0: no maturity; a life policy runs to the end of the mortality table.
+maturity_age: 0
+
+indexed_universal_life:
+  # An older file names its own scenario file here; Projections › Settings names them for every product now.
+  interest_scenarios: interest_scenarios_3.yaml
+  # An older file names its own scenario file here; Projections › Settings names them for every product now.
+  index_scenarios: index_scenarios.yaml
+  # An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now.
+  scenario: 1
+  coi:
+    # Select and ultimate COI rate CSV, laid out as a mortality table: annual rates per 1,000 of net amount at risk.
+    table: ul_coi_select_ultimate.csv
+    # Multiplies every COI rate (1.00 = table as given).
+    scalar:
+      - {uw_class: preferred, value: 0.85}
+      - {sex: female, value: 0.9}
+      - {value: 1}
+    # Added after the table, scale and improvement; not improved. 0.0005 is 0.5 per 1,000 of net amount at risk.
+    additive: 0
+    # A policy's table rating: multiplies the COI rate after the scale and addition (2 = 200%). It rates the current, the guaranteed maximum and the shadow account COI rates alike, so a rated policy is capped only by its rated maximum. Often read from the in-force file. Blank: 1, unrated.
+    rating: 1
+    # A policy's flat extra: added to the COI rate after the rating, per 1,000 of net amount at risk a year (a monthly table takes a twelfth of it), to the current, the guaranteed maximum and the shadow account COI rates alike. Often read from the in-force file. Blank: 0.
+    flat_extra: 0
+    # What the COI table's rates per 1,000 are. 'annual divided by 12': annual rates, a twelfth each month. 'monthly per 1000': monthly rates, as filed contracts usually state them. 'annual constant force': annual rates, converted to monthly at a constant force of mortality.
+    rate_basis: annual_divided_by_12
+  # Annual rate the death benefit is discounted at for one month in the net amount at risk: the death benefit, discounted one month, less the account value.
+  nar_discount_rate: 0.0025
+  # The account value the net amount at risk, and the corridor in it, is taken on. 'start of month': before the month's premium. 'after premium': after it. 'after premium and charges': after the premium and charges, before COI. Check the contract's monthly deduction wording.
+  nar_on: start_of_month
+  # The value the % of account value charge is taken on. 'start of month': before the month's premium. 'after premium': after it. 'after premium and coi': after the premium, policy fee, charge per 1,000 and COI.
+  pct_of_av_on: start_of_month
+  charges:
+    # Share of each premium kept by the company before it reaches the account value, by policy year.
+    premium_load_by_policy_year: [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.04]
+    # A flat amount kept from each premium paid, with the premium load (a collection fee); never credited to the account value.
+    per_premium_charge: 0
+    # Per policy per month, deducted from the account value.
+    policy_fee_monthly: 9
+    # Monthly charge per 1,000 of face, deducted from the account value, by policy year.
+    per_1000_face_monthly_by_policy_year: [0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0]
+    # The face the charge per 1,000 is on. 'current face': the face now. 'initial face': the face at issue (the record's, or its face at the valuation date), not reduced by later withdrawals. 'greater of': the greater of the two.
+    per_1000_on: current_face
+    # Annual share of the account value, deducted monthly (an asset charge such as M&E).
+    pct_of_av_annual: 0.001
+  surrender_charge_per_1000:
+    # Surrender charge per 1,000 of the surrender charge face, by issue age and policy year. No charge after the last year; an issue age outside the table stops the run.
+    table: ul_sc_per_1000.csv
+  # How the surrender charge moves within a policy year: once a year, the year's rate all year (annual), or monthly between year ends, linear from the year's rate to the next year's (monthly).
+  surrender_charge_grading: annual
+  # Annual share of the account value withdrawn, by policy year.
+  partial_withdrawal_by_policy_year:
+    - {plan: IULPW, value: [0, 0, 0, 0, 0, 0.03]}
+    - {value: []}
+  # An extra annual rate credited monthly as interest on the whole account value in policy years 1, 2, …, for example a persistency bonus from year 11.
+  account_value_bonus_pct_by_policy_year: []
+  # Share of each planned premium paid, by policy year.
+  premium_persistency_by_policy_year: [1, 0.95, 0.9]
+  # Planned premiums stop at the policy anniversary at this attained age. 0: they do not stop.
+  premium_stop_age: 95
+  # Least death benefit as a multiple of the account value, by attained age. GPT: the guideline premium test corridor. None: at least the account value. Table: factors by attained age (the nearest age outside the table).
+  corridor: gpt
+  # Attained age at which the contract matures and pays its account value. 0 (the default) is the COI table's last age.
+  maturity_age: 121
+  # What running out puts a policy in default. 'account value': the account value. 'net cash value': the account value less the surrender charge and loans. Most contracts lapse when the net cash value runs out, after a 61-day grace period (2 months).
+  lapse_trigger: account_value
+  # Whole months a policy in default stays in force before it lapses: its charges accrue as arrears, a death pays the death benefit less them, and a premium covering them cures it. 0 lapses it at once. A 61-day grace period is 2.
+  grace_period_months: 0
+  # With lapse on 'net cash value': the first policy year tested on it; before it, only an empty account value is a default. 1 tests from issue, defaulting a new sale whose surrender charge exceeds its account value; 11, for example, gives a no-lapse period.
+  net_cash_value_trigger_from_policy_year: 1
+  commissions_on_premium:
+    # Share of each policy year's premium up to the record's target premium, by policy year. For universal life these replace the commission % of premium.
+    up_to_target_by_policy_year: [0.9, 0.05, 0.05, 0.05, 0.05, 0.02]
+    # Share of each policy year's premium above the record's target premium, by policy year.
+    excess_by_policy_year: [0.03, 0.02]
+  # No-lapse guarantees: a policy whose account value runs out stays in force while a guarantee still in its term passes its test. Add each guarantee below: its kind, its term, catch-up and its kind's terms.
+  secondary_guarantees: [{"catch_up":"allowed","coi":{"scalar":1,"table":"ulsg_coi.csv"},"credited_rate_by_policy_year":[0.045],"kind":"shadow_account","name":"nlg","pct_of_av_annual":0.001,"per_1000_face_monthly_by_policy_year":[0.05,0.05,0.05,0.05,0.05,0.02],"policy_fee_monthly":7.5,"premium_load_by_policy_year":[0.1,0.05],"to_age":100}]
+  # 'monthly': every guarantee is tested each month. 'annual': on policy anniversaries only, the result holding for the policy year.
+  test_frequency: monthly
+  # 'waive': charges an empty account value cannot cover while a guarantee holds the policy are waived (the guarantee cost). 'deficit': they are carried outside the account value, repaid from later premiums, netted from the cash value, and paid off when the last guarantee ends.
+  zero_av_charges: waive
+  # The strategies a policy's account value can be held in, as for a fixed indexed annuity. Add each one below: its name (as the in-force strategies field names it), its crediting method, its term and its rates by policy year.
+  strategies: [{"cap_by_policy_year":[0.095,0.09],"index":{"scenario":"SP500"},"method":"cap","name":"SP500_CAP","option_budget_pct_by_policy_year":[0.045],"term_months":12},{"cap_by_policy_year":[0.16],"index":{"scenario":"SP500"},"method":"participation","name":"SP500_PAR","option_budget_pct_by_policy_year":[0.04],"participation_by_policy_year":[0.55,0.5],"term_months":12},{"floor":0.0025,"index":{"scenario":"SP500"},"method":"spread","name":"SP500_SPREAD","option_budget_pct_by_policy_year":[0.042],"spread_by_policy_year":[0.03],"term_months":12},{"index":{"scenario":"SP500"},"method":"trigger","name":"SP500_TRIGGER","option_budget_pct_by_policy_year":[0.038],"term_months":12,"trigger_level":0,"trigger_rate_by_policy_year":[0.065,0.06]},{"index":{"scenario":"NDX"},"method":"participation","name":"NDX_PAR_2Y","option_budget_pct_by_policy_year":[0.085],"participation_by_policy_year":[0.7],"term_months":24},{"cap_by_policy_year":[{"sex":"female","value":[0.1]},{"value":[0.095]}],"index":{"scenario":"NDX"},"method":"cap","name":"NDX_CAP","option_budget_pct_by_policy_year":[0.045],"spread":0.005,"term_months":12},{"declared_rate_by_policy_year":[0.04,0.0375,0.035],"floor":0.02,"method":"fixed","name":"FIXED"},{"declared_rate_by_policy_year":{"scalar":1,"spread":-0.01,"tenor":"5y"},"method":"fixed","name":"FIXED_MKT"}]
+  # Share of each premium for each strategy, by strategy name, summing to 1, for a record that holds no strategies yet (new business). A record's own allocation comes first, then its strategy values' shares.
+  default_premium_allocation: {"FIXED":0.25,"SP500_CAP":0.75}
+  # Which strategies the monthly deductions and partial withdrawals come from. 'pro rata': every strategy in proportion to its value. 'fixed first': the fixed strategies until they run out, then pro rata, moved back to the index strategies at each month-end.
+  charge_source: pro_rata

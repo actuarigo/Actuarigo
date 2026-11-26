@@ -1,0 +1,30 @@
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+# The program's blank SBA asset rules: read when the setting sba_asset_rules is blank.
+# Copy it into your model as the start of your own file. It is applied after the
+# program's own rules (sba.base.yaml): a rule given here replaces the program's, and
+# a rule left blank keeps it. Blank, defaults are the BMA's Sr. Unsecured default and
+# downgrade cost tables by method 1.B, for every holding; every other rule left blank
+# keeps the segment's own assumption, and the period says which.
+format_version: 1
+asset_overlay: sba_user_inputs
+label: SBA asset rules
+replace:
+  # Schedule XXVI para 28(22)–(26): default and downgrade costs by rating.
+  # Blank: the BMA's Sr. Unsecured tables, method 1.B (sba.base.yaml).
+  defaults:
+  # Para 28(33)(a),(d): current-allocation reinvestment; at least three tenor buckets.
+  # Blank: the segment's own strategy.
+  strategy:
+  # Para 28(33)(e)(iv): user spread table and grade_months. Blank: the segment's own.
+  spreads:
+    table:
+    long_term_table:
+    grade_months:
+  # Para 28(30): user transaction cost, in basis points. Blank: the segment's own.
+  transaction_costs_bps:
+  # Investment expense, a share of assets a year. Blank: the segment's own.
+  investment_expense:
+# Para 28(34)(d)–(e): no negative cash roll-forward or borrowing (the program
+# forbids borrowing in sba.base.yaml). Blank: the segment's own.
+cash:
+  borrowing_limit_pct:

@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (uw_class_bad) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,uw_class
+  G1,M,50,2020-01-01,1000,1,single,1,750,standard
+  BAD,M,50,2020-01-01,1000,1,single,1,750,superb
+reason: "BAD: uw_class: uw_class \"superb\" must be substandard, standard, standard_plus, preferred or super_preferred (residual standard is read as standard)"
+fields: [uw_class]

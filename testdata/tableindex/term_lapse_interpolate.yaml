@@ -1,0 +1,6 @@
+# TB1a fixture: the attained-age lapse table read linearly between its
+# rows' ages (between: interpolate).
+extends: ../liability_assumptions_term.yaml
+lapse:
+  rates_by_policy_year: ~
+  rates_table: {file: lapse_attained_age.csv, between: interpolate}

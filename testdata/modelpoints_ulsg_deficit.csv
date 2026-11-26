@@ -1,0 +1,8 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort,sg_status,shadow_account_value,sg_premiums_paid,sg_minimum_due,sg_specified_premium,premium_pattern,sg_deficit,loan_balance,loan_rate
+SGD_OPEN,UL1,M,45,2016-03-01,250000,20,annual,76,2400,0,,A,2400,,standard,nonsmoker,test,,,,,,,1500,,
+SGD_HELD,UL1,M,40,2011-01-15,300000,10,annual,81,900,500,,A,3000,,standard,nonsmoker,test,,,,,,,800,,
+SGD_PAYS,UL1,M,80,2006-04-01,10000,6,annual,20,0,20000,,A,2500,,standard,nonsmoker,test,,,,,,,5000,,
+SGD_LAPSES,UL1,M,80,2006-04-01,10000,6,annual,20,0,3000,,A,2500,,standard,nonsmoker,test,,,,,,,5000,,
+SGD_NEW,UL1,M,40,2026-01-31,250000,30,monthly,81,60,0,,A,2000,,standard,nonsmoker,test,,,,,,,,,
+SGD_LOST_PAYS,UL1,M,80,2006-04-01,10000,6,annual,20,0,20000,,A,2500,,standard,nonsmoker,test,lost,,,,,,5000,,
+SGD_LOST_LAPSES,UL1,M,80,2006-04-01,10000,6,annual,20,0,3000,,A,2500,,standard,nonsmoker,test,lost,,,,,,5000,,

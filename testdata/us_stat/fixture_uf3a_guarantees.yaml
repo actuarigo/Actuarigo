@@ -1,0 +1,6 @@
+format_version: 2
+extends: fixture_ulsg.yaml
+universal_life:
+  secondary_guarantees:
+    - {name: long, kind: specified_premium, to_age: 90, specified_premium_annual: 2400, catch_up: not_allowed}
+    - {name: short, kind: specified_premium, to_age: 70, specified_premium_annual: 2400, catch_up: not_allowed}

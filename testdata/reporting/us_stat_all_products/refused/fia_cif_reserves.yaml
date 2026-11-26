@@ -1,0 +1,3 @@
+# TEST FIXTURE (UC3 §4): the reserve config of fia_cif_basis.yaml.
+method: us_stat
+valuation_basis: fia_cif_basis.yaml

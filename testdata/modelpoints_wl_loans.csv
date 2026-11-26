@@ -1,0 +1,8 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,uw_class,smoker,cohort,loan_balance,loan_rate
+WL20_M35_A,WL20,M,35,2015-04-01,100000,0.00,85,annual,20,1450.00,standard,nonsmoker,test,4000,
+WL20_M50_A,WL20,M,50,2012-02-01,50000,0.00,40,annual,20,1700.00,standard,nonsmoker,test,6000,0.08
+WLP100_F45_A,WLP100,F,45,2010-11-01,100000,0.00,75,annual,55,1300.00,standard,nonsmoker,test,0,
+WLP100_M60_Q,WLP100,M,60,2008-03-01,50000,0.00,30,quarterly,40,620.00,standard,nonsmoker,test,21000,0.25
+WL65_M40_S,WL65,M,40,2014-05-01,200000,0.00,45,semiannual,25,1550.00,standard,nonsmoker,test,10000,
+WL65_F25_M,WL65,F,25,2024-02-01,150000,0.00,90,monthly,40,95.00,standard,nonsmoker,test,0,
+WLSP_F55,WLSP,F,55,2016-01-01,25000,0.00,50,single,1,9800.00,standard,nonsmoker,test,3000,

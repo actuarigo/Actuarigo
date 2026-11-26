@@ -1,0 +1,89 @@
+# TEST FIXTURE. A stress-test basis for the GUI's emitters (internal/gui stress_test.go): riders_term.yaml
+# as one file, its scenario keys removed (the projection names the files once).
+format_version: 2
+basis_name: "term_riders_illustrative_v1"
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year:
+    -
+      plan: "T10"
+      value:
+        - 0.10
+        - 0.08
+        - 0.06
+        - 0.05
+    -
+      value:
+        - 0.08
+        - 0.06
+        - 0.05
+        - 0.04
+        - 0.035
+        - 0.03
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.025
+  inflation: 0.02
+  acquisition:
+    per_policy: 150.00
+    per_1000_face: 0.50
+    pct_of_first_year_premium: 0.05
+commissions:
+  upfront_pct_of_premium:
+    -
+      plan: "T10"
+      value: 0.60
+    -
+      value: 0.80
+  trail_pct_of_premium_by_policy_year:
+    - 0.03
+    - 0.03
+    - 0.03
+    - 0.03
+    - 0.00
+mortality:
+  table: "../../tables/USA_Mortality/2015_preneed_basic_alb.csv"
+  scalar:
+    -
+      issue_age:
+        - 0
+        - 39
+      value: 0.12
+    -
+      issue_age:
+        - 40
+        - 54
+      value: 0.16
+    -
+      value: 0.20
+  improvement:
+    rate: 0.01
+    type: "generational"
+    base_year: 2015
+riders:
+  -
+    name: "TERM_SPOUSE"
+    kind: "term"
+    life: "secondary"
+    premium_per_1000:
+      table: "../riders/term_prem_per_1000.csv"
+      by_issue_age: "level"
+    term_years: 20
+  -
+    name: "TERM_INS"
+    kind: "term"
+    premium_per_1000:
+      table: "../riders/term_prem_per_1000.csv"
+    term_years: 10
+  -
+    name: "ADB"
+    kind: "accidental_death"
+    claim_rate:
+      table: "../riders/adb_q.csv"
+    premium_per_1000:
+      table: "../riders/adb_prem_per_1000.csv"
+    expense_pct_of_premium: 0.0
+    to_age: 70

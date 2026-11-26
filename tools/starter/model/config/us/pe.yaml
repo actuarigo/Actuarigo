@@ -1,0 +1,7 @@
+# The prudent-estimate overlay (VM-20 9): the term line's lapse margin; the universal life line is
+# given none. Made up.
+format_version: 2
+sensitivities:
+  - name: prudent_estimate
+    lines:
+      us_term: ../assumptions/term_prudent_estimate.yaml

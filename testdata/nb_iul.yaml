@@ -1,0 +1,8 @@
+# TEST FIXTURE: an IUL sales plan (A7 item 10). EVERY VALUE IS MADE UP FOR TESTING.
+# The first cell chooses its own premium allocation (strategies and strategy_premium_allocation,
+# strategy_values blank); the second takes the basis' default_premium_allocation. The cells carry
+# none of the in-force state columns the layout maps.
+cells: nb_cells_iul.csv
+issues:
+  - {from: 2026-02, to: 2026-12, policies_per_month: 10}
+size: policies

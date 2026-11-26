@@ -1,0 +1,5 @@
+# The commercial mortgage loans' investment expense and default rate, as the bonds' (no prepayment
+# and no balloon extension: neither prepayment: nor extension: is given). Made up for illustration.
+format_version: 3
+investment_expense: 0
+defaults: {rate: 0}

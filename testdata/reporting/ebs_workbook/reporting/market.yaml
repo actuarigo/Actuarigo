@@ -1,0 +1,6 @@
+# Synthetic curves; no prescribed assumptions (EB3 §3): a flat 4% risk-free
+# curve, as the BMA's Simplified Example's.
+format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - {name: rf, source: synthetic flat curve, values: {1y: 0.04, 30y: 0.04}}

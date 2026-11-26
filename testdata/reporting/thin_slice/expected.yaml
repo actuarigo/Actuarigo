@@ -1,0 +1,5 @@
+# Synthetic standard-only fixture; BEL frozen on main 2b11f294 and retained bit-for-bit.
+# TP includes supplied-ECR CoC RM with modified capital floored at zero,
+# independently checked against remaining raw cash flows.
+bel: 80105.99258170766
+tp: 80164.6934836163

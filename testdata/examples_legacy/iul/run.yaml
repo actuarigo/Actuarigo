@@ -1,0 +1,15 @@
+# Starter IUL run. Paths are relative to this file; "none" turns off a basis.
+# Run it from the repository root with:
+#   go run ./cmd/actuarigo -run examples/starter/iul/run.yaml
+# The results go to output/starter_iul/ (the line's files in output/starter_iul/iul/).
+
+projection: projection.yaml
+reserves: none                 # the line sets its own (reserves.yaml)
+nonforfeiture: none
+financials: financials.yaml
+out: ../../../output/starter_iul
+lines: []                      # every line
+detail: INFORCE_M45,JUST_ISSUED_F40   # list the policies you want monthly detail for (comma-separated IDs)
+policy_summary: true
+seriatim: false
+workers: 0

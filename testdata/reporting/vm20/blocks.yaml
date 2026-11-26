@@ -1,0 +1,6 @@
+# TEST FIXTURE (US4): three blocks, each its own segment. Made up.
+format_version: 1
+blocks:
+  - {name: tb, entity: co, fungibility: pooled, segment: s_t, strategy: bbb_strategy, lines: [vm20_term]}
+  - {name: ub, entity: co, fungibility: pooled, segment: s_u, strategy: synthetic_strategy, lines: [vm20_ulsg, vm20_wl_u]}
+  - {name: wb, entity: co, fungibility: pooled, segment: s_w, strategy: synthetic_strategy, lines: [vm20_wl]}

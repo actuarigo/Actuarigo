@@ -1,0 +1,4 @@
+work/
+results/
+profiles/**/trace.out
+profiles/**/test.log

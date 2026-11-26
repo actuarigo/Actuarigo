@@ -1,0 +1,6 @@
+# Financial statements: investment income from each block's asset portfolio, no opening asset
+# scaling and no initial surplus. Both valuations read it.
+format_version: 3
+investment_income: asset_portfolio
+opening_assets: {scale_to: none}
+initial_surplus: 0

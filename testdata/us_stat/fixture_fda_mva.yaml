@@ -1,0 +1,30 @@
+# TEST FIXTURE (UC2e): a fixed deferred annuity with a market value adjustment under US statutory
+# CARVM, one record (fixture_fda_mva.csv: D1's MYGA issued 2023-04-01, in its guarantee period) on
+# three lines, one per reading of the adjustment in a future stream (none, held, bound), each on its
+# own reserve config (fixture_fda_mva_reserves_*.yaml, fixture_fda_mva_basis_*.yaml), for
+# check/independent_carvm.py. Its own projection file, so no other fixture line's outputs move.
+# Paths are relative to this file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_fda_mva_none
+    product: fda
+    inforce: fixture_fda_mva.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: fda_mva.yaml
+    reserves: fixture_fda_mva_reserves_none.yaml
+  - name: us_fda_mva_held
+    product: fda
+    inforce: fixture_fda_mva.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: fda_mva.yaml
+    reserves: fixture_fda_mva_reserves_held.yaml
+  - name: us_fda_mva_bound
+    product: fda
+    inforce: fixture_fda_mva.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: fda_mva.yaml
+    reserves: fixture_fda_mva_reserves_bound.yaml

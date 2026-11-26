@@ -1,0 +1,20 @@
+# Built-in layout: a purchase universe CSV whose header names the engine's
+# own columns (builtin:purchase_universe in a strategy file's universe:).
+name: Purchase universe
+record: purchase_universe
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  name: {column: name}
+  term_years: {column: term_years}
+  coupon_type: {column: coupon_type}
+  frequency: {column: frequency}
+  rating: {column: rating}
+  spread: {column: spread}
+  index: {column: index}
+  asset_class: {column: asset_class}
+  sba_category: {column: sba_category}
+  weight: {column: weight}
+  bucket: {column: bucket}

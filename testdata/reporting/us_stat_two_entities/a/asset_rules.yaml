@@ -1,0 +1,10 @@
+# TEST FIXTURE (US5): the company's VM-20 asset rules: VM-20's default costs (9.F.1) and
+# reinvestment spreads (9.F.8) on the NAIC Tables A, F/G and H/I of the close (made up, of the
+# published shapes; a later close's tables are named here when they are published, and each signed
+# close keeps the ones it snapshotted). Made up.
+format_version: 1
+asset_overlay: vm20_company
+label: VM-20 asset rules (test)
+replace:
+  defaults: {method: vm20, baseline_table: ../naic/2026-01-31/table_a.csv, current_spread_table: ../naic/2026-01-31/tables_f_g.csv, long_term_spread_table: ../naic/2026-01-31/tables_h_i.csv}
+  spreads: {method: vm20, table: ../naic/2026-01-31/tables_f_g.csv, long_term_table: ../naic/2026-01-31/tables_h_i.csv}

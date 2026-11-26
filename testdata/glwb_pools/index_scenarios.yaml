@@ -1,0 +1,14 @@
+# Index scenario for the FIA worked examples (docs/actuarial/products/fixed_indexed_annuity.md): one
+# scenario, two indices, levels by projection month (0 = the valuation date). Months the file
+# leaves out repeat the month before. SP500 moves once a year: +10%, -5%, +6%, 0%, +8%, repeating.
+# EQ moves every month in the first year, then 4% a year.
+name: "FIA worked example"
+file:
+  path: index_scenarios.csv
+  delimiter: ","
+  header: true
+scenario: {column: scenario}
+time:     {column: month}
+indices:
+  - {index: SP500, column: SP500}
+  - {index: EQ,    column: EQ}

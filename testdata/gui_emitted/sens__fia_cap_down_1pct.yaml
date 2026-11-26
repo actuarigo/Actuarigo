@@ -1,0 +1,13 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: ../liability_assumptions_fia.yaml
+
+basis_name: fia cap_down_1pct
+
+fixed_indexed_annuity:
+  strategies: [{"cap_by_policy_year":[0.07,0.06,0.05],"index":{"scenario":"SP500"},"method":"cap","name":"SP500_CAP","option_budget_pct_by_policy_year":[0.035],"participation":1,"term_months":12},{"cap_by_policy_year":[0.14],"index":{"scenario":"SP500"},"method":"participation","name":"SP500_PAR","option_budget_pct_by_policy_year":[0.03],"participation_by_policy_year":[0.45,0.4],"term_months":12},{"cap_by_policy_year":[0.19],"index":{"scenario":"SP500"},"method":"spread","name":"SP500_SPREAD","option_budget_pct_by_policy_year":[0.032],"spread_by_policy_year":[0.02,0.025],"term_months":12},{"index":{"scenario":"SP500"},"method":"trigger","name":"SP500_TRIGGER","option_budget_pct_by_policy_year":[0.03],"term_months":12,"trigger_level":0,"trigger_rate_by_policy_year":[0.055,0.05]},{"index":{"scenario":"NDX"},"method":"participation","name":"NDX_PAR_2Y","option_budget_pct_by_policy_year":[0.07],"participation_by_policy_year":[0.6],"term_months":24},{"cap_by_policy_year":[{"sex":"female","value":[0.085]},{"value":[0.08]}],"index":{"scenario":"NDX"},"method":"cap","name":"NDX_CAP","option_budget_pct_by_policy_year":[0.04],"spread":0.005,"term_months":12},{"cap_by_policy_year":[0.05],"index":{"specified_by_policy_year":[0.07,-0.05,0.1]},"method":"cap","name":"STATIC_CAP","option_budget_pct_by_policy_year":[0.03],"term_months":12},{"credit_by_policy_year":[0.12,0.1],"method":"specified","name":"SPEC_3Y","term_months":36},{"cap_by_policy_year":[0.05],"index":{"measure":"monthly_average","name":"SP500"},"method":"cap","name":"SP500_AVG","option_budget_pct_by_policy_year":[0.025],"term_months":12},{"index":"SP500","method":"monthly_sum","monthly_cap_by_policy_year":[0.025,0.02],"name":"SP500_SUM","option_budget_pct_by_policy_year":[0.03],"term_months":12},{"index":"SP500","method":"participation","name":"SP500_PAR_SPREAD","option_budget_pct_by_policy_year":[0.03],"participation_by_policy_year":[0.8],"spread":0.01,"spread_applies":"before_participation","term_months":12},{"declared_rate_by_policy_year":[0.03,0.0275,0.025],"floor":0.01,"method":"fixed","name":"FIXED"},{"declared_rate_by_policy_year":{"scalar":1,"spread":-0.02,"tenor":"5y"},"method":"fixed","name":"FIXED_MKT"}]

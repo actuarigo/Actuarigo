@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: the IUL basis with every COI rate 10% higher (one scalar for
+# every policy, in place of the base's rules).
+extends: ../liability_assumptions_iul.yaml
+basis_name: "iul coi_up_10"
+indexed_universal_life:
+  coi:
+    scalar: 1.10

@@ -1,0 +1,3 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+WL_M40_V,WL,M,40,2021-04-01,100000,0.00,30,annual,81,1450.00,N,,,N,,,,standard,nonsmoker,vm20
+WL20P_F35_V,WL20P,F,35,2022-10-01,150000,0.00,20,annual,20,2350.00,N,,,N,,,,standard,nonsmoker,vm20

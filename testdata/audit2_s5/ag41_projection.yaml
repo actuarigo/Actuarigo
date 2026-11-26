@@ -1,0 +1,12 @@
+# Synthetic AG 41 FDA comparison; reserve and cash value remain unvetted.
+valuation_date: 2026-01-31
+horizon_years: 4
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: audit2_ag41_fda
+    product: fda
+    inforce: ag41_record.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: ag41_contract.yaml
+    reserves: ag41_reserves.yaml

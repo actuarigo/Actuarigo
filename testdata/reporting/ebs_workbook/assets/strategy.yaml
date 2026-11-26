@@ -1,0 +1,5 @@
+# Synthetic values, not assumptions (EB3 §3): nothing is bought or sold; the
+# coupons are held as cash until the payment.
+format_version: 3
+kind: none
+cash: {rate: 0.0, minimum_pct: 0}

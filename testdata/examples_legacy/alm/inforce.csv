@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value
+SPDA7_M60,SPDA7,M,60,2023-03-15,50,single,1,100000.00,111450.00,
+SPDA7_F55,SPDA7,F,55,2025-06-01,30,single,1,50000.00,51200.00,
+SPDA5_M70,SPDA5,M,70,2019-09-01,20,single,1,75000.00,92600.00,
+SPDA5_F65,SPDA5,F,65,2024-01-15,40,single,1,200000.00,208400.00,

@@ -1,0 +1,41 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Nonforfeiture basis used by reserves/us_snfl_nonforfeiture.go
+#
+# PRODUCT:            Preneed whole life (single/multi-pay, growing face, ROP, graded)
+# VALUATION BASIS:    Minimum cash surrender values (Standard Nonforfeiture Law,
+#                     adjusted premium method), Model #817 nonforfeiture mortality;
+#                     reduced paid-up purchase rates on the same basis
+# REGULATORY REGIME:  US statutory (NAIC)
+#
+# Every key is required. Paths are relative to this file. Dates are YYYY-MM-DD.
+
+label:
+  product: "Preneed whole life"
+  valuation_basis: "Minimum nonforfeiture values (SNFL adjusted premium, Model #817 mortality)"
+  regulatory_regime: "US statutory (NAIC)"
+
+# Nonforfeiture mortality and interest are fixed at issue, so they are set by issue-date band.
+nonforfeiture_bands:
+  - issued_from: 1900-01-01
+    issued_to: 2099-12-31
+    mortality: ../../tables/USA_Mortality/1980_cso_ultimate_alb.csv   # Ultimate 1980 CSO, ALB (Model #817 names it for nonforfeiture too)
+    interest_rate: 0.045   # PLACEHOLDER - replace with the SNFL nonforfeiture interest rate for each issue year
+
+fractional_ages: udd
+include_face_growth: true     # true if face growth is guaranteed
+
+expense_allowance:                            # SNFL adjusted premium expense allowance
+  pct_of_average_amount: 0.01                 # x average face over the first 10 policy years
+  pct_of_nonforfeiture_premium: 1.25          # x nonforfeiture net level premium ...
+  nonforfeiture_premium_cap_pct_of_amount: 0.04   # ... capped at this x average face
+
+cash_values_from_policy_month: 0   # cash values are zero before this policy month
+issue_age_adjustment: 0
+
+# Term insurance that needs no cash values (SNFL exemption; confirm against your state's law):
+# level or decreasing cover (no face growth, ROP or grading) of at most max_years, ending
+# before attained age expiring_before_age. Longer term gets SNFL minimum cash values.
+term_without_cash_values:
+  max_years: 20
+  expiring_before_age: 71

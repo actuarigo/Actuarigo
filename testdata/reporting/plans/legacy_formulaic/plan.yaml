@@ -1,0 +1,7 @@
+# Legacy formulaic reserves (CRVM/CARVM) over a scope; nested by us_stat.
+format_version: 1
+regime: legacy_formulaic
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: reserve, kind: derived, fn: formula_reserve, of: [inforce], args: {method: crvm}}
+  - {id: tax, kind: derived, fn: formula_reserve, of: [inforce], args: {method: tax_crvm}}

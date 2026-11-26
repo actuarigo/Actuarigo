@@ -1,0 +1,20 @@
+# TEST FIXTURE. Made up for testing: the term basis with its premiums from the company's rate book
+# (premium.type: rate_per_1000): a rate table per 1,000 of face keyed by sex and smoker
+# (term_premium_rates.csv, level), the T20 plan on a table of its own whose rate doubles from
+# policy year 11 (term_premium_rates_t20.csv: a modified premium), a policy fee and modal factors.
+# Records need no modal_premium (modelpoints_term_rates.csv leaves some blank; the others are
+# ignored). A cash value of nothing, so the run's SNFL nonforfeiture basis, which takes no modified
+# premiums, does not set the T20 plan's.
+format_version: 2
+
+extends: liability_assumptions_term.yaml
+basis_name: term_rate_book_v1
+premium:
+  type: rate_per_1000
+  rate_table:
+    - {plan: T20, value: term_premium_rates_t20.csv}
+    - {value: term_premium_rates.csv}
+  policy_fee_annual: 60
+  modal_factors: {annual: 1, semiannual: 0.52, quarterly: 0.265, monthly: 0.0875}
+cash_values:
+  pct_of_face: {by_policy_year: [0]}

@@ -1,0 +1,4 @@
+# The legacy US statutory reserve basis of the preneed, whole life and deferred annuity lines (the
+# records the rule table sends to legacy formula reserves).
+method: us_stat
+valuation_basis: legacy_basis.yaml

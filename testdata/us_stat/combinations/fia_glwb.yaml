@@ -1,0 +1,20 @@
+# TEST FIXTURE (UC3 §3.1): the AG 35 fixture contract (../ag35_fia.yaml: a capped strategy, a fixed
+# account and a second index) with a GLWB rider: 5% compound roll-up for ten years from issue until
+# the first withdrawal, an annual ratchet, a withdrawal share by attained age, a rider fee of 1% of
+# the benefit base. No free withdrawal, so UC2c's refusal of free withdrawals with a minimum value
+# does not apply. EVERY VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 2
+extends: ../ag35_fia.yaml
+basis_name: uc3_fia_glwb
+fixed_indexed_annuity:
+  contract:
+    glwb:
+      roll_up: {rate: 0.05, type: compound, years: 10, until_first_withdrawal: true, from: issue}
+      ratchet: annual
+      withdrawal_pct_by_age:
+        - {age: 55, value: 0.040}
+        - {age: 65, value: 0.050}
+        - {age: 70, value: 0.055}
+      utilisation_by_age: [{age: 0, value: 0.0}]
+      fee_pct: 0.01

@@ -1,0 +1,5 @@
+# TEST FIXTURE. EVERY SENSITIVITY IS MADE UP FOR TESTING: a sensitivity on the IUL test line.
+sensitivities:
+  - name: iul_coi_up_10
+    lines:
+      iul: sens/iul_coi_up_10.yaml

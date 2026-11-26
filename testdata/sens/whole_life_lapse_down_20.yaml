@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: whole life lapses -20%, as a one-rule varies-by override.
+format_version: 2
+
+extends: ../liability_assumptions_wl.yaml
+basis_name: "whole_life lapse_down_20"
+lapse:
+  scalar:
+    - {value: 0.80}

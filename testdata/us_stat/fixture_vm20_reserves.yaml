@@ -1,0 +1,3 @@
+# TEST FIXTURE (US1b): the us_stat reserve config of the VM-20 term fixture line (fixture_vm20_term.yaml).
+method: us_stat
+valuation_basis: fixture_vm20_basis.yaml

@@ -1,0 +1,22 @@
+# TEST FIXTURE (AM2d): the scheduled bonds' holdings format.
+name: Scheduled bonds
+record: bond_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  maturity_date: {column: maturity_date}
+  rating: {column: rating}
+  sink_start_date: {column: sink_start_date}
+  sink_amount: {column: sink_amount}
+  sink_frequency: {column: sink_frequency}
+  sink_basis: {column: sink_basis}
+  original_par: {column: original_par}
+  call_date: {column: call_date}
+  call_price: {column: call_price}
+  make_whole_spread: {column: make_whole_spread}

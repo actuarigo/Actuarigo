@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (first_payment_date_range) for TestRejectionFields (projection/rowfields_test.go).
+product: spia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,annuity_form,annuity_payment,annuity_frequency,first_payment_date
+  G1,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,
+  BAD,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,2300-01-01
+reason: "BAD: first_payment_date: 2300-01-01 is outside 1900-01-01 to 2200-12-31"
+fields: [first_payment_date]

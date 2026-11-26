@@ -1,0 +1,11 @@
+# TEST FIXTURE (UC3 §3.1): the GLWB indexed annuity contract (fia_glwb.yaml) with no rider fee, for
+# records whose lifetime withdrawals have started, so the income stream binds and
+# check/independent_ag35.py recomputes it beside the contract's AG 35 streams. EVERY VALUE IS MADE
+# UP FOR TESTING. These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 2
+extends: fia_glwb.yaml
+basis_name: uc3_fia_glwb_income
+fixed_indexed_annuity:
+  contract:
+    glwb:
+      fee_pct: 0

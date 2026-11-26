@@ -1,0 +1,23 @@
+format_version: 1
+valuation_date: '2026-01-31'
+curves:
+- name: rf
+  source: synthetic flat
+  values:
+    3m: 0
+    1y: 0
+    5y: 0
+    10y: 0
+shock_sets:
+  vm20_exclusion:
+    goes:
+      file: flat_exclusion_20261130.csv
+      set: exclusion_test
+  vm20_deterministic:
+    goes:
+      file: flat_exclusion_20261130.csv
+      set: scenario_12
+  vm20_stochastic:
+    goes:
+      file: flat_stochastic_20261130.csv
+      set: stochastic

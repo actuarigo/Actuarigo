@@ -1,0 +1,3 @@
+# Synthetic AG 41 CARVM reserve comparison; unvetted US statutory basis.
+method: us_stat
+valuation_basis: ag41_basis.yaml

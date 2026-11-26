@@ -1,0 +1,5 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,index,spread,floor,payment_frequency,origination_date,maturity_date,amortization_months,io_months,rating,property_type,ltv,dscr
+M1,fixed,2000000,2000000,2000000,0.0600,,,,12,2026-01-31,2036-01-31,360,0,CM2,office,0.65,1.40
+M2,fixed,1500000,1530000,1510000,0.0525,,,,12,2023-01-31,2033-01-31,300,24,CM1,multifamily,0.60,1.60
+M3,fixed,900000,890000,880000,0.0575,,,,4,2024-03-31,2039-03-31,180,,CM3,industrial,0.55,1.80
+M4,float,1200000,1180000,1190000,0.0650,3m,0.0250,0.0500,4,2025-07-31,2032-07-31,300,,CM2,retail,0.70,1.30

@@ -1,0 +1,23 @@
+# The Bermuda reinsurer's EBS valuation: horizon 45 years, long enough for every deferred annuity
+# to reach its maturity at age 95, every block on the scenario-based approach with its lapse cost
+# (lapse_sigma) and the risk margin (cost of capital on a supplied ECR). No lapse shock, downgrade share, stress file, scenario declaration or default cost is given:
+# the program supplies them. Every value is made up and the market data is illustrative.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+basis: ebs
+entities: [bermuda]
+horizon_years: 45
+closes: closes
+financials: ../financials.yaml
+settings:
+  bel_method: {default: sba}
+  sa_curve: sa
+  sba_curve: rf
+  sba_asset_rules: rules.yaml
+  lapse_sigma: {blocks: {bm_myga: 0.08, bm_fia: 0.08, bm_spia: 0.08}}
+  coc_rate: 0.06
+  rm_curve: rf
+at_close:
+  2025-12-31:
+    market: market.yaml
+    ecr: {entities: {bermuda: 30000000}}

@@ -1,0 +1,22 @@
+# TEST FIXTURE: made-up assumptions for the GLWB tests: liability_assumptions_fda.yaml with a
+# guaranteed lifetime withdrawal benefit rider: compound roll-up counted from the valuation date,
+# utilisation by policy year, dollar-for-dollar excess withdrawals and no dynamic lapse.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: liability_assumptions_fda.yaml
+
+basis_name: fda_glwb_illustrative_v1
+
+account_value:
+  contract:
+    glwb:
+      roll_up: {rate: 0.05, type: compound, years: 5, until_first_withdrawal: false, from: valuation}
+      ratchet: annual
+      ratchet_after_withdrawals: false
+      withdrawal_pct_by_age: [{age: 50, value: 0.035}, {age: 60, value: 0.045}, {age: 70, value: 0.055}, {age: 80, value: 0.065}]
+      utilisation_by_policy_year: [0.0, 0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80]
+      efficiency: 0.9
+      excess_treatment: dollar_for_dollar
+      fee_pct_of_benefit_base: 0.0100

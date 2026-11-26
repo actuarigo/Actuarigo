@@ -1,0 +1,12 @@
+# Synthetic values, not assumptions.
+format_version: 3
+kind: invest_new_money
+weights: {short: 0.3, middle: 0.4, long: 0.3}
+shortfall: sell_pro_rata
+min_trade: 0.000001
+templates:
+  - {name: short, term_years: 3, frequency: 2, rating: A}
+  - {name: middle, term_years: 7, frequency: 2, rating: A}
+  - {name: long, term_years: 15, frequency: 2, rating: A}
+spreads: {table: spreads.csv}
+cash: {rate: 0.02, minimum_pct: 0.01}

@@ -1,0 +1,12 @@
+# TEST FIXTURE (VB01_12f): a deterministic set definition with made-up shifts, for the graded shock
+# set test (reporting/compile/shocksets_test.go). Not NY7, not the BMA SBA scenarios, not any
+# regulator's set, and not an assumption.
+name: "test fixture graded set"
+source: {document: "test fixture, made-up shifts"}
+grading: monthly
+floor: {absolute: 0.0}
+scenarios:
+  - {number: 1, name: level, steps: []}
+  - {number: 2, name: up graded, steps: [{months: 36, shift_per_year: 0.01}]}
+  - {number: 3, name: down then up, steps: [{shift_immediate: -0.01}, {months: 24, shift_per_year: 0.005}]}
+  - {number: 4, name: twist graded, steps: [{months: 60, shift_per_year: {1y: -0.002, 10y: 0.002}}]}

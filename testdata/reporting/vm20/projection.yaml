@@ -1,0 +1,52 @@
+# TEST FIXTURE (US4): the VM-20 chapter end to end on one entity of three blocks: tb a term line
+# ceded YRT above a retention (the US1b fixture's records), ub a universal life line with a
+# secondary guarantee (US1c's) beside a whole life line (two reserving categories in one block),
+# wb a whole life line (US1c's). Every record is issued from 2020, so the rule table sends it to
+# VM-20. Each block's segment holds the EBS fixture's synthetic holdings. Paths are relative to
+# this file. EVERY VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+valuations: [{name: us_stat, file: valuation.yaml}]
+structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
+scenarios: {interest: ../ebs/assets/interest_scenarios.yaml, run: 1}
+lines_of_business:
+  - name: vm20_term
+    product: term
+    inforce: ../../us_stat/fixture_vm20_term.csv
+    inforce_layout: ../../inforce/actuarigo_term_plt.yaml
+    assumptions: ../../us_stat/fixture_vm20_assumptions.yaml
+    reinsurance: ../../us_stat/fixture_vm20_reinsurance.yaml
+  - name: vm20_ulsg
+    product: ul
+    inforce: ../../us_stat/fixture_vm20_ulsg.csv
+    inforce_layout: ../../inforce/actuarigo_ul.yaml
+    assumptions: ulsg.yaml
+  - name: vm20_wl_u
+    product: whole_life
+    inforce: wl_ul_block.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../../liability_assumptions_wl.yaml
+  - name: vm20_wl
+    product: whole_life
+    inforce: ../../us_stat/fixture_vm20_wl.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../../liability_assumptions_wl.yaml
+asset_portfolios:
+  - name: p_t
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_t, file: holdings_t.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_u
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_u, file: holdings_u.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_w
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_w, file: holdings_w.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+asset_strategies:
+  - {name: synthetic_strategy, file: ../ebs/assets/strategy.yaml}
+  - {name: bbb_strategy, file: strategy_bbb.yaml}

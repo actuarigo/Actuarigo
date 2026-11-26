@@ -1,0 +1,4 @@
+kind,loan_age,value
+mortgages,0,0
+mortgages,2,0.05
+mortgages,4,0.10

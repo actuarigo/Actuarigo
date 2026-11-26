@@ -1,0 +1,29 @@
+# Starter reinvestment strategy: new money invested by fixed weights in two purchase templates
+# priced off the spreads table, a cash account at the 3-month rate, and the shortest holdings
+# sold first when cash runs short. Paths are relative to this file. EVERY VALUE IS MADE UP.
+format_version: 3
+
+kind: invest_new_money
+weights: {corp_a_10y: 0.6, corp_bbb_5y: 0.4}
+shortfall: sell_shortest
+min_trade: 1000
+
+templates:
+  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}
+  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}
+
+spreads: {table: ../assets/spreads.csv}
+
+cash: {rate: {tenor: 3m, scalar: 1.0, spread: -0.0025}, minimum_pct: 0.01}
+
+# What a bond the strategy buys is charged and defaults at.
+bought_assets:
+  investment_expense: 0.0010
+  defaults:
+    rate:
+      - {rating: AAA, value: 0.0001}
+      - {rating: AA, value: 0.0002}
+      - {rating: A, value: 0.0005}
+      - {rating: BBB, value: 0.0015}
+      - {rating: BB, value: 0.0060}
+      - {value: 0.0020}

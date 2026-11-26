@@ -1,0 +1,13 @@
+# TEST FIXTURE (US5): the market data of the 2026-01-31 closes: a curve, and the GOES files the NAIC's
+# provider publishes for the date under VM-20's set names (made up, of US1a's layout, which is not
+# yet checked against a published file). Not market data and not an assumption.
+format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - name: rf
+    source: test fixture
+    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}
+shock_sets:
+  vm20_exclusion: {goes: {file: ../goes/2026-01-31/goes_exclusion_test_20260131.csv, set: exclusion_test}}
+  vm20_deterministic: {goes: {file: ../goes/2026-01-31/goes_exclusion_test_20260131.csv, set: scenario_12}}
+  vm20_stochastic: {goes: {file: ../goes/2026-01-31/goes_stochastic_20260131.csv, set: stochastic}}

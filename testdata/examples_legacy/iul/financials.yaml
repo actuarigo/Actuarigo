@@ -1,0 +1,5 @@
+# Statements: investment income at a flat net earned rate on the reserves.
+format_version: 2
+
+nier: 0.045            # net investment earned rate (annual effective, compounded monthly)
+initial_surplus: 0     # company capital and surplus at the valuation date

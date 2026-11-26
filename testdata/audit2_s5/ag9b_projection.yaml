@@ -1,0 +1,12 @@
+# Synthetic actual-output AG IX-B check; no published target is inferred.
+valuation_date: 2026-01-31
+horizon_years: 25
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: audit2_ag9b_spia
+    product: spia
+    inforce: ag9b_record.csv
+    inforce_layout: ../us_stat/fixture_spia_layout.yaml
+    assumptions: ../liability_assumptions_spia.yaml
+    reserves: ag9b_reserves.yaml

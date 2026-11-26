@@ -1,0 +1,20 @@
+# TEST FIXTURE (UC2a): the valuation basis of the interest-sensitive whole life fixture line
+# (fixture_iswl.yaml). Product: iswl. Valuation basis: Model 585 fixed premium universal life
+# CRVM (band L, issues to 2019) and the VM-20 net premium reserve, All Other category (band V,
+# 2020 issues on: Model 585 on the VM-20 table, deaths x i/delta, 3.D.2's floors). Regulatory
+# regime: US statutory (NAIC), formulaic and principle-based; unvetted.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+#
+# The 2001 CSO ALB and the 2017 CSO loaded ANB are shipped; the rates are MADE UP FOR TESTING.
+label: {valuation_basis: "Model 585 fixed premium UL CRVM and VM-20 NPR (UC2a fixture line)", regulatory_regime: "US statutory (NAIC); unvetted"}
+products:
+  iswl:
+    bands:
+      - {name: L, issued_from: 1990-01-01, issued_to: 2019-12-31,
+         mortality: ../../tables/USA_Mortality/2001_cso_alb.csv,
+         valuation_rate: {fixed: 0.04},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}
+      - {name: V, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.035},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}

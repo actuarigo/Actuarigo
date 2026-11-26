@@ -1,0 +1,30 @@
+name: Question or request
+description: A question about the program, or a request for a feature or a change.
+labels: ["question"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Question
+        - Request for a feature or a change
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Optional. As shown in Help › About Actuarigo, for example 0.1.0.
+  - type: textarea
+    id: details
+    attributes:
+      label: Question or request
+      description: The product, page or valuation it concerns, and what is asked for.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Background
+      description: Optional. What the work is that raises it, and any published source it relies on.

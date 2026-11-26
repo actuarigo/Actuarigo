@@ -1,0 +1,11 @@
+# TB1c fixture: the FDA basis with its surrender charges from a table by
+# projection year (sc_projection_year.csv). The statutory reserves project
+# the charge year by year, so each policy year reads the row in force at
+# its anniversary: a policy year that began before the valuation date
+# reads projection year 1's row; a projection year starting part-way
+# through a policy year applies from the next anniversary; the last row
+# (no charge) held.
+extends: ../liability_assumptions_fda.yaml
+account_value:
+  contract:
+    surrender_charge_by_policy_year: {from_table: sc_projection_year.csv}

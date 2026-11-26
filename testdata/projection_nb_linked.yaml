@@ -1,0 +1,37 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# projection_nb.yaml in the new form: each sales plan is a linked new-sales line of its own
+# (new_sales_of), named as the old form names it (<line>_nb), on its parent's assumptions,
+# bases and treaties. The two files run to the same outputs.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: preneed
+    product: preneed
+    inforce: modelpoints.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions.yaml
+  - name: preneed_nb
+    new_sales_of: preneed
+    new_business: nb_preneed.yaml
+  - name: term_re
+    product: term
+    inforce: modelpoints_term.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions_term.yaml
+    reinsurance: reinsurance_term_nb.yaml
+  - name: term_re_nb
+    new_sales_of: term_re
+    new_business: nb_term.yaml
+  - name: fda_3
+    product: fda
+    inforce: modelpoints_fda.csv
+    inforce_layout: inforce/actuarigo_fda.yaml
+    assumptions: fda_three_scenarios.yaml
+    reserves: reserves/reserves.yaml
+  - name: fda_3_nb
+    new_sales_of: fda_3
+    new_business: nb_fda.yaml

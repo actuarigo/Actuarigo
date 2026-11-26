@@ -1,0 +1,55 @@
+name: Bug report
+description: Something the program does wrong, or a result that looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. A real company's data, or anything else confidential, is never attached to one.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: As shown in Help › About Actuarigo, for example 0.1.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Mac
+        - Other, or built from source
+    validations:
+      required: true
+  - type: input
+    id: platform_version
+    attributes:
+      label: Platform version
+      description: For example Windows 11, or macOS 15.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What was done
+      description: The steps, in order, from opening the model.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The exact text of any message, and the figures that look wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: model
+    attributes:
+      label: A model that shows it
+      description: Optional. A small model, zipped, with made-up records and assumptions only.

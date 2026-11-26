@@ -1,0 +1,32 @@
+# TEST FIXTURE for the upgrade-scenarios test (internal/runner/upgrade_test.go): legacy_scenarios/ holds
+# the old shape (scenario keys in each assumption and asset file), run_scenarios/ the same files
+# after actuarigo upgrade-scenarios (the keys in the projection's scenarios: block); both give the
+# same results. This file: FDA, FIA and IUL lines on one world, and a whole life line that reads no scenario.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+valuation_date: 2026-01-31
+horizon_years: 30
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: fda
+    product: fda
+    inforce: ../modelpoints_fda.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: fda.yaml
+  - name: fia
+    product: fia
+    inforce: ../modelpoints_fia.csv
+    inforce_layout: ../inforce/actuarigo_fia.yaml
+    assumptions: fia.yaml
+  - name: iul
+    product: iul
+    inforce: ../modelpoints_iul.csv
+    inforce_layout: ../inforce/actuarigo_iul.yaml
+    assumptions: iul.yaml
+  - name: whole_life           # reads no scenario
+    product: whole_life
+    inforce: ../modelpoints_wl.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: ../liability_assumptions_wl.yaml

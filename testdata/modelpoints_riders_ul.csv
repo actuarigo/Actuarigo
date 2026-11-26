@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort,riders,rider_life_sex,rider_life_issue_age
+RU_A_M35_NEW,UL1,M,35,2026-01-31,250000,40,annual,65,2400,0,,A,2000,,standard,nonsmoker,test,ADB=250000,,
+RU_B_F40,UL1,F,40,2021-05-15,200000,25,monthly,60,180,9500,0.0425,B,1800,,standard,nonsmoker,test,ADB=100000,,
+RU_A_M55_PREF,UL1,M,55,2016-09-01,500000,10,annual,45,6000,62000,,A,5000,,preferred,nonsmoker,test,ADB=500000,,
+RU_A_M45_NONE,UL1,M,45,2011-07-01,300000,12,annual,55,300,3000,,A,3500,,standard,nonsmoker,test,,,

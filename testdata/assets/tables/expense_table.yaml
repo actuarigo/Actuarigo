@@ -1,0 +1,3 @@
+# TB1b: investment_expense read from a table by rating (expense_rules.yaml gives the same values as rules).
+format_version: 3
+investment_expense: {from_table: expense_by_rating.csv}

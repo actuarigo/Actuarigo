@@ -1,0 +1,12 @@
+# TEST FIXTURE: a frozen copy for the Go tests. EVERY SHARE, ALLOWANCE AND RATE IS MADE UP FOR TESTING.
+#
+# Reinsurance for the reinsured FDA test line (fda_re in projection.yaml): 80% modified
+# coinsurance, with the modco adjustment crediting the 10-year rate of the line's interest
+# rate scenarios less 50bp.
+
+treaties:
+  - name: modco_spda_80
+    form: modco
+    quota_share: 0.80
+    allowance_pct_of_premium_by_policy_year: [0.02]
+    modco_rate: {tenor: 10y, scalar: 1.0, spread: -0.0050}

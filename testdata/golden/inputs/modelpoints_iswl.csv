@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,guaranteed_fund,increased_face,credited_rate,db_option,cohort
+ISWL_LEVEL_M40_NEW,ISWL1,M,40,2026-01-31,10000000,50,annual,20,450000,0,,,,A,test
+ISWL_LEVEL_F35,ISWL1,F,35,2019-07-01,8000000,30,monthly,25,28000,1450000,1440000,12000,0.026,A,test
+ISWL_SINGLE_F60,ISWL1,F,60,2018-10-01,5000000,20,single,1,4000000,4600000,4550000,60000,0.024,A,test

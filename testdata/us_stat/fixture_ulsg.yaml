@@ -1,0 +1,15 @@
+# TEST FIXTURE (USL02_1 Phase 4): the us_stat UL fixture line's assumptions (projection_us_stat.yaml,
+# line us_ul): liability_assumptions_ul_guaranteed.yaml (the UL fixture with its guaranteed COI table
+# and maximum charges, which Model 585 reads) with one secondary guarantee, a specified premium of
+# 2,400 a year to age 90 with no catch-up (Model 830 §7). EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: ../liability_assumptions_ul_guaranteed.yaml
+basis_name: us_stat_ulsg_fixture
+universal_life:
+  secondary_guarantees:
+    - name: spec
+      kind: specified_premium
+      to_age: 90
+      specified_premium_annual: 2400
+      catch_up: not_allowed

@@ -1,0 +1,13 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_ulsg.yaml
+
+basis_name: ulsg_shadow_illustrative_v1
+
+universal_life:
+  secondary_guarantees: [{"catch_up":"allowed","coi":{"scalar":1,"table":"ulsg_coi.csv"},"credited_rate_by_policy_year":[{"plan":"SGRS","value":{"scalar":1,"spread":0.01,"tenor":"5y"}},{"value":[0.05]}],"interest_bonus":0.005,"interest_bonus_from_year":11,"kind":"shadow_account","name":"nlg","pct_of_av_annual":0.001,"per_1000_face_monthly_by_policy_year":[0.05,0.05,0.05,0.05,0.05,0.02],"policy_fee_monthly":7.5,"premium_load_by_policy_year":[0.1,0.05],"to_age":100},{"accrual":"monthly","catch_up":"allowed","interest_rate":0.02,"kind":"cumulative_premium","minimum_premium_annual":{"table":"ulsg_min_prem.csv"},"name":"min85","to_age":85,"withdrawals_reduce_premiums_paid":true},{"catch_up":"not_allowed","kind":"specified_premium","name":"spec","specified_premium_annual":[{"sex":"female","value":1800},{"value":2400}],"to_age":121},{"catch_up":"allowed","coi":{"scalar":1.2,"table":"ulsg_coi.csv"},"coi_on":"shadow_value_floored","credited_rate_by_policy_year":[0.04],"kind":"shadow_account","name":"fund","negative_balance_rate":0.08,"per_1000_face_monthly_by_policy_year":[0.06],"policy_fee_monthly":6,"premium_load_excess_by_policy_year":[0.04],"premium_load_up_to_target_by_policy_year":[0.35,0.1],"to_age":90}]

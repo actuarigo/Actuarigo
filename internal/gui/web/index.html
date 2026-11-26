@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actuarigo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" id="brand" href="#/home" title="Home">Actuarigo<span class="dot">.</span></a>
+  <a class="homelink" id="homelink" href="#/home">Home</a>
+  <span class="modelbar" id="modelbar"></span>
+  <nav class="menubar" id="menubar" aria-label="Menus"></nav>
+  <span class="grow"></span>
+  <button type="button" class="menubtn searchbtn" id="searchbtn" aria-label="Search the model" title="Search the model (⌘K)"></button>
+  <div class="helpbar" id="helpbar"></div>
+</header>
+<div class="strip" id="strip">
+  <div class="crumbs" id="crumbs"></div>
+  <span class="grow"></span>
+  <span class="unsaved hidden" id="unsaved">Unsaved changes</span>
+  <span id="stripActions" class="row"></span>
+  <label class="adv-switch hidden" id="advSwitch">Advanced</label>
+  <button type="button" class="primary hidden" id="btnSave">Save</button>
+  <button type="button" class="hidden" id="btnDone">Done</button>
+</div>
+<div id="banners" aria-live="polite"></div>
+<div class="layout" id="layout">
+  <aside class="rail" id="rail" aria-label="Sections"></aside>
+  <main class="main" id="main"></main>
+</div>
+<section class="runpanel hidden" id="runpanel" aria-label="Run"></section>
+<script type="module" src="app.js"></script>
+</body>
+</html>

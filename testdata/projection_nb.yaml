@@ -1,0 +1,31 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# New business: the preneed line with its sales plan, the term line reinsured (coinsurance on
+# everything, YRT on the new issues only) with its plan, and the three-scenario FDA with its
+# plan. Each plan is projected as <line>_nb beside its line.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: preneed
+    product: preneed
+    inforce: modelpoints.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions.yaml
+    new_business: nb_preneed.yaml
+  - name: term_re
+    product: term
+    inforce: modelpoints_term.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions_term.yaml
+    reinsurance: reinsurance_term_nb.yaml
+    new_business: nb_term.yaml
+  - name: fda_3
+    product: fda
+    inforce: modelpoints_fda.csv
+    inforce_layout: inforce/actuarigo_fda.yaml
+    assumptions: fda_three_scenarios.yaml
+    reserves: reserves/reserves.yaml
+    new_business: nb_fda.yaml

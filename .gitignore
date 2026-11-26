@@ -1,0 +1,65 @@
+# What the build makes
+/actuarigo
+/actuarigo-gui
+*.exe
+# the Windows resources tools/package_beta.sh makes while it builds
+*.syso
+
+# What a run writes
+/output/
+
+# The store of saved results (internal/store)
+/store/
+
+# Input files converted for faster reading, which can be made again (internal/parquetcache)
+.actuarigo-cache/
+
+# Data and configuration files are not part of the repository: each user keeps their own
+*.csv
+*.yaml
+*.yml
+
+# Except the test inputs, which the Go tests need, and the published tables they read
+!testdata/**
+!tables/
+!tables/**/*.csv
+# and the starter model (examples/starter/model/, with its read-me README.txt); only that folder:
+# the rest of examples/ stays on the user's own machine
+!examples/starter/**
+# and the repository's issue forms
+!.github/ISSUE_TEMPLATE/*.yml
+# but not what a run of the starter model writes into its folder (closes, the result store,
+# output), nor the copies that tools/starter/check_starter.sh and the audit workbooks' runs
+# (tools/audit/) work in
+examples/starter/model/**/closes/
+examples/starter/model/**/store/
+examples/starter/model/**/output/
+examples/starter/.check.*/
+examples/starter/.audit.*/
+# and the starter model's templates (tools/starter/gen_starter.py)
+!tools/starter/model/**
+# and the asset files' built-in layouts (built into the program)
+!assets/layouts/*.yaml
+# and the scenario generators' shipped definitions and parameters (built into the program)
+!scenarios/generate/defs/*.yaml
+# and the starter asset portfolio the GUI copies (built into the program; a copy of the old
+# example's assets/, formats/assets/ and strategies/ in testdata/examples_legacy/alm/,
+# checked by TestStarterAssetsMatchExample)
+!internal/gui/starter/**
+
+# macOS
+.DS_Store
+__pycache__/
+
+# The packages (tools/package_beta.sh)
+/actuarigo-*.zip
+
+# Review working folders: a review writes to .audit/, and each finished round is kept beside it
+# as .audit-<round>/ (check/README.md). Nothing in them is committed.
+.audit/
+.audit-1/
+# and the valuation bases that ship with the program
+!regimes/**
+# what the small reporting test run writes
+testdata/reporting/thin_slice/reporting/periods/
+testdata/reporting/thin_slice/store/

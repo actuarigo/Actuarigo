@@ -1,0 +1,28 @@
+# TEST FIXTURE (AM2d, AM4d): the commercial mortgage loans' holdings format; check_group is the
+# attribute the AM4d prepayment and extension rules key on.
+name: Mortgage loans
+record: mortgage_holdings
+file: {type: delimited, delimiter: ",", header: true}
+attributes:
+  check_group: {column: check_group}
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  index: {column: index}
+  spread: {column: spread}
+  floor: {column: floor}
+  payment_frequency: {column: payment_frequency}
+  origination_date: {column: origination_date}
+  maturity_date: {column: maturity_date}
+  amortization_months: {column: amortization_months}
+  io_months: {column: io_months}
+  rating: {column: rating}
+  property_type: {column: property_type}
+  ltv: {column: ltv}
+  dscr: {column: dscr}
+  lockout_end_date: {column: lockout_end_date}
+  penalty_type: {column: penalty_type}

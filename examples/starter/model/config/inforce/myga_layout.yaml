@@ -1,0 +1,32 @@
+# In-force file layout for the multi-year guaranteed annuity records (Bermuda). See life_layout.yaml
+# for how a layout works.
+#
+# A deferred annuity pays its account value on death, so face is 0 for every record. The fields:
+#   premium_mode, pay_years, modal_premium  single premium (single, 1, the premium)
+#   account_value        account value per contract at the valuation date
+#   minimum_cash_value   guaranteed minimum cash value per contract at the valuation date; blank
+#                        rebuilds it from the premium at issue (right for single premium contracts)
+#   credited_rate        the rate declared for the guarantee period in progress: the rate the
+#                        market value adjustment compares with the scenario's rate
+name: "Multi-year guaranteed annuity model points"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:                 {column: id}
+  plan_code:          {column: plan_code}
+  sex:                {column: sex}
+  issue_age:          {column: issue_age}
+  issue_date:         {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:       {column: policy_count}
+  premium_mode:       {column: premium_mode}
+  pay_years:          {column: pay_years}
+  modal_premium:      {column: modal_premium}
+  face:               {value: 0}
+  account_value:      {column: account_value}
+  minimum_cash_value: {column: minimum_cash_value}
+  credited_rate:      {column: credited_rate}
+  cohort:             {column: cohort}

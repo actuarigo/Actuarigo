@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: preneed mortality +10%.
+format_version: 2
+
+extends: ../liability_assumptions.yaml
+basis_name: "preneed mort_up_10"
+mortality:
+  scalar: 1.10

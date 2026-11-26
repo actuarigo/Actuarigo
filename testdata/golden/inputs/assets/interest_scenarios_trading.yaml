@@ -1,0 +1,13 @@
+# TEST FIXTURE: three sloped asset curves for the trading tests: 1 base, 2 rising
+# 200 bp over the first three years, 3 falling 150 bp over them.
+name: "Asset trading curves: base, up, down"
+file:
+  path: interest_scenarios_trading.csv
+scenario: {column: scenario}
+time:     {column: time}
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 1y,  column: 1y}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}
+  - {tenor: 30y, column: 30y}

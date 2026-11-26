@@ -1,0 +1,21 @@
+# TEST FIXTURE (UC2b): indexed universal life on method us_stat (fixture_iul_reserves.yaml): AG
+# 36's CRVM with updated market values on Model 585 for issues to 2019 and the VM-20 NPR's All
+# Other route for issues from 2020, on one line (us_iul_reserve) whose basis
+# (fixture_iul_assumptions.yaml) has a fixed account, a one-year cap and a two-year participation
+# strategy on a fixed index growth, so the term in progress and its index movement are known.
+# Records: a cap strategy with a fixed account and a declared cap for the term in progress, three
+# strategies with a two-year term, an underfunded single-strategy record, and two VM-20 records.
+# For check/independent_iul_reserve.py. Its own projection file, so no other line's outputs move.
+# Paths are relative to this file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 30
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_iul_reserve
+    product: iul
+    inforce: fixture_iul_reserve.csv
+    inforce_layout: ../inforce/actuarigo_iul.yaml
+    assumptions: fixture_iul_assumptions.yaml
+    reserves: fixture_iul_reserves.yaml

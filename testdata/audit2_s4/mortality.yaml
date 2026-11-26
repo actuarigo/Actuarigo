@@ -1,0 +1,19 @@
+# Synthetic VM-20 9.C.6/9.C.7 observation case; rates read from the shipped 2015 VBT.
+format_version: 2
+extends: ../us_stat/fixture_vm20_assumptions.yaml
+basis_name: audit2_vm20_mortality
+mortality:
+  table: ../../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar: 1
+  improvement: {rate: 0.01, type: generational, base_year: 2026}
+  toward:
+    table: ../../tables/USA_Mortality/2015_vbt_anb.csv
+    weights: vm20
+    credibility: 0.96
+    claims_duration: 22
+    company_to: 4
+    grade_to: 8
+    margins: vm20
+    credibility_method: buhlmann
+    experience_date: 2019-07-01
+    table_date: 2015-07-01

@@ -1,0 +1,9 @@
+# TEST FIXTURE (USL01_5a): a 40% coinsurance of the us_stat whole life fixture line (made-up
+# allowances): the ceded reserve is the share of the gross us_stat reserve.
+format_version: 2
+
+treaties:
+  - name: coins_wl_40
+    form: coinsurance
+    quota_share: 0.40
+    allowance_pct_of_premium_by_policy_year: [0.50, 0.08]

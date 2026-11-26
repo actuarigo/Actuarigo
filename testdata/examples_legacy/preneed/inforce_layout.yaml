@@ -1,0 +1,40 @@
+# In-force file layout for sunset_preneed.txt: a pipe-delimited admin extract of 1,000 preneed
+# policies (Company A, made up), with a title row, coded sex and premium mode,
+# percent rates and MM/DD/YYYY dates.
+#
+# The attributes (state, channel, assign, rop_flag, graded_schedule) are columns the engine does
+# not read itself: the assumption rules in liability_assumptions.yaml vary by them (premium tax by
+# state, mortality and lapse by channel, lapse by assignment, the limited death benefit by the
+# return of premium switch and the graded schedule). A rule that names an attribute this layout does
+# not declare stops the run at the start.
+
+name: "Sunset preneed extract"
+
+file:
+  type: delimited
+  delimiter: "|"
+  header: true
+  skip_rows: 1            # the title row
+
+fields:
+  id:            {column: POLICY_NO}
+  plan_code:     {column: PLAN_CD}                          # SP, MP3, MP5, MP10
+  sex:           {column: INSD_SEX, values: {"1": M, "2": F}}
+  issue_age:     {column: ISS_AGE}
+  issue_date:    {column: ISS_DT, date_format: MM/DD/YYYY}
+  face:          {column: CUR_FACE_AMT}
+  face_growth:   {column: GROWTH_PCT, scale: 0.01}          # percent
+  policy_count:  {column: POL_CNT}
+  premium_mode:  {column: PREM_MODE, values: {"00": single, "01": annual, "02": semiannual, "04": quarterly, "12": monthly}}
+  pay_years:     {column: PAY_YRS}
+  modal_premium: {column: MODAL_PREM}
+
+attributes:
+  state:   {column: STATE}       # CA, NM, AZ, OK, TX, FL
+  channel: {column: CHANNEL}     # FH (funeral home), DIRECT, or blank
+  assign:  {column: ASSIGN}      # IRREV (irrevocably assigned to the funeral home), REV, or blank
+  rop_flag:        {column: ROP_IND}       # Y: the premiums paid are refunded on death in years 1-2
+  graded_schedule: {column: GRADED_SCHED}  # 0.10/0.30, 0.25/0.50/0.75, 0.50, or blank (full face)
+  # ROP_YRS (2 on every record) and ROP_INT_PCT are not used: the refund is the premiums paid,
+  # with no interest
+  # AGENT_NO is not used

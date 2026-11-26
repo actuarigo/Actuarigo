@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,strategies,strategy_values,strategy_current_rates,term_months_elapsed,cohort,strategy_term_returns_to_date
+FLEX_BONUS_M50,FIA7F,M,50,2025-07-15,30,annual,10,5000.00,,,SP500_CAP|FIXED,3500.00|1700.00,,,test,
+FLEX_DYN_F55,FIA7F,F,55,2021-03-01,20,monthly,15,400.00,,,SP500_PAR|NDX_CAP|FIXED_MKT,12000.00|9000.00|6000.00,,,test,
+EXHAUST_M75,FIA7F,M,75,2019-05-01,5,annual,1,0.00,,0,FIXED|SP500_CAP,40.00|20.00,,,test,
+SEVEN_F45,FIA7F,F,45,2024-01-10,12,quarterly,20,1500.00,,,SP500_CAP|SP500_SPREAD|NDX_PAR_2Y|NDX_CAP|STATIC_CAP|SPEC_3Y|FIXED,4000.00|3000.00|3000.00|2500.00|2000.00|2000.00|1500.00,,,test,

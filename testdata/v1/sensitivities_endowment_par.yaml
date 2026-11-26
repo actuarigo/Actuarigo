@@ -1,0 +1,5 @@
+# TEST FIXTURE. Made up for testing: the participating endowments' dividend scale -20%.
+sensitivities:
+  - name: endowment_par_dividend_down_20
+    lines:
+      endowment_par: sens/endowment_par_dividend_down_20.yaml

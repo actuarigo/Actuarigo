@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: the ISWL basis with the surrender charge per 1,000 of base sum
+# assured (ul_sc_per_1000.csv) in place of the % of fund.
+format_version: 2
+
+extends: liability_assumptions_iswl.yaml
+basis_name: iswl_per_1000
+interest_sensitive_whole_life:
+  surrender_charge_by_policy_year: null
+  surrender_charge_per_1000: {table: ul_sc_per_1000.csv}

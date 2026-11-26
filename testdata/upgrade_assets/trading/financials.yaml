@@ -1,0 +1,5 @@
+# TEST FIXTURE (internal/upgrade, spec 18a): statements on the legacy trading asset file.
+
+investment_income: asset_portfolio
+assets: legacy/assets_trading.yaml
+initial_surplus: 500000

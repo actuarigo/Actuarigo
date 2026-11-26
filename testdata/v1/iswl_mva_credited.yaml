@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: the ISWL MVA basis (iswl_mva.yaml) with excess interest
+# credited to the fund, measured monthly, and the death benefit floored at 105% of the fund.
+extends: iswl_mva.yaml
+basis_name: iswl_mva_credited
+interest_sensitive_whole_life:
+  increase: credited_to_fund
+  conversion: monthly
+  death_benefit_fund_factor: 1.05

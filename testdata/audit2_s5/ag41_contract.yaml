@@ -1,0 +1,7 @@
+# Synthetic AG 41 reserve isolate: same zero mortality for the purchase basis.
+extends: ../us_stat/ag41_fda.yaml
+account_value:
+  contract:
+    annuitization_purchase: {mortality: ag41_zero_mortality.csv, rate: 0.015}
+    minimum_cash_value:
+      redetermination: {every_years: 2, cmt_series: ../us_stat/ag41_cmt.csv}

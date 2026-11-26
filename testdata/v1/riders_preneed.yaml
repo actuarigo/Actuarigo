@@ -1,0 +1,21 @@
+# TEST FIXTURE. Made up for testing: the preneed basis with an accidental death benefit (ADB) and
+# waiver of premium (WP, a claim cost on the annual premium).
+# Rider tables are in riders/ (illustrative rates, not from any published table).
+extends: liability_assumptions.yaml
+basis_name: preneed_riders_illustrative_v1
+# No death benefit limit: its records have none (the base's rules read attributes the riders
+# layout does not declare; SPEC_L2).
+limited_death_benefit: ~
+riders:
+  - name: ADB
+    kind: accidental_death
+    claim_rate: {table: riders/adb_q.csv}
+    premium_per_1000: {table: riders/adb_prem_per_1000.csv}
+    to_age: 70
+  - name: WP
+    kind: claim_cost
+    claim_cost_per_1000: {table: riders/wp_cost_per_1000.csv}
+    benefit_basis: annual_premium
+    premium_pct_of_base_premium: 0.06
+    commission_pct_of_premium: 0.10
+    to_age: 65

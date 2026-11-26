@@ -1,0 +1,21 @@
+# Synthetic AG35 gate: guaranteed annual cap, crossing minimum and three annual resets.
+# No elective withdrawal corridor. The cap schedule is a contractual guarantee.
+extends: us_stat_d1_fda.yaml
+basis_name: ag35_minimum_ratchet_fixture
+account_value: null
+fixed_indexed_annuity:
+  premium_type: single
+  strategies:
+    - name: CAP
+      method: cap
+      term_months: 12
+      index: {fixed_growth: 0.03}
+      cap_by_policy_year: [0.08]
+      option_budget_pct_by_policy_year: [0.03]
+  contract:
+    policy_fee: 0.00
+    free_withdrawal: 0
+    surrender_charge_by_policy_year: [0.09, 0.08, 0.07, 0.06, 0.05, 0.04, 0.03]
+    partial_withdrawal_by_policy_year: []
+    minimum_cash_value: {premium_pct: 0.875, rate: 0.06}
+    annuitization_purchase: {mortality: ../../../tables/USA_Mortality/2012_iam_period_anb.csv, rate: 0.015, current_rates_if_better: true}

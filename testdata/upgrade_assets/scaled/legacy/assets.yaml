@@ -1,0 +1,12 @@
+# TEST FIXTURE (internal/upgrade, spec 18a): testdata/v1/assets/assets.yaml (no strategy, haircut
+# defaults, opening assets scaled) with its scenario keys moved to the projection.
+
+
+inforce: ../../shared/asset_inforce.csv
+valuation_date: "2026-01-31"
+investment_expense: 0.0010
+defaults:
+  rate: 0.0020
+  method: haircut
+strategy: none
+opening_assets: {scale_to: liabilities_plus_surplus}

@@ -1,0 +1,19 @@
+# Universal life: universal_life_base.yaml with guaranteed maximum charges. Made up for
+# illustration. The maximum cost of insurance table (universal_life_maximum_coi.csv) is twice the
+# current table's rates at attained ages below 75 and 1.25 times them from age 75, so no current
+# rate (the current scalars are at most 1.00 on these records) is above it. The maximum charge per
+# 1,000 is 0.08 in every year, above the current 0.07; every maximum is at or above its current
+# charge.
+format_version: 2
+
+extends: universal_life_base.yaml
+basis_name: universal_life_maximum_charges
+universal_life:
+  coi:
+    guaranteed_table: universal_life_maximum_coi.csv
+  charges:
+    guaranteed:
+      premium_load_by_policy_year: [0.10]
+      policy_fee_monthly: 12.00
+      per_1000_face_monthly_by_policy_year: [0.08]
+      pct_of_av_annual: 0.0025

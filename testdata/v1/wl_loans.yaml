@@ -1,0 +1,6 @@
+# TEST FIXTURE. Made up for testing: the whole life basis with policy loans (cash values from the
+# run's nonforfeiture basis): the in-force balances grow at 6% capitalised (no new loans).
+extends: liability_assumptions_wl.yaml
+basis_name: whole_life_loans
+policy_loans:
+  charged_rate: 0.06

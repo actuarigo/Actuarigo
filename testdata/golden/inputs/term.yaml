@@ -1,0 +1,16 @@
+# GOLDEN INPUT (internal/drift): the term basis with chargebacks (chargebacks_term.yaml) and the
+# post-level term block of the GUI's "term with PLT" test case (internal/gui/assumptions_test.go).
+# One record (T10_M30_A) renews on ART to 43. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: chargebacks_term.yaml
+basis_name: golden_term
+post_level_term:
+  art_premium_per_1000:
+    - {sex: male, value: {start_age: 40, rates: [3.0, 3.27, 3.56]}}
+    - {sex: female, value: {start_age: 41, rates: [2.4, 2.62]}}
+  shock_lapse_per_jump_ratio: 0.03
+  shock_lapse_max:
+    - {uw_class: [preferred, super_preferred], value: 0.95}
+    - {value: 0.9}
+  deterioration_effectiveness: 1.0

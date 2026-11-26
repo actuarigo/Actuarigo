@@ -1,0 +1,4 @@
+# TB1b: the values of cpr_by_loan_age.csv as a list by loan year (loan year = loan age + 1).
+format_version: 3
+prepayment:
+  cpr: [0, 0, 0.05, 0.05, 0.10]

@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (premium_schedule_single) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,modal_premium_by_policy_year
+  G1,M,50,2020-01-01,1000,1,single,1,750,
+  BAD,M,50,2020-01-01,1000,1,single,1,750,750
+reason: "BAD: modal_premium_by_policy_year applies to periodic premiums only; a single premium (or pay_years 1) is modal_premium, at issue"
+fields: [modal_premium_by_policy_year, premium_mode, pay_years]

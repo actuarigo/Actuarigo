@@ -1,0 +1,11 @@
+format_version: 2
+extends: ../../../us_stat/ag35_fia.yaml
+basis_name: uf4_fia_specified_term_returns
+fixed_indexed_annuity:
+  strategies:
+    - name: CAP_TERM
+      method: cap
+      term_months: 12
+      index: {specified_by_policy_year: [0.03]}
+      cap_by_policy_year: [0.08]
+      option_budget_pct_by_policy_year: [0.03]

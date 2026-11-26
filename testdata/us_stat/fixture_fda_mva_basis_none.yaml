@@ -1,0 +1,13 @@
+# TEST FIXTURE (UC2e): fixture_basis.yaml's fda band D with the market value adjustment read as
+# the adjustment taken as zero (the blank choice), Plan Type B (blank), for fixture_fda_mva.yaml.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+# What the adjustment is worth in a future stream is an open question.
+label: {valuation_basis: "US statutory, legacy formulaic (UC2e market value adjustment fixture, none)", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  fda:
+    bands:
+      - {name: D, issued_from: 2000-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/2012_iam_period_anb.csv,
+         surrender_rate: {fixed: 0.0425}, plan_a_rate: {fixed: 0.05}, annuity_rate_basis: issue_year,
+         options: {stream_horizon_years: 30,
+                   mortality_improvement: {scale: ../../tables/USA_Improvements/scale_g2_anb.csv, base_year: 2012}}}

@@ -1,0 +1,5 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,sba_category
+a,fixed,100000000,100000000,100000000,0.04,2,2030-01-31,,,AA,,acceptable
+b,fixed,100000000,100000000,100000000,0.05,2,2035-01-31,,,A,,approval
+excluded,fixed,25000000,25000000,25000000,0.06,2,2032-01-31,,,BB,,not_eligible
+blank,fixed,15000000,15000000,15000000,0.05,2,2033-01-31,,,A,,

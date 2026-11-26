@@ -1,0 +1,7 @@
+format_version: 2
+extends: fia_combined.yaml
+basis_name: uf4_fia_income_increase
+fixed_indexed_annuity:
+  contract:
+    glwb:
+      income_increase: credited_interest

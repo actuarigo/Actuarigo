@@ -1,0 +1,11 @@
+[
+  {"name":"untaxed","rate":0,"factor":1},
+  {"name":"blank","rate":0,"factor":1,"blank":true},
+  {"name":"explicit_zero","rate":0,"factor":0.9281},
+  {"name":"tax_default_factor","rate":0.21,"factor":1,"omit_factor":true},
+  {"name":"tax_9281","rate":0.21,"factor":0.9281},
+  {"name":"tax_30","rate":0.30,"factor":0.8},
+  {"name":"coinsurance","rate":0.21,"factor":0.9281,"share":0.4},
+  {"name":"cash_untaxed","rate":0,"factor":1,"portfolio":true},
+  {"name":"cash_taxed","rate":0.21,"factor":0.9281,"portfolio":true}
+]

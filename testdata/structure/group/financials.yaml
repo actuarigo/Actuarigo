@@ -1,0 +1,6 @@
+# TEST FIXTURE (ST4): the EBS fixture's coupled-income statements (testdata/reporting/ebs). Synthetic,
+# not assumptions.
+format_version: 3
+investment_income: asset_portfolio
+opening_assets: {scale_to: none}
+initial_surplus: 0

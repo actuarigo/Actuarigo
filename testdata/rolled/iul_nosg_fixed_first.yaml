@@ -1,0 +1,15 @@
+# TEST FIXTURE (VB01_4d, the rolled snapshot): iul_nosg_loans.yaml with the monthly deductions and
+# the loans' collateral taken from the fixed strategy first (the Rebalancer). EVERY VALUE IS MADE
+# UP FOR TESTING.
+
+format_version: 2
+
+extends: iul_nosg_loans.yaml
+
+basis_name: iul_nosg_fixed_first_rolled_v1
+
+indexed_universal_life:
+  charge_source: fixed_first
+
+policy_loans:
+  collateral_from: fixed_first

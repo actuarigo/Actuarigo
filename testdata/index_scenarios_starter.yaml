@@ -1,0 +1,16 @@
+# TEST FIXTURE: a frozen copy of testdata/examples_legacy/fia/index_scenarios.yaml, for check/independent_fia.py.
+#
+# Index scenarios: one scenario of SP500 levels by projection month (0 = the valuation date).
+# Months left out repeat the month before, so the levels change once a year here: the yearly
+# returns run +10%, -5%, +6%, 0%, +8%, then repeat.
+
+name: "Starter index path"
+
+file:
+  path: index_scenarios_starter.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}

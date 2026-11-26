@@ -1,0 +1,19 @@
+# TEST FIXTURE (US5): the a_term line's own valuation basis: legacy formula reserves for its 2015
+# issues; its 2021 issues' band (C) is what the projection reports for them and what stands in for
+# their VM-20 reserve in the first close's starting asset split (US_overview P3). Product: level
+# term. Valuation basis: US statutory, legacy formulaic (CRVM, mean reserves). Regulatory regime: US
+# statutory (NAIC), unvetted. The band dates and rates are made up for testing, not any state's law;
+# the 2017 CSO loaded ANB stands in for the 2001 CSO as in the us_stat fixture's band B
+# (testdata/us_stat/fixture_basis.yaml). These calculations have not been vetted. Do not rely on them for valuation reporting.
+label: {valuation_basis: "US statutory, legacy formulaic (US5 fixture)", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  term:
+    bands:
+      - {name: B, issued_from: 2009-01-01, issued_to: 2019-12-31,
+         mortality: ../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.04}, nonforfeiture_rate: {fixed: 0.05},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+      - {name: C, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.0375}, nonforfeiture_rate: {fixed: 0.0475},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}

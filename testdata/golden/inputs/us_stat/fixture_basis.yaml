@@ -1,0 +1,108 @@
+# TEST FIXTURE (USL01_5a): the valuation basis of the us_stat fixture lines (projection_us_stat.yaml),
+# for tools/run_outputs.sh, the check scripts and the golden run (a copy under
+# testdata/golden/inputs/us_stat/). Product: whole life, preneed, endowment, level term, SPIA, FDA.
+# Valuation basis: US statutory, legacy formulaic (CRVM, Model 817 preneed, the payout reserve with
+# AG IX, CARVM / AG33). Regulatory regime: US statutory (NAIC), unvetted.
+#
+# The band dates are an illustration, not any state's law. Rates are test fixtures, never defaults:
+# fixed rates, and the 1b fixtures (NY DFS Table A cells, ny_table_a.csv and ny_table_a_nf.csv; the
+# VM-V rate of Appendix A P11, vmv_quarterly_p11.csv), each with its source in its header.
+#
+# STAND-IN TABLES (USL01_1d, the SOA's valuation tables, is parked: the tables could not be fetched):
+#   - whole_life and term band B (2009-2019 issues): the 2017 CSO loaded ANB stands in for the
+#     2001 CSO, as in Appendix A R1 (r1_basis.yaml): it ends at age 120 with q = 1, like the 2001 CSO.
+#   - term band A (pre-2000 issues) and whole_life band A: the 1980 CSO ultimate ALB (shipped), the
+#     1980-1999 table, used without the 1980 CSO's select factors.
+#   - spia: the 2012 IAR generational (2012 IAM Period ANB with Scale G2, shipped) for every band.
+#   - fda: the 2012 IAR generational stands in for the Annuity 2000 / 1983 Table a valuation tables.
+#
+# Simplifications to review: those of each method's basis file
+# (reserves/us_stat_life.go, us_stat_life_adjust.go, us_stat_timing.go, us_stat_payout.go,
+# us_stat_ag9.go, us_stat_carvm.go); the stand-in tables above.
+label: {valuation_basis: "US statutory, legacy formulaic (USL01_5a fixture lines)", regulatory_regime: "US statutory (NAIC), unvetted"}
+rate_tables:
+  ny_table_a: ny_table_a.csv
+  ny_table_a_nf: ny_table_a_nf.csv
+products:
+  # CRVM with the SVL deficiency reserve and the cash value floor, mean reserves.
+  whole_life:
+    bands:
+      - {name: A, issued_from: 1989-01-01, issued_to: 2008-12-31,
+         mortality: ../../../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.045}, nonforfeiture_rate: {fixed: 0.0575},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb,
+                   deficiency: svl, cash_value_floor: true, timing: mean}}
+      # Band B: the 2017 CSO loaded ANB stands in for the 2001 CSO (above).
+      - {name: B, issued_from: 2009-01-01, issued_to: 2019-12-31,
+         mortality: ../../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb,
+                   deficiency: svl, cash_value_floor: true, timing: mean}}
+      - {name: C, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.035}, nonforfeiture_rate: {fixed: 0.045},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb,
+                   deficiency: svl, cash_value_floor: true, timing: mean}}
+  # Model 817: the 1980 CSO ultimate ALB, graded death benefits (Appendix A L16's rates).
+  preneed:
+    bands:
+      - {name: P, issued_from: 2009-01-01, issued_to: 2099-12-31,
+         mortality: ../../../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.035}, nonforfeiture_rate: {fixed: 0.045},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}
+  endowment:
+    bands:
+      - {name: E, issued_from: 2009-01-01, issued_to: 2099-12-31,
+         mortality: ../../../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.04}, nonforfeiture_rate: {fixed: 0.05},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}
+  # Level term: a pre-2000 band (1980 CSO), the stand-in band B, and Appendix A T1's band.
+  term:
+    bands:
+      - {name: A, issued_from: 1989-01-01, issued_to: 1999-12-31,
+         mortality: ../../../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.045}, nonforfeiture_rate: {fixed: 0.0575},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}
+      - {name: B, issued_from: 2009-01-01, issued_to: 2019-12-31,
+         mortality: ../../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+      - {name: C, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {fixed: 0.0375}, nonforfeiture_rate: {fixed: 0.0475},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+  # The payout reserve on the 2012 IAR generational: VM-V for the first quarter of 2018 (P11's
+  # published rate, the only quarter the fixture gives), a fixed rate otherwise, AG IX's deferred
+  # rate and the IX-C rate.
+  spia:
+    bands:
+      - {name: V, issued_from: 2018-01-01, issued_to: 2018-03-31,
+         mortality: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv,
+         valuation_rate: {formula: vmv, rates: vmv_quarterly_p11.csv, jumbo_threshold: 250000000},
+         options: {mortality_improvement: {scale: ../../../../tables/USA_Improvements/scale_g2_anb.csv, base_year: 2012}, fractional_ages: udd}}
+      - {name: S, issued_from: 2019-01-01, issued_to: 2099-12-31,
+         mortality: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv,
+         valuation_rate: {fixed: 0.045}, deferred_valuation_rate: {fixed: 0.04}, ix_c_rate: {fixed: 0.045},
+         options: {mortality_improvement: {scale: ../../../../tables/USA_Improvements/scale_g2_anb.csv, base_year: 2012}, fractional_ages: udd}}
+  # CARVM on Appendix A D1's rates: surrender at 4.25% (Plan C), death and annuitization at 5% (Plan A).
+  fda:
+    bands:
+      - {name: D, issued_from: 2000-01-01, issued_to: 2099-12-31,
+         mortality: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv,
+         surrender_rate: {fixed: 0.0425}, plan_a_rate: {fixed: 0.05}, annuity_rate_basis: issue_year,
+         options: {stream_horizon_years: 30,
+                   mortality_improvement: {scale: ../../../../tables/USA_Improvements/scale_g2_anb.csv, base_year: 2012}}}
+
+  # Three-reset horizon exercises the approximate distribution against independent convolution.
+  fia:
+    bands:
+      - name: AG35
+        issued_from: 2000-01-01
+        issued_to: 2099-12-31
+        mortality: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+        surrender_rate: {fixed: 0.0425}
+        plan_a_rate: {fixed: 0.05}
+        annuity_rate_basis: issue_year
+        ag35_method: carvm_umv
+        ag35_pricing: {risk_free: 0.04, volatility: 0.20, grid_points: 64, integration_points: 32}
+        options: {stream_horizon_years: 3, guarantee_duration_years: 1}

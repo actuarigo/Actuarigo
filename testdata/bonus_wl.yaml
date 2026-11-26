@@ -1,0 +1,22 @@
+# TEST FIXTURE. Made up for testing: with-profits whole life on a super-compound reversionary
+# bonus (1.5% of the sum assured and 4% of the bonuses attached a year), its bonus cash value by
+# attained age, interim bonus on death, terminal bonus on death and surrender from year 10;
+# reduced paid-up policies keep their bonuses and get more. The non-par whole life basis with a
+# dividends block. Made up.
+format_version: 2
+
+extends: liability_assumptions_wl.yaml
+basis_name: whole_life_with_profits_illustrative_v1
+dividends:
+  method: reversionary_bonus
+  bonus:
+    kind: super_compound
+    rate_by_policy_year: [0.015]
+    rate_on_bonuses_by_policy_year: [0.04]
+    first_bonus_year: 2
+    interim_bonus: pro_rata
+    cash_value_rate: {table: par/bonus_cv_attained.csv}   # per 1 of attached bonus, by attained age
+  terminal_bonus:
+    pct_of_total_by_policy_year: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.04, 0.05, 0.06, 0.08, 0.10]
+    on: [death, surrender]
+    from_year: 10

@@ -1,0 +1,9 @@
+# TEST FIXTURE (UC3): the us_stat universal life fixture's assumptions with a specified premium
+# secondary guarantee (../../us_stat/fixture_ulsg.yaml) on the interest rate scenarios the run
+# gives it, not its own file (as ../vm20/ulsg.yaml). Made up.
+format_version: 2
+extends: ../../us_stat/fixture_ulsg.yaml
+basis_name: uc3_ulsg
+universal_life:
+  interest_scenarios: ~
+  scenario: ~

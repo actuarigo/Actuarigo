@@ -1,0 +1,3 @@
+# TB1b: a table file that does not exist stops the run.
+format_version: 3
+investment_expense: {from_table: no_such_table.csv}

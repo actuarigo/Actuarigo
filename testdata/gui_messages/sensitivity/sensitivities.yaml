@@ -1,0 +1,9 @@
+# SN1a guard test: a sensitivity over every product and two products. Made up for testing.
+format_version: 2
+
+sensitivities:
+  - name: stress
+    all_lines: sens/all_stress.yaml
+    lines:
+      preneed: sens/preneed_stress.yaml
+      fda: sens/fda_stress.yaml

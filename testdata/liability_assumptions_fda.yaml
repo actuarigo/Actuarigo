@@ -1,0 +1,71 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit config/liability_assumptions_fda.yaml to change a run.
+#
+# Liability assumptions: single premium deferred annuity (SPDA), a fixed deferred annuity (FDA).
+# Rates are decimals (0.05 = 5%), annual effective. Paths are relative to this file.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# The account_value block makes every policy in the line an FDA: one fixed account, credited at a
+# declared rate reset each guarantee period, paying the account value on death and the greater of
+# the account value less a surrender charge and the minimum cash value on surrender.
+
+format_version: 2
+
+basis_name: fda_illustrative_v1
+
+discount_rate: 0.045
+
+lapse:
+  # Full surrender rates by policy year, with a shock in the year after the surrender charge ends.
+  rates_by_policy_year:
+    - {plan: SPDA5, value: [0.02, 0.03, 0.035, 0.04, 0.05, 0.20, 0.08]}
+    - {value: [0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.20, 0.08]}
+paid_up_lapse:
+  # An FDA has no reduced paid-up: these must stay empty / zero.
+  rates_by_policy_year: []
+rpu_election: 0.00
+
+expenses:
+  per_policy_annual: 75.00     # maintenance per contract in force
+  pct_of_premium: 0.00
+  pct_of_av: 0.0010            # maintenance, annual share of the account value
+  premium_tax: 0.00
+  inflation: 0.02
+  acquisition:                 # per-policy amount: issue month only
+    per_policy: 150.00
+    per_1000_face: 0.00        # an FDA has no face; leave 0
+    pct_of_first_year_premium: 0.01
+
+commissions:
+  upfront_pct_of_premium: 0.05
+  trail_pct_of_premium_by_policy_year: []      # single premium: no renewal premiums
+  upfront_pct_of_av: 0.00
+  trail_pct_of_av_by_policy_year: [0.0025]     # 25 bp a year of the account value from year 2
+
+mortality:
+  # 2012 IAR (2012 IAM Period, ANB) with Projection Scale G2, as for the SPIA.
+  table: ../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  improvement: {scale: ../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
+
+account_value:
+  premium_type: single                           # single (the default) or flexible, for the whole product
+  interest_scenarios: interest_scenarios.yaml
+  scenario: 1
+  crediting:
+    guarantee_months: 12                         # a rate declared each policy year
+    stub:    {rate: 0.0425}                      # the rest of the current year
+    issue:   {rate: 0.0450}                      # new contracts' first year
+    renewal: {tenor: 5y, scalar: 1.0, spread: -0.0100}
+    floor: 0.01                                  # guaranteed minimum rate
+    ceiling: 0.20
+  contract:
+    policy_fee: 0.00
+    free_withdrawal: 0.10
+    surrender_charge_by_policy_year:
+      - {plan: SPDA5, value: [0.06, 0.05, 0.04, 0.03, 0.02]}
+      - {value: [0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]}
+    partial_withdrawal_by_policy_year: [0.00, 0.02]  # 2% of the account value a year from year 2
+    minimum_cash_value:                              # standard nonforfeiture law minimum
+      premium_pct: 0.875
+      rate: 0.01
+      annual_fee: 0.00

@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort
+R_ULSG_YRT,UL1,F,40,2021-09-01,500000,15,annual,60,4800,7000,,A,3600,,,nonsmoker,vm20

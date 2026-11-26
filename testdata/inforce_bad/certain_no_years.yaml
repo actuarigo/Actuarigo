@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (certain_no_years) for TestRejectionFields (projection/rowfields_test.go).
+product: spia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,annuity_form,annuity_payment,annuity_frequency,certain_years,temporary_years
+  G1,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,,
+  BAD,M,65,2020-01-01,0,1,single,1,100000,certain,500,monthly,,
+reason: "BAD: a certain annuity needs certain_years of at least 1 and no temporary_years"
+fields: [annuity_form, certain_years, temporary_years]

@@ -1,0 +1,15 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: ../liability_assumptions_iswl.yaml
+
+basis_name: iswl accumulation_down_50bp
+
+interest_sensitive_whole_life:
+  accumulation_rate:
+    - {plan: ISWL5, value: {guarantee_months: 60, stub: {rate: 0.03}, issue: {tenor: 10y, scalar: 1, spread: -0.02}, renewal: {tenor: 10y, scalar: 1, spread: -0.02}, floor: 0.015}}
+    - {value: {guarantee_months: 12, stub: {rate: 0.025}, issue: {tenor: 10y, scalar: 1, spread: -0.025}, renewal: {tenor: 10y, scalar: 1, spread: -0.025}, floor: 0.015}}

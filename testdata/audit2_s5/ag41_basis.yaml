@@ -1,0 +1,14 @@
+# Zero mortality isolates the guaranteed minimum's known issue-rate projection.
+# NAIC AG XLI and Model 805 §4, AP&P Manual 2026; synthetic values only.
+label: {valuation_basis: "AG 41 isolated CARVM", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  fda:
+    bands:
+      - name: AG41
+        issued_from: 2020-01-01
+        issued_to: 2099-12-31
+        mortality: ag41_zero_mortality.csv
+        surrender_rate: {fixed: 0.015}
+        plan_a_rate: {fixed: 0.015}
+        annuity_rate_basis: issue_year
+        options: {stream_horizon_years: 4}

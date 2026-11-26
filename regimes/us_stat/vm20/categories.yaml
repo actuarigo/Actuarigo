@@ -1,0 +1,13 @@
+# The VM-20 reserving categories (VM-20 2.A; US2b): labels on the records the
+# rule table sends to VM-20, read as unit rules. Term, a universal life
+# (or indexed UL) whose basis has secondary guarantees, and All Other. No step
+# solves per category (D3).
+format_version: 1
+units:
+  name: vm20_category
+  key:
+    - map:
+        of: [{line: product}, {basis: secondary_guarantees}]
+        values: {term/no: term, ul/yes: ulsg, iul/yes: ulsg}
+        default: all_other
+  labels: {term: Term, ulsg: ULSG, all_other: All Other}

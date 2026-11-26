@@ -1,0 +1,33 @@
+# Built-in layout: the bond rows of the legacy holdings CSV (assets.yaml's
+# inforce:), whose header names the engine's own columns. The legacy reader
+# (assets/holdings.go) sends the file's bond rows (source bond or blank)
+# here and leaves out the columns a file does not have.
+name: Legacy bond holdings
+record: bond_holdings
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  maturity_date: {column: maturity_date}
+  index: {column: index}
+  spread: {column: spread}
+  accrued_interest: {column: accrued_interest}
+  rating: {column: rating}
+  asset_class: {column: asset_class}
+  default_rate: {column: default_rate}
+  moodys_rating: {column: moodys_rating}
+  sp_rating: {column: sp_rating}
+  fitch_rating: {column: fitch_rating}
+  dbrs_rating: {column: dbrs_rating}
+  realpoint_rating: {column: realpoint_rating}
+  am_best_rating: {column: am_best_rating}
+  designation_adjusted: {column: designation_adjusted}
+  oas: {column: oas}

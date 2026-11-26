@@ -1,0 +1,18 @@
+# Coverage example run: the FDA line's statements earn the projected income of a portfolio with
+# one holding of each asset kind. Paths are relative to this file; "none" turns off a basis. Run
+# it from the repository root with:
+#   go run ./cmd/actuarigo -run examples/starter/assets_coverage/run.yaml
+# The results go to output/starter_assets_coverage/ (the line's files in its fda/ folder, the
+# asset portfolio's beside them).
+
+projection: projection.yaml
+reserves: none                 # the line sets its own (reserves.yaml)
+nonforfeiture: none
+financials: financials.yaml
+out: ../../../output/starter_assets_coverage
+lines: []                      # every line
+portfolios: []                 # every asset portfolio
+strategy: coverage_fixed       # the reinvestment strategy (none: hold to maturity)
+policy_summary: true
+seriatim: false
+workers: 0

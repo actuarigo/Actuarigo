@@ -1,0 +1,19 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# Reinsurance for the term line with new business: 40% coinsurance on everything, and YRT
+# over a 300,000 retention on the new issues only. Rates are made up.
+format_version: 2
+
+treaties:
+  - name: coins_term_40
+    form: coinsurance
+    quota_share: 0.40
+    allowance_pct_of_premium_by_policy_year: [0.80, 0.05]
+  - name: yrt_nb_xs_300k
+    form: yrt
+    applies_to_retained: true    # on the NAR the coinsurance leaves: mortality is ceded at most once
+    excess_of_retention: 300000
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00
+    applies_to: new_business_only

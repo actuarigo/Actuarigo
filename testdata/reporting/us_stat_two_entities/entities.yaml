@@ -1,0 +1,7 @@
+# TEST FIXTURE (US5): two legal entities on their own timetables. Made up. Entity b's jurisdiction
+# is a label only (US_overview open question 4: New York's own departures from VM-20 are not
+# modelled).
+format_version: 1
+entities:
+  - {name: a, label: Company A}
+  - {name: b, label: Company B, jurisdiction: NY}

@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: a sensitivity on the ISWL test line's accumulation rate.
+format_version: 2
+
+sensitivities:
+  - name: iswl_accumulation_down_50bp
+    lines:
+      iswl: sens/iswl_accumulation_down_50bp.yaml

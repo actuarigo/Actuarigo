@@ -1,0 +1,18 @@
+# LDTI: cohorts, net premium ratio replay, market risk benefits.
+format_version: 1
+regime: ldti
+label: US GAAP LDTI
+capabilities: [replay_with_history, risk_neutral_scenarios]
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: new_this_period, kind: derived, fn: is_new_this_period, of: [inforce]}
+  - {id: cohorts, kind: derived, fn: group, of: [inforce], sticky: true, args: {rules: groups/ldti_cohorts.yaml}}
+  - {id: history, kind: balances, read: [actuals_history]}
+  - {id: base, kind: run}
+  - {id: lfpb, kind: derived, per: "unit:ldti_cohorts", fn: replay_npr, of: [base, history, cohorts], args: {cap: 1.0}}
+  - {id: mrb, kind: run, scenarios: risk_neutral, flavour: risk_neutral, scope: {rider: glwb}}
+  - {id: fee, kind: derived, fn: solve, of: [mrb], when: new_this_period, args: {target: mrb_zero_at_inception}}
+  - {id: dac, kind: derived, per: "unit:ldti_cohorts", fn: dac_amortisation, of: [base]}
+  - {id: comp, kind: compose, per: "unit:ldti_cohorts", fn: sum, of: [lfpb, mrb, dac]}
+  - {id: close, kind: balances, of: [history, fee, lfpb], write: [actuals_history, attributed_fee, locked_rate]}
+output: matrix

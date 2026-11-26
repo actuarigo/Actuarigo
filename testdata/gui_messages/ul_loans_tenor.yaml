@@ -1,0 +1,5 @@
+# EM_1 guard test: a UL whose policy loans charge a scenario rate, in a projection with no
+# interest rate scenarios. Made up for testing.
+policy_loans:
+  charged_rate: {tenor: 5y, scalar: 1, spread: 0.02}
+  loan_basis: account_value

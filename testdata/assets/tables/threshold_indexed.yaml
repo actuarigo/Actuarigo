@@ -1,0 +1,4 @@
+# TB1b: calls.threshold is read once per holding: an index is an error.
+format_version: 3
+calls:
+  threshold: {from_table: threshold_indexed.csv}

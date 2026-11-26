@@ -1,0 +1,10 @@
+# FROZEN for the AM4a tests (internal/runner/asset_output_am4a_test.go): ../../financials_assets_scheduled.yaml
+# as AM2d left it (the surplus before the AM4d holdings), for projection.yaml here. Never edited.
+# TEST FIXTURE (AM2d): statements on the scheduled asset pool (testdata/assets_scheduled/), for
+# check/independent_scheduled_assets.py. The pool, its strategy and the scenarios are in its
+# projection file, testdata/assets_scheduled/projection.yaml.
+
+format_version: 3
+
+investment_income: asset_portfolio
+initial_surplus: 3000000

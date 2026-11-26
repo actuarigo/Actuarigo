@@ -1,0 +1,81 @@
+# TEST FIXTURE: made-up assumptions for the IUL review tests (SPEC_4): liability_assumptions_iul.yaml
+# with participating loans at one charged rate, 6% (no new loans), index credit multipliers on three strategies and an account value bonus from year 3.
+# EVERY VALUE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: liability_assumptions_iul.yaml
+
+basis_name: iul_review_illustrative_v1
+
+indexed_universal_life:
+  account_value_bonus_pct_by_policy_year: [0, 0, 0.0025, 0.0025, 0.0025, 0.0025, 0.0025, 0.0025, 0.0025, 0.0025, 0.005]
+  secondary_guarantees:
+    - name: nlg
+      kind: shadow_account
+      to_age: 100
+      credited_rate_by_policy_year: [0.045]
+      premium_load_by_policy_year: [0.10, 0.05]
+      per_1000_face_monthly_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+      policy_fee_monthly: 7.50
+      pct_of_av_annual: 0.001
+      coi: {table: ulsg_coi.csv, scalar: 1.0}
+      catch_up: allowed
+      loans: ignore
+  strategies:
+    - name: SP500_CAP                  # annual point-to-point with a cap, multiplied from year 6
+      method: cap
+      term_months: 12
+      index: {scenario: SP500}
+      cap_by_policy_year: [0.095, 0.09]
+      option_budget_pct_by_policy_year: [0.045]
+      credit_multiplier_by_policy_year: [1, 1, 1, 1, 1, 1.3]
+    - name: SP500_PAR                  # participation, with a cap
+      method: participation
+      term_months: 12
+      index: {scenario: SP500}
+      participation_by_policy_year: [0.55, 0.50]
+      cap_by_policy_year: [0.16]
+      option_budget_pct_by_policy_year: [0.040]
+    - name: SP500_SPREAD               # spread (no cap), with a floor above 0, multiplied
+      method: spread
+      term_months: 12
+      index: {scenario: SP500}
+      spread_by_policy_year: [0.03]
+      floor: 0.0025
+      option_budget_pct_by_policy_year: [0.042]
+      credit_multiplier_by_policy_year: [1.15]
+    - name: SP500_TRIGGER              # performance trigger
+      method: trigger
+      term_months: 12
+      index: {scenario: SP500}
+      trigger_rate_by_policy_year: [0.065, 0.06]
+      trigger_level: 0.0
+      option_budget_pct_by_policy_year: [0.038]
+    - name: NDX_PAR_2Y                 # two-year participation, multiplied
+      method: participation
+      term_months: 24
+      index: {scenario: NDX}
+      participation_by_policy_year: [0.70]
+      option_budget_pct_by_policy_year: [0.085]   # for the whole term
+      credit_multiplier_by_policy_year: [1.2, 1.1]
+    - name: NDX_CAP                    # cap with a spread
+      method: cap
+      term_months: 12
+      index: {scenario: NDX}
+      cap_by_policy_year:
+        - {sex: female, value: [0.10]}
+        - {value: [0.095]}
+      spread: 0.005
+      option_budget_pct_by_policy_year: [0.045]
+    - name: FIXED                      # declared rate by policy year, credited monthly
+      method: fixed
+      declared_rate_by_policy_year: [0.040, 0.0375, 0.035]
+      floor: 0.02
+    - name: FIXED_MKT                  # declared rate from the interest rate scenario
+      method: fixed
+      declared_rate_by_policy_year: {tenor: 5y, scalar: 1.0, spread: -0.01}
+
+policy_loans:
+  type: participating
+  charged_rate: 0.06

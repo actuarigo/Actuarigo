@@ -1,0 +1,22 @@
+# The worked example's in-force layout (projection.yaml).
+name: "Worked example in-force file"
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  id:                {column: id}
+  plan_code:         {column: plan_code}
+  sex:               {column: sex}
+  issue_age:         {column: issue_age}
+  issue_date:        {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:      {column: policy_count}
+  modal_premium:     {column: single_premium}
+  face:              {value: 0}
+  premium_mode:      {value: single}
+  pay_years:         {value: 1}
+  annuity_form:      {column: annuity_form}
+  annuity_payment:   {column: annuity_payment}
+  annuity_frequency: {column: annuity_frequency}
+  certain_years:     {column: certain_years}
+  cola_rate:         {column: cola_rate}

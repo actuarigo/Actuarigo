@@ -1,0 +1,18 @@
+# AIRG test config: the workbook's December 2024 starting curve (Scenario Generator sheet).
+format_version: 2
+generator: airg
+seed: 20260131
+scenarios: 5
+months: 360
+valuation_date: "2024-12-31"
+starting_curve:
+  rates: {type: par, compounding: semiannual}
+  values: {3m: 0.0437, 6m: 0.0424, 1y: 0.0416, 2y: 0.0425, 3y: 0.0427, 5y: 0.0438,
+           7y: 0.0448, 10y: 0.0458, 20y: 0.0486, 30y: 0.0478}
+airg:
+  parameters: default
+  mean_reversion_point: {history: ust20_history.csv}
+output:
+  interest: out/airg_interest.yaml
+  index: out/airg_index.yaml
+  stats: out/airg_stats.csv

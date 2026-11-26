@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (plt_no_level_term) for TestRejectionFields (projection/rowfields_test.go).
+product: term
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,coverage_years,coverage_to_age,plt_to_age
+  G1,M,40,2020-01-01,100000,1,annual,20,300,20,,
+  BAD,M,40,2020-01-01,100000,1,annual,20,300,,,80
+reason: "BAD: plt_to_age needs a level term (coverage_years or coverage_to_age)"
+fields: [plt_to_age, coverage_years, coverage_to_age]

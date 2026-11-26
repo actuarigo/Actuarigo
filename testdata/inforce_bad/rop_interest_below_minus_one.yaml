@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (rop_interest_below_minus_one) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest
+  G1,M,50,2020-01-01,1000,1,single,1,750,N,,
+  BAD,M,50,2020-01-01,1000,1,single,1,750,Y,3,-2
+reason: "BAD: rop_interest = -2 must be greater than -1"
+fields: [rop_interest]

@@ -1,0 +1,60 @@
+# Traditional whole life (20-pay, life pay, pay to 65, single pay, increasing benefit, graded).
+# Every value is made up for illustration. Rates are decimals (0.05 = 5%), annual effective.
+# Paths are relative to this file.
+#
+# The mortality table, scalar and improvement, the lapse rates, rpu_election and every expense and
+# commission rate (not inflation) can each be one value for every policy, or a list of rules that
+# vary it by sex, issue age, plan code, underwriting class (uw_class), smoker status and cohort.
+# The first matching rule applies; a key a rule leaves out matches every policy.
+format_version: 2
+
+basis_name: whole_life
+
+discount_rate: 0.05
+
+maturity_age: 0
+
+lapse:
+  rates_by_policy_year:          # rates for year 1, 2, ... (last repeats)
+    - {plan: WLSP, value: [0.02]}                       # single pay: low, level
+    - {value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03, 0.025, 0.02]}
+paid_up_lapse:
+  rates_by_policy_year: [0.02]
+
+expenses:
+  per_policy_annual:
+    - {plan: WLGD, value: 40.00}                      # small-face graded business
+    - {value: 75.00}
+  pct_of_premium: 0.025                       # maintenance as a share of each premium (premium tax)
+  inflation: 0.02
+  acquisition:                                        # per-policy and per-1000 amounts: issue month only
+    per_policy: 200.00
+    per_1000_face: 1.50
+    pct_of_first_year_premium: 0.10                   # share of each premium received in policy year 1
+
+commissions:
+  upfront_pct_of_premium:                             # share of each premium received in policy year 1
+    - {plan: WLSP, value: 0.06}
+    - {plan: WLGD, value: 0.50}
+    - {value: 0.90}
+  trail_pct_of_premium_by_policy_year:                # policy years 2, 3, ... (last repeats); [] = none
+    - {plan: WLSP, value: []}
+    - {value: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]}   # 5% years 2-10, then 2%
+
+mortality:
+  # The 2015 VBT (select and ultimate, age nearest birthday, from the Society of Actuaries
+  # collection, shipped in the repository's tables/): its nonsmoker block, as every record is a
+  # nonsmoker; issue_age in the in-force file is age nearest birthday.
+  table: ../../../../../tables/USA_Mortality/2015_vbt_anb.csv
+  scalar: 1.00
+  improvement:
+    rate: 0.01
+    type: generational
+    base_year: 2015
+
+# The death benefit limit of the WLGD records, from their graded and graded_pcts
+# (0.30|0.70): 30% of the face in policy year 1 and 70% in year 2, twelve months a year.
+limited_death_benefit:
+  - plan: WLGD
+    value: {periods: [{to_month: 12, face_share: 0.30}, {to_month: 24, face_share: 0.70}]}
+  - value: none

@@ -1,0 +1,22 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_term.yaml
+
+basis_name: term_rate_book_v1
+
+cash_values:
+  - {value: {pct_of_face: {by_policy_year: [0]}}}
+
+premium:
+  type: rate_per_1000
+  rate_table:
+    - {plan: T20, value: term_premium_rates_t20.csv}
+    - {value: term_premium_rates.csv}
+  policy_fee_annual: 60
+  modal_factors:
+    - {value: {annual: 1, semiannual: 0.52, quarterly: 0.265, monthly: 0.0875}}

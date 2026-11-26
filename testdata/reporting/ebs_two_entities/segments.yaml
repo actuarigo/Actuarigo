@@ -1,0 +1,5 @@
+# Synthetic structure, not an insurer's (EB3).
+format_version: 1
+segments:
+  - {name: fw_7, entity: reinsurer_a, portfolios: [fw_7]}
+  - {name: fw_8, entity: company_b, portfolios: [fw_8]}

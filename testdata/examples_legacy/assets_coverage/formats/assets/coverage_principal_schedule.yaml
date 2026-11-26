@@ -1,0 +1,9 @@
+# Coverage example's principal schedule format: assets/principal_schedule.csv, one row per bond
+# and date its par is repaid (an irregular sinking fund), the amount on this holding's par.
+name: Coverage principal schedule
+record: bond_principal_schedule
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  date: {column: date}
+  amount: {column: amount}

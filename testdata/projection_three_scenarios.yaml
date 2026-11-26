@@ -1,0 +1,16 @@
+# TEST FIXTURE: the three-scenario FDA as a projection, not an assumption file: the plain FDA
+# assumptions (run_scenarios/fda.yaml, which names no scenario file) on the projection's three
+# interest rate scenarios, every one run. Compare fda_three_scenarios.yaml, the old shape, which
+# names its scenario file itself. Lists replace in extends, so this file's lines are its own.
+
+extends: run_scenarios/projection.yaml
+
+scenarios:
+  run: all
+
+lines_of_business:
+  - name: fda_3
+    product: fda
+    inforce: modelpoints_fda.csv
+    inforce_layout: inforce/actuarigo_fda.yaml
+    assumptions: run_scenarios/fda.yaml

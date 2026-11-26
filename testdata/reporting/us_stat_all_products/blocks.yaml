@@ -1,0 +1,15 @@
+# TEST FIXTURE (UC3): a block for each row of the US statutory rule table's products, one legal
+# entity. The blocks holding VM-20 records (term, whole life and endowment, universal life,
+# indexed universal life, interest-sensitive whole life) each have their own segment; the others
+# hold legacy records only. Made up.
+format_version: 1
+blocks:
+  - {name: term, entity: co, fungibility: pooled, segment: s_term, strategy: synthetic_strategy, lines: [term]}
+  - {name: wl, entity: co, fungibility: pooled, segment: s_wl, strategy: synthetic_strategy, lines: [wl, endowment]}
+  - {name: preneed, entity: co, fungibility: pooled, lines: [preneed]}
+  - {name: ul, entity: co, fungibility: pooled, segment: s_ul, strategy: synthetic_strategy, lines: [ulsg, ul]}
+  - {name: iul, entity: co, fungibility: pooled, segment: s_iul, strategy: synthetic_strategy, lines: [iul]}
+  - {name: iswl, entity: co, fungibility: pooled, segment: s_iswl, strategy: synthetic_strategy, lines: [iswl]}
+  - {name: spia, entity: co, fungibility: pooled, lines: [spia]}
+  - {name: fda, entity: co, fungibility: pooled, lines: [fda, fda_mva, fda_glwb, fda_cif, fda_mva_glwb, fda_cif_mva]}
+  - {name: fia, entity: co, fungibility: pooled, lines: [fia, fia_glwb, fia_glwb_income]}

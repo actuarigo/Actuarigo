@@ -1,0 +1,8 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit config/ulsg_annual.yaml to change a run.
+#
+# The ULSG test basis with its guarantees tested on policy anniversaries only. MADE UP FOR TESTING.
+
+extends: liability_assumptions_ulsg.yaml
+basis_name: ulsg_annual_illustrative_v1
+universal_life:
+  test_frequency: annual

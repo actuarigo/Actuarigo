@@ -1,0 +1,26 @@
+# Bond holdings format: how the assets/holdings_*.csv files' columns are read: fixed-rate bullets,
+# sinking funds (sink_*) and floaters (coupon_type float, index and spread). Their headers name the
+# engine's own fields; open it in Assets › File formats to see or change where each comes from.
+name: Bond holdings
+record: bond_holdings
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  maturity_date: {column: maturity_date}
+  index: {column: index}
+  spread: {column: spread}
+  rating: {column: rating}
+  default_rate: {column: default_rate}
+  sba_category: {column: sba_category}
+  sink_start_date: {column: sink_start_date}
+  sink_amount: {column: sink_amount}
+  sink_frequency: {column: sink_frequency}

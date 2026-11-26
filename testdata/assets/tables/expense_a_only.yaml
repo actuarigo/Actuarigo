@@ -1,0 +1,3 @@
+# TB1b: a table with no row for a BBB holding (it runs at the blank, 0).
+format_version: 3
+investment_expense: {from_table: expense_a_only.csv}

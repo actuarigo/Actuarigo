@@ -1,0 +1,60 @@
+# TEST FIXTURE (ST4): the Structure sweep's two-entity group model. Synthetic, not assumptions.
+# Every line and holding is an existing fixture's: the EBS fixture's (testdata/reporting/ebs) lines,
+# deal and fw_7 holdings, the golden term sales plan and ALM holdings (testdata/). New here are the
+# structure files, a holdings format reading the ALM holdings' coupon type as the column that
+# splits the portfolio between two blocks, and the reporting setup. HoldCo: Reinsurer A (the
+# deal_7 deal with its own assets, standalone) and US Sub (life and annuities, pooled, sharing
+# us_bonds split by that column; us_annuity is the EBS SPIA line without the deal); term's new
+# sales follow term; wl is in no entity.
+# No intragroup deal.
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+valuations: [{name: ebs, file: reporting/setup.yaml}]
+structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
+scenarios: {interest: ../../reporting/ebs/assets/interest_scenarios.yaml, run: 1}
+lines_of_business:
+  - name: spia
+    product: spia
+    inforce: ../../reporting/ebs/inforce/spia.csv
+    inforce_layout: ../../reporting/ebs/inforce/spia.yaml
+    assumptions: ../../reporting/ebs/spia.yaml
+    reinsurance: ../../reporting/ebs/deal_7.yaml
+    reserves: ../../reporting/ebs/reserves.yaml
+  - name: fda
+    product: fda
+    inforce: ../../reporting/ebs/inforce/fda.csv
+    inforce_layout: ../../reporting/ebs/inforce/fda.yaml
+    assumptions: ../../reporting/ebs/fda.yaml
+    reinsurance: ../../reporting/ebs/deal_7.yaml
+    reserves: ../../reporting/ebs/reserves.yaml
+  - name: term
+    product: term
+    inforce: ../../reporting/ebs/inforce/term.csv
+    inforce_layout: ../../reporting/ebs/inforce/layout.yaml
+    assumptions: ../../reporting/ebs/term.yaml
+  - name: term_nb
+    new_sales_of: term
+    new_business: ../../nb_term.yaml
+  - name: us_annuity
+    product: spia
+    inforce: ../../reporting/ebs/inforce/spia.csv
+    inforce_layout: ../../reporting/ebs/inforce/spia.yaml
+    assumptions: ../../reporting/ebs/spia.yaml
+  - name: wl
+    product: whole_life
+    inforce: ../../reporting/ebs/inforce/wl.csv
+    inforce_layout: ../../reporting/ebs/inforce/layout.yaml
+    assumptions: ../../reporting/ebs/wl.yaml
+asset_portfolios:
+  - name: fw_7
+    assumptions: ../../reporting/ebs/assets/assumptions.yaml
+    classes:
+      - {name: fw_7, file: ../../reporting/ebs/assets/holdings.csv, layout: ../../reporting/ebs/assets/layout.yaml, assumptions: ../../reporting/ebs/assets/class_assumptions.yaml}
+  - name: us_bonds
+    assumptions: ../../reporting/ebs/assets/assumptions.yaml
+    classes:
+      - {name: us_bonds, file: ../../assets/asset_inforce.csv, layout: assets/split_layout.yaml, assumptions: ../../reporting/ebs/assets/class_assumptions.yaml}
+asset_strategies:
+  - {name: synthetic_strategy, file: ../../reporting/ebs/assets/strategy.yaml}

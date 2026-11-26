@@ -1,0 +1,17 @@
+# TEST FIXTURE (US1b): the projection assumptions of the VM-20 term fixture line: the term
+# illustration's, with a post-level term block whose guaranteed ART scale (per 1,000 by attained
+# age 50-94: 1.5 x the 2017 CSO loaded ANB composite male ultimate rate x 1,000) and current scale
+# (1.2 x) are MADE UP FOR TESTING. The NPR reads only the guaranteed scale and fee.
+format_version: 2
+
+extends: ../liability_assumptions_term.yaml
+basis_name: vm20_term_fixture
+
+post_level_term:
+  art_premium_per_1000: {start_age: 50, rates: [3.05, 3.26, 3.56, 3.9, 4.26, 4.62, 4.96, 5.28, 5.62, 6.01, 6.5, 7.14, 7.94, 8.86, 9.85, 10.94, 12.08, 13.32, 14.68, 16.2, 17.98, 20.08, 22.56, 25.45, 28.72, 32.35, 36.3, 40.62, 45.36, 50.75, 56.93, 64.27, 72.46, 81.97, 92.93, 105.61, 120.23, 136.91, 155.64, 175.76, 196.99, 217.96, 238.48, 258.34, 276.48]}
+  art_policy_fee_annual: 65
+  guaranteed_art_premium_per_1000: {start_age: 50, rates: [3.81, 4.08, 4.46, 4.88, 5.33, 5.78, 6.2, 6.6, 7.02, 7.51, 8.13, 8.93, 9.93, 11.07, 12.32, 13.68, 15.11, 16.65, 18.34, 20.25, 22.47, 25.09, 28.2, 31.82, 35.9, 40.44, 45.38, 50.77, 56.7, 63.44, 71.16, 80.34, 90.57, 102.46, 116.16, 132.02, 150.28, 171.13, 194.55, 219.7, 246.24, 272.44, 298.09, 322.92, 345.6]}
+  guaranteed_art_policy_fee_annual: 65
+  shock_lapse_per_jump_ratio: 0.0
+  shock_lapse_max: 0.0
+  deterioration_effectiveness: 0.0

@@ -1,0 +1,16 @@
+# Starter preneed projection: one line of preneed whole life, valued at 2026-01-31.
+# Paths are relative to this file. EVERY VALUE IN THIS FOLDER IS MADE UP: edit them.
+
+format_version: 2
+
+valuation_date: 2026-01-31   # projection month 1 starts the next day
+horizon_years: 30           # the policies in force then lapse, paid their cash value (lapse_at_horizon)
+time_step: monthly
+cash_flow_timing: 0.5        # flows are paid mid-month
+
+lines_of_business:
+  - name: preneed
+    product: preneed
+    inforce: sunset_preneed.txt
+    inforce_layout: inforce_layout.yaml
+    assumptions: liability_assumptions.yaml

@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,dividend_option,pua_face,dividend_accumulations,premium_credit
+AF1C_PAR,PAR0,M,45,2016-02-01,100000,0,1,annual,55,2000,N,,,N,,,,,,,accumulate,10000,2000,

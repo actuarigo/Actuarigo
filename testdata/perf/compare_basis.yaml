@@ -1,0 +1,26 @@
+# TEST FIXTURE: the comparison basis of SPEC_7 (docs/specs): the testdata preneed basis with only
+# what the initial commit (c6167cf) can also express: mortality with 1% generational improvement,
+# lapses by policy year, a per-policy expense and its inflation. No commissions, no premium
+# expenses. tools/perf/era_bench.sh translates it to each era's keys; BenchmarkPreneedBlock and
+# TestAllocsPerPolicy (projection/perf_bench_test.go) read it.
+extends: ../liability_assumptions.yaml
+basis_name: perf_compare
+lapse:
+  rates_by_policy_year: [0.08, 0.06, 0.05, 0.04, 0.03]
+expenses:
+  per_policy_annual: 24.00
+  inflation: 0.025
+mortality:
+  improvement:
+    rate: 0.01
+    type: generational
+    base_year: 2000
+
+# The generated block's death benefit limit (SPEC_L2), from its rop and graded_pcts columns (the
+# layout's rop_flag and graded_schedule): 30% then 70% of the face in years 1-2, the greater of
+# that and the premiums paid with return of premium; return of premium only for 2 years.
+limited_death_benefit:
+  - {graded_schedule: "0.30|0.70", rop_flag: N, value: {periods: [{to_month: 12, face_share: 0.30}, {to_month: 24, face_share: 0.70}]}}
+  - {graded_schedule: "0.30|0.70", value: {periods: [{to_month: 12, face_share: 0.30, premiums_multiple: 1}, {to_month: 24, face_share: 0.70, premiums_multiple: 1}]}}
+  - {rop_flag: Y, value: {periods: [{to_month: 24, face_share: 0, premiums_multiple: 1}]}}
+  - {value: none}

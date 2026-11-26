@@ -1,0 +1,127 @@
+# The starter model: two legal entities, eight blocks, every record and holding made up. The US
+# life company (us) under US statutory (us/valuation.yaml): preneed, whole life issued before 2020
+# and a deferred annuity on legacy formula reserves; universal life with a secondary guarantee and
+# term on VM-20. The Bermuda reinsurer (bermuda) under EBS (bermuda/valuation.yaml): a multi-year
+# guaranteed annuity, an indexed annuity and a payout annuity, three standalone blocks on the
+# scenario-based approach. The market data is illustrative.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+# Rebuilt by tools/starter/gen_starter.py.
+format_version: 2
+valuation_date: @DATE@
+horizon_years: 60
+time_step: monthly
+cash_flow_timing: 0.5
+valuations:
+  - {name: us_stat, file: us/valuation.yaml}
+  - {name: bermuda_ebs, file: bermuda/valuation.yaml}
+structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
+scenarios: {interest: scenarios/interest_scenarios.yaml, run: 1}
+lines_of_business:
+  - name: us_preneed
+    product: preneed
+    inforce: inforce/us_preneed.csv
+    inforce_layout: inforce/life_layout.yaml
+    assumptions: assumptions/preneed.yaml
+    reserves: reserves/legacy_reserves.yaml
+  - name: us_wl
+    product: whole_life
+    inforce: inforce/us_wl.csv
+    inforce_layout: inforce/life_layout.yaml
+    assumptions: assumptions/whole_life.yaml
+    reserves: reserves/legacy_reserves.yaml
+    nonforfeiture: reserves/nonforfeiture_whole_life.yaml
+  - name: us_fda
+    product: fda
+    inforce: inforce/us_fda.csv
+    inforce_layout: inforce/deferred_annuity_layout.yaml
+    assumptions: assumptions/deferred_annuity.yaml
+    reserves: reserves/legacy_reserves.yaml
+  - name: us_ulsg
+    product: ul
+    inforce: inforce/us_ulsg.csv
+    inforce_layout: inforce/universal_life_layout.yaml
+    assumptions: assumptions/universal_life.yaml
+  - name: us_term
+    product: term
+    inforce: inforce/us_term.csv
+    inforce_layout: inforce/term_layout.yaml
+    assumptions: assumptions/term.yaml
+    reinsurance: reinsurance/term_yrt.yaml
+  - name: bm_myga
+    product: fda
+    inforce: inforce/bermuda_myga.csv
+    inforce_layout: inforce/myga_layout.yaml
+    assumptions: assumptions/myga.yaml
+  - name: bm_fia
+    product: fia
+    inforce: inforce/bermuda_fia.csv
+    inforce_layout: inforce/indexed_annuity_layout.yaml
+    assumptions: assumptions/indexed_annuity.yaml
+  - name: bm_spia
+    product: spia
+    inforce: inforce/bermuda_spia.csv
+    inforce_layout: inforce/payout_annuity_layout.yaml
+    assumptions: assumptions/payout_annuity.yaml
+asset_portfolios:
+  # Every block holds the same mix by book value (bonds: bullets, sinking funds and floaters;
+  # commercial mortgage loans; CLO and ABS tranches), each class its own holdings file, format and
+  # assumptions; each block's maturities are its own, set against its liabilities.
+  - name: p_us_preneed
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: us_preneed bonds, type: bonds, file: assets/holdings_us_preneed.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: us_preneed mortgage loans, type: cml, file: assets/mortgages_us_preneed.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: us_preneed CLO tranches, type: clo, file: assets/clo_us_preneed.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: us_preneed ABS tranches, type: abs, file: assets/abs_us_preneed.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_us_wl
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: us_wl bonds, type: bonds, file: assets/holdings_us_wl.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: us_wl mortgage loans, type: cml, file: assets/mortgages_us_wl.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: us_wl CLO tranches, type: clo, file: assets/clo_us_wl.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: us_wl ABS tranches, type: abs, file: assets/abs_us_wl.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_us_fda
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: us_fda bonds, type: bonds, file: assets/holdings_us_fda.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: us_fda mortgage loans, type: cml, file: assets/mortgages_us_fda.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: us_fda CLO tranches, type: clo, file: assets/clo_us_fda.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: us_fda ABS tranches, type: abs, file: assets/abs_us_fda.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_us_ulsg
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: us_ulsg bonds, type: bonds, file: assets/holdings_us_ulsg.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: us_ulsg mortgage loans, type: cml, file: assets/mortgages_us_ulsg.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: us_ulsg CLO tranches, type: clo, file: assets/clo_us_ulsg.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: us_ulsg ABS tranches, type: abs, file: assets/abs_us_ulsg.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_us_term
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: us_term bonds, type: bonds, file: assets/holdings_us_term.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: us_term mortgage loans, type: cml, file: assets/mortgages_us_term.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: us_term CLO tranches, type: clo, file: assets/clo_us_term.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: us_term ABS tranches, type: abs, file: assets/abs_us_term.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_bm_myga
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: bermuda_myga bonds, type: bonds, file: assets/holdings_bermuda_myga.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: bermuda_myga mortgage loans, type: cml, file: assets/mortgages_bermuda_myga.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: bermuda_myga CLO tranches, type: clo, file: assets/clo_bermuda_myga.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: bermuda_myga ABS tranches, type: abs, file: assets/abs_bermuda_myga.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_bm_fia
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: bermuda_fia bonds, type: bonds, file: assets/holdings_bermuda_fia.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: bermuda_fia mortgage loans, type: cml, file: assets/mortgages_bermuda_fia.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: bermuda_fia CLO tranches, type: clo, file: assets/clo_bermuda_fia.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: bermuda_fia ABS tranches, type: abs, file: assets/abs_bermuda_fia.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+  - name: p_bm_spia
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: bermuda_spia bonds, type: bonds, file: assets/holdings_bermuda_spia.csv, layout: formats/assets/bond_holdings.yaml, assumptions: assets/bond_assumptions.yaml}
+      - {name: bermuda_spia mortgage loans, type: cml, file: assets/mortgages_bermuda_spia.csv, layout: formats/assets/mortgage_holdings.yaml, assumptions: assets/mortgage_assumptions.yaml}
+      - {name: bermuda_spia CLO tranches, type: clo, file: assets/clo_bermuda_spia.csv, layout: formats/assets/clo_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+      - {name: bermuda_spia ABS tranches, type: abs, file: assets/abs_bermuda_spia.csv, layout: formats/assets/abs_holdings.yaml, assumptions: assets/structured_assumptions.yaml}
+asset_strategies:
+  - {name: a_rated_bonds, file: strategies/a_rated_bonds.yaml}
+  - {name: bbb_rated_bonds, file: strategies/bbb_rated_bonds.yaml}

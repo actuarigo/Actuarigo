@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium,surrender_charge_face,strategies,strategy_values,strategy_current_rates,term_months_elapsed,strategy_premium_allocation,sg_status,shadow_account_value,sg_premiums_paid,sg_minimum_due,sg_specified_premium,premium_pattern,uw_class,smoker,cohort
+UF4_IUL_NAMED,IUL1,M,40,2021-02-01,300000,12,annual,55,3500,,A,3000,,CAP1Y|FIXED,12000|4000,,,0.7|0.3,,,,,,,,nonsmoker,vm20

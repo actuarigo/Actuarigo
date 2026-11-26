@@ -1,0 +1,9 @@
+label: {valuation_basis: UF3a Model 830 Section 7 fixture, regulatory_regime: US statutory unvetted}
+products:
+  ul:
+    bands:
+      - {name: UF3a, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.04},
+         options: {method: net_level, deficiency: svl, table_age_basis: alb, policy_age_basis: alb, timing: terminal_interpolated,
+                   ag38_method: method_i_design_2}}

@@ -1,0 +1,16 @@
+# TEST FIXTURE: three interest rate scenarios for the multi-scenario tests.
+# 1 is level 5%, 2 rises to 7% and 3 falls to 3%, both from month 12.
+# See interest_scenarios.yaml for the layout's keys.
+
+name: "Base, up and down"
+
+file:
+  path: interest_scenarios_3.csv
+
+scenario: {column: scenario}
+time:     {column: time}
+
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}

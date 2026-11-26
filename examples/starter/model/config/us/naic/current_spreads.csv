@@ -1,0 +1,27 @@
+# The current spreads (VM-20 Tables F and G) of the 2025-12-31 close, in the published layout. Every value is
+# made up for illustration: not the published table.
+rating,wal_at_valuation,spread
+PBR1,1,0.0045
+PBR1,5,0.0055
+PBR1,10,0.0065
+PBR1,30,0.0075
+PBR3,1,0.0060
+PBR3,5,0.0070
+PBR3,10,0.0080
+PBR3,30,0.0090
+PBR6,1,0.0090
+PBR6,5,0.0100
+PBR6,10,0.0110
+PBR6,30,0.0120
+PBR7,1,0.0100
+PBR7,5,0.0110
+PBR7,10,0.0120
+PBR7,30,0.0130
+PBR9,1,0.0130
+PBR9,5,0.0140
+PBR9,10,0.0150
+PBR9,30,0.0160
+PBR10,1,0.0145
+PBR10,5,0.0155
+PBR10,10,0.0165
+PBR10,30,0.0175

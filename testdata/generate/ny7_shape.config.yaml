@@ -1,0 +1,12 @@
+format_version: 2
+generator: deterministic
+months: 240
+valuation_date: "2026-01-31"
+starting_curve:
+  values: {1y: 0.04, 5y: 0.042, 10y: 0.045, 30y: 0.05}
+deterministic:
+  definition: ny7_shape.yaml
+  equity: {indices: [SP500], return_per_year: 0.04}
+output:
+  interest: out/ny7_shape_interest.yaml
+  index: out/ny7_shape_index.yaml

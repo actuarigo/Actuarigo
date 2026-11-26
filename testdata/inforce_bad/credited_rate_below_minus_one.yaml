@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (credited_rate_below_minus_one) for TestRejectionFields (projection/rowfields_test.go).
+product: fda
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate
+  G1,M,60,2023-03-15,0,1,single,1,100000,111450,
+  BAD,M,60,2023-03-15,0,1,single,1,100000,111450,-2
+reason: "BAD: credited_rate = -2 must be greater than -1"
+fields: [credited_rate]

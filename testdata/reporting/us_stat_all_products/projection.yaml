@@ -1,0 +1,167 @@
+# TEST FIXTURE (UC3): US statutory over every product the rule table names, on one model: one legal
+# entity (co), a block for each product row (blocks.yaml), its records either side of VM-20's dates
+# where the product has a VM-20 row, one US stat valuation (valuation.yaml, a 3-year horizon, every
+# election blank). Built from the us_stat fixture lines (testdata/us_stat/) the UC series and the
+# earlier series added, the two-entity fixture's term line, and the combinations no single spec
+# tested (testdata/us_stat/combinations/). Nothing the program supplies is typed here (no NPR basis,
+# Table K, grading table, shock-lapse table, categories file or rule table). Paths are relative to
+# this file. EVERY VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 3
+time_step: monthly
+cash_flow_timing: 0.5
+valuations:
+  - {name: us_stat_all, file: valuation.yaml}
+structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
+scenarios: {interest: ../ebs/assets/interest_scenarios.yaml, run: 1}
+lines_of_business:
+  # Term: 2015 issues (legacy) and 2021 issues (VM-20), ceded YRT above a retention.
+  - name: term
+    product: term
+    inforce: ../us_stat_two_entities/inforce/a_term.csv
+    inforce_layout: ../../inforce/actuarigo_term_plt.yaml
+    assumptions: ../../us_stat/fixture_vm20_assumptions.yaml
+    reserves: ../us_stat_two_entities/legacy_reserves.yaml
+    reinsurance: ../../us_stat/fixture_vm20_reinsurance.yaml
+  # Whole life (coinsured) and endowment: legacy issues to 2016, VM-20 issues from 2020.
+  - name: wl
+    product: whole_life
+    inforce: ../../us_stat/fixture_wl.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../../liability_assumptions_wl.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+    reinsurance: ../../us_stat/fixture_reinsurance_wl.yaml
+  - name: endowment
+    product: endowment
+    inforce: ../../us_stat/fixture_endowment.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../../liability_assumptions_endowment.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  - name: preneed
+    product: preneed
+    inforce: ../../us_stat/fixture_preneed.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../../us_stat/fixture_preneed.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  # Universal life with a secondary guarantee (2016 and 2018 issues legacy, 2021 VM-20) and with
+  # none (2015 issues legacy, 2020 to 2022 VM-20).
+  - name: ulsg
+    product: ul
+    inforce: ../../us_stat/fixture_ul.csv
+    inforce_layout: ../../inforce/actuarigo_ul.yaml
+    assumptions: ulsg.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  - name: ul
+    product: ul
+    inforce: inforce/ul.csv
+    inforce_layout: ../../inforce/actuarigo_ul.yaml
+    assumptions: ul.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  # Indexed universal life: a fixed account and two indexed strategies, 2014 to 2018 issues
+  # (legacy) and 2021 and 2022 (VM-20).
+  - name: iul
+    product: iul
+    inforce: ../../us_stat/fixture_iul_reserve.csv
+    inforce_layout: ../../inforce/actuarigo_iul.yaml
+    assumptions: ../../us_stat/fixture_iul_assumptions.yaml
+    reserves: ../../us_stat/fixture_iul_reserves.yaml
+  # Interest-sensitive whole life: 2006 to 2016 issues (legacy, one limited pay), 2021 and 2023
+  # (VM-20).
+  - name: iswl
+    product: iswl
+    inforce: ../../us_stat/fixture_iswl.csv
+    inforce_layout: ../../inforce/actuarigo_iswl.yaml
+    assumptions: iswl.yaml
+    reserves: ../../us_stat/fixture_iswl_reserves.yaml
+  - name: spia
+    product: spia
+    inforce: ../../us_stat/fixture_spia.csv
+    inforce_layout: ../../us_stat/fixture_spia_layout.yaml
+    assumptions: ../../liability_assumptions_spia.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  # Fixed deferred annuities: plain; with a market value adjustment; with a GLWB; flexible premium
+  # on the change-in-fund basis with a fund by deposit year; with a GLWB and a market value
+  # adjustment; on the change-in-fund basis with a market value adjustment.
+  - name: fda
+    product: fda
+    inforce: ../../us_stat/fixture_fda.csv
+    inforce_layout: ../../inforce/actuarigo_fda.yaml
+    assumptions: ../../us_stat/d1_fda.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  - name: fda_mva
+    product: fda
+    inforce: ../../us_stat/fixture_fda_mva.csv
+    inforce_layout: ../../inforce/actuarigo_fda.yaml
+    assumptions: ../../us_stat/fda_mva.yaml
+    reserves: ../../us_stat/fixture_fda_mva_reserves_none.yaml
+  - name: fda_glwb
+    product: fda
+    inforce: ../../us_stat/glwb/glwb.csv
+    inforce_layout: ../../us_stat/glwb/glwb_layout.yaml
+    assumptions: ../../us_stat/glwb/glwb_fda.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  - name: fda_cif
+    product: fda
+    inforce: ../../us_stat/combinations/cif_flex.csv
+    inforce_layout: ../../inforce/actuarigo_fda.yaml
+    assumptions: ../../us_stat/combinations/cif_flex.yaml
+    reserves: ../../us_stat/combinations/cif_reserves.yaml
+    fund_by_deposit_year: ../../us_stat/combinations/cif_fund.csv
+  - name: fda_mva_glwb
+    product: fda
+    inforce: ../../us_stat/combinations/fda_mva_glwb.csv
+    inforce_layout: ../../us_stat/glwb/glwb_layout.yaml
+    assumptions: ../../us_stat/combinations/fda_mva_glwb.yaml
+    reserves: ../../us_stat/fixture_fda_mva_reserves_held.yaml
+  - name: fda_cif_mva
+    product: fda
+    inforce: ../../us_stat/combinations/cif_mva.csv
+    inforce_layout: ../../inforce/actuarigo_fda.yaml
+    assumptions: ../../us_stat/combinations/cif_mva.yaml
+    reserves: ../../us_stat/combinations/cif_reserves.yaml
+    fund_by_deposit_year: ../../us_stat/combinations/cif_fund.csv
+  # Fixed indexed annuities: one strategy, a fixed account and one index, two indices (the AG 35
+  # fixture); several strategies with a GLWB and a rider fee; several strategies with a GLWB
+  # withdrawing (no fee).
+  - name: fia
+    product: fia
+    inforce: ../../us_stat/fixture_fia.csv
+    inforce_layout: ../../inforce/actuarigo_fia.yaml
+    assumptions: ../../us_stat/ag35_fia.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  - name: fia_glwb
+    product: fia
+    inforce: ../../us_stat/combinations/fia_glwb.csv
+    inforce_layout: ../../us_stat/combinations/fia_glwb_layout.yaml
+    assumptions: ../../us_stat/combinations/fia_glwb.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+  - name: fia_glwb_income
+    product: fia
+    inforce: ../../us_stat/combinations/fia_glwb_income.csv
+    inforce_layout: ../../us_stat/combinations/fia_glwb_layout.yaml
+    assumptions: ../../us_stat/combinations/fia_glwb_income.yaml
+    reserves: ../../us_stat/fixture_reserves.yaml
+asset_portfolios:
+  - name: p_term
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_term, file: assets/holdings_term.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_wl
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_wl, file: assets/holdings_wl.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_ul
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_ul, file: assets/holdings_ul.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_iul
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_iul, file: assets/holdings_iul.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_iswl
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_iswl, file: assets/holdings_iswl.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+asset_strategies:
+  - {name: synthetic_strategy, file: ../ebs/assets/strategy.yaml}

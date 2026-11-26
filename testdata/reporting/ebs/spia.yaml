@@ -1,0 +1,53 @@
+# SYNTHETIC EBS fixture, not assumptions.
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Liability assumptions: single premium immediate annuity (SPIA), payout only.
+# Rates are decimals (0.05 = 5%), annual effective. Every key is required.
+# Paths are relative to this file.
+#
+# A SPIA pays annuity benefits only: no death benefit, no surrender. The payout form
+# (certain, certain_temporary or life) is set per model point; mortality is applied only while
+# a life-contingent payment is still ahead.
+#
+# The mortality table, scalar and improvement, and every expense and commission rate (not
+# inflation) can each be one value for every policy, or a list of rules that vary it by sex,
+# issue age, plan code, underwriting class (uw_class), smoker status and cohort. The first
+# matching rule applies; a key a rule leaves out matches every policy; a policy that matches no
+# rule is an error.
+
+format_version: 2
+
+basis_name: spia_iar2012_v1
+
+discount_rate: 0.05            # fixed annual effective discount rate
+
+lapse:
+  # No lapses: a SPIA cannot be surrendered. These must stay empty / zero; any lapse rate on a
+  # SPIA policy is an error.
+  rates_by_policy_year: []
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+
+# PLACEHOLDER: no SPIA expense or commission assumptions have been set yet.
+expenses:
+  per_policy_annual: 0.00      # maintenance per contract in force
+  pct_of_premium: 0.00         # share of the single premium (e.g. premium tax)
+  inflation: 0.00
+  acquisition:                 # per-policy amount: issue month only
+    per_policy: 0.00
+    per_1000_face: 0.00        # SPIA has no face; leave 0
+    pct_of_first_year_premium: 0.00
+
+commissions:
+  upfront_pct_of_premium: 0.00                 # share of the single premium
+  trail_pct_of_premium_by_policy_year: []      # single premium: no trail
+
+mortality:
+  # 2012 IAR: the 2012 IAM Period table (SOA tables 2585 male, 2586 female; the 2012 IAM Basic
+  # table with the LATF margin), age nearest birthday, projected generationally from 2012 with
+  # Projection Scale G2. issue_age in the in-force file must be age nearest birthday.
+  table: ../../../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar: 1.00                 # q scale
+  additive: 0.00               # COVID excess deaths (CED) load on the annual q
+  improvement: {rate: 0, type: generational, base_year: 2015}

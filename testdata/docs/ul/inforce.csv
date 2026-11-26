@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium
+EX1,UL,M,55,2021-02-01,100000,100,monthly,40,1000.00,80000.00,A,6000.00

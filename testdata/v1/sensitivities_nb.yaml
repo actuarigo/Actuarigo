@@ -1,0 +1,9 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# Sales down 20% on every new business line: one entry per line, its plan replaced.
+sensitivities:
+  - name: sales_down_20
+    lines:
+      preneed_nb: {new_business: nb_preneed_down_20.yaml}
+      term_re_nb: {new_business: nb_term_down_20.yaml}
+      fda_3_nb: {new_business: nb_fda_down_20.yaml}

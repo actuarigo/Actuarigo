@@ -1,0 +1,4 @@
+# Synthetic structure, not an insurer's (EB3 §3).
+format_version: 1
+segments:
+  - {name: bond, entity: workbook, portfolios: [bond]}

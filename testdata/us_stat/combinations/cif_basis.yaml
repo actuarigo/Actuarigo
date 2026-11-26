@@ -1,0 +1,17 @@
+# TEST FIXTURE (UC3 §1, §3.3): a fixed deferred annuity band on the change-in-fund basis: the
+# surrender and Plan A rates by issue year from tables (4.25% and 5% for every year but 2024, 3.75%
+# and 4.5% for 2024, as UC2f's run test), the 2012 IAM period table, the market value adjustment
+# held at the valuation date's share. Product: fda. Valuation basis: US statutory CARVM, change in
+# fund. Regulatory regime: US statutory (NAIC), unvetted. The rates are MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+label: {valuation_basis: "US statutory CARVM, change in fund (UC3 fixture)", regulatory_regime: "US statutory (NAIC), unvetted"}
+rate_tables:
+  surrender: cif_surrender.csv
+  plan_a: cif_plan_a.csv
+products:
+  fda:
+    bands:
+      - {name: D, issued_from: 2000-01-01, issued_to: 2099-12-31,
+         mortality: ../../../tables/USA_Mortality/2012_iam_period_anb.csv,
+         surrender_rate: {table: surrender}, plan_a_rate: {table: plan_a}, annuity_rate_basis: change_in_fund,
+         options: {stream_horizon_years: 30, market_value_adjustment_in_streams: held}}

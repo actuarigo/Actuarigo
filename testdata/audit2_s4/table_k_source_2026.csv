@@ -1,0 +1,147 @@
+# Source: NAIC Table K Conversion to PBR Numeric Rating, https://content.naic.org/sites/default/files/inline-files/pbr_data_table_k_conversion.xlsx; sha256 19a8628714606410c29c6573a8f8aba7139d88bea1ba883e64bcf13c60653758; retrieved 2026-11-15. Transcribed from worksheet Table K, columns B:K, rows 3:11 and 14:22.
+scale,rating,pbr_rating
+moodys,Aaa,1
+moodys,Aa1,2
+moodys,Aa2,3
+moodys,Aa3,4
+moodys,A1,5
+moodys,A2,6
+moodys,A3,7
+moodys,Baa1,8
+moodys,Baa2,9
+moodys,Baa3,10
+sp,AAA,1
+sp,AA+,2
+sp,AA,3
+sp,AA-,4
+sp,A+,5
+sp,A,6
+sp,A-,7
+sp,BBB+,8
+sp,BBB,9
+sp,BBB-,10
+fitch,AAA,1
+fitch,AA+,2
+fitch,AA,3
+fitch,AA-,4
+fitch,A+,5
+fitch,A,6
+fitch,A-,7
+fitch,BBB+,8
+fitch,BBB,9
+fitch,BBB-,10
+dbrs,AAA,1
+dbrs,AA high,2
+dbrs,AA,3
+dbrs,AA low,4
+dbrs,A high,5
+dbrs,A,6
+dbrs,A low,7
+dbrs,BBB high,8
+dbrs,BBB,9
+dbrs,BBB low,10
+realpoint,AAA,1
+realpoint,AA+,2
+realpoint,AA,3
+realpoint,AA-,4
+realpoint,A+,5
+realpoint,A,6
+realpoint,A-,7
+realpoint,BBB+,8
+realpoint,BBB,9
+realpoint,BBB-,10
+am_best,aaa,1
+am_best,aa+,2
+am_best,aa,3
+am_best,aa-,4
+am_best,a+,5
+am_best,a,6
+am_best,a-,7
+am_best,bbb+,8
+am_best,bbb,9
+am_best,bbb-,10
+naic,1,1
+naic,1,2
+naic,1,3
+naic,1,4
+naic,1,5
+naic,1,6
+naic,1,7
+naic,2,8
+naic,2,9
+naic,2,10
+cm,CM1,7
+cm,CM2,10
+moodys,Ba1,11
+moodys,Ba2,12
+moodys,Ba3,13
+moodys,B1,14
+moodys,B2,15
+moodys,B3,16
+moodys,Caa1,17
+moodys,Caa2,18
+moodys,Caa3,19
+moodys,Ca,20
+sp,BB+,11
+sp,BB,12
+sp,BB-,13
+sp,B+,14
+sp,B,15
+sp,B-,16
+sp,CCC+,17
+sp,CCC,18
+sp,CCC-,19
+sp,CC,20
+fitch,BB+,11
+fitch,BB,12
+fitch,BB-,13
+fitch,B+,14
+fitch,B,15
+fitch,B-,16
+fitch,CCC+,17
+fitch,CCC,18
+fitch,CCC-,19
+fitch,CC,20
+dbrs,BB high,11
+dbrs,BB,12
+dbrs,BB low,13
+dbrs,B high,14
+dbrs,B,15
+dbrs,B low,16
+dbrs,CCC high,17
+dbrs,CCC,18
+dbrs,CCC low,19
+dbrs,CC,20
+realpoint,BB+,11
+realpoint,BB,12
+realpoint,BB-,13
+realpoint,B+,14
+realpoint,B,15
+realpoint,B-,16
+realpoint,CCC+,17
+realpoint,CCC,18
+realpoint,CCC-,19
+realpoint,D,20
+am_best,bb+,11
+am_best,bb,12
+am_best,bb-,13
+am_best,b+,14
+am_best,b,15
+am_best,b-,16
+am_best,ccc+,17
+am_best,ccc,18
+am_best,ccc-,19
+am_best,cc,20
+naic,3,11
+naic,3,12
+naic,3,13
+naic,4,14
+naic,4,15
+naic,4,16
+naic,5,17
+naic,5,18
+naic,5,19
+naic,6,20
+cm,CM3,11
+cm,CM4,12
+cm,CM5,13

@@ -1,0 +1,14 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_fia.yaml
+
+basis_name: fia_glwb_illustrative_v1
+
+fixed_indexed_annuity:
+  contract:
+    glwb: {"efficiency":1,"excess_treatment":"pro_rata","fee_pct":0.0095,"lapse_factor_by_moneyness":[{"moneyness":1,"value":1},{"moneyness":1.5,"value":0.5},{"moneyness":2,"value":0.2}],"lives":"single","ratchet":"annual","roll_up":{"from":"issue","rate":0.07,"type":"simple","until_first_withdrawal":true,"years":10},"utilisation_by_age":[{"age":60,"value":0.1},{"age":65,"value":0.5},{"age":70,"value":0.8},{"age":75,"value":0.95}],"withdrawal_pct_by_age":[{"sex":"female","value":[{"age":55,"value":0.04},{"age":60,"value":0.045},{"age":65,"value":0.05},{"age":70,"value":0.055},{"age":75,"value":0.06}]},{"value":[{"age":55,"value":0.045},{"age":60,"value":0.05},{"age":65,"value":0.055},{"age":70,"value":0.06},{"age":75,"value":0.065}]}]}

@@ -1,0 +1,14 @@
+# Starter bond class assumptions: how the holdings in holdings.csv default and what they cost.
+# EVERY VALUE IS MADE UP.
+format_version: 3
+
+investment_expense: 0.0010   # 10 bps a year on book value
+
+defaults:
+  rate:                      # annual, by rating; the last row is every other holding
+    - {rating: AAA, value: 0.0001}
+    - {rating: AA, value: 0.0002}
+    - {rating: A, value: 0.0005}
+    - {rating: BBB, value: 0.0015}
+    - {rating: BB, value: 0.0060}
+    - {value: 0.0020}

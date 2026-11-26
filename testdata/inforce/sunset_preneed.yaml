@@ -1,0 +1,36 @@
+# TEST FIXTURE: the in-force layout of the Sunset preneed extract (sunset_preneed.txt), written
+# by hand: the layout wizard's walk-through must build the same. Made up for testing.
+#
+# A pipe-delimited extract with a title row, coded sex and premium mode, percent rates,
+# MM/DD/YYYY dates, and the return of premium switch and graded schedule as attributes.
+
+name: "Sunset preneed extract"
+
+file:
+  type: delimited
+  delimiter: "|"
+  header: true
+  skip_rows: 1            # the title row
+
+fields:
+  id:            {column: POLICY_NO}
+  plan_code:     {column: PLAN_CD}
+  sex:           {column: INSD_SEX, values: {"1": M, "2": F}}
+  issue_age:     {column: ISS_AGE}
+  issue_date:    {column: ISS_DT, date_format: MM/DD/YYYY}
+  face:          {column: CUR_FACE_AMT}
+  face_growth:   {column: GROWTH_PCT, scale: 0.01}          # percent
+  policy_count:  {column: POL_CNT}
+  premium_mode:  {column: PREM_MODE, values: {"00": single, "01": annual, "02": semiannual, "04": quarterly, "12": monthly}}
+  pay_years:     {column: PAY_YRS}
+  modal_premium: {column: MODAL_PREM}
+
+attributes:
+  # The return of premium switch and the graded schedule: the death benefit limit is the product's
+  # input (limited_death_benefit), varied by them (SPEC_L2). ROP_YRS and ROP_INT_PCT are not used.
+  rop_flag:        {column: ROP_IND}
+  graded_schedule: {column: GRADED_SCHED}
+  state:   {column: STATE}
+  channel: {column: CHANNEL}
+  assign:  {column: ASSIGN}
+  # AGENT_NO is not used

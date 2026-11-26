@@ -1,0 +1,6 @@
+# Synthetic company share by policy year, last share holds thereafter.
+policy_year,rate
+1,0.8
+2,0.6
+3,0.4
+4,0.3

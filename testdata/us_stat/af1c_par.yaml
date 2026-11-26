@@ -1,0 +1,12 @@
+# AF1c illustrative participating statutory reserve regression; unvetted.
+valuation_date: 2026-01-31
+horizon_years: 2
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_par
+    product: whole_life
+    inforce: af1c_par.csv
+    inforce_layout: ../inforce/actuarigo_par.yaml
+    assumptions: ../liability_assumptions_wl_par.yaml
+    reserves: af1c_par_reserves.yaml

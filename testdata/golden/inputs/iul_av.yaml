@@ -1,0 +1,26 @@
+# GOLDEN INPUT (internal/drift): the IUL basis (liability_assumptions_iul.yaml) with the monthly
+# deductions taken from the fixed strategy first (iul_fixed_first.yaml) and participating policy
+# loans at one charged rate (iul_review.yaml's policy_loans block), the secondary guarantee
+# tested net of them. EVERY VALUE IS MADE UP FOR
+# TESTING.
+format_version: 2
+
+extends: liability_assumptions_iul.yaml
+basis_name: golden_iul_av
+indexed_universal_life:
+  charge_source: fixed_first
+  secondary_guarantees:                # liability_assumptions_iul.yaml's, tested net of loans
+    - name: nlg
+      kind: shadow_account
+      to_age: 100
+      credited_rate_by_policy_year: [0.045]
+      premium_load_by_policy_year: [0.10, 0.05]
+      per_1000_face_monthly_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+      policy_fee_monthly: 7.50
+      pct_of_av_annual: 0.001
+      coi: {table: ulsg_coi.csv, scalar: 1.0}
+      catch_up: allowed
+      loans: subtract
+policy_loans:
+  type: participating
+  charged_rate: 0.06

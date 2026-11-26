@@ -1,0 +1,11 @@
+# TEST FIXTURE (VB01_5a): a market data snapshot for the plan compiler's
+# pv_at_curve test. Made-up numbers, not market data and not an assumption.
+format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - name: flat_test
+    source: test fixture
+    values: {1y: 0.04, 10y: 0.04}
+  - name: upward_test
+    source: test fixture
+    values: {1y: 0.02, 5y: 0.03, 10y: 0.04}

@@ -1,0 +1,14 @@
+# TEST FIXTURE (US4): a company strategy reinvesting in BBB corporates (PBR credit rating 9), whose
+# higher spreads net of the higher default costs give a lower reserve than VM-20 7.E.1.g's
+# alternative (A and AA): the alternative binds for the block holding it. Synthetic values.
+format_version: 3
+kind: invest_new_money
+weights: {short: 0.3, middle: 0.4, long: 0.3}
+shortfall: sell_pro_rata
+min_trade: 0.000001
+templates:
+  - {name: short, term_years: 3, frequency: 2, rating: BBB}
+  - {name: middle, term_years: 7, frequency: 2, rating: BBB}
+  - {name: long, term_years: 15, frequency: 2, rating: BBB}
+spreads: {table: ../ebs/assets/spreads.csv}
+cash: {rate: 0.02, minimum_pct: 0.01}

@@ -1,0 +1,54 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Liability assumptions: level and decreasing term (10, 20, 30 years, to age 65).
+# ILLUSTRATIVE: every value here is made up for testing.
+# Rates are decimals (0.05 = 5%), annual effective. Every key is required.
+# Paths are relative to this file.
+#
+# The mortality table, scalar and improvement, lapse_by_policy_year, paid_up_lapse_by_policy_year,
+# rpu_election and every expense and commission rate (not inflation) can each be one value for
+# every policy, or a list of rules that vary it by sex, issue age, plan code, underwriting class
+# (uw_class), smoker status and cohort. The first matching rule applies; a key a rule leaves out
+# matches every policy; a policy that matches no rule is an error.
+
+format_version: 2
+
+basis_name: term_illustrative_v1
+
+discount_rate: 0.05
+
+lapse:
+  rates_by_policy_year:          # rates for year 1, 2, ... (last repeats); no post-level-term shock
+    - {plan: T10, value: [0.10, 0.08, 0.06, 0.05]}
+    - {value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03]}
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00             # term: lapses take the cash value (zero for short level term)
+
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.025         # maintenance as a share of each premium (premium tax)
+  inflation: 0.02
+  acquisition:                 # per-policy and per-1000 amounts: issue month only
+    per_policy: 150.00
+    per_1000_face: 0.50
+    pct_of_first_year_premium: 0.05   # share of each premium received in policy year 1
+
+commissions:
+  upfront_pct_of_premium:      # share of each premium received in policy year 1
+    - {plan: T10, value: 0.60}
+    - {value: 0.80}
+  trail_pct_of_premium_by_policy_year: [0.03, 0.03, 0.03, 0.03, 0.00]   # 3% years 2-5, then none
+
+mortality:
+  # PLACEHOLDER: no ordinary-business table is in tables/ yet, so this uses the 2015 Preneed
+  # Basic tables scaled down. Replace with an ordinary experience table (e.g. 2015 VBT).
+  table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar:                      # fully underwritten term: lighter at younger issue ages
+    - {issue_age: [0, 39],  value: 0.12}
+    - {issue_age: [40, 54], value: 0.16}
+    - {value: 0.20}
+  improvement:
+    rate: 0.01
+    type: generational
+    base_year: 2015

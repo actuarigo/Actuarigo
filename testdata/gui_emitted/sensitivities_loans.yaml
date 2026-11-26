@@ -1,0 +1,11 @@
+# Sensitivities, saved by the Actuarigo GUI. Each names the lines it changes and the
+# assumptions file to use for each; an override file extends the line's assumptions and
+# changes one thing. Paths are relative to this file.
+
+format_version: 2
+
+sensitivities:
+  - name: loans_rate_up
+    lines:
+      wl_loans: sens/wl_loans_rate_up.yaml
+      ul_loans: sens/ul_loans_rate_up.yaml

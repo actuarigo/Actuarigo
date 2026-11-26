@@ -1,0 +1,41 @@
+# TEST FIXTURE. EVERY SHARE AND RATE IS MADE UP FOR TESTING.
+#
+# A base treaty plus an excess pool (SPEC_45a): 50% coinsurance, then YRT on the retained net amount
+# at risk above 500,000, split 50/30/20 (constant, the default beside coinsurance). On a face of
+# 2,000,000 the company retains 1,000,000 of NAR before the YRT, of which 500,000 is above the
+# retention: the pool cedes 250,000, 150,000 and 100,000.
+
+format_version: 2
+
+treaties:
+  - name: base_coins_50
+    form: coinsurance
+    quota_share: 0.50
+    allowance_pct_of_premium_by_policy_year: [0.50, 0.10]
+  - name: xs_a
+    form: yrt
+    applies_to_retained: true
+    excess_of_retention: 500000
+    quota_share: 0.50
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00
+  - name: xs_b
+    form: yrt
+    applies_to_retained: true
+    excess_of_retention: 500000
+    quota_share: 0.30
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv
+      scalar: 1.10
+  - name: xs_c
+    form: yrt
+    applies_to_retained: true
+    excess_of_retention: 500000
+    quota_share: 0.20
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv
+      scalar: 0.90

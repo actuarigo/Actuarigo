@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,coverage_years
+EX1,MB20,M,40,2021-03-01,10000,100,monthly,20,45.00,20

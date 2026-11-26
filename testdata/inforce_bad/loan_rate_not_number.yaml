@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (loan_rate_not_number) for TestRejectionFields (projection/rowfields_test.go).
+product: whole_life
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,loan_rate
+  G1,M,40,2016-03-01,100000,1,annual,60,2100,
+  BAD,M,40,2016-03-01,100000,1,annual,60,2100,high
+reason: "BAD: loan_rate: \"high\" is not a number"
+fields: [loan_rate]

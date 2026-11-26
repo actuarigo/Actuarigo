@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (strategy_values_sum) for TestRejectionFields (projection/rowfields_test.go).
+product: fia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,strategies,strategy_values
+  G1,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,104500
+  BAD,M,60,2024-03-15,0,1,single,1,100000,100000,SP500_CAP,104500
+reason: "BAD: strategy_values sum to 104500, not the account_value 100000 (leave account_value blank to take their sum)"
+fields: [strategy_values, account_value]

@@ -1,0 +1,6 @@
+# TEST FIXTURE. Made up for testing: the with-profits whole life basis with the bonus paid in cash
+# (cash_bonus) instead of attached: a dividend paid, in the statements' policyholder dividends.
+extends: bonus_wl.yaml
+basis_name: whole_life_with_profits_cash_illustrative_v1
+dividends:
+  cash_bonus: true

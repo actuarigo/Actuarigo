@@ -1,0 +1,21 @@
+# TEST FIXTURE: made-up assumptions for the GLWB tests: liability_assumptions_fia.yaml with a
+# guaranteed lifetime withdrawal benefit rider (the spec's example terms).
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+extends: liability_assumptions_fia.yaml
+
+basis_name: fia_glwb_illustrative_v1
+
+fixed_indexed_annuity:
+  glwb:
+    roll_up: {rate: 0.07, type: simple, years: 10, until_first_withdrawal: true, from: issue}
+    ratchet: annual
+    withdrawal_pct_by_age:
+      - {sex: female, value: [{age: 55, value: 0.040}, {age: 60, value: 0.045}, {age: 65, value: 0.050}, {age: 70, value: 0.055}, {age: 75, value: 0.060}]}
+      - {value: [{age: 55, value: 0.045}, {age: 60, value: 0.050}, {age: 65, value: 0.055}, {age: 70, value: 0.060}, {age: 75, value: 0.065}]}
+    utilisation_by_age: [{age: 60, value: 0.10}, {age: 65, value: 0.50}, {age: 70, value: 0.80}, {age: 75, value: 0.95}]
+    efficiency: 1.0
+    excess_treatment: pro_rata
+    fee_pct_of_benefit_base: 0.0095
+    lapse_factor_by_moneyness: [{moneyness: 1.0, value: 1.0}, {moneyness: 1.5, value: 0.5}, {moneyness: 2.0, value: 0.2}]
+    lives: single

@@ -1,0 +1,8 @@
+# EM_1 guard test: an ISWL whose accumulation rates and MVA read scenario rates, in a projection
+# with no interest rate scenarios. Made up for testing.
+interest_sensitive_whole_life:
+  accumulation_rate:
+    stub: {tenor: 10y}
+    issue: {tenor: 10y}
+    renewal: {tenor: 10y}
+  market_value_adjustment: {market_rate: {tenor: 10y}, floor: -0.20, cap: 0.20}

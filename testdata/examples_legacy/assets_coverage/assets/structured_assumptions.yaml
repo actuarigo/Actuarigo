@@ -1,0 +1,14 @@
+# Coverage example's structured class assumptions, shared by the CMBS, CLO and ABS classes
+# (assets/cmbs.csv, clo.csv, abs.csv): what the tranches cost and how they default.
+# ILLUSTRATIVE VALUES: every number is an example to replace with your own assumption.
+format_version: 3
+
+investment_expense: 0.0010   # example: 10 bps a year on book value
+
+defaults:
+  rate:                      # examples: annual, by rating; the last row is every other tranche
+    - {rating: AAA, value: 0.0001}
+    - {rating: AA, value: 0.0002}
+    - {rating: A, value: 0.0005}
+    - {rating: BBB, value: 0.0015}
+    - {value: 0.0020}

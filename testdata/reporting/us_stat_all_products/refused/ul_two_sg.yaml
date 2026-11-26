@@ -1,0 +1,9 @@
+# TEST FIXTURE (UC3 §4): the universal life secondary guarantee contract (../ulsg.yaml) with a second
+# specified premium guarantee (as UC1a's case). EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../ulsg.yaml
+basis_name: uc3_ul_two_sg
+universal_life:
+  secondary_guarantees:
+    - {name: spec, kind: specified_premium, to_age: 90, specified_premium_annual: 2400, catch_up: not_allowed}
+    - {name: spec_85, kind: specified_premium, to_age: 85, specified_premium_annual: 2000, catch_up: not_allowed}

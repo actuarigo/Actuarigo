@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: the with-profits lines' bonus rates cut (a lower declaration).
+format_version: 2
+
+sensitivities:
+  - name: bonus_rate_down
+    lines:
+      endowment_uk: sens/bonus_endowment_uk_rate_down.yaml
+      money_back: sens/bonus_money_back_rate_down.yaml
+      wl_bonus: sens/bonus_wl_rate_down.yaml

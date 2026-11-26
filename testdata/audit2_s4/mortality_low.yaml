@@ -1,0 +1,7 @@
+# Under-20% credibility uses the industry curve alone (VM-20 9.C.7.a).
+format_version: 2
+extends: mortality.yaml
+basis_name: audit2_vm20_mortality_low
+mortality:
+  toward:
+    credibility: 0.19

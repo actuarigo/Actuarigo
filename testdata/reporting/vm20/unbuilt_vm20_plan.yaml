@@ -1,0 +1,18 @@
+# TEST FIXTURE (US4): the VM-20 chapter as US2b declared it, its steps not built, for the
+# message words of a declared step that is not built (internal/gui reporting_words_usstat_test.go).
+# VM-20 (US2b): a chapter of the US stat basis, declared with its steps not yet
+# built (US4 builds them). Each names what is not built, so a record the rule
+# table sends to VM-20 is a requirement, never a silent zero. Its categories
+# (categories.yaml) are labels on its records (D3).
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+regime: us_stat_vm20
+label: VM-20
+vetting: {status: unvetted}
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: categories, label: Reserving categories, kind: derived, fn: group, of: [inforce], args: {rules: ../../../regimes/us_stat/vm20/categories.yaml}}
+  - {id: npr, label: Net premium reserve, kind: derived, per: block, fn: vm20_npr, of: [categories]}
+  - {id: dr, label: Deterministic reserve, kind: derived, per: block, fn: vm20_deterministic_reserve, of: [categories]}
+  - {id: sr, label: Stochastic reserve, kind: derived, per: block, fn: vm20_stochastic_reserve, of: [categories]}
+  - {id: reserve, label: VM-20 reserve, kind: compose, per: block, level: block, fn: max, of: [npr, dr, sr]}

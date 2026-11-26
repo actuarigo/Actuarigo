@@ -1,0 +1,19 @@
+# TEST FIXTURE (UC2a): interest-sensitive whole life on method us_stat (one line, us_iswl): its
+# legacy formula reserve (Model 585 as fixed premium universal life, band L) and its VM-20 net
+# premium reserve (the All Other route, band V) on fixture_iswl_basis.yaml, with the ISWL fixture's
+# contract (liability_assumptions_iswl.yaml), for check/independent_iswl_reserve.py and
+# check/independent_vm20_npr.py. Records: whole-life pay, limited pay, paid up, single premium,
+# with and without increased sums assured. Its own projection file, so no other fixture line's
+# outputs move. Paths are relative to this file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_iswl
+    product: iswl
+    inforce: fixture_iswl.csv
+    inforce_layout: ../inforce/actuarigo_iswl.yaml
+    assumptions: ../liability_assumptions_iswl.yaml
+    reserves: fixture_iswl_reserves.yaml

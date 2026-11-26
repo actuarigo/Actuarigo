@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (premium_allocation_sum) for TestRejectionFields (projection/rowfields_test.go).
+product: fia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,strategies,strategy_values,strategy_premium_allocation,term_months_elapsed
+  G1,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,104500,,
+  BAD,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,104500,0.5,
+reason: "BAD: strategy_premium_allocation sums to 0.5, not 1"
+fields: [strategy_premium_allocation]

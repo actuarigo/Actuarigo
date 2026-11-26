@@ -1,0 +1,9 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort
+UL_UNDER_F50,UL1,F,50,2022-06-01,200000,15,annual,50,2400,3800,,A,2400,,,nonsmoker,vm20
+UL_LEVEL_M45,UL1,M,45,2021-03-01,250000,10,annual,50,3000,5000,,A,2400,,,nonsmoker,vm20
+UL_OVER_M45,UL1,M,45,2021-03-01,250000,10,annual,2,0,150000,,A,2400,,,nonsmoker,vm20
+UL_LIMIT_F60,UL1,F,60,2020-07-01,100000,5,annual,10,5000,20000,,A,2400,,,nonsmoker,vm20
+UL_NOSG_M45_2015,UL1,M,45,2015-03-01,250000,10,annual,50,3000,24000,,A,2400,,,nonsmoker,legacy
+UL_NOSG_F50_2015,UL1,F,50,2015-08-01,150000,12,annual,45,2200,15000,,A,1800,,,nonsmoker,legacy
+R_UL_DB_B,UL1,M,45,2015-03-01,250000,10,annual,50,3000,24000,,B,2400,,,nonsmoker,legacy
+UL_DB_B_VM20,UL1,M,45,2021-03-01,250000,10,annual,50,3000,24000,,B,2400,,,nonsmoker,vm20

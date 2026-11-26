@@ -1,0 +1,15 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank. Paths are relative to this file.
+format_version: 2
+discount_rate: 0.05
+mortality:
+  table: ../../../tables/USA_Mortality/2015_vbt_anb.csv
+  scalar: 1.00
+lapse:
+  rates_by_policy_year:
+    - {value: [0.05]}
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.025
+commissions:
+  trail_pct_of_premium_by_policy_year: [0.02]

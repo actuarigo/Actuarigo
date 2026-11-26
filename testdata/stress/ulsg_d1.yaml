@@ -1,0 +1,223 @@
+# TEST FIXTURE. A stress-test basis for the GUI's emitters (internal/gui stress_test.go): liability_assumptions_ulsg.yaml
+# as one file, its scenario keys removed (the projection names the files once).
+format_version: 2
+basis_name: "ulsg_illustrative_v1"
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year:
+    - 0.07
+    - 0.06
+    - 0.05
+    - 0.045
+    - 0.04
+    - 0.035
+    - 0.03
+    - 0.03
+    - 0.03
+    - 0.03
+    - 0.025
+  when_guaranteed_zero_av_by_policy_year:
+    - 0.01
+    - 0.01
+    - 0.01
+    - 0.01
+    - 0.01
+    - 0.005
+  scalar_while_guaranteed: 0.8
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.02
+  pct_of_av: 0.0005
+  premium_tax: 0.0225
+  inflation: 0.02
+  acquisition:
+    per_policy: 250.00
+    per_1000_face: 1.50
+    pct_of_first_year_premium: 0.15
+commissions:
+  upfront_pct_of_premium: 0
+  trail_pct_of_premium_by_policy_year: []
+  trail_pct_of_av_by_policy_year:
+    - 0
+    - 0.001
+mortality:
+  table: "../../tables/USA_Mortality/2015_preneed_basic_alb.csv"
+  scalar:
+    -
+      uw_class: "preferred"
+      value: 0.80
+    -
+      smoker: "smoker"
+      value: 1.60
+    -
+      value: 1.00
+  improvement:
+    rate: 0.0
+    type: "generational"
+    base_year: 2015
+universal_life:
+  crediting:
+    guarantee_months: 12
+    stub:
+      rate: 0.0400
+    issue:
+      rate: 0.0400
+    renewal:
+      tenor: "5y"
+      scalar: 1.0
+      spread: -0.0125
+    floor: 0.02
+    ceiling: 0.20
+  coi:
+    table: "../ul_coi_select_ultimate.csv"
+    scalar:
+      -
+        uw_class: "preferred"
+        value: 0.85
+      -
+        smoker: "smoker"
+        value: 1.75
+      -
+        sex: "female"
+        value: 0.90
+      -
+        value: 1.00
+  nar_discount_rate: 0.0025
+  nar_on: start_of_month
+  charges:
+    premium_load_by_policy_year:
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.08
+      - 0.04
+    policy_fee_monthly: 9.00
+    per_1000_face_monthly_by_policy_year:
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.07
+      - 0.00
+    pct_of_av_annual: 0.0015
+  surrender_charge_per_1000:
+    table: "../ul_sc_per_1000.csv"
+  partial_withdrawal_by_policy_year:
+    -
+      plan: "ULPW"
+      value:
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0.03
+    -
+      plan: "SGWD"
+      value:
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0.04
+    -
+      value: []
+  premium_persistency_by_policy_year:
+    -
+      plan: "ULP"
+      value:
+        - 1.0
+        - 0.90
+        - 0.85
+        - 0.80
+    -
+      value:
+        - 1.0
+  premium_stop_age: 95
+  corridor: "gpt"
+  commissions_on_premium:
+    up_to_target_by_policy_year:
+      - 0.85
+      - 0.05
+      - 0.05
+      - 0.05
+      - 0.05
+      - 0.02
+    excess_by_policy_year:
+      - 0.03
+      - 0.02
+  secondary_guarantees:
+    -
+      name: "nlg"
+      kind: "shadow_account"
+      to_age: 100
+      credited_rate_by_policy_year:
+        -
+          plan: "SGRS"
+          value:
+            tenor: "5y"
+            scalar: 1.0
+            spread: 0.01
+        -
+          value:
+            - 0.05
+      interest_bonus_from_year: 11
+      interest_bonus: 0.005
+      premium_load_by_policy_year:
+        - 0.10
+        - 0.05
+      per_1000_face_monthly_by_policy_year:
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.02
+      policy_fee_monthly: 7.50
+      pct_of_av_annual: 0.001
+      coi:
+        table: "../ulsg_coi.csv"
+        scalar: 1.0
+      catch_up: "allowed"
+    -
+      name: "min85"
+      kind: "cumulative_premium"
+      to_age: 85
+      minimum_premium_annual:
+        table: "../ulsg_min_prem.csv"
+      accrual: "monthly"
+      interest_rate: 0.02
+      withdrawals_reduce_premiums_paid: true
+      catch_up: "allowed"
+    -
+      name: "spec"
+      kind: "specified_premium"
+      to_age: 121
+      specified_premium_annual:
+        -
+          sex: "female"
+          value: 1800
+        -
+          value: 2400
+      catch_up: "not_allowed"

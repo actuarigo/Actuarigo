@@ -1,0 +1,23 @@
+# How inforce.csv is read: one column per field. An FDA has no face (its death benefit is the
+# account value), so face is 0. minimum_cash_value blank rebuilds it from the premium at issue.
+
+name: "Starter FDA model points"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:                 {column: id}
+  plan_code:          {column: plan_code}
+  sex:                {column: sex}
+  issue_age:          {column: issue_age}
+  issue_date:         {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:       {column: policy_count}
+  premium_mode:       {column: premium_mode}
+  pay_years:          {column: pay_years}
+  modal_premium:      {column: modal_premium}
+  face:               {value: 0}
+  account_value:      {column: account_value}
+  minimum_cash_value: {column: minimum_cash_value}

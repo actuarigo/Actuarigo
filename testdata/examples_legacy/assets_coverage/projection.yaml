@@ -1,0 +1,63 @@
+# Coverage example: the ALM starter's fixed deferred annuity line, valued at 2026-01-31, backed
+# by a small portfolio with one holding of each kind the engine models: bullet, sinking fund,
+# principal schedule and callable bonds, an amortising and a floating commercial mortgage loan,
+# and CMBS, CLO and ABS tranches (assets/). Paths are relative to this file. EVERY VALUE IN THIS
+# FOLDER IS MADE UP, for illustration: edit them.
+
+format_version: 2
+
+valuation_date: 2026-01-31   # projection month 1 starts the next day
+horizon_years: 30
+time_step: monthly
+cash_flow_timing: 0.5        # flows are paid mid-month
+
+scenarios:
+  interest: assets/interest_scenarios.yaml   # the curve the crediting rate and the assets read
+  run: 1
+
+lines_of_business:
+  - name: fda
+    product: fda
+    inforce: inforce.csv
+    inforce_layout: inforce_layout.yaml
+    assumptions: liability_assumptions.yaml
+    reserves: reserves.yaml
+
+asset_portfolios:
+  - name: coverage
+    tags: [coverage]
+    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority
+    classes:                                         # each holdings file with its own assumptions
+      - name: Bonds
+        type: bonds
+        file: assets/bonds.csv
+        layout: formats/assets/coverage_bonds.yaml
+        assumptions: assets/bonds_assumptions.yaml
+        companions:
+          - {file: assets/principal_schedule.csv, layout: formats/assets/coverage_principal_schedule.yaml}
+      - name: Commercial mortgage loans
+        type: cml
+        file: assets/mortgages.csv
+        layout: formats/assets/coverage_mortgages.yaml
+        assumptions: assets/mortgage_assumptions.yaml
+        companions:
+          - {file: assets/mortgage_penalties.csv, layout: formats/assets/coverage_mortgage_penalties.yaml}
+      - name: CMBS tranches
+        type: cmbs
+        file: assets/cmbs.csv
+        layout: formats/assets/coverage_cmbs.yaml
+        assumptions: assets/structured_assumptions.yaml
+      - name: CLO tranches
+        type: clo
+        file: assets/clo.csv
+        layout: formats/assets/coverage_clo.yaml
+        assumptions: assets/structured_assumptions.yaml
+      - name: ABS tranches
+        type: abs
+        file: assets/abs.csv
+        layout: formats/assets/coverage_abs.yaml
+        assumptions: assets/structured_assumptions.yaml
+
+asset_strategies:
+  - name: coverage_fixed
+    file: strategies/coverage_fixed.yaml

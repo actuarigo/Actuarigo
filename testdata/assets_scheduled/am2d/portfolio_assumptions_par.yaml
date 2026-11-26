@@ -1,0 +1,6 @@
+# FROZEN for the AM4a tests: ../portfolio_assumptions_par.yaml over the frozen AM2d assumptions. Never edited.
+# TEST FIXTURE (AM2d): the same assumptions with defaults by par decrement.
+format_version: 3
+extends: portfolio_assumptions.yaml
+defaults:
+  method: par_decrement

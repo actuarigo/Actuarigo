@@ -1,0 +1,9 @@
+# TB1c fixture: the post-level-term basis with its excess lapse reference
+# from a table by calendar year (plt_excess_ref_calendar_year.csv). The
+# list is by post-level year, so post-level year i reads the row in force
+# at the anniversary of policy year L + i (L the level term in years): a
+# row starting part-way through a year applies from the next anniversary,
+# the first row before the table, the last held.
+extends: ../liability_assumptions_term_plt.yaml
+post_level_term:
+  excess_lapse_reference: {from_table: plt_excess_ref_calendar_year.csv}

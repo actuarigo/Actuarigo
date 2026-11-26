@@ -1,0 +1,25 @@
+# FROZEN for the AM4a tests (assets/rolled_am4a_test.go): ../../formats/mortgages.yaml as AM2d left it, before AM4d
+# added its own loans and rules there; the AM4a tests add theirs to this. Never edited.
+# TEST FIXTURE (AM2d): the commercial mortgage loans' holdings format.
+name: Mortgage loans
+record: mortgage_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  index: {column: index}
+  spread: {column: spread}
+  floor: {column: floor}
+  payment_frequency: {column: payment_frequency}
+  origination_date: {column: origination_date}
+  maturity_date: {column: maturity_date}
+  amortization_months: {column: amortization_months}
+  io_months: {column: io_months}
+  rating: {column: rating}
+  property_type: {column: property_type}
+  ltv: {column: ltv}
+  dscr: {column: dscr}

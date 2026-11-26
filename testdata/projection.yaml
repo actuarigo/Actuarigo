@@ -1,0 +1,40 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Projection settings: controls for the run, separate from liability assumptions.
+
+valuation_date: 2026-01-31   # YYYY-MM-DD; projection month 1 starts the next day (2026-02-01)
+horizon_years: 50            # 600 monthly steps
+time_step: monthly           # only monthly is supported
+cash_flow_timing: 0.5        # share of the month gone when every cash flow is paid (0 to 1; default 0.5)
+
+lines_of_business:
+  - name: preneed
+    product: preneed           # required: preneed, whole_life, term, spia, fda or ul
+    inforce: modelpoints.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions.yaml
+  - name: whole_life
+    product: whole_life
+    inforce: modelpoints_wl.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions_wl.yaml
+  - name: term
+    product: term
+    inforce: modelpoints_term.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions_term.yaml
+  # Reinsured test lines: the preneed line with coinsurance and YRT, and the three-scenario FDA
+  # with modco. They are new lines, so the lines above are projected as before.
+  - name: preneed_re
+    product: preneed
+    inforce: modelpoints.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: liability_assumptions.yaml
+    reinsurance: reinsurance_preneed.yaml
+  - name: fda_re
+    product: fda
+    inforce: modelpoints_fda.csv
+    inforce_layout: inforce/actuarigo_fda.yaml
+    assumptions: fda_three_scenarios.yaml
+    reserves: reserves/reserves.yaml
+    reinsurance: reinsurance_fda.yaml

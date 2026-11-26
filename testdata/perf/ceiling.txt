@@ -1,0 +1,8 @@
+# ns per policy-month ceilings for tools/perf_check.sh: BenchmarkPreneedBlock, best of 3.
+# PLACEHOLDER: recorded 2026-10-17 at the SPEC_7 head on the session's cloud VM (Linux x86_64, 4 vCPUs,
+# Xeon 2.80 GHz, go1.24.7), not on the reference machine. Timing differs by machine: re-record with
+# tools/perf_check.sh -record on the machine that runs the check before the check is used.
+BenchmarkPreneedBlock/compare/workers=1 153.6
+BenchmarkPreneedBlock/compare/workers=2 79.83
+BenchmarkPreneedBlock/profile/workers=1 150.5
+BenchmarkPreneedBlock/profile/workers=2 75.11

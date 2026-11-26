@@ -1,0 +1,50 @@
+# The US stat rule table (US2b, P2's first layer): which chapter values a
+# record, by its line's product and its issue date (issued_from inclusive,
+# issued_before exclusive; blank: open). Read through the unit rules
+# (projection/units.go: the line's product and an issue-date band).
+#
+# EVERY ROW IS TO CONFIRM AGAINST VM SECTION II (scope, the operative date and
+# its transition, preneed and the other exclusions), which is not in the
+# reference library: open question 2 of US_overview.md's recommended set.
+# VM-20's products from 2020-01-01; 2017-01-01 to 2020-01-01 on VM-20 only by
+# election; VM-22's (VM-22 2.A, 2.B) from 2029-01-01, 2026-01-01 to
+# 2029-01-01 by election; everything else legacy.
+#
+# election: a row naming one values its records under its chapter only for an
+# entity whose elections list it (the valuation file's settings: elections,
+# per entity); for any other entity they read legacy (the transition). The
+# blank meaning of each election (not listed):
+#   vm20_early  blank: not elected; 2017-2019 issues read legacy (the transition, to confirm against VM Section II)
+#   vm22_early  blank: the transition elected; 2026-2028 issues read legacy (VM-22 2.B)
+#
+# vm22 is a chapter this version does not build: a record a vm22 row selects
+# is a requirement (VM-22 is not available in this version).
+product,issued_from,issued_before,chapter,election
+term,2020-01-01,,vm20,
+term,2017-01-01,2020-01-01,vm20,vm20_early
+term,,2017-01-01,legacy,
+ul,2020-01-01,,vm20,
+ul,2017-01-01,2020-01-01,vm20,vm20_early
+ul,,2017-01-01,legacy,
+iul,2020-01-01,,vm20,
+iul,2017-01-01,2020-01-01,vm20,vm20_early
+iul,,2017-01-01,legacy,
+iswl,2020-01-01,,vm20,
+iswl,2017-01-01,2020-01-01,vm20,vm20_early
+iswl,,2017-01-01,legacy,
+whole_life,2020-01-01,,vm20,
+whole_life,2017-01-01,2020-01-01,vm20,vm20_early
+whole_life,,2017-01-01,legacy,
+endowment,2020-01-01,,vm20,
+endowment,2017-01-01,2020-01-01,vm20,vm20_early
+endowment,,2017-01-01,legacy,
+preneed,,,legacy,
+spia,2029-01-01,,vm22,
+spia,2026-01-01,2029-01-01,vm22,vm22_early
+spia,,2026-01-01,legacy,
+fda,2029-01-01,,vm22,
+fda,2026-01-01,2029-01-01,vm22,vm22_early
+fda,,2026-01-01,legacy,
+fia,2029-01-01,,vm22,
+fia,2026-01-01,2029-01-01,vm22,vm22_early
+fia,,2026-01-01,legacy,

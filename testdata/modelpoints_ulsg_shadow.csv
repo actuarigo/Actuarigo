@@ -1,0 +1,6 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort,sg_status,shadow_account_value,sg_premiums_paid,sg_minimum_due,sg_specified_premium,premium_pattern
+SGCV_NEW,SGCV,M,40,2026-01-31,250000,30,monthly,81,160,0,,A,2000,,standard,nonsmoker,test,,,,,,
+SGCV_MID,SGCV,M,45,2019-08-15,200000,20,monthly,76,150,6000,,A,1500,,standard,nonsmoker,test,,,,,,
+SGCV_NEG,SGCV,F,50,2012-05-01,150000,12,annual,71,600,2000,,A,3000,,standard,nonsmoker,test,,,,,,
+SGCV_GIVEN,SGCV,M,55,2015-10-01,150000,10,quarterly,66,700,9000,,A,2500,,standard,nonsmoker,test,,8000|-2500,,,,
+SGCV_B,SGCV,M,45,2019-10-01,200000,10,semiannual,76,1300,7000,,B,2400,,standard,nonsmoker,test,,,,,,

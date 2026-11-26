@@ -1,0 +1,6 @@
+# TEST FIXTURE (US2b): made-up blocks.
+format_version: 1
+blocks:
+  - {name: life, entity: us_life, fungibility: pooled, lines: [us_wl, us_term, us_endowment, us_ul]}
+  - {name: preneed, entity: us_legacy, fungibility: pooled, lines: [us_preneed]}
+  - {name: annuity, entity: us_legacy, fungibility: pooled, lines: [us_spia, us_fda, us_fia]}

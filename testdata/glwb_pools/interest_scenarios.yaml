@@ -1,0 +1,13 @@
+# Interest rate scenario for the FIA worked examples: one scenario, a flat curve at 4.5% at the
+# valuation date that moves to 7% at time 12 (the start of policy year 2) and stays there.
+name: "FIA worked example: 4.5% then 7%"
+file:
+  path: interest_scenarios.csv
+  delimiter: ","
+  header: true
+scenario: {column: scenario}
+time:     {column: time}
+tenors:
+  - {tenor: 1y,  column: 1y}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}

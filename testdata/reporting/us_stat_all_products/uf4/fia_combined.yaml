@@ -1,0 +1,15 @@
+# Synthetic UF4 contract, with annual free withdrawals and a guaranteed minimum.
+format_version: 2
+extends: ../refused/fia_mva.yaml
+basis_name: uf4_fia_combined
+fixed_indexed_annuity:
+  contract:
+    market_value_adjustment: {reference_rate: 0.06}
+    free_withdrawal: 0.10
+    surrender_charge_by_policy_year: [0.09, 0.09, 0.07, 0.06, 0.04, 0.03]
+    glwb:
+      roll_up: {rate: 0.05, type: compound, years: 10, until_first_withdrawal: true, from: issue}
+      withdrawal_pct_by_age: [{age: 55, value: 0.05}]
+      utilisation_by_age: [{age: 0, value: 0}]
+      fee_pct: 0.01
+      fee_base: account_value

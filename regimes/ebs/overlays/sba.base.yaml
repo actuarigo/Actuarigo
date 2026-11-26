@@ -1,0 +1,22 @@
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+# What EBS supplies when the SBA asset rules say nothing else (EB2b, D6, D13):
+# the BMA's Sr. Unsecured Bonds default and downgrade cost tables
+# (tables/dd_sr_unsecured_*.csv; their source is in each file's header), by
+# method 1.B of the BMA's Simplified Example ("adjusting nominal amount"),
+# applied to every holding whatever default rate it or its class carries;
+# and no borrowing (Schedule XXVI para 28(34)(d)-(e)). The model's SBA asset
+# rules file (the setting sba_asset_rules) is applied after this one: a
+# rule it gives replaces this file's, a rule it leaves blank does not. Each
+# block's downgrade cost phase-in (the setting dd_downgrade_share) scales the
+# downgrade table only.
+format_version: 1
+asset_overlay: sba_base
+label: "Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B"
+replace:
+  defaults:
+    method: nominal_by_year
+    expected_loss_table: ../tables/dd_sr_unsecured_expected_loss.csv
+    downgrade_table: ../tables/dd_sr_unsecured_downgrade.csv
+    rating_columns: ../tables/dd_rating_columns.csv
+    replaces_holding_rates: true
+forbid: [borrowing]

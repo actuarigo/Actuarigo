@@ -1,0 +1,9 @@
+# TB1a fixture: a coinsurance treaty whose allowance comes from a table by
+# calendar year (allowance_calendar_year.csv), read at each policy
+# anniversary with the engine's clock.
+format_version: 2
+treaties:
+  - name: coins
+    form: coinsurance
+    quota_share: 0.5
+    allowance_pct_of_premium_by_policy_year: {from_table: allowance_calendar_year.csv}

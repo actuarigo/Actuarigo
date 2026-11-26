@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort
+UF4_UL_LEGACY_INCREASING_SG,UL1,M,55,2016-07-01,250000,10,annual,45,2400,5000,,B,2400,,,nonsmoker,legacy

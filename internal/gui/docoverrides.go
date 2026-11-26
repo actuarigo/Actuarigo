@@ -1,0 +1,294 @@
+package gui
+
+// Overrides mode for the generic kinds whose loaders read extends (spec
+// 19): a portfolio assumptions or strategy file that extends another opens
+// as the liability files do (readOverrides): its effective values, the
+// base's as seen from it, the fields it sets itself, the numbers it scales
+// or adds to ({times: x}, {plus: x}) and the file of the chain each
+// inherited field comes from. A save writes only the fields it sets, an
+// operator as the operator, under its extends.
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/financials"
+	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/goccy/go-yaml"
+)
+
+// overrideKinds are the generic kinds read in overrides mode, with the
+// keys of their files whose values are paths.
+var overrideKinds = map[docKind][]string{
+	docPortfolio:       nil,
+	docAssetClass:      nil,
+	docPortfolioStress: nil,
+	docStrategy:        assets.StrategyPathKeys,
+	// A financials override (a sensitivity's, extending the run's): its
+	// page draws what it sets against the base's (SN1b §3.5). Only a
+	// sensitivity's: any other financials file that extends another opens
+	// and saves as it always has (overridesMode).
+	docFinancials: financials.PathKeys,
+}
+
+// overridesMode reports whether a file of kind opens in overrides mode
+// when it extends another: an overrideKinds kind, and for financials only
+// a sensitivity's override (the projection page and the loans widget
+// save the run's own financials file by its values).
+func (s *Server) overridesMode(kind docKind, path string) bool {
+	if _, ok := overrideKinds[kind]; !ok {
+		return false
+	}
+	return kind != docFinancials || s.sensitivityAssetFile(kind, path)
+}
+
+// genericOverrides reads a file of kind that extends another.
+func genericOverrides(files Files, sch documentSchema, path string, raw []byte) (*overrideView, error) {
+	opts := yamlx.Options{PathKeys: overrideKinds[sch.Kind], Operators: true}
+	doc, chain, _, err := yamlx.LoadMergedWith(path, opts)
+	if err != nil {
+		return nil, err
+	}
+	text, _ := doc.Canonical()
+	values, err := parseGeneric(sch.Fields, text)
+	if err != nil {
+		return nil, err
+	}
+	child, _, err := yamlx.ParseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	ext, err := yamlx.Extends(child)
+	if err != nil {
+		return nil, err
+	}
+	basePath, _ := filepath.Abs(yamlx.Rel(path, ext))
+	baseValues, err := genericBase(sch, basePath, filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	var own map[string]any
+	if err := yaml.Unmarshal(raw, &own); err != nil {
+		return nil, err
+	}
+	if own == nil {
+		own = map[string]any{}
+	}
+	view := &overrideView{values: values, baseValues: baseValues, overrides: []string{}, operators: map[string]fieldOp{}, extends: ext, extendsPath: basePath, chain: chain,
+		sources: map[string]string{}}
+	for _, f := range sch.Fields {
+		if childSets(own, f.Key) {
+			view.overrides = append(view.overrides, f.Key)
+		}
+		if op, ok := operatorIn(own, f); ok {
+			view.operators[f.Key] = op
+		}
+	}
+	for _, b := range chain[1:] {
+		m := yamlTop(files, b)
+		for _, f := range sch.Fields {
+			if _, ok := view.sources[f.Key]; !ok && m != nil && childSets(m, f.Key) {
+				view.sources[f.Key] = filepath.Base(b)
+			}
+		}
+	}
+	return view, nil
+}
+
+// genericBase are the values of the file at basePath (its chain merged),
+// as seen from a file in dir that extends it: its path keys rewritten to
+// dir.
+func genericBase(sch documentSchema, basePath, dir string) (map[string]any, error) {
+	opts := yamlx.Options{PathKeys: overrideKinds[sch.Kind], Operators: true}
+	bdoc, _, _, err := yamlx.LoadMergedWith(basePath, opts)
+	if err != nil {
+		return nil, err
+	}
+	yamlx.RewritePaths(bdoc, opts.PathKeys, filepath.Dir(basePath), dir)
+	btext, _ := bdoc.Canonical()
+	return parseGeneric(sch.Fields, btext)
+}
+
+// operatorIn is the operator a file's own keys give a field that takes one.
+func operatorIn(own map[string]any, f assumptionField) (fieldOp, bool) {
+	if !f.Operator {
+		return fieldOp{}, false
+	}
+	v, ok := lookup(own, f.Key)
+	m, isMap := v.(map[string]any)
+	if !ok || !isMap || len(m) != 1 {
+		return fieldOp{}, false
+	}
+	for k, x := range m {
+		if n, err := num(x); (k == yamlx.TimesKey || k == yamlx.PlusKey) && err == nil {
+			return fieldOp{Op: k, Operand: n}, true
+		}
+	}
+	return fieldOp{}, false
+}
+
+// ownValues are the values a save in overrides mode writes: only the
+// fields the file sets, an operator as the value {op: operand} (a varying
+// field's one rule), every other field nil.
+func ownValues(sch documentSchema, req docReq) (map[string]any, error) {
+	set := setOf(req.Overrides)
+	out := map[string]any{}
+	for _, f := range sch.Fields {
+		if !set[f.Key] {
+			out[f.Key] = nil
+			continue
+		}
+		op, ok := req.Operators[f.Key]
+		if !ok {
+			out[f.Key] = req.Values[f.Key]
+			continue
+		}
+		if !f.Operator || op.Op != yamlx.TimesKey && op.Op != yamlx.PlusKey {
+			return nil, fmt.Errorf("%s cannot be scaled or added to", f.Key)
+		}
+		v := map[string]any{op.Op: op.Operand}
+		if isVarying(f.Kind) {
+			out[f.Key] = []any{map[string]any{"when": map[string]any{}, "value": v}}
+		} else {
+			out[f.Key] = v
+		}
+	}
+	return out, nil
+}
+
+// withExtends is a whole file's text with extends: base written under its
+// format_version (or at its top).
+func withExtends(text []byte, base, dir string) []byte {
+	line := yamlx.ExtendsKey + ": " + yamlString(relTo(dir, base)) + "\n"
+	s := string(text)
+	if i := strings.Index(s, "\n"+yamlx.FormatVersionKey+":"); i >= 0 {
+		end := i + 1 + strings.Index(s[i+1:], "\n") + 1
+		return []byte(s[:end] + line + s[end:])
+	}
+	return []byte(line + s)
+}
+
+// loadAllPortfoliosDoc opens a sensitivity's all-portfolios file: the
+// values it sets (an operator as its operand), every other field nil (each
+// portfolio's own), and the fields it sets as Overrides, as loadAllLinesDoc
+// does for lines.
+func (s *Server) loadAllPortfoliosDoc(path string) (*docResp, error) {
+	sch, err := schemaFor(docPortfolioStress)
+	if err != nil {
+		return nil, err
+	}
+	resp := &docResp{Kind: docPortfolioStress, Path: path, Errors: []string{}, Messages: []message{}, Version: 1, Current: upgrade.Current(upgrade.KindPortfolio), AllLines: true, Overrides: []string{}, Operators: map[string]fieldOp{}}
+	raw, exists, err := readDoc(s.files(), path)
+	if err != nil {
+		return nil, err
+	}
+	resp.Exists = exists
+	own := map[string]any{}
+	if exists {
+		if v, err := yamlx.Version(raw); err == nil {
+			resp.Version = v
+		}
+		if err := yaml.Unmarshal(raw, &own); err != nil {
+			return nil, fmt.Errorf("cannot read %s as portfolio assumptions: %w", path, err)
+		}
+		if own == nil {
+			own = map[string]any{}
+		}
+		if tree, _, err := yamlx.ParseFile(path); err == nil {
+			raw, _ = yamlx.OperandsOnly(tree).Canonical()
+		}
+	}
+	values, err := parseGeneric(sch.Fields, raw)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s as portfolio assumptions: %w", path, err)
+	}
+	for _, f := range sch.Fields {
+		if childSets(own, f.Key) {
+			resp.Overrides = append(resp.Overrides, f.Key)
+			if op, ok := operatorIn(own, f); ok {
+				resp.Operators[f.Key] = op
+			}
+		} else {
+			values[f.Key] = nil
+		}
+	}
+	resp.Values = jsonRoundMap(values)
+	s.addAllPortfoliosBase(resp, sch)
+	if exists {
+		resp.addErr(s.checkAllPortfolios(path))
+	}
+	return resp, nil
+}
+
+// checkAllPortfolios checks an all-portfolios file as a sensitivity reads
+// it: merged over each of the model's portfolios' assumptions (no extends
+// of its own).
+func (s *Server) checkAllPortfolios(path string) error {
+	doc, _, err := yamlx.ReadLayer(path, yamlx.Options{Operators: true})
+	if err != nil {
+		return err
+	}
+	if v := doc.Get(yamlx.ExtendsKey); v != nil {
+		return fmt.Errorf("%s:%d: extends is not allowed in an all-portfolios file: it is merged over every portfolio's assumptions, so names no base", path, v.Line)
+	}
+	model := s.modelPath()
+	if model == "" {
+		return nil
+	}
+	ps, _, _ := modelAssets(s.files(), model)
+	var errs []error
+	for _, p := range ps {
+		if p.Assumptions == "" {
+			continue
+		}
+		if err := assets.CheckLayers(portfolioSpec(filepath.Dir(model), p, resolve(filepath.Dir(model), p.Assumptions)), []yamlx.Layer{{Path: path}}); err != nil {
+			errs = append(errs, fmt.Errorf("over portfolio %s: %w", p.Name, err))
+		}
+	}
+	// A key no class of the portfolios the run selects takes, as the run
+	// says (SN1b §2.4).
+	if err := assets.CheckTaken(path, s.stressScope("", true), doc); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// checkPortfolioOverride checks a sensitivity's portfolio override as a
+// run reads it: over each of the model's portfolios whose assumptions file
+// it extends, its chain down to that file merged over the portfolio's file
+// and every class's (runner.PortfolioOverrideLayers); else the file alone,
+// as portfolio keys and class keys together.
+func (s *Server) checkPortfolioOverride(path string) error {
+	model := s.modelPath()
+	var errs []error
+	checked := false
+	if model != "" {
+		ps, _, _ := modelAssets(s.files(), model)
+		dir := filepath.Dir(model)
+		for _, p := range ps {
+			if p.Assumptions == "" {
+				continue
+			}
+			pa := resolve(dir, p.Assumptions)
+			layers, err := runner.PortfolioOverrideLayers(path, pa)
+			if err != nil {
+				continue // it does not extend this portfolio's file
+			}
+			checked = true
+			if err := assets.CheckLayers(portfolioSpec(dir, p, pa), layers); err != nil {
+				errs = append(errs, fmt.Errorf("over portfolio %s: %w", p.Name, err))
+			}
+		}
+	}
+	if !checked {
+		var v any
+		_, err := yamlx.LoadWith(path, yamlx.Options{Operators: true}, &v)
+		return err
+	}
+	return errors.Join(errs...)
+}

@@ -1,0 +1,7 @@
+# Source: none. Illustrative rates for the ag9b_rate_year test (reserves/us_stat_payout_test.go):
+# a distinct rate for issue year 2026 (Appendix A's shared 4.50%) and for 2036 (the year of
+# P10's first payment), so the test shows which year a contract takes. Not a published rate and
+# not an engine default.
+issue_year,duration_band,rate
+2026,le10,0.045
+2036,le10,0.0375

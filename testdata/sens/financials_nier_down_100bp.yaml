@@ -1,0 +1,5 @@
+# TEST FIXTURE. Made up for testing: net investment earned rate 1% lower.
+format_version: 2
+
+extends: ../financials.yaml
+nier: 0.04

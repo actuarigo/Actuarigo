@@ -1,0 +1,17 @@
+# TEST FIXTURE: a frozen copy for the Go tests. EVERY SENSITIVITY IS MADE UP FOR TESTING.
+#
+# Sensitivities over the shipped test lines (projection.yaml). Each names the lines it changes
+# and the assumptions file to use for each; an override file extends the line's base
+# assumptions and changes one thing. Paths are relative to this file.
+
+format_version: 2
+
+sensitivities:
+  - name: mort_up_10
+    lines:
+      preneed: sens/preneed_mort_up_10.yaml
+  - name: lapse_down_20
+    lines:
+      whole_life: sens/whole_life_lapse_down_20.yaml
+  - name: nier_down_100bp
+    financials: sens/financials_nier_down_100bp.yaml

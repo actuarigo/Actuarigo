@@ -1,0 +1,9 @@
+# TEST FIXTURE (SPEC_7 review): liability_assumptions_ulsg_loans.yaml (secondary guarantees with
+# policy loans) with the guarantee deficit, so that the deficit comes off the value loans are a
+# share of.
+format_version: 2
+extends: liability_assumptions_ulsg_loans.yaml
+basis_name: ulsg_deficit_loans_illustrative
+universal_life:
+  zero_av_charges: deficit
+  deficit_interest_rate: 0.03

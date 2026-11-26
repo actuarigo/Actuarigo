@@ -1,0 +1,7 @@
+asset_id,structure,coupon_type,par,book_value,market_value,coupon_rate,frequency,index,spread,cap,floor,window_start_date,window_end_date,legal_final_date,rating,reinvestment_end_date,expected_call_date,collateral,check_group
+W1,cmbs,fixed,1200000,1195000,1190000,0.0450,4,,,,,2025-10-31,2027-10-31,2045-10-31,AAA,,,,w1
+W2,cmbs,wac,1500000,1480000,1490000,0.0500,4,,,,,2029-01-31,2029-10-31,2049-10-31,AA,,,,w2
+W3,clo,float,2000000,1990000,1985000,0.0560,4,3m,0.0150,,0.0100,,2034-01-31,2037-01-31,AAA,2028-01-31,2031-01-31,,w3
+W4,abs,fixed,800000,801000,798000,0.0420,4,,,,,2027-04-30,2029-01-31,2032-01-31,AAA,,,auto,w4
+W5,abs,fixed,700000,698000,699000,0.0400,12,,,,,,2028-06-30,2030-06-30,AAA,,,card,w5
+W6,clo,float,600000,585000,580000,0.0820,4,3m,0.0380,,,2030-04-30,2032-04-30,2036-04-30,BBB,,,,w6

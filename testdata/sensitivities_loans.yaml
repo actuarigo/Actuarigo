@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: the policy loan lines with the loan rate charged up 1% (0.07 for 0.06).
+
+format_version: 2
+
+sensitivities:
+  - name: loans_rate_up
+    lines:
+      wl_loans: sens/wl_loans_rate_up.yaml
+      ul_loans: sens/ul_loans_rate_up.yaml

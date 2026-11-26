@@ -1,0 +1,21 @@
+# TEST FIXTURE (US1c): the VM-20 net premium reserve of the ULSG category (VM-20 3.B.5) on one
+# universal life line (us_vm20_ulsg) with the us_stat UL fixture's specified premium secondary
+# guarantee (fixture_ulsg.yaml: 2,400 a year to age 90), method us_stat on a vm20_npr band
+# (fixture_vm20_other_basis.yaml), for tools/run_outputs.sh (run us_vm20_ulsg) and
+# check/independent_vm20_npr.py. Records: a guarantee fully funded by two large premiums, one funded
+# at the minimum (underfunded), one past its guarantee period (age 90 reached before the valuation
+# date), one funded well ahead of the minimum with a small account value (the reserve with the
+# guarantee, 3.B.5.c, binds). Its own projection file, so the us_stat fixture lines' outputs do not
+# move. Paths are relative to this file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_vm20_ulsg
+    product: ul
+    inforce: fixture_vm20_ulsg.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: fixture_ulsg.yaml
+    reserves: fixture_vm20_other_reserves.yaml

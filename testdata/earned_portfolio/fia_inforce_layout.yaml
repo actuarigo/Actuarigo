@@ -1,0 +1,32 @@
+# TEST FIXTURE: a copy of testdata/examples_legacy/fia/inforce_layout.yaml (SPEC_C2a).
+#   premium_mode, pay_years, modal_premium  single, 1, the single premium
+#   account_value          per contract at the valuation date; blank takes the sum of strategy_values
+#   strategies             the strategies held, by their names in the basis, | between them
+#   strategy_values        account value per contract in each strategy at the valuation date
+#   strategy_premium_allocation  share of the premium for each strategy, summing to 1; blank uses
+#                          the values' shares, else the basis' default_premium_allocation
+# The valuation date is the end of its day: a contract issued on or before it, on it included, has
+# paid its premium and has its values loaded. New sales come from a sales plan (new_business).
+
+name: "Starter FIA in-force CSV"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:                          {column: id}
+  plan_code:                   {column: plan_code}
+  sex:                         {column: sex}
+  issue_age:                   {column: issue_age}
+  issue_date:                  {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:                {column: policy_count}
+  premium_mode:                {column: premium_mode}
+  pay_years:                   {column: pay_years}
+  modal_premium:               {column: modal_premium}
+  face:                        {value: 0}
+  account_value:               {column: account_value}
+  strategies:                  {column: strategies}
+  strategy_values:             {column: strategy_values}
+  strategy_premium_allocation: {column: strategy_premium_allocation}

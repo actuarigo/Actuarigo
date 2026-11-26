@@ -1,0 +1,6 @@
+# TB1a fixture: lapse rates from a 2-D table, attained age × policy year
+# (lapse_age_policy_year.csv, long format, a full grid), read through the
+# from_table form.
+extends: ../liability_assumptions_term.yaml
+lapse:
+  rates_by_policy_year: {from_table: lapse_age_policy_year.csv}

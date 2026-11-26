@@ -1,0 +1,7 @@
+# TEST FIXTURE (SPEC_7 review): liability_assumptions_ul.yaml with the net amount at risk on the
+# value after premium and charges, the % of AV charge (taken at the start of the month) among them.
+format_version: 2
+extends: liability_assumptions_ul.yaml
+basis_name: ul_bases_after_charges_me_illustrative
+universal_life:
+  nar_on: after_premium_and_charges

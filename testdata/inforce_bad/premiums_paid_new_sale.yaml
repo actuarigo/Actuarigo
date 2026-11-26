@@ -1,0 +1,10 @@
+# TEST FIXTURE: a bad in-force row (premiums_paid_new_sale) for TestRejectionFields (projection/rowfields_test.go).
+# A record issued after the valuation date is a new sale: it has paid nothing before the start.
+product: fda
+rows: |
+  id,sex,issue_age,issue_date,modal_premium,account_value,premiums_paid
+  G1,M,60,2023-03-15,,111450,100000
+  NEW,M,60,2026-01-02,100000,,
+  BAD,M,60,2026-01-02,100000,,100000
+reason: "BAD: premiums_paid is given, but the record is a new sale (a new business cell, or issued after the valuation date), which has paid nothing before the projection start: leave it blank"
+fields: [premiums_paid, issue_date]

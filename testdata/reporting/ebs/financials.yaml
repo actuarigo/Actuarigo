@@ -1,0 +1,5 @@
+# Synthetic coupled-income configuration, not assumptions.
+format_version: 3
+investment_income: asset_portfolio
+opening_assets: {scale_to: none}
+initial_surplus: 0

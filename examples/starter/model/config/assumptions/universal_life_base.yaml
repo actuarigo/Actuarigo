@@ -1,0 +1,73 @@
+# Universal life: the current charges, crediting, lapses, expenses and commissions, and the cost of
+# insurance and surrender charge tables (universal_life_coi.csv,
+# universal_life_surrender_charges.csv). Every value is made up for illustration. Mortality is the
+# 2015 VBT.
+format_version: 2
+
+basis_name: universal_life_base
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year: [0.07, 0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.03, 0.03, 0.03, 0.025]
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.02
+  pct_of_av: 0.0005
+  premium_tax: 0.0225
+  inflation: 0.02
+  acquisition:
+    per_policy: 250.00
+    per_1000_face: 1.50
+    pct_of_first_year_premium: 0.15
+commissions:
+  upfront_pct_of_premium: 0           # UL takes its commissions on premium from universal_life
+  trail_pct_of_premium_by_policy_year: []
+  trail_pct_of_av_by_policy_year: [0, 0.001]   # 10 bp of the account value a year from year 3
+mortality:
+  # The 2015 VBT (select and ultimate, age nearest birthday, from the Society of Actuaries
+  # collection, shipped in the repository's tables/): its block for each record's smoker status;
+  # issue_age in the in-force file is age nearest birthday.
+  table: ../../../../../tables/USA_Mortality/2015_vbt_anb.csv
+  scalar:
+    - {uw_class: preferred, value: 0.80}
+    - {value: 1.00}
+  improvement: {rate: 0.0, type: generational, base_year: 2015}
+universal_life:
+  interest_scenarios: universal_life_scenarios.yaml
+  scenario: 1
+  crediting:
+    guarantee_months: 12
+    stub:    {rate: 0.0400}
+    issue:   {rate: 0.0400}
+    renewal: {tenor: 10y, scalar: 1.0, spread: 0.0}
+    floor: 0.02
+    ceiling: 0.20
+  coi:
+    table: universal_life_coi.csv
+    scalar:
+      - {uw_class: preferred, value: 0.85}
+      - {smoker: smoker, value: 1.75}
+      - {sex: female, value: 0.90}
+      - {value: 1.00}
+  nar_discount_rate: 0.0025
+  nar_on: start_of_month
+  charges:
+    premium_load_by_policy_year: [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.04]
+    policy_fee_monthly: 9.00
+    per_1000_face_monthly_by_policy_year: [0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.00]
+    pct_of_av_annual: 0.0015
+  surrender_charge_per_1000:
+    table: universal_life_surrender_charges.csv
+  partial_withdrawal_by_policy_year:
+    - {plan: ULPW, value: [0, 0, 0, 0, 0, 0.03]}
+    - {value: []}
+  premium_persistency_by_policy_year:
+    - {plan: ULP, value: [1.0, 0.90, 0.85, 0.80]}
+    - {value: [1.0]}
+  premium_stop_age: 95
+  corridor: gpt
+  commissions_on_premium:
+    up_to_target_by_policy_year: [0.85, 0.05, 0.05, 0.05, 0.05, 0.02]
+    excess_by_policy_year: [0.03, 0.02]

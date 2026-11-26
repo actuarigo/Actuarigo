@@ -1,0 +1,2 @@
+scenario,time,3m,5y,10y
+1,0,@CURVE_3m@,@CURVE_5y@,@CURVE_10y@

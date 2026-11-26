@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (impairment_bad_basis) for TestRejectionFields (projection/rowfields_test.go).
+product: spia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,annuity_form,annuity_payment,annuity_frequency,impairment_basis
+  G1,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,
+  BAD,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,ix_b
+reason: 'BAD: impairment_basis: impairment_basis "ix_b" must be none, ix_a or ix_c'
+fields: [impairment_basis]

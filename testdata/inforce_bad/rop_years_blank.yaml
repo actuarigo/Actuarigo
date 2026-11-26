@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (rop_years_blank) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest
+  G1,M,50,2020-01-01,1000,1,single,1,750,N,,
+  BAD,M,50,2020-01-01,1000,1,single,1,750,Y,,
+reason: "BAD: rop_years: \"\" is not a whole number; rop_interest: \"\" is not a number"
+fields: [rop_years, rop_interest]

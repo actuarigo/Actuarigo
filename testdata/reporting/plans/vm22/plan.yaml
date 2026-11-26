@@ -1,0 +1,10 @@
+# VM-22 (non-variable annuities); nested by us_stat. Unvetted.
+format_version: 1
+regime: vm22
+capabilities: [solve_loop]
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: holdings, kind: snapshot, source: holdings}
+  - {id: sr, kind: run, scenarios: airg_1000, assets: holdings, solve: {target: collar, statistic: {cte: 0.70}}}
+  - {id: res, kind: compose, fn: max, of: [sr]}
+output: matrix

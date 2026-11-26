@@ -1,0 +1,16 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_ul.yaml
+
+basis_name: ul_chargebacks_illustrative_v1
+
+commissions:
+  chargebacks:
+    base: all
+    death_by_policy_year: [1]
+    lapse_by_policy_year: [1, 0.8, 0.6, 0.4, 0.2]

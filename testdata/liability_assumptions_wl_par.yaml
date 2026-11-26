@@ -1,0 +1,81 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Liability assumptions: participating whole life. Every key but dividends is the same as in
+# liability_assumptions_wl.yaml (the Go tests compare the two), so the dividends block is the only
+# difference. ILLUSTRATIVE: the dividend scales, PUA purchase and cash value rates and every other
+# value here are made up for testing (see par/README.md); they are no company's scale.
+# Rates are decimals (0.05 = 5%), annual effective. Paths are relative to this file.
+
+format_version: 2
+
+basis_name: whole_life_par_illustrative_v1
+
+discount_rate: 0.05
+
+lapse:
+  rates_by_policy_year:          # rates for year 1, 2, ... (last repeats)
+    - {plan: WLSP, value: [0.02]}                       # single pay: low, level
+    - {value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03, 0.025, 0.02]}
+paid_up_lapse:
+  rates_by_policy_year: [0.02]
+
+expenses:
+  per_policy_annual:
+    - {plan: WLGD, value: 40.00}                      # small-face graded business
+    - {value: 75.00}
+  pct_of_premium: 0.025                       # maintenance as a share of each premium (premium tax)
+  inflation: 0.02
+  acquisition:                                        # per-policy and per-1000 amounts: issue month only
+    per_policy: 200.00
+    per_1000_face: 1.50
+    pct_of_first_year_premium: 0.10                   # share of each premium received in policy year 1
+
+commissions:
+  upfront_pct_of_premium:                             # share of each premium received in policy year 1
+    - {plan: WLSP, value: 0.06}
+    - {plan: WLGD, value: 0.50}
+    - {value: 0.90}
+  trail_pct_of_premium_by_policy_year:                # policy years 2, 3, ... (last repeats); [] = none
+    - {plan: WLSP, value: []}
+    - {value: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]}   # 5% years 2-10, then 2%
+
+mortality:
+  # PLACEHOLDER: no ordinary-business table is in tables/ yet, so this uses the 2015 Preneed
+  # Basic tables scaled down. Replace with an ordinary experience table (e.g. 2015 VBT).
+  table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar:
+    - {plan: WLGD, value: 1.00}                       # graded (simplified issue): full preneed rates
+    - {sex: male,   value: 0.35}
+    - {sex: female, value: 0.32}
+  improvement:
+    rate: 0.01
+    type: generational
+    base_year: 2015
+
+dividends:
+  method: scale
+  scale:
+    table: par/div_scale_wl.csv                # issue_age rows, policy year 1..100 columns, per 1,000 of face
+  pua_scale: {table: par/div_scale_pua.csv}    # per 1,000 of PUA face
+  dividend_scale_scalar:                       # the sensitivity lever
+    - {plan: PAR0, value: 0}                   # a cell with no dividends: must equal the non-par basis
+    - {value: 1.0}
+  first_dividend_year: 2
+  dividends_on_paid_up: false                  # RPU policies get no dividends
+  pua_purchase_rate: {table: par/pua_purchase_rate.csv}       # attained_age, single premium per 1 of face
+  pua_cash_value_rate: {table: par/pua_cash_value_rate.csv}   # attained_age, cash value per 1 of face
+  accumulation_rate: 0.035
+  accumulation_withdrawal_by_policy_year:
+    - {plan: PARWD, value: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.05]}   # 5% a year of the balance from policy year 10
+    - {value: []}
+  terminal_dividend_per_1000_by_policy_year:
+    - {plan: PARTD, value: [0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 7.5, 10, 12.5, 15]}
+    - {value: []}
+  terminal_dividend_from_year: 10
+
+# The death benefit limit (SPEC_L2) of the WLGD records of modelpoints_wl.csv (graded 0.30|0.70),
+# as liability_assumptions_wl.yaml: 30% of the face in policy year 1 and 70% in year 2.
+limited_death_benefit:
+  - plan: WLGD
+    value: {periods: [{to_month: 12, face_share: 0.30}, {to_month: 24, face_share: 0.70}]}
+  - value: none

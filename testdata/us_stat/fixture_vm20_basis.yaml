@@ -1,0 +1,20 @@
+# TEST FIXTURE (US1b): the valuation basis of the VM-20 term fixture line (fixture_vm20_term.yaml).
+# Product: term. Valuation basis: VM-20 net premium reserve, Term category (3.B.4). Regulatory
+# regime: US statutory (NAIC), principle-based; unvetted.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+#
+# The 2017 CSO loaded ANB (shipped) is the 3.C.1 mortality. The valuation rate is VM-20 3.C.2.b on
+# the 3.C.2.a calendar-year series of the Moody's averages fixture (moodys_june30.csv); the seed
+# (the 2020 rates) is MADE UP FOR TESTING. Every lapse rate, the shock lapse table and every other
+# amount the method uses are VM-20's (reserves/us_stat_vm20_npr.go). A vm20_npr band takes no
+# nonforfeiture rate (the NPR does not read one).
+label: {valuation_basis: "VM-20 net premium reserve, Term (US1b fixture line)", regulatory_regime: "US statutory (NAIC), principle-based; unvetted"}
+rate_tables:
+  moodys: moodys_june30.csv
+products:
+  term:
+    bands:
+      - {name: V, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: vm20_npr, series: moodys, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}

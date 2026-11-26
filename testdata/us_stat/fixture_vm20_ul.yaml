@@ -1,0 +1,22 @@
+# TEST FIXTURE (UC1b): the VM-20 net premium reserve of universal life with no secondary guarantee
+# (the All Other category, VM-20 3.B.6: Model 585 on the 2017 CSO at the standard valuation rate,
+# deaths paid immediately, the floors of 3.D.2) on one universal life line (us_vm20_ul) with the UL
+# fixture's guaranteed COI table and maximum charges and no secondary guarantee
+# (liability_assumptions_ul_guaranteed.yaml), method us_stat on the US1c fixture's vm20_npr band
+# (fixture_vm20_other_basis.yaml), for check/independent_vm20_npr.py. Records: underfunded (a
+# small account value and the target premium), a level premium above the guaranteed maturity
+# premium, overfunded with no further premium (the cash value floor binds), and a limited-pay
+# record. Its own projection file, so no other fixture line's outputs move. Paths are relative to
+# this file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_vm20_ul
+    product: ul
+    inforce: fixture_vm20_ul.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: ../liability_assumptions_ul_guaranteed.yaml
+    reserves: fixture_vm20_other_reserves.yaml

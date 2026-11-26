@@ -1,0 +1,3 @@
+# TEST FIXTURE. Made up for testing: financials.yaml with policy loans carried as an asset.
+extends: financials.yaml
+policy_loans: asset

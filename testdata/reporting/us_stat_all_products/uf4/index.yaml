@@ -1,0 +1,4 @@
+file: {path: index.csv}
+scenario: {column: scenario}
+time: {column: time}
+indices: [{index: SP500, column: SP500}]

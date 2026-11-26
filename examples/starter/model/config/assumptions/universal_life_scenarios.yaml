@@ -1,0 +1,21 @@
+# A level interest rate path at the valuation date's risk-free curve for universal life crediting,
+# used when the valuation does not give its own scenarios (universal_life.yaml takes the
+# valuation's instead). Made up.
+#
+# The CSV has a scenario number, a time index and one rate per tenor on each row. time is the
+# projection month, 0 = the valuation date; a skipped month repeats the month before, and months
+# after a scenario's last row repeat its last rates. Rates are annual effective decimals.
+name: "Level at the valuation date's curve"
+
+file:
+  path: universal_life_scenarios.csv
+  delimiter: ","
+  header: true
+
+scenario: {column: scenario}
+time:     {column: time}
+
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}

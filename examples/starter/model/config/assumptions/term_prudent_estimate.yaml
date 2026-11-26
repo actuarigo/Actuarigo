@@ -1,0 +1,7 @@
+# Term: the prudent-estimate lapse margin (VM-20 9.D, made up): lapses 20% lower than term.yaml.
+format_version: 2
+extends: term.yaml
+basis_name: term_prudent_estimate
+lapse:
+  scalar:
+    - {value: 0.80}

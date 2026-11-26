@@ -1,0 +1,24 @@
+# Legacy formula reserves (US2b): a chapter of the US stat basis. Each line's
+# own statutory formula basis (its reserves: file) on the records the basis's
+# rule table sends here. Any chapter may call it on a scoped set of records
+# (P2; VM-22 3.G sends excluded groups back to legacy).
+# Three numbers per block, as the VM-20 chapter writes (OT2a, D5): the
+# reserve before reinsurance, the credit for reinsurance ceded at the
+# valuation date (coinsurance: the ceded reserve; YRT: a one year term
+# reserve on the ceded amount at risk on the line's own legacy basis; modco
+# and funds withheld, modelled as modco: none) and the reserve after it, the
+# chapter's result.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+regime: us_stat_legacy
+label: Legacy formula reserves
+vetting: {status: unvetted}
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: run, kind: run, per: block}
+  - {id: reserve_pre, label: Legacy reserve before reinsurance, kind: derived, per: block, fn: formula_reserve, of: [run], args: {method: line}}
+  - {id: credit, label: Legacy reinsurance credit, kind: derived, per: block, fn: formula_reserve, of: [run], args: {method: line, basis: credit}}
+  - {id: reserve, label: Legacy reserve, kind: derived, per: block, fn: formula_reserve, of: [run], args: {method: line, basis: post}}
+  - {id: reserve_pre_block, label: Legacy reserve before reinsurance, kind: compose, per: block, level: block, fn: sum, of: [reserve_pre]}
+  - {id: credit_block, label: Legacy reinsurance credit, kind: compose, per: block, level: block, fn: sum, of: [credit]}
+  - {id: reserve_block, label: Legacy reserve, kind: compose, per: block, level: block, fn: sum, of: [reserve]}

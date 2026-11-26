@@ -1,0 +1,7 @@
+# TEST FIXTURE (ST4): a run of the group model.
+projection: projection.yaml
+reserves: none
+nonforfeiture: none
+financials: financials.yaml
+out: out
+strategy: synthetic_strategy     # what deal_7 (derived from its deal file, so naming none) reinvests in

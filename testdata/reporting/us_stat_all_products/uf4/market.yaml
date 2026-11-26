@@ -1,0 +1,2 @@
+index_funds: {SP500: Large Cap}
+option_pricing: {risk_free: 0.035, indices: {SP500: {volatility: 0.18, dividend_yield: 0.01}}}

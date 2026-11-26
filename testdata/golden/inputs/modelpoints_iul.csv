@@ -1,0 +1,11 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium,surrender_charge_face,strategies,strategy_values,strategy_current_rates,term_months_elapsed,strategy_premium_allocation,sg_status,shadow_account_value,sg_premiums_paid,sg_minimum_due,sg_specified_premium,premium_pattern,uw_class,smoker,cohort
+ONE_FIXED_M45,IUL1,M,45,2020-06-01,250000,30,annual,50,3000,,A,2500,,FIXED,14500.00,,,,,,,,,,standard,nonsmoker,test
+THREE_F40_B,IUL1,F,40,2021-05-15,200000,25,monthly,55,220,,B,2400,,SP500_CAP|FIXED|SP500_TRIGGER,6000.00|3000.00|2500.00,,,0.5|0.2|0.3,,,,,,,standard,nonsmoker,test
+SIX_M50_A,IUL1,M,50,2017-09-01,500000,12,annual,45,7500,,A,6000,,SP500_CAP|SP500_PAR|SP500_SPREAD|SP500_TRIGGER|NDX_CAP|FIXED,12000.00|9000.00|8000.00|7000.00|6000.00|8000.00,,,,,,,,,,preferred,nonsmoker,test
+SIX_F55_B_2Y,IUL1,F,55,2019-08-15,300000,10,quarterly,40,1500,,B,5000,,NDX_PAR_2Y|SP500_CAP|NDX_CAP|SP500_PAR|FIXED_MKT|FIXED,7000.00|6000.00|5000.00|4000.00|2000.00|3000.00,0.65|0.085|||0.03|,,0.2|0.2|0.2|0.2|0.1|0.1,,,,,,,standard,nonsmoker,test
+CORRIDOR_M60,IUL1,M,60,1998-03-01,60000,8,annual,35,0,,A,1500,,SP500_CAP|FIXED|SP500_PAR,70000.00|50000.00|40000.00,,,,,,,,,,standard,nonsmoker,test
+EXHAUST_SG_M50,IUL1,M,50,2012-02-01,400000,15,annual,45,1500,,A,4000,,SP500_CAP|FIXED,1200.00|800.00,,,,,,,,,,standard,nonsmoker,test
+EXHAUST_NOSG_M50,IUL1,M,50,2012-02-01,400000,15,annual,45,1500,,A,4000,,SP500_CAP|FIXED,1200.00|800.00,,,,lost,,,,,,standard,nonsmoker,test
+PREMSTOP_F48,IUL1,F,48,2014-11-01,150000,20,semiannual,14,1400,,A,2200,,SP500_SPREAD|FIXED,15000.00|10000.00,,,,,,,,,,standard,nonsmoker,test
+TRIGGER_M58,IUL1,M,58,2023-01-10,180000,35,monthly,57,160,,B,1800,,SP500_TRIGGER|FIXED,2600.00|900.00,|0.045,,0.8|0.2,,,,,,,standard,nonsmoker,test
+NEW_DEFAULT_M35,IUL1,M,35,2026-01-31,250000,40,annual,60,2800,0,A,2500,,,,,,,,,,,,,standard,nonsmoker,test

@@ -1,0 +1,5 @@
+# TEST FIXTURE (AM2d): the whole life basis with no reduced paid-up election (the run has no
+# nonforfeiture basis to buy it).
+format_version: 2
+extends: ../liability_assumptions_wl.yaml
+rpu_election: 0

@@ -1,0 +1,48 @@
+# Appendix A R1's valuation basis (docs/specs/done/us_stat/appendix_a_worked_examples.md):
+# bands A, B, C for whole life and term, P for preneed (Model 817's override). The band dates
+# are the appendix's illustration, not any state's law. Rates are test fixtures (NY DFS Table A
+# cells, testdata/us_stat/ny_table_a*.csv), never defaults. The options (USL01_2a) are the method and
+# each table's own age basis.
+label: {valuation_basis: "US statutory, legacy formulaic (Appendix A R1)", regulatory_regime: "US statutory (NAIC), unvetted"}
+rate_tables:
+  ny_table_a: ny_table_a.csv
+  ny_table_a_nf: ny_table_a_nf.csv
+products:
+  whole_life:
+    bands:
+      - {name: A, issued_from: 1989-01-01, issued_to: 2008-12-31,
+         mortality: ../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.045}, nonforfeiture_rate: {fixed: 0.0575},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}
+      # Band B's table is the 2001 CSO, not shipped until USL01_1d. The 2017 CSO loaded ANB stands
+      # in for it: like the 2001 CSO it ends at age 120 (q = 1), so the guarantee duration
+      # (the table's last age + 1 - issue age) is R1's.
+      - {name: B, issued_from: 2009-01-01, issued_to: 2019-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+      - {name: C, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+  term:
+    bands:
+      - {name: A, issued_from: 1989-01-01, issued_to: 2008-12-31,
+         mortality: ../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {fixed: 0.045}, nonforfeiture_rate: {fixed: 0.0575},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}
+      # Band B: the 2017 CSO loaded ANB stands in for the 2001 CSO (see whole_life).
+      - {name: B, issued_from: 2009-01-01, issued_to: 2019-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+      - {name: C, issued_from: 2020-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/2017_cso_loaded_anb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}
+  preneed:
+    bands:
+      - {name: P, issued_from: 2009-01-01, issued_to: 2099-12-31,
+         mortality: ../../tables/USA_Mortality/1980_cso_ultimate_alb.csv,
+         valuation_rate: {table: ny_table_a}, nonforfeiture_rate: {table: ny_table_a_nf},
+         options: {method: crvm, table_age_basis: alb, policy_age_basis: alb}}

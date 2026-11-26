@@ -1,0 +1,9 @@
+# FROZEN for the AM4a tests (assets/rolled_am4a_test.go, internal/runner/asset_output_am4a_test.go):
+# ../portfolio_assumptions.yaml as AM2d left it, before AM4d added its own loans and rules there. Never edited
+# but by AC1, which moved its per-holding keys into class_assumptions.yaml.
+# TEST FIXTURE (AM2d): the scheduled portfolio's assumptions, defaults by haircut. Bonds rated in
+# letters, mortgage loans in CM1–CM5. EVERY VALUE IS MADE UP.
+format_version: 3
+ratings: {scheme: letters}
+defaults:
+  method: haircut

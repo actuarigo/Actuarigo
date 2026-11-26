@@ -1,0 +1,16 @@
+# actuarigo table: 1
+# name: ag35 oracle mortality
+# source: Actuarigo test fixture
+# units: rate
+# between rows: step
+# past last row: hold
+# past last column: hold
+sex,attained_age,rate
+male,65,0.02
+male,66,0.05
+male,67,0.10
+male,68,1.00
+female,65,0.02
+female,66,0.05
+female,67,0.10
+female,68,1.00

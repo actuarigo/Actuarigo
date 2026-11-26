@@ -1,0 +1,2 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,sba_category
+bbb10,fixed,100000000,100000000,100000000,0.05,1,2036-01-31,,,BBB,,acceptable

@@ -1,0 +1,6 @@
+# TB1b: the values of default_by_rating.csv as holding rules.
+format_version: 3
+defaults:
+  rate:
+    - {rating: A, value: 0.0020}
+    - {rating: BBB, value: 0.0060}

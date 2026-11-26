@@ -1,0 +1,7 @@
+# TEST FIXTURE. Made up for testing: the preneed basis at 4%, the rate the booked reserves in
+# ledger_preneed.csv were set against (the pv_cash_flows reserve is at the line's discount_rate),
+# for the line with a ledger (projection_ledger.yaml) and the anchoring tests.
+format_version: 2
+
+extends: liability_assumptions.yaml
+discount_rate: 0.04

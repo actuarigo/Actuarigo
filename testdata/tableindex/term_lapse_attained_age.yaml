@@ -1,0 +1,7 @@
+# TB1a fixture: the term basis with its lapse rates from a table by
+# attained age (lapse_attained_age.csv): each row applies from its age to
+# the next row's, the first before it, the last held past it.
+extends: ../liability_assumptions_term.yaml
+lapse:
+  rates_by_policy_year: ~
+  rates_table: lapse_attained_age.csv

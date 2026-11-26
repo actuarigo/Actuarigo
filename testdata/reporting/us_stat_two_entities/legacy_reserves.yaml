@@ -1,0 +1,4 @@
+# TEST FIXTURE (US5): the a_term line's own legacy statutory reserve basis (the records the rule
+# table sends to legacy formula reserves): US statutory, legacy formulaic, CRVM on level term.
+method: us_stat
+valuation_basis: legacy_basis.yaml

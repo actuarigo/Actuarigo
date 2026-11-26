@@ -1,0 +1,8 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,riders,rider_life_sex,rider_life_issue_age
+RP5_M50_A,MP5,M,50,2024-03-01,10000,0.00,20,annual,5,2300,N,,,N,,,,standard,nonsmoker,test,ADB=10000|WP,,
+RP5_M50_A_B,MP5,M,50,2024-03-01,10000,0.00,12,annual,5,2300,N,,,N,,,,standard,nonsmoker,test,ADB=10000|WP,,
+RP10_F55_M,MP10,F,55,2020-06-01,8000,0.02,15,monthly,10,80,N,,,N,,,,standard,nonsmoker,test,ADB=5000|WP,,
+RP10_M45_A,MP10,M,45,2022-10-01,6000,0.00,25,annual,10,700,N,,,N,,,,standard,nonsmoker,test,WP,,
+RP3_M60_Q,MP3,M,60,2025-05-01,5000,0.00,10,quarterly,3,450,N,,,N,,,,standard,nonsmoker,test,,,
+RP10_F62_A,MP10,F,62,2019-01-01,7000,0.00,18,annual,10,850,N,,,N,,,,standard,nonsmoker,test,ADB=7000,,
+RP10_M52_M15,MP10,M,52,2021-09-15,8000,0.00,14,monthly,10,78,N,,,N,,,,standard,nonsmoker,test,WP,,

@@ -1,0 +1,7 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# Sales plan for the term line, in face: $40m of face a month for three years.
+cells: nb_cells_term.csv
+issues:
+  - {from: 2026-02, to: 2029-01, policies_per_month: 40000000}
+size: face

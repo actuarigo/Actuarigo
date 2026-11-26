@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: the endowment basis as pure endowments (no benefit on death)
+# with no cash values.
+format_version: 2
+
+extends: liability_assumptions_endowment.yaml
+basis_name: endowment_pure_illustrative_v1
+cash_values: ~
+endowment:
+  death_benefit: none

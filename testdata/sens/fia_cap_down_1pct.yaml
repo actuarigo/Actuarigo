@@ -1,0 +1,21 @@
+# TEST FIXTURE. Made up for testing: the FIA with every strategy's cap 1% lower, and no option
+# budget on the specified-credit strategy. The strategy list replaces the base's whole.
+format_version: 2
+
+extends: ../liability_assumptions_fia.yaml
+basis_name: "fia cap_down_1pct"
+fixed_indexed_annuity:
+  strategies:
+    - {name: SP500_CAP, method: cap, term_months: 12, index: {scenario: SP500}, cap_by_policy_year: [0.07, 0.06, 0.05], participation: 1.0, option_budget_pct_by_policy_year: [0.035]}
+    - {name: SP500_PAR, method: participation, term_months: 12, index: {scenario: SP500}, participation_by_policy_year: [0.45, 0.40], cap_by_policy_year: [0.14], option_budget_pct_by_policy_year: [0.030]}
+    - {name: SP500_SPREAD, method: spread, term_months: 12, index: {scenario: SP500}, spread_by_policy_year: [0.02, 0.025], cap_by_policy_year: [0.19], option_budget_pct_by_policy_year: [0.032]}
+    - {name: SP500_TRIGGER, method: trigger, term_months: 12, index: {scenario: SP500}, trigger_rate_by_policy_year: [0.055, 0.05], trigger_level: 0.0, option_budget_pct_by_policy_year: [0.030]}
+    - {name: NDX_PAR_2Y, method: participation, term_months: 24, index: {scenario: NDX}, participation_by_policy_year: [0.60], option_budget_pct_by_policy_year: [0.070]}
+    - {name: NDX_CAP, method: cap, term_months: 12, index: {scenario: NDX}, cap_by_policy_year: [{sex: female, value: [0.085]}, {value: [0.08]}], spread: 0.005, option_budget_pct_by_policy_year: [0.040]}
+    - {name: STATIC_CAP, method: cap, term_months: 12, index: {specified_by_policy_year: [0.07, -0.05, 0.10]}, cap_by_policy_year: [0.05], option_budget_pct_by_policy_year: [0.030]}
+    - {name: SPEC_3Y, method: specified, term_months: 36, credit_by_policy_year: [0.12, 0.10]}
+    - {name: SP500_AVG, method: cap, term_months: 12, index: {name: SP500, measure: monthly_average}, cap_by_policy_year: [0.05], option_budget_pct_by_policy_year: [0.025]}
+    - {name: SP500_SUM, method: monthly_sum, term_months: 12, index: SP500, monthly_cap_by_policy_year: [0.025, 0.02], option_budget_pct_by_policy_year: [0.030]}
+    - {name: SP500_PAR_SPREAD, method: participation, term_months: 12, index: SP500, participation_by_policy_year: [0.80], spread: 0.01, spread_applies: before_participation, option_budget_pct_by_policy_year: [0.030]}
+    - {name: FIXED, method: fixed, declared_rate_by_policy_year: [0.030, 0.0275, 0.025], floor: 0.01}
+    - {name: FIXED_MKT, method: fixed, declared_rate_by_policy_year: {tenor: 5y, scalar: 1.0, spread: -0.02}}

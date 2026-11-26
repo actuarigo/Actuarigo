@@ -1,0 +1,18 @@
+# AG IX-B split-method input. Rate table is Appendix A P15/P16 illustration,
+# not a published annual valuation-rate table. NAIC AG IX-B ¶5 and ¶6(a).
+label: {valuation_basis: "AG IX-B synthetic split", regulatory_regime: "US statutory (NAIC), unvetted"}
+rate_tables:
+  plan_a: ../us_stat/ag9b_plan_a.csv
+products:
+  spia:
+    bands:
+      - name: S
+        issued_from: 2020-01-01
+        issued_to: 2099-12-31
+        mortality: ../../tables/USA_Mortality/2012_iam_period_anb.csv
+        valuation_rate: {fixed: 0.045}
+        deferred_valuation_rate: {table: plan_a}
+        options:
+          ag9b_method: split
+          mortality_improvement: {scale: ../../tables/USA_Improvements/scale_g2_anb.csv, base_year: 2012}
+          fractional_ages: udd

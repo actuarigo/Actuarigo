@@ -1,0 +1,7 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Statements on the trading asset portfolio.
+
+format_version: 2
+
+investment_income: asset_portfolio
+assets: assets/assets_trading.yaml
+initial_surplus: 500000

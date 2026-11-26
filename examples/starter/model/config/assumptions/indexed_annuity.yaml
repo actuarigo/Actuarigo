@@ -1,0 +1,47 @@
+# Indexed annuity (Bermuda): a single premium indexed annuity that credits its option budget and
+# projects no index, over deferred_annuity.yaml. Each record holds the index strategy INDEX and
+# a fixed account FIXED holding a minority of its account value. INDEX credits, for each 12-month
+# term, its option budget: the scenario's 1-year rate at the term's start less a spread
+# (0.25%: 3.35% at the valuation date, on the curve's 1-year rate of 3.6%), grown over the term
+# at the 1-year rate, never below 0. FIXED credits a declared 3.25%.
+# The hedge buys each term's options at the term's start for the option budget and is paid their
+# payoff at the term's end, the options held at the valuation date included. A 7-year surrender
+# charge, a minimum cash value, lapses stepping up after the charge ends, maturity at age 95. Made
+# up.
+extends: deferred_annuity.yaml
+basis_name: indexed_annuity
+maturity_age: 95
+mortality:
+  # 2012 IAR: the 2012 IAM Period table (from the Society of Actuaries collection), age nearest
+  # birthday, projected generationally from 2012 with Projection Scale G2 (both shipped in the
+  # repository's tables/). issue_age in the in-force file is age nearest birthday.
+  table: ../../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  improvement: {scale: ../../../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
+
+lapse:
+  rates_by_policy_year: [0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.25, 0.08]
+  dynamic: null                # the deferred annuity's dynamic lapse is on a declared rate
+account_value: null
+fixed_indexed_annuity:
+  premium_type: single
+  strategies:
+    - name: INDEX
+      method: specified
+      term_months: 12
+      renewal:
+        budget: {rate: {tenor: 1y, spread: -0.0025}}
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.0325]
+      floor: 0.01
+  hedge:
+    cash_flows: true
+    term_in_progress_payoff: true
+  contract:
+    policy_fee: 0.00
+    free_withdrawal: 0.10
+    surrender_charge_by_policy_year: [0.09, 0.08, 0.07, 0.06, 0.05, 0.04, 0.03]
+    partial_withdrawal_by_policy_year: []
+    minimum_cash_value: {premium_pct: 0.875, rate: 0.01}
+    annuitization_purchase: {mortality: ../../../../../tables/USA_Mortality/2012_iam_period_anb.csv, rate: 0.015, current_rates_if_better: true}

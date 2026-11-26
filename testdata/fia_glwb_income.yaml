@@ -1,0 +1,21 @@
+# TEST FIXTURE: made-up assumptions for the GLWB tests: fia_glwb.yaml with the benefit-base
+# features of income FIAs (a premium bonus to the benefit base, a roll-up on a multiple of the
+# credited interest stacked on a fixed rate, income increasing with the credited interest, income
+# start conditions and an annual fee).
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: fia_glwb.yaml
+
+basis_name: fia_glwb_income_illustrative_v1
+
+fixed_indexed_annuity:
+  contract:
+    glwb:
+      roll_up: {rate: 0.02, type: credited_interest_multiple, multiplier: 1.5, years: 10, until_first_withdrawal: true, from: issue}
+      benefit_base_bonus_pct: 0.35
+      benefit_base_bonus_months: 18
+      income_increase: credited_interest
+      income_available: {after_policy_years: 5, min_age: 60}
+      fee_timing: annual

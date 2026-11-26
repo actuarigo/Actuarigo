@@ -1,0 +1,5 @@
+# The VM-V payout valuation rate of a published worked example for the first quarter of 2018: a
+# life-only immediate annuity at age 68, bucket D, 3.25%. Only that cell is given. The program
+# embeds no VM-V rates: the quarterly rates by bucket are an input, as a file like this one.
+quarter,bucket_d
+2018Q1,0.0325

@@ -1,0 +1,23 @@
+# Synthetic inputs only, not assumptions (EB3): Company B's valuation. No
+# lapse shock, downgrade share, stress file, scenario declaration or default
+# cost is given: the program supplies them.
+format_version: 1
+basis: ebs
+entities: [company_b]
+horizon_years: 40
+closes: life_closes
+financials: ../financials.yaml
+settings:
+  bel_method: {default: standard, blocks: {annuity_life: sba}}
+  sa_curve: sa
+  sba_curve: rf
+  sba_asset_rules: rules_life.yaml
+  lapse_sigma: {blocks: {annuity_life: 0.08}}
+  # Synthetic capital inputs, not regulatory assumptions.
+  coc_rate: 0.06
+  rm_curve: rf
+at_close:
+  2026-01-31:
+    market: market.yaml
+    # Synthetic capital inputs, not regulatory assumptions.
+    ecr: {entities: {company_b: 3000}}

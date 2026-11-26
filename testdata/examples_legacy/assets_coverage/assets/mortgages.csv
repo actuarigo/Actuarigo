@@ -1,0 +1,3 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,index,spread,floor,payment_frequency,origination_date,maturity_date,amortization_months,io_months,rating,property_type,ltv,dscr,lockout_end_date,penalty_type
+LOAN_OFFICE,fixed,1200000,1120000,1080000,0.0350,,,,12,2025-07-31,2035-07-31,360,0,CM2,office,0.62,1.45,2027-07-31,step_down
+LOAN_FLOAT,float,900000,895000,898000,0.0640,3m,0.0240,0.0500,4,2025-01-31,2032-01-31,300,24,CM2,retail,0.68,1.30,,none

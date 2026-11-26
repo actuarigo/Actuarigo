@@ -1,0 +1,13 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: fda_three_scenarios.yaml
+
+basis_name: fda_trading_scenarios_v1
+
+account_value:
+  interest_scenarios: assets/interest_scenarios_trading.yaml

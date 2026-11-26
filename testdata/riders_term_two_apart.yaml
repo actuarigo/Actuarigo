@@ -1,0 +1,24 @@
+# TEST FIXTURE (VB01_13c). Made up for testing: the term basis with two term riders on a secondary
+# life (a 20-year and a 10-year spouse term), which both survive apart from the base, and an ADB.
+# Rider tables are in riders/ (illustrative rates, not from any published table).
+format_version: 2
+
+extends: liability_assumptions_term.yaml
+basis_name: term_riders_two_apart_illustrative_v1
+riders:
+  - name: TERM_SPOUSE
+    kind: term
+    life: secondary
+    premium_per_1000: {table: riders/term_prem_per_1000.csv, by_issue_age: level}
+    term_years: 20
+  - name: TERM_SPOUSE10
+    kind: term
+    life: secondary
+    premium_per_1000: {table: riders/term_prem_per_1000.csv}
+    term_years: 10
+  - name: ADB
+    kind: accidental_death
+    claim_rate: {table: riders/adb_q.csv}
+    premium_per_1000: {table: riders/adb_prem_per_1000.csv}
+    expense_pct_of_premium: 0.0
+    to_age: 70

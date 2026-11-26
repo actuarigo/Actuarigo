@@ -1,0 +1,25 @@
+# In-force file layout for the whole life worked examples (docs/actuarial/products/whole_life.md).
+name: "Whole life worked example"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:                     {column: id}
+  plan_code:              {column: plan_code}
+  sex:                    {column: sex}
+  issue_age:              {column: issue_age}
+  issue_date:             {column: issue_date, date_format: YYYY-MM-DD}
+  face:                   {column: face}
+  policy_count:           {column: policy_count}
+  premium_mode:           {column: premium_mode}
+  pay_years:              {column: pay_years}
+  modal_premium:          {column: modal_premium}
+  smoker:                 {column: smoker}
+  dividend_option:        {column: dividend_option}
+  pua_face:               {column: pua_face}
+  dividend_accumulations: {column: dividend_accumulations}
+  premium_credit:         {column: premium_credit}
+  loan_balance:           {column: loan_balance}

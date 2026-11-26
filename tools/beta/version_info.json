@@ -1,0 +1,16 @@
+{
+	"fixed": {
+		"file_version": "@NUMBER@",
+		"product_version": "@NUMBER@"
+	},
+	"info": {
+		"0409": {
+			"ProductName": "Actuarigo",
+			"FileDescription": "Actuarigo",
+			"FileVersion": "@VERSION@",
+			"ProductVersion": "@VERSION@",
+			"InternalName": "actuarigo",
+			"OriginalFilename": "actuarigo.exe"
+		}
+	}
+}

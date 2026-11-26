@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (issue_date_range) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium
+  G1,M,50,2020-01-01,1000,1,single,1,750
+  BAD,M,50,1800-01-01,1000,1,single,1,750
+reason: "BAD: issue_date: 1800-01-01 is outside 1900-01-01 to 2200-12-31"
+fields: [issue_date]

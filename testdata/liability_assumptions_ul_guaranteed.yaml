@@ -1,0 +1,21 @@
+# TEST FIXTURE. Made up for testing: liability_assumptions_ul.yaml with guaranteed maximum charges.
+# The maximum COI table (ul_guaranteed_coi.csv) is twice the current table's rates at attained
+# ages below 75, and 95% of them from age 75: it caps the COI at later durations only, from
+# attained age 75, for the policies whose COI scalar is above 0.95 (standard
+# 1.00, smokers 1.75; not preferred 0.85 or female 0.90). The maximum charge per 1,000 caps it in
+# policy years 6 to 10 (0.07 current, 0.05 maximum); the other maximums are above the current
+# charges and leave them free. (policy_fee_monthly is one value for every policy year, so no
+# maximum can cap it from a year: the per 1,000 charge, a vector by policy year, does.)
+format_version: 2
+
+extends: liability_assumptions_ul.yaml
+basis_name: ul_guaranteed
+universal_life:
+  coi:
+    guaranteed_table: ul_guaranteed_coi.csv
+  charges:
+    guaranteed:
+      premium_load_by_policy_year: [0.10]
+      policy_fee_monthly: 12.00
+      per_1000_face_monthly_by_policy_year: [0.08, 0.08, 0.08, 0.08, 0.08, 0.05]
+      pct_of_av_annual: 0.0025

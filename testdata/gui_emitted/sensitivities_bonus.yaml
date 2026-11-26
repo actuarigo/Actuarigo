@@ -1,0 +1,12 @@
+# Sensitivities, saved by the Actuarigo GUI. Each names the lines it changes and the
+# assumptions file to use for each; an override file extends the line's assumptions and
+# changes one thing. Paths are relative to this file.
+
+format_version: 2
+
+sensitivities:
+  - name: bonus_rate_down
+    lines:
+      endowment_uk: sens/bonus_endowment_uk_rate_down.yaml
+      money_back: sens/bonus_money_back_rate_down.yaml
+      wl_bonus: sens/bonus_wl_rate_down.yaml

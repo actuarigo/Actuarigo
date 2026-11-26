@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,current_credited_rate,guaranteed_min_rate,cohort
+SP7_M60_A,SPDA7,M,60,2023-03-15,50,single,1,100000.00,111450.00,,0.045,0.02,test
+SP7_F55_B,SPDA7,F,55,2025-06-01,30,single,1,50000.00,51200.00,,0.0475,0.02,test
+SP5_M70_C,SPDA5,M,70,2019-09-01,20,single,1,75000.00,92600.00,,0.035,0.01,test
+SP5_F65_D,SPDA5,F,65,2021-01-15,40,single,1,200000.00,208400.00,,0.04,0.01,test

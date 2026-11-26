@@ -1,0 +1,14 @@
+# GOLDEN INPUT (USL01_5a): a copy of testdata/us_stat/fixture_preneed.yaml (extending the golden
+# inputs' liability_assumptions.yaml).
+#
+# TEST FIXTURE (USL01_5a): the preneed fixture line's liability assumptions: the preneed test basis
+# with Appendix A L16's grading (35% of the face in policy year 1, 75% in year 2) as a death
+# benefit limit on the records whose graded schedule is 0.35|0.75. Every other value is the
+# extended file's (made up for testing).
+format_version: 2
+
+extends: liability_assumptions.yaml
+limited_death_benefit:
+  - graded_schedule: "0.35|0.75"
+    value: {periods: [{to_month: 12, face_share: 0.35}, {to_month: 24, face_share: 0.75}]}
+  - value: none

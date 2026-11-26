@@ -1,0 +1,33 @@
+# TEST FIXTURE. EVERY SHARE AND RATE IS MADE UP FOR TESTING.
+#
+# An excess pool (SPEC_45a): the amount above a retention of 1,000,000 split 50/30/20 across three
+# reinsurers, each with its own YRT rates. On a level term policy with NAR 2,000,000 they cede
+# 500,000, 300,000 and 200,000; the company keeps 1,000,000.
+
+format_version: 2
+
+treaties:
+  - name: pool_a
+    form: yrt
+    excess_of_retention: 1000000
+    quota_share: 0.50
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00
+  - name: pool_b
+    form: yrt
+    excess_of_retention: 1000000
+    quota_share: 0.30
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv
+      scalar: 1.10
+  - name: pool_c
+    form: yrt
+    excess_of_retention: 1000000
+    quota_share: 0.20
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv
+      scalar: 0.90

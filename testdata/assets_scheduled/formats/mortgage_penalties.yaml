@@ -1,0 +1,8 @@
+# TEST FIXTURE (AM4d): M5's step-down prepayment penalties (3-2-1, then open).
+name: Mortgage penalties
+record: mortgage_penalties
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  start_date: {column: start_date}
+  penalty: {column: penalty}

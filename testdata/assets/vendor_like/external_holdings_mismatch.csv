@@ -1,0 +1,4 @@
+CUSIP,Par,Book Value,Market Value,NAIC,Sector,Eff Duration,Manager
+POOL1,1000000,1010000.00,980000.00,1.B,mbs,2.1,Alpha
+PP1,2100000,2121000.00,2058000.00,2.C,private,3.0,Beta
+HOLD9,250000,250000.00,245000.00,1.A,mbs,1.5,Beta

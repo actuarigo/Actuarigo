@@ -1,0 +1,18 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Edit the file under config/ to change a run.
+#
+# Asset assumptions used by assets/ (see config/assets.yaml for every key).
+
+format_version: 2
+
+inforce: asset_inforce.csv
+valuation_date: "2026-01-31"
+investment_expense: 0.0010
+defaults:
+  rate: 0.0020
+  method: haircut
+interest_scenarios: interest_scenarios.yaml
+scenario: 1
+strategy: none
+# The holdings are worth more than the liabilities of some lines alone, so
+# each set of statements scales them to its opening liabilities + surplus.
+opening_assets: {scale_to: liabilities_plus_surplus}

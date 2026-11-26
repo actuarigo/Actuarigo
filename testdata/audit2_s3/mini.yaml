@@ -1,0 +1,15 @@
+# Supplementary synthetic VM-20 modelled-reserve fixture, sections 4, 5, 6, 7, 9.
+# Explicitly not evidence for any of the 11 original full-close records.
+# A one-year block uses one raw WL record and one zero-coupon bond plus cash.
+format_version: 1
+horizon_years: 1
+line: vm20_wl
+policy: WL_M40_V
+block: wb
+portfolio: p_w
+holding: w_a
+opening_cash: 1000
+run_set: false
+# The nonzero-cost variant uses these company-supplied group amounts.
+additional_amount: 5000
+pimr: 20

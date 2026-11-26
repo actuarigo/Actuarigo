@@ -1,0 +1,12 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,plt_to_age
+T10_M30_A,T10,M,30,2018-03-01,250000,0.00,200,annual,10,2.10,N,,,N,,10,,standard,nonsmoker,test,43
+T10_F45_M,T10,F,45,2021-07-01,500000,0.00,80,monthly,10,0.48,N,,,N,,10,,standard,nonsmoker,test,
+T10_M55_A,T10,M,55,2017-01-01,100000,0.00,60,annual,10,6.40,N,,,N,,10,,standard,nonsmoker,test,
+T20_M35_M,T20,M,35,2012-05-01,500000,0.00,150,monthly,20,0.38,N,,,N,,20,,standard,nonsmoker,test,
+T20_F40_A,T20,F,40,2016-09-01,250000,0.00,110,annual,20,2.90,N,,,N,,20,,standard,nonsmoker,test,
+T20_M50_Q,T20,M,50,2020-02-01,1000000,0.00,25,quarterly,20,8.30,N,,,N,,20,,standard,nonsmoker,test,
+T30_F30_M,T30,F,30,2019-11-01,750000,0.00,95,monthly,30,0.42,N,,,N,,30,,standard,nonsmoker,test,
+T30_M35_A,T30,M,35,2023-04-01,1000000,0.00,70,annual,30,8.90,N,,,N,,30,,standard,nonsmoker,test,
+T65_M40_A,T65,M,40,2011-08-01,200000,0.00,55,annual,25,8.20,N,,,N,,,65,standard,nonsmoker,test,
+T65_F50_M,T65,F,50,2022-01-01,100000,0.00,40,monthly,15,0.62,N,,,N,,,65,standard,nonsmoker,test,
+T20_F40_A15,T20,F,40,2017-01-15,250000,0.00,30,annual,20,2.90,N,,,N,,20,,standard,nonsmoker,test,

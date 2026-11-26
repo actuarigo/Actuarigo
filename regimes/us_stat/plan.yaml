@@ -1,0 +1,53 @@
+# US statutory (US2b; US_overview D1): one statutory statement per legal
+# entity, its chapters nested beside each other: legacy formula reserves,
+# VM-20 and, later, VM-22. The rule table (methods.csv) gives each record its
+# chapter by product, issue date and the entity's elections; inside a
+# chapter its own steps value it.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+regime: us_stat
+label: US statutory
+vetting: {status: unvetted}
+methods:
+  table: methods.csv
+  elections: elections
+  transition: legacy
+  labels: {legacy: legacy formula reserves, vm20: VM-20, vm22: VM-22, vm20_early: VM-20 for 2017-2019 issues, vm22_early: VM-22 for 2026-2028 issues}
+  not_built:
+    vm22: "VM-22 is not available in this version; these contracts are valued under the legacy method only if the entity elects the transition"
+settings:
+  # Each entity's elections (methods.csv's header gives each one's blank).
+  - {name: elections, kind: list, per: entity, values: [vm20_early, vm22_early], label: Elections, default: [],
+     blank: "None: VM-20's 2017-2019 issues and VM-22's 2026-2028 issues are valued under legacy formula reserves (the transitions)"}
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  # A block holding records of more than one chapter splits its starting
+  # assets between them before any solve (VM-20 7.D.2): each chapter's share,
+  # asset_split.<chapter>, by the valuation file's us_stat: asset_split:
+  # driver (blank: each chapter's opening statutory reserve, its
+  # <chapter>_reserve balance; on a first close its records' legacy reserve).
+  - {id: asset_split, label: Starting asset split, kind: derived, per: block, fn: asset_split}
+  - {id: legacy, label: Legacy formula reserves, kind: plan, plan: legacy/plan.yaml, scope: {chapter: legacy}}
+  - {id: vm20, label: VM-20, kind: plan, plan: vm20/plan.yaml, scope: {chapter: vm20}}
+  # Each chapter's reserve after reinsurance ceded; the legacy chapter's
+  # before it and its credit beside it, as VM-20 writes its own (OT2a, D5).
+  - {id: legacy_reserve, label: Legacy reserve, kind: compose, per: block, level: block, fn: sum, of: [legacy], scope: {chapter: legacy}}
+  - {id: legacy_reserve_pre, label: Legacy reserve before reinsurance, kind: compose, per: block, level: block, fn: sum, of: [legacy.reserve_pre_block], scope: {chapter: legacy}}
+  - {id: legacy_credit, label: Legacy reinsurance credit, kind: compose, per: block, level: block, fn: sum, of: [legacy.credit_block], scope: {chapter: legacy}}
+  - {id: vm20_reserve, label: VM-20 reserve, kind: compose, per: block, level: block, fn: sum, of: [vm20], scope: {chapter: vm20}}
+  - {id: vm20_block_pre, label: VM-20 reserve before reinsurance, kind: compose, per: block, level: block, fn: sum, of: [vm20.reserve_pre], scope: {chapter: vm20}}
+  # The statutory reserve, after reinsurance on both chapters, and before it.
+  - {id: reserve, label: Statutory reserve, kind: compose, per: block, level: block, fn: sum, of: [legacy_reserve, vm20_reserve]}
+  - {id: reserve_pre, label: Statutory reserve before reinsurance, kind: compose, per: block, level: block, fn: sum, of: [legacy_reserve_pre, vm20_block_pre]}
+  - {id: reserve_entity, label: Statutory reserve, kind: compose, per: entity, level: entity, fn: sum, of: [reserve]}
+  - {id: reserve_pre_entity, label: Statutory reserve before reinsurance, kind: compose, per: entity, level: entity, fn: sum, of: [reserve_pre]}
+  - {id: close, kind: balances, write: [reserve, reserve_pre, legacy_reserve, legacy_reserve_pre, legacy_credit, vm20_reserve]}
+output: waterfall
+movements:
+  - {name: Model and methodology changes, row: model_setup}
+  - {name: Expected run-off, row: expected}
+  - {name: New business, row: new_business}
+  - {name: Liability experience, row: experience_liability}
+  - {name: Asset experience, row: experience_asset}
+  - {name: Assumption changes (non-economic), row: non_economic}
+  - {name: Economic and market changes, row: economic}

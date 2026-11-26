@@ -1,0 +1,23 @@
+# GOLDEN INPUT (internal/drift): IUL standard loans whose collateral comes from every strategy pro
+# rata under charge_source fixed_first (policy_loans.collateral_from, SPEC_40g), on a run of its own
+# so that adding the key moved no other run. The av run's IUL records and horizon.
+# The run's reserve and nonforfeiture bases are reserves/reserves.yaml and
+# nonforfeiture/preneed_us_snfl.yaml (internal/drift/golden_test.go).
+
+valuation_date: 2026-01-31
+horizon_years: 11
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: interest_scenarios_3.yaml
+  index: index_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - name: iul_loans            # fixed_first charges, standard loans' collateral pro rata
+    product: iul
+    inforce: modelpoints_iul_av.csv
+    inforce_layout: inforce/actuarigo_iul.yaml
+    assumptions: iul_loans.yaml
+    reserves: reserves/account_value.yaml

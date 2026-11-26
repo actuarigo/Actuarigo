@@ -1,0 +1,5 @@
+# TEST FIXTURE: a frozen copy for the Go tests. Statements on the trading asset portfolio with external assets.
+
+investment_income: asset_portfolio
+assets: assets/assets_external.yaml
+initial_surplus: 500000

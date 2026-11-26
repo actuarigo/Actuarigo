@@ -1,0 +1,70 @@
+# Bermuda EBS technical provisions, Schedule XXVI paragraphs 27–28.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+regime: ebs
+label: Bermuda EBS
+vetting: {status: unvetted}
+# Lapse cost's stresses (Schedule XXVI paragraph 29; Schedule I paragraph 34A):
+# the engine multiplies the main lapse scale by 1 + the block's up shock and
+# 1 - its down shock. Rates are capped at 100% by the projection.
+stresses:
+  - {name: lapse_up, shock_setting: lapse_shock_up, change: {target: lapse.scalar, operator: times, direction: up}}
+  - {name: lapse_down, shock_setting: lapse_shock_down, change: {target: lapse.scalar, operator: times, direction: down}}
+settings:
+  - {name: bel_method, kind: choice, per: block, values: [sba, standard], label: BEL method}
+  - {name: sa_curve, kind: text, values_from: market.curves, label: Standard approach discount curve}
+  - {name: sba_curve, kind: text, values_from: market.curves, label: Risk-free curve}
+  - {name: lapse_sigma, kind: rate, per: block, label: Lapse sigma}
+  # The shocks ship at 40% (D7): Schedule I Table 13B, "all other regions"
+  # (one region). A block the user gives a value keeps the user's.
+  - {name: lapse_shock_up, kind: rate, per: block, label: Lapse increase shock, default: 0.40}
+  - {name: lapse_shock_down, kind: rate, per: block, label: Lapse decrease shock, default: 0.40}
+  # The SBA asset rules: a file of the model's, relative to the valuation's
+  # file. Blank, the solves read the program's blank template (every rule
+  # left to the segment's own assumptions).
+  - {name: sba_asset_rules, kind: file, label: SBA asset rules, default: overlays/sba.asset.yaml}
+  # The downgrade cost phase-in (D6): each block's solves take the shipped
+  # downgrade table times this share (rounded to whole basis points); the
+  # table itself never changes. Read only under default cost tables.
+  - {name: dd_downgrade_share, kind: rate, per: block, default: 1, label: Downgrade cost phase-in}
+  # The run-off solves' tolerance (PF3, D9): how close to 0 the least
+  # month-end asset value must come for each scenario's solve to stop, a flat
+  # amount in the run's currency. Blank: 1,000; 0 or less runs as 0.01.
+  - {name: solve_tolerance, kind: number, label: Solve tolerance, default: 1000}
+  - {name: coc_rate, kind: rate, label: Cost of capital rate}
+  - {name: rm_curve, kind: text, values_from: market.curves, label: Risk-free risk margin curve}
+  - {name: ecr, kind: number, per: entity, per_close: true, label: Modified ECR}
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: market, kind: snapshot, source: market, curves: [setting.sba_curve, setting.sa_curve], shock_sets: {bma_sba: {curve: setting.sba_curve, deterministic: bma_sba}}, shocks: bma_sba}
+  - {id: opening_tp, label: Opening TP, kind: balances, per: block, read: [tp], opening: {tp: zero_if_absent}}
+  - {id: holdings, kind: snapshot, source: holdings, per: block, filter: {field: sba_category, drop: [not_eligible]}, when: 'setting.bel_method == sba'}
+  - {id: base_sa, label: Standard approach cash flows, kind: run, per: block, scenarios: market.forward.setting.sba_curve, when: 'setting.bel_method == standard'}
+  - {id: bel_sba, label: SBA BEL, kind: run, per: block, scenarios: market.shocks, assets: holdings, asset_overlay: [overlays/sba.base.yaml, setting.sba_asset_rules], solve: {target: run_off, statistic: {max: 0}, args: {path_timing: actual, earned_recovery: midpoint_after_limit, tolerance: setting.solve_tolerance}}, when: 'setting.bel_method == sba'}
+  - {id: bel_sa, label: Standard approach BEL, kind: derived, per: block, fn: pv_at_curve, of: [base_sa], args: {curve: market.setting.sa_curve, cashflow_sign: -1, path_timing: actual}, when: 'setting.bel_method == standard'}
+  - {id: bel, label: BEL, kind: compose, per: block, fn: sum, level: block, of: [bel_sba, bel_sa]}
+  - {id: bel_entity, label: BEL, kind: compose, per: entity, fn: sum, level: entity, of: [bel]}
+  - {id: lapse, kind: run, per: stress, stresses: [lapse_up, lapse_down], scenarios: market.shocks, assets: holdings, asset_overlay: [overlays/sba.base.yaml, setting.sba_asset_rules], solve: {target: run_off, statistic: {max: 0}, args: {path_timing: actual, earned_recovery: midpoint_after_limit, tolerance: setting.solve_tolerance}}, when: 'setting.bel_method == sba'}
+  - {id: loss_up, kind: derived, per: block, fn: difference, of: [lapse.lapse_up, bel_sba], args: {floor: 0}, when: 'setting.bel_method == sba'}
+  - {id: loss_down, kind: derived, per: block, fn: difference, of: [lapse.lapse_down, bel_sba], args: {floor: 0}, when: 'setting.bel_method == sba'}
+  - {id: lapc_if_up, kind: derived, per: block, fn: scale, of: [loss_up], args: {by: setting.lapse_sigma, divide_by: setting.lapse_shock_up}, when: 'setting.bel_method == sba'}
+  - {id: lapc_if_down, kind: derived, per: block, fn: scale, of: [loss_down], args: {by: setting.lapse_sigma, divide_by: setting.lapse_shock_down}, when: 'setting.bel_method == sba'}
+  - {id: lapc, kind: derived, per: block, fn: select_max, of: [loss_up, loss_down], args: {take: [lapc_if_up, lapc_if_down], driver: bel}, when: 'setting.bel_method == sba'}
+  - {id: lapc_entity, label: Lapse cost, kind: compose, per: entity, fn: sum, level: entity, of: [lapc]}
+  - {id: asset_requirement, label: BEL including lapse cost, kind: compose, per: block, fn: sum, level: block, of: [bel, lapc]}
+  - {id: standalone_deficits, label: Standalone deficit, kind: compose, per: entity, fn: standalone_deficits, level: entity, of: [asset_requirement]}
+  - {id: rm_entity, label: Risk margin, kind: derived, per: entity, fn: cost_of_capital, of: [bel_entity], args: {rate: setting.coc_rate, capital: setting.ecr, curve: market.setting.rm_curve, driver: bel, floor: 0, positive_driver: true}}
+  - {id: rm_by_block, kind: compose, per: entity, fn: allocate_positive, level: entity, allocate_to: block, of: [rm_entity], by: bel}
+  - {id: rm, label: Risk margin, kind: compose, per: block, fn: sum, level: block, of: [rm_by_block]}
+  - {id: tp, label: TP, kind: compose, per: block, fn: sum, level: block, of: [bel, lapc, rm]}
+  - {id: tp_entity, label: TP, kind: compose, per: entity, fn: sum, level: entity, of: [tp]}
+  - {id: close, kind: balances, write: [tp, bel, lapc, rm]}
+output: waterfall
+movements:
+  - {name: Model and methodology changes, row: model_setup}
+  - {name: Expected run-off (incl. unwind), row: expected}
+  - {name: New business, row: new_business}
+  - {name: Liability experience, row: experience_liability}
+  - {name: Asset experience and trading, row: experience_asset}
+  - {name: Assumption changes (non-economic), row: non_economic}
+  - {name: Economic and market changes, row: economic}

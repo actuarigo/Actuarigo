@@ -1,0 +1,4 @@
+format_version: 1
+blocks:
+  - {name: deal_7, entity: reinsurer_a, fungibility: standalone, segment: fw_7, strategy: synthetic_strategy, lines: [spia, fda]}
+  - {name: general, entity: company_b, fungibility: pooled, lines: [term, wl]}

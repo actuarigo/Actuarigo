@@ -1,0 +1,8 @@
+# TEST FIXTURE (US4): the term line's prudent-estimate lapse margin (VM-20 9.D, made up): its
+# lapses 20% lower.
+format_version: 2
+extends: ../../us_stat/fixture_vm20_assumptions.yaml
+basis_name: "vm20 term prudent estimate"
+lapse:
+  scalar:
+    - {value: 0.80}

@@ -1,0 +1,3 @@
+# Synthetic AG IX-B comparison only; US statutory basis remains unvetted.
+method: us_stat
+valuation_basis: ag9b_basis.yaml

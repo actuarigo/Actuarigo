@@ -1,0 +1,7 @@
+# UF2c check: a roll-up on the guaranteed credited rate.
+extends: glwb_fda.yaml
+account_value:
+  contract:
+    glwb:
+      roll_up: {rate: 0, type: credited_interest_multiple, multiplier: 1, years: 8, until_first_withdrawal: true, from: issue}
+      withdrawal_pct_by_age: [{age: 0, value: 0.12}]

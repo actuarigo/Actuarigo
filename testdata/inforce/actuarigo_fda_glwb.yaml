@@ -1,0 +1,41 @@
+# TEST FIXTURE for the GLWB tests: actuarigo_fda.yaml with the GLWB rider's fields.
+#
+# In-force file layout: the Actuarigo fixed deferred annuity (FDA) model point CSV
+# (examples/modelpoints_fda.csv). See actuarigo_standard.yaml for how a layout works.
+#
+# An FDA pays its account value on death, so face is 0 for every record. The FDA fields:
+#   premium_mode, pay_years, modal_premium  single premium (single, 1, the premium) or flexible
+#                                           premium (a mode, the premium-paying years, each premium)
+#   account_value        account value per contract at the valuation date
+#   minimum_cash_value   guaranteed minimum cash value per contract at the valuation date; blank
+#                        rebuilds it from the premium at issue (right for single premium contracts)
+# The GLWB rider's fields (on a line whose basis has a glwb block):
+#   glwb_benefit_base         benefit base per contract at the valuation date (blank = the account value)
+#   glwb_withdrawals_started  Y when lifetime withdrawals had started by the valuation date
+#   glwb_start_age            attained age at the first withdrawal (blank = at the valuation date)
+# issue_age is age nearest birthday, to match the 2012 IAR table.
+
+name: "Actuarigo FDA model point CSV with a GLWB rider"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:                 {column: id}
+  plan_code:          {column: plan_code}
+  sex:                {column: sex}
+  issue_age:          {column: issue_age}
+  issue_date:         {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:       {column: policy_count}
+  premium_mode:       {column: premium_mode}
+  pay_years:          {column: pay_years}
+  modal_premium:      {column: modal_premium}
+  face:               {value: 0}
+  account_value:      {column: account_value}
+  minimum_cash_value: {column: minimum_cash_value}
+  cohort:             {column: cohort}
+  glwb_benefit_base:        {column: glwb_benefit_base}
+  glwb_withdrawals_started: {column: glwb_withdrawals_started}
+  glwb_start_age:           {column: glwb_start_age}

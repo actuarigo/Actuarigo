@@ -1,0 +1,5 @@
+# TEST FIXTURE. Made up for testing: wl_loans.yaml with the loan rate charged up 1% (0.07 for 0.06).
+extends: ../wl_loans.yaml
+basis_name: "whole_life_loans rate_up"
+policy_loans:
+  charged_rate: 0.07

@@ -1,0 +1,4 @@
+# TB1b: defaults.rate by years to maturity, by rating (the 2026-11-07 gap, "defaults varying by YTM").
+format_version: 3
+defaults:
+  rate: {from_table: default_by_ytm.csv}

@@ -1,0 +1,26 @@
+# Coverage example's CMBS holdings format: assets/cmbs.csv, a CMBS tranche whose principal is
+# paid in equal parts over its expected window. structure is a constant here (every row is a CMBS
+# tranche), so the class is type cmbs.
+name: Coverage CMBS tranches
+record: structured_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  structure: {value: cmbs}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  index: {column: index}
+  spread: {column: spread}
+  cap: {column: cap}
+  floor: {column: floor}
+  window_start_date: {column: window_start_date}
+  window_end_date: {column: window_end_date}
+  legal_final_date: {column: legal_final_date}
+  rating: {column: rating}
+  reinvestment_end_date: {column: reinvestment_end_date}
+  expected_call_date: {column: expected_call_date}
+  collateral: {column: collateral}

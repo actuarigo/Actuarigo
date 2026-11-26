@@ -1,0 +1,65 @@
+# TEST FIXTURE (USL01_5a): the us_stat fixture lines, one per product on method us_stat
+# (fixture_reserves.yaml, fixture_basis.yaml), for tools/run_outputs.sh and the check scripts
+# (check/independent_crvm.py, independent_carvm.py, independent_payout_reserve.py,
+# independent_financials.py, independent_reinsurance.py find it here); the golden run us_stat
+# (internal/drift) runs a copy (testdata/golden/inputs/us_stat/). The in-force records follow
+# Appendix A where a plan fits: L2's whole life (WL_L2_M45_A), L16's graded preneed (PN_L16_*),
+# T1's 20-year term (T20_M40_C), P3's life annuity, P6's joint and survivor, P11's VM-V contract,
+# P18's IX-C contract, a lump-sum certain annuity, D1's MYGA (D1_M65); us_ul is a universal life line
+# with one specified premium secondary guarantee (USL02_1 Phase 4). Paths are relative to this
+# file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_wl
+    product: whole_life
+    inforce: fixture_wl.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: ../liability_assumptions_wl.yaml
+    reserves: fixture_reserves.yaml
+    reinsurance: fixture_reinsurance_wl.yaml
+  - name: us_preneed
+    product: preneed
+    inforce: fixture_preneed.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: fixture_preneed.yaml
+    reserves: fixture_reserves.yaml
+  - name: us_endowment
+    product: endowment
+    inforce: fixture_endowment.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: ../liability_assumptions_endowment.yaml
+    reserves: fixture_reserves.yaml
+  - name: us_term
+    product: term
+    inforce: fixture_term.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: ../liability_assumptions_term.yaml
+    reserves: fixture_reserves.yaml
+  - name: us_spia
+    product: spia
+    inforce: fixture_spia.csv
+    inforce_layout: fixture_spia_layout.yaml
+    assumptions: ../liability_assumptions_spia.yaml
+    reserves: fixture_reserves.yaml
+  - name: us_fda
+    product: fda
+    inforce: fixture_fda.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: d1_fda.yaml
+    reserves: fixture_reserves.yaml
+  - name: us_ul
+    product: ul
+    inforce: fixture_ul.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: fixture_ulsg.yaml
+    reserves: fixture_reserves.yaml
+
+  - name: us_fia
+    product: fia
+    inforce: fixture_fia.csv
+    inforce_layout: ../inforce/actuarigo_fia.yaml
+    assumptions: ag35_fia.yaml
+    reserves: fixture_reserves.yaml

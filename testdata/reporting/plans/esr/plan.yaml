@@ -1,0 +1,15 @@
+# ESR (Japan): EBS's plan with the curve-PV BEL.
+format_version: 1
+regime: esr
+label: Economic solvency ratio
+extends: ../ebs/plan.yaml
+remove: [bel_sba]
+steps:
+  - id: bel_sa
+    kind: derived
+    per: block
+    fn: pv_at_curve
+    of: [base]
+    args: {curve: market.bma_risk_free_plus_spread}
+  - {id: tp, kind: compose, level: entity, fn: sum, of: [bel_sa, lapc, rm_by_block]}
+  - {id: rm_by_block, kind: compose, fn: allocate, of: [rm], level: entity, allocate_to: block, by: bel_sa}

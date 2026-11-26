@@ -1,0 +1,13 @@
+# Each block's segment, holding the block's own asset portfolio. A Bermuda block's segment is
+# standalone: it opens with its own cash (opening_cash, 2% of the block's target); a US block's is
+# pooled: its opening cash is its liabilities less its holdings. Made up.
+format_version: 1
+segments:
+  - {name: s_us_preneed, entity: us, portfolios: [p_us_preneed]}
+  - {name: s_us_wl, entity: us, portfolios: [p_us_wl]}
+  - {name: s_us_fda, entity: us, portfolios: [p_us_fda]}
+  - {name: s_us_ulsg, entity: us, portfolios: [p_us_ulsg]}
+  - {name: s_us_term, entity: us, portfolios: [p_us_term]}
+  - {name: s_bm_myga, entity: bermuda, portfolios: [p_bm_myga], opening_cash: @CASH_bm_myga@}
+  - {name: s_bm_fia, entity: bermuda, portfolios: [p_bm_fia], opening_cash: @CASH_bm_fia@}
+  - {name: s_bm_spia, entity: bermuda, portfolios: [p_bm_spia], opening_cash: @CASH_bm_spia@}

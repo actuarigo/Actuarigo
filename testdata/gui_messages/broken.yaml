@@ -1,0 +1,4 @@
+# EM_1 guard test: a file that is not YAML a loader can read.
+mortality:
+  table: [unclosed
+  scalar: 1

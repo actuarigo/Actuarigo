@@ -1,0 +1,6 @@
+# EM_1: a UL product whose crediting reads scenario rates, in a projection with no interest rate scenarios.
+universal_life:
+  crediting:
+    stub: {tenor: 5y}
+    issue: {tenor: 5y}
+    renewal: {tenor: 5y}

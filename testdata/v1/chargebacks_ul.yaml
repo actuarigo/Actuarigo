@@ -1,0 +1,12 @@
+# TEST FIXTURE: liability_assumptions_ul.yaml with commission chargebacks.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# Every commission paid since issue (on premium up to and above target, and on the account value)
+# is charged back on a lapse, grading off over five years; deaths only in year 1.
+extends: liability_assumptions_ul.yaml
+basis_name: ul_chargebacks_illustrative_v1
+commissions:
+  chargebacks:
+    base: all
+    death_by_policy_year: [1.00]
+    lapse_by_policy_year: [1.00, 0.80, 0.60, 0.40, 0.20]

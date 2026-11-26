@@ -1,0 +1,9 @@
+# TB1c fixture: the UL basis with its monthly charge per 1,000 of face from
+# a table by calendar year (ul_per1000_calendar_year.csv). The charge is
+# capped year by year at the guaranteed maximum, so each policy year reads
+# the row in force at its anniversary, the first row before the table and
+# the last held.
+extends: ../liability_assumptions_ul.yaml
+universal_life:
+  charges:
+    per_1000_face_monthly_by_policy_year: {from_table: ul_per1000_calendar_year.csv}

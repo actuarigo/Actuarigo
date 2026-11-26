@@ -1,0 +1,15 @@
+# TEST FIXTURE. EVERY RATE IS MADE UP FOR TESTING.
+#
+# YRT for the post-level term line: above a retention of 150,000 per policy, on the net amount at
+# risk, through the level term and the post-level term.
+
+format_version: 2
+
+treaties:
+  - name: yrt_plt_xs_150k
+    form: yrt
+    excess_of_retention: 150000
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00

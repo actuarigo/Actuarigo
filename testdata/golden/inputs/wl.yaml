@@ -1,0 +1,13 @@
+# GOLDEN INPUT (internal/drift): the whole life basis with the whole life review's keys on
+# (projection_wl.yaml).
+format_version: 2
+extends: liability_assumptions_wl.yaml
+
+maturity_age: 100              # the face to policies still in force at the anniversary at 100
+
+lapse:
+  on_due_date: before_premium  # a premium month's lapses leave before paying it
+
+eti_election: 1                # premium-paying lapses take extended term insurance
+eti_amount: face               # the full face (no loans here, so the same as face_less_debt)
+eti_mortality_scalar: 1.20     # ETI policies die at 120% of the experience rates

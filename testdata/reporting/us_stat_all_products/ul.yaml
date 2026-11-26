@@ -1,0 +1,9 @@
+# TEST FIXTURE (UC3): the universal life fixture's guaranteed basis, no secondary guarantee
+# (../../liability_assumptions_ul_guaranteed.yaml), on the interest rate scenarios the run gives it.
+# Made up.
+format_version: 2
+extends: ../../liability_assumptions_ul_guaranteed.yaml
+basis_name: uc3_ul
+universal_life:
+  interest_scenarios: ~
+  scenario: ~

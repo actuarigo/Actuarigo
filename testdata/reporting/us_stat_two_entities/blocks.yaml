@@ -1,0 +1,8 @@
+# TEST FIXTURE (US5): entity a's three blocks (a term block of legacy and VM-20 issues on one
+# segment; a ULSG block; a whole life block) and entity b's term block. Made up.
+format_version: 1
+blocks:
+  - {name: a_term, entity: a, fungibility: pooled, segment: s_a_term, strategy: bbb_strategy, lines: [a_term]}
+  - {name: a_ulsg, entity: a, fungibility: pooled, segment: s_a_ulsg, strategy: synthetic_strategy, lines: [a_ulsg]}
+  - {name: a_wl, entity: a, fungibility: pooled, segment: s_a_wl, strategy: synthetic_strategy, lines: [a_wl]}
+  - {name: b_term, entity: b, fungibility: pooled, segment: s_b_term, strategy: synthetic_strategy, lines: [b_term]}

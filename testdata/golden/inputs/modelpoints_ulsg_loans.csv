@@ -1,0 +1,8 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort,sg_status,shadow_account_value,sg_premiums_paid,sg_minimum_due,sg_specified_premium,premium_pattern,sg_deficit,loan_balance,loan_rate
+SGL_NEW,UL1,M,40,2026-01-31,250000,30,monthly,81,160,0,,A,2000,,standard,nonsmoker,test,,,,,,,,0,
+SGL_OPEN,UL1,M,45,2018-03-01,250000,20,annual,76,2400,12000,,A,2400,,standard,nonsmoker,test,,,,,,,,3000,
+SGL_THIN,UL1,M,45,2019-06-01,200000,10,annual,76,1200,3000,,A,2000,,standard,nonsmoker,test,,,,,,,,1500,
+SGL_MIN,UL1,M,50,2021-07-01,200000,15,monthly,71,0,1500,,A,2800,,standard,nonsmoker,test,,,,,,minimum,,0,
+SGL_RATE,UL1,F,55,2016-09-01,150000,10,annual,66,2000,20000,,A,2000,,standard,nonsmoker,test,,,,,,,,5000,0.08
+SGL_RS,SGRS,M,45,2017-08-01,200000,10,annual,76,2400,9000,,A,2400,,standard,nonsmoker,test,,,,,,,,1000,
+SGL_OVERLOAN,UL1,M,45,2020-04-01,400000,10,annual,76,1200,4000,,A,2400,,standard,nonsmoker,test,,,,,,,,0,

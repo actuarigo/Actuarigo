@@ -1,0 +1,8 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,single_premium,annuity_form,annuity_payment,annuity_frequency,certain_years,temporary_years,joint_sex,joint_issue_age,survivor_pct,first_payment_date,lump_sums,impairment_basis,medical_le_reduction,cohort
+P3_M65_A,SPIA_L,M,65,2026-01-01,10,150000.00,life,10000.00,annual,,,,,,,,,,usstat
+P6_M65_F62_A,SPIA_J,M,65,2026-01-01,5,180000.00,life,10000.00,annual,,,F,62,1.0,,,,,usstat
+CL10_M70_M,SPIA_CL,M,70,2022-06-01,12,140000.00,certain_temporary,1000.00,monthly,10,100,,,,,,,,usstat
+L_F72_M,SPIA_L,F,72,2020-09-01,8,160000.00,life,1100.00,monthly,,,,,,,,,,usstat
+VMV_M68_M,SPIA_L,M,68,2018-03-02,6,200000.00,life,1050.00,monthly,,,,,,,,,,usstat
+IXC_M75_A,SPIA_IXC,M,75,2026-01-01,3,120000.00,life,12000.00,annual,,,,,,,,ix_c,0.40,usstat
+LUMP_C20_M45,SPIA_LS,M,45,2024-01-01,4,150000.00,certain,5000.00,annual,20,,,,,,60:40000;120:40000,,,usstat

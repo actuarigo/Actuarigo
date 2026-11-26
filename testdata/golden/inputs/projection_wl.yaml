@@ -1,0 +1,19 @@
+# GOLDEN INPUT (internal/drift): the golden subset's whole life run, for the whole life review's
+# keys (maturity_age; later lapse.on_due_date and extended term insurance) on a basis of their own
+# (wl.yaml, over liability_assumptions_wl.yaml), so that the other runs do not move. Statements on
+# a flat earned rate (financials.yaml).
+# The run's reserve and nonforfeiture bases are reserves/reserves.yaml and
+# nonforfeiture/preneed_us_snfl.yaml (internal/drift/golden_test.go).
+# Copies of the fixtures in testdata/, trimmed; see testdata/golden/README.md.
+
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: wl                   # matures at 100 (two records reach it within the horizon); lapses before the premium; extended term insurance
+    product: whole_life
+    inforce: modelpoints_wl.csv
+    inforce_layout: inforce/actuarigo_standard.yaml
+    assumptions: wl.yaml

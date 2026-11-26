@@ -1,0 +1,8 @@
+# TEST FIXTURE (ST4): deal_7 is in no block here: it is derived from the deal file its lines cede
+# to, in the entity of its portfolio's segment (segments.yaml), and reinvests by the run's strategy.
+# term's new sales (term_nb) are listed in no block, so they follow term; wl is in no block and
+# no entity.
+format_version: 1
+blocks:
+  - {name: life, entity: us_sub, fungibility: pooled, segment: us_life, strategy: synthetic_strategy, lines: [term]}
+  - {name: annuities, entity: us_sub, fungibility: pooled, segment: us_annuities, strategy: synthetic_strategy, lines: [us_annuity]}

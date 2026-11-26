@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: a sensitivity on the commission chargebacks test lines: the
+# term line's lapse chargebacks doubled in policy year 2 (to 100% for T10, 100% for the rest).
+format_version: 2
+
+sensitivities:
+  - name: term_cb_full_year_2
+    lines:
+      term_cb: sens/term_cb_full_year_2.yaml

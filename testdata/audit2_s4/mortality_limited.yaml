@@ -1,0 +1,7 @@
+# Limited fluctuation company margins (VM-20 9.C.6.b.iii).
+format_version: 2
+extends: mortality.yaml
+basis_name: audit2_vm20_mortality_limited
+mortality:
+  toward:
+    credibility_method: limited_fluctuation

@@ -1,0 +1,19 @@
+# A test fixture with the New York 7's commonly described shape, for the deterministic
+# generator's closed-form tests. It is not a transcription of Regulation 126: it carries no
+# floor or cap of the regulation's.
+name: "NY7-shaped test set"
+source: {document: "test fixture (not Regulation 126)", transcribed: "2026-10-18"}
+grading: monthly
+floor: {absolute: 0.005}
+scenarios:
+  - {number: 1, name: level, steps: []}
+  - {number: 2, name: "up 0.5% a year for 10 years", steps: [{months: 120, shift_per_year: 0.005}]}
+  - number: 3
+    name: "up 1% a year for 5 years, then down 1% a year for 5"
+    steps: [{months: 60, shift_per_year: 0.01}, {months: 60, shift_per_year: -0.01}]
+  - {number: 4, name: "pop-up 3%", steps: [{shift_immediate: 0.03}]}
+  - {number: 5, name: "down 0.5% a year for 10 years", steps: [{months: 120, shift_per_year: -0.005}]}
+  - number: 6
+    name: "down 1% a year for 5 years, then up 1% a year for 5"
+    steps: [{months: 60, shift_per_year: -0.01}, {months: 60, shift_per_year: 0.01}]
+  - {number: 7, name: "pop-down 3%", steps: [{shift_immediate: -0.03}]}

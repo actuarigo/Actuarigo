@@ -1,0 +1,10 @@
+# Raw supplemental input applied to the shipped ISWL_LEVEL_F35 record.
+# All rates and amounts are illustrative audit cases, not outside targets.
+record_id: ISWL_LEVEL_F35
+loan_balance: 1000
+loan_rate: 0.06
+loan_collateral_rate: 0.04
+adb_amount: 500000
+earned_bond_par: 1000000000000
+earned_bond_coupon: 0.30
+earned_ceiling: 0.20

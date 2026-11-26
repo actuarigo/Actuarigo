@@ -1,0 +1,10 @@
+# Source: the VM-V (formerly VM-22) payout rate of the published 2 March 2018 SPIA example,
+# SOA Financial Reporter, June 2018 (Hance, Gordon & Conrad), read via Appendix A P11
+# (docs/specs/done/us_stat/appendix_a_worked_examples.md): R + S - D - E = 2.62017% + 1.29698%
+# - 0.29670% - 0.25% = 3.37045%, rounded to the nearest 0.25% = 3.25%, for a life-only SPIA at
+# age 68, bucket D (P12 case a). Only that cell is given: the other buckets' 2018Q1 rates were not
+# read.
+# Test data for reserves/us_stat_payout_test.go, not an engine default: the engine embeds no VM-V
+# rates; a user supplies the quarterly rates by bucket as a CSV like this one.
+quarter,bucket_d
+2018Q1,0.0325

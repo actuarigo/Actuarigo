@@ -1,0 +1,8 @@
+# TEST FIXTURE: a PV reserve anchored to the line's ledger.
+#
+# anchor: ledger scales each group's aggregate reserve path so its opening
+# reserve equals the reserve in the line's ledger (projection.yaml, ledger:).
+# Per-policy reserves are not scaled. The PV is at the line's discount_rate.
+
+method: pv_cash_flows
+anchor: ledger

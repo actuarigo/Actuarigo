@@ -1,0 +1,7 @@
+# TEST FIXTURE (AM2d): the scheduled portfolio's portfolio-wide assumptions, defaults by haircut.
+# Bonds rated in letters, mortgage loans in CM1–CM5; what each holding costs and how it defaults,
+# calls, prepays and extends are its class's (class_assumptions.yaml, AC1). EVERY VALUE IS MADE UP.
+format_version: 3
+ratings: {scheme: letters}
+defaults:
+  method: haircut

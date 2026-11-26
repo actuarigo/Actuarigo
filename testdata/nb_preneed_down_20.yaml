@@ -1,0 +1,7 @@
+# TEST FIXTURE: a frozen copy for the Go tests.
+#
+# The preneed sales plan with sales down 20%: the base plan, its issues restated at 80%.
+extends: nb_preneed.yaml
+issues:
+  - {from: 2026-02, to: 2026-12, policies_per_month: 120}
+  - {from: 2027-01, to: 2030-12, policies_per_year: 1920, growth_per_year: 0.03}

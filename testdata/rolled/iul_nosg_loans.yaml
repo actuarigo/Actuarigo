@@ -1,0 +1,13 @@
+# TEST FIXTURE (VB01_4d, the rolled snapshot): iul_nosg.yaml with standard policy loans, their
+# collateral taken from the strategies pro rata. EVERY VALUE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: iul_nosg.yaml
+
+basis_name: iul_nosg_loans_rolled_v1
+
+policy_loans:
+  charged_rate: 0.06
+  credited_rate_on_collateral: 0.04
+  collateral_from: pro_rata

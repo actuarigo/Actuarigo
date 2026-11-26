@@ -1,0 +1,8 @@
+# TEST FIXTURE (AM2d): C2's step-down call prices.
+name: Call schedule
+record: bond_call_schedule
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  call_date: {column: call_date}
+  call_price: {column: call_price}

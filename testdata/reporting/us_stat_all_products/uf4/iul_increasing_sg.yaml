@@ -1,0 +1,8 @@
+# A funded specified premium guarantee on the increasing-benefit VM-20 record.
+format_version: 2
+extends: iul_named.yaml
+basis_name: uf4_iul_increasing_sg
+indexed_universal_life:
+  surrender_charge_per_1000: null
+  secondary_guarantees:
+    - {name: spec, kind: specified_premium, to_policy_year: 20, specified_premium_annual: 3000, catch_up: not_allowed}

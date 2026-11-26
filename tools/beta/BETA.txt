@@ -1,0 +1,44 @@
+ACTUARIGO @VERSION@ (@DATE@): A NOTE TO TESTERS
+
+These calculations have not been vetted. Do not rely on them for valuation reporting.
+
+WHAT THIS IS
+Actuarigo projects in-force life insurance and annuity contracts month by month, with
+their assets and reinsurance, and values the liabilities on the US statutory and Bermuda
+EBS bases. The starter model in this folder is made up: its records, holdings and market
+data are illustrative. Help > Quick start in the app goes through the steps below in
+more detail, with pictures.
+
+OPENING IT
+Windows: double-click actuarigo.exe. It is not signed: "Windows protected your PC" ->
+More info -> Run anyway. It opens in its own window (Edge WebView2); without WebView2 it
+opens in the default browser.
+Mac: move the whole folder out of Downloads first, then double-click Actuarigo.app. The
+first open is refused (Apple could not verify it): Done, then System Settings > Privacy &
+Security > Open Anyway, and confirm. Allow it to open files in its folder if asked.
+It opens on Home with the starter model: two valuations (US statutory, Bermuda EBS) and
+one projection, all_blocks, with eight products, none run yet.
+
+WHAT TO DO
+1. Run on the all_blocks row. The panel at the foot says when it is done; Open results
+   lists the files it wrote, in output/ in this folder.
+2. Run on the Bermuda EBS row, then on the US statutory row. Open results shows each
+   valuation's Results: technical provisions by block, and the statutory reserve by block.
+3. Liabilities > Products and assumptions > bm_spia > Open > Mortality: change Scale to
+   0.9, Save and check, and run Bermuda EBS again. bm_spia's best estimate liability
+   should rise. Does everything else move the way you expect?
+4. Sensitivities > New sensitivity makes a change against the base; the projection's
+   next run projects it beside the base.
+
+WHAT TO LOOK AT
+Is anything wrong, missing or named oddly in the method, the results or the documents
+(Help > Product documentation)? The limitations page lists what the model does not do.
+
+HOW TO REPORT
+One report per finding, as an issue on https://github.com/actuarigo/actuarigo (its
+CONTRIBUTING.md says what a report holds), or to the address you received this from:
+what you did, what you saw, what you expected, with the version from Help > About
+Actuarigo and run_log.txt from the run's output folder. Issues are public: attach no
+real company's data. Pull requests are not being taken during the beta.
+
+Thank you.

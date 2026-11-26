@@ -1,0 +1,5 @@
+# Synthetic values, not assumptions: what is portfolio-wide (the rating scheme and the default
+# method); the class's own values are in class_assumptions.yaml.
+format_version: 3
+ratings: {scheme: letters}
+defaults: {method: par_decrement}

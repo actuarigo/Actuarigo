@@ -1,0 +1,16 @@
+# VM-20 7.E.1.g's alternative investment strategy (US4): the DR and SR are also run with the
+# company's asset rules but every reinvestment purchase in public non-callable corporate bonds of
+# one term, the weighted average life of the company strategy's reinvestment assets, half PBR
+# credit rating 6 (A2/A) and half PBR credit rating 3 (Aa2/AA); their spreads, default costs and
+# investment expense the company rules' (VM-20's methods read them by PBR rating). The larger
+# reserve is taken (max_of_solves). VM-22 4.D.3.b's mix (5% / 15% / 80%) would be another file.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+asset_overlay: vm20_alternative
+label: VM-20 7.E.1.g alternative investment strategy
+reinvest_as:
+  label: VM-20 7.E.1.g's alternative investment strategy
+  frequency: 2
+  mix:
+    - {name: A corporate, rating: A, weight: 0.5}
+    - {name: AA corporate, rating: AA, weight: 0.5}

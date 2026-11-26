@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (both_alive_single_life) for TestRejectionFields (projection/rowfields_test.go).
+product: spia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,annuity_form,annuity_payment,annuity_frequency,joint_issue_age,annuitant_status
+  G1,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,,
+  BAD,M,65,2020-01-01,0,1,single,1,100000,life,500,monthly,,both_alive
+reason: "BAD: annuitant_status: both_alive needs a second life (joint_issue_age); a single life is alive or deceased"
+fields: [annuitant_status, joint_issue_age]

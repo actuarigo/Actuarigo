@@ -1,0 +1,7 @@
+format_version: 2
+extends: fia_combined.yaml
+basis_name: uf4_fia_index_rollup
+fixed_indexed_annuity:
+  contract:
+    glwb:
+      roll_up: {type: credited_interest_multiple, multiplier: 1.25, years: 10, until_first_withdrawal: true, from: issue}

@@ -1,0 +1,29 @@
+# FIA worked example, base: the starter's three-bucket single premium FIA (testdata/examples_legacy/fia/):
+# 10% fixed at 3%, 40% annual point to point capped at 8%, 50% annual trigger at 5%.
+extends: common.yaml
+basis_name: fia_worked_example_base
+fixed_indexed_annuity:
+  premium_type: single
+  strategies:
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.03]
+    - name: SP500_CAP
+      method: cap
+      term_months: 12
+      index: SP500
+      cap_by_policy_year: [0.08]
+      option_budget_pct_by_policy_year: [0.035]
+    - name: SP500_TRIGGER
+      method: trigger
+      term_months: 12
+      index: SP500
+      trigger_rate_by_policy_year: [0.05]
+      trigger_level: 0.0
+      option_budget_pct_by_policy_year: [0.030]
+  default_premium_allocation: {FIXED: 0.10, SP500_CAP: 0.40, SP500_TRIGGER: 0.50}
+  contract:
+    surrender_charge_by_policy_year: [0.09, 0.08, 0.07, 0.06, 0.05, 0.04, 0.03]
+    free_withdrawal: 0.10
+    minimum_cash_value: {premium_pct: 0.875, rate: 0.01, annual_fee: 0}
+    policy_fee: 30.00

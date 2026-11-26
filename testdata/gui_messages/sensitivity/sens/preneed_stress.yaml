@@ -1,0 +1,10 @@
+# SN1a guard test: preneed's discount rate at 6%, its expenses × 1.1 and deaths spread UDD. Made up for testing.
+format_version: 2
+
+extends: ../../../liability_assumptions.yaml
+basis_name: "preneed stress"
+discount_rate: 0.06
+expenses:
+  per_policy_annual: {times: 1.1}
+mortality:
+  monthly_conversion: udd

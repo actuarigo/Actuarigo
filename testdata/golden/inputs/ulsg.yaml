@@ -1,0 +1,57 @@
+# GOLDEN INPUT (internal/drift): the ULSG loans basis (liability_assumptions_ulsg_loans.yaml) with
+# the deficit of ulsg_deficit.yaml and the fourth tier of ulsg_shadow.yaml (the shadow account
+# conventions: its premium load split at the target, a negative balance rate, COI on the floored
+# shadow value), tested net of loans. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: liability_assumptions_ulsg_loans.yaml
+basis_name: golden_ulsg
+universal_life:
+  zero_av_charges: deficit
+  deficit_interest_rate: 0.03
+  secondary_guarantees:
+    - name: nlg
+      kind: shadow_account
+      to_age: 100
+      credited_rate_by_policy_year:
+        - {plan: SGRS, value: {tenor: 5y, scalar: 1.0, spread: 0.01}}
+        - {value: [0.05]}
+      interest_bonus_from_year: 11
+      interest_bonus: 0.005
+      premium_load_by_policy_year: [0.10, 0.05]
+      per_1000_face_monthly_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+      policy_fee_monthly: 7.50
+      pct_of_av_annual: 0.001
+      coi: {table: ulsg_coi.csv, scalar: 1.0}
+      catch_up: allowed
+      loans: subtract
+    - name: min85
+      kind: cumulative_premium
+      to_age: 85
+      minimum_premium_annual: {table: ulsg_min_prem.csv}
+      accrual: monthly
+      interest_rate: 0.02
+      withdrawals_reduce_premiums_paid: true
+      catch_up: allowed
+      loans: void
+    - name: spec
+      kind: specified_premium
+      to_age: 121
+      specified_premium_annual:
+        - {sex: female, value: 1800}
+        - {value: 2400}
+      catch_up: not_allowed
+      loans: ignore
+    - name: fund
+      kind: shadow_account
+      to_age: 90
+      credited_rate_by_policy_year: [0.04]
+      premium_load_up_to_target_by_policy_year: [0.35, 0.10]
+      premium_load_excess_by_policy_year: [0.04]
+      per_1000_face_monthly_by_policy_year: [0.06]
+      policy_fee_monthly: 6.00
+      coi: {table: ulsg_coi.csv, scalar: 1.2}
+      negative_balance_rate: 0.08
+      coi_on: shadow_value_floored
+      catch_up: allowed
+      loans: subtract

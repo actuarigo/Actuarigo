@@ -1,0 +1,11 @@
+# TEST FIXTURE: a bad in-force row (code_not_in_table) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+specs:
+  sex: "{column: sex, values: {\"1\": M, \"2\": F}}"
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium
+  G1,1,50,2020-01-01,1000,1,single,1,750
+  BAD,3,50,2020-01-01,1000,1,single,1,750
+reason: "sex: \"3\" is not in its values table"
+fields: [sex]
+values: {sex: "3"}

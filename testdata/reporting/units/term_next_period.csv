@@ -1,0 +1,9 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+N1,T10,M,30,2026-01-01,250000,0.00,10,annual,10,3000.00,N,,,N,,10,,standard,nonsmoker,test
+N2,T10,F,45,2026-01-01,500000,0.00,10,annual,10,5000.00,N,,,N,,10,,standard,nonsmoker,test
+N3,T10,M,55,2026-01-01,100000,0.00,10,annual,10,1500.00,N,,,N,,10,,standard,nonsmoker,test
+N4,T20,M,35,2026-01-01,500000,0.00,10,annual,20,90.00,N,,,N,,20,,standard,nonsmoker,test
+N5,T20,F,40,2026-01-01,300000,0.00,10,annual,20,2000.00,N,,,N,,20,,standard,nonsmoker,test
+N6,T10,F,30,2026-01-01,200000,0.00,10,annual,10,400.00,N,,,N,,10,,standard,nonsmoker,test
+N7,T10,M,30,2026-01-01,250000,0.00,10,annual,10,40.00,N,,,N,,10,,standard,nonsmoker,test
+N8,T20,F,40,2026-01-01,300000,0.00,10,annual,20,2000.00,N,,,N,,20,,standard,nonsmoker,test

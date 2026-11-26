@@ -1,0 +1,5 @@
+# Each portfolio's assumptions: the rating scheme and the default method. Made up for
+# illustration; the bond class's own values are in bond_assumptions.yaml.
+format_version: 3
+ratings: {scheme: letters}
+defaults: {method: par_decrement}

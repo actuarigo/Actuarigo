@@ -1,0 +1,27 @@
+# TEST FIXTURE: made-up index scenarios for the FIA tests (tools/gen_index_scenarios.py).
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# The CSV has a scenario number, a time index and one index level per index on each row.
+#   scenario: numbered 1, 2, ..., with each scenario's rows together; scenario n is the same world
+#             as scenario n of the interest rate scenarios.
+#   time:     the projection month, 0 = the valuation date. Each scenario starts at time 0 and its
+#             times increase. Rows may be sparse: a skipped month repeats the month before, and
+#             months after a scenario's last row repeat its last levels.
+#   levels:   index levels (positive), after scale. A term's index return is
+#             level(end) / level(start) - 1.
+#
+# file, scenario and time are as in an interest rate scenario layout (interest_scenarios.yaml).
+# indices: one entry per index: its name (letters, digits and _), which a strategy's
+#   index: {scenario: NAME} reads, and exactly one of column or position; optional scale.
+
+name: "Base, up and down index levels"
+
+file:
+  path: index_scenarios.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}
+  - {index: NDX,   column: NDX}

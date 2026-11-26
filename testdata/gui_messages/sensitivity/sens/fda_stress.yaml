@@ -1,0 +1,9 @@
+# SN1a guard test: the FDA's GLWB rolling up at 6% in place of 5%. Made up for testing.
+format_version: 2
+
+extends: ../../../fda_glwb.yaml
+basis_name: "fda stress"
+account_value:
+  contract:
+    glwb:
+      roll_up: {rate: 0.06, type: compound, years: 5, until_first_withdrawal: false, from: valuation}

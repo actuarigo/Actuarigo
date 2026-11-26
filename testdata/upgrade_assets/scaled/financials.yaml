@@ -1,0 +1,6 @@
+# TEST FIXTURE (internal/upgrade, spec 18a): statements on the legacy asset file, scaled to the
+# opening liabilities and surplus.
+
+investment_income: asset_portfolio
+assets: legacy/assets.yaml
+initial_surplus: 100000

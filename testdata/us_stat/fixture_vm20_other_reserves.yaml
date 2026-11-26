@@ -1,0 +1,4 @@
+# TEST FIXTURE (US1c): the us_stat reserve config of the VM-20 All Other and ULSG fixture lines
+# (fixture_vm20_wl.yaml, fixture_vm20_ulsg.yaml).
+method: us_stat
+valuation_basis: fixture_vm20_other_basis.yaml

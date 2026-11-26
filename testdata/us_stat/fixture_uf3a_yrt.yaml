@@ -1,0 +1,15 @@
+# A ULSG policy with enough funding for the guarantee leg to bind, and
+# a horizon long enough to value the credit on both 3.B.5 legs.
+format_version: 2
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: uf3a_ulsg_yrt
+    product: ul
+    inforce: fixture_uf3a_yrt.csv
+    inforce_layout: ../inforce/actuarigo_ul.yaml
+    assumptions: fixture_ulsg.yaml
+    reserves: fixture_vm20_other_reserves.yaml
+    reinsurance: fixture_vm20_reinsurance.yaml

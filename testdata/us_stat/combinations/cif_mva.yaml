@@ -1,0 +1,10 @@
+# TEST FIXTURE (UC3 §3.3): UC2e's market value adjustment contract (../fda_mva.yaml) as a flexible
+# premium contract, with an interest guarantee on future premiums. EVERY VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 2
+extends: ../fda_mva.yaml
+basis_name: uc3_cif_mva
+account_value:
+  premium_type: flexible
+  contract:
+    future_premium_rate_guarantee: true

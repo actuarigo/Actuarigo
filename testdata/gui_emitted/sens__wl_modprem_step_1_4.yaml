@@ -1,0 +1,15 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: ../wl_modprem.yaml
+
+basis_name: whole_life_modified_premium step_1_4
+
+premium:
+  scale_by_policy_year:
+    - {plan: FE_MOD5, value: [1, 1, 1, 1, 1, 1.4]}
+    - {value: [1]}

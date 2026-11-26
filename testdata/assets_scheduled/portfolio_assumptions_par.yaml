@@ -1,0 +1,5 @@
+# TEST FIXTURE (AM2d): the same assumptions with defaults by par decrement.
+format_version: 3
+extends: portfolio_assumptions.yaml
+defaults:
+  method: par_decrement

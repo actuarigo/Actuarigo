@@ -1,0 +1,10 @@
+# GOLDEN INPUT (internal/drift), a copy of the fixture: the post-level term fixture with a shock lapse at every ART anniversary.
+# EVERY VALUE IS MADE UP FOR TESTING (see liability_assumptions_term_plt.yaml).
+
+format_version: 2
+
+extends: liability_assumptions_term_plt.yaml
+basis_name: term_plt_every_jump_illustrative_v1
+
+post_level_term:
+  jump_ratio_lapse: every_jump

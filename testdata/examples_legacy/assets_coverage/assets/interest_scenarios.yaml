@@ -1,0 +1,13 @@
+# Starter interest rate scenario: one sloped curve, annual effective spot rates by tenor, rising
+# a little over the first five years and level after. Paths are relative to this file.
+name: "Starter curve"
+file:
+  path: interest_scenarios.csv
+scenario: {column: scenario}
+time:     {column: time}
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 1y,  column: 1y}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}
+  - {tenor: 30y, column: 30y}

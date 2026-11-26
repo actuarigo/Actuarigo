@@ -1,0 +1,10 @@
+# Preneed: the assumptions of preneed_base.yaml, with graded death benefits (35% of the face in
+# policy year 1, 75% in year 2) on the records whose graded schedule is 0.35|0.75. Every value is
+# made up for illustration.
+format_version: 2
+
+extends: preneed_base.yaml
+limited_death_benefit:
+  - graded_schedule: "0.35|0.75"
+    value: {periods: [{to_month: 12, face_share: 0.35}, {to_month: 24, face_share: 0.75}]}
+  - value: none

@@ -1,0 +1,9 @@
+# Statements: investment income projected from the projection's asset portfolios (assets/), the
+# holdings scaled to the opening reserves plus surplus.
+format_version: 3
+
+company_name: Starter Life (illustrative)
+statement_units: thousands
+investment_income: asset_portfolio
+opening_assets: {scale_to: liabilities_plus_surplus}   # the holdings scaled to the opening reserves plus surplus
+initial_surplus: 250000   # company capital and surplus at the valuation date

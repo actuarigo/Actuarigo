@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (iswl_increased_face_negative) for TestRejectionFields (projection/rowfields_test.go).
+product: iswl
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium,increased_face
+  G1,M,35,2020-01-01,250000,1,annual,65,2400,1000,A,,
+  BAD,M,35,2020-01-01,250000,1,annual,65,2400,1000,A,,-1
+reason: "BAD: increased_face = -1 must not be negative"
+fields: [increased_face]

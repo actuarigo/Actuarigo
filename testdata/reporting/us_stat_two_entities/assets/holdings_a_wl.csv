@@ -1,0 +1,4 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,sba_category
+a_wl_a,fixed,100000,100000,100000,0.04,2,2030-01-31,,,AA,,
+a_wl_b,fixed,100000,100000,100000,0.05,2,2035-01-31,,,A,,
+a_wl_c,fixed,50000,50000,50000,0.045,2,2040-01-31,,,A,,

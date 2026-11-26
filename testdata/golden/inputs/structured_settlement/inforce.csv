@@ -1,0 +1,6 @@
+id,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,benefit_type,annuity_form,annuity_payment,annuity_frequency,certain_years,temporary_years,deferral_months,rated_years,annuitant_status
+SS001,M,80,2026-01-01,1,single,1,0,lump_sum,certain,50000,,,,60,5,alive
+SS001,M,80,2026-01-01,1,single,1,0,lump_sum,life,40000,,,,120,5,alive
+SS001,M,80,2026-01-01,1,single,1,0,annuity,certain,1000,monthly,5,,12,5,alive
+SS001,M,80,2026-01-01,1,single,1,0,annuity,temporary,2000,monthly,,10,60,5,alive
+SS002,F,80,2026-01-01,1,single,1,0,lump_sum,certain,25000,,,,36,5,deceased

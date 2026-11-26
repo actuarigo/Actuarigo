@@ -1,0 +1,12 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_term.yaml
+
+basis_name: term_riders_illustrative_v1
+
+riders: [{"kind":"term","life":"secondary","name":"TERM_SPOUSE","premium_per_1000":{"by_issue_age":"level","table":"riders/term_prem_per_1000.csv"},"term_years":20},{"kind":"term","name":"TERM_INS","premium_per_1000":{"table":"riders/term_prem_per_1000.csv"},"term_years":10},{"claim_rate":{"table":"riders/adb_q.csv"},"expense_pct_of_premium":0,"kind":"accidental_death","name":"ADB","premium_per_1000":{"table":"riders/adb_prem_per_1000.csv"},"to_age":70}]

@@ -1,0 +1,8 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,rating,sink_start_date,sink_amount,sink_frequency,sink_basis,original_par,call_date,call_price,make_whole_spread
+S1,fixed,1000000,960000,970000,0.0550,2,2036-06-30,A,2027-06-30,100000,1,,,,,
+S2,fixed,600000,610000,615000,0.0600,1,2034-03-31,BBB,2027-03-31,0.15,1,original_par_share,1000000,,,
+S3,fixed,800000,800000,790000,0.0480,4,2033-09-30,AA,,,,,,,,
+C1,fixed,1000000,1000000,990000,0.0600,2,2036-01-31,A,,,,,,2029-01-31,1.00,
+C2,fixed,900000,880000,905000,0.0500,2,2038-07-31,BBB,2030-07-31,100000,1,,,,,
+C3,fixed,500000,505000,502000,0.0450,2,2031-01-31,A,,,,,,,,0.0025
+B1,fixed,700000,690000,695000,0.0500,2,2033-07-31,AA,,,,,,,,

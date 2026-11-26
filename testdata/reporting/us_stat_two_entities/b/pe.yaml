@@ -1,0 +1,7 @@
+# TEST FIXTURE (US5): entity b's prudent-estimate overlay (VM-20 9): a lapse margin on its term line
+# (9.D; made up).
+format_version: 2
+sensitivities:
+  - name: prudent_estimate
+    lines:
+      b_term: ../../vm20/pe_term.yaml

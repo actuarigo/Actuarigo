@@ -1,0 +1,22 @@
+# TEST FIXTURE. Made up for testing: the whole life basis with a final-expense-style modified
+# premium plan (FE_MOD5: level for policy years 1-5, x1.6 from year 6) and a cash value table, so
+# the run's SNFL nonforfeiture basis does not set its cash values (it takes no modified premiums).
+format_version: 2
+
+extends: liability_assumptions_wl.yaml
+basis_name: whole_life_modified_premium_v1
+premium:
+  scale_by_policy_year:
+    - {plan: FE_MOD5, value: [1.0, 1.0, 1.0, 1.0, 1.0, 1.60]}
+    - {value: [1.0]}
+cash_values:
+  pct_of_face: {by_policy_year: [0, 0.02, 0.05, 0.09, 0.13, 0.17, 0.21, 0.25, 0.29, 0.33, 0.37, 0.41, 0.45, 0.49, 0.53, 0.57, 0.61, 0.65, 0.69, 0.73, 0.77, 0.81, 0.85, 0.89, 0.93, 0.97, 1.0], interpolate: true}
+
+# The death benefit limit (SPEC_L2), converted from the FE_MOD5 records' rop and rop_years (10):
+# the premiums paid in place of the face for 10 years (face_share 0, premiums_multiple 1);
+# rop_interest is not converted (no interest on premiums). Varied by the layout's rop_flag.
+limited_death_benefit:
+  - plan: FE_MOD5
+    rop_flag: Y
+    value: {periods: [{to_month: 120, face_share: 0, premiums_multiple: 1}]}
+  - value: none

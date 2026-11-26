@@ -1,0 +1,5 @@
+plan_code,sex,issue_age,face,face_growth,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,weight
+A1,M,55,8000,0.02,single,1,6200,N,,,N,,,,standard,nonsmoker,,0.35
+A1,F,65,8000,0.02,single,1,6800,N,,,N,,,,standard,nonsmoker,,0.30
+MP5,M,60,10000,0.02,monthly,5,160.00,N,,,N,,,,standard,nonsmoker,,0.20
+MP3,F,70,6000,0.02,annual,3,2100.00,Y,3,0.00,Y,0.25|0.50|0.75,,,standard,nonsmoker,,0.15

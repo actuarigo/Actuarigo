@@ -1,0 +1,19 @@
+# TEST FIXTURE. Made up for testing: the ISWL basis with every scenario-linked accumulation rate
+# 50 bp lower (stub rates as declared).
+extends: ../liability_assumptions_iswl.yaml
+basis_name: "iswl accumulation_down_50bp"
+interest_sensitive_whole_life:
+  accumulation_rate:
+    - plan: ISWL5
+      value:
+        guarantee_months: 60
+        stub:    {rate: 0.030}
+        issue:   {tenor: 10y, scalar: 1.0, spread: -0.020}
+        renewal: {tenor: 10y, scalar: 1.0, spread: -0.020}
+        floor: 0.015
+    - value:
+        guarantee_months: 12
+        stub:    {rate: 0.025}
+        issue:   {tenor: 10y, scalar: 1.0, spread: -0.025}
+        renewal: {tenor: 10y, scalar: 1.0, spread: -0.025}
+        floor: 0.015

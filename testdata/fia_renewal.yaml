@@ -1,0 +1,112 @@
+# TEST FIXTURE: made-up assumptions for the renewal solve tests (SPEC_C1b):
+# liability_assumptions_fia.yaml with its cap, participation, spread and monthly average strategies'
+# rates solved at each renewal, and its market fixed strategy declared as the earned rate less a
+# target spread. EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: liability_assumptions_fia.yaml
+
+basis_name: fia_renewal_illustrative_v1
+
+fixed_indexed_annuity:
+  strategies:
+    - name: SP500_CAP                  # annual point-to-point with a cap
+      method: cap
+      term_months: 12
+      index: {scenario: SP500}
+      cap_by_policy_year: [0.08, 0.07, 0.06]
+      participation: 1.0
+      renewal:                         # the cap solved on the scenario's earned rate less a target spread
+        solve: cap
+        guaranteed: 0.01
+        limit: 0.25
+        budget: {earned_rate: {tenor: 5y, spread: 0.0}, target_spread: 0.01}
+        pricing: {volatility: 0.17, risk_free: {tenor: 3m}}
+    - name: SP500_PAR                  # participation, with a cap
+      method: participation
+      term_months: 12
+      index: {scenario: SP500}
+      participation_by_policy_year: [0.45, 0.40]
+      cap_by_policy_year: [0.15]
+      option_budget_pct_by_policy_year: [0.030]
+      renewal:                         # the participation rate solved on a specified budget, the cap held
+        solve: participation
+        guaranteed: 0.10
+        budget: specified
+        pricing: {volatility: 0.17, risk_free: {tenor: 3m}, dividend_yield: 0.0}
+    - name: SP500_SPREAD               # spread (no cap)
+      method: spread
+      term_months: 12
+      index: {scenario: SP500}
+      spread_by_policy_year: [0.02, 0.025]
+      renewal:                         # the spread solved on a scenario rate
+        solve: spread
+        guaranteed: 0.20
+        budget: {rate: {tenor: 5y, scalar: 1.0, spread: -0.015}}
+        pricing: {volatility: 0.17, risk_free: {rate: 0.04}}
+    - name: SP500_TRIGGER              # performance trigger
+      method: trigger
+      term_months: 12
+      index: {scenario: SP500}
+      trigger_rate_by_policy_year: [0.055, 0.05]
+      trigger_level: 0.0
+      option_budget_pct_by_policy_year: [0.030]
+    - name: NDX_PAR_2Y                 # two-year participation
+      method: participation
+      term_months: 24
+      index: {scenario: NDX}
+      participation_by_policy_year: [0.60]
+      option_budget_pct_by_policy_year: [0.070]   # for the whole term
+    - name: NDX_CAP                    # cap with a spread and participation by rule, on NDX read as a total-return index
+      method: cap
+      term_months: 12
+      index: {name: NDX, dividend_yield: 0.02}   # levels deflated by (1 - 0.02)^(months/12)
+      cap_by_policy_year:
+        - {sex: female, value: [0.095]}
+        - {value: [0.09]}
+      spread: 0.005
+      option_budget_pct_by_policy_year: [0.040]
+    - name: STATIC_CAP                 # a cap on specified index returns, not the scenarios
+      method: cap
+      term_months: 12
+      index: {specified_by_policy_year: [0.07, -0.05, 0.10]}
+      cap_by_policy_year: [0.06]
+      option_budget_pct_by_policy_year: [0.030]
+    - name: SPEC_3Y                    # a specified credit every three years
+      method: specified
+      term_months: 36
+      credit_by_policy_year: [0.12, 0.10]
+      option_budget_pct_by_policy_year: [0.050]
+    - name: SP500_AVG                  # annual monthly average with a cap
+      method: cap
+      term_months: 12
+      index: {name: SP500, measure: monthly_average}
+      cap_by_policy_year: [0.06]
+      option_budget_pct_by_policy_year: [0.025]
+      renewal:                         # an averaged term's cap
+        solve: cap
+        guaranteed: 0.01
+        budget: specified
+        pricing: {volatility: 0.17, risk_free: {tenor: 3m}}
+    - name: SP500_SUM                  # annual monthly sum, a monthly cap
+      method: monthly_sum
+      term_months: 12
+      index: SP500
+      monthly_cap_by_policy_year: [0.025, 0.02]
+      option_budget_pct_by_policy_year: [0.030]
+    - name: SP500_PAR_SPREAD           # participation and a spread, the spread first
+      method: participation
+      term_months: 12
+      index: SP500
+      participation_by_policy_year: [0.80]
+      spread: 0.01
+      spread_applies: before_participation
+      option_budget_pct_by_policy_year: [0.030]
+    - name: FIXED                      # declared rate by policy year, credited monthly
+      method: fixed
+      declared_rate_by_policy_year: [0.030, 0.0275, 0.025]
+      floor: 0.01
+    - name: FIXED_MKT                  # declared rate from the interest rate scenario
+      method: fixed
+      declared_rate_by_policy_year: {earned_rate: {tenor: 5y}, target_spread: 0.02}

@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (rider_life_sex_without_age) for TestRejectionFields (projection/rowfields_test.go).
+product: whole_life
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,rider_life_sex,rider_life_issue_age
+  G1,M,40,2016-03-01,100000,1,annual,60,2100,,
+  BAD,M,40,2016-03-01,100000,1,annual,60,2100,F,
+reason: "BAD: rider_life_sex: needs rider_life_issue_age"
+fields: [rider_life_sex, rider_life_issue_age]

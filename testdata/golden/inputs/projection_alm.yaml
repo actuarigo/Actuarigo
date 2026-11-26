@@ -1,0 +1,25 @@
+# GOLDEN INPUT (internal/drift): statements on the asset portfolio (financials_alm.yaml: fixed
+# bonds, floaters, two external assets, a fixed allocation trading strategy), two scenarios of the
+# asset trading curves, under a SPIA and an FDA line. 10 years: the trading portfolio's time grows
+# with the horizon, and expected/ with it (testdata/golden/README.md).
+
+valuation_date: 2026-01-31
+horizon_years: 10
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: assets/interest_scenarios_trading.yaml
+  run: 1-2
+
+lines_of_business:
+  - name: spia
+    product: spia
+    inforce: modelpoints_spia.csv
+    inforce_layout: inforce/actuarigo_spia.yaml
+    assumptions: liability_assumptions_spia.yaml
+  - name: fda
+    product: fda
+    inforce: modelpoints_fda.csv
+    inforce_layout: inforce/actuarigo_fda.yaml
+    assumptions: liability_assumptions_fda.yaml

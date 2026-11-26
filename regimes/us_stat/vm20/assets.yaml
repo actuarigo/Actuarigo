@@ -1,0 +1,15 @@
+# VM-20's asset rules (US4; US2a's methods): the asset overlay the chapter's deterministic and
+# stochastic reserves and its exclusion tests run under when the valuation names no asset rules of
+# its own (us_stat: vm20: asset_rules). Default costs by VM-20 9.F.1 (PBR credit rating 9.F.3, Table
+# K shipped). NAIC Tables A and F to I are published by the NAIC each quarter and are not shipped
+# (US2a §5): with none named here each of their parts is zero, said in the close's notes; the
+# reinvestment spreads (9.F.8, spreads: {method: vm20} with Tables F to I) are the segment's own
+# until a rules file names the tables. A company's own rules file (the same shape, naming the close's tables, its
+# reinvestment strategy, disinvestment and borrowing, VM-20 7.E.2) is used in place of this one;
+# a key it leaves blank is the segment's own.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+asset_overlay: vm20_prescribed
+label: VM-20 prescribed default costs (no NAIC tables named)
+replace:
+  defaults: {method: vm20}

@@ -1,0 +1,17 @@
+# TEST FIXTURE. Made up for testing: the loan lines 40% coinsured, and 30% of the net amount at
+# risk on YRT: 50% of the 60% the coinsurance leaves (applies_to_retained). Ceded death benefits
+# and surrenders are the gross ones (the reinsurer is not party to the loan).
+
+treaties:
+  - name: coins_40
+    form: coinsurance
+    quota_share: 0.40
+    allowance_pct_of_premium_by_policy_year: [0.50, 0.08]
+  - name: yrt_30
+    form: yrt
+    quota_share: 0.50
+    applies_to_retained: true
+    nar_basis: death_benefit_less_cash_value
+    rates:
+      table: yrt_rates_made_up.csv
+      scalar: 1.00

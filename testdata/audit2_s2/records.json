@@ -1,0 +1,22 @@
+{
+  "us_vm20_term": {
+    "projection": "fixture_vm20_term.yaml",
+    "source": "fixture_vm20_term.csv",
+    "ids": ["T10P_M40", "T20_M35", "T10_F45"]
+  },
+  "us_vm20_ulsg": {
+    "projection": "fixture_vm20_ulsg.yaml",
+    "source": "fixture_vm20_ulsg.csv",
+    "ids": ["USG_FULL_M45", "USG_MIN_F50", "USG_PAST_M85", "USG_AHEAD_M45"]
+  },
+  "us_vm20_wl": {
+    "projection": "fixture_vm20_wl.yaml",
+    "source": "fixture_vm20_wl.csv",
+    "ids": ["WL_M40_V", "WL20P_F35_V"]
+  },
+  "us_vm20_endowment": {
+    "projection": "fixture_vm20_wl.yaml",
+    "source": "fixture_vm20_endowment.csv",
+    "ids": ["E20_M35_V"]
+  }
+}

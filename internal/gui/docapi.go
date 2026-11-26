@@ -1,0 +1,1126 @@
+package gui
+
+// The generic document endpoints: GET /api/schema (every kind's schema, the
+// feature registry and what the page fills dropdowns from), GET /api/doc (a
+// document as values), POST /api/doc (save from values, then check with the
+// kind's loader) and POST /api/doc/preview (the text a save would write).
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/financials"
+	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reinsurance"
+	"github.com/actuarigo/actuarigo/scenarios"
+	"github.com/actuarigo/actuarigo/scenarios/generate"
+)
+
+// files is the server's Files (the local disk unless set).
+func (s *Server) files() Files {
+	if s == nil || s.fs == nil {
+		return disk
+	}
+	return s.fs
+}
+
+// docResp is a document as the page opens it.
+type docResp struct {
+	Kind   docKind        `json:"kind"`
+	Path   string         `json:"path"`
+	Exists bool           `json:"exists"`
+	Values map[string]any `json:"values"`
+	// A file that extends another (overrides mode): its base, the base's
+	// values as seen from the file, and the fields the file sets.
+	Extends     string         `json:"extends,omitempty"`
+	ExtendsPath string         `json:"extends_path,omitempty"`
+	BaseValues  map[string]any `json:"base_values,omitempty"`
+	Overrides   []string       `json:"overrides,omitempty"`
+	// Operators are the fields the file scales or adds to ({times: x},
+	// {plus: x}) instead of replacing, of Overrides; Values hold the
+	// result (overrides mode) or the operand (an all-lines file).
+	Operators map[string]fieldOp `json:"operators,omitempty"`
+	// Sources name, in overrides mode, the file of the chain each
+	// inherited field comes from (its nearest base that sets it), by key.
+	Sources map[string]string `json:"sources,omitempty"`
+	// ExtendedBy are the model's lines whose assumptions extend this file
+	// (through any base), and BaseLine the first line whose assumptions
+	// are this file's base: a liability file's.
+	ExtendedBy []string `json:"extended_by,omitempty"`
+	BaseLine   string   `json:"base_line,omitempty"`
+	Version    int      `json:"format_version"`
+	// Current is the version a file of the kind is saved at
+	// (upgrade.Current): an older one gets the page's banner.
+	Current int      `json:"current_version"`
+	Errors  []string `json:"errors"`
+	// Messages are Errors with the inputs each names (uiMessages), in the
+	// same order: the page links each message to its field by them.
+	Messages []message `json:"messages"`
+	// NotApplicable lists the liability fields the file sets that the
+	// product does not take (they are kept in the file).
+	NotApplicable []string `json:"not_applicable,omitempty"`
+	// AllLines marks a sensitivity's all-lines file (loadAllLinesDoc):
+	// Values hold only what it sets, Overrides the fields it sets.
+	AllLines bool `json:"all_lines,omitempty"`
+	// Template marks a shared template (templates.go) opened as one: as an
+	// all-lines file, Values hold only what it sets and Overrides the
+	// fields it sets; TemplateKeys are the fields it may set (every
+	// product takes them).
+	Template     bool     `json:"template,omitempty"`
+	TemplateKeys []string `json:"template_keys,omitempty"`
+	// BaseTemplate marks a file whose base (ExtendsPath) is a shared
+	// template.
+	BaseTemplate bool `json:"base_template,omitempty"`
+	// On are the features switched on whose fields are all still blank
+	// (presentFeatures): the file has their block, empty.
+	On []string `json:"on,omitempty"`
+	// A sensitivity's page (SN1a §3, sensitivity_base.go). On one
+	// product's override: BaseOn, the features the base has on; Switched,
+	// each feature the file switches and which way ("on", "off"). On an
+	// every-product file: Own, each product's own value of every field
+	// its product takes, and OwnOn of every switch. Result: what each
+	// operator makes of the base, in words.
+	BaseOn   []string             `json:"base_on,omitempty"`
+	Switched map[string]string    `json:"switched,omitempty"`
+	Own      map[string]ownValue  `json:"own,omitempty"`
+	OwnOn    map[string]ownSwitch `json:"own_on,omitempty"`
+	Result   map[string]string    `json:"result,omitempty"`
+	// ByClass is a one-portfolio stress's base, class by class
+	// (stressbase.go, SN1b §3.1); Own, OwnOn and Result serve an
+	// every-portfolio file too (by portfolio and class).
+	ByClass map[string]ownValue `json:"by_class,omitempty"`
+}
+
+// docReq is a save or preview.
+type docReq struct {
+	Kind      docKind        `json:"kind"`
+	Path      string         `json:"path"`
+	Product   string         `json:"product"`
+	Values    map[string]any `json:"values"`
+	Extends   string         `json:"extends,omitempty"` // the base (absolute) in overrides mode
+	Overrides []string       `json:"overrides,omitempty"`
+	// Operators are the fields of Overrides written as an operator
+	// ({times: x}, {plus: x}) in place of their value.
+	Operators map[string]fieldOp `json:"operators,omitempty"`
+	// Blanked are the fields a sensitivity blanks on purpose (the page's
+	// Default pick): written as their none-value (key: ~) and never left
+	// out as equal to the base's (leaveOut, sensitivity_save.go).
+	Blanked []string `json:"blanked,omitempty"`
+	// Rewrite writes the file whole, in the standard layout, instead of
+	// patching the keys that changed.
+	Rewrite bool `json:"rewrite,omitempty"`
+	// New creates the file: refused when a file is already at the path
+	// (a new generator config never writes over one).
+	New bool `json:"new,omitempty"`
+	// AllLines saves a sensitivity's all-lines file: only the keys in
+	// Overrides, with no extends and no basis_name (emitAllLines).
+	AllLines bool `json:"all_lines,omitempty"`
+	// Template saves a shared template: only the keys in Overrides, with no
+	// extends, each one every product takes (emitTemplate).
+	Template bool `json:"template,omitempty"`
+	// Draft writes a new file that does not load yet: a product started
+	// blank, whose page then lists what it lacks. Any other save that
+	// would leave the file not loading is refused (saveDoc).
+	Draft bool `json:"draft,omitempty"`
+	// On are the features switched on (a liability file's): one whose
+	// fields are all blank is written as its block, empty, so it stays on.
+	On []string `json:"on,omitempty"`
+}
+
+// listFields are the liability fields whose values are items.
+func listFields(fields []assumptionField) []assumptionField {
+	var out []assumptionField
+	for _, f := range fields {
+		if f.Item != nil {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// liabilityToPage turns the liability values as the reader and emitter hold
+// them (a list or block field as one rule holding the YAML) into the
+// page's (items).
+func liabilityToPage(s documentSchema, values map[string]any) error {
+	for _, f := range listFields(s.Fields) {
+		v := values[f.Key]
+		if v == nil {
+			continue
+		}
+		var node any
+		switch r := v.(type) {
+		case []rule:
+			if len(r) > 0 {
+				node = r[0].Value
+			}
+		default:
+			rules, err := decodeRules(jsonRound(v))
+			if err != nil || len(rules) == 0 {
+				return fmt.Errorf("%s: %v", f.Key, err)
+			}
+			node = rules[0].Value
+		}
+		nv, err := normalize(f, jsonRound(node))
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Key, err)
+		}
+		values[f.Key] = nv
+	}
+	return nil
+}
+
+// liabilityToOld is the inverse: the values emitAssumptions takes.
+func liabilityToOld(s documentSchema, values map[string]any) (map[string]any, error) {
+	out := map[string]any{}
+	for k, v := range values {
+		out[k] = v
+	}
+	for _, f := range listFields(s.Fields) {
+		v := values[f.Key]
+		if v == nil {
+			continue
+		}
+		raw, err := rawOf(f, v)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Key, err)
+		}
+		out[f.Key] = []any{map[string]any{"when": map[string]any{}, "value": jsonRound(raw)}}
+	}
+	return out, nil
+}
+
+// loadDoc opens a document.
+func (s *Server) loadDoc(kind docKind, path, product string) (*docResp, error) {
+	sch, err := schemaFor(kind)
+	if err != nil {
+		return nil, err
+	}
+	resp := &docResp{Kind: kind, Path: path, Errors: []string{}, Messages: []message{}, Version: 1, Current: upgrade.Current(upgradeKind(kind))}
+	raw, exists, err := readDoc(s.files(), path)
+	if err != nil {
+		return nil, err
+	}
+	resp.Exists = exists
+	if exists {
+		if v, err := yamlx.Version(raw); err == nil {
+			resp.Version = v
+		}
+	}
+	if kind != docLiability {
+		if !exists {
+			resp.Values = map[string]any{}
+			for _, f := range sch.Fields {
+				resp.Values[f.Key] = nil
+			}
+			return resp, nil
+		}
+		if s.overridesMode(kind, path) && yamlx.HasExtends(raw) {
+			ov, err := genericOverrides(s.files(), sch, path, raw)
+			if err != nil {
+				return nil, fmt.Errorf("cannot read %s as %s: %w", path, sch.Label, err)
+			}
+			resp.Values, resp.BaseValues, resp.Overrides, resp.Operators = ov.values, ov.baseValues, ov.overrides, ov.operators
+			resp.Extends, resp.ExtendsPath, resp.Sources = ov.extends, ov.extendsPath, ov.sources
+			resp.Values = jsonRoundMap(resp.Values)
+			resp.BaseValues = jsonRoundMap(resp.BaseValues)
+			if kind == docPortfolioStress {
+				s.addStressBase(resp, sch, path)
+			}
+			resp.addErr(s.checkInRun(kind, path))
+			s.classUsers(kind, path, resp)
+			return resp, nil
+		}
+		resp.Values, err = parseGeneric(sch.Fields, raw)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read %s as %s: %w", path, sch.Label, err)
+		}
+		if doc, _, err := yamlx.ParseFile(path); err == nil {
+			if ext, _ := yamlx.Extends(doc); ext != "" {
+				resp.Extends, resp.ExtendsPath = ext, yamlx.Rel(path, ext)
+			}
+		}
+		resp.Values = jsonRoundMap(resp.Values)
+		resp.addErr(s.checkInRun(kind, path))
+		s.classUsers(kind, path, resp)
+		return resp, nil
+	}
+	var doc map[string]any // the file's YAML, for the blank-start fields
+	switch {
+	case !exists:
+		resp.Values = defaultAssumptions()
+		fillBlocks(resp.Values, product)
+		doc = map[string]any{}
+	case yamlx.HasExtends(raw):
+		ov, err := readOverrides(path, raw, product)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read %s as liability assumptions: %w", path, err)
+		}
+		resp.Values, resp.BaseValues, resp.Overrides, resp.Operators = ov.values, ov.baseValues, ov.overrides, ov.operators
+		resp.Extends, resp.ExtendsPath, resp.Sources = ov.extends, ov.extendsPath, ov.sources
+		if err := liabilityToPage(sch, resp.BaseValues); err != nil {
+			return nil, err
+		}
+		resp.BaseValues = jsonRoundMap(resp.BaseValues)
+		if merged, _, _, err := yamlx.LoadMergedWith(path, assumptions.Options(nil)); err == nil {
+			text, _ := merged.Canonical()
+			doc = parsedDoc(text)
+		}
+	default:
+		resp.Values, err = parseAssumptions(raw)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read %s as liability assumptions: %w", path, err)
+		}
+		fillBlocks(resp.Values, product)
+		for _, f := range assumptionFields {
+			if resp.Values[f.Key] != nil && !f.appliesTo(product) && !isDefault(f, resp.Values[f.Key]) {
+				resp.NotApplicable = append(resp.NotApplicable, f.Key)
+			}
+		}
+		doc = parsedDoc(raw)
+	}
+	if doc != nil {
+		blankAbsent(resp.Values, product, doc)
+	}
+	if err := liabilityToPage(sch, resp.Values); err != nil {
+		return nil, err
+	}
+	resp.Values = jsonRoundMap(resp.Values)
+	if doc != nil {
+		resp.On = presentFeatures(doc, resp.Values, product)
+	}
+	if resp.ExtendsPath != "" && resp.BaseValues != nil {
+		if base, err := readLineOwn(resp.ExtendsPath, product); err == nil {
+			resp.BaseOn = featuresOnIn(base.values, product, base.on)
+		}
+		resp.Switched = switchedBy(resp.Overrides, resp.Values, product, resp.On, resp.BaseOn)
+		resp.Result = opResults(resp.Operators, resp.BaseValues, false)
+	}
+	if exists {
+		_, lerr := s.parsed.runBasis(s.runProjectionPath(), path)
+		resp.addErr(lerr)
+		if model := s.modelPath(); model != "" {
+			resp.ExtendedBy, resp.BaseLine = extendsUsers(&s.parsed, model, path, resp.ExtendsPath)
+		}
+	}
+	resp.BaseTemplate = s.isTemplate(resp.ExtendsPath)
+	return resp, nil
+}
+
+// loadAllLinesDoc opens a sensitivity's all-lines file (internal/runner
+// alllines.go): the values it sets, every other field nil (each line's own),
+// nothing filled in, and the fields it sets as Overrides.
+func (s *Server) loadAllLinesDoc(path string) (*docResp, error) {
+	resp, err := s.loadOwnKeys(path)
+	if err != nil {
+		return nil, err
+	}
+	resp.AllLines = true
+	if resp.Exists {
+		resp.addErr(runner.CheckAllLinesFile(path))
+	}
+	s.fillOwn(resp)
+	resp.Result = opResults(resp.Operators, nil, true)
+	return resp, nil
+}
+
+// loadTemplateDoc opens a shared template (templates.go) as an all-lines
+// file is opened, with the fields it may set and the lines that extend it.
+// A template whose YAML extends another opens as any file that extends
+// another (loadDoc): the GUI does not chain templates.
+func (s *Server) loadTemplateDoc(path string) (*docResp, error) {
+	if raw, exists, err := readDoc(s.files(), path); err != nil {
+		return nil, err
+	} else if exists && yamlx.HasExtends(raw) {
+		return s.loadDoc(docLiability, path, "")
+	}
+	resp, err := s.loadOwnKeys(path)
+	if err != nil {
+		return nil, err
+	}
+	resp.Template, resp.TemplateKeys = true, templateKeys()
+	if resp.Exists {
+		resp.addErr(checkTemplate(path))
+		if model := s.modelPath(); model != "" {
+			resp.ExtendedBy, _ = extendsUsers(&s.parsed, model, path, "")
+		}
+	}
+	return resp, nil
+}
+
+// loadOwnKeys reads a partial liability file: the values it sets, every
+// other field nil, nothing filled in, and the fields it sets as Overrides
+// (an operator as its operand, in Operators).
+func (s *Server) loadOwnKeys(path string) (*docResp, error) {
+	sch, err := schemaFor(docLiability)
+	if err != nil {
+		return nil, err
+	}
+	resp := &docResp{Kind: docLiability, Path: path, Errors: []string{}, Messages: []message{}, Version: 1, Current: upgrade.Current(upgrade.KindLiability), Overrides: []string{}}
+	raw, exists, err := readDoc(s.files(), path)
+	if err != nil {
+		return nil, err
+	}
+	resp.Exists = exists
+	own := map[string]any{}
+	if exists {
+		if v, err := yamlx.Version(raw); err == nil {
+			resp.Version = v
+		}
+		if own, err = ownMap(raw); err != nil {
+			return nil, fmt.Errorf("cannot read %s as liability assumptions: %w", path, err)
+		}
+		resp.Operators = ownOperators(own)
+		// An operator reads as its operand: the value the form edits.
+		if tree, _, err := yamlx.ParseFile(path); err == nil {
+			raw, _ = yamlx.OperandsOnly(tree).Canonical()
+		}
+	}
+	values, err := parseAssumptions(raw)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s as liability assumptions: %w", path, err)
+	}
+	for _, f := range assumptionFields {
+		if childSets(own, f.Key) {
+			resp.Overrides = append(resp.Overrides, f.Key)
+		} else {
+			values[f.Key] = nil
+		}
+	}
+	if err := liabilityToPage(sch, values); err != nil {
+		return nil, err
+	}
+	resp.Values = jsonRoundMap(values)
+	return resp, nil
+}
+
+// checkDoc loads a document with its kind's loader, the way a run would;
+// a liability or projection file through the cache c (nil: none).
+func checkDoc(c *parseCache, kind docKind, path string) error {
+	var err error
+	switch kind {
+	case docLiability:
+		_, err = c.basisWith(path, "", assumptions.LoadOptions{})
+	case docReinsurance:
+		_, err = reinsurance.Load(path)
+	case docAssets:
+		_, err = assets.LoadConfig(path)
+	case docSensitivities:
+		_, err = runner.LoadSensitivities(path)
+	case docFinancials:
+		_, err = financials.LoadConfig(path)
+	case docProjection:
+		_, _, err = c.settings(path)
+	case docRun:
+		_, err = runner.LoadRunFile(path)
+	case docGenerator:
+		_, err = generate.Load(path)
+	case docPortfolio:
+		_, err = assets.LoadPortfolioAssumptions(path, nil)
+	case docAssetClass:
+		_, err = assets.LoadClassAssumptions(path, nil)
+	case docStrategy:
+		_, err = assets.CheckStrategy(path, "", time.Now().UTC(), assets.LoadOptions{})
+	case docPlan:
+		err = runner.CheckPlanFile(path)
+	case docMarket:
+		_, err = scenarios.LoadSnapshot(path)
+	case docAssetOverlay:
+		_, err = assets.LoadOverlay(path)
+	case docEntities, docBlocks, docSegments:
+		err = projection.CheckStructureFile(string(kind), path)
+	}
+	return err
+}
+
+// legacyAssetFile is the legacy asset file a financials file names
+// (assets:, through its extends chain), or "".
+func legacyAssetFile(fin string) string {
+	doc, _, _, err := yamlx.LoadMerged(fin, financials.PathKeys)
+	if err != nil {
+		return ""
+	}
+	if a := doc.Get("assets"); a != nil && a.IsStr && strings.TrimSpace(a.Str) != "" {
+		return yamlx.Rel(fin, strings.TrimSpace(a.Str))
+	}
+	return ""
+}
+
+// runSettings are the run's projection's settings; nil when there is no
+// run projection or it does not load.
+func (s *Server) runSettings() *projection.Settings {
+	if p := s.runProjectionPath(); p != "" {
+		if set, err := projection.LoadSettings(p); err == nil {
+			return &set
+		}
+	}
+	return nil
+}
+
+// runLiabilityOptions are the liability loader's options in the run: the
+// run's projection's interest rate and index scenarios, when it names
+// them. A basis whose rates read a tenor (a renewal rate following the
+// scenario) loads only with them, as the run loads it.
+func (s *Server) runLiabilityOptions() assumptions.LoadOptions {
+	if set := s.runSettings(); set != nil && set.HasScenarios() {
+		return assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true}
+	}
+	return assumptions.LoadOptions{}
+}
+
+// runAssetOptions are the asset loader's options in the run: the run's
+// projection's interest rate scenarios, when it names the scenarios.
+func (s *Server) runAssetOptions() assets.LoadOptions {
+	if set := s.runSettings(); set != nil && set.HasScenarios() {
+		return assets.LoadOptions{InterestRates: set.InterestRates, ScenarioFromProjection: true}
+	}
+	return assets.LoadOptions{}
+}
+
+// checkInRun is checkDoc as the run reads the file: an asset portfolio,
+// and financials (which load theirs), on the run's projection's scenario
+// files. Financials whose asset file does not load say so first, naming
+// it, with its first errors and how to get one.
+func (s *Server) checkInRun(kind docKind, path string) error {
+	switch kind {
+	case docAssets:
+		_, err := assets.LoadConfigWith(path, s.runAssetOptions())
+		return err
+	case docPortfolio:
+		return s.checkPortfolioInRun(path)
+	case docPortfolioStress:
+		return s.checkPortfolioOverride(path)
+	case docStrategy:
+		return s.checkStrategyInRun(path)
+	case docFinancials:
+		opts := s.runAssetOptions()
+		if a := legacyAssetFile(path); a != "" {
+			if _, err := assets.LoadConfigWith(a, opts); err != nil {
+				errs := []error{fmt.Errorf("the asset file %s does not load", a)}
+				for i, msg := range splitErr(err) {
+					if i == 3 {
+						break
+					}
+					errs = append(errs, errors.New(msg))
+				}
+				return errors.Join(append(errs, errors.New("fix it, or run actuarigo upgrade to move it into the model's asset portfolios"))...)
+			}
+		}
+		_, err := financials.LoadConfigWith(path, opts)
+		return err
+	}
+	return checkDoc(&s.parsed, kind, path)
+}
+
+// emitDoc is the text a save writes, and how: "created" (a new file),
+// "patched" (the changed keys of the file on disk) or "rewritten" (whole).
+func (s *Server) emitDoc(req docReq) ([]byte, string, error) {
+	text, mode, err := s.emitDocText(req)
+	if err == nil && req.Kind != docLiability {
+		text, err = writeBlanked(text, req.Blanked)
+	}
+	if err != nil || req.Kind != docLiability || req.Extends != "" || req.AllLines || req.Template {
+		return text, mode, err
+	}
+	text, err = writeOn(text, req)
+	return text, mode, err
+}
+
+// writeOn writes the block of each feature switched on (req.On) whose
+// fields are all blank as an empty map, so the file keeps it on, and
+// removes such an empty block of one switched off.
+func writeOn(text []byte, req docReq) ([]byte, error) {
+	doc := parsedDoc(text)
+	var p *yamlx.Patch
+	for _, ft := range features {
+		key := featureBlockKey(ft, req.Product)
+		if key == "" {
+			continue
+		}
+		v, has := lookup(doc, key)
+		m, isMap := v.(map[string]any)
+		on := slices.Contains(req.On, ft.Name)
+		blank := true
+		for _, f := range assumptionFields {
+			// A value left out of the file (a varied number's one blank rule
+			// included) is blank too.
+			if v := req.Values[f.Key]; f.Feature == ft.Name && strings.HasPrefix(f.Key, key+".") && v != nil && !omitted(f, v, "") {
+				blank = false
+			}
+		}
+		if !blank || on == (has && isMap && len(m) == 0) || on && has {
+			continue
+		}
+		if p == nil {
+			var err error
+			if p, err = yamlx.NewPatch(text); err != nil {
+				return nil, err
+			}
+		}
+		var err error
+		if on {
+			err = p.Set(key, func(string) string { return " {}" }, nil)
+		} else {
+			err = p.Delete(key)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if p == nil {
+		return text, nil
+	}
+	out := p.Bytes()
+	if len(text) > 0 && text[len(text)-1] == '\n' && (len(out) == 0 || out[len(out)-1] != '\n') {
+		out = append(out, '\n')
+	}
+	return out, nil
+}
+
+func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
+	sch, err := schemaFor(req.Kind)
+	if err != nil {
+		return nil, "", err
+	}
+	if !filepath.IsAbs(req.Path) {
+		return nil, "", errors.New("internal error: path must be absolute")
+	}
+	dir := docDir(req.Path)
+	raw, exists, err := readDoc(s.files(), req.Path)
+	if err != nil {
+		return nil, "", err
+	}
+	// A file in an older format is saved in the current one: its moved
+	// keys at their new places and format_version written, then patched.
+	if exists && slices.Contains(versionedKinds, req.Kind) {
+		if up, _, err := upgrade.Text(raw, string(req.Kind)); err == nil {
+			raw = up
+		}
+	}
+	if req.Kind != docLiability {
+		// Overrides mode as the file opened in it (overridesMode): the
+		// run's own financials file that extends another is saved by its
+		// values, whatever the page sends.
+		overriding := s.overridesMode(req.Kind, req.Path) && req.Extends != ""
+		if overriding || req.AllLines {
+			own, err := ownValues(sch, req)
+			if err != nil {
+				return nil, "", patchError{err}
+			}
+			req.Values = own
+		}
+		whole := func() ([]byte, string, error) {
+			text, err := emitGeneric(sch, req.Values, dir)
+			if err == nil && overriding {
+				text = withExtends(text, req.Extends, dir)
+			}
+			return text, mode(exists), err
+		}
+		if !exists || req.Rewrite {
+			return whole()
+		}
+		orig, err := parseGeneric(sch.Fields, raw)
+		if err != nil {
+			return whole()
+		}
+		orig = jsonRoundMap(orig)
+		byKey := map[string]assumptionField{}
+		var keys []string
+		changed := map[string]bool{}
+		for _, f := range sch.Fields {
+			byKey[f.Key] = f
+			keys = append(keys, f.Key)
+			if !sameValue(orig[f.Key], req.Values[f.Key]) {
+				changed[f.Key] = true
+			}
+		}
+		text, err := patchFields(raw, keys, changed, func(k, ind string) (string, error) {
+			r, err := rawOf(byKey[k], req.Values[k])
+			if err != nil {
+				return "", err
+			}
+			return renderLeaf(byKey[k], r, dir, ind)
+		}, func(k string) bool { return req.Values[k] == nil })
+		if err != nil {
+			var pe patchError
+			if errors.As(err, &pe) {
+				return nil, "", err
+			}
+			return whole()
+		}
+		return text, "patched", nil
+	}
+
+	values, err := liabilityToOld(sch, req.Values)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, k := range req.Blanked {
+		values[k] = blankedValue{}
+	}
+	byKey := map[string]assumptionField{}
+	var keys []string
+	for _, f := range sch.Fields {
+		byKey[f.Key] = f
+		keys = append(keys, f.Key)
+	}
+	render := func(k, ind string) (string, error) {
+		f := byKey[k]
+		if f.Item != nil {
+			r, err := rawOf(f, req.Values[k])
+			if err != nil {
+				return "", err
+			}
+			lf := f
+			lf.Kind = f.Shape
+			if f.Shape == kindList && f.EmptyList {
+				if l, _ := r.([]any); len(l) == 0 {
+					return " []", nil
+				}
+			}
+			return renderLeaf(lf, r, dir, ind)
+		}
+		return emitField(f, values[k], dir, ind)
+	}
+	if req.AllLines {
+		if exists && s.untouched(req) {
+			return raw, "patched", nil // nothing changed: the file as it is
+		}
+		set := setOf(req.Overrides)
+		text, err := emitAllLines(values, set, req.Operators, dir)
+		return text, mode(exists), err
+	}
+	if req.Template {
+		text, err := emitTemplate(values, setOf(req.Overrides), dir)
+		return text, mode(exists), err
+	}
+	if req.Extends != "" {
+		set := setOf(req.Overrides)
+		whole, err := emitOverrides(values, set, req.Operators, req.Extends, dir)
+		if err != nil || !exists || req.Rewrite || !yamlx.HasExtends(raw) {
+			return whole, mode(exists), err
+		}
+		ov, err := readOverrides(req.Path, raw, req.Product)
+		if err != nil {
+			return whole, "rewritten", nil
+		}
+		if err := liabilityToPage(sch, ov.values); err != nil {
+			return whole, "rewritten", nil
+		}
+		origVals := jsonRoundMap(ov.values)
+		was := setOf(ov.overrides)
+		changed := map[string]bool{}
+		for _, k := range keys {
+			if k == "basis_name" && !set[k] {
+				continue
+			}
+			opNow, isOp := req.Operators[k]
+			opWas, wasOp := ov.operators[k]
+			switch {
+			case set[k] && (isOp != wasOp || isOp && opNow != opWas):
+				changed[k] = true
+			case set[k] && !isOp && (!was[k] || !sameValue(origVals[k], req.Values[k])):
+				changed[k] = true
+			case was[k] && !set[k]:
+				changed[k] = true
+			}
+		}
+		removed := map[string]bool{}
+		blanked := setOf(req.Blanked)
+		for k := range blanked {
+			changed[k] = true
+		}
+		text, err := patchFields(raw, keys, changed, func(k, ind string) (string, error) {
+			f := byKey[k]
+			if op, ok := req.Operators[k]; ok && set[k] {
+				return " " + op.text(), nil
+			}
+			if blanked[k] {
+				return " ~", nil
+			}
+			if rules, rerr := decodeRules(values[k]); mapKinds[f.Kind] && rerr == nil && len(rules) == 1 && len(rules[0].When) == 0 {
+				s, err := emitValue(f.Kind, rules[0].Value, dir)
+				return fmt.Sprintf("\n%s  - {value: %s}", ind, s), err
+			}
+			return render(k, ind)
+		}, func(k string) bool {
+			if _, ok := req.Operators[k]; ok && set[k] || blanked[k] {
+				return false
+			}
+			return !set[k] || req.Values[k] == nil || omitted(byKey[k], values[k], dir)
+		})
+		if err != nil {
+			return whole, "rewritten", nil
+		}
+		// A field switched off removes its block from the base: group: ~.
+		p, err := yamlx.NewPatch(text)
+		if err != nil {
+			return whole, "rewritten", nil
+		}
+		for _, k := range keys {
+			f := byKey[k]
+			if !changed[k] || !set[k] || req.Values[k] != nil || f.Group == "" || removed[f.Group] || blanked[k] {
+				continue
+			}
+			// The block is off when none of its fields has a value; else
+			// only this key is removed from the base (key: null).
+			off := true
+			for _, g := range sch.Fields {
+				if g.Group == f.Group && req.Values[g.Key] != nil {
+					off = false
+				}
+			}
+			target := k
+			if off {
+				removed[f.Group] = true
+				target = f.Group
+			}
+			if err := p.Set(target, func(string) string { return " ~" }, nil); err != nil {
+				return whole, "rewritten", nil
+			}
+		}
+		return p.Bytes(), "patched", nil
+	}
+	// The whole file from emitAssumptions: what a new file is, and the
+	// check that every required value is there.
+	fresh := func() ([]byte, error) {
+		v := map[string]any{}
+		for k, x := range values {
+			v[k] = x
+		}
+		if !exists {
+			forProduct(v, req.Product)
+		}
+		return emitAssumptions(v, dir)
+	}
+	whole, err := fresh()
+	if err != nil {
+		return nil, "", err
+	}
+	if !exists || req.Rewrite {
+		return whole, mode(exists), nil
+	}
+	if yamlx.HasExtends(raw) {
+		return nil, "", errors.New("this file is based on another: open it from its product page to save it")
+	}
+	origOld, err := parseAssumptions(raw)
+	if err != nil {
+		return whole, "rewritten", nil
+	}
+	fillBlocks(origOld, req.Product)
+	blankAbsent(origOld, req.Product, parsedDoc(raw))
+	if err := liabilityToPage(sch, origOld); err != nil {
+		return whole, "rewritten", nil
+	}
+	orig := jsonRoundMap(origOld)
+	changed := map[string]bool{}
+	for _, k := range keys {
+		if !sameValue(orig[k], req.Values[k]) {
+			changed[k] = true
+		}
+	}
+	text, err := patchFields(raw, keys, changed, render, func(k string) bool {
+		return req.Values[k] == nil || omitted(byKey[k], values[k], dir)
+	})
+	if err != nil {
+		var pe patchError
+		if errors.As(err, &pe) {
+			return nil, "", err
+		}
+		return whole, "rewritten", nil
+	}
+	return text, "patched", nil
+}
+
+// mode is how a save wrote a file it emitted whole.
+func mode(exists bool) string {
+	if exists {
+		return "rewritten"
+	}
+	return "created"
+}
+
+// setOf is keys as a set.
+func setOf(keys []string) map[string]bool {
+	set := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		set[k] = true
+	}
+	return set
+}
+
+// patchError is a value the page sent that cannot be written: an error to
+// show, not a reason to rewrite the file whole.
+type patchError struct{ error }
+
+func (s *Server) getSchema(r *http.Request) (any, error) {
+	kinds := map[docKind]documentSchema{docLiability: liabilitySchema()}
+	for k, v := range documentSchemas {
+		kinds[k] = v
+	}
+	resp := map[string]any{
+		"sections":                Sections,
+		"features":                features,
+		"page_layouts":            layouts(),
+		"class_layouts":           classLayouts(),
+		"class_features":          classFeatures,
+		"class_types":             classTypes,
+		"portfolio_layout":        portfolioLayout(),
+		"picks":                   picks,
+		"product_types":           productTypeList(),
+		"reinsurance_products":    reinsuranceProducts(),
+		"new_product_types":       pickerProducts(),
+		"kinds":                   kinds,
+		"rule_dims":               ruleDims,
+		"rule_dim_fields":         ruleDimFields,
+		"holding_rule_dims":       holdingRuleDims,
+		"holding_rule_dim_fields": holdingRuleDimFields,
+		"format_version":          yamlx.FormatVersion,
+		"inforce_fields":          projection.FieldNames(),
+		"monthly_methods":         monthlyMethods,
+		"layouts":                 s.layoutFields(),
+		"scenario_choices":        s.scenarioChoices(),
+		"strategy_method_keys":    strategyMethodKeys(),
+		"unvetted_note":           yamlx.UnvettedNote,
+	}
+	return resp, nil
+}
+
+func (s *Server) getDoc(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	var resp *docResp
+	var err error
+	switch {
+	case q.Get("all_lines") == "1" && (docKind(q.Get("kind")) == docPortfolio || docKind(q.Get("kind")) == docPortfolioStress):
+		resp, err = s.loadAllPortfoliosDoc(q.Get("path"))
+	case q.Get("all_lines") == "1":
+		resp, err = s.loadAllLinesDoc(q.Get("path"))
+	case q.Get("template") == "1":
+		resp, err = s.loadTemplateDoc(q.Get("path"))
+	default:
+		resp, err = s.loadDoc(docKind(q.Get("kind")), q.Get("path"), q.Get("product"))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (s *Server) saveDoc(r *http.Request) (any, error) {
+	req, err := decode[docReq](r)
+	if err != nil {
+		return nil, err
+	}
+	return s.save(req), nil
+}
+
+// save writes a document ({ok, saved, mode, errors}), as saveDoc answers.
+func (s *Server) save(req docReq) map[string]any {
+	if req.New && s.files().Exists(req.Path) {
+		return map[string]any{"ok": false, "saved": false, "errors": []string{fmt.Sprintf("%s already exists: choose another name", filepath.Base(req.Path))}}
+	}
+	if req.Kind == docRun {
+		// A projection's run file is made only by adding a projection
+		// (mayWriteRunFile): one that does not exist is not saved.
+		if err := s.mayWriteRunFile(req.Path, false); err != nil {
+			return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+		}
+	}
+	req, dropped := s.leaveOut(req)
+	text, mode, err := s.emitDoc(req)
+	if err != nil {
+		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	}
+	// A save must leave a file that loads. The exceptions are a file that
+	// did not load before (a product being finished: what it still lacks
+	// is listed, not refused), a draft, and a product's file that exists:
+	// it is always written, what keeps it from loading is listed, and the
+	// product shows as incomplete and is left out of runs. Other documents
+	// (portfolios, strategies, scenarios, templates, all-lines files) keep
+	// the refusal.
+	before, existed, err := readDoc(s.files(), req.Path)
+	if err != nil {
+		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	}
+	product := req.Kind == docLiability && !req.Template && !req.AllLines
+	if existed && (req.Kind == docEntities || req.Kind == docBlocks || req.Kind == docSegments) {
+		// The Structure page's own patch: items added, changed or removed,
+		// the rest of the file (comments too) kept byte for byte.
+		patched, perr := yamlx.PatchNamedSequence(before, text, string(req.Kind))
+		if perr != nil {
+			patched, perr = yamlx.PreserveListComments(before, text)
+		}
+		if perr != nil {
+			return map[string]any{"ok": false, "saved": false, "errors": []string{"This file's layout could not be kept for this change: make it on Structure › Mapping, or edit the file as text."}}
+		}
+		text = patched
+	}
+	strict := !req.Draft && (!existed || (!product && s.saveCheck(req) == nil))
+	if err := s.files().Write(req.Path, text); err != nil {
+		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	}
+	err = s.saveCheck(req)
+	// A blank is never a reason to refuse a save: it loads as none. A file
+	// the loader refuses for another reason is put back.
+	if err != nil && strict {
+		// Put the file back as it was (or remove the new one), and say why.
+		var rerr error
+		if existed {
+			rerr = s.files().Write(req.Path, before)
+		} else {
+			rerr = s.files().Remove(req.Path)
+		}
+		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(errors.Join(err, rerr)), "messages": uiMessages(errors.Join(err, rerr))}
+	}
+	out := map[string]any{"ok": err == nil, "saved": true, "mode": mode, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	if len(dropped) > 0 {
+		out["dropped"] = dropped
+	}
+	return out
+}
+
+// saveCheck loads a saved document with its kind's loader, the way a run
+// would: a liability file on the run's projection's scenario files (when
+// it names any), and checked against its product when the page names one.
+func (s *Server) saveCheck(req docReq) error {
+	switch {
+	case req.AllLines && (req.Kind == docPortfolio || req.Kind == docPortfolioStress):
+		return s.checkAllPortfolios(req.Path)
+	case req.AllLines:
+		return runner.CheckAllLinesFile(req.Path)
+	case req.Template:
+		return checkTemplate(req.Path)
+	case req.Kind != docLiability:
+		return s.checkInRun(req.Kind, req.Path)
+	}
+	opts := s.runLiabilityOptions()
+	opts.Blocks = projection.ProductBlocks(req.Product) // a product block left out loads blank
+	b, err := assumptions.LoadBasisWith(req.Path, opts)
+	if err == nil && req.Product != "" {
+		err = projection.CheckBasis(req.Product, b)
+	}
+	return err
+}
+
+func (s *Server) previewDoc(r *http.Request) (any, error) {
+	req, err := decode[docReq](r)
+	if err != nil {
+		return nil, err
+	}
+	req, _ = s.leaveOut(req)
+	text, mode, err := s.emitDoc(req)
+	if err != nil {
+		return map[string]any{"yaml": "", "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}, nil
+	}
+	return map[string]any{"yaml": string(text), "mode": mode, "errors": []string{}}, nil
+}
+
+// ruleDimFields are the in-force fields a varies-by rule's conditions read,
+// by condition, with the condition's name on the page: the loader's keys
+// and fields (assumptions.BuiltinRuleKeys, BuiltinRuleFields), named by
+// ruleDimNames.
+var ruleDimFields = func() map[string]map[string]string {
+	keys, fields := assumptions.BuiltinRuleKeys(), assumptions.BuiltinRuleFields()
+	out := make(map[string]map[string]string, len(keys))
+	for i, k := range keys {
+		out[k] = map[string]string{"field": fields[i], "name": ruleDimNames[k]}
+	}
+	return out
+}()
+
+// ruleDimNames are the policy conditions' names on the page, by rule key.
+var ruleDimNames = map[string]string{
+	"sex":       "Sex",
+	"issue_age": "Issue age",
+	"plan":      "Plan",
+	"uw_class":  "Underwriting class",
+	"smoker":    "Smoker status",
+	"cohort":    "Cohort",
+}
+
+// holdingRuleDimFields are a holding rule's conditions with their names on
+// the page (ruleDimFields' counterpart; the holdings' own fields).
+var holdingRuleDimFields = map[string]map[string]string{
+	"kind":               {"field": "kind", "name": "Kind"},
+	"rating":             {"field": "rating", "name": "Rating"},
+	"sector":             {"field": "asset_class", "name": "Sector"},
+	"portfolio":          {"field": "portfolio", "name": "Portfolio"},
+	"statement_schedule": {"field": "statement_schedule", "name": "Statement schedule"},
+}
+
+// layoutFields lists, for each in-force layout next to the projection, the
+// catalogue fields it maps.
+func (s *Server) layoutFields() map[string][]string {
+	out := map[string][]string{}
+	p := s.modelPath()
+	if p == "" {
+		return out
+	}
+	for _, path := range layoutsIn(filepath.Dir(p)) {
+		if l, err := s.parsed.layout(path); err == nil {
+			out[path] = l.FieldNames()
+		}
+	}
+	return out
+}
+
+// scenarioChoices are the current projection's interest rate tenors and
+// index columns, for the rate source and strategy index dropdowns, read
+// through its chain: the sets' files and names (setName), and the
+// scenarios it runs (run: the run file's scenarios, else the chain's
+// scenarios.run, else 1; run_own when the run file sets them).
+func (s *Server) scenarioChoices() map[string]any {
+	out := map[string]any{"tenors": []string{}, "indices": []string{}, "interest_set": "", "index_set": "", "run": "1", "run_own": false}
+	p := s.runProjectionPath()
+	if p == "" {
+		return out
+	}
+	runOwn := false
+	if rf, err := loadRunFileOrDefault(s.prefs.RunFile); err == nil && rf.Scenarios != "" {
+		out["run"], out["run_own"], runOwn = rf.Scenarios, true, true
+	}
+	set, err := projection.LoadSettings(p)
+	if err != nil {
+		// Each message once: the page puts one naming a set under its row,
+		// the rest in the card's box (EM_1).
+		out["error"], out["messages"] = uiErr(err), uiMessagesOrEmpty(err)
+		return out
+	}
+	if set.ScenarioRun != "" && !runOwn {
+		out["run"] = set.ScenarioRun
+	}
+	tenors, indices := []string{}, []string{}
+	if r := set.InterestRates; r != nil {
+		for _, t := range r.Tenors {
+			tenors = append(tenors, t.Label)
+		}
+		out["interest_file"], out["interest_count"], out["interest_set"] = r.LayoutFile, len(r.Scenarios), setName(r.LayoutFile)
+	}
+	if l := set.IndexLevels; l != nil {
+		indices = slices.Clone(l.Indices)
+		out["index_file"], out["index_count"], out["index_set"] = l.LayoutFile, len(l.Scenarios), setName(l.LayoutFile)
+	}
+	out["tenors"], out["indices"] = tenors, indices
+	return out
+}
+
+// classUsers sets an asset class file's ExtendedBy: the model's classes
+// reading it, sharing it or extending it (extendsUsers; the class page
+// leaves itself out).
+func (s *Server) classUsers(kind docKind, path string, resp *docResp) {
+	if kind != docAssetClass {
+		return
+	}
+	if model := s.modelPath(); model != "" {
+		resp.ExtendedBy, _ = extendsUsers(&s.parsed, model, path, "")
+	}
+}

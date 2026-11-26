@@ -1,0 +1,31 @@
+# TEST FIXTURE: made-up assumptions for the FIA tests: liability_assumptions_fia.yaml as a flexible
+# premium FIA with a first-year premium bonus, a policy fee, a rider fee, dynamic lapse and no MVA.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+
+format_version: 2
+
+extends: liability_assumptions_fia.yaml
+
+basis_name: fia_flex_illustrative_v1
+
+lapse:
+  # Surrenders rise when the policy's fixed strategy's declared rate falls below the market rate
+  # (every policy of the line holds a fixed strategy).
+  dynamic:
+    market_rate: {tenor: 5y, scalar: 1.0, spread: -0.01}
+    sensitivity: 10
+    floor: 0.5
+    cap: 3.0
+
+commissions:
+  trail_pct_of_premium_by_policy_year: [0.02]
+
+premium:
+  type: fixed_amount
+  bonus_by_policy_year: [0.05, 0.0]
+
+fixed_indexed_annuity:
+  premium_type: flexible
+  contract:
+    policy_fee: 30.0
+  rider_fee_pct_of_av: 0.0025

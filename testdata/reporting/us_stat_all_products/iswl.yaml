@@ -1,0 +1,8 @@
+# TEST FIXTURE (UC3): the interest-sensitive whole life fixture's contract
+# (../../liability_assumptions_iswl.yaml) on the interest rate scenarios the run gives it. Made up.
+format_version: 2
+extends: ../../liability_assumptions_iswl.yaml
+basis_name: uc3_iswl
+interest_sensitive_whole_life:
+  interest_scenarios: ~
+  scenario: ~

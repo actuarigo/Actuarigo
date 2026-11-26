@@ -1,0 +1,9 @@
+# TEST FIXTURE. Made up for testing: the endowment basis with policy loans: the in-force balances
+# grow at 7% capitalised (no new loans). Survival benefits repay
+# the balance (repay_from_survival_benefits, the default).
+format_version: 2
+
+extends: liability_assumptions_endowment.yaml
+basis_name: endowment_loans
+policy_loans:
+  charged_rate: 0.07

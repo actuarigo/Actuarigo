@@ -1,0 +1,4 @@
+# TB1b: defaults.rate read from a table by rating (default_rules.yaml gives the same values as rules).
+format_version: 3
+defaults:
+  rate: {from_table: default_by_rating.csv}

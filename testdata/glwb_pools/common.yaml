@@ -1,0 +1,28 @@
+# FIA worked examples: the decrements, expenses and commissions every example shares (those of the
+# FDA worked example). Each example's basis extends this file. Every value is illustrative.
+format_version: 2
+basis_name: fia_worked_example_common
+discount_rate: 0.045
+lapse:
+  rates_by_policy_year: [0.05]          # full surrenders: 5% a year in every policy year
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+expenses:
+  per_policy_annual: 75.00
+  pct_of_premium: 0.00
+  pct_of_av: 0.0010
+  premium_tax: 0.00
+  inflation: 0.02
+  acquisition:
+    per_policy: 150.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.01
+commissions:
+  upfront_pct_of_premium: 0.05
+  trail_pct_of_premium_by_policy_year: []
+  upfront_pct_of_av: 0.00
+  trail_pct_of_av_by_policy_year: [0.0025]
+mortality:
+  table: ../../tables/USA_Mortality/2012_iam_period_anb.csv   # no improvement: the table's rates
+  scalar: 1.00

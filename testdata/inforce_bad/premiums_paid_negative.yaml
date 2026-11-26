@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (premiums_paid_negative) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,premiums_paid
+  G1,M,50,2020-01-01,1000,1,annual,10,75,450
+  BAD,M,50,2020-01-01,1000,1,annual,10,75,-1
+reason: "BAD: premiums_paid = -1 must not be negative"
+fields: [premiums_paid]

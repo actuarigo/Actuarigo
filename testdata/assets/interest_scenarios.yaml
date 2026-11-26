@@ -1,0 +1,10 @@
+# TEST FIXTURE: a sloped curve that moves over the first five years.
+name: "Asset test curve"
+file:
+  path: interest_scenarios.csv
+scenario: {column: scenario}
+time:     {column: time}
+tenors:
+  - {tenor: 3m,  column: 3m}
+  - {tenor: 5y,  column: 5y}
+  - {tenor: 10y, column: 10y}

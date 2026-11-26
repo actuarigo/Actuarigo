@@ -1,0 +1,11 @@
+# Five US blocks (pooled, each its own segment) and three standalone Bermuda blocks. Made up.
+format_version: 1
+blocks:
+  - {name: us_preneed, entity: us, fungibility: pooled, segment: s_us_preneed, strategy: a_rated_bonds, lines: [us_preneed]}
+  - {name: us_wl, entity: us, fungibility: pooled, segment: s_us_wl, strategy: a_rated_bonds, lines: [us_wl]}
+  - {name: us_fda, entity: us, fungibility: pooled, segment: s_us_fda, strategy: a_rated_bonds, lines: [us_fda]}
+  - {name: us_ulsg, entity: us, fungibility: pooled, segment: s_us_ulsg, strategy: a_rated_bonds, lines: [us_ulsg]}
+  - {name: us_term, entity: us, fungibility: pooled, segment: s_us_term, strategy: bbb_rated_bonds, lines: [us_term]}
+  - {name: bm_myga, entity: bermuda, fungibility: standalone, segment: s_bm_myga, strategy: a_rated_bonds, lines: [bm_myga]}
+  - {name: bm_fia, entity: bermuda, fungibility: standalone, segment: s_bm_fia, strategy: a_rated_bonds, lines: [bm_fia]}
+  - {name: bm_spia, entity: bermuda, fungibility: standalone, segment: s_bm_spia, strategy: a_rated_bonds, lines: [bm_spia]}

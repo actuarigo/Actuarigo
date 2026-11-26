@@ -1,0 +1,12 @@
+# GOLDEN INPUT (internal/drift): the ISWL basis (liability_assumptions_iswl.yaml) with the excess
+# interest converted monthly (as iswl_credited_to_fund.yaml) and policy loans (ul_loans.yaml's
+# policy_loans block). EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: liability_assumptions_iswl.yaml
+basis_name: golden_iswl_av
+interest_sensitive_whole_life:
+  conversion: monthly
+policy_loans:
+  charged_rate: 0.06
+  credited_rate_on_collateral: 0.04

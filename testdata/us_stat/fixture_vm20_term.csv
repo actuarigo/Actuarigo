@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,plt_to_age
+T10P_M40,T10P,M,40,2022-03-01,250000,0.00,30,annual,10,310.00,N,,,N,,10,,,nonsmoker,vm20,95
+T20_M35,T20,M,35,2021-06-01,500000,0.00,20,annual,20,455.00,N,,,N,,20,,,nonsmoker,vm20,
+T10_F45,T10,F,45,2023-09-01,150000,0.00,25,monthly,10,21.00,N,,,N,,10,,,nonsmoker,vm20,

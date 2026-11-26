@@ -1,0 +1,18 @@
+# TEST FIXTURE: liability_assumptions_term.yaml with commission chargebacks, varying by plan.
+# EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# Lapses only (no death chargebacks): 10-year term charges back its upfront commission, every
+# other plan all commission paid since issue.
+format_version: 2
+
+extends: liability_assumptions_term.yaml
+basis_name: term_chargebacks_illustrative_v1
+commissions:
+  chargebacks:
+    base:
+      - {plan: T10, value: upfront}
+      - {value: all}
+    death_by_policy_year: []
+    lapse_by_policy_year:
+      - {plan: T10, value: [1.00, 0.50]}
+      - {value: [1.00, 0.75, 0.50, 0.25]}

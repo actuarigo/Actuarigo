@@ -1,0 +1,10 @@
+# Filled synthetic TEST FIXTURE, not regulatory assumptions.
+format_version: 1
+asset_overlay: synthetic_sba
+replace:
+  defaults: {method: par_decrement, rate: 0.001, by_rating: {AA: 0.0005, A: 0.001}}
+  strategy: {kind: invest_new_money, weights: {short: 0.3, middle: 0.4, long: 0.3}, shortfall: sell_pro_rata, min_trade: 0.000001}
+  spreads: {table: ../assets/spreads.csv, long_term_table: ../assets/spreads.csv, grade_months: 120}
+  transaction_costs_bps: 1
+cash: {rate: 0.02, minimum_pct: 0.01}
+forbid: [borrowing]

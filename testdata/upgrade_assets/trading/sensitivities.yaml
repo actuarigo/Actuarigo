@@ -1,0 +1,8 @@
+# TEST FIXTURE (internal/upgrade, spec 18a): asset sensitivities as financials overrides naming
+# other legacy asset files on the same holdings; the upgrade writes them as portfolios: and
+# strategy:.
+sensitivities:
+  - name: mix
+    financials: sens/financials_mix.yaml
+  - name: defaults_up
+    financials: sens/financials_defaults_up.yaml

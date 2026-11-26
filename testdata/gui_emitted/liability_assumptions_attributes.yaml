@@ -1,0 +1,22 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_term.yaml
+
+basis_name: term_attributes_v1
+
+mortality:
+  table:
+    - {sex: male, mort_table: GI, value: tables/2015_preneed_basic_male_alb.csv}
+    - {mort_table: GI, value: tables/2015_preneed_basic_female_alb.csv}
+    - {sex: male, mort_table: [SI, FU], value: tables/ssa_2015_period_male_alb.csv}
+    - {mort_table: [SI, FU], value: tables/ssa_2015_period_female_alb.csv}
+
+lapse:
+  scalar:
+    - {channel: bank, value: 1.2}
+    - {value: 1}

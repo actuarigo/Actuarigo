@@ -1,0 +1,65 @@
+# Deferred annuity (US): a 5-year guaranteed single premium deferred annuity. The rate declared at
+# the start of each 5-year period holds for the period (the record's credited_rate for the period
+# in progress); each new period is declared at the scenario's 5-year rate less 1%, never below the
+# contract's 1% minimum. Surrender charges 5/4/3/2/1%, lapses stepping up at the end of each
+# period, and a dynamic lapse on the gap between a competitor's rate (the 5-year rate less 0.5%)
+# and the credited rate. Death benefit the account value, guaranteed purchase basis the static
+# 2012 IAM at 1.5%. Every value is made up for illustration. The indexed annuity
+# (indexed_annuity.yaml) extends this file.
+format_version: 2
+
+basis_name: deferred_annuity
+
+discount_rate: 0.045
+
+lapse:
+  # Full surrender rates by policy year: low while the surrender charge applies, a step up in the
+  # year after each 5-year period ends (years 6, 11 and 16), then level.
+  rates_by_policy_year: [0.02, 0.03, 0.035, 0.04, 0.05, 0.15, 0.06, 0.06, 0.06, 0.06, 0.10, 0.06, 0.06, 0.06, 0.06, 0.10, 0.06]
+  # Surrenders rise by 20% of the rate for each 1% the competitor's rate is above the credited rate
+  # (and fall when it is below), between half and three times the rate.
+  dynamic:
+    market_rate: {tenor: 5y, scalar: 1.0, spread: -0.005}
+    sensitivity: 20
+    floor: 0.5
+    cap: 3.0
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+
+expenses:
+  per_policy_annual: 100.00    # maintenance per contract in force
+  pct_of_premium: 0.00
+  pct_of_av: 0.00
+  premium_tax: 0.00
+  inflation: 0.02
+  acquisition:
+    per_policy: 0.00
+    per_1000_face: 0.00
+    pct_of_first_year_premium: 0.00
+
+commissions:
+  upfront_pct_of_premium: 0.00
+  trail_pct_of_premium_by_policy_year: []
+  upfront_pct_of_av: 0.00
+  trail_pct_of_av_by_policy_year: []
+
+mortality:
+  table: ../../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+
+account_value:
+  premium_type: single
+  crediting:
+    # The stub is the period in progress at the valuation date when a record gives no
+    # credited_rate.
+    guarantee_months: 60
+    stub:    {rate: 0.04}
+    renewal: {tenor: 5y, spread: -0.01}
+    floor: 0.01
+  contract:
+    policy_fee: 0.00
+    free_withdrawal: 0.00
+    surrender_charge_by_policy_year: [0.05, 0.04, 0.03, 0.02, 0.01]
+    partial_withdrawal_by_policy_year: []
+    annuitization_purchase: {mortality: ../../../../../tables/USA_Mortality/2012_iam_period_anb.csv, rate: 0.015}

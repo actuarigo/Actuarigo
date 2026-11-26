@@ -1,0 +1,25 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank. Paths are relative to this file. The cost of insurance
+# and paid-up addition tables are made up for the example.
+format_version: 2
+discount_rate: 0.04
+mortality:
+  table: ../../../tables/USA_Mortality/2017_cso_loaded_anb.csv
+lapse:
+  rates_by_policy_year:
+    - {value: [0.05]}
+expenses:
+  per_policy_annual: 60.00
+interest_sensitive_whole_life:
+  accumulation_rate:
+    guarantee_months: 12
+    stub: {rate: 0.03}
+    renewal: {rate: 0.03}
+    floor: 0.015
+  guaranteed_rate: 0.015
+  coi: {table: coi.csv}
+  premium_load_by_policy_year: [0.05]
+  policy_fee_monthly: 5.00
+  pua_purchase_rate: {table: pua_purchase.csv}
+  pua_cash_value_rate: {table: pua_cash_value.csv}
+  surrender_charge_by_policy_year: [0.10, 0.08, 0.06, 0.04, 0.02]

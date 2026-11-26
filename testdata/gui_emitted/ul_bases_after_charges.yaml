@@ -1,0 +1,16 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_ul.yaml
+
+basis_name: ul_bases_after_charges_illustrative
+
+universal_life:
+  nar_on: after_premium_and_charges
+  pct_of_av_on: after_premium_and_coi
+  charges:
+    per_1000_on: greater_of

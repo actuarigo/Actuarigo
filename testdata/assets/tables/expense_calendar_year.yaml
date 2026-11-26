@@ -1,0 +1,3 @@
+# TB1b: investment_expense by calendar year.
+format_version: 3
+investment_expense: {from_table: expense_by_calendar_year.csv}

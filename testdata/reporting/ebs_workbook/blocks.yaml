@@ -1,0 +1,5 @@
+# Synthetic structure, not an insurer's (EB3 §3): one SBA block, its liability
+# a single payment at year 10, on its own holding.
+format_version: 1
+blocks:
+  - {name: example, entity: workbook, fungibility: standalone, segment: bond, strategy: hold, lines: [payment]}

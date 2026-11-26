@@ -1,0 +1,23 @@
+# TEST FIXTURE (US1c): the VM-20 net premium reserve of the All Other category (VM-20 3.B.6: the
+# CRVM basic reserve on 3.C.1's tables) on a whole life and an endowment line (us_vm20_wl,
+# us_vm20_endowment), method us_stat on vm20_npr bands (fixture_vm20_other_basis.yaml), for
+# tools/run_outputs.sh (run us_vm20_wl). Its own projection file, so the us_stat fixture lines'
+# outputs do not move. Paths are relative to this file. EVERY OTHER VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_vm20_wl
+    product: whole_life
+    inforce: fixture_vm20_wl.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: ../liability_assumptions_wl.yaml
+    reserves: fixture_vm20_other_reserves.yaml
+  - name: us_vm20_endowment
+    product: endowment
+    inforce: fixture_vm20_endowment.csv
+    inforce_layout: ../inforce/actuarigo_standard.yaml
+    assumptions: ../liability_assumptions_endowment.yaml
+    reserves: fixture_vm20_other_reserves.yaml

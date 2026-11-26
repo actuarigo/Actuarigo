@@ -1,0 +1,6 @@
+# TEST FIXTURE (ST4): the group and its two entities. Synthetic.
+format_version: 1
+group: {name: holdco, label: HoldCo}
+entities:
+  - {name: reinsurer_a, label: Reinsurer A, jurisdiction: Bermuda, year_end: 12-31, currency: USD}
+  - {name: us_sub, label: US Sub, jurisdiction: United States, year_end: 12-31, currency: USD}

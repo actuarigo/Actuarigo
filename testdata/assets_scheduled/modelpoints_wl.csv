@@ -1,0 +1,4 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+WLSP_M70,WLSP,M,70,2016-01-01,50000,0.00,290,single,1,30000.00,N,,,N,,,,standard,nonsmoker,test
+WLSP_F75,WLSP,F,75,2014-06-01,40000,0.00,350,single,1,28000.00,N,,,N,,,,standard,nonsmoker,test
+WL20_M60_A,WL20,M,60,2012-02-01,50000,0.00,40,annual,20,2400.00,N,,,N,,,,standard,nonsmoker,test

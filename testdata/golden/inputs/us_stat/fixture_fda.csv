@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort
+D1_M65,MYGA5,M,65,2026-01-01,20,single,1,100000.00,100407.41,,usstat
+MYGA_F60,MYGA5,F,60,2022-04-01,15,single,1,50000.00,60285.00,,usstat
+MYGA_M55,MYGA5,M,55,2019-07-01,10,single,1,75000.00,97240.00,,usstat
+MYGA_M72,MYGA5,M,72,2024-10-01,8,single,1,120000.00,127700.00,,usstat

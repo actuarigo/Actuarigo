@@ -1,0 +1,4 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,sba_category,oas
+b1,fixed,1000,1000,1000,0.05,2,2033-01-31,,,BBB,,,0.025
+b2,fixed,2000,2000,2000,0.05,2,2028-01-31,,,A,,,0.015
+b3,fixed,500,500,500,0.05,2,2033-01-31,,,BBB,,,

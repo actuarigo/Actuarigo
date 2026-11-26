@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (premium_schedule_first_entry) for TestRejectionFields (projection/rowfields_test.go).
+product: whole_life
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,modal_premium_by_policy_year
+  G1,M,40,2016-03-01,100000,1,annual,60,2100,
+  BAD,M,40,2016-03-01,100000,1,annual,60,2100,2000|2100
+reason: "BAD: modal_premium_by_policy_year starts at 2000, but modal_premium is 2100; the first entry is the year-1 premium and must equal it"
+fields: [modal_premium_by_policy_year, modal_premium]

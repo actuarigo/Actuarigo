@@ -1,0 +1,15 @@
+# EM_1 guard test: an FIA whose renewal reads scenario rates and whose strategy credits an index,
+# in a projection with no scenarios. Made up for testing.
+fixed_indexed_annuity:
+  strategies:
+    - name: SP500_CAP
+      method: cap
+      term_months: 12
+      index: {scenario: SP500}
+      cap_by_policy_year: [0.08]
+      renewal:
+        solve: cap
+        guaranteed: 0.01
+        limit: 0.25
+        budget: {earned_rate: {tenor: 5y, spread: 0.0}, target_spread: 0.01}
+        pricing: {volatility: 0.17, risk_free: {tenor: 3m}}

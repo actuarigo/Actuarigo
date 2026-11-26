@@ -1,0 +1,72 @@
+# TEST FIXTURE for check/independent_spia.py (the spia_lump_sums run): actuarigo_spia.yaml with
+# the lump_sums column (USL01_4a). The shipped SPIA line reads actuarigo_spia.yaml, unchanged.
+#
+# In-force file layout: the Actuarigo SPIA (payout annuity) model point CSV
+# (examples/modelpoints_spia.csv). See actuarigo_standard.yaml for how a layout works.
+#
+# A SPIA is single premium with no death benefit, so face is 0, premium_mode single and
+# pay_years 1 for every record; the single premium is modal_premium. The payout fields:
+#   annuity_form       certain, certain_temporary, life or temporary
+#   annuity_payment    payment per contract: the first payment, or under payment_basis current
+#                      the payment being paid at the valuation date
+#   annuity_frequency  annual, semiannual, quarterly or monthly
+#   certain_years      certain period (certain and certain_temporary; blank for life)
+#   temporary_years    life-contingent years after the certain period (certain_temporary), or from
+#                      the first payment (temporary)
+# and the options, all blank by default (see the README's SPIA section):
+#   joint_sex, joint_issue_age   a second life (joint_issue_age given = joint)
+#   survivor_pct, reduce_on      the joint reduction (blank = 1, any_death)
+#   annuitant_status             who is alive at the valuation date
+#   payment_timing               immediate (blank: an annuity immediate) or due (an annuity due)
+#   first_payment_date           read as the 1st of its month; blank = one interval after issue
+#                                (immediate), at issue (due)
+#   cola_rate, cola_type         cost-of-living increases (compound or simple)
+#   refund_type                  none, cash_refund or installment_refund
+#   deferral_death_benefit       return_of_premium before the first payment, at rop_interest
+#   payments_to_date             payments made before the valuation date, only for a refund on a
+#                                joint annuity with a reduced survivor payment and a life already dead,
+#                                or any refund under payment_basis current; read only with a refund
+#   payment_basis                original (blank): annuity_payment is the first payment; current: the
+#                                payment being paid at the valuation date, after COLA and any survivor
+#                                reduction
+# issue_age is age nearest birthday, to match the 2012 IAR table.
+
+name: "Actuarigo SPIA model point CSV with lump sums"
+
+file:
+  type: delimited
+  delimiter: ","
+  header: true
+
+fields:
+  id:                {column: id}
+  plan_code:         {column: plan_code}
+  sex:               {column: sex}
+  issue_age:         {column: issue_age}
+  issue_date:        {column: issue_date, date_format: YYYY-MM-DD}
+  policy_count:      {column: policy_count}
+  modal_premium:     {column: single_premium}
+  face:              {value: 0}
+  premium_mode:      {value: single}
+  pay_years:         {value: 1}
+  cohort:            {column: cohort}
+  annuity_form:      {column: annuity_form}
+  annuity_payment:   {column: annuity_payment}
+  annuity_frequency: {column: annuity_frequency}
+  certain_years:     {column: certain_years}
+  temporary_years:   {column: temporary_years}
+  joint_sex:         {column: joint_sex}
+  joint_issue_age:   {column: joint_issue_age}
+  survivor_pct:      {column: survivor_pct}
+  reduce_on:         {column: reduce_on}
+  annuitant_status:  {column: annuitant_status}
+  payment_timing:    {column: payment_timing}
+  first_payment_date: {column: first_payment_date, date_format: YYYY-MM-DD}
+  cola_rate:         {column: cola_rate}
+  cola_type:         {column: cola_type}
+  refund_type:       {column: refund_type}
+  deferral_death_benefit: {column: deferral_death_benefit}
+  rop_interest:      {column: rop_interest}
+  payments_to_date:  {column: payments_to_date}
+  payment_basis:     {column: payment_basis}
+  lump_sums:         {column: lump_sums}

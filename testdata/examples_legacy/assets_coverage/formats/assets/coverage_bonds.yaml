@@ -1,0 +1,22 @@
+# Coverage example's bond holdings format: how assets/bonds.csv's columns are read. The header
+# names the engine's own fields: a bullet, a sinking fund on the row (sink_*), a bond whose
+# principal schedule is in its own file (principal_schedule.csv) and a par call (call_*). Open it
+# in Assets › File formats to see or change where each field comes from.
+name: Coverage bond holdings
+record: bond_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  maturity_date: {column: maturity_date}
+  rating: {column: rating}
+  sink_start_date: {column: sink_start_date}
+  sink_amount: {column: sink_amount}
+  sink_frequency: {column: sink_frequency}
+  call_date: {column: call_date}
+  call_price: {column: call_price}

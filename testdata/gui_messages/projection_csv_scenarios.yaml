@@ -1,0 +1,6 @@
+# EM_1: a projection whose interest rate scenarios name a CSV, not a scenario description file.
+valuation_date: 2025-12-31
+horizon_years: 5
+scenarios:
+  interest: scenario_rates.csv
+lines_of_business: []

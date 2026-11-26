@@ -1,0 +1,3 @@
+# TEST FIXTURE (UC2b): the us_stat reserve config of the AG 36 fixture line (fixture_iul_reserve.yaml).
+method: us_stat
+valuation_basis: fixture_iul_basis.yaml

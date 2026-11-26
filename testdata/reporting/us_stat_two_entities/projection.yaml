@@ -1,0 +1,61 @@
+# TEST FIXTURE (US5): US statutory as a beta user meets it. Two legal entities closing on their own
+# timetables, each its own US stat valuation: a (a national company; valuation a/valuation.yaml,
+# horizon 60 years) with three blocks: a_term, a term line holding 2015 issues (legacy formula
+# reserves) and 2021 issues (VM-20) on one segment, ceded YRT above a retention; a_ulsg, a universal
+# life line with a secondary guarantee; a_wl, a whole life line. b (jurisdiction NY, a label only;
+# valuation b/valuation.yaml, horizon 50 years) with one term block of 2022 issues. Built from the
+# us_stat fixture lines (USL01_5a) and the VM-20 fixture lines of US1b and US1c. Nothing the program
+# supplies is typed here (no NPR basis, Table K, grading table, shock-lapse table, categories file
+# or rule table). Paths are relative to this file. EVERY VALUE IS MADE UP FOR TESTING.
+valuation_date: 2026-01-31
+horizon_years: 60
+time_step: monthly
+cash_flow_timing: 0.5
+valuations:
+  - {name: a_stat, file: a/valuation.yaml}
+  - {name: b_stat, file: b/valuation.yaml}
+structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
+scenarios: {interest: ../ebs/assets/interest_scenarios.yaml, run: 1}
+lines_of_business:
+  - name: a_term
+    product: term
+    inforce: inforce/a_term.csv
+    inforce_layout: ../../inforce/actuarigo_term_plt.yaml
+    assumptions: ../../us_stat/fixture_vm20_assumptions.yaml
+    reserves: legacy_reserves.yaml
+    reinsurance: ../../us_stat/fixture_vm20_reinsurance.yaml
+  - name: a_ulsg
+    product: ul
+    inforce: ../../us_stat/fixture_vm20_ulsg.csv
+    inforce_layout: ../../inforce/actuarigo_ul.yaml
+    assumptions: ../vm20/ulsg.yaml
+  - name: a_wl
+    product: whole_life
+    inforce: ../../us_stat/fixture_vm20_wl.csv
+    inforce_layout: ../../inforce/actuarigo_standard.yaml
+    assumptions: ../../liability_assumptions_wl.yaml
+  - name: b_term
+    product: term
+    inforce: inforce/b_term.csv
+    inforce_layout: ../../inforce/actuarigo_term_plt.yaml
+    assumptions: ../../us_stat/fixture_vm20_assumptions.yaml
+asset_portfolios:
+  - name: p_a_term
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_a_term, file: assets/holdings_a_term.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_a_ulsg
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_a_ulsg, file: assets/holdings_a_ulsg.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_a_wl
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_a_wl, file: assets/holdings_a_wl.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+  - name: p_b_term
+    assumptions: ../ebs/assets/assumptions.yaml
+    classes:
+      - {name: p_b_term, file: assets/holdings_b_term.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}
+asset_strategies:
+  - {name: synthetic_strategy, file: ../ebs/assets/strategy.yaml}
+  - {name: bbb_strategy, file: ../vm20/strategy_bbb.yaml}

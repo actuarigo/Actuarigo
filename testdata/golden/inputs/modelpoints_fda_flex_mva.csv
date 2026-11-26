@@ -1,0 +1,3 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort
+FP10_M45_E,FPDA10,M,45,2022-01-01,25,monthly,10,500.00,26100.00,21900.00,test
+FP10_F50_F,FPDA10,F,50,2025-10-01,15,annual,10,10000.00,10140.00,,test

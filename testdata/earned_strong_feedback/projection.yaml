@@ -1,0 +1,36 @@
+# TEST FIXTURE (SPEC_2): strong two-way feedback between an FDA crediting the asset pool's earned
+# rate and the pool (the audit's F7). The FDA is the pool's only liability (the pool is scaled to
+# it): rising rates raise surrenders through the dynamic lapse, the starter strategy sells the
+# shortest bonds at a loss to pay them, the loss lowers the pool's net earned rate, which lowers
+# the credited rate and raises surrenders again. From the repository's root:
+#   go run ./cmd/actuarigo -projection testdata/earned_strong_feedback/projection.yaml \
+#     -financials testdata/earned_strong_feedback/financials.yaml -strategy starter_fixed \
+#     -reserves none -nonforfeiture none -scenarios 1-50 -out <dir>
+format_version: 2
+
+valuation_date: 2026-01-31
+horizon_years: 10
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: assets/interest_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - name: fda
+    product: fda
+    inforce: fda_inforce.csv
+    inforce_layout: ../inforce/actuarigo_fda.yaml
+    assumptions: fda.yaml
+    reserves: reserves.yaml
+
+asset_portfolios:
+  - name: starter
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: starter, file: assets/holdings.csv, layout: formats/assets/starter_bonds.yaml, assumptions: assets/bonds_assumptions.yaml}
+
+asset_strategies:
+  - name: starter_fixed
+    file: strategies/starter_fixed.yaml

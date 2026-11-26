@@ -1,0 +1,2 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,index,spread,cap,floor,window_start_date,window_end_date,legal_final_date,rating,reinvestment_end_date,expected_call_date,collateral
+ABS_AUTO,fixed,500000,501000,499000,0.0430,12,,,,,2026-07-31,2029-01-31,2032-01-31,AAA,,,auto

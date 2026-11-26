@@ -1,0 +1,26 @@
+# TEST FIXTURE: a frozen copy for the Go tests. The trading portfolio (invest-new-money) with two
+# external assets beside its bonds: RMBS1, monthly pay with a cash flow path per scenario, and
+# PP1, a private placement with one path for every scenario (apply_defaults: true).
+
+inforce: asset_inforce_external.csv
+external_cashflows: {file: external_cashflows.csv}
+valuation_date: "2026-01-31"
+investment_expense: 0.0010
+interest_scenarios: interest_scenarios_trading.yaml
+scenario: 1
+ratings: {scheme: letters}
+defaults: {method: par_decrement, rate: 0.0020, by_rating: {AAA: 0.0001, AA: 0.0002, A: 0.0005, BBB: 0.0015, BB: 0.0060}}
+spreads: {table: spreads_by_rating_term.csv}
+transaction_costs_bps: 10
+realised_gains: immediate
+cash: {rate: {tenor: 3m, scalar: 1.0, spread: -0.0025}, minimum: 50000, minimum_pct: 0.005, maximum_pct: 0.02}
+templates:
+  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}
+  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}
+  - {name: float_3m_5y, term_years: 5,  frequency: 4, rating: A, floating: {index: 3m}}
+  - {name: corp_aa_30y, term_years: 30, frequency: 2, rating: AA}
+strategy:
+  kind: invest_new_money
+  weights: {corp_a_10y: 0.5, corp_bbb_5y: 0.2, float_3m_5y: 0.1, corp_aa_30y: 0.1, cash: 0.1}
+  shortfall: sell_pro_rata
+  min_trade: 1000

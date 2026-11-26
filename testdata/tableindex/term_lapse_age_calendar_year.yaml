@@ -1,0 +1,8 @@
+# TB1c fixture: the term basis with its lapse rates from a 2-D table,
+# attained age × calendar year (lapse_age_calendar_year.csv), read at each
+# policy anniversary: policy year y reads the cell of its attained age and
+# the calendar year of its anniversary, each axis stepping, held at both
+# ends.
+extends: ../liability_assumptions_term.yaml
+lapse:
+  rates_by_policy_year: {from_table: lapse_age_calendar_year.csv}

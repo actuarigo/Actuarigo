@@ -1,0 +1,17 @@
+id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort,sg_status,shadow_account_value,sg_premiums_paid,sg_minimum_due,sg_specified_premium,premium_pattern
+SG_PLAN_EXH,UL1,M,45,2016-03-01,250000,20,annual,76,2400,6000,,A,2400,,standard,nonsmoker,test,,,,,,
+SG_MIN_EXACT,UL1,M,50,2021-07-01,200000,15,monthly,71,0,1500,,A,2800,,standard,nonsmoker,test,,,,,,minimum
+SG_UNDER,UL1,M,40,2011-01-15,300000,10,annual,81,900,4000,,A,3000,,standard,nonsmoker,test,,,,,,
+SG_DEFICIT,UL1,F,45,2018-06-01,150000,12,annual,76,3000,8000,,A,2000,,standard,nonsmoker,test,,,15000|9000,16000|12000,,
+SG_BONUS,UL1,M,35,2008-02-01,200000,10,annual,86,1800,15000,,A,1800,,standard,nonsmoker,test,,12000,,,,
+SG_TOAGE,UL1,M,74,2016-04-01,100000,6,annual,47,0,300,,A,2500,,standard,nonsmoker,test,,-5000,,,5000,minimum
+SG_WD,SGWD,F,50,2016-01-01,150000,12,annual,71,2000,60000,,A,2000,,standard,nonsmoker,test,,,,,,
+SG_LOST,UL1,M,45,2014-05-01,200000,8,annual,76,600,3000,,A,2000,,standard,nonsmoker,test,lost,,,,,
+SG_OPEN_GIVEN,UL1,M,55,2014-09-01,150000,10,quarterly,66,700,20000,,A,2500,,standard,nonsmoker,test,,9000,40000,38000,,
+SG_OPEN_REBUILT,UL1,M,55,2014-09-01,150000,10,quarterly,66,700,20000,,A,2500,,standard,nonsmoker,test,,,,,,
+SG_OPTB,UL1,M,45,2019-10-01,200000,10,semiannual,76,1300,7000,,B,2400,,standard,nonsmoker,test,,,,,,
+SG_RS,SGRS,M,45,2017-08-01,200000,10,annual,76,2400,9000,,A,2400,,standard,nonsmoker,test,,,,,,
+SG_F_PREF,UL1,F,60,2012-12-01,100000,9,annual,61,1800,7000,,A,1800,,preferred,nonsmoker,test,,,,,,
+SG_HIGH,UL1,M,45,2015-02-01,100000,10,annual,76,6000,90000,,A,2000,,standard,nonsmoker,test,,,,,,
+SG_OLD_AV,UL1,M,72,2016-01-15,50000,5,annual,49,3000,400000,,A,3000,,standard,nonsmoker,test,,,,,99999,
+SG_NEW,UL1,M,40,2026-01-31,250000,30,monthly,81,160,0,,A,2000,,standard,nonsmoker,test,,,,,,

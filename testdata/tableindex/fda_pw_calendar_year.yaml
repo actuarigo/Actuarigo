@@ -1,0 +1,9 @@
+# TB1a fixture: the FDA basis with its partial withdrawals from a table by
+# calendar year (pw_calendar_year.csv), through the rate table key: each
+# row applies from its year to the next row's, the first before it, the
+# last held past it, read month by month.
+extends: ../liability_assumptions_fda.yaml
+account_value:
+  contract:
+    partial_withdrawal_by_policy_year: ~
+    partial_withdrawal_table: pw_calendar_year.csv

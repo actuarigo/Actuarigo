@@ -1,0 +1,27 @@
+# The default costs (VM-20 Table A) of the 2025-12-31 close, in the published layout. Every value is
+# made up for illustration: not the published table.
+rating,wal_at_valuation,rate
+PBR1,1,0.0001
+PBR1,5,0.0002
+PBR1,10,0.0003
+PBR1,30,0.0004
+PBR3,1,0.0002
+PBR3,5,0.0003
+PBR3,10,0.0004
+PBR3,30,0.0005
+PBR6,1,0.0006
+PBR6,5,0.0008
+PBR6,10,0.0010
+PBR6,30,0.0012
+PBR7,1,0.0007
+PBR7,5,0.0010
+PBR7,10,0.0012
+PBR7,30,0.0015
+PBR9,1,0.0010
+PBR9,5,0.0015
+PBR9,10,0.0020
+PBR9,30,0.0025
+PBR10,1,0.0012
+PBR10,5,0.0018
+PBR10,10,0.0024
+PBR10,30,0.0030

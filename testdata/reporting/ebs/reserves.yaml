@@ -1,0 +1,2 @@
+# Synthetic contractual modco reserve basis, not the EBS BEL method.
+method: pv_cash_flows

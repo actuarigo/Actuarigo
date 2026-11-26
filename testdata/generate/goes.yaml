@@ -1,0 +1,13 @@
+# TEST FIXTURE (US1a, OT1e): goes_import on a made-up 3-scenario stochastic file with the published
+# GOES header (goes_stochastic_20261130.csv; also goes_exclusion_test_20261130.csv, the 16, and
+# goes_scenario_12_20261130.csv). Made-up numbers, not the NAIC's scenarios. The exclusion-test
+# file's layout is checked against a published sample; the stochastic file is assumed to have the
+# same columns. The scenarios start on the date in the file's name.
+format_version: 2
+generator: goes_import
+file: goes_stochastic_20261130.csv
+set: stochastic
+funds: {SP500: Large Cap, BONDS: Long Inv Corp Bonds}
+output:
+  interest: out/goes_interest.yaml
+  index: out/goes_index.yaml

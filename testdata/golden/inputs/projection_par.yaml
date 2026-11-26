@@ -1,0 +1,20 @@
+# GOLDEN INPUT (internal/drift): the par lines, without statements (a par line takes none yet):
+# a dividend scale with PUAs, and super-compound reversionary bonuses, reinsured.
+
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+
+lines_of_business:
+  - name: wl_par
+    product: whole_life
+    inforce: modelpoints_wl_par.csv
+    inforce_layout: inforce/actuarigo_par.yaml
+    assumptions: liability_assumptions_wl_par.yaml
+  - name: wl_bonus
+    product: whole_life
+    inforce: modelpoints_bonus_wl.csv
+    inforce_layout: inforce/actuarigo_par.yaml
+    assumptions: bonus_wl.yaml
+    reinsurance: reinsurance_bonus.yaml

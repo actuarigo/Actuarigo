@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,plt_to_age
+L20_M40_2015,T20,M,40,2015-05-01,250000,0.00,40,annual,20,420.00,N,,,N,,20,,,nonsmoker,legacy,
+L20_F45_2015,T20,F,45,2015-09-01,150000,0.00,25,annual,20,380.00,N,,,N,,20,,,nonsmoker,legacy,
+V20_M35_2021,T20,M,35,2021-06-01,500000,0.00,20,annual,20,455.00,N,,,N,,20,,,nonsmoker,vm20,
+V10P_M40_2021,T10P,M,40,2021-03-01,250000,0.00,30,annual,10,310.00,N,,,N,,10,,,nonsmoker,vm20,95

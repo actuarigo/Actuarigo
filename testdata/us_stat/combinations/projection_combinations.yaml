@@ -1,0 +1,45 @@
+# TEST FIXTURE (UC3 §1, §3): the combinations no single UC spec tested, one record each, for the
+# us_stat all-products fixture (testdata/reporting/us_stat_all_products) and the check scripts
+# that recompute them (check/independent_ag35.py: the indexed annuity with several strategies and
+# a GLWB; check/independent_carvm.py: the deferred annuity with a market value adjustment and a
+# GLWB, and the flexible premium contracts on the change-in-fund basis, one with a market value
+# adjustment). In a subfolder so the check scripts' scans of the us_stat fixture lines do not read
+# it. EVERY VALUE IS MADE UP FOR TESTING.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+valuation_date: 2026-01-31
+horizon_years: 3
+time_step: monthly
+cash_flow_timing: 0.5
+lines_of_business:
+  - name: us_fia_glwb
+    product: fia
+    inforce: fia_glwb.csv
+    inforce_layout: fia_glwb_layout.yaml
+    assumptions: fia_glwb.yaml
+    reserves: ../fixture_reserves.yaml
+  - name: us_fia_glwb_income
+    product: fia
+    inforce: fia_glwb_income.csv
+    inforce_layout: fia_glwb_layout.yaml
+    assumptions: fia_glwb_income.yaml
+    reserves: ../fixture_reserves.yaml
+  - name: us_fda_mva_glwb
+    product: fda
+    inforce: fda_mva_glwb.csv
+    inforce_layout: ../glwb/glwb_layout.yaml
+    assumptions: fda_mva_glwb.yaml
+    reserves: ../fixture_fda_mva_reserves_held.yaml
+  - name: us_fda_cif
+    product: fda
+    inforce: cif_flex.csv
+    inforce_layout: ../../inforce/actuarigo_fda.yaml
+    assumptions: cif_flex.yaml
+    reserves: cif_reserves.yaml
+    fund_by_deposit_year: cif_fund.csv
+  - name: us_fda_cif_mva
+    product: fda
+    inforce: cif_mva.csv
+    inforce_layout: ../../inforce/actuarigo_fda.yaml
+    assumptions: cif_mva.yaml
+    reserves: cif_reserves.yaml
+    fund_by_deposit_year: cif_fund.csv

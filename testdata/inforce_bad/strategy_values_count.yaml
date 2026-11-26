@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (strategy_values_count) for TestRejectionFields (projection/rowfields_test.go).
+product: fia
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,strategies,strategy_values,strategy_premium_allocation,term_months_elapsed
+  G1,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,104500,,
+  BAD,M,60,2024-03-15,0,1,single,1,100000,104500,SP500_CAP,52250|52250,,
+reason: "BAD: 2 strategy_values for 1 strategies; give one value per strategy"
+fields: [strategy_values, strategies]

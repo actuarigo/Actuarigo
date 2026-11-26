@@ -1,0 +1,10 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,index,spread,window_start_date,window_end_date,legal_final_date,rating,reinvestment_end_date,collateral,sba_category
+a4_0000,fixed,199312.47,199312.47,199704.07,0.041,12,,,2027-12-31,2031-12-31,2034-12-31,AAA,,student,approval
+a4_0001,fixed,576949.13,576949.13,578280.54,0.0402,12,,,2026-06-30,2028-06-30,2031-06-30,AAA,,equipment,approval
+a4_0002,fixed,325761.46,325761.46,329577.10,0.0437,12,,,2027-07-31,2031-07-31,2034-07-31,AAA,,auto,approval
+a4_0003,fixed,247017.47,247017.47,250457.30,0.0457,12,,,2026-09-30,2029-09-30,2032-09-30,AAA,,equipment,approval
+a4_0004,fixed,210386.48,210386.48,211827.93,0.0423,12,,,2026-11-30,2029-11-30,2032-11-30,AAA,,student,approval
+a4_0005,fixed,238347.0,238347.0,242092.65,0.0459,12,,,2026-07-31,2030-07-31,2033-07-31,AAA,,equipment,approval
+a4_0006,fixed,448986.43,448986.43,452424.64,0.0425,12,,,2027-09-30,2031-09-30,2034-09-30,AAA,,auto,approval
+a4_0007,fixed,417946.24,417946.24,421957.93,0.045,12,,,2026-01-31,2029-01-31,2032-01-31,AAA,,auto,approval
+a4_0008,fixed,335293.32,335293.32,337774.26,0.0432,12,,,2026-09-30,2028-09-30,2031-09-30,AAA,,student,approval

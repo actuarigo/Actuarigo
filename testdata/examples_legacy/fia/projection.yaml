@@ -1,0 +1,21 @@
+# Starter FIA projection: one line of fixed indexed annuities, valued at 2026-01-31.
+# Paths are relative to this file. EVERY VALUE IN THIS FOLDER IS MADE UP: edit them.
+
+format_version: 2
+
+valuation_date: 2026-01-31   # projection month 1 starts the next day
+horizon_years: 30
+time_step: monthly
+cash_flow_timing: 0.5        # flows are paid mid-month
+
+scenarios:
+  index: index_scenarios.yaml   # the index levels the indexed strategies read
+  run: 1
+
+lines_of_business:
+  - name: fia
+    product: fia
+    inforce: inforce.csv
+    inforce_layout: inforce_layout.yaml
+    assumptions: liability_assumptions.yaml
+    reserves: reserves.yaml

@@ -1,0 +1,17 @@
+# TEST FIXTURE (VB01_4d, the rolled snapshot): made-up assumptions for the IUL tests,
+# liability_assumptions_iul.yaml without its secondary guarantee, so that the rolled snapshot's
+# identity is checked on IUL's own state (strategies, charges, corridor). EVERY VALUE IS MADE UP
+# FOR TESTING.
+
+format_version: 2
+
+extends: ../liability_assumptions_iul.yaml
+
+basis_name: iul_nosg_rolled_v1
+
+lapse:
+  when_guaranteed_zero_av_by_policy_year: null
+  scalar_while_guaranteed: null
+
+indexed_universal_life:
+  secondary_guarantees: []

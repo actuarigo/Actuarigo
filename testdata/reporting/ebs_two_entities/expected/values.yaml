@@ -1,0 +1,23 @@
+# EB3 §2: the two entities' signed closes (balances.csv), frozen by TestEBSTwoEntitiesTimetables.
+# Synthetic, unvetted, not a BMA return.
+life_2026_01.annuity_life.bel: 9.96918490405663e+07
+life_2026_01.annuity_life.lapc: 260205.2299607724
+life_2026_01.annuity_life.rm: 1462.0637781122975
+life_2026_01.annuity_life.tp: 9.995351633430518e+07
+life_2026_01.general_life.bel: 4.774694584285951e+06
+life_2026_01.general_life.rm: 70.02486231740767
+life_2026_01.general_life.tp: 4.774764609148269e+06
+re_2026_01.deal_7.bel: 1.368924263915641e+08
+re_2026_01.deal_7.lapc: 2688.0462086275215
+re_2026_01.deal_7.rm: 2318.6512906425123
+re_2026_01.deal_7.tp: 1.3689743308906338e+08
+re_2026_01.general_re.bel: 1.7180869204007396e+06
+re_2026_01.general_re.rm: 29.10054676091769
+re_2026_01.general_re.tp: 1.7181160209475006e+06
+re_2026_04.deal_7.bel: 1.351745430000183e+08
+re_2026_04.deal_7.lapc: 2700.214836530387
+re_2026_04.deal_7.rm: 2296.073781211942
+re_2026_04.deal_7.tp: 1.3517953928863606e+08
+re_2026_04.general_re.bel: 1.7543257828471495e+06
+re_2026_04.general_re.rm: 29.79896468892748
+re_2026_04.general_re.tp: 1.7543555818118386e+06

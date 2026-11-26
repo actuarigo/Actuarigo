@@ -1,0 +1,15 @@
+# Same AG 35 band as the stock fixture, with the observed adjustment held under Plan Type B.
+label: {valuation_basis: "AG 35 CARVM with held MVA", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  fia:
+    bands:
+      - name: AG35
+        issued_from: 2000-01-01
+        issued_to: 2099-12-31
+        mortality: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+        surrender_rate: {fixed: 0.0425}
+        plan_a_rate: {fixed: 0.05}
+        annuity_rate_basis: issue_year
+        ag35_method: carvm_umv
+        ag35_pricing: {risk_free: 0.04, volatility: 0, grid_points: 64, integration_points: 32}
+        options: {stream_horizon_years: 3, guarantee_duration_years: 1, market_value_adjustment_in_streams: held}

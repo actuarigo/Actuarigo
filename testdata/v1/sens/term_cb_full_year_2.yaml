@@ -1,0 +1,8 @@
+# TEST FIXTURE. Made up for testing: chargebacks_term.yaml with every policy year 2 lapse charged back in full.
+extends: ../chargebacks_term.yaml
+basis_name: "term_cb full_year_2"
+commissions:
+  chargebacks:
+    lapse_by_policy_year:
+      - {plan: T10, value: [1.00, 1.00]}
+      - {value: [1.00, 1.00, 0.50, 0.25]}

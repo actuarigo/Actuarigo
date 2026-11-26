@@ -1,0 +1,28 @@
+# The worked example's assumptions (projection.yaml). Everything not
+# given is blank. Paths are relative to this file.
+format_version: 2
+discount_rate: 0.045
+mortality:
+  table: ../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  improvement: {scale: ../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
+lapse:
+  rates_by_policy_year:
+    - {value: [0.05]}
+expenses:
+  per_policy_annual: 75.00
+fixed_indexed_annuity:
+  strategies:
+    - name: CAP
+      method: cap
+      term_months: 12
+      index: {fixed_growth: 0.06}
+      cap_by_policy_year: [0.05]
+      option_budget_pct_by_policy_year: [0.03]
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.03]
+  contract:
+    free_withdrawal: 0.10
+    surrender_charge_by_policy_year:
+      - {value: [0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]}

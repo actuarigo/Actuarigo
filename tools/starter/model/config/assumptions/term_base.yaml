@@ -1,0 +1,42 @@
+# Level and decreasing term (10, 20, 30 years, to age 65): the basis term.yaml extends. Every value
+# is made up for illustration. Rates are decimals (0.05 = 5%), annual effective. Paths are
+# relative to this file.
+format_version: 2
+
+basis_name: term_base
+
+discount_rate: 0.05
+
+lapse:
+  rates_by_policy_year:          # rates for year 1, 2, ... (last repeats); no post-level-term shock
+    - {plan: T10, value: [0.10, 0.08, 0.06, 0.05]}
+    - {value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03]}
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00             # term: lapses take the cash value (zero for short level term)
+
+expenses:
+  per_policy_annual: 60.00
+  pct_of_premium: 0.025         # maintenance as a share of each premium (premium tax)
+  inflation: 0.02
+  acquisition:                 # per-policy and per-1000 amounts: issue month only
+    per_policy: 150.00
+    per_1000_face: 0.50
+    pct_of_first_year_premium: 0.05   # share of each premium received in policy year 1
+
+commissions:
+  upfront_pct_of_premium:      # share of each premium received in policy year 1
+    - {plan: T10, value: 0.60}
+    - {value: 0.80}
+  trail_pct_of_premium_by_policy_year: [0.03, 0.03, 0.03, 0.03, 0.00]   # 3% years 2-5, then none
+
+mortality:
+  # The 2015 VBT (select and ultimate, age nearest birthday, from the Society of Actuaries
+  # collection, shipped in the repository's tables/): its nonsmoker block, as every record is a
+  # nonsmoker; issue_age in the in-force file is age nearest birthday.
+  table: @R@tables/USA_Mortality/2015_vbt_anb.csv
+  scalar: 1.00
+  improvement:
+    rate: 0.01
+    type: generational
+    base_year: 2015

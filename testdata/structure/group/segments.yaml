@@ -1,0 +1,7 @@
+# TEST FIXTURE (ST4): us_bonds split by its holdings' coupon type (read as the splitting column
+# by assets/split_layout.yaml): fixed holdings back life, floating holdings back annuities.
+format_version: 1
+segments:
+  - {name: fw_7, entity: reinsurer_a, portfolios: [fw_7]}
+  - {name: us_life, entity: us_sub, portfolios: [us_bonds], where: {segment: fixed}}
+  - {name: us_annuities, entity: us_sub, portfolios: [us_bonds], where: {segment: float}}

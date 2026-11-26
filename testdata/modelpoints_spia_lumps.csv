@@ -1,0 +1,7 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,single_premium,annuity_form,annuity_payment,annuity_frequency,certain_years,temporary_years,cohort,joint_sex,joint_issue_age,survivor_pct,reduce_on,annuitant_status,payment_timing,first_payment_date,cola_rate,cola_type,refund_type,deferral_death_benefit,rop_interest,payments_to_date,payment_basis,lump_sums
+LS_CERT_NEW,SS,M,45,2026-01-15,1,213000.00,certain,10000.00,annual,20,,test,,,,,,,,,,,,,,,60:40000;120:40000;180:40000;240:40000
+LS_CERT_INF,SS,F,50,2022-03-01,3,213000.00,certain,10000.00,annual,20,,test,,,,,,,,,,,,,,,24:40000;60:40000;120:40000;180:40000;240:40000
+LS_LATE,SS,M,40,2025-06-01,2,30000.00,certain,2000.00,annual,5,,test,,,,,,,,,,,,,,,540:200000
+LS_LIFE,SS,M,65,2026-01-31,4,250000.00,life,12000.00,annual,,,test,,,,,,,,,,,,,,,36:25000;60:50000:life;300:30000:life
+LS_TEMP,SS,F,70,2024-09-01,2,150000.00,temporary,1000.00,monthly,,10,test,,,,,,,,0.02,,,,,,,24:15000;150:20000:life;200:10000
+LS_CT_DEAD,SS,M,72,2021-01-01,1,180000.00,certain_temporary,1500.00,monthly,5,10,test,,,,,deceased,,,,,,,,,,96:30000;130:5000:life

@@ -1,0 +1,9 @@
+# TEST FIXTURE: a bad in-force row (iul_unknown_strategy) for TestRejectionFields (projection/rowfields_test.go).
+product: iul
+basis: liability_assumptions_iul.yaml
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,db_option,target_premium,strategies,strategy_values
+  G1,M,45,2020-06-01,250000,1,annual,50,3000,14500,A,2500,FIXED,14500
+  BAD,M,45,2020-06-01,250000,1,annual,50,3000,14500,A,2500,NOPE,14500
+reason: "BAD: strategy NOPE is not in the basis' indexed_universal_life.strategies (SP500_CAP, SP500_PAR, SP500_SPREAD, SP500_TRIGGER, NDX_PAR_2Y, NDX_CAP, FIXED, FIXED_MKT)"
+fields: [strategies]

@@ -1,0 +1,5 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,dividend_option,pua_face,dividend_accumulations,premium_credit
+WP25_M30_NEW,WP25,M,30,2025-06-01,50000,0.00,100,annual,25,1850.00,N,,,N,,25,,standard,nonsmoker,wp,,,,
+WP25_F40_Y12,WP25,F,40,2014-04-01,40000,0.00,60,monthly,25,140.00,N,,,N,,25,,standard,nonsmoker,wp,,15000,,
+WP25_M45_Y22,WP25,M,45,2004-02-01,30000,0.00,40,annual,25,1300.00,N,,,N,,25,,standard,nonsmoker,wp,,22000,,
+WP25_ZERO,WP25Z,M,35,2018-09-01,50000,0.00,50,annual,25,1800.00,N,,,N,,25,,standard,nonsmoker,wp,,,,

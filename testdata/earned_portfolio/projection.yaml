@@ -1,0 +1,36 @@
+# TEST FIXTURE (SPEC_C2a): an FIA and an IUL line reading the asset pool's earned rate
+# (earned_rate: portfolio), on the starter ALM pool (testdata/examples_legacy/alm, copied here).
+format_version: 2
+
+valuation_date: 2026-01-31
+horizon_years: 10
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: assets/interest_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - name: fia
+    product: fia
+    inforce: fia_inforce.csv
+    inforce_layout: fia_inforce_layout.yaml
+    assumptions: fia.yaml
+    reserves: reserves.yaml
+  - name: iul
+    product: iul
+    inforce: iul_inforce.csv
+    inforce_layout: iul_inforce_layout.yaml
+    assumptions: iul.yaml
+    reserves: reserves.yaml
+
+asset_portfolios:
+  - name: starter
+    assumptions: assets/portfolio_assumptions.yaml
+    classes:
+      - {name: starter, file: assets/holdings.csv, layout: formats/assets/starter_bonds.yaml, assumptions: assets/bonds_assumptions.yaml}
+
+asset_strategies:
+  - name: starter_fixed
+    file: strategies/starter_fixed.yaml

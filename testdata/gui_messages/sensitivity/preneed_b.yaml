@@ -1,0 +1,7 @@
+# SN1a guard test: the testdata preneed assumptions with a mortality scale of 1.05. Made up for testing.
+format_version: 2
+
+extends: ../../liability_assumptions.yaml
+basis_name: "preneed_b"
+mortality:
+  scalar: 1.05

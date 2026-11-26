@@ -1,0 +1,8 @@
+# User-file company weights, with no prescribed margins.
+format_version: 2
+extends: mortality.yaml
+basis_name: audit2_vm20_mortality_weights
+mortality:
+  toward:
+    weights: weights.csv
+    margins: none

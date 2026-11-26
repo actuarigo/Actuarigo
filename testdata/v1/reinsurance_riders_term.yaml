@@ -1,0 +1,20 @@
+# TEST FIXTURE. EVERY SHARE, ALLOWANCE AND RATE IS MADE UP FOR TESTING.
+#
+# Reinsurance treaties for the term rider test line (riders_term): 30% coinsurance of every plan,
+# which cedes 30% of the rider premiums and of the rider death claims with the base's, and YRT
+# above a retention of 200,000 per policy, which cedes on the base's net amount at risk only
+# (rider death claims are not in a YRT treaty's net amount at risk in this version).
+
+treaties:
+  - name: coins_30
+    form: coinsurance
+    quota_share: 0.30
+    allowance_pct_of_premium_by_policy_year: [0.50, 0.10]
+  - name: yrt_xs_200k
+    form: yrt
+    applies_to_retained: true    # on the NAR the coinsurance leaves: mortality is ceded at most once
+    excess_of_retention: 200000
+    nar_basis: death_benefit
+    rates:
+      table: yrt_rates_made_up.csv   # made-up rates per 1,000 of net amount at risk
+      scalar: 1.00

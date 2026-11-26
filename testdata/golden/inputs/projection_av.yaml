@@ -1,0 +1,46 @@
+# GOLDEN INPUT (internal/drift): the golden subset's account value run (SPEC_6), holding the
+# account value features the other runs leave out, so that the account value tier 1 refactor moves
+# no code without a golden byte behind it: IUL fixed_first (the Rebalancer) and IUL loans, ISWL
+# loans and the monthly fund conversion, plain UL without a secondary guarantee (to maturity), FDA
+# flexible premium with an MVA; and (SPEC_30e) a YRT excess of retention on the ISWL line's growing
+# death benefit. At most 5 records per line; 11 years, the shortest horizon over 10
+# that reaches each feature. Statements on a flat earned rate (financials.yaml).
+# The run's reserve and nonforfeiture bases are reserves/reserves.yaml and
+# nonforfeiture/preneed_us_snfl.yaml (internal/drift/golden_test.go).
+# Copies of the fixtures in testdata/, trimmed; see testdata/golden/README.md.
+
+valuation_date: 2026-01-31
+horizon_years: 11
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: interest_scenarios_3.yaml
+  index: index_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - name: fda_flex             # flexible premium, MVA
+    product: fda
+    inforce: modelpoints_fda_flex_mva.csv
+    inforce_layout: inforce/actuarigo_fda_mva.yaml
+    assumptions: fda_flex_mva.yaml
+  - name: ul                   # no secondary guarantee, no loans; one record matures
+    product: ul
+    inforce: modelpoints_ul.csv
+    inforce_layout: inforce/actuarigo_ul.yaml
+    assumptions: ul_av.yaml
+    reserves: reserves/account_value.yaml
+  - name: iul                  # fixed_first (the Rebalancer), participating loans
+    product: iul
+    inforce: modelpoints_iul_av.csv
+    inforce_layout: inforce/actuarigo_iul.yaml
+    assumptions: iul_av.yaml
+    reserves: reserves/account_value.yaml
+  - name: iswl                 # monthly conversion, loans
+    product: iswl
+    inforce: modelpoints_iswl.csv
+    inforce_layout: inforce/actuarigo_iswl.yaml
+    assumptions: iswl_av.yaml
+    reserves: reserves/account_value.yaml
+    reinsurance: reinsurance_iswl.yaml   # YRT above 4,000,000, constant on the growing death benefit (SPEC_30e)

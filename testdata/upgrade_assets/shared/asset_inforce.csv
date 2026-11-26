@@ -1,0 +1,5 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread
+B1,fixed,1000000,980000,990000,0.05,2,2031-08-31,,
+B2,fixed,500000,520000,515000,0.06,2,2036-03-15,,
+B3,fixed,250000,250000,245000,0.045,1,2028-06-30,,
+F1,float,750000,749000,748000,0.0545,4,2029-04-30,3m,0.0120

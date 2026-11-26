@@ -1,0 +1,22 @@
+# TEST FIXTURE. Made up for testing: the term basis with assumptions that vary by in-force
+# attributes (inforce_attributes_layout.yaml): the mortality table by the record's mort_table code
+# (and sex), and the lapse scalar by its sales channel. The one fixture kept on the two-file sex
+# rule (one-sex copies in testdata/tables/, made by tools/combine_tables.py split), so the
+# rule path stays tested beside the combined tables.
+format_version: 2
+
+extends: liability_assumptions_term.yaml
+
+basis_name: term_attributes_v1
+
+lapse:
+  scalar:
+    - {channel: bank, value: 1.2}
+    - {value: 1.0}
+
+mortality:
+  table:
+    - {mort_table: GI, sex: male, value: tables/2015_preneed_basic_male_alb.csv}
+    - {mort_table: GI, value: tables/2015_preneed_basic_female_alb.csv}
+    - {mort_table: [SI, FU], sex: male, value: tables/ssa_2015_period_male_alb.csv}
+    - {mort_table: [SI, FU], value: tables/ssa_2015_period_female_alb.csv}

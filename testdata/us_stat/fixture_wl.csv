@@ -1,0 +1,7 @@
+id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort
+WL_L2_M45_A,WL,M,45,2005-03-01,100000,0.00,40,annual,55,2600.00,N,,,N,,,,standard,nonsmoker,usstat
+WL_DEF_M45_A,WL,M,45,2005-03-01,100000,0.00,20,annual,55,1800.00,N,,,N,,,,standard,nonsmoker,usstat
+WL20_M50_A,WL20,M,50,2001-07-01,50000,0.00,25,annual,20,1900.00,N,,,N,,,,standard,nonsmoker,usstat
+WL20_M35_B,WL20,M,35,2016-04-01,100000,0.00,30,annual,20,1450.00,N,,,N,,,,,nonsmoker,usstat
+WL_F40_C,WL,F,40,2021-06-01,100000,0.00,30,annual,81,1300.00,N,,,N,,,,,nonsmoker,usstat
+WLSP_M60_C,WLSP,M,60,2022-07-01,25000,0.00,15,single,1,12000.00,N,,,N,,,,,nonsmoker,usstat

@@ -1,0 +1,2 @@
+asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,index,spread,cap,floor,window_start_date,window_end_date,legal_final_date,rating,reinvestment_end_date,expected_call_date,collateral
+CLO_BBB,float,500000,490000,488000,0.0780,4,3m,0.0360,,,2030-04-30,2033-04-30,2037-04-30,BBB,2029-04-30,,

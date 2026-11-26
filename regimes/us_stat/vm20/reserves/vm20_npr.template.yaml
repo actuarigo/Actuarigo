@@ -1,0 +1,49 @@
+# VM-20 net premium reserve (US4): the valuation basis of the US stat basis's VM-20 chapter, one
+# vm20_npr band per product VM-20 values (reserves/us_stat_vm20_npr.go, _ulsg.go, _other.go:
+# VM-20 3.B.4 Term, 3.B.5 ULSG, 3.B.6 All Other), every issue date (the rule table,
+# regimes/us_stat/methods.csv, picks the records). Product: term, universal life, whole life,
+# endowment, interest-sensitive whole life and indexed universal life (All Other, UC2a and UC2b:
+# the product's legacy reserve on VM-20's table and rate, reserves/us_stat_vm20_fund.go). The iul
+# band takes the close’s option market (AG 36 Attachment 1, VM-20 §3.B.6). A blank market for an
+# index leaves its credit at the floor.
+# Valuation basis: VM-20 NPR. Regulatory regime: US statutory (NAIC), principle-based.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+#
+# A template: the chapter writes it into each close's work folder with the valuation's
+# us_stat: vm20: npr_rates (the Moody's averages series, copied beside it as moodys.csv, and the
+# seed) and the shipped 2017 CSO loaded ANB (VM-20 3.C.1, tables/USA_Mortality/), replacing
+# {{seed}} and {{series_sha256}}. The series' content: {{series_sha256}}
+label: {valuation_basis: "VM-20 net premium reserve (US stat basis, VM-20 chapter)", regulatory_regime: "US statutory (NAIC), principle-based; unvetted"}
+rate_tables:
+  moodys: moodys.csv
+products:
+  term:
+    bands:
+      - {name: vm20_term, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: vm20_npr, series: moodys, seed: {{seed}}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}
+  ul:
+    bands:
+      - {name: vm20_ulsg, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: vm20_npr, series: moodys, seed: {{seed}}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}
+  iul:
+    bands:
+      - {name: vm20_iul, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: life_svl, series: moodys, seed: {{seed}}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}{{option_pricing}}}
+  whole_life:
+    bands:
+      - {name: vm20_whole_life, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: life_svl, series: moodys, seed: {{seed}}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}
+  endowment:
+    bands:
+      - {name: vm20_endowment, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: life_svl, series: moodys, seed: {{seed}}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}
+  iswl:
+    bands:
+      - {name: vm20_iswl, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
+         valuation_rate: {formula: life_svl, series: moodys, seed: {{seed}}},
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}}

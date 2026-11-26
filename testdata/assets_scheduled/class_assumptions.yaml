@@ -1,0 +1,37 @@
+# TEST FIXTURE (AM2d, AM4d; AC1): the scheduled portfolios' class assumptions, shared by every
+# class of both portfolios: what portfolio_assumptions.yaml gave each holding before classes.
+# EVERY VALUE IS MADE UP.
+format_version: 3
+investment_expense: 0.0010
+defaults:
+  rate:
+    - {rating: AA, value: 0.0002}
+    - {rating: A, value: 0.0005}
+    - {rating: BBB, value: 0.0015}
+    - {rating: CM1, value: 0.0010}
+    - {rating: CM2, value: 0.0025}
+    - {rating: CM3, value: 0.0050}
+    - {value: 0.0020}
+calls:
+  threshold: 0.01
+# AM4d: prepayment by loan year (M5, with its lockout and step-down rows), a constant CPR (M6, yield
+# maintenance), a CPR a defeased loan ignores (M7) and one over a balloon extension (M8); the
+# extension rules of M8 (a mortgage balloon) and W2 (a CMBS window), each trigger between the gap at
+# a 5-year and at the default refinance term (M8's original 10 years, a CMBS's 10) in the rate-up
+# scenario, so the default term decides it.
+prepayment:
+  cpr:
+    - {check_group: m5, value: [0, 0.02, 0.05]}
+    - {check_group: m6, value: 0.06}
+    - {check_group: m7, value: 0.05}
+    - {check_group: m8, value: 0.03}
+extension:
+  trigger:
+    - {check_group: m8, value: 0.034}
+    - {check_group: w2, value: 0.036}
+  share:
+    - {check_group: m8, value: 0.5}
+    - {check_group: w2, value: 0.6}
+  months:
+    - {check_group: m8, value: 24}
+    - {check_group: w2, value: 12}

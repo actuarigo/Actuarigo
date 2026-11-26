@@ -1,0 +1,45 @@
+# EBS (Bermuda) as a plan: VB01_0's paper plan in the VB01_2g format.
+# Test data: no regime content, only the shape. Unvetted.
+format_version: 1
+regime: ebs
+label: Bermuda EBS
+capabilities: [solve_loop]
+settings:
+  - {name: bel_method, kind: choice, values: [sba, standard], label: BEL method}
+  - {name: coc_rate, kind: rate, label: Cost-of-capital rate}
+  - {name: rm_driver, kind: choice, values: [bscr, bel], label: Risk margin driver}
+  - {name: factor_year, kind: choice, values_from: tables/bscr_factors, label: Factor set}
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: holdings, kind: snapshot, source: holdings, filter: {field: sba_category, keep: [acceptable, approval]}}
+  - {id: market, kind: snapshot, source: market, curves: [bma_risk_free], shocks: bma_sba_9}
+  - {id: factors, kind: snapshot, source: tables, set: bscr_factors}
+  - {id: base, kind: run, scenarios: market.shocks, liability_overlay: none}
+  - id: bel_sba
+    kind: run
+    per: block
+    scenarios: market.shocks
+    assets: holdings
+    asset_overlay: overlays/bma_reinvestment.yaml
+    solve: {target: run_off}
+    when: "setting.bel_method == sba"
+  - id: bel_sa
+    kind: derived
+    per: block
+    fn: pv_at_curve
+    of: [base]
+    args: {curve: market.bma_risk_free_plus_spread}
+    when: "setting.bel_method == standard"
+  - {id: stresses, kind: run, per: stress, stresses: regime_required, solve: {target: run_off}}
+  - {id: lapc, kind: derived, fn: max_minus_base, of: [stresses.lapse_up, stresses.lapse_down, stresses.mass_lapse]}
+  - {id: charges, kind: derived, per: block, fn: factor_charges, of: [holdings], args: {table: factors}}
+  - {id: bscr, kind: compose, level: entity, fn: correlation, of: [charges, stresses], matrix: tables/bscr_correlation.csv}
+  - {id: rm, kind: derived, fn: cost_of_capital, of: [bscr], args: {driver: setting.rm_driver, rate: setting.coc_rate}}
+  - {id: rm_by_block, kind: compose, fn: allocate, of: [rm], level: entity, allocate_to: block, by: bel_sba}
+  - {id: tp, kind: compose, level: entity, fn: sum_no_offset, of: [bel_sba, bel_sa, lapc, rm_by_block]}
+  - {id: close, kind: balances, of: [tp, bscr], write: [tp, economic_balance_sheet]}
+  - {id: bma, kind: pack, template: packs/bma_return.yaml}
+movements:
+  - {name: Expected roll-forward, row: expected_movement}
+  - {name: Asset experience, row: experience_asset}
+output: waterfall

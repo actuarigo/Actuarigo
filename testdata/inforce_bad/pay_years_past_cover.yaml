@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (pay_years_past_cover) for TestRejectionFields (projection/rowfields_test.go).
+product: term
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,coverage_years
+  G1,M,40,2020-01-01,100000,1,annual,20,300,20
+  BAD,M,40,2020-01-01,100000,1,annual,25,300,20
+reason: "BAD: pay_years 25 runs past the end of cover (20 years)"
+fields: [pay_years, coverage_years]

@@ -1,0 +1,18 @@
+# Variant: participating 20-pay whole life on a declared dividend scale (made up: div_scale.csv,
+# div_scale_pua.csv, pua_purchase_rate.csv, pua_cash_value_rate.csv), the base's other
+# assumptions, accumulations at 3.5%, terminal dividends from policy year 10 paid on maturity too.
+# Each record's dividend_option chooses the option.
+format_version: 2
+extends: base.yaml
+basis_name: whole_life_worked_example_par
+dividends:
+  method: scale
+  scale: {table: div_scale.csv}
+  pua_scale: {table: div_scale_pua.csv}
+  first_dividend_year: 2
+  pua_purchase_rate: {table: pua_purchase_rate.csv}
+  pua_cash_value_rate: {table: pua_cash_value_rate.csv}
+  accumulation_rate: 0.035
+  terminal_dividend_per_1000_by_policy_year: [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 6, 8, 10]
+  terminal_dividend_from_year: 10
+  terminal_dividend_on_maturity: true

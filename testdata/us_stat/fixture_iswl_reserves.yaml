@@ -1,0 +1,5 @@
+# TEST FIXTURE (UC2a): the us_stat reserve config of the interest-sensitive whole life fixture line
+# (fixture_iswl.yaml).
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+method: us_stat
+valuation_basis: fixture_iswl_basis.yaml

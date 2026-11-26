@@ -1,0 +1,8 @@
+# TEST FIXTURE: a bad in-force row (row_short) for TestRejectionFields (projection/rowfields_test.go).
+product: preneed
+rows: |
+  id,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium
+  G1,M,50,2020-01-01,1000,1,single,1,750
+  BAD,M,50
+reason: "issue_date: the row has 3 columns, expected column 4; face: the row has 3 columns, expected column 5; policy_count: the row has 3 columns, expected column 6; premium_mode: the row has 3 columns, expected column 7; pay_years: the row has 3 columns, expected column 8; modal_premium: the row has 3 columns, expected column 9"
+fields: [issue_date, face, policy_count, premium_mode, pay_years, modal_premium]

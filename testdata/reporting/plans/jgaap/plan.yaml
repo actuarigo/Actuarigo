@@ -1,0 +1,14 @@
+# J-GAAP statutory: formula reserve, future cash flow analysis, contingency reserves.
+format_version: 1
+regime: jgaap
+label: J-GAAP statutory
+capabilities: [solve_loop]
+steps:
+  - {id: inforce, kind: snapshot, source: inforce}
+  - {id: holdings, kind: snapshot, source: holdings}
+  - {id: std_reserve, kind: derived, fn: formula_reserve, of: [inforce], args: {method: jgaap_standard}}
+  - {id: fcfa_needed, kind: derived, fn: fcfa_required, of: [std_reserve]}
+  - {id: fcfa, kind: run, assets: holdings, solve: {target: sufficiency}, when: fcfa_needed}
+  - {id: contingency, kind: compose, fn: rule_balance, rules: rules/contingency.yaml, reads: [balances.contingency, balances.price_fluctuation], of: [std_reserve, fcfa]}
+  - {id: close, kind: balances, write: [std_reserve, contingency]}
+output: matrix
