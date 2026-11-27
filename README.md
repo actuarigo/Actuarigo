@@ -25,9 +25,9 @@ The same documents are in the app's Help menu.
 
 Bug reports, questions and requests are welcome as issues. [CONTRIBUTING.md](CONTRIBUTING.md) says what a bug report holds. Pull requests are not being taken during the beta. A security problem is reported privately, as [SECURITY.md](SECURITY.md) describes.
 
-## Licence
+## License
 
-Actuarigo is licensed under the Apache License, Version 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). The modules and fonts it uses, and their licences, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Actuarigo is licensed under the Apache License, Version 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). The modules and fonts it uses, and their licenses, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Building from source
 
