@@ -24,7 +24,8 @@ Amounts are in one currency. Rates are decimals: 0.035 is 3.5%.
 | Lapse on default | When the account value runs out, or the net cash value, with a grace period in whole months |
 | Maturity | At an attained age; the account value is paid |
 | Policy loans | Each policy's balance at the valuation date, as a standard loan with a collateral account or as a participating loan |
-| Option budget | The cost of the options hedging each index term, reported, not a cash flow |
+| Option budget | The cost of the options hedging each index term, reported. It is a cash flow only with the hedge. |
+| Hedge | Optional. Each index strategy pays its option budget at the start of a term and receives the term's credit above the floor at its end. |
 | Riders | Accidental death, term on the insured or on a second life, and claim cost riders such as waiver of premium |
 | Expenses and commissions | Per policy, per 1,000 of face, share of premium and share of account value; commissions on premium split at the target premium, on account value, and chargebacks |
 | Surrenders | By policy year, with a shock at an anniversary and an optional dynamic lapse adjustment for the gap between a market rate and the fixed strategies' declared rate |
@@ -75,7 +76,7 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Product features | Face and death benefit option; corridor (the guideline premium test's factors, none, or a table by attained age); discount rate of the net amount at risk; the account value the net amount at risk is taken on; maturity age; surrender charge per 1,000 and how it steps down; secondary guarantees |
 | Premiums | The record's premium or a share of the face or of the account value by policy year; mode; stop age; premium tax; a multiple of the premium by policy year; the share of policies paying by policy year; a premium bonus by policy year |
 | Fixed account | The fixed strategies: each one's declared rate by policy year, from a tenor of the interest rate scenario with a multiplier and a spread, or from the asset portfolio's earned rate less a spread; a floor and a ceiling |
-| Index strategies | Each one's method, term in months, index, cap, participation rate and spread by policy year, the order of spread and participation, floor, trigger rate and level, monthly cap, credit, credit multiplier, option budget, and renewal; the default premium allocation; the account value bonus |
+| Index strategies | Each one's method, term in months, index, cap, participation rate and spread by policy year, the order of spread and participation, floor, trigger rate and level, monthly cap, credit, credit multiplier, option budget, and renewal; the default premium allocation; the account value bonus; hedging (hedge cash flows, and the payoff of options held at the valuation date) |
 | Cost of insurance and charges | Current and guaranteed cost of insurance tables and their rate basis; scale, addition, rating and flat extra; premium load, charge per premium, policy fee, charge per 1,000 of face and the face it is on, charge on account value and the value it is on, each with its guaranteed maximum; where charges are taken from |
 | Mortality | Table, scale, addition, improvement; deaths within the year at a constant rate or spread evenly |
 | Lapse | Rates by policy year or from a table, scale and addition; a shock at an anniversary; what running out means (account value or net cash value), from which policy year, and the grace period; lapses within the year at a constant rate or spread evenly; dynamic lapse (market rate, sensitivity, floor, cap) |
@@ -141,7 +142,7 @@ For one group of policies, each month:
 13. With a maturity age, the policies still in force in the last month before the anniversary at that age mature after that month's deaths and surrenders. Each is paid the account value at the cash flow timing, with the term credit of a strategy whose term ends at that anniversary.
 14. Interest is credited on each fixed strategy from the start of the month to its end. An index strategy whose term ends this month is credited its term rate on its month-end value, for the policies that stay.
 15. Expenses and commissions are calculated on the policies and account value at the start of the month and on the month's premium. Maintenance per policy is the annual amount times the inflation index, divided by 12, times the policies in force. The index is 1 in the first projected month. Commissions on premium split each policy year's premium at the target premium.
-16. The net cash flow is premiums, less death benefits, surrenders, partial withdrawals, maturities, rider claims, expenses, and commissions net of chargebacks. It is discounted from the cash flow timing at the discount rate.
+16. The net cash flow is premiums, less death benefits, surrenders, partial withdrawals, maturities, rider claims, expenses, and commissions net of chargebacks. With the hedge, it is also less the hedge cost and plus the hedge payoff. It is discounted from the cash flow timing at the discount rate.
 17. With lapse everything at the horizon, the policies still in force at the end of the last month leave then. Each is paid its month-end account value, with no surrender charge, net of its loan, discounted from the month-end.
 
 The cash value at a month-end is the account value then, less the surrender charge of the month that follows, at least zero.
@@ -161,7 +162,7 @@ An index strategy's terms run every term length from the start of its clock: the
 
 The credit multiplier then multiplies the term rate. The index return is `index at the term end / index at the term start − 1`, or, as a monthly average, the average of the term's monthly levels over the level at the start, less 1. A total-return index is deflated by `(1 − dividend yield)^(months into the term / 12)`. For the term in progress at the valuation date, the return is measured from the valuation date and combined with the return to date when the record gives one.
 
-The option budget of a term is the strategy's budget rate times its value at the term's start, after that month's premium, for all policies in force. It is reported for each strategy and in total. It is not a cash flow.
+The option budget of a term is the strategy's budget rate times its value at the term's start, after that month's premium, for all policies in force. It is reported for each strategy and in total. It is a cash flow only with the hedge (3.7).
 
 ### 3.2 The death benefit and the net amount at risk
 
@@ -197,6 +198,21 @@ With lapse on the net cash value, a policy is in default when the account value 
 Dynamic lapse multiplies the annual lapse rate by `1 + sensitivity × (market rate − declared rate)`, held between its floor and its cap. The declared rate is the fixed strategies' rate, weighted by their values at the start of the month. A record with no fixed strategy cannot take it.
 
 A standard loan's collateral sits in a collateral account credited at its own rate, taken from the strategies as chosen. A participating loan stays in the strategies. When the loan balance reaches the account value, every policy that does not die surrenders. A policy leaving repays its balance from what it is paid, and the rest is written off.
+
+### 3.7 The hedge
+
+The hedge is off unless hedge cash flows are turned on, in the Hedging group of the index strategies. With it on, each index strategy buys its term's options when the term starts and is paid when the term ends.
+
+| Cash flow | Month | Amount, in total |
+|---|---|---|
+| Hedge cost, paid | The month a term starts | The term's option budget |
+| Hedge payoff, received | The month the next term starts | `credited rate − floor`, at least 0, times the strategy's account value at the term's start for the policies in force then |
+
+Both are at the cash flow timing, and both are in the net cash flow and its present value. The credited rate is the rate the strategy credits at the term's end, after the floor and the credit multiplier. A fixed strategy has no hedge.
+
+The term in progress at the valuation date has no cost, as its options were bought before that date. Its payoff is included only when the payoff of options held at the valuation date is turned on. It is then on the strategy's account value at the valuation date.
+
+In the financial statements the payoffs and the options bought are two lines of their own, shown only for a line with the hedge.
 
 ## 4. Reserves and valuation
 
@@ -278,9 +294,14 @@ Each figure in this section that is one of the engine's outputs is compared with
 
 - An index strategy is one account on one term clock, not a segment per premium. A premium paid during a term earns the whole term's credit. This is exact for a single premium and an approximation for flexible premiums, which can overstate or understate the credit.
 - A death or surrender during a term forfeits that term's index credit. There are no partial-term credits.
-- For the term in progress at the valuation date, the index movement before that date is not modelled unless the record gives the return to date.
+- For the term in progress at the valuation date, the index movement before that date is not modeled unless the record gives the return to date.
 - There is no cumulative or alternate minimum credit over several terms.
-- The option budget is reported but is not a cash flow. There is no hedge asset, hedge cost or hedge result.
+- Without the hedge, the option budget is reported but is not a cash flow. With it, the hedge is its cost and its payoff. No option is carried as an asset or valued between the two.
+- The hedge payoff is on the strategy's whole value at the term's start. Policies that die, surrender or lapse during the term receive no credit, so their share of the payoff stays with the company. No allowance is made for them when the options are bought.
+- A premium paid during a term is not hedged, and monthly charges taken during a term do not reduce the hedged amount. On a premium-paying policy the payoff is less than the credit.
+- The account value bonus is not in the hedge payoff, and loan collateral outside the strategies is not hedged.
+- A term that ends after the last projected month has no hedge cost and no hedge payoff. The last month can hold a term's credit with no payoff.
+- The hedge is not ceded under any reinsurance, and it is not in the US statutory reserve. Of the projection reserves, only the present value includes it.
 - Dynamic lapse compares the market rate with the fixed strategies' declared rate only. A policy with no fixed strategy cannot take it.
 - The death benefit is option A or option B. Option C is refused, and there are no illustration calculations under Actuarial Guideline 49-A.
 - Premiums are the scheduled premium times a share of policies paying: an expected value, not a group of policies that stop paying.
@@ -290,7 +311,7 @@ Each figure in this section that is one of the engine's outputs is compared with
 - Reduced paid-up is not available, and neither is an accelerated critical illness rider.
 - There are no automatic premium loans and no direct recognition of loans.
 - A waiver of premium, or any other rider paid as a claim cost, has no disabled-lives state. A policy has at most one secondary life for its riders.
-- Reinsurance is coinsurance, modified coinsurance or yearly renewable term. Yearly renewable term can apply to what coinsurance and modified coinsurance leave, but coinsurance and modified coinsurance cannot be ceded net of a yearly renewable term treaty. Experience refunds, counterparty haircuts and reinsurer expense charges are not modelled.
+- Reinsurance is coinsurance, modified coinsurance or yearly renewable term. Yearly renewable term can apply to what coinsurance and modified coinsurance leave, but coinsurance and modified coinsurance cannot be ceded net of a yearly renewable term treaty. Experience refunds, counterparty haircuts and reinsurer expense charges are not modeled.
 
 ## 7. How it was checked
 
