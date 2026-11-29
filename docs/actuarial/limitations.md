@@ -16,17 +16,20 @@ This page lists what Actuarigo does not do, and the simplifications it makes, fo
 - Every cash flow in a month is paid at one point, the cash flow timing, a fraction of the month set once for the projection.
 - A liability rate read from an interest rate scenario (a credited rate, or the market rate of a market value adjustment or of dynamic lapse) is read at a tenor the scenario file holds, as given. A tenor the file does not hold is an error, not interpolated from the tenors around it.
 - Cash flows after the projection horizon are not projected. Contracts still in force at the horizon either stay in force, with nothing after it counted, or are paid their account value or cash value at the end of the last month. The run warns when a material amount is still in force.
-- Published mortality tables and improvement scales ship with the model, each labelled with its source, as do the EBS default and downgrade cost tables and lapse shocks. Every other assumption is an input.
+- Published mortality tables and improvement scales ship with the model, each labeled with its source, as do the EBS default and downgrade cost tables and lapse shocks. Every other assumption is an input.
 
 ## Across products
 
 - An annuitization on a fixed deferred annuity or a fixed indexed annuity pays the account value out in the month it happens. The payout annuity that follows is not projected. A payout annuity is projected only as a payout annuity line of its own.
 - Indexed accounts on fixed indexed annuities and indexed universal life are one account per strategy on one term clock, not a segment per premium. A premium paid during a term earns the whole term's credit. This is exact for a single premium and an approximation for flexible premiums, which can overstate or understate the credit.
-- The option budget of an index strategy is reported but is not a cash flow. There is no hedge asset, hedge cost or hedge result in the cash flows, reserves or statements.
+- The hedge of an index strategy on a fixed indexed annuity or indexed universal life is optional and off when blank. With it off, the option budget is reported and is not a cash flow.
+- With the hedge on, each index strategy pays its option budget when a term starts and receives a payoff when the term ends. These two cash flows are the whole hedge. No option is carried as an asset or valued between them.
+- The hedge payoff is on the strategy's whole account value at the term's start. Contracts that leave during the term receive no credit, so their share of the payoff stays with the company, and no allowance is made for them when the options are bought. A premium paid during a term is not hedged.
+- The hedge is not ceded under any reinsurance. Of the reserves, only the present value of cash flows includes it. The US statutory reserves do not.
 - Policy loans project only each contract's loan balance at the valuation date, grown at the loan rate. There are no new loans, no repayments, no automatic premium loans and no direct recognition, and interest is added to the balance. The one exception is an endowment's survival benefits, which repay the balance.
 - Reduced paid-up is not available on any product. A lapse takes the cash value, or extended term on whole life, preneed and term during the premium-paying period.
 - A waiver of premium, or any other rider paid as a claim cost, has no disabled-lives state. A policy has at most one secondary life for its riders. Accelerated critical illness is available on preneed, whole life, term and endowment lines, and not on a participating line.
-- Reinsurance is coinsurance, modified coinsurance or yearly renewable term. Funds withheld is modified coinsurance with the assets kept by the cedant. Yearly renewable term can apply to what coinsurance and modified coinsurance leave, but coinsurance and modified coinsurance cannot be ceded net of a yearly renewable term treaty. Experience refunds, counterparty haircuts and reinsurer expense charges are not modelled.
+- Reinsurance is coinsurance, modified coinsurance or yearly renewable term. Funds withheld is modified coinsurance with the assets kept by the cedant. Yearly renewable term can apply to what coinsurance and modified coinsurance leave, but coinsurance and modified coinsurance cannot be ceded net of a yearly renewable term treaty. Experience refunds, counterparty haircuts and reinsurer expense charges are not modeled.
 - Yearly renewable term cedes the base policy's deaths. It does not cede accelerated critical illness claims or the deaths of the policies left after an acceleration.
 - In the app, a valuation has no sign-off and no analysis of change in this release.
 
@@ -75,7 +78,7 @@ This page lists what Actuarigo does not do, and the simplifications it makes, fo
 ### Preneed
 
 - Preneed is projected as whole life, with the same limits, including those on dividends.
-- The face grows at the record's fixed annual rate, shaped by its face pattern. Growth linked to a funeral price index, inflation or a scenario is not modelled.
+- The face grows at the record's fixed annual rate, shaped by its face pattern. Growth linked to a funeral price index, inflation or a scenario is not modeled.
 - A lapse is paid the cash value or takes extended term. There is no trust-funded preneed and no refund of premiums on cancellation.
 
 ### Endowment
@@ -110,12 +113,12 @@ This page lists what Actuarigo does not do, and the simplifications it makes, fo
 
 ## Asset classes
 
-- A callable bond is tested for a call on its coupon dates only, against a value trigger, and notice periods are ignored. Market values and analytics ignore the call and are not option-adjusted. Make-whole calls are not modelled.
+- A callable bond is tested for a call on its coupon dates only, against a value trigger, and notice periods are ignored. Market values and analytics ignore the call and are not option-adjusted. Make-whole calls are not modeled.
 - Default rates are annual rates net of recoveries, for each asset or by rating. There is no rating migration and no separate loss severity.
 - Mortgage loan prepayment is an annual rate set by loan year or by a table. It does not respond to interest rates.
-- A CMBS, CLO or ABS tranche repays its principal straight-line over its own payment window. The deal's collateral and other tranches are not modelled, and a CLO has no extension, refinancing or reset beyond an expected call date.
+- A CMBS, CLO or ABS tranche repays its principal straight-line over its own payment window. The deal's collateral and other tranches are not modeled, and a CLO has no extension, refinancing or reset beyond an expected call date.
 - Equity and equity-like assets, agency and non-agency RMBS and CMOs, residual tranches and esoteric ABS are not held as records. They enter as external asset cash flows.
-- Realised gains are recognised at once. There is no interest maintenance reserve and no asset valuation reserve. The holdings of a projection follow one investment strategy, whatever portfolio they belong to.
+- Realized gains are recognized at once. There is no interest maintenance reserve and no asset valuation reserve. The holdings of a projection follow one investment strategy, whatever portfolio they belong to.
 
 ## EBS
 
@@ -130,6 +133,6 @@ This page lists what Actuarigo does not do, and the simplifications it makes, fo
 - VM-22 is not available. Fixed deferred annuities, fixed indexed annuities and payout annuities issued before 2029 are valued on the legacy methods, as the VM-22 transition allows. A contract issued from 2029, or from 2026 where the entity elects VM-22 early, is counted and reported, not valued.
 - Some designs are left out of the valuation and counted by reason: Actuarial Guideline 38 Method II, universal life death benefit option C, a joint-life lifetime income rider and several indexed strategy designs.
 - Asset adequacy analysis (VM-30), the asset valuation and interest maintenance reserves, risk-based capital, tax reserves, the annual statement, the principle-based reserving report and VM-31 are not available.
-- Scenarios from the Generator of Economic Scenarios are imported, never generated. Scenario reduction, hedging programs and revenue sharing are not built, and no state's departures from VM-20 are modelled.
+- Scenarios from the Generator of Economic Scenarios are imported, never generated. Scenario reduction, hedging programs and revenue sharing are not built, and no state's departures from VM-20 are modeled.
 
 Last reviewed: 2026-11-25, 0.1.0.
