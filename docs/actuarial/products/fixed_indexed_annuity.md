@@ -13,7 +13,8 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Index returns | A named index of the index scenarios, point to point or as a monthly average, with an optional dividend yield taken off; an index growing at a fixed annual rate; or a return given by policy year |
 | Fixed crediting | A declared rate by policy year, a point on the interest rate scenario with a multiplier and a spread, or the earned rate of the asset portfolio less a spread; set at each policy anniversary, with a floor and a ceiling |
 | Renewal rates | Optional, per index strategy: the cap, the participation rate or the spread set at each term start so that the cost of the options equals the option budget, within a guarantee and a limit |
-| Option budget | A share of the strategy's account value at each term start, reported with its present value. It is not a cash flow. |
+| Option budget | A share of the strategy's account value at each term start, reported with its present value. It is a cash flow only with the hedge. |
+| Hedge | Optional. Each index strategy pays its option budget at the start of a term and receives the term's credit above the floor at its end. |
 | Premiums | Single premium, or flexible premium on a schedule, split over the strategies |
 | Surrender charge | A share of the account value by policy year, counted from issue |
 | Free amount | A share of the account value that takes no surrender charge and no market value adjustment |
@@ -24,7 +25,7 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Premium loads and bonuses | A share of each premium, by policy year |
 | Annuitization | A share of contracts each year; their account value is paid out |
 | Maturity | At an attained age; the account value is paid |
-| Lifetime income rider | A guaranteed lifetime withdrawal benefit: roll-up, ratchet, withdrawal percentage by age, utilisation, fee, excess withdrawals, moneyness, and payment for life once the account value runs out. A line can hold several designs. |
+| Lifetime income rider | A guaranteed lifetime withdrawal benefit: roll-up, ratchet, withdrawal percentage by age, utilization, fee, excess withdrawals, moneyness, and payment for life once the account value runs out. A line can hold several designs. |
 | Surrenders | By policy year, with an optional dynamic lapse adjustment for the gap between a market rate and the fixed strategies' declared rate |
 | Expenses and commissions | Per contract, share of premium and share of account value; commission chargebacks on death and surrender |
 | Reinsurance | Coinsurance and modified coinsurance, by share of the contract. Funds withheld is projected as modified coinsurance. |
@@ -66,7 +67,7 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Product features | Surrender charge by policy year; free amount, and whether it applies on a full surrender; market value adjustment (market rate, reference rate, period, whether it renews, floor, cap, formula, limit to the surrender charge); minimum cash value (share of premium, rate, annual fee, and the Model 805 options) |
 | Premiums | Single or flexible; for flexible, the scheduled premium (each record's, or a share of the account value), mode, paying years and a multiple by policy year; premium tax; loads and bonuses by policy year |
 | Fixed account | The fixed strategies: declared rate, floor and ceiling |
-| Index strategies | Each strategy's method, term, index, rates by policy year, floor, credit multiplier, option budget and renewal; the premium split of a contract with no strategy values |
+| Index strategies | Each strategy's method, term, index, rates by policy year, floor, credit multiplier, option budget and renewal; the premium split of a contract with no strategy values; hedging (hedge cash flows, and the payoff of options held at the valuation date) |
 | Fees | Policy fee; rider fee; maturity age |
 | Mortality | Table, scale, addition, improvement; deaths within the year at a constant rate or spread evenly |
 | Surrenders | Rates by policy year, scale and addition; a shock at an anniversary; surrenders within the year at a constant rate or spread evenly; dynamic lapse (market rate, sensitivity, floor, cap) |
@@ -74,7 +75,7 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Annuitization | Share of contracts annuitizing each year |
 | Commissions | Share of premium, upfront and by policy year; share of account value, upfront and by policy year; chargebacks on death and on surrender, by policy year |
 | Expenses | Acquisition per contract and as a share of first-year premium; per contract per year, share of each premium, share of account value; inflation on the per-contract amounts |
-| Riders | Lifetime income riders: the rider's terms, and utilisation, efficiency and a surrender factor by moneyness |
+| Riders | Lifetime income riders: the rider's terms, and utilization, efficiency and a surrender factor by moneyness |
 | Valuation settings | Read only by the US statutory reserve: the annuity purchase basis and the rate guarantee on future premiums |
 | Modeling | Discount rate; surrender everything at the horizon |
 
@@ -139,8 +140,8 @@ For one group of contracts, each month:
     - acquisition: the per-contract amount, inflated, in the issue month, and the share of premium on first-year premiums;
     - commissions: a share of the month's premium, plus one twelfth of the annual share of account value, on the upfront rates in policy year 1 and on the rates by policy year after;
     - chargebacks: the commission paid per contract since issue (the upfront commission only, or all), times the deaths and the surrenders, times their rates for the policy year.
-13. In the month an index strategy's term starts, its option budget is set. It is the budget share for the policy year times the strategy's account value at the start of the month, with the premium paid then. It is reported at the cash flow timing, not paid.
-14. The net cash flow is premiums less benefits, expenses, and commissions net of chargebacks. The benefits are death benefits, surrenders, partial withdrawals, maturities, annuitization payments and lifetime income payments. It is discounted from the cash flow timing at the discount rate.
+13. In the month an index strategy's term starts, its option budget is set. It is the budget share for the policy year times the strategy's account value at the start of the month, with the premium paid then. It is reported at the cash flow timing. It is paid only with the hedge (3.6).
+14. The net cash flow is premiums less benefits, expenses, and commissions net of chargebacks. With the hedge, it is also less the hedge cost and plus the hedge payoff. The benefits are death benefits, surrenders, partial withdrawals, maturities, annuitization payments and lifetime income payments. It is discounted from the cash flow timing at the discount rate.
 15. With surrender everything at the horizon, the contracts still in force at the end of the last month leave then. Each is paid its month-end account value, with no surrender charge, market value adjustment or minimum cash value, discounted from the month-end.
 
 The cash value at a month-end is the account value then, after any index credit, with the surrender charge and market value adjustment of the month that follows, and at least the minimum cash value at that point.
@@ -202,7 +203,7 @@ The rider is a guaranteed lifetime withdrawal benefit. A record's contracts are 
 | Roll-up | At each anniversary for a number of years from issue or from the valuation date: compound, simple on the premiums, or a fixed rate plus a multiple of the policy year's credited rate. It stops at the first withdrawal unless set to continue. |
 | Ratchet | Annual by default: at each anniversary, after the roll-up, the benefit base steps up to the account value if that is higher. After withdrawals have started, it applies unless switched off. |
 | Withdrawal percentage | By attained age at the first withdrawal, or from a table by that age and the years waited. It sets the guaranteed annual amount on the benefit base then. |
-| Utilisation | The cumulative share of contracts withdrawing, by attained age or by policy year, not before the income start conditions (policy years from issue, a minimum age). A record whose withdrawals have started withdraws in full. |
+| Utilization | The cumulative share of contracts withdrawing, by attained age or by policy year, not before the income start conditions (policy years from issue, a minimum age). A record whose withdrawals have started withdraws in full. |
 | Efficiency | The share of the guaranteed amount a withdrawing contract takes |
 | Income increase | Optional: the guaranteed amount grows at each anniversary with the policy year's credited rate. The ratchet and the increase never both apply. |
 | Fee | A share of the benefit base, or of the account value, a year; monthly, or once in the last month of each policy year; for life or for a number of years |
@@ -210,6 +211,21 @@ The rider is a guaranteed lifetime withdrawal benefit. A record's contracts are 
 | Moneyness | The benefit base over the account value at the start of the month. A table of factors by moneyness multiplies the surrender rate, the result capped at 1. |
 
 Each month the withdrawing contracts take the guaranteed amount times the efficiency, divided by 12, from the account value at the cash flow timing, with the partial withdrawal and the fee. In the month the account value runs out, the withdrawing share of the contracts left after that month's decrements stays in force at a zero account value, and the rest lapse with nothing paid. From then on the company pays each contract the guaranteed amount times the efficiency, divided by 12, at the cash flow timing, for life. A continuing roll-up still applies. There is no premium, fee, surrender, partial withdrawal, annuitization or cash value, and mortality continues. On death the rider pays nothing beyond the account value.
+
+### 3.6 The hedge
+
+The hedge is off unless hedge cash flows are turned on, in the Hedging group of the index strategies. With it on, each index strategy buys its term's options when the term starts and is paid when the term ends.
+
+| Cash flow | Month | Amount, in total |
+|---|---|---|
+| Hedge cost, paid | The month a term starts | The term's option budget |
+| Hedge payoff, received | The month the next term starts | `credited rate − floor`, at least 0, times the strategy's account value at the term's start for the contracts in force then |
+
+Both are at the cash flow timing, and both are in the net cash flow and its present value. The credited rate is the rate the strategy credits at the term's end, after the floor and the credit multiplier. A fixed strategy has no hedge.
+
+The term in progress at the valuation date has no cost, as its options were bought before that date. Its payoff is included only when the payoff of options held at the valuation date is turned on. It is then on the strategy's account value at the valuation date.
+
+In the financial statements the payoffs and the options bought are two lines of their own, shown only for a line with the hedge.
 
 ## 4. Reserves and valuation
 
@@ -282,7 +298,11 @@ Each figure in this section that is one of the engine's outputs is compared with
 ## 6. What it does not do
 
 - An index strategy is one account on one term clock, not a segment per premium. A premium paid during a term earns the whole term's credit. This is exact for a single premium and an approximation for flexible premiums, which can overstate or understate the credit.
-- The option budget is reported but is not a cash flow. There is no hedge asset, hedge cost or hedge result in the cash flows, reserves or statements.
+- Without the hedge, the option budget is reported but is not a cash flow. With it, the hedge is its cost and its payoff. No option is carried as an asset or valued between the two.
+- The hedge payoff is on the strategy's whole account value at the term's start. Contracts that die, surrender or annuitize during the term receive no credit, so their share of the payoff stays with the company. No allowance is made for them when the options are bought.
+- A premium paid during a term is not hedged. On a flexible premium contract the payoff is less than the credit.
+- A term that ends after the last projected month has no hedge cost and no hedge payoff. The last month can hold a term's credit with no payoff.
+- The hedge is not ceded under any reinsurance, and it is not in the US statutory reserve. Of the projection reserves, only the present value includes it.
 - Nothing is moved between strategies at the end of a term.
 - An annuitization pays the account value out. The payout annuity that follows is not projected.
 - Every contract in force pays its scheduled flexible premium. The premium can change by policy year as a multiple of the schedule, but there is no assumption for a share of contracts that stop paying.
