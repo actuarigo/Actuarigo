@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
@@ -95,7 +94,7 @@ func readBadFixture(t *testing.T, path string) (badRowFixture, []Rejection) {
 		t.Fatal(err)
 	}
 	if fx.Basis != "" {
-		basis, err := assumptions.LoadBasis(filepath.Join("..", "testdata", fx.Basis))
+		basis, err := loadFixture(t, filepath.Join("..", "testdata", fx.Basis))
 		if err != nil {
 			t.Fatal(err)
 		}

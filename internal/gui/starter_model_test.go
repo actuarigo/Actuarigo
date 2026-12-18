@@ -13,8 +13,8 @@ import (
 )
 
 // The shipped starter (examples/starter/model/, SM4) opens and runs: the
-// app started from the model folder with no model opened before (its first
-// launch in the package, whose folder is the model) opens it, Home reads it
+// app started from the model folder (the package, whose folder is the
+// model) offers it on the start screen as the starter, its row opens it, Home reads it
 // with no error, and each of its projections passes the app's Check and
 // runs, every in-force record read and none rejected. Full size, so about
 // half a minute on two CPUs: behind the build tag `starter`, run once by
@@ -38,8 +38,16 @@ func TestStarterExamplesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.OpenAtStart("", []string{folder})
+	// The app opens on the start screen (CL3), its Start list offering the
+	// starter; opening it is the row's click (POST /api/models/open).
+	s.OpenAtStart("", "", []string{folder})
 	model := filepath.Join(folder, "config", "projection.yaml")
+	if st := s.startScreen(); len(st.Start) != 3 || !st.Start[2].Starter || st.Start[2].Projection != model || st.Start[2].Label != "Open the starter" {
+		t.Fatalf("the start screen's Start list: %+v", st.Start)
+	}
+	if r := s.call("POST", "/api/models/open", map[string]any{"path": model}); r.Code != 200 {
+		t.Fatalf("opening the starter: %d %s", r.Code, r.Body)
+	}
 	if got := s.openModelPath(); got != model {
 		t.Fatalf("opened %q, not the starter's %s", got, model)
 	}

@@ -1,0 +1,15 @@
+name: external_cashflows audit fixture
+record: external_cashflows
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  scenario: {column: scenario}
+  month: {column: month}
+  interest: {column: interest}
+  scheduled_principal: {column: scheduled_principal}
+  prepayment: {column: prepayment}
+  default_loss: {column: default_loss}
+  recovery: {column: recovery}
+  par_balance: {column: par}
+  book_value_balance: {column: book_value}
+  market_value_balance: {column: market_value}

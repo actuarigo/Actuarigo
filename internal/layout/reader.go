@@ -49,6 +49,12 @@ type Reader struct {
 	// accepted: a field that fails to convert holds its value as read,
 	// trimmed. It may keep nothing of the Row: the reader reuses it.
 	Observe func(row *Row)
+	// Derive, when set, fills in the row's derived fields (Layout.Derived:
+	// a field the layout gives by rules or a table, read as blank) once its
+	// fields have converted, before Observe, Keep and Accept, so each sees
+	// the values. Its error rejects the row, naming the fields it gives
+	// (FieldErr). The package reading the records sets it.
+	Derive func(row *Row) error
 
 	l       *Layout
 	idx     []int   // column index per layout field (delimited files)
@@ -56,6 +62,7 @@ type Reader struct {
 	attrIdx []int   // column index per declared attribute (delimited files)
 	csv     *CSV
 	lines   *bufio.Reader
+	fixed   FixedWidthLine
 	line    int
 	key     int                 // the key field's number (SetKey)
 	seen    map[uint64]struct{} // keys read so far; nil checks none
@@ -88,6 +95,7 @@ type Reader struct {
 	// onRecord, when set, sees each row's fields as converted (OnRecord).
 	onRecord func(get func(field string) string)
 	failFast bool
+	absent   []AbsentColumn
 }
 
 // Row is the row being read, as Accept sees it.
@@ -222,7 +230,108 @@ func NewReader(in io.Reader, l *Layout) (*Reader, error) {
 type ReaderOptions struct {
 	TrimLeadingSpace bool
 	FailFast         bool
+	// AbsentColumns reads a column the layout names and the file's header
+	// lacks instead of refusing the file: a field reads the column headed
+	// with the field's own name (HeaderKey, no alias) when there is one
+	// and nothing else the layout reads takes it, else blank; an entry of
+	// a field read from several columns, and an attribute, read blank.
+	// Absent says which. A file chosen for a format it was not written
+	// for (another quarter's) still reads.
+	AbsentColumns bool
 }
+
+// AbsentColumn is a column the layout names that the file's header lacks
+// (ReaderOptions.AbsentColumns): the field or attribute, the heading the
+// layout gives, and the file's column read in its place ("": none, so the
+// field or attribute reads blank, or the format's value for a blank).
+type AbsentColumn struct {
+	Name      string
+	Attribute bool
+	Heading   string
+	ReadFrom  string
+	// Blank is, when nothing is read in its place, the value the format
+	// gives a blank cell (a field's blank:, a list field's blank: for each
+	// entry, an attribute's default:), which every record then reads; ""
+	// for none, so it reads blank.
+	Blank string
+}
+
+// ownName is, for each single-column field and each attribute of the
+// complete layout l whose column the header lacks, the column it reads in
+// its place: the one headed with its own name (HeaderKey, no alias), when
+// the header names it once and nothing else l reads takes it (a column
+// found by its heading, or given by position, for a field, a list entry or
+// an attribute). Fields are resolved in l's order, then attributes. A list
+// field's entries have no own name (the name is the list's), so an absent
+// entry reads blank. Every reader of a layout
+// restricted from l (Only, Without, a copy with constants set) resolves
+// against l, so each reads the column the whole format reads.
+func ownName(l *Layout, c *CSV) (fields, attrs map[string]int) {
+	taken := map[int]bool{}
+	take := func(column string, index int) {
+		if column == "" {
+			taken[index] = true
+		} else if i, ok := c.Index(column); ok {
+			taken[i] = true
+		}
+	}
+	for _, f := range l.fields {
+		switch {
+		case f.constant != nil || f.consts != nil:
+		case len(f.entries) > 0:
+			for _, e := range f.entries {
+				take(e.column, e.index)
+			}
+		default:
+			take(f.column, f.index)
+		}
+	}
+	for _, a := range l.attrs {
+		if a.constant == nil {
+			take(a.column, a.index)
+		}
+	}
+	// own is the column headed with name, when the header names it once
+	// and nothing takes it yet; it is then taken.
+	own := func(name string) (int, bool) {
+		i, ok := c.Index(name)
+		if !ok || taken[i] || c.Twice(name) {
+			return 0, false
+		}
+		taken[i] = true
+		return i, true
+	}
+	fields, attrs = map[string]int{}, map[string]int{}
+	for _, f := range l.fields {
+		if f.column == "" || f.constant != nil || len(f.entries) > 0 {
+			continue
+		}
+		if _, ok := c.Index(f.column); ok {
+			continue
+		}
+		if i, ok := own(f.name); ok {
+			fields[f.name] = i
+		}
+	}
+	for _, a := range l.attrs {
+		if a.column == "" || a.constant != nil {
+			continue
+		}
+		if _, ok := c.Index(a.column); ok {
+			continue
+		}
+		if i, ok := own(a.name); ok {
+			attrs[a.name] = i
+		}
+	}
+	return fields, attrs
+}
+
+// Absent are the columns the layout names that the file's header lacks,
+// each read from the column headed with its field's name or blank
+// (ReaderOptions.AbsentColumns): fields first, in the layout's order;
+// nil for none.
+func (r *Reader) Absent() []AbsentColumn { return r.absent }
 
 func NewReaderWithOptions(in io.Reader, l *Layout, options ReaderOptions) (*Reader, error) {
 	n := len(l.cat.Fields)
@@ -279,13 +388,36 @@ func NewReaderWithOptions(in io.Reader, l *Layout, options ReaderOptions) (*Read
 	}
 	r.csv, r.line = c, c.Records()
 	if l.Header {
-		var missing []string
+		var missing, twice []string
+		// absent are the single-column fields whose column the header
+		// lacks, by the layout's field index (AbsentColumns): each reads
+		// the column ownName gives it, else blank.
+		var absent []int
+		var later []AbsentColumn // list entries, after the fields
+		lack := func(i *int, a *field, column, heading string) {
+			if !options.AbsentColumns {
+				missing = append(missing, fmt.Sprintf("%q (for %s)", column, a.name))
+				return
+			}
+			*i = -1
+			got := AbsentColumn{Name: a.name, Heading: heading}
+			if a.blank != nil {
+				got.Blank = *a.blank // the list's blank applies to each entry
+			}
+			later = append(later, got)
+		}
 		for k, f := range l.fields {
 			if f.column == "" {
 				continue
 			}
+			if c.Twice(f.column) {
+				twice = append(twice, fmt.Sprintf("%q (for %s)", f.column, f.name))
+			}
 			if i, ok := c.Index(f.column); ok {
 				r.idx[k] = i
+			} else if options.AbsentColumns {
+				r.idx[k] = -1
+				absent = append(absent, k)
 			} else {
 				missing = append(missing, fmt.Sprintf("%q (for %s)", f.column, f.name))
 			}
@@ -295,25 +427,68 @@ func NewReaderWithOptions(in io.Reader, l *Layout, options ReaderOptions) (*Read
 				if e.column == "" {
 					continue
 				}
+				if c.Twice(e.column) {
+					twice = append(twice, fmt.Sprintf("%q (for %s)", e.column, f.name))
+				}
 				if i, ok := c.Index(e.column); ok {
 					r.multi[k][j] = i
 				} else {
-					missing = append(missing, fmt.Sprintf("%q (for %s)", e.column, f.name))
+					lack(&r.multi[k][j], f, e.column, e.heading)
 				}
 			}
 		}
+		var absentAttrs []int
 		for k, a := range l.attrs {
 			if a.column == "" {
 				continue
 			}
+			if c.Twice(a.column) {
+				twice = append(twice, fmt.Sprintf("%q (for attribute %s)", a.column, a.name))
+			}
 			if i, ok := c.Index(a.column); ok {
 				r.attrIdx[k] = i
+			} else if options.AbsentColumns {
+				r.attrIdx[k] = -1
+				absentAttrs = append(absentAttrs, k)
 			} else {
 				missing = append(missing, fmt.Sprintf("%q (for attribute %s)", a.column, a.name))
 			}
 		}
+		if len(absent) > 0 || len(absentAttrs) > 0 {
+			own, ownAttrs := ownName(l.complete(), c)
+			for _, k := range absent {
+				f := l.fields[k]
+				got := AbsentColumn{Name: f.name, Heading: f.heading}
+				if f.blank != nil {
+					got.Blank = *f.blank
+				}
+				if i, ok := own[f.name]; ok {
+					r.idx[k] = i
+					got.ReadFrom, got.Blank = c.Heading(i), ""
+				}
+				r.absent = append(r.absent, got)
+			}
+			r.absent = append(r.absent, later...)
+			later = nil
+			for _, k := range absentAttrs {
+				a := l.attrs[k]
+				got := AbsentColumn{Name: a.name, Attribute: true, Heading: a.heading}
+				if a.blank != nil {
+					got.Blank = *a.blank
+				}
+				if i, ok := ownAttrs[a.name]; ok {
+					r.attrIdx[k] = i
+					got.ReadFrom, got.Blank = c.Heading(i), ""
+				}
+				r.absent = append(r.absent, got)
+			}
+		}
+		r.absent = append(r.absent, later...)
 		if len(missing) > 0 {
 			return nil, MissingColumns(records, missing)
+		}
+		if len(twice) > 0 {
+			return nil, TwiceColumns(records, twice)
 		}
 	}
 	r.dataStart = r.line
@@ -507,6 +682,7 @@ func (r *Reader) next() ([]string, error) {
 		}
 		r.stats.Read++
 		rawRow = []string{s}
+		r.fixed.Reset(s)
 		for _, f := range r.l.fields {
 			if f.constant != nil {
 				raw[f.num] = *f.constant
@@ -518,27 +694,18 @@ func (r *Reader) next() ([]string, error) {
 			if len(f.entries) > 0 {
 				cells := r.rawList[f.num]
 				for k, e := range f.entries {
-					cells[k] = ""
-					if e.start < len(s) {
-						cells[k] = s[e.start:min(len(s), e.start+e.length)]
-					}
+					cells[k] = r.fixed.Field(e.start, e.length)
 				}
 				continue
 			}
-			v := ""
-			if f.start < len(s) {
-				v = s[f.start:min(len(s), f.start+f.length)]
-			}
-			raw[f.num] = v
+			raw[f.num] = r.fixed.Field(f.start, f.length)
 		}
 		for k, a := range r.l.attrs {
 			switch {
 			case a.constant != nil:
 				rawAttrs[k] = *a.constant
-			case a.start < len(s):
-				rawAttrs[k] = s[a.start:min(len(s), a.start+a.length)]
 			default:
-				rawAttrs[k] = ""
+				rawAttrs[k] = r.fixed.Field(a.start, a.length)
 			}
 		}
 	} else {
@@ -605,6 +772,7 @@ func (r *Reader) next() ([]string, error) {
 	var codes []codeCount
 	cerrs := r.l.convert(raw, r.rawList, col, r.defaults, &codes, r.drop)
 	cerrs.Merge(r.l.checkNumberAttrs(rawAttrs))
+	cerrs.Merge(r.l.checkAttributeValues(rawAttrs))
 	errs.Merge(cerrs)
 	if r.named >= 0 {
 		col[r.named] = r.prefix + strconv.Itoa(r.DataRow())
@@ -617,6 +785,11 @@ func (r *Reader) next() ([]string, error) {
 	}
 	if len(codes) > 0 {
 		return nil, errUnknownCode
+	}
+	if r.Derive != nil {
+		if err := r.Derive(&r.row); err != nil {
+			errs.Add(err.Error(), ErrFields(err)...)
+		}
 	}
 	if r.Observe != nil {
 		r.Observe(&r.row)
@@ -694,7 +867,7 @@ func (r *Reader) countIgnored(row []codeCount) {
 }
 
 // Ignored are the entries the layout's ignore lists dropped from the rows
-// accepted so far, by field (in catalogue order) and file value (sorted);
+// accepted so far, by field (in catalog order) and file value (sorted);
 // nil for none.
 func (r *Reader) Ignored() []IgnoredEntry {
 	if len(r.ignored) == 0 {
@@ -854,7 +1027,9 @@ func (l *Layout) convert(raw []string, rawList [][]string, col, defaults []strin
 					col[f.num] = v
 					continue
 				}
-				v = strconv.FormatFloat(applyScale(x, f.scale), 'g', -1, 64)
+				if f.values == nil { // mapped values are already in engine units
+					v = strconv.FormatFloat(applyScale(x, f.scale), 'g', -1, 64)
+				}
 			}
 		case Date:
 			if v != "" {
@@ -897,8 +1072,8 @@ func (f *field) leftOut(entries []string) (string, bool) {
 // convertEntries is a list field's entries read from several columns (or
 // its constant list) in the engine's form, separated by |: each trimmed,
 // a blank one its blank value (or kept blank), which is in engine form and
-// so is neither looked up nor scaled; any other is looked up in the code
-// table and scaled. The entries at the positions drop gives (ignore:) are
+// so is neither looked up nor scaled; any other is either looked up in the
+// code table (also in engine units) or scaled. The entries at the positions drop gives (ignore:) are
 // left out. An entry leave_out names, or that holds | once converted, is
 // the row's error; one the code table does not have is counted in codes
 // (everyUnknownCode).
@@ -939,7 +1114,9 @@ func (f *field) convertEntries(cells []string, drop []int, errs *FieldErrs, code
 				errs.Add(fmt.Sprintf("%s entry %d: %q is not a %s", f.name, k+1, v, yamlx.Number(err)), f.name)
 				continue
 			}
-			v = strconv.FormatFloat(applyScale(x, f.scale), 'g', -1, 64)
+			if f.values == nil { // mapped values are already in engine units
+				v = strconv.FormatFloat(applyScale(x, f.scale), 'g', -1, 64)
+			}
 		}
 		if strings.Contains(v, "|") {
 			errs.Add(fmt.Sprintf("%s entry %d: %q holds |, which separates a list's entries", f.name, k+1, v), f.name)
@@ -976,6 +1153,36 @@ func (l *Layout) checkNumberAttrs(rawAttrs []string) FieldErrs {
 		}
 	}
 	return errs
+}
+
+// checkAttributeValues checks the attributes that list their allowed values
+// against a row as read: a cell, trimmed, must be one of them. A blank cell
+// is not checked (it takes the attribute's default, or matches as a blank
+// does).
+func (l *Layout) checkAttributeValues(rawAttrs []string) FieldErrs {
+	var errs FieldErrs
+	if !l.hasAllowed {
+		return errs
+	}
+	for k, a := range l.attrs {
+		if len(a.allowed) == 0 {
+			continue
+		}
+		v := strings.TrimSpace(rawAttrs[k])
+		if v == "" || slices.Contains(a.allowed, v) {
+			continue
+		}
+		errs.Add(fmt.Sprintf("%s %q must be %s", a.name, v, orList(a.allowed)), a.name)
+	}
+	return errs
+}
+
+// orList is "A", "A or B" or "A, B or C".
+func orList(xs []string) string {
+	if len(xs) < 2 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " or " + xs[len(xs)-1]
 }
 
 // applyScale multiplies by scale. A scale of 1/k for a whole number k (0.01,

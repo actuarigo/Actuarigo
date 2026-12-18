@@ -124,14 +124,14 @@ discount_rate: 0.04
 lapse_by_policy_year: []
 paid_up_lapse_by_policy_year: []
 rpu_election: 0
-expenses: {per_policy_annual: 0, pct_of_premium: 0, inflation: 0, acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}}
-commissions: {upfront_pct_of_premium: 0, trail_pct_of_premium_by_policy_year: []}
+expenses: {items: []}
+commissions: {items: []}
 mortality: {table: ` + writeTemp(t, "q.csv", "attained_age,rate\n0,0\n") + `, scalar: 1, improvement: {rate: 0, type: static, base_year: 2000}}
 account_value:
   crediting:` + strings.ReplaceAll(rules, "\n-", "\n    -") + `
   surrender_charge_by_policy_year: []
 `
-	b, err := assumptions.LoadBasis(writeTemp(t, "basis.yaml", body))
+	b, err := loadFixture(t, writeTemp(t, "basis.yaml", body))
 	if err != nil {
 		t.Fatal(err)
 	}

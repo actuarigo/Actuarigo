@@ -91,7 +91,7 @@ func TestLoanNettingForCIClaimants(t *testing.T) {
 	run := func(carry bool) *LoanFlows {
 		var out LoanFlows
 		loanFlowCols.alloc(&out, 3)
-		l := &tradLoans{tau: 0.5, charged: []float64{0, 0, 0}, utilisation: assumptions.RepeatingVector{0}, cashValues: []float64{5000, 5000, 5000, 5000},
+		l := &tradLoans{tau: 0.5, charged: []float64{0, 0, 0}, utilization: assumptions.RepeatingVector{0}, cashValues: []float64{5000, 5000, 5000, 5000},
 			startValues: []float64{5000, 5000, 5000, 5000}, out: &out, loan: a}
 		// Month 1: the one policy claims and (carry) joins the residual group.
 		l.month(0, 0, false, 5000, nil)

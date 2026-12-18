@@ -140,3 +140,19 @@ func TestBisect(t *testing.T) {
 		t.Fatal("no solution reported solved")
 	}
 }
+
+func TestRootFromAbove(t *testing.T) {
+	// The lower side is already inside the residual tolerance, but never
+	// feasible. At the boundary, the positive residual jumps above it.
+	const boundary = 0.9
+	f := pure(func(x float64) float64 {
+		if x < boundary {
+			return -0.001
+		}
+		return 5
+	})
+	r, err := FindRoot(f, Bracket{0, 2}, Tolerance{AbsF: 0.01, MaxIter: 128, FromAbove: true})
+	if err != nil || !r.Settled || r.X != boundary {
+		t.Fatalf("want the first feasible scale %.17g, got %+v (%v)", boundary, r, err)
+	}
+}

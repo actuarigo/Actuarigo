@@ -50,8 +50,8 @@ func TestRateFlagsFromUnits(t *testing.T) {
 		t.Error("no document field is a rate")
 	}
 	for _, f := range assumptionFields {
-		if f.Key == "expenses.pct_of_premium" && (!f.Rate || !f.Share) {
-			t.Errorf("expenses.pct_of_premium is not a share: %+v", f)
+		if f.Key == "expenses.premium_tax" && (!f.Rate || !f.Share) {
+			t.Errorf("expenses.premium_tax is not a share: %+v", f)
 		}
 	}
 }

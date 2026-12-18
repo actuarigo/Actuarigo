@@ -49,15 +49,12 @@ func parseScenarios(spec string) (all bool, nums []int, err error) {
 	return all, nums, nil
 }
 
-// scenarioList resolves a scenario list against the lines. When the
-// projection names the scenarios (scenarios:), every line and the asset
-// portfolio read its files: "all" is every scenario in them and the numbers
-// must be in them, and a run in which nothing reads the scenarios gives a
-// note, not an error. Otherwise (each line on its own deprecated scenario
-// keys) "all" is every scenario in the lines' interest rate files, which
-// must then have the same number; given numbers must be in every file. At
-// least one line must read the scenarios, or every scenario would be the
-// same.
+// scenarioList resolves a scenario list against the projection's scenario
+// files (scenarios:), which every line and the asset portfolio read: "all"
+// is every scenario in them and the numbers must be in them, and a run in
+// which nothing reads the scenarios gives a note, not an error. A
+// projection that names no scenario file has nothing for a list to pick
+// from: every scenario would be the same.
 func scenarioList(spec string, pls []*preparedLine, set projection.Settings) (nums []int, note string, err error) {
 	if set.HasScenarios() {
 		if nums, err = scenarios.ResolveList(spec, set.ScenarioCount(), set.ScenarioFile()); err != nil {
@@ -65,57 +62,21 @@ func scenarioList(spec string, pls []*preparedLine, set projection.Settings) (nu
 		}
 		return nums, "", nil // a run that reads none is warned of (unreadScenarios)
 	}
-	all, nums, err := parseScenarios(spec)
-	if err != nil {
+	if _, _, err := parseScenarios(spec); err != nil {
 		return nil, "", err
 	}
-	var readers []*preparedLine
-	for _, pl := range pls {
-		if readsScenarios(pl) {
-			readers = append(readers, pl)
-		}
-	}
-	if len(readers) == 0 {
-		return nil, "", errors.New("scenarios: no line in this run reads the interest rate scenarios, so every scenario would give the same results; leave scenarios blank")
-	}
-	if all {
-		k := readers[0].engine.Scenarios()
-		for _, pl := range readers[1:] {
-			if pl.engine.Scenarios() != k {
-				return nil, "", fmt.Errorf("scenarios: all is ambiguous: line %s has %d scenarios and line %s has %d; give the numbers to run",
-					readers[0].line.Name, k, pl.line.Name, pl.engine.Scenarios())
-			}
-		}
-		nums = make([]int, k)
-		for i := range nums {
-			nums[i] = i + 1
-		}
-		return nums, "", nil
-	}
-	var errs []error
-	for _, pl := range readers {
-		if top := maxOf(nums); top > pl.engine.Scenarios() {
-			errs = append(errs, fmt.Errorf("line %s: scenario %d is not in %s (it has %d)",
-				pl.line.Name, top, pl.engine.ScenarioFile(), pl.engine.Scenarios()))
-		}
-	}
-	return nums, "", errors.Join(errs...)
+	return nil, "", errors.New("scenarios: no line in this run reads the interest rate scenarios, so every scenario would give the same results; leave scenarios blank")
 }
 
 // readsScenarios reports whether a line's results depend on the scenario:
-// it reads the interest rate scenarios, or (an FIA or IUL) the index
-// scenarios. On its own deprecated keys a line reads the interest rate
-// scenarios when its basis names a file. On the projection's files, which
-// every scenario-reading block is handed, it reads them when something
-// takes a tenor: a crediting, MVA, dynamic lapse, dividend accumulation,
-// loan or declared rate (Basis.ReadsScenario), or a modco treaty's rate; a
-// line that reads none is projected once, as before.
+// it reads the index scenarios (an FIA or IUL), or the projection's
+// interest rate scenarios, which every scenario-reading block is handed,
+// when something takes a tenor: a crediting, MVA, dynamic lapse, dividend
+// accumulation, loan or declared rate (Basis.ReadsScenario), or a modco
+// treaty's rate; a line that reads none is projected once, as before.
 func readsScenarios(pl *preparedLine) bool {
 	if pl.engine.UsesIndexScenarios() {
 		return true
-	}
-	if !pl.basis.ScenariosFromProjection {
-		return pl.engine.UsesScenarios()
 	}
 	if !pl.engine.UsesScenarios() {
 		return false
@@ -223,7 +184,7 @@ type scenarioResults struct {
 	totals []*projection.Aggregate // the company total of each scenario
 	// company holds each scenario's company results (every line and ALL),
 	// and surplus its statements' end surplus by group, when kept: the
-	// sensitivities reuse the lines' aggregates and summarise the rest. (A
+	// sensitivities reuse the lines' aggregates and summarize the rest. (A
 	// scenario's statements, a few MB with assets, are not kept.)
 	company      map[int]projection.RunResult
 	surplus      map[int]map[string]float64
@@ -807,7 +768,7 @@ type scenarioSummary struct {
 	rejected func(group string) int
 	// assets is whether the statements take income from an asset
 	// portfolio: the company total's row then has its end_market_value,
-	// end_cash, realised_gains_total and duration_gap_t0 (other rows blank).
+	// end_cash, realized_gains_total and duration_gap_t0 (other rows blank).
 	assets bool
 	// chargebacks is whether a line has commission chargebacks: every row
 	// then has pv_commission_chargebacks and pv_commissions_net
@@ -837,7 +798,7 @@ func (s *scenarioSummary) write(sc int, company projection.RunResult, statements
 			head = append(head, "rejected_records")
 		}
 		if s.assets = portfolioOf(statements, projection.TotalGroup) != nil; s.assets {
-			head = append(head, "end_market_value", "end_cash", "realised_gains_total", "duration_gap_t0")
+			head = append(head, "end_market_value", "end_cash", "realized_gains_total", "duration_gap_t0")
 		}
 		if s.chargebacks = anyChargebacks(company); s.chargebacks {
 			head = append(head, measureNames(chargebackMeasures)...)
@@ -905,7 +866,7 @@ func assetSummary(group string, statements []*financials.Statement) []string {
 	}
 	n := r.Len()
 	gains := 0.0
-	for _, g := range r.RealisedGains {
+	for _, g := range r.RealizedGains {
 		gains += g
 	}
 	gap := ""

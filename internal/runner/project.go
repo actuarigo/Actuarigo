@@ -114,17 +114,21 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 	fundCounts := func() (blank, scaled int) { return 0, 0 }
 	blanks := func() []projection.BlankField { return nil }
 	tableMisses := func() []string { return nil }
+	absent := func() []projection.AbsentColumn { return nil }
 	rej := &rejectedFile{delimiter: pl.layout.Delimiter, fixed: pl.layout.FixedWidth}
+	engine.SetCommissionYear1(o.CommissionYear1)
+	engine.SetDeathCashValue(o.CommissionYear1) // the IFRS 17 investment component at death, with the same close's acquisition cash flows
+	engine.SetDeathBenefitInForce(o.CommissionYear1)
 	if o.unitRules != nil {
 		if pl.plan != nil {
 			return nil, fmt.Errorf("%s: unit rules (%s) group in-force records; a new business line has none", line.Name, o.unitRules.Name)
 		}
-		if err := o.unitRules.CheckStickyLine(line, pl.layout); err != nil {
+		if err := o.unitRules.CheckStickyLine(&line, pl.layout); err != nil {
 			return nil, err
 		}
 		bound := line
 		bound.SecondaryGuarantees = hasSecondaryGuarantees(pl.basis)
-		engine.SetUnitRules(o.unitRules, bound, o.unitYearEnd, o.unitResults)
+		engine.SetUnitRules(o.unitRules, &bound, o.unitYearEnd, o.unitResults)
 	}
 	if pl.plan != nil {
 		// A new business line's records are its plan's new issues, built
@@ -165,6 +169,7 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 		ignored = func() []projection.IgnoredEntry { return h.ignored }
 		blanks = func() []projection.BlankField { return h.blanks }
 		tableMisses = func() []string { return h.tableMisses }
+		absent = func() []projection.AbsentColumn { return h.absent }
 		stats = func() projection.ReadStats { return h.stats }
 		keepTally = func() *projection.KeepTally { return h.keep }
 		source = &heldSource{mps: h.raw}
@@ -178,6 +183,7 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 		src.SetUnitCheck(engine) // a record with no reporting unit is rejected (reject_rows) or stops the run, with the reason
 		ignoredSG, oldTimings, ignored, blanks = src.IgnoredSecondaryGuarantees, src.OldPaymentTimings, src.Ignored, src.BlankFields
 		tableMisses = src.TableMissNotes
+		absent = src.Absent
 		faceChanges = src.FaceChanges
 		fundCounts = src.FundByDepositYearCounts
 		if o.RejectRows {
@@ -272,6 +278,8 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 			}
 			if pl.plan == nil {
 				opt.Records = countRows(line.Inforce, line.InforceLayout)
+			} else {
+				opt.Records = len(pl.newIssues) // a sales plan's records, known once prepared
 			}
 		}
 	}
@@ -310,15 +318,9 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 			// A payout file can have several benefit records for one policy.
 			// Preserve every selected record's detail, including name collisions
 			// after sanitizing an ID, without changing the policy ID itself.
-			used := map[string]bool{}
+			names := newDetailFileNames()
 			opt.OnDetail = func(r projection.Result) error {
-				base := fileNameOf(r.ModelPointID)
-				name := base + "_cashflows.csv"
-				for n := 2; used[name]; n++ {
-					name = fmt.Sprintf("%s__record_%d_cashflows.csv", base, n)
-				}
-				used[name] = true
-				return writeCashFlows(filepath.Join(dir, name), r)
+				return writeCashFlows(filepath.Join(dir, names.next(r.ModelPointID)), r)
 			}
 		}
 	}
@@ -327,7 +329,7 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 		// of any monthly detail file: the numbers a per-record reserve
 		// reads, never the record's monthly output.
 		opt.Detail, opt.OnDetail, opt.DetailMax = detailFilter("all"), nil, 0
-		opt.DetailValues, opt.OnValues = true, sh.recordValues
+		opt.DetailValues, opt.OnValues, opt.RecordMeasure = true, sh.recordValues, sh.recordMeasure
 	}
 	groupStart := time.Now()
 	if !o.Seriatim && pl.plan == nil { // new issues are never grouped
@@ -374,12 +376,15 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 		capt.finish(pl, reader)
 	}
 	st := stats()
+	recordsProjected.Add(int64(st.Accepted))
 	if t := keepTally(); t != nil {
 		pl.keepTally = t
 	}
 	// The warnings on the records as read, kept with the result
 	// (lineResult.readWarnings), so a line written from it says them too.
-	var readWarnings []string
+	// A column the format names that the in-force file lacks: once per
+	// line, what each input read in its place (absentcolumns.go).
+	readWarnings := absentLines(line.Name, "in-force file", absent())
 	if n := ignoredSG(); n > 0 {
 		readWarnings = append(readWarnings, fmt.Sprintf("warning     %s: sensitivity %s has no secondary guarantees, so the in-force fields %s are ignored (%d records set them)",
 			line.Name, sh.sensitivity, strings.Join(projection.SecondaryGuaranteeFields, ", "), n))
@@ -462,7 +467,8 @@ func (pl *preparedLine) projectLine(ctx context.Context, o Options, sh shared, d
 		info.anchored, info.factors = true, factors
 	}
 	lr := &lineResult{res: res, info: info, report: report, grouped: !o.Seriatim, inforceSHA: pl.inforceSHA,
-		readWarnings: readWarnings, midTermWarning: midTerm, faceChangeNote: changeNote}
+		readWarnings: readWarnings, midTermWarning: midTerm, faceChangeNote: changeNote, absent: absent()}
+	sh.inputs.noteAbsent(absentOf(line.Name, "in-force file", line.Inforce, lr.absent)...)
 	if o.keepStreamed && dir != "" {
 		if err := lr.keepStreamed(dir, pl.streamedFiles(o)); err != nil {
 			return nil, err

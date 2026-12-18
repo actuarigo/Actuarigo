@@ -115,11 +115,18 @@ type Config struct {
 	Months        int
 	ValuationDate time.Time
 	Curve         Curve
+	// Spots, when set, are the starting curve's annual effective spots by
+	// month term with a market curve's extrapolation applied
+	// (scenarios.NamedCurve.SpotsTo). The forward-based generators discount
+	// on them in place of the curve's own tenors (flat forward beyond the
+	// last), and month 0 is quoted from them. nil: the curve's tenors.
+	Spots         []float64
 	AIRG          AIRGSettings
 	Deterministic DeterministicSettings
 	Forward       ForwardSettings
 	GOES          GOESSettings
 	Output        OutputPaths
+	inputFiles    []string // the settings chain and the starting curve file, if read
 }
 
 // Curve is a starting curve: rates at tenors, quoted as Rates says
@@ -168,13 +175,32 @@ var owners = map[string][]string{
 // Load reads and checks a generator config. Errors are joined, each naming
 // its key.
 func Load(path string) (*Config, error) {
+	return readConfig(path, true)
+}
+
+// ReadSettings loads the generator settings without checking for names in
+// use. A destination is checked when generation starts, not while viewing
+// or editing the settings.
+func ReadSettings(path string) (*Config, error) {
+	return readConfig(path, false)
+}
+
+func readConfig(path string, checkNames bool) (*Config, error) {
 	var f configFile
-	if _, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: PathKeys}, &f); err != nil {
+	loaded, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: PathKeys}, &f)
+	if err != nil {
 		return nil, err
 	}
 	c, err := check(f, path)
+	if checkNames && c != nil {
+		err = errors.Join(err, checkOutputNames(c))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	c.inputFiles = loaded.Sources
+	if cv := f.StartingCurve; cv != nil && cv.File != nil {
+		c.inputFiles = append(c.inputFiles, yamlx.Rel(path, *cv.File))
 	}
 	return c, nil
 }
@@ -361,13 +387,18 @@ func check(f configFile, path string) (*Config, error) {
 	case c.Output.Index == "" && writesIndex:
 		add("%w", yamlx.Missing("output.index", "the index levels layout YAML the funds (airg, goes_import) or deterministic.equity are written to"))
 	}
-	errs = append(errs, checkOutputs(c))
+	if p := c.Output.Interest; p != "" && strings.ToLower(filepath.Ext(p)) != ".yaml" && strings.ToLower(filepath.Ext(p)) != ".yml" {
+		add("output.interest %q must be a layout .yaml (its CSV is written next to it)", p)
+	}
+	if p := c.Output.Index; p != "" && strings.ToLower(filepath.Ext(p)) != ".yaml" && strings.ToLower(filepath.Ext(p)) != ".yml" {
+		add("output.index %q must be a layout .yaml (its CSV is written next to it)", p)
+	}
 	return c, errors.Join(errs...)
 }
 
-// checkOutputs refuses outputs that would overwrite the config, or each
-// other.
-func checkOutputs(c *Config) error {
+// checkOutputNames preserves Load's checks for an output named as the
+// config or another output.
+func checkOutputNames(c *Config) error {
 	seen := map[string]string{}
 	self, _ := filepath.Abs(c.Path)
 	var errs []error
@@ -387,12 +418,6 @@ func checkOutputs(c *Config) error {
 			errs = append(errs, fmt.Errorf("%s and %s are the same file", other, o.key))
 		}
 		seen[abs] = o.key
-	}
-	if p := c.Output.Interest; p != "" && strings.ToLower(filepath.Ext(p)) != ".yaml" && strings.ToLower(filepath.Ext(p)) != ".yml" {
-		errs = append(errs, fmt.Errorf("output.interest %q must be a layout .yaml (its CSV is written next to it)", p))
-	}
-	if p := c.Output.Index; p != "" && strings.ToLower(filepath.Ext(p)) != ".yaml" && strings.ToLower(filepath.Ext(p)) != ".yml" {
-		errs = append(errs, fmt.Errorf("output.index %q must be a layout .yaml (its CSV is written next to it)", p))
 	}
 	return errors.Join(errs...)
 }

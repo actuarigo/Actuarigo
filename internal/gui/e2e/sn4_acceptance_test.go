@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -58,13 +59,16 @@ func TestSN4EverySensitivitiesFileLoads(t *testing.T) {
 }
 
 // sn4Family is a run of tools/run_outputs.sh that reads a sensitivities
-// file: its projection (the script's own lines, as the script writes them)
-// and the file.
+// file: its projection (the script's own, as the script writes it) and the
+// file.
 type sn4Family struct{ name, projection, sens string }
 
-// sn4Families reads tools/run_outputs.sh: each block writing a
-// projection ({ header; line …; } >"$CFG/<name>.yaml") and each run naming
-// a sensitivities file.
+// sn4Families asks tools/run_outputs.sh for its projection files
+// (-configs-only: the files its runs read, written before any run) and reads
+// the script's runs that name a sensitivities file. Each projection's paths
+// are made relative to the testdata copy a test runs in (the script's
+// fixture folder and its own folder both become that copy); nothing else
+// in the file changes.
 func sn4Families(t *testing.T) []sn4Family {
 	t.Helper()
 	raw, err := os.ReadFile("../../../tools/run_outputs.sh")
@@ -72,37 +76,28 @@ func sn4Families(t *testing.T) []sn4Family {
 		t.Fatal(err)
 	}
 	script := string(raw)
-	header := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"
-	projections := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?s)\{\n\theader\n(.*?)\} >"\$CFG/(\w+)\.yaml"`).FindAllStringSubmatch(script, -1) {
-		var b strings.Builder
-		b.WriteString(header)
-		for _, l := range strings.Split(strings.TrimSpace(m[1]), "\n") {
-			f := strings.Fields(strings.TrimSpace(l))
-			if len(f) < 6 || f[0] != "line" {
-				continue
-			}
-			f = f[1:]
-			fmt.Fprintf(&b, "  - name: %s\n    product: %s\n    inforce: %s\n    inforce_layout: inforce/%s\n    assumptions: %s\n", f[0], f[1], f[2], f[3], f[4])
-			if len(f) >= 6 && f[5] != `""` {
-				fmt.Fprintf(&b, "    reserves: %s\n", strings.NewReplacer(`"`, "", "$TD/", "", "$CFG/", "").Replace(f[5]))
-			}
-			if len(f) >= 7 {
-				fmt.Fprintf(&b, "    reinsurance: %s\n", f[6])
-			}
-		}
-		projections[m[2]] = b.String()
+	cfg := t.TempDir()
+	cmd := exec.Command("sh", "tools/run_outputs.sh", "-configs-only", cfg)
+	cmd.Dir = "../../.."
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("tools/run_outputs.sh -configs-only: %v\n%s", err, out)
 	}
+	relative := strings.NewReplacer(filepath.Join(cfg, "testdata")+"/", "", cfg+"/", "")
 	var out []sn4Family
 	for _, m := range regexp.MustCompile(`run (\w+) -projection "\$(CFG|TD)/(\w+)\.yaml".* -sensitivities "\$TD/(\S+)"`).FindAllStringSubmatch(script, -1) {
-		p := projections[m[3]]
+		var p string
 		if m[2] == "TD" {
 			p = "@" + m[3] + ".yaml" // the fixture's own projection
+		} else if b, err := os.ReadFile(filepath.Join(cfg, m[3]+".yaml")); err == nil {
+			p = relative.Replace(string(b))
 		}
 		if p == "" {
 			t.Fatalf("run %s: no projection %s", m[1], m[3])
 		}
 		out = append(out, sn4Family{m[1], p, m[4]})
+	}
+	if len(out) == 0 {
+		t.Fatal("tools/run_outputs.sh: no run names a sensitivities file")
 	}
 	return out
 }
@@ -318,8 +313,6 @@ func TestSN4OpenSaveUntouched(t *testing.T) {
 				proj = e2eProjection
 			}
 			first := newEnvWith(t, proj)
-			// The script's own reserves file for account value lines.
-			os.WriteFile(filepath.Join(first.td, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 			runFile := filepath.Join(first.td, "e2e_run.yaml")
 			raw, _ := os.ReadFile(runFile)
 			run := strings.Replace(string(raw), "sensitivities: sensitivities.yaml", "sensitivities: "+c.file, 1)

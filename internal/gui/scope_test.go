@@ -74,7 +74,7 @@ func TestBetaScope(t *testing.T) {
 	t.Cleanup(func() { Scope = "" })
 	Scope = "beta"
 	items, hidden, picker, all, index := read()
-	want := "liabilities/products liabilities/inforce liabilities/formats liabilities/deals structure/mapping structure/entities economics/sets sensitivities/all sensitivities/new outputs/runs projection outputs/latest"
+	want := "liabilities/products liabilities/inforce liabilities/formats liabilities/deals liabilities/tables structure/mapping structure/entities economics/sets sensitivities/all sensitivities/new outputs/runs projection outputs/latest"
 	if strings.Join(items, " ") != want {
 		t.Errorf("beta bar:\n%s\nwant\n%s", strings.Join(items, " "), want)
 	}
@@ -98,7 +98,7 @@ func TestBetaScope(t *testing.T) {
 
 	Scope = ""
 	items, hidden, picker, _, index = read()
-	if len(items) != strings.Count(want, " ")+1+6 || len(hidden) != 0 || len(picker) != len(products) {
+	if len(items) != strings.Count(want, " ")+1+7 || len(hidden) != 0 || len(picker) != len(products) {
 		t.Errorf("full scope: %d items, hidden %v, picker %v", len(items), hidden, picker)
 	}
 	if len(onHidden(index)) == 0 {

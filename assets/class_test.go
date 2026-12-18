@@ -58,7 +58,7 @@ func TestAssetClassLoads(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "h.csv"), []byte("asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,asset_class\n"+
 			"A,fixed,1000,1000,1000,0.05,2,2031-03-15,,,"+class+"\nB,fixed,1000,1000,1000,0.05,2,2031-03-15,,,\n"), 0o644)
 		os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("inforce: h.csv\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0\ndefaults: {rate: 0, method: par_decrement}\nstrategy: none\n"), 0o644)
-		return LoadConfig(filepath.Join(dir, "a.yaml"))
+		return legacyPool(filepath.Join(dir, "a.yaml"), LoadOptions{})
 	}
 	c, err := write("municipal")
 	if err != nil || !c.HasAssetClass || c.Bonds[0].Class() != "municipal" || c.Bonds[1].Class() != "other" {

@@ -81,7 +81,7 @@ func TestRatePremiumClosedForm(t *testing.T) {
 func TestRatePremiumIgnoresRecordPremium(t *testing.T) {
 	b := basisWith(flatTable(t, 0.002))
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0.05})
-	b.CommissionUpfront = assumptions.Flat(0.8)
+	setCost(b, commFirstYear, 0.8)
 	b.Premium = ratePremium(t, levelRates("1.20"), 60, assumptions.ModalFactors{Monthly: 0.0875})
 	with, without := rateTerm(), rateTerm()
 	without.ModalPremium = 0
@@ -315,7 +315,7 @@ func readFixture(t *testing.T, file, layout, product string, b *assumptions.Basi
 // rate_per_1000 is a traditional product's premium: on an FDA basis it is
 // refused, naming the product.
 func TestRatePremiumRefusedOnAccountValue(t *testing.T) {
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_fda_flex.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_fda_flex.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestRatePremiumRefusedOnAccountValue(t *testing.T) {
 		t.Errorf("err = %v: the refusal is said once", err)
 	}
 	for _, p := range []string{ProductTerm, ProductWholeLife, ProductPreneed} {
-		b, err := assumptions.LoadBasis("../testdata/liability_assumptions_term_rates.yaml")
+		b, err := loadFixture(t, "../testdata/liability_assumptions_term_rates.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}

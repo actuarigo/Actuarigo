@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -121,6 +122,27 @@ type allLinesFile struct {
 
 // liabilityOptions read a liability assumptions file's chain or layer.
 var liabilityOptions = assumptions.Options(nil)
+
+// MergedLiability is a liability assumptions file's chain merged, its
+// relative paths rewritten relative to the folder dir: what a file written
+// in dir that extends it reads (the engine's expense stress files,
+// reporting/compile).
+func MergedLiability(path, dir string) (*yamlx.Node, error) {
+	from, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	to, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	doc, _, _, err := yamlx.LoadMergedWith(path, liabilityOptions)
+	if err != nil {
+		return nil, err
+	}
+	yamlx.RewritePaths(doc, liabilityOptions.PathKeys, from, to)
+	return doc, nil
+}
 
 // readAllLines reads an all-lines file and checks it: no extends or
 // basis_name, only liability assumption keys, and each taken by some product

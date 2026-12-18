@@ -15,7 +15,7 @@ package assets
 //	convexity          = (PV(+b) + PV(−b) − 2 PV) / (b² PV)
 //
 // and key-rate duration i the same duration with only tenor i bumped: the
-// bump is b at tenor i, falls linearly to 0 at the neighbouring tenors, and
+// bump is b at tenor i, falls linearly to 0 at the neighboring tenors, and
 // stays b beyond the first and last tenors, so the key-rate bumps add up to
 // the parallel one (and the key-rate durations to about the effective
 // duration). A zero-coupon bond of term T years has duration T / (1 + r):
@@ -129,10 +129,10 @@ func pv(month int, cv Curve, shift func(term int) float64, fl []Flows) float64 {
 	return total
 }
 
-// Analyse measures the streams together at month on the curve, with
+// Analyze measures the streams together at month on the curve, with
 // key-rate durations at tenors (months; nil for none) and rate shift bump:
 // each bumped value rebuilds the streams on the bumped curve.
-func Analyse(month int, cv Curve, tenors []int, bump float64, st ...Stream) Analytics {
+func Analyze(month int, cv Curve, tenors []int, bump float64, st ...Stream) Analytics {
 	none := func(int) float64 { return 0 }
 	at := func(shift func(int) float64) float64 {
 		return pv(month, cv, shift, flowsOn(bumpedCurve{cv, shift}, st))

@@ -129,10 +129,13 @@ const yrt = (name, share, r, nar, extra) => ({ name, form: YRT, ...(share === un
 // The presets' inputs (pages/reinsurance.js draws them): kind share,
 // amount, rates (a table and a scalar), allowance (by policy year),
 // modco_rate, or reinsurers (a list of {reinsurer, share, rates}, or with
-// share_low and share_high). Every input starts blank; example is the grey
+// share_low and share_high). Every input starts blank; example is the gray
 // text in a blank share box (a reinsurers input's, by key), never a value.
 // The NAR basis is the line's (the section's picker), given to build as c.nar.
 const SHARE = (key, name, example) => ({ key, name, kind: "share", example });
+// blankAs is an input's value, or what its blank means (an input with
+// blank: a blank coinsurance share cedes nothing, 0).
+const blankAs = (v, key, blank) => (has(v[key]) ? v[key] : blank);
 const REINSURER = { key: "reinsurer", name: "Reinsurer (optional)", kind: "text" };
 
 // by gives a preset's treaties its reinsurer, when one is entered.
@@ -162,8 +165,8 @@ export const presets = [
     title_annuity: "Quota share coinsurance",
     choice: COINSURANCE, tile: { title: "A share", line: "Of every policy, from issue." },
     chips: ["Coinsurance", "All policies", "From issue"],
-    inputs: [REINSURER, SHARE("share", "Share ceded", 0.5), { key: "allowance", name: "Allowance by policy year", kind: "allowance" }],
-    build: (v, c) => by(v, [{ name: newName("coinsurance", c.names), form: COINSURANCE, quota_share: flat(v.share), allowance_pct_of_premium_by_policy_year: flat(v.allowance || []) }]) },
+    inputs: [REINSURER, { ...SHARE("share", "Share ceded", "none"), blank: 0 }, { key: "allowance", name: "Allowance by policy year", kind: "allowance" }],
+    build: (v, c) => by(v, [{ name: newName("coinsurance", c.names), form: COINSURANCE, quota_share: flat(blankAs(v, "share", 0)), allowance_pct_of_premium_by_policy_year: flat(v.allowance || []) }]) },
   { id: "coins_yrt", title: "Coinsurance + YRT on what you keep", desc: "Coinsure a share, then YRT above a retention on the part you keep (adds two treaties).", views: ["life"], forms: [COINSURANCE, YRT], band: true,
     choice: COINSURANCE, tile: { title: "A share, YRT on the rest", line: "Coinsure a share; YRT above a retention on what you keep." },
     chips: ["Coinsurance", "YRT on what you keep", "Everything above a retention"],
@@ -252,12 +255,13 @@ export const choicesFor = (view) => ALL_CHOICES.filter(([c]) => view === "life" 
 // presetsFor are the tiles of a view, with their titles there.
 export const presetsFor = (view) => presets.filter((p) => p.views.includes(view)).map((p) => ({ ...p, title: (view === "annuity" && p.title_annuity) || p.title }));
 
-// missingInputs names a preset's inputs not filled in yet.
+// missingInputs names a preset's inputs not filled in yet (an input whose
+// blank means a value, blank, is never missing).
 export function missingInputs(p, v) {
   const out = [];
   for (const i of p.inputs) {
     const x = v[i.key];
-    if (/optional/.test(i.name)) continue;
+    if (/optional/.test(i.name) || i.blank !== undefined) continue;
     const shares = (r) => (i.bands ? [r.share_low, r.share_high] : [r.share]);
     if (i.kind === "rates" ? !(x && has(x.table)) : i.kind === "reinsurers" ? !(x || []).length || x.some((r) => !(r.rates && has(r.rates.table)) || !shares(r).every(has)) : i.kind === "allowance" ? false : !has(x)) out.push(i.name);
   }

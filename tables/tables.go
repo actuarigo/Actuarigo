@@ -7,8 +7,14 @@
 // ANB, VM-20 3.C.1's mortality for the US stat basis's net premium reserve
 // (US4; reporting/compile/npr_basis.go). go:embed
 // cannot reach above a package's folder, so the embedding lives here, beside
-// the files; each file's first line is its source. Every other table in
-// this folder is a file a model names by its path and is not embedded.
+// the files; each file's first line is its source.
+//
+// Library (CL4a, P23) is every table in this folder, the tables shipped
+// with Actuarigo, carried inside the program so a user can put one into a
+// model wherever its folder sits: the GUI copies it into the model's own
+// tables/ folder, which the model then names by its path. The engine never
+// reads Library: a run reads only the files its model names, and the
+// prescribed ones above.
 package tables
 
 import "embed"
@@ -18,6 +24,14 @@ import "embed"
 //
 //go:embed USA_Mortality/vm20_grading.csv USA_Mortality/vm20_margins/*.csv USA_Assets/vm20_table_k.csv USA_Mortality/2017_cso_loaded_anb.csv
 var Prescribed embed.FS
+
+// Library is every shipped table, by its path under tables/: each
+// file's header lines give its name, kind, what it is for and its source
+// (yamlx.TableMetadata). Prescribed's files are among them, the same
+// bytes.
+//
+//go:embed USA_Mortality USA_Improvements USA_Lapse USA_Assets no_mortality.csv
+var Library embed.FS
 
 // TableK is the shipped VM-20 Table K's path in Prescribed and under
 // tables/.

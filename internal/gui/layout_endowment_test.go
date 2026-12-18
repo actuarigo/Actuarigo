@@ -30,11 +30,11 @@ func TestEndowmentLayout(t *testing.T) {
 	}
 	for key, group := range map[string]string{
 		"endowment.maturity_pct_of_face": "Product features", "endowment.death_benefit": "Product features", "death_benefit": "Product features",
-		"cash_values": "Product features", "premium.type": "Premiums", "commissions.upfront_pct_of_premium": "Commissions",
+		"cash_values": "Product features", "premium.type": "Premiums", "commissions.items": "Commissions",
 		"endowment.survival_benefits": "Product features", "endowment.face_after_survival_benefit": "Product features",
 		"dividends.method": "Dividends", "dividends.interest_adjustment.dividend_rate": "Dividends",
 		"policy_loans.repay_from_survival_benefits": "Loans", "riders": "Riders",
-		"mortality.table": "Mortality", "lapse.rates_by_policy_year": "Lapse", "expenses.per_policy_annual": "Expenses", "expenses.premium_tax": "Premiums",
+		"mortality.table": "Mortality", "lapse.rates_by_policy_year": "Lapse", "expenses.items": "Expenses", "expenses.premium_tax": "Premiums",
 		"discount_rate": "Modeling", "lapse.on_due_date": "Lapse", "lapse_at_horizon": "Modeling",
 	} {
 		if got := l.sectionOf(key); got != group {
@@ -61,7 +61,7 @@ func TestEndowmentLayout(t *testing.T) {
 	want := []req{{"endowment.survival_benefits", "survival_benefits"}, {"endowment.maturity_pct_of_face", ""}, {"premium.policy_fee_annual", ""}, {"expenses.premium_tax", ""},
 		{"dividends.dividend_scale_scalar", "dividends"}, {"dividends.first_dividend_year", "dividends"}, {"dividends.bonus.first_bonus_year", "dividends"},
 		{"dividends.terminal_dividend_from_year", "dividends"}, {"dividends.terminal_bonus.from_year", "dividends"}, {"mortality.table", ""}, {"mortality.additive", ""},
-		{"lapse.rates_by_policy_year", ""}, {"lapse.scalar", ""}, {"lapse.additive", ""}}
+		{"lapse.rates_by_policy_year", ""}, {"lapse.scalar", ""}, {"lapse.additive", ""}, {"expenses.scale", ""}}
 	if !slices.Equal(got, want) {
 		t.Errorf("required %v, want %v", got, want)
 	}

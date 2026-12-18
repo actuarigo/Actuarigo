@@ -69,13 +69,13 @@ export async function newProduct(m) {
 }
 
 // attachFile makes file the new line's in-force file, its columns matched
-// by header to the product's identity fields (the catalogue's identity:
+// by header to the product's identity fields (the catalog's identity:
 // the other fields are mapped on the pages that read them), the format written
 // as the line's; a file with no header row is the line's all the same,
 // its In-force file page saying it has no format yet. True when matched.
 async function attachFile(product, name, file) {
   const m = await model();
-  const cat = await api.layoutCatalogues().then((r) => (r.catalogues.find((c) => !c.asset) || { fields: [] }).fields).catch(() => []);
+  const cat = await api.layoutCatalogs().then((r) => (r.catalogs.find((c) => !c.asset) || { fields: [] }).fields).catch(() => []);
   const fields = cat.filter((f) => f.identity && ((f.products || []).includes(product) || (f.hidden || []).includes(product))).map((f) => f.name);
   const r = await api.attachInforce({ line: name, inforce: file, fields, strategies: [] }).catch((e) => ({ error: e.message }));
   const rel = (p) => (p && p.startsWith(m.dir + "/") ? p.slice(m.dir.length + 1) : p);

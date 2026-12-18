@@ -52,7 +52,7 @@ async function mappingPage() {
     shell.setDirty(changed.size > 0);
     draw();
   };
-  const change = async (ch) => take(await api.structureMapping({ documents: data.documents, changes: [ch] }));
+  const change = (ch) => shell.queueSave(async () => take(await api.structureMapping({ documents: data.documents, changes: [ch] })));
   const muted = (text) => h("span", { class: "muted", text });
 
   const entityCell = (r) => {
@@ -128,7 +128,7 @@ async function mappingPage() {
   const importCSV = async () => {
     const p = await pickFile({ start: dirname(data.files.blocks || ""), title: "Choose a mapping file (.csv)" });
     if (!p) return;
-    take(await api.structureMapping({ documents: data.documents, csv: p }));
+    await shell.queueSave(async () => take(await api.structureMapping({ documents: data.documents, csv: p })));
   };
 
   const draw = () => {
@@ -171,16 +171,16 @@ async function mappingPage() {
       openBlock = null; // once, as the page opens
     }
   };
-  shell.setActions([button("Revert", () => {
+  shell.setActions([button("Revert", () => shell.queueSave(() => {
     data = saved; changed.clear(); importNote = ""; shell.setDirty(false); draw();
-  }, "", { id: "mapping-revert" })]);
-  shell.setSave(async () => {
+  }), "", { id: "mapping-revert" })]);
+  shell.setSave(() => shell.queueSave(async () => {
     const documents = Object.fromEntries([...changed].map((kind) => [kind, data.documents[kind]]));
     saved = data = await api.saveStructure({ documents });
     changed.clear(); importNote = "";
     shell.setDirty(false); shell.changed(); draw(); toast("Structure saved");
     return true;
-  }, "Save", "Structure");
+  }), "Save", "Structure");
   draw();
 }
 

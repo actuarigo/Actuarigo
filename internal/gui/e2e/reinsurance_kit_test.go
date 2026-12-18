@@ -34,7 +34,7 @@ func TestTreatyPages(t *testing.T) {
 	e.screenshot("UI01_4c_term_reinsurance_empty")
 	e.pickPreset("coins_qs")
 	e.typeIn("dialog.presets [data-input='share'] input", "0.5")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("Add: %s", msg)
 	}
 	e.treatyRow("coinsurance_1")
@@ -228,4 +228,34 @@ func TestRidersReinsuranceStates(t *testing.T) {
 	e.wait(`!!document.querySelector(".kincome [data-row='fee_pct']")`)
 	e.chargesShot("UI01_4c_fia_income_rider")
 	e.noErrors("states")
+}
+
+// TestTreatyRatesNotGuaranteed: a YRT treaty's page has the yes/no for
+// rates the reinsurer may change, No while blank; Yes saves
+// rates_not_guaranteed: true. A coinsurance treaty's page has no such row.
+func TestTreatyRatesNotGuaranteed(t *testing.T) {
+	e := kitEnv(t)
+	e.open("/product/ul/reinsurance")
+	e.reinsOn()
+	e.treatyRow("yrt_excess")
+	const row = "#treaty-page [data-row='rates_not_guaranteed']"
+	e.wait(`!!document.querySelector("` + row + `")`)
+	if got := e.segChosen(row, "Rates are not guaranteed"); got != "No" {
+		t.Errorf("blank reads %q, want No", got)
+	}
+	e.segIn(row, "Rates are not guaranteed", "Yes")
+	e.save()
+	// (yrt_excess is the file's one YRT treaty.)
+	if raw := e.readFile("kit_treaties.yaml"); !strings.Contains(raw, "rates_not_guaranteed: true") {
+		t.Errorf("the saved treaties:\n%s", raw)
+	}
+	e.open("/product/ul/reinsurance")
+	e.reinsOn()
+	e.treatyRow("quota_coins")
+	var has bool
+	e.js(`!!document.querySelector("`+row+`")`, &has)
+	if has {
+		t.Error("a coinsurance treaty shows the YRT rates' guarantee")
+	}
+	e.noErrors("rates not guaranteed")
 }

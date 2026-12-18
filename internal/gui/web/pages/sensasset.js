@@ -24,10 +24,10 @@
 
 import { api } from "../api.js";
 import { shell, addRedirect, reroute } from "../shell.js";
-import { h, fill, basename, resolvePath, dirname } from "../ui.js";
+import { h, fill, resolvePath, dirname } from "../ui.js";
 import { model } from "../model.js";
 import { dropdown } from "../kit.js";
-import { group, linkRow } from "../inforcepage.js";
+import { group } from "../inforcepage.js";
 import { placeOf } from "../layout.js";
 import { sensFile, everySummary, readOnlyInforce } from "./sensitivities.js";
 import { readSens, sensRoutes } from "./sensproduct.js";
@@ -203,9 +203,7 @@ sensRoutes["every-portfolio"] = stressPage;
 
 // #/sensitivity/<name>/financials/<section> (SN3a §4): a sensitivity's
 // financials override on the financials file's sections, in sensitivity
-// mode. One that points assets: at another asset file (the legacy single
-// asset file) keeps opening that file on the asset form, from a row on
-// Investment income.
+// mode.
 sensRoutes.financials = async (args) => {
   const name = args[0] || "";
   const q0 = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -225,13 +223,10 @@ sensRoutes.financials = async (args) => {
   if (first) rest.push(first.section);
   const at = resolve(["financials", ...rest], q0);
   shell.replaceRoute(href(at.section, at.sub) + keptQuery(q0));
-  // The legacy asset file the override points at, opened on its own form.
-  const assets = doc && doc.overrides && doc.overrides.includes("assets") && typeof doc.values.assets === "string" && doc.values.assets ? resolvePath(dirname(file), doc.values.assets) : "";
-  const assetsRow = assets ? group("Asset file", linkRow("Asset file", "This sensitivity's own asset file", basename(assets), "#/sensitivities/assets/" + enc(assets), { id: "sens-assets-file" })) : null;
   return sensSections({ name, who: "Financial statements", layout, href, skip: 2, resolve, at, base: href(),
     index: (a, searching) => (layout.sections || []).map((s) => ({ id: s.id, label: s.title, href: href(s.id), active: !searching && s.id === a.section })),
     railTop: sensHead(name, { text: "Financial statements" }),
-    doc: () => ({ kind: "financials", path: file, sectionFoot: (sec) => (sec === "income" ? assetsRow : null) }) });
+    doc: () => ({ kind: "financials", path: file }) });
 };
 
 // VARIANT is the strategy row's choice of a variant of the projection's.
@@ -262,14 +257,22 @@ export async function strategyRow(m, sens, done) {
   const now = !s || s === base ? "" : variant ? VARIANT : s;
   const opts = strategyChoices(list, base, variant);
   const labelOf = (v) => (opts.find(([x]) => x === v) || [v, v])[1];
-  const save = async (req) => {
-    const r = await api.sensStrategy({ path: sens.path, name: sens.item.name, ...req });
-    if (r && r.ok) { shell.changed(); done(); }
-    else if (r) shell.banner("bad", "Not changed:", r.errors);
+  // Returning to Base (or the original strategy) while a write is in
+  // flight is another selection. Only the final response may reroute.
+  let revision = 0;
+  const select = (value) => {
+    const submitted = ++revision;
+    const req = value === VARIANT ? { variant: true } : value ? { strategy: value } : {};
+    return shell.queueSave(async () => {
+      const r = await api.sensStrategy({ path: sens.path, name: sens.item.name, ...req });
+      if (!r?.ok) { if (r) shell.banner("bad", "Not changed:", r.errors); return; }
+      shell.changed();
+      if (submitted === revision) done();
+    });
   };
   const baseWords = base === "none" ? "None (hold, keep cash in cash)" : base;
-  const dd = dropdown("Strategy", opts, now, (v) => (v === now ? null : save(v === VARIANT ? { variant: true } : { strategy: v })),
-    { sensitivity: { state: now ? "own" : "base", base: baseWords, pick: () => (now ? save({}) : null) } });
+  const dd = dropdown("Strategy", opts, now, select,
+    { sensitivity: { state: now ? "own" : "base", base: baseWords, pick: () => select("") } });
   const small = h("small", { "data-strategy-change": "", text: now ? baseWords + " → " + (variant ? "a variant of " + base : labelOf(now)) : "" });
   return h("div", { class: "row", id: "sens-strategy", "data-strategy": now || "base" }, h("div", { class: "lbl" }, h("span", { text: "Strategy" }), small), dd);
 }

@@ -1,0 +1,25 @@
+# Standalone written holding. Rate decline makes the call test meaningful.
+valuation_date: 2025-12-31
+portfolio: {defaults: {method: par_decrement}}
+class: {investment_expense: 0, defaults: {rate: 0}}
+holding:
+  asset_id: written_sink_call
+  coupon_type: fixed
+  par: 1000
+  book_value: 990
+  market_value: 1040
+  coupon_rate: 0.06
+  frequency: 2
+  maturity_date: 2028-12-31
+  default_rate: 0.012
+  sink_start_date: 2026-06-30
+  sink_amount: 100
+  sink_frequency: 1
+  call_prices:
+    2026-06-30: 1.01
+    2027-06-30: 1.00
+curve:
+  tenors: [3m, 30y]
+  rows:
+    0: [0.04, 0.04]
+    6: [0.01, 0.01]

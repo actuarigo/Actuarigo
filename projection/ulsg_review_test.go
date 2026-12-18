@@ -342,11 +342,13 @@ func TestSGShadowLoadSplit(t *testing.T) {
 	if !near(a.ShadowFees[9], 10*30, 1e-9) || !near(a.ShadowFees[10], 10*5, 1e-9) {
 		t.Fatalf("fees in months 9 and 10: %v, %v", a.ShadowFees[9], a.ShadowFees[10])
 	}
-	// No target premium: an error.
+	// No target premium: all 1,200 per policy is charged at the 5% excess rate.
 	mp = sgPoint(0, 1200)
 	mp.UniversalLife.TargetPremium = 0
-	if _, err := Project(mp, b, Config{Product: ProductUL, HorizonMonths: 12}); err == nil || !strings.Contains(err.Error(), "target_premium") {
-		t.Fatalf("error %v", err)
+	r = projectUL(t, mp, b, 12)
+	g = sgGuarantee(r.Flows.SG, "sh")
+	if want := mp.PolicyCount * 1200 * .05; !near(g.ShadowFees[0], want, 1e-9) {
+		t.Fatalf("shadow fees with blank target %v, want %v", g.ShadowFees[0], want)
 	}
 }
 
@@ -461,7 +463,7 @@ func TestSGShadowConventionsRebuilt(t *testing.T) {
 //     interest_rate 0.04 is that roll as premiums paid less minimum due; it
 //     must agree to 1e-4 and pass and fail in the same months. The filing's
 //     text was not checked here; its different rates ahead and behind are
-//     not modelled.
+//     not modeled.
 //   - The constructed cases of the review, each named for the contract
 //     design it represents.
 //

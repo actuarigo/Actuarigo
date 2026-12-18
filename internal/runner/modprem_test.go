@@ -31,7 +31,7 @@ func TestModifiedPremiumLine(t *testing.T) {
 			assumptions+"}\n")
 		out := filepath.Join(dir, "out")
 		os.RemoveAll(out)
-		return out, Run(context.Background(), Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml",
+		return out, Run(context.Background(), Options{Projection: withPVReserves(t, proj),
 			Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml", Financials: td + "/financials.yaml", PolicySummary: true, Workers: 1, Out: out})
 	}
 	scaled := "extends: " + td + "/liability_assumptions_wl.yaml\npremium:\n  scale_by_policy_year: [1, 1, 1.5]\n"
@@ -45,7 +45,7 @@ func TestModifiedPremiumLine(t *testing.T) {
 	uniform := write("uniform.yaml", strings.Replace(string(nfBody), "../../tables/", td+"/../tables/", 1)+"premium_pattern: uniform_percentage\n")
 	if err := Check(Options{Projection: write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+
 		"  - {name: wl, product: whole_life, inforce: "+td+"/modelpoints_wl.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+
-		write("scaled.yaml", scaled)+", nonforfeiture: "+uniform+"}\n"), Reserves: "none", Nonforfeiture: "none", Financials: "none"}); err != nil {
+		write("scaled.yaml", scaled)+", nonforfeiture: "+uniform+"}\n"), Nonforfeiture: "none", Financials: "none"}); err != nil {
 		t.Fatalf("SNFL minimum with premium_pattern: uniform_percentage: %v", err)
 	}
 	out, err := run(write("scaled_cv.yaml", scaled+"cash_values:\n  pct_of_face: {by_policy_year: [0, 0.02, 0.05, 0.1]}\n"))

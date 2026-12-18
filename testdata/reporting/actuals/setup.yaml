@@ -1,0 +1,12 @@
+# TEST FIXTURE (IF1c): the valuation file laid over the thin slice (copied to its reporting/
+# folder, beside market.yaml, with plan/ and the two actuals files).
+# Only the 2026-01-31 close names actuals; a later close reads none (actuals are never carried).
+format_version: 1
+basis: ./plan
+first_valuation_date: 2026-01-31
+horizon_years: 15
+closes: periods
+at_close:
+  2026-01-31:
+    market: market.yaml
+    actuals: actuals_2026-01-31.csv

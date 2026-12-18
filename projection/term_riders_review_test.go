@@ -170,7 +170,7 @@ func termBasisWith(t *testing.T, body string) (*assumptions.Basis, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return assumptions.LoadBasis(writeTemp(t, "basis.yaml", "format_version: 2\nextends: "+abs+"\n"+body))
+	return loadFixture(t, writeTemp(t, "basis.yaml", "format_version: 2\nextends: "+abs+"\n"+body))
 }
 
 // 1. The new keys load and are checked.

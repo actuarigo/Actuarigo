@@ -3,6 +3,12 @@
 # Source: NAIC, Table K Conversion to PBR Numeric Rating, https://content.naic.org/sites/default/files/inline-files/pbr_data_table_k_conversion.xlsx (sha256 19a8628714606410c29c6573a8f8aba7139d88bea1ba883e64bcf13c60653758), retrieved 2026-11-12; transcribed 2026-11-12.
 # One row per scale and rating. Scales: moodys, sp (S&P), fitch, dbrs, realpoint, am_best, naic (the NAIC designation: one row per numeric rating it spans), cm (the NAIC commercial mortgage designation, written CM1 to CM5 as the holdings carry it; the source writes 1 to 5).
 # A rating of lower quality than any here is PBR rating 21 (9.F.3.a).
+# actuarigo table: 1
+# name: VM-20 Table K, rating conversion
+# kind: asset
+# for: VM-20
+# source: NAIC, Table K Conversion to PBR Numeric Rating (VM-20 9.F.3, App2.H)
+# prescribed: yes
 scale,rating,pbr_rating
 moodys,Aaa,1
 moodys,Aa1,2

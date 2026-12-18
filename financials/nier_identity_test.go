@@ -72,7 +72,7 @@ func TestNIEREqualToTheDiscountRateEarnsNothing(t *testing.T) {
 					t.Fatal(err)
 				}
 				b.LapseAtHorizon = lapse
-				cfg := s.Config(l)
+				cfg := s.Config(&l)
 				cfg.CashFlowTiming = &tau
 				e, err := projection.NewEngine(b, cfg)
 				if err != nil {

@@ -17,17 +17,18 @@ import (
 // inputs and options, here because the round trip reaches into the runner.
 // TestLineResultRoundTrip checks the list covers every run under
 // testdata/golden/expected.
-var lineResultRuns = []struct{ name, projection, financials, sensitivities string }{
-	{"main", "projection.yaml", "financials.yaml", ""},
-	{"par", "projection_par.yaml", "none", "sensitivities.yaml"},
-	{"alm", "projection_alm.yaml", "financials_alm.yaml", ""},
-	{"wl", "projection_wl.yaml", "financials.yaml", ""},
-	{"plt", "projection_plt.yaml", "financials.yaml", ""},
-	{"av", "projection_av.yaml", "financials.yaml", ""},
-	{"iul_loans", "projection_iul_loans.yaml", "financials.yaml", ""},
-	{"rates", "projection_rates.yaml", "financials.yaml", ""},
-	{"us_stat", "projection_us_stat.yaml", "financials.yaml", ""},
-	{"structured_settlements", "projection_structured_settlement.yaml", "none", ""},
+var lineResultRuns = []struct{ name, projection, financials, sensitivities, strategy string }{
+	{"main", "projection.yaml", "financials.yaml", "", ""},
+	{"par", "projection_par.yaml", "none", "sensitivities.yaml", ""},
+	{"alm", "projection_alm.yaml", "financials_alm.yaml", "", "assets_external"},
+	{"wl", "projection_wl.yaml", "financials.yaml", "", ""},
+	{"plt", "projection_plt.yaml", "financials.yaml", "", ""},
+	{"av", "projection_av.yaml", "financials.yaml", "", ""},
+	{"iul_loans", "projection_iul_loans.yaml", "financials.yaml", "", ""},
+	{"rates", "projection_rates.yaml", "financials.yaml", "", ""},
+	{"us_stat", "projection_us_stat.yaml", "financials.yaml", "", ""},
+	{"structured_settlements", "projection_structured_settlement.yaml", "none", "", ""},
+	{"items", "projection_items.yaml", "financials.yaml", "", ""},
 }
 
 // TestLineResultRoundTrip runs every golden run, the main run on two
@@ -60,9 +61,9 @@ func TestLineResultRoundTrip(t *testing.T) {
 				return filepath.Join(inputs, f)
 			}
 			o := Options{
-				Projection: in(r.projection), Reserves: in("reserves/reserves.yaml"),
+				Projection:    in(r.projection),
 				Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: in(r.financials),
-				Sensitivities: in(r.sensitivities), PolicySummary: true, LoadReport: true,
+				Sensitivities: in(r.sensitivities), Strategy: r.strategy, PolicySummary: true, LoadReport: true,
 				Workers: 1, Batch: 100, Log: io.Discard,
 			}
 			roundTrip(t, o)
@@ -73,8 +74,8 @@ func TestLineResultRoundTrip(t *testing.T) {
 	t.Run("main_scenarios", func(t *testing.T) {
 		o := Options{
 			Projection: filepath.Join(inputs, "projection.yaml"), Scenarios: "1-2",
-			Reserves: filepath.Join(inputs, "reserves/reserves.yaml"), Nonforfeiture: filepath.Join(inputs, "nonforfeiture/preneed_us_snfl.yaml"),
-			Financials: filepath.Join(inputs, "financials.yaml"), PolicySummary: true, LoadReport: true,
+			Nonforfeiture: filepath.Join(inputs, "nonforfeiture/preneed_us_snfl.yaml"),
+			Financials:    filepath.Join(inputs, "financials.yaml"), PolicySummary: true, LoadReport: true,
 			Workers: 1, Batch: 100, Log: io.Discard,
 		}
 		_, dirs := roundTrip(t, o)
@@ -87,7 +88,7 @@ func TestLineResultRoundTrip(t *testing.T) {
 	})
 	// reject_rows with bad rows: rejected_records.csv is replayed.
 	t.Run("reject_rows", func(t *testing.T) {
-		o := Options{Projection: badRowsProjection(t), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+		o := Options{Projection: withPVReserves(t, badRowsProjection(t)), Nonforfeiture: "none",
 			Financials: "../../testdata/financials.yaml", PolicySummary: true, LoadReport: true, RejectRows: true,
 			Workers: 1, Batch: 100, Log: io.Discard}
 		sawReasons = false

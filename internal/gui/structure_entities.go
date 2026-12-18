@@ -28,7 +28,7 @@ import (
 // entityEdit is a rename or removal of an entity or a block: what the
 // other files naming it follow on save.
 type entityEdit struct {
-	Kind   string `json:"kind"` // "entity" or "block"
+	Kind   string `json:"kind"` // "entity" or "block" (Remove's own: editLine, editTreaty, editIFRS17Block)
 	Name   string `json:"name"`
 	To     string `json:"to,omitempty"` // a rename's new name
 	Remove bool   `json:"remove,omitempty"`
@@ -538,19 +538,33 @@ func (s *Server) structureEditFiles(edits []entityEdit, setups []string) ([]yaml
 	return changes, plan, nil
 }
 
+// Edit kinds setupText follows beside an entity's and a block's: a
+// product (a per-line setting's member and its IFRS 17 facts), a
+// reinsurance treaty (its IFRS 17 facts) and a block's IFRS 17 facts
+// alone (a block Remove leaves holding none of the model's products).
+const (
+	editLine        = "line"
+	editTreaty      = "treaty"
+	editIFRS17Block = "ifrs17 block"
+)
+
 // setupText is a valuation file's text (raw) with the edits made, changed
 // false when they change nothing in it. Only what the file itself writes
 // is changed (a key it inherits through extends is left). Its entity list
 // (entities:) is rewritten in place; a per-member setting's renamed member
-// (its entities: or blocks: map, under settings: or a close's at_close:
-// entry) is renamed on its own line, a removed one deleted, the comments
-// around them kept.
+// (its entities:, blocks: or lines: map, under settings: or a close's
+// at_close: entry) and an IFRS 17 fact's (ifrs17: lines:, treaties: or
+// blocks:) is renamed on its own line, a removed one deleted, the comments
+// around them kept. A close's per-line setting left with no member is
+// written with an empty map, so that close still gives every product
+// blank rather than taking an earlier entry's values.
 func setupText(raw []byte, edits []entityEdit) ([]byte, bool, error) {
 	// A setting that is not a member map is read loosely, as any.
 	var loose struct {
 		Entities []any                     `yaml:"entities"`
 		Settings map[string]any            `yaml:"settings"`
 		AtClose  map[string]map[string]any `yaml:"at_close"`
+		IFRS17   map[string]any            `yaml:"ifrs17"`
 	}
 	if err := yaml.Unmarshal(raw, &loose); err != nil {
 		return nil, false, err
@@ -584,31 +598,61 @@ func setupText(raw []byte, edits []entityEdit) ([]byte, bool, error) {
 	for date, entry := range loose.AtClose {
 		holders["at_close."+date] = entry
 	}
-	memberMaps := map[string]map[string]any{} // a member map's path → the map
+	// A map of named members: its path, the map, the kinds of edit its
+	// names follow; for a close's per-line setting also the setting's path
+	// and map (emptied, it is written with an empty map).
+	type place struct {
+		base    []string
+		members map[string]any
+		kinds   []string
+		close   []string
+		setting map[string]any
+	}
+	var places []place
 	for _, at := range slices.Sorted(maps.Keys(holders)) {
 		for key, value := range holders[at] {
 			member, ok := value.(map[string]any)
 			if !ok {
 				continue
 			}
-			for group, kind := range map[string]string{"entities": "entity", "blocks": "block"} {
+			for group, kind := range map[string]string{"entities": "entity", "blocks": "block", "lines": editLine} {
 				members, ok := member[group].(map[string]any)
 				if !ok {
 					continue
 				}
-				base := append(strings.Split(at, "."), key, group)
-				memberMaps[strings.Join(base, ".")] = members
-				for name := range members {
-					final := renamed([]string{name}, edits, kind)
-					path := append(slices.Clone(base), name)
-					switch {
-					case len(final) == 0:
-						set(path, nil)
-					case final[0] != name:
-						moves = append(moves, yamlx.Move{From: strings.Join(path, "."), To: strings.Join(append(slices.Clone(base), final[0]), ".")})
-					}
+				p := place{base: append(strings.Split(at, "."), key, group), members: members, kinds: []string{kind}}
+				if group == "lines" && at != "settings" {
+					p.close, p.setting = append(strings.Split(at, "."), key), member
 				}
+				places = append(places, p)
 			}
+		}
+	}
+	for group, kinds := range map[string][]string{"lines": {editLine}, "treaties": {editTreaty}, "blocks": {"block", editIFRS17Block}} {
+		if members, ok := loose.IFRS17[group].(map[string]any); ok {
+			places = append(places, place{base: []string{"ifrs17", group}, members: members, kinds: kinds})
+		}
+	}
+	memberMaps := map[string]map[string]any{} // a member map's path → the map
+	for _, p := range places {
+		memberMaps[strings.Join(p.base, ".")] = p.members
+		gone := 0
+		for name := range p.members {
+			final := []string{name}
+			for _, kind := range p.kinds {
+				final = renamed(final, edits, kind)
+			}
+			path := append(slices.Clone(p.base), name)
+			switch {
+			case len(final) == 0:
+				set(path, nil)
+				gone++
+			case final[0] != name:
+				moves = append(moves, yamlx.Move{From: strings.Join(path, "."), To: strings.Join(append(slices.Clone(p.base), final[0]), ".")})
+			}
+		}
+		if p.close != nil && gone > 0 && gone == len(p.members) && len(p.setting) == 1 {
+			set(p.close, wholeValue{map[string]any{"lines": map[string]any{}}})
 		}
 	}
 	if entities == nil && len(moves) == 0 && len(patch) == 0 {

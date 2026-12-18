@@ -15,6 +15,8 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 )
 
 // The tests a keep rule can make.
@@ -34,11 +36,12 @@ var KeepTests = []string{KeepIn, KeepNotIn, KeepAbove, KeepAtLeast, KeepBelow, K
 
 // KeepRule is one rule of a line's keep_records: a row is kept when its
 // field passes the test. Values are a value test's (in, not_in) values,
-// compared exactly with the cell's text after the layout's codes ("" is a
-// blank cell); LeftOut, with in only, the values seen and decided as left
-// out. Number is a number test's bound (above, at_least, below, at_most),
-// Low and High between's (inclusive). Blank is blank's: true keeps blank
-// cells only, false non-blank ones.
+// compared with the cell's text after the layout's codes ("" is a blank
+// cell); LeftOut, with in only, the values seen and decided as left out.
+// Exact decisions take precedence over padding-insensitive matches.
+// Number is a number test's bound (above, at_least, below, at_most), Low
+// and High between's (inclusive). Blank is blank's: true keeps blank cells
+// only, false non-blank ones.
 type KeepRule struct {
 	Field     string
 	Test      string
@@ -91,34 +94,91 @@ func numText(x float64) string { return strconv.FormatFloat(x, 'g', -1, 64) }
 // keepRuleFile is a keep_records rule as the projection file gives it:
 // field and exactly one test.
 type keepRuleFile struct {
-	Field   *string   `yaml:"field"`
-	In      []any     `yaml:"in"`
-	NotIn   []any     `yaml:"not_in"`
-	LeftOut []any     `yaml:"left_out"` // with in only: values seen and decided as left out
-	Above   *float64  `yaml:"above" blank:"no bound" blankclass:"feature"`
-	AtLeast *float64  `yaml:"at_least" blank:"no bound" blankclass:"feature"`
-	Below   *float64  `yaml:"below" blank:"no bound" blankclass:"feature"`
-	AtMost  *float64  `yaml:"at_most" blank:"no bound" blankclass:"feature"`
-	Between []float64 `yaml:"between" blank:"no bound" blankclass:"feature"` // [low, high], inclusive
-	Blank   *bool     `yaml:"blank"`
+	Field   *string      `yaml:"field"`
+	In      []yamlx.Code `yaml:"in"`
+	NotIn   []yamlx.Code `yaml:"not_in"`
+	LeftOut []yamlx.Code `yaml:"left_out"` // with in only: values seen and decided as left out
+	Above   *float64     `yaml:"above" blank:"no bound" blankclass:"feature"`
+	AtLeast *float64     `yaml:"at_least" blank:"no bound" blankclass:"feature"`
+	Below   *float64     `yaml:"below" blank:"no bound" blankclass:"feature"`
+	AtMost  *float64     `yaml:"at_most" blank:"no bound" blankclass:"feature"`
+	Between []float64    `yaml:"between" blank:"no bound" blankclass:"feature"` // [low, high], inclusive
+	Blank   *bool        `yaml:"blank"`
+
+	previousIn      []string `yaml:"-"`
+	previousLeftOut []string `yaml:"-"`
 }
 
-// keepValues reads a value list: scalars, as text.
-func keepValues(where string, in []any) ([]string, error) {
-	out := make([]string, 0, len(in))
-	for _, v := range in {
-		switch x := v.(type) {
-		case nil:
-			out = append(out, "")
-		case string:
-			out = append(out, x)
-		case bool, int, int64, uint64, float64:
-			out = append(out, fmt.Sprint(x))
-		default:
-			return nil, fmt.Errorf("%s: %v is not a value (give text or a number)", where, v)
+// Decode the rule as usual. Only an include/exclude collision needs a
+// second look at the old decoder's spellings, before normalization.
+func (f *keepRuleFile) UnmarshalYAML(unmarshal func(any) error) error {
+	type fields keepRuleFile
+	if err := unmarshal((*fields)(f)); err != nil {
+		return err
+	}
+	for _, code := range f.In {
+		if !slices.Contains(f.LeftOut, code) {
+			continue
+		}
+		var source ast.Node
+		if err := unmarshal(&source); err != nil {
+			return err
+		}
+		var old map[string]any
+		// This one compatibility comparison asks what the former reader
+		// saw, not what a numeric setting means today. Re-read the intact
+		// tokens without applying the strict reader's decimal rule.
+		if err := yaml.Unmarshal([]byte(source.String()), &old); err != nil {
+			if err := unmarshal(&old); err != nil {
+				return err
+			}
+		}
+		f.previousIn = oldKeepValues(old["in"])
+		f.previousLeftOut = oldKeepValues(old["left_out"])
+		break
+	}
+	return nil
+}
+
+func oldKeepValues(raw any) []string {
+	items, _ := raw.([]any)
+	out := make([]string, len(items))
+	for i, v := range items {
+		if v != nil {
+			out[i] = fmt.Sprint(v)
 		}
 	}
-	return out, nil
+	return out
+}
+
+func keepValues(in []yamlx.Code) []string {
+	out := make([]string, len(in))
+	for i, v := range in {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// keepConflicts preserves the old exact decisions when normalization would
+// merge codes previously accepted on opposite sides of an in rule.
+func (r *KeepRule) keepConflicts(at string, f keepRuleFile) []error {
+	if len(f.previousIn) != len(f.In) || len(f.previousLeftOut) != len(f.LeftOut) {
+		return nil
+	}
+	var errs []error
+	for i, a := range f.previousIn {
+		for j, b := range f.previousLeftOut {
+			if f.In[i] != f.LeftOut[j] {
+				continue
+			}
+			if a == b {
+				errs = append(errs, fmt.Errorf("%s: %s is in both in and left_out", at, keepValueText(a)))
+				continue
+			}
+			r.Values[i], r.LeftOut[j] = a, b
+		}
+	}
+	return errs
 }
 
 // parseKeepRules checks a line's keep_records and reads them; where names
@@ -135,18 +195,13 @@ func parseKeepRules(where string, in []keepRuleFile) ([]KeepRule, []error) {
 			r.Field = strings.TrimSpace(*f.Field)
 		}
 		var tests []string
-		var err error
 		if f.In != nil {
 			tests = append(tests, KeepIn)
-			if r.Values, err = keepValues(at+".in", f.In); err != nil {
-				errs = append(errs, err)
-			}
+			r.Values = keepValues(f.In)
 		}
 		if f.NotIn != nil {
 			tests = append(tests, KeepNotIn)
-			if r.Values, err = keepValues(at+".not_in", f.NotIn); err != nil {
-				errs = append(errs, err)
-			}
+			r.Values = keepValues(f.NotIn)
 		}
 		for _, t := range []struct {
 			name string
@@ -180,12 +235,10 @@ func parseKeepRules(where string, in []keepRuleFile) ([]KeepRule, []error) {
 		if f.LeftOut != nil {
 			if r.Test != KeepIn && len(tests) == 1 {
 				errs = append(errs, fmt.Errorf("%s: left_out is allowed only with in", at))
-			} else if r.LeftOut, err = keepValues(at+".left_out", f.LeftOut); err != nil {
-				errs = append(errs, err)
-			}
-			for _, v := range r.LeftOut {
-				if slices.Contains(r.Values, v) {
-					errs = append(errs, fmt.Errorf("%s: %s is in both in and left_out", at, keepValueText(v)))
+			} else {
+				r.LeftOut = keepValues(f.LeftOut)
+				if r.Test == KeepIn {
+					errs = append(errs, r.keepConflicts(at, f)...)
 				}
 			}
 		}
@@ -211,13 +264,13 @@ func ParseKeepRecords(raw []byte) ([]KeepRule, error) {
 type keeper struct {
 	line  string // the line's name, for messages
 	rules []KeepRule
-	// field is each rule's catalogue field number, -1 for an attribute.
+	// field is each rule's catalog field number, -1 for an attribute.
 	field []int
 	tally *KeepTally
 }
 
 // newKeeper resolves rules against a layout: each rule's field is a
-// catalogue field the layout maps, or an attribute it declares.
+// catalog field the layout maps, or an attribute it declares.
 func newKeeper(line string, rules []KeepRule, l *InforceLayout) (*keeper, error) {
 	k := &keeper{line: line, rules: rules, field: make([]int, len(rules)), tally: newKeepTally(rules, l)}
 	var errs []error
@@ -279,9 +332,16 @@ func (r *KeepRule) test(line, v string) (bool, error) {
 		if slices.Contains(r.LeftOut, v) {
 			return false, nil
 		}
+		plain := strings.TrimSpace(v)
+		padded := func(code string) bool { return strings.TrimSpace(code) == plain }
+		in, out := slices.ContainsFunc(r.Values, padded), slices.ContainsFunc(r.LeftOut, padded)
+		if in != out {
+			return in, nil
+		}
 		return false, layout.FieldErr(fmt.Errorf("keep_records of line %s: %s value %s is in neither in nor left_out; decide it", line, r.Field, keepValueText(v)), r.Field)
 	case KeepNotIn:
-		return !slices.Contains(r.Values, v), nil
+		plain := strings.TrimSpace(v)
+		return !slices.Contains(r.Values, v) && (plain == v || !slices.Contains(r.Values, plain)), nil
 	case KeepBlank:
 		return (v == "") == r.Blank, nil
 	}
@@ -316,7 +376,7 @@ type KeepTally struct {
 	LeftOut   []int // by rule
 	Kept      int
 	Undecided int
-	// Fields are the numeric fields the layout maps, in catalogue order;
+	// Fields are the numeric fields the layout maps, in catalog order;
 	// File and KeptTotals their totals, in that order. A cell that is not
 	// a number adds nothing.
 	Fields     []string
@@ -327,7 +387,7 @@ type KeepTally struct {
 
 func newKeepTally(rules []KeepRule, l *InforceLayout) *KeepTally {
 	t := &KeepTally{LeftOut: make([]int, len(rules))}
-	for _, f := range l.Catalogue().Fields {
+	for _, f := range l.Catalog().Fields {
 		if f.Kind == layout.Number && l.Maps(f.Name) {
 			t.Fields = append(t.Fields, f.Name)
 			t.num = append(t.num, fieldNumber(f.Name))
@@ -371,7 +431,7 @@ func KeepPreview(r io.Reader, l *InforceLayout, line string, rules []KeepRule, m
 	if err != nil {
 		return nil, false, err
 	}
-	lr, err := layout.NewReader(r, l.Layout)
+	lr, err := openInforce(r, l.Layout)
 	if err != nil {
 		return nil, false, err
 	}

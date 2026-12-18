@@ -49,7 +49,7 @@ func writeParBasis(t *testing.T, div string) string {
 
 func TestLoadDividends(t *testing.T) {
 	// The scale table varies by plan.
-	b, err := LoadBasis(writeParBasis(t, dividendsYAML))
+	b, err := loadFixture(t, writeParBasis(t, dividendsYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestLoadDividends(t *testing.T) {
 		len(pd.AccumulationWithdrawal) != 0 || len(pd.TerminalDividend) != 0 || pd.TerminalScalar != 1 {
 		t.Fatalf("policy dividends %+v", pd)
 	}
-	// The switches' defaults: the behaviour before each existed.
+	// The switches' defaults: the behavior before each existed.
 	if d.CreditOnExit != "refund" || d.ReductionWithoutPremiums != "hold" || d.AnniversaryExits || d.PostMortem != "none" ||
 		d.PUAScaleBy != "issue_age_duration" || d.PUAScaleByAge != nil || d.PUAPurchaseAge != "next" || d.TerminalOnMaturity {
 		t.Fatalf("switch defaults %+v", d)
@@ -94,7 +94,7 @@ func TestLoadDividends(t *testing.T) {
 	}
 
 	// Every optional key.
-	b, err = LoadBasis(writeParBasis(t, `dividends:
+	b, err = loadFixture(t, writeParBasis(t, `dividends:
   method: scale
   scale: {table: scale.csv}
   pua_scale: {table: pua.csv}
@@ -131,7 +131,7 @@ func TestLoadDividends(t *testing.T) {
 	}
 	// The PUA scale by attained age, and a cash value table by policy with
 	// a blank rule taking the purchase table.
-	b, err = LoadBasis(writeParBasis(t, dividendsYAML+`  pua_scale_by: attained_age
+	b, err = loadFixture(t, writeParBasis(t, dividendsYAML+`  pua_scale_by: attained_age
   pua_scale: {table: byage.csv}
   pua_cash_value_rate:
     table:
@@ -150,7 +150,7 @@ func TestLoadDividends(t *testing.T) {
 		t.Error("the cash value table by plan: P2 should take the purchase table, P1 cv.csv")
 	}
 	// Blank optional tables, as the GUI writes them, take the defaults.
-	b, err = LoadBasis(writeParBasis(t, dividendsYAML[:len(dividendsYAML)-1]+"\n  pua_scale: {table: \"\"}\n  pua_cash_value_rate: {table: \"\"}\n  interest_scenarios: \"\"\n"))
+	b, err = loadFixture(t, writeParBasis(t, dividendsYAML[:len(dividendsYAML)-1]+"\n  pua_scale: {table: \"\"}\n  pua_cash_value_rate: {table: \"\"}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestLoadDividendsRejectsBadBlocks(t *testing.T) {
 		"negative scalar":    {dividendsYAML + "  dividend_scale_scalar: -1\n", "dividend_scale_scalar = -1 must not be negative"},
 		"first year 0":       {dividendsYAML + "  first_dividend_year: 0\n", "first_dividend_year = 0 must be at least 1"},
 		"withdrawal above 1": {dividendsYAML + "  accumulation_withdrawal_by_policy_year: [1.5]\n", "outside [0, 1]"},
-		"tenor, no file":     {strings.Replace(dividendsYAML, "accumulation_rate: 0.03", "accumulation_rate: {tenor: 5y}", 1), "the deprecated dividends.interest_scenarios"},
+		"tenor, no file":     {strings.Replace(dividendsYAML, "accumulation_rate: 0.03", "accumulation_rate: {tenor: 5y}", 1), "so give projection.scenarios.interest"},
 		"rate typo":          {strings.Replace(dividendsYAML, "accumulation_rate: 0.03", "accumulation_rate: {rte: 0.03}", 1), "rte"},
 		"paid-up not a bool": {dividendsYAML + "  dividends_on_paid_up: maybe\n", "must be true or false"},
 		"typo key":           {dividendsYAML + "  first_dividend_yr: 2\n", "first_dividend_yr"},
@@ -190,7 +190,7 @@ func TestLoadDividendsRejectsBadBlocks(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := LoadBasis(writeParBasis(t, c.body))
+			_, err := loadFixture(t, writeParBasis(t, c.body))
 			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 				t.Errorf("error %v, want %q", err, c.wantErr)
 			}
@@ -201,17 +201,14 @@ func TestLoadDividendsRejectsBadBlocks(t *testing.T) {
 // A dividend accumulation rate on a scenario tenor makes the line read the
 // interest rate scenarios, like a crediting rate.
 func TestDividendsAccumulationOnAScenario(t *testing.T) {
-	scen, err := filepath.Abs("../testdata/interest_scenarios_3.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := LoadBasis(writeParBasis(t, strings.Replace(dividendsYAML, "accumulation_rate: 0.03",
-		"accumulation_rate: {tenor: 5y, scalar: 0.9, spread: -0.005}\n  interest_scenarios: "+scen+"\n  scenario: 2", 1)))
+	file := scenarioOptions(t, "interest_scenarios_3.yaml", "")
+	b, err := LoadBasisWith(writeParBasis(t, strings.Replace(dividendsYAML, "accumulation_rate: 0.03",
+		"accumulation_rate: {tenor: 5y, scalar: 0.9, spread: -0.005}", 1)), file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rates, n := b.InterestScenarios()
-	if rates == nil || n != 2 || !b.ReadsScenario() || oneRate(b.Dividends.AccumulationRate).Source.Tenor != "5y" || oneRate(b.Dividends.AccumulationRate).Source.Scalar != 0.9 {
+	if rates != file.InterestRates || !b.ReadsScenario() || oneRate(b.Dividends.AccumulationRate).Source.Tenor != "5y" || oneRate(b.Dividends.AccumulationRate).Source.Scalar != 0.9 {
 		t.Fatalf("scenarios %v %d, rate %+v", rates, n, b.Dividends.AccumulationRate)
 	}
 }

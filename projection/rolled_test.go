@@ -10,6 +10,41 @@ import (
 	"github.com/actuarigo/actuarigo/assumptions"
 )
 
+// TestRolledAnnuityOrigins: a payout record's roll states lead back to the
+// record they were split from, nearest first, while each suffix is a state
+// the roll gives (the last the record's status, a joint annuity's living
+// states only on a joint record, each earlier one able to give the next);
+// any other id has none, and the first impossible link ends the list.
+func TestRolledAnnuityOrigins(t *testing.T) {
+	for _, c := range []struct {
+		id     string
+		joint  bool
+		status AnnuitantStatus
+		want   []string
+	}{
+		{"P01", false, StatusAllAlive, nil},
+		{"P01.c", false, StatusDeceased, []string{"P01"}},
+		{"P01.r", false, StatusDeceased, []string{"P01"}},
+		{"P01.c", false, StatusAllAlive, nil},
+		{"P01.b", true, StatusAllAlive, []string{"P01"}},
+		{"P01.b", false, StatusAllAlive, nil}, // a single life is never given .b
+		{"P01.p", false, StatusPrimaryOnly, nil},
+		{"P01.b.p", true, StatusPrimaryOnly, []string{"P01.b", "P01"}},
+		{"P01.p.b", true, StatusAllAlive, []string{"P01.p"}}, // a survivor never rolls to both alive
+		{"P01.p.s", true, StatusSecondaryOnly, []string{"P01.p"}},
+		{"P01.b.c", true, StatusDeceased, []string{"P01.b", "P01"}},
+		{"A.b.c", false, StatusDeceased, []string{"A.b"}}, // .b is no state of a single life, so A is not reached
+		{"P01.c.c", false, StatusDeceased, []string{"P01.c", "P01"}},
+		{"A.1.c", false, StatusDeceased, []string{"A.1"}},
+		{".c", false, StatusDeceased, nil},
+	} {
+		mp := &ModelPoint{ID: c.id, Annuity: AnnuityTerms{Joint: c.joint, Status: c.status}}
+		if got := RolledAnnuityOrigins(mp); !slices.Equal(got, c.want) {
+			t.Errorf("%s (joint %v, %q): origins %q, want %q", c.id, c.joint, c.status, got, c.want)
+		}
+	}
+}
+
 // rolledRefusedSteps are the steps whose month-t state the rolled snapshot
 // refuses rather than exports, each with the spec that owns it.
 var rolledRefusedSteps = map[string]string{

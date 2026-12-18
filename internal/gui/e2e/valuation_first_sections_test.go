@@ -86,7 +86,7 @@ func TestValuationFirstSections(t *testing.T) {
 	e.js(`[...document.querySelectorAll("dialog .dfoot button")].find((b) => b.textContent === "Discard").click()`, nil)
 	e.wait(`document.querySelector("dialog [data-close-input]")?.value === "2026-03-31" && document.getElementById("unsaved").classList.contains("hidden")`)
 	text := e.dialogText()
-	for _, want := range []string{"New close · Bermuda EBS", "The last close was 2026-01-31", "The new close starts with the 2026-01-31 close's scenarios, curves and modified ECR. Replace them for the new date. The 2026-01-31 close and its results are kept.", "Create close"} {
+	for _, want := range []string{"New close · Bermuda EBS", "The last close was 2026-01-31", "The new close starts with the 2026-01-31 close's scenarios, index scenarios, curves and modified ECR. Replace them for the new date. The 2026-01-31 close and its results are kept.", "Create close"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the dialog lacks %q: %q", want, text)
 		}
@@ -157,7 +157,7 @@ func TestValuationFirstSections(t *testing.T) {
 	if lapse.Heads != "Block|Sigma|Lapse increase shock|Lapse decrease shock|" || lapse.Rows != "deal_7:0.1,0.25,0.2" || !strings.HasPrefix(lapse.Foot, "Each scenario-based block") {
 		t.Fatalf("the lapse cost subpage: %+v", lapse)
 	}
-	// A blank shock shows the shipped 0.40, greyed.
+	// A blank shock shows the shipped 0.40, grayed.
 	e.typeIn(`input[aria-label="Lapse increase shock: deal_7"]`, "")
 	e.save()
 	e.wait(`document.getElementById("unsaved").classList.contains("hidden")`)
@@ -182,7 +182,7 @@ func TestValuationFirstSections(t *testing.T) {
 // it, and the other page then says so.
 func TestValuationEntityMove(t *testing.T) {
 	repo, _ := filepath.Abs("../../..")
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir := filepath.Join(td, "reporting", "ebs")
 		if err := os.CopyFS(dir+".two", os.DirFS(filepath.Join(repo, "testdata", "reporting", "ebs_two"))); err != nil {
 			t.Fatal(err)
@@ -213,7 +213,7 @@ func TestValuationEntityMove(t *testing.T) {
 	}
 	e.open("/valuation/life/covered")
 	e.wait(`!!document.querySelector('[data-table="file:entities"] tr[data-row="reinsurer_a"]')`)
-	if h := held("reinsurer_a"); h != "In Re" {
+	if h := held("reinsurer_a"); h != "In re" {
 		t.Fatalf("life's page says %q of Reinsurer A", h)
 	}
 	valuationRuleCheck(e, "Covered business, two valuations")
@@ -227,7 +227,7 @@ func TestValuationEntityMove(t *testing.T) {
 	}
 	e.open("/valuation/re/covered")
 	e.wait(`document.querySelector('[data-table="file:entities"] input[aria-label="Covered: reinsurer_a"]').checked === false`)
-	if h := held("reinsurer_a"); h != "In Life" {
+	if h := held("reinsurer_a"); h != "In life" {
 		t.Fatalf("re's page says %q of Reinsurer A after the move", h)
 	}
 	e.noErrors("entity move")

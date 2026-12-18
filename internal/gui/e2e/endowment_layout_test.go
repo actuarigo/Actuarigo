@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // A new endowment (SPEC_38e, UI01_1): its sections, no More options, and
@@ -101,7 +99,7 @@ func TestEndowmentNewProductLayout(t *testing.T) {
 			t.Errorf("the saved file has no %q:\n%s", want, raw)
 		}
 	}
-	if _, err := assumptions.LoadBasis(path); err != nil {
+	if _, err := loadBasis(path); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.screenshot("endowment_new_layout")

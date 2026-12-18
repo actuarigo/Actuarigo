@@ -7,16 +7,14 @@ package compile
 // it left out and why. Nothing is refused. A block no group lists stands
 // alone (the blank, D5). The groups are read here and said in the close's
 // information; the chapters' solves and tests read GroupsOf (US3a, US3b).
-// Simplification: VM-20 stochastic subgroups cannot cross exclusion-test
-// groups. A split or a larger group overriding a strict subgroup is
-// explained once (AF1e).
+// A VM-20 stochastic subgroup is solved as one pool across the
+// exclusion-test groups its blocks are in (sr_pool.go).
 
 import (
 	"context"
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/projection"
@@ -115,79 +113,6 @@ func GroupsOf(setup reporting.Setup, st *projection.Structure, chapter, kind str
 	return kept, lines
 }
 
-// subgroupPartitionNotes explains when VM-20's exclusion-test groups use a
-// different block grouping than the requested stochastic subgroup.
-func subgroupPartitionNotes(setup reporting.Setup, st *projection.Structure, chapter string) []string {
-	if chapter != "vm20" {
-		return nil
-	}
-	subgroups, _ := GroupsOf(setup, st, chapter, "subgroups")
-	exclusions, _ := GroupsOf(setup, st, chapter, "exclusion_groups")
-	groupOf := map[string]string{}
-	members := map[string][]string{}
-	for _, g := range exclusions {
-		if g.Name == "" {
-			continue
-		}
-		members[g.Name] = append(members[g.Name], g.Blocks...)
-		for _, block := range g.Blocks {
-			groupOf[block] = g.Name
-		}
-	}
-	var notes []string
-	for _, g := range subgroups {
-		var units []reporting.BlockGroup
-		seen := map[string]bool{}
-		for _, block := range g.Blocks {
-			name := groupOf[block]
-			if name == "" {
-				// An unlisted block uses its own reserving category groups.
-				units = append(units, reporting.BlockGroup{Blocks: []string{block}})
-			} else if !seen[name] {
-				units = append(units, reporting.BlockGroup{Name: name, Blocks: members[name]})
-				seen[name] = true
-			}
-		}
-		switch {
-		case len(units) == 0:
-			continue
-		case len(units) == 1:
-			unit := units[0]
-			if len(unit.Blocks) > len(g.Blocks) {
-				subject := "block "
-				if len(g.Blocks) > 1 {
-					subject = "blocks "
-				}
-				notes = append(notes, fmt.Sprintf("Subgroup %s contains %s%s. The stochastic reserve calculation uses the larger exclusion test group %s, which contains blocks %s.",
-					g.Name, subject, groupBlockList(g.Blocks), unit.Name, groupBlockList(unit.Blocks)))
-			}
-		case !slices.ContainsFunc(units, func(unit reporting.BlockGroup) bool { return len(unit.Blocks) > 1 }):
-			notes = append(notes, "Blocks "+groupBlockList(g.Blocks)+" are in different exclusion test groups, so their stochastic reserves were calculated separately, not together.")
-		default:
-			sentences := []string{fmt.Sprintf("Subgroup %s spans exclusion test groups, so its stochastic reserve calculations follow those groups.", g.Name)}
-			for _, unit := range units {
-				switch {
-				case unit.Name == "":
-					sentences = append(sentences, fmt.Sprintf("Block %s uses its own reserving category groups.", unit.Blocks[0]))
-				case len(unit.Blocks) == 1:
-					sentences = append(sentences, fmt.Sprintf("The %s group contains block %s.", unit.Name, unit.Blocks[0]))
-				default:
-					sentences = append(sentences, fmt.Sprintf("The %s group contains blocks %s.", unit.Name, groupBlockList(unit.Blocks)))
-				}
-			}
-			notes = append(notes, strings.Join(sentences, " "))
-		}
-	}
-	return notes
-}
-
-func groupBlockList(blocks []string) string {
-	if len(blocks) == 1 {
-		return blocks[0]
-	}
-	return strings.Join(blocks[:len(blocks)-1], ", ") + " and " + blocks[len(blocks)-1]
-}
-
 // groupsNode says GroupsOf's lines once in the close's information, for
 // each chapter the basis's valuation file gives choices for.
 func (c *compiler) groupsNode(b *basis) error {
@@ -201,7 +126,6 @@ func (c *compiler) groupsNode(b *basis) error {
 	sort.Strings(chapters)
 	var lines []string
 	for _, ch := range chapters {
-		lines = append(lines, subgroupPartitionNotes(c.setup, c.model.Structure(), ch)...)
 		for _, kind := range []string{"subgroups", "exclusion_groups"} {
 			_, l := GroupsOf(c.setup, c.model.Structure(), ch, kind)
 			lines = append(lines, l...)

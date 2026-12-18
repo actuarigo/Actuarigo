@@ -89,8 +89,8 @@ func TestScheduleBulletAsVector(t *testing.T) {
 			if month > 0 {
 				hs.AccruedInterest = rs.AccruedInterest[month-1]
 			}
-			ab := Analyse(month, cv, tenors, 1e-4, hb.stream(month, cv))
-			as := Analyse(month, cv, tenors, 1e-4, hs.stream(month, cv))
+			ab := Analyze(month, cv, tenors, 1e-4, hb.stream(month, cv))
+			as := Analyze(month, cv, tenors, 1e-4, hs.stream(month, cv))
 			if !relNear(ab.PV, as.PV, tol) || !relNear(ab.Duration, as.Duration, 1e-9) || !relNear(ab.Convexity, as.Convexity, 1e-6) {
 				t.Fatalf("%s at %d: PV %v / %v, duration %v / %v, convexity %v / %v", id, month, ab.PV, as.PV, ab.Duration, as.Duration, ab.Convexity, as.Convexity)
 			}
@@ -103,7 +103,7 @@ func TestScheduleBulletAsVector(t *testing.T) {
 	}
 }
 
-// A fully amortising fixed loan at par, level monthly payment P: the book
+// A fully amortizing fixed loan at par, level monthly payment P: the book
 // yield is the loan rate, the book value is the outstanding balance, income
 // is the interest on it, and the market value at a flat curve is the
 // annuity of P.
@@ -158,7 +158,7 @@ func TestScheduleLevelPaymentClosedForm(t *testing.T) {
 }
 
 // A floater bought at a discount, half its par repaid at month 12 and the
-// rest at 24: its amortisation is weighted by the expected balance,
+// rest at 24: its amortization is weighted by the expected balance,
 // (Par − BV) / balSum, and its book value reaches 0 with the last payment.
 func TestScheduleBalanceWeightedFloater(t *testing.T) {
 	c := load(t)
@@ -190,7 +190,7 @@ func TestScheduleBalanceWeightedFloater(t *testing.T) {
 			want = par - bv
 		}
 		if !relNear(r.Amortization[k], want, 1e-12) {
-			t.Fatalf("month %d: amortisation %v, want %v", k+1, r.Amortization[k], want)
+			t.Fatalf("month %d: amortization %v, want %v", k+1, r.Amortization[k], want)
 		}
 		par, bv = r.Par[k], r.BookValue[k]
 	}

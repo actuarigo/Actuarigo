@@ -8,4 +8,4 @@ scenarios:
   interest: interest_scenarios.yaml
   index: index_scenarios.yaml
 lines_of_business:
-  - {name: glwb, product: fia, inforce: inforce_glwb.csv, inforce_layout: layout.yaml, assumptions: glwb.yaml, reserves: reserves_cv.yaml}
+  - {name: glwb, product: fia, inforce: inforce_glwb.csv, inforce_layout: layout.yaml, assumptions: glwb.yaml, reserve_method: cash_value}

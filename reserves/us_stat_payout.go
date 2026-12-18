@@ -717,7 +717,37 @@ func preparePayout(mp0 *projection.ModelPoint, band *usStatBand) (*payoutSetup, 
 	if err != nil {
 		return nil, err
 	}
+	// The estimate above reads the first payment from the frequency or the
+	// date and an installment refund as level payments. The schedule knows
+	// the exact deferral and the refund's own amounts (COLA included): when
+	// a guaranteed payment falls at or past the estimate, value to it.
+	if need := payoutMonthsNeeded(&sch, k); need > months {
+		if sch.LastRefundMonth() >= months { // the refund was not repaid in the window: look over the longest one
+			if _, _, sch, err = payoutContract(mp0, yamlx.MaxMonths); err != nil {
+				return nil, err
+			}
+			need = payoutMonthsNeeded(&sch, k)
+			if sch.LastRefundMonth() >= yamlx.MaxMonths {
+				return nil, yamlx.OverLimit("valuation months", need, yamlx.MaxMonths, "the installment refund does not return the premium within the longest horizon")
+			}
+		}
+		if need > yamlx.MaxMonths {
+			return nil, yamlx.OverLimit("valuation months", need, yamlx.MaxMonths, "the payout reserve values each month to the end of the valuation table, the certain period and the refunds")
+		}
+		months = need
+		if mp, r, sch, err = payoutContract(mp0, months); err != nil {
+			return nil, err
+		}
+	}
 	return &payoutSetup{pb: pb, q1: q1, q2: q2, joint: a.Joint, months: months, mp: mp, rules: r, sch: sch}, nil
+}
+
+// payoutMonthsNeeded is the months to value for the guaranteed payments of
+// schedule sch, k months apart: past the certain group's end, the last
+// installment refund payment and the last lump sum, with the same margin as
+// preparePayout's estimate.
+func payoutMonthsNeeded(sch *projection.PaymentSchedule, k int) int {
+	return max(sch.CertainGroupEnd(), sch.LastRefundMonth(), sch.LastLifeLumpMonth()) + 1 + 12 + k
 }
 
 // values is the backward recursion: each state's value at the start of

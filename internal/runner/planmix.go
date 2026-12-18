@@ -15,7 +15,7 @@ package runner
 //	    - when: {plan_code: SPDA5}
 //	      issue_age: [60-64, 65-69]
 //
-// Field names are the in-force catalogue's; the crossed cells are written in
+// Field names are the in-force catalog's; the crossed cells are written in
 // the built-in standard layout (projection.BuiltinStandardLayout) and read by
 // projection.ReadCells, so each value is read by its field's parser and each
 // cell is checked as a cells file's row is. An issue_age key is an age or a
@@ -39,9 +39,11 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 )
 
 // planMix is the mix: block of a plan.
@@ -89,27 +91,72 @@ func scalarText(v any) (string, bool) {
 	return "", false
 }
 
-// scalarNumber is a YAML scalar's value as a number.
-func scalarNumber(v any) (float64, bool) {
-	switch v := v.(type) {
-	case float64:
-		return v, true
-	case int:
-		return float64(v), true
-	case int64:
-		return float64(v), true
-	case uint64:
-		return float64(v), true
+func orderedMap(raw []byte) (yaml.MapSlice, ast.Node, error) {
+	var ms yaml.MapSlice
+	if err := yamlx.Decode(raw, &ms, yaml.UseOrderedMap()); err != nil {
+		return nil, nil, err
 	}
-	return 0, false
+	// The ordered view has normalized numbers (and stringified mapping
+	// keys). Keep the source too for cells whose field holds text codes.
+	var source ast.Node
+	if err := yamlx.Decode(raw, &source); err != nil {
+		return nil, nil, err
+	}
+	return ms, source, nil
 }
 
-func orderedMap(raw []byte) (yaml.MapSlice, error) {
-	var ms yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions(raw, &ms, yaml.UseOrderedMap()); err != nil {
-		return nil, err
+func mixSourceEntries(source ast.Node) []*ast.MappingValueNode {
+	switch s := source.(type) {
+	case *ast.MappingNode:
+		return s.Values
+	case *ast.MappingValueNode:
+		return []*ast.MappingValueNode{s}
+	case *ast.AnchorNode:
+		return mixSourceEntries(s.Value)
+	case *ast.TagNode:
+		return mixSourceEntries(s.Value)
 	}
-	return ms, nil
+	return nil
+}
+
+func mixSourceValue(source ast.Node, key string) ast.Node {
+	for _, entry := range mixSourceEntries(source) {
+		if entry.Key.GetToken().Value == key {
+			return entry.Value
+		}
+	}
+	return nil
+}
+
+// A mix is shorthand for cells. Use the cells catalog to distinguish an
+// identifier from a number, even if they have the same written spelling.
+func mixValueText(field string, v any, source ast.Node) (string, bool) {
+	catalog := projection.InforceCatalog()
+	if i := catalog.Field(field); i >= 0 {
+		switch catalog.Fields[i].Kind {
+		case layout.Text:
+			if source != nil {
+				var code yamlx.Code
+				if err := yamlx.Decode([]byte(source.String()), &code); err == nil {
+					return string(code), true
+				}
+			}
+		case layout.Integer, layout.Number:
+			// Mapping keys in a merged file are written as text. Read
+			// those choices as numbers too, so a split and its exception
+			// select the same numeric cells in both file forms.
+			if text, ok := v.(string); ok && !strings.ContainsAny(text, " \t\r\n") {
+				var value any
+				if err := yamlx.Decode([]byte(text), &value); err == nil {
+					switch value.(type) {
+					case int, int64, uint64:
+						return scalarText(value)
+					}
+				}
+			}
+		}
+	}
+	return scalarText(v)
 }
 
 // UnmarshalYAML reads a mapping of fields to single values.
@@ -118,18 +165,18 @@ func orderedMap(raw []byte) (yaml.MapSlice, error) {
 const splitTolerance = 1e-9
 
 func (m *mixValues) UnmarshalYAML(raw []byte) error {
-	ms, err := orderedMap(raw)
+	ms, source, err := orderedMap(raw)
 	if err != nil {
 		return err
 	}
-	return m.from(ms)
+	return m.from(ms, source)
 }
 
-func (m *mixValues) from(ms yaml.MapSlice) error {
+func (m *mixValues) from(ms yaml.MapSlice, source ast.Node) error {
 	out := mixValues{}
 	for _, it := range ms {
 		k := fmt.Sprint(it.Key)
-		v, ok := scalarText(it.Value)
+		v, ok := mixValueText(k, it.Value, mixSourceValue(source, k))
 		if !ok {
 			return fmt.Errorf("%s: give one value (as a cells file's column holds it)", k)
 		}
@@ -141,7 +188,7 @@ func (m *mixValues) from(ms yaml.MapSlice) error {
 
 // UnmarshalYAML reads the splits: field -> {value: share}.
 func (s *mixSplits) UnmarshalYAML(raw []byte) error {
-	ms, err := orderedMap(raw)
+	ms, source, err := orderedMap(raw)
 	if err != nil {
 		return err
 	}
@@ -152,9 +199,14 @@ func (s *mixSplits) UnmarshalYAML(raw []byte) error {
 		if !ok {
 			return fmt.Errorf("%s: give each value's share, {value: share, ...}", sp.Field)
 		}
-		for _, v := range vals {
-			key, _ := scalarText(v.Key)
-			share, ok := scalarNumber(v.Value)
+		choices := mixSourceEntries(mixSourceValue(source, sp.Field))
+		for j, v := range vals {
+			var written ast.Node
+			if len(choices) == len(vals) {
+				written = choices[j].Key
+			}
+			key, _ := mixValueText(sp.Field, v.Key, written)
+			share, ok := yamlx.YAMLNumber(v.Value)
 			if !ok {
 				return fmt.Errorf("%s.%s: the share %v is not a number", sp.Field, key, v.Value)
 			}
@@ -168,7 +220,7 @@ func (s *mixSplits) UnmarshalYAML(raw []byte) error {
 
 // UnmarshalYAML reads an exception: when, and one split's values to keep.
 func (o *mixOnly) UnmarshalYAML(raw []byte) error {
-	ms, err := orderedMap(raw)
+	ms, source, err := orderedMap(raw)
 	if err != nil {
 		return err
 	}
@@ -180,18 +232,23 @@ func (o *mixOnly) UnmarshalYAML(raw []byte) error {
 			if !ok {
 				return errors.New("when: give the cells it applies to, {field: value, ...}")
 			}
-			if err := o.When.from(when); err != nil {
+			if err := o.When.from(when, mixSourceValue(source, k)); err != nil {
 				return fmt.Errorf("when.%w", err)
 			}
 			continue
 		}
 		fields = append(fields, k)
+		written := mixSourceValue(source, k)
 		items, ok := it.Value.([]any)
 		if !ok {
 			items = []any{it.Value}
 		}
-		for _, v := range items {
-			s, ok := scalarText(v)
+		for i, v := range items {
+			item := written
+			if seq, ok := written.(*ast.SequenceNode); ok && i < len(seq.Values) {
+				item = seq.Values[i]
+			}
+			s, ok := mixValueText(k, v, item)
 			if !ok {
 				return fmt.Errorf("%s: list the values to keep", k)
 			}

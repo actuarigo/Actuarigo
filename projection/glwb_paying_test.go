@@ -60,11 +60,12 @@ func TestGLWBExhaustedAtValuation(t *testing.T) {
 func flexibleStartedFIA(t *testing.T) Result {
 	t.Helper()
 	b := fiaTestBasis(t, 0.01, 0.05, fixedStrategy("FIX", 0.03))
-	b.CommissionUpfront, b.CommissionTrail = assumptions.Flat(0.06), assumptions.Flat([]float64{0.03})
+	setCost(b, commFirstYear, 0.06)
+	setCost(b, commRenewal, []float64{0.03})
 	b.FixedIndexedAnnuity.PremiumType = assumptions.FlexiblePremium
 	b.FixedIndexedAnnuity.MinimumCashValue = *assumptions.MinimumTerms(assumptions.AVMinimumCashValue{PremiumPct: 0.875, Rate: 0.01})
 	b.FixedIndexedAnnuity.GLWB = &assumptions.GLWB{Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
-		FeePct: 0.01, ByPolicyYear: true, UtilisationByPolicyYear: assumptions.Flat([]float64{0}),
+		FeePct: 0.01, ByPolicyYear: true, UtilizationByPolicyYear: assumptions.Flat([]float64{0}),
 		WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.06}}),
 		LapseFactor:   []assumptions.Step{{At: 1, Value: 1}, {At: 2, Value: 0.4}}}
 	mp := fiaPoint("FLEX", 60, []string{"FIX"}, []float64{20000})
@@ -115,7 +116,7 @@ func TestGLWBMoneynessAtZeroAV(t *testing.T) {
 	mp := ModelPoint{ID: "X", IssueAge: 60, DurationMonths: 11, AccountValue: AccountValueTerms{Value: 100000}}
 	g := &assumptions.PolicyGLWB{GLWB: &assumptions.GLWB{Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
 		LapseFactor: []assumptions.Step{{At: 1, Value: 1}, {At: 1.5, Value: 0.5}, {At: 2, Value: 0.25}}},
-		WithdrawalPct: []assumptions.Step{{At: 0, Value: 0.05}}, UtilisationByAge: []assumptions.Step{{At: 0, Value: 0}}}
+		WithdrawalPct: []assumptions.Step{{At: 0, Value: 0.05}}, UtilizationByAge: []assumptions.Step{{At: 0, Value: 0}}}
 	lb, err := newGLWB(&mp, g, &assumptions.ContractTerms{}, "account_value", &AccountValueBasis{}, 30)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +139,7 @@ func TestGLWBMoneynessAtZeroAV(t *testing.T) {
 	// with no lapse table.
 	b := fiaTestBasis(t, 0, 0.05, fixedStrategy("FIX", 0.03))
 	b.FixedIndexedAnnuity.GLWB = &assumptions.GLWB{Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
-		ByPolicyYear: true, UtilisationByPolicyYear: assumptions.Flat([]float64{0}), WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.05}}),
+		ByPolicyYear: true, UtilizationByPolicyYear: assumptions.Flat([]float64{0}), WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.05}}),
 		BaseBonus: 0.35, BaseBonusMonths: 12, LapseFactor: []assumptions.Step{{At: 0, Value: 2}, {At: 1, Value: 1}, {At: 1.2, Value: 0.5}}}
 	nb := fiaPoint("NEW", 0, []string{"FIX"}, []float64{0})
 	nb.ModalPremium = 50000
@@ -160,7 +161,7 @@ func TestGLWBMoneynessAtZeroAV(t *testing.T) {
 // reject_rows) and when projected; with one it runs.
 func TestGLWBStartedNeedsMinimum(t *testing.T) {
 	const want = "minimum_cash_value is required when glwb_withdrawals_started is Y: rebuilding it from premiums ignores past withdrawals"
-	b, err := assumptions.LoadBasis("../testdata/fda_glwb.yaml")
+	b, err := loadFixture(t, "../testdata/fda_glwb.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -193,3 +193,39 @@ func TestD3aShadowClosedForm(t *testing.T) {
 		t.Fatalf("month 1 at τ %v, want %v", got.ShadowAtTiming[0], want)
 	}
 }
+
+func TestHeldMortalityKeepsShortShadowCOIRunnable(t *testing.T) {
+	const last = 49
+	var csv strings.Builder
+	csv.WriteString("# actuarigo table: 1\n# past last column: hold\nissue_age,policy_year,rate\n")
+	for age := 45; age <= 48; age++ {
+		addSelectTestRates(&csv, age, "0.001", "0.001")
+	}
+	tbl, err := assumptions.ReadSelectUltimateCSV("held mortality", strings.NewReader(csv.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := make([]float64, last+1)
+	for i := range short {
+		short[i] = 1 + float64(i)/10
+	}
+	long := append(append([]float64(nil), short...), short[last], short[last], short[last])
+	run := func(rates []float64) float64 {
+		t.Helper()
+		b := sgBasis(t, 0, 0, sgShadow("sh", 0.03, 5, rates))
+		b.MortalityTable = assumptions.Flat(tbl)
+		mp := sgPoint(72, 1500) // attained age 51, past the tabulated age
+		mp.AccountValue.Value = 20000
+		r, err := Project(mp, b, Config{Product: ProductUL, HorizonMonths: 12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Flows.QxAnnual[0]; got != 0.001 {
+			t.Fatalf("held annual mortality at age 51 = %g, want 0.001", got)
+		}
+		return sgGuarantee(r.Flows.SG, "sh").ShadowAtTiming[0]
+	}
+	if got, want := run(short), run(long); got == 0 || got != want {
+		t.Fatalf("short shadow scale value %g, want %g from its last tabulated rate", got, want)
+	}
+}

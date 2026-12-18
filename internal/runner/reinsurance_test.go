@@ -17,7 +17,7 @@ func reinsuredRun(t *testing.T) string {
 	t.Helper()
 	td, _ := filepath.Abs("../../testdata")
 	body := mustReadFile(t, td+"/projection.yaml")
-	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_"} {
+	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "interest_scenarios"} {
 		body = strings.ReplaceAll(body, ": "+k, ": "+td+"/"+k)
 	}
 	p := filepath.Join(t.TempDir(), "projection.yaml")
@@ -25,7 +25,7 @@ func reinsuredRun(t *testing.T) string {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	o := Options{Projection: p, Lines: "preneed,preneed_re,fda_re", Scenarios: "all", Reserves: td + "/reserves/reserves.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, p)), Lines: "preneed,preneed_re,fda_re", Scenarios: "all",
 		Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml", Financials: td + "/financials.yaml", Out: out, Detail: "all",
 		PolicySummary: true, Workers: 2}
 	if err := Run(context.Background(), o); err != nil {
@@ -224,13 +224,16 @@ func TestReinsuranceLoadErrors(t *testing.T) {
 		}
 		return p
 	}
-	reserves := td + "/reserves/reserves.yaml"
+	pv := true // the line on present value reserves
 	check := func(product, inforce, layout, assumptions, treaties string) error {
 		re := write("re.yaml", treaties)
 		proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\nlines_of_business:\n"+
 			"  - {name: x, product: "+product+", inforce: "+td+"/"+inforce+", inforce_layout: "+td+"/inforce/"+layout+
 			", assumptions: "+td+"/"+assumptions+", reinsurance: "+re+"}\n")
-		return Check(Options{Projection: proj, Reserves: reserves, Nonforfeiture: "none", Financials: "none"})
+		if pv {
+			proj = withPVReserves(t, proj)
+		}
+		return Check(Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none"})
 	}
 	yrt := "treaties:\n  - {name: y, form: yrt, quota_share: 0.5, rates: {table: " + td + "/yrt_rates_made_up.csv, scalar: 1}}\n"
 	if err := check("spia", "modelpoints_spia.csv", "actuarigo_spia.yaml", "liability_assumptions_spia.yaml", yrt); err == nil ||
@@ -256,7 +259,7 @@ func TestReinsuranceLoadErrors(t *testing.T) {
 	}
 	// Coinsurance and modco cede a share of the reserve, so they need one;
 	// YRT does not.
-	reserves = "none"
+	pv = false
 	coins := "treaties:\n  - {name: c, form: coinsurance, quota_share: 0.5, allowance_pct_of_premium_by_policy_year: []}\n"
 	if err := check("preneed", "modelpoints.csv", "actuarigo_standard.yaml", "liability_assumptions.yaml", coins); err == nil ||
 		!strings.Contains(err.Error(), "treaty c: coinsurance cedes a share of the gross reserve, but the line holds no reserves") {
@@ -330,7 +333,7 @@ func TestReinsuranceULReconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := Run(context.Background(), Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: td + "/financials.yaml", Out: out, Workers: 2}); err != nil {
+	if err := Run(context.Background(), Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: td + "/financials.yaml", Out: out, Workers: 2}); err != nil {
 		t.Fatal(err)
 	}
 	agg := func(line string) table { return readTable(t, filepath.Join(out, line, "aggregate_cashflows.csv")) }
@@ -537,7 +540,7 @@ func TestReinsuranceBandErrorsByLine(t *testing.T) {
 	}
 	proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\nlines_of_business:\n"+
 		line("one", pool)+line("two", "["+coins+", "+whole+"]")+line("fine", coins))
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
 	for name, err := range map[string]error{"Check": Check(o), "Run": Run(context.Background(), o)} {
 		if err == nil {
 			t.Fatalf("%s: no error", name)
@@ -591,7 +594,7 @@ func TestTreatySetErrorsByLine(t *testing.T) {
 	}
 	proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\nlines_of_business:\n"+
 		preneed("trad", shared)+ul("ul_shared", shared)+ul("ul_pool", mixed)+preneed("wl_base", avOnWL)+ul("ul_base_pool", whole))
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
 	for name, err := range map[string]error{"Check": Check(o), "Run": Run(context.Background(), o)} {
 		if err == nil {
 			t.Fatalf("%s: no error", name)
@@ -612,7 +615,7 @@ func TestTreatySetErrorsByLine(t *testing.T) {
 	}
 	// The preneed line alone runs, on the shared file.
 	proj = write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\nlines_of_business:\n"+preneed("trad", shared))
-	if err := Check(Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none"}); err != nil {
+	if err := Check(Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none"}); err != nil {
 		t.Errorf("preneed alone: %v", err)
 	}
 }

@@ -141,10 +141,11 @@ func TestNewBlankProduct(t *testing.T) {
 	if tag := cardTag(); regexp.MustCompile(`No mortality|incomplete|No lapses|optional features`).MatchString(tag) {
 		t.Errorf("the card says %q, want no status chip", tag)
 	}
-	e.open("/projections/settings")
-	e.wait(`!!document.querySelector(".lines")`)
+	// The projection page's Liabilities (PJ3a): the product's row, no chip.
+	e.open("/projections/settings?s=liabilities")
+	e.wait(`!!document.querySelector("#products-card [data-row='t1']") && ` + quiet)
 	var chips int
-	e.js(`document.querySelectorAll(".lines .nomort, .lines .nolapse, .lines .tag.warn").length`, &chips)
+	e.js(`document.querySelectorAll("#products-card [data-row='t1'] :is(.nomort, .nolapse, .tag.warn, .tag.kwarn)").length`, &chips)
 	if chips != 0 {
 		t.Errorf("the projection's line list has %d status chips", chips)
 	}

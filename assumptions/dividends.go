@@ -33,8 +33,6 @@ import (
 //	  pua_purchase_age: next                   # optional; or last (the age in the policy year ended)
 //	  pua_cash_value_rate: {table: ../tables/pua_cv.csv}       # optional; default the purchase table
 //	  accumulation_rate: 0.03                  # or {tenor: 5y, scalar: 1, spread: 0, floor: 0.015}
-//	  interest_scenarios: interest_scenarios.yaml   # needed when accumulation_rate reads a tenor
-//	  scenario: 1                              # optional; default 1
 //	  accumulation_withdrawal_by_policy_year: []      # optional; default none
 //	  terminal_dividend_per_1000_by_policy_year: []   # optional; default none
 //	  terminal_dividend_from_year: 10          # optional; default 1
@@ -58,7 +56,7 @@ import (
 // withdrawals, terminal dividends and terminal scalar can vary by policy
 // like any other assumption, and so can the accumulation rate and the
 // dividend rate, each with its floor (flooredrate.go); the rest is one value for the line. Each
-// switch's default is the behaviour before it existed. Scale rates and table rates are not interpolated: an
+// switch's default is the behavior before it existed. Scale rates and table rates are not interpolated: an
 // issue age, policy year or attained age outside a table is an error when
 // a policy reaches it.
 //
@@ -354,7 +352,7 @@ type Bonus struct {
 // attained age, as the standard table's index column says (standardtable.go;
 // NeedsMaturity reports whether the table has a years-to-maturity axis.
 func (c *BonusCashValues) NeedsMaturity() bool {
-	return c.By == IndexYearsToMaturity || c.grid != nil && (c.grid.ax[0].kind == IndexYearsToMaturity || c.grid.ax[1].kind == IndexYearsToMaturity)
+	return c != nil && (c.By == IndexYearsToMaturity || c.grid != nil && (c.grid.ax[0].kind == IndexYearsToMaturity || c.grid.ax[1].kind == IndexYearsToMaturity))
 }
 
 // ForMaturity resolves the years-to-maturity axis once the policy term is known.
@@ -407,8 +405,12 @@ func (c *BonusCashValues) For(p Policy) (*BonusCashValues, error) {
 func (c *BonusCashValues) standardTables() []stdTabled { return keyedTables(c.keyed) }
 
 // Rate is the cash value per 1 of attached bonus at key (years to maturity
-// or attained age, as By), the nearest in the table outside it.
+// or attained age, as By), the nearest in the table outside it. A blank
+// table gives no cash value.
 func (c *BonusCashValues) Rate(key int) float64 {
+	if c == nil {
+		return 0
+	}
 	if c.annual != nil {
 		x, _ := c.annual.at(key - c.clock.IssueAge + 1)
 		return x
@@ -867,8 +869,6 @@ type dividendsFile struct {
 	PostMortem               *string                   `yaml:"post_mortem_dividend"`                                                                                                                                    // optional; default none
 	ScaleByCalendarYear      *calendarScaleFile        `yaml:"scale_scalar_by_calendar_year" indexes:"calendar_year" index_scope:"policy" form:"map" blank:"dividend scale scalar, then 1" blankclass:"multiplicative"` // optional; default none
 	AccumulationRate         *Varying[flooredRateFile] `yaml:"accumulation_rate" form:"block"`                                                                                                                          // optional; default 0
-	InterestScenarios        *string                   `yaml:"interest_scenarios"`                                                                                                                                      // optional
-	Scenario                 *int                      `yaml:"scenario" blank:"1" blankclass:"feature"`                                                                                                                 // optional; default 1
 	AccumulationWithdrawal   *Varying[[]float64]       `yaml:"accumulation_withdrawal_by_policy_year" blank:"0" blankclass:"feature"`                                                                                   // optional; default none
 	InterestAdjustment       *interestAdjustmentFile   `yaml:"interest_adjustment"`                                                                                                                                     // optional; default none
 	TerminalDividend         *Varying[[]float64]       `yaml:"terminal_dividend_per_1000_by_policy_year" blank:"0" blankclass:"feature"`                                                                                // optional; default none
@@ -1144,7 +1144,6 @@ func (f *dividendsFile) build(src *scenarioSource, base string) (*Dividends, err
 		b.addf("dividends_on_paid_up: %s", NoReducedPaidUp)
 	}
 	d.AccumulationRate = buildFlooredRate(b, f.AccumulationRate, "accumulation_rate", true, yamlx.AboveMinusOne) // blank: 0
-	d.Scenario = yamlx.DeclaredValue(f, "Scenario", f.Scenario, d.Scenario)
 	d.AccumulationWithdrawal = optional(b, f.AccumulationWithdrawal, "accumulation_withdrawal_by_policy_year", []float64{})
 	d.TerminalDividend = optional(b, f.TerminalDividend, "terminal_dividend_per_1000_by_policy_year", []float64{})
 	d.TerminalFromYear = orNone(b, f.TerminalFromYear, "terminal_dividend_from_year", 1)
@@ -1211,9 +1210,7 @@ func (f *dividendsFile) build(src *scenarioSource, base string) (*Dividends, err
 	if err := checkPUAPurchase(key, d.PUAPurchaseRate, "paid-up additions are bought at"); err != nil {
 		return nil, err
 	}
-	if d.InterestRates, err = loadInterestScenarios(src, base, key, f.InterestScenarios, f.Scenario, &d.Scenario); err != nil {
-		return nil, err
-	}
+	d.InterestRates = loadInterestScenarios(src, &d.Scenario)
 	return d, d.validate(!f.noTenors)
 }
 
@@ -1229,12 +1226,12 @@ func (d *Dividends) validate(tenors bool) error {
 	}
 	if tenors {
 		for _, r := range d.AccumulationRate.Values() {
-			errs = append(errs, checkTenor(key, d.InterestRates, key+".accumulation_rate", r.Source))
+			errs = append(errs, checkTenor(d.InterestRates, key+".accumulation_rate", r.Source))
 		}
 	}
 	if a := d.InterestAdjustment; a != nil && tenors {
 		for _, r := range a.DividendRate.Values() {
-			errs = append(errs, checkTenor(key, d.InterestRates, key+".interest_adjustment.dividend_rate", r.Source))
+			errs = append(errs, checkTenor(d.InterestRates, key+".interest_adjustment.dividend_rate", r.Source))
 		}
 	}
 	errs = append(errs, Check(&d.AccumulationWithdrawal, key+".accumulation_withdrawal_by_policy_year", yamlx.Units)...)
@@ -1259,8 +1256,7 @@ func (f *dividendsFile) methodKeys() []modeKey {
 		{"premium_credit_on_exit", f.CreditOnExit != nil, scale}, {"premium_reduction_without_premiums", f.ReductionWithoutPremiums != nil, scale},
 		{"anniversary_exits_get_dividend", f.AnniversaryExits != nil, scale}, {"post_mortem_dividend", f.PostMortem != nil, scale},
 		{"scale_scalar_by_calendar_year", f.ScaleByCalendarYear != nil, scale},
-		{"accumulation_rate", f.AccumulationRate != nil, scale}, {"interest_scenarios", f.InterestScenarios != nil, scale},
-		{"scenario", f.Scenario != nil, scale}, {"accumulation_withdrawal_by_policy_year", f.AccumulationWithdrawal != nil, scale},
+		{"accumulation_rate", f.AccumulationRate != nil, scale}, {"accumulation_withdrawal_by_policy_year", f.AccumulationWithdrawal != nil, scale},
 		{"terminal_dividend_per_1000_by_policy_year", f.TerminalDividend != nil, scale}, {"terminal_dividend_from_year", f.TerminalFromYear != nil, scale},
 		{"interest_adjustment", f.InterestAdjustment != nil, scale},
 	}
@@ -1433,7 +1429,7 @@ func (f *dividendsFile) buildBonus(base string) (*Dividends, error) {
 		return nil, err
 	}
 	var err error
-	if b.CashValueRate, err = mapVarying(cvPaths, cached(base, LoadBonusCashValuesCSV)); err != nil {
+	if b.CashValueRate, err = mapVarying(cvPaths, blankNone(cached(base, LoadBonusCashValuesCSV))); err != nil {
 		return nil, fmt.Errorf("%s.bonus.cash_value_rate.table: %w", key, err)
 	}
 	return d, d.validateBonus()

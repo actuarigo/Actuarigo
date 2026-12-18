@@ -24,21 +24,29 @@ const (
 	whySN2b9 = "open defect SN2b #9: a GLWB or income rider item sub-page is not in sensitivity mode: its step tables' fields and choices have no Base (SN2b §2 lists income riders)"
 	whySN2b6 = "open defect SN2b #6: On where the base has the feature off draws its block from the product page's widget, with its defaults, not in sensitivity mode"
 
-	whyInforce     = "new, Unique, to decide: an in-force record's field (a balance, a reading or its units, read from the in-force file); a sensitivity does not change the in-force file (SN2b §1.6), so it is read only (Change on the product's In-force page) or not drawn"
-	whyHoldings    = "new, Unique, to decide: a holdings column (a record's own value: dates, schedules, own default rate, call schedule, default survival); a stress changes assumptions, not holdings (SN3a §1.3), so it is not drawn"
-	whyList        = "new, Unique, to decide (SN2b §2): on every product (and every portfolio) a list (riders, guarantees, strategies, fixed accounts, survival benefits, sale priority) is one read-only row, Change on a product: a list is not merged across products"
-	whyReadback    = "new, Unique (SN2b §2.2): on every product a section's read-back is one line, Read-backs are per product"
-	whyBasis       = "new, to decide: every product has no Basis name row (each product's own label)"
-	whyValuation   = "new, Unique, to decide: Valuation settings' Belongs to (the product's legal entity, a structure setting, not an assumption) is not on a sensitivity; a product whose Valuation section holds only it has no Valuation page there"
-	whyBaseTable   = "new, Unique (P9, SN2b §5): a base table opened from a sensitivity says it is the base's, read only, with Change it in this sensitivity; on every product a table's own page is not drawn (each product's table is its own)"
-	whyBasedOn     = "new, to decide (SN2b §6, SN4 §7): on a product based on another (extends) the product page draws a row's \"from Base\" tag first, so the row reads \"from Base\" there and its value area sits apart; the sensitivity's row reads its label"
-	whyHeading     = "new, Convert, to decide: the row's group or label is not the product page's (on every product, another product type's: the union keeps the first; SN2b §1.5)"
-	whyAlign       = "new, Convert, to decide: the field's value area is not where the product page's are (a field drawn in a pair or a block of its own)"
-	whyRule        = "new, Unique, to decide: a sale priority rule's conditions (kind, portfolio, rating, sector, schedule, tier) are what the rule matches, not numbers: Base · Default · Value"
-	whyStrategy    = "new, Unique, to decide: a strategy's or the financials' setting is one value for the run, as on the strategy page: no In-force column, no Table but a file's, no Varies by"
-	whyStressLabel = "not a defect, the walk's reading: the class page draws the net default rate varied by rating (its rules in place, a row the rows reader, sweepJS, does not name); the stress draws it as one row on Base"
-	whyIncomeOld   = "pre-existing against main: an income rider's step tables by age are the old range editor on the product page too (UI03 items' elsewhere list: not converted)"
-	whyToward      = "not a defect, the walk's reading: prudent-estimate mortality's grading (UP1b, layout_sensitivity.go) is a group only a sensitivity's Mortality draws, the product page leaving its keys out (towardNotOnPage); its two dates and four numbers are each one value for the product, read once by the loader (never per record or from a table) and set by value only (the numbers ValueOnly: no Scale or Add), so their menu is Base · Default · Value"
+	whyInforce       = "new, Unique, to decide: an in-force record's field (a balance, a reading or its units, read from the in-force file); a sensitivity does not change the in-force file (SN2b §1.6), so it is read only (Change on the product's In-force page) or not drawn"
+	whyHoldings      = "new, Unique, to decide: a holdings column (a record's own value: dates, schedules, own default rate, call schedule, default survival); a stress changes assumptions, not holdings (SN3a §1.3), so it is not drawn"
+	whyList          = "new, Unique, to decide (SN2b §2): on every product (and every portfolio) a list (riders, guarantees, strategies, fixed accounts, survival benefits, sale priority, expenses, commissions) is one read-only row, Change on a product: a list is not merged across products"
+	whyCostTax       = "new, Unique, to decide (SN2b §2, EC2b): on every product the expense list is one read-only row (whyList), so the Premium tax row the product page's list draws at the end of Maintenance (the field on a SPIA, else a crumb to Premiums) is not drawn there; the premium tax is the Premiums page's row on every product"
+	whyVariedRate    = "not a defect, the walk's reading: the product page draws an expense or commission item's rate varied by a field (a varies-by rule list) as its rules' head, a row the rows reader, sweepJS, does not name (as Mortality's Scale); the sensitivity draws it as one row on Base"
+	whyReadback      = "new, Unique (SN2b §2.2): on every product a section's read-back is one line, Read-backs are per product"
+	whyBasis         = "new, to decide: every product has no Basis name row (each product's own label)"
+	whyValuation     = "new, Unique, to decide: Valuation settings' Belongs to (the product's legal entity, a structure setting, not an assumption) is not on a sensitivity; a product whose Valuation section holds only it has no Valuation page there"
+	whyReserveMethod = "owner question: the reserve method is the product's reserve_method in the model's file; a sensitivity overrides only the line's assumptions file, so cannot change it"
+	whyReserveAnchor = "owner question: scaling the opening reserve to the ledger is the product's reserve_anchor in the model's file; a sensitivity overrides only the line's assumptions file, so cannot change it"
+	whyStatBasis     = "owner question: the legacy US statutory settings file is the product's statutory_basis in the model's file; a sensitivity overrides only the line's assumptions file, so cannot change it"
+	whyBaseTable     = "new, Unique (P9, SN2b §5): a base table opened from a sensitivity says it is the base's, read only, with Change it in this sensitivity; on every product a table's own page is not drawn (each product's table is its own)"
+	whyBasedOn       = "new, to decide (SN2b §6, SN4 §7): on a product based on another (extends) the product page draws a row's \"from Base\" tag first, so the row reads \"from Base\" there and its value area sits apart; the sensitivity's row reads its label"
+	whyHeading       = "new, Convert, to decide: the row's group or label is not the product page's (on every product, another product type's: the union keeps the first; SN2b §1.5)"
+	whyAlign         = "new, Convert, to decide: the field's value area is not where the product page's are (a field drawn in a pair or a block of its own)"
+	whyRule          = "new, Unique, to decide: a sale priority rule's conditions (kind, portfolio, rating, sector, schedule, tier) are what the rule matches, not numbers: Base · Default · Value"
+	whyStrategy      = "new, Unique, to decide: a strategy's or the financials' setting is one value for the run, as on the strategy page: no In-force column, no Table but a file's, no Varies by"
+	whyCashRate      = "decided, walk finding 121 and owner decision 3 (a field offers only the sources it can take; a save never writes a value the user did not choose): each part of a strategy's cash and borrowing rates (the fixed rate, the tenor's scale, the spread) offers Base · Value only. Default was refused on the borrowing rate over a base's rate (\"give a rate, or a tenor\") and changed nothing over a base without one (it reopened as Base); on the scale and spread it wrote the part left out (~), reopening as Base with the base's number while the run used 1 or 0. No In-force column, Table or Varies by: the loader reads numbers"
+	whyStressLabel   = "not a defect, the walk's reading: the class page draws the net default rate varied by rating (its rules in place, a row the rows reader, sweepJS, does not name); the stress draws it as one row on Base"
+	whyTags          = "not a defect, CL4a item 8: a table's tags, its Kind (the fixed list, Other when blank) and For (text), are the table file's two header lines, never an assumption of the product, so not the standard field; on the base's table they are shown, not edited (P9)"
+	whyTowardTable   = "not a defect, CL4b (CL4a 2 closed): prudent-estimate mortality's industry table is a table input like every other, its Table… the table browser; one table for the product, read once by the loader: Base · — · Value · Table…"
+	whyIncomeOld     = "pre-existing against main: an income rider's step tables by age are the old range editor on the product page too (UI03 items' elsewhere list: not converted)"
+	whyToward        = "not a defect, the walk's reading: prudent-estimate mortality's grading (UP1b, layout_sensitivity.go) is a group only a sensitivity's Mortality draws, the product page leaving its keys out (towardNotOnPage); its two dates and four numbers are each one value for the product, read once by the loader (never per record or from a table) and set by value only (the numbers ValueOnly: no Scale or Add), so their menu is Base · Default · Value"
 )
 
 var sn4Open = []sn4Exception{
@@ -59,8 +67,6 @@ var sn4Open = []sn4Exception{
 	{`^every:`, `^charges$`, `^Premium load › Charge per premium paid$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Premium load › Guaranteed maximum$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Premium load › Up to target, by policy year$`, "rows", whySN2b1},
-	{`^every:`, `^commissions$`, `^On premium › Above target, by policy year$`, "rows", whySN2b1},
-	{`^every:`, `^commissions$`, `^On premium › Up to target, by policy year$`, "rows", whySN2b1},
 	{`^every:`, `^features/death_benefit$`, `^Corridor › Corridor$`, "rows", whySN2b1},
 	{`^every:`, `^features/death_benefit$`, `^Corridor › Net amount at risk discount rate$`, "rows", whySN2b1},
 	{`^every:`, `^features/death_benefit$`, `^Corridor › Net amount at risk taken$`, "rows", whySN2b1},
@@ -338,15 +344,17 @@ var sn4New = []sn4Exception{
 	{`^one:(rul|ul|ulsg)$`, `^mortality$`, `^(Date of the industry table|Central date of the company experience|Credibility|Last duration with 50 or more claims|Company rates alone through|Grading ends at)$`, "align", whyAlign},
 	{`^(every|one):`, `^mortality$`, `^Graded toward an industry table › (Industry table|Date of the industry table|Central date of the company experience|Credibility|Credibility method|Last duration with 50 or more claims|Company rates alone through|Grading ends at|Margins)$`, "rows", whyToward},
 	{`^(every|one):`, `^mortality$`, `^(Date of the industry table|Central date of the company experience|Credibility|Last duration with 50 or more claims|Company rates alone through|Grading ends at)$`, "menu", whyToward},
+	// CL4b: the industry table a table input (its browser), CL4a: a
+	// table page's tags (CL5).
+	{`^(every|one):`, `^mortality$`, `^Industry table$`, "menu", whyTowardTable},
+	{`^one:(rul|ul|ulsg)$`, `^mortality$`, `^Industry table$`, "align", whyAlign},
+	{`.`, `(^|/)table:[^/]+$|/(table|coi_table|guaranteed_coi_table|scale_table|rates_table)$`, `^Kind$`, "choice", whyTags},
+	{`.`, `(^|/)table:[^/]+$|/(table|coi_table|guaranteed_coi_table|scale_table|rates_table)$`, `^For$`, "field", whyTags},
 	{`^one:`, `^charges/coi_table$`, `^ › The base's table$`, "rows", whyBaseTable},
 	{`^every:`, `^charges/coi_table$`, `^\(the page\)$`, "rows", whyBaseTable},
 	{`^one:`, `^mortality/table$`, `^ › The base's table$`, "rows", whyBaseTable},
 	{`^every:`, `^mortality/table$`, `^\(the page\)$`, "rows", whyBaseTable},
 	{`^one:`, `^charges$`, `^Cost of insurance › COI scalar$`, "rows", whyBasedOn},
-	{`^one:`, `^commissions$`, `^On premium › Upfront$`, "rows", whyBasedOn},
-	{`^(every|one):`, `^commissions$`, `^On premium › from Base$`, "rows", whyBasedOn},
-	{`^one:`, `^expenses$`, `^Each year › Per policy$`, "rows", whyBasedOn},
-	{`^(every|one):`, `^expenses$`, `^Each year › from Base$`, "rows", whyBasedOn},
 	{`^one:`, `^lapse$`, `^Addition$`, "align", whyBasedOn},
 	{`^one:`, `^lapse$`, `^Lapse rate, by policy year$`, "align", whyBasedOn},
 	{`^one:`, `^lapse$`, `^Scale$`, "align", whyBasedOn},
@@ -378,7 +386,7 @@ var sn4New = []sn4Exception{
 	{`^(stress|stress-every):`, `^class/cml/prepayments$`, `^ › Lockout end date$`, "rows", whyHoldings},
 	{`^(stress|stress-every):`, `^class/cml/prepayments$`, `^ › Penalty$`, "rows", whyHoldings},
 	{`^(stress|stress-every):`, `^class/cml/prepayments$`, `^ › Step-down rates$`, "rows", whyHoldings},
-	{`^(stress|stress-every):`, `^class/cml/principal$`, `^Schedule › Amortisation months$`, "rows", whyHoldings},
+	{`^(stress|stress-every):`, `^class/cml/principal$`, `^Schedule › Amortization months$`, "rows", whyHoldings},
 	{`^(stress|stress-every):`, `^class/cml/principal$`, `^Schedule › Interest-only months$`, "rows", whyHoldings},
 	{`^(stress|stress-every):`, `^class/cml/principal$`, `^Schedule › Maturity date$`, "rows", whyHoldings},
 	{`^(stress|stress-every):`, `^class/cml/principal$`, `^Schedule › Payments a year$`, "rows", whyHoldings},
@@ -481,7 +489,7 @@ var sn4New = []sn4Exception{
 	{`^(every|one):`, `^riders$`, `^ › GLWB roll-up base$`, "rows", whyInforce},
 	{`^(every|one):`, `^riders$`, `^ › GLWB roll-up years used$`, "rows", whyInforce},
 	{`^(every|one):`, `^riders$`, `^ › GLWB start age$`, "rows", whyInforce},
-	{`^(every|one):`, `^riders$`, `^ › GLWB utilisation reached$`, "rows", whyInforce},
+	{`^(every|one):`, `^riders$`, `^ › GLWB utilization reached$`, "rows", whyInforce},
 	{`^(every|one):`, `^riders$`, `^ › GLWB withdrawals started$`, "rows", whyInforce},
 	{`^(every|one):`, `^riders$`, `^ › GLWB withdrawing amount$`, "rows", whyInforce},
 	{`^(every|one):`, `^riders$`, `^ › GLWB withdrawing base$`, "rows", whyInforce},
@@ -497,7 +505,7 @@ var sn4New = []sn4Exception{
 	{`^one:`, `^riders/<item>$`, `^ › GLWB roll-up base$`, "rows", whyInforce},
 	{`^one:`, `^riders/<item>$`, `^ › GLWB roll-up years used$`, "rows", whyInforce},
 	{`^one:`, `^riders/<item>$`, `^ › GLWB start age$`, "rows", whyInforce},
-	{`^one:`, `^riders/<item>$`, `^ › GLWB utilisation reached$`, "rows", whyInforce},
+	{`^one:`, `^riders/<item>$`, `^ › GLWB utilization reached$`, "rows", whyInforce},
 	{`^one:`, `^riders/<item>$`, `^ › GLWB withdrawals started$`, "rows", whyInforce},
 	{`^one:`, `^riders/<item>$`, `^ › GLWB withdrawing amount$`, "rows", whyInforce},
 	{`^one:`, `^riders/<item>$`, `^ › GLWB withdrawing base$`, "rows", whyInforce},
@@ -509,6 +517,15 @@ var sn4New = []sn4Exception{
 	{`^one:`, `^riders/<item>$`, `^ › Spouse's sex \(TERM_SPOUSE\)$`, "rows", whyInforce},
 	{`^one:`, `^riders/<item>$`, `^ › Riders$`, "rows", whyInforce},
 	{`^every:`, `^strategies$`, `^Balances › Strategy balances by policy$`, "rows", whyInforce},
+	{`^every:`, `^expenses$`, `^Expenses$`, "menu", whyList},
+	{`^every:`, `^expenses$`, `^ › Expenses$`, "rows", whyList},
+	{`^every:`, `^expenses$`, `^Acquisition › (Acquisition per policy|Acquisition per 1,000 of face|Acquisition share of first-year premium)$`, "rows", whyList},
+	{`^every:`, `^expenses$`, `^Maintenance › (Maintenance per policy|Maintenance share of premium|Maintenance share of account value)$`, "rows", whyList},
+	{`^every:`, `^expenses$`, `^Maintenance › Premium tax$`, "rows", whyCostTax},
+	{`^every:`, `^commissions$`, `^Commissions$`, "menu", whyList},
+	{`^every:`, `^commissions$`, `^ › Commissions$`, "rows", whyList},
+	{`^every:`, `^commissions$`, `^Commissions › (First-year commission|Renewal commission|Renewal commission on account value|Commission up to target|Commission in excess of target)$`, "rows", whyList},
+	{`^one:`, `^(expenses|commissions)/<item>$`, `^Amount › Rate$`, "rows", whyVariedRate},
 	{`^every:`, `^features$`, `^Survival benefits$`, "menu", whyList},
 	{`^every:`, `^features/secondary_guarantees$`, `^Guarantees$`, "menu", whyList},
 	{`^every:`, `^features/secondary_guarantees$`, `^Guarantees › Bonus rate$`, "rows", whyList},
@@ -575,6 +592,9 @@ var sn4New = []sn4Exception{
 	{`^strategy:`, `^buys$`, `^Rating$`, "menu", whyStrategy},
 	{`^strategy:`, `^buys$`, `^Spread$`, "menu", whyStrategy},
 	{`^strategy:`, `^buys$`, `^Term$`, "menu", whyStrategy},
+	{`^strategy:`, `^cash$`, `^Spread$`, "menu", whyCashRate},
+	{`^strategy:`, `^cash$`, `^× the tenor's rate$`, "menu", whyCashRate},
+	{`^strategy:`, `^short$`, `^Borrowing rate$`, "menu", whyCashRate},
 	{`^strategy:`, `^cash$`, `^Minimum cash$`, "menu", whyStrategy},
 	{`^strategy:`, `^cash$`, `^Minimum cash share$`, "menu", whyStrategy},
 	{`^strategy:`, `^file$`, `^File of what it buys$`, "menu", whyStrategy},
@@ -603,4 +623,7 @@ var sn4New = []sn4Exception{
 	{`^(stress|stress-every):`, `^class/structured/credit$`, `^Net default rate › Net default rate$`, "rows", whyStressLabel},
 	{`^(every|one):`, `^valuation$`, `^ › Belongs to$`, "rows", whyValuation},
 	{`^one:`, `^valuation$`, `^\(the page\)$`, "rows", whyValuation},
+	{`^(every|one):`, `^valuation$`, `^Reserve in projections › Reserve method$`, "rows", whyReserveMethod},
+	{`^(every|one):`, `^valuation$`, `^Reserve in projections › Scale the opening reserve to the ledger$`, "rows", whyReserveAnchor},
+	{`^(every|one):`, `^valuation$`, `^Legacy US statutory reserve › Settings file$`, "rows", whyStatBasis},
 }

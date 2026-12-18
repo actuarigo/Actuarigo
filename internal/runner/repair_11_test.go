@@ -47,7 +47,7 @@ func repairMinimumFixture(t *testing.T, product, minimum string, tau float64, wi
 		t.Fatal(err)
 	}
 	sh.settings.CashFlowTiming = tau
-	rb, err := reserves.Load(filepath.Join("..", "..", "testdata", "reserves", "reserves.yaml"))
+	rb, err := reserves.New(projection.ReserveSetting{Method: "pv_cash_flows"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

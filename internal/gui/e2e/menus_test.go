@@ -156,7 +156,7 @@ func TestMenusKeyboard(t *testing.T) {
 		}
 	}
 
-	// ↓ wraps; ← and → open the neighbours; Esc returns to the button.
+	// ↓ wraps; ← and → open the neighbors; Esc returns to the button.
 	e.open("/liabilities/products")
 	e.js(`document.getElementById("menubtn-liabilities").focus()`, nil)
 	e.key(kb.Enter)
@@ -198,7 +198,7 @@ func TestMenusKeyboard(t *testing.T) {
 	e.noErrors("keyboard")
 }
 
-// center is an element's centre on the screen.
+// center is an element's center on the screen.
 func (e *env) center(sel string) (float64, float64) {
 	var xy []float64
 	e.js(fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`, sel), &xy)
@@ -245,7 +245,6 @@ func TestMenusActiveMark(t *testing.T) {
 	routes := [][2]string{
 		{"/product/term", "liabilities"},
 		{"/doc/reinsurance/" + enc(filepath.Join(e.td, "reinsurance_preneed.yaml")) + "?line=preneed_re", "liabilities"},
-		{"/doc/assets/" + enc(filepath.Join(e.td, "assets", "assets.yaml")), "assets"},
 		{"/sensitivity/mort_up_10/product/preneed", "sensitivities"},
 		{"/outputs/run/" + enc(filepath.Join(e.td, "nowhere")), "outputs"},
 		{"/doc/financials/" + enc(filepath.Join(e.td, "financials.yaml")), ""},
@@ -292,6 +291,9 @@ func TestMenusNarrow(t *testing.T) {
 		t.Errorf("the Menu's groups: %v", groups)
 	}
 	e.screenshot("menus_narrow")
+	// (The Menu scrolls when its items run past the window: CL4b's Tables
+	// items made it longer than 900 px.)
+	e.js(`(document.querySelector('#menu-compact [data-item="economics/sets"]').scrollIntoView({ block: "center" }), true)`, nil)
 	ix, iy := e.center(`#menu-compact [data-item="economics/sets"]`)
 	chromedp.Run(e.ctx, chromedp.MouseClickXY(ix, iy))
 	e.wait(`location.hash === "#/economics/sets"`)

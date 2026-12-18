@@ -371,3 +371,17 @@ func scopeFileNote(lb scopeLabels, sel scopeSel) string {
 	names = append(names, sel.Portfolios...)
 	return fmt.Sprintf("This projection's file selects %s. Picking anything here replaces that.", joinAnd(names))
 }
+
+// traditionalLifeProducts are the product types valued as traditional life
+// (projection.ProductStatLife: preneed, whole life, term, endowment): the
+// projection page's Liabilities shows the run's nonforfeiture basis only
+// while one of them runs.
+func traditionalLifeProducts() []string {
+	var out []string
+	for _, p := range products {
+		if projection.ProductStatLife(p.ID) {
+			out = append(out, p.ID)
+		}
+	}
+	return out
+}

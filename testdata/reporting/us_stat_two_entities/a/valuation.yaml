@@ -6,6 +6,7 @@
 # EVERY VALUE IS MADE UP.
 format_version: 1
 basis: us_stat
+first_valuation_date: 2026-01-31
 entities: [a]
 horizon_years: 60
 closes: closes

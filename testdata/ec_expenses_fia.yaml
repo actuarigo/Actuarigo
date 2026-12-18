@@ -1,0 +1,97 @@
+# TEST FIXTURE (EC3): fia_flex.yaml with expense and commission items on every base an FIA takes,
+# for check/independent_expenses.py. EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# The FIA takes per policy, premium, premiums paid to date, account value, indexed account value and
+# fixed account value (no face, no target premium). The items use a period (from and to policy
+# year), inflation on items that are not per policy (commissions too), heaped yes and no, an item
+# not charged back with chargebacks on, and expenses.scale other than 1. Its in-force file is
+# modelpoints_ec_fia.csv (fia_flex's flexible premium records and RECENT_M52, in policy year 1 at the
+# start); its sales plan nb_ec_fia.yaml.
+format_version: 2
+
+extends: fia_flex.yaml
+basis_name: ec_expenses_fia_v1
+
+expenses:
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 150.00
+      inflation: 0.02
+    - name: Acquisition on premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.01
+    - name: Acquisition on account value
+      counts_as: acquisition
+      charged_on: account_value
+      rate: 0.002
+    - name: Administration
+      charged_on: per_policy
+      rate: 75.00
+      inflation: 0.02
+      from_policy_year: 2
+      to_policy_year: 6
+    - name: Premium processing
+      charged_on: premium
+      rate: 0.015
+      inflation: 0.03
+    - name: Paid to date fee
+      charged_on: premiums_paid_to_date
+      rate: 0.0008
+      from_policy_year: 3
+    - name: Account value fee
+      counts_as: maintenance
+      charged_on: account_value
+      rate_by_policy_year: [0.001, 0.0012]
+      from_policy_year: 2
+      to_policy_year: 8
+    - name: Home office (indexed)
+      charged_on: indexed_account_value
+      rate: 0.0005
+      inflation: 0.01
+    - name: Home office (fixed)
+      charged_on: fixed_account_value
+      rate: 0.0003
+  premium_tax: 0.01
+  scale: 1.1
+
+commissions:
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.06
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02, 0.015]
+      from_policy_year: 2
+    - name: Indexed trail
+      charged_on: indexed_account_value
+      rate: 0.0025
+      from_policy_year: 2
+      charged_back: no
+    - name: Fixed trail heaped
+      charged_on: fixed_account_value
+      rate: 0.001
+      from_policy_year: 2
+      heaped: yes
+    - name: Service fee
+      charged_on: per_policy
+      rate: 12.00
+      heaped: no
+    - name: Paid to date allowance
+      charged_on: premiums_paid_to_date
+      rate: 0.0005
+      to_policy_year: 5
+      inflation: 0.01
+    - name: Account value trail
+      charged_on: account_value
+      rate_by_policy_year: [0.0004, 0.0006]
+      from_policy_year: 3
+      to_policy_year: 7
+  chargebacks:
+    base: upfront
+    death_by_policy_year: [1.00, 0.50]
+    lapse_by_policy_year: [1.00, 0.50, 0.25]

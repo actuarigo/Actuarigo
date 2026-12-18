@@ -40,7 +40,7 @@ func sexBasis(t *testing.T, qMale, qFemale float64) *assumptions.Basis {
 	if err := os.WriteFile(p, []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}

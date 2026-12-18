@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assets"
-	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -33,7 +32,7 @@ var overrideKinds = map[docKind][]string{
 	// page draws what it sets against the base's (SN1b §3.5). Only a
 	// sensitivity's: any other financials file that extends another opens
 	// and saves as it always has (overridesMode).
-	docFinancials: financials.PathKeys,
+	docFinancials: nil,
 }
 
 // overridesMode reports whether a file of kind opens in overrides mode
@@ -291,4 +290,236 @@ func (s *Server) checkPortfolioOverride(path string) error {
 		return err
 	}
 	return errors.Join(errs...)
+}
+
+// withMapRemovals writes null for entries missing from an edited map. Maps
+// merge key by key, unlike lists, so leaving an entry out would inherit it
+// again. The base is already merged through its full extends chain.
+func withMapRemovals(text string, base *yamlx.Node) string {
+	if base == nil || base.Kind != yamlx.MapNode {
+		return text
+	}
+	var field yaml.MapSlice
+	if err := yaml.UnmarshalWithOptions([]byte("field:"+text+"\n"), &field, yaml.UseOrderedMap()); err != nil || len(field) != 1 {
+		return text
+	}
+	m, ok := plain(field[0].Value).(map[string]any)
+	if !ok || !removeMissingMapKeys(m, base) {
+		return text
+	}
+	return " " + flow(m)
+}
+
+func removeMissingMapKeys(m map[string]any, base *yamlx.Node) bool {
+	changed := false
+	for i, key := range base.Keys {
+		v, found := m[key]
+		if !found {
+			m[key] = nil
+			changed = true
+		} else if nested, ok := v.(map[string]any); ok && base.Values[i].Kind == yamlx.MapNode {
+			if removeMissingMapKeys(nested, base.Values[i]) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func liabilityMapRemoval(f assumptionField) bool {
+	return f.Kind == kindMap || f.Kind == kindVItemList
+}
+
+// assetRemovalOverrides writes an explicitly blank override as null. For a
+// strategy allocation map it also writes the removed entries as nulls.
+// Unchanged overrides keep their on-disk form in patch mode.
+func (s *Server) assetRemovalOverrides(sch documentSchema, req docReq, raw []byte, own map[string]any) (unedited, reverted map[string]bool) {
+	base, _, _, _ := yamlx.LoadMergedWith(req.Extends, yamlx.Options{PathKeys: overrideKinds[sch.Kind], Operators: true})
+	set := setOf(req.Overrides)
+	unedited, reverted = map[string]bool{}, map[string]bool{}
+	child := parsedDoc(raw)
+	var old *overrideView
+	if !req.Rewrite && yamlx.HasExtends(raw) {
+		old, _ = genericOverrides(s.files(), sch, req.Path, raw)
+	}
+	var was map[string]bool
+	if old != nil {
+		was = setOf(old.overrides)
+	}
+	for _, f := range sch.Fields {
+		k := f.Key
+		if !set[k] {
+			if v, present := lookup(child, k); present && v == nil {
+				reverted[k] = true
+			}
+			continue
+		}
+		if _, op := req.Operators[k]; op {
+			continue
+		}
+		b := base.At(k)
+		// Only fields with an advertised blank behavior are removed
+		// this way. A blank is not a new choice for a required field.
+		blank := blankValue(own[k]) && (f.Blank != "" || f.BlankDefault != nil)
+		allocation := sch.Kind == docStrategy && (k == "weights" || k == "targets")
+		if !blank && !allocation {
+			continue
+		}
+		if was[k] && sameValue(jsonRound(old.values[k]), req.Values[k]) {
+			if _, wasOp := old.operators[k]; !wasOp {
+				unedited[k] = true
+			}
+		}
+		if blank && (b != nil || was[k] && old.values[k] == nil) {
+			own[k] = rawYAML{nil}
+			continue
+		}
+		if m, ok := own[k].(map[string]any); allocation && ok && b != nil && b.Kind == yamlx.MapNode {
+			// Round to an independent copy, leaving the request's page
+			// values intact.
+			m, _ = jsonRound(m).(map[string]any)
+			if m != nil && removeMissingMapKeys(m, b) {
+				own[k] = rawYAML{m}
+			}
+		}
+	}
+	return unedited, reverted
+}
+
+// ownMapText is how a file over a base writes a map kind's one value for
+// every policy (no condition): plainly, never as a one-rule list, when
+// that says the same once merged over the base's value (base, nil when
+// the base sets none). With no base value, the map as the kind writes
+// it; over a base map, the parts that differ from the base's and those
+// the file held as its own when the session first found it on disk
+// (first), as the kind writes them (ownParts: the file merges a map into
+// the base's key by key, within maps too, so another part kept the same
+// stays the base's: it is never written as the file's own). ok is false when the plain form cannot say the value: the
+// kind cannot write it, the base's value is not a map, the value leaves
+// out or blanks a part the base has (a merge would keep it), nothing
+// differs, or the file held the key then as something other than a map.
+func ownMapText(kind string, v any, base *yamlx.Node, first firstValue, dir string) (string, bool) {
+	m, ok := jsonRound(v).(map[string]any)
+	if !ok || len(m) == 0 {
+		return "", false
+	}
+	// The parts the file held as its own when the session first found it
+	// on disk stay its own, at the base's value too (a pin); a value it
+	// held then that was not a map (rules) is written as before.
+	var fm map[string]any
+	if first.has {
+		if fm, ok = jsonRound(plain(first.v)).(map[string]any); !ok {
+			return "", false
+		}
+	}
+	s, err := emitValue(kind, v, dir)
+	if err != nil {
+		return "", false
+	}
+	if base == nil {
+		return " " + s, true
+	}
+	var b any
+	if base.Decode(&b) != nil {
+		return "", false
+	}
+	bm, ok := jsonRound(plain(b)).(map[string]any)
+	if !ok || !covers(m, bm) {
+		return "", false
+	}
+	// The parts as the kind writes them, in its order, less the base's.
+	var written yaml.MapSlice
+	if yaml.UnmarshalWithOptions([]byte("v: "+s), &written, yaml.UseOrderedMap()) != nil || len(written) != 1 {
+		return "", false
+	}
+	parts, ok := written[0].Value.(yaml.MapSlice)
+	if !ok {
+		return "", false
+	}
+	own := ownParts(parts, bm, fm)
+	if own == "" {
+		return "", false
+	}
+	return " " + own, true
+}
+
+// ownParts are the parts of a map as the kind writes it (parts, in its
+// order) that a file over base writes: those that differ from base's and
+// those it held as its own at first (first, nil for none), within a map
+// the base also has a map for part by part (the file's map merges into
+// the base's key by key, at every depth), so a part kept the same stays
+// the base's. "" when there are none.
+func ownParts(parts yaml.MapSlice, base, first map[string]any) string {
+	var own []string
+	for _, it := range parts {
+		k := fmt.Sprint(it.Key)
+		f, held := first[k]
+		sub, isMap := it.Value.(yaml.MapSlice)
+		bsub, baseMap := base[k].(map[string]any)
+		fsub, firstMap := f.(map[string]any)
+		if isMap && baseMap && (!held || firstMap) {
+			if x := ownParts(sub, bsub, fsub); x != "" {
+				own = append(own, k+": "+x)
+			}
+			continue
+		}
+		if held || !sameValue(jsonRound(plain(it.Value)), base[k]) {
+			own = append(own, k+": "+flowOrdered(it.Value))
+		}
+	}
+	if len(own) == 0 {
+		return ""
+	}
+	return "{" + strings.Join(own, ", ") + "}"
+}
+
+// flowOrdered writes a value decoded in order (yaml.MapSlice) in flow
+// style, its maps' keys in that order.
+func flowOrdered(v any) string {
+	switch x := v.(type) {
+	case yaml.MapSlice:
+		parts := make([]string, len(x))
+		for i, it := range x {
+			parts[i] = fmt.Sprint(it.Key) + ": " + flowOrdered(it.Value)
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case []any:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			parts[i] = flowOrdered(e)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	return flow(v)
+}
+
+// covers reports whether v gives every part base has (maps within maps
+// too), none of them blank: merged over base, v is then v itself.
+func covers(v, base map[string]any) bool {
+	for k, b := range base {
+		x, ok := v[k]
+		if !ok || x == nil {
+			return false
+		}
+		if bm, ok := b.(map[string]any); ok {
+			xm, ok := x.(map[string]any)
+			if !ok || !covers(xm, bm) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// firstValue is a key's value in the file as the session first found it
+// on disk (firstOwn), and whether the file held it.
+type firstValue struct {
+	v   any
+	has bool
+}
+
+// firstAt is key's firstValue in own.
+func firstAt(own map[string]any, key string) firstValue {
+	v, ok := lookup(own, key)
+	return firstValue{v, ok}
 }

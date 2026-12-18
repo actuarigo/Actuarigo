@@ -8,11 +8,13 @@ cash_flow_timing: 0.5
 
 lines_of_business:
   - name: wl_par
+    reserve_method: pv_cash_flows
     product: whole_life
     inforce: modelpoints_wl_par.csv
     inforce_layout: inforce/actuarigo_par.yaml
     assumptions: liability_assumptions_wl_par.yaml
   - name: wl_bonus
+    reserve_method: pv_cash_flows
     product: whole_life
     inforce: modelpoints_bonus_wl.csv
     inforce_layout: inforce/actuarigo_par.yaml

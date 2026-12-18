@@ -174,10 +174,11 @@ type TreatyLadder struct {
 
 // MaxShare is the largest share of its layer the treaty cedes for any
 // policy: all of it (1) for a layered treaty given no quota_share or one
-// reading its share from the in-force file (a record may hold any share),
-// else the largest value its quota_share rules give.
+// reading its share from the in-force file (a record may hold any share)
+// or with a rule with no value (all of the layer for its policies), else
+// the largest value its quota_share rules give.
 func (t *Treaty) MaxShare() float64 {
-	if (t.Layered() && !t.QuotaShareSet) || t.QuotaShare.ReadsInforce() {
+	if (t.Layered() && (!t.QuotaShareSet || t.QuotaShare.HasNoValue())) || t.QuotaShare.ReadsInforce() {
 		return 1
 	}
 	vals := t.QuotaShare.Values()

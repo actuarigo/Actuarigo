@@ -14,7 +14,7 @@ import (
 // just after the premium. WL20_M35_A (20-pay annual, issued 2015-04-01) on
 // the SNFL minimum, τ 0.5, no RPU: month 3 is the anniversary, policy
 // month 132. By hand from the audit: the cash value at the start of the
-// month, 18,468.01, plus the adjusted premium, 1,906.35 (one instalment a
+// month, 18,468.01, plus the adjusted premium, 1,906.35 (one installment a
 // year), is 20,374.37; blended with the month-end value, 20,415.20, at τ:
 // 20,394.78 per cash lapse (19,441.61 before the premium).
 func TestSurrenderAfterPremium(t *testing.T) {
@@ -34,7 +34,7 @@ func TestSurrenderAfterPremium(t *testing.T) {
 	proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 1\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"+
 		"  - {name: wl, product: whole_life, inforce: "+td+"/modelpoints_wl.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+basis+"}\n")
 	out := filepath.Join(dir, "out")
-	if err := Run(context.Background(), Options{Projection: proj, Reserves: "none", Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
+	if err := Run(context.Background(), Options{Projection: proj, Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: "none", PolicySummary: true, Detail: "WL20_M35_A", Workers: 1, Out: out}); err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,6 @@
 # asset portfolio's beside them).
 
 projection: projection.yaml
-reserves: none                 # the line sets its own (reserves.yaml)
 nonforfeiture: none
 financials: financials.yaml
 out: ../../../output/starter_assets_coverage

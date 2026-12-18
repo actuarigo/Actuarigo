@@ -20,7 +20,7 @@ func TestNoMortalityWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	if err := Run(context.Background(), Options{Projection: writeScenarioProjection(t, basis), Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	if err := Run(context.Background(), Options{Projection: withFixtureScenarios(t, writeScenarioProjection(t, basis)), Nonforfeiture: "none", Financials: "none",
 		Out: t.TempDir(), Log: &log}); err != nil {
 		t.Fatal(err)
 	}

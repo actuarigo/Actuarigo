@@ -1,0 +1,255 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Opening,154738.386608,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-7581.140686,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,5995.915636,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,658.518123,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,8626.747782,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Premiums received,324.265054,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-5882.136497,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-113.779139,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Closing,156108.258758,658.518123,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Opening,,,,154738.386608,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,658.518123,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Experience adjustments,,,,-1585.225050,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,8626.747782,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Cash flows,,,,-5671.650582,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Closing,,,,156766.776881,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Opening,89718.360622,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-5174.565255,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,4088.540079,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,880.982749,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,4238.182691,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-3998.018500,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-90.521579,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Closing,88781.978058,880.982749,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Opening,,,,89718.360622,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,880.982749,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Experience adjustments,,,,-1086.025176,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,4238.182691,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Cash flows,,,,-4088.540079,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Closing,,,,89662.960807,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Opening,530231.774438,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-28431.143726,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,22503.924041,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,3367.211802,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,27989.589992,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Premiums received,1824.571997,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-22134.087966,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-369.836075,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Closing,531614.792700,3367.211802,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Opening,,,,530231.774438,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,3367.211802,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Experience adjustments,,,,-5927.219685,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,27989.589992,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Cash flows,,,,-20679.352045,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Closing,,,,534982.004503,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Opening,148146.411110,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-8174.366167,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,6466.035075,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,956.578506,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,7651.139031,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Premiums received,861.409943,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-6346.355455,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-119.679621,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Closing,148484.593917,956.578506,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Opening,,,,148146.411110,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,956.578506,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Experience adjustments,,,,-1708.331092,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,7651.139031,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Cash flows,,,,-5604.625132,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Closing,,,,149441.172422,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Opening,1146489.079182,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Insurance revenue,-71338.301575,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,56529.925105,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,8047.679697,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,59582.485474,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Premiums received,5889.753006,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-55806.709853,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-723.215252,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Closing,1140623.016087,8047.679697,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Opening,,,,1146489.079182,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,8047.679697,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Experience adjustments,,,,-14808.376470,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Insurance finance income or expenses,,,,59582.485474,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Cash flows,,,,-50640.172099,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Closing,,,,1148670.695784,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Opening,855.000000,6652.363549,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,-1359.460938,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,40.567087,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,247.847076,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-1156.576023,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,407.104855,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-20.095678,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-20.471408,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Closing,-97.356082,5743.634602,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Opening,,,,7507.363549,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,247.847076,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Experience adjustments,,,,-2475.469874,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Insurance finance income or expenses,,,,407.104855,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Cash flows,,,,-40.567087,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Closing,,,,5646.278520,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Opening,189600.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Insurance revenue,-8744.371361,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,4835.092976,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,8546.962466,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-4812.596052,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-22.496925,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Closing,189402.591104,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Opening,,,,132604.029254,0.000000,56995.970746
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,374.247454,0.000000,-374.247454
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-2571.724186
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Experience adjustments,,,,-1337.554199,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Insurance finance income or expenses,,,,7630.733016,0.000000,916.229450
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Cash flows,,,,-4835.092976,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Closing,,,,134436.362548,0.000000,54966.228556
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Opening,2259779.011960,6652.363549,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Insurance revenue,-130803.349709,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,100460.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,14158.817952,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-1156.576023,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,117042.212291,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Premiums received,8900.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-99000.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-1460.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Closing,2254917.874542,19654.605478,0.000000,,,
+block,mar_co,mar_life,,,,issued,measurement components,Opening,,,,2209435.404764,0.000000,56995.970746
+block,mar_co,mar_life,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,374.247454,0.000000,-374.247454
+block,mar_co,mar_life,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,14158.817952,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-2571.724186
+block,mar_co,mar_life,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Experience adjustments,,,,-28928.201546,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Insurance finance income or expenses,,,,116125.982841,0.000000,916.229450
+block,mar_co,mar_life,,,,issued,measurement components,Cash flows,,,,-91560.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Closing,,,,2219606.251464,0.000000,54966.228556
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Opening,2259779.011960,6652.363549,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Insurance revenue,-130803.349709,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,100460.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,14158.817952,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-1156.576023,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,117042.212291,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Premiums received,8900.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-99000.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-1460.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Closing,2254917.874542,19654.605478,0.000000,,,
+entity,mar_co,,,,,issued,measurement components,Opening,,,,2209435.404764,0.000000,56995.970746
+entity,mar_co,,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,374.247454,0.000000,-374.247454
+entity,mar_co,,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,14158.817952,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-2571.724186
+entity,mar_co,,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Experience adjustments,,,,-28928.201546,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Insurance finance income or expenses,,,,116125.982841,0.000000,916.229450
+entity,mar_co,,,,,issued,measurement components,Cash flows,,,,-91560.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Closing,,,,2219606.251464,0.000000,54966.228556

@@ -20,7 +20,7 @@ func TestSettlementDetailsAndGrouping(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := Options{Projection: filepath.Join(td, "projection_structured_settlement.yaml"),
-		Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: "none", Financials: "none",
+		Nonforfeiture: "none", Financials: "none",
 		Detail: "SS001", PolicySummary: true, Workers: 1, Log: io.Discard, Out: t.TempDir()}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func settlementOptions(t *testing.T) Options {
 		t.Fatal(err)
 	}
 	return Options{Projection: filepath.Join(td, "projection_structured_settlement.yaml"),
-		Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: "none", Financials: "none",
+		Nonforfeiture: "none", Financials: "none",
 		Workers: 1, Log: io.Discard, Out: t.TempDir()}
 }
 
@@ -125,7 +125,7 @@ func TestSettlementSelectedDetailMemory(t *testing.T) {
 	if err := os.WriteFile(input, []byte(csv.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	model := fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 15\ntime_step: monthly\nlines_of_business:\n  - name: structured_settlements\n    product: spia\n    allow_duplicate_ids: true\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n", input,
+	model := fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 15\ntime_step: monthly\nlines_of_business:\n  - name: structured_settlements\n    product: spia\n    allow_duplicate_ids: true\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reserve_method: pv_cash_flows\n", input,
 		filepath.Join(td, "structured_settlement/layout.yaml"), filepath.Join(td, "structured_settlement/assumptions.yaml"))
 	o.Projection = filepath.Join(t.TempDir(), "projection.yaml")
 	if err := os.WriteFile(o.Projection, []byte(model), 0o644); err != nil {
@@ -257,7 +257,7 @@ func TestSettlementRolledIdentity(t *testing.T) {
 func TestSettlementRolledFiles(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	o := Options{Projection: filepath.Join(td, "projection_structured_settlement.yaml"),
-		Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: "none", Financials: "none", Workers: 1, Log: io.Discard}
+		Nonforfeiture: "none", Financials: "none", Workers: 1, Log: io.Discard}
 	out := t.TempDir()
 	if err := RollSnapshot(o, 12, out); err != nil {
 		t.Fatal(err)

@@ -35,11 +35,31 @@ const DefaultHorizonYears = 50
 // market snapshot, EB2a §3): every basis takes it, no plan declares it.
 const MarketKey = "market"
 
+// ActualsKey is the per-close value naming the close's actuals file (IF1c:
+// the period's actual cash flows, bound to the snapshot source actuals).
+// Every basis takes it and no plan declares it. Unlike the curves file it is
+// never carried: a close reads the entry on its own date only, since the
+// next close's period is a different period (Actuals, CloseValues).
+const ActualsKey = "actuals"
+
+// IndexScenariosKey is the per-close value naming the valuation's index
+// scenario set (its layout YAML, a resolved path; owner, 2026-12-13): the
+// paths every indexed strategy of a close credits from. Every basis takes
+// it and no plan declares it; it is carried to a later close as the curves
+// file is (CloseValues), until a close's entry gives another or "" (blank
+// from that close on). None is a flat index, 0% returns: a valuation never
+// reads the index file the model's projection names.
+const IndexScenariosKey = "index_scenarios"
+
+// CloseFileKeys are the per-close values every basis takes and no plan
+// declares: the files a close reads beside its settings.
+var CloseFileKeys = []string{MarketKey, ActualsKey, IndexScenariosKey}
+
 // SetupPathKeys are the keys of a valuation file whose values are paths,
 // relative to the file (extends rewrites them in a base). A built-in basis's
 // name in basis: is a name, never a path (EB1a); a built-in's file setting
 // (kind: file) is a path, relative to the file that writes it.
-var SetupPathKeys = append([]string{"basis:" + strings.Join(regimes.Names(), ","), "closes", "reserves:none", "nonforfeiture:none", "financials:none", "at_close.*." + MarketKey, "at_close.*." + CloseBlockKey + ".vm20.asset_rules"}, regimes.FileSettingKeys()...)
+var SetupPathKeys = append([]string{"basis:" + strings.Join(regimes.Names(), ","), "closes", "nonforfeiture:none", "financials:none", "at_close.*." + MarketKey, "at_close.*." + ActualsKey, "at_close.*." + IndexScenariosKey, "at_close.*." + CloseBlockKey + ".vm20.asset_rules"}, regimes.FileSettingKeys()...)
 
 // Setup is a loaded valuation file; its paths are resolved against the
 // file's folder.
@@ -71,7 +91,8 @@ type Setup struct {
 	// AtClose are the values by close date (YYYY-MM-DD → name → value):
 	// each per-close setting the plan declares and the close's curves file
 	// (MarketKey, a resolved path). A close reads the entry on its date,
-	// else the latest earlier one giving the value (P3, CloseValues).
+	// else the latest earlier one giving the value (P3, CloseValues); the
+	// actuals file (ActualsKey, a resolved path) only on its date.
 	AtClose map[string]map[string]any
 	// Scope optionally selects the entities the basis values, by regime.
 	// Absent means all.
@@ -90,16 +111,27 @@ type Setup struct {
 	// the opening import's ratios (LDTI's need). YYYY-MM-DD; absent: from
 	// the chain's start.
 	HistoryFrom map[string]string
-	// Reserves, Nonforfeiture and Financials are a close's runner defaults
-	// for lines that name no basis of their own (VB01_13b, Q76: a period
-	// never reads config/ implicitly): resolved paths, or "none" when the
-	// file says none or leaves the key out.
-	Reserves, Nonforfeiture, Financials string
+	// FirstDate is the valuation's own date before it has a close
+	// (first_valuation_date, YYYY-MM-DD; "" for none): the date its pages
+	// show and edit per-close settings at, and its first close's default.
+	// A valuation's dates are its own: none is read from the model or a
+	// projection (PJ1a).
+	FirstDate string
+	// Nonforfeiture and Financials are a close's runner defaults for lines
+	// that name no basis of their own (VB01_13b, Q76: a period never reads
+	// config/ implicitly): resolved paths, or "none" when the file says
+	// none or leaves the key out. A valuation has no reserve setting: it
+	// uses its own basis's methods (runner.Options.Valuation).
+	Nonforfeiture, Financials string
 	// USStat is the valuation file's us_stat: key (US2b §4): the US stat
 	// basis's choices beside its plan settings (the asset split, each
 	// chapter's subgroups, exclusion-test groups and test elections). A
 	// blank or absent key is every blank meaning.
 	USStat USStat
+	// IFRS17 is the valuation file's ifrs17: key (IF1a §3): a product's
+	// IFRS 17 facts by line, the groups' margin and the opening. A blank or
+	// absent key is every blank meaning.
+	IFRS17 IFRS17
 	// File is the valuation file's path.
 	File string
 	// Sources are the files read: the file, then the files it extends (a
@@ -133,12 +165,18 @@ type setupFile struct {
 	// AtClose: YYYY-MM-DD → setting → value.
 	AtClose     map[string]map[string]any `yaml:"at_close"`
 	HistoryFrom *string                   `yaml:"history_from"`
+	// FirstDate: the valuation's own date before its first close.
+	FirstDate *string `yaml:"first_valuation_date"`
+	// Reserves is the removed valuation-wide reserve fallback, read only to
+	// say where the setting is now.
+	Reserves any `yaml:"reserves" deprecated:"refused"`
 	// A close's runner defaults: a file, or none.
-	Reserves      string `yaml:"reserves"`
 	Nonforfeiture string `yaml:"nonforfeiture"`
 	Financials    string `yaml:"financials"`
 	// The US stat basis's choices (US2b §4).
 	USStat *usStatFile `yaml:"us_stat"`
+	// The IFRS 17 basis's facts by line (IF1a §3).
+	IFRS17 *ifrs17File `yaml:"ifrs17"`
 }
 
 // Asset split drivers (US2b §5, P3): how a block holding records of more
@@ -466,10 +504,19 @@ func loadUSStat(f *usStatFile) (USStat, error) {
 				if sd.Year != nil {
 					nr.SeedYear = *sd.Year
 				}
-				for k, v := range map[string]*float64{"le10": sd.LE10, "10to20": sd.T10to20, "gt20": sd.GT20} {
-					if v != nil {
-						nr.Seed[k] = *v
+				for _, k := range NPRSeedKeys {
+					v := map[string]*float64{"le10": sd.LE10, "10to20": sd.T10to20, "gt20": sd.GT20}[k]
+					if v == nil {
+						continue
 					}
+					// A band's rate is a decimal from 0 to 0.20, the bound
+					// the US statutory basis puts on a valuation rate; a
+					// Moody's average below 0 has never occurred (IV1b).
+					if err := yamlx.Within("us_stat.vm20.npr_rates.seed."+k, *v, 0, 0.2); err != nil {
+						errs = append(errs, err)
+						continue
+					}
+					nr.Seed[k] = *v
 				}
 			}
 			cc.NPRRates = nr
@@ -616,31 +663,52 @@ func LoadSetup(path, name string) (Setup, error) {
 				errs = append(errs, err)
 			}
 		}
-		if m, ok := entry[MarketKey]; ok {
+		// The curves file and the actuals file (IF1c) are paths; the actuals
+		// file is read by the close of this date only, never carried.
+		for _, k := range []struct{ key, what string }{{MarketKey, "the curves file's path"}, {ActualsKey, "the actuals file's path"}, {IndexScenariosKey, "the index scenario set's path"}} {
+			m, ok := entry[k.key]
+			if !ok {
+				continue
+			}
 			p, isText := m.(string)
 			switch {
+			case k.key == IndexScenariosKey && isText && strings.TrimSpace(p) == "":
+				entry[k.key] = "" // blank on this close: a flat index, not an earlier close's set
 			case m == nil || (isText && strings.TrimSpace(p) == ""):
-				delete(entry, MarketKey)
+				delete(entry, k.key)
 			case !isText:
-				errs = append(errs, fmt.Errorf("at_close: %s: %s: the curves file's path", d, MarketKey))
+				errs = append(errs, fmt.Errorf("at_close: %s: %s: %s", d, k.key, k.what))
 			default:
-				entry[MarketKey] = yamlx.Resolve(dir, strings.TrimSpace(p))
+				entry[k.key] = yamlx.Resolve(dir, strings.TrimSpace(p))
 			}
 		}
 		s.AtClose[d] = entry
 	}
-	s.Reserves, s.Nonforfeiture, s.Financials = orNone(dir, f.Reserves), orNone(dir, f.Nonforfeiture), orNone(dir, f.Financials)
+	if f.Reserves != nil {
+		errs = append(errs, yamlx.ErrReservesMoved)
+	}
+	s.Nonforfeiture, s.Financials = orNone(dir, f.Nonforfeiture), orNone(dir, f.Financials)
 	closeRules, closeOptionMarkets := s.USStat.CloseRules, s.USStat.CloseOptionMarkets // read with at_close: above
 	if s.USStat, err = loadUSStat(f.USStat); err != nil {
 		errs = append(errs, err)
 	}
 	s.USStat.CloseRules = closeRules
 	s.USStat.CloseOptionMarkets = closeOptionMarkets
+	if s.IFRS17, err = loadIFRS17(f.IFRS17); err != nil {
+		errs = append(errs, err)
+	}
 	if f.HistoryFrom != nil && *f.HistoryFrom != "" {
 		if _, err := time.Parse(time.DateOnly, *f.HistoryFrom); err != nil {
 			errs = append(errs, fmt.Errorf("history_from: %q: a date as YYYY-MM-DD", *f.HistoryFrom))
 		} else if s.Regime != "" {
 			s.HistoryFrom = map[string]string{s.Regime: *f.HistoryFrom}
+		}
+	}
+	if f.FirstDate != nil && *f.FirstDate != "" {
+		if _, err := yamlx.ParseDate(*f.FirstDate); err != nil {
+			errs = append(errs, fmt.Errorf("first_valuation_date: %q: a date as YYYY-MM-DD", *f.FirstDate))
+		} else {
+			s.FirstDate = *f.FirstDate
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -659,7 +727,8 @@ type CloseValue struct {
 // CloseValues are the per-close values a close on date reads (EB2a §3.2):
 // for each name, the entry on date, else the latest earlier entry giving
 // it; an entry dated after the close is not read. A name no entry on or
-// before date gives is absent.
+// before date gives is absent. The actuals file (ActualsKey) is never
+// carried: it is read from the entry on date only (IF1c).
 func (s Setup) CloseValues(date string) map[string]CloseValue {
 	dates := make([]string, 0, len(s.AtClose))
 	for d := range s.AtClose {
@@ -671,16 +740,37 @@ func (s Setup) CloseValues(date string) map[string]CloseValue {
 	out := map[string]CloseValue{}
 	for _, d := range dates {
 		for k, v := range s.AtClose[d] {
+			if k == ActualsKey && d != date {
+				continue
+			}
 			out[k] = CloseValue{Value: v, From: d}
 		}
 	}
 	return out
 }
 
+// Actuals is the actuals file the close on date reads: its own entry's,
+// never an earlier one's (IF1c); "" for none.
+func (s Setup) Actuals(date string) string {
+	p, _ := s.AtClose[date][ActualsKey].(string)
+	return p
+}
+
 // Market is the curves file a close on date reads ("" for none) and the
 // date of the entry it comes from.
 func (s Setup) Market(date string) (path, from string) {
 	v, ok := s.CloseValues(date)[MarketKey]
+	if !ok {
+		return "", ""
+	}
+	p, _ := v.Value.(string)
+	return p, v.From
+}
+
+// IndexScenarios is the index scenario set a close on date reads ("" for
+// none: a flat index) and the date of the entry it comes from.
+func (s Setup) IndexScenarios(date string) (path, from string) {
+	v, ok := s.CloseValues(date)[IndexScenariosKey]
 	if !ok {
 		return "", ""
 	}
@@ -706,14 +796,25 @@ func LoadSetupOrTemplate(path, name string) (Setup, error) {
 	if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
 		return s, err
 	}
-	return Setup{Name: name, File: path, Periods: DefaultCloses(path, name), HorizonYears: DefaultHorizonYears, Settings: map[string]map[string]any{}, Reserves: "none", Nonforfeiture: "none", Financials: "none"}, nil
+	return Setup{Name: name, File: path, Periods: DefaultCloses(path, name), HorizonYears: DefaultHorizonYears, Settings: map[string]map[string]any{}, Nonforfeiture: "none", Financials: "none"}, nil
 }
 
 // SetCloseMarket writes the curves file into the at_close entry of date in
 // the valuation file at path (EB2a §3.7), relative to the file as its own
 // paths are: comments and the rest of the file are kept; the entry and
 // at_close: are made when missing.
-func SetCloseMarket(path, date, file string) error {
+func SetCloseMarket(path, date, file string) error { return SetCloseFile(path, date, MarketKey, file) }
+
+// ClearCloseMarket takes the curves file out of the at_close entry of date
+// in the valuation file at path, when the file itself writes one there: the
+// close then reads an earlier entry's, or none.
+func ClearCloseMarket(path, date string) error { return ClearCloseFile(path, date, MarketKey) }
+
+// SetCloseFile writes a file's path as the value key of the at_close entry
+// of date in the valuation file at path, relative to the file as its own
+// paths are: comments and the rest of the file are kept; the entry and
+// at_close: are made when missing.
+func SetCloseFile(path, date, key, file string) error {
 	raw, err := yamlx.ReadYAML(path)
 	if err != nil {
 		return err
@@ -722,7 +823,7 @@ func SetCloseMarket(path, date, file string) error {
 	if !plainPath.MatchString(rel) {
 		rel = strconv.Quote(rel)
 	}
-	key := "at_close." + date + "." + MarketKey
+	key = "at_close." + date + "." + key
 	if raw, err = yamlx.ExpandFlowParents(raw, []string{key}); err != nil {
 		return err
 	}
@@ -740,15 +841,14 @@ func SetCloseMarket(path, date, file string) error {
 	return yamlx.WriteFileAtomic(path, out, 0o644)
 }
 
-// ClearCloseMarket takes the curves file out of the at_close entry of date
-// in the valuation file at path, when the file itself writes one there: the
-// close then reads an earlier entry's, or none.
-func ClearCloseMarket(path, date string) error {
+// ClearCloseFile takes the value key out of the at_close entry of date in
+// the valuation file at path, when the file itself writes one there.
+func ClearCloseFile(path, date, key string) error {
 	raw, err := yamlx.ReadYAML(path)
 	if err != nil {
 		return err
 	}
-	key := "at_close." + date + "." + MarketKey
+	key = "at_close." + date + "." + key
 	if raw, err = yamlx.ExpandFlowParents(raw, []string{key}); err != nil {
 		return err
 	}

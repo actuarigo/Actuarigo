@@ -9,35 +9,60 @@ import (
 	"testing"
 )
 
-// saveClick presses Save and waits for the save to finish: whether the page
-// is clean (#unsaved hidden). It waits until the page is clean with no request in flight for 150 ms (true: the redraw a save
-// can start has read what it needs), or until no request has been in
-// flight for 300 ms with the page still dirty (false: refused, or nothing
-// sent), at most 20 s. A loaded machine's slow save is waited for;
-// a refusal still answers in under a second. It counts the page's requests
-// by wrapping fetch for its own duration (api.js calls the global fetch).
-const saveClick = `(async () => {
+// saveClick keeps the redraw wait for custom pages. On a document page
+// the actual response must also say the file was written and loads. Tests
+// of intentionally incomplete products use saveWatched and check the error.
+const saveClick = saveButton + `()`
+
+// A named item's write must reach its own document, even when the page
+// saves several files. Inspect a clone so the application reads its reply.
+const saveButton = `(async (path, tablePath) => {
 	const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 	const clean = () => document.getElementById("unsaved").classList.contains("hidden");
+	const button = document.getElementById("btnSave");
 	const f = window.fetch;
 	let inFlight = 0, quietSince = Date.now();
+	const documentSave = !!path || button.textContent === "Save and check";
+	const shell = documentSave && (await import("./shell.js")).shell;
+	let matched = !documentSave, tableMatched = !tablePath, finished = !documentSave;
+	window.__saveError = "";
 	window.fetch = function (...args) {
 		inFlight++;
-		return f.apply(this, args).finally(() => { inFlight--; quietSince = Date.now(); });
+		const doc = args[0] === "/api/doc" && args[1]?.method === "POST";
+		const table = args[0] === "/api/table/write" && args[1]?.method === "POST";
+		return f.apply(this, args).then(async response => {
+			if (doc || table) {
+				const request = JSON.parse(args[1].body);
+				const result = await response.clone().json().catch(() => ({}));
+				if (doc && request.path && request.values && (!path || request.path === path)) matched = true;
+				if (table && request.path === tablePath && result.path === tablePath) tableMatched = true;
+				if (!response.ok || (doc && result.saved !== true) || result.ok !== true)
+					window.__saveError = request.path + ": " + JSON.stringify(result);
+			}
+			return response;
+		}).finally(() => { inFlight--; quietSince = Date.now(); });
 	};
 	try {
 		const start = Date.now();
-		document.getElementById("btnSave").click();
+		button.click();
+		// An async save hook can be between requests with a dirty form.
+		// Wait behind the submitted save before judging refusal or success.
+		if (shell) shell.queueSave(() => { finished = true; });
 		while (Date.now() - start < 20000) {
-			if (inFlight === 0 && clean() && Date.now() - quietSince >= 150) return true;
-			if (inFlight === 0 && !clean() && Date.now() - quietSince >= 300) return false;
+			if (finished && inFlight === 0 && clean() && Date.now() - quietSince >= 150) {
+				if (!matched && !window.__saveError) window.__saveError = "No document save for " + (path || "the editor");
+				if (!tableMatched && !window.__saveError) window.__saveError = "No table write for " + tablePath;
+				return !window.__saveError;
+			}
+			if (finished && inFlight === 0 && !clean() && Date.now() - quietSince >= 300) return false;
 			await sleep(50);
 		}
-		return clean();
+		if (!window.__saveError) window.__saveError = "Save timed out for " + (path || "the editor");
+		return false;
 	} finally {
 		window.fetch = f;
 	}
-})()`
+})`
 
 // The Sensitivities page lists each sensitivity with the lines it changes
 // and what each override changes; New writes a sensitivity and its override

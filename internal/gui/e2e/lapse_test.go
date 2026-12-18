@@ -147,7 +147,7 @@ func TestLapsePageVariesByPlan(t *testing.T) {
 	e.pick("[data-values-switch]", "ULP")
 	e.typeIn("[data-table-page-of] input[data-row='0'][data-col='0']", "0.09")
 	e.save()
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestLapseShockByPlan(t *testing.T) {
 	if rules := savedRules(t, p, "lapse.skew_by_policy_year"); len(rules) != 3 || !strings.HasPrefix(rules[1], "ULP=") {
 		t.Errorf("saved skew rules: %q", rules)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestDynamicLapseSubPage(t *testing.T) {
 	if !saved {
 		t.Fatal("the save did not complete")
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatal(err)
 	}

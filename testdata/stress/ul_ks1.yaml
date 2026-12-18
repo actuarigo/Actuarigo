@@ -20,21 +20,56 @@ paid_up_lapse:
   rates_by_policy_year: []
 rpu_election: 0
 expenses:
-  per_policy_annual: 60.00
-  pct_of_premium: 0.02
-  pct_of_av: 0.0005
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 250.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.15
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.02
+    - name: Maintenance share of account value
+      counts_as: maintenance
+      charged_on: account_value
+      rate: 0.0005
   premium_tax: 0.0225
-  inflation: 0.02
-  acquisition:
-    per_policy: 250.00
-    per_1000_face: 1.50
-    pct_of_first_year_premium: 0.15
 commissions:
-  upfront_pct_of_premium: 0
-  trail_pct_of_premium_by_policy_year: []
-  trail_pct_of_av_by_policy_year:
-    - 0
-    - 0.001
+  items:
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year:
+        - 0
+        - 0.001
+      from_policy_year: 2
+    - name: Commission up to target
+      charged_on: premium_up_to_target
+      rate_by_policy_year:
+        - 0.85
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.05
+        - 0.02
+    - name: Commission in excess of target
+      charged_on: premium_excess_of_target
+      rate_by_policy_year:
+        - 0.03
+        - 0.02
 mortality:
   table: "../../tables/USA_Mortality/2015_preneed_basic_alb.csv"
   scalar:
@@ -133,17 +168,6 @@ universal_life:
         - 1.0
   premium_stop_age: 95
   corridor: "gpt"
-  commissions_on_premium:
-    up_to_target_by_policy_year:
-      - 0.85
-      - 0.05
-      - 0.05
-      - 0.05
-      - 0.05
-      - 0.02
-    excess_by_policy_year:
-      - 0.03
-      - 0.02
 policy_loans:
   charged_rate:
     tenor: "5y"

@@ -41,7 +41,7 @@ func TestCededReserveClosedFormG2b(t *testing.T) {
 	b := basisWith(flatTable(t, 0.012))
 	b.DiscountRate = 0.05
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0})
-	b.ExpensePerPolicyPA = assumptions.Flat(expensePA)
+	setCost(b, maintPerPolicy, expensePA)
 	mp := ModelPoint{ID: "wl", PlanCode: "WL", IssueAge: 50, Face: face, PolicyCount: 1, PremiumMode: Monthly, PayYears: 20,
 		ModalPremium: premium, DurationMonths: 6}
 	engine := func(r ReserveBasis) *Engine {

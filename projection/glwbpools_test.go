@@ -14,7 +14,7 @@ import (
 )
 
 // poolsEngine is the FIA review's GLWB case (testdata/glwb_pools: the FIA
-// worked example's GLWB variant, 45 years), its utilisation by policy
+// worked example's GLWB variant, 45 years), its utilization by policy
 // year set to util, with cash value reserves, and its one record, of count
 // policies.
 func poolsEngine(t *testing.T, util []float64, count float64, edits ...func(*assumptions.Basis)) (*Engine, ModelPoint) {
@@ -24,17 +24,17 @@ func poolsEngine(t *testing.T, util []float64, count float64, edits ...func(*ass
 		t.Fatal(err)
 	}
 	l := s.Lines[0]
-	b, err := assumptions.LoadBasisWith(l.Assumptions, assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels, ScenarioFromProjection: s.HasScenarios()})
+	b, err := assumptions.LoadBasisWith(l.Assumptions, assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels})
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := *b.FixedIndexedAnnuity.GLWB
-	g.ByPolicyYear, g.UtilisationByPolicyYear = true, assumptions.Flat(util)
+	g.ByPolicyYear, g.UtilizationByPolicyYear = true, assumptions.Flat(util)
 	b.FixedIndexedAnnuity.GLWB = &g
 	for _, edit := range edits {
 		edit(b)
 	}
-	e, err := NewEngine(b, s.Config(l))
+	e, err := NewEngine(b, s.Config(&l))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,11 +198,11 @@ func TestGLWBPoolsSplitCells(t *testing.T) {
 
 // fdaPoolCell is the FDA review's case on the FDA GLWB test line: age 80,
 // an account value of 30,000 against a benefit base of 100,000, 6%
-// withdrawals, utilisation util from the valuation date, count policies.
+// withdrawals, utilization util from the valuation date, count policies.
 func fdaPoolCell(t *testing.T, util, count float64) (*Engine, ModelPoint) {
 	t.Helper()
 	e, mps := glwbLine(t, ProductFDA, 600, func(g *assumptions.GLWB) {
-		g.ByPolicyYear, g.UtilisationByPolicyYear = true, assumptions.Flat([]float64{util})
+		g.ByPolicyYear, g.UtilizationByPolicyYear = true, assumptions.Flat([]float64{util})
 		g.WithdrawalPct = assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.06}})
 	})
 	var mp ModelPoint
@@ -359,7 +359,7 @@ func TestPoolMerges(t *testing.T) {
 	}
 }
 
-// A cell whose utilisation is only ever 0 or 1 is one pool at a time, and
+// A cell whose utilization is only ever 0 or 1 is one pool at a time, and
 // a record whose withdrawals had started all withdrawing: both are
 // projected as one, so their results are those of the rider before the
 // pools, bit for bit (the golden GLWB lines' started records and the
@@ -371,13 +371,13 @@ func TestGLWBPoolsOnlyWhenPartial(t *testing.T) {
 		partial bool
 	}{{[]float64{0}, false, false}, {[]float64{0, 0, 1}, false, false}, {[]float64{0.5}, true, false}, {[]float64{0, 0.3}, false, true}} {
 		mp := ModelPoint{ID: "X", IssueAge: 60, DurationMonths: 11, AccountValue: AccountValueTerms{Value: 1000, GLWB: GLWBTerms{WithdrawalsStarted: c.started}}}
-		g := &assumptions.PolicyGLWB{GLWB: &assumptions.GLWB{Efficiency: 1, ByPolicyYear: true}, UtilisationByPolicyYear: c.util}
+		g := &assumptions.PolicyGLWB{GLWB: &assumptions.GLWB{Efficiency: 1, ByPolicyYear: true}, UtilizationByPolicyYear: c.util}
 		lb, err := newGLWB(&mp, g, &assumptions.ContractTerms{}, "account_value", &AccountValueBasis{}, 60)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := lb.(*GLWB).partial(); got != c.partial {
-			t.Errorf("utilisation %v, started %v: two pools %v, want %v", c.util, c.started, got, c.partial)
+			t.Errorf("utilization %v, started %v: two pools %v, want %v", c.util, c.started, got, c.partial)
 		}
 	}
 }

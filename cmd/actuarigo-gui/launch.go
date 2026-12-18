@@ -90,6 +90,8 @@ type server interface {
 	SetPicker(p gui.Picker)
 	OnRecent(fn func([]gui.RecentModel))
 	ForgetRecent(projection string)
+	ClearRecent()
+	RefreshRecent()
 }
 
 // window is the program's own window (window_desktop.go).
@@ -133,6 +135,10 @@ type launcher struct {
 	url      string
 	asking   sync.Mutex  // held while the close question is up
 	quitting atomic.Bool // the close was let through: quit
+
+	titleMu sync.Mutex // guards model and unsaved, the window's title's parts
+	model   string     // the open model's name ("" none), from Recent models
+	unsaved bool       // the page's unsaved mark
 }
 
 // start serves the pages and shows them, returning the exit code: in the
@@ -167,19 +173,29 @@ func (l *launcher) start() int {
 }
 
 // openWindow runs the window until it closes; an error (a panic in it
-// included) when it could not start.
+// included) when it could not start. Under -smoke, the wait for the page's
+// first ping belongs to this attempt: a window that could not start stops
+// it before the browser fallback opens, so the browser's ping is never
+// said to be the window's.
 func (l *launcher) openWindow() (err error) {
 	if l.getenv(noWindowEnv) != "" {
 		return errors.New(noWindowEnv + " is set")
 	}
+	failed := make(chan struct{})
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("internal error in the window: %v", r)
 		}
+		if err != nil {
+			close(failed)
+		}
 	}()
-	l.srv.OnUnsaved(func(unsaved bool) { l.win.setTitle(windowTitle(unsaved)) })
+	l.srv.OnUnsaved(func(unsaved bool) { l.retitle(func() { l.unsaved = unsaved }) })
 	l.srv.SetPicker(windowPicker{l.win})
-	l.srv.OnRecent(func(rows []gui.RecentModel) { l.win.setFileMenu(l.fileMenu(rows)) })
+	l.srv.OnRecent(func(rows []gui.RecentModel) {
+		l.win.setFileMenu(l.fileMenu(rows))
+		l.retitle(func() { l.model = openName(rows) })
+	})
 	if l.smoke {
 		go func() {
 			defer func() {
@@ -188,7 +204,11 @@ func (l *launcher) openWindow() (err error) {
 					l.exit(1)
 				}
 			}()
-			if code := l.waitPing("window"); code != 0 {
+			code, stopped := l.waitPing("window", failed)
+			if stopped {
+				return // the window did not start: the fallback waits for its own ping
+			}
+			if code != 0 {
 				l.exit(code)
 				return
 			}
@@ -212,7 +232,8 @@ func (l *launcher) browser(fallback bool) int {
 		fmt.Fprintln(l.out, "could not open a browser:", err)
 	}
 	if l.smoke {
-		return l.waitPing("browser")
+		code, _ := l.waitPing("browser", nil)
+		return code
 	}
 	l.srv.QuitWhenIdle()
 	return 0
@@ -227,15 +248,24 @@ func (l *launcher) fallback(err error) {
 	select {} // a test's exit returns
 }
 
-// waitPing waits for the page's first ping and says where it ended (-smoke).
-func (l *launcher) waitPing(where string) int {
+// waitPing waits for the page's first ping and says where it ended
+// (-smoke). A close of stop (nil: never) ends the wait first, saying
+// nothing: stopped is then true.
+func (l *launcher) waitPing(where string, stop <-chan struct{}) (code int, stopped bool) {
 	select {
+	case <-stop:
+		return 0, true
 	case <-l.srv.FirstPing():
+		select {
+		case <-stop: // stopped too: the ping is not this wait's
+			return 0, true
+		default:
+		}
 		fmt.Fprintln(l.out, where)
-		return 0
+		return 0, false
 	case <-time.After(smokeWait):
 		fmt.Fprintf(l.errOut, "-smoke: the page did not load in the %s within %s\n", where, smokeWait)
-		return 1
+		return 1, false
 	}
 }
 
@@ -286,14 +316,44 @@ func closeQuestion(running, unsaved bool) string {
 	return strings.Join(lines, "\n")
 }
 
-// windowTitle is the window's title, marked while changes are not saved,
-// as the page marks its own (shell.js's setDirty).
-func windowTitle(unsaved bool) string {
+// windowTitle is the window's title (CL3 item 1): "<model> — Actuarigo",
+// or "Actuarigo" with no model open (gui.WindowTitle, the page's title
+// too), marked while changes are not saved, as the page marks its own
+// (shell.js's setDirty).
+func windowTitle(model string, unsaved bool) string {
 	if unsaved {
-		return "• Actuarigo"
+		return "• " + gui.WindowTitle(model)
 	}
-	return "Actuarigo"
+	return gui.WindowTitle(model)
 }
+
+// openName is the open model's name in Recent models rows (the one marked
+// Current), "" when none is open.
+func openName(rows []gui.RecentModel) string {
+	for _, r := range rows {
+		if r.Current {
+			return r.Name
+		}
+	}
+	return ""
+}
+
+// retitle changes the title's parts (change, under the lock) and sets the
+// window's title from them: when the model or the page's unsaved mark
+// changes.
+func (l *launcher) retitle(change func()) {
+	l.titleMu.Lock()
+	change()
+	title := windowTitle(l.model, l.unsaved)
+	l.titleMu.Unlock()
+	l.win.setTitle(title)
+}
+
+// activated is the program becoming the active one (the Mac's
+// application did-become-active): Recent models are read again, so a
+// folder removed on the disk meanwhile is gone from Open Recent (CL3 item
+// 6; Wails tells nothing when the File menu itself opens).
+func (l *launcher) activated() { l.srv.RefreshRecent() }
 
 // stdLauncher is the launcher on the real server, the system's browser and
 // the process's streams.

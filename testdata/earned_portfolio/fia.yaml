@@ -16,21 +16,37 @@ paid_up_lapse:
 rpu_election: 0.00
 
 expenses:
-  per_policy_annual: 75.00
-  pct_of_premium: 0.00
-  pct_of_av: 0.0010
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 150.00
+      inflation: 0.02
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.01
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 75.00
+      inflation: 0.02
+    - name: Maintenance share of account value
+      counts_as: maintenance
+      charged_on: account_value
+      rate: 0.0010
   premium_tax: 0.00
-  inflation: 0.02
-  acquisition:
-    per_policy: 150.00
-    per_1000_face: 0.00
-    pct_of_first_year_premium: 0.01
 
 commissions:
-  upfront_pct_of_premium: 0.06
-  trail_pct_of_premium_by_policy_year: []
-  upfront_pct_of_av: 0.00
-  trail_pct_of_av_by_policy_year: [0.0025]
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.06
+      to_policy_year: 1
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0.0025]
+      from_policy_year: 2
 
 mortality:
   table: ../../tables/USA_Mortality/2012_iam_period_anb.csv

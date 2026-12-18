@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,8 +32,8 @@ type Settings struct {
 	Strategies []AssetStrategy
 	// The projection's scenarios: block, the one world every line and the
 	// asset portfolio read. ScenarioRun is the block's run as given ("1"
-	// when it leaves it out), "" when the file has no scenarios: block (each
-	// line then reads its own assumption file's scenario keys, deprecated).
+	// when it leaves it out), "" when the file has no scenarios: block (no
+	// line then reads a scenario).
 	// InterestRates and IndexLevels are its interest and index files,
 	// loaded once (nil when it names none), and ScenarioNums the run
 	// resolved against them.
@@ -56,11 +57,13 @@ type Settings struct {
 	// extends.
 	SourceFiles  []string
 	SourceSHA256 string
+	// withoutIndex: the file's index scenarios are not read
+	// (LoadSettingsWithoutIndex).
+	withoutIndex bool
 }
 
 // HasScenarios reports whether the projection names the scenarios (a
-// scenarios: block), so that every line and the asset portfolio read its
-// files rather than their own.
+// scenarios: block), which every line and the asset portfolio read.
 func (s *Settings) HasScenarios() bool { return s.ScenarioRun != "" }
 
 // ScenarioCount is the number of scenarios in the projection's files (the
@@ -105,9 +108,10 @@ type Line struct {
 	Inforce       string // in-force (model point) file
 	InforceLayout string // layout YAML for the in-force file
 	Assumptions   string // liability assumptions YAML
-	// Reserves is the line's reserve method YAML, "none" for no reserves,
-	// or "" to use the run's reserve method.
-	Reserves string
+	// Reserve is the line's reserve method and the keys that go with it
+	// (reserve_method, reserve_anchor, reserve_anchor_missing_groups,
+	// statutory_basis); a blank method is no reserve.
+	Reserve ReserveSetting
 	// Nonforfeiture is the line's nonforfeiture basis YAML, "none" for
 	// none, or "" to use the run's.
 	Nonforfeiture string
@@ -143,7 +147,7 @@ type Line struct {
 
 // SalesOnly reports whether the line projects a sales plan and nothing in
 // force: a linked new-sales line or a new-sales-only line.
-func (l Line) SalesOnly() bool { return l.NewBusiness != "" && l.Inforce == "" }
+func (l *Line) SalesOnly() bool { return l.NewBusiness != "" && l.Inforce == "" }
 
 // AssetPortfolio is an asset portfolio of the model (asset_portfolios):
 // its asset classes and its assumptions file (the portfolio-wide keys).
@@ -244,34 +248,84 @@ const (
 // ProductTypes lists the product types.
 var ProductTypes = []string{ProductPreneed, ProductWholeLife, ProductTerm, ProductSPIA, ProductFDA, ProductUL, ProductFIA, ProductEndowment, ProductISWL, ProductIUL}
 
+// productLabels are the product types' names in words, as the app's
+// product pages show them (ProductLabel).
+var productLabels = map[string]string{
+	ProductTerm:      "Term life",
+	ProductWholeLife: "Whole life",
+	ProductPreneed:   "Preneed (funeral) whole life",
+	ProductEndowment: "Endowment",
+	ProductUL:        "Universal life (UL)",
+	ProductIUL:       "Indexed universal life (IUL)",
+	ProductISWL:      "Interest-sensitive whole life (ISWL)",
+	ProductFDA:       "Fixed deferred annuity (FDA / MYGA)",
+	ProductFIA:       "Fixed indexed annuity (FIA)",
+	ProductSPIA:      "Payout annuity (SPIA / DIA)",
+}
+
+// ProductLabel is a product type's name in words, "" for a name that is no
+// product type.
+func ProductLabel(product string) string { return productLabels[product] }
+
 var lineName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// reservedLineName says why a line may not take name: the company total's
-// group name, in any case.
+// reservedLineName says why a line may not take an output folder's name, in any case.
 func reservedLineName(name string) string {
 	if strings.EqualFold(name, TotalLabel) {
 		return " for the company total"
 	}
+	if strings.EqualFold(name, "none") {
+		// A run file's lines: [none] selects no products (runner.NoLines).
+		return ": it means no products in a projection's list"
+	}
+	if number, ok := strings.CutPrefix(strings.ToLower(name), "scenario_"); ok {
+		// The runner names each numbered scenario folder with strconv.Itoa.
+		if n, err := strconv.Atoi(number); err == nil && n > 0 && number == strconv.Itoa(n) {
+			return " for scenario results"
+		}
+	}
 	return ""
 }
 
-// checkName reads the name of a line, portfolio or strategy (kind): trimmed,
-// letters, digits, _ and -, not reserved and not used before in seen, which
-// it adds the name to. reserved says why a name may not be used ("" when it
-// may), compared in any case.
+func checkNameForm(where, kind, name string, reserved func(string) string) error {
+	if !lineName.MatchString(name) {
+		return fmt.Errorf("%s: %s name %q may use only letters, digits, _ and -", where, kind, name)
+	}
+	if reason := reserved(name); reason != "" {
+		return fmt.Errorf("%s: %s name %q is reserved%s", where, kind, name, reason)
+	}
+	return nil
+}
+
+// checkName reads a trimmed, nonreserved name and adds it to seen, which
+// tracks exact spellings. reserved says why a name may not be used.
 func checkName(where, kind, name string, seen map[string]bool, reserved func(string) string) (string, error) {
 	name = strings.TrimSpace(name)
-	var err error
-	switch {
-	case !lineName.MatchString(name):
-		err = fmt.Errorf("%s: %s name %q may use only letters, digits, _ and -", where, kind, name)
-	case reserved(name) != "":
-		err = fmt.Errorf("%s: %s name %q is reserved%s", where, kind, name, reserved(name))
-	case seen[name]:
+	err := checkNameForm(where, kind, name, reserved)
+	if err == nil && seen[name] {
 		err = fmt.Errorf("%s: %s name %q is used twice", where, kind, name)
 	}
 	seen[name] = true
 	return name, err
+}
+
+// Line names are also folder names. Compare them without regard to case but
+// keep the original spelling for output paths and error messages.
+func checkLineName(index int, name string, seen map[string]string) (string, error) {
+	name = strings.TrimSpace(name)
+	where := fmt.Sprintf("line %d", index+1)
+	if err := checkNameForm(where, "line", name, reservedLineName); err != nil {
+		return name, err
+	}
+	key := strings.ToLower(name) // line names are ASCII
+	if first, ok := seen[key]; ok {
+		if first == name {
+			return name, fmt.Errorf("%s: line name %q is used twice", where, name)
+		}
+		return name, fmt.Errorf("%s: line names %q and %q differ only in letter case and would share an output folder", where, first, name)
+	}
+	seen[key] = name
+	return name, nil
 }
 
 // pathKey reads a key of the projection file whose value is a file: trimmed,
@@ -286,7 +340,7 @@ func pathKey(dir, where, key, value string) (string, error) {
 
 // Config converts settings into the engine's run configuration for a line
 // of business.
-func (s *Settings) Config(l Line) Config {
+func (s *Settings) Config(l *Line) Config {
 	c := s.RunConfig()
 	c.Product = l.Product
 	return c
@@ -314,20 +368,24 @@ type settingsFile struct {
 		Run      any     `yaml:"run"`      // optional; all, 7 or 1-3,7; default 1
 	} `yaml:"scenarios"` // optional
 	Lines []struct {
-		Name              *string          `yaml:"name"`
-		Product           *string          `yaml:"product"`
-		AllowDuplicateIDs *bool            `yaml:"allow_duplicate_ids"`
-		Tags              []string         `yaml:"tags"` // optional; labels for selection
-		Inforce           *string          `yaml:"inforce"`
-		InforceLayout     *string          `yaml:"inforce_layout"`
-		Assumptions       *string          `yaml:"assumptions"`
-		Reserves          *string          `yaml:"reserves"`      // optional
-		Nonforfeiture     *string          `yaml:"nonforfeiture"` // optional
-		Ledger            *string          `yaml:"ledger"`        // optional
-		Reinsurance       *treatyFilesFile `yaml:"reinsurance"`   // optional; a file or a list; blank, none or [] = no reinsurance
-		NewBusiness       *string          `yaml:"new_business"`  // optional; a sales plan YAML
-		NewSalesOf        *string          `yaml:"new_sales_of"`  // optional; the parent of a linked new-sales line
-		KeepRecords       []keepRuleFile   `yaml:"keep_records"`  // optional; absent = every row
+		Name                       *string          `yaml:"name"`
+		Product                    *string          `yaml:"product"`
+		AllowDuplicateIDs          *bool            `yaml:"allow_duplicate_ids"`
+		Tags                       []string         `yaml:"tags"` // optional; labels for selection
+		Inforce                    *string          `yaml:"inforce"`
+		InforceLayout              *string          `yaml:"inforce_layout"`
+		Assumptions                *string          `yaml:"assumptions"`
+		Reserves                   any              `yaml:"reserves" deprecated:"refused"` // removed: read only to say where the setting is now
+		ReserveMethod              *string          `yaml:"reserve_method"`                // optional; blank: no reserve
+		ReserveAnchor              *string          `yaml:"reserve_anchor"`                // optional; pv_cash_flows: ledger
+		ReserveAnchorMissingGroups *string          `yaml:"reserve_anchor_missing_groups"` // optional; with reserve_anchor: error or unscaled
+		StatutoryBasis             *string          `yaml:"statutory_basis"`               // optional; the legacy US statutory settings file
+		Nonforfeiture              *string          `yaml:"nonforfeiture"`                 // optional
+		Ledger                     *string          `yaml:"ledger"`                        // optional
+		Reinsurance                *treatyFilesFile `yaml:"reinsurance"`                   // optional; a file or a list; blank, none or [] = no reinsurance
+		NewBusiness                *string          `yaml:"new_business"`                  // optional; a sales plan YAML
+		NewSalesOf                 *string          `yaml:"new_sales_of"`                  // optional; the parent of a linked new-sales line
+		KeepRecords                []keepRuleFile   `yaml:"keep_records"`                  // optional; absent = every row
 
 		FundByDepositYear *string `yaml:"fund_by_deposit_year"` // optional; blank: each fund from its issue year
 	} `yaml:"lines_of_business"`
@@ -370,7 +428,7 @@ type assetFileFile struct {
 
 // SettingsPathKeys are the keys of a projection file whose values are
 // files, relative to the file (yamlx extends rewrites them in a base). A
-// line's reserves, nonforfeiture and reinsurance may be "none".
+// line's nonforfeiture and reinsurance may be "none".
 var SettingsPathKeys = []string{
 	"valuations[].file",
 	"scenarios.interest",
@@ -378,7 +436,7 @@ var SettingsPathKeys = []string{
 	"lines_of_business[].inforce",
 	"lines_of_business[].inforce_layout",
 	"lines_of_business[].assumptions",
-	"lines_of_business[].reserves:none",
+	"lines_of_business[].statutory_basis",
 	"lines_of_business[].nonforfeiture:none",
 	"lines_of_business[].ledger",
 	"lines_of_business[].fund_by_deposit_year",
@@ -400,6 +458,33 @@ var SettingsPathKeys = []string{
 	"structure.segments",
 }
 
+// DateKeys are a projection's dates: the valuation date, projection
+// years, time step and cash flow timing. They are read only from the file
+// a run names (the leaf of its extends chain), never from a file it
+// extends: a projection's dates are its own (leafDates).
+var DateKeys = []string{"valuation_date", "horizon_years", "time_step", "cash_flow_timing"}
+
+// leafDates sets f's dates to those the file at path sets itself: a date
+// in a file it extends is not read.
+func leafDates(path string, f *settingsFile) error {
+	leaf, _, err := yamlx.ParseFile(path)
+	if err != nil {
+		return err
+	}
+	own := &yamlx.Node{Kind: yamlx.MapNode}
+	for i, k := range leaf.Keys {
+		if slices.Contains(DateKeys, k) {
+			own.Keys, own.Values, own.KeyPos = append(own.Keys, k), append(own.Values, leaf.Values[i]), append(own.KeyPos, leaf.KeyPos[i])
+		}
+	}
+	var d settingsFile // the leaf's dates alone
+	if err := own.Decode(&d); err != nil {
+		return err
+	}
+	f.ValuationDate, f.HorizonYears, f.TimeStep, f.CashFlowTiming = d.ValuationDate, d.HorizonYears, d.TimeStep, d.CashFlowTiming
+	return nil
+}
+
 // LoadSettings reads projection settings from a YAML file. Unknown keys and
 // missing required keys are errors.
 //
@@ -408,6 +493,8 @@ var SettingsPathKeys = []string{
 // merge key by key, so a child can set just scenarios.interest or
 // scenarios.run. Lists are replaced whole: a child that names
 // lines_of_business replaces the base's whole list.
+// The dates (DateKeys) are the exception: they are read only from the
+// file named, never from a base.
 //
 // The scenarios: block names the one world of the projection: the
 // interest rate scenario file (scenarios.interest) and index scenario file
@@ -420,6 +507,30 @@ func LoadSettings(path string) (Settings, error) {
 		return Settings{}, err
 	}
 	return s, nil
+}
+
+// LoadSettingsWithoutIndex is LoadSettings without the file's index
+// scenarios: neither read nor checked, IndexLevels nil (a file naming only
+// index scenarios then names none). A valuation's model reads it: a
+// valuation names its own index scenarios, never the model's (owner,
+// 2026-12-13).
+func LoadSettingsWithoutIndex(path string) (*Settings, error) {
+	s := &Settings{withoutIndex: true}
+	if err := inspectSettings(path, s); err != nil {
+		return nil, err
+	}
+	s.withoutIndex = false
+	return s, nil
+}
+
+// InspectSettingsWithoutIndex is InspectSettings without the file's index
+// scenarios (LoadSettingsWithoutIndex): a valuation's page reads the model
+// so.
+func InspectSettingsWithoutIndex(path string) (*Settings, error) {
+	s := &Settings{withoutIndex: true}
+	err := inspectSettings(path, s)
+	s.withoutIndex = false
+	return s, err
 }
 
 // InspectSettings also retains the successfully read fields when validation
@@ -437,6 +548,11 @@ func inspectSettings(path string, s *Settings) error {
 	yf, sources, err := yamlx.LoadExtends(path, SettingsPathKeys, &f)
 	if err != nil {
 		return err
+	}
+	if len(sources) > 1 {
+		if err := leafDates(path, &f); err != nil {
+			return err
+		}
 	}
 	var errs []error
 	// A blank valuation date, horizon or time step, and no lines, load
@@ -490,10 +606,14 @@ func inspectSettings(path string, s *Settings) error {
 	}
 	dir := filepath.Dir(path)
 	rel := func(p string) string { return yamlx.Resolve(dir, p) }
-	if f.Scenarios != nil {
-		errs = append(errs, s.loadScenarios(f.Scenarios.Interest, f.Scenarios.Index, f.Scenarios.Run, dir)...)
+	if sc := f.Scenarios; sc != nil && !(s.withoutIndex && sc.Interest == nil) {
+		index := sc.Index
+		if s.withoutIndex {
+			index = nil
+		}
+		errs = append(errs, s.loadScenarios(sc.Interest, index, sc.Run, dir)...)
 	}
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	for i, l := range f.Lines {
 		where := fmt.Sprintf("lines_of_business[%d]", i)
 		linked := l.NewSalesOf != nil
@@ -530,7 +650,7 @@ func inspectSettings(path string, s *Settings) error {
 		if missing {
 			continue
 		}
-		name, err := checkName(where, "line", *l.Name, seen, reservedLineName)
+		name, err := checkLineName(i, *l.Name, seen)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -607,7 +727,29 @@ func inspectSettings(path string, s *Settings) error {
 				errs = append(errs, fmt.Errorf("%s: keep_records is not allowed on a line with new_business (its sales plan's cells are not filtered)", where))
 			}
 		}
-		line := Line{Name: name, Product: product, Tags: l.Tags, Reserves: basisFile("reserves", l.Reserves), Nonforfeiture: basisFile("nonforfeiture", l.Nonforfeiture),
+		if l.Reserves != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", where, yamlx.ErrReservesMoved))
+		}
+		reserve := ReserveSetting{Method: trimmed(l.ReserveMethod), Anchor: trimmed(l.ReserveAnchor), AnchorMissingGroups: trimmed(l.ReserveAnchorMissingGroups)}
+		for _, c := range []struct {
+			key     string
+			v       *string
+			allowed []string
+		}{{"reserve_method", &reserve.Method, ReserveMethods}, {"reserve_anchor", &reserve.Anchor, []string{"ledger"}},
+			{"reserve_anchor_missing_groups", &reserve.AnchorMissingGroups, []string{"error", "unscaled"}}} {
+			if *c.v == "" {
+				continue
+			}
+			v, err := yamlx.Choice(c.key, *c.v, c.allowed...)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", where, err))
+			}
+			*c.v = v
+		}
+		if v := trimmed(l.StatutoryBasis); v != "" {
+			reserve.StatutoryBasis = path("statutory_basis", v)
+		}
+		line := Line{Name: name, Product: product, Tags: l.Tags, Reserve: reserve, Nonforfeiture: basisFile("nonforfeiture", l.Nonforfeiture),
 			Ledger: ledger, FundByDepositYear: fund, NewBusiness: plan, NewSalesOf: parent, KeepRecords: keep}
 		if l.AllowDuplicateIDs != nil {
 			line.AllowDuplicateIDs = *l.AllowDuplicateIDs
@@ -941,8 +1083,8 @@ func InheritFromParents(lines []Line) ([]Line, error) {
 			continue
 		}
 		l.Product, l.InforceLayout, l.Reinsurance = p.Product, p.InforceLayout, p.Reinsurance
-		if l.Reserves == "" {
-			l.Reserves = p.Reserves
+		if l.Reserve == (ReserveSetting{}) {
+			l.Reserve = p.Reserve
 		}
 		if l.Nonforfeiture == "" {
 			l.Nonforfeiture = p.Nonforfeiture
@@ -952,6 +1094,34 @@ func InheritFromParents(lines []Line) ([]Line, error) {
 		}
 	}
 	return out, errors.Join(errs...)
+}
+
+// ReserveSetting is a product's reserve method and the keys that go with it
+// (lines_of_business[]: reserve_method, reserve_anchor,
+// reserve_anchor_missing_groups, statutory_basis). reserves.New builds the
+// basis from it and checks the keys go with the method. A projection uses
+// it; a valuation uses its own basis's methods, and reads it only for a
+// treaty's ceded reserve.
+type ReserveSetting struct {
+	Method              string // pv_cash_flows, account_value, cash_value or us_stat; "" for no reserve
+	Anchor              string // "ledger" (pv_cash_flows only) or ""
+	AnchorMissingGroups string // "error" or "unscaled" (with Anchor), or ""
+	// StatutoryBasis is the legacy US statutory settings file (absolute),
+	// "" for none: the projection reads it on us_stat; a US statutory
+	// valuation reads it whatever Method is.
+	StatutoryBasis string
+}
+
+// ReserveMethods are the values reserve_method takes: the methods
+// registered in package reserves (reserves.Methods; TestMethodsMatchProjection).
+var ReserveMethods = []string{"account_value", "cash_value", "pv_cash_flows", "us_stat"}
+
+// trimmed is a string key's value, trimmed; "" when it is left out.
+func trimmed(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return strings.TrimSpace(*v)
 }
 
 // layoutKey reads a layout key: a built-in layout's reserved name

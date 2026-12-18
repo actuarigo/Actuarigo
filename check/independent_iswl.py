@@ -73,7 +73,7 @@ from _lib.tables import by_issue_age_and_year, one_sex  # noqa: E402
 from _lib.tables import decrement_rows
 from _lib.tables import decrement_dicts
 from _lib.paid import effective_issue  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib.payout_raw import prospective, compare, unique_rows, checked_ids, id_mutation_probes, complete_months, mutation_probes, fail_hook
 sys.excepthook = fail_hook
 from _lib.iswl_raw import outgo as iswl_outgo, basis as raw_basis
@@ -87,25 +87,7 @@ N = 600
 
 # --- the basis -----------------------------------------------------------------
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from _lib.plumbing import clear_gone, months_between  # noqa: E402
 
 # --- tables ----------------------------------------------------------------------
 def select_ultimate(p):
@@ -139,9 +121,6 @@ CV = by_age(os.path.join(td, ISWL_BLOCK["pua_cash_value_rate"]["table"]))
 monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1, "single": 12}
-
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
 
 def mva_at(m, dur, tau, J, I):
     """The market value adjustment at τ of policy month dur, as
@@ -320,14 +299,16 @@ def project(b, mp):
     return D, rows, summary
 
 # --- runs ------------------------------------------------------------------------
-def run(name, basis, tmp, mps=f"{td}/modelpoints_iswl.csv", layout=f"{td}/inforce/actuarigo_iswl.yaml"):
-    b = raw_basis(basis, td)
+def run(name, basis, tmp, mps=f"{td}/modelpoints_iswl.csv", layout=f"{td}/inforce/actuarigo_iswl.yaml", scenario=1):
+    """scenario: the scenario of the projection's interest_scenarios_3 (its scenarios: block) the run runs."""
+    b = raw_basis(basis, td, (f"{td}/interest_scenarios_3.yaml", scenario))
     d = f"{tmp}/{name}"; os.makedirs(d)
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n"
+        f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\n"
+        f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, run: {scenario}}}\nlines_of_business:\n"
         f"  - {{name: iswl, product: iswl, inforce: {mps}, inforce_layout: {layout}, assumptions: {basis}}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{td}/reserves/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                        "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{name}: the engine failed:\n{p.stderr}")
     worst, n = {}, 0
@@ -376,14 +357,10 @@ def run(name, basis, tmp, mps=f"{td}/modelpoints_iswl.csv", layout=f"{td}/inforc
 tmp = mkdtemp()
 ok = run("base", f"{td}/liability_assumptions_iswl.yaml", tmp)
 ok &= run("credited", f"{td}/iswl_credited_to_fund.yaml", tmp)
-down = f"{tmp}/down.yaml"
-open(down, "w").write(f"extends: {td}/iswl_per_1000.yaml\ninterest_sensitive_whole_life:\n  scenario: 3\n")
-ok &= run("down", down, tmp)
+ok &= run("down", f"{td}/iswl_per_1000.yaml", tmp, scenario=3)
 mva_mps = dict(mps=f"{td}/modelpoints_iswl_mva.csv", layout=f"{td}/inforce/actuarigo_iswl_mva.yaml")
 for name, f, scenario in (("mva", "iswl_mva.yaml", 2), ("mva_credited", "iswl_mva_credited.yaml", 3)):
-    path = f"{tmp}/{name}.yaml"
-    open(path, "w").write(f"extends: {td}/{f}\ninterest_sensitive_whole_life:\n  scenario: {scenario}\n")
-    ok &= run(name, path, tmp, **mva_mps)
+    ok &= run(name, f"{td}/{f}", tmp, scenario=scenario, **mva_mps)
 horizon = f"{tmp}/horizon.yaml"
 open(horizon, "w").write(f"extends: {td}/liability_assumptions_iswl.yaml\nlapse_at_horizon: true\n")
 ok &= run("base_horizon", horizon, tmp)
@@ -408,24 +385,25 @@ def run_loan_probe():
     layout = open(f"{td}/inforce/actuarigo_iswl.yaml").read() + "  loan_balance: {column: loan_balance}\n  loan_rate: {column: loan_rate}\n"
     open(f"{d}/layout.yaml", "w").write(layout)
     open(f"{d}/basis.yaml", "w").write(f"extends: {td}/liability_assumptions_iswl.yaml\npolicy_loans:\n  charged_rate: {rate}\n  credited_rate_on_collateral: {SUPPLEMENT['loan_collateral_rate']}\n")
-    open(f"{d}/projection.yaml", "w").write(f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n  - {{name: iswl, product: iswl, inforce: {d}/points.csv, inforce_layout: {d}/layout.yaml, assumptions: {d}/basis.yaml}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                       "-reserves", f"{td}/reserves/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    open(f"{d}/projection.yaml", "w").write(f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\nscenarios: {{interest: {td}/interest_scenarios_3.yaml, run: 1}}\nlines_of_business:\n  - {{name: iswl, product: iswl, inforce: {d}/points.csv, inforce_layout: {d}/layout.yaml, assumptions: {d}/basis.yaml}}\n")
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                       "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         raise AssertionError(f"ISWL loan probe engine failed: {p.stderr}")
     actual = list(csv.DictReader(open(f"{d}/out/iswl/{mp['id']}_cashflows.csv")))
     complete_months(actual, N)
-    _, raw, _ = project(raw_basis(f"{td}/liability_assumptions_iswl.yaml", td), mp)
+    _, raw, _ = project(raw_basis(f"{td}/liability_assumptions_iswl.yaml", td, (f"{td}/interest_scenarios_3.yaml", 1)), mp)
     n = 0; worst = 0.0
     for t, (r, g) in enumerate(zip(raw, actual)):
         lives, deaths, lapses = r["inforce_bom"], r["deaths"], r["lapses"]
-        # ISWL's contract step is the monthiversary; the loan is settled
-        # there, while benefits are reported at the run's cash-flow time.
-        at_tau = loan
+        # ISWL's contract step is the monthiversary. The loan accrues
+        # to the cash-flow time (default mid-month) for settlement.
+        at_tau = loan * (1 + rate) ** (0.5 / 12)
         end = loan * (1 + rate) ** (1 / 12)
         stay = lives - deaths - lapses
         values = dict(inforce_bom=lives, deaths=deaths, lapses=lapses, loan_balance_bom=lives * loan,
                       new_loans=0.0, loan_netting=(deaths + lapses) * at_tau,
+                      loan_interest_accrued=(deaths + lapses) * (at_tau - loan) + stay * (end - loan),
                       loan_balance_eom=stay * end)
         for key, want in values.items():
             worst = max(worst, compare(want, g[key], f"ISWL loan/{t + 1}/{key}", 1e-8))
@@ -450,14 +428,14 @@ def run_rider_probe():
         "riders": [{"name": "ADB", "kind": "accidental_death", "claim_rate": {"table": f"{td}/riders/adb_q.csv"},
                     "premium_per_1000": {"table": f"{td}/riders/adb_prem_per_1000.csv"},
                     "commission_pct_of_premium": 0.05, "to_age": 70}]}))
-    open(f"{d}/projection.yaml", "w").write(f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n  - {{name: iswl, product: iswl, inforce: {d}/points.csv, inforce_layout: {d}/layout.yaml, assumptions: {d}/basis.yaml}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                       "-reserves", f"{td}/reserves/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    open(f"{d}/projection.yaml", "w").write(f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\nscenarios: {{interest: {td}/interest_scenarios_3.yaml, run: 1}}\nlines_of_business:\n  - {{name: iswl, product: iswl, inforce: {d}/points.csv, inforce_layout: {d}/layout.yaml, assumptions: {d}/basis.yaml}}\n")
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                       "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         raise AssertionError(f"ISWL rider probe engine failed: {p.stderr}")
     actual = list(csv.DictReader(open(f"{d}/out/iswl/{mp['id']}_cashflows.csv")))
     complete_months(actual, N)
-    _, raw, _ = project(raw_basis(f"{td}/liability_assumptions_iswl.yaml", td), mp)
+    _, raw, _ = project(raw_basis(f"{td}/liability_assumptions_iswl.yaml", td, (f"{td}/interest_scenarios_3.yaml", 1)), mp)
     tables = {}
     for label in ("adb_q.csv", "adb_prem_per_1000.csv"):
         tables[label] = {int(r["age"]): float(r["ultimate"]) for r in decrement_dicts(f"{td}/riders/{label}")}
@@ -477,7 +455,7 @@ def run_rider_probe():
                           "premiums": r["premiums"], "death_benefits": r["death_benefits"],
                           "commissions": r["commissions"]}.items():
             worst = max(worst, compare(want, g[key], f"ISWL ADB/{t + 1}/{key}", 1e-8)); n += 1
-    opening, reserves = prospective(raw, raw_basis(f"{td}/liability_assumptions_iswl.yaml", td)["disc"], 0.5, iswl_outgo)
+    opening, reserves = prospective(raw, raw_basis(f"{td}/liability_assumptions_iswl.yaml", td, (f"{td}/interest_scenarios_3.yaml", 1))["disc"], 0.5, iswl_outgo)
     summary = unique_rows(f"{d}/out/iswl/policy_summary.csv", [mp["id"]])[mp["id"]]
     worst = max(worst, compare(opening, summary["opening_reserve"], "ISWL ADB/opening reserve", 1e-6)); n += 1
     for t, (reserve, g) in enumerate(zip(reserves, actual)):
@@ -494,7 +472,7 @@ def run_earned_probe():
     with open(f"{d}/points.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(mp)); w.writeheader(); w.writerow(mp)
     open(f"{d}/basis.yaml", "w").write(yaml.safe_dump({"extends": f"{td}/liability_assumptions_iswl.yaml",
-        "interest_sensitive_whole_life": {"interest_scenarios": None, "scenario": None,
+        "interest_sensitive_whole_life": {
           "accumulation_rate": {"guarantee_months": 12,
           "stub": {"rate": 0.025}, "issue": {"tenor": "10y", "scalar": 1.0, "spread": -0.02},
           "renewal": {"earned_rate": "portfolio", "spread": -0.01}, "floor": 0.015, "ceiling": SUPPLEMENT["earned_ceiling"]}}}))
@@ -522,7 +500,7 @@ def run_earned_probe():
         "asset_strategies": [{"name": "hold", "file": f"{d}/hold.yaml"}]}
     open(f"{d}/projection.yaml", "w").write(yaml.safe_dump(projection, sort_keys=False))
     p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml",
-        "-financials", f"{d}/financials.yaml", "-reserves", "none", "-nonforfeiture", "none", "-strategy", "hold",
+        "-financials", f"{d}/financials.yaml", "-nonforfeiture", "none", "-strategy", "hold",
         "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         raise AssertionError(f"ISWL earned probe engine failed: {p.stderr}")

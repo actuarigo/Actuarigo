@@ -9,10 +9,11 @@
 // describer's (limiteddb.go), read through the loader.
 
 import { h, button, register, fill, segmented, rangeEditor } from "./ui.js";
+import { scrollToField } from "./pages/doc.js";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-// part is one labelled input, data-part its inner key (the read-back puts
+// part is one labeled input, data-part its inner key (the read-back puts
 // a loader error on it).
 const part = (key, label, ...body) => h("div", { class: "field", "data-part": key }, h("span", { class: "label", text: label }), ...body);
 
@@ -80,10 +81,10 @@ function limitedDeathBenefit(def, value, onChange) {
       rowError: (x) => (x[2] === "lesser" && !(Number(x[1]) > 0) ? "Lesser with a multiple of 0 pays nothing more than the share of face: give a multiple above 0, or choose Greater." : ""),
     });
     const full = v.accidental_deaths === "full_face";
+    // The share is on Mortality's page: scrollToField opens it there.
     const goShare = (e) => {
       e.preventDefault();
-      const t = document.getElementById("field-accidental_death_share");
-      if (t) t.scrollIntoView({ behavior: "smooth", block: "center" });
+      scrollToField("accidental_death_share");
     };
     fill(box,
       h("div", { class: "fields" },

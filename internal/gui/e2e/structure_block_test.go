@@ -70,7 +70,7 @@ func TestBlockViewFromEntities(t *testing.T) {
 			Rail: q('#rail [data-section="mapping"]')?.getAttribute('aria-current')==="page",
 			Buttons: [...document.querySelectorAll('#block-view ~ *, .foot button, #btnSave')].filter(x=>!x.classList.contains('hidden')).map(x=>x.textContent),
 			Tables: document.querySelectorAll('#main table').length}})()`, &v)
-	if v.Title != "deal7" || !strings.HasPrefix(v.Header, "Reinsurer A · USD · standalone · valuation date 31 Jan 2026 · from the in-force and holdings files") {
+	if v.Title != "deal7" || !strings.HasPrefix(v.Header, "Reinsurer A · USD · standalone · from the in-force and holdings files") {
 		t.Fatalf("title/header: %+v", v)
 	}
 	if len(v.Liab) != 1 || !strings.HasPrefix(v.Liab[0], "preneed") || v.LiabHeading != "Face amount" || v.LiabTotal == "" || v.LiabHref != "#/product/preneed" {

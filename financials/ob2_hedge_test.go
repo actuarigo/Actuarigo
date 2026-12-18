@@ -12,7 +12,7 @@ import (
 // (100 in months 0 and 12) and their payoff (104 in month 12) are
 // investment items: in pre-tax income and the cash the assets receive, and
 // so in the month's investment income from mid-month (the net cash flow);
-// the income statement shows them beside the realised gains among the
+// the income statement shows them beside the realized gains among the
 // revenues, and its pre-tax line is the statement's. Without the hedge no
 // line is shown.
 func TestStatementHedge(t *testing.T) {
@@ -55,4 +55,3 @@ func TestStatementHedge(t *testing.T) {
 		t.Errorf("without the hedge the lines %v", keys)
 	}
 }
-

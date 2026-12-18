@@ -13,9 +13,9 @@ with the engine, rebuilds from the plan files alone:
     each new issue's policy_count (id <cell row>_<YYYYMM>);
   - their first premiums: issues x the cell's modal premium (every mode pays in the issue month),
     against new_business_premium;
-  - the term line's acquisition costs in each policy's issue month: issues x (per_policy x
-    (1 + inflation)^(m/12) + per_1000_face x face / 1,000) + pct_of_first_year_premium x the first
-    premium, against each new issue's acquisition_expenses in its issue month (m is the projection
+  - the term line's acquisition costs in each policy's issue month: issues x (the acquisition
+    item per policy x (1 + inflation)^(m/12) + the item per 1,000 of face x face / 1,000) + the item
+    on premium x the first premium, against each new issue's acquisition_expenses in its issue month (m is the projection
     month of issue: expenses inflate from the valuation date, not from issue); and that the new
     issues' acquisition costs add up to the line's, month by month;
   - one preneed cell's full projection from the raw tables, as check/independent.py projects an
@@ -47,6 +47,7 @@ except ImportError:
     sys.exit("this check needs PyYAML (pip install pyyaml)")
 
 from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib import costitems as cost  # noqa: E402
 root, MODEL = model_paths()
 cfg = MODEL
 VAL = dt.date(2026, 1, 31)
@@ -86,8 +87,7 @@ def note(kind, got, want):
 for proj in ("projection_nb.yaml", "projection_nb_linked.yaml"):
     # --- the engine ------------------------------------------------------------
     out = mkdtemp(prefix="nb_check_")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{cfg}/{proj}", "-reserves", f"{cfg}/reserves/reserves.yaml",
-                        "-nonforfeiture", f"{cfg}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none",
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{cfg}/{proj}", "-nonforfeiture", f"{cfg}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none",
                         "-lines", ",".join(LINES), "-detail", "all", "-workers", "1", "-out", out]), cwd=root, capture_output=True, text=True)
     if p.returncode != 0:
         sys.exit("engine run failed:\n" + p.stdout + p.stderr)
@@ -139,13 +139,13 @@ for proj in ("projection_nb.yaml", "projection_nb_linked.yaml"):
 
         if line == "term_re_nb":
             basis = yaml.safe_load(open(f"{cfg}/liability_assumptions_term.yaml"))
-            acq, infl = basis["expenses"]["acquisition"], basis["expenses"]["inflation"]
+            infl = cost.expense_inflation(basis)
             total = defaultdict(float)
             for (row, m), n in issues.items():
                 c = cells[row - 1]
                 d = rows(f"{out}/{line}/{row}_{add_months(START, m):%Y%m}_cashflows.csv")
-                want = n * (acq["per_policy"] * (1 + infl) ** (m / 12) + acq["per_1000_face"] * float(c["face"]) / 1000) + \
-                    acq["pct_of_first_year_premium"] * n * float(c["modal_premium"])
+                want = n * (cost.expense(basis, "acquisition", "per_policy") * (1 + infl) ** (m / 12) + cost.expense(basis, "acquisition", "per_1000_face") * float(c["face"]) / 1000) + \
+                    cost.expense(basis, "acquisition", "premium") * n * float(c["modal_premium"])
                 note("acquisition", float(d[m]["acquisition_expenses"]), want)
                 for t, x in enumerate(d):
                     total[t] += float(x["acquisition_expenses"])
@@ -160,8 +160,8 @@ for proj in ("projection_nb.yaml", "projection_nb_linked.yaml"):
 
     T = {"M": load(one_sex(f"{root}/tables/USA_Mortality/2015_preneed_basic_alb.csv", "male")), "F": load(one_sex(f"{root}/tables/USA_Mortality/2015_preneed_basic_alb.csv", "female"))}
     basis = yaml.safe_load(open(f"{cfg}/liability_assumptions.yaml"))
-    i, exp_pa, TAU = basis["discount_rate"], basis["expenses"]["per_policy_annual"], 0.5
-    assert basis["expenses"]["inflation"] == 0 and basis["mortality"]["improvement"]["rate"] == 0, "the preneed basis changed: update this check"
+    i, exp_pa, TAU = basis["discount_rate"], cost.expense(basis, "maintenance", "per_policy"), 0.5
+    assert cost.expense_inflation(basis) == 0 and basis["mortality"]["improvement"]["rate"] == 0, "the preneed basis changed: update this check"
     cells = rows(f"{cfg}/nb_cells_preneed.csv")
     row, ym = DETAIL_CELL.split("_")
     c = cells[int(row) - 1]
@@ -170,7 +170,7 @@ for proj in ("projection_nb.yaml", "projection_nb_linked.yaml"):
     n0 = float(next(r for r in rows(f"{out}/preneed_nb/policy_summary.csv") if r["id"] == DETAIL_CELL)["policy_count"])
     d = rows(f"{out}/preneed_nb/{DETAIL_CELL}_cashflows.csv")
     sel, ult = T[c["sex"]]
-    x, face0, g, P = int(c["issue_age"]), float(c["face"]), float(c["face_growth"]), float(c["modal_premium"])
+    x, face0, g, P = int(c["issue_age"]), float(c["face"]), float(c["face_growth"] or 0), float(c["modal_premium"])
     due = [add_months(issue, k) for k in range(0, int(c["pay_years"]) * 12, STEP[c["premium_mode"]])]
     v = (1 + i) ** (-1 / 12)
     l, pvp, pvd, pve = n0, 0.0, 0.0, 0.0
@@ -208,9 +208,10 @@ for on in (False, True):
     d = mkdtemp(prefix="nb_horizon_")
     open(f"{d}/basis.yaml", "w").write(f"format_version: 2\nextends: {cfg}/fda_three_scenarios.yaml\nlapse_at_horizon: {str(on).lower()}\n")
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\nhorizon_years: {HY}\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"
+        f"valuation_date: {VAL}\nhorizon_years: {HY}\ntime_step: monthly\ncash_flow_timing: 0.5\n"
+        f"scenarios: {{interest: {cfg}/interest_scenarios_3.yaml, run: 1}}\nlines_of_business:\n"
         f"  - {{name: fda_3, product: fda, inforce: {cfg}/modelpoints_fda.csv, inforce_layout: {cfg}/inforce/actuarigo_fda.yaml, "
-        f"assumptions: {d}/basis.yaml, reserves: {cfg}/reserves/reserves.yaml, new_business: {cfg}/nb_fda.yaml}}\n")
+        f"assumptions: {d}/basis.yaml, reserve_method: pv_cash_flows, new_business: {cfg}/nb_fda.yaml}}\n")
     p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-nonforfeiture", "none", "-financials", "none",
                         "-lines", "fda_3_nb", "-detail", "all", "-workers", "1", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode != 0:

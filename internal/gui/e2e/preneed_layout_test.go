@@ -43,7 +43,7 @@ func TestPreneedNewProductLayout(t *testing.T) {
 	e.js(`[...document.querySelectorAll("[id='field-lapse.rates_by_policy_year'] input")].filter(i => i.type !== "checkbox").map(i => i.value).join("")`, &page.Lapse)
 	e.js(`(document.querySelector("[id='field-lapse.rates_by_policy_year'] .ksheet .ttl") || document.querySelector("[id='field-lapse.rates_by_policy_year'] [data-varied] .lbl > span")).textContent`, &page.LapseName)
 	e.toSection("commissions")
-	e.js(`(() => { const picks = document.getElementById("field-commissions.upfront_pct_of_premium"), cb = document.getElementById("feature-chargebacks");
+	e.js(`(() => { const picks = document.getElementById("field-commissions.items"), cb = document.getElementById("feature-chargebacks");
 		return !!cb && !!picks && !!(picks.compareDocumentPosition(cb) & Node.DOCUMENT_POSITION_FOLLOWING) && !document.getElementById("pick-chargebacks"); })()`, &page.Chargebacks)
 	if page.Maturity != "" || page.Table != "" || page.Lapse != "" {
 		t.Errorf("a new preneed holds values: %+v", page)

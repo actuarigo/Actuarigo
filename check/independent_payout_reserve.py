@@ -29,7 +29,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.scratch import mkdtemp  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, statutory_basis  # noqa: E402
 from _lib.tables import by_age_per_sex  # noqa: E402
 from _lib.tables import decrement_dicts
 from _lib.payout_raw import project_record  # noqa: E402
@@ -182,13 +182,9 @@ def us_stat_spia_lines():
         if not isinstance(doc, dict) or "lines_of_business" not in doc:
             continue
         for line in doc.get("lines_of_business") or []:
-            res = line.get("reserves")
-            if line.get("product") != "spia" or not res or res == "none":
-                continue
-            rp = rel_path(p, res)
-            cfg = yaml.safe_load(open(rp)) or {}
-            if cfg.get("method") == "us_stat":
-                out.append((p, line, rel_path(rp, cfg["valuation_basis"])))
+            bp = statutory_basis(p, line)
+            if line.get("product") == "spia" and bp is not None:
+                out.append((p, line, bp))
     return out
 
 

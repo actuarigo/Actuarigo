@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/actuarigo/actuarigo/reporting/period"
 )
@@ -161,13 +162,11 @@ var usStatStatement = &resultsStatementDecl{
 	notes: []resultsInfoNote{
 		{match: regexp.MustCompile("^" + regexp.QuoteMeta(compile.VM20OptionFloorNote) + "$"), input: vinCloseOption + ":" + vm20RiskFreeKey},
 		{match: regexp.MustCompile(`^The sensitivity ".+" is no longer in the model\.$`), input: vinBlock + ":us_stat.vm20.prudent_estimate"},
-		{match: regexp.MustCompile(`^.* is not valued: .*$`), input: vinComputed + ":records_by_method"},
 		{match: regexp.MustCompile(`(no file is given for NAIC Table A\b.*)$`), input: vinCloseTable + ":replace.defaults.baseline_table"},
 		{match: regexp.MustCompile(`(no file is given for NAIC Tables F and G\b.*)$`), input: vinCloseTable + ":replace.defaults.current_spread_table"},
 		{match: regexp.MustCompile(`(no file is given for NAIC Tables H and I\b.*)$`), input: vinCloseTable + ":replace.defaults.long_term_spread_table"},
-		// UP2e item 1: a close whose indexed business cannot read the
-		// VM-20 scenarios fails, in the engine's sentence.
-		{match: regexp.MustCompile(`(interest scenarios \S+: \d+ scenarios?, and the projection's index file \S+ has \d+)`), input: vinMarket + ":shock_sets.vm20_exclusion"},
+		// An index the valuation's index scenario set does not have.
+		{match: compile.IndexMissingLine, input: vinClose + ":" + reporting.IndexScenariosKey},
 	},
 	notCalculated: "Not calculated", never: "Test not run",
 }
@@ -796,6 +795,28 @@ func (r *statementReader) alternativeLine(groups []resultsGroup) string {
 	return strings.Join(parts, " ")
 }
 
+// historicNotValued recognizes the information sentence in closes written
+// before the compiler stored a reason kind or the affected nodes.
+var historicNotValued = regexp.MustCompile(`^.* (?:is|are) not valued(?: under VM-20)?: .*$`)
+
+func (r *statementReader) notValuedNote(e period.RequirementEntry) (string, bool) {
+	if r.vc.regime != "us_stat" || (e.Category != "information" && e.Category != "open") {
+		return "", false
+	}
+	if e.Basis == r.vc.regime && (e.Kind == "not_valued" || slices.ContainsFunc(e.Nodes, func(id string) bool {
+		return strings.HasPrefix(id, r.vc.regime+"/not_valued/")
+	})) {
+		if e.Consequence != "" {
+			return e.Consequence, true
+		}
+		return e.Text, true
+	}
+	if e.Category == "information" && e.Basis == "" && e.Kind == "" && historicNotValued.MatchString(e.Text) {
+		return e.Text, true
+	}
+	return "", false
+}
+
 // notes are the page's one note's lines: each cause the close gives for a
 // value not calculated and each line of its information the basis says,
 // once, each linking to the section where its input is entered. A
@@ -848,8 +869,15 @@ func (r *statementReader) notes(entries []period.RequirementEntry) []resultsMiss
 			}
 		}
 	}
-	unread := false
+	unread, unreadOpen := false, false
+	coverageNotes := 0
 	for _, e := range entries {
+		if said, ok := r.notValuedNote(e); ok {
+			before := len(out)
+			add(r.vc.words.plain(said), vinComputed+":records_by_method")
+			coverageNotes += len(out) - before
+			continue
+		}
 		if e.Category == "information" {
 			for _, n := range r.decl.notes {
 				if m := n.match.FindStringSubmatch(e.Text); m != nil {
@@ -889,9 +917,12 @@ func (r *statementReader) notes(entries []period.RequirementEntry) []resultsMiss
 		// A requirement only waiting on another (a gate) is that one's.
 		if !matched && !gateWaits.MatchString(e.Text) {
 			unread = true
+			unreadOpen = unreadOpen || e.Category == "open"
 		}
 	}
-	if unread && len(out) == 0 {
+	// An exclusion explains why records were not valued, not why a
+	// separate required input could not be read.
+	if unread && len(out) == 0 || unreadOpen && len(out) == coverageNotes {
 		out = append(out, resultsMissing{Text: unreadRequirementWords + "."})
 	}
 	return out

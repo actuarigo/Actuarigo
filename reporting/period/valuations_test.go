@@ -63,7 +63,7 @@ func valuationsOf(t *testing.T, dir, name string, valuations ...string) Model {
 		list += "  - {name: " + n + ", file: " + f + "}\n"
 	}
 	proj := write(t, filepath.Join(dir, name), raw[:start]+list+raw[end:])
-	return Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"),
+	return Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"),
 		Files: map[string][]string{"market": {filepath.Join(dir, "reporting/market.yaml")}}}
 }
 
@@ -317,11 +317,11 @@ func TestValuationOwnDateAndHorizon(t *testing.T) {
 	if strings.Contains(information(t, p15), "own valuation date") {
 		t.Error("a close on the model's own date says the dates differ")
 	}
-	// A close a quarter after the model file's date runs, and says so once.
+	// A close a quarter after the model file's date runs; no line names
+	// the model's date (PJ1a: a model has none).
 	pa, _ := closeOf(t, folderOf(t, m15, "company_b_ebs"), m15, "2026-04-30", "", false)
-	line := "The model's own valuation date is 31 Jan 2026; this close values its in-force and holdings files at 30 Apr 2026."
-	if got := information(t, pa); strings.Count(got, line) != 1 {
-		t.Errorf("the date line said %d times:\n%s", strings.Count(got, line), got)
+	if got := information(t, pa); strings.Contains(got, "own valuation date") {
+		t.Errorf("a line names the model's date:\n%s", got)
 	}
 	if pa.Meta.Label != "2026 Q2" {
 		t.Errorf("label %q, want the close's quarter", pa.Meta.Label)
@@ -442,7 +442,7 @@ func TestValuationEntityListedTwice(t *testing.T) {
 
 // TestValuationLabel: a valuation named after a built-in basis, on that
 // basis or on one not known yet, is the basis's label; any other name its
-// words capitalised, the regime's word in capitals.
+// words capitalized, the regime's word in capitals.
 func TestValuationLabel(t *testing.T) {
 	for _, c := range []struct{ name, regime, want string }{
 		{"us_stat", "us_stat", "US statutory"},

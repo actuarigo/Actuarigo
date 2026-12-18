@@ -26,6 +26,9 @@ func TestRunFileRoundTrip(t *testing.T) {
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Field(i)
 		name := v.Type().Field(i).Name
+		if v.Type().Field(i).Tag.Get("deprecated") == "refused" {
+			continue // a removed key, read only to refuse it
+		}
 		switch f.Kind() {
 		case reflect.String:
 			f.SetString("x_" + name + ".yaml")

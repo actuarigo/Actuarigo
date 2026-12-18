@@ -5,11 +5,13 @@ valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
 cash_flow_timing: 0.5
+scenarios: {interest: ../interest_scenarios.yaml, run: 1}
 lines_of_business:
   - name: uf3a_ulsg_yrt
     product: ul
     inforce: fixture_uf3a_yrt.csv
     inforce_layout: ../inforce/actuarigo_ul.yaml
     assumptions: fixture_ulsg.yaml
-    reserves: fixture_vm20_other_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_vm20_other_basis.yaml
     reinsurance: fixture_vm20_reinsurance.yaml

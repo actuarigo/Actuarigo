@@ -10,12 +10,12 @@ package runner
 //	aggregate_summary.csv    pv_glwb_payments
 //	<id>_cashflows.csv       glwb_benefit_base, glwb_guaranteed_amount,
 //	                         glwb_withdrawals, glwb_fee, glwb_payments,
-//	                         glwb_utilisation, glwb_moneyness,
+//	                         glwb_utilization, glwb_moneyness,
 //	                         glwb_av_not_withdrawing, glwb_av_withdrawing
 //
 // Amounts and counts are for all policies, except a policy's per-policy
 // benefit base (at τ, after the month's events) and guaranteed annual
-// amount (per withdrawing contract), and its shares (utilisation,
+// amount (per withdrawing contract), and its shares (utilization,
 // moneyness). glwb_payments are part of annuity_payments. The account value
 // at the month-end of the contracts not withdrawing and of those
 // withdrawing (the cell's two pools, projection/glwbpools.go) are memo
@@ -62,11 +62,11 @@ func glwbColumns(table outTable, o *outCtx) func(int) []string {
 		}
 		return joinCols(cols...)
 	case outDetail:
-		return detail(o.flows.GLWB, []string{"glwb_benefit_base", "glwb_guaranteed_amount", "glwb_withdrawals", "glwb_fee", "glwb_payments", "glwb_utilisation", "glwb_moneyness",
+		return detail(o.flows.GLWB, []string{"glwb_benefit_base", "glwb_guaranteed_amount", "glwb_withdrawals", "glwb_fee", "glwb_payments", "glwb_utilization", "glwb_moneyness",
 			"glwb_av_not_withdrawing", "glwb_av_withdrawing"},
 			func(f *projection.GLWBFlows, t int) []string {
 				return []string{ff10(f.BenefitBase[t]), ff10(f.GuaranteedAmount[t]), ff10(f.Withdrawals[t]), ff10(f.Fees[t]), ff10(f.Payments[t]),
-					ff10(f.Utilisation[t]), ff10(f.Moneyness[t]), ff10(f.AVNotWithdrawing[t]), ff10(f.AVWithdrawing[t])}
+					ff10(f.Utilization[t]), ff10(f.Moneyness[t]), ff10(f.AVNotWithdrawing[t]), ff10(f.AVWithdrawing[t])}
 			})
 	}
 	return nil

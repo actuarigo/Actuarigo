@@ -21,18 +21,17 @@ func writeULSGProjection(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "projection.yaml")
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 	line := func(name, basis string) string {
 		return "  - name: " + name + "\n    product: ul\n    inforce: " + filepath.Join(td, "modelpoints_ulsg.csv") +
 			"\n    inforce_layout: " + filepath.Join(td, "inforce/actuarigo_ulsg.yaml") + "\n    assumptions: " + filepath.Join(td, basis) +
-			"\n    reserves: reserves_av.yaml\n"
+			"\n    reserve_method: account_value\n"
 	}
 	body := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n" +
 		line("ulsg", "liability_assumptions_ulsg.yaml") + line("ulsg_annual", "ulsg_annual.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 func column(t *testing.T, rows [][]string, name string) int {
@@ -48,7 +47,7 @@ func column(t *testing.T, rows [][]string, name string) int {
 // secondary guarantee columns; the aggregates add up the policies'.
 func TestRunULSGLines(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeULSGProjection(t), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeULSGProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -122,7 +121,7 @@ func TestULSGNoGuaranteesIsUL(t *testing.T) {
 
 	run := func(p string) string {
 		out := t.TempDir()
-		o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
+		o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatal(err)
 		}
@@ -182,7 +181,7 @@ func dropColumns(t *testing.T, b []byte, names ...string) []byte {
 // A ULSG line runs on every interest rate scenario (the SGRS shadow account
 // reads the 5y rate) and under a sensitivity.
 func TestRunULSGScenariosAndSensitivity(t *testing.T) {
-	base := Options{Projection: writeULSGProjection(t), Reserves: "none", Nonforfeiture: "none",
+	base := Options{Projection: withFixtureScenarios(t, writeULSGProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Detail: "SG_RS", PolicySummary: true, Lines: "ulsg"}
 	multi := base
 	multi.Out, multi.Scenarios = t.TempDir(), "all"
@@ -230,7 +229,7 @@ func TestGuaranteesOffSensitivity(t *testing.T) {
 	write("broken.yaml", "extends: "+filepath.Join(td, "liability_assumptions_ulsg.yaml")+"\nmortality:\n  scalar: -1\n")
 	sens := write("sensitivities.yaml", "sensitivities:\n  - name: sg_off\n    lines:\n      ulsg: sg_off.yaml\n")
 	var log bytes.Buffer
-	o := Options{Projection: writeULSGProjection(t), Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeULSGProjection(t)), Nonforfeiture: "none", Financials: "none",
 		Sensitivities: sens, Out: filepath.Join(dir, "out"), Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

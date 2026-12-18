@@ -27,7 +27,7 @@ func TestBlockPVBenefits(t *testing.T) {
 		factors[m] = math.Pow(1.004, -float64(m))
 	}
 	col := &assets.Collar{Width: 0.02, Statistic: assets.Statistic{Kind: assets.StatisticNone}, Basis: assets.ValueMarket,
-		Discount: assets.Discount{Kind: assets.DiscountCurve, Curve: "made up", Factors: factors}}
+		Discount: assets.Discount{Kind: assets.DiscountCurve, Curve: "made up", Factors: factors}, KeepResults: true}
 	o := earnedOptions(dir, filepath.Join(t.TempDir(), "out"))
 	res, err := solveBlock(context.Background(), o, sh, &block, blockSolve{Scenarios: []int{1}, Target: col}, []map[string]*lineResult{results}, nil)
 	if err != nil {

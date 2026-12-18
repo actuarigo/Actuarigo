@@ -214,7 +214,7 @@ func tolerance() float64 {
 // construction and there is nothing to run. Listed so that a feature that
 // gains or loses a None is noticed here.
 var noOffValue = []string{"post_level_term", "premium_bonus", "front_end_load", "dynamic_lapse", "cash_values", "death_benefit_options", "mva", "glwb",
-	"secondary_guarantees", "premium_load_at_target", "limited_death_benefit", "dividends", "dividend_interest_adjustment", "riders", "policy_loans", "commissions_on_av", "chargebacks"}
+	"secondary_guarantees", "premium_load_at_target", "limited_death_benefit", "dividends", "dividend_interest_adjustment", "riders", "policy_loans", "chargebacks"}
 
 // For each feature of the GUI's registry (internal/gui/schema.go) and each
 // golden basis that holds it: the basis with the feature's keys at their
@@ -431,10 +431,10 @@ func TestImprovementLastYearPastHorizon(t *testing.T) {
 
 // ---- 2. Scale by k ----------------------------------------------------
 
-// inforceMoney classifies every field of the in-force catalogue
+// inforceMoney classifies every field of the in-force catalog
 // (projection.FieldNames): true for an amount of money, scaled by k; false
 // for anything else (counts, ages, dates, rates, codes, shares). A field
-// the catalogue gains fails the test until it is classified here.
+// the catalog gains fails the test until it is classified here.
 var inforceMoney = map[string]bool{
 	"benefit_type": false, "deferral_months": false, "rated_years": false,
 	"face": true, "modal_premium": true, "annuity_payment": true, "account_value": true, "minimum_cash_value": true,
@@ -467,10 +467,10 @@ var inforceMoney = map[string]bool{
 	"term_months_elapsed": false, "strategy_term_returns_to_date": false, "dividend_option": false,
 	"sg_status": false, "premium_pattern": false, "strategy_premium_allocation": false,
 	"glwb_withdrawals_started": false, "glwb_start_age": false, "glwb_rider": false, "rider_life_sex": false,
-	"rider_life_issue_age": false, "loan_rate": false, "eti_expiry_month": false, "glwb_roll_up_years": false, "sg_lost_guarantees": false, "sg_failed_last_test": false, "grace_months_in_default": false, "glwb_utilisation_reached": false, "strategy_average_sum": false, "strategy_average_months": false, "strategy_average_start": false,
+	"rider_life_issue_age": false, "loan_rate": false, "eti_expiry_month": false, "glwb_roll_up_years": false, "sg_lost_guarantees": false, "sg_failed_last_test": false, "grace_months_in_default": false, "glwb_utilization_reached": false, "strategy_average_sum": false, "strategy_average_months": false, "strategy_average_start": false,
 }
 
-func TestInforceMoneyCoversCatalogue(t *testing.T) {
+func TestInforceMoneyCoversCatalog(t *testing.T) {
 	names := projection.FieldNames()
 	for _, n := range names {
 		if _, ok := inforceMoney[n]; !ok {
@@ -479,7 +479,7 @@ func TestInforceMoneyCoversCatalogue(t *testing.T) {
 	}
 	for n := range inforceMoney {
 		if !slices.Contains(names, n) {
-			t.Errorf("inforceMoney lists %s, which the catalogue does not have", n)
+			t.Errorf("inforceMoney lists %s, which the catalog does not have", n)
 		}
 	}
 }
@@ -624,7 +624,7 @@ func assetFile(f string) bool {
 
 // assetColumns are scenario_summary.csv's statement and asset portfolio
 // columns, blank in a run without statements.
-var assetColumns = []string{"end_capital_and_surplus", "end_market_value", "end_cash", "realised_gains_total", "duration_gap_t0"}
+var assetColumns = []string{"end_capital_and_surplus", "end_market_value", "end_cash", "realized_gains_total", "duration_gap_t0"}
 
 // statements are the files only a run with statements writes.
 func statements(file string) bool {
@@ -636,8 +636,10 @@ func statements(file string) bool {
 // values are amounts of money (a number, a list of them, or varies-by
 // rules of them), by their last part; everything else in those files is a
 // rate, a share, a count or a code. A new money key that is not here makes
-// the scale-by-k relation fail on the columns it feeds.
-var basisMoney = []string{"per_policy_annual", "per_policy", "policy_fee", "policy_fee_monthly", "annual_fee",
+// the scale-by-k relation fail on the columns it feeds. An expense item's
+// rate is money when it is charged per policy (perPolicyItem); per_policy_annual
+// is a treaty's fee.
+var basisMoney = []string{"per_policy_annual", "policy_fee", "policy_fee_monthly", "annual_fee",
 	"specified_premium_annual", "excess_of_retention", "art_policy_fee_annual", "level_policy_fee_annual", "policy_fee_annual"}
 
 // Every amount of money in the inputs × k (the in-force files, a sales
@@ -777,7 +779,19 @@ func plain(t *testing.T, n *yamlx.Node) any {
 func scaleMoney(t *testing.T, v any, key string, k float64) any {
 	switch x := v.(type) {
 	case map[string]any:
+		if (key == "expenses.items" || key == "commissions.items") && perPolicyItem(x, key) {
+			for _, kk := range []string{"rate", "rate_by_policy_year"} {
+				if vv, ok := x[kk]; ok {
+					x[kk] = scaleAmounts(t, vv, kk, k)
+				}
+			}
+			return v
+		}
 		for kk, vv := range x {
+			if kk == "items" && (key == "expenses" || key == "commissions") {
+				x[kk] = scaleMoney(t, vv, key+".items", k)
+				continue
+			}
 			if slices.Contains(basisMoney, kk) {
 				x[kk] = scaleAmounts(t, vv, kk, k)
 			} else {
@@ -790,6 +804,14 @@ func scaleMoney(t *testing.T, v any, key string, k float64) any {
 		}
 	}
 	return v
+}
+
+// perPolicyItem reports whether an expense or commission item is charged
+// per policy (charged_on per_policy, or blank on an expense: a blank
+// commission base is premium): its rate is an amount of money.
+func perPolicyItem(item map[string]any, key string) bool {
+	on, _ := item["charged_on"].(string)
+	return on == "per_policy" || (on == "" && key == "expenses.items")
 }
 
 // scaleAmounts scales an amount, a list of amounts, or varies-by rules'
@@ -1085,7 +1107,7 @@ func TestSplitPolicy(t *testing.T) {
 
 // shortHorizon is each run's shorter horizon, in years: the golden runs
 // are 15 years, the alm run 10, the av run 11.
-var shortHorizon = map[string]int{"main": 10, "par": 10, "alm": 5, "wl": 10, "plt": 10, "av": 5, "iul_loans": 5, "rates": 10, "us_stat": 10}
+var shortHorizon = map[string]int{"main": 10, "par": 10, "alm": 5, "wl": 10, "plt": 10, "av": 5, "iul_loans": 5, "rates": 10, "us_stat": 10, "items": 5}
 
 // horizonColumns are the monthly columns that may differ between a short
 // run and the first months of a long one, by why. The PV of future cash

@@ -7,7 +7,12 @@ package reserves
 // REGULATORY REGIME: US statutory; not vetted. These calculations have not been vetted. Do not rely on them for valuation reporting.
 // What a market value adjustment is worth in a future guaranteed
 // stream is an open question (none, held or bound, each a band
-// choice); the plan type is a band input; the simplifications of
+// choice); at each valuation point the reserve is at least the cash value
+// payable there with that point's own adjustment, as the projection
+// computes it; the plan type is a band input, and Plan Type A's surrenders
+// are valued on the Plan A rate with cash settlement (on the issue-year
+// basis with a guarantee over 10 years, the life formula on the lesser of
+// the 12- and 36-month averages); the simplifications of
 // us_stat_carvm.go and us_stat_carvm_surrender.go hold.
 //
 // The readings are described in us_stat_carvm_surrender.go's header.
@@ -35,6 +40,12 @@ type mvaSurrender struct {
 	// surrender charge (limit); none stated falls back to none.
 	cap           float64
 	hasCap, limit bool
+	// The cash value per policy with the adjustment the projection pays at
+	// the valuation date (opening, when hasOpening) and at each month-end
+	// (ends; nil: none): the reserve's floor (payable).
+	opening    float64
+	hasOpening bool
+	ends       []float64
 }
 
 // newMVASurrender is the hook of a contract with an adjustment (terms.MVA
@@ -92,11 +103,15 @@ func (s *mvaSurrender) cashValue(p *carvmPolicy, av, mcv float64, m int) float64
 	return max(av*s.factor(p, m), mcv, 0)
 }
 
-// surrenderRate: Plan Type A the band's plan_a_rate; Plan Type B the band's
-// surrender_rate, on the annuity formula with plan B.
+// surrenderRate: Plan Type A the band's plan_a_rate, marked with cash
+// settlement (a withdrawal with an adjustment for interest rates is Plan A
+// with cash settlement); Plan Type B the band's surrender_rate, on the
+// annuity formula with plan B.
 func (s *mvaSurrender) surrenderRate(p *carvmPolicy) usStatRate {
 	if s.planA {
-		return p.band.planA
+		r := p.band.planA
+		r.cashSettlement = true
+		return r
 	}
 	r := p.band.surrender
 	if r.kind == rateAnnuity {
@@ -105,14 +120,31 @@ func (s *mvaSurrender) surrenderRate(p *carvmPolicy) usStatRate {
 	return r
 }
 
-// observe: held reads the adjustment the projection computed at the
+// observe: every choice reads the cash value with the adjustment the
+// projection pays at the valuation date and at each month-end (the floor,
+// payable); held also reads the adjustment the projection computed at the
 // valuation date. The words name the choice for the method's label.
 func (s *mvaSurrender) observe(p *carvmPolicy, cf *projection.CashFlows) (carvmSurrender, string) {
+	v, av, ok := cf.DeferredMVAOpening()
+	s.opening, s.hasOpening, s.ends = v, ok, cf.DeferredMVAEOM()
 	if s.choice == mvaHeld {
 		d := p.mp.DurationMonths
 		s.share, s.heldEnd = 0, 0
-		if v, av, ok := cf.DeferredMVAOpening(); ok && av > 0 {
-			s.share = (v - av*(1-s.terms.SurrenderCharge.At(d/12+1)*(1-p.free))) / av
+		charged := 1 - s.terms.SurrenderCharge.At(d/12+1)*(1-p.free)
+		if ok && av > 0 {
+			s.share = (v - av*charged) / av
+		} else {
+			// The adjustment is the contract's share of the fund, whichever
+			// policies hold the fund: on a record whose funded policies are
+			// all in a withdrawing group's pool, read it from the first
+			// funded pool's opening cash value, where the minimum does not
+			// bind it.
+			for _, pool := range p.glwb {
+				if x := pool.Opening; x.AV > 0 && x.Cash > x.Minimum {
+					s.share = (x.Cash - x.AV*charged) / x.AV
+					break
+				}
+			}
 		}
 		if s.period > 0 {
 			s.heldEnd = s.period
@@ -124,6 +156,19 @@ func (s *mvaSurrender) observe(p *carvmPolicy, cf *projection.CashFlows) (carvmS
 	return s, s.words()
 }
 
+// payable is the cash value with the adjustment the projection pays at
+// valuation point t (−1 the valuation date, else the end of projection
+// month t), per policy, before the minimum cash value.
+func (s *mvaSurrender) payable(t int) (float64, bool) {
+	if t < 0 {
+		return s.opening, s.hasOpening
+	}
+	if t < len(s.ends) {
+		return s.ends[t], true
+	}
+	return 0, false
+}
+
 // words name the adjustment's reading and plan type for the method's label.
 func (s *mvaSurrender) words() string {
 	w := "market value adjustment taken as zero"
@@ -133,7 +178,7 @@ func (s *mvaSurrender) words() string {
 	case s.choice == mvaHeld:
 		w = "market value adjustment held at its share of the fund at the valuation date"
 	case s.choice == mvaBound:
-		w = "market value adjustment at its bound most favourable to the owner"
+		w = "market value adjustment at its bound most favorable to the owner"
 	}
 	plan := "B"
 	if s.planA {

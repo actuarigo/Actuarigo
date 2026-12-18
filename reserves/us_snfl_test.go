@@ -8,7 +8,7 @@ import (
 )
 
 // The cash value just after a premium (CashValueAfterPremium) is the cash
-// value before it plus the month's adjusted premium instalment,
+// value before it plus the month's adjusted premium installment,
 // max(0, pvb − pvp + ap ÷ premiums a year), wherever the value before it is
 // positive: ap ÷ per year in a premium month, 0 in any other. Monthly and
 // annual 20-pay whole life, issued 10 years 10 months before the start.

@@ -6,9 +6,10 @@
 Prints the icon groups with their sizes and the version strings. Exits non-zero when the
 program has no icon, when its version resource has no ProductName "Actuarigo", or, given
 VERSION, when ProductVersion or FileVersion is not VERSION. tools/package_beta.sh runs it on
-the exe it builds, which cannot be run on the Mac it is built on. Standard library only.
+the exe it builds, which cannot be run on the Mac it is built on. Version checking also needs go tool nm.
 """
 import struct
+import subprocess
 import sys
 
 RT_GROUP_ICON, RT_VERSION = 14, 16
@@ -19,7 +20,7 @@ def fail(msg):
     sys.exit(1)
 
 
-def resources(data):
+def resources(data, version=None):
     """{type id: {name id: [leaf bytes, ...]}} from the PE file's resource section."""
     if data[:2] != b"MZ":
         fail("not a Windows program (no MZ header)")
@@ -44,6 +45,23 @@ def resources(data):
             if va <= rva < va + size:
                 return rva - va + raw
         fail("resource address %#x outside every section" % rva)
+
+    if version is not None:
+        # Trimmed Go builds omit linker flags. Inspect the linked Go string
+        # itself, independently of the Windows version resource.
+        if magic != 0x20B:
+            fail("expected PE32+ for the desktop build")
+        image = struct.unpack_from("<Q", data, opt + 24)[0]
+        symbols = subprocess.check_output(["go", "tool", "nm", sys.argv[1]], text=True)
+        addresses = [int(row[0], 16) for line in symbols.splitlines()
+                     if len(row := line.split()) == 3 and row[2] == "main.version"]
+        if len(addresses) != 1:
+            fail("expected one main.version symbol")
+        ptr, length = struct.unpack_from("<QQ", data, offset(addresses[0] - image))
+        start = offset(ptr - image)
+        if length != len(version.encode()) or data[start:start + length] != version.encode():
+            fail("linked main.version does not match " + version)
+        print("main.version: " + version)
 
     base = offset(rsrc_rva)
 
@@ -112,7 +130,7 @@ def main():
     if len(sys.argv) not in (2, 3):
         fail("usage: pe_resources.py PROGRAM.exe [VERSION]")
     with open(sys.argv[1], "rb") as f:
-        res = resources(f.read())
+        res = resources(f.read(), sys.argv[2] if len(sys.argv) == 3 else None)
     groups = icon_groups(res)
     for name, sizes in sorted(groups.items(), key=str):
         print("icon %s: %s" % (name, " ".join(sizes)))

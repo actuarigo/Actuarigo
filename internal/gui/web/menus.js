@@ -9,7 +9,7 @@
 //
 // A menu opens on a click, never on hover. Its button takes Enter, Space or
 // ↓ to open it with focus on its first item; in an open menu ↑ and ↓ move
-// (wrapping), Enter follows, ← and → open the neighbouring menu, Esc closes
+// (wrapping), Enter follows, ← and → open the neighboring menu, Esc closes
 // it and returns to its button, Tab closes it. With no menu open, ← and →
 // move along the bar, which is one tab stop. A click outside closes it, and
 // so does following an item. Below 720 px the menus fold into one Menu
@@ -17,7 +17,7 @@
 // the other; the same keys work in it).
 //
 // The Help (?) menu sits at the bar's right (#helpbar), its own tab stop,
-// with the same behaviour; ← and → go round from the bar's last menu to it
+// with the same behavior; ← and → go round from the bar's last menu to it
 // and on to the first. Its items come from help.js (menus.help).
 
 import { h, fill } from "./ui.js";
@@ -60,7 +60,7 @@ function rove(m) {
 // ring is the menus ← and → go round: the bar's shown menus, then Help.
 const ring = () => [...bar.filter((b) => b.btn.offsetParent !== null), help].filter(Boolean);
 
-function neighbour(m, step) {
+function neighbor(m, step) {
   const r = ring();
   const i = r.indexOf(m);
   return i < 0 ? null : r[(i + step + r.length) % r.length];
@@ -91,7 +91,7 @@ function wire(m) {
     else if (k === "Escape") close(m);
     else if ((k === "ArrowLeft" || k === "ArrowRight") && ring().includes(m)) {
       e.preventDefault();
-      const n = neighbour(m, k === "ArrowLeft" ? -1 : 1);
+      const n = neighbor(m, k === "ArrowLeft" ? -1 : 1);
       if (open) close(open);
       rove(n);
       n.btn.focus();
@@ -114,7 +114,7 @@ function wire(m) {
       setTimeout(() => close(m), 0);
     } else if ((k === "ArrowLeft" || k === "ArrowRight") && ring().includes(m)) {
       e.preventDefault();
-      const n = neighbour(m, k === "ArrowLeft" ? -1 : 1);
+      const n = neighbor(m, k === "ArrowLeft" ? -1 : 1);
       close(m);
       rove(n);
       setOpen(n, "first");
@@ -159,7 +159,7 @@ shortcuts.register("Enter, Space or ↓", "Open a menu with its first item chose
 shortcuts.register("← →", "Move along the bar's menus and Help", "On a closed menu's button");
 shortcuts.register("↑ ↓", "Move between the items (Home, End: the first, the last)", "In an open menu");
 shortcuts.register("Enter", "Follow the item", "In an open menu");
-shortcuts.register("← →", "Open the neighbouring menu", "In an open menu");
+shortcuts.register("← →", "Open the neighboring menu", "In an open menu");
 shortcuts.register("Esc", "Close the menu, back to its button", "In an open menu");
 
 // A click outside the open menu closes it.
@@ -202,8 +202,8 @@ export const menus = {
   },
   // status(itemID, fn): fn resolves to the item's status, {tags: [{text,
   // kind, title}], attention: "2 products need attention", show} (attention
-  // names the problem on the menu's dot, lit by a tag that is not grey: a
-  // grey tag is a plain label; show: a conditional item is drawn).
+  // names the problem on the menu's dot, lit by a tag that is not gray: a
+  // gray tag is a plain label; show: a conditional item is drawn).
   status(itemID, fn) { statuses[itemID] = fn; },
   // refresh() reads every status again (at start and after a save); the
   // bar does not wait for it.
@@ -217,11 +217,11 @@ export const menus = {
         document.querySelectorAll(`.menubar [data-item="${id}"]`).forEach((a) => a.classList.toggle("hidden", !(st && st.show)));
       }
       document.querySelectorAll(`.menubar [data-item="${id}"] .mi-tags`).forEach((box) => fill(box,
-        ((st && st.tags) || []).map((t) => h("span", { class: "tag " + (t.kind || "grey"), text: t.text, title: t.title || "" }))));
+        ((st && st.tags) || []).map((t) => h("span", { class: "tag " + (t.kind || "gray"), text: t.text, title: t.title || "" }))));
     }
     const all = [];
     for (const m of bar) {
-      const say = list.find((x) => x.id === m.id).items.map((it) => byItem[it.id]).filter((st) => st && st.tags && st.tags.some((t) => t.kind && t.kind !== "grey")).map((st) => st.attention || "needs attention");
+      const say = list.find((x) => x.id === m.id).items.map((it) => byItem[it.id]).filter((st) => st && st.tags && st.tags.some((t) => t.kind && t.kind !== "gray")).map((st) => st.attention || "needs attention");
       m.btn.querySelector(".mdot").classList.toggle("hidden", !say.length);
       if (say.length) m.btn.setAttribute("aria-label", `${m.label}: ${say.join("; ")}`);
       else m.btn.removeAttribute("aria-label");

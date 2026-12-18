@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/projection"
 )
@@ -22,8 +22,9 @@ import (
 const salesProjection = `valuation_date: 2026-01-31
 horizon_years: 30
 time_step: monthly
+scenarios: {interest: interest_scenarios.yaml, run: 1}
 lines_of_business:
-  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserves: reserves/reserves.yaml}
+  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserve_method: pv_cash_flows}
   - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}
 `
 
@@ -81,6 +82,16 @@ func (e *env) runAll() {
 func (e *env) typeCell(sel string, r, c int, value string) {
 	e.t.Helper()
 	cell := fmt.Sprintf(`%s input.cell[data-row="%d"][data-col="%d"]`, sel, r, c)
+	if sel == "#ns-sales" {
+		// A new plan's Starts is blank (PJ1a: the page reads no projection's
+		// months): type the month the page offered before, the month after
+		// the fixtures' valuation date, as a person would.
+		var blank bool
+		e.js(`!!document.getElementById("ns-years")`, &blank)
+		if blank {
+			e.typeIn("#ns-sales [data-field='Starts'] input", "2026-02")
+		}
+	}
 	e.wait(`!!document.querySelector(` + jsString(cell) + `)`)
 	e.typeIn(cell, value)
 	e.js(`(() => { const i = document.querySelector(`+jsString(cell)+`); i && i.dispatchEvent(new Event("blur")); return true; })()`, nil)
@@ -184,8 +195,29 @@ func TestNewSalesPolicies(t *testing.T) {
 	e.clickSel("#page-back")
 	e.wait(`location.hash.endsWith("/policies/new_sales") && !!document.querySelector("#ns-sales")`)
 
+	// The save checks the plan (POST /api/newsales/check): its preview is
+	// the plan's own years, with no calendar month and no projection's
+	// warning (PJ1a §5).
+	e.js(`(() => { const f = window.fetch; window.__checks = []; window.fetch = async (...a) => { const r = await f(...a); if (String(a[0]).includes("/api/newsales/check")) r.clone().json().then((j) => window.__checks.push(j)); return r; }; return true; })()`, nil)
 	e.salesSave()
 	e.wait(`!!document.querySelector("#feature-new_sales") && !document.querySelector("#feature-new_sales input").disabled`)
+	e.wait(`window.__checks.length > 0`)
+	var labels []string
+	e.js(`(window.__checks[window.__checks.length - 1].years || []).map((y) => y.label)`, &labels)
+	calendar := regexp.MustCompile(`\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b|\d{4}`)
+	if strings.Join(labels, ",") != "Year 1,Year 2,Months 25–35" {
+		t.Errorf("the preview's years: %v", labels)
+	}
+	for _, l := range labels {
+		if calendar.MatchString(l) {
+			t.Errorf("the preview labels a calendar month: %q", l)
+		}
+	}
+	var main string
+	e.js(`document.getElementById("main").textContent`, &main)
+	if strings.Contains(main, "left out of that projection") {
+		t.Errorf("the page warns of a projection's months: %q", main)
+	}
 	proj, _ := os.ReadFile(filepath.Join(e.td, "e2e_projection.yaml"))
 	if !strings.Contains(string(proj), "name: fda_nb") || !strings.Contains(string(proj), "new_sales_of: fda") || !strings.Contains(string(proj), "new_business: sales_fda_nb.yaml") {
 		t.Fatalf("the model:\n%s", proj)
@@ -429,30 +461,30 @@ func TestNewSalesDifferences(t *testing.T) {
 	proj := salesProjection + "  - {name: fda_new_sales, new_sales_of: fda, new_business: nb_fda.yaml, assumptions: liability_assumptions_fda_new_sales.yaml}\n"
 	e := newEnvWith(t, proj)
 	own := filepath.Join(e.td, "liability_assumptions_fda_new_sales.yaml")
-	os.WriteFile(own, []byte("extends: liability_assumptions_fda.yaml\nbasis_name: fda_new_sales\nexpenses:\n  per_policy_annual: 99\n"), 0o644)
+	os.WriteFile(own, []byte("extends: liability_assumptions_fda.yaml\nbasis_name: fda_new_sales\nexpenses:\n  premium_tax: 0.03\n"), 0o644)
 	e.open("/product/fda_new_sales")
-	e.wait(`!!document.querySelector("[id='diff-expenses.per_policy_annual']")`)
+	e.wait(`!!document.querySelector("[id='diff-expenses.premium_tax']")`)
 	e.screenshot("differences")
 	// A row set back to fda's value: not saved.
 	var base string
-	e.js(`document.querySelector("[id='diff-expenses.per_policy_annual'] .dthem input").value || document.querySelector("[id='diff-expenses.per_policy_annual'] .dthem input").placeholder`, &base)
-	e.setIn(`[id='diff-expenses.per_policy_annual'] .dme`, "input", base)
+	e.js(`document.querySelector("[id='diff-expenses.premium_tax'] .dthem input").value || document.querySelector("[id='diff-expenses.premium_tax'] .dthem input").placeholder`, &base)
+	e.setIn(`[id='diff-expenses.premium_tax'] .dme`, "input", base)
 	var saved bool
 	e.js(saveClick, &saved)
 	text, _ := os.ReadFile(own)
-	if !saved || strings.Contains(string(text), "per_policy_annual") {
+	if !saved || strings.Contains(string(text), "premium_tax") {
 		t.Errorf("a row at fda's value was saved (%v):\n%s", saved, text)
 	}
 	// ✕ removes an override.
-	os.WriteFile(own, []byte("extends: liability_assumptions_fda.yaml\nbasis_name: fda_new_sales\nexpenses:\n  per_policy_annual: 99\n"), 0o644)
+	os.WriteFile(own, []byte("extends: liability_assumptions_fda.yaml\nbasis_name: fda_new_sales\nexpenses:\n  premium_tax: 0.03\n"), 0o644)
 	e.open("/liabilities/products")
 	e.open("/product/fda_new_sales")
-	e.wait(`!!document.querySelector("[id='diff-expenses.per_policy_annual']")`)
-	e.clickSel(`[id='diff-expenses.per_policy_annual'] > button`)
+	e.wait(`!!document.querySelector("[id='diff-expenses.premium_tax']")`)
+	e.clickSel(`[id='diff-expenses.premium_tax'] > button`)
 	e.wait(`!!document.querySelector("#no-diffs")`)
 	e.js(saveClick, &saved)
 	text, _ = os.ReadFile(own)
-	if !saved || strings.Contains(string(text), "per_policy_annual") || !strings.Contains(string(text), "extends:") {
+	if !saved || strings.Contains(string(text), "premium_tax") || !strings.Contains(string(text), "extends:") {
 		t.Errorf("✕ then Save:\n%s", text)
 	}
 	// Show the full page: overrides mode.
@@ -461,13 +493,13 @@ func TestNewSalesDifferences(t *testing.T) {
 	e.js(`location.hash = "#/product/fda_new_sales/expenses?full=1"`, nil)
 	e.wait(`!!document.querySelector("#main .kpage")`)
 	var overrides bool
-	e.js(`!!document.querySelector("#main #expenses-table, #main .field") && !document.querySelector("#diffs")`, &overrides)
+	e.js(`!!document.querySelector("#main [data-cost-list], #main .field") && !document.querySelector("#diffs")`, &overrides)
 	if !overrides {
 		t.Error("Show the full page did not open the full page")
 	}
 
 	// Own NIER on the projection page, then the product page says so.
-	e.open("/projections/settings")
+	e.open("/projections/settings?s=assets")
 	e.wait(`!!document.querySelector("#nier-by-line [data-line='fda_new_sales']")`)
 	e.clickSel(`#nier-by-line [data-line='fda_new_sales'] [data-earns='own']`)
 	e.typeIn(`[data-nier='fda_new_sales']`, "0.0525")
@@ -540,9 +572,12 @@ func TestNewSalesInherits(t *testing.T) {
 		db                                 projection.DeathBenefitOption
 		points                             string // the default mix: the parent's recent sales by plan, sex and age band
 	}{
-		// fda's one policy issued in the 24 months to the valuation date:
-		// a single premium of 50,000.
-		{"fda", "actuarigo_fda.yaml", "liability_assumptions_fda.yaml", projection.ProductFDA, projection.Single, 1, 50000, 0, "", "1 model point · by Plan code × Sex × Issue age"},
+		// fda's two policies issued in the 24 months to its newest issue
+		// (PJ1a: the page counts back from the newest issue date in the file,
+		// not a valuation date); the run's cells, read at the valuation date,
+		// take the one policy of the 24 months to it: a single premium of
+		// 50,000.
+		{"fda", "actuarigo_fda.yaml", "liability_assumptions_fda.yaml", projection.ProductFDA, projection.Single, 1, 50000, 0, "", "4 model points · by Plan code × Sex × Issue age"},
 		// ul's two: 40 annual (paying 65 years, 2,400, option A, 250,000
 		// face) and 30 monthly at 200,000: the annual mode, its premium,
 		// the faces' average.
@@ -584,7 +619,7 @@ func TestNewSalesInherits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := assumptions.LoadBasis(filepath.Join(e.td, c.assumptions))
+		b, err := loadBasis(filepath.Join(e.td, c.assumptions))
 		if err != nil {
 			t.Fatal(err)
 		}

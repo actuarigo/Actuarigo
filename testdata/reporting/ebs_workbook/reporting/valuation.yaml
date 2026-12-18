@@ -3,6 +3,7 @@
 # program's shipped tables by method 1.B apply.
 format_version: 1
 basis: ebs
+first_valuation_date: 2026-01-31
 horizon_years: 11
 closes: closes
 settings:

@@ -42,7 +42,7 @@ func TestBetaScopePages(t *testing.T) {
 
 	// The projection page names the hidden Assets pages as text, never as
 	// a link that would only bounce (spec 25c).
-	e.open("/projection")
+	e.open("/projection?s=assets")
 	e.wait(`!!document.querySelector('[data-income="asset_portfolio"]')`)
 	e.clickSel(`[data-income="asset_portfolio"]`)
 	e.wait(`!!document.getElementById("field-portfolios") && !!document.getElementById("field-strategy") && !!document.getElementById("portfolio-note")`)

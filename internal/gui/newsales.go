@@ -32,6 +32,11 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
+// reserve is the line's reserve keys as the engine reads them.
+func (l lineForm) reserve() projection.ReserveSetting {
+	return projection.ReserveSetting{Method: l.ReserveMethod, Anchor: l.ReserveAnchor, AnchorMissingGroups: l.ReserveAnchorMissingGroups, StatutoryBasis: l.StatutoryBasis}
+}
+
 // salesOnly reports whether a line projects a sales plan and nothing in
 // force (projection.Line.SalesOnly).
 func (l lineForm) salesOnly() bool { return l.NewBusiness != "" && l.Inforce == "" }
@@ -45,7 +50,7 @@ func inheritLines(lines []lineForm) []lineForm {
 	in := make([]projection.Line, len(lines))
 	for i, l := range lines {
 		in[i] = projection.Line{Name: l.Name, Product: l.Product, Inforce: l.Inforce, InforceLayout: l.InforceLayout, Assumptions: l.Assumptions,
-			Reserves: l.Reserves, Nonforfeiture: l.Nonforfeiture, NewBusiness: l.NewBusiness, NewSalesOf: l.NewSalesOf}
+			Reserve: l.reserve(), Nonforfeiture: l.Nonforfeiture, NewBusiness: l.NewBusiness, NewSalesOf: l.NewSalesOf}
 		for _, p := range treatyPaths(l.Reinsurance) {
 			in[i].Reinsurance = append(in[i].Reinsurance, projection.TreatyFile{Path: p})
 		}
@@ -57,7 +62,8 @@ func inheritLines(lines []lineForm) []lineForm {
 		if l.NewSalesOf == "" {
 			continue
 		}
-		l.Product, l.InforceLayout, l.Assumptions, l.Reserves, l.Nonforfeiture = e.Product, e.InforceLayout, e.Assumptions, e.Reserves, e.Nonforfeiture
+		l.Product, l.InforceLayout, l.Assumptions, l.Nonforfeiture = e.Product, e.InforceLayout, e.Assumptions, e.Nonforfeiture
+		l.ReserveMethod, l.ReserveAnchor, l.ReserveAnchorMissingGroups, l.StatutoryBasis = e.Reserve.Method, e.Reserve.Anchor, e.Reserve.AnchorMissingGroups, e.Reserve.StatutoryBasis
 		l.Reinsurance = nil
 		if len(e.Reinsurance) > 0 {
 			files := make([]any, len(e.Reinsurance))
@@ -207,21 +213,29 @@ func planCount(x float64) string {
 func (s *Server) runBasis(path string) (*assumptions.Basis, error) {
 	var opts assumptions.LoadOptions
 	if set := s.runSettings(); set != nil && set.HasScenarios() {
-		opts = assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true}
+		opts = assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels}
 	}
 	return assumptions.LoadBasisWith(path, opts)
 }
 
 // salesPlan is GET /api/newsales/plan: a sales plan's keys in the order
 // written (runner.ReadPlanParts), for the Sales and Mix steps, and its cells
-// file's rows when it names one ({plan, columns, rows}).
+// file's rows when it names one ({plan, columns, rows}). The editor also
+// passes the line being edited so it can name the other users of the mix.
 func (s *Server) salesPlan(r *http.Request) (any, error) {
-	path := r.URL.Query().Get("path")
+	q := r.URL.Query()
+	path := q.Get("path")
 	parts, err := runner.ReadPlanParts(path)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{"plan": parts, "columns": []string{}, "rows": [][]string{}}
+	if line := q.Get("line"); line != "" {
+		model := s.modelPath()
+		if lines, err := s.parsed.projectionLines(model); err == nil {
+			out["shared_with"] = s.salesMixUsers(model, lines, path, line)
+		}
+	}
 	if parts.Cells != "" {
 		raw, err := s.files().Read(yamlx.Rel(path, parts.Cells))
 		if err != nil {
@@ -262,18 +276,15 @@ type salesCheckReq struct {
 
 // salesCheckResp is the check's answer: the engine's errors, the warnings a
 // run of the current projection would give, the number of kinds of policy
-// and what each calendar year issues.
+// and what each year of the plan issues.
 type salesCheckResp struct {
-	OK       bool              `json:"ok"`
-	Errors   []string          `json:"errors"`
-	Warnings []string          `json:"warnings"`
-	Cells    int               `json:"cells"`
-	Years    []runner.PlanYear `json:"years"`
-	// Projection is the current projection's name, and its first and
-	// last months.
-	Projection string `json:"projection"`
-	First      string `json:"first"`
-	Last       string `json:"last"`
+	OK       bool     `json:"ok"`
+	Errors   []string `json:"errors"`
+	Warnings []string `json:"warnings"`
+	Cells    int      `json:"cells"`
+	// Years are the plan laid on its own months (runner.PreviewOwn): no
+	// projection's date or horizon is read.
+	Years []runner.PlanYear `json:"years"`
 }
 
 // salesCheck runs a plan not yet written through the engine's checks
@@ -326,15 +337,20 @@ func (s *Server) salesCheck(r *http.Request) (any, error) {
 		}
 	}
 	// A linked line's cells take what they do not give from the parent's
-	// in-force file, as the run does (runner.Inherit).
+	// in-force file, as the run does (runner.Inherit), its recent sales
+	// counted back from the newest issue date in that file, as Recent
+	// issues counts them (no projection's date is read).
 	var inh *runner.Inherit
-	if set := s.runSettings(); req.Parent != "" && layout != nil && set != nil {
+	if req.Parent != "" && layout != nil {
 		lines, err := projectionLines(proj)
 		if err != nil {
 			return nil, err
 		}
 		if i := slices.IndexFunc(lines, func(l lineForm) bool { return l.Name == req.Parent }); i >= 0 && lines[i].Inforce != "" {
-			inh = &runner.Inherit{Parent: req.Parent, Inforce: resolve(dir, lines[i].Inforce), Layout: layout, Valuation: set.ValuationDate}
+			inh = &runner.Inherit{Parent: req.Parent, Inforce: resolve(dir, lines[i].Inforce), Layout: layout}
+			if sum, err := s.summaryFor("", "", req.Parent); err == nil && sum.issued != nil {
+				inh.Valuation = newestIssue(sum.issued)
+			}
 		}
 	}
 	p, err := runner.CheckPlanText(planPath, text, []byte(req.Cells), layout, req.Product, basis, inh)
@@ -343,17 +359,7 @@ func (s *Server) salesCheck(r *http.Request) (any, error) {
 	}
 	p.Line = req.Line
 	out.OK, out.Cells = true, len(p.Cells)
-	if set := s.runSettings(); set != nil {
-		n := set.HorizonYears * 12
-		pv := p.Preview(set.ValuationDate, n)
-		out.Years = pv.Years
-		for _, w := range pv.Warnings {
-			out.Warnings = append(out.Warnings, strings.ReplaceAll(w, planPath, "the sales plan"))
-		}
-		start := projection.Config{ValuationDate: set.ValuationDate}.ProjectionStart()
-		out.Projection = s.currentName()
-		out.First, out.Last = start.Format("2006-01"), projection.AddMonths(start, n-1).Format("2006-01")
-	}
+	out.Years = p.PreviewOwn().Years
 	return out, nil
 }
 
@@ -369,12 +375,12 @@ type salesField struct {
 
 // salesFields is GET /api/newsales/fields?product=: the in-force fields the
 // steps ask for: the product's needed fields (Every policy, with the
-// groups of which one is needed), the characteristics a split may be on,
-// and the current projection's name and months.
+// groups of which one is needed), the characteristics a split may be on
+// (a page outside a projection: no projection's months).
 func (s *Server) salesFields(r *http.Request) (any, error) {
 	product := r.URL.Query().Get("product")
-	cat := map[string]projection.CatalogueField{}
-	for _, c := range projection.Catalogue() {
+	cat := map[string]projection.CatalogField{}
+	for _, c := range projection.Catalog() {
 		cat[c.Name] = c
 	}
 	field := func(n string) salesField {
@@ -418,12 +424,6 @@ func (s *Server) salesFields(r *http.Request) (any, error) {
 	if oneOf == nil {
 		oneOf = [][]string{}
 	}
-	out := map[string]any{"needed": needed, "one_of": oneOf, "characteristics": chars}
-	// The current projection: its name and its first and last months.
-	if set := s.runSettings(); set != nil {
-		start := projection.Config{ValuationDate: set.ValuationDate}.ProjectionStart()
-		out["projection"] = s.currentName()
-		out["first"], out["last"] = start.Format("2006-01"), projection.AddMonths(start, set.HorizonYears*12-1).Format("2006-01")
-	}
-	return out, nil
+	// No projection's months: a page outside a projection reads no date.
+	return map[string]any{"needed": needed, "one_of": oneOf, "characteristics": chars}, nil
 }

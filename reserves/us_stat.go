@@ -14,9 +14,9 @@
 //	config names (valuation_basis; us_stat_basis.go).
 //
 // REGULATORY REGIME:  US statutory (NAIC), formulaic; not vetted
-// CONFIG:             a reserve config with method: us_stat and
+// CONFIG:             the product's reserve_method: us_stat and
 //
-//	valuation_basis: <file>, relative to the config.
+//	statutory_basis: <file>, relative to the model's file.
 //
 // STATUS:             First draft for actuarial review — see "Simplifications".
 // =============================================================================
@@ -33,7 +33,7 @@
 // opening reserve).
 //
 // The method reads the line's product, bound per line by the runner
-// (Basis.ForProduct): a reserve config can be shared by lines of different
+// (Basis.ForProduct): a statutory basis can be shared by lines of different
 // products.
 //
 // Simplifications to review:
@@ -66,7 +66,6 @@ import (
 	"sync/atomic"
 
 	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -154,6 +153,8 @@ var usStatBandMethods = map[string]usStatMethod{
 	methodVM20NPR:                     usStatVM20NPR{},   // US1b (us_stat_vm20_npr.go)
 	methodVM20NPR + ":" + nprAllOther: usStatVM20Other{}, // US1c (us_stat_vm20_other.go)
 	methodVM20NPR + ":" + nprULSG:     usStatVM20ULSG{},  // US1c (us_stat_vm20_ulsg.go)
+	// indexed_guarantee: basic (us_stat_vm20_npr.go)
+	methodVM20NPR + ":" + nprAllOtherBasic: usStatVM20Other{basic: true},
 }
 
 // bandMethod is the method a policy's band chooses, nil for its product's.
@@ -189,17 +190,13 @@ var usStatComing = map[string]string{
 	projection.ProductSPIA: "USL01_2c",
 }
 
-func newUSStat(f *file) (projection.ReserveBasis, []error) {
-	errs := noKeys("us_stat", map[string]bool{"discount_rate": f.DiscountRate != nil, "anchor": f.Anchor != nil, "anchor_missing_groups": f.AnchorMissingGroups != nil})
-	if f.ValuationBasis == nil || *f.ValuationBasis == "" {
-		errs = append(errs, yamlx.Missing("valuation_basis", "the valuation-basis file, relative to this config"))
-	}
-	if len(errs) > 0 {
+func newUSStat(f *settings) (projection.ReserveBasis, []error) {
+	if errs := noKeys("us_stat", map[string]bool{keyAnchor: f.Anchor != nil, keyAnchorMissingGroups: f.AnchorMissingGroups != nil}); len(errs) > 0 {
 		return nil, errs
 	}
-	b, err := loadUSStatBasisWith(yamlx.Rel(f.path, *f.ValuationBasis), f.allowAG38MethodII)
+	b, err := loadUSStatBasisWith(f.StatutoryBasis, f.allowAG38MethodII)
 	if err != nil {
-		return nil, []error{fmt.Errorf("valuation_basis: %w", err)}
+		return nil, []error{fmt.Errorf("statutory_basis: %w", err)}
 	}
 	return &USStat{basis: b}, nil
 }

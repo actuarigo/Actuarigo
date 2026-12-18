@@ -45,7 +45,7 @@ func describeWindows(c *classContext, _ map[string]any) described {
 		return c.noRecords()
 	}
 	first, last := "", ""
-	reinvests, reinvesting := 0, 0
+	reinvests, latest := 0, ""
 	for i := range c.bonds {
 		b := &c.bonds[i]
 		if !b.Maturity.IsZero() {
@@ -59,8 +59,8 @@ func describeWindows(c *classContext, _ map[string]any) described {
 		}
 		if b.Structured != nil && !b.Structured.ReinvestmentEnd.IsZero() {
 			reinvests++
-			if !c.val.IsZero() && b.Structured.ReinvestmentEnd.After(c.val) {
-				reinvesting++
+			if d := b.Structured.ReinvestmentEnd.Format("2006-01-02"); d > latest {
+				latest = d
 			}
 		}
 	}
@@ -86,8 +86,10 @@ func describeWindows(c *classContext, _ map[string]any) described {
 	}
 	if reinvests > 0 {
 		w.say(" ")
-		w.bold(thousands(int64(reinvesting)))
-		w.say(" of " + thousands(int64(reinvests)) + " still reinvesting: no principal is paid on them before their reinvestment end.")
+		w.bold(thousands(int64(reinvests)))
+		w.say(" " + map[bool]string{true: "has a reinvestment end", false: "have a reinvestment end, the latest"}[reinvests == 1] + " ")
+		w.bold(latest)
+		w.say(": no principal is paid on them before it.")
 	}
 	return w.done()
 }

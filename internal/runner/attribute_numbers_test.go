@@ -44,7 +44,7 @@ func TestRunNumberAttributeNoID(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	o := attributeOptions(proj, out)
+	o := attributeOptions(t, proj, out)
 	o.Detail = "R2"
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -68,10 +68,10 @@ func TestRunNumberAttributeNoID(t *testing.T) {
 // A range on an attribute the layout does not declare kind: number is an
 // error at the run's check.
 func TestCheckRangeOnTextAttribute(t *testing.T) {
-	basis := attributeBasis(t, "liability_assumptions_attributes.yaml", "expenses:\n  per_policy_annual:\n    - {channel: {at_least: 1}, value: 50}\n    - {value: 60}\n")
-	o := attributeOptions(writeAttributeProjection(t, basis, ""), "")
+	basis := attributeBasis(t, "liability_assumptions_attributes.yaml", "expenses:\n  items:\n    - name: Maintenance per policy\n      rate:\n        - {channel: {at_least: 1}, value: 50}\n        - {value: 60}\n")
+	o := attributeOptions(t, writeAttributeProjection(t, basis, ""), "")
 	err := Check(o)
-	if err == nil || !strings.Contains(err.Error(), "expenses.per_policy_annual matches in-force attribute channel on a range (between, at_least, at_most), but layout") ||
+	if err == nil || !strings.Contains(err.Error(), "expenses.items[0].rate matches in-force attribute channel on a range (between, at_least, at_most), but layout") ||
 		!strings.Contains(err.Error(), "does not declare it kind: number") {
 		t.Errorf("error %v", err)
 	}

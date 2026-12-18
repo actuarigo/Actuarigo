@@ -22,18 +22,41 @@ cash_values:
     interpolate: true
 
 expenses:
-  per_policy_annual: 75.00
-  pct_of_premium: 0.025
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 200.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.10
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 75.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.025
   premium_tax: 0.02
-  inflation: 0.02
-  acquisition:
-    per_policy: 200.00
-    per_1000_face: 1.50
-    pct_of_first_year_premium: 0.10
 
 commissions:
-  upfront_pct_of_premium: 0.90
-  trail_pct_of_premium_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.90
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]
+      from_policy_year: 2
 
 mortality:
   table: ../../tables/USA_Mortality/2015_vbt_anb.csv   # 2015 VBT, select and ultimate, ANB; no improvement

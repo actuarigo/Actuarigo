@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -241,6 +240,9 @@ type Options struct {
 	// files' bytes (the reporting tree's shock sets, VB01_12f) writes one
 	// that depends on its inputs only. The CSVs are the same either way.
 	Header string
+	// CreateOnly is set for user generation. Internal callers materializing
+	// their own work files (reporting) can regenerate a prior result there.
+	CreateOnly bool
 }
 
 // Summary is what a run wrote.
@@ -254,8 +256,8 @@ type Summary struct {
 
 // Run generates the config's scenarios and writes them. Scenarios are
 // generated in parallel, Workers at a time, and written in scenario order;
-// the CSVs are written as <name>.tmp and renamed when complete, and on an
-// error or a cancelled ctx nothing is left behind. The written files are
+// the outputs are staged and published when complete, and on an error or
+// a canceled ctx nothing is left behind. The written files are
 // read back through the engine's loaders before Run returns.
 func Run(ctx context.Context, c *Config, opt Options) (Summary, error) {
 	start := time.Now()
@@ -281,10 +283,10 @@ func Run(ctx context.Context, c *Config, opt Options) (Summary, error) {
 		defer c.Close()
 	}
 
-	w, err := newWriters(c, p, opt.Version)
-	if err == nil {
-		w.fixed = opt.Header
+	if err := checkDestinations(c, p, opt.CreateOnly); err != nil {
+		return Summary{}, err
 	}
+	w, err := newWriters(c, p, opt)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -337,14 +339,11 @@ func Run(ctx context.Context, c *Config, opt Options) (Summary, error) {
 			opt.Progress(first+n-1, p.Scenarios)
 		}
 	}
-	if err := w.finish(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return Summary{}, err
 	}
-	if st != nil {
-		if err := st.write(c.Output.Stats); err != nil {
-			return Summary{}, err
-		}
-		w.written = append(w.written, c.Output.Stats)
+	if err := w.finish(st); err != nil {
+		return Summary{}, err
 	}
 	if err := w.readBack(p); err != nil {
 		return Summary{}, err
@@ -356,13 +355,4 @@ func Run(ctx context.Context, c *Config, opt Options) (Summary, error) {
 	}
 	s.Stats = c.Output.Stats
 	return s, nil
-}
-
-// removeAll removes files; one already gone is not an error.
-func removeAll(paths ...string) {
-	for _, p := range paths {
-		if p != "" {
-			_ = os.Remove(p)
-		}
-	}
 }

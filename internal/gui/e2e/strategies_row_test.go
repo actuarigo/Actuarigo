@@ -20,6 +20,7 @@ import (
 const fiaProjection = `valuation_date: 2026-12-31
 horizon_years: 50
 time_step: monthly
+scenarios: {interest: interest_scenarios_3.yaml, index: index_scenarios.yaml, run: 1}
 lines_of_business:
   - {name: fia, product: fia, inforce: modelpoints_fia.csv, inforce_layout: inforce/actuarigo_fia.yaml, assumptions: liability_assumptions_fia.yaml}
 `
@@ -95,12 +96,42 @@ func (e *env) changeFile(path string) {
 	e.js(`document.getElementById("inforce-page").dataset.before = "1"`, nil)
 	e.clickSel("#inforce-file")
 	e.pickPath(path)
-	e.wait(`/attached=1/.test(location.hash) && !document.getElementById("inforce-page").dataset.before && !!document.getElementById("src-strategies")`)
+	e.wait(`/attached=/.test(location.hash) && !document.getElementById("inforce-page").dataset.before && !!document.getElementById("src-strategies")`)
 }
 
+// freshFile attaches a file to the FIA line as a line with no format yet,
+// so the choice builds its format from the file's headings: choosing a
+// file for a line that has a format keeps the format (owner's decision,
+// 2026-12-15), so the line's format is set aside first.
+func (e *env) freshFile(path string) {
+	e.t.Helper()
+	p := filepath.Join(e.td, "e2e_projection.yaml")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(name: fia, product: fia, inforce: [^,]+), inforce_layout: [^,]+,`)
+	if !re.Match(raw) {
+		e.t.Fatalf("not the FIA line freshFile knows:\n%s", raw)
+	}
+	os.WriteFile(p, re.ReplaceAll(raw, []byte("$1,")), 0o644)
+	e.open("/product/fia/policies/inforce")
+	e.reload()
+	e.changeFile(path)
+}
+
+// fiaFormat is the FIA line's format as the projection names it now.
 func (e *env) fiaFormat() string {
 	e.t.Helper()
-	raw, err := os.ReadFile(filepath.Join(e.td, "inforce", "actuarigo_fia.yaml"))
+	proj, err := os.ReadFile(filepath.Join(e.td, "e2e_projection.yaml"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)name: fia\b.*?inforce_layout: ([^,}\s]+)`).FindSubmatch(proj)
+	if m == nil {
+		e.t.Fatalf("the FIA line reads no format:\n%s", proj)
+	}
+	raw, err := os.ReadFile(filepath.Join(e.td, string(m[1])))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -130,7 +161,7 @@ func TestStrategiesRowColumns(t *testing.T) {
 	e.fileColumns()
 	e.wait(`!!document.getElementById("strat-one") && document.querySelectorAll("#strat-one [data-switch]").length === 2`)
 	e.closeFileColumns()
-	e.changeFile(filepath.Join(e.td, "inforce", "fia_glwb_columns.csv"))
+	e.freshFile(filepath.Join(e.td, "inforce", "fia_glwb_columns.csv"))
 	r := e.stratRow()
 	if r.Kind != "column" || r.State == "confirm" || !strings.HasPrefix(r.Line, "3 strategies · $") || !strings.Contains(r.Line, "add up to the account value ✓") {
 		t.Errorf("the line: %+v", r)
@@ -165,7 +196,7 @@ func TestStrategiesRowColumns(t *testing.T) {
 // quarter's file, with one new description, asks only about that one.
 func TestStrategiesRowPairs(t *testing.T) {
 	e := fiaEnv(t)
-	e.changeFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
+	e.freshFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
 	r := e.stratRow()
 	if r.State != "confirm" || !strings.Contains(r.Line, "1 description isn't a strategy yet · add up to the account value ✓") {
 		t.Errorf("the line: %+v", r)
@@ -235,7 +266,7 @@ func TestStrategiesRowPairs(t *testing.T) {
 // Five pairs to four: the fifth pair's columns leave the format.
 func TestStrategiesRowPairCount(t *testing.T) {
 	e := fiaEnv(t)
-	e.changeFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
+	e.freshFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
 	e.fileColumns()
 	e.wait(`!!document.getElementById("strat-npairs")`)
 	e.js(`(() => { const i = document.getElementById("strat-npairs"); i.value = "4"; i.dispatchEvent(new Event("change")); return true; })()`, nil)
@@ -264,7 +295,7 @@ func TestStrategiesRowLeaveOut(t *testing.T) {
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	raw, _ := os.ReadFile(run)
 	os.WriteFile(run, append(raw, []byte("reject_rows: true\n")...), 0o644)
-	e.changeFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
+	e.freshFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
 	e.fileColumns()
 	e.wait(`!!document.querySelector("#strategies-body select[data-desc]")`)
 	e.pickStrategy("S&P 500 Annual Cap", "__leave")

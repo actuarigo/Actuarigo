@@ -179,9 +179,12 @@ type execution struct {
 	deps     [][]int // resolved, distinct
 	needs    [][]int // dependants, distinct
 	waiting  []int   // dependencies not yet done or cached
-	rep      *Report
-	ready    []int // node indexes in ID order (indexes are in ID order)
-	results  chan result
+	// late marks the nodes an expansion added under a key, not yet looked
+	// up: each is looked up once, when it is ready (serveLate).
+	late    []bool
+	rep     *Report
+	ready   []int // node indexes in ID order (indexes are in ID order)
+	results chan result
 
 	running, runWorkers int
 	runBytes            int64
@@ -192,7 +195,7 @@ type execution struct {
 // its dependencies are done or cached; ready nodes start in ID order while
 // the running nodes stay inside the budget. A node over the budget on its
 // own runs alone. A node's error or panic fails it, and its dependants are
-// skipped; other branches run on. A cancelled context stops ready nodes from
+// skipped; other branches run on. A canceled context stops ready nodes from
 // starting and reaches the running ones through their Run's ctx; Execute
 // then returns the report and the context's error. Its only other error is a
 // budget over the limits, before anything runs.
@@ -203,8 +206,15 @@ func (g *Graph) Execute(ctx context.Context, b Budget, log Logger) (*Report, err
 	}
 	e := g.prepare(b, log)
 	report, err := e.run(ctx)
-	g.mu.RLock()
-	defer g.mu.RUnlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	renames := g.canonicalize()
+	report.rename(renames)
+	for _, id := range renames {
+		if i, ok := report.index[id]; ok {
+			report.Nodes[i].Bytes, report.Nodes[i].Workers = g.nodes[id].Bytes, workers(g.nodes[id])
+		}
+	}
 	report.dependencies = make(map[string][]string, len(g.nodes))
 	for id, node := range g.nodes {
 		for _, dep := range node.Deps {
@@ -232,6 +242,7 @@ func (g *Graph) prepare(b Budget, log Logger) *execution {
 		deps:    make([][]int, len(ids)),
 		needs:   make([][]int, len(ids)),
 		waiting: make([]int, len(ids)),
+		late:    make([]bool, len(ids)),
 		rep: &Report{
 			Nodes:   make([]NodeReport, len(ids)),
 			aliases: make(map[string]string, len(g.aliases)),
@@ -363,14 +374,47 @@ func (e *execution) revive(i int) {
 	}
 }
 
+// serveLate serves from the LateLookup the ready nodes an expansion added
+// under a key. Unlike a static node's (prepare), the lookup waits until the node
+// is ready, every dependency finished and every gate decided: an expanded
+// node's gate (a unit's) is in the same expansion, so a stored output looked
+// up earlier would stand for a node its gate turns off. Its dependencies
+// have run (or been served) by then; the node itself does not run. Each is
+// looked up once.
+func (e *execution) serveLate() {
+	for again := true; again; {
+		again = false
+		for _, i := range slices.Clone(e.ready) {
+			if !e.late[i] || e.rep.Nodes[i].finished {
+				continue
+			}
+			e.late[i] = false
+			out, ok := e.lookupWith(e.g.LateLookup, e.nodes[i].Key)
+			if !ok {
+				continue
+			}
+			if k, found := slices.BinarySearch(e.ready, i); found {
+				e.ready = slices.Delete(e.ready, k, k+1)
+			}
+			e.rep.Nodes[i].output = out
+			e.finish(i, Cached, "")
+			again = true // its dependants may be ready, and expanded
+		}
+	}
+}
+
 // lookup is the graph's Lookup, with a panic in it a miss.
-func (e *execution) lookup(key store.Hash) (out Output, ok bool) {
+func (e *execution) lookup(key store.Hash) (Output, bool) { return e.lookupWith(e.g.Lookup, key) }
+
+// lookupWith is the lookup f (Lookup, LateLookup), with a panic in it a
+// miss.
+func (e *execution) lookupWith(f func(store.Hash) (Output, bool), key store.Hash) (out Output, ok bool) {
 	defer func() {
 		if p := recover(); p != nil {
 			out, ok = nil, false
 		}
 	}()
-	return e.g.Lookup(key)
+	return f(key)
 }
 
 func workers(n *Node) int { return max(n.Workers, 1) }
@@ -594,11 +638,11 @@ func (e *execution) addReady(i int) {
 }
 
 func (e *execution) run(ctx context.Context) (*Report, error) {
-	cancelled := false
+	canceled := false
 	for {
-		if !cancelled {
+		if !canceled {
 			if ctx.Err() != nil {
-				cancelled = true
+				canceled = true
 				e.cancelPending()
 			} else {
 				e.start(ctx)
@@ -611,14 +655,14 @@ func (e *execution) run(ctx context.Context) (*Report, error) {
 		case r := <-e.results:
 			e.collect(r)
 		case <-ctx.Done():
-			if !cancelled {
-				cancelled = true
+			if !canceled {
+				canceled = true
 				e.cancelPending()
 			}
 			e.collect(<-e.results)
 		}
 	}
-	if !cancelled {
+	if !canceled {
 		// Every node finishes: no cycles (Add) and a missing dependency
 		// fails its node. A node left over is a bug; say so in its line.
 		for i := range e.rep.Nodes {
@@ -626,7 +670,7 @@ func (e *execution) run(ctx context.Context) (*Report, error) {
 		}
 	}
 	e.rep.sort()
-	if cancelled {
+	if canceled {
 		return e.rep, ctx.Err()
 	}
 	return e.rep, nil
@@ -640,6 +684,35 @@ func (r *Report) sort() {
 	}
 }
 
+// rename gives the report's nodes the IDs canonicalize chose (old ID →
+// new): each old ID becomes one of its node's aliases.
+func (r *Report) rename(renames map[string]string) {
+	if len(renames) == 0 {
+		return
+	}
+	for i := range r.Nodes {
+		n := &r.Nodes[i]
+		id, ok := renames[n.ID]
+		if !ok {
+			continue
+		}
+		delete(r.index, n.ID)
+		n.Aliases = append(slices.DeleteFunc(n.Aliases, func(a string) bool { return a == id }), n.ID)
+		slices.Sort(n.Aliases)
+		n.ID = id
+	}
+	for alias, to := range r.aliases {
+		if id, ok := renames[to]; ok {
+			r.aliases[alias] = id
+		}
+	}
+	for old, id := range renames {
+		delete(r.aliases, id)
+		r.aliases[old] = id
+	}
+	r.sort()
+}
+
 // cancelPending skips every node not started.
 func (e *execution) cancelPending() {
 	e.ready = nil
@@ -647,11 +720,11 @@ func (e *execution) cancelPending() {
 		if !e.rep.Nodes[i].finished && e.rep.Nodes[i].Start.IsZero() {
 			e.rep.Nodes[i].finished = true
 			e.rep.Nodes[i].State = Skipped
-			e.rep.Nodes[i].Error = "not started: the run was cancelled"
+			e.rep.Nodes[i].Error = "not started: the run was canceled"
 			e.observe(i, string(Skipped), e.rep.Nodes[i].Error)
 		}
 	}
-	e.logf("cancelled: no further nodes start")
+	e.logf("canceled: no further nodes start")
 }
 
 // start starts the ready nodes that fit the budget, in ID order. A node over
@@ -661,6 +734,7 @@ func (e *execution) start(ctx context.Context) {
 	if e.aloneRunning {
 		return
 	}
+	e.serveLate()
 	for k := 0; k < len(e.ready); {
 		i := e.ready[k]
 		n := e.nodes[i]
@@ -847,6 +921,7 @@ func (e *execution) expand(x Expansion) error {
 		e.deps = append(e.deps, nil)
 		e.needs = append(e.needs, nil)
 		e.waiting = append(e.waiting, 0)
+		e.late = append(e.late, n.Key != "" && e.g.LateLookup != nil)
 		e.rep.Nodes = append(e.rep.Nodes, NodeReport{ID: id, Key: n.Key, Bytes: n.Bytes, Workers: workers(n)})
 		e.observe(i, "waiting", "")
 	}

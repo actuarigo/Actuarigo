@@ -1,0 +1,76 @@
+# GOLDEN INPUT (internal/drift): the IUL basis (liability_assumptions_iul.yaml) with expense and
+# commission items on the bases EC2a adds: maintenance on premium up to and in excess of target,
+# on the indexed and the fixed account value; commissions per 1,000 of face and on the indexed and
+# fixed account values. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: liability_assumptions_iul.yaml
+basis_name: golden_iul_items
+expenses:
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 300.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.15
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 65.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.02
+    - name: Maintenance share of account value
+      counts_as: maintenance
+      charged_on: account_value
+      rate: 0.0005
+    - name: Up to target
+      counts_as: maintenance
+      charged_on: premium_up_to_target
+      rate: 0.01
+    - name: Excess of target
+      counts_as: maintenance
+      charged_on: premium_excess_of_target
+      rate: 0.005
+    - name: Indexed account value
+      counts_as: maintenance
+      charged_on: indexed_account_value
+      rate: 0.0004
+    - name: Fixed account value
+      counts_as: maintenance
+      charged_on: fixed_account_value
+      rate: 0.0002
+commissions:
+  items:
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0, 0.001]
+      from_policy_year: 2
+    - name: Commission up to target
+      charged_on: premium_up_to_target
+      rate_by_policy_year: [0.90, 0.05, 0.05, 0.05, 0.05, 0.02]
+    - name: Commission in excess of target
+      charged_on: premium_excess_of_target
+      rate_by_policy_year: [0.03, 0.02]
+    - name: Per 1,000 of face
+      charged_on: per_1000_face
+      rate: 0.05
+      to_policy_year: 3
+    - name: Indexed trail
+      charged_on: indexed_account_value
+      rate: 0.0010
+      from_policy_year: 2
+    - name: Fixed trail
+      charged_on: fixed_account_value
+      rate: 0.0005
+      from_policy_year: 2

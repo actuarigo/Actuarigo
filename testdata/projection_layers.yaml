@@ -9,24 +9,28 @@ cash_flow_timing: 0.5
 
 lines_of_business:
   - name: term_pool
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_layers.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions_term.yaml
     reinsurance: reinsurance_layers_pool.yaml
   - name: term_cap
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_layers.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions_term.yaml
     reinsurance: reinsurance_layers_cap.yaml
   - name: term_base_pool
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_layers.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions_term.yaml
     reinsurance: reinsurance_layers_base_pool.yaml
   - name: term_band
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_layers.csv
     inforce_layout: inforce/actuarigo_standard.yaml

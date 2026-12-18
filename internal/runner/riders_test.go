@@ -23,7 +23,6 @@ func writeRiderProjection(t *testing.T) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 	var b strings.Builder
 	b.WriteString("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n")
 	line := func(name, product, csv, layout, basis, extra string) {
@@ -35,12 +34,12 @@ func writeRiderProjection(t *testing.T) string {
 		"    reinsurance: "+filepath.Join(td, "reinsurance_riders_term.yaml")+"\n")
 	line("riders_wl", "whole_life", "modelpoints_riders_wl.csv", "actuarigo_riders.yaml", "riders_wl.yaml", // elects reduced paid-up
 		"    nonforfeiture: "+filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml")+"\n")
-	line("riders_ul", "ul", "modelpoints_riders_ul.csv", "actuarigo_ul_riders.yaml", "riders_ul.yaml", "    reserves: reserves_av.yaml\n")
+	line("riders_ul", "ul", "modelpoints_riders_ul.csv", "actuarigo_ul_riders.yaml", "riders_ul.yaml", "    reserve_method: account_value\n")
 	p := filepath.Join(dir, "projection.yaml")
 	if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The four rider lines run end to end with reserves, reinsurance and
@@ -49,7 +48,7 @@ func writeRiderProjection(t *testing.T) string {
 // cedes the rider death claims with the base's.
 func TestRunRiderLines(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeRiderProjection(t), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, writeRiderProjection(t))), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "all"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -164,7 +163,7 @@ func TestRunRiderLines(t *testing.T) {
 // line's PVs.
 func TestRiderSensitivity(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeRiderProjection(t), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, writeRiderProjection(t))), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Sensitivities: "../../testdata/sensitivities_riders.yaml"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -222,7 +221,7 @@ func riderCodesLine(t *testing.T, rest string) (proj, inforce, layoutPath string
 	os.WriteFile(layoutPath, []byte(strings.Replace(string(lay), `riders:               {column: riders, separator: "|"}`, "riders: {columns: [R1, R2], values: {ADB: \"ADB=10000\", WP: WP}, "+rest+"}", 1)), 0o644)
 	proj = filepath.Join(dir, "projection.yaml")
 	os.WriteFile(proj, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n  - name: riders\n    product: preneed\n    inforce: "+inforce+
-		"\n    inforce_layout: "+layoutPath+"\n    assumptions: "+filepath.Join(td, "riders_preneed.yaml")+"\n"), 0o644)
+		"\n    inforce_layout: "+layoutPath+"\n    assumptions: "+filepath.Join(td, "riders_preneed.yaml")+"\n    reserve_method: pv_cash_flows\n"), 0o644)
 	return proj, inforce, layoutPath
 }
 
@@ -269,7 +268,7 @@ func TestRiderCodeIgnored(t *testing.T) {
 		t.Errorf("ignored %+v", ig)
 	}
 
-	o := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: proj, Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: t.TempDir(), LoadReport: true, RejectRows: true, Workers: 1}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

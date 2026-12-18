@@ -39,7 +39,7 @@ func TestRemoveLineE2E(t *testing.T) {
 	out := filepath.Join(filepath.Dir(e.td), "out")
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	files := map[string]string{
-		"e2e_run.yaml":        "projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: " + out + "\nlines: [term, spia]\nsensitivities: sens_remove.yaml\n",
+		"e2e_run.yaml":        "projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: " + out + "\nlines: [term, spia]\nsensitivities: sens_remove.yaml\n",
 		"sens_remove.yaml":    "format_version: 2\n\nsensitivities:\n  - name: both\n    lines:\n      term: sens/term_both.yaml\n      spia: sens/spia_both.yaml\n",
 		"sens/term_both.yaml": "format_version: 2\nextends: ../liability_assumptions_term.yaml\nbasis_name: term both\n",
 		"sens/spia_both.yaml": "format_version: 2\nextends: ../liability_assumptions_spia.yaml\nbasis_name: spia both\n",
@@ -120,7 +120,7 @@ func TestRemoveGeneratorAndFormat(t *testing.T) {
 	e.open("/liabilities/formats")
 	used, free := filepath.Join(e.td, "inforce", "actuarigo_standard.yaml"), filepath.Join(e.td, "inforce", "actuarigo_par.yaml")
 	e.wait(`!!document.querySelector("[data-remove='` + used + `']")`)
-	// A used format's Remove is not greyed out: it says which lines use
+	// A used format's Remove is not grayed out: it says which lines use
 	// it, each a link, and the format stays.
 	var disabled bool
 	e.js(`document.querySelector("[data-remove='`+used+`']").disabled`, &disabled)
@@ -155,14 +155,25 @@ func TestSettingsStatementUnits(t *testing.T) {
 	e := newEnv(t)
 	fin := filepath.Join(e.td, "financials.yaml")
 	before, _ := os.ReadFile(fin)
-	e.open("/projections/settings")
+	e.open("/projections/settings?s=statements")
 	e.wait(`!!document.querySelector("#field-statement_units select")`)
 	var labels string
-	e.js(`[...document.querySelectorAll("#statement-settings .label")].map((l) => l.firstChild.textContent).join("|")`, &labels)
+	e.js(`[...document.querySelectorAll("#statement-settings .lbl")].map((l) => l.firstChild.textContent).join("|")`, &labels)
 	for _, want := range []string{"Company name", "Statement units", "Policy loans in the statements", "Initial surplus"} {
 		if !strings.Contains(labels, want) {
 			t.Errorf("Settings lacks %q: %s", want, labels)
 		}
+	}
+	// The tax rows' units in full words, on one wide tab; the value's box
+	// fits the tax reserve's blank in full; Initial surplus' tab the kit's.
+	var units string
+	e.js(`(() => { const w = (k) => { const u = document.querySelector("[id='field-" + k + "'] .num .unit"); return u.textContent + "=" + u.getBoundingClientRect().width; };
+		const i = document.querySelector("[id='field-tax.tax_reserve_factor'] input"), c = document.createElement("canvas").getContext("2d");
+		c.font = "400 12px " + getComputedStyle(document.body).fontFamily;
+		const room = i.clientWidth - parseFloat(getComputedStyle(i).paddingLeft) - parseFloat(getComputedStyle(i).paddingRight);
+		return [w("tax.rate"), w("tax.tax_reserve_factor"), w("initial_surplus"), i.placeholder, c.measureText(i.placeholder).width <= room].join("|"); })()`, &units)
+	if units != "of taxable income=120|share of the reserve=120|$=88|Blank: the reserve itself|true" {
+		t.Errorf("the statements' units and blank: %s", units)
 	}
 	var ok bool
 	e.js(`(() => { const s = document.querySelector("#field-statement_units select"); s.value = "millions"; s.dispatchEvent(new Event("change")); return true; })()`, &ok)
@@ -175,7 +186,9 @@ func TestSettingsStatementUnits(t *testing.T) {
 		t.Errorf("financials.yaml after:\n%s\nwant\n%s", after, want)
 	}
 
-	// The investment income is on Settings too, from the same file.
+	// The investment income is on the projection page too (its Assets
+	// section), from the same file.
+	e.projGo("assets")
 	e.wait(`!!document.getElementById("field-nier") && !!document.querySelector('input:checked + [data-income="nier"]')`)
 	e.noErrors("statement settings")
 }
@@ -187,10 +200,10 @@ func TestStartStarterPortfolio(t *testing.T) {
 	// A preneed line, which names no curve of its own: the model then
 	// names the starter's (TestStartPortfolio has the refusal when a line
 	// does).
-	e := newEnvWith(t, "valuation_date: 2026-01-31\nhorizon_years: 20\ntime_step: monthly\nlines_of_business:\n  - {name: preneed, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml}\n")
+	e := newEnvWith(t, "valuation_date: 2026-01-31\nhorizon_years: 20\ntime_step: monthly\nlines_of_business:\n  - {name: preneed, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml, reserve_method: pv_cash_flows}\n")
 	os.RemoveAll(filepath.Join(e.td, "assets")) // the fixtures' asset files
 	out := filepath.Join(filepath.Dir(e.td), "out")
-	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\n"), 0o644)
 	e.open("/assets/portfolios")
 	e.wait(`!!document.getElementById("start-starter")`)
 	e.clickSel("#start-starter")

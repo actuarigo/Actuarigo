@@ -91,7 +91,9 @@ func TestUSStatValuationOptionPricing(t *testing.T) {
 	e.typeIn(`dialog [data-close-input]`, "2027-01-31")
 	e.wait(`document.querySelector("dialog [data-close-problem]").textContent === ""`)
 	e.js(`[...document.querySelectorAll("dialog .dfoot button")].find((b) => b.textContent === "Create close").click()`, nil)
-	e.wait(`!document.querySelector("dialog[open]") && document.querySelector("[data-close-date]")?.textContent === "2027-01-31"`)
+	// Creating the close reads the valuation again after its run: wait on
+	// that request's answer, not for a fixed time.
+	e.waitAnswered(`!document.querySelector("dialog[open]") && document.querySelector("[data-close-date]")?.textContent === "2027-01-31"`)
 	e.open(route)
 	check("2027-01-31", "0.035", "0.18", "0")
 	e.uf2dShot("option_pricing_carried", risk)

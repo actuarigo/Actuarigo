@@ -132,6 +132,9 @@ type ModelPoint struct {
 	// blank: validateProduct and validateAnnuity take the 0 (a 0 given is
 	// refused).
 	blankZero bool
+	// defaultSingle marks a deferred annuity whose reader supplied the
+	// blank premium mode. An explicitly incompatible mode still errors.
+	defaultSingle bool
 }
 
 // TraditionalTerms are a traditional life policy's terms (preneed, whole
@@ -144,12 +147,15 @@ type TraditionalTerms struct {
 	// ropExpiryAmount). "" is the product's default (productROPPaidOn).
 	ROP bool
 	// Graded death benefit: GradedPcts[y-1] of the face is paid in policy
-	// year y. (Next to ROP so that the two flags share one word.)
-	Graded      bool
-	ROPYears    int
-	ROPInterest float64
-	ROPPaidOn   ROPPaidOn
-	ROPPct      float64 // share of the accumulated premiums returned at expiry; 0 (blank) is 1
+	// year y.
+	Graded bool
+	// coverEndDefaulted distinguishes the loader's projection default
+	// from an identical age stated in the contract data.
+	coverEndDefaulted bool
+	ROPYears          int
+	ROPInterest       float64
+	ROPPaidOn         ROPPaidOn
+	ROPPct            float64 // share of the accumulated premiums returned at expiry; 0 (blank) is 1
 
 	// ETI is set on a record whose policies are on extended term insurance
 	// at the valuation date (eti_amount, eti_expiry_month, eti_endowment;
@@ -314,15 +320,15 @@ type GLWBTerms struct {
 	RollUpYears int
 	// GuaranteedAmount is the annual guaranteed amount per policy once
 	// withdrawals have started (glwb_guaranteed_amount); nil: the
-	// withdrawal percentage at StartAge on the benefit base. Utilised is
+	// withdrawal percentage at StartAge on the benefit base. Utilized is
 	// the share of the cell already started, the record holding the rest
-	// (glwb_utilisation_reached; 0: none). Both a rolled snapshot's record.
+	// (glwb_utilization_reached; 0: none). Both a rolled snapshot's record.
 	GuaranteedAmount *float64
-	Utilised         float64
+	Utilized         float64
 	// RollUpBase is the base per policy a simple roll-up runs on
 	// (glwb_roll_up_base, a rolled snapshot's record); nil: rebuilt.
 	RollUpBase *float64
-	// Withdrawing is a partially utilised cell's withdrawing pool, carried
+	// Withdrawing is a partially utilized cell's withdrawing pool, carried
 	// on the record of its policies not withdrawing (glwb_withdrawing_*: a
 	// rolled snapshot's record whose cell has more starters after the
 	// month rolled to, VB01_13c); nil: none. The cell's projection starts
@@ -350,14 +356,14 @@ type GLWBPoolTerms struct {
 
 // check checks a withdrawing pool carried on a record (glwb_withdrawing_*):
 // on a record whose withdrawals have not started and whose cell has
-// started (glwb_utilisation_reached above 0), with policies above 0 and
+// started (glwb_utilization_reached above 0), with policies above 0 and
 // values, bases and amounts at least 0.
 func (w *GLWBPoolTerms) check(id string, g GLWBTerms) error {
 	fields := []string{"glwb_withdrawing_policies", "glwb_withdrawing_values", "glwb_withdrawing_base", "glwb_withdrawing_amount"}
 	switch {
-	case g.WithdrawalsStarted || !(g.Utilised > 0):
-		return fieldErr(fmt.Errorf("%s: glwb_withdrawing_* is a cell's withdrawing pool, carried on the record of its policies not withdrawing: it needs glwb_withdrawals_started N and glwb_utilisation_reached above 0", id),
-			append(fields, "glwb_withdrawals_started", "glwb_utilisation_reached")...)
+	case g.WithdrawalsStarted || !(g.Utilized > 0):
+		return fieldErr(fmt.Errorf("%s: glwb_withdrawing_* is a cell's withdrawing pool, carried on the record of its policies not withdrawing: it needs glwb_withdrawals_started N and glwb_utilization_reached above 0", id),
+			append(fields, "glwb_withdrawals_started", "glwb_utilization_reached")...)
 	case !(w.Policies > 0) || len(w.Values) == 0 || !(w.Base >= 0) || !(w.Amount >= 0):
 		return fieldErr(fmt.Errorf("%s: glwb_withdrawing_policies above 0, glwb_withdrawing_values, glwb_withdrawing_base and glwb_withdrawing_amount at least 0 are given together", id), fields...)
 	case w.RollUpBase != nil && *w.RollUpBase < 0:
@@ -375,13 +381,13 @@ func (w *GLWBPoolTerms) check(id string, g GLWBTerms) error {
 
 // set reports whether a record gives any GLWB value.
 func (g GLWBTerms) set() bool {
-	return g.BenefitBase != nil || g.WithdrawalsStarted || g.StartAge != nil || g.Rider != "" || g.RollUpYears != 0 || g.GuaranteedAmount != nil || g.Utilised != 0 || g.RollUpBase != nil || g.Withdrawing != nil
+	return g.BenefitBase != nil || g.WithdrawalsStarted || g.StartAge != nil || g.Rider != "" || g.RollUpYears != 0 || g.GuaranteedAmount != nil || g.Utilized != 0 || g.RollUpBase != nil || g.Withdrawing != nil
 }
 
 // values reports whether a record gives a GLWB value other than its
 // design.
 func (g GLWBTerms) values() bool {
-	return g.BenefitBase != nil || g.WithdrawalsStarted || g.StartAge != nil || g.RollUpYears != 0 || g.GuaranteedAmount != nil || g.Utilised != 0 || g.RollUpBase != nil || g.Withdrawing != nil
+	return g.BenefitBase != nil || g.WithdrawalsStarted || g.StartAge != nil || g.RollUpYears != 0 || g.GuaranteedAmount != nil || g.Utilized != 0 || g.RollUpBase != nil || g.Withdrawing != nil
 }
 
 // UniversalLifeTerms are a universal life policy's terms, beyond its face,
@@ -565,8 +571,8 @@ func (mp *ModelPoint) Validate() error {
 		return fieldErr(fmt.Errorf("%s: glwb_start_age is the age withdrawals started at, so it needs glwb_withdrawals_started Y", mp.ID), "glwb_start_age", "glwb_withdrawals_started")
 	case av.GLWB.GuaranteedAmount != nil && (!av.GLWB.WithdrawalsStarted || *av.GLWB.GuaranteedAmount < 0):
 		return fieldErr(fmt.Errorf("%s: glwb_guaranteed_amount is the amount of withdrawals started: it needs glwb_withdrawals_started Y and is at least 0", mp.ID), "glwb_guaranteed_amount", "glwb_withdrawals_started")
-	case av.GLWB.Utilised != 0 && (av.GLWB.WithdrawalsStarted || av.GLWB.Utilised < 0 || av.GLWB.Utilised >= 1):
-		return fieldErr(fmt.Errorf("%s: glwb_utilisation_reached %v must be at least 0 and below 1, on a record whose withdrawals have not started", mp.ID, av.GLWB.Utilised), "glwb_utilisation_reached", "glwb_withdrawals_started")
+	case av.GLWB.Utilized != 0 && (av.GLWB.WithdrawalsStarted || av.GLWB.Utilized < 0 || av.GLWB.Utilized >= 1):
+		return fieldErr(fmt.Errorf("%s: glwb_utilization_reached %v must be at least 0 and below 1, on a record whose withdrawals have not started", mp.ID, av.GLWB.Utilized), "glwb_utilization_reached", "glwb_withdrawals_started")
 	case av.GLWB.RollUpBase != nil && *av.GLWB.RollUpBase < 0:
 		return fieldErr(fmt.Errorf("%s: glwb_roll_up_base %v is below 0", mp.ID, *av.GLWB.RollUpBase), "glwb_roll_up_base")
 	case av.GLWB.RollUpYears < 0:
@@ -741,6 +747,15 @@ func (mp *ModelPoint) CoverageMonths() int {
 	return m
 }
 
+// DeclaredCoverageMonths is CoverageMonths excluding the loader's inferred
+// age limit. It is -1 when the record did not declare an insurance period.
+func (mp *ModelPoint) DeclaredCoverageMonths() int {
+	if mp.Traditional.coverEndDefaulted && mp.Traditional.CoverageYears == 0 && mp.Traditional.CoverageToAge == blankCoverAge {
+		return -1
+	}
+	return mp.CoverageMonths()
+}
+
 // MaturityMonths is the policy month, from issue, at whose start a policy
 // with a maturity age matures (the anniversary at MaturityAge), or -1 for
 // none.
@@ -825,6 +840,30 @@ func ValuationPaidMonths(issue, valuation time.Time) int {
 		return 0
 	}
 	return CompletedMonths(EffectiveIssueDate(issue, valuation), valuation) + 1
+}
+
+// ValuationMonths are the record's months since issue and policy months
+// paid at the projection start of valuation, as the engine works them out
+// for an in-force record (Engine.prepare): from its issue date
+// (ValuationDuration, ValuationPaidMonths), else its duration as given.
+func ValuationMonths(mp *ModelPoint, valuation time.Time) (duration, paid int) {
+	if mp.IssueDate.IsZero() {
+		return mp.DurationMonths, mp.DurationMonths
+	}
+	return ValuationDuration(mp.IssueDate, valuation), ValuationPaidMonths(mp.IssueDate, valuation)
+}
+
+// PremiumsPaidAt is the premiums the record's policies paid before the
+// projection start of valuation (PremiumsPaidBefore times its policy
+// count), the record set up as the engine sets it (ValuationMonths) when
+// it has not been yet.
+func PremiumsPaidAt(mp *ModelPoint, valuation time.Time) float64 {
+	if mp.PremiumsPaid == nil && mp.PaidMonths == 0 && !mp.IssueDate.IsZero() {
+		p := *mp
+		p.DurationMonths, p.PaidMonths = ValuationMonths(&p, valuation)
+		return p.PremiumsPaidBefore() * p.PolicyCount
+	}
+	return mp.PremiumsPaidBefore() * mp.PolicyCount
 }
 
 // checkNewSaleAV checks a record of product with paidMonths (its

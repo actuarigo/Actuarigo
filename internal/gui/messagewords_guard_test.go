@@ -16,6 +16,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/compile"
@@ -38,11 +39,23 @@ func guardErrors(t *testing.T) []struct {
 } {
 	t.Helper()
 	basis := func(file, product string) error {
-		_, err := assumptions.LoadBasisWith(filepath.Join(guardDir, file), assumptions.LoadOptions{ScenarioFromProjection: true, Blocks: projection.ProductBlocks(product)})
+		_, err := assumptions.LoadBasisWith(filepath.Join(guardDir, file), assumptions.LoadOptions{Blocks: projection.ProductBlocks(product)})
 		return err
 	}
-	pool := func(file string) error {
-		_, err := assets.LoadConfigWith(filepath.Join(guardDir, file), assets.LoadOptions{})
+	// A pool of the portfolio, under the strategy, actuarigo upgrade wrote
+	// from the old single asset files assets_*.yaml (TD1c), read with no
+	// interest rate scenarios. The pool names them in words (a user's names
+	// for them are what a message shows).
+	pool := func(portfolio, strategy string) error {
+		name := map[string]string{"asset_inforce_external": "external", "asset_inforce_rated": "rated"}[portfolio]
+		class := assets.ClassSpec{Name: name, Holdings: assets.FileRef{File: filepath.Join(guardDir, "../assets", portfolio+".csv"), Layout: assets.BuiltinLegacyHoldings},
+			Assumptions: filepath.Join(guardDir, "assets", portfolio+"_class_assumptions.yaml")}
+		if portfolio == "asset_inforce_external" {
+			class.Cashflows = []assets.FileRef{{File: filepath.Join(guardDir, "../assets/external_cashflows.csv"), Layout: assets.BuiltinLegacyCashflows}}
+		}
+		_, err := assets.LoadPool(assets.PoolSpec{Source: filepath.Join(guardDir, "projection.yaml"), ValuationDate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
+			Portfolios: []assets.PortfolioSpec{{Name: name, Assumptions: filepath.Join(guardDir, "assets", portfolio+"_assumptions.yaml"), Classes: []assets.ClassSpec{class}}},
+			Strategy:   &assets.StrategyRef{Name: strings.TrimPrefix(strategy, "assets_"), File: filepath.Join(guardDir, "strategies", strategy+".yaml")}}, assets.LoadOptions{})
 		return err
 	}
 	table := func() error {
@@ -64,7 +77,10 @@ func guardErrors(t *testing.T) []struct {
 			return err
 		}
 		defer f.Close()
-		_, err = projection.ReadInforce(f, l, projection.ProductWholeLife)
+		// The in-force reader reads a column its format names that the
+		// file lacks as blank; the layout reader alone, as other record
+		// files are read, still refuses the header.
+		_, err = layout.NewReader(f, l.Layout)
 		return err
 	}
 	settings := func(file string) error {
@@ -81,9 +97,9 @@ func guardErrors(t *testing.T) []struct {
 		{"FDA tenor and dynamic lapse market rate", basis("fda_tenor.yaml", projection.ProductFDA), "projection.scenarios.interest"},
 		{"policy loans charged rate", basis("ul_loans_tenor.yaml", projection.ProductUL), "projection.scenarios.interest"},
 		{"FIA renewal and index scenarios", basis("fia_scenarios.yaml", projection.ProductFIA), "projection.scenarios.interest"},
-		{"floaters", pool("assets_floaters.yaml"), "projection.scenarios.interest"},
-		{"external assets", pool("assets_external.yaml"), "projection.scenarios.interest"},
-		{"floating purchase template", pool("assets_templates.yaml"), "projection.scenarios.interest"},
+		{"floaters", pool("asset_inforce_rated", "assets_floaters"), "projection.scenarios.interest"},
+		{"external assets", pool("asset_inforce_external", "assets_external"), "projection.scenarios.interest"},
+		{"floating purchase template", pool("asset_inforce_rated", "assets_templates"), "projection.scenarios.interest"},
 		{"keyed table no rates for", table(), "mortality.table"},
 		{"missing in-force column", inforce(), "modal_premium"},
 		{"YAML decode failure", basis("broken.yaml", projection.ProductWholeLife), ""},
@@ -98,12 +114,40 @@ func guardErrors(t *testing.T) []struct {
 		// The requirement when a stress file the program writes does not
 		// load (EB3): never the file's name or the key it changes.
 		{"a program's stress that does not load", errors.New(compile.StressChangeFailure(&plan.StressComparisonDecl{Target: "lapse.scalar", Operator: "times", Direction: "up"}, "block=deal_7")), ""},
+		// IFRS 17's risk adjustment stresses (IF2c): mortality and the
+		// maintenance expenses, the failure and the read-back.
+		{"a program's mortality stress that does not load", errors.New(compile.StressChangeFailure(&plan.StressComparisonDecl{Target: "mortality.scalar", Operator: "times", Direction: "down"}, "block=deal_7")), ""},
+		{"a program's expense stress that does not load", errors.New(compile.StressChangeFailure(&plan.StressComparisonDecl{Target: "expenses.items", Operator: "times", Direction: "up"}, "block=deal_7")), ""},
+		{"a mortality stress's read-back", errors.New(compile.StressChangeText(&plan.StressComparisonDecl{Target: "mortality.scalar", Operator: "times", Direction: "up"}, 0.15)), ""},
+		{"an expense stress's read-back", errors.New(compile.StressChangeText(&plan.StressComparisonDecl{Target: "expenses.items", Operator: "times", Direction: "up"}, 0.10)), ""},
 		// The requirement of a formula reserve whose basis has no method for
 		// a line's product (US4 question 10, OT2b: indexed UL and ISWL on
 		// the VM-20 chapter's net premium reserve).
 		{"US statutory reserve not available for indexed UL", reserveRefused(t, "iul", projection.ProductIUL), ""},
 		{"US statutory reserve not available for ISWL", reserveRefused(t, "iswl", projection.ProductISWL), ""},
+		// The IFRS 17 close's information (IF1a):
+		// a line out of scope, a portfolio's finance income choice.
+		{"IFRS 17 line out of scope", errors.New(compile.IFRS17OutOfScopeText("spia")), ""},
+		{"IFRS 17 finance income choice not used", errors.New("term and wl are in the portfolio protection, which takes profit or loss for insurance finance income or expenses from term: the choice of profit or loss and other comprehensive income for wl is not used."), ""},
 	}
+	// What IFRS 17 does not cover (IF5 §4): the common line and each
+	// product's line, as a close says them.
+	missing, err := compile.LoadIFRS17Missing(filepath.Join("..", "..", "regimes", "ifrs17", compile.IFRS17MissingFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range projection.ProductTypes {
+		cases = append(cases, struct {
+			name string
+			err  error
+			ref  string
+		}{"IFRS 17 not covered for " + p, errors.New(compile.IFRS17MissingLineText("mine", missing[p])), ""})
+	}
+	cases = append(cases, struct {
+		name string
+		err  error
+		ref  string
+	}{"IFRS 17 not covered for every product", errors.New(compile.IFRS17MissingCommonText(missing[compile.IFRS17MissingCommon])), ""})
 	// A close's information, as EB3's two-entity model's first closes say
 	// it (frozen by TestEBSTwoEntities).
 	infos, _ := filepath.Glob(filepath.Join(closeInformationDir, "information_*.txt"))
@@ -130,7 +174,7 @@ func guardErrors(t *testing.T) []struct {
 // on a US statutory basis (the us_stat fixture's) with no method for it.
 func reserveRefused(t *testing.T, line, product string) error {
 	t.Helper()
-	rb, err := reserves.Load("../../testdata/us_stat/fixture_reserves.yaml")
+	rb, err := reserves.NewStatutory("../../testdata/us_stat/fixture_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +251,7 @@ func TestGUIMessagesHaveNoKeys(t *testing.T) {
 // the projection's Scenarios card, and the rate is on its own section
 // (EM_1, the 5btest session's tooltip).
 func TestGUITenorMessageSaysWhere(t *testing.T) {
-	_, err := assumptions.LoadBasisWith(filepath.Join(guardDir, "ul_tenor.yaml"), assumptions.LoadOptions{ScenarioFromProjection: true, Blocks: projection.ProductBlocks(projection.ProductUL)})
+	_, err := assumptions.LoadBasisWith(filepath.Join(guardDir, "ul_tenor.yaml"), assumptions.LoadOptions{Blocks: projection.ProductBlocks(projection.ProductUL)})
 	var issue *message
 	for _, m := range uiMessages(err) {
 		if strings.HasPrefix(m.Text, "New business credited rate") {
@@ -246,11 +290,11 @@ func TestGUIMessageWrappedPath(t *testing.T) {
 	}
 }
 
-// The command line keeps the engine's own text: the key names and the
-// deprecated-key hint (EM_1: only the GUI translates).
+// The command line keeps the engine's own text: the key names (EM_1: only
+// the GUI translates).
 func TestEngineMessagesKeepKeys(t *testing.T) {
-	_, err := assumptions.LoadBasisWith(filepath.Join(guardDir, "ul_tenor.yaml"), assumptions.LoadOptions{ScenarioFromProjection: true, Blocks: projection.ProductBlocks(projection.ProductUL)})
-	if err == nil || !strings.Contains(err.Error(), "universal_life.crediting.issue reads a tenor, so give projection.scenarios.interest (or the deprecated universal_life.interest_scenarios)") {
+	_, err := assumptions.LoadBasisWith(filepath.Join(guardDir, "ul_tenor.yaml"), assumptions.LoadOptions{Blocks: projection.ProductBlocks(projection.ProductUL)})
+	if err == nil || !strings.Contains(err.Error(), "universal_life.crediting.issue reads a tenor, so give projection.scenarios.interest") {
 		t.Errorf("the engine's message moved: %v", err)
 	}
 }
@@ -265,6 +309,7 @@ var guardAllowed = map[string]string{
 	"layoutwizard_assets.go:if strings.HasPrefix(err.Error(), \"layout \") {":                     "a test of the text, not a message",
 	"valuation.go:text := err.Error()":                                                            "the loader's refusal of the asset rules, its keys said by the rows' labels and its paths dropped, then through uiText (rulesRefused, rulesWords)",
 	"valuation_rules.go:if share != \"\" && strings.Contains(err.Error(), \"downgrade_share\") {": "the engine's refusal only tested for the phase-in's key, never shown: the row's own words are (shareRefused)",
+	"valuation_closes.go:msg := err.Error()":                                                      "checkWords tests Verify's refusal for its kind and reads the build it names; the text is never shown (CL1a)",
 	"valuation_scenarios.go:text := err.Error()":                                                  "curveTableProblem reads the curve reader's refusal to choose its own plain words; the text is never shown",
 	"valuation.go:if err == nil || strings.Contains(err.Error(), filepath.Base(path)) {":          "a test of the text, not a message (namingFile wraps the error, written by writeErr through uiErr)",
 	"layoutwizard_assets.go:out.Errors = append(out.Errors, wizardError{Step: step, Message: uiText(strings.TrimPrefix(err.Error(), \"layout \"+parsed.SourceFile+\": \")).Text})": "through uiText",
@@ -276,7 +321,6 @@ var guardAllowed = map[string]string{
 	"reporting_words_cache.go:if text == err.Error() {":                                                                                                                            "a test of the text, not a message",
 	"scenarioimport.go:msg := err.Error()":                                                                                                                                         "an error's paths cut to file names, then handed on through uiErr",
 	"server.go:return errors.New(\"bad request: \" + err.Error())":                                                                                                                 "an error wrapped, written through uiErr (writeErr)",
-	"starter.go:if _, err := assumptions.LoadBasisWith(l.Assumptions, opts); err != nil && strings.Contains(err.Error(), \"projection.scenarios\") {":                              "a test of the text, not a message",
 	"starter.go:return out.Bytes(), cw.Error()":                                                                                                                                    "a CSV writer's error, not a message",
 }
 
@@ -333,7 +377,7 @@ func checkSensitivityWords(t *testing.T) {
 		"  - {name: preneed_b, product: preneed, inforce: mp.csv, inforce_layout: layout.yaml, assumptions: " + filepath.Join(dir, "preneed_b.yaml") + "}\n" +
 		"  - {name: fda, product: fda, inforce: mp.csv, inforce_layout: layout.yaml, assumptions: " + filepath.Join(td, "fda_glwb.yaml") + "}\n"
 	os.WriteFile(filepath.Join(run, "projection.yaml"), []byte(proj), 0o644)
-	os.WriteFile(filepath.Join(run, "run.yaml"), []byte("projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\nsensitivities: "+filepath.Join(dir, "sensitivities.yaml")+"\n"), 0o644)
+	os.WriteFile(filepath.Join(run, "run.yaml"), []byte("projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\nsensitivities: "+filepath.Join(dir, "sensitivities.yaml")+"\n"), 0o644)
 	s := &Server{prefs: prefs{RunFile: filepath.Join(run, "run.yaml")}}
 	get := func(h func(*http.Request) (any, error), url string) map[string]any {
 		rec := httptest.NewRecorder()

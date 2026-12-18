@@ -112,7 +112,7 @@ func TestPremiumFrontEndLoadAndBonus(t *testing.T) {
 	p := &assumptions.Premium{Type: assumptions.FixedAmount, PctByPolicyYear: assumptions.Flat([]float64{}),
 		FrontEndLoad: assumptions.Flat([]float64{0.02}), Bonus: assumptions.Flat([]float64{0.05, 0})}
 	b := fdaFlexBasis(t, 0, p, assumptions.AVMinimumCashValue{})
-	b.CommissionUpfront = assumptions.Flat(0.1)
+	setCost(b, commFirstYear, 0.1)
 	r, err := Project(fdaFlex(0, 0), b, Config{Product: ProductFDA, HorizonMonths: 24})
 	if err != nil {
 		t.Fatal(err)

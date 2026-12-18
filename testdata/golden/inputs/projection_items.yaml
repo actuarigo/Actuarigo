@@ -1,0 +1,32 @@
+# GOLDEN INPUT (internal/drift): the expense and commission items' bases and options (EC2a) on a
+# run of their own, so that adding them moved no other run: a term line with heaped and
+# not-charged-back commission items, a commission per policy, an expense on premiums paid to date,
+# inflation on commission and premium items and expenses.scale; an IUL line with items on the
+# target splits, per 1,000 of face and the indexed and fixed account values. The term and IUL
+# records of the main and av runs.
+# The run's reserve and nonforfeiture bases are reserves/reserves.yaml and
+# nonforfeiture/preneed_us_snfl.yaml (internal/drift/golden_test.go).
+
+valuation_date: 2026-01-31
+horizon_years: 11
+time_step: monthly
+cash_flow_timing: 0.5
+
+scenarios:
+  interest: interest_scenarios_3.yaml
+  index: index_scenarios.yaml
+  run: 1
+
+lines_of_business:
+  - name: term_items           # heaped, charged_back, per policy commission, premiums paid to date, scale
+    product: term
+    inforce: modelpoints_term.csv
+    inforce_layout: inforce/actuarigo_term_plt.yaml
+    assumptions: term_items.yaml
+    reserve_method: pv_cash_flows
+  - name: iul_items            # target splits, per 1,000 of face, indexed and fixed account value
+    product: iul
+    inforce: modelpoints_iul_av.csv
+    inforce_layout: inforce/actuarigo_iul.yaml
+    assumptions: iul_items.yaml
+    reserve_method: account_value

@@ -6,9 +6,12 @@ package gui
 
 import (
 	"errors"
+	"github.com/actuarigo/actuarigo/reserves"
 	"io/fs"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/financials"
@@ -25,9 +28,9 @@ const (
 
 const advanced = "Advanced"
 
-// labelled names a choice's options in words, as the picker shows them:
+// labeled names a choice's options in words, as the picker shows them:
 // id, label, id, label, … (the file keeps the ids).
-func labelled(pairs ...string) []productTypeInfo {
+func labeled(pairs ...string) []productTypeInfo {
 	out := make([]productTypeInfo, 0, len(pairs)/2)
 	for i := 0; i+1 < len(pairs); i += 2 {
 		out = append(out, productTypeInfo{ID: pairs[i], Label: pairs[i+1]})
@@ -37,16 +40,17 @@ func labelled(pairs ...string) []productTypeInfo {
 
 // The asset choices several documents share, in words.
 var (
-	scaleChoices         = labelled(assets.ScaleNone, "As given", assets.ScaleLiabilities, "To the opening liabilities", assets.ScaleLiabilitiesPlusSurplus, "To the liabilities plus initial surplus")
+	scaleChoices         = labeled(assets.ScaleNone, "As given", assets.ScaleLiabilities, "To the opening liabilities", assets.ScaleLiabilitiesPlusSurplus, "To the liabilities plus initial surplus")
 	defaultMethods       = []string{assets.DefaultParDecrement, assets.DefaultHaircut}
-	defaultMethodChoices = labelled(assets.DefaultParDecrement, "Par write-off", assets.DefaultHaircut, "Haircut")
+	defaultMethodChoices = labeled(assets.DefaultParDecrement, "Par write-off", assets.DefaultHaircut, "Haircut")
 	// The asset file's and an asset overlay's methods: the portfolio's, and
 	// the write-off at a rate from default cost tables (EB1b).
 	assetDefaultMethods       = append(slices.Clone(defaultMethods), assets.DefaultNominalByYear, assets.DefaultVM20)
-	assetDefaultMethodChoices = append(append(slices.Clone(defaultMethodChoices), labelled(assets.DefaultNominalByYear, "Nominal write-off from cost tables")...), labelled(assets.DefaultVM20, "VM-20 default cost factors")...)
-	spreadMethodChoices       = labelled(assets.SpreadsVM20, "VM-20 benchmark spreads")
-	ratingChoices             = labelled(assets.RatingsLetters, "Letters (AAA to CCC, NR)", assets.RatingsNAIC, "NAIC designations (1 to 6)")
-	gainsChoices              = labelled(assets.GainsImmediate, "In the month of the sale")
+	assetDefaultMethodChoices = append(append(slices.Clone(defaultMethodChoices), labeled(assets.DefaultNominalByYear, "Nominal write-off from cost tables")...), labeled(assets.DefaultVM20, "VM-20 default cost factors")...)
+	spreadMethodChoices       = labeled(assets.SpreadsVM20, "VM-20 benchmark spreads")
+	ratingChoices             = labeled(assets.RatingsLetters, "Letters (AAA to CCC, NR)", assets.RatingsNAIC, "NAIC designations (1 to 6)")
+	gainsChoices              = labeled(assets.GainsImmediate, "In the month of the sale")
+	reserveMethodChoices      = labeled("pv_cash_flows", "Present value of cash flows", "account_value", "Account value", "cash_value", "Cash value", "us_stat", "Legacy US statutory")
 )
 
 // spreadMethodHelp is spreads.method's help (US2a).
@@ -60,32 +64,22 @@ const (
 		" VM-20 default cost factors: par is written off as by Par write-off, at VM-20's total annual default cost factor by PBR credit rating and weighted average life: the baseline from NAIC Table A, the spread related factor and the maximum net spread adjustment, both grading to nothing by year four. " + yamlx.UnvettedNote
 )
 
-// The legacy asset file's sections (a retired kind: read through the
-// legacy path, opened only where a legacy sensitivity names a copy,
-// #/sensitivities/assets/; spec 19's pages edit portfolio assumptions and
-// strategy files). They present the file's keys as they are.
+// The asset keys an asset overlay replaces or sets (overlayMeta), in the
+// overlay's sections, named and helped once.
 const (
-	secHoldings     = "Holdings"
-	secExternalFile = "External cash flows file"
-	secBonds        = "Bonds"
-	secCash         = "Cash account"
-	secExternal     = "External asset cash flows"
-	secTrading      = "Expenses and trading"
-	secStrategy     = "Strategy"
-	secTemplates    = "Purchase templates"
+	secBonds     = "Bonds"
+	secCash      = "Cash account"
+	secTrading   = "Expenses and trading"
+	secStrategy  = "Strategy"
+	secTemplates = "Purchase templates"
 )
 
-var assetSections = []string{secHoldings, secExternalFile, secBonds, secCash, secExternal, secTrading, secStrategy, secTemplates, advanced}
-
 var assetMeta = map[string]meta{
-	"inforce":                            {Name: "Holdings file", Kind: kindPath, Help: "The asset in-force CSV: one record per holding (bonds, cash, external assets).", Section: secHoldings},
-	"valuation_date":                     {Name: "Valuation date", Kind: kindDate, Help: "The last day of a month. Projection month 1 starts the next day.", Section: secHoldings},
 	"investment_expense":                 {Name: "Investment expense", Unit: "annual, share of book value", Help: "Charged each month on the assets' book value: 0.0010 is 10 basis points.", Section: secTrading},
 	"defaults.rate":                      {Name: "Default rate", Unit: "annual", Help: "The annual default rate applied to bonds without a rating's own rate.", Section: secBonds},
 	"defaults.method":                    {Name: "Default method", Kind: kindChoice, Options: assetDefaultMethods, Choices: assetDefaultMethodChoices, Help: assetDefaultMethodHelp, Section: secBonds},
 	"defaults.by_rating":                 {Name: "Default rate by rating", Unit: "annual", Help: "Default rates by rating, replacing the default rate for bonds with that rating.", Section: secBonds},
 	"defaults.scalar_by_projection_year": {Name: "Default multiplier by projection year", First: 1.0, Help: "Multiplies every annual default rate in each projection year; the last value repeats. For example 1, 1, 2.5, 2.5, 1 for a recession. Blank: 1 in every year.", Section: secBonds},
-	"ratings.scheme":                     {Name: "Rating scheme", Kind: kindChoice, Options: []string{assets.RatingsLetters, assets.RatingsNAIC}, Choices: ratingChoices, Help: "How the holdings' ratings are written.", Section: secBonds},
 	"spreads.table":                      {Name: "Spread table", Kind: kindPath, Table: tableSpread, Help: "Spreads by rating and years to maturity (CSV: rating, years_to_maturity, value; read between rows in a straight line, the nearest row before the first and past the last), for new purchases and market values. With VM-20 spreads: NAIC Tables F and G for the close (CSV: rating, wal_at_valuation, spread), blank meaning no spread table, so each template gives its own spread.", Section: secBonds},
 	"spreads.long_term_table":            {Name: "Long-term spread table", Kind: kindPath, Table: tableSpread, Blank: "the spread table throughout", Help: "The spreads new money grades to, linearly by projection month, reached at Months to grade spreads; the same file format as the spread table. A bond's own spread stays fixed. With VM-20 spreads: NAIC Tables H and I for the close, reached in yearly steps by projection year four.", Section: secBonds},
 	"spreads.grade_months":               {Name: "Months to grade spreads", Unit: "months", Help: "With a long-term spread table: the projection month from which the long-term spreads apply. Not read with VM-20 spreads.", Section: secBonds},
@@ -99,10 +93,8 @@ var assetMeta = map[string]meta{
 	"templates[].rating":                 {Name: "Rating"},
 	"templates[].spread":                 {Name: "Spread", Unit: "annual, over the curve", Help: "Blank: from the spread table, by its rating and years to maturity."},
 	"templates[].asset_class":            {Name: "Sector", Kind: kindChoice, Options: assets.AssetClasses, Help: "A label the asset outputs report by. No calculation depends on it."},
-	"templates[].sba_category":           {Name: "SBA category", Kind: kindChoice, Options: sbaPurchaseCategoryOptions(), Choices: sbaCategoryChoices(), Help: "Your explicit SBA category for new purchases. Blank: not categorised; never inferred from the rating or sector."},
+	"templates[].sba_category":           {Name: "SBA category", Kind: kindChoice, Options: sbaPurchaseCategoryOptions(), Choices: sbaCategoryChoices(), Help: "Your explicit SBA category for new purchases. Blank: not categorized; never inferred from the rating or sector."},
 	"templates[].floating.index":         {Name: "Floating on tenor", Help: "A floater: the tenor of the interest rate scenarios its coupon resets to."},
-	"interest_scenarios":                 {Name: "Interest rate scenarios (old key)", Kind: kindPath, Section: advanced, Help: "Older files named scenario files here; the projection names them now, on Economics › Scenarios."},
-	"scenario":                           {Name: "Scenario (old key)", Section: advanced, Help: "Older files chose the scenario here; the projection chooses the scenarios to run now."},
 	"strategy":                           {Name: "Investment strategy", Help: "What the portfolio buys and sells with its cash. Strategies are set up on Assets › Reinvestment strategies.", Section: secStrategy},
 	"cash.rate":                          {Name: "Cash rate", Kind: kindRateSource, Help: "The rate cash earns.", Section: secCash},
 	"cash.borrowing_rate":                {Name: "Borrowing rate", Kind: kindRateSource, Help: "The rate negative cash pays.", Section: secCash},
@@ -111,16 +103,13 @@ var assetMeta = map[string]meta{
 	"cash.maximum_pct":                   {Name: "Maximum cash share", Unit: "share of assets", Section: secCash},
 	"cash.borrowing_limit_pct":           {Name: "Borrowing limit", Unit: "share of assets", Help: "The most borrowed when the strategy borrows on a shortfall, as a share of total assets.", Section: secCash},
 	"transaction_costs_bps":              {Name: "Trading costs", Unit: "basis points of par traded", Section: secTrading},
-	"realised_gains":                     {Name: "Realised gains", Kind: kindChoice, Options: []string{assets.GainsImmediate}, Choices: gainsChoices, Help: "When a sale's gain or loss is recognised.", Section: secTrading},
-	"opening_assets.scale_to":            {Name: "Scale opening assets", Kind: kindChoice, Options: assets.ScaleTargets, Choices: scaleChoices, Defaulted: true, Default: assets.ScaleNone, Help: scaleHelp, Section: secHoldings},
-	"external_cashflows.file":            {Name: "External cash flows", Kind: kindPath, Help: "Vendor-projected cash flows of the external assets (long format CSV).", Section: secExternalFile},
-	"external_cashflows.require_scenario_cashflows": {Name: "Cash flows for every scenario", Help: "Yes: every external asset must have cash flows for every scenario run. No: an asset with one set of cash flows uses it in every scenario.", Section: secExternal},
+	"realized_gains":                     {Name: "Realized gains", Kind: kindChoice, Options: []string{assets.GainsImmediate}, Choices: gainsChoices, Help: "When a sale's gain or loss is recognized.", Section: secTrading},
 
 	// defaults under nominal_by_year (EB1b, assets/defaultcosts.go)
 	"defaults.expected_loss_table":      {Name: "Expected loss table", Kind: kindPath, Help: "The expected loss from defaults by rating and projection year (CSV). Columns rating, rate (decimals) and an index: projection_year (a row applies until the next year's, the last for every later year) or wal_at_valuation (the holding's weighted average life at the valuation date, or at purchase for one bought later, kept for the whole projection: the row's rate applies in every year). With Nominal write-off from cost tables only. Blank: no expected loss.", Section: secBonds},
-	"defaults.expected_loss_annualised": {Name: "Expected loss table is annualised", Help: "Yes: each year's value is an average annual rate over the years to that one (the BMA's tables), turned into the year's own rate. No: each value is the year's rate as given. A table by wal_at_valuation is never annualised. With Nominal write-off from cost tables only. Blank: yes (a table by wal_at_valuation: no).", Section: secBonds},
+	"defaults.expected_loss_annualized": {Name: "Expected loss table is annualized", Help: "Yes: each year's value is an average annual rate over the years to that one (the BMA's tables), turned into the year's own rate. No: each value is the year's rate as given. A table by wal_at_valuation is never annualized. With Nominal write-off from cost tables only. Blank: yes (a table by wal_at_valuation: no).", Section: secBonds},
 	"defaults.downgrade_table":          {Name: "Downgrade cost table", Kind: kindPath, Help: "The cost of downgrade by rating and projection year (CSV), added to the expected loss after the downgrade share. Columns rating, rate (decimals) and an index: projection_year (a row applies until the next year's, the last for every later year) or wal_at_valuation (the holding's weighted average life at the valuation date, or at purchase for one bought later, kept for the whole projection: the row's rate applies in every year). With Nominal write-off from cost tables only. Blank: no downgrade cost.", Section: secBonds},
-	"defaults.downgrade_annualised":     {Name: "Downgrade cost table is annualised", Help: "Yes: each year's value is an average annual rate over the years to that one (the BMA's tables), turned into the year's own rate. No: each value is the year's rate as given. A table by wal_at_valuation is never annualised. With Nominal write-off from cost tables only. Blank: yes (a table by wal_at_valuation: no).", Section: secBonds},
+	"defaults.downgrade_annualized":     {Name: "Downgrade cost table is annualized", Help: "Yes: each year's value is an average annual rate over the years to that one (the BMA's tables), turned into the year's own rate. No: each value is the year's rate as given. A table by wal_at_valuation is never annualized. With Nominal write-off from cost tables only. Blank: yes (a table by wal_at_valuation: no).", Section: secBonds},
 	"defaults.downgrade_share":          {Name: "Downgrade share", Unit: "share", Help: "Multiplies the downgrade cost table only, each rate then rounded to a whole basis point (halves up); the expected loss is never scaled. With Nominal write-off from cost tables only. Blank: 1.", Section: secBonds},
 	"defaults.rating_columns":           {Name: "Rating reading", Kind: kindPath, Help: "Which row of the cost tables each rating reads (CSV: rating, column), over the letter, NAIC and commercial mortgage scales and the blank rating. Under VM-20 default cost factors the ratings are the PBR credit ratings, PBR1 to PBR21. A rating with no row here reads the row of its own name. With Nominal write-off from cost tables or VM-20 default cost factors. Blank: every rating reads its own row.", Section: secBonds},
 	"defaults.pbr_rating_table":         {Name: "PBR credit rating table", Kind: kindPath, Help: "VM-20 Table K: the agencies' ratings and the NAIC designations as PBR credit ratings 1 to 21 (CSV: scale, rating, pbr_rating). With VM-20 default cost factors only. Blank: the shipped Table K (tables/USA_Assets/vm20_table_k.csv).", Section: secBonds},
@@ -131,7 +120,7 @@ var assetMeta = map[string]meta{
 }
 
 // The asset overlay's sections (VB01_2h): the overlay's own keys, then the
-// asset keys it replaces in the legacy asset file's sections.
+// asset keys it replaces.
 const secOverlay = "Overlay"
 
 var overlaySections = []string{secOverlay, secBonds, secCash, secTrading, secStrategy, secTemplates}
@@ -150,7 +139,7 @@ var overlayMeta = func() map[string]meta {
 		"reinvest_as.mix[].name":   {Name: "Name", Kind: kindText, Section: secStrategy, Help: "The bond's template name.", Blank: "None: the row is left out."},
 		"reinvest_as.mix[].rating": {Name: "Rating", Kind: kindText, Section: secStrategy, Help: "Its rating, in the holdings' rating scheme.", Blank: "None: the row is left out."},
 		"reinvest_as.mix[].weight": {Name: "Weight", Section: secStrategy, Help: "Its share of the purchases.", Blank: "0."},
-		"forbid":                   {Name: "Refuse", Section: secOverlay, Help: "Checks on the segment's strategy once overlaid, never a change: borrowing (shortfall: borrow, unless the borrowing limit is 0), external_sales (a sale of an external, vendor-projected asset; bonds may be sold)."},
+		"forbid":                   {Name: "Refuse", Section: secOverlay, Help: "Checks on the segment's strategy once overlaid, never a change: borrowing (shortfall: borrow, unless the borrowing limit is 0), external_sales (a sale of an external, vendor-projected asset; bonds may be sold); not_eligible_purchases (a purchase of an asset marked not eligible is not made, and its amount stays in cash, with one note)."},
 	}
 	for k, v := range assetMeta {
 		top := strings.SplitN(strings.SplitN(k, ".", 2)[0], "[", 2)[0]
@@ -192,79 +181,81 @@ var financialsSections = []string{"Investment income", statementsSection, advanc
 const statementsSection = "Statements"
 
 var financialsMeta = map[string]meta{
-	"label.product":           {Name: "Label: product (old key)", Section: advanced, Help: "Older files labelled the statements here; it changes nothing."},
-	"label.valuation_basis":   {Name: "Label: valuation basis (old key)", Section: advanced, Help: "Older files labelled the statements here; it changes nothing."},
-	"label.regulatory_regime": {Name: "Label: regime (old key)", Section: advanced, Help: "Older files labelled the statements here; it changes nothing."},
-	"investment_income":       {Name: "Investment income", Kind: kindChoice, Options: []string{financials.IncomeNIER, financials.IncomeAssetPortfolio}, Defaulted: true, Default: financials.IncomeNIER, Section: "Investment income", Choices: labelled(financials.IncomeNIER, "Fixed rate on reserves", financials.IncomeAssetPortfolio, "From the asset portfolios"), Help: "A fixed earned rate on the reserves, or the income the projection's asset portfolios earn."},
-	"nier":                    {Name: "Net investment earned rate", Unit: "annual", Section: "Investment income", Help: "The rate assets backing the reserves earn, compounded monthly."},
+	"label.product":           {Name: "Label: product (old key)", Section: advanced, Help: "Older files labeled the statements here; it changes nothing."},
+	"label.valuation_basis":   {Name: "Label: valuation basis (old key)", Section: advanced, Help: "Older files labeled the statements here; it changes nothing."},
+	"label.regulatory_regime": {Name: "Label: regime (old key)", Section: advanced, Help: "Older files labeled the statements here; it changes nothing."},
+	"investment_income":       {Name: "Investment income", Kind: kindChoice, Options: []string{financials.IncomeNIER, financials.IncomeAssetPortfolio}, Defaulted: true, Default: financials.IncomeNIER, Section: "Investment income", Choices: labeled(financials.IncomeNIER, "Fixed rate on reserves", financials.IncomeAssetPortfolio, "From the asset portfolios"), Help: "A fixed earned rate on the reserves, or the income the projection's asset portfolios earn."},
+	"nier":                    {Name: "Net investment earned rate", Kind: kindNumber, Unit: "annual", Section: "Investment income", Help: "The rate assets backing the reserves earn, compounded monthly."},
 	"nier_by_line":            {Name: "Earned rate by product", Kind: kindMap, Unit: "annual", Section: "Investment income", Help: "A product's own earned rate in place of the one above, by product name: new sales can earn their own. The company total earns the sum of its products' income."},
-	"assets":                  {Name: "Asset portfolio (old key)", Kind: kindPath, Section: "Investment income", Help: "Older files named an asset file here; the projection chooses the model's asset portfolios and strategy now, on Projections › Settings."},
 	"opening_assets.scale_to": {Name: "Scale opening assets", Kind: kindChoice, Options: assets.ScaleTargets, Choices: scaleChoices, Defaulted: true, Default: assets.ScaleNone, Section: "Investment income", Help: scaleHelp},
 	"initial_surplus":         {Name: "Initial surplus", Kind: kindNumber, Section: statementsSection, Help: "Capital and surplus at the valuation date. A number per entity ({entity: amount}) is set in the file itself."},
 	"tax.rate":                {Name: "Income tax rate", Unit: "of taxable income", Section: statementsSection, Help: "The tax rate on taxable income, as a decimal (0.21 is 21%). The tax is paid from the assets in the month it arises; a loss gets a credit at once. Blank: no tax."},
 	"tax.tax_reserve_factor":  {Name: "Tax reserve", Unit: "share of the reserve", Section: statementsSection, Help: "The tax reserve as a share of the reserve; taxable income takes off its increase in place of the reserve's. US federal income tax uses 0.9281 (Internal Revenue Code section 807). Blank: the reserve itself."},
-	"policy_loans":            {Name: "Policy loans in the statements", Kind: kindChoice, Options: financials.LoanTreatments, Section: statementsSection, Choices: labelled(financials.LoansLiabilityOffset, "Netted from the reserve", financials.LoansAsset, "Carried as an asset"), Help: "How the statements show policy loans."},
+	"policy_loans":            {Name: "Policy loans in the statements", Kind: kindChoice, Options: financials.LoanTreatments, Section: statementsSection, Choices: labeled(financials.LoansLiabilityOffset, "Netted from the reserve", financials.LoansAsset, "Carried as an asset"), Help: "How the statements show policy loans."},
 	"company_name":            {Name: "Company name", Kind: kindText, Section: statementsSection, Help: "Printed at the top of the statements workbook."},
 	"statement_units":         {Name: "Statement units", Kind: kindChoice, Options: financials.StatementUnits, Defaulted: true, Default: financials.UnitsThousands, Section: statementsSection, Help: "The units the statements workbook shows amounts in; the cells hold the exact amounts."},
 }
 
 var projectionMeta = map[string]meta{
-	"valuation_date":                                   {Name: "Valuation date", Kind: kindDate, Blank: "No valuation date", Help: "The last day of a month. Projection month 1 starts the next day."},
-	"horizon_years":                                    {Name: "Projection years", Blank: "No horizon"},
-	"time_step":                                        {Name: "Time step", Kind: kindChoice, Options: []string{"monthly"}, Section: advanced, Blank: "Monthly", Help: "Every projection is monthly."},
-	"created_with":                                     {Name: "Created with", Kind: kindText, Section: advanced, Help: "The version of Actuarigo that created this model. Read only: it is never checked."},
-	"cash_flow_timing":                                 {Name: "Cash flow timing", Defaulted: true, Default: 0.5, Unit: "share of the month", Help: "When in the month every cash flow is paid: 0 the start, 1 the end."},
-	"scenarios.interest":                               {Name: "Interest rate scenarios", Kind: kindPath, Help: "The interest rate scenarios this projection's products and asset portfolios read."},
-	"scenarios.index":                                  {Name: "Index scenarios", Kind: kindPath, Help: "The index scenarios this projection's indexed strategies read."},
-	"scenarios.run":                                    {Name: "Scenarios to run", Kind: kindText, Help: "Which scenarios this projection runs: all, a number, or a list (1-3,7 is scenarios 1, 2, 3 and 7). Blank: scenario 1."},
-	"lines_of_business":                                {Name: "Products in this model", Blank: "No products", Help: "Each product is an in-force file projected on its own assumptions."},
-	"lines_of_business[].name":                         {Name: "Name", Prefill: true},
-	"lines_of_business[].product":                      {Name: "Product", Kind: kindChoice, Options: productIDs(), Choices: products, Prefill: true},
-	"lines_of_business[].inforce":                      {Name: "In-force file", Kind: kindPath, AbsOutside: true},
-	"lines_of_business[].allow_duplicate_ids":          {Name: "Allow repeated policy IDs", Help: "Opt a payout line into independent settlement benefit records. Valuations and scope filters require unique stream IDs."},
-	"lines_of_business[].inforce_layout":               {Name: "In-force file format", Kind: kindPath},
-	"lines_of_business[].assumptions":                  {Name: "Assumptions", Kind: kindPath},
-	"lines_of_business[].reserves":                     {Name: "Reserves", Kind: kindPath, Help: "Blank: the projection's."},
-	"lines_of_business[].nonforfeiture":                {Name: "Nonforfeiture basis", Kind: kindPath, Help: "Blank: the projection's."},
-	"lines_of_business[].ledger":                       {Name: "Ledger", Kind: kindPath, Help: "The product's ledger CSV, for reconciliation or anchoring."},
-	"lines_of_business[].fund_by_deposit_year":         {Name: "Fund by deposit year", Kind: kindPath, Help: "A deferred annuity's fund split by the calendar year its money came in: one row per policy and year, with the policy number, the year and that year's share of the fund. The US statutory change-in-fund basis values each share on its own year's rates. Blank: each policy's whole fund is from its issue year."},
-	"lines_of_business[].reinsurance":                  {Name: "Reinsurance", Kind: kindPath, Help: "The treaties file, or a list of treaty files (a shared deal and the product's own), applied in list order. Blank: not reinsured."},
-	"lines_of_business[].new_business":                 {Name: "New business plan", Kind: kindPath, Help: "A sales plan: the product projects its future sales. On a product with an in-force file it is the old form, run as <name>_nb."},
-	"lines_of_business[].new_sales_of":                 {Name: "New sales of", Help: "The in-force product these are the new sales of: this product takes its product type, file format, bases and treaties, and its assumptions unless it names its own."},
-	"lines_of_business[].tags":                         {Name: "Tags", Help: "Labels to select by (a treaty, a legal entity): letters, digits, _ and -. They change no number."},
-	"lines_of_business[].keep_records":                 {Name: "Rows used", Help: "Rules on which rows of the in-force file the product uses, in order; a row a rule leaves out is not projected. Blank: every row."},
-	"lines_of_business[].keep_records[].field":         {Name: "Field", Prefill: true, Help: "A field the file format maps, or an attribute it declares."},
-	"lines_of_business[].keep_records[].in":            {Name: "Keep these values", Help: "The values kept, as the file format reads them; a blank cell is \"\"."},
-	"lines_of_business[].keep_records[].not_in":        {Name: "Leave out these values", Help: "The values left out; every other value is kept."},
-	"lines_of_business[].keep_records[].left_out":      {Name: "Values left out", Help: "With Keep these values: the other values seen and decided as left out. A value in neither stops the run."},
-	"lines_of_business[].keep_records[].above":         {Name: "Keep above"},
-	"lines_of_business[].keep_records[].at_least":      {Name: "Keep at least"},
-	"lines_of_business[].keep_records[].below":         {Name: "Keep below"},
-	"lines_of_business[].keep_records[].at_most":       {Name: "Keep at most"},
-	"lines_of_business[].keep_records[].between":       {Name: "Keep between", Help: "Low and high, both kept."},
-	"lines_of_business[].keep_records[].blank":         {Name: "Keep blanks", Help: "Yes keeps blank cells only; No keeps the others."},
-	"asset_portfolios":                                 {Name: "Asset portfolios", Help: "Each portfolio is its holdings files, its external assets' cash flow files and its assumptions file; a projection selects some into one pool."},
-	"asset_portfolios[].name":                          {Name: "Name", Prefill: true, Help: "Letters, digits, _ and -; not a sector, reinvestment or total."},
-	"asset_portfolios[].tags":                          {Name: "Tags", Help: "Labels to select by (a treaty, a legal entity)."},
-	"asset_portfolios[].classes":                       {Name: "Classes", Help: "Each a holdings file of one type, with its name, its format, its own assumptions file and the files read beside it."},
-	"asset_portfolios[].classes[].name":                {Name: "Name", Prefill: true, Help: "Any name on one line, spaces included; unique in the model, in any case. Blank: the holdings file's name."},
-	"asset_portfolios[].classes[].type":                {Name: "Type", Help: "bonds, cml (commercial mortgage loans), cmbs, clo, abs, schedule_ba (Schedule BA debt), external (external cash flows) or structured (CMBS, CLO and ABS rows in one file). Blank: read from the file format."},
-	"asset_portfolios[].classes[].file":                {Name: "Holdings file", Kind: kindPath, AbsOutside: true},
-	"asset_portfolios[].classes[].layout":              {Name: "File format", Kind: kindPath},
-	"asset_portfolios[].classes[].assumptions":         {Name: "Assumptions", Kind: kindPath, Help: "The class's assumptions file: investment expense, default rates, calls, prepayment, extension. Blank: every one blank."},
-	"asset_portfolios[].classes[].companions":          {Name: "Files read beside it", Help: "A bond class's principal schedule and call schedule files, a mortgage class's penalty files, each a file and its file format."},
-	"asset_portfolios[].classes[].companions[].file":   {Name: "File", Kind: kindPath, AbsOutside: true},
-	"asset_portfolios[].classes[].companions[].layout": {Name: "File format", Kind: kindPath},
-	"asset_portfolios[].classes[].cashflows":           {Name: "Cash flow files", Help: "An external class's cash flows, each a file and its file format."},
-	"asset_portfolios[].classes[].cashflows[].file":    {Name: "File", Kind: kindPath, AbsOutside: true},
-	"asset_portfolios[].classes[].cashflows[].layout":  {Name: "File format", Kind: kindPath},
-	"asset_portfolios[].assumptions":                   {Name: "Assumptions", Kind: kindPath, Help: "The portfolio assumptions file: the rating scheme, the default method and sale priority."},
-	"asset_strategies":                                 {Name: "Reinvestment strategies", Help: "Each a strategy file; a projection chooses one, or none."},
-	"asset_strategies[].name":                          {Name: "Name", Prefill: true},
-	"asset_strategies[].file":                          {Name: "File", Kind: kindPath},
-	"structure.entities":                               {Name: "Entities file", Kind: kindPath},
-	"structure.blocks":                                 {Name: "Blocks file", Kind: kindPath},
-	"structure.segments":                               {Name: "Segments file", Kind: kindPath},
+	"valuation_date":                                    {Name: "Valuation date", Kind: kindDate, Blank: "No valuation date", Help: "The last day of a month. Projection month 1 starts the next day."},
+	"horizon_years":                                     {Name: "Projection horizon", Blank: "No horizon"},
+	"time_step":                                         {Name: "Time step", Kind: kindChoice, Options: []string{"monthly"}, Section: advanced, Blank: "Monthly", Help: "Every projection is monthly."},
+	"created_with":                                      {Name: "Created with", Kind: kindText, Section: advanced, Help: "The version of Actuarigo that created this model. Read only: it is never checked."},
+	"cash_flow_timing":                                  {Name: "Cash flow timing", Defaulted: true, Default: 0.5, Unit: "share of the month", Help: "When in the month every cash flow is paid: 0 the start, 1 the end."},
+	"scenarios.interest":                                {Name: "Interest rate scenarios", Kind: kindPath, Help: "The interest rate scenarios this projection's products and asset portfolios read."},
+	"scenarios.index":                                   {Name: "Index scenarios", Kind: kindPath, Help: "The index scenarios this projection's indexed strategies read."},
+	"scenarios.run":                                     {Name: "Scenarios to run", Kind: kindText, Help: "Which scenarios this projection runs: all, a number, or a list (1-3,7 is scenarios 1, 2, 3 and 7). Blank: scenario 1."},
+	"lines_of_business":                                 {Name: "Products in this model", Blank: "No products", Help: "Each product is an in-force file projected on its own assumptions."},
+	"lines_of_business[].name":                          {Name: "Name", Prefill: true},
+	"lines_of_business[].product":                       {Name: "Product", Kind: kindChoice, Options: productIDs(), Choices: products, Prefill: true},
+	"lines_of_business[].inforce":                       {Name: "In-force file", Kind: kindPath, AbsOutside: true},
+	"lines_of_business[].allow_duplicate_ids":           {Name: "Allow repeated policy IDs", Help: "Opt a payout line into independent settlement benefit records. Valuations and scope filters require unique stream IDs."},
+	"lines_of_business[].inforce_layout":                {Name: "In-force file format", Kind: kindPath},
+	"lines_of_business[].assumptions":                   {Name: "Assumptions", Kind: kindPath},
+	"lines_of_business[].reserve_method":                {Name: "Reserve method", Kind: kindChoice, Options: reserves.Methods(), Choices: reserveMethodChoices, Help: "The reserve a projection holds for this product. A valuation uses its own basis's methods whatever this says.", Blank: "No reserve."},
+	"lines_of_business[].reserve_anchor":                {Name: "Scale the opening reserve to the ledger", Kind: kindChoice, Options: []string{"ledger"}, Choices: labeled("ledger", "To the ledger"), Help: "With the present value of cash flows: each group's reserve is scaled so its opening reserve is the ledger's.", Blank: "The opening reserve is not scaled."},
+	"lines_of_business[].reserve_anchor_missing_groups": {Name: "A group the ledger lacks", Kind: kindChoice, Options: []string{"error", "unscaled"}, Choices: labeled("error", "Stop the run", "unscaled", "Leave it unscaled"), Help: "With the opening reserve scaled to the ledger: what to do for a group the ledger has no row for.", Blank: "Stop the run."},
+	"lines_of_business[].statutory_basis":               {Name: "Legacy US statutory settings file", Kind: kindPath, Help: "The legacy US statutory reserve's settings: issue-year bands, tables, rates and method options. A projection reads it when the reserve method is Legacy US statutory; a US statutory valuation reads it whatever the reserve method is.", Blank: "None: no legacy US statutory reserve."},
+	"lines_of_business[].nonforfeiture":                 {Name: "Nonforfeiture basis", Kind: kindPath, Help: "Blank: the projection's."},
+	"lines_of_business[].ledger":                        {Name: "Ledger", Kind: kindPath, Help: "The product's ledger CSV, for reconciliation or anchoring."},
+	"lines_of_business[].fund_by_deposit_year":          {Name: "Fund by deposit year", Kind: kindPath, Help: "A deferred annuity's fund split by the calendar year its money came in: one row per policy and year, with the policy number, the year and that year's share of the fund. The US statutory change-in-fund basis values each share on its own year's rates. Blank: each policy's whole fund is from its issue year."},
+	"lines_of_business[].reinsurance":                   {Name: "Reinsurance", Kind: kindPath, Help: "The treaties file, or a list of treaty files (a shared deal and the product's own), applied in list order. Blank: not reinsured."},
+	"lines_of_business[].new_business":                  {Name: "New business plan", Kind: kindPath, Help: "A sales plan: the product projects its future sales. On a product with an in-force file it is the old form, run as <name>_nb."},
+	"lines_of_business[].new_sales_of":                  {Name: "New sales of", Help: "The in-force product these are the new sales of: this product takes its product type, file format, bases and treaties, and its assumptions unless it names its own."},
+	"lines_of_business[].tags":                          {Name: "Tags", Help: "Labels to select by (a treaty, a legal entity): letters, digits, _ and -. They change no number."},
+	"lines_of_business[].keep_records":                  {Name: "Rows used", Help: "Rules on which rows of the in-force file the product uses, in order; a row a rule leaves out is not projected. Blank: every row."},
+	"lines_of_business[].keep_records[].field":          {Name: "Field", Prefill: true, Help: "A field the file format maps, or an attribute it declares."},
+	"lines_of_business[].keep_records[].in":             {Name: "Keep these values", Help: "The values kept, as the file format reads them; a blank cell is \"\"."},
+	"lines_of_business[].keep_records[].not_in":         {Name: "Leave out these values", Help: "The values left out; every other value is kept."},
+	"lines_of_business[].keep_records[].left_out":       {Name: "Values left out", Help: "With Keep these values: the other values seen and decided as left out. A value in neither stops the run."},
+	"lines_of_business[].keep_records[].above":          {Name: "Keep above"},
+	"lines_of_business[].keep_records[].at_least":       {Name: "Keep at least"},
+	"lines_of_business[].keep_records[].below":          {Name: "Keep below"},
+	"lines_of_business[].keep_records[].at_most":        {Name: "Keep at most"},
+	"lines_of_business[].keep_records[].between":        {Name: "Keep between", Help: "Low and high, both kept."},
+	"lines_of_business[].keep_records[].blank":          {Name: "Keep blanks", Help: "Yes keeps blank cells only; No keeps the others."},
+	"asset_portfolios":                                  {Name: "Asset portfolios", Help: "Each portfolio is its holdings files, its external assets' cash flow files and its assumptions file; a projection selects some into one pool."},
+	"asset_portfolios[].name":                           {Name: "Name", Prefill: true, Help: "Letters, digits, _ and -; not a sector, reinvestment or total."},
+	"asset_portfolios[].tags":                           {Name: "Tags", Help: "Labels to select by (a treaty, a legal entity)."},
+	"asset_portfolios[].classes":                        {Name: "Classes", Help: "Each a holdings file of one type, with its name, its format, its own assumptions file and the files read beside it."},
+	"asset_portfolios[].classes[].name":                 {Name: "Name", Prefill: true, Help: "Any name on one line, spaces included; unique in the model, in any case. Blank: the holdings file's name."},
+	"asset_portfolios[].classes[].type":                 {Name: "Type", Help: "bonds, cml (commercial mortgage loans), cmbs, clo, abs, schedule_ba (Schedule BA debt), external (external cash flows) or structured (CMBS, CLO and ABS rows in one file). Blank: read from the file format."},
+	"asset_portfolios[].classes[].file":                 {Name: "Holdings file", Kind: kindPath, AbsOutside: true},
+	"asset_portfolios[].classes[].layout":               {Name: "File format", Kind: kindPath},
+	"asset_portfolios[].classes[].assumptions":          {Name: "Assumptions", Kind: kindPath, Help: "The class's assumptions file: investment expense, default rates, calls, prepayment, extension. Blank: every one blank."},
+	"asset_portfolios[].classes[].companions":           {Name: "Files read beside it", Help: "A bond class's principal schedule and call schedule files, a mortgage class's penalty files, each a file and its file format."},
+	"asset_portfolios[].classes[].companions[].file":    {Name: "File", Kind: kindPath, AbsOutside: true},
+	"asset_portfolios[].classes[].companions[].layout":  {Name: "File format", Kind: kindPath},
+	"asset_portfolios[].classes[].cashflows":            {Name: "Cash flow files", Help: "An external class's cash flows, each a file and its file format."},
+	"asset_portfolios[].classes[].cashflows[].file":     {Name: "File", Kind: kindPath, AbsOutside: true},
+	"asset_portfolios[].classes[].cashflows[].layout":   {Name: "File format", Kind: kindPath},
+	"asset_portfolios[].assumptions":                    {Name: "Assumptions", Kind: kindPath, Help: "The portfolio assumptions file: the rating scheme, the default method and sale priority."},
+	"asset_strategies":                                  {Name: "Reinvestment strategies", Help: "Each a strategy file; a projection chooses one, or none."},
+	"asset_strategies[].name":                           {Name: "Name", Prefill: true},
+	"asset_strategies[].file":                           {Name: "File", Kind: kindPath},
+	"structure.entities":                                {Name: "Entities file", Kind: kindPath},
+	"structure.blocks":                                  {Name: "Blocks file", Kind: kindPath},
+	"structure.segments":                                {Name: "Segments file", Kind: kindPath},
 }
 
 // entitiesMeta, blocksMeta and segmentsMeta: the structure files
@@ -350,7 +341,6 @@ var marketMeta = map[string]meta{
 // Projections page (Settings or Run, menus.go's Shows).
 var runMeta = map[string]meta{
 	"projection":        {Name: "Model", Kind: kindPath, Section: advanced, Help: "The model file this projection runs: its products, portfolios and strategies."},
-	"reserves":          {Name: "Reserves", Kind: kindPath, Help: "For products that set none of their own. None: no reserves."},
 	"nonforfeiture":     {Name: "Nonforfeiture basis", Kind: kindPath, Help: "For products that set none of their own."},
 	"financials":        {Name: "Financial statements", Kind: kindPath, Help: "None: no statements."},
 	"out":               {Name: "Output folder", Kind: kindPath},
@@ -366,7 +356,7 @@ var runMeta = map[string]meta{
 	"policy_summary":    {Name: "Policy summary", Section: advanced},
 	"seriatim":          {Name: "Seriatim", Section: advanced, Help: "Project every record on its own, with no grouping."},
 	"workers":           {Name: "Workers", Section: advanced, Help: "How many batches of policies are projected at once: 0 is one per processor core."},
-	"load_report":       {Name: "Load report", Section: advanced},
+	"load_report":       {Name: "Load report", Section: advanced, Defaulted: true, Default: true},
 	"reject_rows":       {Name: "Skip bad records", Section: advanced, Help: "Yes: a record that does not load is skipped and listed in the rejected records file. No: the run stops at it."},
 	"store":             {Name: "Result store", Kind: kindPath, Section: advanced, Help: "The folder where each product's results are kept and reused while its inputs are unchanged. Blank: the store the model's reporting setup names (its store:), or, without one, the store folder beside the model file."},
 }
@@ -409,7 +399,7 @@ func goesSetChoices() []productTypeInfo {
 	for _, id := range generate.GOESSets {
 		pairs = append(pairs, id, scenarios.GOESSetLabels[id])
 	}
-	return labelled(pairs...)
+	return labeled(pairs...)
 }
 
 // generatorTypes are the generators as the dropdown names them.
@@ -421,13 +411,20 @@ func generatorTypes() []productTypeInfo {
 	return out
 }
 
-// generatorAbout is a generator's one-line description; the AIRG's carries
-// its status.
+// generatorAbout is a generator's one-line description, a sentence (its
+// first letter a capital); the AIRG's carries its status.
 func generatorAbout(n string) string {
-	if n == "airg" {
-		return generate.About(n) + ". " + airgStatus
+	about := generate.About(n)
+	if r, size := utf8.DecodeRuneInString(about); size > 0 {
+		about = string(unicode.ToUpper(r)) + about[size:]
 	}
-	return generate.About(n)
+	if n == "airg" {
+		return about + ". " + airgStatus
+	}
+	if n == "bma_sba" {
+		return about + ". A new set uses illustrative spot rates. " + yamlx.UnvettedNote
+	}
+	return about
 }
 
 // prescribedSets are the deterministic sets read from a definition the
@@ -477,12 +474,12 @@ func generatorMeta() map[string]meta {
 		"set":            {Name: "Which set", Kind: kindChoice, Options: generate.GOESSets, Choices: goesSetChoices(), Section: secGenerator, DependsOn: on("goes_import"), Blank: "the stochastic set", Help: "What the file holds: the stochastic set, the 16 exclusion-test scenarios (numbered 1 to 16 as published), or scenario 12 alone (or scenario 12 of an exclusion-test file)."},
 		"funds":          {Name: "Funds", Kind: kindYAML, Section: secGenerator, DependsOn: on("goes_import"), Help: "Index names for the file's funds: SP500: Large Cap writes the published fund Large Cap as the index SP500. Each is written as index levels from 1, its monthly total returns (the fund's Price plus its Income) compounded. A name with no fund after it reads the published fund of that name. Written only when an index file is named.", Blank: "every fund under its published name, each space an underscore (Large_Cap), when an index file is named"},
 
-		"starting_curve.rates.type":        {Name: "Rate type", Kind: kindChoice, Options: []string{"spot", "par"}, Choices: labelled("spot", "Spot (zero-coupon)", "par", "Par yields"), Defaulted: true, Default: "spot", Section: secCurve, DependsOn: curve, Help: "What the starting curve's values are; the written files say the same. The AIRG takes a Treasury par curve."},
+		"starting_curve.rates.type":        {Name: "Rate type", Kind: kindChoice, Options: []string{"spot", "par"}, Choices: labeled("spot", "Spot (zero-coupon)", "par", "Par yields"), Defaulted: true, Default: "spot", Section: secCurve, DependsOn: curve, Help: "What the starting curve's values are; the written files say the same. The AIRG takes a Treasury par curve."},
 		"starting_curve.rates.compounding": {Name: "Compounding", Kind: kindChoice, Options: []string{"annual", "semiannual", "continuous"}, Defaulted: true, Default: "annual", Section: secCurve, DependsOn: curve, Help: "The values' compounding. Treasury (CMT) par yields are semiannual (bond-equivalent)."},
 		"starting_curve.values":            {Name: "Rates by tenor", Section: secCurve, DependsOn: curve, Help: "The curve at the valuation date: a rate for each tenor (3m, 1y, 10y …). The output's tenors are these. The AIRG takes its ten: 3m 6m 1y 2y 3y 5y 7y 10y 20y 30y."},
 		"starting_curve.file":              {Name: "Or a curve file", Kind: kindPath, Section: secCurve, DependsOn: curve, Help: "A CSV of tenor and rate, in place of the rates above."},
 
-		"airg.parameters":                      {Name: "Parameters", Section: secAIRG, DependsOn: on("airg"), Defaulted: true, Default: "default", Help: "The Academy's published parameters (workbook 7.1.202506), built in, or a parameter file: a copy of them, changed. Blank: the published parameters."},
+		"airg.parameters":                      {Name: "Parameters", Kind: kindPath, Section: secAIRG, DependsOn: on("airg"), Defaulted: true, Default: "default", Placeholder: "the published parameters", Help: "The Academy's published parameters (workbook 7.1.202506), built in, or a parameter file: a copy of them, changed. Blank: the published parameters."},
 		"airg.mean_reversion_point.value":      {Name: "Mean reversion point", Unit: "annual", Section: secAIRG, DependsOn: on("airg"), Help: "The rate the 20-year Treasury yield reverts to. Give this or a history."},
 		"airg.mean_reversion_point.history":    {Name: "Or from a 20-year history", Kind: kindPath, Section: secAIRG, DependsOn: on("airg"), Help: "A CSV of month-end 20-year Treasury yields, date and rate. The point is the NAIC blend at the December before the valuation year: a fifth of the 50-year median, three tenths of the 10-year average and half of the 3-year average, to the nearest 0.25%."},
 		"airg.funds":                           {Name: "Funds written", Section: secAIRG, DependsOn: on("airg"), Help: "The funds written, each an index column: us_equity, international_equity, intermediate_risk_equity, aggressive_equity, money_market, us_itgovt, us_ltcorp, diversified_fixed, diversified_balanced. Blank: all nine."},
@@ -492,7 +489,7 @@ func generatorMeta() map[string]meta {
 		"deterministic.equity.return_per_year": {Name: "Equity growth", Unit: "annual", Section: secDetSet, DependsOn: det, Help: "The indices grow at this annual rate, compounded monthly, in every scenario."},
 		"forward.shifts":                       {Name: "Parallel shifts", Section: secForward, DependsOn: on("forward"), Help: "One scenario per shift, added to every forward rate: 0, 0.01, -0.01 is base, up 100 basis points and down 100."},
 		"forward.floor":                        {Name: "Floor", Section: secForward, DependsOn: on("forward"), Help: "No rate below this, after the shift. Blank: no floor."},
-		"forward.extrapolation":                {Name: "Beyond the longest tenor", Kind: kindChoice, Options: []string{"flat_forward"}, Choices: labelled("flat_forward", "Flat forward"), Defaulted: true, Default: "flat_forward", Section: advanced, DependsOn: on("forward"), Help: "Beyond the longest tenor, the last one-month forward rate holds."},
+		"forward.extrapolation":                {Name: "Beyond the longest tenor", Kind: kindChoice, Options: []string{"flat_forward"}, Choices: labeled("flat_forward", "Flat forward"), Defaulted: true, Default: "flat_forward", Section: advanced, DependsOn: on("forward"), Help: "Beyond the longest tenor, the last one-month forward rate holds."},
 
 		"output.interest": {Name: "Interest rate scenarios", Kind: kindPath, Section: secOutput, Help: "The interest rate scenarios file written, its CSV next to it. Use in this projection names it in the projection's scenarios."},
 		"output.index":    {Name: "Index scenarios", Kind: kindPath, Section: secOutput, Blank: "GOES file import: no index file is written, whatever Funds says, and the run says so", Help: "The index levels file written: the AIRG's funds, a GOES file's funds, or a deterministic set's equity indices."},
@@ -542,7 +539,7 @@ var classMeta = map[string]meta{
 	"defaults.scalar_by_projection_year": {Name: "Default multiplier by projection year", First: 1.0, Blank: "1 in every year", Section: secRatingsDefaults, Help: "Multiplies this class's holdings' annual default rates in each projection year; the last value repeats. For example 1, 1, 2.5, 2.5, 1 for a recession. Blank: 1 in every year."},
 	"calls.threshold":                    {Name: "Call threshold", Unit: "share of the call price", Section: secSalesCalls, Blank: "0.01", Placeholder: "default 0.01", Help: "Default 0.01: your assumption, standing in for the issuer's issuance costs and refinancing hurdle. A callable bond is called on a coupon date on or after its call date when it is worth more than its call price by this share: 0.01 calls it when its clean value (its remaining flows on the scenario curve plus its spread) is more than 1.01 × the call price × par." + classRulesHelp},
 	"extension.trigger":                  {Name: "Balloon extension trigger", Unit: "rate gap", Section: secPrepayExtension, Feature: featureExtension, Blank: extensionOff, Help: "Mortgage holdings and CMBS tranches only. At a loan's balloon (a CMBS tranche's window end), a share of the balloon extends when the scenario rate at the refinance term, plus the loan's market spread, is above its note rate by at least this gap: for example 0.01. Your assumption, an example and not a default: extension is off unless trigger, share and months are all given for a loan." + classRulesHelp},
-	"extension.share":                    {Name: "Balloon extension share", Unit: "share of the balloon", Section: secPrepayExtension, Feature: featureExtension, Blank: extensionOff, Help: "Mortgage holdings and CMBS tranches only. The share of the balloon that extends when the trigger is met, above 0 and at most 1: for example 0.5. The rest is paid at the balloon. The extended part keeps its note rate, amortisation and payments, and pays off at the new date (a CMBS tranche's is paid in equal parts on its payment dates to the new date); it extends once only." + classRulesHelp},
+	"extension.share":                    {Name: "Balloon extension share", Unit: "share of the balloon", Section: secPrepayExtension, Feature: featureExtension, Blank: extensionOff, Help: "Mortgage holdings and CMBS tranches only. The share of the balloon that extends when the trigger is met, above 0 and at most 1: for example 0.5. The rest is paid at the balloon. The extended part keeps its note rate, amortization and payments, and pays off at the new date (a CMBS tranche's is paid in equal parts on its payment dates to the new date); it extends once only." + classRulesHelp},
 	"extension.months":                   {Name: "Balloon extension months", Unit: "months", Section: secPrepayExtension, Feature: featureExtension, Blank: extensionOff, Help: "Mortgage holdings and CMBS tranches only. How long an extended balloon runs past its maturity, whole months above 0: for example 24." + classRulesHelp},
 	"extension.refinance_term_years":     {Name: "Refinance term", Unit: "years", Section: secPrepayExtension, Feature: featureExtension, Blank: "the loan's original term; 10 years for a CMBS tranche", Help: "Mortgage holdings and CMBS tranches only. The term of the loan a borrower would refinance into, whose scenario rate the extension trigger reads, in whole years. Blank: the loan's original term (maturity less origination, to the nearest year, at least 1); for a CMBS tranche, 10." + classRulesHelp},
 	"prepayment.cpr": {Name: "Mortgage prepayment rate (CPR)", Unit: "a year", Kind: kindVVector, Section: secPrepayExtension, Blank: "0: held to maturity", Help: "The annual rate at which mortgage loans prepay, on their payment dates after any lockout: one value, or a list by loan year from origination (0, 0.02, 0.05 …), the last carrying forward. " +
@@ -571,7 +568,7 @@ func stressMeta() map[string]meta {
 // the kind's own sections, drawn by the page itself (strategies.js); then,
 // under Advanced, Read from a file (the page's), Trading, Spreads and
 // Costs of what it buys (the form's). secStratYAML holds the keys the page
-// does not show (hooks, and realised_gains, which has one value): they load
+// does not show (hooks, and realized_gains, which has one value): they load
 // from the file and show in the YAML view.
 const (
 	secStratKind   = "Kind"
@@ -606,12 +603,12 @@ var saleRules = []string{assets.ShortfallSellProRata, assets.ShortfallSellShorte
 // A strategy's kinds and its ways to raise cash in words, the strategy
 // page's (pages/strategies.js reads them here) and a sensitivity's.
 var (
-	strategyKindChoices = labelled(assets.StrategyNone, "Hold to maturity", assets.StrategyNewMoney, "Invest new money by weight", assets.StrategyTargetMix, "Rebalance to a target mix")
-	saleRuleChoices     = labelled(assets.ShortfallSellProRata, "Sell a slice of everything", assets.ShortfallSellShortest, "Sell the shortest first",
+	strategyKindChoices = labeled(assets.StrategyNone, "Hold to maturity", assets.StrategyNewMoney, "Invest new money by weight", assets.StrategyTargetMix, "Rebalance to a target mix")
+	saleRuleChoices     = labeled(assets.ShortfallSellProRata, "Sell a slice of everything", assets.ShortfallSellShortest, "Sell the shortest first",
 		assets.ShortfallSellLongest, "Sell the longest first", assets.ShortfallSellLossesFirst, "Sell the biggest losses first", assets.ShortfallSellGainsFirst, "Sell the biggest gains first")
-	shortfallChoices = append(slices.Clone(saleRuleChoices), labelled(assets.ShortfallBorrow, "Borrow")...)
+	shortfallChoices = append(slices.Clone(saleRuleChoices), labeled(assets.ShortfallBorrow, "Borrow")...)
 	// sectorChoices are the sectors (assets.AssetClasses) in words.
-	sectorChoices = labelled("treasury", "Treasury", "agency", "Agency", "municipal", "Municipal", "corporate", "Corporate", "private", "Private placement",
+	sectorChoices = labeled("treasury", "Treasury", "agency", "Agency", "municipal", "Municipal", "corporate", "Corporate", "private", "Private placement",
 		"mbs", "MBS", "mortgage", "Mortgage", "cmbs", "CMBS", "clo", "CLO", "abs", "ABS", "private_credit", "Private credit", "other", "Other")
 )
 
@@ -625,7 +622,7 @@ var strategyMeta = map[string]meta{
 	"templates[].rating":                     {Name: "Rating", Help: "Its credit rating when bought, which picks its spread from the spread table and its default rate."},
 	"templates[].spread":                     {Name: "Spread", Unit: "annual, over the curve", Help: "The yield over the risk-free curve it is bought at. Blank: from the spread table, by its rating and years to maturity."},
 	"templates[].asset_class":                {Name: "Sector", Kind: kindChoice, Options: assets.AssetClasses, Choices: sectorChoices, Help: "What kind of bond it is, reported by sector in the asset outputs."},
-	"templates[].sba_category":               {Name: "SBA category", Kind: kindChoice, Options: sbaPurchaseCategoryOptions(), Choices: sbaCategoryChoices(), Help: "Your explicit SBA category for new purchases. Blank: not categorised; never inferred from the rating or sector."},
+	"templates[].sba_category":               {Name: "SBA category", Kind: kindChoice, Options: sbaPurchaseCategoryOptions(), Choices: sbaCategoryChoices(), Help: "Your explicit SBA category for new purchases. Blank: not categorized; never inferred from the rating or sector."},
 	"templates[].floating.index":             {Name: "Floating on tenor", Help: "A floating rate bond: the tenor of the interest rate scenarios its coupon resets to."},
 	"weights":                                {Name: "Share", Section: secBuys, DependsOn: whenBuys, Help: "The share of each month's spare cash each bond gets, and the share kept in cash; together 100%."},
 	"weights_by_projection_year":             {Name: "Change the mix later", Section: secBuys, DependsOn: whenBuys, Help: "New shares from a later projection year on; the table above is the mix until then."},
@@ -644,7 +641,7 @@ var strategyMeta = map[string]meta{
 	"targets_by_projection_year[].targets":   {Name: "Targets", Help: "A target for each bucket, together 100%."},
 	"tolerance":                              {Name: "Tolerance", Unit: "share of the portfolio", Section: secRebalance, DependsOn: whenMix, Help: "A bucket is traded back to target once its share is more than this away from it: 0.05 is 5 points."},
 	"rebalance_months":                       {Name: "Rebalance every", Unit: "months", Section: secRebalance, DependsOn: whenMix, Help: "How often the buckets are checked against their targets: 12 is once a year."},
-	"measure":                                {Name: "Shares measured at", Kind: kindChoice, Options: []string{assets.MeasureMarket, assets.MeasureBook}, Choices: labelled(assets.MeasureMarket, "Market value", assets.MeasureBook, "Book value"), Section: secRebalance, DependsOn: whenMix, Help: "Whether a bucket's share is of market value or book value. Blank: market value."},
+	"measure":                                {Name: "Shares measured at", Kind: kindChoice, Options: []string{assets.MeasureMarket, assets.MeasureBook}, Choices: labeled(assets.MeasureMarket, "Market value", assets.MeasureBook, "Book value"), Section: secRebalance, DependsOn: whenMix, Help: "Whether a bucket's share is of market value or book value. Blank: market value."},
 	"cash.rate":                              {Name: "Cash rate", Kind: kindRateSource, Section: secStratCash, Help: "What cash earns."},
 	"cash.minimum":                           {Name: "Minimum cash", Section: secStratCash, Help: "An amount of cash never invested."},
 	"cash.minimum_pct":                       {Name: "Minimum cash share", Unit: "share of assets", Section: secStratCash, Help: "Cash never invested, as a share of total assets; the larger of this and the amount is kept."},
@@ -655,7 +652,7 @@ var strategyMeta = map[string]meta{
 	"beyond_limit":             {Name: "Beyond the limit", Kind: kindChoice, Options: saleRules, Choices: saleRuleChoices, Section: secShort, DependsOn: whenBuys, Help: "How it raises cash it needs beyond the borrowing limit."},
 	"universe.file":            {Name: "File of what it buys", Kind: kindPath, Section: secFromFile, DependsOn: whenBuys, Help: "A CSV with a record for each bond it may buy, instead of the table: name, term, coupons a year, rating, spread, and optionally its share or bucket."},
 	"universe.layout":          {Name: "Its format", Kind: kindPath, Section: secFromFile, DependsOn: whenBuys, Help: "How the file's columns are read: a file format, or the built-in one for Actuarigo's own column names."},
-	"first_trade":              {Name: "First trade", Kind: kindChoice, Options: []string{assets.FirstTradeMonth1, assets.FirstTradeValuation}, Choices: labelled(assets.FirstTradeMonth1, "End of month 1", assets.FirstTradeValuation, "Also at the valuation date"), Section: secStratTrade, DependsOn: whenBuys, Help: "When it first buys or sells. Blank: at the end of month 1."},
+	"first_trade":              {Name: "First trade", Kind: kindChoice, Options: []string{assets.FirstTradeMonth1, assets.FirstTradeValuation}, Choices: labeled(assets.FirstTradeMonth1, "End of month 1", assets.FirstTradeValuation, "Also at the valuation date"), Section: secStratTrade, DependsOn: whenBuys, Help: "When it first buys or sells. Blank: at the end of month 1."},
 	"min_trade":                {Name: "Smallest trade", Unit: "par", Section: secStratTrade, DependsOn: whenBuys, Help: "Trades of less par than this are skipped."},
 	"transaction_costs_bps":    {Name: "Trading costs", Unit: "basis points of par traded", Section: secStratTrade, DependsOn: whenBuys, Help: "What each purchase and sale costs: 10 is 0.10% of its par."},
 	"cash.maximum_pct":         {Name: "Maximum cash share", Unit: "share of assets", Section: secStratTrade, Help: "Cash above this share of total assets is invested even when the strategy would keep it. Blank: no maximum."},
@@ -672,22 +669,22 @@ var strategyMeta = map[string]meta{
 	"bought_assets.defaults.scalar_by_projection_year": {Name: "Default multiplier", First: 1.0, Section: secBoughtCosts, DependsOn: whenBuys, Help: "Multiplies the default rate in each projection year; the last value repeats. Blank: the portfolio's, when the default rate is blank too."},
 	"bought_assets.sale_priority": {Name: "Sale priority of what it buys", Kind: kindVYAML, Section: secBoughtCosts, DependsOn: whenBuys,
 		Help: "The sale tier of each bond it buys: 1 is sold first, never is never sold. Needed when the portfolios give a sale priority, and only then." + holdingRulesHelp},
-	"realised_gains":  {Name: "Realised gains", Kind: kindChoice, Options: []string{assets.GainsImmediate}, Choices: gainsChoices, Section: secStratYAML, Help: "When a sale's gain or loss is recognised."},
+	"realized_gains":  {Name: "Realized gains", Kind: kindChoice, Options: []string{assets.GainsImmediate}, Choices: gainsChoices, Section: secStratYAML, Help: "When a sale's gain or loss is recognized."},
 	"target":          {Name: "Duration target", Section: secStratYAML},
 	"tolerance_years": {Name: "Duration tolerance", Unit: "years", Section: secStratYAML},
 	"tenors":          {Name: "Key rate tenors", Section: secStratYAML},
 }
 
 func sbaPurchaseCategoryOptions() []string {
-	catalogue := assets.BondHoldingsCatalogue()
-	return slices.Clone(catalogue.Fields[catalogue.Field("sba_category")].Choices)
+	catalog := assets.BondHoldingsCatalog()
+	return slices.Clone(catalog.Fields[catalog.Field("sba_category")].Choices)
 }
 
 // sbaCategoryChoices are the SBA categories in plain words ("Not
 // eligible"), the words the holdings table and the strategy page show.
 func sbaCategoryChoices() []productTypeInfo {
-	catalogue := assets.BondHoldingsCatalogue()
-	field := catalogue.Fields[catalogue.Field("sba_category")]
+	catalog := assets.BondHoldingsCatalog()
+	field := catalog.Fields[catalog.Field("sba_category")]
 	words := choiceWords(field)
 	out := []productTypeInfo{}
 	for _, v := range field.Choices {
@@ -709,18 +706,18 @@ func sbaCategoryWord(v string) string {
 // valuationMeta names a valuation file's keys (EB2a's file; US2b's us_stat:
 // key), each blank declared.
 var valuationMeta = map[string]meta{
-	"basis":               {Name: "Basis", Help: "The basis this valuation reports on: a built-in basis.", Blank: "No basis: the valuation runs nothing."},
-	"entities":            {Name: "Entities", Help: "The legal entities this valuation values.", Blank: "Every entity of the model."},
-	"horizon_years":       {Name: "Projection years", Help: "Every close of this valuation projects this many years.", Blank: "50 years."},
-	"closes":              {Name: "Closes folder", Help: "Where this valuation's closes are kept, beside this file.", Blank: "A folder named after the valuation, beside this file."},
-	"settings":            {Name: "Settings", Help: "The basis's standing settings.", Blank: "Each setting's own blank."},
-	"at_close":            {Name: "Values by close", Help: "Values given for one close date (the curves file, per-close settings); a later close reads the latest earlier one.", Blank: "None: a value no close gives is the setting's own blank."},
-	"history_from":        {Name: "History from", Kind: kindDate, Help: "The date the basis's history starts at.", Blank: "From the first close."},
-	"reserves":            {Name: "Default reserve method", Help: "For lines that name no reserve method of their own.", Blank: "None."},
-	"nonforfeiture":       {Name: "Default nonforfeiture basis", Help: "For lines that name no nonforfeiture basis of their own.", Blank: "None."},
-	"financials":          {Name: "Financial statements", Help: "The financial statements a close's runs use.", Blank: "None."},
-	"us_stat":             {Name: "US statutory", Help: "The US statutory basis's choices: how a block of several methods shares its starting assets, and VM-20's groups and tests."},
-	"us_stat.asset_split": {Name: "Starting asset split", Help: "A block holding contracts valued under more than one method shares its starting assets between them before any solve (VM-20 7.D.2)."},
+	"basis":                {Name: "Basis", Help: "The basis this valuation reports on: a built-in basis.", Blank: "No basis: the valuation runs nothing."},
+	"entities":             {Name: "Entities", Help: "The legal entities this valuation values.", Blank: "Every entity of the model."},
+	"horizon_years":        {Name: "Projection horizon", Help: "Every close of this valuation projects this many years.", Blank: "50 years."},
+	"closes":               {Name: "Closes folder", Help: "Where this valuation's closes are kept, beside this file.", Blank: "A folder named after the valuation, beside this file."},
+	"settings":             {Name: "Settings", Help: "The basis's standing settings.", Blank: "Each setting's own blank."},
+	"at_close":             {Name: "Values by close", Help: "Values given for one close date (the curves file, the actuals file, per-close settings); a later close reads the latest earlier one, except the actuals file, which only its own close reads.", Blank: "None: a value no close gives is the setting's own blank."},
+	"first_valuation_date": {Name: "First valuation date", Kind: kindDate, Help: "The valuation's own date before its first close: its pages show this close's settings, and its first close is made at it.", Blank: "No date: the first close's date is typed in New close."},
+	"history_from":         {Name: "History from", Kind: kindDate, Help: "The date the basis's history starts at.", Blank: "From the first close."},
+	"nonforfeiture":        {Name: "Default nonforfeiture basis", Help: "For lines that name no nonforfeiture basis of their own.", Blank: "None."},
+	"financials":           {Name: "Financial statements", Help: "The financial statements a close's runs use.", Blank: "None."},
+	"us_stat":              {Name: "US statutory", Help: "The US statutory basis's choices: how a block of several methods shares its starting assets, and VM-20's groups and tests."},
+	"us_stat.asset_split":  {Name: "Starting asset split", Help: "A block holding contracts valued under more than one method shares its starting assets between them before any solve (VM-20 7.D.2)."},
 	"us_stat.asset_split.driver": {Name: "Split by", Kind: kindChoice, Options: reporting.SplitDrivers,
 		Help:  "statutory_reserve: each method's opening statutory reserve (on a first close, its contracts' legacy reserve); pv_liability: each method's present value of the block's net liability outgo at a curve; specified: the shares given.",
 		Blank: "By opening statutory reserve."},
@@ -762,4 +759,27 @@ var valuationMeta = map[string]meta{
 	"us_stat.vm20.amounts[].group":             {Name: "Group", Help: "An exclusion test group of the valuation.", Blank: "None: the row supplies nothing."},
 	"us_stat.vm20.amounts[].additional_amount": {Name: "Additional amount", Help: "VM-20 5.E: added to the group's stochastic reserve.", Blank: "0."},
 	"us_stat.vm20.amounts[].pimr":              {Name: "Allocated PIMR", Help: "VM-20 7.D.7: taken from the group's deterministic and stochastic reserves (4.A, 5.F).", Blank: "0."},
+	"ifrs17":                                   {Name: "IFRS 17", Help: "The IFRS 17 basis's choices: each product's facts, how each block's cohorts are formed, the opening at the first close and each reinsurance treaty held."},
+	"ifrs17.lines": {Name: "Products", Kind: kindYAML,
+		Help:  "Each product's IFRS 17 facts, by its name: in scope, coverage units, investment component, illiquidity premium, finance income and onerous risk adjustment load. A product given here must be a product of the model.",
+		Blank: "Every product in scope with its product type's facts."},
+	"ifrs17.lines[].in_scope":             {Name: "In scope", Kind: kindChoice, Options: []string{"true", "false"}, Help: "No: the product is not valued under this basis, and the close says so once (paragraphs 3 to 8).", Blank: "In scope."},
+	"ifrs17.lines[].coverage_units":       {Name: "Coverage units", Kind: kindChoice, Options: reporting.IFRS17CoverageUnits, Help: "The amount the contractual service margin is released in proportion to (paragraph B119).", Blank: "The product's default."},
+	"ifrs17.lines[].investment_component": {Name: "Investment component", Kind: kindChoice, Options: reporting.IFRS17InvestmentComponents, Help: "The amount repaid to the policyholder in every case, kept out of insurance revenue (paragraph 85).", Blank: "The product's default."},
+	"ifrs17.lines[].illiquidity_premium":  {Name: "Illiquidity premium", Kind: kindNumber, Help: "Added to every rate of the current discount curve for this product (paragraph 36, B80).", Blank: "0."},
+	"ifrs17.lines[].finance_income":       {Name: "Insurance finance income", Kind: kindChoice, Options: reporting.IFRS17FinanceIncome, Help: "All in profit or loss, or split between profit or loss and other comprehensive income (paragraph 88). A cohort over products that chose differently takes the first product's choice in the model's order, and the close says so once.", Blank: "Profit or loss."},
+	"ifrs17.lines[].onerous_ra_load":      {Name: "Onerous test risk adjustment load", Kind: kindNumber, Help: "The risk adjustment, as a share of the present value of future outflows, added when testing contracts at initial recognition for a loss (paragraph 16).", Blank: "The product's ratio of risk adjustment to the present value of outflows at the prior close. At a first close, or with no ratio there, no load: contracts are tested for a loss without a risk adjustment, and the close says so once for the product."},
+	"ifrs17.blocks": {Name: "Blocks", Kind: kindYAML,
+		Help:  "How each block's cohorts are formed, by block name. A block given here must be a block of the valuation's legal entities.",
+		Blank: "Every block's cohorts by product type."},
+	"ifrs17.blocks[].cohorts_by": {Name: "Cohorts by", Kind: kindChoice, Options: reporting.IFRS17CohortsBy, Choices: labeled(reporting.IFRS17CohortsBy[0], "Product type", reporting.IFRS17WholeBlock, "Whole block"),
+		Help:  "Product type: the block's contracts of one product type, issued in one year and of one profitability, form a cohort. Whole block: the block's contracts of every product type, issued in one year and of one profitability, form one cohort. A change applies to contracts recognized afterwards: each contract keeps the cohort it was first given.",
+		Blank: "Product type."},
+	"ifrs17.groups": {Name: "Cohorts", Help: "How contracts are put in cohorts by profitability (paragraph 16)."},
+	"ifrs17.groups.no_significant_risk_margin": {Name: "Margin for no significant possibility of becoming onerous", Kind: kindNumber, Help: "A profitable contract whose margin, as a share of the present value of premiums, is at least this is given the profitability No significant possibility of becoming onerous (paragraph 16(b)).", Blank: "No contract is put in that profitability."},
+	"ifrs17.opening": {Name: "Opening at the first close", Kind: kindChoice, Options: reporting.IFRS17Openings, Help: "Fresh start: the cohorts are measured at the first close as if recognized then. Given: the opening balances are supplied.", Blank: "Fresh start."},
+	"ifrs17.treaties": {Name: "Reinsurance treaties held", Kind: kindYAML,
+		Help:  "Each reinsurance treaty's facts as a contract held, by treaty name: the risk the reinsurer does not pay. A treaty given here must be a treaty of one of the model's products.",
+		Blank: "Every treaty with its blanks."},
+	"ifrs17.treaties[].non_performance": {Name: "Reinsurer non-performance", Kind: kindNumber, Help: "The share of the expected recoveries the reinsurer is expected not to pay, taken off their present value (paragraph 63).", Blank: "0: every recovery is expected to be paid."},
 }

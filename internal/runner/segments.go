@@ -131,16 +131,6 @@ func (sh *shared) loadSegments(lines []projection.Line) error {
 		return nil
 	}
 	st := sh.structure
-	if fin.Assets.Pool == nil || sh.pool == nil {
-		// A legacy asset file is the company pool: it can hold no
-		// segment's portfolios and back no standalone block.
-		for _, b := range st.Blocks {
-			if b.Fungibility == projection.FungibilityStandalone && len(b.Lines) > 0 {
-				return fmt.Errorf("structure: block %s is standalone, and the financials name a legacy asset file (%s), which is the company's one pool: list the holdings in the model's asset_portfolios (actuarigo upgrade)", b.Name, fin.SourceFile)
-			}
-		}
-		return nil
-	}
 	var runPorts []string
 	for _, p := range sh.pool.Portfolios {
 		runPorts = append(runPorts, p.Name)
@@ -167,6 +157,9 @@ func (sh *shared) loadSegments(lines []projection.Line) error {
 	surplusOf := map[string]bool{} // with initial_surplus per entity: the entities placed
 	var standalone []string        // the standalone segments projected
 	for _, g := range st.Segments {
+		if !sh.ownAssets.keepsEntity(g.Entity) {
+			continue
+		}
 		p := &segmentPool{name: g.Name, standalone: true}
 		var blocks []projection.Block
 		for _, b := range st.Blocks {
@@ -303,19 +296,23 @@ func checkEntitySurplus(st *projection.Structure, fin *financials.Config) error 
 // selects, under strategy, and with a where only the holdings whose
 // segment column it names.
 func (sh *shared) loadSegmentPool(g projection.Segment, ports []string, strategy string) (*assets.Config, error) {
-	spec, _, err := selectPool(Options{Portfolios: strings.Join(ports, ","), Strategy: strategy}, sh.settings)
+	set := sh.settings
+	set.Portfolios = sh.ownAssets.portfoliosIn(set.Portfolios)
+	spec, _, err := selectPool(Options{Portfolios: strings.Join(ports, ","), Strategy: strategy}, set)
 	if err != nil {
 		return nil, fmt.Errorf("structure: segment %s: %w", g.Name, err)
 	}
 	if spec == nil {
 		return nil, fmt.Errorf("structure: segment %s selects no complete portfolio", g.Name)
 	}
+	sh.ownAssets.scopePool(spec)
 	opts := sh.assetOptions()
 	opts.Pool = spec
 	cfg, err := assets.LoadPool(*spec, opts)
 	if err != nil {
 		return nil, fmt.Errorf("structure: segment %s: %w", g.Name, err)
 	}
+	sh.inputs.noteAbsent(poolAbsent(cfg)...)
 	return selectSegmentHoldings(cfg, g, ports)
 }
 

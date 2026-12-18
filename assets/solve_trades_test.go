@@ -140,8 +140,8 @@ func TestTrialKeepsNoTrades(t *testing.T) {
 	}
 }
 
-// TestSolveAnswerKeepsTrades: a settled run-off solve's projection at the
-// answer has the trades of a plain projection at the answer.
+// TestSolveAnswerKeepsTrades: a settled run-off solve's recorded trades
+// match a projection under the same funding policy at the answer.
 func TestSolveAnswerKeepsTrades(t *testing.T) {
 	c := solveFixture(t, tradingRows(12), "", tradingStrategy+noBorrowing)
 	liab := tradingLiab(120, 150)
@@ -153,6 +153,9 @@ func TestSolveAnswerKeepsTrades(t *testing.T) {
 	if !res.Settled {
 		t.Fatalf("not settled: %s", res.Reason)
 	}
+	// An ordinary strategy can skip trades that a non-borrowing run-off
+	// makes to cover a shortfall. Compare the same execution rules.
+	opts[0].runOff = true
 	checkLeaves(t, "settled run-off", res, []*Config{c}, opts, true)
 }
 
@@ -179,7 +182,7 @@ func TestSolveUnsettledKeepsTrades(t *testing.T) {
 	for m := range inflows {
 		inflows[m] = 100
 	}
-	col := &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticNone}, Discount: zero}
+	col := &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticNone}, Discount: zero, KeepResults: true}
 	opts := []Options{opt(inflows, 50)}
 	res, err := SolveSet([]*Config{c}, opts, col)
 	if err != nil {
@@ -190,7 +193,7 @@ func TestSolveUnsettledKeepsTrades(t *testing.T) {
 	}
 	checkLeaves(t, "not settled, on a trial", res, []*Config{c}, opts, true)
 
-	never := &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticNone}, Discount: Discount{Kind: DiscountEarnedRate}, EarnedBaseShare: 0.999}
+	never := &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticNone}, Discount: Discount{Kind: DiscountEarnedRate}, EarnedBaseShare: 0.999, KeepResults: true}
 	opts = []Options{opt(liab, 50)}
 	res, err = SolveSet([]*Config{c}, opts, never)
 	if err != nil {
@@ -202,7 +205,7 @@ func TestSolveUnsettledKeepsTrades(t *testing.T) {
 	checkLeaves(t, "not settled, at the answer", res, []*Config{c}, opts, true)
 
 	other := solveFixture(t, tradingRows(11)+"B12,,fixed,1000,1000,1001,0.0310,2,2038-01-31,,,,,,,\n", "", tradingStrategy+earning)
-	col = &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticCTE, Level: 0.5}, Discount: zero, Basis: ValueMarket}
+	col = &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticCTE, Level: 0.5}, Discount: zero, Basis: ValueMarket, KeepResults: true}
 	opts = []Options{opt(liab, 50), opt(liab, 50)}
 	res, err = SolveSet([]*Config{c, other}, opts, col)
 	if err != nil {
@@ -233,7 +236,7 @@ func TestSolveUnsettledKeepsTrades(t *testing.T) {
 	}
 	checkLeaves(t, "nothing to fund", res, []*Config{c}, opts, false)
 
-	col = &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticNone}, Discount: zero}
+	col = &Collar{Width: 0.02, Statistic: Statistic{Kind: StatisticNone}, Discount: zero, KeepResults: true}
 	opts = []Options{opt(liab, 50)}
 	res, err = SolveSet([]*Config{c}, opts, col)
 	if err != nil {

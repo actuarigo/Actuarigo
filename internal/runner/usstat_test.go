@@ -33,7 +33,7 @@ func usStatSpiaLine(t *testing.T, dir, options string) string {
 		"      - {name: S, issued_from: 2000-01-01, issued_to: 2099-12-31, mortality: "+filepath.Join(root, "tables/USA_Mortality/2012_iam_period_anb.csv")+
 		", valuation_rate: {fixed: 0.045}, deferred_valuation_rate: {fixed: 0.04}, ix_c_rate: {fixed: 0.045}, options: {mortality_improvement: {scale: "+
 		filepath.Join(root, "tables/USA_Improvements/scale_g2_anb.csv")+", base_year: 2012}, fractional_ages: udd"+options+"}}\n")
-	res := write("reserves_us_stat.yaml", "method: us_stat\nvaluation_basis: basis.yaml\n")
+	res := filepath.Join(dir, "basis.yaml")
 	inforce := write("spia_stat.csv", "id,sex,issue_age,issue_date,policy_count,modal_premium,annuity_form,annuity_payment,annuity_frequency,first_payment_date,impairment_basis,underwritten_life_expectancy,medical_le_reduction\n"+
 		"A1,M,65,2026-01-01,10,150000,life,10000,annual,,,,\n"+
 		"DIA,M,55,2026-01-01,5,100000,life,10000,annual,2036-01-01,,,\n"+
@@ -45,7 +45,7 @@ func usStatSpiaLine(t *testing.T, dir, options string) string {
 		"  first_payment_date: {column: first_payment_date, date_format: YYYY-MM-DD}\n  impairment_basis: {column: impairment_basis}\n"+
 		"  underwritten_life_expectancy: {column: underwritten_life_expectancy}\n  medical_le_reduction: {column: medical_le_reduction}\n")
 	return "  - {name: spia_stat, product: spia, inforce: " + inforce + ", inforce_layout: " + layout + ", assumptions: " +
-		filepath.Join(td, "liability_assumptions_spia.yaml") + ", reserves: " + res + "}\n"
+		filepath.Join(td, "liability_assumptions_spia.yaml") + ", reserve_method: us_stat, statutory_basis: " + res + "}\n"
 }
 
 // A us_stat payout line's run log carries its model points' AG IX
@@ -68,7 +68,7 @@ func TestUSStatRunLogAG9(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"),
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"),
 		Scenarios: "1-3", Sensitivities: sens, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestUSStatPricingTableNeedsMortality(t *testing.T) {
 		if err := os.WriteFile(proj, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+l), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return Run(context.Background(), Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, out)})
+		return Run(context.Background(), Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, out)})
 	}
 	if err := run("", "out_ok"); err != nil {
 		t.Fatalf("with best-estimate mortality: %v", err)
@@ -173,7 +173,7 @@ func TestUSStatRunLogAG9BBlocks(t *testing.T) {
 		"rate_tables:\n  plan_a: "+filepath.Join(td, "us_stat/ag9b_plan_a.csv")+"\nproducts:\n  spia:\n    bands:\n"+
 		"      - {name: S, issued_from: 2000-01-01, issued_to: 2099-12-31, mortality: "+filepath.Join(root, "tables/USA_Mortality/2012_iam_period_anb.csv")+
 		", valuation_rate: {fixed: 0.0525}, deferred_valuation_rate: {table: plan_a}, options: {ag9b_method: split}}\n")
-	res := write("reserves_us_stat.yaml", "method: us_stat\nvaluation_basis: basis.yaml\n")
+	res := filepath.Join(dir, "basis.yaml")
 	var growth []string
 	g := 2000.0
 	for k := 2; k <= 20; k++ {
@@ -193,9 +193,9 @@ func TestUSStatRunLogAG9BBlocks(t *testing.T) {
 		"  annuity_form: {value: certain}\n  certain_years: {column: certain_years}\n  annuity_payment: {column: annuity_payment}\n  annuity_frequency: {value: annual}\n"+
 		"  lump_sums: {column: lump_sums}\n")
 	proj := write("projection.yaml", "valuation_date: 2027-12-31\nhorizon_years: 30\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"+
-		"  - {name: ss, product: spia, inforce: "+inforce+", inforce_layout: "+layout+", assumptions: "+filepath.Join(td, "liability_assumptions_spia.yaml")+", reserves: "+res+"}\n")
+		"  - {name: ss, product: spia, inforce: "+inforce+", inforce_layout: "+layout+", assumptions: "+filepath.Join(td, "liability_assumptions_spia.yaml")+", reserve_method: us_stat, statutory_basis: "+res+"}\n")
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Log: &log}
+	o := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

@@ -33,10 +33,12 @@ func stochasticLCF(rep *rungraph.Report, line string) []rungraph.NodeReport {
 
 // passingGroupReserves are the close's reserves before PF1c, which
 // projected the passing group on the stochastic scenarios (the same
-// fixture, the same close): the gate changes no number.
+// fixture, the same close): the gate changes no number. a_term's and the
+// entity's include VF1a's earned-rate discount. The entity also reflects
+// the corrected legacy term YRT credit, which does not change the VM-20 blocks.
 var passingGroupReserves = map[string]float64{
-	"us_stat/reserve_entity/entity=a":   1.8710733327731574e+06,
-	"us_stat/vm20_reserve/block=a_term": 21975.610837094362,
+	"us_stat/reserve_entity/entity=a":   1.8703723654902182e+06,
+	"us_stat/vm20_reserve/block=a_term": 21976.566631078036,
 	"us_stat/vm20_reserve/block=a_ulsg": 1.4321436221416928e+06,
 	"us_stat/vm20_reserve/block=a_wl":   292693.199271073,
 }

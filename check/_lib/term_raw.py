@@ -4,6 +4,7 @@ from .tables import decrement_dicts
 import datetime as dt
 from pathlib import Path
 import yaml
+from . import costitems as cost
 
 STEP = dict(annual=12, semiannual=6, quarterly=3, monthly=1, single=12)
 START = dt.date(2026, 2, 1)
@@ -78,7 +79,7 @@ def project(mp, basis, nf, root, model, months=600, tau=.5, horizon=False):
         key=(k,after)
         if key not in cache: cache[key]=max(0.,benefits(k)-ap*annuity(k)+(ap/(12/step) if after and due(k) else 0.))
         return cache[key]
-    n=float(mp['policy_count']); result=[]; exp=basis['expenses']; acq=exp['acquisition']; comm=basis['commissions']
+    n=float(mp['policy_count']); result=[]; infl=cost.expense_inflation(basis)
     for t in range(months):
         k=dur+t; py=k//12+1; age=x+k//12; year=START.year+(START.month-1+t)//12
         if k>=cover: n=0.
@@ -86,14 +87,16 @@ def project(mp, basis, nf, root, model, months=600, tau=.5, horizon=False):
         imp=mort['improvement']; qa=min(1.,qa*select(mort['scalar'],mp)*(1-select(imp['rate'],mp))**(year-imp['base_year']))
         qm=1-(1-qa)**(1/12); wm=1-(1-repeat(select(basis['lapse']['rates_by_policy_year'],mp),py))**(1/12)
         d=n*qm; lp=(n-d)*wm; p=n*premium if due(k) else 0.
-        maintenance=n*select(exp['per_policy_annual'],mp)/12*(1+exp['inflation'])**(t/12)
-        pe=p*select(exp['pct_of_premium'],mp); acquisition=p*select(acq['pct_of_first_year_premium'],mp) if py==1 else 0.
-        if k==0: acquisition+=n*(select(acq['per_policy'],mp)*(1+exp['inflation'])**(t/12)+select(acq['per_1000_face'],mp)*face(k)/1000)
-        c=p*(select(comm['upfront_pct_of_premium'],mp) if py==1 else repeat(select(comm['trail_pct_of_premium_by_policy_year'],mp),py-1))
+        maintenance=n*select(cost.expense(basis,'maintenance','per_policy'),mp)/12*(1+infl)**(t/12)
+        pe=p*select(cost.expense(basis,'maintenance','premium'),mp); acquisition=p*select(cost.expense(basis,'acquisition','premium'),mp) if py==1 else 0.
+        if k==0: acquisition+=n*(select(cost.expense(basis,'acquisition','per_policy'),mp)*(1+infl)**(t/12)+select(cost.expense(basis,'acquisition','per_1000_face'),mp)*face(k)/1000)
+        c=p*(select(cost.commission(basis,'premium','first'),mp) if py==1 else repeat(select(cost.commission(basis,'premium','renewal',[]),mp),py-1))
         s=lp*((1-tau)*cv(k,due(k))+tau*cv(k+1)); left=n-d-lp; expiry=left if k+1==cover else 0.; left-=expiry
         hp=left*cv(k+1) if horizon and t==months-1 else 0.
         if horizon and t==months-1: lp+=left; left=0.
-        r=dict(inforce_bom=n,deaths=d,lapses=lp,expiries=expiry,premiums=p,death_benefits=d*face(k),surrenders=s+hp,maintenance_expenses=maintenance,premium_expenses=pe,acquisition_expenses=acquisition,commissions=c,cash_value_per_policy_eom=cv(k+1) if n else 0.,cash_value_inforce_eom=left*cv(k+1),_hp=hp)
+        r=dict(inforce_bom=n,deaths=d,lapses=lp,expiries=expiry,premiums=p,death_benefits=d*face(k),surrenders=s+hp,maintenance_expenses=maintenance,premium_expenses=pe,acquisition_expenses=acquisition,commissions=c,_commissions_year1=c if py==1 else 0.,cash_value_per_policy_eom=cv(k+1) if n else 0.,cash_value_inforce_eom=left*cv(k+1),_hp=hp,_death_benefit_bom=face(k) if n else 0.)
+        # _death_benefit_bom: the death benefit a death this month pays, per policy in force
+        # at the start (IFRS 17 coverage units); a level face, so the start-of-month face
         r['_outgo']=r['death_benefits']+r['surrenders']+maintenance+pe+acquisition+c-p
         result.append(r); n=left
     rate=basis['discount_rate']

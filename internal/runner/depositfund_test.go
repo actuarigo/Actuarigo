@@ -53,7 +53,7 @@ func TestFundByDepositYearRun(t *testing.T) {
 			"      - {name: D, issued_from: 2000-01-01, issued_to: 2099-12-31, mortality: "+tables+"/USA_Mortality/2012_iam_period_anb.csv,\n"+
 			"         surrender_rate: {table: surrender}, plan_a_rate: {table: plan_a}, annuity_rate_basis: "+basis+",\n"+
 			"         options: {stream_horizon_years: 30}}\n")
-		return write(name+"_reserves.yaml", "method: us_stat\nvaluation_basis: "+b+"\n")
+		return b
 	}
 	issueYear, cif := reserves("issue", "issue_year"), reserves("cif", "change_in_fund")
 	us := filepath.Join(td, "us_stat")
@@ -61,7 +61,7 @@ func TestFundByDepositYearRun(t *testing.T) {
 		body := "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n" +
 			"  - name: us_fda\n    product: fda\n    inforce: " + filepath.Join(us, "fixture_fda.csv") +
 			"\n    inforce_layout: " + filepath.Join(td, "inforce/actuarigo_fda.yaml") +
-			"\n    assumptions: " + filepath.Join(us, "d1_fda.yaml") + "\n    reserves: " + res + "\n"
+			"\n    assumptions: " + filepath.Join(us, "d1_fda.yaml") + "\n    reserve_method: us_stat\n    statutory_basis: " + res + "\n"
 		if fund != "" {
 			body += "    fund_by_deposit_year: " + write(name+"_fund.csv", fund) + "\n"
 		}
@@ -71,7 +71,7 @@ func TestFundByDepositYearRun(t *testing.T) {
 		t.Helper()
 		out := filepath.Join(dir, name)
 		var log bytes.Buffer
-		o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", PolicySummary: true, Workers: 1, Batch: 100, Out: out, Log: &log}
+		o := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", PolicySummary: true, Workers: 1, Batch: 100, Out: out, Log: &log}
 		if err := Run(t.Context(), o); err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, log.String())
 		}

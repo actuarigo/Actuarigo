@@ -33,21 +33,29 @@ package reserves
 //     life annuity on the valuation mortality at the Plan A rate for the
 //     years from issue to the first such payment.
 //   - Death benefits along the stream: before the start as in the surrender
-//     streams; after it the fund left at the end of the year (the rider pays
-//     none of its own).
+//     streams; after it the greater of the fund left at the end of the year
+//     and the minimum cash value, which each payment reduces dollar for
+//     dollar, until the fund is exhausted; then none (the rider pays none of
+//     its own).
 //
 // Simplifications to review:
 //   - The guaranteed amount is taken once a year, at each anniversary after
 //     the start (the projection takes it monthly): in arrears, a partial
-//     first or final interval its share of the year. Starting on the
-//     valuation point itself is not tested; the first start is the next
-//     anniversary.
+//     first or final interval its share of the year. An owner already
+//     eligible at the valuation point may also start there.
 //   - Past the last grid point (stream_horizon_years, or maturity) the
 //     remaining payments are valued as a life annuity-immediate at the Plan
-//     A rate, whatever fund is left then; no maturity benefit is paid on an
-//     income stream.
-//   - After the start the minimum cash value is not followed: the death
-//     benefit is the fund alone.
+//     A rate, whatever fund is left then (on the change-in-fund basis each
+//     deposit year's part converted and discounted at its own rate); no
+//     maturity benefit is paid on an income stream.
+//   - A roll-up on credited interest valued midyear: the in-force record
+//     does not give the credit earned in the policy year before the
+//     valuation date, so the first anniversary takes those months at the
+//     declared rate of the guarantee period in progress (the floor for
+//     months before it began) (rollUpCredit). The projection's own first
+//     anniversary does not include them.
+//   - On an indexed contract the stream's minimum cash value grows in
+//     proportion to the minimum of the grid's floor path.
 //   - At later valuation points the rider starts from the projected
 //     month-end state, including each surviving pool's share and rider.
 //   - The free withdrawal streams take the free amount as an excess
@@ -238,6 +246,10 @@ func (s *glwbStreams) init(p *carvmPolicy) {
 // glwbPoint is the input to a complete CARVM valuation of one share.
 type glwbPoint struct {
 	av, mcv, cash float64
+	// pool: cash is the projection's own cash value of a withdrawing
+	// group's pool (its opening or month-end snapshot), with that pool's
+	// market value adjustment, kept as it is.
+	pool bool
 }
 
 // valueGLWB values each state separately, so that the two shares may elect
@@ -250,8 +262,12 @@ func (p *carvmPolicy) valueGLWB(k int, point glwbPoint, value func(*carvmPolicy,
 	if t := k - p.mp.DurationMonths - 1; t >= 0 && len(p.glwb) > 0 {
 		return p.valueProjectedGLWB(t, point, value)
 	}
+	// Only an explicit withdrawing pool (glwb_withdrawing_*) splits the
+	// record: glwb_utilization_reached alone is the cell's history, every
+	// policy on the record not yet withdrawing (as the projection reads it,
+	// GLWB.starting).
 	t := p.mp.AccountValue.GLWB
-	if t.WithdrawalsStarted || (t.Utilised == 0 && t.Withdrawing == nil) {
+	if t.WithdrawalsStarted || t.Withdrawing == nil {
 		return value(p, point)
 	}
 	hook.init(p)
@@ -262,7 +278,7 @@ func (p *carvmPolicy) valueGLWB(k int, point glwbPoint, value func(*carvmPolicy,
 		return value(p, point)
 	}
 	notPoint, startedPoint := point, point
-	u := t.Utilised
+	u := t.Utilized
 	var notValues, startedValues []float64
 	if w := t.Withdrawing; w != nil && k == p.mp.DurationMonths {
 		u = w.Policies / (p.mp.PolicyCount + w.Policies)
@@ -278,7 +294,7 @@ func (p *carvmPolicy) valueGLWB(k int, point glwbPoint, value func(*carvmPolicy,
 		startedPoint.cash = p.cashValue(startedPoint.av, startedPoint.mcv, k)
 		if len(p.glwb) > 1 {
 			pointOf := func(x projection.GLWBValuationPoint) glwbPoint {
-				return glwbPoint{av: x.AV, mcv: x.Minimum, cash: x.Cash}
+				return glwbPoint{av: x.AV, mcv: x.Minimum, cash: x.Cash, pool: true}
 			}
 			notPoint, startedPoint = pointOf(p.glwb[0].Opening), pointOf(p.glwb[1].Opening)
 		}
@@ -296,7 +312,7 @@ func (p *carvmPolicy) valueGLWB(k int, point glwbPoint, value func(*carvmPolicy,
 		}
 		mp := *p.mp
 		gt := &mp.AccountValue.GLWB
-		gt.Utilised, gt.Withdrawing, gt.WithdrawalsStarted = 0, nil, share.started
+		gt.Utilized, gt.Withdrawing, gt.WithdrawalsStarted = 0, nil, share.started
 		if share.started && t.Withdrawing != nil {
 			w := t.Withdrawing
 			gt.BenefitBase, gt.RollUpBase, gt.GuaranteedAmount = &w.Base, w.RollUpBase, &w.Amount
@@ -338,7 +354,7 @@ func (p *carvmPolicy) valueProjectedGLWB(t int, point glwbPoint, value func(*car
 		if len(p.glwb) == 1 {
 			return value(&part, point)
 		}
-		v, err := value(&part, glwbPoint{av: x.AV, mcv: x.Minimum, cash: x.Cash})
+		v, err := value(&part, glwbPoint{av: x.AV, mcv: x.Minimum, cash: x.Cash, pool: true})
 		if err != nil {
 			return carvmValue{}, err
 		}
@@ -381,7 +397,12 @@ func (s *glwbStreams) fundCharge(p *carvmPolicy) carvmFundCharge {
 	return s
 }
 
-// rollUpCredit is the guaranteed growth to anniversary m earned after k.
+// rollUpCredit is the guaranteed growth to anniversary m earned after k,
+// and on the first anniversary after the valuation date the growth earned
+// in its policy year before that date. The record does not carry that
+// growth (nor the projection's rider, which starts at the valuation date):
+// it is taken at the declared rate for the months in the guarantee period
+// in progress at k, at the floor for earlier months.
 func (s *glwbStreams) rollUpCredit(p *carvmPolicy, k, m int, av float64) float64 {
 	if !(av > 0) || m <= k || s.rider.Terms().RollUp.Type != assumptions.RollUpCreditedInterest {
 		return 0
@@ -389,7 +410,16 @@ func (s *glwbStreams) rollUpCredit(p *carvmPolicy, k, m int, av float64) float64
 	end, declared, floor := guaranteedGrowth(p, k, s.guaranteedRate)
 	from := max(k, m-12)
 	declaredMonths := max(0, min(m, end)-from)
-	return math.Pow(declared, float64(declaredMonths))*math.Pow(floor, float64(m-from-declaredMonths)) - 1
+	growth := math.Pow(declared, float64(declaredMonths)) * math.Pow(floor, float64(m-from-declaredMonths))
+	if before, d := max(m-12, 0), p.mp.DurationMonths; before < d {
+		periodStart := k // no guarantee period: the floor only
+		if p.guaranteeMonths > 0 {
+			periodStart = k / p.guaranteeMonths * p.guaranteeMonths
+		}
+		declaredMonths := max(0, d-max(before, periodStart))
+		growth *= math.Pow(declared, float64(declaredMonths)) * math.Pow(floor, float64(d-before-declaredMonths))
+	}
+	return growth - 1
 }
 
 // charge is the rider's fee in policy month mm of a valuation k: on an income
@@ -484,6 +514,15 @@ func (s *glwbStreams) extra(p *carvmPolicy, g *grid, k int) ([]carvmStream, erro
 		return []carvmStream{e}, nil
 	}
 	var out []carvmStream
+	if k != p.maturityMonths && r.IncomeAvailable(k) { // an owner already eligible may start now
+		rs := r
+		rs.Start(k)
+		e, err := s.income(p, g, k, 0, rs, declared)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
 	for j := 1; j < g.n-1; j++ {
 		m := g.month(k, j)
 		if !r.Anniversary(m, s.rollUpCredit(p, k, m, g.av[j]), g.av[j]/w) || m == p.maturityMonths || !r.IncomeAvailable(m) {
@@ -507,49 +546,70 @@ func (s *glwbStreams) income(p *carvmPolicy, g *grid, k, j0 int, r projection.GL
 	w, life, db := make([]float64, g.n), make([]float64, g.n), make([]float64, g.n)
 	copy(db[1:j0+1], g.db[1:j0+1])
 	lifeYear := -1
-	f := 0.0
+	f, m := 0.0, 0.0 // the fund and the minimum cash value
+	var minimum *projection.MinimumForward
+	if !indexed(p) {
+		minimum = p.mcv.ForValuation(k, p.ratesHook().minimumRate(p))
+	}
 	for j := j0 + 1; j < g.n; j++ {
 		from, to := g.month(k, j-1), g.month(k, j)
 		switch {
 		case j == j0+1:
-			f = g.av[j] // the same fund and base as the stream not withdrawing, to the first payment
+			// The same fund, minimum and base as the stream not withdrawing,
+			// to the first payment.
+			f, m = g.av[j], g.m[j]
 		case indexed(p):
 			if g.av[j-1] > 0 {
 				f *= g.av[j] / g.av[j-1]
 			} else {
 				f = 0
 			}
+			if g.m[j-1] > 0 {
+				m *= g.m[j] / g.m[j-1]
+			}
 		default:
 			s.stream, s.streamLast = &r, f
 			f, _ = p.fundHook().grow(p, k, declared, from, to, f, f)
 			s.stream = nil
+			if minimum != nil && m > 0 {
+				for mm := from; mm < to; mm++ {
+					m = minimum.Month(m, mm, 0)
+				}
+			}
 		}
 		f = max(f, 0)
-		db[j] = f
+		db[j] = max(f, m)
 		pay := r.Amount() * s.whole() * (g.yrs[j] - g.yrs[j-1]) // the interval's share of the year (the strategy's share of it)
 		wd := min(pay, f)
 		w[j], life[j] = wd, pay-wd
 		f -= wd
+		m = max(m-wd, 0) // dollar for dollar
+		if !(f > 0) {
+			m = 0 // exhausted: no cash value, and the minimum stops (projection/glwb.go)
+		}
 		if life[j] > 0 && lifeYear < 0 {
 			lifeYear = to / 12
 		}
 		r.Anniversary(to, s.rollUpCredit(p, k, to, f), f/s.whole())
 	}
-	// The payments past the last point: a life annuity-immediate from there.
+	// The payments past the last point: a life annuity-immediate from there,
+	// converted at each deposit year's rate (partDiscount).
 	last := g.n - 1
+	var tail carvmStreamPart
 	if y := g.month(k, last) / 12; y < len(p.q) && g.p[last] > 0 {
 		if lifeYear < 0 {
 			lifeYear = y + 1
 		}
-		rate, err := p.ratesHook().annuitizationRate(p, lifeYear)
-		if err != nil {
-			return carvmStream{}, err
-		}
-		life[last] += r.Amount() * s.whole() * (annuityDueOn(p.q[y:], rate) - 1)
+		pay := make([]float64, g.n)
+		pay[last] = r.Amount() * s.whole()
+		tail = carvmStreamPart{pay: pay, planA: true, electionYear: lifeYear, tail: p.q[y:]}
 	}
 	parts := []carvmStreamPart{{pay: w}}
 	if lifeYear >= 0 {
 		parts = append(parts, carvmStreamPart{pay: life, planA: true, electionYear: lifeYear})
+	}
+	if tail.pay != nil {
+		parts = append(parts, tail)
 	}
 	return carvmStream{binding: projection.CARVMIncome, t: j0, db: db, parts: parts}, nil
 }

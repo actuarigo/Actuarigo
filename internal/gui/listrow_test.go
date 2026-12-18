@@ -8,7 +8,7 @@ import (
 )
 
 // A list group beyond the strategies (a test-only one: riders, their
-// amounts in a list the catalogue has) reads as the strategies row does:
+// amounts in a list the catalog has) reads as the strategies row does:
 // its pairs, each code with its policies and the item its code table
 // gives, a code ignored (its entry dropped, the policy kept), one the
 // table lacks pending with a suggestion from its words, an item in two

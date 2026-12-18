@@ -44,7 +44,11 @@ function yearBox(label, value, onValue, onDone, attrs = {}) {
 function paymentTable(def, value, onChange, ctx) {
   let rows = (Array.isArray(value) ? value : []).map((r) => ({ ...r }));
   const box = h("div", { class: "survival", "data-survival": "" });
-  const emit = () => onChange(rows.map((r) => ({ ...r })));
+  // A payment is written once it has both its year and its share: a row
+  // still blank (a payment just added) is the page's alone, so the loader
+  // never sees it half given.
+  const given = (x) => x !== undefined && x !== null && x !== "";
+  const emit = () => onChange(rows.filter((r) => given(r.policy_year) && given(r.pct_of_face)).map((r) => ({ ...r })));
   const reduced = () => ((ctx.values && ctx.values[AFTER]) || "unchanged") === "reduced";
   let every = null; // the pattern helper's inputs while open
   const total = h("div", { class: "sb-total", "data-sb-total": "" });

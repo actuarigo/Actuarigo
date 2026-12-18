@@ -2,7 +2,7 @@ package gui
 
 // The product page's list rows (SPEC_V0c), generalized from the Index
 // strategies row (SPEC_I3a): an aligned list group of the in-force
-// catalogue (projection's Catalogue.Aligned, and the groups later specs
+// catalog (projection's Catalog.Aligned, and the groups later specs
 // add), whose entries are read one column per entry. The forms a file
 // holds them in:
 //   - one column per item: a value column per item of the product (a
@@ -114,7 +114,7 @@ func (g *listGroup) role(r string) *listValue {
 func (g *listGroup) has(field string) bool { return slices.Contains(g.Fields, field) }
 
 // listGroups are the groups the page reads as one row each: the
-// catalogue's aligned strategies, and those RegisterListGroup adds.
+// catalog's aligned strategies, and those RegisterListGroup adds.
 var listGroups = struct {
 	sync.Mutex
 	gs []*listGroup
@@ -132,9 +132,9 @@ type ListValue struct {
 	Field, Role, Label, None string
 }
 
-// ListGroupSpec is a list group declared outside the catalogue's aligned
+// ListGroupSpec is a list group declared outside the catalog's aligned
 // groups (RegisterListGroup): its codes' field and value fields (in-force
-// catalogue lists), its words, the products that take it and the items it
+// catalog lists), its words, the products that take it and the items it
 // maps codes to.
 type ListGroupSpec struct {
 	Names       string
@@ -149,7 +149,7 @@ type ListGroupSpec struct {
 }
 
 // RegisterListGroup adds a list group the product page reads as one row,
-// beside the catalogue's (a browser test's test-only group, a group a
+// beside the catalog's (a browser test's test-only group, a group a
 // feature brings), and returns the function that removes it.
 func RegisterListGroup(s ListGroupSpec) (remove func()) {
 	g := &listGroup{Names: s.Names, Fields: []string{s.Names}, Label: s.Label, Item: s.Item, Items: s.Items, Ignorable: s.Ignorable, Total: s.Total,
@@ -537,7 +537,7 @@ func scanList(open func() (io.ReadCloser, error), spec layout.CSVSpec, p scanPla
 			if av := cell(rec, p.av); av != "" {
 				if x, ok := cellAmount(av, p.avScale); ok {
 					row.TotalRows++
-					if d := x - sum; d < 0.005 && d > -0.005 {
+					if projection.StrategyValuesAccepted(x, sum) {
 						row.AddUp++
 					}
 				}

@@ -22,7 +22,7 @@ func TestShowsCoverEveryField(t *testing.T) {
 	// docMarket has no page until VB02: the generic editor only.
 	perLine := []docKind{docLiability, docReinsurance, docPlan, docMarket}
 	for kind, sch := range documentSchemas {
-		if sch.NotAvailable || sch.Retired || slices.Contains(perLine, kind) {
+		if sch.NotAvailable || slices.Contains(perLine, kind) {
 			continue
 		}
 		for _, f := range sch.Fields {
@@ -76,7 +76,7 @@ lines_of_business:
   - {name: preneed, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml}
   - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}
   - {name: spia, product: spia, inforce: modelpoints_spia.csv, inforce_layout: inforce/actuarigo_spia.yaml, assumptions: liability_assumptions_spia.yaml}
-  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserves: reserves/reserves.yaml}
+  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserve_method: pv_cash_flows}
   - {name: ul, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: liability_assumptions_ul.yaml}
   - {name: ulsg, product: ul, inforce: modelpoints_ulsg.csv, inforce_layout: inforce/actuarigo_ulsg.yaml, assumptions: liability_assumptions_ulsg.yaml}
   - {name: fia, product: fia, inforce: modelpoints_fia.csv, inforce_layout: inforce/actuarigo_fia.yaml, assumptions: liability_assumptions_fia.yaml}
@@ -93,7 +93,7 @@ func searchServer(t *testing.T) (*Server, string) {
 	td := copyTree(t)
 	os.WriteFile(filepath.Join(td, "e2e_projection.yaml"), []byte(searchProjection), 0o644)
 	run := filepath.Join(td, "e2e_run.yaml")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: out\nsensitivities: sensitivities.yaml\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: out\nsensitivities: sensitivities.yaml\n"), 0o644)
 	s := &Server{}
 	s.prefs.RunFile = run
 	return s, td
@@ -214,12 +214,16 @@ func TestSearchIndex(t *testing.T) {
 		t.Errorf("treaty field in its drawer %v, in-force file on its card %v, investment income on Settings %v", treaty, inforce, nier)
 	}
 	// A line's own files (projection-file keys, SPEC_E2c) land on the
-	// projection page's Basis and statements card; no product page has a
-	// Valuation and run section.
-	var basisFile, basisField bool
+	// projection page's Statements section, the nonforfeiture basis
+	// on Liabilities' Nonforfeiture basis row, the reserve method not (PJ2b:
+	// on Valuation settings); no product page has a Valuation and run section.
+	var reserveOnCard, basisField bool
 	for _, e := range resp.Entries {
-		basisFile = basisFile || e.Line == "fda" && e.Kind == "file" && e.Title == "reserves.yaml" && e.Route == "#/projection?s=basis-card"
-		basisField = basisField || e.Line == "term" && e.Kind == "field" && e.Title == "Nonforfeiture basis" && e.Route == "#/projection?s=basis-card"
+		reserveOnCard = reserveOnCard || e.Line == "fda" && strings.Contains(e.Title, "eserve") && e.Route == "#/projection?s=basis-card"
+		basisField = basisField || e.Line == "term" && e.Kind == "field" && e.Title == "Nonforfeiture basis" && e.Route == "#/projection?s=field-nonforfeiture" && e.Detail == "Liabilities › Cash values"
+		if e.Line == "fda" && e.Title == "Nonforfeiture basis" {
+			t.Errorf("a nonforfeiture basis entry for a line that is not traditional life: %+v", e)
+		}
 		if strings.Contains(e.Route, "Valuation") || e.Title == "Valuation and run" {
 			t.Errorf("an entry for Valuation and run: %+v", e)
 		}
@@ -227,8 +231,14 @@ func TestSearchIndex(t *testing.T) {
 	if slices.Contains(Sections, "Valuation and run") || layoutFor("term").sectionOf("valuation") != "" || slices.ContainsFunc(layoutFor("term").Sections, func(s layoutSection) bool { return s.Title == "Valuation and run" }) {
 		t.Error("Valuation and run is still a product page section")
 	}
-	if !basisFile || !basisField {
-		t.Errorf("fda's reserves file on the Basis card %v, term's nonforfeiture basis field there %v", basisFile, basisField)
+	// The reserve method is a row of each product's Valuation settings.
+	if !slices.ContainsFunc(resp.Entries, func(e searchEntry) bool {
+		return e.Line == "fda" && e.Kind == "field" && e.Title == "Reserve method" && e.Route == "#/product/fda/valuation?s=reserve-method"
+	}) {
+		t.Error("fda's reserve method has no entry on its Valuation settings")
+	}
+	if reserveOnCard || !basisField {
+		t.Errorf("fda's reserve on the Basis card %v, term's nonforfeiture basis field there %v", reserveOnCard, basisField)
 	}
 	// Every menu item is an entry, routed to itself (a conditional one,
 	// Deals, once the model has a deal: TestDealsInIndex).
@@ -246,7 +256,7 @@ func TestSearchIndex(t *testing.T) {
 
 // Every key of a line's entry in the model has a home: its product page
 // (the header, Reinsurance, the In-force file section), In-force files, or
-// the projection page's Basis and statements card (its own bases and
+// the projection page's Statements section (its own bases and
 // ledger); an element a page lands on is one it draws.
 func TestLineKeysHaveHomes(t *testing.T) {
 	sch, _ := schemaFor(docProjection)
@@ -263,7 +273,16 @@ func TestLineKeysHaveHomes(t *testing.T) {
 	// Policies' pages are drawn for the product page by policies.js.
 	policies, _ := fs.ReadFile(webFS, "web/pages/policies.js")
 	page = append(page, policies...)
+	// So are Valuation settings' reserve rows, by reserverows.js.
+	reserve, _ := fs.ReadFile(webFS, "web/pages/reserverows.js")
+	page = append(page, reserve...)
+	// The projection page draws its sections from projection_<section>.js.
 	proj, _ := fs.ReadFile(webFS, "web/pages/projection.js")
+	sections, _ := fs.Glob(webFS, "web/pages/projection_*.js")
+	for _, p := range sections {
+		b, _ := fs.ReadFile(webFS, p)
+		proj = append(proj, b...)
+	}
 	for _, f := range item {
 		home, ok := lineKeyHomes[f.Key]
 		if !ok {
@@ -271,15 +290,37 @@ func TestLineKeysHaveHomes(t *testing.T) {
 			continue
 		}
 		if home.id != "" && home.route == "" && !strings.Contains(string(page), `"`+home.id+`"`) && !strings.HasPrefix(home.id, "section-") {
-			t.Errorf("line key %s is homed on %s, which product.js and policies.js do not draw", f.Key, home.id)
+			t.Errorf("line key %s is homed on %s, which product.js, policies.js and reserverows.js do not draw", f.Key, home.id)
 		}
-		if home == basisCard && !strings.Contains(string(proj), `"`+home.id+`"`) {
-			t.Errorf("line key %s is homed on %s, which projection.js does not draw", f.Key, home.id)
+		if _, on := projectionHomes[home]; on && !strings.Contains(string(proj), `"`+home.id+`"`) {
+			t.Errorf("line key %s is homed on %s, which the projection page does not draw", f.Key, home.id)
 		}
 	}
 	for k := range lineKeyHomes {
 		if !slices.ContainsFunc(item, func(f assumptionField) bool { return f.Key == k }) {
 			t.Errorf("lineKeyHomes names %s, not a key of a line", k)
+		}
+	}
+}
+
+// A named expense or commission item has a search entry landing on its
+// sub-page.
+func TestCostItemSearchEntries(t *testing.T) {
+	s, _ := searchServer(t)
+	rec := httptest.NewRecorder()
+	handle(s.searchIndex)(rec, httptest.NewRequest("GET", "/api/search-index", nil))
+	var resp struct{ Entries []searchEntry }
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []searchEntry{
+		{Line: "fia", Title: "Maintenance per policy", Detail: "Expenses", Route: "#/product/fia/expenses/2"},
+		{Line: "fia", Title: "First-year commission", Detail: "Commissions", Route: "#/product/fia/commissions/0"},
+	} {
+		if !slices.ContainsFunc(resp.Entries, func(e searchEntry) bool {
+			return e.Kind == "list_item" && e.Line == want.Line && e.Title == want.Title && e.Detail == want.Detail && e.Route == want.Route
+		}) {
+			t.Errorf("no entry for %s's %s at %s", want.Line, want.Title, want.Route)
 		}
 	}
 }

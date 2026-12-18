@@ -35,7 +35,7 @@ func (e *env) addBudgetStrategy(line string) {
 	e.open("/product/" + line + "/strategies")
 	e.wait(`!!document.querySelector("[data-add-strategy]")`)
 	e.clickSel("[data-add-strategy]")
-	e.wait(`!!document.querySelector("[data-strategy=STRATEGY]")`)
+	e.wait(`!!document.querySelector(".kstrat[data-strategy='']")`)
 	e.typeIn("[data-field=Name] input", "BUDGET")
 	e.js(`(() => { const s = document.querySelector("select[aria-label=Method]"); s.value = "specified"; s.dispatchEvent(new Event("change")); return true; })()`, nil)
 	e.wait(`!!document.querySelector('[data-row="renewal"]')`)
@@ -144,7 +144,7 @@ func TestHedgingGroup(t *testing.T) {
 		if txt := read(); !strings.Contains(txt, "hedge:") || !strings.Contains(txt, `cash_flows: "true"`) || !strings.Contains(txt, `term_in_progress_payoff: "true"`) {
 			t.Errorf("%s: On and Included, the saved file:\n%s", l.line, txt)
 		}
-		if b, err := assumptions.LoadBasis(filepath.Join(e.td, l.basis)); err != nil {
+		if b, err := loadBasis(filepath.Join(e.td, l.basis)); err != nil {
 			t.Errorf("%s: the saved file does not load: %v", l.line, err)
 		} else if h := hedgeOf(b); !h.CashFlows || !h.TermInProgressPayoff {
 			t.Errorf("%s: the saved file loads the hedge %+v", l.line, h)

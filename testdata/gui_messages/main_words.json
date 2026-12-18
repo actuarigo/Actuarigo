@@ -1,0 +1,514 @@
+{
+  "FDA tenor and dynamic lapse market rate": {
+    "messages": [
+      "Current credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "New business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "Renewal rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      "",
+      "",
+      ""
+    ],
+    "text": "fda_tenor.yaml: 3 errors\n  assumption blocks:\n    current credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    new business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    renewal rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+    "words": "fda_tenor.yaml: 3 errors\n  assumption blocks:\n    current credited rate reads a tenor, so give interest rate scenarios\n    new business credited rate reads a tenor, so give interest rate scenarios\n    renewal rate reads a tenor, so give interest rate scenarios"
+  },
+  "FIA renewal and index scenarios": {
+    "messages": [
+      "Risk-free rate of strategy SP500_CAP reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "Option budget at renewal of strategy SP500_CAP reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "Index of strategy SP500_CAP reads index SP500 from the index scenarios: choose index scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      "",
+      "",
+      ""
+    ],
+    "text": "fia_scenarios.yaml: 3 errors\n  assumption blocks:\n    Risk-free rate of strategy SP500_CAP reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    Option budget at renewal of strategy SP500_CAP reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    Index of strategy SP500_CAP reads index SP500 from the index scenarios: choose index scenarios on the projection's Scenarios card",
+    "words": "fia_scenarios.yaml: 3 errors\n  assumption blocks:\n    index strategies[0] (SP500_CAP).renewal.pricing.risk_free reads a tenor, so give interest rate scenarios\n    index strategies[0] (SP500_CAP).renewal.budget.earned_rate reads a tenor, so give interest rate scenarios\n    index strategies[0] (SP500_CAP).index: reads index SP500 from the index scenarios, so give index scenarios"
+  },
+  "IFRS 17 finance income choice not used": {
+    "messages": [
+      "term and wl are in the portfolio protection, which takes profit or loss for insurance finance income or expenses from term: the choice of profit or loss and other comprehensive income for wl is not used."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "term and wl are in the portfolio protection, which takes profit or loss for insurance finance income or expenses from term: the choice of profit or loss and other comprehensive income for wl is not used.",
+    "words": "term and wl are in the portfolio protection, which takes profit or loss for insurance finance income or expenses from term: the choice of profit or loss and other comprehensive income for wl is not used."
+  },
+  "IFRS 17 line out of scope": {
+    "messages": [
+      "spia is not valued under IFRS 17 (marked out of scope)."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "spia is not valued under IFRS 17 (marked out of scope).",
+    "words": "spia is not valued under IFRS 17 (marked out of scope)."
+  },
+  "IFRS 17 not covered for endowment": {
+    "messages": [
+      "mine (endowment): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected. Extended term and other continuation elections, new loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (endowment): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected. Extended term and other continuation elections, new loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added.",
+    "words": "mine (endowment): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected. Extended term and other continuation elections, new loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added."
+  },
+  "IFRS 17 not covered for every product": {
+    "messages": [
+      "Not covered by IFRS 17 in this version, for every product: Whether a contract transfers significant insurance risk is the user's call. The contract boundary is the projection's own terms. The cash flows are one forward path unless the close gives scenarios, so there is no time value of options and guarantees. Distinct components are not separated under other standards. Incurred claims are only the outstanding claims the user gives, with no risk adjustment on them. Contracts are recognized at the first close whose in-force holds them. No transition approach is calculated: opening balances are imported or start fresh. There is no asset for acquisition cash flows paid before recognition. The risk adjustment's change is not split between service and finance. The discount rates used and the link between finance results and asset returns are not disclosed. There is no premium allocation approach or variable fee approach."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "Not covered by IFRS 17 in this version, for every product: Whether a contract transfers significant insurance risk is the user's call. The contract boundary is the projection's own terms. The cash flows are one forward path unless the close gives scenarios, so there is no time value of options and guarantees. Distinct components are not separated under other standards. Incurred claims are only the outstanding claims the user gives, with no risk adjustment on them. Contracts are recognized at the first close whose in-force holds them. No transition approach is calculated: opening balances are imported or start fresh. There is no asset for acquisition cash flows paid before recognition. The risk adjustment's change is not split between service and finance. The discount rates used and the link between finance results and asset returns are not disclosed. There is no premium allocation approach or variable fee approach.",
+    "words": "Not covered by IFRS 17 in this version, for every product: Whether a contract transfers significant insurance risk is the user's call. The contract boundary is the projection's own terms. The cash flows are one forward path unless the close gives scenarios, so there is no time value of options and guarantees. Distinct components are not separated under other standards. Incurred claims are only the outstanding claims the user gives, with no risk adjustment on them. Contracts are recognized at the first close whose in-force holds them. No transition approach is calculated: opening balances are imported or start fresh. There is no asset for acquisition cash flows paid before recognition. The risk adjustment's change is not split between service and finance. The discount rates used and the link between finance results and asset returns are not disclosed. There is no premium allocation approach or variable fee approach."
+  },
+  "IFRS 17 not covered for fda": {
+    "messages": [
+      "mine (fixed deferred annuity): not covered by IFRS 17 in this version beyond the list for every product: Life payments after a guaranteed conversion are not projected: the account value is paid at conversion. Coverage units are the account value in force. The other comprehensive income option is not available. Declared crediting is not separated from financial changes."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (fixed deferred annuity): not covered by IFRS 17 in this version beyond the list for every product: Life payments after a guaranteed conversion are not projected: the account value is paid at conversion. Coverage units are the account value in force. The other comprehensive income option is not available. Declared crediting is not separated from financial changes.",
+    "words": "mine (fixed deferred annuity): not covered by IFRS 17 in this version beyond the list for every product: Life payments after a guaranteed conversion are not projected: the account value is paid at conversion. Coverage units are the account value in force. The other comprehensive income option is not available. Declared crediting is not separated from financial changes."
+  },
+  "IFRS 17 not covered for fia": {
+    "messages": [
+      "mine (fixed indexed annuity): not covered by IFRS 17 in this version beyond the list for every product: Life payments after a guaranteed conversion are not projected. Coverage units are the account value in force. The option budget's hedge is the company's asset, not a contract cash flow. The other comprehensive income option is not available."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (fixed indexed annuity): not covered by IFRS 17 in this version beyond the list for every product: Life payments after a guaranteed conversion are not projected. Coverage units are the account value in force. The option budget's hedge is the company's asset, not a contract cash flow. The other comprehensive income option is not available.",
+    "words": "mine (fixed indexed annuity): not covered by IFRS 17 in this version beyond the list for every product: Life payments after a guaranteed conversion are not projected. Coverage units are the account value in force. The option budget's hedge is the company's asset, not a contract cash flow. The other comprehensive income option is not available."
+  },
+  "IFRS 17 not covered for iswl": {
+    "messages": [
+      "mine (interest-sensitive whole life): not covered by IFRS 17 in this version beyond the list for every product: Continuation elections, new loans and repayments are not projected. Declared crediting is not separated from financial changes. The other comprehensive income option is not available."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (interest-sensitive whole life): not covered by IFRS 17 in this version beyond the list for every product: Continuation elections, new loans and repayments are not projected. Declared crediting is not separated from financial changes. The other comprehensive income option is not available.",
+    "words": "mine (interest-sensitive whole life): not covered by IFRS 17 in this version beyond the list for every product: Continuation elections, new loans and repayments are not projected. Declared crediting is not separated from financial changes. The other comprehensive income option is not available."
+  },
+  "IFRS 17 not covered for iul": {
+    "messages": [
+      "mine (indexed universal life): not covered by IFRS 17 in this version beyond the list for every product: Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. The option budget's hedge is not a contract cash flow. The other comprehensive income option is not available."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (indexed universal life): not covered by IFRS 17 in this version beyond the list for every product: Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. The option budget's hedge is not a contract cash flow. The other comprehensive income option is not available.",
+    "words": "mine (indexed universal life): not covered by IFRS 17 in this version beyond the list for every product: Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. The option budget's hedge is not a contract cash flow. The other comprehensive income option is not available."
+  },
+  "IFRS 17 not covered for preneed": {
+    "messages": [
+      "mine (preneed): not covered by IFRS 17 in this version beyond the list for every product: Linked funeral or service promises are not modeled (cash death benefit only). Graded, refund and escalating benefits are as the projection gives them. Reduced paid-up and other continuation elections are not projected. New loans and loan repayments are not projected. Discretionary benefits are not separated from financial changes."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (preneed): not covered by IFRS 17 in this version beyond the list for every product: Linked funeral or service promises are not modeled (cash death benefit only). Graded, refund and escalating benefits are as the projection gives them. Reduced paid-up and other continuation elections are not projected. New loans and loan repayments are not projected. Discretionary benefits are not separated from financial changes.",
+    "words": "mine (preneed): not covered by IFRS 17 in this version beyond the list for every product: Linked funeral or service promises are not modeled (cash death benefit only). Graded, refund and escalating benefits are as the projection gives them. Reduced paid-up and other continuation elections are not projected. New loans and loan repayments are not projected. Discretionary benefits are not separated from financial changes."
+  },
+  "IFRS 17 not covered for spia": {
+    "messages": [
+      "mine (payout annuity): not covered by IFRS 17 in this version beyond the list for every product: Indexed increases and commutation are not projected. Certain periods and refunds are not separated as an investment component: by default a payout annuity has none. This is the first product the basis is checked on."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (payout annuity): not covered by IFRS 17 in this version beyond the list for every product: Indexed increases and commutation are not projected. Certain periods and refunds are not separated as an investment component: by default a payout annuity has none. This is the first product the basis is checked on.",
+    "words": "mine (payout annuity): not covered by IFRS 17 in this version beyond the list for every product: Indexed increases and commutation are not projected. Certain periods and refunds are not separated as an investment component: by default a payout annuity has none. This is the first product the basis is checked on."
+  },
+  "IFRS 17 not covered for term": {
+    "messages": [
+      "mine (term): not covered by IFRS 17 in this version beyond the list for every product: Nothing more."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (term): not covered by IFRS 17 in this version beyond the list for every product: Nothing more.",
+    "words": "mine (term): not covered by IFRS 17 in this version beyond the list for every product: Nothing more."
+  },
+  "IFRS 17 not covered for ul": {
+    "messages": [
+      "mine (universal life): not covered by IFRS 17 in this version beyond the list for every product: Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added. The other comprehensive income option is not available."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (universal life): not covered by IFRS 17 in this version beyond the list for every product: Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added. The other comprehensive income option is not available.",
+    "words": "mine (universal life): not covered by IFRS 17 in this version beyond the list for every product: Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added. The other comprehensive income option is not available."
+  },
+  "IFRS 17 not covered for whole_life": {
+    "messages": [
+      "mine (whole life): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected, not a minimum repayable in every outcome. Continuation elections, new loans and loan repayments are not projected. Dividends are not separated from financial changes."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mine (whole life): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected, not a minimum repayable in every outcome. Continuation elections, new loans and loan repayments are not projected. Dividends are not separated from financial changes.",
+    "words": "mine (whole life): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected, not a minimum repayable in every outcome. Continuation elections, new loans and loan repayments are not projected. Dividends are not separated from financial changes."
+  },
+  "ISWL tenor and MVA market rate": {
+    "messages": [
+      "Current credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "New business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "Renewal rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "MVA market rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      "",
+      "",
+      "",
+      ""
+    ],
+    "text": "iswl_tenor.yaml: 4 errors\n  assumption blocks:\n    current credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    new business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    renewal rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    MVA market rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+    "words": "iswl_tenor.yaml: 4 errors\n  assumption blocks:\n    current credited rate reads a tenor, so give interest rate scenarios\n    new business credited rate reads a tenor, so give interest rate scenarios\n    renewal rate reads a tenor, so give interest rate scenarios\n    MVA market rate reads a tenor, so give interest rate scenarios"
+  },
+  "UL tenor (stub, issue, renewal)": {
+    "messages": [
+      "Current credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "New business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "Renewal rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      "",
+      "",
+      ""
+    ],
+    "text": "ul_tenor.yaml: 3 errors\n  assumption blocks:\n    current credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    new business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\n    renewal rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+    "words": "ul_tenor.yaml: 3 errors\n  assumption blocks:\n    current credited rate reads a tenor, so give interest rate scenarios\n    new business credited rate reads a tenor, so give interest rate scenarios\n    renewal rate reads a tenor, so give interest rate scenarios"
+  },
+  "US statutory reserve not available for ISWL": {
+    "messages": [
+      "line iswl is not valued on the formula reserve: valuation basis fixture_basis.yaml has no bands for product iswl"
+    ],
+    "titles": [
+      "line iswl is not valued on the formula reserve: valuation basis ../../testdata/us_stat/fixture_basis.yaml has no bands for product iswl"
+    ],
+    "text": "line iswl is not valued on the formula reserve: valuation basis fixture_basis.yaml has no bands for product iswl",
+    "words": "line iswl is not valued on the formula reserve: valuation basis fixture_basis.yaml has no bands for product iswl"
+  },
+  "US statutory reserve not available for indexed UL": {
+    "messages": [
+      "line iul is not valued on the formula reserve: valuation basis fixture_basis.yaml has no bands for product iul"
+    ],
+    "titles": [
+      "line iul is not valued on the formula reserve: valuation basis ../../testdata/us_stat/fixture_basis.yaml has no bands for product iul"
+    ],
+    "text": "line iul is not valued on the formula reserve: valuation basis fixture_basis.yaml has no bands for product iul",
+    "words": "line iul is not valued on the formula reserve: valuation basis fixture_basis.yaml has no bands for product iul"
+  },
+  "YAML decode failure": {
+    "messages": [
+      "broken.yaml: line 4, column 3: ',' or ']' must be specified"
+    ],
+    "titles": [
+      "../../testdata/gui_messages/broken.yaml: line 4, column 3: ',' or ']' must be specified"
+    ],
+    "text": "broken.yaml: line 4, column 3: ',' or ']' must be specified",
+    "words": "broken.yaml: [4:3] ',' or ']' must be specified\n   1 | # EM_1 guard test: a file that is not YAML a loader can read.\n   2 | mortality:\n   3 |   table: [unclosed\n\u003e  4 |   scalar: 1\n         ^\n"
+  },
+  "a mortality stress's read-back": {
+    "messages": [
+      "mortality rates × 1.15"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "mortality rates × 1.15",
+    "words": "mortality rates × 1.15"
+  },
+  "a program's expense stress that does not load": {
+    "messages": [
+      "The expense increase stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "The expense increase stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input.",
+    "words": "The expense increase stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input."
+  },
+  "a program's mortality stress that does not load": {
+    "messages": [
+      "The mortality rate decrease stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "The mortality rate decrease stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input.",
+    "words": "The mortality rate decrease stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input."
+  },
+  "a program's stress that does not load": {
+    "messages": [
+      "The lapse rate increase stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "The lapse rate increase stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input.",
+    "words": "The lapse rate increase stress the program applies could not be applied for deal_7. This is a fault of the program, not of an input."
+  },
+  "a scenario CSV named as the set's description": {
+    "messages": [
+      "Interest rate scenarios: scenario_rates.csv is a scenario data file, not its description. Choose it in the GUI to describe it, or write a description file that points at it (see interest_scenarios.yaml)."
+    ],
+    "titles": [
+      "../../testdata/gui_messages/projection_csv_scenarios.yaml: interest rate scenarios: scenario_rates.csv is a scenario data file, not its description. Choose it in the GUI to describe it, or write a description file that points at it (see examples/starter/model/config/scenarios/interest_scenarios.yaml)."
+    ],
+    "text": "Interest rate scenarios: scenario_rates.csv is a scenario data file, not its description. Choose it in the GUI to describe it, or write a description file that points at it (see interest_scenarios.yaml).",
+    "words": "Interest rate scenarios: scenario_rates.csv is a scenario data file, not its description. Choose it in the GUI to describe it, or write a description file that points at it (see interest_scenarios.yaml)."
+  },
+  "a scenario description that is not YAML": {
+    "messages": [
+      "Interest rate scenarios: broken.yaml: line 4: ',' or ']' must be specified"
+    ],
+    "titles": [
+      "../../testdata/gui_messages/projection_broken_scenarios.yaml: interest rate scenarios: ../../testdata/gui_messages/broken.yaml: line 4: ',' or ']' must be specified"
+    ],
+    "text": "Interest rate scenarios: broken.yaml: line 4: ',' or ']' must be specified",
+    "words": "Interest rate scenarios: broken.yaml: line 4: ',' or ']' must be specified"
+  },
+  "an expense stress's read-back": {
+    "messages": [
+      "expenses × 1.10"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "expenses × 1.10",
+    "words": "expenses × 1.10"
+  },
+  "an in-force format: a table that cannot be found and a field reading itself": {
+    "messages": [
+      "\u003ctmp\u003e/inforce_layout.yaml: fields.plan_code: its rules read plan_code itself\nfields.face: the file \u003ctmp\u003e/nope.csv cannot be found"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "\u003ctmp\u003e/inforce_layout.yaml: fields.plan_code: its rules read plan code itself\nfields.face: the file \u003ctmp\u003e/nope.csv cannot be found",
+    "words": "inforce_layout.yaml: fields.plan_code: its rules read plan code itself\nfields.face: the file nope.csv cannot be found"
+  },
+  "business in force at the horizon": {
+    "messages": [
+      "fda: 3.2% of policies are still in force at the horizon, 31 Jan 2041, with an account value of 1,250,000. What they would be paid after that date is not in this valuation."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "fda: 3.2% of policies are still in force at the horizon, 31 Jan 2041, with an account value of 1,250,000. What they would be paid after that date is not in this valuation.",
+    "words": "fda: 3.2% of policies are still in force at the horizon, 31 Jan 2041, with an account value of 1,250,000. What they would be paid after that date is not in this valuation."
+  },
+  "business in force at the horizon, lapse at horizon": {
+    "messages": [
+      "wl: 3.2% of policies are still in force at the horizon, 31 Jan 2041, with a cash value of 5,000. They are paid their cash value at that date."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "wl: 3.2% of policies are still in force at the horizon, 31 Jan 2041, with a cash value of 5,000. They are paid their cash value at that date.",
+    "words": "wl: 3.2% of policies are still in force at the horizon, 31 Jan 2041, with a cash value of 5,000. They are paid their cash value at that date."
+  },
+  "config/a.yaml and/or config/b.yaml: x": {
+    "messages": [
+      "a.yaml or b.yaml: x"
+    ],
+    "titles": [
+      "config/a.yaml and/or config/b.yaml: x"
+    ],
+    "text": "a.yaml or b.yaml: x",
+    "words": "a.yaml or b.yaml: x"
+  },
+  "external assets": {
+    "messages": [
+      "portfolio external: asset RMBS1: its cash flows (RMBS1) have a path per scenario: choose interest rate scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "portfolio external: asset RMBS1: its cash flows (RMBS1) have a path per scenario: choose interest rate scenarios on the projection's Scenarios card",
+    "words": "portfolio external: asset RMBS1: cashflow_id RMBS1 has a path per scenario, so give interest rate scenarios"
+  },
+  "floaters": {
+    "messages": [
+      "projection.yaml: asset F1 is a floater: choose interest rate scenarios on the projection's Scenarios card",
+      "asset F2 is a floater: choose interest rate scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      "../../testdata/gui_messages/projection.yaml: asset F1 is a floater: choose interest rate scenarios on the projection's Scenarios card",
+      ""
+    ],
+    "text": "projection.yaml: asset F1 is a floater: choose interest rate scenarios on the projection's Scenarios card\nasset F2 is a floater: choose interest rate scenarios on the projection's Scenarios card",
+    "words": "projection.yaml: asset F1 is a floater, so give interest rate scenarios\nasset F2 is a floater, so give interest rate scenarios"
+  },
+  "floating purchase template": {
+    "messages": [
+      "strategy templates: assets_templates.yaml: template corp_aa_30y: a floater reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      "strategy: weights.corp_aa_30y: no template of that name"
+    ],
+    "titles": [
+      "strategy templates: ../../testdata/gui_messages/strategies/assets_templates.yaml: template corp_aa_30y: a floater reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+      ""
+    ],
+    "text": "strategy templates: assets_templates.yaml: template corp_aa_30y: a floater reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card\nstrategy: weights.corp_aa_30y: no template of that name",
+    "words": "strategy templates: assets_templates.yaml: template corp_aa_30y: a floater needs the interest rate scenarios: give interest rate scenarios\nstrategy: weights.corp_aa_30y: no template of that name"
+  },
+  "information_company_b_ebs.txt line 1": {
+    "messages": [
+      "ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_life.yaml leaves them blank"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_life.yaml leaves them blank",
+    "words": "ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_life.yaml leaves them blank"
+  },
+  "information_company_b_ebs.txt line 2": {
+    "messages": [
+      "ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for annuity_life"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for annuity_life",
+    "words": "ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for annuity_life"
+  },
+  "information_company_b_ebs.txt line 3": {
+    "messages": [
+      "ebs · SBA asset rules for annuity_life: 1 holding carries its own default rate; the default cost tables are used instead"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "ebs · SBA asset rules for annuity_life: 1 holding carries its own default rate; the default cost tables are used instead",
+    "words": "ebs · SBA asset rules for annuity_life: 1 holding carries its own default rate; the default cost tables are used instead"
+  },
+  "information_company_b_ebs.txt line 4": {
+    "messages": [
+      "wl: 12.4% of policies are still in force at the horizon, 31 Jan 2066. The final year accounts for 310890.76 in net cash outflow (2.893% of the projected total). What they would be paid after that date is not in this valuation."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "wl: 12.4% of policies are still in force at the horizon, 31 Jan 2066. The final year accounts for 310890.76 in net cash outflow (2.893% of the projected total). What they would be paid after that date is not in this valuation.",
+    "words": "wl: 12.4% of policies are still in force at the horizon, 31 Jan 2066. The final year accounts for 310890.76 in net cash outflow (2.893% of the projected total). What they would be paid after that date is not in this valuation."
+  },
+  "information_company_b_ebs.txt line 5": {
+    "messages": [
+      "These calculations have not been vetted. Do not rely on them for valuation reporting."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting.",
+    "words": "These calculations have not been vetted. Do not rely on them for valuation reporting."
+  },
+  "information_reinsurer_a_ebs.txt line 1": {
+    "messages": [
+      "ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_re.yaml leaves them blank"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_re.yaml leaves them blank",
+    "words": "ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_re.yaml leaves them blank"
+  },
+  "information_reinsurer_a_ebs.txt line 2": {
+    "messages": [
+      "ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for deal_7"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for deal_7",
+    "words": "ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for deal_7"
+  },
+  "information_reinsurer_a_ebs.txt line 3": {
+    "messages": [
+      "1 holding in segment fw_7 has SBA category not eligible: left out (market value 25,000,000); block deal_7"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "1 holding in segment fw_7 has SBA category not eligible: left out (market value 25,000,000); block deal_7",
+    "words": "1 holding in segment fw_7 has SBA category not eligible: left out (market value 25,000,000); block deal_7"
+  },
+  "information_reinsurer_a_ebs.txt line 4": {
+    "messages": [
+      "fda: 0.7% of policies are still in force at the horizon, 31 Jan 2056, with an account value of 15,823. The final year accounts for 5982.94 in net cash outflow (0.391% of the projected total). What they would be paid after that date is not in this valuation."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "fda: 0.7% of policies are still in force at the horizon, 31 Jan 2056, with an account value of 15,823. The final year accounts for 5982.94 in net cash outflow (0.391% of the projected total). What they would be paid after that date is not in this valuation.",
+    "words": "fda: 0.7% of policies are still in force at the horizon, 31 Jan 2056, with an account value of 15,823. The final year accounts for 5982.94 in net cash outflow (0.391% of the projected total). What they would be paid after that date is not in this valuation."
+  },
+  "information_reinsurer_a_ebs.txt line 5": {
+    "messages": [
+      "These calculations have not been vetted. Do not rely on them for valuation reporting."
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "These calculations have not been vetted. Do not rely on them for valuation reporting.",
+    "words": "These calculations have not been vetted. Do not rely on them for valuation reporting."
+  },
+  "keyed table no rates for": {
+    "messages": [
+      "Mortality table (table_male_only.csv) has no rates for female. Its rates are: male."
+    ],
+    "titles": [
+      "Mortality table (../../testdata/gui_messages/table_male_only.csv) has no rates for female. Its rates are: male."
+    ],
+    "text": "Mortality table (table_male_only.csv) has no rates for female. Its rates are: male.",
+    "words": "Mortality table (table_male_only.csv) has no rates for female. Its rates are: male."
+  },
+  "missing in-force column": {
+    "messages": [
+      "in-force file header has no column \"prem\" (for premium)"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "in-force file header has no column \"prem\" (for premium)",
+    "words": "in-force file header has no column \"prem\" (for premium)"
+  },
+  "policy loans charged rate": {
+    "messages": [
+      "Loan rate reads the 5y scenario rate: choose interest rate scenarios on the projection's Scenarios card"
+    ],
+    "titles": [
+      ""
+    ],
+    "text": "Loan rate reads the 5y scenario rate: choose interest rate scenarios on the projection's Scenarios card",
+    "words": "Loan rate reads tenor 5y, so give interest rate scenarios"
+  },
+  "read dir/a.csv dir/b.csv failed": {
+    "messages": [
+      "read a.csv b.csv failed"
+    ],
+    "titles": [
+      "read dir/a.csv dir/b.csv failed"
+    ],
+    "text": "read a.csv b.csv failed",
+    "words": "read a.csv b.csv failed"
+  },
+  "the path /opt/a /opt/b is odd": {
+    "messages": [
+      "the path a b is odd"
+    ],
+    "titles": [
+      "the path /opt/a /opt/b is odd"
+    ],
+    "text": "the path a b is odd",
+    "words": "the path a b is odd"
+  }
+}

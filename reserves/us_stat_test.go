@@ -184,10 +184,10 @@ func TestUSStatRateTableErrors(t *testing.T) {
 	}
 }
 
-// The reserve config: us_stat needs valuation_basis and takes no anchor;
-// the other methods take no valuation_basis.
+// us_stat reads its legacy settings file (statutory_basis) and takes no
+// anchor.
 func TestUSStatConfig(t *testing.T) {
-	b, err := Load("../testdata/us_stat/r1_reserves.yaml")
+	b, err := NewStatutory("../testdata/us_stat/r1_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,18 +198,27 @@ func TestUSStatConfig(t *testing.T) {
 		t.Fatalf("Methods() = %v", Methods())
 	}
 	basis := mustAbs(t, "../testdata/us_stat/r1_basis.yaml")
-	for _, c := range []struct{ body, want string }{
-		{"method: us_stat\n", `"valuation_basis"`},
-		{"method: us_stat\nvaluation_basis: " + basis + "\nanchor: ledger\n", `method us_stat takes no "anchor"`},
-		{"method: us_stat\nvaluation_basis: " + basis + "\nanchor_missing_groups: unscaled\n", `method us_stat takes no "anchor_missing_groups"`},
-		{"method: us_stat\nvaluation_basis: missing.yaml\n", "valuation_basis: "},
-		{"method: pv_cash_flows\nvaluation_basis: " + basis + "\n", `method pv_cash_flows takes no "valuation_basis"`},
-		{"method: cash_value\nvaluation_basis: " + basis + "\n", `method cash_value takes no "valuation_basis"`},
-		{"method: account_value\nvaluation_basis: " + basis + "\n", `method account_value takes no "valuation_basis"`},
+	for _, c := range []struct {
+		s    projection.ReserveSetting
+		want string
+	}{
+		{projection.ReserveSetting{Method: "us_stat", StatutoryBasis: basis, Anchor: "ledger"}, "reserve_method us_stat takes no reserve_anchor"},
+		{projection.ReserveSetting{Method: "us_stat", StatutoryBasis: basis, AnchorMissingGroups: "unscaled"}, "reserve_method us_stat takes no reserve_anchor_missing_groups"},
+		{projection.ReserveSetting{Method: "us_stat", StatutoryBasis: filepath.Join(t.TempDir(), "missing.yaml")}, "statutory_basis: "},
 	} {
-		if _, err := Load(writeConfig(t, c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%q: %v, want %q", c.body, err, c.want)
+		if _, err := New(c.s, false); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v, want %q", c.s, err, c.want)
 		}
+	}
+	// The other methods read no settings file: a product may name one for
+	// a US statutory valuation, whatever its reserve method.
+	for _, m := range []string{"pv_cash_flows", "cash_value", "account_value"} {
+		if b, err := New(projection.ReserveSetting{Method: m, StatutoryBasis: basis}, false); err != nil || b.Method != m || b.SourceFile != "" {
+			t.Errorf("%s with a settings file: %+v, %v", m, b, err)
+		}
+	}
+	if b.SourceFile != "../testdata/us_stat/r1_basis.yaml" || len(b.SourceSHA256) != 64 {
+		t.Errorf("us_stat's file %q, sha %q: want the settings file's", b.SourceFile, b.SourceSHA256)
 	}
 }
 
@@ -217,7 +226,7 @@ func TestUSStatConfig(t *testing.T) {
 // registered, naming the spec that adds it; the life products (USL01_2a)
 // and spia (USL01_2c) have theirs, given bands in the basis.
 func TestUSStatCheckLine(t *testing.T) {
-	b, err := Load("../testdata/us_stat/r1_reserves.yaml")
+	b, err := NewStatutory("../testdata/us_stat/r1_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +306,7 @@ func TestUSStatPostLevelTermRefusals(t *testing.T) {
 // statutory reserve (USL02_1 1h); on an FDA line they do not.
 func TestNotStatutoryLabel(t *testing.T) {
 	for _, m := range []string{"account_value", "cash_value"} {
-		p := filepath.Join(t.TempDir(), "r.yaml")
-		if err := os.WriteFile(p, []byte("method: "+m+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		b, err := Load(p)
+		b, err := New(projection.ReserveSetting{Method: m}, false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -139,7 +139,6 @@ func parseTag(words, before string) (checkTag, error) {
 func runExample(dir, out string) (lineDir, detail string, err error) {
 	o := runner.Options{
 		Projection:    filepath.Join(dir, "projection.yaml"),
-		Reserves:      "none",
 		Nonforfeiture: "none",
 		Financials:    "none",
 		Out:           out,

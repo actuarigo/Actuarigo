@@ -4,12 +4,11 @@
 // (by_issue_age: level). The value is the YAML's {table, scalar,
 // by_issue_age}; inside a varies-by rule like any value.
 
-import { h, field, register, segmented, fill, clone } from "./ui.js";
+import { h, field, register, segmented, fill } from "./ui.js";
 import { kgroup, listRows, readback, row } from "./kit.js";
-import { itemKit, itemMenu, uniqueName, policies } from "./itempage.js";
+import { itemKit, itemMenu, uniqueName, policies, listState, listGroup, describeItem, rowLine } from "./itempage.js";
 import { registerEditor, flat } from "./form.js";
 import { askKind } from "./lists.js";
-import { api } from "./api.js";
 import { alsoSet } from "./alsoset.js";
 
 register("v_rider_rate", (def, value, onChange, ctx) => {
@@ -56,20 +55,8 @@ const heldOf = (ctx, name) => {
   return ((s.held_by || {}).riders || {})[name] || 0;
 };
 
-// describeItem fills el with an item's words: fn(r) with the loader's
-// answer for item i.
-function describeItem(ctx, key, item, i, fn) {
-  api.describe(ctx.product || "", key, item, i, ctx.docPath).then((r) => { if (r) fn(r); }).catch(() => {});
-}
-
 function ridersPage(f, value, onChange, ctx) {
-  const items = Array.isArray(value) ? clone(value) : [];
-  const href = (n) => (ctx.subHref ? ctx.subHref("riders", n === undefined ? "" : String(n)) : "#");
-  const emit = (again) => {
-    onChange(clone(items));
-    if (again && ctx.form && ctx.form.redraw) ctx.form.redraw();
-  };
-  const n = /^\d+$/.test(ctx.sub || "") ? Number(ctx.sub) : -1;
+  const { items, href, emit, n } = listState(value, onChange, ctx, "riders");
   if (n >= 0 && items[n]) return riderPage(f, items, n, ctx, emit, href);
   if (ctx.frameMenu) ctx.frameMenu(null);
   const add = async () => {
@@ -84,22 +71,15 @@ function ridersPage(f, value, onChange, ctx) {
   const list = listRows({ name: f.key, addLabel: "Add rider", onAdd: add,
     items: items.map((it, i) => { const c = heldOf(ctx, it.name); return { name: it.name || "Rider " + (i + 1), line: "", state: c === null ? "" : policies(c), href: href(i) }; }) });
   // Each row's line: the rider's kind and basis, the loader's words.
-  items.forEach((it, i) => describeItem(ctx, f.key, it, i, (r) => {
-    const row = list.querySelectorAll("a.row")[i];
-    if (!row) return;
-    const lbl = row.querySelector(".lbl");
-    let sm = lbl.querySelector("small");
-    if (!sm) lbl.append((sm = h("small")));
-    sm.textContent = r.summary || (r.errors || []).map((e) => e.message).join("; ");
-  }));
+  items.forEach((it, i) => describeItem(ctx, f.key, it, i, (r) => rowLine(list, i, r.summary || (r.errors || []).map((e) => e.message).join("; "))));
   const words = readback();
   words.dataset.readback = "riders";
   fill(words, ridersWords(items, ctx));
   return h("div", { class: "kriders", "data-riders": String(items.length) }, h2group("Riders", list), items.length ? kgroup("Read-back", words) : null);
 }
 
-// h2group is a group whose box is a list (listRows is its own box).
-export const h2group = (heading, list) => h("section", { class: "kgroup", "data-group": heading }, h("div", { class: "gh", text: heading }), list);
+// h2group is a group whose box is a list (itempage.js listGroup).
+export const h2group = listGroup;
 
 // ridersWords is the page's read-back: the riders and the policies holding
 // each.

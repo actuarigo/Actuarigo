@@ -16,7 +16,7 @@ func subgroupFeedback(t *testing.T) (shared, Options, map[string]*lineResult, bl
 	t.Helper()
 	dir, _ := filepath.Abs("../../testdata/earned_strong_feedback")
 	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Strategy: "starter_fixed",
-		Reserves: "none", Nonforfeiture: "none", Workers: 1, Out: filepath.Join(t.TempDir(), "out"), Store: t.TempDir()}
+		Nonforfeiture: "none", Workers: 1, Out: filepath.Join(t.TempDir(), "out"), Store: t.TempDir()}
 	results := map[string]*lineResult{}
 	var sh shared
 	var lo Options
@@ -48,7 +48,7 @@ func TestSolveBlocksAcrossCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	collar := func() *assets.Collar {
-		return &assets.Collar{Width: 0.02, Statistic: assets.Statistic{Kind: assets.StatisticNone}, Discount: d, Basis: assets.ValueMarket}
+		return &assets.Collar{Width: 0.02, Statistic: assets.Statistic{Kind: assets.StatisticNone}, Discount: d, Basis: assets.ValueMarket, KeepResults: true}
 	}
 	one, err := solveBlocks(context.Background(), lo, sh, []blockPart{part}, blockSolve{Scenarios: []int{1}, Target: collar()})
 	if err != nil {

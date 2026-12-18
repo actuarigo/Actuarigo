@@ -1,0 +1,13 @@
+# TEST FIXTURE: a Bermuda EBS valuation of the index scenarios model. Made up.
+format_version: 1
+basis: ebs
+first_valuation_date: 2026-01-31
+horizon_years: 15
+closes: closes/ebs
+settings:
+  bel_method: standard
+  sa_curve: sa
+  coc_rate: 0.06
+  rm_curve: rf
+at_close:
+  2026-01-31: {market: ../../ebs/reporting/market.yaml}

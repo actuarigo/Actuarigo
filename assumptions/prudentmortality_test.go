@@ -397,7 +397,7 @@ func TestTowardWithoutCompanyTable(t *testing.T) {
 }
 
 // Each rate improved from its own date (OT1c, P2), by hand: the company
-// experience centred five years after the industry table. In calendar year
+// experience centered five years after the industry table. In calendar year
 // Y the rate is W × company × (1 − r)^(Y − 2020) × (1 + company margin) +
 // (1 − W) × industry × (1 − r)^(Y − 2015) × (1 + industry margin).
 func TestTowardImprovesEachTableFromItsOwnDate(t *testing.T) {
@@ -660,5 +660,80 @@ func TestTowardRejectsBadValues(t *testing.T) {
 		if _, err := LoadBasis(p); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err = %v, want %s", toward, err, want)
 		}
+	}
+}
+
+// CL4a item 3: a blank date is the table's own "# table date:" header
+// line, whatever its file is named: the shipped 2015 VBT's 2015-07-01; a
+// copy of it without the line has none (the improvement's base year); a
+// typed date wins.
+func TestTowardTableDateFromItsHeader(t *testing.T) {
+	raw, err := os.ReadFile("../tables/USA_Mortality/2015_vbt_anb.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dated := filepath.Join(dir, "industry.csv")
+	undated := filepath.Join(dir, "2015_vbt_anb.csv")
+	os.WriteFile(dated, raw, 0o644)
+	os.WriteFile(undated, []byte(strings.Replace(string(raw), "# table date: 2015-07-01\n", "", 1)), 0o644)
+	for _, c := range []struct {
+		typed int
+		file  string
+		want  int
+	}{
+		{0, "../tables/USA_Mortality/2015_vbt_anb.csv", 2015},
+		{0, dated, 2015},
+		{0, undated, 0},
+		{2019, dated, 2019},
+		{0, filepath.Join(dir, "missing.csv"), 0},
+	} {
+		if got := yearOf(c.typed, c.file); got != c.want {
+			t.Errorf("yearOf(%d, %s) = %d, want %d", c.typed, c.file, got, c.want)
+		}
+	}
+}
+
+// CL4a review: a company table named by a path relative to the
+// assumptions file, its experience date blank, is improved from its own
+// header's date (the shipped 2015 VBT's 2015-07-01, as OT1c read it by
+// the file's name), whatever the working folder: the same rates as the
+// date typed, not the improvement's base year's.
+func TestTowardCompanyDateRelativePath(t *testing.T) {
+	vbt, err := os.ReadFile("../tables/USA_Mortality/2015_vbt_anb.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ind, err := filepath.Abs("../tables/USA_Mortality/2015_vbt_anb.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "tables"), 0o755)
+	os.WriteFile(filepath.Join(dir, "tables", "2015_vbt_anb.csv"), vbt, 0o644)
+	load := func(name, experience string) *Basis {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		body := "basis_name: t\nmortality:\n  table: tables/2015_vbt_anb.csv\n  improvement: {rate: 0.01, base_year: 2020}\n  toward:\n    table: " + ind +
+			"\n    weights: vm20\n    credibility: 0.96\n    claims_duration: 30\n" + experience
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		b, err := LoadBasis(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	t.Chdir("/")
+	k := TableKey{Sex: Male, Smoker: Nonsmoker}
+	blank := mortalityBlock(t, load("blank.yaml", ""), k)
+	typed := mortalityBlock(t, load("typed.yaml", "    experience_date: 2015-07-01\n"), k)
+	baseYear := mortalityBlock(t, load("base.yaml", "    experience_date: 2020-07-01\n"), k)
+	if got, want := blank.Qx(35, 1), typed.Qx(35, 1); got != want {
+		t.Errorf("blank experience date: q %v, the date typed %v", got, want)
+	}
+	if blank.Qx(35, 1) == baseYear.Qx(35, 1) {
+		t.Errorf("blank experience date read as the improvement's base year: q %v", blank.Qx(35, 1))
 	}
 }

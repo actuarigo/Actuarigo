@@ -13,7 +13,7 @@ func etiElected() *shownWhen { return &shownWhen{Key: "eti_election", Value: "1"
 // lifeNotOnPage are a traditional life product's keys not on its page:
 // the legacy scenario keys and the premium's modal factors.
 func lifeNotOnPage(product string) []notOnPage {
-	return append(append(append(legacyScenarioKeys(product), premiumNotOnPage(product)...), loanNotOnPage(product)...), towardNotOnPage(product)...)
+	return append(append(premiumNotOnPage(product), loanNotOnPage(product)...), towardNotOnPage(product)...)
 }
 
 // lifeMaturityHelp is a life product's maturity age's help.

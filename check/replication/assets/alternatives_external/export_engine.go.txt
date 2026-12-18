@@ -1,0 +1,121 @@
+//go:build audit
+
+// Export the unrounded asset-engine result for the two audit fixtures.
+package main
+
+import (
+	"encoding/csv"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/scenarios"
+)
+
+func main() {
+	const fixture = "check/replication/assets/alternatives_external"
+	if len(os.Args) != 2 {
+		log.Fatal("usage: go run /path/to/copied/export_engine.go OUTPUT")
+	}
+	path := func(file string) string { return filepath.Join(fixture, file) }
+	ref := func(data, layout string) assets.FileRef {
+		return assets.FileRef{File: path(data), Layout: path(layout)}
+	}
+	rates, err := scenarios.LoadInterestRates("examples/starter/model/config/scenarios/interest_scenarios.yaml")
+	if err != nil {
+		log.Fatal(err)
+	}
+	val := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)
+	cases := []assets.ClassSpec{
+		{Name: "Schedule BA mortgage", Type: "cml", Holdings: ref("mortgage.csv", "mortgage_layout.yaml"), Assumptions: path("mortgage_assumptions.yaml")},
+		{Name: "Vendor credit fund", Type: "external", Holdings: ref("external.csv", "external_layout.yaml"), Cashflows: []assets.FileRef{ref("vendor.csv", "vendor_layout.yaml")}},
+	}
+	f, err := os.Create(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	w := csv.NewWriter(f)
+	write := func(row []string) {
+		if err := w.Write(row); err != nil {
+			log.Fatal(err)
+		}
+	}
+	write([]string{"asset_id", "month", "annual_book_yield", "market_spread",
+		"opening_par", "opening_book_value", "opening_accrued_interest", "scheduled_interest", "interest_accrued",
+		"scheduled_principal", "balloon_principal", "prepayment", "recovery", "default_par", "default_cost", "principal_cash", "net_cash",
+		"book_amortization", "net_investment_income", "closing_par", "closing_book_value", "closing_accrued_interest", "closing_market_value",
+		"vendor_par", "vendor_book_value", "vendor_market_value", "par_minus_vendor", "book_minus_vendor", "market_minus_vendor"})
+	ff := func(x float64) string { return strconv.FormatFloat(x, 'g', 17, 64) }
+	for _, k := range cases {
+		c, err := assets.LoadPool(assets.PoolSpec{Source: fixture, ValuationDate: val, Portfolios: []assets.PortfolioSpec{{
+			Name: k.Name, Assumptions: path("portfolio_assumptions.yaml"), Classes: []assets.ClassSpec{k},
+		}}}, assets.LoadOptions{InterestRates: &rates})
+		if err != nil {
+			log.Fatal(err)
+		}
+		if len(c.Bonds) != 1 {
+			log.Fatalf("%s loaded %d holdings, expected 1", k.Name, len(c.Bonds))
+		}
+		b := c.Bonds[0]
+		if k.Type == "cml" && (b.Kind() != "mortgages" || b.StatementSchedule != "BA" || b.Attrs["audit_sector"] != "private credit") || k.Type == "external" && !b.IsExternal() {
+			log.Fatalf("%s: kind %q, statement schedule %q", b.ID, b.Kind(), b.StatementSchedule)
+		}
+		r, err := assets.Project(c, assets.Options{ValuationDate: val, Months: 12, MarketValues: true})
+		if err != nil {
+			log.Fatal(err)
+		}
+		openPar, openBook, openAI, openCash := r.OpeningPar, r.OpeningBookValue, r.OpeningAccruedInterest, r.OpeningCash
+		recon := make(map[int]assets.ReconciliationRow)
+		for _, s := range r.Reconciliation {
+			recon[s.Month] = s
+		}
+		amount := func(xs []float64, i int) float64 {
+			if xs == nil {
+				return 0
+			}
+			return xs[i]
+		}
+		for i := range r.Len() {
+			pp, rec := amount(r.Prepayment, i), amount(r.Recovery, i)
+			scheduled, balloon := r.Principal[i]-pp, 0.0
+			if k.Type == "cml" && i+1 == b.MaturityMonth() {
+				scheduled, balloon = 0, scheduled
+			}
+			principal := r.Principal[i] + rec
+			// In these no-trade cases par runoff not paid as principal is the
+			// par default reduction. Cash includes recoveries, unlike Principal.
+			row := []string{b.ID, strconv.Itoa(i + 1), ff(b.BookYield()), ff(b.MarketSpread()),
+				ff(openPar), ff(openBook), ff(openAI), ff(r.Coupons[i]), ff(r.InterestIncome[i]),
+				ff(scheduled), ff(balloon), ff(pp), ff(rec), ff(openPar - r.Par[i] - principal), ff(r.DefaultLosses[i]), ff(principal),
+				ff(r.Cash[i] - openCash), ff(r.Amortization[i]), ff(r.NetInvestmentIncome[i]), ff(r.Par[i]), ff(r.BookValue[i]),
+				ff(r.AccruedInterest[i]), ff(r.MarketValue[i])}
+			s := recon[i+1]
+			for j := range s.Given {
+				v := ""
+				if s.Given[j] {
+					v = ff(s.File[j])
+				}
+				row = append(row, v)
+			}
+			for j := range s.Given {
+				v := ""
+				if s.Given[j] {
+					v = ff(s.Difference(j))
+				}
+				row = append(row, v)
+			}
+			write(row)
+			openPar, openBook, openAI, openCash = r.Par[i], r.BookValue[i], r.AccruedInterest[i], r.Cash[i]
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		log.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		log.Fatal(err)
+	}
+}

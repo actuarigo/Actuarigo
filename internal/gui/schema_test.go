@@ -60,8 +60,8 @@ func TestSectionRules(t *testing.T) {
 		"account_value.contract.free_withdrawal": "Contract", "account_value.contract.minimum_cash_value.rate": "Account value", "fixed_indexed_annuity.contract.policy_fee": "Contract",
 		"riders": "Riders and guarantees", "universal_life.secondary_guarantees": "Riders and guarantees", "account_value.contract.glwb": "Riders and guarantees",
 		"policy_loans.charged_rate": "Riders and guarantees", "dividends.method": "Riders and guarantees",
-		"expenses.inflation": "Expenses and commissions", "commissions.chargebacks.base": "Expenses and commissions",
-		"universal_life.commissions_on_premium.excess_by_policy_year": "Expenses and commissions",
+		"expenses.items":    "Expenses and commissions",
+		"commissions.items": "Expenses and commissions", "commissions.chargebacks.base": "Expenses and commissions",
 	} {
 		if got := sectionFor(key); got != want {
 			t.Errorf("%s: section %s, want %s", key, got, want)
@@ -130,7 +130,8 @@ func TestDecrementOrder(t *testing.T) {
 }
 
 // Every checklist entry names fields (or a feature) of the Expenses and
-// commissions section.
+// commissions section; the item lists and the maintenance scale are on
+// the pages always, on no checklist entry.
 func TestPicks(t *testing.T) {
 	for _, p := range picks {
 		if (len(p.Keys) == 0) == (p.Feature == "") {
@@ -144,7 +145,8 @@ func TestPicks(t *testing.T) {
 		}
 	}
 	for _, f := range assumptionFields {
-		if f.Section == "Expenses and commissions" && f.Pick == "" && f.Feature == "" {
+		always := f.Key == expenseItemsKey || f.Key == commissionItemsKey
+		if f.Section == "Expenses and commissions" && f.Pick == "" && f.Feature == "" && !always {
 			t.Errorf("%s: in Expenses and commissions but on no checklist entry", f.Key)
 		}
 	}

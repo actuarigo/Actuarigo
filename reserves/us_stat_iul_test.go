@@ -101,15 +101,12 @@ func iulRun(t *testing.T, assumptionsPath, basisPath string, mp projection.Model
 
 func fundProductRun(t *testing.T, product, assumptionsPath, basisPath string, mp projection.ModelPoint) (projection.Result, *usStatPolicyBasis) {
 	t.Helper()
-	exp, err := assumptions.LoadBasis(assumptionsPath)
+	exp, err := loadFixture(t, assumptionsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+basisPath+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := basisPath
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +268,7 @@ func TestIULGMPBelowFloorGMP(t *testing.T) {
 // second time): strike k, years tt, the annual effective risk-free rate rf
 // and dividend yield dy, volatility vol.
 func bsCall(k, tt, rf, dy, vol float64) float64 {
-	r, q := math.Log1p(rf), -math.Log1p(-dy)
+	r, q := math.Log1p(rf), math.Log1p(dy)
 	sd := vol * math.Sqrt(tt)
 	d1 := (math.Log(1/k) + (r-q)*tt + sd*sd/2) / sd
 	n := func(x float64) float64 { return 0.5 * math.Erfc(-x/math.Sqrt2) }
@@ -389,7 +386,7 @@ func TestIULRefusals(t *testing.T) {
 
 // Both legacy and VM-20 accept a supported specified premium guarantee.
 func TestIULSpecifiedGuaranteeAcceptedBeforeProjecting(t *testing.T) {
-	rb, err := Load("../testdata/us_stat/fixture_iul_reserves.yaml")
+	rb, err := NewStatutory("../testdata/us_stat/fixture_iul_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +458,7 @@ func TestIULIncreasingDeathBenefit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fund.increasingBenefit == nil || fund.at(r.Summary.ModelPoint.DurationMonths, mp.AccountValue.Value, 0) <= 0 {
+	if fund.deathBenefit == nil || fund.at(r.Summary.ModelPoint.DurationMonths, mp.AccountValue.Value, 0) <= 0 {
 		t.Fatal("no All Other NPR for increasing IUL")
 	}
 }
@@ -627,5 +624,5 @@ func TestIULVM20OpeningTermTimeLeft(t *testing.T) {
 	t.Run("24 month term", func(t *testing.T) { check(t, "PAR2Y", 96, 120, 114, 0) })
 	t.Run("24 month term spans both anniversaries", func(t *testing.T) { check(t, "PAR2Y", 96, 120, 102, 0) })
 	t.Run("12 month term", func(t *testing.T) { check(t, "PAR1Y", 108, 120, 114, 0) })
-	t.Run("anniversary", func(t *testing.T) { check(t, "PAR2Y", 96, 120, 108, 463091.3723375547) })
+	t.Run("anniversary", func(t *testing.T) { check(t, "PAR2Y", 96, 120, 108, 463601.26148972841) })
 }

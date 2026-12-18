@@ -116,7 +116,7 @@ func (e *env) groupsRows() []string {
 // stochastic reserve by it.
 func TestUSStatGroupsPages(t *testing.T) {
 	file := ""
-	e := newModelEnvWithTimeout(t, valuationSweepBrowserLifetime, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnvWithTimeout(t, valuationSweepBrowserLifetime, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		file = filepath.Join(td, "reporting", "us_stat_two_entities", "a", "valuation.yaml")
 		raw, err := os.ReadFile(file)
 		if err != nil {

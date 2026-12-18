@@ -255,7 +255,7 @@ func TestMovementsMapping(t *testing.T) {
 		{Name: "Retrospective unlock", Rows: []string{"experience_liability", "non_economic"}},
 		{Name: "Effect of changes in discount rate", Rows: []string{"economic"}},
 		{Name: "Interest accretion", Rows: []string{"economic"}},
-		{Name: "DAC amortisation", Rows: []string{"other_endpoint"}},
+		{Name: "DAC amortization", Rows: []string{"other_endpoint"}},
 	}}
 	mp, err := mappingOf(p)
 	if err != nil {
@@ -281,7 +281,7 @@ func TestMovementsMapping(t *testing.T) {
 	if r[Economic].Name != "Effect of changes in discount rate; Interest accretion" {
 		t.Errorf("economic named %q", r[Economic].Name)
 	}
-	if d := rowsOf(m, "dac"); d[RowOtherEndpoint].Name != "DAC amortisation" || d[RowOtherEndpoint].Value != 10 {
+	if d := rowsOf(m, "dac"); d[RowOtherEndpoint].Name != "DAC amortization" || d[RowOtherEndpoint].Value != 10 {
 		t.Errorf("dac %+v", d[RowOtherEndpoint])
 	}
 	p.Movements = append(p.Movements, plan.Movement{Name: "FX", Rows: []string{"currency"}})

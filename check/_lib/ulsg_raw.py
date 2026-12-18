@@ -10,6 +10,7 @@ import math
 from .tables import by_issue_age_and_year, one_sex
 from .tables import decrement_rows
 from .paid import effective_issue, paid_months
+from . import costitems as cost
 
 VAL = dt.date(2026, 1, 31)
 START = dt.date(2026, 2, 1)
@@ -107,9 +108,9 @@ def shadow_basis():
                            coi_scalar=1.2, coi_add=0.0, neg=0.08, floored=True))
     return b
 
-def vm20_ulsg_basis(path=None):
-    """US statutory ULSG fixture basis, read from its YAML chain."""
-    return load_fixture_basis(path or f"{td}/us_stat/fixture_ulsg.yaml")
+def vm20_ulsg_basis(path, scenarios):
+    """US statutory ULSG fixture basis, read from its YAML chain, on the projection's scenarios."""
+    return load_fixture_basis(path, scenarios)
 
 # --- tables ----------------------------------------------------------------------
 def select_ultimate(p):
@@ -140,8 +141,7 @@ by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}
 TOL = 1e-9  # a premium test passes when paid >= due - TOL * max(1, due)
 
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
+from .plumbing import months_between
 
 def scen_rate(b, t):
     r = b["scen"][0][1]
@@ -248,6 +248,8 @@ def project(b, mp):
     for k, g in enumerate(shadows):
         if given_s and len(given_s) == len(shadows) and given_s[k] is not None:
             S[g["name"]] = given_s[k]
+        elif end[g["name"]] <= D:  # its guarantee ended at or before the start: nothing to rebuild
+            S[g["name"]] = 0.0
         else:
             s, sp = 0.0, (Split(*g["split"], target, 1, 0.0) if g["split"] else None)
             for m in range(D):
@@ -492,8 +494,9 @@ def project(b, mp):
             guarantee_cost_fees=cost - cost_coi, guarantee_lapses=zero if tested and alive and not anyp else 0.0,
             av_exhausted=1.0 if exhausted and tested else 0.0,
             _holding=holding, _stay=stay, _held=held, _unlimited=L * unlimited, _covered=L * covered, _first=held and av > 0)
-        row["_loan_net"] = (deaths * min(debt, db) + surr * min(debt, cv)
-                            + mat * min(debt, mat_paid) - L * new_loan) if lb else 0.0
+        exit_debt = debt * (1 + charged) ** ((tau - tc) / 12)
+        row["_loan_net"] = (deaths * min(exit_debt, db) + surr * min(exit_debt, cv)
+                            + mat * min(exit_debt, mat_paid) - L * new_loan) if lb else 0.0
         for g in tiers:
             n = g["name"]
             row[f"sg_{n}_pass"] = 1.0 if passes[n] else 0.0
@@ -554,8 +557,10 @@ def prospective_reserves(b, rows):
     return values
 
 
-def load_fixture_basis(path):
-    """Read the ULSG fixture's numeric rules from YAML and scenario CSV.
+def load_fixture_basis(path, scenarios):
+    """Read the ULSG fixture's numeric rules from YAML and the scenario CSV of scenarios, the
+    projection's interest rate scenario layout and run ((path, number); a product file names
+    none).
 
     Supports the current base and statutory specified-premium fixture. More
     elaborate S6a variant overrides still use the explicitly built bases.
@@ -575,7 +580,7 @@ def load_fixture_basis(path):
         parent = x.pop('extends', None)
         return merge(read((q.parent / parent).resolve()), x) if parent else x
     y = read(p)
-    u = y['universal_life']; e = y['expenses']; c = u['charges']; cr = u['crediting']
+    u = y['universal_life']; c = u['charges']; cr = u['crediting']
     def fixture_file(s):
         f=Path(s)
         return f if f.is_absolute() else Path(td)/f
@@ -602,11 +607,11 @@ def load_fixture_basis(path):
     b.update(disc=y['discount_rate'], lapse=y['lapse']['rates_by_policy_year'],
              zero_lapse=y['lapse'].get('when_guaranteed_zero_av_by_policy_year', y['lapse']['rates_by_policy_year']),
              held_scalar=y['lapse'].get('scalar_while_guaranteed', 1),
-             maint=e['per_policy_annual'], maint_prem=e['pct_of_premium'],
-             maint_av=e['pct_of_av'], tax=e['premium_tax'], infl=e['inflation'],
-             acq_pp=e['acquisition']['per_policy'], acq_1000=e['acquisition']['per_1000_face'],
-             acq_fy=e['acquisition']['pct_of_first_year_premium'],
-             trail_av=y['commissions']['trail_pct_of_av_by_policy_year'],
+             maint=cost.expense(y, 'maintenance', 'per_policy'), maint_prem=cost.expense(y, 'maintenance', 'premium'),
+             maint_av=cost.expense(y, 'maintenance', 'account_value'), tax=cost.premium_tax(y), infl=cost.expense_inflation(y),
+             acq_pp=cost.expense(y, 'acquisition', 'per_policy'), acq_1000=cost.expense(y, 'acquisition', 'per_1000_face'),
+             acq_fy=cost.expense(y, 'acquisition', 'premium'),
+             trail_av=cost.commission(y, 'account_value', 'renewal', []),
              mort_scalar=lambda mp: matched(y['mortality']['scalar'], mp),
              coi_scalar=lambda mp: matched(u['coi']['scalar'], mp),
              guarantee=cr['guarantee_months'], stub=src(cr['stub']), issue=src(cr['issue']),
@@ -617,8 +622,8 @@ def load_fixture_basis(path):
              pw=lambda plan: matched(u['partial_withdrawal_by_policy_year'], {'id':plan,'plan_code':plan}),
              persist=lambda plan: matched(u['premium_persistency_by_policy_year'], {'id':plan,'plan_code':plan}),
              stop_age=u['premium_stop_age'],
-             up_to=u['commissions_on_premium']['up_to_target_by_policy_year'],
-             excess=u['commissions_on_premium']['excess_by_policy_year'],
+             up_to=cost.commission(y, 'premium_up_to_target', 'all', []),
+             excess=cost.commission(y, 'premium_excess_of_target', 'all', []),
              horizon=y.get('lapse_at_horizon', False),
              annual=u.get('test_frequency','monthly') == 'annual')
     b['coi_add'] = u['coi'].get('additive', 0)
@@ -629,11 +634,11 @@ def load_fixture_basis(path):
         pl=y['policy_loans']
         b['loans']=dict(util=[0.0], max=0.90, charged=pl['charged_rate'],
                         credited=pl['credited_rate_on_collateral'])
-    scenario_path = Path(td) / u['interest_scenarios']
+    scenario_path, number = Path(scenarios[0]), scenarios[1]
     scenario = yaml.safe_load(scenario_path.read_text())
     csv_path = scenario_path.parent / scenario['file']['path']
     b['scen'] = [(int(r['time']), float(r['5y'])) for r in csv.DictReader(open(csv_path))
-                 if int(r['scenario']) == u['scenario']]
+                 if int(r['scenario']) == number]
     tiers=[]
     shadow_table=None
     for g in u.get('secondary_guarantees', []):

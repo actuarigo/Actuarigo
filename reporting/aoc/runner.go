@@ -37,7 +37,9 @@ func (Runner) Ladder(b *period.LadderBase) (*period.LadderPlan, error) {
 	out := &period.LadderPlan{}
 	var bases []*plan.Plan
 	for _, p := range b.Plans {
-		if len(p.Movements) > 0 {
+		// A plan whose ladder is part of its valuation (ladder: in_close,
+		// IF1b) has one with no movements too: the canonical rungs.
+		if len(p.Movements) > 0 || p.Ladder == plan.LadderInClose {
 			bases = append(bases, p)
 		}
 	}
@@ -110,7 +112,33 @@ func (Runner) Ladder(b *period.LadderBase) (*period.LadderPlan, error) {
 		done = append(done, laddered{base: c, ladder: l, rungs: rungs})
 	}
 	if len(done) == 0 {
-		return out, nil
+		return out, nil // no rungs: the period finishes the deferred steps, rung reads absent
+	}
+	// The close's steps that read the ladder, after its rungs (IF1b): each
+	// read a rung's node, the opening the prior's results.
+	if b.Deferred != nil {
+		h, err := b.Prior.Signed()
+		if err != nil {
+			return nil, err
+		}
+		sources := map[string]compile.RungSource{}
+		for _, d := range done {
+			src := compile.RungSource{Prefixes: map[string]string{}, PriorResults: filepath.Join(b.Prior.Dir, period.ResultsFolder), PriorSigned: h}
+			for _, r := range d.rungs {
+				if r.Prefix != "" {
+					src.Prefixes[r.Rung.Name] = r.Prefix
+				}
+			}
+			sources[d.ladder.Basis] = src
+		}
+		req, err := b.Deferred.Finish(sources)
+		if err != nil {
+			return nil, fmt.Errorf("the steps reading the analysis of change: %w", err)
+		}
+		out.Close = &req
+		for i := range done {
+			done[i].base.Requirements = req
+		}
 	}
 	out.Finish = func(rep *rungraph.Report) (*period.LadderResult, error) {
 		all := &Movements{}

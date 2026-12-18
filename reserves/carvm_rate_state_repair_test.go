@@ -1,11 +1,12 @@
 package reserves
 
 import (
-	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/projection"
 	"math"
 	"testing"
 	"time"
+
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 func repairCARVMMinimum(t *testing.T, first, later float64) *projection.MinimumForward {

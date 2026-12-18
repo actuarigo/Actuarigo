@@ -23,7 +23,7 @@ type TreatyFile struct {
 
 // ReinsuranceFile is the treaty file of a line that names one, "" for a
 // line that names none or several.
-func (l Line) ReinsuranceFile() string {
+func (l *Line) ReinsuranceFile() string {
 	if len(l.Reinsurance) != 1 {
 		return ""
 	}
@@ -31,7 +31,7 @@ func (l Line) ReinsuranceFile() string {
 }
 
 // ReinsurancePaths are the treaty files the line names, in list order.
-func (l Line) ReinsurancePaths() []string {
+func (l *Line) ReinsurancePaths() []string {
 	out := make([]string, len(l.Reinsurance))
 	for i, f := range l.Reinsurance {
 		out[i] = f.Path

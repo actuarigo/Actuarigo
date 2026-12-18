@@ -115,7 +115,7 @@ func TestSummaryVariesByKeyedTables(t *testing.T) {
 	}
 }
 
-// The feature table's underwritten products, and the catalogue's asked:
+// The feature table's underwritten products, and the catalog's asked:
 // smoker and class are listed on those, under Other fields on the rest.
 func TestUnderwrittenProducts(t *testing.T) {
 	var got []string
@@ -128,7 +128,7 @@ func TestUnderwrittenProducts(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("underwritten %v, want %v", got, want)
 	}
-	for _, f := range wizardFields(projection.InforceCatalogue()) {
+	for _, f := range wizardFields(projection.InforceCatalog()) {
 		switch f.Name {
 		case "smoker", "uw_class":
 			if !f.Other || !slices.Equal(f.Asked, want) {

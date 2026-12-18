@@ -49,7 +49,7 @@ type LadderBase struct {
 	Graph        *rungraph.Graph
 	Requirements compile.Requirements
 	// Model, Setup, Plans and Files are the base's, loaded from Dir (the
-	// inputs materialised for the run).
+	// inputs materialized for the run).
 	Model *runner.Model
 	Setup reporting.Setup
 	Plans []*plan.Plan
@@ -66,6 +66,12 @@ type LadderBase struct {
 	Version            string
 	// Balances is the period's balances runtime (its opening).
 	Balances compile.BalancesRuntime
+	// Deferred are the close's steps that read the analysis of change
+	// (IF1b): a hook that adds rungs finishes them after (Finish, with
+	// each basis's rungs) and returns the close's requirements in
+	// LadderPlan.Close; one that does not leaves them to the period, which
+	// finishes them with every rung read absent.
+	Deferred *compile.Deferred
 }
 
 // LadderPlan is what a ladder hook added to a period's graph.
@@ -76,6 +82,10 @@ type LadderPlan struct {
 	// Requirements are the ladder's at compile: bad ladder settings and
 	// the rungs' own compile requirements.
 	Requirements compile.Requirements
+	// Close are the close's own requirements once the hook finished the
+	// deferred steps (LadderBase.Deferred), the base's they replace; nil
+	// when it did not.
+	Close *compile.Requirements
 	// Finish reads the executed graph's report: the movements table and
 	// its defects, and the rungs' costs. Nil when no basis has a ladder.
 	Finish func(rep *rungraph.Report) (*LadderResult, error)

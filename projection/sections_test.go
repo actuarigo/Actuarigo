@@ -6,14 +6,14 @@ import (
 )
 
 // Every in-force field has a product page section (SPEC_I2), and the
-// catalogue gives it.
+// catalog gives it.
 func TestEveryFieldHasASection(t *testing.T) {
-	for _, f := range Catalogue() {
+	for _, f := range Catalog() {
 		if f.Section != sectionDetails && f.Section != sectionValues {
 			t.Errorf("%s: section %q, want %q or %q", f.Name, f.Section, sectionDetails, sectionValues)
 		}
 		if FieldSection(f.Name) != f.Section {
-			t.Errorf("%s: FieldSection %q, catalogue %q", f.Name, FieldSection(f.Name), f.Section)
+			t.Errorf("%s: FieldSection %q, catalog %q", f.Name, FieldSection(f.Name), f.Section)
 		}
 	}
 	if FieldSection("no_such_field") != "" {

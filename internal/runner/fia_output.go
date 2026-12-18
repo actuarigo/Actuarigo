@@ -48,16 +48,16 @@ func fiaColumns(table outTable, o *outCtx) func(int) []string {
 		strategies, solved, hedged := fiaStrategyNames(o.res), fiaSolvedNames(o.res), fiaHedgedNames(o.res)
 		names := []string{"index_credits", "option_budget"}
 		for _, s := range strategies {
-			names = append(names, "av_"+s, "index_credit_"+s, "option_budget_"+s)
+			names = o.appendNamedColumns(names, "strategy_", "av_"+s, "index_credit_"+s, "option_budget_"+s)
 		}
 		for _, s := range solved {
-			names = append(names, "solved_rate_"+s, "option_cost_"+s)
+			names = o.appendNamedColumns(names, "strategy_", "solved_rate_"+s, "option_cost_"+s)
 		}
 		hedge := fiaHedged(o.res)
 		if hedge {
 			names = append(names, "hedge_cost", "hedge_payoff")
 			for _, s := range hedged {
-				names = append(names, "hedge_cost_"+s, "hedge_payoff_"+s)
+				names = o.appendNamedColumns(names, "strategy_", "hedge_cost_"+s, "hedge_payoff_"+s)
 			}
 		}
 		return aggMonthly(o.res, o.months, pick, names, func(a *projection.FIAAggregate, t int) []string {
@@ -114,18 +114,18 @@ func fiaColumns(table outTable, o *outCtx) func(int) []string {
 		}
 		names := []string{"index_credits", "option_budget"}
 		for _, s := range f.Strategies {
-			names = append(names, "av_"+s.Name, "index_credit_"+s.Name, "option_budget_"+s.Name, "term_return_"+s.Name, "credited_rate_"+s.Name)
+			names = o.appendNamedColumns(names, "strategy_", "av_"+s.Name, "index_credit_"+s.Name, "option_budget_"+s.Name, "term_return_"+s.Name, "credited_rate_"+s.Name)
 		}
 		for _, s := range f.Strategies {
 			if s.Renewal != nil {
-				names = append(names, "solved_rate_"+s.Name, "option_cost_"+s.Name)
+				names = o.appendNamedColumns(names, "strategy_", "solved_rate_"+s.Name, "option_cost_"+s.Name)
 			}
 		}
 		if f.Hedge != nil {
 			names = append(names, "hedge_cost", "hedge_payoff")
 			for _, s := range f.Strategies {
 				if s.Hedge != nil {
-					names = append(names, "hedge_cost_"+s.Name, "hedge_payoff_"+s.Name)
+					names = o.appendNamedColumns(names, "strategy_", "hedge_cost_"+s.Name, "hedge_payoff_"+s.Name)
 				}
 			}
 		}

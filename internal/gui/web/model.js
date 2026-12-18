@@ -19,6 +19,10 @@ import { layoutOf, walk } from "./layout.js";
 // TestNameRuleMatchesServer checks.
 export const NAME = /^[A-Za-z0-9_-]+$/;
 
+// NAME_MAX is the longest name, in characters (makemodel.go nameMax, the
+// server's same limit for a model's name).
+export const NAME_MAX = 80;
+
 // CLASS_NAME is the rule for an asset class's name (the loader's,
 // projection checkClassName): one line of text, any character but a
 // control character, trimmed (askName trims it), unique in the model in
@@ -33,6 +37,9 @@ export const CLASS_NAME = /^\P{Cc}+$/u;
 // macOS.
 export function nameProblem(n, { taken = [], reserved = [], why = "", rule = null } = {}) {
   const has = (list) => [...list].some((x) => String(x).toLowerCase() === n.toLowerCase());
+  // A name is a file or folder name: kept well under what a disk takes
+  // (12-09 #10), said before anything is made.
+  if ([...n].length > NAME_MAX) return `Too long: a name has at most ${NAME_MAX} characters`;
   if (rule && !rule.re.test(n)) return rule.why;
   if (!rule && !NAME.test(n)) return "Letters, digits, _ and - only";
   if (has(reserved)) return `"${n}" is reserved` + (why ? ": " + why : "");
@@ -45,7 +52,7 @@ export function nameProblem(n, { taken = [], reserved = [], why = "", rule = nul
 // or a list), and Cancel and the action button (action, "Create"). A name
 // nameProblem refuses ({taken, reserved, why}), or check() does (its
 // message, checked last), is said in a toast and the dialog stays.
-// Resolves to the name, trimmed, or null when cancelled.
+// Resolves to the name, trimmed, or null when canceled.
 export async function askName({ title, initial = "", taken, reserved, why, action = "Create", help, placeholder, id, before, after, check, rule }) {
   const input = h("input", { type: "text", value: initial, "aria-label": "Name", id: id || null, placeholder: placeholder || null });
   const body = h("div", { class: "stack" }, before || null,
@@ -115,7 +122,7 @@ export async function lineStatus(m, line, quiet) {
   const form = createForm({ schema: m.schema.kinds.liability, values: doc.values, features: m.schema.features, product: line.product, sections: [] });
   const on = m.schema.features.filter((ft) => !ft.page && form.featureOn(ft.name));
   const errors = doc.exists ? doc.messages || doc.errors || [] : [];
-  return { features: on.map((ft) => ft.label), on: on.map((ft) => ft.name), errors, values: doc.values,
+  return { features: on.map((ft) => ft.label), on: on.map((ft) => ft.name), errors, values: doc.values, runError: doc.run_error,
     noMortality: isNoMortality(doc.values["mortality.table"]), noLapse: isNoLapse(m.schema, line.product, doc.values) };
 }
 

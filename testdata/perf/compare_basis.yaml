@@ -8,8 +8,12 @@ basis_name: perf_compare
 lapse:
   rates_by_policy_year: [0.08, 0.06, 0.05, 0.04, 0.03]
 expenses:
-  per_policy_annual: 24.00
-  inflation: 0.025
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 24.00
+      inflation: 0.025
 mortality:
   improvement:
     rate: 0.01

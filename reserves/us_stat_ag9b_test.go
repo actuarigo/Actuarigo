@@ -352,11 +352,8 @@ func TestUSStatAG9BOptionErrors(t *testing.T) {
 func TestUSStatAG9BThroughBasis(t *testing.T) {
 	table := "rate_tables:\n  plan_a: " + mustAbs(t, "../testdata/us_stat/ag9b_plan_a.csv") + "\n"
 	basis := payoutBasisFile(t, "{fixed: 0.0525}, deferred_valuation_rate: {table: plan_a}", "{ag9b_method: split}", table)
-	cfg := filepath.Join(filepath.Dir(basis), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: basis.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := filepath.Join(filepath.Dir(basis), "basis.yaml")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

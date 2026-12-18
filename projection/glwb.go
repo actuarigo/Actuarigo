@@ -5,10 +5,10 @@ package projection
 // hook (livingbenefit.go), built from the basis' glwb block
 // (assumptions/glwb.go) and the record's glwb_ fields.
 //
-// Utilisation is an expected value, not a decrement: a cell (model point)
+// Utilization is an expected value, not a decrement: a cell (model point)
 // is a mix of contracts that have started their lifetime withdrawals, a
 // share u, and contracts that have not, 1 − u. u is the basis' cumulative
-// utilisation at the attained age (or policy year), or 1 for a record whose
+// utilization at the attained age (or policy year), or 1 for a record whose
 // withdrawals had started by the valuation date. A cell whose u is strictly
 // between 0 and 1 in some month is projected as two account value pools,
 // not withdrawing and withdrawing, each a contract with this rider at u = 0
@@ -113,7 +113,7 @@ package projection
 // name, and a group's aggregate keeps each design's beside its total
 // (GLWBAggregate.ByDesign).
 //
-// Not modelled: joint lives (lives: joint is rejected), spousal
+// Not modeled: joint lives (lives: joint is rejected), spousal
 // continuation, step-up elections, an income doubler, a benefit base paid
 // on death, rider reserves (VM-21/22) and hedging.
 
@@ -132,12 +132,12 @@ import (
 type GLWBFlows struct {
 	// BenefitBase is the cell's benefit base per policy, after the month's
 	// events; GuaranteedAmount the annual guaranteed amount per withdrawing
-	// contract; Utilisation the share withdrawing; Moneyness the point the
+	// contract; Utilization the share withdrawing; Moneyness the point the
 	// lapse factor is read at: the benefit base ÷ the account value at the
 	// start of the month (after the premium in the issue month), the
 	// table's last point at a zero account value (0 without a table or a
 	// base, and while the company pays).
-	BenefitBase, GuaranteedAmount, Utilisation, Moneyness []float64
+	BenefitBase, GuaranteedAmount, Utilization, Moneyness []float64
 	// Withdrawals are the rider's withdrawals taken from the account value,
 	// Fees its fee on the benefit base taken, Payments what the company pays
 	// once the account value is exhausted (CashFlows.AnnuityPayments).
@@ -168,7 +168,7 @@ type GLWBFlows struct {
 var glwbFlowCols = colSet[GLWBFlows]{
 	{"BenefitBase", func(g *GLWBFlows) *[]float64 { return &g.BenefitBase }, nil},
 	{"GuaranteedAmount", func(g *GLWBFlows) *[]float64 { return &g.GuaranteedAmount }, nil},
-	{"Utilisation", func(g *GLWBFlows) *[]float64 { return &g.Utilisation }, nil},
+	{"Utilization", func(g *GLWBFlows) *[]float64 { return &g.Utilization }, nil},
 	{"Moneyness", func(g *GLWBFlows) *[]float64 { return &g.Moneyness }, nil},
 	{"Withdrawals", func(g *GLWBFlows) *[]float64 { return &g.Withdrawals }, nil},
 	{"Fees", func(g *GLWBFlows) *[]float64 { return &g.Fees }, nil},
@@ -213,9 +213,9 @@ type GLWB struct {
 	exhaustedAt   int     // the policy month it ran out in
 	keptAt        float64 // the share kept in force then
 	fee, gw       float64 // this month's fee per policy, and guaranteed withdrawal per withdrawing contract (before its excess)
-	// pool is which pool of a partially utilised cell the rider is
+	// pool is which pool of a partially utilized cell the rider is
 	// (glwbpools.go); nil for a cell projected as one. uMoved is the
-	// not-withdrawing pool's utilisation its starters have reached.
+	// not-withdrawing pool's utilization its starters have reached.
 	pool   *glwbPool
 	uMoved float64
 	// uBefore is uMoved before the current month's starters (starting).
@@ -228,7 +228,7 @@ type GLWB struct {
 	// rolled that state (rolled_av.go).
 	rollUpYears0 int
 	amount0      *float64 // the record's guaranteed amount per policy (glwb_guaranteed_amount); nil: pct × base
-	utilised0    float64  // the share of the cell already started (glwb_utilisation_reached)
+	utilized0    float64  // the share of the cell already started (glwb_utilization_reached)
 	rollUpBase0  *float64 // the simple roll-up's base per policy (glwb_roll_up_base); nil: rebuilt
 	rollAt       int
 	rolled       GLWBRolled
@@ -287,9 +287,12 @@ func newGLWBFor(mp *ModelPoint, pol assumptions.Policy, g *assumptions.PolicyGLW
 		}
 		return nil, nil
 	}
+	if err := checkRollUpYears(mp, g); err != nil {
+		return nil, err
+	}
 	r := &GLWB{g: g, design: design, designAt: r0, feeUntil: math.MaxInt, issueAge: mp.IssueAge, start: mp.DurationMonths, paid: mp.PaidMonths, n: n, riderFeeAV: avb.RiderFee, policyFee: avb.PolicyFee,
 		base0: mp.AccountValue.Value, started: t.WithdrawalsStarted, startAge: mp.IssueAge + mp.DurationMonths/12, rollUpYears0: t.RollUpYears,
-		amount0: t.GuaranteedAmount, utilised0: t.Utilised, rollUpBase0: t.RollUpBase}
+		amount0: t.GuaranteedAmount, utilized0: t.Utilized, rollUpBase0: t.RollUpBase}
 	if t.BenefitBase != nil {
 		r.base0 = *t.BenefitBase
 	}
@@ -311,6 +314,32 @@ func newGLWBFor(mp *ModelPoint, pol assumptions.Policy, g *assumptions.PolicyGLW
 	r.riderW, r.basisW, r.fees, r.otherFees, r.pay = make([]float64, n), make([]float64, n), make([]float64, n), make([]float64, n), make([]float64, n)
 	r.runsOut = make([]bool, n)
 	return r, nil
+}
+
+// checkRollUpYears refuses a record's roll-up anniversaries already
+// credited (glwb_roll_up_years) above the roll-up's term, for a roll-up
+// counting from the valuation date: more increases than the rider has.
+func checkRollUpYears(mp *ModelPoint, g *assumptions.PolicyGLWB) error {
+	ru, n := g.RollUp, mp.AccountValue.GLWB.RollUpYears
+	if ru.From == assumptions.RollUpFromValuation && ru.Years > 0 && n > ru.Years {
+		return fieldErr(fmt.Errorf("%s: glwb_roll_up_years %d is more roll-up anniversaries than the rider has: its roll-up runs %d years from the valuation date", mp.ID, n, ru.Years), "glwb_roll_up_years")
+	}
+	return nil
+}
+
+// ignoresRollUpYears reports whether the rider counts its roll-up from
+// issue, so the record's glwb_roll_up_years, given, is not read: the
+// contract's policy years decide the roll-up (the run log's note).
+func (r *GLWB) ignoresRollUpYears() bool {
+	return r != nil && r.rollUpYears0 != 0 && r.g.RollUp.From == assumptions.RollUpFromIssue
+}
+
+// noteIgnoredRollUpYears marks the summary of record mp whose rider does
+// not read its glwb_roll_up_years (GLWB.ignoresRollUpYears).
+func noteIgnoredRollUpYears(lb LivingBenefit, mp *ModelPoint, sum *Summary) {
+	if g, ok := lb.(*GLWB); ok && g.ignoresRollUpYears() {
+		sum.GLWBRollUpYearsIgnored = mp.PolicyCount
+	}
 }
 
 // glwbDesign is the design a record's glwb_rider names, from a list of
@@ -376,8 +405,8 @@ func (st *glwbBase) open(g *assumptions.PolicyGLWB, base0 float64, paid int, rol
 	}
 }
 
-// utilisation is the cumulative share withdrawing in a policy month.
-func (r *GLWB) utilisation(dur int) float64 {
+// utilization is the cumulative share withdrawing in a policy month.
+func (r *GLWB) utilization(dur int) float64 {
 	if r.started {
 		return 1
 	}
@@ -385,9 +414,9 @@ func (r *GLWB) utilisation(dur int) float64 {
 		return 0
 	}
 	if r.g.ByPolicyYear {
-		return r.g.UtilisationByPolicyYear.AtMonth(r.g.UtilisationIndex, dur)
+		return r.g.UtilizationByPolicyYear.AtMonth(r.g.UtilizationIndex, dur)
 	}
-	return assumptions.StepAt(r.g.UtilisationByAge, float64(r.issueAge+dur/12))
+	return assumptions.StepAt(r.g.UtilizationByAge, float64(r.issueAge+dur/12))
 }
 
 // incomeAvailable reports whether lifetime withdrawals may start in a
@@ -510,7 +539,7 @@ func (r *GLWB) Observe(dur int, av, premium, withdrawal float64) {
 		}
 		if r.pool != nil { // a pool of the cell: the starters move between the pools
 			r.pool.starters(r, t, dur)
-		} else if u := r.utilisation(dur); !r.exhausted && u > r.u { // new starters
+		} else if u := r.utilization(dur); !r.exhausted && u > r.u { // new starters
 			r.startShare(g, u, r.issueAge+dur/12, dur/12)
 		}
 		r.riderW[t] = r.a * g.Efficiency / 12
@@ -524,7 +553,7 @@ func (r *GLWB) Observe(dur int, av, premium, withdrawal float64) {
 	}
 	r.basisW[t], r.fees[t], r.otherFees[t] = withdrawal, r.fee, av*r.riderFeeAV/12+r.policyFee/12
 	f := r.flows
-	f.BenefitBase[t], f.Utilisation[t] = r.base(), r.u
+	f.BenefitBase[t], f.Utilization[t] = r.base(), r.u
 	if r.u > 0 {
 		f.GuaranteedAmount[t] = r.a / r.u
 	}
@@ -701,7 +730,7 @@ func (r *GLWB) OnExhaustion(dur int) {
 	r.exhausted, r.keptAt = true, r.u
 	r.scaleShare(1 / r.u)
 	r.u = 1
-	r.flows.BenefitBase[t], r.flows.GuaranteedAmount[t], r.flows.Utilisation[t] = r.s, r.a, 1
+	r.flows.BenefitBase[t], r.flows.GuaranteedAmount[t], r.flows.Utilization[t] = r.s, r.a, 1
 	r.flows.ExhaustedMonth, r.flows.KeptShare = t+1, r.keptAt
 }
 
@@ -735,7 +764,7 @@ func (r *GLWB) flowsInto(cf *CashFlows, av *AccountValueResult) {
 		cf.AnnuityPayments[t] = out.Payments[t]
 		out.ZeroAV[t] = f.GuaranteedZeroAV[t]
 		out.BaseEOM[t] = f.staying(t) * out.BenefitBase[t]
-		withdrawing := out.Utilisation[t] == 1 // a cell projected as one is all withdrawing or none (glwbpools.go)
+		withdrawing := out.Utilization[t] == 1 // a cell projected as one is all withdrawing or none (glwbpools.go)
 		if r.pool != nil {
 			withdrawing = r.pool.withdrawing
 		}
@@ -759,6 +788,9 @@ func (r *GLWB) clearCashValues(res *CashValueResult) {
 			continue
 		}
 		res.Paid[t], res.PaidEnd[t] = 0, 0
+		if res.PaidBeforeMVA != nil {
+			res.PaidBeforeMVA[t] = 0
+		}
 		for _, v := range res.Values {
 			v[t] = 0
 		}

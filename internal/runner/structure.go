@@ -508,6 +508,15 @@ func (sh *shared) deriveStructure(rejectRows bool) error {
 		// check refuses it.
 		return checkIntercompany(sh.settings.Lines, sh.structure, sh.intercompany)
 	}
+	if sh.noAssets {
+		// A valuation reading no holdings: the checks without them (as
+		// with no pool loaded), so its model's holdings never stop it.
+		sh.structure, sh.structureFindings = deriveStructure(&sh.settings, sh.structureTreaties(), nil)
+		if err := structureFailure(&sh.settings, deals, sh.structureFindings); err != nil {
+			return err
+		}
+		return checkIntercompany(sh.settings.Lines, sh.structure, sh.intercompany)
+	}
 	var pool *assets.Config
 	if sh.pool != nil && len(sh.pool.Portfolios) > 0 {
 		var err error
@@ -523,8 +532,12 @@ func (sh *shared) deriveStructure(rejectRows bool) error {
 	}
 	var failed []unchecked
 	for _, p := range dealPortfolios(sh.pool, &sh.settings, deals) {
+		if !sh.ownAssets.keepsPortfolio(p.Name) {
+			continue
+		}
 		spec := assets.PoolSpec{Source: sh.settings.SourceFile, ValuationDate: sh.settings.ValuationDate, RejectRows: rejectRows,
 			Portfolios: []assets.PortfolioSpec{portfolioSpec(p)}}
+		sh.ownAssets.scopePool(&spec)
 		one, err := assets.LoadPool(spec, sh.assetOptions())
 		if err != nil {
 			failed = append(failed, unchecked{p.Name, err})

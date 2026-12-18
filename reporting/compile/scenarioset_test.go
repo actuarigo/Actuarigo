@@ -47,7 +47,7 @@ func setsModel(t *testing.T, interest string, run int) *runner.Model {
 	write(t, dir, "blocks.yaml", "format_version: 1\nblocks:\n  - {name: main, entity: company, fungibility: pooled, segment: general, strategy: starter_fixed, lines: [fda, whole_life]}\n")
 	write(t, dir, "segments.yaml", "format_version: 1\nsegments:\n  - {name: general, entity: company, portfolios: [starter]}\n")
 	p := write(t, dir, "projection.yaml", body)
-	m, err := runner.LoadModel(runner.Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: p, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

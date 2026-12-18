@@ -35,10 +35,12 @@ Policy loan lines (testdata/wl_loans.yaml, ul_loans.yaml) run under both
 treatments of financials policy_loans, liability_offset and asset (see
 loans() below); the two must give the same surplus.
 
-A last case runs every line with statements on the trading asset portfolio
-(testdata/financials_assets_trading.yaml): for ALL, investment income is the
+A last case runs every line (fda_re on its basis without its own interest rate
+scenario keys, so on the trading curves) with statements on the trading asset portfolio
+(testdata/financials_assets_trading.yaml, on the trading asset model
+testdata/asset_models/trading.yaml with strategy assets_trading): for ALL, investment income is the
 portfolio's net investment income (asset_cashflows.csv, including cash
-interest and transaction costs), realised gains are an income line of their
+interest and transaction costs), realized gains are an income line of their
 own, and the balance sheet's assets roll forward by the net cash flow,
 income and gains and equal bonds at book + accrued interest + cash, with the
 asset lines (bonds_book, accrued_interest, cash, borrowings, market_value)
@@ -62,15 +64,16 @@ import csv, os, sys, subprocess
 from _lib.scratch import mkdtemp  # noqa: E402
 from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 root, MODEL = model_paths()
 
 def preneed_only(tmp, basis):
-    """A projection YAML with one line, preneed, on the given liability basis."""
+    """A projection YAML with one line, preneed, on the given liability basis and the present value
+    reserve."""
     p = f"{tmp}/projection.yaml"
     open(p, "w").write("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"
                        f"  - {{name: preneed, product: preneed, inforce: {MODEL}/modelpoints.csv, "
-                       f"inforce_layout: {MODEL}/inforce/actuarigo_standard.yaml, assumptions: {basis}}}\n")
+                       f"inforce_layout: {MODEL}/inforce/actuarigo_standard.yaml, assumptions: {basis}, reserve_method: pv_cash_flows}}\n")
     return p
 
 def annuitizing(tmp):
@@ -79,8 +82,9 @@ def annuitizing(tmp):
     import yaml
     cfg = MODEL
     proj = yaml.safe_load(open(f"{cfg}/projection.yaml"))
+    proj["scenarios"]["interest"] = os.path.join(cfg, proj["scenarios"]["interest"])  # the fda_re line's rates
     for l in proj["lines_of_business"]:
-        for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance"):
+        for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance"):
             if k in l and not os.path.isabs(l[k]):
                 l[k] = os.path.join(cfg, l[k])
         if l["name"] == "fda_re":
@@ -96,13 +100,32 @@ def horizon(tmp):
     import yaml
     cfg = MODEL
     proj = yaml.safe_load(open(f"{cfg}/projection.yaml"))
+    proj["scenarios"]["interest"] = os.path.join(cfg, proj["scenarios"]["interest"])  # the fda_re line's rates
     proj["horizon_years"] = 10
     for l in proj["lines_of_business"]:
-        for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance"):
+        for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance"):
             if k in l and not os.path.isabs(l[k]):
                 l[k] = os.path.join(cfg, l[k])
         open(f"{tmp}/{l['name']}.yaml", "w").write(f"format_version: 2\nextends: {l['assumptions']}\nlapse_at_horizon: true\n")
         l["assumptions"] = f"{tmp}/{l['name']}.yaml"
+    yaml.safe_dump(proj, open(f"{tmp}/projection.yaml", "w"), sort_keys=False)
+    return f"{tmp}/projection.yaml"
+
+def on_trading_assets(tmp):
+    """the model folder's projection.yaml with its paths made absolute, extending the trading asset
+    model (testdata/asset_models/trading.yaml: the asset trading curves as the projection's interest
+    rate scenarios, the portfolios and strategies actuarigo upgrade wrote from the old single asset
+    files, TD1c). The model folder's own scenarios: block (interest_scenarios_3) is left out, so
+    every line, fda_re's included, reads the trading model's."""
+    import yaml
+    cfg = MODEL
+    proj = yaml.safe_load(open(f"{cfg}/projection.yaml"))
+    del proj["scenarios"]
+    for l in proj["lines_of_business"]:
+        for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance"):
+            if k in l and not os.path.isabs(l[k]):
+                l[k] = os.path.join(cfg, l[k])
+    proj["extends"] = f"{cfg}/asset_models/trading.yaml"
     yaml.safe_dump(proj, open(f"{tmp}/projection.yaml", "w"), sort_keys=False)
     return f"{tmp}/projection.yaml"
 
@@ -115,7 +138,7 @@ def run(case):
     if case == "us_stat":
         args += ["-projection", f"{MODEL}/us_stat/projection_us_stat.yaml"]
     if case in ("anchored", "anch_ln"):
-        args += ["-projection", f"{MODEL}/projection_ledger.yaml", "-reserves", f"{MODEL}/reserves/pv_anchored.yaml"]
+        args += ["-projection", f"{MODEL}/projection_ledger.yaml"]  # its line: reserve_anchor: ledger
         subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-out", f"{tmp}/out"]) + args, cwd=root, check=True, capture_output=True)
         return (f"{tmp}/out" if case == "anchored" else f"{tmp}/out/preneed"), 0.0, ""
     if case in ("lapse", "surplus"):
@@ -279,7 +302,8 @@ def trading():
     """ALL's statements on the trading asset portfolio."""
     global worst, checks
     tmp = mkdtemp()
-    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-out", f"{tmp}/out", "-financials", f"{MODEL}/financials_assets_trading.yaml"]),
+    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-out", f"{tmp}/out", "-projection", on_trading_assets(tmp),
+                                      "-financials", f"{MODEL}/financials_assets_trading.yaml", "-portfolios", "asset_inforce_rated", "-strategy", "assets_trading"]),
                    cwd=root, check=True, capture_output=True)
     out = f"{tmp}/out"
     surplus0 = 500000.0
@@ -301,14 +325,14 @@ def trading():
         a = ac[m]
         P, D, S, E, C, A, Z = (float(r[k]) for k in ("premiums", "death_benefits", "surrenders", "expenses", "commissions", "annuity_payments",
                                                      "annuitization_av"))
-        nii, g = float(a["net_investment_income"]), float(a["realised_gains"])
+        nii, g = float(a["net_investment_income"]), float(a["realized_gains"])
         effect = sum(float(r[k]) * sign for k, sign in (("ceded_premiums", -1), ("yrt_premiums", -1), ("ceded_death_benefits", 1),
                      ("ceded_surrenders", 1), ("ceded_annuity_payments", 1), ("ceded_annuitizations", 1), ("allowances", 1), ("modco_adjustment", 1)))
         eom = float(r["reserve_eom"]) - credit[("ALL", m)]
         pti = P + nii - D - S - E - C - (eom - bom) - A - Z + effect + g
         assets = assets + P + nii - D - S - E - C - A - Z + effect + g
         gains_total += abs(g)
-        for want, k in ((nii, "investment_income"), (g, "realised_gains"), (pti, "pretax_income")):
+        for want, k in ((nii, "investment_income"), (g, "realized_gains"), (pti, "pretax_income")):
             comp(want, float(isr[m][k]))
         cash = float(a["cash_eom"])
         bs = bsr[m]
@@ -318,7 +342,7 @@ def trading():
             comp(want, float(bs[k]))
         comp(assets, float(a["book_value_eom"]) + float(a["accrued_eom"]) + cash)
         bom = eom
-    print(f"trading  {len(cf)} months, {len(rows(f'{out}/asset_trades.csv'))} trades, realised gains and losses {gains_total:.2f}, "
+    print(f"trading  {len(cf)} months, {len(rows(f'{out}/asset_trades.csv'))} trades, realized gains and losses {gains_total:.2f}, "
           f"end assets {assets:.2f}")
 
 def par():
@@ -346,8 +370,9 @@ def par():
                            f"inforce_layout: {cfg}/inforce/actuarigo_par.yaml, assumptions: {tmp}/wl_par.yaml}}\n"
                            f"  - {{name: endowment_par, product: endowment, inforce: {cfg}/modelpoints_endowment_par.csv, "
                            f"inforce_layout: {cfg}/inforce/actuarigo_par.yaml, assumptions: {cfg}/endowment_par.yaml}}\n")
-        res = f"{cfg}/reserves/reserves.yaml" if reserves == "pv" else "none"
-        subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-out", f"{tmp}/out", "-projection", p, "-reserves", res,
+        if reserves == "pv":
+            write_with_reserve_method(p)
+        subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-out", f"{tmp}/out", "-projection", p,
                         "-nonforfeiture", "none", "-financials", f"{cfg}/financials.yaml"]), cwd=root, check=True, capture_output=True)
         m, m1 = (1.05) ** (1 / 12) - 1, (1.05) ** (0.5 / 12) - 1
         # Opening accumulations by line and by plan code (policy_summary.csv, per policy).
@@ -412,14 +437,14 @@ def loans():
     global worst, checks
     td = MODEL
     tmp = mkdtemp()
-    open(f"{tmp}/av.yaml", "w").write("method: account_value\n")
-    lines = [("wl_loans", "whole_life", "modelpoints_wl_loans.csv", "actuarigo_loans.yaml", "wl_loans.yaml", f"{td}/reserves/reserves.yaml"),
-             ("wl_loans_cv", "whole_life", "modelpoints_wl_loans.csv", "actuarigo_loans.yaml", "wl_loans.yaml", f"{td}/reserves/cash_value.yaml"),
-             ("ul_loans", "ul", "modelpoints_ul_loans.csv", "actuarigo_ul_loans.yaml", "ul_loans.yaml", f"{tmp}/av.yaml")]
+    lines = [("wl_loans", "whole_life", "modelpoints_wl_loans.csv", "actuarigo_loans.yaml", "wl_loans.yaml", "pv_cash_flows"),
+             ("wl_loans_cv", "whole_life", "modelpoints_wl_loans.csv", "actuarigo_loans.yaml", "wl_loans.yaml", "cash_value"),
+             ("ul_loans", "ul", "modelpoints_ul_loans.csv", "actuarigo_ul_loans.yaml", "ul_loans.yaml", "account_value")]
     with open(f"{tmp}/projection.yaml", "w") as f:
-        f.write("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n")
+        f.write("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\n"
+                f"scenarios: {{interest: {td}/interest_scenarios.yaml, run: 1}}\nlines_of_business:\n")  # the UL line's rates
         for name, prod, inf, lay, basis, res in lines:
-            f.write(f"  - {{name: {name}, product: {prod}, inforce: {td}/{inf}, inforce_layout: {td}/inforce/{lay}, assumptions: {td}/{basis}, reserves: {res}}}\n")
+            f.write(f"  - {{name: {name}, product: {prod}, inforce: {td}/{inf}, inforce_layout: {td}/inforce/{lay}, assumptions: {td}/{basis}, reserve_method: {res}}}\n")
     surplus = {}
     for treatment, fin in (("liability_offset", "financials.yaml"), ("asset", "financials_loans_asset.yaml")):
         out = f"{tmp}/{treatment}"

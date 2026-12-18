@@ -19,7 +19,7 @@ func glwbLine(t *testing.T, product string, months int, edit func(g *assumptions
 	if product == ProductFDA {
 		path, layout, data = "../testdata/fda_glwb.yaml", "../testdata/inforce/actuarigo_fda_glwb.yaml", "../testdata/modelpoints_fda_glwb.csv"
 	}
-	b, err := assumptions.LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,16 +56,16 @@ func glwbLine(t *testing.T, product string, months int, edit func(g *assumptions
 	return e, mps
 }
 
-// noUtilisation has no contract withdrawing and no dynamic lapse.
-func noUtilisation(fee float64) func(g *assumptions.GLWB) {
+// noUtilization has no contract withdrawing and no dynamic lapse.
+func noUtilization(fee float64) func(g *assumptions.GLWB) {
 	return func(g *assumptions.GLWB) {
-		g.ByPolicyYear, g.UtilisationByPolicyYear = true, assumptions.Flat([]float64{0})
+		g.ByPolicyYear, g.UtilizationByPolicyYear = true, assumptions.Flat([]float64{0})
 		g.LapseFactor, g.FeePct = nil, fee
 	}
 }
 
 // notStarted leaves the record's benefit base but not its started
-// withdrawals, which would withdraw whatever the utilisation.
+// withdrawals, which would withdraw whatever the utilization.
 func notStarted(mp ModelPoint) ModelPoint {
 	mp.AccountValue.GLWB.WithdrawalsStarted, mp.AccountValue.GLWB.StartAge = false, nil
 	return mp
@@ -99,13 +99,13 @@ func flowsEqual(a, b *AccountValueFlows) bool {
 // only through its fee: the same projection with a rider that charges just
 // those fees is the same bit for bit, through to exhaustion (every
 // contract then lapses, none withdrawing), and the company pays nothing.
-func TestGLWBIdentityNoUtilisationOnlyTheFee(t *testing.T) {
+func TestGLWBIdentityNoUtilizationOnlyTheFee(t *testing.T) {
 	e := avEngine(t, 0.01, 0.05)
 	c, b := avContract(), avBasis()
 	b.PolicyFee = 30000 // so the account value is exhausted
 	g := &assumptions.PolicyGLWB{GLWB: &assumptions.GLWB{RollUp: assumptions.GLWBRollUp{Rate: 0.06, Type: assumptions.RollUpCompound, Years: 10, From: assumptions.RollUpFromIssue},
 		Ratchet: assumptions.RatchetAnnual, RatchetAfterWithdrawals: true, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata, FeePct: 0.01},
-		WithdrawalPct: []assumptions.Step{{At: 0, Value: 0.05}}, UtilisationByAge: []assumptions.Step{{At: 0, Value: 0}}}
+		WithdrawalPct: []assumptions.Step{{At: 0, Value: 0.05}}, UtilizationByAge: []assumptions.Step{{At: 0, Value: 0}}}
 	lb, err := newGLWB(&c.ModelPoint, g, &assumptions.ContractTerms{}, "account_value", &b, e.n)
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestGLWBIdentityNoUtilisationOnlyTheFee(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !flowsEqual(&with.Flows, &fees.Flows) || with.PV != fees.PV {
-		t.Fatal("with no utilisation the rider changed more than its fee")
+		t.Fatal("with no utilization the rider changed more than its fee")
 	}
 	b.LivingBenefit = nil
 	none, err := e.ProjectAccountValue(c, b)
@@ -147,9 +147,9 @@ func TestGLWBIdentityNoUtilisationOnlyTheFee(t *testing.T) {
 // line's without it; so too with every benefit-base feature of income FIAs
 // set (a base bonus, a credited interest roll-up stacked on a rate, the
 // income increase, income start conditions and an annual fee).
-func TestGLWBIdentityNoFeeNoUtilisation(t *testing.T) {
+func TestGLWBIdentityNoFeeNoUtilization(t *testing.T) {
 	every := func(g *assumptions.GLWB) {
-		noUtilisation(0)(g)
+		noUtilization(0)(g)
 		g.BaseBonus, g.BaseBonusMonths = 0.35, 18
 		g.RollUp = assumptions.GLWBRollUp{Rate: 0.02, Type: assumptions.RollUpCreditedInterest, Multiplier: 1.5, Years: 10, From: assumptions.RollUpFromIssue,
 			UntilFirstWithdrawal: true}
@@ -158,7 +158,7 @@ func TestGLWBIdentityNoFeeNoUtilisation(t *testing.T) {
 	for _, c := range []struct {
 		product string
 		edit    func(*assumptions.GLWB)
-	}{{ProductFIA, noUtilisation(0)}, {ProductFDA, noUtilisation(0)}, {ProductFIA, every}, {ProductFDA, every}} {
+	}{{ProductFIA, noUtilization(0)}, {ProductFDA, noUtilization(0)}, {ProductFIA, every}, {ProductFDA, every}} {
 		product := c.product
 		with, mps := glwbLine(t, product, 600, c.edit)
 		without, _ := glwbLine(t, product, 600, nil)
@@ -191,7 +191,7 @@ func TestGLWBIdentityNoFeeNoUtilisation(t *testing.T) {
 						t.Logf("%s %s: %s differs", product, mp.ID, va.Type().Field(i).Name)
 					}
 				}
-				t.Errorf("%s %s: a rider with no fee and no utilisation changed the projection", product, mp.ID)
+				t.Errorf("%s %s: a rider with no fee and no utilization changed the projection", product, mp.ID)
 			}
 		}
 	}
@@ -232,7 +232,7 @@ func TestGLWBIdentityNoPaymentsBeforeExhaustion(t *testing.T) {
 }
 
 // Identity 4: a cell whose account value runs out in month m keeps the
-// withdrawing share u of the contracts left then (a partially utilised
+// withdrawing share u of the contracts left then (a partially utilized
 // cell's withdrawing pool runs out alone, and the rest keep their value:
 // nobody lapses); pays in month m what the
 // account value could not of the month's guaranteed withdrawal, and from
@@ -361,7 +361,7 @@ func TestGLWBMechanics(t *testing.T) {
 			From: assumptions.RollUpFromIssue, UntilFirstWithdrawal: true}, Ratchet: assumptions.RatchetAnnual, RatchetAfterWithdrawals: true,
 			Efficiency: 1, ExcessTreatment: excess, FeePct: 0.01, LapseFactor: []assumptions.Step{{At: 1, Value: 1}, {At: 1.5, Value: 0.5}}},
 			WithdrawalPct:    []assumptions.Step{{At: 0, Value: 0.04}, {At: 61, Value: 0.05}},
-			UtilisationByAge: []assumptions.Step{{At: 0, Value: 0}, {At: 61, Value: 0.5}}}
+			UtilizationByAge: []assumptions.Step{{At: 0, Value: 0}, {At: 61, Value: 0.5}}}
 		lb, err := newGLWB(&mp, g, &assumptions.ContractTerms{}, "account_value", &AccountValueBasis{}, 30)
 		if err != nil {
 			t.Fatal(err)
@@ -530,7 +530,7 @@ func TestGLWBPublishedExample(t *testing.T) {
 	for _, annual := range []bool{false, true} {
 		g := assumptions.GLWB{RollUp: assumptions.GLWBRollUp{Rate: 0.10, Type: assumptions.RollUpSimple, Years: 10, From: assumptions.RollUpFromIssue,
 			UntilFirstWithdrawal: true}, ByPolicyYear: true,
-			UtilisationByPolicyYear: assumptions.Flat([]float64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}), FeePct: 0.01, FeeAnnual: annual}
+			UtilizationByPolicyYear: assumptions.Flat([]float64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}), FeePct: 0.01, FeeAnnual: annual}
 		r, f := incomeFIA(t, 0, 200000, 600, g)
 		near := func(what string, got, want float64) {
 			t.Helper()
@@ -576,7 +576,7 @@ func TestGLWBIncomeFeatures(t *testing.T) {
 	// A 35% bonus on the first year's premiums goes to the base, not the
 	// account value (a published income annuity's bonus: $100,000 → a base of
 	// $135,000 at issue).
-	r, f := incomeFIA(t, 0, 100000, 24, assumptions.GLWB{ByPolicyYear: true, UtilisationByPolicyYear: none, BaseBonus: 0.35})
+	r, f := incomeFIA(t, 0, 100000, 24, assumptions.GLWB{ByPolicyYear: true, UtilizationByPolicyYear: none, BaseBonus: 0.35})
 	near("base at issue", f.BenefitBase[0], 135000)
 	near("account value at issue", r.Flows.AccountValue[0], 100000)
 	// Credited interest multiple: an account credited 4% and a multiplier
@@ -585,7 +585,7 @@ func TestGLWBIncomeFeatures(t *testing.T) {
 	for _, c := range []struct{ rate, want float64 }{{0, 1.06}, {0.02, 1.08}} {
 		g := assumptions.GLWB{RollUp: assumptions.GLWBRollUp{Rate: c.rate, Type: assumptions.RollUpCreditedInterest, Multiplier: 1.5, Years: 10,
 			From: assumptions.RollUpFromIssue, UntilFirstWithdrawal: true}, Ratchet: assumptions.RatchetNone, Efficiency: 1,
-			ExcessTreatment: assumptions.ExcessProRata, ByPolicyYear: true, UtilisationByPolicyYear: none}
+			ExcessTreatment: assumptions.ExcessProRata, ByPolicyYear: true, UtilizationByPolicyYear: none}
 		_, f = incomeFIA(t, 0.04, 100000, 24, g)
 		near("base after a 4% year", f.BenefitBase[12], 100000*c.want)
 	}
@@ -597,10 +597,10 @@ func TestGLWBIncomeFeatures(t *testing.T) {
 		g    assumptions.GLWB
 		want float64
 	}{
-		{assumptions.GLWB{ByPolicyYear: true, UtilisationByPolicyYear: all, IncomeIncrease: assumptions.IncomeIncreaseCredited}, 1.04},
+		{assumptions.GLWB{ByPolicyYear: true, UtilizationByPolicyYear: all, IncomeIncrease: assumptions.IncomeIncreaseCredited}, 1.04},
 		{assumptions.GLWB{RollUp: assumptions.GLWBRollUp{Type: assumptions.RollUpCreditedInterest, Multiplier: 1.5, Years: 10, From: assumptions.RollUpFromIssue,
-			UntilFirstWithdrawal: true}, ByPolicyYear: true, UtilisationByPolicyYear: all, IncomeIncrease: assumptions.IncomeIncreaseCredited}, 1.06},
-		{assumptions.GLWB{ByPolicyYear: true, UtilisationByPolicyYear: all}, 1},
+			UntilFirstWithdrawal: true}, ByPolicyYear: true, UtilizationByPolicyYear: all, IncomeIncrease: assumptions.IncomeIncreaseCredited}, 1.06},
+		{assumptions.GLWB{ByPolicyYear: true, UtilizationByPolicyYear: all}, 1},
 	} {
 		c.g.Ratchet, c.g.Efficiency, c.g.ExcessTreatment = assumptions.RatchetNone, 1, assumptions.ExcessProRata
 		r, f = incomeFIA(t, 0.04, 100000, 24, c.g)
@@ -611,7 +611,7 @@ func TestGLWBIncomeFeatures(t *testing.T) {
 	// The ratchet after withdrawals and the income increase on the same
 	// anniversary: the income rises by the larger, never by both.
 	g := assumptions.GLWB{Ratchet: assumptions.RatchetAnnual, RatchetAfterWithdrawals: true, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
-		ByPolicyYear: true, UtilisationByPolicyYear: all, IncomeIncrease: assumptions.IncomeIncreaseCredited}
+		ByPolicyYear: true, UtilizationByPolicyYear: all, IncomeIncrease: assumptions.IncomeIncreaseCredited}
 	r, f = incomeFIA(t, 0.30, 100000, 24, g)
 	av := r.Flows.AccountValue[11]
 	if av <= 100000 || av >= 130000 {
@@ -628,10 +628,10 @@ func TestGLWBIncomeFeatures(t *testing.T) {
 	// Income available after 2 policy years and from age 58: nobody starts
 	// before both, whatever the table says.
 	g = assumptions.GLWB{Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata, ByPolicyYear: true,
-		UtilisationByPolicyYear: assumptions.Flat([]float64{0.2, 0.4, 0.6, 0.8, 1}), IncomeAfterYears: 2, IncomeMinAge: 58}
+		UtilizationByPolicyYear: assumptions.Flat([]float64{0.2, 0.4, 0.6, 0.8, 1}), IncomeAfterYears: 2, IncomeMinAge: 58}
 	_, f = incomeFIA(t, 0, 100000, 60, g)
 	for m, u := range map[int]float64{0: 0, 23: 0, 24: 0, 35: 0, 36: 0.8, 48: 1} {
-		near("utilisation in month "+itoa(m), f.Utilisation[m], u)
+		near("utilization in month "+itoa(m), f.Utilization[m], u)
 	}
 	// A record withdrawing against those conditions is an error.
 	b := fiaTestBasis(t, 0, 0, fixedStrategy("FIX", 0))

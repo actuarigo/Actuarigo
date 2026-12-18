@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+
+	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reporting/compile"
+	"github.com/actuarigo/actuarigo/reporting/period"
+	"github.com/actuarigo/actuarigo/reporting/session"
+)
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func main() {
+	if len(os.Args) != 3 {
+		panic("extract CLOSE_WORK_ROOT LIABILITY_OUTPUT_PATH")
+	}
+	root, dst := os.Args[1], os.Args[2]
+	model := filepath.Join(root, "examples/starter/model/config/projection.yaml")
+	set, err := projection.LoadSettings(model)
+	must(err)
+	setup, err := period.LoadValuation(set, "bermuda_ebs")
+	must(err)
+	folder, err := period.Open(setup, model, session.Options("", os.Stderr, nil))
+	must(err)
+	p, err := folder.Get("2025-12-31")
+	must(err)
+	run, err := p.Run(context.Background())
+	must(err)
+	must(run.Failure("2025-12-31"))
+	emit := func(path string, write func(io.Writer)) {
+		f, err := os.Create(path + ".tmp")
+		must(err)
+		write(f)
+		must(f.Close())
+		must(os.Rename(path+".tmp", path))
+	}
+	raw, ok := run.Report.Output("ebs/bel_sba/block=bm_myga")
+	if !ok {
+		panic("bm_myga solve node absent")
+	}
+	solved := raw.(*compile.Result)
+	if solved.Solve == nil || !solved.Solve.Settled {
+		panic(fmt.Sprintf("bm_myga did not solve: %s", solved.NotComputed))
+	}
+	if len(solved.Solve.Scenarios) != 9 || len(solved.Solve.Results) != 9 {
+		panic("expected nine SBA scenarios")
+	}
+	emit(filepath.Join(root, "bm_myga_engine.json"), func(w io.Writer) { must(json.NewEncoder(w).Encode(auditJSON(solved))) })
+	emit(dst, func(w io.Writer) {
+		c := csv.NewWriter(w)
+		must(c.Write([]string{"scenario", "month", "liability_net_outflow"}))
+		for i, sc := range solved.Solve.Scenarios {
+			if sc != i+1 {
+				panic("unexpected BMA scenario order")
+			}
+			series := solved.Solve.Results[i].LiabilityCashFlow
+			if len(series) != 540 {
+				panic(fmt.Sprintf("scenario %d: expected 540 months, got %d", sc, len(series)))
+			}
+			raw, ok := run.Report.Output(fmt.Sprintf("lcf/bm_myga/scenario=%d/set=market.shocks", sc))
+			if !ok {
+				panic("no base liability node in report")
+			}
+			independent := raw.(*compile.Result).Line.NetCashFlows()
+			for month, inflow := range series {
+				if math.IsNaN(inflow) || math.IsInf(inflow, 0) || inflow != independent[month] {
+					panic("invalid or unexpected liability cash flow")
+				}
+				flow := -inflow
+				if flow == 0 {
+					flow = 0
+				}
+				must(c.Write([]string{strconv.Itoa(sc), strconv.Itoa(month + 1), strconv.FormatFloat(flow, 'g', -1, 64)}))
+			}
+		}
+		c.Flush()
+		must(c.Error())
+	})
+}
+
+// auditJSON is the solved node as JSON, every field but Solve.LinesRun
+// (#513): the run of the coupled lines, which carries a record filter
+// function JSON cannot encode. The reconciliation reads none of it. The
+// solve outcome's fields carry no JSON tags, so each is keyed by its name.
+func auditJSON(solved *compile.Result) map[string]json.RawMessage {
+	rest := *solved
+	rest.Solve = nil
+	raw, err := json.Marshal(rest)
+	must(err)
+	var out map[string]json.RawMessage
+	must(json.Unmarshal(raw, &out))
+	solve := map[string]json.RawMessage{}
+	v := reflect.ValueOf(solved.Solve).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		if !f.IsExported() || f.Name == "LinesRun" {
+			continue
+		}
+		raw, err := json.Marshal(v.Field(i).Interface())
+		must(err)
+		if !f.Anonymous {
+			solve[f.Name] = raw
+			continue
+		}
+		// An embedded struct's fields are the outcome's own in JSON; a
+		// field of the outcome itself wins over one of the same name.
+		var inner map[string]json.RawMessage
+		must(json.Unmarshal(raw, &inner))
+		for k, x := range inner {
+			if sf, ok := v.Type().FieldByName(k); !ok || len(sf.Index) > 1 {
+				solve[k] = x
+			}
+		}
+	}
+	out["Solve"], err = json.Marshal(solve)
+	must(err)
+	return out
+}

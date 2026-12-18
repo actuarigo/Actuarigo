@@ -58,7 +58,7 @@ type Options struct {
 	LiabilityCashFlow []float64
 	// MonthEndCashFlow, when set, gives a cash flow settled at the end of
 	// month t+1, after the month's trades, from the result so far: r's
-	// income series at t (NetInvestmentIncome, RecognisedGains) are final
+	// income series at t (NetInvestmentIncome, RecognizedGains) are final
 	// then. It is added to cash and to Result.LiabilityCashFlow[t]; the
 	// strategy sees it in the next month's cash. The statements pay income
 	// tax through it (financials.Config.TaxRate). Nil for none.
@@ -66,11 +66,11 @@ type Options struct {
 	OpeningCash      float64
 	Strategy         Strategy // nil for the config's (Config.NewStrategy)
 	MarketValues     bool     // reprice holdings every month (otherwise MarketValue stays 0 after the opening); always on with a strategy that trades
-	// GainsTreatment defers realised gains when Config.RealisedGains is
+	// GainsTreatment defers realized gains when Config.RealizedGains is
 	// GainsHook (set in Go only: the YAML value hook is an error); nil (or
-	// immediate) recognises them at once. A treatment holds state, so give
+	// immediate) recognizes them at once. A treatment holds state, so give
 	// each projection its own.
-	GainsTreatment RealisedGainsTreatment
+	GainsTreatment RealizedGainsTreatment
 	// NoCashFloor drops cash.minimum and cash.minimum_pct, for the portfolio
 	// projected on its own (no liability cash flows, no opening cash): it
 	// would otherwise sell bonds to build the floor out of nothing. The
@@ -95,10 +95,15 @@ type Options struct {
 	traceAll bool
 	// trial keeps no trade records: every trade is made as without it, at
 	// the same prices and costs, and every monthly series is the same, but
-	// Result.Trades stays nil. A solve's search projections set it (its
+	// Result.Trades stays nil. A trial without MarketValues prices its
+	// holdings only in the months a trade reads prices (lazyPricing), so
+	// its MarketValue is 0 in the others. A solve's search projections set it (its
 	// target reads the monthly series, never the trades); a projection
 	// that leaves the solve keeps its records (solveSegments, PF1b).
 	trial bool
+	// runOff has a known last liability month and does not fund shortfalls
+	// by borrowing. Later months can still project the assets.
+	runOff bool
 }
 
 // Result holds monthly portfolio totals. Flows are for month t+1 at index
@@ -117,8 +122,12 @@ type Result struct {
 	// received on defaulted par, from external assets whose cash flow file
 	// maps them; nil when none does.
 	Prepayment, Recovery []float64
+	// PrincipalRounding is the principal received from external assets
+	// above their opening par, within the 0.01% allowed (writeOffToPar):
+	// income, in NetInvestmentIncome; nil unless some path has one.
+	PrincipalRounding []float64
 	// CalledPrincipal is the called part of Principal (par × call price,
-	// after any haircut) and CallGains the called part of RealisedGains
+	// after any haircut) and CallGains the called part of RealizedGains
 	// (par × call price − book value), when some holding has a call rule
 	// (calls.go, or a Go CallRule); nil otherwise.
 	CalledPrincipal, CallGains []float64
@@ -127,7 +136,7 @@ type Result struct {
 	// some mortgage holding prepays with a penalty.
 	PrepaymentPenalties []float64
 	InterestIncome      []float64 // coupon accrual
-	Amortization        []float64 // accrual of discount less amortisation of premium
+	Amortization        []float64 // accrual of discount less amortization of premium
 	InvestmentExpenses  []float64
 	DefaultLosses       []float64
 	CashInterest        []float64 // interest on a positive start-of-month cash balance
@@ -158,8 +167,8 @@ type Result struct {
 	// Trades at the end of the month (see trade.go).
 	Purchases        []float64 // par bought
 	SalesProceeds    []float64 // cash received from sales, after costs
-	RealisedGains    []float64 // market value less book value of what was sold (before costs)
-	RecognisedGains  []float64 // the realised gains in income: all of them, unless a treatment defers some
+	RealizedGains    []float64 // market value less book value of what was sold (before costs)
+	RecognizedGains  []float64 // the realized gains in income: all of them, unless a treatment defers some
 	TransactionCosts []float64 // on par bought and sold; in NetInvestmentIncome
 	Trades           []Trade   // every trade, in order; nil from a solve's trial (trial)
 	// trial reports a solve's trial projection (Options.trial), which keeps
@@ -167,6 +176,8 @@ type Result struct {
 	// the solve can project it again with them (solveSegments, PF1b).
 	trial      bool
 	trialScale float64
+	// Remaining cash and sale capacity in a no-borrowing solve.
+	fundingRoom []float64
 
 	Snapshots []Snapshot // at Options.SnapshotMonths
 
@@ -205,6 +216,10 @@ type ClassValues struct {
 
 // Len is the number of months.
 func (r *Result) Len() int { return len(r.Par) }
+
+// SolvedScale is the scale a solve projected r at (0 for a projection
+// outside a solve): RunOffSet.Start reads it from a previous pass.
+func (r *Result) SolvedScale() float64 { return r.trialScale }
 
 // InvestedAssets is book value plus accrued interest at the end of month
 // t+1, or at the valuation date for t = −1.
@@ -266,16 +281,16 @@ func (r *Result) CreditingBase(t int) float64 {
 
 // NetEarnedIncome is the numerator of the net earned rate for month t+1:
 // net investment income (after investment expenses, default losses,
-// transaction costs and borrowing cost) plus the realised gains and losses
-// recognised in income.
+// transaction costs and borrowing cost) plus the realized gains and losses
+// recognized in income.
 func (r *Result) NetEarnedIncome(t int) float64 {
-	return r.NetInvestmentIncome[t] + r.RecognisedGains[t]
+	return r.NetInvestmentIncome[t] + r.RecognizedGains[t]
 }
 
 // GrossEarnedIncome is the numerator of the gross earned rate for month
-// t+1: interest income plus amortisation plus cash interest less borrowing
+// t+1: interest income plus amortization plus cash interest less borrowing
 // cost, before investment expenses, default losses, transaction costs and
-// realised gains and losses.
+// realized gains and losses.
 func (r *Result) GrossEarnedIncome(t int) float64 {
 	return r.InterestIncome[t] + r.Amortization[t] + r.CashInterest[t] - r.BorrowingCost[t]
 }
@@ -294,8 +309,26 @@ func (r *Result) CreditingRate(t int, gross bool) (float64, bool) {
 	return r.NetEarnedIncome(t) / base, true
 }
 
+// DiscountRate is the monthly rate the collar's earned-rate discount reads
+// for month t+1 (VM-20 7.H.2): NetEarnedIncome, realized gains and losses
+// in it, over TotalAssets at the start of the month, cash in it whether or
+// not cash earns. It is the rate the collar's valued assets grew at that
+// month, so the starting assets less the discounted assets at the end are
+// the present value of the liability cash flows. That holds because
+// realized gains are recognized at once (the only treatment the YAML
+// takes), so RecognizedGains is every realized gain: a gains treatment that
+// deferred them would need the deferred balance in the valued assets too.
+// The collar decides which months it reads this in (EarnedRateBase).
+// EarnedRate keeps its own numerator and base.
+func (r *Result) DiscountRate(t int) float64 {
+	return r.NetEarnedIncome(t) / r.TotalAssets(t-1)
+}
+
 // Project runs the portfolio forward month by month.
 func Project(c *Config, o Options) (*Result, error) {
+	if c.undated {
+		return nil, fmt.Errorf("assets: %s was loaded undated, for a page's check: it cannot be projected", c.SourceFile)
+	}
 	if !o.ValuationDate.Equal(c.ValuationDate) {
 		return nil, fmt.Errorf("assets: the projection valuation date %s differs from the asset valuation_date %s in %s",
 			o.ValuationDate.Format(yamlx.DateLayout), c.ValuationDate.Format(yamlx.DateLayout), c.SourceFile)
@@ -311,13 +344,27 @@ func Project(c *Config, o Options) (*Result, error) {
 		strat = c.NewStrategy()
 	}
 	_, noTrades := strat.(NoTrades)
+	if o.runOff {
+		if a, ok := strat.(*NewMoney); ok {
+			a.saleScratch = &saleScratch{}
+		}
+	}
 	marketValues := o.MarketValues || !noTrades // sales need market values
+	// lazy prices the holdings at the trade round, only in the months the
+	// strategy reads prices (lazyPricing): a trial that wants no market
+	// value series. A run-off's funding room reads sale prices every month,
+	// and an external asset is priced in its own step: those price always.
+	lazy := o.trial && !o.MarketValues && !noTrades && !o.runOff
+	pricer, _ := strat.(pricesWhen)
+	if pricer == nil {
+		lazy = false // a Go strategy may read prices in any round
+	}
 	n := o.Months
 	f := func() []float64 { return make([]float64, n) }
 	r := &Result{Par: f(), BookValue: f(), AccruedInterest: f(), MarketValue: f(), Cash: f(),
 		Coupons: f(), Principal: f(), InterestIncome: f(), Amortization: f(), InvestmentExpenses: f(),
 		DefaultLosses: f(), CashInterest: f(), BorrowingCost: f(), NetInvestmentIncome: f(), LiabilityCashFlow: f(),
-		Purchases: f(), SalesProceeds: f(), RealisedGains: f(), RecognisedGains: f(), TransactionCosts: f(),
+		Purchases: f(), SalesProceeds: f(), RealizedGains: f(), RecognizedGains: f(), TransactionCosts: f(),
 		OpeningCash: o.OpeningCash, CashEarns: c.Cash.earns(), trial: o.trial}
 	if c.Cash.HasBorrowingLimit && c.Strategy.Shortfall == ShortfallBorrow {
 		r.BeyondLimit = f()
@@ -336,6 +383,12 @@ func Project(c *Config, o Options) (*Result, error) {
 	}
 
 	r.borrowingRate = borrowRate
+	borrowMonths := n
+	if len(o.LiabilityCashFlow) > 0 && (o.runOff || (c.forbidBorrowing && o.MonthEndCashFlow == nil)) {
+		// Preserve the cash balance for trace purposes, but do not
+		// finance an unfunded residual past the last liability month.
+		borrowMonths = lastFlow(o.LiabilityCashFlow) + 1
+	}
 
 	s := &State{Cash: o.OpeningCash, Holdings: make([]Holding, len(c.Bonds))}
 	for i := range c.Bonds {
@@ -380,6 +433,9 @@ func Project(c *Config, o Options) (*Result, error) {
 			if x.HasRecovery && r.Recovery == nil {
 				r.Recovery = f()
 			}
+			if x.HasRounding && r.PrincipalRounding == nil {
+				r.PrincipalRounding = f()
+			}
 		}
 	}
 	classOf := map[string]int{}
@@ -410,17 +466,30 @@ func Project(c *Config, o Options) (*Result, error) {
 		}
 	}
 
-	ex := &executor{c: c, cv: cv, r: r, s: s, ids: map[string]int{}, gains: o.GainsTreatment, liab: o.LiabilityCashFlow, noFloor: o.NoCashFloor, trial: o.trial}
+	for i := range s.Holdings {
+		if s.Holdings[i].External != nil {
+			lazy = false
+		}
+	}
+	ex := &executor{c: c, cv: cv, r: r, s: s, ids: map[string]int{}, gains: o.GainsTreatment, liab: o.LiabilityCashFlow, noFloor: o.NoCashFloor, trial: o.trial, runOff: o.runOff}
 	for _, h := range s.Holdings {
 		ex.ids[h.Bond.ID] = 1
 	}
-	if c.RealisedGains != GainsHook {
+	if c.RealizedGains != GainsHook {
 		ex.gains = nil
 	}
 	if c.Strategy.FirstTrade == FirstTradeValuation {
 		// strategy.first_trade: valuation: a round at month 0, before
 		// month 1, so the opening cash does not idle a month.
 		if err := ex.trade(0, 0, strat); err != nil {
+			return nil, err
+		}
+	} else if s.Cash < 0 && (o.runOff || c.forbidBorrowing) && !noTrades {
+		// Borrowing is not allowed: a negative opening balance is paid at
+		// the valuation date by the shortfall rule's sales, so it never
+		// accrues borrowing interest (LIM-EBS-009). Only the sale round
+		// runs; the month's purchases wait for month 1.
+		if err := ex.sales(0, 0, strat, ex.context(0)); err != nil {
 			return nil, err
 		}
 	}
@@ -434,6 +503,12 @@ func Project(c *Config, o Options) (*Result, error) {
 	if snap[0] {
 		r.Snapshots = append(r.Snapshots, snapshot(0, s, cv, o.LiabilityCashFlow, c, trace))
 	}
+	fundingLast := -1
+	if o.runOff {
+		fundingLast = lastFlow(o.LiabilityCashFlow)
+		r.fundingRoom = make([]float64, fundingLast+1)
+	}
+	costRate := c.costRate()
 	parDecrement := c.DefaultMethod == DefaultParDecrement || costMethod(c.DefaultMethod)
 	for t := 0; t < n; t++ {
 		month := t + 1
@@ -443,7 +518,7 @@ func Project(c *Config, o Options) (*Result, error) {
 		case s.Cash >= 0 && cashRate != nil:
 			r.CashInterest[t] = s.Cash * cashRate[t]
 			s.Cash += r.CashInterest[t]
-		case s.Cash < 0 && borrowRate != nil:
+		case s.Cash < 0 && borrowRate != nil && t < borrowMonths:
 			r.BorrowingCost[t] = -s.Cash * borrowRate[t]
 			s.Cash -= r.BorrowingCost[t]
 		}
@@ -483,7 +558,7 @@ func Project(c *Config, o Options) (*Result, error) {
 
 			rate := b.accrualRate(h.next)
 			accrual := h.Par * rate / 12
-			// The holding's amortisation, coupon and principal: its event
+			// The holding's amortization, coupon and principal: its event
 			// step's (events.go), the bullet's when it has none.
 			amort, coupon, principal, penalty := h.ev.apply(h, month, t, cv, r, accrual, survival)
 			received := (coupon + principal) * survival
@@ -500,10 +575,9 @@ func Project(c *Config, o Options) (*Result, error) {
 			s.Cash += received + penalty - expense
 
 			h.MarketValue = 0
-			if marketValues && !h.Matured {
-				h.MarketValue = h.value(month, b.marketSpread(month), cv) - h.AccruedInterest
-				if b.Floating && (math.IsNaN(h.MarketValue) || math.IsInf(h.MarketValue, 0)) {
-					return nil, fmt.Errorf("assets: asset %s, month %d: cannot value the remaining cash flows on the interest rate curve", b.ID, month)
+			if marketValues && !lazy && !h.Matured {
+				if err := price(h, month, cv); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -512,11 +586,27 @@ func Project(c *Config, o Options) (*Result, error) {
 			s.Cash += o.LiabilityCashFlow[t]
 		}
 
+		priced := !lazy
+		if lazy && (snap[t+1] || pricer.pricesAt(month, s, ex.context(month))) {
+			// The holdings as they stand after the month's flows, priced as
+			// the loop above prices them: the same values.
+			priced = true
+			for i := range s.Holdings {
+				if h := &s.Holdings[i]; !h.Matured {
+					if err := price(h, month, cv); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
 		if err := ex.trade(month, t, strat); err != nil {
 			return nil, err
 		}
 
 		r.NetInvestmentIncome[t] = r.InterestIncome[t] + r.Amortization[t] + penalties - r.InvestmentExpenses[t] - r.DefaultLosses[t]
+		if r.PrincipalRounding != nil {
+			r.NetInvestmentIncome[t] += r.PrincipalRounding[t]
+		}
 		if r.CashEarns {
 			r.NetInvestmentIncome[t] += r.CashInterest[t] - r.BorrowingCost[t]
 		}
@@ -527,11 +617,18 @@ func Project(c *Config, o Options) (*Result, error) {
 			s.Cash += x
 		}
 		// End-of-month balances, after the month's trades.
+		room := s.Cash + runOffCashAllowance
 		for i := range s.Holdings {
 			h := &s.Holdings[i]
+			if t < fundingLast && !noTrades && sellable(h) {
+				room += max(0, SaleProceeds(h, 1, costRate))
+			}
 			r.Par[t] += h.Par
 			r.BookValue[t] += h.BookValue
 			r.AccruedInterest[t] += h.AccruedInterest
+			if !priced {
+				h.MarketValue = 0 // a purchase's par: no series this month
+			}
 			r.MarketValue[t] += h.MarketValue
 			if r.ExtendedBalance != nil {
 				r.ExtendedBalance[t] += h.ev.extendedPar(h)
@@ -548,9 +645,33 @@ func Project(c *Config, o Options) (*Result, error) {
 			}
 		}
 		r.Cash[t] = s.Cash
+		if t < fundingLast {
+			r.fundingRoom[t] = room
+		}
 		if snap[t+1] {
 			r.Snapshots = append(r.Snapshots, snapshot(t+1, s, cv, o.LiabilityCashFlow, c, trace))
 		}
 	}
 	return r, nil
+}
+
+// price sets bond holding h's market value at month on curve cv: its value
+// at its market spread less its accrued interest.
+func price(h *Holding, month int, cv Curve) error {
+	b := h.Bond
+	h.MarketValue = h.value(month, b.marketSpread(month), cv) - h.AccruedInterest
+	if b.Floating && (math.IsNaN(h.MarketValue) || math.IsInf(h.MarketValue, 0)) {
+		return fmt.Errorf("assets: asset %s, month %d: cannot value the remaining cash flows on the interest rate curve", b.ID, month)
+	}
+	return nil
+}
+
+// pricesWhen is a built-in strategy that knows the months its rounds read
+// the holdings' market values (sale proceeds, a market-value measure):
+// pricesAt reports whether the round at the end of month does, from the
+// state before its sales and its context. A trial without market values
+// prices only those months (lazyPricing); a strategy without the method is
+// priced every month.
+type pricesWhen interface {
+	pricesAt(month int, s *State, x *Context) bool
 }

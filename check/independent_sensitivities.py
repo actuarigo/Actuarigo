@@ -36,8 +36,9 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib import term_raw, ul_raw, fda_raw  # noqa: E402
+from _lib import costitems as cost  # noqa: E402
 root, MODEL = model_paths()
 td = MODEL
 COLS = ["records", "policies", "pv_premiums", "pv_death_benefits", "pv_surrenders", "pv_expenses", "pv_commissions",
@@ -199,26 +200,27 @@ def raw_stress_check(tmp):
     table = fixture / 'mortality_105.csv'
     assert table.exists()
     cases = {
-        'scale_term': ('term', 'expenses:\n  per_policy_annual: {times: 1.10}\n'),
+        'scale_term': ('term', cost.items_yaml('expenses', cost.scaled(yaml.safe_load(term_file.read_text()), 'expenses', 'maintenance', 'per_policy', 1.10))),
         'add_ul': ('ul', 'universal_life:\n  charges:\n    policy_fee_monthly: {plus: 2.00}\n'),
         'replace_fda': ('fda', 'account_value:\n  contract:\n    policy_fee: 24.00\n'),
         'table_term': ('term', f'mortality:\n  table: {table}\n'),
     }
     for name, (product, body) in cases.items():
         (tmp / f'{name}.yaml').write_text(f'format_version: 2\nextends: {product}_base.yaml\n' + body)
-    (tmp / 'projection.yaml').write_text('valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n' + ''.join(
+    scen = (str(model / 'interest_scenarios.yaml'), 1)  # the UL and FDA lines' rates: the projection's
+    (tmp / 'projection.yaml').write_text('valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\n'
+                                         f'scenarios: {{interest: {scen[0]}, run: {scen[1]}}}\nlines_of_business:\n' + ''.join(
         f'  - {{name: {p}, product: {p}, inforce: {model}/modelpoints_{p}.csv, '
         f'inforce_layout: {model}/inforce/actuarigo_{"standard" if p == "term" else p}.yaml, '
         f'assumptions: {tmp}/{p}_base.yaml}}\n' for p in sources))
     (tmp / 'sensitivities.yaml').write_text('sensitivities:\n' + ''.join(
         f'  - name: {name}\n    lines: {{{product}: {name}.yaml}}\n' for name, (product, _) in cases.items()))
-    run(str(tmp / 'out'), '-projection', str(tmp / 'projection.yaml'), '-reserves', str(model / 'reserves/reserves.yaml'),
-        '-nonforfeiture', str(model / 'nonforfeiture/preneed_us_snfl.yaml'), '-financials', str(model / 'financials.yaml'),
+    run(str(tmp / 'out'), '-projection', write_with_reserve_method(str(tmp / 'projection.yaml')), '-nonforfeiture', str(model / 'nonforfeiture/preneed_us_snfl.yaml'), '-financials', str(model / 'financials.yaml'),
         '-sensitivities', str(tmp / 'sensitivities.yaml'))
     # Raw expected values: source assumptions plus one explicit stress per case.
     term_base = term_raw.load(term_file)
-    ul_base = ul_raw.load_fixture_basis(ul_file)
-    fda_base = fda_raw.load_fixture_basis(fda_file)
+    ul_base = ul_raw.load_fixture_basis(ul_file, scen)
+    fda_base = fda_raw.load_fixture_basis(fda_file, scen)
     expected = {}
     def compute(product, case):
         fields = ('pv_premiums', 'pv_death_benefits', 'pv_surrenders', 'pv_expenses', 'pv_commissions', 'opening_reserve', 'end_inforce')
@@ -226,7 +228,7 @@ def raw_stress_check(tmp):
         for mp in data[product]:
             if product == 'term':
                 b = yaml.safe_load(yaml.safe_dump(term_base))
-                if case == 'scale_term': b['expenses']['per_policy_annual'] *= 1.1
+                if case == 'scale_term': b['expenses']['items'] = cost.scaled(b, 'expenses', 'maintenance', 'per_policy', 1.1)
                 if case == 'table_term': b['mortality']['table'] = str(table)
                 _, s, _ = term_raw.project(mp, b, nf, root, MODEL)
                 s['opening_cash_value'] = s['opening_cash_value_total']
@@ -297,34 +299,34 @@ def raw_stress_check(tmp):
 
 def asset_stress_check(tmp):
     """Rebuild a stressed trading portfolio using raw term liability cash flows."""
-    from _lib.asset_projection_raw import rebuild
+    from _lib.asset_projection_raw import converted, rebuild
     model = Path(MODEL); d = Path(tmp) / 'asset'; d.mkdir()
-    source = model / 'assets/assets_trading.yaml'
-    asset = yaml.safe_load(source.read_text())
-    for key in ('inforce', 'interest_scenarios'):
-        asset[key] = str(source.parent / asset[key])
-    asset['spreads']['table'] = str(source.parent / asset['spreads']['table'])
-    asset['scenario'] = 2
-    base_asset = d / 'assets_base.yaml'; base_asset.write_text(yaml.safe_dump(asset))
-    asset['investment_expense'] += 0.0005
-    stressed_asset = d / 'assets_stressed.yaml'; stressed_asset.write_text(yaml.safe_dump(asset))
-    base_fin = d / 'financials_base.yaml'
-    fin = yaml.safe_load((model / 'financials_assets_trading.yaml').read_text())
-    fin['assets'] = str(base_asset)
-    base_fin.write_text(yaml.safe_dump(fin))
-    stress_fin = d / 'financials_stressed.yaml'
-    stress_fin.write_text(f'extends: {base_fin}\nassets: {stressed_asset}\n')
+    # The trading asset model (actuarigo upgrade's conversion of the old single asset file
+    # assets/assets_trading.yaml, TD1c) on scenario 2; the stress adds 5 bps to the investment
+    # expense of the holdings (all_portfolios) and of what the strategy buys (a strategy file).
+    asset_model = model / 'asset_models/trading.yaml'
+    portfolio, strategy = 'asset_inforce_rated', 'assets_trading'
+    asset = converted(str(asset_model), portfolio, strategy)
+    stressed = {**asset, 'investment_expense': asset['investment_expense'] + 0.0005}
+    (d/'all_portfolios.yaml').write_text(f"format_version: 3\ninvestment_expense: {stressed['investment_expense']}\n")
+    spath = model / 'strategies' / f'{strategy}.yaml'
+    st = yaml.safe_load(spath.read_text())
+    st['spreads']['table'] = str((spath.parent / st['spreads']['table']).resolve())
+    st['bought_assets']['investment_expense'] += 0.0005
+    (d/'strategy_stressed.yaml').write_text(yaml.safe_dump(st, sort_keys=False))
+    base_fin = model / 'financials_assets_trading.yaml'
     basis = model / 'liability_assumptions_term.yaml'
     (d/'projection.yaml').write_text(f'''valuation_date: 2026-01-31
 horizon_years: 20
 time_step: monthly
+extends: {asset_model}
+scenarios: {{run: 2}}
 lines_of_business:
   - {{name: term, product: term, inforce: {model}/modelpoints_term.csv, inforce_layout: {model}/inforce/actuarigo_standard.yaml, assumptions: {basis}}}
 ''')
-    (d/'sens.yaml').write_text('sensitivities:\n  - name: asset_cost_up\n    financials: financials_stressed.yaml\n')
-    run(str(d/'out'), '-projection', str(d/'projection.yaml'), '-reserves', str(model/'reserves/reserves.yaml'),
-        '-nonforfeiture', str(model/'nonforfeiture/preneed_us_snfl.yaml'), '-financials', str(base_fin),
-        '-sensitivities', str(d/'sens.yaml'))
+    (d/'sens.yaml').write_text('sensitivities:\n  - name: asset_cost_up\n    all_portfolios: all_portfolios.yaml\n    strategy: strategy_stressed.yaml\n')
+    run(str(d/'out'), '-projection', write_with_reserve_method(str(d/'projection.yaml')), '-nonforfeiture', str(model/'nonforfeiture/preneed_us_snfl.yaml'), '-financials', str(base_fin),
+        '-portfolios', portfolio, '-strategy', strategy, '-sensitivities', str(d/'sens.yaml'))
     raw = []
     nf = term_raw.load(model/'nonforfeiture/preneed_us_snfl.yaml'); b = term_raw.load(basis)
     for mp in term_raw.rows(model/'modelpoints_term.csv'):
@@ -332,10 +334,8 @@ lines_of_business:
         raw.append((months,summary))
     liab = [-sum(item[0][t]['_outgo'] for item in raw) for t in range(240)]
     reserve = sum(item[1]['opening_reserve'] for item in raw)
-    base, _, _, _ = rebuild(str(base_fin), liability_flows=liab, opening_reserve=reserve, scenario=2)
-    effective = d/'financials_effective.yaml'
-    effective.write_text(yaml.safe_dump({**fin, 'assets': str(stressed_asset)}))
-    stress, _, _, _ = rebuild(str(effective), liability_flows=liab, opening_reserve=reserve, scenario=2)
+    base, _, _, _ = rebuild(str(base_fin), asset=asset, liability_flows=liab, opening_reserve=reserve, scenario=2)
+    stress, _, _, _ = rebuild(str(base_fin), asset=stressed, liability_flows=liab, opening_reserve=reserve, scenario=2)
     assert len(base) == len(stress) == 240
     summary_path=d/'out/sensitivity_summary.csv'
     asset_paths={name:d/'out'/('.' if name=='base' else 'sensitivities/asset_cost_up')/'asset_cashflows.csv' for name in ('base','asset_cost_up')}
@@ -351,7 +351,7 @@ lines_of_business:
             actual.sort(key=lambda r:int(r['month']))
             for t,(want,got) in enumerate(zip(expected,actual[1:]),1):
                 assert int(got['month'])==t
-                for k in ('net_investment_income','investment_expenses','book_value_eom','cash_eom','realised_gains'):
+                for k in ('net_investment_income','investment_expenses','book_value_eom','cash_eom','realized_gains'):
                     value=float(got[k]); target=want[k]
                     assert math.isfinite(value) and math.isfinite(target),f'{name}/{t}/{k}: nonfinite'
                     err=abs(value-target)/max(1.,abs(target)); worst=max(worst,err); count+=1
@@ -379,8 +379,9 @@ def relative_table_check(tmp):
     model=Path(MODEL); d=Path(tmp)/'table_origin'; d.mkdir()
     base=model/'tableindex/term_lapse_age_policy_year.yaml'
     table=model/'tableindex/lapse_age_policy_year.csv'
-    (d/'relative.yaml').write_text(f'extends: {base}\nexpenses:\n  per_policy_annual: {{times: 1.1}}\n')
-    (d/'equivalent.yaml').write_text(f'extends: {base}\nlapse:\n  rates_by_policy_year: {{from_table: {table}}}\nexpenses:\n  per_policy_annual: {{times: 1.1}}\n')
+    stress=cost.items_yaml('expenses',cost.scaled(yaml.safe_load((model/'liability_assumptions_term.yaml').read_text()),'expenses','maintenance','per_policy',1.1))
+    (d/'relative.yaml').write_text(f'extends: {base}\n'+stress)
+    (d/'equivalent.yaml').write_text(f'extends: {base}\nlapse:\n  rates_by_policy_year: {{from_table: {table}}}\n'+stress)
     (d/'projection.yaml').write_text(f'''valuation_date: 2026-01-31
 horizon_years: 1
 time_step: monthly
@@ -388,8 +389,7 @@ lines_of_business:
   - {{name: term, product: term, inforce: {model}/modelpoints_term.csv, inforce_layout: {model}/inforce/actuarigo_standard.yaml, assumptions: {base}}}
 ''')
     (d/'sens.yaml').write_text('sensitivities:\n  - name: inherited\n    lines: {term: relative.yaml}\n  - name: explicit\n    lines: {term: equivalent.yaml}\n')
-    run(str(d/'out'), '-projection',str(d/'projection.yaml'),'-reserves',str(model/'reserves/reserves.yaml'),
-        '-nonforfeiture',str(model/'nonforfeiture/preneed_us_snfl.yaml'),'-financials',str(model/'financials.yaml'),
+    run(str(d/'out'), '-projection',write_with_reserve_method(str(d/'projection.yaml')),'-nonforfeiture',str(model/'nonforfeiture/preneed_us_snfl.yaml'),'-financials',str(model/'financials.yaml'),
         '-sensitivities',str(d/'sens.yaml'))
     summary_path=d/'out/sensitivity_summary.csv'
     base_path=d/'out/aggregate_cashflows.csv'
@@ -428,8 +428,7 @@ with tempfile.TemporaryDirectory() as tmp:
     try: raw_stress_check(tmp); asset_stress_check(tmp); relative_table_check(tmp)
     except (AssertionError, ValueError, KeyError) as exc:
         bad += 1; print(f"FAIL raw sensitivities: {exc}")
-    run(f"{tmp}/single", "-projection", f"{td}/projection.yaml", "-reserves", f"{td}/reserves/reserves.yaml",
-        "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", f"{td}/financials.yaml",
+    run(f"{tmp}/single", "-projection", f"{td}/projection.yaml", "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", f"{td}/financials.yaml",
         "-sensitivities", f"{td}/sensitivities.yaml")
     bad += check(f"{tmp}/single", "single")
 
@@ -442,6 +441,7 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write(f"""valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
+scenarios: {{interest: {td}/interest_scenarios_3.yaml, index: {td}/index_scenarios.yaml, run: 1}}
 lines_of_business:
   - {{name: whole_life, product: whole_life, inforce: {td}/modelpoints_wl.csv, inforce_layout: {td}/inforce/actuarigo_standard.yaml, assumptions: {tmp}/wl.yaml}}
   - {{name: fda, product: fda, inforce: {td}/modelpoints_fda.csv, inforce_layout: {td}/inforce/actuarigo_fda.yaml, assumptions: {td}/fda_three_scenarios.yaml}}
@@ -460,16 +460,14 @@ lines_of_business:
   - name: fia_cap_down_1pct
     lines: {{fia: {td}/sens/fia_cap_down_1pct.yaml}}
 """)
-    run(f"{tmp}/scen", "-projection", proj, "-reserves", "none", "-nonforfeiture", "none", "-financials", f"{td}/financials.yaml",
+    run(f"{tmp}/scen", "-projection", proj, "-nonforfeiture", "none", "-financials", f"{td}/financials.yaml",
         "-scenarios", "1-3", "-sensitivities", f"{tmp}/sens.yaml")
     bad += check(f"{tmp}/scen", "scenarios")
 
     # horizon: a sensitivity flipping lapse_at_horizon through extends is the
     # hand-edited basis.
     src = open(f"{td}/fda_three_scenarios.yaml").read()
-    assert src.count("interest_scenarios: interest_scenarios_3.yaml") == 1
-    src = src.replace("../tables/", f"{root}/tables/").replace("interest_scenarios: interest_scenarios_3.yaml",
-                                                              f"interest_scenarios: {td}/interest_scenarios_3.yaml")
+    src = src.replace("../tables/", f"{root}/tables/")
     with open(f"{tmp}/fda_horizon_edited.yaml", "w") as f:
         f.write(src + "\nlapse_at_horizon: true\n")
     with open(f"{tmp}/fda_horizon.yaml", "w") as f:
@@ -477,13 +475,13 @@ lines_of_business:
     with open(f"{tmp}/sens_horizon.yaml", "w") as f:
         f.write("sensitivities:\n  - name: fda_lapse_at_horizon\n    lines: {fda: fda_horizon.yaml}\n")
     line = "  - {{name: fda, product: fda, inforce: {td}/modelpoints_fda.csv, inforce_layout: {td}/inforce/actuarigo_fda.yaml, assumptions: {b}}}\n"
-    head = "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n"
+    head = f"valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nscenarios: {{interest: {td}/interest_scenarios_3.yaml, run: 1}}\nlines_of_business:\n"
     for name, b in (("projection_horizon_base.yaml", f"{td}/fda_three_scenarios.yaml"), ("projection_horizon_edited.yaml", f"{tmp}/fda_horizon_edited.yaml")):
         with open(f"{tmp}/{name}", "w") as f:
             f.write(head + line.format(td=td, b=b))
-    common = ("-reserves", f"{td}/reserves/reserves.yaml", "-nonforfeiture", "none", "-financials", f"{td}/financials.yaml")
-    run(f"{tmp}/hz", "-projection", f"{tmp}/projection_horizon_base.yaml", *common, "-sensitivities", f"{tmp}/sens_horizon.yaml")
-    run(f"{tmp}/hz_edited", "-projection", f"{tmp}/projection_horizon_edited.yaml", *common)
+    common = ("-nonforfeiture", "none", "-financials", f"{td}/financials.yaml")
+    run(f"{tmp}/hz", "-projection", write_with_reserve_method(f"{tmp}/projection_horizon_base.yaml"), *common, "-sensitivities", f"{tmp}/sens_horizon.yaml")
+    run(f"{tmp}/hz_edited", "-projection", write_with_reserve_method(f"{tmp}/projection_horizon_edited.yaml"), *common)
     bad += check(f"{tmp}/hz", "horizon")
     flipped, edited = f"{tmp}/hz/sensitivities/fda_lapse_at_horizon/fda", f"{tmp}/hz_edited/fda"
     # The basis' own identity (its name is the same; its hash and files differ) aside, every value agrees.

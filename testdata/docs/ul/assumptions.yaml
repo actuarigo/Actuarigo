@@ -7,7 +7,20 @@ mortality:
 lapse:
   rates_by_policy_year: [0.05]
 expenses:
-  per_policy_annual: 60.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+
+commissions:
+  items:
+    - name: Commission up to target
+      charged_on: premium_up_to_target
+      rate_by_policy_year: [0.50, 0.05]
+    - name: Commission in excess of target
+      charged_on: premium_excess_of_target
+      rate_by_policy_year: [0.02]
 universal_life:
   crediting:
     guarantee_months: 12
@@ -22,6 +35,3 @@ universal_life:
   surrender_charge_per_1000:
     table: sc_per_1000.csv
   corridor: gpt
-  commissions_on_premium:
-    up_to_target_by_policy_year: [0.50, 0.05]
-    excess_by_policy_year: [0.02]

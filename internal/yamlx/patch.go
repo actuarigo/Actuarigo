@@ -7,9 +7,11 @@ package yamlx
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/goccy/go-yaml/lexer"
+	"github.com/goccy/go-yaml/token"
 )
 
 // Patch is a file's text being edited.
@@ -48,8 +50,16 @@ func (p *Patch) Has(key string) bool {
 	return err == nil && e != nil
 }
 
-// trailingComment matches a comment after an inline value.
-var trailingComment = regexp.MustCompile(`\s+#[^"']*$`)
+// commentColumn returns the byte offset of the note, not a '#' inside a
+// quoted scalar (or an attached '#' within plain text).
+func commentColumn(line string) int {
+	for _, tk := range lexer.Tokenize(line) {
+		if tk.Type == token.CommentType {
+			return sourceOffset([]byte(line), tk)
+		}
+	}
+	return -1
+}
 
 // Set writes a key's value. render gives the text after "key:" for a key
 // at the given indent: " value" for an inline value, or "\n" and indented
@@ -59,11 +69,27 @@ var trailingComment = regexp.MustCompile(`\s+#[^"']*$`)
 // of the same block, in the order the document writes them) the text has,
 // else at the end of its block, which is created when missing.
 func (p *Patch) Set(key string, render func(indent string) string, after []string) error {
+	if fe, anc, err := p.flowAncestor(key); err != nil {
+		return err
+	} else if fe != nil {
+		// A key inside a block written on one line ({...}): an inline value
+		// is written in that line, which stays one line; a block value
+		// writes the block one key a line first.
+		depth := strings.Count(key, ".") - strings.Count(anc, ".")
+		text := render(strings.Repeat(" ", fe.col+2*depth))
+		if !strings.Contains(text, "\n") {
+			return p.setInFlow(fe, anc, key, &Node{Kind: ScalarNode, Raw: strings.TrimSpace(text)})
+		}
+		if err := p.expandFlow(fe, anc); err != nil {
+			return err
+		}
+		return p.Set(key, render, after)
+	}
 	e, err := p.t.find(key)
 	if err != nil {
 		return err
 	}
-	leaf := key[strings.LastIndex(key, ".")+1:]
+	leaf := blockKeyText(key[strings.LastIndex(key, ".")+1:])
 	lines := p.t.lines
 	if e != nil {
 		ind := strings.Repeat(" ", e.col)
@@ -71,15 +97,9 @@ func (p *Patch) Set(key string, render func(indent string) string, after []strin
 		newLines := strings.Split(text, "\n")
 		old := lines[e.keyLine]
 		if e.end == e.keyLine && len(newLines) == 1 {
-			if m := trailingComment.FindStringIndex(old); m != nil {
-				col := m[0] + len(old[m[0]:m[1]]) - len(strings.TrimLeft(old[m[0]:m[1]], " \t"))
+			if col := commentColumn(old); col >= 0 {
 				line := newLines[0]
-				if len(line) < col {
-					line += strings.Repeat(" ", col-len(line))
-				} else {
-					line += " "
-				}
-				newLines[0] = line + strings.TrimLeft(old[m[0]:], " \t")
+				newLines[0] = line + strings.Repeat(" ", max(1, col-len(line))) + old[col:]
 			}
 		}
 		out := slices.Concat(lines[:e.keyLine], newLines, lines[e.end+1:])
@@ -165,8 +185,8 @@ func (p *Patch) insertPoint(parent string, after []string) (col, at int, err err
 }
 
 func stripComment(s string) string {
-	if m := trailingComment.FindStringIndex(s); m != nil {
-		return s[:m[0]]
+	if col := commentColumn(s); col >= 0 {
+		return s[:col]
 	}
 	return s
 }
@@ -174,6 +194,11 @@ func stripComment(s string) string {
 // Delete removes a key (with the comment lines directly above it), and the
 // blocks the removal leaves empty. A key the text lacks is no change.
 func (p *Patch) Delete(key string) error {
+	if fe, anc, err := p.flowAncestor(key); err != nil {
+		return err
+	} else if fe != nil {
+		return p.setInFlow(fe, anc, key, nil)
+	}
 	e, err := p.t.find(key)
 	if err != nil || e == nil {
 		return err
@@ -194,4 +219,98 @@ func (p *Patch) Delete(key string) error {
 		}
 	}
 	return nil
+}
+
+// flowAncestor is the outermost block of key's ancestors written on one
+// line ({...}) as a value of a block map: its entry and dotted key; nil when
+// no ancestor is.
+func (p *Patch) flowAncestor(key string) (*entry, string, error) {
+	parts := strings.Split(key, ".")
+	for i := 1; i < len(parts); i++ {
+		anc := strings.Join(parts[:i], ".")
+		e, err := p.t.find(anc)
+		if err != nil || e == nil {
+			return nil, "", err
+		}
+		if n := blockNode(p.t.doc, anc); n != nil && n.Kind == MapNode && len(n.Keys) > 0 && n.KeyPos[0].Line-1 == e.keyLine && e.end == e.keyLine {
+			return e, anc, nil
+		}
+	}
+	return nil, "", nil
+}
+
+// setInFlow sets key, inside anc, a block written on one line, to v (nil
+// removes it, and the blocks the removal leaves empty), rewriting that one
+// line: the other values as written, the line's comment kept.
+func (p *Patch) setInFlow(e *entry, anc, key string, v *Node) error {
+	root := blockNode(p.t.doc, anc).Clone()
+	path := []*Node{root}
+	parts := strings.Split(strings.TrimPrefix(key, anc+"."), ".")
+	cur := root
+	for _, part := range parts[:len(parts)-1] {
+		next := cur.Get(part)
+		if next == nil {
+			if v == nil {
+				return nil // nothing to remove
+			}
+			next = &Node{Kind: MapNode}
+			cur.Keys, cur.Values, cur.KeyPos = append(cur.Keys, part), append(cur.Values, next), append(cur.KeyPos, Pos{})
+		}
+		if next.Kind != MapNode {
+			return fmt.Errorf("%s is not a block of keys", key)
+		}
+		cur = next
+		path = append(path, cur)
+	}
+	leaf := parts[len(parts)-1]
+	switch i := slices.Index(cur.Keys, leaf); {
+	case v == nil && i < 0:
+		return nil
+	case v == nil:
+		cur.Delete(leaf)
+		for j := len(path) - 1; j > 0 && len(path[j].Keys) == 0; j-- {
+			path[j-1].Delete(parts[j-1])
+		}
+		if len(root.Keys) == 0 {
+			return p.Delete(anc)
+		}
+	case i < 0:
+		cur.Keys, cur.Values, cur.KeyPos = append(cur.Keys, leaf), append(cur.Values, v), append(cur.KeyPos, Pos{})
+	default:
+		cur.Values[i] = v
+	}
+	old := p.t.lines[e.keyLine]
+	m := keyAt.FindStringSubmatch(old)
+	if m == nil {
+		return fmt.Errorf("line %d: cannot find the key %s", e.keyLine+1, anc)
+	}
+	line := m[0] + " " + root.Flow()
+	if col := commentColumn(old); col >= 0 {
+		// The comment as far after the value as it was.
+		line += old[len(strings.TrimRight(old[:col], " ")):]
+	}
+	lines := slices.Clone(p.t.lines)
+	lines[e.keyLine] = line
+	return p.reparse(lines)
+}
+
+// expandFlow writes anc, a block written on one line, one key a line: each
+// value in flow style, as written; the line's comment stays on the key's.
+func (p *Patch) expandFlow(e *entry, anc string) error {
+	n := blockNode(p.t.doc, anc)
+	old := p.t.lines[e.keyLine]
+	m := keyAt.FindStringSubmatch(old)
+	if m == nil {
+		return fmt.Errorf("line %d: cannot find the key %s", e.keyLine+1, anc)
+	}
+	head := m[0]
+	if col := commentColumn(old); col >= 0 {
+		head += " " + old[col:]
+	}
+	out := []string{head}
+	ind := strings.Repeat(" ", e.col+2)
+	for i, k := range n.Keys {
+		out = append(out, ind+blockKeyText(k)+": "+n.Values[i].Flow())
+	}
+	return p.reparse(slices.Concat(p.t.lines[:e.keyLine], out, p.t.lines[e.keyLine+1:]))
 }

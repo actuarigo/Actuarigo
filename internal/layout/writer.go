@@ -35,11 +35,11 @@ func (l *Layout) WriteRecords(w io.Writer, header []string, rows [][]string, cha
 	if len(changes) != len(rows) {
 		return nil, fmt.Errorf("%d rows, %d changes", len(rows), len(changes))
 	}
-	var names []string // the fields changed, in catalogue order
+	var names []string // the fields changed, in catalog order
 	for _, ch := range changes {
 		for n := range ch {
 			if l.cat.Field(n) < 0 {
-				return nil, fmt.Errorf("%s is not a field of the catalogue", n)
+				return nil, fmt.Errorf("%s is not a field of the catalog", n)
 			}
 			if !slices.Contains(names, n) {
 				names = append(names, n)

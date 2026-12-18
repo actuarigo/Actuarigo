@@ -34,7 +34,7 @@ func goldenLine(t *testing.T, proj, line string) rolledLine {
 	if !filepath.IsAbs(proj) {
 		proj = in(proj)
 	}
-	o := Options{Projection: proj, Reserves: in("reserves/reserves.yaml"),
+	o := Options{Projection: withPVReserves(t, proj),
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: "none",
 		Seriatim: true, Workers: 1, Batch: 100, Log: io.Discard}
 	sh, lines, err := load(o, newRunInputs())
@@ -307,7 +307,7 @@ func TestRolledIdentity(t *testing.T) {
 // life, which survives apart from the base), as tools/run_outputs.sh runs it.
 func ridersTermProjection(t *testing.T) string {
 	t.Helper()
-	return ridersProjection(t, "riders_term", "modelpoints_riders_term.csv", "riders_term.yaml")
+	return withFixtureScenarios(t, ridersProjection(t, "riders_term", "modelpoints_riders_term.csv", "riders_term.yaml"))
 }
 
 // ridersProjection is a projection file of one term line, name, on the
@@ -326,7 +326,7 @@ func ridersProjection(t *testing.T, name, inforce, basis string) string {
 	if err := os.WriteFile(p, []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // TestRollSnapshotFiles: the files RollSnapshot writes read back through
@@ -335,7 +335,7 @@ func ridersProjection(t *testing.T, name, inforce, basis string) string {
 // memory); a line refused leaves no file.
 func TestRollSnapshotFiles(t *testing.T) {
 	in := func(f string) string { return filepath.Join("..", "..", "testdata/golden/inputs", f) }
-	o := Options{Projection: in("projection.yaml"), Lines: "preneed,term,endowment", Reserves: in("reserves/reserves.yaml"),
+	o := Options{Projection: in("projection.yaml"), Lines: "preneed,term,endowment",
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}
 	const m = 12
 	dir := t.TempDir()
@@ -399,7 +399,7 @@ func TestRollSnapshotFilesAccountValue(t *testing.T) {
 	// withdrawing pool is carried on the record (glwb_withdrawing_*, VB01_13c).
 	for _, c := range []struct{ proj, line string }{{"projection.yaml", "fia_flex"}, {"projection_av.yaml", "fda_flex"}, {"projection_alm.yaml", "fda"}, {"projection.yaml", "fda"}, {"projection.yaml", "fia"}} {
 		for _, m := range []int{1, 12, 37} {
-			o := Options{Projection: in(c.proj), Lines: c.line, Reserves: in("reserves/reserves.yaml"),
+			o := Options{Projection: in(c.proj), Lines: c.line,
 				Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}
 			dir := t.TempDir()
 			if err := RollSnapshot(o, m, dir); err != nil {
@@ -549,7 +549,7 @@ func TestRollSnapshotRefusesDuplicateIDs(t *testing.T) {
 	}
 	out := t.TempDir()
 	in := func(f string) string { return filepath.Join("..", "..", "testdata/golden/inputs", f) }
-	err = RollSnapshot(Options{Projection: p, Reserves: in("reserves/reserves.yaml"), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
+	err = RollSnapshot(Options{Projection: withPVReserves(t, p), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
 		Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, 12, out)
 	if err == nil || !strings.Contains(err.Error(), "is on data rows 1 and "+fmt.Sprint(len(lines))) {
 		t.Fatalf("got %v", err)
@@ -592,7 +592,7 @@ func TestRollSnapshotReadPath(t *testing.T) {
 		{"projection_par.yaml", "wl_par,wl_bonus"},
 		{"projection_plt.yaml", "term_plt,term_plt_every_jump"},
 	} {
-		o := Options{Projection: in(c.proj), Lines: c.lines, Reserves: in("reserves/reserves.yaml"),
+		o := Options{Projection: in(c.proj), Lines: c.lines,
 			Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}
 		sh, lines, err := load(o, newRunInputs())
 		if err != nil {
@@ -687,16 +687,22 @@ func TestRollSnapshotHoldings(t *testing.T) {
 		}
 		return p
 	}
-	method := "par_decrement"
-	assetsYAML := func(inforce string) string {
-		return "format_version: 2\ninforce: " + inforce + "\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0.0010\n" +
-			"defaults: {rate: 0.0020, method: " + method + "}\n" +
-			"scenario: 1\nstrategy: none\nopening_assets: {scale_to: liabilities_plus_surplus}\n"
+	// The company's pool: one portfolio of one class on the holdings
+	// (Actuarigo's own columns), what they cost and how they default its
+	// class's and the method its portfolio's, held to maturity; the
+	// projection is the golden one extending to list it.
+	modelOn := func(tag, inforce, method, cashflows string) string {
+		port := write("portfolio_"+tag+".yaml", "format_version: 3\ndefaults: {method: "+method+"}\n")
+		class := write("class_"+tag+".yaml", "format_version: 3\ninvestment_expense: 0.0010\ndefaults: {rate: 0.0020}\n")
+		cf := ""
+		if cashflows != "" {
+			cf = ", cashflows: [{file: " + cashflows + ", layout: builtin:legacy_external_cashflows}]"
+		}
+		return write("projection_"+tag+".yaml", "extends: "+in("projection.yaml")+"\nvaluation_date: 2026-01-31\nhorizon_years: 15\ntime_step: monthly\ncash_flow_timing: 0.5\nasset_portfolios:\n  - name: company\n    assumptions: "+port+
+			"\n    classes:\n      - {name: company, file: "+inforce+", layout: builtin:legacy_holdings, assumptions: "+class+cf+"}\n")
 	}
-	finFor := func(assetsFile string) string {
-		return write("financials_"+filepath.Base(assetsFile), "format_version: 2\ninvestment_income: asset_portfolio\nassets: "+assetsFile+"\ninitial_surplus: 100000\n")
-	}
-	o := Options{Projection: in("projection.yaml"), Lines: "term,endowment", Reserves: in("reserves/reserves.yaml"),
+	fin := write("financials.yaml", "format_version: 3\ninvestment_income: asset_portfolio\nopening_assets: {scale_to: liabilities_plus_surplus}\ninitial_surplus: 100000\n")
+	o := Options{Lines: "term,endowment", Financials: fin,
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Workers: 1, Batch: 100, Log: io.Discard}
 
 	bonds := write("bonds.csv", strings.Join(fixed, "\n")+"\n")
@@ -704,9 +710,8 @@ func TestRollSnapshotHoldings(t *testing.T) {
 	// coupon for the period in progress at t), under par decrement and
 	// under a haircut (VB01_4d: each row's survival since purchase).
 	for _, m := range []string{"par_decrement", "haircut"} {
-		method = m
 		for _, inforce := range []string{bonds, filepath.Join(td, "assets", "asset_inforce.csv")} {
-			o.Financials = finFor(write("assets_"+m+"_"+filepath.Base(inforce)+".yaml", assetsYAML(inforce)))
+			o.Projection = modelOn(m+"_"+filepath.Base(inforce), inforce, m, "")
 			rollHoldingsIdentity(t, o, write, m)
 		}
 	}
@@ -748,9 +753,7 @@ func TestRollSnapshotHoldings(t *testing.T) {
 	withExt := write("bonds_external.csv", strings.Join(rows, "\n")+"\n")
 	cfFile := write("external_cashflows.csv", cfs.String())
 	for _, m := range []string{"par_decrement", "haircut"} {
-		method = m
-		y := strings.Replace(assetsYAML(withExt), "\nvaluation_date:", "\nexternal_cashflows: {file: "+cfFile+"}\nvaluation_date:", 1)
-		o.Financials = finFor(write("assets_ext_"+m+".yaml", y))
+		o.Projection = modelOn("ext_"+m, withExt, m, cfFile)
 		rollHoldingsIdentity(t, o, write, m)
 	}
 }
@@ -802,10 +805,6 @@ func rollHoldingsIdentity(t *testing.T, o Options, write func(name, body string)
 		// The company's assets from the rolled files, at the valuation date + m.
 		hf, lf, cf := assets.RolledHoldingsFiles(m)
 		adir := filepath.Join(out, "rolled", "assets")
-		lay, err := assets.LoadLayout(filepath.Join(adir, lf))
-		if err != nil {
-			t.Fatal(err)
-		}
 		cashText, err := os.ReadFile(filepath.Join(adir, cf))
 		if err != nil {
 			t.Fatal(err)
@@ -815,24 +814,23 @@ func rollHoldingsIdentity(t *testing.T, o Options, write func(name, body string)
 			t.Fatal(err)
 		}
 		vd := pls[0].engine.PeriodStarts()[m].AddDate(0, 0, -1)
-		rolledYAML := write(fmt.Sprintf("assets_t%d.yaml", m), "format_version: 2\nvaluation_date: \""+vd.Format("2006-01-02")+"\"\ninvestment_expense: 0.0010\n"+
-			"defaults: {rate: 0.0020, method: "+method+"}\nstrategy: none\n")
-		files := &assets.Files{Bonds: filepath.Join(adir, hf), BondLayout: lay}
+		// The rolled files as a pool of their own: the bonds a class read
+		// through the rolled layout, the external assets (VB01_13c) a class
+		// with their rolled cash flows, each on the company's assumptions.
+		port := write(fmt.Sprintf("portfolio_t%d.yaml", m), "format_version: 3\ndefaults: {method: "+method+"}\n")
+		class := write(fmt.Sprintf("class_t%d.yaml", m), "format_version: 3\ninvestment_expense: 0.0010\ndefaults: {rate: 0.0020}\n")
+		rolledPort := assets.PortfolioSpec{Name: "rolled", Assumptions: port,
+			Classes: []assets.ClassSpec{{Name: "rolled", Holdings: assets.FileRef{File: filepath.Join(adir, hf), Layout: filepath.Join(adir, lf)}, Assumptions: class}}}
 		ef, el, cff, cfl := assets.RolledExternalFiles(m)
 		if hasExt := sh.finCfg.Assets.External != nil; hasExt != fileExists(filepath.Join(adir, ef)) {
 			t.Fatalf("t=%d: the portfolio holds external assets %v, the rolled holdings %v", m, hasExt, !hasExt)
 		}
-		if fileExists(filepath.Join(adir, ef)) { // external assets (VB01_13c)
-			files.External, files.Cashflows = filepath.Join(adir, ef), filepath.Join(adir, cff)
-			if files.ExternalLayout, err = assets.LoadLayout(filepath.Join(adir, el)); err != nil {
-				t.Fatal(err)
-			}
-			if files.CashflowLayout, err = assets.LoadLayout(filepath.Join(adir, cfl)); err != nil {
-				t.Fatal(err)
-			}
+		if fileExists(filepath.Join(adir, ef)) {
+			rolledPort.Classes = append(rolledPort.Classes, assets.ClassSpec{Name: "rolled_external", Holdings: assets.FileRef{File: filepath.Join(adir, ef), Layout: filepath.Join(adir, el)},
+				Assumptions: class, Cashflows: []assets.FileRef{{File: filepath.Join(adir, cff), Layout: filepath.Join(adir, cfl)}}})
 		}
-		cfg, err := assets.LoadConfigWith(rolledYAML, assets.LoadOptions{InterestRates: sh.finCfg.Assets.InterestRates.Shift(m), ScenarioFromProjection: true,
-			Files: files})
+		cfg, err := assets.LoadPool(assets.PoolSpec{Source: o.Projection, ValuationDate: vd, Portfolios: []assets.PortfolioSpec{rolledPort}},
+			assets.LoadOptions{InterestRates: sh.finCfg.Assets.InterestRates.Shift(m)})
 		if err != nil {
 			t.Fatalf("t=%d: %v", m, err)
 		}
@@ -891,7 +889,7 @@ func parNextAnniversaryProjection(t *testing.T) string {
 	if err := os.WriteFile(p, []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // TestRolledIdentityPremiumCreditHeld: on the par line with
@@ -1019,7 +1017,7 @@ func TestRollSnapshotCoupledSegmentHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Reserves: "none", Nonforfeiture: "none", Workers: 1, Out: t.TempDir()}
+	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Nonforfeiture: "none", Workers: 1, Out: t.TempDir()}
 	if _, err := RollSnapshotWith(o, 11, t.TempDir(), RollOptions{}); err == nil || !strings.Contains(err.Error(), "holdings of a run with asset segments") {
 		t.Fatalf("ordinary CLI roll changed its segment capability: %v", err)
 	}
@@ -1362,9 +1360,9 @@ func TestRolledIdentityPerScenario(t *testing.T) {
 
 // TestRolledIdentityGLWB: the golden FDA line's GLWB records (VB01_4d):
 // one withdrawing since the valuation date, one exhausting (paid by the
-// company from then on, at a zero account value), and partially utilised
+// company from then on, at a zero account value), and partially utilized
 // cells nobody in which has started by t, roll; the identity holds on the
-// records rolled, through the files too. A partially utilised cell with
+// records rolled, through the files too. A partially utilized cell with
 // contracts withdrawing by t is refused: its withdrawing pool takes the
 // later starters, pooled, which a record of its own would not reproduce.
 func TestRolledIdentityGLWB(t *testing.T) {
@@ -1378,7 +1376,7 @@ func TestRolledIdentityGLWB(t *testing.T) {
 			}
 		}
 		for id, why := range refused {
-			if !strings.Contains(why, "a GLWB cell part-way through its utilisation, with contracts withdrawing by the month rolled to and more starting after is not supported yet (VB01_4d)") {
+			if !strings.Contains(why, "a GLWB cell part-way through its utilization, with contracts withdrawing by the month rolled to and more starting after is not supported yet (VB01_4d)") {
 				t.Errorf("t=%d: %s refused: %s", m, id, why)
 			}
 		}
@@ -1434,7 +1432,7 @@ func glwbRolledProjection(t *testing.T) string {
 	if err := os.WriteFile(p, []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // TestRollSnapshotFilesGLWB: the GLWB records' rolled files (benefit base,
@@ -1445,7 +1443,7 @@ func TestRollSnapshotFilesGLWB(t *testing.T) {
 	in := func(f string) string { return filepath.Join("..", "..", "testdata/golden/inputs", f) }
 	proj := glwbRolledProjection(t)
 	for _, m := range []int{1, 12, 37} {
-		o := Options{Projection: proj, Reserves: in("reserves/reserves.yaml"), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
+		o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
 			Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}
 		dir := t.TempDir()
 		if err := RollSnapshot(o, m, dir); err != nil {
@@ -1495,7 +1493,7 @@ func fixtureProjection(t *testing.T, name, product, inforce, layout, assumptions
 	if err := os.WriteFile(p, []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // rolledFixtures are the account value fixture lines the rolled snapshot's
@@ -1583,7 +1581,7 @@ func TestRollSnapshotFilesFixtures(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			proj := fixtureProjection(t, c.name, c.product, c.inforce, c.layout, c.assumptions)
 			for _, m := range []int{1, 12, 37} {
-				o := Options{Projection: proj, Reserves: in("reserves/reserves.yaml"), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
+				o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
 					Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}
 				dir := t.TempDir()
 				if err := RollSnapshot(o, m, dir); err != nil {
@@ -1618,11 +1616,11 @@ func TestRollSnapshotFilesFixtures(t *testing.T) {
 	}
 }
 
-// TestRolledGLWBSplit: a partially utilised GLWB cell some of whose
+// TestRolledGLWBSplit: a partially utilized GLWB cell some of whose
 // contracts withdraw by t, with no more starting after (the golden FDA
-// line's utilisation by policy year stops rising at year 10), splits into
+// line's utilization by policy year stops rising at year 10), splits into
 // its not-withdrawing pool, <id>, holding the share started
-// (glwb_utilisation_reached), and each withdrawing pool, <id>.w1, … with
+// (glwb_utilization_reached), and each withdrawing pool, <id>.w1, … with
 // its base and pooled guaranteed amount; the split records' projection
 // gives the base's months t… (they sum to the base), at t = 100 and 130,
 // on the golden FDA and FIA lines.
@@ -1649,7 +1647,7 @@ func rolledGLWBSplit(t *testing.T, line string) {
 				split++
 				base := strings.TrimSuffix(r.ID, ".w1")
 				i := slices.IndexFunc(rolled, func(x projection.ModelPoint) bool { return x.ID == base })
-				if i < 0 || !r.AccountValue.GLWB.WithdrawalsStarted || rolled[i].AccountValue.GLWB.WithdrawalsStarted || !(rolled[i].AccountValue.GLWB.Utilised > 0) {
+				if i < 0 || !r.AccountValue.GLWB.WithdrawalsStarted || rolled[i].AccountValue.GLWB.WithdrawalsStarted || !(rolled[i].AccountValue.GLWB.Utilized > 0) {
 					t.Errorf("t=%d: %s: want a withdrawing record beside its not-withdrawing one holding the share started", m, r.ID)
 				}
 			}
@@ -1670,12 +1668,12 @@ func rolledGLWBSplit(t *testing.T, line string) {
 }
 
 // TestRollSnapshotFilesGLWBSplit: the golden FDA line rolled to month 130,
-// its partially utilised cells split by state (<id>, <id>.w1), read back
+// its partially utilized cells split by state (<id>, <id>.w1), read back
 // through the written layout, gives the base's months 130….
 func TestRollSnapshotFilesGLWBSplit(t *testing.T) {
 	in := func(f string) string { return filepath.Join("..", "..", "testdata/golden/inputs", f) }
 	const m = 130
-	o := Options{Projection: in("projection.yaml"), Lines: "fda", Reserves: in("reserves/reserves.yaml"), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
+	o := Options{Projection: in("projection.yaml"), Lines: "fda", Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
 		Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}
 	dir := t.TempDir()
 	if err := RollSnapshot(o, m, dir); err != nil {

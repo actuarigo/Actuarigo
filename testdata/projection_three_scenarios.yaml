@@ -5,6 +5,11 @@
 
 extends: run_scenarios/projection.yaml
 
+valuation_date: 2026-01-31
+horizon_years: 30
+time_step: monthly
+cash_flow_timing: 0.5
+
 scenarios:
   run: all
 

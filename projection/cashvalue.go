@@ -42,7 +42,7 @@ package projection
 //     is no cash value once the (level) cover ends. PctOfFace and
 //     NonforfeitureMinimum work here.
 //
-// Not modelled: free partial withdrawals (partial withdrawals take no
+// Not modeled: free partial withdrawals (partial withdrawals take no
 // surrender charge, MVA or GMCV test, and are at most the cash value at the
 // start of the month less the loan balance: withdrawalcap.go); and, but on
 // an FDA or FIA, contracts that lapse with an exhausted account value, which
@@ -1013,6 +1013,10 @@ type CashValueResult struct {
 	Names  []string
 	Values map[string][]float64
 	Paid   []float64 // per policy: the basis' Paid cash value at τ, what a surrender is paid
+	// PaidBeforeMVA is Paid with every MVA at 0, per policy at τ: what a
+	// surrender would pay before any market value adjustment, net of a
+	// guarantee deficit as Paid is (Paid itself without an MVA).
+	PaidBeforeMVA []float64
 	// SurrenderPaid is what surrendering policies are paid (surrenders ×
 	// Paid), SurrenderMVA the market value adjustment in it (surrenders ×
 	// (Paid − Paid with every MVA at 0); 0 without an MVA), and
@@ -1341,6 +1345,7 @@ func (e *Engine) cashValueOn(cp *CashValueContract, avb *AccountValueBasis, cvb 
 			}
 		}
 	}
+	res.PaidBeforeMVA = before
 	buf.surrenderPaid, buf.surrenderCharges = sized(buf.surrenderPaid, n), sized(buf.surrenderCharges, n)
 	buf.surrenderMVA = sized(buf.surrenderMVA, n)
 	res.SurrenderPaid, res.SurrenderCharges, res.SurrenderMVA = buf.surrenderPaid, buf.surrenderCharges, buf.surrenderMVA
@@ -1509,7 +1514,7 @@ func (b CashValueBasis) validateTraditional() error {
 }
 
 // cashValueBasisFromSpec builds the cash value basis for a liability
-// basis' cash_values. Unlabelled cash values of the same kind are numbered
+// basis' cash_values. Unlabeled cash values of the same kind are numbered
 // ("pct of face 2") so their names are unique.
 func cashValueBasisFromSpec(spec *assumptions.CashValueSpec) (*CashValueBasis, error) {
 	used := map[string]int{}

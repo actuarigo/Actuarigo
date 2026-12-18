@@ -73,7 +73,7 @@ func dealRun(t *testing.T, files map[string]string, reinsurance map[string]strin
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml", Financials: "none", Out: out, Workers: 1}
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml", Financials: "none", Out: out, Workers: 1}
 	if scenarios != "" {
 		o.Scenarios = "all"
 	}

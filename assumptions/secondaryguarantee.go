@@ -58,9 +58,7 @@ package assumptions
 // the opening is rebuilt from issue (projection/ulsg.go). Where both give
 // one, the guarantee's own wins.
 //
-// A key that belongs to another kind is an error. The singular
-// secondary_guarantee (one guarantee, the same keys) is accepted for one
-// release, with a warning.
+// A key that belongs to another kind is an error.
 
 import (
 	"errors"
@@ -240,9 +238,11 @@ func LoadMinimumPremiumCSV(path string) (*MinimumPremiumTable, error) {
 // SecondaryGuarantee is one guarantee of a universal_life block. Its
 // duration is exactly one of ToPolicyYear (in force while the policy month
 // is below 12 × ToPolicyYear), ToAge (below the anniversary at that
-// attained age) and Lifetime. CatchUp (catch_up: allowed, the default) lets
-// a failed test pass again later; without it the guarantee is lost the
-// first month its test fails. Only its kind's keys are set.
+// attained age) and Lifetime; resolved for a policy whose end is read per
+// policy and gives none, it has none of them (HasEnd, EndMonth). CatchUp
+// (catch_up: allowed, the default) lets a failed test pass again later;
+// without it the guarantee is lost the first month its test fails. Only
+// its kind's keys are set.
 type SecondaryGuarantee struct {
 	// PerPolicy builds the policy's own guarantee when a number of it is
 	// read per policy (items.go); nil when none is.
@@ -311,6 +311,42 @@ type SecondaryGuarantee struct {
 	OpeningValue Varying[float64]
 	PremiumsPaid Varying[float64]
 	MinimumDue   Varying[float64]
+}
+
+// sgEnds are a guarantee's keys that give its end per policy, left out for
+// a policy whose read gives none (ItemReads.LeaveOut, buildPerPolicy).
+var sgEnds = []string{"to_policy_year", "to_age"}
+
+// sgEndWords are a guarantee's end keys in the pages' words, with the
+// guarantee named: "To age of secondary guarantee nlg", "Policy years of
+// …". The messages on an end (not a whole number; the run log's count of
+// policies given none) say them, so the pages, the run log and the run's
+// stop say the same.
+func sgEndWords(name string) map[string]string {
+	of := " of secondary guarantee " + name
+	return map[string]string{"to_age": "To age" + of, "to_policy_year": "Policy years" + of}
+}
+
+// HasEnd reports whether the guarantee has an end for the policy it is
+// resolved for: false only for one whose end is read per policy and gives
+// this policy none (a blank cell, no rule that matches, no table row, or
+// 0), which the guarantee does not cover.
+func (g *SecondaryGuarantee) HasEnd() bool { return g.Lifetime || g.ToAge > 0 || g.ToPolicyYear > 0 }
+
+// EndMonth is the policy month the guarantee ends at for a policy issued
+// at issueAge: 12 × ToPolicyYear, the anniversary at ToAge (0, ended from
+// the start, at or past it at issue), or -1 for life; 0 for a policy it
+// has no end for (HasEnd false), which it never holds.
+func (g *SecondaryGuarantee) EndMonth(issueAge int) int {
+	switch {
+	case g.ToPolicyYear > 0:
+		return 12 * g.ToPolicyYear
+	case g.ToAge > 0:
+		return max(12*(g.ToAge-issueAge), 0)
+	case g.Lifetime:
+		return -1
+	}
+	return 0
 }
 
 // PremiumBased reports whether the guarantee's test is on premiums paid.
@@ -458,6 +494,9 @@ type sgFile struct {
 	// {from_table}, a rule list: items.go), built again per policy
 	// (SecondaryGuarantee.PerPolicy; UI04).
 	Reads ItemReads `yaml:"-"`
+	// fractions are the numbers with a fraction typed at a whole-number
+	// key, which the decoder cut down: the build's errors.
+	fractions []leafFraction
 }
 
 // sgPlain is sgFile with no decoder of its own, for DecodeItem.
@@ -467,9 +506,12 @@ type sgPlain sgFile
 // gives them so (items.go).
 func (f *sgFile) UnmarshalYAML(unmarshal func(any) error) error {
 	var p sgPlain
-	reads, err := DecodeItem(unmarshal, &p)
+	reads, err := decodeItem(unmarshal, &p) // a fallback not whole: the build's (NotWhole)
 	*f = sgFile(p)
 	f.Reads = reads
+	if err == nil { // a fraction typed at a whole number (to_age: 92.5): an error of the build, never cut
+		f.fractions = fractionsAtWholeLeaves(unmarshal, reflect.TypeFor[sgPlain]())
+	}
 	return err
 }
 
@@ -521,15 +563,40 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 	if f.Kind != nil { // blank: no guarantee (the guarantee holds nothing and is not projected)
 		g.Kind = choice(b, f.Kind, "kind", g.Kind, SGShadowAccount, SGCumulativePremium, SGSpecifiedPremium)
 	}
+	// An end that is not a whole number is said in the page's words
+	// (sgEndWords), at the guarantee and not its key: the message Save and
+	// check and the run give alike.
+	ends := sgEndWords(g.Name)
+	for _, x := range f.fractions {
+		if w, ok := ends[x.key]; ok {
+			b.add(fmt.Errorf("%s: the value typed, %s, is not a whole number", w, x.text))
+			continue
+		}
+		b.addf("%s: the value typed, %s, is not a whole number", x.key, x.text)
+	}
 	atLeast1 := func(k string, n int) error { return yamlx.AtLeastInt(k, n, 1) }
 	durations := 0
-	if f.ToPolicyYear != nil {
+	// An end read per policy (an in-force column, a table, rules) is the
+	// guarantee's duration: each policy's own, none for a policy whose
+	// read gives none or 0 (sgEnds, LeaveOut), which the guarantee then
+	// does not cover. The item as the basis holds it has the read's
+	// default, or nothing, in its place.
+	for _, d := range []struct {
+		key string
+		v   *int
+		dst *int
+	}{{"to_policy_year", f.ToPolicyYear, &g.ToPolicyYear}, {"to_age", f.ToAge, &g.ToAge}} {
+		read := f.Reads.Has(d.key)
+		if d.v == nil && !read {
+			continue
+		}
 		durations++
-		g.ToPolicyYear = checked(b, f.ToPolicyYear, "to_policy_year", atLeast1)
-	}
-	if f.ToAge != nil {
-		durations++
-		g.ToAge = checked(b, f.ToAge, "to_age", atLeast1)
+		if w := f.Reads.NotWhole(d.key); w != "" {
+			b.add(fmt.Errorf("%s: %s", ends[d.key], w))
+		}
+		if d.v != nil && !(read && *d.v == 0) {
+			*d.dst = checked(b, d.v, d.key, atLeast1)
+		}
 	}
 	if f.Lifetime != nil {
 		durations++
@@ -565,15 +632,20 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 			}
 			g.CreditedRate = v
 		}
-		if f.InterestBonusFromYear != nil {
+		// Each read per policy is given (items.go); the item as the basis
+		// holds it has the read's default, or nothing, in its place.
+		fromRead, bonusRead := f.Reads.Has("interest_bonus_from_year"), f.Reads.Has("interest_bonus")
+		hasFrom, hasBonus := f.InterestBonusFromYear != nil || fromRead, f.InterestBonus != nil || bonusRead
+		if f.InterestBonusFromYear != nil && !(fromRead && *f.InterestBonusFromYear == 0) {
 			g.InterestBonusFromYear = checked(b, f.InterestBonusFromYear, "interest_bonus_from_year", atLeast1)
 		}
 		if f.InterestBonus != nil {
 			g.InterestBonus = *f.InterestBonus
-			if f.InterestBonusFromYear == nil {
-				b.addf("interest_bonus needs interest_bonus_from_year")
-			}
-		} else if f.InterestBonusFromYear != nil {
+		}
+		switch {
+		case hasBonus && !hasFrom:
+			b.addf("interest_bonus needs interest_bonus_from_year")
+		case hasFrom && !hasBonus:
 			b.addf("interest_bonus_from_year needs interest_bonus")
 		}
 		for _, l := range []struct {
@@ -591,7 +663,7 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 			*l.dst = given(b, l.p, l.k)
 			b.add(Check(l.p, b.at(l.k), yamlx.Units)...)
 		}
-		g.HasLoadSplit = loadSplit(b, "", f.PremiumLoad, f.PremiumLoadUpToTarget, f.PremiumLoadExcess, true)
+		g.HasLoadSplit = loadSplit(b, "", f.PremiumLoad, f.PremiumLoadUpToTarget, f.PremiumLoadExcess, true, false)
 		if f.NegativeBalanceRate != nil {
 			g.HasNegativeBalanceRate = true
 			g.NegativeBalanceRate = checked(b, f.NegativeBalanceRate, "negative_balance_rate", yamlx.AboveMinusOne)
@@ -693,12 +765,40 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 	return g, errors.Join(b.errs...)
 }
 
+// buildPerPolicy is build, with the guarantee built again for each policy
+// when it reads numbers per policy (PerPolicy): an end read per policy
+// left out for a policy whose read gives none (sgEnds).
+func (f *sgFile) buildPerPolicy(key string, base string, rates *scenarios.InterestRates, tenors bool) (*SecondaryGuarantee, error) {
+	built, err := f.build(key, base, rates, tenors)
+	g := &built
+	if err != nil {
+		return g, err
+	}
+	fi := *f
+	ends := sgEndWords(g.Name)
+	fi.Reads = f.Reads.LeaveOut("the guarantee does not cover them", ends)
+	at := key // the guarantee's key with its name, as the build's messages give it
+	if f.Name != nil && strings.TrimSpace(*f.Name) != "" {
+		at = fmt.Sprintf("%s (%s)", key, g.Name)
+	}
+	g.PerPolicy = NewItemPolicy(at, fi.Reads, func(p Policy) (SecondaryGuarantee, error) {
+		if k, words := fi.Reads.notWholeFor(p, sgEnds); k != "" { // never cut down
+			return SecondaryGuarantee{}, &LeafError{fmt.Sprintf("%s: %s", ends[k], words)}
+		}
+		ff, err := ReadItem(fi, fi.Reads, p)
+		if err != nil {
+			return SecondaryGuarantee{}, err
+		}
+		return ff.build(key, base, rates, tenors)
+	})
+	return g, nil
+}
+
 // sgBlock is the secondary guarantee keys of a universal_life block.
 // noTenors leaves the credited rates' tenors unchecked (ReadGuarantees).
 type sgBlock struct {
 	noTenors        bool
 	Guarantees      []sgFile
-	Singular        *sgFile
 	TestFrequency   *string
 	ZeroAVLapse     *Varying[[]float64]
 	ScalarWhileHeld *Varying[float64]
@@ -712,37 +812,16 @@ func (u *UniversalLife) buildSecondaryGuarantees(f sgBlock, base string) error {
 	const key = "universal_life"
 	b := &block{key: key}
 	list := f.Guarantees
-	if f.Singular != nil {
-		if len(list) > 0 {
-			return fmt.Errorf("%s: give secondary_guarantees (a list), not both it and the deprecated secondary_guarantee", key)
-		}
-		list = []sgFile{*f.Singular}
-		u.DeprecatedSecondaryGuarantee = true
-	}
 	names := listNames{}
 	for i := range list {
 		k := fmt.Sprintf("%s.secondary_guarantees[%d]", key, i)
-		if f.Singular != nil {
-			k = key + ".secondary_guarantee"
-		}
-		g, err := list[i].build(k, base, u.InterestRates, !f.noTenors)
+		g, err := list[i].buildPerPolicy(k, base, u.InterestRates, !f.noTenors)
 		b.add(err)
-		// Numbers per policy: the guarantee built again for each policy.
-		if err == nil {
-			fi, rates, tenors := list[i], u.InterestRates, !f.noTenors
-			g.PerPolicy = NewItemPolicy(k, fi.Reads, func(p Policy) (SecondaryGuarantee, error) {
-				ff, err := ReadItem(fi, fi.Reads, p)
-				if err != nil {
-					return SecondaryGuarantee{}, err
-				}
-				return ff.build(k, base, rates, tenors)
-			})
-		}
 		if g.Kind == "" && err == nil { // blank kind or duration: no guarantee
 			continue
 		}
 		b.add(names.twice(k, g.Name))
-		u.SecondaryGuarantees = append(u.SecondaryGuarantees, g)
+		u.SecondaryGuarantees = append(u.SecondaryGuarantees, *g)
 	}
 	u.SGTestFrequency = choice(b, f.TestFrequency, "test_frequency", SGTestMonthly, SGTestMonthly, SGTestAnnual)
 	u.ZeroAVCharges = choice(b, f.ZeroAVCharges, "zero_av_charges", SGWaive, SGWaive, SGDeficit)
@@ -832,8 +911,11 @@ func ReadSecondaryGuarantee(raw []byte, key, dir string) (*SecondaryGuarantee, e
 	if err := yamlx.Decode(raw, &f); err != nil {
 		return &SecondaryGuarantee{}, fmt.Errorf("%s: %w", key, err)
 	}
-	g, err := f.build(key, filepath.Join(dir, "page.yaml"), nil, false)
-	return &g, err
+	base := filepath.Join(dir, "page.yaml")
+	if err := errors.Join(resolveTables(&f, base)...); err != nil { // from_table, as the loader reads it
+		return &SecondaryGuarantee{}, err
+	}
+	return f.buildPerPolicy(key, base, nil, false)
 }
 
 // guaranteesFile is the secondary guarantee keys of a universal_life
@@ -860,8 +942,12 @@ func ReadGuarantees(raw []byte, dir string) (*UniversalLife, error) {
 	if err := yamlx.Decode(raw, &f); err != nil {
 		return u, err
 	}
+	base := filepath.Join(dir, "page.yaml")
+	if err := errors.Join(resolveTables(&f, base)...); err != nil { // from_table, as the loader reads it
+		return u, err
+	}
 	err := u.buildSecondaryGuarantees(sgBlock{noTenors: true, Guarantees: f.Guarantees, TestFrequency: f.TestFrequency, ZeroAVLapse: f.ZeroAVLapse,
-		ScalarWhileHeld: f.ScalarWhileHeld, ZeroAVCharges: f.ZeroAVCharges, DeficitRate: f.DeficitRate}, filepath.Join(dir, "page.yaml"))
+		ScalarWhileHeld: f.ScalarWhileHeld, ZeroAVCharges: f.ZeroAVCharges, DeficitRate: f.DeficitRate}, base)
 	return u, err
 }
 

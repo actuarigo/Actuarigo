@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
 )
@@ -23,19 +22,18 @@ func wordsText(ps []wordPart) string {
 // says, as the engine reads it: sinking funds (and the par they repay in
 // the first year), the principal schedule file's assets, the callable bonds
 // (a call schedule's too) and the earliest call date; Holdings says
-// make-whole spreads are read and not modelled.
+// make-whole spreads are read and not modeled.
 func TestBondClassWords(t *testing.T) {
 	s, _ := scheduledModel(t)
 	ps, _, err := modelAssets(s.files(), s.modelPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, _ := time.Parse("2006-01-02", "2027-01-31")
 	var sum *classSummary
 	for _, p := range ps {
 		for _, c := range p.Classes {
 			if c.Name == "scheduled_bonds" {
-				sum = summarizeClass(s.files(), filepath.Dir(s.modelPath()), c, p, val)
+				sum = summarizeClass(s.files(), filepath.Dir(s.modelPath()), c, p, s.holdingsDate())
 			}
 		}
 	}
@@ -46,17 +44,13 @@ func TestBondClassWords(t *testing.T) {
 	if b.bonds != 7 || b.sinking != 3 || b.scheduled != 1 || b.callable != 2 || b.fromSchedule != 1 || b.fixed != 7 || b.floating != 0 || b.earliestCall != "2027-07-31" {
 		t.Errorf("counts %+v", b)
 	}
-	// S2's first sink (2027-03-31) repays 0.15 of its original par, 150,000;
-	// S1's (2027-06-30) 100,000; C2 starts in 2030.
-	if b.sinkYear1 != 250000 {
-		t.Errorf("par repaid by sinks in year 1: %v, want 250000", b.sinkYear1)
-	}
-	cx := &classContext{typ: assets.ClassBonds, name: "scheduled_bonds", bonds: []assets.Bond{{}}, facts: b, val: val}
+	// What the sinks repay in a year is a run's (PJ1a §5: no date here).
+	cx := &classContext{typ: assets.ClassBonds, name: "scheduled_bonds", bonds: []assets.Bond{{}}, facts: b}
 	for _, c := range []struct {
 		fn   func(*classContext, map[string]any) described
 		want string
 	}{
-		{describeBondPrincipal, "3 bonds sink, 1 has a schedule from the file; sinks repay $250,000 of par in year 1."},
+		{describeBondPrincipal, "3 bonds sink, 1 has a schedule from the file."},
 		{describeBondCalls, "2 bonds are callable, 1 takes its prices from the call schedule; the earliest call date is 2027-07-31."},
 		{describeSinkFormula, "Sink dates run from the start date every 12 ÷ sinks a year months to the last before maturity; each repays the sink amount, capped at the par left; what is left is repaid at maturity."},
 	} {
@@ -64,7 +58,7 @@ func TestBondClassWords(t *testing.T) {
 			t.Errorf("read-back %q, want %q", got, c.want)
 		}
 	}
-	if got := wordsText(sum.Words.Holdings); !strings.Contains(got, "; make-whole spreads are read and not modelled.") {
+	if got := wordsText(sum.Words.Holdings); !strings.Contains(got, "; make-whole spreads are read and not modeled.") {
 		t.Errorf("the Holdings read-back %q", got)
 	}
 	// A CML class has none of these.

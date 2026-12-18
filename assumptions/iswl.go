@@ -19,8 +19,6 @@ import (
 // YAML:
 //
 //	interest_sensitive_whole_life:
-//	  interest_scenarios: interest_scenarios.yaml   # optional; needed when a rate reads a tenor
-//	  scenario: 1                                   # optional; default 1
 //	  accumulation_rate: { guarantee_months: 12, stub: {rate: 0.025}, issue: {tenor: 10y, spread: -0.005},
 //	                       renewal: {tenor: 10y, spread: -0.005}, floor: 0.015 }  # as account_value.crediting
 //	  guaranteed_rate: 0.015                        # the guaranteed basis
@@ -199,11 +197,9 @@ func (w *InterestSensitiveWholeLife) For(p Policy) (*PolicyISWL, error) {
 }
 
 type iswlFile struct {
-	InterestScenarios *string                 `yaml:"interest_scenarios"`                      // optional
-	Scenario          *int                    `yaml:"scenario" blank:"1" blankclass:"feature"` // optional; default 1
-	AccumulationRate  *Varying[creditingFile] `yaml:"accumulation_rate"`
-	GuaranteedRate    *Varying[float64]       `yaml:"guaranteed_rate" blank:"0" blankclass:"rate"`
-	COI               *struct {
+	AccumulationRate *Varying[creditingFile] `yaml:"accumulation_rate"`
+	GuaranteedRate   *Varying[float64]       `yaml:"guaranteed_rate" blank:"The common accumulation rate floor, or 0 for policy-dependent floors." blankclass:"rate"`
+	COI              *struct {
 		Table    *Varying[tableRef] `yaml:"table"`
 		Scalar   *Varying[float64]  `yaml:"scalar" blank:"1" blankclass:"multiplicative"` // optional; default 1
 		Additive *Varying[float64]  `yaml:"additive" blank:"0" blankclass:"additive"`     // optional; default 0
@@ -268,7 +264,6 @@ func (f *iswlFile) build(src *scenarioSource, base string) (*InterestSensitiveWh
 		COIScalar: Flat(1.0), COIAdditive: Flat(0.0), SurrenderValueFactorWhilePaying: Flat(1.0), SurrenderCharge: Flat([]float64{}),
 		SurrenderChargePer1000: Flat[*SurrenderChargeTable](nil), PUAPurchaseRate: Flat(blankPUAPurchase()), PUACashValueRate: Flat[*AgeRates](nil)}
 	b := &block{key: key}
-	w.Scenario = yamlx.DeclaredValue(f, "Scenario", f.Scenario, w.Scenario)
 	if f.AccumulationRate == nil { // blank: every key of it blank
 		f.AccumulationRate = &Varying[creditingFile]{}
 		*f.AccumulationRate = Flat(creditingFile{})
@@ -360,9 +355,7 @@ func (f *iswlFile) build(src *scenarioSource, base string) (*InterestSensitiveWh
 			w.PUACashValueRate = cashValue
 		}
 	}
-	if w.InterestRates, err = loadInterestScenarios(src, base, key, f.InterestScenarios, f.Scenario, &w.Scenario); err != nil {
-		return nil, err
-	}
+	w.InterestRates = loadInterestScenarios(src, &w.Scenario)
 	return w, w.validate()
 }
 
@@ -420,8 +413,15 @@ func (w *InterestSensitiveWholeLife) validateMVA() []error {
 }
 
 // blankGuaranteedRate is a blank guaranteed_rate: the accumulation rate's
-// guaranteed minimum (floor) when every policy has the same one, else 0.
+// guaranteed minimum (floor) when the basis supplies one common floor,
+// else 0. Values holds placeholders for leaves read per policy, not the
+// floors those policies will actually take.
 func blankGuaranteedRate(acc Varying[AVCrediting]) float64 {
+	for i := range acc.rules {
+		if slices.ContainsFunc(acc.rules[i].leaves, func(leaf leafRead) bool { return leaf.key == "floor" }) {
+			return 0
+		}
+	}
 	vs := acc.Values()
 	if len(vs) == 0 {
 		return 0

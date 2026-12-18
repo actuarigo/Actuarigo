@@ -261,16 +261,17 @@ type scheduleRows struct {
 // readPrincipalSchedule reads a bond_principal_schedule file: each row's
 // asset, date (after the valuation date val) and amount (above 0); the same
 // asset and date twice is a row error. reject is as for ReadBondHoldings.
-func readPrincipalSchedule(r io.Reader, l *layout.Layout, val time.Time, reject func(layout.Rejection), stats *layout.ReadStats) (map[string][]sinkPayment, error) {
-	cat := principalScheduleCatalogue
-	if l.Catalogue() != cat {
-		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalogue().RecordName(), cat.RecordName())
+func readPrincipalSchedule(r io.Reader, l *layout.Layout, val time.Time, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope) (map[string][]sinkPayment, error) {
+	cat := principalScheduleCatalog
+	if l.Catalog() != cat {
+		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalog().RecordName(), cat.RecordName())
 	}
-	rd, err := layout.NewReader(r, l)
+	rd, err := NewRecordReader(r, l)
 	if err != nil {
 		return nil, err
 	}
 	fid, fdate, famount := cat.Field("asset_id"), cat.Field("date"), cat.Field("amount")
+	scope.keepAssociated(rd, fid)
 	out := map[string][]sinkPayment{}
 	seen := map[string]bool{}
 	st, err := readRows(rd, func(row *layout.Row) error {
@@ -308,7 +309,7 @@ func readPrincipalSchedule(r io.Reader, l *layout.Layout, val time.Time, reject 
 	if stats != nil {
 		*stats = st
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && st.LeftOut == 0 {
 		return out, noRows(st, reject, "principal schedule rows")
 	}
 	return out, nil
@@ -320,7 +321,7 @@ func readPrincipalSchedule(r io.Reader, l *layout.Layout, val time.Time, reject 
 // asset is a bond of the portfolio, and its rows fit it, is the pool's
 // check (LoadPool).
 func ReadPrincipalSchedule(r io.Reader, l *layout.Layout, val time.Time, reject func(layout.Rejection)) (map[string]float64, error) {
-	rows, err := readPrincipalSchedule(r, l, val, reject, nil)
+	rows, err := readPrincipalSchedule(r, l, val, reject, nil, nil)
 	if err != nil {
 		return nil, err
 	}

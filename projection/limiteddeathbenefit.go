@@ -142,15 +142,6 @@ func (s *limitStep) benefits(dur int, face float64) (float64, float64) {
 	return b, bStart
 }
 
-// grade is the share of the face paid on death in policy month dur: the
-// period's face_share, 1 after the last.
-func (s *limitStep) grade(dur int) float64 {
-	if p := s.l.Period(dur + 1); p != nil {
-		return p.FaceShare
-	}
-	return 1
-}
-
 // premiumsPaid is the return of premium column (ROPAmount) for a policy
 // with a limit: the premiums paid to date when a period reads them, else
 // rop (0) as it is; rop on a nil step.

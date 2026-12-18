@@ -1,0 +1,222 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,2810.875764,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Closing,2810.875764,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,2810.875764,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Closing,,,,2810.875764,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,6246.384024,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Closing,6246.384024,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,6246.384024,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Closing,,,,6246.384024,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,6157.496844,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Closing,6157.496844,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,6157.496844,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Closing,,,,6157.496844,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,9573.248379,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Closing,9573.248379,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9573.248379,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Closing,,,,9573.248379,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,23556.245287,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,3500.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Closing,3500.000000,23556.245287,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,23556.245287,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Cash flows,,,,3500.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Closing,,,,27056.245287,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,24788.005010,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,23556.245287,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Premiums received,3500.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Closing,28288.005010,23556.245287,0.000000,,,
+block,dec_co,dec_deal,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Cohorts started fresh at the first close,,,,24788.005010,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Contracts initially recognized in the period,,,,23556.245287,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Cash flows,,,,3500.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Closing,,,,51844.250297,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,4792.166699,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Closing,4792.166699,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,4792.166699,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Closing,,,,4792.166699,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,8469.988408,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Closing,8469.988408,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,8469.988408,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Closing,,,,8469.988408,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,10329.130894,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Closing,10329.130894,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,10329.130894,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Closing,,,,10329.130894,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,14783.466716,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Closing,14783.466716,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Cohorts started fresh at the first close,,,,14783.466716,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Closing,,,,14783.466716,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,41436.371729,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,6165.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Closing,6165.000000,41436.371729,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,41436.371729,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Cash flows,,,,6165.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Closing,,,,47601.371729,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Closing,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,-57790.254479,0.000000,57790.254479
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Closing,,,,-57790.254479,0.000000,57790.254479
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Closing,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,-63162.199623,0.000000,63162.199623
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Closing,,,,-63162.199623,0.000000,63162.199623
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Closing,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,-78327.628479,0.000000,78327.628479
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Closing,,,,-78327.628479,0.000000,78327.628479
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Closing,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Cohorts started fresh at the first close,,,,-67580.333438,0.000000,67580.333438
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Closing,,,,-67580.333438,0.000000,67580.333438
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Premiums received,20170.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Closing,20170.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Contracts initially recognized in the period,,,,-91267.853144,0.000000,91267.853144
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Cash flows,,,,20170.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Closing,,,,-71097.853144,0.000000,91267.853144
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,38374.752717,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,41436.371729,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Premiums received,26335.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Closing,64709.752717,41436.371729,0.000000,,,
+block,dec_co,dec_life,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Cohorts started fresh at the first close,,,,-228485.663301,0.000000,266860.416019
+block,dec_co,dec_life,,,,issued,measurement components,Contracts initially recognized in the period,,,,-49831.481416,0.000000,91267.853144
+block,dec_co,dec_life,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Cash flows,,,,26335.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Closing,,,,-251982.144717,0.000000,358128.269163
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,63162.757727,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,64992.617016,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Premiums received,29835.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Closing,92997.757727,64992.617016,0.000000,,,
+entity,dec_co,,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Cohorts started fresh at the first close,,,,-203697.658292,0.000000,266860.416019
+entity,dec_co,,,,,issued,measurement components,Contracts initially recognized in the period,,,,-26275.236129,0.000000,91267.853144
+entity,dec_co,,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Cash flows,,,,29835.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Closing,,,,-200137.894420,0.000000,358128.269163
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,11778.122643,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Closing,0.000000,11778.122643,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Contracts initially recognized in the period,,,,20656.531746,0.000000,-8878.409102
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Closing,,,,20656.531746,0.000000,-8878.409102
+cohort,dec_co,coins_term_50,,2026,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,11778.122643,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Closing,0.000000,11778.122643,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,measurement components,Opening,,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Contracts initially recognized in the period,,,,20656.531746,0.000000,-8878.409102
+treaty,dec_co,coins_term_50,,,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Closing,,,,20656.531746,0.000000,-8878.409102
+treaty,dec_co,coins_term_50,,,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,11778.122643,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Closing,0.000000,11778.122643,0.000000,,,
+entity,dec_co,,,,,held,measurement components,Opening,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Contracts initially recognized in the period,,,,20656.531746,0.000000,-8878.409102
+entity,dec_co,,,,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Closing,,,,20656.531746,0.000000,-8878.409102
+entity,dec_co,,,,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,

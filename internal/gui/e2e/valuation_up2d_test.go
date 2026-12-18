@@ -103,7 +103,7 @@ func sha(t *testing.T, path string) string {
 // one its own Table A and the carried Tables F to I), and the first
 // close's tables are still the valuation's standing ones.
 func TestUP2dTablesOfTheClose(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		f := filepath.Join(td, "reporting", "us_stat_two_entities", "a", "valuation.yaml")
 		raw, _ := os.ReadFile(f)
 		os.WriteFile(f, bytes.Replace(raw, []byte("horizon_years: 60"), []byte("horizon_years: 3"), 1), 0o644)
@@ -228,22 +228,16 @@ func TestUP2dTablesOfTheClose(t *testing.T) {
 	e.wait(`!!document.querySelector('[data-row="` + tableA + `"] input')`)
 	e.openMenu(`[data-row="` + tableA + `"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`document.querySelectorAll(".kdrawer .kdlist button").length > 0`)
+	e.wait(`document.querySelectorAll(".kbrowser [data-col=table] button").length > 0`)
 	var heading string
-	e.js(`document.querySelector(".kdrawer [data-drawer-heading]").textContent`, &heading)
-	if heading != "Tables of this kind in the model" {
-		t.Errorf("the drawer's heading %q", heading)
+	e.js(`document.querySelector(".kbrowser [data-place].on").textContent.replace("›", "")`, &heading)
+	if heading != "Tables of this kind" {
+		t.Errorf("the browser's first place %q", heading)
 	}
-	var picked bool
-	e.js(`(() => { const b = [...document.querySelectorAll(".kdrawer .kdlist button")].find((b) => b.textContent.startsWith("table_a.csv") && b.textContent.includes("2027-01-31")); if (!b) return false; b.click(); return true; })()`, &picked)
-	if !picked {
-		var items []string
-		e.js(`[...document.querySelectorAll(".kdrawer .kdlist button")].map((b) => b.textContent)`, &items)
-		t.Fatalf("no 2027 Table A in the drawer: %q", items)
-	}
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-use]").disabled`)
-	e.clickSel(".kdrawer [data-drawer-use]")
-	e.wait(`!document.querySelector(".kdrawer") && !document.getElementById("unsaved").classList.contains("hidden")`)
+	e.browserShow("shaped", "2027-01-31/table_a.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-use]").disabled`)
+	e.clickSel(".kbrowser [data-browser-use]")
+	e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]") && !document.getElementById("unsaved").classList.contains("hidden")`)
 	e.save()
 	e.wait(`document.getElementById("unsaved").classList.contains("hidden")`)
 	e.noErrors("Table A saved")

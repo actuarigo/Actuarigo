@@ -31,12 +31,12 @@ func TestLoadFixtureBasis(t *testing.T) {
 		if pb.Mortality.Scalar != 1 {
 			t.Fatalf("sex %v: mortality scalar %v, want 1", sex, pb.Mortality.Scalar)
 		}
-		if pb.ExpensePerPolicyPA != 10 || len(pb.Lapse.ByPolicyYear) != 0 || len(pb.PaidUpLapse.ByPolicyYear) != 0 || pb.Lapse.Scalar != 1 || pb.PaidUpLapse.Additive != 0 || pb.ETIElection != 0 {
+		if SumAt(pb.ExpenseItems, OnPerPolicy, 2) != 10 || len(pb.Lapse.ByPolicyYear) != 0 || len(pb.PaidUpLapse.ByPolicyYear) != 0 || pb.Lapse.Scalar != 1 || pb.PaidUpLapse.Additive != 0 || pb.ETIElection != 0 {
 			t.Fatalf("unexpected policy basis: %+v", pb)
 		}
 		tables[sex] = pb.Mortality.Table
 	}
-	if b.DiscountRate != 0.05 || !flatIs(b.ExpenseInflation, 0) {
+	if b.DiscountRate != 0.05 || b.ExpenseInflationRate() != 0 {
 		t.Fatalf("unexpected basis: %+v", b)
 	}
 	if m := tables[Male]; m == nil || m.Qx(50, 1) != 0.0819 {
@@ -54,16 +54,33 @@ lapse_by_policy_year: []
 paid_up_lapse_by_policy_year: []
 rpu_election: 0.0
 expenses:
-  per_policy_annual: 10
-  pct_of_premium: 0.02
-  inflation: 0
-  acquisition:
-    per_policy: 100
-    per_1000_face: 1
-    pct_of_first_year_premium: 0.1
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 100
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.1
+    - name: Maintenance per policy
+      charged_on: per_policy
+      rate: 10
+    - name: Maintenance share of premium
+      charged_on: premium
+      rate: 0.02
 commissions:
-  upfront_pct_of_premium: 0.9
-  trail_pct_of_premium_by_policy_year: [0.05, 0.02]
+  items:
+    - name: First-year commission
+      rate: 0.9
+      to_policy_year: 1
+    - name: Renewal commission
+      rate_by_policy_year: [0.05, 0.02]
+      from_policy_year: 2
 mortality:
   table: TABLE
   scalar: 1.00
@@ -91,7 +108,7 @@ func TestLoadBasisRejectsBadFiles(t *testing.T) {
 		"typo key":          {strings.Replace(validYAML, "discount_rate", "discount_rte", 1), "discount_rte"},
 		"old growth key":    {strings.Replace(validYAML, "discount_rate: 0.05\n", "discount_rate: 0.05\nface_growth_rate: 0.02\n", 1), "face_growth_rate"},
 		"percent string":    {strings.Replace(validYAML, "0.05", "5%", 1), "discount_rate"},
-		"lapse over 100%":   {strings.Replace(validYAML, "[]", "[0.1, 1.5]", 1), "lapse_by_policy_year[1]"},
+		"lapse over 100%":   {strings.Replace(validYAML, "[]", "[0.1, 1.5]", 1), "lapse.rates_by_policy_year[1]"},
 		"bad table path":    {strings.Replace(validYAML, "TABLE", "nope.csv", 1), "nope.csv"},
 		"old sex key":       {strings.Replace(validYAML, "  table:", "  male:", 1), "male"},
 		"bad table rule":    {strings.Replace(validYAML, "  table: TABLE\n", "  table:\n    - {sex: male, value: TABLE}\n    - {sex: female, value: nope.csv}\n", 1), "nope.csv cannot be found"}, // a file that cannot be found is said alone, in plain words (UI02_2a)
@@ -105,9 +122,9 @@ func TestLoadBasisRejectsBadFiles(t *testing.T) {
 		"MI rate 100%":      {strings.Replace(validYAML, "rate: 0.00", "rate: 1.0", 1), "between -1 and 1"},
 		"base year 20":      {strings.Replace(validYAML, "base_year: 2000", "base_year: 20", 1), "1900-2200"},
 		"RPU above 0":       {strings.Replace(validYAML, "rpu_election: 0.0", "rpu_election: 0.5", 1), "rpu_election: reduced paid-up is not supported"},
-		"negative acq":      {strings.Replace(validYAML, "per_policy: 100", "per_policy: -1", 1), "expenses.acquisition.per_policy"},
-		"percent upfront":   {strings.Replace(validYAML, "upfront_pct_of_premium: 0.9", "upfront_pct_of_premium: 90", 1), "use a decimal"},
-		"trail over 100%":   {strings.Replace(validYAML, "[0.05, 0.02]", "[0.05, 1.5]", 1), "trail_pct_of_premium_by_policy_year[1]"},
+		"negative acq":      {strings.Replace(validYAML, "rate: 100", "rate: -1", 1), "expenses.items[0].rate"},
+		"percent upfront":   {strings.Replace(validYAML, "rate: 0.9", "rate: 90", 1), "use a decimal"},
+		"trail over 200%":   {strings.Replace(validYAML, "[0.05, 0.02]", "[0.05, 2.5]", 1), "commissions.items[1].rate_by_policy_year[1]"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -316,7 +333,7 @@ func TestVaryingRules(t *testing.T) {
 				c.p, pb.Mortality.Scalar, pb.ETIMortalityScalar, pb.Lapse.ByPolicyYear, c.scalar, c.rpu, c.lapse)
 		}
 	}
-	if !b.ExpensePerPolicyPA.IsFlat() || b.MortalityScalar.IsFlat() {
+	if !b.ExpenseItems[3].Rate.IsFlat() || b.MortalityScalar.IsFlat() {
 		t.Error("IsFlat wrong")
 	}
 
@@ -715,17 +732,18 @@ func TestScaleG2M50F50(t *testing.T) {
 
 func TestPolicyYearLookups(t *testing.T) {
 	pb := PolicyBasis{
-		Lapse:             ExperienceLapse{ByPolicyYear: []float64{0.10, 0.08, 0.05}, Scalar: 1},
-		PaidUpLapse:       ExperienceLapse{ByPolicyYear: []float64{0.02}, Scalar: 1},
-		CommissionUpfront: 0.9,
-		CommissionTrail:   []float64{0.05, 0.02}, // policy years 2, 3, ...
+		Lapse:       ExperienceLapse{ByPolicyYear: []float64{0.10, 0.08, 0.05}, Scalar: 1},
+		PaidUpLapse: ExperienceLapse{ByPolicyYear: []float64{0.02}, Scalar: 1},
+		CommissionItems: []PolicyCostItem{
+			{On: OnPremium, Rate: 0.9, From: 1, To: 1},
+			{On: OnPremium, ByYear: RepeatingVector{0.05, 0.02}, HasByYear: true, From: 2}, // policy years 2, 3, ...
+		},
 	}
-	// The last rate holds for every later year; years before 1 use the first.
+	// The last rate holds for every later year.
 	for _, c := range []struct {
 		py                        int
 		lapse, paidUp, commission float64
 	}{
-		{0, 0.10, 0.02, 0.9},
 		{1, 0.10, 0.02, 0.9},
 		{2, 0.08, 0.02, 0.05},
 		{3, 0.05, 0.02, 0.02},
@@ -816,8 +834,8 @@ rpu_election:`, 1)
 		t.Fatalf("female lapse scalar %v, want 1", pb.Lapse.Scalar)
 	}
 	for name, c := range map[string]struct{ from, to, key string }{
-		"negative scalar": {"{sex: male, value: 1.2}", "{sex: male, value: -1.2}", "lapse_scalar"},
-		"additive of 1":   {"paid_up_lapse_additive: 0.002", "paid_up_lapse_additive: 1", "paid_up_lapse_additive"},
+		"negative scalar": {"{sex: male, value: 1.2}", "{sex: male, value: -1.2}", "lapse.scalar"},
+		"additive of 1":   {"paid_up_lapse_additive: 0.002", "paid_up_lapse_additive: 1", "paid_up_lapse.additive"},
 		"bad monthly":     {"lapse_monthly_conversion: udd", "lapse_monthly_conversion: x", "lapse.monthly_conversion"},
 	} {
 		if _, err := LoadBasis(writeBasis(t, strings.Replace(body, c.from, c.to, 1))); err == nil || !strings.Contains(err.Error(), c.key) {
@@ -1062,20 +1080,20 @@ func TestLoadExpensesPremiumTaxAndAV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pb.PremiumTax != 0 || pb.ExpensePctAV != 0 || pb.CommissionUpfrontPctAV != 0 || len(pb.CommissionTrailPctAV) != 0 || pb.CommissionRateAV(1) != 0 || pb.CommissionRateAV(5) != 0 {
+	if pb.PremiumTax != 0 || SumAt(pb.ExpenseItems, OnAccountValue, 1) != 0 || pb.CommissionRateAV(1) != 0 || pb.CommissionRateAV(5) != 0 {
 		t.Fatalf("defaults: %+v", pb)
 	}
 
-	body := strings.Replace(validYAML, "  inflation: 0\n", "  inflation: 0\n  pct_of_av:\n    - {plan: UL, value: 0.002}\n    - {value: 0}\n  premium_tax: 0.0235\n", 1)
-	body = strings.Replace(body, "  trail_pct_of_premium_by_policy_year: [0.05, 0.02]\n",
-		"  trail_pct_of_premium_by_policy_year: [0.05, 0.02]\n  upfront_pct_of_av: 0.01\n  trail_pct_of_av_by_policy_year: [0.0025, 0.005]\n", 1)
+	body := strings.Replace(validYAML, "commissions:\n", "    - name: Maintenance share of account value\n      charged_on: account_value\n      rate:\n        - {plan: UL, value: 0.002}\n        - {value: 0}\n  premium_tax: 0.0235\ncommissions:\n", 1)
+	body = strings.Replace(body, "      from_policy_year: 2\n",
+		"      from_policy_year: 2\n    - {charged_on: account_value, rate: 0.01, to_policy_year: 1}\n    - {charged_on: account_value, rate_by_policy_year: [0.0025, 0.005], from_policy_year: 2}\n", 1)
 	if b, err = LoadBasis(writeBasis(t, body)); err != nil {
 		t.Fatal(err)
 	}
 	ul, _ := b.For(Policy{Sex: Male, IssueAge: 40, PlanCode: "UL"})
 	wl, _ := b.For(Policy{Sex: Male, IssueAge: 40, PlanCode: "WL"})
-	if ul.PremiumTax != 0.0235 || ul.ExpensePctAV != 0.002 || wl.ExpensePctAV != 0 {
-		t.Fatalf("premium tax %v, %% of AV %v (UL) %v (WL)", ul.PremiumTax, ul.ExpensePctAV, wl.ExpensePctAV)
+	if ul.PremiumTax != 0.0235 || SumAt(ul.ExpenseItems, OnAccountValue, 1) != 0.002 || SumAt(wl.ExpenseItems, OnAccountValue, 1) != 0 {
+		t.Fatalf("premium tax %v, %% of AV %v (UL) %v (WL)", ul.PremiumTax, SumAt(ul.ExpenseItems, OnAccountValue, 1), SumAt(wl.ExpenseItems, OnAccountValue, 1))
 	}
 	for py, want := range map[int]float64{1: 0.01, 2: 0.0025, 3: 0.005, 10: 0.005} {
 		if got := ul.CommissionRateAV(py); got != want {
@@ -1087,11 +1105,13 @@ func TestLoadExpensesPremiumTaxAndAV(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct{ from, to, want string }{
-		"premium tax":   {"  inflation: 0\n", "  inflation: 0\n  premium_tax: 1.5\n", "expenses.premium_tax"},
-		"maint % AV":    {"  inflation: 0\n", "  inflation: 0\n  pct_of_av: -0.01\n", "expenses.pct_of_av"},
-		"upfront % AV":  {"  upfront_pct_of_premium: 0.9\n", "  upfront_pct_of_premium: 0.9\n  upfront_pct_of_av: 2\n", "commissions.upfront_pct_of_av"},
-		"trail % AV":    {"  upfront_pct_of_premium: 0.9\n", "  upfront_pct_of_premium: 0.9\n  trail_pct_of_av_by_policy_year: [0.01, -1]\n", "commissions.trail_pct_of_av_by_policy_year[1]"},
-		"typo prem tax": {"  inflation: 0\n", "  inflation: 0\n  premium_taxes: 0.02\n", "premium_taxes"},
+		"premium tax":   {"commissions:\n", "  premium_tax: 1.5\ncommissions:\n", "expenses.premium_tax"},
+		"maint % AV":    {"commissions:\n", "    - {charged_on: account_value, rate: -0.01}\ncommissions:\n", "expenses.items[5].rate"},
+		"upfront % AV":  {"      to_policy_year: 1\n", "      to_policy_year: 1\n    - {charged_on: account_value, rate: 2}\n", "commissions.items[1].rate"},
+		"trail % AV":    {"      to_policy_year: 1\n", "      to_policy_year: 1\n    - {charged_on: account_value, rate_by_policy_year: [0.01, -1]}\n", "commissions.items[1].rate_by_policy_year[1]"},
+		"typo prem tax": {"commissions:\n", "  premium_taxes: 0.02\ncommissions:\n", "premium_taxes"},
+		"both rates":    {"      rate: 0.9\n", "      rate: 0.9\n      rate_by_policy_year: [0.1]\n", "give one"},
+		"bad base":      {"      rate: 0.9\n", "      rate: 0.9\n      charged_on: per_unit\n", "charged_on"},
 	} {
 		if _, err := LoadBasis(writeBasis(t, strings.Replace(validYAML, c.from, c.to, 1))); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
@@ -1112,7 +1132,7 @@ const accountValueYAML = `account_value:
 `
 
 func TestLoadAccountValue(t *testing.T) {
-	b, err := LoadBasis(writeBasis(t, validYAML+accountValueYAML))
+	b, err := loadFixture(t, writeBasis(t, validYAML+accountValueYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1121,7 +1141,7 @@ func TestLoadAccountValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if av == nil || av.PremiumType != SinglePremium || av.Scenario != 1 || av.Timing != nil || av.InterestRates != nil || pb.AccountValue.Crediting.Issue.Rate != 0.045 ||
+	if av == nil || av.PremiumType != SinglePremium || av.Scenario != 1 || av.InterestRates != nil || pb.AccountValue.Crediting.Issue.Rate != 0.045 ||
 		pb.AccountValue.Crediting.Renewal.Scalar != 1 || pb.AccountValue.Crediting.Ceiling != nil || pb.AccountValue.Terms.MinimumCashValue != (AVMinimumCashValue{}) ||
 		pb.AccountValue.MVA != nil || pb.Lapse.Dynamic != nil || b.ReadsScenario() {
 		t.Fatalf("account value %+v", av)
@@ -1131,7 +1151,7 @@ func TestLoadAccountValue(t *testing.T) {
 	}
 
 	// The shipped fixture reads its renewal rate from the scenario file.
-	b, err = LoadBasis("../testdata/liability_assumptions_fda.yaml")
+	b, err = loadFixture(t, "../testdata/liability_assumptions_fda.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1139,25 +1159,25 @@ func TestLoadAccountValue(t *testing.T) {
 		b.AccountValue.InterestRates == nil || !b.ReadsScenario() {
 		t.Fatalf("fixture renewal %+v", pb.AccountValue.Crediting.Renewal)
 	}
-	if b, err := LoadBasis(writeBasis(t, validYAML+strings.Replace(accountValueYAML, "account_value:\n", "account_value:\n  premium_type: Flexible\n", 1))); err != nil || b.AccountValue.PremiumType != FlexiblePremium {
+	if b, err := loadFixture(t, writeBasis(t, validYAML+strings.Replace(accountValueYAML, "account_value:\n", "account_value:\n  premium_type: Flexible\n", 1))); err != nil || b.AccountValue.PremiumType != FlexiblePremium {
 		t.Fatalf("flexible premium: %v", err)
 	}
 
-	scenarioFile, _ := filepath.Abs("../testdata/interest_scenarios.yaml")
 	for name, c := range map[string]struct{ base, body, want string }{
 		"no charges":     {validYAML, strings.Replace(accountValueYAML, "surrender_charge_by_policy_year", "x_surrender", 1), "x_surrender"},
 		"rate and tenor": {validYAML, strings.Replace(accountValueYAML, "{rate: 0.035}", "{rate: 0.035, tenor: 5y}", 1), "renewal: give a rate or a tenor, not both"},
 		"spread":         {validYAML, strings.Replace(accountValueYAML, "{rate: 0.035}", "{rate: 0.035, spread: 0.01}", 1), "scalar and spread apply to a scenario tenor"},
-		"no scenarios":   {validYAML, strings.Replace(accountValueYAML, "{rate: 0.035}", "{tenor: 5y}", 1), "the deprecated account_value.interest_scenarios"},
-		"unknown tenor": {validYAML, "account_value:\n  interest_scenarios: " + scenarioFile + "\n" +
-			strings.TrimPrefix(strings.Replace(accountValueYAML, "{rate: 0.035}", "{tenor: 7y}", 1), "account_value:\n"), "tenor 7y is not in"},
-		"scenario": {validYAML, "account_value:\n  interest_scenarios: " + scenarioFile + "\n  scenario: 2\n" +
-			strings.TrimPrefix(accountValueYAML, "account_value:\n"), "scenario 2 is not in"},
-		"premium type": {validYAML, strings.Replace(accountValueYAML, "account_value:\n", "account_value:\n  premium_type: periodic\n", 1), `premium_type "periodic" must be single or flexible`},
-		"charge share": {validYAML, strings.Replace(accountValueYAML, "[0.07]", "[1.07]", 1), "surrender_charge_by_policy_year[0] = 1.07"},
-		"floor":        {validYAML, strings.Replace(accountValueYAML, "floor: 0.01", "floor: 0.05\n    ceiling: 0.03", 1), "below the floor"},
+		"no scenarios":   {validYAML, strings.Replace(accountValueYAML, "{rate: 0.035}", "{tenor: 5y}", 1), "so give projection.scenarios.interest"},
+		"unknown tenor":  {validYAML, strings.Replace(accountValueYAML, "{rate: 0.035}", "{tenor: 7y}", 1), "tenor 7y is not in"},
+		"premium type":   {validYAML, strings.Replace(accountValueYAML, "account_value:\n", "account_value:\n  premium_type: periodic\n", 1), `premium_type "periodic" must be single or flexible`},
+		"charge share":   {validYAML, strings.Replace(accountValueYAML, "[0.07]", "[1.07]", 1), "surrender_charge_by_policy_year[0] = 1.07"},
+		"floor":          {validYAML, strings.Replace(accountValueYAML, "floor: 0.01", "floor: 0.05\n    ceiling: 0.03", 1), "below the floor"},
 	} {
-		if _, err := LoadBasis(writeBasis(t, c.base+c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
+		var opts LoadOptions
+		if name == "unknown tenor" { // the projection's file
+			opts = scenarioOptions(t, "interest_scenarios.yaml", "")
+		}
+		if _, err := LoadBasisWith(writeBasis(t, c.base+c.body), opts); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
 	}
@@ -1241,7 +1261,7 @@ func TestLoadFreeWithdrawalByPlan(t *testing.T) {
 // Crediting rules, the MVA and dynamic lapse can vary by policy, and their
 // errors name their keys.
 func TestLoadFDAVaryingCreditingMVADynamicLapse(t *testing.T) {
-	scenarioFile, _ := filepath.Abs("../testdata/interest_scenarios.yaml")
+	file := scenarioOptions(t, "interest_scenarios.yaml", "")
 	crediting := `  crediting:
     - {plan: MYGA5, value: {guarantee_months: 60, stub: {rate: 0.05}, issue: {rate: 0.055}, renewal: {tenor: 5y, spread: -0.01}, floor: 0.01}}
     - {value: {guarantee_months: 12, stub: {rate: 0.04}, issue: {rate: 0.045}, renewal: {rate: 0.035}, floor: 0.01}}
@@ -1254,9 +1274,9 @@ func TestLoadFDAVaryingCreditingMVADynamicLapse(t *testing.T) {
   - {plan: MYGA5, value: {market_rate: {tenor: 5y, spread: -0.005}, sensitivity: 10, floor: 0.5, cap: 3}}
   - {value: {market_rate: {rate: 0.04}, sensitivity: 5, floor: 1, cap: 2}}
 `
-	av := "account_value:\n  interest_scenarios: " + scenarioFile + "\n" + crediting + mva +
+	av := "account_value:\n" + crediting + mva +
 		"  surrender_charge_by_policy_year: [0.07]\n"
-	b, err := LoadBasis(writeBasis(t, validYAML+av+dyn))
+	b, err := LoadBasisWith(writeBasis(t, validYAML+av+dyn), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1289,7 +1309,7 @@ func TestLoadFDAVaryingCreditingMVADynamicLapse(t *testing.T) {
 		t.Error("reads no scenario")
 	}
 
-	flat := "account_value:\n  interest_scenarios: " + scenarioFile + "\n" + strings.TrimPrefix(accountValueYAML, "account_value:\n")
+	flat := accountValueYAML
 	dynFlat := "dynamic_lapse: {market_rate: {tenor: 5y}, sensitivity: 10, floor: 0.5, cap: 3}\n"
 	mvaFlat := "  market_value_adjustment: {period_months: 12, market_rate: {tenor: 5y}}\n"
 	for name, c := range map[string]struct{ body, want string }{
@@ -1298,20 +1318,24 @@ func TestLoadFDAVaryingCreditingMVADynamicLapse(t *testing.T) {
 		"mva zero period":  {flat + "  market_value_adjustment: {period_months: 0, market_rate: {rate: 0.04}}\n", "period_months = 0 must be at least 1"},
 		"mva bounds":       {flat + "  market_value_adjustment: {period_months: 12, market_rate: {rate: 0.04}, floor: 0.1, cap: 0}\n", "floor = 0.1 is above the cap 0"},
 		"mva tenor":        {flat + strings.Replace(mvaFlat, "5y", "7y", 1), "market_value_adjustment.market_rate: tenor 7y is not in"},
-		"mva no scenarios": {accountValueYAML + mvaFlat, "market_value_adjustment.market_rate reads a tenor, so give projection.scenarios.interest (or the deprecated account_value.interest_scenarios"},
+		"mva no scenarios": {accountValueYAML + mvaFlat, "market_value_adjustment.market_rate reads a tenor, so give projection.scenarios.interest"},
 		"mva not the guarantee period": {flat + "  market_value_adjustment: {period_months: 60, market_rate: {rate: 0.04}}\n",
 			"account_value.contract.market_value_adjustment.period_months is 60 but account_value.crediting.guarantee_months is 12"},
 		"mva both rate keys": {flat + "  market_value_adjustment: {period_months: 12, market_rate: {rate: 0.04}, current_rate: {rate: 0.04}}\n", "current_rate is the deprecated name of market_rate"},
 		"mva typo":           {flat + "  market_value_adjustment: {period_months: 12, market_rate: {rate: 0.04}, renew: true}\n", "renew"},
 		"mva formula":        {flat + "  market_value_adjustment: {formula: ratio, period_months: 12, market_rate: {rate: 0.04}}\n", `account_value.contract.market_value_adjustment.formula "ratio" must be standard`},
 		"mva limit":          {flat + "  market_value_adjustment: {limit_to_surrender_charge: maybe, period_months: 12, market_rate: {rate: 0.04}}\n", "limit_to_surrender_charge"},
-		"dyn no scenarios":   {accountValueYAML + dynFlat, "lapse.dynamic.market_rate reads a tenor, so give projection.scenarios.interest (or the deprecated account_value.interest_scenarios"},
+		"dyn no scenarios":   {accountValueYAML + dynFlat, "lapse.dynamic.market_rate reads a tenor, so give projection.scenarios.interest"},
 		"dyn tenor":          {flat + strings.Replace(dynFlat, "5y", "7y", 1), "lapse.dynamic.market_rate: tenor 7y is not in"},
 		"dyn cap":            {flat + "dynamic_lapse: {market_rate: {rate: 0.04}, sensitivity: 1, floor: 0.5, cap: 0.4}\n", "cap 0.4 must not be below the floor 0.5"},
 		"dyn floor":          {flat + "dynamic_lapse: {market_rate: {rate: 0.04}, sensitivity: 1, floor: -1, cap: 2}\n", "floor = -1 must not be negative"},
 		"dyn typo":           {flat + "dynamic_lapse: {market_rate: {rate: 0.04}, sensitivty: 1, floor: 0.5, cap: 2}\n", "sensitivty"},
 	} {
-		if _, err := LoadBasis(writeBasis(t, validYAML+c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
+		opts := file // the projection's file, but where the case has none
+		if strings.HasSuffix(name, "no scenarios") {
+			opts = LoadOptions{}
+		}
+		if _, err := LoadBasisWith(writeBasis(t, validYAML+c.body), opts); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
 	}
@@ -1477,7 +1501,7 @@ func TestLoadLapseSkew(t *testing.T) {
 		t.Fatalf("female skew %v", pb.Lapse.Skew)
 	}
 	bad := strings.Replace(body, "[0, 0.9]", "[0, 1.2]", 1)
-	if _, err := LoadBasis(writeBasis(t, bad)); err == nil || !strings.Contains(err.Error(), "lapse_skew_by_policy_year[1] = 1.2") {
+	if _, err := LoadBasis(writeBasis(t, bad)); err == nil || !strings.Contains(err.Error(), "lapse.skew_by_policy_year[1] = 1.2") {
 		t.Fatalf("skew above 1: %v", err)
 	}
 }
@@ -1598,7 +1622,7 @@ func TestLoadBasisExtendsEnumCase(t *testing.T) {
 }
 
 // The post-level term keys from the term illustration review: each is
-// optional and defaults to the behaviour without it.
+// optional and defaults to the behavior without it.
 func TestLoadPostLevelTermReviewKeys(t *testing.T) {
 	b, err := LoadBasis(writeBasis(t, validYAML+pltYAML))
 	if err != nil {
@@ -1696,7 +1720,7 @@ func TestLoadPostLevelTermReviewKeys(t *testing.T) {
 // the caller's (A7 item 4).
 func TestBasisErrorsTogether(t *testing.T) {
 	keysAndBlocks := strings.NewReplacer(
-		"  pct_of_premium: 0.02\n", "  pct_of_premium: 0.02\n  not_a_key: 1\n",
+		"      rate: 0.02\n", "      rate: 0.02\n      not_a_key: 1\n",
 		"    base_year: 2000\n", "    base_year: 1700\n",
 	).Replace(validYAML) + "premium: {type: level}\n"
 	_, err := LoadBasis(writeBasis(t, keysAndBlocks))
@@ -1742,14 +1766,13 @@ func TestCreditingCeilingGiven(t *testing.T) {
 // current_rate, the market rate's name before, loads with a warning to the
 // same basis as market_rate.
 func TestMVACurrentRateRenamed(t *testing.T) {
-	scenarioFile, _ := filepath.Abs("../testdata/interest_scenarios.yaml")
 	mva := func(key string) string {
-		return "account_value:\n  interest_scenarios: " + scenarioFile + "\n" + strings.TrimPrefix(accountValueYAML, "account_value:\n") +
+		return accountValueYAML +
 			"  contract:\n    market_value_adjustment:\n      - {plan: SP5, value: {period_months: 12, " + key + ": {tenor: 5y, spread: 0.005}}}\n" +
 			"      - {value: {period_months: 12, renews: true, " + key + ": {rate: 0.04}}}\n"
 	}
 	load := func(key string) (*Basis, *PolicyBasis, *PolicyBasis) {
-		b, err := LoadBasis(writeBasis(t, validYAML+mva(key)))
+		b, err := LoadBasisWith(writeBasis(t, validYAML+mva(key)), scenarioOptions(t, "interest_scenarios.yaml", ""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1772,4 +1795,15 @@ func TestMVACurrentRateRenamed(t *testing.T) {
 			t.Errorf("current_rate %+v, market_rate %+v", *c.old.AccountValue.MVA, *c.new.AccountValue.MVA)
 		}
 	}
+}
+
+// maintenanceAt is the maintenance items' rates on base in a policy year.
+func maintenanceAt(items []PolicyCostItem, base CostBase, policyYear int) float64 {
+	s := 0.0
+	for i := range items {
+		if !items[i].Acquisition && items[i].On == base {
+			s += items[i].At(policyYear)
+		}
+	}
+	return s
 }

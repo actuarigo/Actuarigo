@@ -1,0 +1,18 @@
+{
+  "valuation_date": "2025-12-31",
+  "projection_months": 720,
+  "typical": "W0000001",
+  "featured": "P0000019",
+  "starter_whole_life": ["W0000000", "W0000001", "W0000002", "W0000003", "W0000004", "W0000005", "W0000007", "W0000008", "W0000009"],
+  "starter_preneed": ["P0000000", "P0000001", "P0000002", "P0000003", "P0000004", "P0000011", "P0000019", "P0000061"],
+  "synthetic_endowments": [
+    {"id":"E01","plan_code":"E20_FEATURED","sex":"F","issue_age":37,"issue_date":"2019-07-01","face":60000,"pay_years":10,"modal_premium":1300,"coverage_years":20,"smoker":"nonsmoker","uw_class":"preferred","first_premium_factor":2.25,"cash_shares":[0,0.003,0.006,0.010,0.015,0.020,0.025,0.10,0.45,0.50],"maturity_share":0.9,"policy_months_limited":[[12,0.6],[24,0.85]]},
+    {"id":"E02","plan_code":"E25","sex":"M","issue_age":29,"issue_date":"2016-02-01","face":90000,"pay_years":25,"modal_premium":1300,"coverage_years":25,"smoker":"smoker","uw_class":"standard"},
+    {"id":"E03","plan_code":"E35","sex":"F","issue_age":19,"issue_date":"2009-11-01","face":42000,"pay_years":10,"modal_premium":750,"coverage_years":35,"smoker":"nonsmoker","uw_class":"super_preferred"},
+    {"id":"E04","plan_code":"E10","sex":"M","issue_age":62,"issue_date":"2018-01-01","face":17000,"pay_years":1,"modal_premium":12000,"coverage_years":10,"smoker":"smoker","uw_class":"preferred"},
+    {"id":"E05","plan_code":"PE15","sex":"F","issue_age":45,"issue_date":"2015-12-01","face":55000,"pay_years":12,"modal_premium":3600,"coverage_years":15,"smoker":"nonsmoker","uw_class":"standard","pure_endowment":true},
+    {"id":"E06","plan_code":"E20","sex":"M","issue_age":56,"issue_date":"2019-12-01","face":20000,"pay_years":4,"modal_premium":2700,"coverage_years":20,"smoker":"nonsmoker","uw_class":"preferred"},
+    {"id":"E07","plan_code":"E40","sex":"F","issue_age":14,"issue_date":"2009-01-01","face":101000,"pay_years":15,"modal_premium":2200,"coverage_years":40,"smoker":"nonsmoker","uw_class":"standard"},
+    {"id":"E08","plan_code":"E15","sex":"M","issue_age":72,"issue_date":"2011-05-01","face":10000,"pay_years":6,"modal_premium":1250,"coverage_years":15,"smoker":"smoker","uw_class":"standard"}
+  ]
+}

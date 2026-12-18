@@ -53,7 +53,7 @@ func PatchNamedSequence(before, rendered []byte, key string) ([]byte, error) {
 		return nil, fmt.Errorf("expected YAML map")
 	}
 	root[key] = desired[key]
-	if !reflect.DeepEqual(got, root) {
+	if !reflect.DeepEqual(sameNumbers(got), sameNumbers(root)) {
 		return nil, fmt.Errorf("sequence patch changed unrelated values")
 	}
 	return out, nil
@@ -82,17 +82,17 @@ func PatchSourceValues(before, rendered []byte) ([]byte, error) {
 	if err := yaml.Unmarshal(rendered, &want); err != nil {
 		return nil, err
 	}
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(sameNumbers(got), sameNumbers(want)) {
 		return nil, fmt.Errorf("source patch changed values")
 	}
 	return out, nil
 }
 func sourceInline(n ast.Node) string {
 	var value any
-	if yaml.Unmarshal([]byte(n.String()), &value) != nil {
+	if Decode([]byte(n.String()), &value) != nil {
 		return n.String()
 	}
-	raw, err := yaml.MarshalWithOptions(value, yaml.Flow(true))
+	raw, err := MarshalText(value, yaml.Flow(true))
 	if err != nil {
 		return n.String()
 	}
@@ -265,8 +265,37 @@ func sourceComparison(before, rendered []byte) func(ast.Node, ast.Node) bool {
 	old, next := yaml.NewDecoder(bytes.NewReader(before)), yaml.NewDecoder(bytes.NewReader(rendered))
 	return func(a, b ast.Node) bool {
 		var x, y any
-		return old.DecodeFromNode(a, &x) == nil && next.DecodeFromNode(b, &y) == nil && reflect.DeepEqual(x, y)
+		return old.DecodeFromNode(a, &x) == nil && next.DecodeFromNode(b, &y) == nil && reflect.DeepEqual(sameNumbers(x), sameNumbers(y))
 	}
+}
+
+// sameNumbers is a decoded value with every number a float64, so that a
+// number the file writes 1.0 and an emitter 1 compare equal: the file's
+// spelling is kept where the value is the same.
+func sameNumbers(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = sameNumbers(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = sameNumbers(e)
+		}
+		return out
+	case int:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case uint64:
+		return float64(x)
+	case float32:
+		return float64(x)
+	}
+	return v
 }
 
 func sourceReconcile(oldRaw, newRaw []byte, old, next ast.Node, equal func(ast.Node, ast.Node) bool) ([]sourceEdit, error) {
@@ -286,10 +315,424 @@ func sourceReconcile(oldRaw, newRaw []byte, old, next ast.Node, equal func(ast.N
 	s, e := sourceSpan(oldRaw, old)
 	return []sourceEdit{{s, e, sourceInline(next)}}, nil
 }
+
+// kindSwap writes a field of a block map whose value changes kind (a
+// number, a map such as a column's or a table's read, a list of maps such
+// as rules, a list of numbers), so that putting the earlier value back
+// gives the file as it was. The value written takes its form from the
+// value it replaces: on the key's line where that one was (a number, a
+// flow list or map), as a block below the key where that one was one, at
+// that block's own indentation whatever the file's other values use (a
+// number replacing a block stands below its key, at the block's column).
+// The file's other block lists of the kind (the item's first, then the
+// file's) give only what the value replaced cannot: a list's items' form
+// (rules as {...} or as key: value lines), the indentation of a block
+// below an empty key, and a list at the key's own column where a map or a
+// number had to stand 2 in. The key line's note (# ...) stays on the key's
+// line through every change, and an empty value (key:) put back over a
+// block is written empty.
+func kindSwap(raw, nextRaw []byte, a *ast.MappingNode, field, other *ast.MappingValueNode) (sourceEdit, bool) {
+	if a.IsFlowStyle {
+		return sourceEdit{}, false
+	}
+	old, next := field.Value, other.Value
+	ko, kn := valueKind(old), valueKind(next)
+	if scalarKind(ko) == scalarKind(kn) {
+		return sourceEdit{}, false
+	}
+	kt := field.Key.GetToken()
+	colon := sourceOffset(raw, kt) + len(kt.Value)
+	for colon < len(raw) && raw[colon] != ':' {
+		colon++
+	}
+	colon++
+	keyEnd := lineEndNoBreak(raw, colon)
+	keyCol := sourceOffset(raw, kt) - sourceLineStart(raw, sourceOffset(raw, kt))
+	// Where the old value stands, and the key line's note.
+	var oldEnd int
+	oldBlock, empty := false, false
+	if ko == "null" && strings.TrimSpace(noteless(string(raw[colon:keyEnd]))) == "" {
+		oldBlock, empty, oldEnd = true, true, keyEnd
+	} else {
+		var oldStart int
+		oldStart, oldEnd = sourceSpan(raw, old)
+		oldBlock = oldStart > keyEnd
+	}
+	tail := ""
+	if oldBlock {
+		tail = keyNote(string(raw[colon:keyEnd]))
+	} else {
+		tail = keyNote(string(raw[oldEnd:lineEndNoBreak(raw, oldEnd)]))
+	}
+	// The note at the end of a block's last line (# ...) stays at the end
+	// of the last line written in its place.
+	lastNote := ""
+	if oldBlock && !empty {
+		lastNote = keyNote(string(raw[oldEnd:lineEndNoBreak(raw, oldEnd)]))
+	}
+	editEnd := sourceLineEnd(raw, oldEnd)
+	if empty {
+		editEnd = sourceLineEnd(raw, keyEnd)
+	}
+	nl := editEnd > 0 && raw[editEnd-1] == '\n'
+	finish := func(text string) (sourceEdit, bool) {
+		if nl {
+			text += "\n"
+		}
+		return sourceEdit{colon, editEnd, text}, true
+	}
+	style, styled := fileStyle(raw, a, field, kn)
+	// The column a block below the key starts at: the old value's where it
+	// stood below the key (its own indentation, whatever the file's other
+	// values use), else the file's for the kind, else 2 in.
+	col := keyCol + 2
+	if empty && styled {
+		col = keyCol + style.offset
+	}
+	if oldBlock && !empty {
+		at, _ := sourceSpan(raw, old)
+		col = at - sourceLineStart(raw, at)
+		if k := firstKeyToken(old); k != nil && !isFlowMap(old) {
+			at := sourceOffset(raw, k)
+			col = at - sourceLineStart(raw, at)
+		}
+	}
+	if kn == "scalar" || kn == "null" {
+		v := sourceInline(next)
+		switch {
+		case kn == "null" && (oldBlock || emptyNulls(raw)):
+			return finish(tail)
+		case oldBlock && !empty: // below the key, where the block stood: rules put back over it are a block again
+			if col <= keyCol {
+				col = keyCol + 2
+			}
+			return finish(tail + "\n" + strings.Repeat(" ", col) + v + lastNote)
+		}
+		return finish(" " + v + tail)
+	}
+	// An empty list or map has no lines: [] or {}, below the key where a
+	// block stood (as a number would), else on the key's line.
+	if len(mapValues(next)) == 0 && kn == "map" || kn == "list" && len(next.(*ast.SequenceNode).Values) == 0 {
+		v := "[]"
+		if kn == "map" {
+			v = "{}"
+		}
+		if oldBlock && !empty {
+			if col <= keyCol {
+				col = keyCol + 2
+			}
+			return finish(tail + "\n" + strings.Repeat(" ", col) + v + lastNote)
+		}
+		return finish(" " + v + tail)
+	}
+	if !oldBlock {
+		return finish(" " + sourceInline(next) + tail)
+	}
+	blockItems := style.blockItems
+	seq, _ := old.(*ast.SequenceNode)
+	switch {
+	case seq != nil && !seq.IsFlowStyle && len(seq.Values) > 0:
+		// A block list: its dash's column, its items' form for rules.
+		if ko == "rules" {
+			blockItems = !isFlowMap(seq.Values[0])
+		}
+	case kn != "map" && styled && style.offset == 0 && col == keyCol+2:
+		// The file's lists start at the key's own column, where a map or a
+		// number could not stand: the list goes back there.
+		col = keyCol
+	}
+	if kn == "map" && col <= keyCol {
+		col = keyCol + 2
+	}
+	pad := strings.Repeat(" ", col)
+	var lines []string
+	switch kn {
+	case "map":
+		for _, mv := range mapValues(next) {
+			lines = append(lines, pad+mv.Key.GetToken().Value+": "+renderedText(nextRaw, mv.Value))
+		}
+	default:
+		for _, item := range next.(*ast.SequenceNode).Values {
+			if fields := mapValues(item); blockItems && len(fields) > 0 {
+				for i, mv := range fields {
+					lead := pad + "  "
+					if i == 0 {
+						lead = pad + "- "
+					}
+					lines = append(lines, lead+mv.Key.GetToken().Value+": "+renderedText(nextRaw, mv.Value))
+				}
+				continue
+			}
+			lines = append(lines, pad+"- "+renderedText(nextRaw, item))
+		}
+	}
+	return finish(tail + "\n" + strings.Join(lines, "\n") + lastNote)
+}
+
+// valueKind is a value's kind for kindSwap: map, rules (a list of maps),
+// list, null or scalar.
+func valueKind(n ast.Node) string {
+	switch v := n.(type) {
+	case *ast.MappingNode, *ast.MappingValueNode:
+		return "map"
+	case *ast.SequenceNode:
+		if len(v.Values) > 0 && mapValues(v.Values[0]) != nil {
+			return "rules"
+		}
+		return "list"
+	case *ast.NullNode:
+		return "null"
+	}
+	return "scalar"
+}
+
+func scalarKind(k string) string {
+	if k == "null" {
+		return "scalar"
+	}
+	return k
+}
+
+// mapValues are a map node's fields, nil for any other node.
+func mapValues(n ast.Node) []*ast.MappingValueNode {
+	switch v := n.(type) {
+	case *ast.MappingNode:
+		return v.Values
+	case *ast.MappingValueNode:
+		return []*ast.MappingValueNode{v}
+	}
+	return nil
+}
+
+func isFlowMap(n ast.Node) bool {
+	m, ok := n.(*ast.MappingNode)
+	return ok && m.IsFlowStyle
+}
+
+func firstKeyToken(n ast.Node) *token.Token {
+	if fs := mapValues(n); len(fs) > 0 {
+		return fs[0].Key.GetToken()
+	}
+	return nil
+}
+
+// renderedText is a rendered value's text on one line: its own where it is
+// written on one (a number, a flow map or list), else made inline.
+func renderedText(raw []byte, n ast.Node) string {
+	switch v := n.(type) {
+	case *ast.MappingNode:
+		if !v.IsFlowStyle {
+			return sourceInline(n)
+		}
+	case *ast.MappingValueNode:
+		return sourceInline(n)
+	case *ast.SequenceNode:
+		if !v.IsFlowStyle {
+			return sourceInline(n)
+		}
+	}
+	s, e := sourceSpan(raw, n)
+	if t := strings.TrimSpace(string(raw[s:e])); t != "" && !strings.Contains(t, "\n") {
+		return t
+	}
+	return sourceInline(n)
+}
+
+// lineEndNoBreak is the end of at's line, before its line break.
+func lineEndNoBreak(raw []byte, at int) int {
+	for at < len(raw) && raw[at] != '\n' && raw[at] != '\r' {
+		at++
+	}
+	return at
+}
+
+// keyNote is the note at the end of a key's line (its spaces and # ...),
+// "" when there is none.
+func keyNote(rest string) string {
+	if i := noteAt(rest); i >= 0 {
+		j := i
+		for j > 0 && (rest[j-1] == ' ' || rest[j-1] == '\t') {
+			j--
+		}
+		return rest[j:]
+	}
+	return ""
+}
+
+func noteless(s string) string {
+	if i := noteAt(s); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// noteAt is where a note starts in a line's text (# at its start or after
+// a space), -1 when none.
+func noteAt(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t') {
+			return i
+		}
+	}
+	return -1
+}
+
+// emptyNulls reports whether the file writes a key with no value (key:,
+// nothing after it on its line nor a block below) more often than null or
+// ~: the form a key put back to none takes where it stood on its line.
+func emptyNulls(raw []byte) bool {
+	m, err := sequenceMap(raw)
+	if err != nil {
+		return false
+	}
+	empty, spelled := 0, 0
+	var walk func(n ast.Node)
+	walk = func(n ast.Node) {
+		for _, mv := range mapValues(n) {
+			if _, ok := mv.Value.(*ast.NullNode); ok {
+				k := mv.Key.GetToken()
+				at := sourceOffset(raw, k) + len(k.Value)
+				for at < len(raw) && raw[at] != ':' {
+					at++
+				}
+				if strings.TrimSpace(noteless(string(raw[at+1:lineEndNoBreak(raw, at)]))) == "" {
+					empty++
+				} else {
+					spelled++
+				}
+				continue
+			}
+			walk(mv.Value)
+		}
+		if s, ok := n.(*ast.SequenceNode); ok {
+			for _, item := range s.Values {
+				walk(item)
+			}
+		}
+	}
+	walk(m)
+	return empty > spelled
+}
+
+// blockStyle is how a file writes a list or map of a kind under a key.
+type blockStyle struct {
+	block      bool // below the key, not on its line
+	offset     int  // the items' (or keys') indentation past the key's
+	blockItems bool // rules' items as key: value lines, not {…}
+}
+
+// fileStyle is the form the file gives lists or maps of kind (rules, list
+// or map: a read, from_inforce or from_table) under a key: the first such value in the item a (other than
+// field), else the file's first; else rules below the key, 2 in, as {…},
+// and a list or map on the key's line.
+func fileStyle(raw []byte, a *ast.MappingNode, field *ast.MappingValueNode, kind string) (blockStyle, bool) {
+	def := blockStyle{block: kind == "rules", offset: 2}
+	styleOf := func(mv *ast.MappingValueNode) (blockStyle, bool) {
+		if mv == field || sourceOffset(raw, mv.Key.GetToken()) == sourceOffset(raw, field.Key.GetToken()) || valueKind(mv.Value) != kind {
+			return blockStyle{}, false
+		}
+		if kind == "rules" {
+			for _, item := range mv.Value.(*ast.SequenceNode).Values {
+				for _, f := range mapValues(item) {
+					if f.Key.GetToken().Value == "name" { // a list of named items, not rules
+						return blockStyle{}, false
+					}
+				}
+			}
+		}
+		if kind == "map" { // a read (from_inforce, from_table, …), not a block of settings
+			read := false
+			for _, f := range mapValues(mv.Value) {
+				read = read || strings.HasPrefix(f.Key.GetToken().Value, "from_")
+			}
+			if !read {
+				return blockStyle{}, false
+			}
+		}
+		k := mv.Key.GetToken()
+		kAt := sourceOffset(raw, k)
+		vAt := sourceOffset(raw, mv.Value.GetToken())
+		if kind == "map" {
+			if t := firstKeyToken(mv.Value); t != nil {
+				vAt = sourceOffset(raw, t)
+			}
+		}
+		st := blockStyle{block: vAt > lineEndNoBreak(raw, kAt), offset: 2}
+		if !st.block { // on the key's line: no indentation or items' form to give
+			return blockStyle{}, false
+		}
+		if st.block {
+			if off := (vAt - sourceLineStart(raw, vAt)) - (kAt - sourceLineStart(raw, kAt)); off >= 0 {
+				st.offset = off
+			}
+		}
+		if s, ok := mv.Value.(*ast.SequenceNode); ok && kind == "rules" && len(s.Values) > 0 {
+			st.blockItems = !isFlowMap(s.Values[0])
+		}
+		return st, true
+	}
+	for _, mv := range a.Values {
+		if st, ok := styleOf(mv); ok {
+			return st, true
+		}
+	}
+	m, err := sequenceMap(raw)
+	if err != nil {
+		return def, false
+	}
+	var found *blockStyle
+	var walk func(n ast.Node)
+	walk = func(n ast.Node) {
+		if found != nil {
+			return
+		}
+		for _, mv := range mapValues(n) {
+			if st, ok := styleOf(mv); ok {
+				found = &st
+				return
+			}
+			walk(mv.Value)
+		}
+		if s, ok := n.(*ast.SequenceNode); ok {
+			for _, item := range s.Values {
+				walk(item)
+			}
+		}
+	}
+	walk(m)
+	if found != nil {
+		return *found, true
+	}
+	return def, false
+}
+
 func reconcileSourceMap(raw, nextRaw []byte, a, b *ast.MappingNode, equal func(ast.Node, ast.Node) bool) ([]sourceEdit, error) {
 	var edits []sourceEdit
 	for _, field := range a.Values {
 		other := sequenceField(b, field.Key.GetToken().Value)
+		if other != nil && (emptiedBlockList(field.Value, other.Value) || emptiedBlockMap(field.Value, other.Value)) {
+			// A block list emptied: key: [] on the key's line, as an
+			// emitter writes it, its items (and their notes) gone; a block
+			// map emptied, key: {}.
+			k := field.Key.GetToken()
+			colon := sourceOffset(raw, k) + len(k.Value)
+			for colon < len(raw) && raw[colon] != ':' {
+				colon++
+			}
+			_, end := sourceSpan(raw, field.Value)
+			empty := " []\n"
+			if emptiedBlockMap(field.Value, other.Value) {
+				empty = " {}\n"
+			}
+			edits = append(edits, sourceEdit{colon + 1, sourceLineEnd(raw, end), empty})
+			continue
+		}
+		if other != nil && !equal(field.Value, other.Value) {
+			if e, ok := kindSwap(raw, nextRaw, a, field, other); ok {
+				edits = append(edits, e)
+				continue
+			}
+		}
 		if other != nil {
 			part, err := sourceReconcile(raw, nextRaw, field.Value, other.Value, equal)
 			if err != nil {
@@ -341,25 +784,66 @@ func reconcileSourceMap(raw, nextRaw []byte, a, b *ast.MappingNode, equal func(a
 			added = append(added, field.Key.GetToken().Value+": "+sourceInline(field.Value))
 		}
 	}
-	if len(added) > 0 {
+	if len(added) > 0 && a.IsFlowStyle {
 		_, end := sourceSpan(raw, a)
-		if a.IsFlowStyle {
-			sep := ""
-			if len(a.Values) > 0 && len(b.Values) > len(added) {
-				sep = ", "
-			}
-			edits = append(edits, sourceEdit{end - 1, end - 1, sep + strings.Join(added, ", ")})
-		} else {
-			indent := strings.Repeat(" ", a.Values[0].Key.GetToken().Position.Column-1)
-			end = sourceLineEnd(raw, end)
-			text := indent + strings.Join(added, "\n"+indent) + "\n"
-			if end == len(raw) && len(raw) > 0 && raw[end-1] != '\n' {
-				text = "\n" + text
-			}
-			edits = append(edits, sourceEdit{end, end, text})
+		sep := ""
+		if len(a.Values) > 0 && len(b.Values) > len(added) {
+			sep = ", "
 		}
+		edits = append(edits, sourceEdit{end - 1, end - 1, sep + strings.Join(added, ", ")})
+	} else if len(added) > 0 {
+		edits = append(edits, blockAdditions(raw, a, b)...)
 	}
 	return edits, nil
+}
+
+// emptiedBlockList reports whether a, a block list with items, becomes b,
+// an empty list.
+// emptiedBlockMap reports whether a block map (a read written as a block)
+// becomes an empty one.
+func emptiedBlockMap(a, b ast.Node) bool {
+	return valueKind(a) == "map" && !isFlowMap(a) && len(mapValues(a)) > 0 && valueKind(b) == "map" && len(mapValues(b)) == 0
+}
+
+func emptiedBlockList(a, b ast.Node) bool {
+	x, ok := a.(*ast.SequenceNode)
+	y, ok2 := b.(*ast.SequenceNode)
+	return ok && ok2 && !x.IsFlowStyle && len(x.Values) > 0 && len(y.Values) == 0
+}
+
+// blockAdditions are the edits adding to the block map a the fields of b
+// it lacks, each on its own line after the field that comes before it in
+// b and that a keeps (in b's order), so a field put back returns to its
+// place; a field with none before it goes first. (The field a deletes
+// there is deleted first: its edit, at the same offset, comes earlier.)
+func blockAdditions(raw []byte, a, b *ast.MappingNode) []sourceEdit {
+	indent := strings.Repeat(" ", a.Values[0].Key.GetToken().Position.Column-1)
+	var edits []sourceEdit
+	var run []string
+	at := sourceLineStart(raw, sourceOffset(raw, a.Values[0].Key.GetToken()))
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		text := indent + strings.Join(run, "\n"+indent) + "\n"
+		if at == len(raw) && len(raw) > 0 && raw[at-1] != '\n' {
+			text = "\n" + text
+		}
+		edits = append(edits, sourceEdit{at, at, text})
+		run = nil
+	}
+	for _, field := range b.Values {
+		key := field.Key.GetToken().Value
+		if kept := sequenceField(a, key); kept != nil {
+			flush()
+			_, end := sourceSpan(raw, kept.Value)
+			at = sourceLineEnd(raw, end)
+			continue
+		}
+		run = append(run, key+": "+sourceInline(field.Value))
+	}
+	flush()
+	return edits
 }
 func sourceLineStart(raw []byte, at int) int {
 	for at > 0 && raw[at-1] != '\n' {

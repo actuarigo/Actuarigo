@@ -1,4 +1,4 @@
-month,as_of,kind,holding,template,par,price,book_value,accrued_interest,proceeds,realised_gain,costs,reason
+month,as_of,kind,holding,template,par,price,book_value,accrued_interest,proceeds,realized_gain,costs,reason
 1,2026-02-28,buy,corp_a_10y@1,corp_a_10y,19096300.822684,100.0000000000,19096300.822684,0.000000,-19115397.123507,0.000000,19096.300823,reinvest
 1,2026-02-28,buy,corp_bbb_5y@1,corp_bbb_5y,7638520.329074,100.0000000000,7638520.329074,0.000000,-7646158.849403,0.000000,7638.520329,reinvest
 1,2026-02-28,buy,float_3m_5y@1,float_3m_5y,3819260.164537,100.0000000000,3819260.164537,0.000000,-3823079.424701,0.000000,3819.260165,reinvest

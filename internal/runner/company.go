@@ -135,7 +135,7 @@ func (sh shared) buildCompany(sc int, lines []projection.Line, out, reuse *scena
 // folder, or a scenario's): the aggregates by line, the opening
 // reconciliation, the deals' totals (reinsurance_deals.csv, when a line
 // names a deal file), and with statements the statements, their workbook
-// (labelled label) and the asset outputs, on the financials fin. basisOf
+// (labeled label) and the asset outputs, on the financials fin. basisOf
 // is each line's basis, by name.
 func (sh shared) writeCompanyOutputs(dir string, company projection.RunResult, months int, basisOf map[string]*assumptions.Basis, lines []projection.Line,
 	info map[string]*lineInfo, statements []*financials.Statement, fin *financials.Config, label workbookLabel, log io.Writer) error {

@@ -54,7 +54,7 @@ func solveFixture(t *testing.T, rows, flows, extra string) *Config {
 		body += "external_cashflows: {file: flows.csv}\n"
 	}
 	write("assets.yaml", body+extra)
-	c, err := LoadConfig(filepath.Join(dir, "assets.yaml"))
+	c, err := legacyPool(filepath.Join(dir, "assets.yaml"), LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

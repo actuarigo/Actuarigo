@@ -7,6 +7,7 @@
 valuation_date: 2026-01-31
 horizon_years: 15
 time_step: monthly
+scenarios: {interest: ../../interest_scenarios.yaml, run: 1}
 cash_flow_timing: 0.5
 valuations: [{name: us_stat, file: valuations/us_stat.yaml}]
 structure: {entities: entities.yaml, blocks: blocks.yaml}
@@ -16,47 +17,55 @@ lines_of_business:
     inforce: ../../us_stat/fixture_wl.csv
     inforce_layout: ../../inforce/actuarigo_standard.yaml
     assumptions: ../../liability_assumptions_wl.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
     reinsurance: ../../us_stat/fixture_reinsurance_wl.yaml
   - name: us_preneed
     product: preneed
     inforce: ../../us_stat/fixture_preneed.csv
     inforce_layout: ../../inforce/actuarigo_standard.yaml
     assumptions: ../../us_stat/fixture_preneed.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
   - name: us_endowment
     product: endowment
     inforce: ../../us_stat/fixture_endowment.csv
     inforce_layout: ../../inforce/actuarigo_standard.yaml
     assumptions: ../../liability_assumptions_endowment.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
   - name: us_term
     product: term
     inforce: ../../us_stat/fixture_term.csv
     inforce_layout: ../../inforce/actuarigo_standard.yaml
     assumptions: ../../liability_assumptions_term.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
   - name: us_spia
     product: spia
     inforce: ../../us_stat/fixture_spia.csv
     inforce_layout: ../../us_stat/fixture_spia_layout.yaml
     assumptions: ../../liability_assumptions_spia.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
   - name: us_fda
     product: fda
     inforce: ../../us_stat/fixture_fda.csv
     inforce_layout: ../../inforce/actuarigo_fda.yaml
     assumptions: ../../us_stat/d1_fda.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
   - name: us_ul
     product: ul
     inforce: ../../us_stat/fixture_ul.csv
     inforce_layout: ../../inforce/actuarigo_ul.yaml
     assumptions: ../../us_stat/fixture_ulsg.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
   - name: us_fia
     product: fia
     inforce: ../../us_stat/fixture_fia.csv
     inforce_layout: ../../inforce/actuarigo_fia.yaml
     assumptions: ../../us_stat/ag35_fia.yaml
-    reserves: ../../us_stat/fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml

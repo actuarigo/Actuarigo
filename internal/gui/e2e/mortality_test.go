@@ -89,7 +89,7 @@ func TestMortalityImprovementRuns(t *testing.T) {
 	e.segIn(imp, "Improvement runs", "To a calendar year")
 	e.wait(`!!document.querySelector('` + imp + ` [data-part=last_year] input')`)
 	e.typeIn(imp+` [data-part=last_year] input`, "2040")
-	e.wait(`/improving by the scale scale_g2_anb\.csv from 2017 to 2040,/.test(document.querySelector('[data-readback-for="mortality"]').textContent)`)
+	e.wait(`/improving by scale_g2_anb\.csv's rates by attained age from 2017 to 2040,/.test(document.querySelector('[data-readback-for="mortality"]').textContent)`)
 	e.kitShot("ui01_4b_ul_mortality_scale")
 	var saved bool
 	if e.js(saveClick, &saved); !saved {

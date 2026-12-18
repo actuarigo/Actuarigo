@@ -22,6 +22,7 @@ import (
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
@@ -42,7 +43,7 @@ func Register(reg *plan.Registry) error {
 		{Name: "select_max", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "take", Kind: plan.ArgList, Required: true}, {Name: "driver", Kind: plan.ArgString}}},
 		{Name: "ratio", Use: plan.UseDerived},
 		{Name: "gate", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "op", Kind: plan.ArgString, Required: true}, {Name: "than", Kind: plan.ArgNumber, Required: true}}},
-		{Name: "formula_reserve", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "method", Kind: plan.ArgString, Required: true}, {Name: "records", Kind: plan.ArgBool}, {Name: "basis", Kind: plan.ArgString}}},
+		{Name: "formula_reserve", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "method", Kind: plan.ArgString, Required: true}, {Name: "records", Kind: plan.ArgBool}, {Name: "basis", Kind: plan.ArgString}, {Name: indexedGuaranteeArg, Kind: plan.ArgString}}},
 		{Name: "asset_split", Use: plan.UseDerived},
 		// The exclusion tests (US3b): exclusion.go.
 		{Name: "exclusion_groups", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "chapter", Kind: plan.ArgString}, {Name: "split", Kind: plan.ArgString}}},
@@ -52,8 +53,18 @@ func Register(reg *plan.Registry) error {
 		{Name: "exclusion_skipped", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "test", Kind: plan.ArgString, Required: true}, {Name: "chapter", Kind: plan.ArgString}}},
 		// The VM-20 chapter's composition (US4): vm20.go.
 		{Name: "vm20_minimum_reserve", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "basis", Kind: plan.ArgString}}},
+		{Name: vm20NPRHeldFn, Use: plan.UseDerived},
 		{Name: "vm20_allocation", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "npr", Kind: plan.ArgString, Required: true}}},
 		{Name: "vm20_block_reserve", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "basis", Kind: plan.ArgString}}},
+		// IFRS 17 (IF1a): ifrs17.go.
+		{Name: "ifrs17_scope", Use: plan.UseDerived},
+		{Name: "ifrs17_fcf", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "curve", Kind: plan.ArgString, Required: true}, {Name: "spread", Kind: plan.ArgAny}, {Name: "side", Kind: plan.ArgString}}},
+		// IF2c: ifrs17_ra.go.
+		{Name: "ifrs17_ra", Use: plan.UseDerived, Args: []plan.ArgSpec{{Name: "curve", Kind: plan.ArgString, Required: true}, {Name: "spread", Kind: plan.ArgAny}, {Name: "held", Kind: plan.ArgBool}}},
+		// IF6a: ifrs17_held.go.
+		{Name: IFRS17CededFn, Use: plan.UseDerived},
+		{Name: "ifrs17_ra_ratio", Use: plan.UseDerived},
+		{Name: "ifrs17_ra_amount", Use: plan.UseDerived},
 	}
 	for _, f := range derived {
 		if err := reg.RegisterFunction(f); err != nil {
@@ -65,8 +76,15 @@ func Register(reg *plan.Registry) error {
 			return err
 		}
 	}
-	for _, fn := range ModelledComposeFunctions {
+	for _, fn := range ModeledComposeFunctions {
 		if err := reg.RegisterFunction(plan.FuncSpec{Name: fn, Use: plan.UseCompose, Args: ComposeArgSpecs[fn]}); err != nil {
+			return err
+		}
+	}
+	// Compose functions over a step's reads one by one, registered beside
+	// the built-ins (RegisterReadsFunction; IF1b).
+	for _, f := range registeredReadsFunctions() {
+		if err := reg.RegisterFunction(f); err != nil {
 			return err
 		}
 	}
@@ -86,12 +104,36 @@ func Register(reg *plan.Registry) error {
 // run time. It returns the node's ID.
 type emitter func(rungraph.Node) (string, error)
 
-func (c *compiler) emitStatic(n rungraph.Node) (string, error) { return c.g.Add(n) }
+func (c *compiler) emitStatic(n rungraph.Node) (string, error) { return c.g.Add(c.failRefused(n)) }
 
 // unitCtx is a unit's records in an expansion: line → record ids kept.
 type unitCtx struct {
 	name string
 	set  map[string]map[string]bool
+	// lineUnits are, for each line, the units holding its records, in
+	// order (this unit among them): a step sharing a line's amount between
+	// its units reads the others' nodes.
+	lineUnits map[string][]string
+	// leftUnits are, for each line, the IFRS 17 groups with none of its
+	// records left that are valued once more (vanishedUnits).
+	leftUnits map[string][]string
+	// all is every unit of the expansion, for a solve that pools the
+	// records of several (an elected stochastic reserve subgroup,
+	// sr_pool.go); nil outside an expansion.
+	all *unitSet
+}
+
+// groupsOf are the units sharing a line's actual amounts: those holding
+// its records and those whose records in it have all left, in order.
+func (u *unitCtx) groupsOf(line string) []string {
+	out := slices.Clone(u.lineUnits[line])
+	for _, v := range u.leftUnits[line] {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // memberNodes adds fs's nodes for member m (in unit u when set) and returns
@@ -117,15 +159,29 @@ func (c *compiler) memberNodes(fs *fstep, m string, u *unitCtx, emit emitter) (s
 		if fs.s.Snapshot.Source == "rolled" {
 			return c.rolledNode(fs, id, emit)
 		}
+		if fs.s.Snapshot.Source == ActualsRole {
+			return c.actualsNode(fs, m, u, emit)
+		}
 		return c.snapshotNode(fs, id, emit)
 	case plan.KindRun:
+		if fs.s.Run.Discount != nil {
+			// A run step with discount: is read only by a unit rule's record
+			// measure (IF2a), which projects its records itself: the step
+			// projects nothing of its own.
+			return emit(rungraph.Node{ID: id, Key: gated(fs, hashText("measured run", id)), Run: func(context.Context, rungraph.Inputs) (rungraph.Output, error) {
+				return &Result{Notes: []string{MeasuredRunNote}}, nil
+			}})
+		}
 		return c.runNodes(fs, m, u, emit)
 	case plan.KindDerived:
 		return c.derivedNode(fs, m, u, emit)
 	case plan.KindCompose:
+		if fs.s.Compose.Fn == IFRS17CSMFn {
+			return c.ifrs17CSMNode(fs, m, u, emit)
+		}
 		return c.composeNode(fs, m, unit, emit)
 	case plan.KindBalances:
-		return c.balancesNode(fs, m, unit, emit)
+		return c.balancesNode(fs, m, u, emit)
 	}
 	return emit(missingNode(id, "step kind "+fs.s.Kind+" is not available"))
 }
@@ -279,10 +335,10 @@ func (c *compiler) runLines(fs *fstep, m string, u *unitCtx) []projection.Line {
 }
 
 // scopeTakes reports whether a line of fs's scope is of a product that
-// takes the assumption key (projection.TakesKey).
-func (c *compiler) scopeTakes(fs *fstep, key string) bool {
+// takes one of the assumption keys (projection.TakesKey).
+func (c *compiler) scopeTakes(fs *fstep, keys []string) bool {
 	for _, l := range c.model.Lines() {
-		if fs.scope.keepsLine(l) && projection.TakesKey(l.Product, key) {
+		if fs.scope.keepsLine(l) && slices.ContainsFunc(keys, func(key string) bool { return projection.TakesKey(l.Product, key) }) {
 			return true
 		}
 	}
@@ -302,7 +358,7 @@ func (c *compiler) sensitivityOf(fs *fstep, m string) string {
 	}
 	if s, ok := strings.CutPrefix(m, "stress="); ok {
 		if d := stressChange(fs, s); d != nil {
-			if !c.scopeTakes(fs, d.Change.Target) {
+			if !c.scopeTakes(fs, d.Change.Keys()) {
 				// No line of the member takes the key the stress changes
 				// (a block of payout annuities has no lapse rate): the
 				// stress changes nothing, so the member runs as the base
@@ -370,6 +426,7 @@ func (c *compiler) lcfRuns(fs *fstep, m string, u *unitCtx, reserve string) ([]l
 			}
 		}
 		r := runner.LineRun{Line: l.Name, Gross: gross, ReserveBasis: reserve}
+		r.RejectRows = len(c.rejectedLeftOut[l.Name]) > 0 // its rejected records left out (rejectsLeftOut)
 		suffix := ""
 		refusalFilter := false
 		switch {
@@ -505,6 +562,7 @@ func (c *compiler) emitLCF(fs *fstep, lr lcfRun, emit emitter) (string, error) {
 		return emit(n)
 	}
 	model, r := c.model, lr.r
+	leftOut := c.rejectedLeftOut[r.Line]
 	if !c.built {
 		// The graph's Lookup sees the static nodes (expansions run on the
 		// executor's goroutines and are never looked up).
@@ -519,7 +577,7 @@ func (c *compiler) emitLCF(fs *fstep, lr lcfRun, emit emitter) (string, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Result{Line: v, Scenarios: []int{r.Scenario}}, nil
+		return &Result{Line: v, Scenarios: []int{r.Scenario}, LeftOutRejected: leftOut}, nil
 	}})
 }
 
@@ -626,9 +684,22 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 	lcfIDs := make([]string, len(runs))
 	keys := make([]string, len(runs))
 	coupled := false
+	// An elected subgroup's blocks are solved in their pools (sr_pool.go),
+	// which emit their own runs.
+	pooled := c.electedPools(fs, u)
+	inPool := func(line string) bool {
+		if b := c.model.Structure().BlockOf(line); b != nil {
+			_, ok := pooled[b.Name]
+			return ok
+		}
+		return false
+	}
 	for i, lr := range runs {
 		if lr.coupled {
 			coupled = true
+			continue
+		}
+		if pooled != nil && inPool(lr.r.Line) {
 			continue
 		}
 		lid, err := c.emitLCF(fs, lr, emit)
@@ -673,16 +744,16 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 		}
 		if loaded && len(list) > 0 {
 			ov = assets.MergeOverlays(list...)
-			if fs.modelled != nil && fs.modelled.strategy != "" {
+			if fs.modeled != nil && fs.modeled.strategy != "" {
 				// Another set of rules' reinvestment mix (US4: VM-20
 				// 7.E.1.g's alternative investment strategy), over the
 				// merged rules.
-				alt, aerr := assets.LoadOverlay(fs.modelled.strategy)
+				alt, aerr := assets.LoadOverlay(fs.modeled.strategy)
 				if aerr == nil {
 					ov, aerr = ov.WithReinvestmentOf(alt)
 				}
 				if aerr != nil {
-					what := fmt.Sprintf("the reinvestment strategy %s does not load: %v", filepath.Base(fs.modelled.strategy), aerr)
+					what := fmt.Sprintf("the reinvestment strategy %s does not load: %v", filepath.Base(fs.modeled.strategy), aerr)
 					if u == nil {
 						c.requireInput(fs, what)
 					}
@@ -714,6 +785,25 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 	groupOf := c.subgroupsOf(fs)
 	if g := c.unitGroupOf(fs, u, runs); g != nil {
 		groupOf = g // an exclusion test group over several blocks, solved as one (US3b)
+	}
+	if pooled != nil {
+		// The unit's blocks no elected subgroup lists, solved as one when
+		// two or more; the others are in their subgroups' pools.
+		groupOf = nil
+		if g := c.unitGroupOf(fs, u, runs); g != nil {
+			var rest reporting.BlockGroup
+			for _, gb := range g {
+				rest.Name = gb.Name
+				rest.Blocks = slices.DeleteFunc(slices.Clone(gb.Blocks), func(b string) bool { _, ok := pooled[b]; return ok })
+				break
+			}
+			if len(rest.Blocks) > 1 {
+				groupOf = map[string]reporting.BlockGroup{}
+				for _, b := range rest.Blocks {
+					groupOf[b] = rest
+				}
+			}
+		}
 	}
 	var subgroupIDs []string // each subgroup's solve and each other block's
 	// assetsHead are a block's held holdings' parts of its solve's key.
@@ -749,7 +839,7 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 			extra = c.deps(fs, m, unitName(u))
 		}
 		holes := c.linesHoles(bAll, sid)
-		brun := c.choiceReads(fs, b.Name, unitName(u))
+		brun := c.choiceReads(fs, b.Name, u)
 		brun.lcfIDs, brun.runs = bIDs, bRuns
 		brun.coupledRefusals = coupledRefusals(bAll)
 		deps := append(append(append(slices.Clone(bIDs), extra...), holes...), setDeps...)
@@ -818,6 +908,9 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 					if k := c.upperKey(fs); k != "" {
 						head[0] += "\n" + k
 					}
+					if k := c.pimrKey(fs, u); k != "" {
+						head[0] += "\n" + k
+					}
 				}
 			}
 			if fs.set != nil {
@@ -864,8 +957,10 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 				}
 			}
 			if n.Run == nil {
-				key := hashText(append(head, bKeys...)...)
+				reads, complete := c.readKeys(deps, heldKeys(head), bIDs, holes, setDeps, fs.gates)
+				key := hashText(append(append(head, bKeys...), reads...)...)
 				n = rungraph.Node{ID: sid, Key: key, Deps: deps, Run: c.solveRun(sfs, []solveBlockRun{brun}, extra, holes, bov, stress)}
+				c.keyedSolve(key, complete)
 			}
 		}
 		if ru.Solve != nil && ru.Solve.Target == "run_off" || sfs.scenario != 0 {
@@ -914,6 +1009,30 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 			if bm, ok := strings.CutPrefix(m, "block="); ok && bm != b.Name {
 				continue
 			}
+			if g, ok := pooled[b.Name]; ok {
+				if !slices.ContainsFunc(runs, func(lr lcfRun) bool { return slices.Contains(b.Lines, lr.r.Line) }) {
+					continue
+				}
+				// The block's part of each of its subgroup's pools, one per
+				// category its records in the unit are in (sr_pool.go).
+				for _, cat := range u.all.categories(u, &b) {
+					pid, parts, err := c.poolNode(fs, u, g, cat, hole, setDeps, ov, sens, emit)
+					if err != nil {
+						return "", err
+					}
+					at := slices.IndexFunc(parts, func(p poolPart) bool { return p.unit == u.name && p.block == b.Name })
+					if at < 0 {
+						continue
+					}
+					sid := strings.TrimPrefix(pid, nodeID(fs, ""))
+					eid, err := emit(c.poolShareNode(fs, g.Name, pid, parts, at, id+sid+"/block="+b.Name, fs.gates))
+					if err != nil {
+						return "", err
+					}
+					solveIDs = append(solveIDs, eid)
+				}
+				continue
+			}
 			var bIDs, bKeys []string
 			var bRuns, bAll []lcfRun
 			withCoupled := false
@@ -958,8 +1077,8 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 	}
 	// The coupled lines' nodes, each over its block's solve.
 	for i, lr := range runs {
-		if !lr.coupled {
-			continue
+		if !lr.coupled || pooled != nil && inPool(lr.r.Line) {
+			continue // a pooled block's coupled lines are its pool's
 		}
 		var lid string
 		var key store.Hash
@@ -1154,7 +1273,7 @@ func (c *compiler) coupledLCF(lr lcfRun, solve rungraph.Node, scenarios []int, e
 // stated amount, US3a), and a value of book (the default) or market. The
 // discount and the other choices are solveChoices'.
 func collarArgs(sv *plan.Solve) string {
-	_, width := toFloat(sv.Args["width"])
+	_, width := yamlx.YAMLNumber(sv.Args["width"])
 	if _, starting := sv.Args[plan.SolveStartingAssets]; !width && !starting {
 		return "a collar needs width: <number> in the plan's solve args"
 	}
@@ -1208,7 +1327,7 @@ func collarShare(fs *fstep) (float64, error) {
 		}
 		v = d.Default
 	}
-	x, ok := toFloat(v)
+	x, ok := yamlx.YAMLNumber(v)
 	if !ok {
 		return 0, fmt.Errorf("setting %s: %v is not a number", SettingCollarEarnedBaseShare, v)
 	}
@@ -1260,6 +1379,28 @@ type solveBlockRun struct {
 	amountIDs, floorIDs []string
 	upperIDs            []string // the collar's upper_at_least step's (OT1a)
 	shareID, shareName  string
+	// lines are the block's lines the solve is over (a pool's part of
+	// the block, groupLines), nil for every line; records its records the
+	// collar's upper end reads (line → record), nil for every record of
+	// the upper step's nodes.
+	lines   []string
+	records map[string]map[string]bool
+	// pimr is the block's read of the collar's allocated PIMR
+	// (pimr_collar.go).
+	pimr pimrRead
+}
+
+// blockLines are each block's lines a solve is over (SolveBlocksOn), nil
+// when every block is solved on every line.
+func blockLines(blocks []solveBlockRun) [][]string {
+	if !slices.ContainsFunc(blocks, func(b solveBlockRun) bool { return b.lines != nil }) {
+		return nil
+	}
+	out := make([][]string, len(blocks))
+	for i, b := range blocks {
+		out[i] = b.lines
+	}
+	return out
 }
 
 // solveRun solves the blocks at run time, under one scale (one block: the
@@ -1308,7 +1449,7 @@ func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []st
 	if len(blocks) > 1 {
 		level, owner = runner.LevelEntity, c.entityOf(blocks[0].block)
 	}
-	mc := fs.modelled
+	mc := fs.modeled
 	share, shareErr := collarShare(fs)
 	tol, _, tolErr := runOffTolerance(fs, sv) // checked at compile time, in the solve's key
 	// The NPR the collar's upper end reads is the step's (before
@@ -1355,11 +1496,22 @@ func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []st
 				return nil, tolErr
 			}
 			var amount, floor, upper *float64
+			pimr := 0.0
 			if mc != nil {
 				var amountIDs, floorIDs, upperIDs []string
+				var kept map[string]map[string]bool // a pool's records (sr_pool.go)
 				for _, b := range blocks {
 					amountIDs, floorIDs = append(amountIDs, b.amountIDs...), append(floorIDs, b.floorIDs...)
 					upperIDs = append(upperIDs, b.upperIDs...)
+					for line, ids := range b.records {
+						if kept == nil {
+							kept = map[string]map[string]bool{}
+						}
+						if kept[line] == nil {
+							kept[line] = map[string]bool{}
+						}
+						maps.Copy(kept[line], ids)
+					}
 				}
 				var why string
 				if amount, why = mc.amount.value(in, amountIDs); why != "" {
@@ -1368,11 +1520,14 @@ func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []st
 				if floor, why = mc.floor.value(in, floorIDs); why != "" {
 					return &Result{NotComputed: why}, nil
 				}
-				if upper, why = mc.upper.upperValue(in, upperIDs, gross); why != "" {
+				if upper, why = mc.upper.upperValueOf(in, upperIDs, gross, kept); why != "" {
+					return &Result{NotComputed: why}, nil
+				}
+				if pimr, why = allocatedPIMR(in, blocks, gross); why != "" {
 					return &Result{NotComputed: why}, nil
 				}
 			}
-			if target, nc = setTarget(sv, scenarios, in, extra, share, tol, mc, amount, floor, upper); nc != nil {
+			if target, nc = setTarget(sv, scenarios, in, extra, share, tol, mc, amount, floor, upper, pimr); nc != nil {
 				return nc, nil
 			}
 		}
@@ -1413,12 +1568,17 @@ func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []st
 			var lines [][]string
 			if fs.solveLines != nil {
 				lines = [][]string{fs.solveLines}
+			} else {
+				lines = blockLines(blocks)
 			}
 			out, err = model.SolveBlocksWithRefusals(ctx, bss, shares, lines, coupledFilters)
 		case fs.solveLines != nil:
 			// An exclusion test group's lines of its block (US3b), from the
 			// block's split share when split.
 			out, err = solveBlocksOnHook(ctx, model, bss, shares, [][]string{fs.solveLines})
+		case blockLines(blocks) != nil:
+			// A pool's part of each block (sr_pool.go).
+			out, err = solveBlocksOnHook(ctx, model, bss, shares, blockLines(blocks))
 		case len(bss) == 1 && shares == nil:
 			out, err = solveBlockHook(ctx, model, bss[0])
 		default:
@@ -1440,7 +1600,8 @@ func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []st
 			}
 			return &Result{NotComputed: fmt.Sprintf("not settled: block %s: %s", block, out.Reason), SolverReadback: recoveredReadback}, nil
 		}
-		res := &Result{Solve: &out, SolverReadback: recoveredReadback}
+		// The solve's notes are its own computation's, keyed with it.
+		res := &Result{Solve: &out, SolverReadback: recoveredReadback, NotesPortable: true}
 		if res.SolverReadback == nil {
 			res.SolverReadback = &SolverReadback{Iterations: out.Iterations, Passes: out.Passes, CoupledProjections: out.Reprojected}
 		}
@@ -1449,6 +1610,9 @@ func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []st
 			res.SolverReadback.Binding = &scenario
 		}
 		if sv != nil && sv.Target == "run_off" {
+			if out.Reason != "" {
+				res.Notes = append(res.Notes, out.Reason)
+			}
 			if actual, why := actualPathTiming(sv.Args); why != "" {
 				unavailablePath(res, "the solve "+why)
 			} else if actual {
@@ -1524,7 +1688,7 @@ func solveValue(t assets.SetTarget, r assets.SetResult) float64 {
 // (not computed) when it cannot be built: a sufficiency's held amount not
 // computed, a target not available. tol is a run-off or sufficiency solve's
 // tolerance (runOffTolerance; 0 the solve's own half a cent).
-func setTarget(sv *plan.Solve, scenarios []int, in rungraph.Inputs, extra []string, share, tol float64, mc *modelled, amount, floor, upper *float64) (assets.SetTarget, *Result) {
+func setTarget(sv *plan.Solve, scenarios []int, in rungraph.Inputs, extra []string, share, tol float64, mc *modeled, amount, floor, upper *float64, pimr float64) (assets.SetTarget, *Result) {
 	stat := assets.Statistic{Kind: assets.StatisticNone}
 	if sv.Statistic != "" {
 		stat = assets.Statistic{Kind: sv.Statistic, Level: sv.StatisticValue}
@@ -1536,7 +1700,7 @@ func setTarget(sv *plan.Solve, scenarios []int, in rungraph.Inputs, extra []stri
 	case "run_off":
 		target = assets.RunOffSet{Tolerance: tol}
 	case "sufficiency":
-		held, ok := toFloat(sv.Args["held"])
+		held, ok := yamlx.YAMLNumber(sv.Args["held"])
 		if !ok {
 			var why string
 			held, why = sumOf(in, extra)
@@ -1546,10 +1710,11 @@ func setTarget(sv *plan.Solve, scenarios []int, in rungraph.Inputs, extra []stri
 		}
 		target = assets.Sufficiency{Held: held, Statistic: stat, Tolerance: tol}
 	case "collar":
-		w, _ := toFloat(sv.Args["width"]) // checked at compile time (collarArgs)
-		basis, _ := collarBasis(sv)       // checked at compile time (collarArgs)
+		w, _ := yamlx.YAMLNumber(sv.Args["width"]) // checked at compile time (collarArgs)
+		basis, _ := collarBasis(sv)                // checked at compile time (collarArgs)
 		col := &assets.Collar{Width: w, Statistic: stat, Discount: assets.Discount{Kind: assets.DiscountEarnedRate}, Basis: basis, EarnedBaseShare: share}
 		collarWithChoices(col, mc, amount, floor, upper) // the plan's choices (US3a, OT1a)
+		col.PIMR = pimr                                  // the allocated PIMR (pimr_collar.go)
 		target = col
 	default:
 		return nil, &Result{NotComputed: "not computed: solve target " + sv.Target + " is not available"}
@@ -1665,7 +1830,7 @@ func (c *compiler) derivedNode(fs *fstep, m string, u *unitCtx, emit emitter) (s
 		}})
 	case "gate":
 		op, _ := de.Args["op"].(string)
-		than, ok := toFloat(de.Args["than"])
+		than, ok := yamlx.YAMLNumber(de.Args["than"])
 		if !ok || !slices.Contains([]string{">", ">=", "<", "<=", "=="}, op) {
 			c.requireInput(fs, "gate needs op: (>, >=, <, <=, ==) and than: <number>")
 			return emit(missingNode(id, fs.missing))
@@ -1682,6 +1847,19 @@ func (c *compiler) derivedNode(fs *fstep, m string, u *unitCtx, emit emitter) (s
 			b := compare(v, op, than)
 			return &Result{Bool: &b}, nil
 		}})
+	case "ifrs17_fcf":
+		return c.ifrs17FCFNode(fs, m, u, id, groups, deps, emit)
+	case "ifrs17_ra":
+		if held, _ := de.Args["held"].(bool); held {
+			return c.ifrs17HeldRANode(fs, m, u, id, deps, emit)
+		}
+		return c.ifrs17RANode(fs, m, u, id, deps, emit)
+	case IFRS17CededFn:
+		return c.ifrs17CededNode(fs, id, groups, deps, emit)
+	case "ifrs17_ra_ratio":
+		return c.ifrs17RALineNode(fs, id, groups, deps, emit, raRatio)
+	case "ifrs17_ra_amount":
+		return c.ifrs17RALineNode(fs, id, groups, deps, emit, raAmount)
 	case "pv_at_curve":
 		curve, _ := de.Args["curve"].(string)
 		spots, why := c.curve(fs, curve)
@@ -1841,17 +2019,24 @@ func (c *compiler) derivedNode(fs *fstep, m string, u *unitCtx, emit emitter) (s
 		// at block level, an entity's at entity level (VB01_12e), a
 		// stress member's at entity level with no owner.
 		divisor := 1.0
+		level, blk := MemberOwner(m)
 		if raw, present := de.Args["divide_by"]; present {
 			var valid bool
 			divisor, valid = c.number(fs, raw)
+			ref := argumentSetting(c, fs, "divide_by")
+			if valid && divisor == 0 && ref != "divide_by" {
+				// A shock setting of zero switches its direction off: the
+				// cost is zero and never blocks sign-off (owner, 2026-12-02).
+				return emit(rungraph.Node{ID: id, Deps: deps, Run: func(_ context.Context, _ rungraph.Inputs) (rungraph.Output, error) {
+					return &Result{Scalars: []runner.Scalar{{Name: name, Level: level, Owner: blk}}, Notes: []string{DirectionOffNotePrefix + ref + " is 0"}}, nil
+				}})
+			}
 			if !valid || divisor == 0 {
-				ref := argumentSetting(c, fs, "divide_by")
 				c.requireInputRef(fs, "setting", ref, m, "scale: divide_by "+ref+" must be a nonzero number: not computed")
 				return emit(missingNode(id, fs.missing))
 			}
 		}
 
-		level, blk := MemberOwner(m)
 		return emit(rungraph.Node{ID: id, Deps: deps, Run: func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
 			v := by / divisor
 			if len(fs.s.Of) > 0 {
@@ -1885,8 +2070,12 @@ func (c *compiler) derivedNode(fs *fstep, m string, u *unitCtx, emit emitter) (s
 		return c.vm20MinimumNode(fs, m, u, id, groups, deps, emit)
 	case "vm20_allocation":
 		return c.vm20AllocationNode(fs, m, id, groups, deps, emit)
+	case vm20NPRHeldFn:
+		return c.vm20NPRHeldNode(fs, id, groups, deps, emit)
 	case "vm20_block_reserve":
 		return c.vm20BlockNode(fs, m, id, groups, deps, emit)
+	case "ifrs17_scope":
+		return c.ifrs17ScopeNode(fs, id, deps, emit)
 	}
 	return emit(missingNode(id, "function "+de.Fn+" is not available"))
 }
@@ -1901,7 +2090,7 @@ func (c *compiler) number(fs *fstep, v any) (float64, bool) {
 		}
 		v = fs.settings[name]
 	}
-	return toFloat(v)
+	return yamlx.YAMLNumber(v)
 }
 
 // curve is a pv_at_curve curve's spots by month term: the inputs' curve
@@ -1959,11 +2148,47 @@ const FormulaReserveLine = "line"
 // reserve before reinsurance) and VM20Post (after it).
 const BasisCredit = "credit"
 
+// recordsKey is a per-record formula_reserve node's key: the step, its
+// method, the option market its VM-20 NPR's note reads, its gates, each
+// line's run (its LCF key: the records' values are that projection's,
+// seriatim; a unit's runs' filters are its records, so its grouping step's
+// node is held) and the keys of the nodes it reads (readKeys). "" when one of
+// them has none: the node then runs every time. A unit's (an expansion's)
+// is servable.
+func (c *compiler) recordsKey(fs *fstep, method string, vm20NPR bool, pricing reporting.OptionPricing, runs []lcfRun, deps, holes, units []string) store.Hash {
+	parts := []string{"formula_reserve records", "step " + fs.id, "method " + method}
+	if vm20NPR {
+		b, err := json.Marshal(pricing)
+		if err != nil {
+			return ""
+		}
+		parts = append(parts, "option pricing "+string(b))
+	}
+	if g := fs.gateText(); g != "" {
+		parts = append(parts, "gate "+g)
+	}
+	for _, lr := range runs {
+		if lr.key == "" {
+			return ""
+		}
+		parts = append(parts, "run "+lr.r.Line+" "+string(lr.key))
+	}
+	reads, complete := c.readKeys(deps, nil, holes, units, fs.gates)
+	if !complete {
+		return ""
+	}
+	key := hashText(append(parts, reads...)...)
+	if c.built {
+		c.servable(key)
+	}
+	return key
+}
+
 // reserveOnBasis is a line's opening reserve on a formula_reserve basis
 // (OT2a, D5): pre (blank) the reserve before reinsurance; credit the
 // credit for reinsurance ceded at the valuation date, the coinsurance
 // treaties' ceded reserve (OpeningReserveCredit; a modco treaty none, as
-// funds withheld, modelled as modco) and the YRT treaties' one year term
+// funds withheld, modeled as modco) and the YRT treaties' one year term
 // reserve (OpeningYRTCredit); post the reserve less the credit.
 func reserveOnBasis(a *projection.Aggregate, basis string) float64 {
 	credit := a.OpeningReserveCredit + a.OpeningYRTCredit
@@ -1990,9 +2215,12 @@ func (c *compiler) formulaReserve(fs *fstep, m string, u *unitCtx, id string, de
 		c.requireInput(fs, "formula_reserve's basis is pre, credit or post, and is not read with records: true")
 		return emit(missingNode(id, fs.missing))
 	}
-	// method: line is each line's own reserve basis (its reserves: file, or
-	// the run's): the legacy formula reserves a line is set up with, on the
-	// step's records (US2b); its LCF nodes are the of run's own.
+	// method: line is each line's own reserve basis (in a US statutory
+	// valuation, the legacy method on its statutory_basis): the legacy
+	// formula reserves a line is set up with, on the step's records (US2b);
+	// its LCF nodes are the of run's own. Any other method is a legacy US
+	// statutory settings file the lines are projected on: a template
+	// filled for the chapter, or reserves/<method>.yaml in the package.
 	file := ""
 	if tmpl := nprTemplate(fs, method); tmpl != "" && method != FormulaReserveLine {
 		// A method shipped as a template, filled for the chapter (US4: the
@@ -2031,6 +2259,7 @@ func (c *compiler) formulaReserve(fs *fstep, m string, u *unitCtx, id string, de
 	}
 	var runs []lcfRun
 	var err error
+	ofUnits := false // of: the grouping step, per unit: the unit's records are its runs' filters
 	switch {
 	case t != nil && !t.dropped && t.s.Kind == plan.KindRun && t.unit == "":
 		tm := ""
@@ -2049,9 +2278,20 @@ func (c *compiler) formulaReserve(fs *fstep, m string, u *unitCtx, id string, de
 		runs, err = c.lcfRuns(t, tm, nil, file)
 	case t != nil && u != nil && t.s.Derived != nil && groupingFn(t.s.Derived.Fn):
 		runs, err = c.lcfRuns(fs, m, u, file)
+		ofUnits = true
 	default:
 		c.requireInput(fs, "formula_reserve reads one run step that is not per unit, or per unit the grouping step (of: [step])")
 		return emit(missingNode(id, fs.missing))
+	}
+	if g, _ := fs.s.Derived.Args[indexedGuaranteeArg].(string); g != "" && err == nil {
+		// indexed_guarantee: only the lines of an indexed product whose
+		// secondary guarantee takes 3.B.5 are valued again (vm20_npr_held).
+		runs = c.indexedGuaranteeRuns(runs)
+		if len(runs) == 0 {
+			return emit(rungraph.Node{ID: id, Deps: deps, Run: func(context.Context, rungraph.Inputs) (rungraph.Output, error) {
+				return &Result{}, nil
+			}})
+		}
 	}
 	if rr := (reserveRefused{}); errors.As(err, &rr) {
 		// A line whose product the override has no method for (US4
@@ -2079,7 +2319,12 @@ func (c *compiler) formulaReserve(fs *fstep, m string, u *unitCtx, id string, de
 		vm20NPR := method == "vm20_npr" && fs.scope.chapter == "vm20"
 		pricing := c.setup.USStat.Chapters["vm20"].OptionPricing
 		all := dedup(append(slices.Clone(deps), holes...))
-		return emit(rungraph.Node{ID: id, Deps: all, Run: func(ctx context.Context, in rungraph.Inputs) (rungraph.Output, error) {
+		var units []string // the grouping step read per unit: its records are its runs' filters (in their keys)
+		if ofUnits {
+			units = of
+		}
+		key := c.recordsKey(fs, method, vm20NPR, pricing, runs, all, holes, units)
+		return emit(rungraph.Node{ID: id, Key: key, Deps: all, Run: func(ctx context.Context, in rungraph.Inputs) (rungraph.Output, error) {
 			if r := collect(in, append(slices.Clone(holes), of...)); r.NotComputed != "" {
 				return r, nil
 			}
@@ -2190,37 +2435,49 @@ func PVAtCurveSpread(cf, spots []float64, spread float64) (float64, error) {
 	return pv, nil
 }
 
+// DirectionOffNotePrefix opens the note of a scale step whose divide_by
+// setting is 0: a lapse stress of zero switches that direction off. Its
+// value is zero, and select_max leaves it out of the choice.
+const DirectionOffNotePrefix = "direction off: "
+
 // EmptySumNotePrefix identifies an actually computed empty aggregate whose
 // members were all explicitly dropped by their gates. It is persisted with
 // the result so signed endpoint readers can distinguish it from missing data.
 const EmptySumNotePrefix = "no member uses "
 
+// NoUnitNotePrefix opens the note of a sum of per-unit steps for a member
+// with no unit (block=, entity=, line=): its value is zero (NoUnitNote).
+// Only IFRS 17's plan sums per-unit steps: a unit is a cohort.
+const NoUnitNotePrefix = "No cohort is in "
+
+// NoUnitNote is that note for member m, in words: "No cohort is in the
+// product short.", "… in the legal entity ifrs_co.".
+func NoUnitNote(m string) string {
+	kind, name, ok := strings.Cut(m, "=")
+	if !ok {
+		return NoUnitNotePrefix + "it."
+	}
+	words := map[string]string{"line": "product", "entity": "legal entity"}[kind]
+	if words == "" {
+		words = kind
+	}
+	return NoUnitNotePrefix + "the " + words + " " + name + "."
+}
+
 // composeNode: runner.Compose or Allocate at the step's level.
 func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string, error) {
 	id := nodeID(fs, m)
 	co := fs.s.Compose
+	if f, ok := readsFunction(co.Fn); ok {
+		return c.readsFunctionNode(fs, m, unit, f, emit)
+	}
 	var of []string
 	for _, r := range fs.s.Of {
 		ids, _ := c.depsOne(fs, m, r, unit)
 		of = append(of, ids...)
 	}
 	deps := c.deps(fs, m, unit)
-	level := runner.LevelEntity
-	switch co.Level {
-	case "product":
-		level = runner.LevelLine
-	case "block":
-		level = runner.LevelBlock
-	case "consolidation":
-		level = runner.LevelConsolidation
-	}
-	_, owner := MemberOwner(m) // the level is the step's (level:)
-	if owner == "" {
-		owner = fs.b.name
-		if st := c.model.Structure(); st != nil && len(st.Entities) == 1 && level == runner.LevelEntity {
-			owner = st.Entities[0].Name
-		}
-	}
+	level, owner := c.composeLevelOwner(fs, m)
 	if fs.b.name == "us_stat" && fs.ns == "" {
 		switch fs.id {
 		case "reserve", "reserve_pre":
@@ -2250,7 +2507,7 @@ func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string,
 	if fn == "standalone_deficits" {
 		return c.standaloneDeficitsNode(fs, id, owner, of, deps, emit)
 	}
-	if slices.Contains(ModelledComposeFunctions, fn) || fn == "cte" {
+	if slices.Contains(ModeledComposeFunctions, fn) || fn == "cte" {
 		// The statistics over a solve's kept scenarios and the variants'
 		// maximum (US3a); cte over members that kept none is as before.
 		if nid, done, err := c.scenarioComposeNode(fs, m, unit, id, level, owner, deps, emit); done {
@@ -2362,6 +2619,10 @@ func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string,
 		}
 	}
 	emptyByGate := len(of) == 0 && c.allMembersDropped(fs, m)
+	// A sum of per-unit steps, for a member none of whose units is fed (a
+	// block, line or portfolio with no group now): zero, said.
+	unitsOnly := (fn == "sum" || fn == "sum_no_offset") && slices.ContainsFunc(of, func(x string) bool { _, _, ok := cutToken(x); return ok })
+	payoutNotValued := c.missingLegacyPayoutNote(fs, m)
 	leftOut, without := c.leftOutNote(fs, m, id), ""
 	if len(of) > 0 || emptyByGate {
 		// Valued on its members' other records; the count is listed with it.
@@ -2372,6 +2633,9 @@ func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string,
 		if r.NotComputed != "" {
 			return r, nil
 		}
+		if payoutNotValued != "" {
+			return &Result{Notes: []string{payoutNotValued}, NotesPortable: true}, nil
+		}
 		if blk, ok := strings.CutPrefix(m, "block="); ok {
 			// A block's member reading an allocation (its entity's split to
 			// every block of the entity) takes its own block's part
@@ -2381,6 +2645,9 @@ func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string,
 		if len(r.Scalars) == 0 {
 			if emptyByGate {
 				return &Result{Scalars: []runner.Scalar{{Name: fs.id, Level: level, Owner: owner}}, Notes: []string{EmptySumNotePrefix + strings.Join(fs.s.Of, ", ")}}, nil
+			}
+			if unitsOnly && m != "" {
+				return &Result{Scalars: []runner.Scalar{{Name: fs.id, Level: level, Owner: owner}}, Notes: append([]string{NoUnitNote(m)}, spanningNotes(in, id)...)}, nil
 			}
 			if leftOut != "" {
 				// Every record of the member is left out of the reserve
@@ -2400,37 +2667,98 @@ func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string,
 		if without != "" {
 			out.Notes = append(out.Notes, without)
 		}
+		if unitsOnly {
+			out.Notes = append(out.Notes, spanningNotes(in, id)...)
+		}
 		return out, nil
 	}})
+}
+
+// spanningNotes is SpanningNote once when the node id was fed its
+// spanning node (a line's or block's sum leaving out a group over
+// several), else none.
+func spanningNotes(in rungraph.Inputs, id string) []string {
+	if r, _ := result(in[id+"/"+spanningNode]); r != nil && slices.Contains(r.Notes, SpanningNote) {
+		return []string{SpanningNote}
+	}
+	return nil
+}
+
+// composeLevelOwner is a compose step's level (level:, entity when blank)
+// and its member m's owner: the member's, else the basis (the one entity
+// of a structure that has one, at entity level).
+func (c *compiler) composeLevelOwner(fs *fstep, m string) (runner.Level, string) {
+	level := runner.LevelEntity
+	switch fs.s.Compose.Level {
+	case "product":
+		level = runner.LevelLine
+	case "block":
+		level = runner.LevelBlock
+	case "consolidation":
+		level = runner.LevelConsolidation
+	}
+	_, owner := MemberOwner(m) // the level is the step's (level:)
+	if owner == "" {
+		owner = fs.b.name
+		if st := c.model.Structure(); st != nil && len(st.Entities) == 1 && level == runner.LevelEntity {
+			owner = st.Entities[0].Name
+		}
+	}
+	return level, owner
 }
 
 // readMatrix reads a correlation matrix CSV: numbers, with an optional
 // header row and first column of names.
 func readMatrix(path string) ([][]float64, error) {
-	f, err := yamlx.Open(path)
+	m, err := readLabeledMatrix(path)
 	if err != nil {
 		return nil, err
+	}
+	return m.Vals, nil
+}
+
+// labeledMatrix is a correlation matrix CSV as read: its rows of numbers,
+// the names its header row gives (Cols) and the name in the first column
+// of each row of numbers (Rows, "" where none).
+type labeledMatrix struct {
+	Cols, Rows []string
+	Vals       [][]float64
+}
+
+// readLabeledMatrix reads a correlation matrix CSV with its names: a cell
+// of the header row or the first column that is not a number is a name.
+func readLabeledMatrix(path string) (labeledMatrix, error) {
+	var out labeledMatrix
+	f, err := yamlx.Open(path)
+	if err != nil {
+		return out, err
 	}
 	defer f.Close()
 	rows, err := yamlx.NewCSVReader(f).ReadAll()
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	var out [][]float64
 	for i, row := range rows {
 		var vals []float64
+		name := ""
 		for j, cell := range row {
 			x, err := yamlx.ParseFinite(strings.TrimSpace(cell))
 			if err != nil {
 				if i == 0 || j == 0 {
+					if j == 0 {
+						name = strings.TrimSpace(cell)
+					} else {
+						out.Cols = append(out.Cols, strings.TrimSpace(cell))
+					}
 					continue // a name
 				}
-				return nil, fmt.Errorf("row %d column %d: %q is not a finite number", i+1, j+1, cell)
+				return labeledMatrix{}, fmt.Errorf("row %d column %d: %q is not a finite number", i+1, j+1, cell)
 			}
 			vals = append(vals, x)
 		}
 		if len(vals) > 0 {
-			out = append(out, vals)
+			out.Vals = append(out.Vals, vals)
+			out.Rows = append(out.Rows, name)
 		}
 	}
 	return out, nil
@@ -2460,6 +2788,10 @@ func (c *compiler) gateNode(fs *fstep) error {
 			c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: fs.b.name,
 				What:  fmt.Sprintf("the when of step %s reads %s, which this plan does not compute: the gate is undecided (%s)", fs.id, s, fs.id),
 				Nodes: []string{id}})
+			continue
+		}
+		if _, _, rung := plan.SplitRungRef(s); rung && len(ids) == 0 {
+			unresolved[s] = true // an absent rung read: named by checkRungReads
 			continue
 		}
 		refs[s] = ids
@@ -2508,6 +2840,7 @@ func whenGate(e *plan.Expr, settings map[string]any, when string, refs map[strin
 type expander struct {
 	id        string
 	group     string // the grouping node
+	cats      string // the reserving categories' grouping node an exclusion_groups grouping reads, "" for none
 	groupStep *fstep
 	steps     []*fstep
 	mu        sync.Mutex
@@ -2515,20 +2848,65 @@ type expander struct {
 }
 
 type feed struct {
-	step *fstep // the unit step read
-	node string // the static node reading it
+	step   *fstep // the unit step read
+	node   string // the static node reading it
+	member string // the static node's member: only the units it holds are fed ("" every unit)
+	part   string // the step's part read (<step>.<part>: each unit's part node), "" for its nodes
 }
 
-func (e *expander) feed(t *fstep, node string) {
+func (e *expander) feed(t *fstep, node, member string) { e.feedPart(t, node, member, "") }
+
+// feedPart feeds node (of member) each unit's part node of t (<id>/<part>).
+func (e *expander) feedPart(t *fstep, node, member, part string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, f := range e.feeds {
-		if f.step == t && f.node == node {
+		if f.step == t && f.node == node && f.part == part {
 			return
 		}
 	}
-	e.feeds = append(e.feeds, feed{step: t, node: node})
+	e.feeds = append(e.feeds, feed{step: t, node: node, member: member, part: part})
 }
+
+// unitHolds reports whether the static member (block=, entity=, line=;
+// any other, or none, holds every unit) holds a unit of the lines given. A
+// line or block holds only a unit whose lines are all in it; a unit over
+// several lines (IFRS 17's cohorts are never over several blocks) is held
+// by none of them, only by its block and entity (spans: it has a line in
+// the member). An entity holds a unit with a line in it.
+func unitHolds(member string, lines []string, blockOf map[string]string, entityOf map[string]string) (holds, spans bool) {
+	kind, name, ok := strings.Cut(member, "=")
+	if !ok {
+		return true, false
+	}
+	in := 0
+	for _, l := range lines {
+		switch kind {
+		case "block":
+			if blockOf[l] == name {
+				in++
+			}
+		case "entity":
+			if entityOf[blockOf[l]] == name {
+				return true, false
+			}
+		case "line":
+			if l == name {
+				in++
+			}
+		default:
+			return true, false
+		}
+	}
+	return in > 0 && in == len(lines), in > 0 && in < len(lines)
+}
+
+// SpanningNote is the note of a line's sum of per-unit steps that leaves
+// out a cohort over several lines (unitHolds).
+const SpanningNote = "Cohorts over several products are in the block and legal entity totals only."
+
+// spanningNode names the node under a static node that carries SpanningNote.
+const spanningNode = "spanning_groups"
 
 func expanderKey(fs *fstep) string { return fs.b.name + "/" + fs.ns + fs.unit }
 
@@ -2546,15 +2924,27 @@ func (c *compiler) unitStep(fs *fstep) error {
 			}
 		}
 		if group == nil || group.missing != "" {
+			if group != nil {
+				c.ifrs17Grouping(group, nodeID(group, ""), true)
+			}
 			c.requireInput(fs, fmt.Sprintf("no grouping step (fn: group) computes the units of %s", fs.unit))
-			id, err := c.g.Add(missingNode(nodeID(fs, ""), fs.missing))
+			id, err := c.g.Add(c.failRefused(missingNode(nodeID(fs, ""), fs.missing)))
 			fs.members = []member{{name: "", id: id}}
 			c.affects(fs, []string{id})
 			return err
 		}
 		e = &expander{id: fs.b.prefix + fs.b.name + "/" + fs.ns + "units=" + fs.unit, group: group.members[0].id, groupStep: group}
+		deps := []string{e.group}
+		if c.poolsCategories(group) {
+			// The records' reserving categories, for a pool of an elected
+			// subgroup's records solved by category (sr_pool.go).
+			if t, _ := c.refStep(group, group.s.Of[0]); t != nil && len(t.members) == 1 {
+				e.cats = t.members[0].id
+				deps = append(deps, e.cats)
+			}
+		}
 		c.expanders[k] = e
-		if _, err := c.g.Add(rungraph.Node{ID: e.id, Deps: []string{e.group}, Run: c.expandRun(e)}); err != nil {
+		if _, err := c.g.Add(rungraph.Node{ID: e.id, Deps: deps, Run: c.expandRun(e)}); err != nil {
 			return err
 		}
 	}
@@ -2593,25 +2983,79 @@ func (c *compiler) expandRun(e *expander) func(context.Context, rungraph.Inputs)
 		for u := range g.Units {
 			units = append(units, u)
 		}
+		// IFRS 17: a group whose records have all left and that opens with
+		// a CSM or loss component is valued once more, with no records
+		// (vanishedUnits).
+		vanished, why := c.vanishedUnits(e, g)
+		if why != "" {
+			return rungraph.Expansion{Output: &Result{NotComputed: "not computed: " + why}}, nil
+		}
+		leftUnits := map[string][]string{}
+		for u, lines := range vanished {
+			units = append(units, u)
+			for _, l := range lines {
+				leftUnits[l] = append(leftUnits[l], u)
+			}
+		}
 		sort.Strings(units)
 		if len(units) > yamlx.MaxUnits {
 			return nil, yamlx.OverLimit("units of "+e.id, len(units), yamlx.MaxUnits, "each unit is a node per step")
 		}
+		lineUnits := map[string][]string{}
+		for _, u := range units {
+			for _, line := range slices.Sorted(maps.Keys(g.Units[u])) {
+				if len(g.Units[u][line]) > 0 {
+					lineUnits[line] = append(lineUnits[line], u)
+				}
+			}
+		}
+		// Where each line is, for the members the static nodes are of.
+		blockOf, entityOf := map[string]string{}, map[string]string{}
+		if st := c.model.Structure(); st != nil {
+			for _, b := range st.Blocks {
+				entityOf[b.Name] = b.Entity
+				for _, l := range b.Lines {
+					blockOf[l] = b.Name
+				}
+			}
+		}
 		var x rungraph.Expansion
 		x.Output = &Result{}
 		x.Feed = map[string][]string{}
+		spanning := map[string]bool{} // the static nodes told of a group they leave out
 		emit := func(n rungraph.Node) (string, error) {
-			x.Nodes = append(x.Nodes, n)
+			x.Nodes = append(x.Nodes, c.failRefused(n))
+			if n.Key != "" {
+				c.cacheMu.Lock()
+				if c.pending == nil {
+					c.pending = map[string]store.Hash{}
+				}
+				c.pending[n.ID] = n.Key // nodeKey's until the graph holds it
+				c.cacheMu.Unlock()
+			}
 			return n.ID, nil
 		}
+		all := &unitSet{}
+		if e.cats != "" {
+			if r, _ := result(in[e.cats]); r != nil {
+				all.catOf = recordCategories(r)
+			}
+		}
 		for _, u := range units {
-			uc := &unitCtx{name: u, set: map[string]map[string]bool{}}
+			uc := &unitCtx{name: u, set: map[string]map[string]bool{}, lineUnits: lineUnits, leftUnits: leftUnits, all: all}
+			for _, line := range vanished[u] {
+				uc.set[line] = map[string]bool{} // its lines, none of its records left
+			}
 			for line, ids := range g.Units[u] {
 				uc.set[line] = map[string]bool{}
 				for _, id := range ids {
 					uc.set[line][id] = true
 				}
 			}
+			all.units = append(all.units, uc)
+		}
+		for _, uc := range all.units {
+			u := uc.name
 			for _, fs := range e.steps {
 				if fs.dropped {
 					continue
@@ -2620,18 +3064,122 @@ func (c *compiler) expandRun(e *expander) func(context.Context, rungraph.Inputs)
 				if err != nil {
 					return nil, err
 				}
-				if _, err := c.memberNodes(fs, "", uc, emit); err != nil {
+				if done, err := c.unitRungReads(fs, uc.name, emit); err != nil {
+					return nil, err
+				} else if done {
+					continue
+				}
+				if _, err := c.memberNodes(fs, "", uc, c.rungKeyed(fs, "unit="+uc.name, uc.name, emit)); err != nil {
 					return nil, err
 				}
 			}
 			e.mu.Lock()
+			unitLines := slices.Sorted(maps.Keys(uc.set))
 			for _, f := range e.feeds {
-				x.Feed[f.node] = append(x.Feed[f.node], nodeID(f.step, "unit="+u))
+				holds, spans := unitHolds(f.member, unitLines, blockOf, entityOf)
+				if spans && !spanning[f.node] {
+					// One node per member saying it leaves the group out.
+					spanning[f.node] = true
+					id := f.node + "/" + spanningNode
+					x.Nodes = append(x.Nodes, rungraph.Node{ID: id, Key: hashText("spanning", id), Run: func(context.Context, rungraph.Inputs) (rungraph.Output, error) {
+						return &Result{Notes: []string{SpanningNote}, NotesPortable: true}, nil
+					}})
+					x.Feed[f.node] = append(x.Feed[f.node], id)
+				}
+				if !holds {
+					continue
+				}
+				id := nodeID(f.step, "unit="+u)
+				if f.part != "" {
+					id += "/" + f.part
+				}
+				x.Feed[f.node] = append(x.Feed[f.node], id)
 			}
 			e.mu.Unlock()
 		}
+		if e.groupStep.b.plan.Ladder == plan.LadderInClose {
+			foldUnitKeys(x.Nodes) // IF1b: a unit's node keyed on its own unit's reads
+		}
+		x.Nodes = append(x.Nodes, c.horizonUnitNodes(e, x.Nodes)...)
 		return x, nil
 	}
+}
+
+// vanishedUnits are the IFRS 17 groups of e's rule set whose records have
+// all left the in-force (in the carried rows, g.Groups, with no record
+// now) and that open with a CSM or loss component (the period's opening
+// balances), each with its lines. Valued with no records (F = R = 0, no
+// coverage units left), such a group's CSM is released and its loss
+// component allocated in full, and it closes at 0, so the next close does
+// not value it again. The close and each rung of its analysis of change
+// value the same groups.
+func (c *compiler) vanishedUnits(e *expander, g *Result) (map[string][]string, string) {
+	if e.groupStep.b.plan.Regime != reporting.IFRS17Regime || c.in.Balances == nil {
+		return nil, ""
+	}
+	rules, err := c.loadUnitRules(e.groupStep)
+	if err != nil {
+		return nil, "the groups' rules cannot be read: " + err.Error()
+	}
+	out, closed := map[string][]string{}, map[string]bool{}
+	for _, r := range g.Groups {
+		if r.Rules != rules.Name || g.Units[r.Unit] != nil || closed[r.Unit] || slices.Contains(out[r.Unit], r.Line) {
+			continue
+		}
+		if _, seen := out[r.Unit]; !seen {
+			open, why := c.opensWithMargin(e.groupStep.b.name, r.Unit, heldRules(rules))
+			if why != "" {
+				return nil, why
+			}
+			if !open {
+				closed[r.Unit] = true
+				continue
+			}
+		}
+		out[r.Unit] = append(out[r.Unit], r.Line)
+	}
+	return out, ""
+}
+
+// opensWithMargin reports whether the group unit opens with a CSM, a loss
+// component, outstanding claims or a liability for remaining coverage
+// that are not 0 in basis (the opening balances: a group whose contracts
+// have all left keeps its outstanding claims until they are paid, and a
+// fresh start's cohort opens with a liability and no CSM, IP1 §1); why
+// says what kept the opening from being read.
+func (c *compiler) opensWithMargin(basis, unit string, held bool) (bool, string) {
+	names := []string{IFRS17CSMPart, IFRS17LossComponent, IFRS17OutstandingClaims, IFRS17LRCBalance}
+	if held {
+		names = []string{IFRS17HeldCSMBalance, IFRS17LossRecovery} // a held group's (IF6a)
+	}
+	opening := map[string]string{}
+	for _, n := range names {
+		opening[n] = plan.OpeningZeroIfAbsent
+	}
+	_, run, why := c.in.Balances.Read(BalancesRead{Basis: basis, Member: "unit=" + unit, Names: names, Opening: opening})
+	if why != "" {
+		return false, why
+	}
+	if run == nil {
+		return false, "the opening balances of the " + GroupLabelWords(unit) + " cannot be read"
+	}
+	o, err := run(context.Background(), nil)
+	if err != nil {
+		return false, "the opening balances of the " + GroupLabelWords(unit) + ": " + err.Error()
+	}
+	r, _ := o.(*Result)
+	if r == nil {
+		return false, "the opening balances of the " + GroupLabelWords(unit) + " cannot be read"
+	}
+	if r.NotComputed != "" {
+		return false, r.NotComputed
+	}
+	for _, s := range r.Scalars {
+		if s.Value != 0 {
+			return true, ""
+		}
+	}
+	return false, ""
 }
 
 // groupNode: the units of a rule set, from the in-force records the step's
@@ -2643,8 +3191,9 @@ func (c *compiler) expandRun(e *expander) func(context.Context, rungraph.Inputs)
 // its unit and reads no result.
 func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error) {
 	rules, srcs, err := c.rules(fs)
+	c.ifrs17Grouping(fs, id, err != nil)
 	if err != nil {
-		return emit(missingNode(id, fs.missing))
+		return emit(missingNode(id, c.groupingFailure(fs, err)))
 	}
 	key, err := c.groupKey(fs, rules)
 	if err != nil {
@@ -2659,6 +3208,9 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 			deps = append(deps, src.ids...)
 			keyParts = append(keyParts, "result "+src.step.id+src.scenarioText()+" "+strings.Join(src.cols, ","))
 			keyParts = append(keyParts, src.keys...)
+			if src.measure != nil {
+				keyParts = append(keyParts, "measure "+src.measure.key)
+			}
 		}
 		deps = dedup(deps)
 		if key != "" {
@@ -2667,6 +3219,33 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 	}
 	model, sc, carried, period := c.model, fs.scope, c.carried, c.period()
 	yearEnd := c.yearEnd
+	// IFRS 17 (IF2a, IP1 §4): a line's cohort block and product for the
+	// rules' line parts (unitLineFacts, in the key: a block's cohorts_by
+	// changes the product part of the contracts recognized from now on),
+	// the calendar year for a line whose entity states no year end (P5),
+	// and the grouping's lines in the close, each said once.
+	views := c.unitLineFacts(fs, rules)
+	if key != "" && views != nil {
+		key = hashText(string(key), "held "+views.keyText())
+	}
+	if key != "" && fs.b.plan.Regime == reporting.IFRS17Regime {
+		key = hashText(string(key), "cohorts "+c.cohortPartsText(fs))
+	}
+	var info []string
+	if fs.b.plan.Regime == reporting.IFRS17Regime {
+		if rules.Fiscal() {
+			if lines := c.fiscalLines(fs); len(lines) > 0 {
+				info = append(info, IFRS17NoYearEndText(lines))
+			}
+		}
+		if !heldRules(rules) {
+			more, ierr := c.ifrs17GroupInformation(fs)
+			if ierr != nil {
+				return "", ierr
+			}
+			info = append(info, more...)
+		}
+	}
 	basisName, holeID, prefix := fs.b.name, nodeID(fs, "no_unit"), c.prefix
 	gid, err := emit(rungraph.Node{ID: id, Key: gated(fs, key), Deps: deps, Keep: keepForRequirements, Run: func(ctx context.Context, in rungraph.Inputs) (rungraph.Output, error) {
 		for _, src := range srcs {
@@ -2688,6 +3267,7 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 			}
 		}
 		var noUnits []NoUnitCount
+		measured := 0
 		for _, l := range model.Lines() {
 			if !sc.keepsLine(l) || l.Inforce == "" {
 				continue
@@ -2701,6 +3281,7 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 			if err != nil {
 				return nil, err
 			}
+			measured += measuredRecords(srcs, results)
 			var putErr error
 			noUnit := 0
 			if _, err := model.Records(l.Name, func(mp *projection.ModelPoint) error {
@@ -2711,17 +3292,19 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 				if rules.Fiscal() {
 					ye, _ = yearEnd(line.Name) // checked at compile time (rules)
 				}
-				u, formed, err := rules.Assign(mp, &line, carried, period, ye, results)
-				if err != nil {
-					noUnit++
-					return nil // no unit: not valued, a requirement (records)
-				}
-				if units[u] == nil {
-					units[u] = map[string][]string{}
-				}
-				units[u][line.Name] = append(units[u][line.Name], mp.ID)
-				if mp.ID != "" && putErr == nil {
-					putErr = table.Put(projection.UnitRow{Rules: rules.Name, Line: line.Name, ID: mp.ID, Unit: u, Formed: formed, Basis: rules.Basis()})
+				for _, mb := range views.members(rules, line.Name, mp) {
+					u, formed, err := mb.rules.AssignAs(mb.id, mp, &line, carried, period, ye, results)
+					if err != nil {
+						noUnit++
+						continue // no unit: not valued, a requirement (records)
+					}
+					if units[u] == nil {
+						units[u] = map[string][]string{}
+					}
+					units[u][line.Name] = append(units[u][line.Name], mp.ID)
+					if mb.id != "" && putErr == nil {
+						putErr = table.Put(projection.UnitRow{Rules: rules.Name, Line: line.Name, ID: mb.id, Unit: u, Formed: formed, Basis: rules.Basis()})
+					}
 				}
 				return nil
 			}); err != nil {
@@ -2736,12 +3319,70 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 				noUnits = append(noUnits, NoUnitCount{Basis: basisName, Rules: rules.Name, Line: line.Name, Count: noUnit, Hole: holeID, Prefix: prefix})
 			}
 		}
-		return &Result{Units: units, Groups: table.Rows(), NoUnit: noUnits}, nil
+		var notes []string
+		lines := slices.Clone(info)
+		if slices.ContainsFunc(srcs, func(src resultSource) bool { return src.measure != nil }) {
+			cost := RecognitionCostScenariosText(measured, measurePaths(srcs))
+			notes = append(notes, cost)
+			if measured > 0 {
+				lines = append(lines, cost)
+			}
+		}
+		return &Result{Units: units, Groups: table.Rows(), NoUnit: noUnits, Information: lines, Notes: notes}, nil
 	}})
 	if err != nil || len(srcs) == 0 {
 		return gid, err
 	}
 	return gid, c.noUnitHole(fs, gid)
+}
+
+// cohortPartsText is each line's cohort block and product parts
+// (IFRS17LineFacts), in the model's line order, for a grouping node's key.
+func (c *compiler) cohortPartsText(fs *fstep) string {
+	facts, err := c.ifrs17LineFacts(fs.b.plan.Dir)
+	if err != nil {
+		return "unread"
+	}
+	var b strings.Builder
+	for _, l := range c.model.Lines() {
+		if f, ok := facts[l.Name]; ok {
+			fmt.Fprintf(&b, "%s %s %s;", l.Name, f.Block, f.CohortProduct)
+		}
+	}
+	return b.String()
+}
+
+// unitLineFacts gives a grouping step's rules what its line parts read:
+// each line's entity, and under IFRS 17 each line's cohort block and
+// product parts (IP1 §4.1: IFRS17LineFacts' Block and CohortProduct) or,
+// for the cohorts of reinsurance held (IF6a), the label's first part held,
+// and the views a record is assigned by: one per treaty of its line, each
+// giving the treaty and its cohort (heldViews; nil for any other rule
+// set).
+func (c *compiler) unitLineFacts(fs *fstep, rules *projection.UnitRules) unitViews {
+	blocks, products, entities := map[string]string{}, map[string]string{}, map[string]string{}
+	for _, l := range c.model.Lines() {
+		entities[l.Name] = c.lineEntity(l.Name) // a line: entity part
+	}
+	rules.SetEntities(entities)
+	if fs.b.plan.Regime != reporting.IFRS17Regime {
+		return nil
+	}
+	if facts, ferr := c.ifrs17LineFacts(fs.b.plan.Dir); ferr == nil {
+		for line, f := range facts {
+			blocks[line], products[line] = f.Block, f.CohortProduct
+		}
+	}
+	if !heldRules(rules) {
+		rules.SetLineValues("block", blocks)
+		rules.SetLineValues("cohort_product", products)
+		return nil
+	}
+	for line := range blocks {
+		blocks[line] = IFRS17HeldPrefix
+	}
+	rules.SetLineValues("block", blocks) // before the views: each is a copy
+	return c.heldViews(rules)
 }
 
 // noUnitHole adds the hole of the records a grouping step reading run
@@ -2772,19 +3413,29 @@ func (c *compiler) noUnitHole(fs *fstep, group string) error {
 // resultSource is a run step a rule set's result parts read, on one
 // scenario: its member nodes and their keys, the columns read from it,
 // and per line the projection whose policy_summary gives the values (the
-// scenario the parts name, or the step's one projection; OT2d).
+// scenario the parts name, or the step's one projection; OT2d). A record
+// measure naming no scenario on a step over several reads every one
+// (mean): its line's runs are each scenario's.
 type resultSource struct {
 	step     *fstep
 	scenario int // the scenario the parts name, 0 for none
+	mean     bool
 	cols     []string
 	ids      []string
 	keys     []string
-	runs     map[string]runner.LineRun
+	runs     map[string][]runner.LineRun
+	// measure, for a source whose parts read a record measure
+	// (recordMeasures) in place of policy_summary columns, computes them
+	// after the projection; nil for none.
+	measure *recordMeasure
 }
 
 // scenarioText is the scenario a source reads, for its node key ("" for
 // none, so a key without one is as before).
 func (src resultSource) scenarioText() string {
+	if src.mean {
+		return " mean of scenarios"
+	}
 	if src.scenario == 0 {
 		return ""
 	}
@@ -2849,11 +3500,17 @@ func lineResults(ctx context.Context, model *runner.Model, rules *projection.Uni
 	}
 	out := projection.UnitResults{}
 	for _, src := range srcs {
-		r, ok := src.runs[line.Name]
-		if !ok {
+		rs := src.runs[line.Name]
+		if len(rs) == 0 {
 			continue // the run does not project the line: its records have no result
 		}
-		vals, err := model.RecordResults(ctx, r, src.cols)
+		var vals map[string]map[string]string
+		var err error
+		if src.measure != nil {
+			vals, err = measureResults(ctx, model, rs, src)
+		} else {
+			vals, err = model.RecordResults(ctx, rs[0], src.cols)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("unit rules %s: result from %s on line %s: %w", rules.Name, src.step.id, line.Name, err)
 		}
@@ -2869,8 +3526,11 @@ func lineResults(ctx context.Context, model *runner.Model, rules *projection.Uni
 // the plan lists before the grouping step, giving one value per record: no
 // solve, not per stress or unit, and one projection per line: a step over
 // several scenarios is read on the scenario the part names (scenario:,
-// one the step runs; OT2d). Anything else is a requirement naming the
-// part (a block scalar is not per record).
+// one the step runs; OT2d), except that a record measure naming none
+// reads every scenario and is measured on the mean over them
+// (measureResults: IFRS 17's recognition ratio on a stochastic close).
+// Anything else is a requirement naming the part (a block scalar is not
+// per record).
 func (c *compiler) resultSources(fs *fstep, u *projection.UnitRules) ([]resultSource, error) {
 	var out []resultSource
 	byStep := map[string]int{}
@@ -2898,7 +3558,19 @@ func (c *compiler) resultSources(fs *fstep, u *projection.UnitRules) ([]resultSo
 			c.requireInput(fs, fmt.Sprintf("unit rules %s: the result part %s %s", u.Name, part, why))
 			return nil, errors.New(why)
 		}
+		var measure *recordMeasure
+		if recordMeasures[need.Name] {
+			m, why := c.recognitionMeasure(t)
+			if why != "" {
+				c.requireInput(fs, fmt.Sprintf("unit rules %s: the result part %s %s", u.Name, part, why))
+				return nil, errors.New(why)
+			}
+			measure = m
+		}
 		at := fmt.Sprintf("%s#%d", t.id, need.Scenario)
+		if measure != nil {
+			at += " measure " + need.Name
+		}
 		i, ok := byStep[at]
 		if !ok {
 			runs, err := c.lcfRuns(t, "", nil, "")
@@ -2913,36 +3585,49 @@ func (c *compiler) resultSources(fs *fstep, u *projection.UnitRules) ([]resultSo
 					}
 				}
 			}
-			if why := scenarioWhy(need.From, need.Scenario, stepScenarios(runs, reads)); why != "" {
+			nums := stepScenarios(runs, reads)
+			mean := measure != nil && need.Scenario == 0 && len(nums) > 1
+			if why := scenarioWhy(need.From, need.Scenario, nums); why != "" && !mean {
 				c.requireInput(fs, fmt.Sprintf("unit rules %s: the result part %s %s", u.Name, part, why))
 				return nil, errors.New(why)
 			}
-			src := resultSource{step: t, scenario: need.Scenario, runs: map[string]runner.LineRun{}}
-			keys := map[string]string{}
-			for _, n := range c.g.Nodes() {
-				keys[n.ID] = string(n.Key)
-			}
-			for _, m := range t.members {
-				src.ids = append(src.ids, m.id)
-				k := keys[m.id]
-				if k == "" {
-					k = "node " + m.id
+			src := resultSource{step: t, scenario: need.Scenario, mean: mean, runs: map[string][]runner.LineRun{}, measure: measure}
+			if measure == nil {
+				keys := map[string]string{}
+				for _, n := range c.g.Nodes() {
+					keys[n.ID] = string(n.Key)
 				}
-				src.keys = append(src.keys, k)
+				for _, m := range t.members {
+					src.ids = append(src.ids, m.id)
+					k := keys[m.id]
+					if k == "" {
+						k = "node " + m.id
+					}
+					src.keys = append(src.keys, k)
+				}
 			}
 			for _, lr := range runs {
 				// A line reading the asset pool's earned rate is valued by its
 				// block's solve (VB01_12a), never a seriatim line run: its
 				// records get no result part. A line reading scenarios is
 				// read on the part's scenario (the step's one when it names
-				// none); one reading none has its one projection.
-				if _, seen := src.runs[lr.r.Line]; seen || lr.coupled {
+				// none; each of them for a mean); one reading none has its
+				// one projection.
+				if lr.coupled {
+					continue
+				}
+				if prev, seen := src.runs[lr.r.Line]; seen && (!mean || !reads[lr.r.Line] || slices.ContainsFunc(prev, func(r runner.LineRun) bool { return r.Scenario == lr.r.Scenario })) {
 					continue
 				}
 				if reads[lr.r.Line] && need.Scenario != 0 && lr.r.Scenario != need.Scenario {
 					continue
 				}
-				src.runs[lr.r.Line] = lr.r
+				src.runs[lr.r.Line] = append(src.runs[lr.r.Line], lr.r)
+				if measure != nil {
+					// The measure projects the run itself (no run node is read):
+					// the run's projection key stands for it.
+					src.keys = append(src.keys, "run "+lr.r.Line+" "+string(lr.key))
+				}
 			}
 			out = append(out, src)
 			i = len(out) - 1
@@ -2955,13 +3640,13 @@ func (c *compiler) resultSources(fs *fstep, u *projection.UnitRules) ([]resultSo
 
 // rules loads a grouping step's rule set (relative to its plan).
 func (c *compiler) rules(fs *fstep) (*projection.UnitRules, []resultSource, error) {
-	r, path := rulesFile(fs)
-	u, err := projection.LoadUnitRules(path)
+	r, _ := rulesFile(fs)
+	u, err := c.loadUnitRules(fs)
 	if err != nil {
 		c.requireInput(fs, fmt.Sprintf("unit rules %s: %v", r, err))
 		return nil, nil, err
 	}
-	if u.Fiscal() {
+	if u.Fiscal() && fs.b.plan.Regime != reporting.IFRS17Regime { // IFRS 17 reads the calendar year, said once (P5: groupNode)
 		if lines := c.fiscalLines(fs); len(lines) > 0 {
 			c.requireInput(fs, fmt.Sprintf("unit rules %s read the fiscal year (issue_year: fiscal), and line %s has no entity year end: give its block's entity year_end in the entities file", u.Name, strings.Join(lines, ", ")))
 			return nil, nil, fmt.Errorf("no year end")

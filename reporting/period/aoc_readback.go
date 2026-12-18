@@ -201,19 +201,9 @@ func (p *Period) ReadMovements(options ReadbackOptions) (*DisplayMovements, erro
 	if err != nil {
 		return nil, err
 	}
-	var records []map[string]string
-	raw, err := o.ReadFile(filepath.Join(p.Dir, MovementsFile))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	records, err := p.ReadMovementRecords(o)
+	if err != nil {
 		return nil, err
-	}
-	if err == nil {
-		cr := yamlx.NewCSVReader(bytes.NewReader(raw))
-		cr.Comment = '#' // a basis's notice (movements.csv's first lines)
-		rows, err := cr.ReadAll()
-		if err != nil {
-			return nil, err
-		}
-		records = MovementRecords(rows)
 	}
 	nodes, err := p.ReadNodes(o)
 	if err != nil {
@@ -232,6 +222,28 @@ func (p *Period) ReadMovements(options ReadbackOptions) (*DisplayMovements, erro
 		out.Reason = "This period has no analysis of change on a signed prior close."
 	}
 	return out, nil
+}
+
+// ReadMovementRecords is the period's movements.csv, a record per row by
+// its header (MovementRecords), the basis's notice lines skipped; nil when
+// the period wrote none.
+func (p *Period) ReadMovementRecords(options ReadbackOptions) ([]map[string]string, error) {
+	o := options.defaults()
+	var records []map[string]string
+	raw, err := o.ReadFile(filepath.Join(p.Dir, MovementsFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err == nil {
+		cr := yamlx.NewCSVReader(bytes.NewReader(raw))
+		cr.Comment = '#' // a basis's notice (movements.csv's first lines)
+		rows, err := cr.ReadAll()
+		if err != nil {
+			return nil, err
+		}
+		records = MovementRecords(rows)
+	}
+	return records, nil
 }
 
 func solveSummary(solve *rungraph.SolverReadback) string {

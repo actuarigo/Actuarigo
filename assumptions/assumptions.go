@@ -21,7 +21,7 @@ import (
 )
 
 // Basis is the full set of liability assumptions for a run. The policyholder
-// mortality, policyholder behaviour and expense assumptions are Varying: they
+// mortality, policyholder behavior and expense assumptions are Varying: they
 // can differ by sex, issue age, plan code, underwriting class, smoker status
 // and cohort. Use For to resolve them for one policy.
 type Basis struct {
@@ -92,34 +92,20 @@ type Basis struct {
 	// preneed policy still in force is paid its face and leaves, or an FDA
 	// or FIA contract its account value (whole numbers; 0, the default,
 	// runs to the end of the mortality table).
-	MaturityAge        Varying[float64]
-	DiscountRate       float64          // annual effective
-	ExpensePerPolicyPA Varying[float64] // maintenance expense per policy per year
-	ExpensePctPremium  Varying[float64] // maintenance expense as a share of each premium
-	// ExpensePctAV is maintenance expense as an annual share of the account
-	// value; it applies only to account value contracts. Zero when the file
-	// omits it.
-	ExpensePctAV Varying[float64]
+	MaturityAge  Varying[float64]
+	DiscountRate float64 // annual effective
+	// ExpenseItems and CommissionItems are the expenses and commissions
+	// blocks' items (costitems.go), in file order.
+	ExpenseItems    []CostItem
+	CommissionItems []CostItem
+	// costFlat is the items resolved once when they are the same for every
+	// policy (setCostFlat); nil: each policy resolves its own.
+	costFlat *costFlat
 	// PremiumTax is a share of each premium; zero when the file omits it.
 	PremiumTax Varying[float64]
-	// ExpenseInflation is the annual effective inflation of the per-policy
-	// amounts; it can vary by policy (PolicyBasis.ExpenseInflation).
-	ExpenseInflation Varying[float64]
-	// Acquisition expenses. The per-policy and per-1000 amounts are incurred
-	// in the issue month only; the % applies to each premium in policy year 1.
-	AcqPerPolicy      Varying[float64]
-	AcqPer1000Face    Varying[float64]
-	AcqPctFirstYear   Varying[float64]
-	CommissionUpfront Varying[float64] // share of each premium received in policy year 1
-	// CommissionTrail holds the share of each premium received in policy
-	// years 2, 3, ...; the last value applies to all later years. Empty means none.
-	CommissionTrail Varying[[]float64]
-	// CommissionUpfrontPctAV and CommissionTrailPctAV are commissions as an
-	// annual share of the account value, in policy year 1 and by policy year
-	// from year 2; they apply only to account value contracts. Zero (none)
-	// when the file omits them.
-	CommissionUpfrontPctAV Varying[float64]
-	CommissionTrailPctAV   Varying[[]float64]
+	// ExpenseScale multiplies every expense item's amount (expenses.scale;
+	// not premium tax, not commissions); 1 when the file omits it.
+	ExpenseScale Varying[float64]
 	// Chargebacks are the commission chargebacks on early death or lapse
 	// (chargebacks.go); nil when the commissions block has no chargebacks.
 	Chargebacks *Chargebacks
@@ -194,15 +180,12 @@ type Basis struct {
 	// run_inputs.csv).
 	InputFiles []yamlx.PathValue
 	// Warnings are what the run should be told about the file, such as a
-	// deprecated scenario key it still accepts (one per key).
+	// deprecated key it still accepts (one per key).
 	Warnings []string
 	// Operators are what each {times: x} or {plus: x} of the chain (or a
 	// sensitivity's layers) resolved to, one line each (yamlx operators.go;
 	// orDefault), for the run log.
 	Operators []string
-	// ScenariosFromProjection is set when the blocks read the projection's
-	// scenario files (LoadOptions) rather than their own.
-	ScenariosFromProjection bool
 	// ProjectionInterestRates are the projection's interest rate scenarios
 	// the basis was loaded with (LoadOptions), whether or not a block reads
 	// them: what the line's other readers take, such as a reinsurance
@@ -221,20 +204,17 @@ type PolicyBasis struct {
 	ETIElection        float64
 	ETIAmount          ETIAmount
 	ETIMortalityScalar float64
-	ExpensePerPolicyPA float64
-	ExpensePctPremium  float64
-	ExpensePctAV       float64 // annual
-	ExpenseInflation   float64 // annual effective
-	PremiumTax         float64
-	AcqPerPolicy       float64
-	AcqPer1000Face     float64
-	AcqPctFirstYear    float64
-	CommissionUpfront  float64
-	CommissionTrail    RepeatingVector // policy years 2, 3, ...
-	// Commissions as an annual share of the account value: policy year 1,
-	// and policy years 2, 3, ...
-	CommissionUpfrontPctAV float64
-	CommissionTrailPctAV   RepeatingVector
+	// ExpenseItems and CommissionItems are the basis' items for the
+	// policy (shared by every policy when they are the same for all: read
+	// only).
+	ExpenseItems    []PolicyCostItem
+	CommissionItems []PolicyCostItem
+	PremiumTax      float64
+	// ExpenseScale multiplies every expense item's amount when
+	// ExpenseScaled (the basis sets expenses.scale); a PolicyBasis built
+	// in code leaves both, and is not scaled.
+	ExpenseScale  float64
+	ExpenseScaled bool
 	// Chargebacks is the policy's commission chargebacks; nil when the
 	// basis has none.
 	Chargebacks *PolicyChargebacks
@@ -375,37 +355,29 @@ func appendTableFor(dst []*SelectUltimateTable, v Varying[*SelectUltimateTable],
 // For resolves the basis for one policy.
 func (b *Basis) For(p Policy) (PolicyBasis, error) {
 	var pb PolicyBasis
-	var errs [31]error
+	var errs [32]error
 	pb.Mortality, errs[11] = b.MortalityFor(p)
 	pb.Lapse.ByPolicyYear, errs[1] = b.LapseByPolicyYear.For(p)
-	pb.Lapse.Scalar, errs[14] = scalarFor(b.LapseScalar, p)
+	pb.Lapse.Scalar, errs[14] = scalarFor(&b.LapseScalar, &p)
 	pb.Lapse.Additive, errs[15] = b.LapseAdditive.For(p)
 	pb.Lapse.Monthly = b.LapseMonthly
 	pb.LapseBeforePremium = b.LapseBeforePremium
 	pb.Lapse.Skew, errs[24] = b.LapseSkew.For(p)
 	pb.Lapse.Dynamic, errs[25] = b.DynamicLapse.For(p)
 	pb.PaidUpLapse.ByPolicyYear, errs[2] = b.PaidUpLapseByPolicyYear.For(p)
-	pb.PaidUpLapse.Scalar, errs[16] = scalarFor(b.PaidUpLapseScalar, p)
+	pb.PaidUpLapse.Scalar, errs[16] = scalarFor(&b.PaidUpLapseScalar, &p)
 	pb.PaidUpLapse.Additive, errs[17] = b.PaidUpLapseAdditive.For(p)
 	pb.PaidUpLapse.Monthly = b.LapseMonthly
 	var maturity float64
 	maturity, errs[26] = b.MaturityAge.For(p)
 	pb.MaturityAge = int(maturity)
 	pb.ETIElection, errs[27] = b.ETIElection.For(p) // 0 or 1, a rule read from the in-force file too (Validate)
-	pb.ETIMortalityScalar, errs[28] = scalarFor(b.ETIMortalityScalar, p)
+	pb.ETIMortalityScalar, errs[28] = scalarFor(&b.ETIMortalityScalar, &p)
 	pb.ETIAmount = b.ETIAmount
-	pb.ExpensePerPolicyPA, errs[4] = b.ExpensePerPolicyPA.For(p)
-	pb.ExpensePctPremium, errs[5] = b.ExpensePctPremium.For(p)
-	pb.AcqPerPolicy, errs[6] = b.AcqPerPolicy.For(p)
-	pb.AcqPer1000Face, errs[7] = b.AcqPer1000Face.For(p)
-	pb.AcqPctFirstYear, errs[8] = b.AcqPctFirstYear.For(p)
-	pb.CommissionUpfront, errs[9] = b.CommissionUpfront.For(p)
-	pb.CommissionTrail, errs[10] = b.CommissionTrail.ForFrom(p, 12) // its list from policy year 2
-	pb.ExpensePctAV, errs[20] = b.ExpensePctAV.For(p)
-	pb.ExpenseInflation, errs[30] = b.ExpenseInflation.For(p)
+	pb.ExpenseItems, pb.CommissionItems, errs[4] = b.costItemsFor(p)
 	pb.PremiumTax, errs[21] = b.PremiumTax.For(p)
-	pb.CommissionUpfrontPctAV, errs[22] = b.CommissionUpfrontPctAV.For(p)
-	pb.CommissionTrailPctAV, errs[23] = b.CommissionTrailPctAV.ForFrom(p, 12)
+	pb.ExpenseScale, errs[31] = scalarFor(&b.ExpenseScale, &p)
+	pb.ExpenseScaled = b.ExpenseScale.IsSet()
 	pb.CashValues, errs[18] = b.CashValues.For(p)
 	pb.DeathBenefit, errs[19] = b.DeathBenefit.For(p)
 	if err := errors.Join(errs[:]...); err != nil {
@@ -522,11 +494,14 @@ const (
 
 // scalarFor resolves a scalar that defaults to 1 when it has no rules, as in
 // a Basis built in code rather than loaded from a file.
-func scalarFor(v Varying[float64], p Policy) (float64, error) {
+func scalarFor(v *Varying[float64], p *Policy) (float64, error) {
 	if len(v.rules) == 0 {
 		return 1, nil
 	}
-	return v.forBlank(p, 1) // a record a table has no row for: 1, as the key left out (TB D10)
+	if x, ok := v.plain(); ok { // one value for every policy, read without the rule loop
+		return x, nil
+	}
+	return v.forBlank(*p, 1) // a record a table has no row for: 1, as the key left out (TB D10)
 }
 
 // matures reports whether any policy has a maturity age.
@@ -660,7 +635,6 @@ var pathKeys = []string{
 	"mortality.improvement.scale",
 	"mortality.toward.table",
 	"mortality.toward.weights:vm20",
-	"account_value.interest_scenarios",
 	"account_value.contract.minimum_cash_value.rate.model805.cmt.series",
 	"account_value.contract.minimum_cash_value.redetermination.cmt_series",
 	"account_value.contract.minimum_cash_value.maturity_income.mortality",
@@ -669,7 +643,6 @@ var pathKeys = []string{
 	"fixed_indexed_annuity.contract.minimum_cash_value.redetermination.cmt_series",
 	"fixed_indexed_annuity.contract.minimum_cash_value.maturity_income.mortality",
 	"fixed_indexed_annuity.contract.annuitization_purchase.mortality",
-	"universal_life.interest_scenarios",
 	"universal_life.coi.table",
 	"universal_life.coi.guaranteed_table",
 	"universal_life.surrender_charge_per_1000.table",
@@ -677,25 +650,17 @@ var pathKeys = []string{
 	"universal_life.corridor:gpt,none",
 	"universal_life.secondary_guarantees[].coi.table",
 	"universal_life.secondary_guarantees[].minimum_premium_annual.table",
-	"universal_life.secondary_guarantee.coi.table",
-	"universal_life.secondary_guarantee.minimum_premium_annual.table",
 	"dividends.scale.table",
 	"dividends.bonus.cash_value_rate.table",
 	"dividends.pua_scale.table",
 	"dividends.pua_purchase_rate.table",
 	"dividends.pua_cash_value_rate.table",
-	"dividends.interest_scenarios",
 	"dividends.interest_adjustment.base.table",
 	"dividends.interest_adjustment.base.net_premium.table",
-	"fixed_indexed_annuity.interest_scenarios",
-	"fixed_indexed_annuity.index_scenarios",
-	"interest_sensitive_whole_life.interest_scenarios",
 	"interest_sensitive_whole_life.coi.table",
 	"interest_sensitive_whole_life.pua_purchase_rate.table",
 	"interest_sensitive_whole_life.pua_cash_value_rate.table",
 	"interest_sensitive_whole_life.surrender_charge_per_1000.table",
-	"indexed_universal_life.interest_scenarios",
-	"indexed_universal_life.index_scenarios",
 	"indexed_universal_life.coi.table",
 	"indexed_universal_life.coi.guaranteed_table",
 	"indexed_universal_life.surrender_charge_per_1000.table",
@@ -711,7 +676,6 @@ var pathKeys = []string{
 	"account_value.contract.glwb[].withdrawal_pct_table",
 	"fixed_indexed_annuity.contract.glwb.withdrawal_pct_table",
 	"fixed_indexed_annuity.contract.glwb[].withdrawal_pct_table",
-	"policy_loans.interest_scenarios",
 	// The rate tables (ratetable.go): a file, or {file, columns}.
 	"lapse.rates_table",
 	"lapse.rates_table.file",
@@ -832,25 +796,23 @@ var Dependents = func() []yamlx.Dependent {
 	for _, block := range []string{"universal_life", iulKey} {
 		keys := []string{block + ".test_frequency", block + ".zero_av_charges", block + ".deficit_interest_rate",
 			"lapse.when_guaranteed_zero_av_by_policy_year", "lapse.scalar_while_guaranteed"}
-		out = append(out, yamlx.Dependent{Key: block + ".secondary_guarantees", Keys: keys},
-			yamlx.Dependent{Key: block + ".secondary_guarantee", Keys: keys})
+		out = append(out, yamlx.Dependent{Key: block + ".secondary_guarantees", Keys: keys})
 	}
 	return out
 }()
 
 // LoadOptions are what a run hands the loader beside the file: the
 // projection's scenario files (projection.Settings), which every block that
-// reads scenarios takes when ScenarioFromProjection is set, in place of its
-// own deprecated interest_scenarios, index_scenarios and scenario keys.
-// InterestRates or IndexLevels may be nil (the projection names no such
-// file).
+// reads scenarios takes. InterestRates or IndexLevels may be nil (the
+// projection names no such file).
 type LoadOptions struct {
-	// ReplaceIndex uses a valuation scenario set in place of the line's
-	// own or the model's baseline index scenario file.
-	ReplaceIndex           bool
-	InterestRates          *scenarios.InterestRates
-	IndexLevels            *scenarios.IndexLevels
-	ScenarioFromProjection bool
+	InterestRates *scenarios.InterestRates
+	IndexLevels   *scenarios.IndexLevels
+	// IndexSubset says IndexLevels carries only the indices the run's
+	// records use (a VM-20 scenario set's own paths): a strategy on an
+	// index it lacks loads, and a record holding that strategy fails its
+	// projection (projection buildStrategies).
+	IndexSubset bool
 	// Layers are files merged over the file's chain before it is read
 	// (yamlx.Layer): a sensitivity's all-lines file and a line's own
 	// override (internal/runner sensitivities.go).
@@ -886,8 +848,8 @@ func Options(layers []yamlx.Layer) yamlx.Options {
 	return yamlx.Options{PathKeys: keys, Moves: Moves, Layers: layers, Dependents: Dependents, Operators: true}
 }
 
-// LoadBasis reads liability assumptions from a YAML file, each block on
-// its own scenario files (LoadBasisWith with no options). Mortality table
+// LoadBasis reads liability assumptions from a YAML file with no scenario
+// files (LoadBasisWith with no options). Mortality table
 // and improvement scale paths in the file are resolved relative to the
 // YAML file's directory.
 func LoadBasis(path string) (*Basis, error) {
@@ -895,8 +857,8 @@ func LoadBasis(path string) (*Basis, error) {
 }
 
 // LoadBasisWith reads liability assumptions as LoadBasis does, with the
-// run's options: in projection mode (opts.ScenarioFromProjection) every
-// block reads the projection's scenario files.
+// run's options: every block that reads scenarios reads the projection's
+// scenario files (opts.InterestRates, opts.IndexLevels).
 func LoadBasisWith(path string, opts LoadOptions) (*Basis, error) {
 	b, err := loadBasisWith(path, opts)
 	// A file the basis names that cannot be found or read is the one
@@ -924,9 +886,7 @@ func loadBasisWith(path string, opts LoadOptions) (*Basis, error) {
 
 	req := &block{} // the file's top level: its keys have no block prefix
 	b := &Basis{Name: f.BasisName, SourceFile: path, SourceFiles: sources, FormatVersion: ld.Version, Warnings: ld.Warnings, InputFiles: ld.Paths}
-	if src.fromProjection() { // set before opts.Check, which reads it (a treaty's modco rate)
-		b.ProjectionInterestRates = opts.InterestRates
-	}
+	b.ProjectionInterestRates = opts.InterestRates // set before opts.Check, which reads it (a treaty's modco rate)
 	b.SourceSHA256 = yf.SHA256
 
 	b.DiscountRate = yamlx.DeclaredValue(f, "DiscountRate", f.DiscountRate) // blank: 0
@@ -967,33 +927,28 @@ func loadBasisWith(path string, opts LoadOptions) (*Basis, error) {
 		req.add(err)
 	}
 	// Expenses and commissions left out (the blocks, or any key of them)
-	// are none: 0, or [] by policy year.
+	// are none: no items, no premium tax.
 	if f.Expenses == nil {
 		f.Expenses = &expensesFile{}
 	}
 	{
-		b.ExpensePerPolicyPA = orNone(req, f.Expenses.PerPolicyAnnual, "expenses.per_policy_annual", 0)
-		b.ExpensePctPremium = orNone(req, f.Expenses.PctOfPremium, "expenses.pct_of_premium", 0)
-		b.ExpensePctAV = optional(req, f.Expenses.PctOfAV, "expenses.pct_of_av", 0)
+		var errs []error
+		b.ExpenseItems, errs = buildCostItems(expenseList, f.Expenses.Items)
+		req.add(errs...)
 		b.PremiumTax = optional(req, f.Expenses.PremiumTax, "expenses.premium_tax", 0)
-		b.ExpenseInflation = orNone(req, f.Expenses.Inflation, "expenses.inflation", 0)
-		a := f.Expenses.Acquisition
-		if a == nil {
-			a = &acquisitionFile{}
-		}
-		b.AcqPerPolicy = orNone(req, a.PerPolicy, "expenses.acquisition.per_policy", 0)
-		b.AcqPer1000Face = orNone(req, a.Per1000Face, "expenses.acquisition.per_1000_face", 0)
-		b.AcqPctFirstYear = orNone(req, a.PctFirstYear, "expenses.acquisition.pct_of_first_year_premium", 0)
+		b.ExpenseScale = optional(req, f.Expenses.Scale, "expenses.scale", 1)
 	}
 	if f.Commissions == nil {
 		f.Commissions = &commissionsFile{}
 	}
 	{
-		b.CommissionUpfront = orNone(req, f.Commissions.Upfront, "commissions.upfront_pct_of_premium", 0)
-		b.CommissionTrail = orNone(req, f.Commissions.Trail, "commissions.trail_pct_of_premium_by_policy_year", []float64{})
-		b.CommissionUpfrontPctAV = optional(req, f.Commissions.UpfrontAV, "commissions.upfront_pct_of_av", 0)
-		// Left out, as a file's [] loads.
-		b.CommissionTrailPctAV = optional(req, f.Commissions.TrailAV, "commissions.trail_pct_of_av_by_policy_year", []float64{})
+		items := make([]expenseItemFile, len(f.Commissions.Items))
+		for i, c := range f.Commissions.Items {
+			items[i] = c.asExpense()
+		}
+		var errs []error
+		b.CommissionItems, errs = buildCostItems(commissionList, items)
+		req.add(errs...)
 		if c := f.Commissions.Chargebacks; c != nil {
 			var err error
 			b.Chargebacks, err = c.build()
@@ -1191,7 +1146,7 @@ func loadBasisWith(path string, opts LoadOptions) (*Basis, error) {
 		}
 		// The projection's file reaches a variable charged rate through
 		// the basis' own block when it has one (validateLoans).
-		if l := b.PolicyLoans; l != nil && src.fromProjection() && l.InterestRates != nil {
+		if l := b.PolicyLoans; l != nil && l.InterestRates != nil {
 			l.InterestRates = nil
 			if own, _ := b.InterestScenarios(); own == nil {
 				l.InterestRates = opts.InterestRates
@@ -1247,10 +1202,9 @@ func loadBasisWith(path string, opts LoadOptions) (*Basis, error) {
 		yamlx.LayerErrors{Name: "assumption blocks", Errs: built}, yamlx.LayerErrors{Name: "checks", Errs: basis}, yamlx.LayerErrors{Name: "product", Errs: product}); err != nil {
 		return nil, err
 	}
+	b.setCostFlat()
 	b.Warnings = append(b.Warnings, src.warnings...)
-	b.InputFiles = append(b.InputFiles, src.data...)
 	b.Warnings = append(b.Warnings, b.loanCashValueWarnings()...)
-	b.ScenariosFromProjection = src.fromProjection()
 	return b, nil
 }
 
@@ -1291,7 +1245,6 @@ func (b *Basis) validate() error {
 	var errs []error
 	errs = append(errs,
 		yamlx.AboveMinusOne("discount_rate", b.DiscountRate))
-	errs = append(errs, Check(&b.ExpenseInflation, "expenses.inflation", yamlx.AboveMinusOne)...)
 	errs = append(errs, NonNegative(&b.MortalityScalar, "mortality.scalar")...)
 	additive := func(v *Varying[float64], key, hint string) {
 		errs = append(errs, v.Validate(func(a float64) error {
@@ -1302,41 +1255,37 @@ func (b *Basis) validate() error {
 		})...)
 	}
 	additive(&b.MortalityAdditive, "mortality.additive", "an annual q: 0.0005 = 0.5 per 1,000")
-	additive(&b.LapseAdditive, "lapse_additive", "an annual rate: 0.01 = 1% a year")
-	additive(&b.PaidUpLapseAdditive, "paid_up_lapse_additive", "an annual rate: 0.01 = 1% a year")
-	errs = append(errs, NonNegative(&b.LapseScalar, "lapse_scalar")...)
-	errs = append(errs, NonNegative(&b.PaidUpLapseScalar, "paid_up_lapse_scalar")...)
-	errs = append(errs, NonNegative(&b.ExpensePerPolicyPA, "expenses.per_policy_annual")...)
-	errs = append(errs, NonNegative(&b.AcqPerPolicy, "expenses.acquisition.per_policy")...)
-	errs = append(errs, NonNegative(&b.AcqPer1000Face, "expenses.acquisition.per_1000_face")...)
-	pctOfPremium := func(key string, x float64) error {
-		return yamlx.Hint(yamlx.Within(key, x, 0, 2), "use a decimal: 0.9 = 90%")
+	additive(&b.LapseAdditive, "lapse.additive", "an annual rate: 0.01 = 1% a year")
+	additive(&b.PaidUpLapseAdditive, "paid_up_lapse.additive", "an annual rate: 0.01 = 1% a year")
+	errs = append(errs, NonNegative(&b.LapseScalar, "lapse.scalar")...)
+	errs = append(errs, NonNegative(&b.PaidUpLapseScalar, "paid_up_lapse.scalar")...)
+	for _, l := range [][]CostItem{b.ExpenseItems, b.CommissionItems} {
+		for i := range l {
+			errs = append(errs, l[i].checks()...)
+		}
 	}
-	errs = append(errs, Check(&b.ExpensePctPremium, "expenses.pct_of_premium", pctOfPremium)...)
-	errs = append(errs, Check(&b.AcqPctFirstYear, "expenses.acquisition.pct_of_first_year_premium", pctOfPremium)...)
-	errs = append(errs, Check(&b.CommissionUpfront, "commissions.upfront_pct_of_premium", pctOfPremium)...)
-	errs = append(errs, InRange(&b.ExpensePctAV, "expenses.pct_of_av", 0, 1)...)
 	errs = append(errs, InRange(&b.PremiumTax, "expenses.premium_tax", 0, 1)...)
-	errs = append(errs, InRange(&b.CommissionUpfrontPctAV, "commissions.upfront_pct_of_av", 0, 1)...)
+	errs = append(errs, NonNegative(&b.ExpenseScale, "expenses.scale")...)
 	for _, v := range []struct {
 		key   string
 		rates Varying[[]float64]
 	}{
-		{"commissions.trail_pct_of_premium_by_policy_year", b.CommissionTrail},
-		{"lapse_skew_by_policy_year", b.LapseSkew},
-		{"commissions.trail_pct_of_av_by_policy_year", b.CommissionTrailPctAV},
-		{"lapse_by_policy_year", b.LapseByPolicyYear},
-		{"paid_up_lapse_by_policy_year", b.PaidUpLapseByPolicyYear},
+		{"lapse.skew_by_policy_year", b.LapseSkew},
+		{"lapse.rates_by_policy_year", b.LapseByPolicyYear},
+		{"paid_up_lapse.rates_by_policy_year", b.PaidUpLapseByPolicyYear},
 	} {
 		errs = append(errs, Check(&v.rates, v.key, yamlx.Units)...)
 	}
 	errs = append(errs, b.ETIElection.Validate(CheckETIElection)...)
 	errs = append(errs, NonNegative(&b.ETIMortalityScalar, "eti_mortality_scalar")...)
-	for _, a := range b.MaturityAge.Values() {
+	// Each age the file gives, and each one read from the in-force file
+	// (Validate), before any use of it.
+	errs = append(errs, b.MaturityAge.Validate(func(a float64) error {
 		if a < 0 || a > 150 || a != math.Trunc(a) {
-			errs = append(errs, fmt.Errorf("maturity_age = %v must be a whole age from 1 to 150 (or 0 for none)", a))
+			return fmt.Errorf("maturity_age = %v must be a whole age from 1 to 150 (or 0 for none)", a)
 		}
-	}
+		return nil
+	})...)
 	if b.matures() && b.glwb() {
 		// A GLWB pays for life once the account value is exhausted: how
 		// it ends at a maturity age is not decided yet.
@@ -1358,12 +1307,12 @@ func (b *Basis) validate() error {
 }
 
 // validateDynamicLapse checks the dynamic_lapse block: a market rate that
-// reads a tenor needs the account value block's (account_value or
-// universal_life) interest_scenarios with that tenor. Only an account value
+// reads a tenor needs the projection's interest rate scenarios
+// (projection.scenarios.interest) with that tenor. Only an account value
 // contract takes dynamic lapse (projection's product table).
 // validateLoans checks the scenario file a variable loan rate reads: the
-// basis' own (the block with the fixed account, or dividends), else
-// policy_loans.interest_scenarios, never both.
+// projection's, which the block with the fixed account (or dividends)
+// holds, else the policy_loans block.
 func (b *Basis) validateLoans() error {
 	l := b.PolicyLoans
 	if l == nil {
@@ -1374,11 +1323,9 @@ func (b *Basis) validateLoans() error {
 	own, _ := b.InterestScenarios()
 	l.InterestRates = saved
 	switch {
-	case own != nil && saved != nil:
-		return fmt.Errorf("%s.interest_scenarios: the line already reads %s; leave it out (a variable charged_rate reads that file)", loansKey, own.LayoutFile)
 	case !l.ReadsScenario():
 	case own == nil && saved == nil:
-		return fmt.Errorf("%s.charged_rate reads tenor %s, so give %s (or the deprecated %s.interest_scenarios)", loansKey, l.scenarioTenor(), projectionInterestKey, loansKey)
+		return fmt.Errorf("%s.charged_rate reads tenor %s, so give %s", loansKey, l.scenarioTenor(), projectionInterestKey)
 	case own != nil:
 		for _, r := range l.ChargedRate.Values() {
 			if !r.ReadsScenario() {
@@ -1395,7 +1342,7 @@ func (b *Basis) validateLoans() error {
 func (b *Basis) validateDynamicLapse() error {
 	const key = "lapse.dynamic"
 	var errs []error
-	rates, avKey, ok := b.fixedAccountScenarios()
+	rates, ok := b.fixedAccountScenarios()
 	if fia := b.FixedIndexedAnnuity; fia != nil && len(b.DynamicLapse.Values()) > 0 && !fia.HasFixed() {
 		errs = append(errs, fmt.Errorf("%s compares the policy's fixed strategy's declared rate with the market rate, and %s has no strategy with method fixed: add one (a policy holds it with a value of 0 or more), or remove %s", key, fiaKey, key))
 	}
@@ -1410,7 +1357,7 @@ func (b *Basis) validateDynamicLapse() error {
 		switch {
 		case !ok || d.Market.Tenor == "":
 		case rates == nil:
-			errs = append(errs, fmt.Errorf("%s.market_rate reads a tenor, so give %s (or the deprecated %s.interest_scenarios)", key, projectionInterestKey, avKey))
+			errs = append(errs, fmt.Errorf("%s.market_rate reads a tenor, so give %s", key, projectionInterestKey))
 		default:
 			if _, err := scenarios.TenorIndex(rates.Tenors, d.Market.Tenor); err != nil {
 				errs = append(errs, fmt.Errorf("%s.market_rate: tenor %s is not in %s", key, d.Market.Tenor, rates.LayoutFile))
@@ -1422,23 +1369,24 @@ func (b *Basis) validateDynamicLapse() error {
 }
 
 // fixedAccountScenarios is the interest rate scenario file (nil when none)
-// and the key of the block with the fixed account: universal_life, or else
+// of the block with the fixed account: universal_life, or else
 // account_value, or else fixed_indexed_annuity, or else
-// indexed_universal_life. ok is false when the basis has none of them.
-func (b *Basis) fixedAccountScenarios() (rates *scenarios.InterestRates, key string, ok bool) {
+// interest_sensitive_whole_life, or else indexed_universal_life. ok is
+// false when the basis has none of them.
+func (b *Basis) fixedAccountScenarios() (rates *scenarios.InterestRates, ok bool) {
 	switch {
 	case b.UniversalLife != nil:
-		return b.UniversalLife.InterestRates, "universal_life", true
+		return b.UniversalLife.InterestRates, true
 	case b.AccountValue != nil:
-		return b.AccountValue.InterestRates, "account_value", true
+		return b.AccountValue.InterestRates, true
 	case b.FixedIndexedAnnuity != nil:
-		return b.FixedIndexedAnnuity.InterestRates, fiaKey, true
+		return b.FixedIndexedAnnuity.InterestRates, true
 	case b.ISWL != nil:
-		return b.ISWL.InterestRates, iswlKey, true
+		return b.ISWL.InterestRates, true
 	case b.IndexedUniversalLife != nil:
-		return b.IndexedUniversalLife.UL.InterestRates, iulKey, true
+		return b.IndexedUniversalLife.UL.InterestRates, true
 	}
-	return nil, "", false
+	return nil, false
 }
 
 // InterestScenarios is the interest rate scenario file of the basis' fixed
@@ -1501,7 +1449,7 @@ func (b *Basis) ReadsScenario() bool {
 			return true
 		}
 	}
-	if rates, _, _ := b.fixedAccountScenarios(); rates == nil {
+	if rates, _ := b.fixedAccountScenarios(); rates == nil {
 		return false
 	}
 	var crediting []AVCrediting
@@ -1548,26 +1496,6 @@ func (b *Basis) ReadsScenario() bool {
 	return false
 }
 
-// CommissionRate returns the commission as a share of premium in a 1-based
-// policy year: upfront in year 1, the trail rate after.
-func (pb PolicyBasis) CommissionRate(policyYear int) float64 {
-	if policyYear <= 1 {
-		return pb.CommissionUpfront
-	}
-	// The trail starts at policy year 2 (VecStart 2): element 0 is year 2.
-	return pb.CommissionTrail.At(policyYear - 1)
-}
-
-// CommissionRateAV returns the commission as an annual share of the account
-// value in a 1-based policy year: upfront in year 1, the trail rate after.
-func (pb PolicyBasis) CommissionRateAV(policyYear int) float64 {
-	if policyYear <= 1 {
-		return pb.CommissionUpfrontPctAV
-	}
-	// The trail starts at policy year 2 (VecStart 2): element 0 is year 2.
-	return pb.CommissionTrailPctAV.At(policyYear - 1)
-}
-
 // Monthly converts an annual decrement probability to a monthly one,
 // assuming a constant force of decrement over the year.
 func Monthly(annual float64) float64 {
@@ -1588,10 +1516,11 @@ func clamp(i, n int) int {
 // file's lists and blocks decode into, by key, for the GUI's document
 // schema (which reads their yaml tags): an FIA or IUL strategy, a
 // secondary guarantee, a rider, a GLWB block and an endowment's survival
-// benefit.
+// benefit, an expense item and a commission item (by their full keys).
 func FileShapes() map[string]any {
 	return map[string]any{"strategies": strategyFile{}, "secondary_guarantees": sgFile{}, "riders": riderFile{},
-		"glwb": glwbFile{}, "survival_benefits": survivalBenefitFile{}}
+		"glwb": glwbFile{}, "survival_benefits": survivalBenefitFile{},
+		"expenses.items": expenseItemFile{}, "commissions.items": commissionItemFile{}}
 }
 
 // FileShape is the declaration shared by the blank audit and the loader.
@@ -1646,7 +1575,7 @@ func andList(names []string) string {
 
 // mentionsKey reports whether a message names a dotted key, or a key
 // under it: the key as a whole word (premium, not
-// upfront_pct_of_premium).
+// share_of_premium).
 func mentionsKey(msg, key string) bool {
 	word := func(c byte) bool {
 		return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
@@ -1715,6 +1644,8 @@ func NumericKeysOf(root reflect.Type, numbers, lists []reflect.Type) []NumericKe
 				out = append(out, NumericKey{Key: key})
 			case slices.Contains(lists, ft):
 				out = append(out, NumericKey{Key: key, List: true})
+			case numberForm(ft, numbers):
+				out = append(out, NumericKey{Key: key})
 			case ft.Kind() == reflect.Struct && !strings.HasPrefix(ft.Name(), "Varying["):
 				walk(ft, key, depth+1)
 			case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct:
@@ -1726,30 +1657,38 @@ func NumericKeysOf(root reflect.Type, numbers, lists []reflect.Type) []NumericKe
 	return out
 }
 
-// expensesFile is the expenses block; every key left out is none (0).
-type expensesFile struct {
-	PerPolicyAnnual *Varying[float64] `yaml:"per_policy_annual" blank:"0" blankclass:"feature"`
-	PctOfPremium    *Varying[float64] `yaml:"pct_of_premium" blank:"0" blankclass:"feature"`
-	PctOfAV         *Varying[float64] `yaml:"pct_of_av" blank:"0" blankclass:"additive"`  // optional; default 0
-	PremiumTax      *Varying[float64] `yaml:"premium_tax" blank:"0" blankclass:"feature"` // optional; default 0
-	Inflation       *Varying[float64] `yaml:"inflation" blank:"0" blankclass:"additive"`  // optional; blank: 0
-	Acquisition     *acquisitionFile  `yaml:"acquisition"`
+// numberForm reports whether t is a value that decodes itself with a
+// number form among its forms (a number or a table: financials'
+// earnedRateFile), marked by a field tagged form:"number" whose type is one
+// of numbers: a number key, as the blank scan (internal/archtest) reads it.
+func numberForm(t reflect.Type, numbers []reflect.Type) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		ft := f.Type
+		for ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Tag.Get("form") == "number" && slices.Contains(numbers, ft) {
+			return true
+		}
+	}
+	return false
 }
 
-// acquisitionFile is expenses.acquisition; every key left out is none (0).
-type acquisitionFile struct {
-	PerPolicy    *Varying[float64] `yaml:"per_policy" blank:"0" blankclass:"feature"`
-	Per1000Face  *Varying[float64] `yaml:"per_1000_face" blank:"0" blankclass:"feature"`
-	PctFirstYear *Varying[float64] `yaml:"pct_of_first_year_premium" blank:"0" blankclass:"feature"`
+// expensesFile is the expenses block; every key left out is none.
+type expensesFile struct {
+	Items      []expenseItemFile `yaml:"items"`                                      // costitems.go
+	PremiumTax *Varying[float64] `yaml:"premium_tax" blank:"0" blankclass:"feature"` // optional; default 0
+	// Scale multiplies every expense item's amount; optional, default 1.
+	Scale *Varying[float64] `yaml:"scale" blank:"1" blankclass:"multiplicative"`
 }
 
 // commissionsFile is the commissions block; every key left out is none.
 type commissionsFile struct {
-	Upfront *Varying[float64]   `yaml:"upfront_pct_of_premium" blank:"0" blankclass:"feature"`
-	Trail   *Varying[[]float64] `yaml:"trail_pct_of_premium_by_policy_year" blank:"0" blankclass:"feature"`
-	// Optional; default none.
-	UpfrontAV *Varying[float64]   `yaml:"upfront_pct_of_av" blank:"0" blankclass:"additive"`
-	TrailAV   *Varying[[]float64] `yaml:"trail_pct_of_av_by_policy_year" blank:"0" blankclass:"additive"`
+	Items []commissionItemFile `yaml:"items"` // costitems.go
 	// Optional; default none (chargebacks.go).
 	Chargebacks *chargebacksFile `yaml:"chargebacks"`
 }

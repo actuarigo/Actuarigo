@@ -13,7 +13,7 @@ import (
 )
 
 // semanticMemberStep describes a computation independently of the folder
-// where its frozen inputs were materialised. File fields come from the plan
+// where its frozen inputs were materialized. File fields come from the plan
 // loader's own path declaration list, not a second list in the compiler.
 func semanticMemberStep(fs *fstep) (json.RawMessage, error) {
 	step := *fs.s

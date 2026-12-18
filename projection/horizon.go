@@ -69,6 +69,9 @@ type HorizonTotals struct {
 	// CededPaid is the coinsurance and modco treaties' share of Paid (in
 	// their ceded surrenders), recovered at the month-end with it.
 	CededPaid float64
+	// Cash is a participating policy's dividend and premium credits paid
+	// in cash at the lapse (in DividendsCash, at the month-end with Paid).
+	Cash float64
 }
 
 func (h *HorizonTotals) add(o HorizonTotals) {
@@ -79,6 +82,7 @@ func (h *HorizonTotals) add(o HorizonTotals) {
 	h.LoanNetting += o.LoanNetting
 	h.LoanWriteOff += o.LoanWriteOff
 	h.CededPaid += o.CededPaid
+	h.Cash += o.Cash
 }
 
 // horizonPayment is a policy's lapse at the horizon on its cash flows:
@@ -127,7 +131,7 @@ func (e *Engine) atHorizon(cf *CashFlows, sum *Summary) {
 	}
 	hp := &cf.horizon
 	paid := h.Value - hp.held + hp.terminal
-	h.Lapsed, h.Paid = h.InForce, paid
+	h.Lapsed, h.Paid, h.Cash = h.InForce, paid, hp.cash
 	hp.paid, hp.v = paid, e.discEnd
 	cf.mark(grpDecrements)
 	cf.Lapses[last] += h.InForce

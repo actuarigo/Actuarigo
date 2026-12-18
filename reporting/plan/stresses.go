@@ -30,7 +30,7 @@ func (l *loader) stressDeclarations(n *yamlx.Node, p *Plan, settings map[string]
 		if c := stress.Change; c != nil {
 			// A stress declared by what it changes (EB1a): the engine writes
 			// its file from the shock.
-			if err := checkKeys(item.Get("change"), "a stress change", []string{"target", "operator", "direction"}); err != nil {
+			if err := checkKeys(item.Get("change"), "a stress change", []string{"target", "targets", "operator", "direction"}); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -38,8 +38,8 @@ func (l *loader) stressDeclarations(n *yamlx.Node, p *Plan, settings map[string]
 				errs = append(errs, fmt.Errorf("%s: a stress declared by its change has no file:", where(item)))
 				continue
 			}
-			if !stepID.MatchString(stress.Name) || stress.ShockSetting == "" || c.Target == "" || !slices.Contains([]string{"times", "plus"}, c.Operator) || !slices.Contains([]string{"up", "down"}, c.Direction) {
-				errs = append(errs, fmt.Errorf("%s: a stress change names the stress (name:), a shock setting, a target, a times or plus operator and an up or down direction", where(item)))
+			if !stepID.MatchString(stress.Name) || stress.ShockSetting == "" || (c.Target == "") == (len(c.Targets) == 0) || slices.Contains(c.Targets, "") || !slices.Contains([]string{"times", "plus"}, c.Operator) || !slices.Contains([]string{"up", "down"}, c.Direction) {
+				errs = append(errs, fmt.Errorf("%s: a stress change names the stress (name:), a shock setting, a target (or targets:, a list of keys changed together), a times or plus operator and an up or down direction", where(item)))
 				continue
 			}
 			if seen["name:"+stress.Name] {

@@ -30,8 +30,7 @@ func RunOffTerminal(out SolveResult) (month int, value, tolerance float64, ok bo
 	if last < 0 {
 		return
 	}
-	least, _, err := runOffLeast(r, r.LiabilityCashFlow)
-	if err != nil || least < -tol {
+	if cashShortfall(r, last) >= 0 {
 		return
 	}
 	raw := r.MarketValue[last] + r.AccruedInterest[last] + r.Cash[last]

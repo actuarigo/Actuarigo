@@ -8,11 +8,15 @@
 // anything else its editor in a wide row), each shown only while its depends_on holds and a
 // legacy key only while the item sets it. The page composes them into
 // groups (kit.js kgroup) and lists (kit.js listRows); itemMenu gives the
-// frame's ⋯ menu (Duplicate, Remove) and uniqueName a new item's name.
+// frame's ⋯ menu (Duplicate, Remove) and uniqueName a new item's name. A
+// list's page (riders, expenses, commissions): listState (its items, routes
+// and writes), listGroup (a group around kit.js listRows), describeItem and
+// rowLine (each row's summary, the server's words).
 
 import { h, field, modal, clone, decimalText, segmented, isVarying } from "./ui.js";
-import { editor, one, flat, fieldName } from "./form.js";
+import { editor, one, flat, fieldName, keptRules } from "./form.js";
 import { sourceField, row, mutedRow, numRow, dropdown, tablePages } from "./kit.js";
+import { api } from "./api.js";
 
 const given = (x) => x !== undefined && x !== null && x !== "";
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -27,6 +31,41 @@ export function uniqueName(items, name) {
   const taken = new Set(items.map((x) => x && x.name));
   if (!taken.has(name)) return name;
   for (let i = 2; ; i++) if (!taken.has(`${name}_${i}`)) return `${name}_${i}`;
+}
+
+// listGroup is a group whose box is a list (listRows is its own box).
+export const listGroup = (heading, list) => h("section", { class: "kgroup", "data-group": heading }, h("div", { class: "gh", text: heading }), list);
+
+// describeItem asks for a list item's words (POST /api/describe, item i
+// of the list at key): fn(r) with the loader's answer.
+export function describeItem(ctx, key, item, i, fn) {
+  api.describe(ctx.product || "", key, item, i, ctx.docPath).then((r) => { if (r) fn(r); }).catch(() => {});
+}
+
+// rowLine sets the small line under a list row's name (row i of a
+// listRows list): the item's summary.
+export function rowLine(list, i, text) {
+  const row = list.querySelectorAll("a.row")[i];
+  if (!row) return;
+  const lbl = row.querySelector(".lbl");
+  let sm = lbl.querySelector("small");
+  if (!sm) lbl.append((sm = h("small")));
+  sm.textContent = text;
+}
+
+// listState is a list page's items (a copy, changed in place), the route
+// of item n's sub-page (href(n): <section>/<n>; no n, the list's page),
+// emit(again) writing the items back (again: the page drawn again) and n,
+// the item the route opens (-1: the list's page).
+export function listState(value, onChange, ctx, section) {
+  const items = Array.isArray(value) ? clone(value) : [];
+  const href = (n) => (ctx.subHref ? ctx.subHref(section, n === undefined ? "" : String(n)) : "#");
+  const emit = (again) => {
+    onChange(clone(items));
+    if (again && ctx.form && ctx.form.redraw) ctx.form.redraw();
+  };
+  const n = /^\d+$/.test(ctx.sub || "") ? Number(ctx.sub) : -1;
+  return { items, href, emit, n };
 }
 
 // plural counts policies: "212 policies", "1 policy", "No policies".
@@ -88,6 +127,9 @@ export function itemKit(schema, item, ctx, emit) {
   // dependents: a change of k shows or hides another row.
   const dependents = (k) => schema.some((g) => g.depends_on && g.depends_on.key === k);
   const set = (k, v, again) => {
+    // Rules (a table's, a number's) folded back to one with no value for
+    // every policy are no value: the key left out, as cleared (keptRules).
+    if (Array.isArray(v) && v.length && v.every((r) => r && typeof r === "object" && !Array.isArray(r) && "when" in r)) v = keptRules(v);
     if (v === null || v === undefined || v === "") delete item[k];
     else item[k] = v;
     // Keys whose depends_on no longer holds are dropped (the loader
@@ -108,13 +150,12 @@ export function itemKit(schema, item, ctx, emit) {
   // varied is a number the loader can vary by policy: the varied input,
   // else a source field on its one value.
   const varied = (f, label, opt) => {
-    const d = { ...f, name: label, unit: opt.unit || f.unit || "", placeholder: opt.placeholder };
+    const d = { ...f, name: label, unit: opt.unit || f.unit || "", unit_tab: opt.unitTab || f.unit_tab, placeholder: opt.placeholder, blank_words: opt.blank, moreSources: opt.more };
     const ed = editor("varied");
-    const put = (v) => {
-      const x = one(v);
-      set(f.key, x === null || x === undefined ? null : v, false);
-    };
-    if (!ed) return numRow(label, one(item[f.key]), (x) => put(flat(x)), { unit: d.unit, placeholder: opt.placeholder, key: f.key });
+    // A table, an in-force column or rules by policy are kept as chosen;
+    // only no value for every policy leaves the key out.
+    const put = (v) => set(f.key, keptRules(v), false);
+    if (!ed) return numRow(label, one(item[f.key]), (x) => put(flat(x)), { unit: d.unit, placeholder: opt.placeholder, key: f.key, whole: f.whole_scalar });
     return h("div", { class: "krowset", "data-row": f.key }, ed(d, given(item[f.key]) ? item[f.key] : null, put, { ...ctx, name: label, sensitivity: sensOf(f.key) }));
   };
   // riderRate is a rider's rate ({table, scalar, by_issue_age}): the
@@ -155,7 +196,10 @@ export function itemKit(schema, item, ctx, emit) {
     return out;
   };
   // rowOf is one key's row(s), or null when it is not shown. opt: {label,
-  // unit, placeholder, note, dropdown, rateUsed, onText}.
+  // unit, unitTab (a varied number's unit word as given, never shortened),
+  // placeholder, blank (a varied number's words while blank: "none", "for
+  // life"), note, dropdown, rateUsed, onText, more: a varied number's own
+  // source menu entries, [{label, small, run(at)}]}.
   const rowOf = (k, opt = {}) => {
     const f = def(k);
     if (!visible(f)) return null;
@@ -164,14 +208,15 @@ export function itemKit(schema, item, ctx, emit) {
     if (f.kind === "v_rider_rate") return riderRate(f, label, opt);
     if (f.kind === "v_number") return varied(f, label, opt);
     if (f.kind === "number" || f.kind === "integer") {
-      return numRow(label, item[k], (x) => set(k, x, false), { unit: opt.unit ?? f.unit ?? "", placeholder: opt.placeholder || "", key: k, note: opt.note, share: f.share,
-        sensitivity: sensOf(k, bItem && given(bItem[k]) ? decimalText(bItem[k]) : undefined) });
+      const whole = f.kind === "integer";
+      return numRow(label, item[k], (x) => set(k, x, false), { unit: opt.unit ?? f.unit ?? "", placeholder: opt.placeholder || "", key: k, note: opt.note, share: f.share, whole, exact: f.exact_integer,
+        sensitivity: sensOf(k, bItem && given(bItem[k]) ? (whole ? String(bItem[k]) : decimalText(bItem[k])) : undefined) });
     }
     if (f.kind === "choice") {
       const opts = optionsOf(f);
       const pick = (v) => set(k, v, true);
       const st = sensOf(k, bItem ? labelOf(opts, bItem[k] ?? f.default) || "none" : undefined);
-      const ctl = opt.dropdown || opts.length > 4 ? dropdown(label, opts, item[k], pick, { sensitivity: st }) : segmented(label, opts, item[k] ?? f.default, pick, { sensitivity: st });
+      const ctl = opt.dropdown || opts.length > 4 ? dropdown(label, opts, item[k] ?? f.default, pick, { sensitivity: st }) : segmented(label, opts, item[k] ?? f.default, pick, { sensitivity: st });
       return row(label, ctl, { key: k, note: opt.note });
     }
     if (f.kind === "date") return row(label, field({ ...f, name: label }, item[k], (v) => set(k, v, false), ctx), { key: k, note: opt.note });
@@ -233,6 +278,9 @@ export function tableRulesField(d, raw, write, ctx, extras = {}) {
 // the varied input takes; rulesLeaf is the inverse (null: left out).
 export function leafRules(x) {
   if (x === undefined || x === null || x === "") return null;
+  // Rules some of which read a table or a column (a row on Base whose base
+  // reads one): the list as the file writes it, read whole.
+  if (Array.isArray(x) && x.some((r) => r && typeof r === "object" && (r.from_table || r.from_inforce || r.from_holdings))) return [{ when: {}, raw: x }];
   if (Array.isArray(x)) return x.map((r) => { const { value, ...when } = r || {}; return { when, value }; });
   if (typeof x === "object") return [{ when: {}, raw: x }];
   return flat(x);
@@ -254,7 +302,12 @@ export function leafRow(ctx, key, label, x, set, opt = {}) {
   const ed = editor("varied");
   if (!ed) return numRow(label, typeof x === "number" ? x : undefined, set, { sub: opt.sub, unit: opt.unit, placeholder: opt.blank, key });
   const def = { key, name: label, kind: "v_number", unit: opt.unit || "", blank: opt.blank };
-  const el = h("div", { class: "krowset" + (opt.sub ? " subset" : ""), "data-row": key }, ed(def, leafRules(x), (v) => set(rulesLeaf(v)), { ...ctx, name: label, sub: !!opt.sub }));
+  // On a sensitivity, the base's leaf as the varied input reads a value
+  // (its rules: a table or a column the base reads it from, each row on
+  // Base that read).
+  const s = ctx.sensitivity;
+  const sens = s && s.baseSet && !Array.isArray(s.baseValue) ? Object.create(s, { baseValue: { value: leafRules(s.baseValue) } }) : s;
+  const el = h("div", { class: "krowset" + (opt.sub ? " subset" : ""), "data-row": key }, ed(def, leafRules(x), (v) => set(rulesLeaf(v)), { ...ctx, name: label, sub: !!opt.sub, sensitivity: sens }));
   if (opt.sub) el.querySelectorAll(".row").forEach((r) => r.classList.add("sub"));
   return el;
 }

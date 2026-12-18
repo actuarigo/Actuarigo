@@ -81,7 +81,7 @@ type Form string
 
 const (
 	Coinsurance Form = "coinsurance"
-	Modco       Form = "modco" // modified coinsurance; funds-withheld coinsurance is modelled as modco
+	Modco       Form = "modco" // modified coinsurance; funds-withheld coinsurance is modeled as modco
 	YRT         Form = "yrt"   // yearly renewable term: mortality only
 )
 
@@ -119,26 +119,27 @@ const shareTolerance = 1e-12
 
 // YAML keys named in errors.
 const (
-	treatiesKey        = "treaties"
-	dealKey            = "deal"
-	reinsurerKey       = "reinsurer"
-	quotaKey           = "quota_share"
-	excessKey          = "excess_of_retention"
-	layerLimitKey      = "layer_limit"
-	allowanceKey       = "allowance_pct_of_premium_by_policy_year"
-	recaptureKey       = "recapture_after_policy_year"
-	modcoRateKey       = "modco_rate"
-	ratesKey           = "rates"
-	narBasisKey        = "nar_basis"
-	perPolicyAnnualKey = "per_policy_annual"
-	retentionBasisKey  = "retention_basis"
-	retainedKey        = "applies_to_retained"
-	recaptureDateKey   = "recapture_date"
-	recaptureFeeKey    = "recapture_fee"
-	recaptureFeePctKey = "recapture_fee_pct_of_ceded_reserve"
-	effectiveKey       = "effective"
-	commissionKey      = "initial_ceding_commission"
-	commissionPctKey   = "initial_ceding_commission_pct_of_ceded_reserve"
+	treatiesKey           = "treaties"
+	dealKey               = "deal"
+	reinsurerKey          = "reinsurer"
+	quotaKey              = "quota_share"
+	excessKey             = "excess_of_retention"
+	layerLimitKey         = "layer_limit"
+	allowanceKey          = "allowance_pct_of_premium_by_policy_year"
+	recaptureKey          = "recapture_after_policy_year"
+	modcoRateKey          = "modco_rate"
+	ratesKey              = "rates"
+	narBasisKey           = "nar_basis"
+	perPolicyAnnualKey    = "per_policy_annual"
+	retentionBasisKey     = "retention_basis"
+	retainedKey           = "applies_to_retained"
+	ratesNotGuaranteedKey = "rates_not_guaranteed"
+	recaptureDateKey      = "recapture_date"
+	recaptureFeeKey       = "recapture_fee"
+	recaptureFeePctKey    = "recapture_fee_pct_of_ceded_reserve"
+	effectiveKey          = "effective"
+	commissionKey         = "initial_ceding_commission"
+	commissionPctKey      = "initial_ceding_commission_pct_of_ceded_reserve"
 )
 
 // EffectiveValuationDate is effective's value for a treaty taking effect at
@@ -323,9 +324,20 @@ type Treaty struct {
 	NARBasisSet     bool
 	Rates           assumptions.Varying[YRTRates]
 	PerPolicyAnnual float64
+	// NonGuaranteedRates is rates_not_guaranteed: true, a YRT treaty whose
+	// premium rates the reinsurer may change. A US statutory VM-20 close
+	// then takes its modeled reserves after reinsurance as those before it
+	// less the treaty's credit (VM-20 8.C.18), not from its cash flows. The
+	// projection does not read it. Blank (or false): guaranteed, its cash
+	// flows modeled.
+	NonGuaranteedRates bool
 	// ratesInput is the input naming the YRT rate table
 	// (treaties[i] (name).rates.table), for a keyed table's error.
 	ratesInput string
+	// recaptureByPolicy and feeByPolicy: the file gives the recapture year,
+	// or a recapture fee, per policy (PerPolicy), so the treaty may
+	// recapture, or settle a fee, though its defaults do not.
+	recaptureByPolicy, feeByPolicy bool
 }
 
 // Effective is when a treaty takes effect (effective): at the valuation
@@ -344,16 +356,16 @@ func (e Effective) String() string {
 }
 
 // Recaptures reports whether the treaty has a recapture (after a policy
-// year, or at a date).
+// year, or at a date), or may for some policies (a year given per policy).
 func (t *Treaty) Recaptures() bool {
-	return t.RecaptureAfterPolicyYear > 0 || !t.RecaptureDate.IsZero()
+	return t.RecaptureAfterPolicyYear > 0 || !t.RecaptureDate.IsZero() || t.recaptureByPolicy
 }
 
 // SettlesRecapture reports whether a recapture of the treaty moves cash: a
 // coinsurance recapture (the reinsurer returns the ceded reserve), or a
 // recapture fee.
 func (t *Treaty) SettlesRecapture() bool {
-	return t.Recaptures() && (t.Form == Coinsurance || t.RecaptureFee > 0 || t.RecaptureFeePct > 0)
+	return t.Recaptures() && (t.Form == Coinsurance || t.RecaptureFee > 0 || t.RecaptureFeePct > 0 || t.feeByPolicy)
 }
 
 // Scope is the business a treaty applies to (applies_to).
@@ -375,6 +387,13 @@ func (t *Treaty) Covers(newIssue bool) bool {
 		return newIssue
 	}
 	return true
+}
+
+// CedesInforce reports whether the treaty cedes a record in force at the
+// valuation date whose treaty field is treatyField (Covers, and the
+// treaty's applies_to_treaty_field as For reads it).
+func (t *Treaty) CedesInforce(treatyField string) bool {
+	return t.Covers(false) && (!t.AppliesToTreatyField || NamesTreaty(treatyField, t.Name))
 }
 
 // YRTRates are a YRT treaty's annual premium rates per 1,000 of net amount
@@ -437,9 +456,10 @@ func (t *Treaty) InLayer(amount float64) float64 {
 }
 
 // layerShare is the share of its layer the treaty cedes for a policy: the
-// quota share, or 1 for a layered treaty given none.
+// quota share, or 1 for a layered treaty given none (or a rule with no
+// value for the policy).
 func (t *Treaty) layerShare(p assumptions.Policy) (float64, error) {
-	if t.Layered() && !t.QuotaShareSet {
+	if t.Layered() && (!t.QuotaShareSet || t.QuotaShare.NoValueFor(p)) {
 		return 1, nil
 	}
 	return t.QuotaShare.For(p)
@@ -700,6 +720,7 @@ type treatyFile struct {
 	PerPolicyAnnual      *float64                        `yaml:"per_policy_annual" blank:"0" blankclass:"feature"`
 	RetentionBasis       *string                         `yaml:"retention_basis"`
 	AppliesToRetained    *bool                           `yaml:"applies_to_retained"`
+	RatesNotGuaranteed   *bool                           `yaml:"rates_not_guaranteed" blank:"guaranteed: the treaty's cash flows are modeled in the VM-20 modeled reserves" blankclass:"feature"`
 	RecaptureDate        *string                         `yaml:"recapture_date"`
 	RecaptureFee         *float64                        `yaml:"recapture_fee" blank:"0" blankclass:"additive"`
 	RecaptureFeePct      *float64                        `yaml:"recapture_fee_pct_of_ceded_reserve" blank:"0" blankclass:"additive"`
@@ -830,13 +851,8 @@ func (m *modcoRateFile) build() (scenarios.RateSource, error) {
 	if s.Tenor == "" && m.Rate == nil {
 		return s, errors.New("give a rate, or a tenor of the line's interest rate scenarios")
 	}
-	if err := s.Validate(); err != nil {
+	if err := s.Validate(); err != nil { // a specified rate above -1
 		return s, err
-	}
-	if !s.ReadsScenario() {
-		if err := yamlx.AboveMinusOne("rate", s.Rate); err != nil {
-			return s, err
-		}
 	}
 	return s, nil
 }
@@ -921,6 +937,8 @@ func (f *treatiesFile) treaties(path string, sources []string, sha string) (*Tre
 				}
 				return ff.build(path, tables)
 			})
+			t.recaptureByPolicy = tf.Reads.Reads(recaptureKey)
+			t.feeByPolicy = tf.Reads.Reads("recapture_fee") || tf.Reads.Reads("recapture_fee_pct_of_ceded_reserve")
 			err = nil
 		}
 		if err != nil {
@@ -1173,6 +1191,7 @@ func (tf *treatyFile) build(path string, tables map[string]*assumptions.SelectUl
 	notTaken(narBasisKey, t.Form != YRT && tf.NARBasis != nil)
 	notTaken(perPolicyAnnualKey, t.Form != YRT && tf.PerPolicyAnnual != nil)
 	notTaken(retainedKey, t.Form != YRT && tf.AppliesToRetained != nil)
+	notTaken(ratesNotGuaranteedKey, t.Form != YRT && tf.RatesNotGuaranteed != nil)
 
 	// The layer: a share (quota_share) of the band from excess_of_retention
 	// to layer_limit. Without an edge the quota share is required, of the
@@ -1217,6 +1236,9 @@ func (tf *treatyFile) build(path string, tables map[string]*assumptions.SelectUl
 	}
 	if tf.AppliesToRetained != nil {
 		t.AppliesToRetained = *tf.AppliesToRetained
+	}
+	if tf.RatesNotGuaranteed != nil {
+		t.NonGuaranteedRates = *tf.RatesNotGuaranteed
 	}
 	if tf.Recapture != nil {
 		t.RecaptureAfterPolicyYear = *tf.Recapture

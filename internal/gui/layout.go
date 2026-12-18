@@ -178,15 +178,11 @@ type layoutBlock struct {
 }
 
 // blockTable draws a block as one table (its widget). Key is the block's
-// read-back (a describer in describers). The commissions' schedule and
-// the expenses in use (commissions.go) draw the block's items; in
-// overrides mode and while searching the items are drawn one by one as
-// any block's.
+// read-back (a describer in describers). In overrides mode and while
+// searching the items are drawn one by one as any block's.
 type blockTable struct {
 	Widget string `json:"widget"`
 	Key    string `json:"key"`
-	// Columns are the commissions schedule's (commissionColumns).
-	Columns []commissionColumn `json:"columns,omitempty"`
 }
 
 // Item kinds.
@@ -223,14 +219,6 @@ const (
 	itemElsewhere = "elsewhere"
 )
 
-// shippedPickTable is a table shipped with the program, as a pick offers it
-// (layoutItem.Shipped): Label its name in words, File where this install
-// has it.
-type shippedPickTable struct {
-	Label string `json:"label"`
-	File  string `json:"file"`
-}
-
 // layoutItem is one thing in a block.
 type layoutItem struct {
 	Kind string `json:"kind"`
@@ -240,11 +228,6 @@ type layoutItem struct {
 	Label   string       `json:"label,omitempty"`
 	Help    string       `json:"help,omitempty"`
 	Options []choiceItem `json:"options,omitempty"`
-	// Shipped: a table file field drawn as a pick of the tables shipped
-	// with the program, by name (ui.js shippedPick), never a path; each
-	// file where this install has it. Filled by the handler that serves
-	// the layout (it knows the model's folder); none: the table field.
-	Shipped []shippedPickTable `json:"shipped,omitempty"`
 	// BlankStart: a key a new product leaves out (nothing written) and a
 	// file that leaves it out shows blank (blankKeys), not at the field's
 	// Default: its blank meaning (the loader's, assumptionField.Blank) is
@@ -275,7 +258,7 @@ type layoutItem struct {
 	// under this heading (post-level term's Premium, Shock lapse, ...).
 	Subhead string `json:"subhead,omitempty"`
 	// Tags: a word under a block field's inner keys' names, by inner key
-	// (the GLWB's Policyholder behaviour).
+	// (the GLWB's Policyholder behavior).
 	Tags map[string]string `json:"tags,omitempty"`
 	// Parts name the inner keys a block field's widget draws (the
 	// crediting's current, new business and renewal rates), each key
@@ -346,6 +329,10 @@ type layoutItem struct {
 	// row groups the item's inputs under, each with its inner keys in
 	// order; the keys no group names follow, under none.
 	ItemGroups []itemGroup `json:"item_groups,omitempty"`
+	// ItemOptions, on a list field, narrow a choice of its items to the
+	// options this product takes, by inner key (the bases an expense or
+	// commission item can be charged on).
+	ItemOptions map[string][]string `json:"item_options,omitempty"`
 	// Switches, on a rows widget's field, is the feature whose switch the
 	// widget draws in its own rows (the mortality improvement's None):
 	// the field is drawn while the feature is off, too.
@@ -354,6 +341,11 @@ type layoutItem struct {
 	// key, drawn beside the field: a second source field tabbed Max, or a
 	// second column of its grid.
 	Max string `json:"max,omitempty"`
+	// Replaces, on a field, is the key it stands in place of: while the
+	// field holds a value of a sensitivity's own, the key is written blank
+	// (~), and back on Base with it (the premium load split at target in
+	// place of the single load: the loader takes one or the other).
+	Replaces string `json:"replaces,omitempty"`
 	// TablePage, on a table file (v_path), is the sub-page of its section
 	// that shows the table full width (a block with TableOf): the source
 	// field's chevron leads there.
@@ -393,7 +385,7 @@ type layoutItem struct {
 	// Blank is an asset class's in-force row's blank meaning where its home
 	// declares one (assetHome.Blank), in place of its record's.
 	Blank string `json:"blank,omitempty"`
-	// Hint is the grey example an empty field shows in place of its blank
+	// Hint is the gray example an empty field shows in place of its blank
 	// meaning (which stays its tooltip): a balloon extension's 0.01 while
 	// its switch is on and the trigger is blank. Never a value.
 	Hint string `json:"hint,omitempty"`
@@ -459,6 +451,9 @@ type choiceItem struct {
 	Value       string `json:"value"`
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+	// Name is what a closed choice menu reads where the label is longer
+	// (pages/valuation_choicemenu.js: an index scenario set's name).
+	Name string `json:"name,omitempty"`
 }
 
 // shownWhen is a switch (Feature on; with Off, Feature off) or a value:
@@ -575,6 +570,9 @@ func (it layoutItem) after(s string) layoutItem { it.After = s; return it }
 // draws names the other fields a widget draws.
 func (it layoutItem) draws(keys ...string) layoutItem { it.Draws = keys; return it }
 
+// replaces: the field stands in place of key (layoutItem.Replaces).
+func (it layoutItem) replaces(key string) layoutItem { it.Replaces = key; return it }
+
 // blockReadBack ends a block in its read-back: key's describer given the
 // values of keys (the block's fields).
 func blockReadBack(key string, keys ...string) layoutItem {
@@ -583,6 +581,15 @@ func blockReadBack(key string, keys ...string) layoutItem {
 
 // formula draws a formula block above a block's read-back.
 func (it layoutItem) formula(name string) layoutItem { it.Formula = name; return it }
+
+// itemOptions narrows a choice of the list's items (inner key) to vals.
+func (it layoutItem) itemOptions(key string, vals []string) layoutItem {
+	if it.ItemOptions == nil {
+		it.ItemOptions = map[string][]string{}
+	}
+	it.ItemOptions[key] = vals
+	return it
+}
 
 // options labels a choice's options on this page.
 func (it layoutItem) options(o ...choiceItem) layoutItem { it.Options = o; return it }
@@ -719,8 +726,9 @@ func readBackBlock(key string, keys ...string) layoutBlock {
 // that reads one of its fields. Reinsurance is listed:
 // a treaty's page is reinsurance/<n> (web/pages/reinsurance.js). Valuation
 // settings follows it on every product: the layout's own valuationSection,
-// else the empty one: every product's page draws the "Belongs to" group
-// there (ST3a, web/pages/product.js), so none is empty.
+// else the empty one: every product's page draws its reserve method and
+// the "Belongs to" group there (PJ2b, ST3a, web/pages/product.js), so
+// none is empty.
 func pageSections(product string, secs ...layoutSection) []layoutSection {
 	out := []layoutSection{section(secPolicies)}
 	if b, ok := balancesSection(product); ok {
@@ -752,11 +760,15 @@ func pageSections(product string, secs ...layoutSection) []layoutSection {
 	return out
 }
 
-// valuationSection is Valuation settings (UI02_3b): the inputs only a
-// valuation basis reads, never the projection. One function every layout
-// composes; a layout passes its blocks (a heading and note saying which
-// basis reads them), none adds nothing but the "Belongs to" group. New items are added as
-// blocks, not as a new section.
+// valuationSection is Valuation settings (UI02_3b): how the product is
+// reserved and valued. The page draws the product's reserve method (the
+// reserve a projection holds) and its legacy US statutory settings file
+// first, keys of the model's file (PJ2b, web/pages/reserverows.js), and
+// the "Belongs to" group last; between them, the layout's blocks, inputs
+// only a valuation basis reads, never the projection. One function every
+// layout composes; a layout passes its blocks (a heading and note saying
+// which basis reads them), none adds nothing between the page's groups.
+// New items are added as blocks, not as a new section.
 func valuationSection(blocks ...layoutBlock) layoutSection {
 	return section(secValuation, blocks...)
 }
@@ -859,12 +871,6 @@ func lifeModelingBlock() layoutBlock {
 	}}
 }
 
-// legacyScenario reports whether a key is a block's own scenario file or
-// number: named in the projection now.
-func legacyScenario(key string) bool {
-	return suffixIs(key, "interest_scenarios", "index_scenarios", "scenario")
-}
-
 // retiredKeys are the keys the product takes that the loader accepts only
 // at their none values (reduced paid-up's, assumptions.NoReducedPaidUp;
 // policy loans' new loans and by-year rates, assumptions.NoNewLoans), not
@@ -884,7 +890,7 @@ func retiredKeys(product string) []notOnPage {
 // retiredWhy is a retired key's reason, as Also set in the file shows it.
 func retiredWhy(key string) string {
 	switch {
-	case strings.HasPrefix(key, loansKey+".") && strings.HasSuffix(key, "_by_policy_year") && !strings.HasPrefix(key, loanUtilisationKey):
+	case strings.HasPrefix(key, loansKey+".") && strings.HasSuffix(key, "_by_policy_year") && !strings.HasPrefix(key, loanUtilizationKey):
 		return "legacy: loan rates are constant; give one rate"
 	case strings.HasPrefix(key, loansKey+"."):
 		return "legacy: new loans are not modeled; only balances at the valuation date are projected"
@@ -906,26 +912,14 @@ func towardNotOnPage(product string) []notOnPage {
 	return out
 }
 
-// legacyScenarioKeys are the product's legacy scenario keys, not on its
-// page.
-func legacyScenarioKeys(product string) []notOnPage {
-	var out []notOnPage
-	for _, f := range assumptionFields {
-		if legacyScenario(f.Key) && productTakes(f.Key, product) {
-			out = append(out, notOnPage{f.Key, "legacy: the scenario files are named in the projection"})
-		}
-	}
-	return out
-}
-
 // featureItems are a feature's fields the product takes, in the table's
-// order, without the legacy scenario keys and reduced paid-up's. Read from the table and the
+// order, without reduced paid-up's. Read from the table and the
 // feature registry directly: layouts are built before the fields are
 // placed (init).
 func featureItems(name, product string) []layoutItem {
 	var out []layoutItem
 	for _, f := range assumptionFields {
-		if featureOf(f.Key) == name && productTakes(f.Key, product) && !legacyScenario(f.Key) && !f.OmitDefault {
+		if featureOf(f.Key) == name && productTakes(f.Key, product) && !f.OmitDefault {
 			out = append(out, field(f.Key))
 		}
 	}
@@ -988,6 +982,21 @@ func (l *pageLayout) sectionOf(key string) string {
 		})
 		if found {
 			return sec.Title
+		}
+	}
+	return ""
+}
+
+// sectionIDOf is the id of the section a key is placed in ("" when none):
+// the route of its page (CL4b's Used by links).
+func (l *pageLayout) sectionIDOf(key string) string {
+	if l == nil {
+		return ""
+	}
+	t := l.sectionOf(key)
+	for _, sec := range l.Sections {
+		if t != "" && sec.Title == t {
+			return sec.ID
 		}
 	}
 	return ""

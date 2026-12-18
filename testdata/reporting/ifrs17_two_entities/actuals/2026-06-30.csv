@@ -1,0 +1,9 @@
+# Synthetic actuals, made up (IF5): the December entity's second close.
+line,cohort,item,amount
+term,,premiums,1480.00
+term,,claims,0.00
+term,,expenses,240.00
+term,,acquisition,1650.00
+wl,,premiums,6400.00
+wl,,expenses,180.00
+wl,,acquisition,1900.00

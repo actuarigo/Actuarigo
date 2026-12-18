@@ -13,7 +13,6 @@ package gui
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -23,7 +22,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -51,7 +49,7 @@ type fieldSummary struct {
 	// rejected ones too (Values and Blanks see only the rows that convert): the
 	// value as the layout reads it (after its code tables), blank as "",
 	// for up to summaryCap values (and blank, always); CountsMany when the
-	// rows hold more (the values counted keep counting). Catalogue fields
+	// rows hold more (the values counted keep counting). Catalog fields
 	// and attributes only.
 	Counts     map[string]int `json:"counts,omitempty"`
 	CountsMany bool           `json:"counts_many,omitempty"`
@@ -73,7 +71,7 @@ type inforceSummary struct {
 	// records): everything here is of the first ones.
 	Truncated bool                     `json:"truncated"`
 	Fields    map[string]*fieldSummary `json:"fields"`
-	// Sources are where the layout reads each catalogue field it maps
+	// Sources are where the layout reads each catalog field it maps
 	// (`column "CUR_RATE"`, "column 7", ...), by field.
 	Sources map[string]string `json:"sources"`
 	// HeldBy counts the records holding each name of a list field
@@ -97,6 +95,21 @@ type inforceSummary struct {
 	Dims map[string]*fieldSummary `json:"dims"`
 	// AttrNames are the attributes the layout declares, in its order.
 	AttrNames []string `json:"attr_names"`
+	// NoColumn are the inputs the format reads from a column this file
+	// lacks, with no column headed with the input's own name to read in
+	// its place: each reads blank (the reader's Absent), by field name,
+	// the format's order; NoColumnAttrs the attributes, by name. The page
+	// names them in its one quiet note.
+	NoColumn      []string `json:"no_column,omitempty"`
+	NoColumnAttrs []string `json:"no_column_attrs,omitempty"`
+	// NoColumnEntries are, by list field, the columns of a list read from
+	// several that the file lacks, with no value for a blank: those
+	// entries read blank, the list's other entries are read.
+	NoColumnEntries map[string][]string `json:"no_column_entries,omitempty"`
+	// AttrBlank are, by attribute, the format's default that an attribute
+	// whose column the file lacks reads in every record (its column, in
+	// AttrColumns, is the one the format names).
+	AttrBlank map[string]string `json:"attr_blank,omitempty"`
 	// Unused are the file's columns no field or attribute reads, in file
 	// order: header names, or Column n in a file without a header row;
 	// none for a fixed-width file (the layout wizard's unusedColumns).
@@ -157,7 +170,7 @@ type inforceSummary struct {
 	// (fileChecks).
 	Checks []namedCheck `json:"checks"`
 	// MidTerm is, with a line whose product holds index strategies, the
-	// records part-way through an index term at the valuation date
+	// records the file gives as part-way through an index term
 	// (termHistory.midTerm); nil when it cannot be told.
 	MidTerm *int `json:"mid_term,omitempty"`
 	// NeedsMissing are the fields the product needs that the layout does
@@ -214,6 +227,14 @@ type inforceSummary struct {
 	issued *issuedRecords
 }
 
+// appendNew appends v to list unless list holds it.
+func appendNew(list []string, v string) []string {
+	if slices.Contains(list, v) {
+		return list
+	}
+	return append(list, v)
+}
+
 // loanCounts are the records with a loan, and of them those with a rate.
 type loanCounts struct {
 	Policies int `json:"policies"`
@@ -225,14 +246,46 @@ var heldByFields = []string{"strategies", "riders"}
 
 type summaryKey struct {
 	inforce, layout, product string
-	mtimeA, mtimeB           time.Time
 	allowDuplicateIDs        bool
 }
 
-var summaryCache = struct {
-	sync.Mutex
-	m map[summaryKey]*inforceSummary
-}{m: map[summaryKey]*inforceSummary{}}
+// summaryCached is a summary and the stamps of the in-force file and the
+// layout it was read from.
+type summaryCached struct {
+	stamps  [2]fileStamp
+	summary *inforceSummary
+}
+
+// summaryCache holds the in-force summaries, one for each file, layout,
+// product and duplicate IDs switch, each with the stamps of the two files
+// it was read from (filestamp.go): a lookup stats the files, never reads
+// them, and gives the summary only while both stamps are unchanged. A
+// summary is kept only once confirmed (cacheSummary): the files' stamps
+// the same before and after the read, and settled. Shared by the process's
+// servers and bounded (summaryCacheEntries, the least recently used
+// dropped): a summary of a large file is large.
+var summaryCache = newLRU[summaryKey, summaryCached](summaryCacheEntries)
+
+// summaryCacheEntries bounds summaryCache.
+const summaryCacheEntries = 64
+
+// cacheSummary keeps out, read from files whose stamps were before, when
+// it is confirmed: both files' stamps are the same again now (nothing
+// wrote them while they were read) and settled (stampSettled: a write
+// later in the same tick of the clock changes the stamp).
+func cacheSummary(files Files, key summaryKey, before [2]fileStamp, out *inforceSummary) {
+	now := time.Now()
+	fa, err1 := files.Stat(key.inforce)
+	fb, err2 := files.Stat(key.layout)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	after := [2]fileStamp{stampOf(fa), stampOf(fb)}
+	if after != before || !after[0].settled(now) || !after[1].settled(now) {
+		return
+	}
+	summaryCache.put(key, summaryCached{after, out})
+}
 
 // summarize reads an in-force file in a layout, for a product when one is
 // known (its defaults and checks, InforceReader.SetProduct; "" reads with
@@ -240,19 +293,17 @@ var summaryCache = struct {
 func summarize(files Files, inforce, layoutPath, product string, repeated ...bool) *inforceSummary {
 	allowDuplicateIDs := len(repeated) > 0 && repeated[0]
 	out := &inforceSummary{Inforce: inforce, Layout: layoutPath, Fields: map[string]*fieldSummary{}, HeldBy: map[string]map[string]int{}}
-	ia, err1 := files.Stat(inforce)
-	lb, err2 := files.Stat(layoutPath)
+	fa, err1 := files.Stat(inforce)
+	fb, err2 := files.Stat(layoutPath)
 	if err1 != nil || err2 != nil {
 		out.Error = "the in-force file or its layout cannot be read"
 		return out
 	}
-	key := summaryKey{inforce, layoutPath, product, ia.ModTime(), lb.ModTime(), allowDuplicateIDs}
-	summaryCache.Lock()
-	if c, ok := summaryCache.m[key]; ok {
-		summaryCache.Unlock()
-		return c
+	key := summaryKey{inforce, layoutPath, product, allowDuplicateIDs}
+	before := [2]fileStamp{stampOf(fa), stampOf(fb)}
+	if c, ok := summaryCache.get(key); ok && c.stamps == before {
+		return c.summary
 	}
-	summaryCache.Unlock()
 	layout, err := projection.LoadInforceLayout(layoutPath)
 	if err != nil {
 		out.Error = uiErr(err)
@@ -284,6 +335,44 @@ func summarize(files Files, inforce, layoutPath, product string, repeated ...boo
 	counts, attrCounts := observeCounts(rd, layout)
 	cols := fileColumns(files, inforce, layout)
 	out.Unused = unusedInFile(files, inforce, layoutPath, layout)
+	// A column the format names that this file lacks (a format kept when
+	// another file was chosen): read from the column headed with the
+	// input's name, which is then used, or blank (noColumn).
+	// One whose column falls to the format's value for a blank reads that
+	// value: its mapping stays, said absent (the page says what it reads).
+	readFrom, valued := map[string]string{}, map[string][]string{}
+	for _, a := range rd.Absent() {
+		multi := false
+		if m, ok := mappingOf(layout, a.Name); ok && !a.Attribute {
+			multi = len(m.Columns) > 0 || len(m.Positions) > 0
+		}
+		switch {
+		case a.ReadFrom != "":
+			readFrom[a.Name] = a.ReadFrom
+			out.Unused = slices.DeleteFunc(out.Unused, func(c string) bool { return c == a.ReadFrom })
+		case a.Attribute && a.Blank != "":
+			if out.AttrBlank == nil {
+				out.AttrBlank = map[string]string{}
+			}
+			out.AttrBlank[a.Name] = a.Blank
+		case a.Blank != "":
+			valued[a.Name] = append(valued[a.Name], a.Heading) // a list's entries: each absent one
+		case a.Attribute:
+			out.NoColumnAttrs = appendNew(out.NoColumnAttrs, a.Name)
+		case multi:
+			if out.NoColumnEntries == nil {
+				out.NoColumnEntries = map[string][]string{}
+			}
+			out.NoColumnEntries[a.Name] = append(out.NoColumnEntries[a.Name], a.Heading)
+		default:
+			out.NoColumn = appendNew(out.NoColumn, a.Name)
+		}
+	}
+	// Every later pass over the file by heading (codes, strategies, lists)
+	// reads the column the reader reads in place of an absent one.
+	if len(readFrom) > 0 {
+		layout = &projection.InforceLayout{Layout: layout.ReadingFrom(readFrom)}
+	}
 	unusedCounts, tallies := observeColumns(rd, cols, out.Unused)
 	// The rows holding a description the strategies' code table lacks are
 	// left out, so the rest reads: the strategies row resolves them.
@@ -319,8 +408,14 @@ func summarize(files Files, inforce, layoutPath, product string, repeated ...boo
 	}
 	out.Sources, out.Mapped, out.First = map[string]string{}, map[string]*fieldSource{}, map[string][]string{}
 	for _, m := range layout.Mappings() {
+		if c, ok := readFrom[m.Field]; ok {
+			m.Column, m.Position = c, 0
+		} else if slices.Contains(out.NoColumn, m.Field) && len(m.Columns) == 0 && len(m.Positions) == 0 {
+			continue // read blank, as an input the format does not map
+		}
 		out.Sources[m.Field] = mappingSource(m)
 		out.Mapped[m.Field] = sourceOf(m)
+		out.Mapped[m.Field].Absent, out.Mapped[m.Field].AbsentColumns = valued[m.Field] != nil, valued[m.Field]
 	}
 	checks, terms := newFileChecks(layout), termHistory{}
 	out.DefaultsConfirmed = layout.DefaultsConfirmed()
@@ -328,7 +423,8 @@ func summarize(files Files, inforce, layoutPath, product string, repeated ...boo
 	issued := newIssuedRecords(layout)
 	out.issued = issued
 	ridersMap, _ := mappingOf(layout, "riders")
-	ridersPerItem := ridersMap.List != nil
+	_, amountsMapped := mappingOf(layout, "rider_amounts")
+	ridersPerItem := ridersMap.List != nil && amountsMapped // projection's rule (pairRiders)
 	puaMapped := out.Mapped["pua_face"] != nil
 	if puaMapped {
 		out.PUAHeld = map[string]int{}
@@ -508,8 +604,8 @@ func summarize(files Files, inforce, layoutPath, product string, repeated ...boo
 		out.AttrNumbers = []string{}
 	}
 	for _, m := range layout.AttributeMappings() {
-		if src := sourceOf(m); len(src.Columns) > 0 {
-			out.AttrColumns[m.Field] = src.Columns[0]
+		if src := sourceOf(m); len(src.Columns) > 0 && !slices.Contains(out.NoColumnAttrs, m.Field) {
+			out.AttrColumns[m.Field] = src.Columns[0] // one reading blank reads no column
 		}
 	}
 	out.Checks, out.Columns = checks.result(), []string{}
@@ -518,9 +614,7 @@ func summarize(files Files, inforce, layoutPath, product string, repeated ...boo
 	}
 	out.ColumnFacts = columnFactsOf(layout, cols, tallies)
 	if out.Error == "" {
-		summaryCache.Lock()
-		summaryCache.m[key] = out
-		summaryCache.Unlock()
+		cacheSummary(files, key, before, out)
 	}
 	return out
 }
@@ -676,7 +770,7 @@ func (t *columnTally) add(v string) {
 
 // columnFact is what one column of the in-force file holds (the summary's
 // ColumnFacts): its filled and blank cells, the filled ones that are not
-// numbers (up to three named), and, for a column a catalogue field reads,
+// numbers (up to three named), and, for a column a catalog field reads,
 // that field and, when its spec converts the cell (a scale or a code
 // table), one number of the file as written and as the field reads it.
 type columnFact struct {
@@ -694,8 +788,8 @@ type columnFact struct {
 }
 
 // columnFactsOf are the facts of every column of cols, by name, from
-// their tallies, with the catalogue field reading each (the first in
-// catalogue order).
+// their tallies, with the catalog field reading each (the first in
+// catalog order).
 func columnFactsOf(l *projection.InforceLayout, cols []layoutColumn, tallies []*columnTally) map[string]*columnFact {
 	out := map[string]*columnFact{}
 	at := func(m projection.FieldMapping) []int {
@@ -774,11 +868,11 @@ func (c *valueCounts) dim() *fieldSummary {
 }
 
 // observeCounts sets rd to count every row's values (rejected rows too, up
-// to summaryMaxRecords rows): of each catalogue field the layout maps, by
+// to summaryMaxRecords rows): of each catalog field the layout maps, by
 // field (Min and Max for number fields only), and of each declared
 // attribute, by name.
 func observeCounts(rd *projection.InforceReader, l *projection.InforceLayout) (fields, attrs map[string]*valueCounts) {
-	cat := l.Catalogue()
+	cat := l.Catalog()
 	type mapped struct {
 		num int
 		c   *valueCounts
@@ -845,11 +939,20 @@ func fileColumns(files Files, inforce string, l *projection.InforceLayout) []lay
 	if l.FixedWidth {
 		return nil
 	}
-	lines, _, err := readSampleLines(files, inforce, l.SkipRows+1)
-	if err != nil || len(lines) <= l.SkipRows {
+	f, err := files.Open(inforce)
+	if err != nil {
 		return nil
 	}
-	row := splitRow(strings.TrimPrefix(lines[l.SkipRows], "\ufeff"), l.Delimiter)
+	defer f.Close()
+	// Leave the first record unread so the GUI can retain its column order.
+	csv, err := layout.OpenCSV(f, layout.CSVSpec{Delimiter: l.Delimiter, SkipRows: l.SkipRows})
+	if err != nil {
+		return nil
+	}
+	row, err := csv.Next()
+	if err != nil {
+		return nil
+	}
 	cols := make([]layoutColumn, len(row))
 	for i, name := range row {
 		cols[i].Name = fmt.Sprintf("Column %d", i+1)
@@ -1023,7 +1126,7 @@ func layoutProduct(c *parseCache, proj, layoutPath string) string {
 	return ""
 }
 
-// layoutField is one row of a layout's table: a catalogue field, where the
+// layoutField is one row of a layout's table: a catalog field, where the
 // layout reads it and how, in plain words.
 type layoutField struct {
 	Field  string   `json:"field"`
@@ -1049,7 +1152,7 @@ type layoutInfo struct {
 	Delimiter string          `json:"delimiter,omitempty"`
 	Header    bool            `json:"header"`
 	Fields    []layoutField   `json:"fields"`
-	Missing   []layoutDefault `json:"missing"` // optional catalogue fields not mapped
+	Missing   []layoutDefault `json:"missing"` // optional catalog fields not mapped
 	Lines     []string        `json:"lines"`   // the lines whose inforce_layout is this file
 	// Needs are, per line using it, the characteristics its basis varies
 	// by that the layout lacks (/api/layouts only).
@@ -1127,7 +1230,7 @@ func describeLayout(c *parseCache, path string) layoutInfo {
 	for _, m := range l.Mappings() {
 		mapped[m.Field] = m
 	}
-	for _, c := range projection.Catalogue() {
+	for _, c := range projection.Catalog() {
 		m, ok := mapped[c.Name]
 		if !ok {
 			info.Missing = append(info.Missing, layoutDefault{Field: c.Name, Label: c.Label, Help: c.Help, Default: missingDefault(c.Name, c.Default, c.Help)})
@@ -1217,7 +1320,7 @@ func mappingExtras(m projection.FieldMapping) []string {
 }
 
 // missingDefault is what an optional field the layout leaves out is: the
-// catalogue's default, the "Blank: …" its help ends with, or blank.
+// catalog's default, the "Blank: …" its help ends with, or blank.
 func missingDefault(name, dflt, help string) string {
 	switch {
 	case dflt != "":
@@ -1339,7 +1442,7 @@ func (s *Server) keepPreview(r *http.Request) (any, error) {
 		out.Rules = append(out.Rules, k.String())
 	}
 	labels := map[string]string{}
-	for _, c := range projection.Catalogue() {
+	for _, c := range projection.Catalog() {
 		labels[c.Name] = c.Label
 	}
 	for k, name := range t.Fields {
@@ -1389,7 +1492,7 @@ func keepValueCounts(open func() (io.ReadCloser, error), lay *projection.Inforce
 // can hold, as an index into the field's values (issuedMany past
 // issuedCap of them).
 type issuedRecords struct {
-	fields  []string            // the fields kept, in catalogue order
+	fields  []string            // the fields kept, in catalog order
 	values  [][]string          // by field: its values, in the order seen
 	index   []map[string]uint16 // by field: value -> its index
 	pending []uint16            // the row last observed
@@ -1397,10 +1500,10 @@ type issuedRecords struct {
 }
 
 type issuedRecord struct {
-	issue                    time.Time
-	age                      int
-	count, face, modal, prem float64
-	vals                     []uint16
+	issue             time.Time
+	age               int
+	count, face, prem float64
+	vals              []uint16
 }
 
 const (
@@ -1455,7 +1558,7 @@ func (r *issuedRecords) add(mp *projection.ModelPoint) {
 	if mp.PremiumMode == projection.Single {
 		prem = mp.ModalPremium
 	}
-	r.recs = append(r.recs, issuedRecord{issue: mp.IssueDate, age: mp.IssueAge, count: mp.PolicyCount, face: mp.Face, modal: mp.ModalPremium, prem: prem,
+	r.recs = append(r.recs, issuedRecord{issue: mp.IssueDate, age: mp.IssueAge, count: mp.PolicyCount, face: mp.Face, prem: prem,
 		vals: slices.Clone(r.pending)})
 }
 
@@ -1485,10 +1588,12 @@ type recentGroup struct {
 
 // recentResp is GET /api/newsales/recent's answer.
 type recentResp struct {
-	Line      string `json:"line"` // the in-force line read
-	Valuation string `json:"valuation"`
+	Line string `json:"line"` // the in-force line read
+	// Newest is the most recent issue date in the in-force file, the
+	// windows are counted back from ("" when none reads).
+	Newest string `json:"newest"`
 	// HasRecent: a policy's effective issue date is within the 24 months
-	// before the valuation date.
+	// before the newest.
 	HasRecent  bool    `json:"has_recent"`
 	From       string  `json:"from"` // the window, YYYY-MM ("" for any time)
 	To         string  `json:"to"`
@@ -1520,8 +1625,10 @@ type recentResp struct {
 
 // recentIssues is GET /api/newsales/recent: the policies a linked line's
 // parent (line: the parent, or the linked line) issued in a window counted
-// back from the current projection's valuation date on their effective
-// issue date (months: 12, 24 or 0 for any time; or from and to, YYYY-MM),
+// back from the most recent issue date in its in-force file on their
+// effective issue date (months: 12, 24 or 0 for any time; or from and to,
+// YYYY-MM); no projection is read (a page outside a projection uses no
+// valuation date),
 // grouped by the fields in group (issue_age:5 bands issue ages by 5), with
 // shares in the plan's unit (size), and the groups as cells.
 func (s *Server) recentIssues(r *http.Request) (any, error) {
@@ -1543,10 +1650,6 @@ func (s *Server) recentIssues(r *http.Request) (any, error) {
 		}
 	}
 	line := lines[i]
-	set := s.runSettings()
-	if set == nil {
-		return nil, errors.New("the current projection's settings cannot be read, so there is no valuation date to count back from")
-	}
 	months := atoiOr(q.Get("months"))
 	var from, to time.Time
 	if f, t := q.Get("from"), q.Get("to"); f != "" || t != "" {
@@ -1562,7 +1665,7 @@ func (s *Server) recentIssues(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := recentResp{Line: name, Valuation: modelDate(set.ValuationDate), Truncated: sum.Truncated, MaxRecords: summaryMaxRecords,
+	out := recentResp{Line: name, Truncated: sum.Truncated, MaxRecords: summaryMaxRecords,
 		Size: q.Get("size"), Fields: []recentField{}, Groups: []*recentGroup{}, Columns: []string{}, Rows: [][]string{}, Common: map[string]string{}}
 	if out.Size == "" {
 		out.Size = "policies"
@@ -1575,13 +1678,28 @@ func (s *Server) recentIssues(r *http.Request) (any, error) {
 	if line.Assumptions != "" {
 		basis, _ = assumptions.LoadBasis(resolve(filepath.Dir(proj), line.Assumptions))
 	}
-	recentIssuesOf(&out, sum.issued, line.Product, basis, set.ValuationDate, months, from, to, strings.Split(q.Get("group"), ","))
+	recentIssuesOf(&out, sum.issued, line.Product, basis, months, from, to, strings.Split(q.Get("group"), ","))
 	return out, nil
 }
 
+// newestIssue is the most recent issue date of a file's records (zero
+// when none has one).
+func newestIssue(ir *issuedRecords) time.Time {
+	var val time.Time
+	for i := range ir.recs {
+		if d := ir.recs[i].issue; d.After(val) {
+			val = d
+		}
+	}
+	return val
+}
+
 // recentIssuesOf fills a recent issues answer from a file's records (the
-// endpoint's arithmetic, for its test).
-func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *assumptions.Basis, val time.Time, months int, from, to time.Time, group []string) {
+// endpoint's arithmetic, for its test), counted back from the newest issue
+// date among them.
+func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *assumptions.Basis, months int, from, to time.Time, group []string) {
+	val := newestIssue(ir)
+	out.Newest = modelDate(val)
 	valMonth := time.Date(val.Year(), val.Month(), 1, 0, 0, 0, 0, time.UTC)
 	window := func(months int) (time.Time, time.Time) {
 		if months <= 0 {
@@ -1684,7 +1802,7 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		fieldIdx[f] = i
 	}
 	labels := map[string]string{}
-	for _, c := range projection.Catalogue() {
+	for _, c := range projection.Catalog() {
 		labels[c.Name] = c.Label
 	}
 	offered := map[string]bool{}
@@ -1723,11 +1841,11 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		}
 	}
 	type acc struct {
-		g                 *recentGroup
-		ages, face, modal float64
-		common            []map[uint16]float64
-		key               []string
-		age               int
+		g          *recentGroup
+		ages, face float64
+		common     []map[uint16]float64
+		key        []string
+		age        int
 	}
 	groups := map[string]*acc{}
 	var order []*acc
@@ -1764,7 +1882,6 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		a.g.Share += amount(rec)
 		a.ages += float64(rec.age) * rec.count
 		a.face += rec.face * rec.count
-		a.modal += rec.modal * rec.count
 		for i, v := range rec.vals {
 			if v != issuedMany {
 				a.common[i][v] += rec.count
@@ -1800,6 +1917,8 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		}
 	}
 	out.Columns = append(cols, "weight")
+	modeCol, modalCol := slices.Index(cols, "premium_mode"), slices.Index(cols, "modal_premium")
+	defaultMode, _ := projection.FieldDefault(product, "premium_mode")
 	for _, a := range order {
 		if total > 0 {
 			a.g.Share /= total
@@ -1816,12 +1935,23 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 			case c == "face":
 				row = append(row, fmtNum(round2(a.face/n)))
 			case c == "modal_premium":
-				row = append(row, fmtNum(round2(a.modal/n)))
+				row = append(row, "") // filled below using the mode the cell actually takes
 			default:
 				fi := fieldIdx[c]
 				v, _ := commonest(a.common[fi])
 				row = append(row, ir.values[fi][v])
 			}
+		}
+		if modalCol >= 0 {
+			mode := projection.PremiumMode(defaultMode)
+			if modeCol >= 0 && row[modeCol] != "" {
+				mode, _ = projection.ParsePremiumMode(row[modeCol])
+			}
+			// Convert the weighted annual premium per policy to the
+			// copied mode, rather than averaging unlike installments.
+			// Keep the full precision for a plan sized in annual premium.
+			payments := mode.PaymentsPerYear()
+			row[modalCol] = fmtNum(a.g.Premium / n / float64(payments))
 		}
 		out.Rows = append(out.Rows, append(row, strconv.FormatFloat(a.g.Share, 'g', -1, 64)))
 	}

@@ -374,6 +374,9 @@ func (f *premiumFile) buildWith(table func(string) (*PremiumRateTable, error)) (
 	} else if hasPct {
 		b.addf("pct_by_policy_year applies to type fixed_pct only; leave it [] for %s", p.Type)
 	}
+	if p.Type == FixedAmount && f.PctOf != nil {
+		b.addf("pct_of applies to type fixed_pct only; leave it out for fixed_amount (the premium is each record's amount)")
+	}
 	b.add(f.buildRates(b, p, table)...)
 	for _, r := range []struct {
 		v     *Varying[[]float64]

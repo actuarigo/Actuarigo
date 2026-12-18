@@ -17,8 +17,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -46,6 +48,9 @@ type Model struct {
 	variants map[variant]*lineVariant
 	prepared map[string]*preparedLine // by line name and variant (variant.name)
 	lineMu   map[string]*sync.Mutex
+	// spare are, by line name and variant, the prepared lines a scenario's
+	// projection takes while the line's own is busy (scenarioLine).
+	spare map[string][]*preparedLine
 }
 
 // variant is how a LineRun changes the model's lines: gross of treaties,
@@ -119,8 +124,9 @@ type LineRun struct {
 	// (UP2b: a valuation's prudent estimate, one of the model's
 	// sensitivities). "" for none.
 	Sensitivity string
-	// ReserveBasis is a reserve basis file the line is projected on in
-	// place of its own (a plan's formula_reserve method); its SHA-256 is
+	// ReserveBasis is a legacy US statutory settings file the line is
+	// projected on, on us_stat, in place of its own reserve (a plan's
+	// formula_reserve method: VM-20's net premium reserve); its SHA-256 is
 	// in the key (reserve_override, listed only when set). "" for none.
 	ReserveBasis string
 	// Interest is an interest rate scenario layout YAML the line is
@@ -132,6 +138,12 @@ type LineRun struct {
 	// "" for the projection's own.
 	Interest string
 	Index    ScenarioIndex
+	// RejectRows projects the line as a run with reject_rows does
+	// (Options.RejectRows): a row the in-force reader rejects is passed
+	// over and counted in the line's value (LineValue.Rejected), not a
+	// stop. A basis that leaves rejected records out and values the rest
+	// sets it (IFRS 17); its LCF key is the reject_rows run's.
+	RejectRows bool
 }
 
 // ScenarioIndex controls whether a named interest set replaces the model's
@@ -147,11 +159,17 @@ const (
 // LoadModel loads the model o names, as Run loads it, without projecting.
 // o.Out is ignored: graph nodes write their own outputs (VB01_4a).
 func LoadModel(o Options) (*Model, error) {
+	return LoadRolledModel(o, nil)
+}
+
+// LoadRolledModel loads a graph model whose expected run-off wrote
+// header-only holdings at the named inputs. Actual models use LoadModel.
+func LoadRolledModel(o Options, emptyHoldings map[string]bool) (*Model, error) {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
 	o.Out, o.Detail = "", ""
-	sh, lines, err := load(o, newRunInputs())
+	sh, lines, err := loadWithAssetState(o, newRunInputs(), assetLoadState{emptyFiles: emptyHoldings})
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +211,19 @@ func (m *Model) Lines() []projection.Line { return slices.Clone(m.lines) }
 // Structure is the model's structure as derived (VB01_2c): never nil after
 // LoadModel when the projection declares or implies one.
 func (m *Model) Structure() *projection.Structure { return m.sh.structure }
+
+// AssetStructure is the structure whose holdings and asset segments are
+// available to the valuation. Structure still describes the whole model
+// for setting validation and for reporting lines not assigned to an entity.
+func (m *Model) AssetStructure() *projection.Structure {
+	return m.sh.ownAssets.structure(m.sh.structure)
+}
+
+// HoldingsPortfolios are the model's declared portfolios the valuation
+// can read, regardless of whether the financials project them.
+func (m *Model) HoldingsPortfolios() []projection.AssetPortfolio {
+	return m.sh.ownAssets.portfoliosIn(m.sh.settings.Portfolios)
+}
 
 // Settings are the model's projection settings.
 func (m *Model) Settings() projection.Settings { return m.sh.settings }
@@ -270,24 +301,22 @@ func (m *Model) variantLocked(v variant) *lineVariant {
 		lv.sh.treaties = map[string]*reinsurance.Treaties{}
 	}
 	if v.interest != "" {
-		lv.err = lv.interestScenarios(v.interest, v.index)
+		readsIndex := slices.ContainsFunc(m.lines, func(l projection.Line) bool { return projection.ProductTakesStrategies(l.Product) })
+		lv.err = lv.interestScenarios(v.interest, v.index, readsIndex)
 	}
 	if v.sensitivity != "" && lv.err == nil {
 		lv.err = lv.sensitivity(m.o, m.lines, v.sensitivity, m.sh)
 	}
 	if v.reserve != "" && lv.err == nil {
-		rb, err := reserveLoader(m.o)(v.reserve)
+		rb, err := reserves.NewStatutory(v.reserve, m.o.StatutoryValuation)
 		if err != nil {
 			lv.err = err
 		} else {
 			bound := maps.Clone(lv.sh.resBasis)
 			for _, l := range m.lines {
-				bound[l.Name] = rb
-				if rb.Method == "us_stat" {
-					// Routed by the line's product, as a line's own us_stat
-					// basis is (bindReserves; US4: the VM-20 chapter's NPR).
-					bound[l.Name] = rb.ForProduct(l.Product)
-				}
+				// Routed by the line's product, as a line's own us_stat
+				// basis is (bindReserves; US4: the VM-20 chapter's NPR).
+				bound[l.Name] = rb.ForProduct(l.Product)
 			}
 			lv.sh.resBasis = bound
 			lv.sh.setLabels(m.lines)
@@ -363,8 +392,10 @@ func (lv *lineVariant) sensitivity(o Options, lines []projection.Line, path stri
 // projection's scenarios: block, as a projection naming it as its
 // scenarios: interest projects (every line and the asset pool read it; one
 // scenario is a single run on it). The projection's index file stays, and
-// must have as many scenarios.
-func (lv *lineVariant) interestScenarios(path string, index ScenarioIndex) error {
+// must have as many scenarios, when a line reads it (readsIndex: a line
+// whose product takes indexed strategies); when none does and the counts
+// differ, it is dropped.
+func (lv *lineVariant) interestScenarios(path string, index ScenarioIndex, readsIndex bool) error {
 	r, err := scenarios.LoadInterestRates(path)
 	if err != nil {
 		return err
@@ -382,6 +413,13 @@ func (lv *lineVariant) interestScenarios(path string, index ScenarioIndex) error
 			set.IndexLevels = &levels
 		}
 		lv.sh.replaceIndex = true
+	}
+	if index == ScenarioIndexInherit && lv.sh.valuationIndex != nil {
+		set.IndexLevels = valuationIndexOn(lv.sh.valuationIndex, n) // a valuation's own (valuationindex.go)
+	}
+	set.IndexLevels = flatOn(set.IndexLevels, n) // a valuation's flat index, on the set's paths
+	if l := set.IndexLevels; l != nil && !readsIndex && index == ScenarioIndexInherit && len(l.Scenarios) != n {
+		set.IndexLevels = nil // no line reads it: its count does not matter
 	}
 	if l := set.IndexLevels; l != nil && len(l.Scenarios) != n {
 		return fmt.Errorf("interest scenarios %s: %d scenarios, and the projection's index file %s has %d", filepath.Base(path), n, filepath.Base(l.LayoutFile), len(l.Scenarios))
@@ -410,6 +448,19 @@ func (m *Model) line(name string, v variant) (*preparedLine, error) {
 	if pl, ok := m.prepared[key]; ok {
 		return pl, nil
 	}
+	pl, err := m.prepareLocked(name, v)
+	if err != nil {
+		return nil, err
+	}
+	m.prepared[key] = pl
+	if m.lineMu[key] == nil {
+		m.lineMu[key] = &sync.Mutex{}
+	}
+	return pl, nil
+}
+
+// prepareLocked prepares line name under variant v, with m.mu held.
+func (m *Model) prepareLocked(name string, v variant) (*preparedLine, error) {
 	i := slices.IndexFunc(m.lines, func(l projection.Line) bool { return l.Name == name })
 	if i < 0 {
 		return nil, fmt.Errorf("line %s is not a line of the model", name)
@@ -430,11 +481,56 @@ func (m *Model) line(name string, v variant) (*preparedLine, error) {
 	if m.recordRefusals != nil && pl.plan == nil && pl.resBasis != nil && pl.resBasis.Method == "us_stat" {
 		pl.refusalScope = &recordRefusalScope{records: m.recordRefusals, reserve: v.reserve}
 	}
-	m.prepared[key] = pl
-	if m.lineMu[key] == nil {
-		m.lineMu[key] = &sync.Mutex{}
-	}
 	return pl, nil
+}
+
+// scenarioLine is the prepared line a projection of scenario sc of line
+// name under variant v runs on, held until release: the line's own (pl)
+// when it is free, else a spare prepared as it was, so the scenarios of one
+// line project side by side, each on its own engine (LIM-VMS-005). A
+// spare's set-up at rest is the line's own (scenario, earned path and
+// bases are set per projection and put back), so a scenario gives the same
+// result on either. The same scenario asked twice waits for the first (the
+// second then reads the store). A line that anchors its reserves takes its
+// own line only: its factors come from its first projection
+// (pl.factors), so its projections stay in order. Scenario 0 (a line run on
+// the basis' own scenario) does the same.
+func (m *Model) scenarioLine(name string, v variant, sc int, pl *preparedLine) (_ *preparedLine, release func(), err error) {
+	if sc <= 0 || (pl.ledger != nil && m.shared(v).anchorsLine(name)) {
+		return pl, m.lock(name, v), nil
+	}
+	key := v.name(name)
+	m.mu.Lock()
+	same := m.lineMu[key+"#"+strconv.Itoa(sc)]
+	if same == nil {
+		same = &sync.Mutex{}
+		m.lineMu[key+"#"+strconv.Itoa(sc)] = same
+	}
+	own := m.lineMu[key]
+	m.mu.Unlock()
+	same.Lock()
+	if own.TryLock() {
+		return pl, func() { own.Unlock(); same.Unlock() }, nil
+	}
+	m.mu.Lock()
+	var spare *preparedLine
+	if n := len(m.spare[key]); n > 0 {
+		spare, m.spare[key] = m.spare[key][n-1], m.spare[key][:n-1]
+	} else if spare, err = m.prepareLocked(name, v); err != nil {
+		m.mu.Unlock()
+		same.Unlock()
+		return nil, nil, err
+	}
+	m.mu.Unlock()
+	return spare, func() {
+		m.mu.Lock()
+		if m.spare == nil {
+			m.spare = map[string][]*preparedLine{}
+		}
+		m.spare[key] = append(m.spare[key], spare)
+		m.mu.Unlock()
+		same.Unlock()
+	}, nil
 }
 
 // shared is variant v's set-up (loaded by line before).
@@ -462,6 +558,7 @@ func (m *Model) options(r LineRun) (Options, error) {
 		o.RecordFilter, o.RecordFilterHash = r.Filter, r.FilterHash
 	}
 	o.Gross = r.Gross
+	o.RejectRows = o.RejectRows || r.RejectRows
 	return o, nil
 }
 
@@ -713,8 +810,11 @@ func (m *Model) ProjectLine(ctx context.Context, r LineRun) (_ *LineValue, err e
 	if err != nil {
 		return nil, err
 	}
-	unlock := m.lock(r.Line, v)
-	defer unlock()
+	pl, release, err := m.scenarioLine(r.Line, v, r.Scenario, pl)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return m.projectLocked(ctx, r, v, pl, o)
 }
 
@@ -739,6 +839,7 @@ func (m *Model) projectLocked(ctx context.Context, r LineRun, v variant, pl *pre
 	if s := sh.lcf; s != nil {
 		if lr, _, ok := s.get(k, pl.line.Name); ok {
 			pl.adopt(lr)
+			sh.inputs.noteAbsent(absentOf(pl.line.Name, "in-force file", pl.line.Inforce, lr.absent)...)
 			return &LineValue{Key: k.Hash(), Line: r.Line, Scenario: r.Scenario, lr: lr}, nil
 		}
 	}
@@ -783,6 +884,37 @@ func (m *Model) RecordsKey(line string) (store.Hash, error) {
 		io.WriteString(h, "structure "+sum+"\n")
 	}
 	return store.Hash(hex.EncodeToString(h.Sum(nil))), nil
+}
+
+// StoredLineAt is the value of the line r names stored in the LCF store
+// under h (a coupled line's value of a block solve's last pass,
+// LineValue.Key from SolveOutcome.Lines), never a projection; false when
+// the store does not hold it.
+func (m *Model) StoredLineAt(r LineRun, h store.Hash) (_ *LineValue, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	if h == "" {
+		return nil, false
+	}
+	v, pl, _, err := m.prepare(context.Background(), r, false)
+	if err != nil {
+		return nil, false
+	}
+	s := m.shared(v).lcf
+	if s == nil {
+		return nil, false
+	}
+	unlock := m.lock(r.Line, v)
+	defer unlock()
+	lr, _, found := s.getHash(h, pl.line.Name)
+	if !found {
+		return nil, false
+	}
+	pl.adopt(lr)
+	return &LineValue{Key: h, Line: r.Line, Scenario: r.Scenario, lr: lr}, true
 }
 
 // StoredLine is the projection r asks for when the LCF store holds it
@@ -854,6 +986,11 @@ func (m *Model) Changes(stress, line string) (bool, error) {
 // before reinsurance takes the line's run after it (US3b question 5).
 func (m *Model) Cedes(line string) bool { return m.sh.treaties[line] != nil }
 
+// Treaties are the line's reinsurance treaties as loaded (nil without
+// any): a reporting basis reads their names, forms, quota shares and
+// effective dates (IFRS 17's reinsurance held). Read only.
+func (m *Model) Treaties(line string) *reinsurance.Treaties { return m.sh.treaties[line] }
+
 // ReserveRefusal is the reserve basis override reserve's refusal of the
 // line's product (reserves.Basis.RefusesProduct: a us_stat basis with no
 // method or no bands for it), nil when it values the product. An override
@@ -873,8 +1010,19 @@ func (m *Model) ReserveRefusal(line, reserve string) error {
 	return nil
 }
 
+// ReserveLoadError is why the reserve basis override reserve does not
+// load for the model's lines, nil when it loads (a reporting basis's
+// generated net premium reserve basis, said in its own words).
+func (m *Model) ReserveLoadError(reserve string) error {
+	m.mu.Lock()
+	lv := m.variantLocked(variant{reserve: reserve})
+	m.mu.Unlock()
+	return lv.err
+}
+
 // RecordRefusals enumerates the in-force records a reserve method refuses.
-// The reserve is an override file, or blank for the line's own basis.
+// The reserve is an override settings file, or blank for the line's own
+// basis.
 // It reads both the method's checks before projection and the typed
 // refusals recorded by a statutory close's previous projection attempt.
 // The callback receives the method, the refused feature and, when given,
@@ -917,11 +1065,7 @@ func (m *Model) RecordRefusals(line, reserve string, see func(mp *projection.Mod
 			return nil
 		}
 		policy := func() (*assumptions.PolicyBasis, bool) {
-			p := mp.Policy()
-			if !set.ValuationDate.IsZero() { // the clock the engine gives the policy (Engine.policyOf)
-				p.Clock.Start = start.Year()*12 + int(start.Month()) - 1
-			}
-			pb, err := pl.basis.For(p)
+			pb, err := pl.basis.For(policyAt(mp, set, start))
 			return &pb, err == nil // an error: the projection says it
 		}
 		if r := rb.RecordRefusalWithEngine(mp, policy, ceded, pl.engine); r != nil {
@@ -933,6 +1077,58 @@ func (m *Model) RecordRefusals(line, reserve string, see func(mp *projection.Mod
 		return nil
 	})
 	return err
+}
+
+// policyAt is record mp's policy on the clock the engine gives it
+// (Engine.policyOf), the projection starting at start.
+func policyAt(mp *projection.ModelPoint, set projection.Settings, start time.Time) assumptions.Policy {
+	p := mp.Policy()
+	if !set.ValuationDate.IsZero() {
+		p.Clock.Start = start.Year()*12 + int(start.Month()) - 1
+	}
+	return p
+}
+
+// RecordIndexNames is a reader of the named scenario indices each in-force
+// record of the line uses: those of the strategies the projection holds or
+// puts its funds in (projection.ModelPoint.UsedStrategies), sorted. A
+// record whose allocation does not resolve uses every index of the line's
+// basis (IndexNames). nil for a line whose strategies read no named index.
+func (m *Model) RecordIndexNames(line string) (func(*projection.ModelPoint) []string, error) {
+	if l := slices.IndexFunc(m.lines, func(l projection.Line) bool { return l.Name == line }); l >= 0 && !projection.ProductTakesStrategies(m.lines[l].Product) {
+		return nil, nil
+	}
+	pl, err := m.line(line, variant{})
+	if err != nil {
+		return nil, err
+	}
+	if pl.basis == nil {
+		return nil, nil
+	}
+	blocks := projection.ProductBlocks(pl.line.Product)
+	byStrategy := pl.basis.StrategyIndexNames(blocks)
+	if len(byStrategy) == 0 {
+		return nil, nil
+	}
+	all := pl.basis.IndexNames(blocks)
+	set := m.sh.settings
+	start := projection.Config{ValuationDate: set.ValuationDate}.ProjectionStart()
+	return func(mp *projection.ModelPoint) []string {
+		used, ok := mp.UsedStrategies(func() ([]assumptions.StrategyShare, error) {
+			return pl.basis.DefaultAllocation(blocks, policyAt(mp, set, start))
+		})
+		if !ok {
+			return all
+		}
+		var names []string
+		for _, s := range used {
+			if index := byStrategy[s]; index != "" && !slices.Contains(names, index) {
+				names = append(names, index)
+			}
+		}
+		slices.Sort(names)
+		return names
+	}, nil
 }
 
 // SecondaryGuarantees reports whether the line's basis has a
@@ -1051,6 +1247,10 @@ type SolveOutcome struct {
 	// OverlayNotes are what applying the asset overlay set aside, in plain
 	// words (blockSolveResult.OverlayNotes).
 	OverlayNotes []string
+	// LinesRun is the run of Lines' values, Line and Scenario blank: its
+	// stress, scenario set and gross, what StoredLineAt reads each back
+	// under (with its Key).
+	LinesRun LineRun
 	// Stored are the LCF store's entries on disk the coupled lines' passes
 	// read or wrote (blockSolveResult.Stored): no node's key names them, so
 	// a close lists them for retention (EB3 §2.4). Nil without a disk store.
@@ -1202,12 +1402,21 @@ func (m *Model) solveBlocksOn(ctx context.Context, bss []BlockSolve, shares []fl
 	o := m.o
 	o.Log, o.Progress = io.Discard, nil
 	o.Gross = bs.Gross // the coupled lines' key item, as LineRun.Gross gives a line's
-	res, err := solveBlocks(ctx, o, sh, parts, blockSolve{Scenarios: bs.Scenarios, Target: bs.Target, Overlay: bs.Overlay, HoldingsFilter: bs.HoldingsFilter, Recovery: bs.Recovery})
+	target := bs.Target
+	if col, ok := target.(*assets.Collar); ok && bs.PVBenefits && !col.KeepResults {
+		keep := *col // the benefits' present values read each scenario's projection at the answer
+		keep.KeepResults = true
+		target = &keep
+	}
+	res, err := solveBlocks(ctx, o, sh, parts, blockSolve{Scenarios: bs.Scenarios, Target: target, Overlay: bs.Overlay, HoldingsFilter: bs.HoldingsFilter, Recovery: bs.Recovery})
 	if err != nil {
 		return SolveOutcome{}, err
 	}
 	out := SolveOutcome{SetResult: res.SetResult, Recovery: res.Recovery, Scenarios: res.Scenarios, ReadBack: res.ReadBack(), Passes: res.Passes, Reprojected: res.Reprojected, OverlayNotes: res.OverlayNotes, Stored: res.Stored}
-	if col, ok := bs.Target.(*assets.Collar); ok && bs.PVBenefits && res.Settled {
+	if len(res.Coupled) > 0 {
+		out.LinesRun = LineRun{Sensitivity: bs.Sensitivity, Interest: bs.Interest, Index: bs.Index, Gross: bs.Gross}
+	}
+	if col, ok := target.(*assets.Collar); ok && bs.PVBenefits && res.Settled {
 		if out.PVBenefits, err = blockPVBenefits(parts, col, res); err != nil {
 			return SolveOutcome{}, err
 		}
@@ -1215,7 +1424,11 @@ func (m *Model) solveBlocksOn(ctx context.Context, bss []BlockSolve, shares []fl
 	for i, byLine := range res.Coupled {
 		vals := map[string]*LineValue{}
 		for name, lr := range byLine {
-			vals[name] = &LineValue{Line: name, Scenario: res.Scenarios[i], lr: lr}
+			var key store.Hash // the value's entry on disk, read back by StoredLineAt
+			if i < len(res.CoupledKeys) {
+				key = res.CoupledKeys[i][name]
+			}
+			vals[name] = &LineValue{Key: key, Line: name, Scenario: res.Scenarios[i], lr: lr}
 		}
 		out.Lines = append(out.Lines, vals)
 	}
@@ -1223,29 +1436,22 @@ func (m *Model) solveBlocksOn(ctx context.Context, bss []BlockSolve, shares []fl
 }
 
 // AssetFiles are the statements' asset pool's files as the pool read them
-// (each portfolio's holdings and cash flows, then the strategy's universe),
-// or for a legacy asset file (legacy true) its holdings file alone, with no
-// layout; none without an asset pool. The analysis of change's expected
-// rung maps the rolled holdings onto them (VB01_12b).
-func (m *Model) AssetFiles() (files []assets.FileInfo, legacy bool) {
+// (each portfolio's holdings and cash flows, then the strategy's universe);
+// none without an asset pool. The analysis of change's expected rung maps
+// the rolled holdings onto them (VB01_12b).
+func (m *Model) AssetFiles() (files []assets.FileInfo) {
 	fc := m.sh.finCfg
 	if fc == nil || fc.Assets == nil {
-		return nil, false
+		return nil
 	}
 	a := fc.Assets
-	if a.Pool == nil {
-		if a.InforceFile == "" {
-			return nil, true
-		}
-		return []assets.FileInfo{{Role: "holdings", File: a.InforceFile}}, true
-	}
 	for _, p := range a.Pool.Portfolios {
 		files = append(files, p.Files...)
 	}
 	if s := a.Pool.Strategy; s != nil && s.Universe != nil {
 		files = append(files, *s.Universe)
 	}
-	return files, false
+	return files
 }
 
 // InputFile is one file a model's run reads: its role and absolute path.
@@ -1258,9 +1464,8 @@ type InputFile struct {
 // its in-force file and layout are in it), then the structure files the
 // projection names (role structure; run_inputs.csv does not list them). A
 // reporting period snapshots these (VB01_6a); nothing is projected. A model
-// loaded on a valuation's own lines (StructureSelection.Own, PF1d) prepares
-// only those lines and, unless its statements read the company's segments,
-// records only its selected blocks' pool files.
+// loaded for a valuation prepares its own lines and records only the pool
+// files of that valuation's legal entities.
 func (m *Model) InputFiles() ([]InputFile, error) {
 	for _, l := range m.lines {
 		if _, err := m.line(l.Name, variant{}); err != nil {
@@ -1292,11 +1497,9 @@ func (m *Model) InputFiles() ([]InputFile, error) {
 	// whatever the model's financials, so a period's snapshot holds them
 	// (a dry load with financials: none records no asset file). A segment
 	// that does not load records nothing here: the solve says why.
-	if st := m.sh.structure; st != nil && len(st.Segments) > 0 {
+	if st := m.AssetStructure(); st != nil && len(st.Segments) > 0 {
 		for i := range st.Blocks {
-			// On a valuation's own lines, another entity's block's segment
-			// is read only by statements over the company's segments.
-			if st.Blocks[i].Segment == "" || (m.sh.ownBlocks != nil && m.sh.segments == nil && !m.sh.ownBlocks[st.Blocks[i].Name]) {
+			if st.Blocks[i].Segment == "" {
 				continue
 			}
 			cfg, _, err := segmentHoldings(m.sh, &st.Blocks[i])
@@ -1343,12 +1546,29 @@ func (m *Model) RecordValues(ctx context.Context, r LineRun, each func(projectio
 	return m.seriatim(ctx, r, func(*Options) {}, each, nil)
 }
 
+// RecordMeasures projects r seriatim, as RecordValues does, measuring each
+// record's own cash flows after its projection with measure (an aggregate
+// of the one record and its model point; called from the workers, so it
+// must be safe to share): each record's values carry the measure's numbers
+// (projection.RecordValues.Measures). Nothing about the projection changes
+// with the measure: IFRS 17's onerous test at initial recognition reads
+// each new record's cash flows at a curve this way (IF2a).
+func (m *Model) RecordMeasures(ctx context.Context, r LineRun, measure func(*projection.Aggregate, *projection.ModelPoint) ([]float64, error), each func(projection.RecordValues) error) error {
+	return m.seriatimWith(ctx, r, func(*Options) {}, each, measure, nil)
+}
+
 // seriatim projects the line r asks for seriatim with no LCF store and no
 // monthly detail into a scratch folder removed on return, with set's
 // options; each, when set, receives every record's result in memory
 // (shared.recordValues); after reads the folder before it is removed (nil
 // for none).
 func (m *Model) seriatim(ctx context.Context, r LineRun, set func(*Options), each func(projection.RecordValues) error, after func(dir string) error) (err error) {
+	return m.seriatimWith(ctx, r, set, each, nil, after)
+}
+
+// seriatimWith is seriatim with each record's measure (RecordMeasures; nil
+// for none).
+func (m *Model) seriatimWith(ctx context.Context, r LineRun, set func(*Options), each func(projection.RecordValues) error, measure func(*projection.Aggregate, *projection.ModelPoint) ([]float64, error), after func(dir string) error) (err error) {
 	v, pl, o, err := m.prepare(ctx, r, false)
 	if err != nil {
 		return err
@@ -1377,7 +1597,7 @@ func (m *Model) seriatim(ctx context.Context, r LineRun, set func(*Options), eac
 	o.Seriatim, o.Detail = true, ""
 	set(&o)
 	sh := m.shared(v)
-	sh.recordValues = each
+	sh.recordValues, sh.recordMeasure = each, measure
 	if _, err := pl.projectLogged(ctx, o, sh, dir, ""); err != nil {
 		m.recordFailedLine(r, err)
 		return err

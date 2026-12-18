@@ -5,14 +5,14 @@ package xlsx
 type StyleID int
 
 // The workbook's styles, declared once. Fonts are Georgia throughout; there
-// are no fills, and no colour but the company name's.
+// are no fills, and no color but the company name's.
 const (
 	Default             StyleID = iota
-	Company                     // the company name: bold, accent colour, centred
-	Title                       // 14 pt bold, centred
-	Subtitle                    // centred
-	HeaderNote                  // italic, centred, a 2 pt rule below (the header block's last row)
-	ColumnSpan                  // bold, centred, a thin rule below (a spanning column header)
+	Company                     // the company name: bold, accent color, centered
+	Title                       // 14 pt bold, centered
+	Subtitle                    // centered
+	HeaderNote                  // italic, centered, a 2 pt rule below (the header block's last row)
+	ColumnSpan                  // bold, centered, a thin rule below (a spanning column header)
 	ColumnHeader                // bold, right (a period's header)
 	SectionHeading              // bold, flush left
 	ItemLabel                   // a line item's label
@@ -30,7 +30,17 @@ const (
 	FootnoteItalic              // 8.5 pt italic
 	NoteKey                     // bold (the notes sheet's first column)
 	NoteValue                   // plain (the notes sheet's second column)
+	// The extra styles: written into the styles part (with the light fill)
+	// only by a workbook that uses one (usesExtra), so a workbook without
+	// them is byte for byte what it was before they were added.
+	ShadedAmount // an amount on a light fill (a cell that sets its line's result)
+	ShadedText   // text on a light fill, right
+	RightText    // text, right (a dash or a reason in an amount's place)
 )
+
+// firstExtra is the first extra style: the styles before it are every
+// workbook's.
+const firstExtra = ShadedAmount
 
 // font is a font of the styles part.
 type font struct {
@@ -65,6 +75,7 @@ type style struct {
 	name     string // for the cell dump
 	font     int
 	border   int
+	fill     int    // 0 none, 2 the light fill (the shaded styles)
 	amount   bool   // the workbook's amount number format; else General
 	align    string // horizontal alignment, "" for general
 	indent   int
@@ -95,6 +106,23 @@ var styles = []style{
 	FootnoteItalic:      {name: "footnote_italic", font: 6, align: "left"},
 	NoteKey:             {name: "note_key", font: 1, align: "left"},
 	NoteValue:           {name: "note_value", align: "left"},
+	ShadedAmount:        {name: "shaded_amount", fill: 2, amount: true},
+	ShadedText:          {name: "shaded_text", fill: 2, align: "right"},
+	RightText:           {name: "text_right", align: "right"},
+}
+
+// usesExtra reports whether a cell of the workbook has an extra style.
+func (w *Workbook) usesExtra() bool {
+	for _, s := range w.Sheets {
+		for _, row := range s.Rows {
+			for _, c := range row {
+				if c.Style >= firstExtra {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Name is the style's name, as the cell dump shows it.

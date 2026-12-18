@@ -56,7 +56,7 @@ func riderColumns(table outTable, o *outCtx) func(int) []string {
 		if r == nil {
 			return nil
 		}
-		return detail(r, riderDetailHeader(r), riderDetailRow)
+		return detail(r, riderDetailHeader(o, r), riderDetailRow)
 	}
 	return nil
 }
@@ -71,12 +71,12 @@ func withRiders(a *projection.Aggregate) *projection.Aggregate {
 
 // riderDetailHeader is the detail's rider columns: the aggregate's, then
 // each rider's.
-func riderDetailHeader(r *projection.RiderFlows) []string {
+func riderDetailHeader(o *outCtx, r *projection.RiderFlows) []string {
 	head := append([]string(nil), riderAggregateHeader...)
 	for _, col := range r.ByRider {
-		head = append(head, col.Name+"_premiums", col.Name+"_claims", col.Name+"_inforce_bom")
+		head = o.appendNamedColumns(head, "rider_", col.Name+"_premiums", col.Name+"_claims", col.Name+"_inforce_bom")
 		if col.Secondary {
-			head = append(head, col.Name+"_secondary_lives_bom")
+			head = o.appendNamedColumns(head, "rider_", col.Name+"_secondary_lives_bom")
 		}
 	}
 	return head

@@ -9,7 +9,7 @@
 // is edited: the projection's own page (#/projection/<name>, which makes
 // it current) for its name, its assets and its scenarios; for the others,
 // a row not the current projection made current first
-// (shell.switchProjection; cancelled, nothing happens). Nothing says which
+// (shell.switchProjection; canceled, nothing happens). Nothing says which
 // projection is current (the server lists it first). Each row's ⋯ menu
 // (rowMenu) opens the projection's page, and duplicates, renames (a
 // projection in projections/ only) and removes it (always offered: when it
@@ -44,7 +44,7 @@ import { newProjection, askProjectionName } from "./newprojection.js";
 import { refusedWhy } from "./remove.js";
 import { newProduct } from "./newproduct.js";
 import { valuationsSection, newValuation } from "./valuations_home.js";
-import { homeMenu, freshDot } from "./homemenu.js";
+import { homeMenu, freshDot, freshWords } from "./homemenu.js";
 import { startScreen } from "../modelmenu.js";
 
 // The browser fallback's note, once closed, stays closed for the session
@@ -192,7 +192,11 @@ pages.register("home", async () => {
   const summaryOf = (l) => (summaryFor[l.name] ||= api.summary({ line: l.name }).catch(() => null));
   const incomplete = (l) => (incompleteOf[l.name] ||= Promise.all([lineIncomplete(m, l, true).then((r) => r.reasons).catch(() => []),
     l.inforce ? summaryOf(l) : null]).then(([why, s]) => [...why, ...(s && s.class_note ? [s.class_note.short] : [])]));
-  const records = (l) => (recordsOf[l.name] ||= summaryOf(l).then((s) => (s && s.records ? s.records : 0)));
+  // records: the records the run projects, after the line's load filter
+  // (keep_records) when it has one.
+  const records = (l) => (recordsOf[l.name] ||= (l.keep_records || []).length
+    ? api.keepPreview({ line: l.name, keep_records: l.keep_records }).then((r) => (r && !r.error ? r.kept : 0)).catch(() => 0)
+    : summaryOf(l).then((s) => (s && s.records ? s.records : 0)));
 
   // drawRun draws each row's Run: Running… and Stop on the row running,
   // Waiting on a row a queue runs later, Run elsewhere (waiting while
@@ -201,7 +205,7 @@ pages.register("home", async () => {
   const drawRun = () => {
     const active = queue && queue.active ? queue : null;
     for (const [run, box] of Object.entries(runBoxes)) {
-      const { p, blocked, reason } = rowState[run];
+      const { p, blocked, reason, pastEnd } = rowState[run];
       const failed = (queue && queue.failed.find((f) => f.run_file === run)) || (lastFailed && lastFailed.run_file === run ? lastFailed : null);
       const note = failed && !(active && active.current === run) ? h("div", { class: "tag warn", title: failed.error, text: "Didn't run: " + failed.error }) : null;
       if (active ? active.current === run : running && (running.run_file ? running.run_file === run : running.out === p.out)) {
@@ -213,9 +217,10 @@ pages.register("home", async () => {
         fill(box, h("span", { class: "muted", "data-waiting": p.name, text: "Waiting" }));
         continue;
       }
-      const why = running ? "Another run is in progress" : blocked ? `Can't run ${blocked}${reason ? ": " + reason : ""}` : "";
+      // pastEnd: the scenarios card's one note says why; the row adds none.
+      const why = running ? "Another run is in progress" : pastEnd ? "Can't run: " + reason : blocked ? `Can't run ${blocked}${reason ? ": " + reason : ""}` : "";
       fill(box, button("Run", () => runRow(p), "small primary", { "data-run": p.name, disabled: !!why, title: why || `Run ${p.name}` }), note,
-        !why.startsWith("Another") && blocked && reason ? h("div", { class: "muted small", "data-cant-run": p.name, text: "Can't run: " + reason }) : null);
+        !why.startsWith("Another") && blocked && reason && !pastEnd ? h("div", { class: "muted small", "data-cant-run": p.name, text: "Can't run: " + reason }) : null);
     }
     drawQueue();
   };
@@ -228,11 +233,13 @@ pages.register("home", async () => {
     const rows = home.projections.map((p) => rowState[p.run_file]).filter((r) => r && needsRun(r.p));
     const known = rows.every((r) => r.known);
     const runs = rows.filter((r) => !r.blocked).map((r) => r.p);
-    const skips = rows.filter((r) => r.blocked);
+    // A row whose scenarios go past the set's end is left out, said once
+    // on its scenarios card, not again here.
+    const skips = rows.filter((r) => r.blocked && !r.pastEnd);
     const why = running ? "Another run is in progress" : !known ? "Reading the products…" : "";
     fill(queueBox,
-      runs.length || skips.length || !known ? button(`Run what's out of date (${runs.length})`, () => runQueue(runs), "primary", { id: "home-run-queue", disabled: !!why || !runs.length, title: why })
-        : button("Everything is up to date", null, "", { id: "home-run-queue", disabled: true }),
+      runs.length || skips.length || !known || rows.some((r) => r.pastEnd) ? button(`Run what's out of date (${runs.length})`, () => runQueue(runs), "primary", { id: "home-run-queue", disabled: !!why || !runs.length, title: why })
+        : button("Projections are up to date", null, "", { id: "home-run-queue", disabled: true }),
       known && skips.length ? h("div", { class: "muted small", id: "home-skips", text: "Skips " + skips.map((r) => `${r.p.name}: ${r.reason ? r.reason[0].toLowerCase() + r.reason.slice(1) : `${r.blocked} can't run`}`).join("; ") }) : null);
   };
   const runQueue = async (rows) => {
@@ -253,25 +260,21 @@ pages.register("home", async () => {
   };
 
   // ---- the cards -------------------------------------------------------
-  // freshText: the row's status, a dot and its words (the colour never
+  // freshText: the row's status, a dot and its words (the color never
   // alone): green up to date, amber out of date, didn't finish or
-  // untracked, grey not run.
+  // untracked, gray not run.
   const freshText = (p) => {
-    const f = p.freshness, lr = p.last_run;
-    const [tone, text] = {
-      not_run: ["none", "Not run yet"],
-      failed: ["warn", `Last run didn't finish: ${f.title}`],
-      untracked: ["warn", "Run again to track changes"],
-      out_of_date: ["warn", "Out of date · " + f.first + (f.results ? " (" + f.results + ")" : "")],
-      up_to_date: ["ok", "Up to date · ran " + (lr ? writtenText(lr.written) : "")],
-    }[f.state] || ["none", ""];
-    return freshDot(tone, f.state, text, f.title);
+    const [tone, text] = freshWords(p);
+    return freshDot(tone, p.freshness.state, text, p.freshness.title);
   };
   // ---- the row's ⋯ menu --------------------------------------------------
   // change makes one change to the model's projections
   // (api.changeProjections) and reads Home again.
   const change = async (req, done) => {
-    const r = await api.changeProjections(req).catch(() => null);
+    const r = await api.changeProjections(req).catch((e) => {
+      if (req.action === "rename") toast(e.message);
+      return null;
+    });
     if (!r) return;
     toast(done);
     shell.changed();
@@ -359,7 +362,7 @@ pages.register("home", async () => {
           : h("div", { class: "muted small", text: "No reinvestment strategy" }),
       ];
     } else if (a.income === "nier") {
-      body = [h("div", {}, pageLink(p, "asset-portfolio-card", { "data-income": "nier" }, "Fixed earned rate " + (a.nier_rate != null ? pct(a.nier_rate) : ""))),
+      body = [h("div", {}, pageLink(p, "asset-portfolio-card", { "data-income": "nier" }, "Fixed earned rate " + (a.nier_rate != null ? pct(a.nier_rate) : a.nier_table ? "from the table " + a.nier_table : ""))),
         h("div", { class: "muted small", text: "No asset portfolio" })];
     } else body = pageLink(p, "asset-portfolio-card", { class: "muted", "data-income": "none" }, "No investment income");
     return h("div", { class: "hcell hcard assets" }, body, a.also_in.length ? alsoText(a.also_in) : null,
@@ -368,10 +371,13 @@ pages.register("home", async () => {
 
   const scenariosCard = (p) => {
     const sc = p.scenarios;
-    const body = sc.error ? h("span", { class: "tag warn", title: sc.error, text: "Scenario set can't be read" })
+    // past_end: the set reads but the chosen scenarios go past its end;
+    // its words stand where the count would, quietly.
+    const body = sc.error && !sc.past_end ? h("span", { class: "tag warn", title: sc.error, text: "Scenario set can't be read" })
       : !sc.interest_set && !sc.index_set ? h("span", { class: "muted", text: "No scenario set" })
       : [sc.interest_set ? h("div", {}, h("strong", { text: sc.interest_set })) : null,
-        sc.total ? h("div", { class: "small", text: scenarioCount(sc) }) : null,
+        sc.past_end ? h("div", { class: "muted small", "data-past-end": "", text: sc.error })
+          : sc.total ? h("div", { class: "small", text: scenarioCount(sc) }) : null,
         sc.index_set && sc.interest_set ? h("div", { class: "small" }, "Index: ", sc.index_set) : sc.index_set ? h("div", {}, h("strong", { text: sc.index_set })) : null];
     return h("div", { class: "hcell hcard scenarios" },
       pageLink(p, "scenarios-card", { class: "hcardlink", "data-scenarios": p.name }, body),
@@ -402,7 +408,10 @@ pages.register("home", async () => {
     Promise.all(p.products.flatMap((prod) => linesRun(prod).map((l) => incomplete(l).then((why) => (why.length ? { name: l.name, why: why[0] } : null))))).then((found) => {
       if (!alive) return;
       const first = found.find(Boolean);
-      Object.assign(rowState[p.run_file], { blocked: first ? first.name : "", reason: first ? first.why : "", known: true });
+      // Scenarios past the set's end: the run stops there, and a product
+      // read without the scenarios would only give a misleading reason.
+      if (p.scenarios.past_end) Object.assign(rowState[p.run_file], { blocked: "scenarios", reason: p.scenarios.error, pastEnd: true, known: true });
+      else Object.assign(rowState[p.run_file], { blocked: first ? first.name : "", reason: first ? first.why : "", known: true });
       drawRun();
     });
     return h("article", { class: "hrow card", id: "home-row-" + p.name, "data-projection": p.name },

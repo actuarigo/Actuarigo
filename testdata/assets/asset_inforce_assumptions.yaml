@@ -1,0 +1,9 @@
+# Portfolio assumptions upgraded from assets/assets.yaml by actuarigo upgrade: the
+# rating scheme and default method. The holdings are the model's
+# (asset_portfolios), what they cost and how they default their class's
+# (asset_inforce_class_assumptions.yaml); the strategy, cash and trading are its
+# strategy file's.
+format_version: 3
+
+defaults:
+  method: haircut

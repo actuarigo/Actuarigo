@@ -1,0 +1,19 @@
+# TEST FIXTURE (IF1a, D1): the payout case. One entity, one line of plain
+# fixed single life annuities (no certain period, no refund, no increase, no
+# treaty), every record issued during January 2026, so the 31 January close's
+# group is initially recognized in the period. A 45-year horizon runs every
+# annuity off. Paths are relative to this file. EVERY VALUE IS MADE UP FOR
+# TESTING: synthetic inputs, not assumptions.
+valuation_date: 2026-01-31
+horizon_years: 45
+time_step: monthly
+scenarios: {interest: ../../../interest_scenarios.yaml, run: 1}
+cash_flow_timing: 0.5
+valuations: [{name: ifrs17, file: valuations/ifrs17.yaml}]
+structure: {entities: entities.yaml, blocks: blocks.yaml}
+lines_of_business:
+  - name: spia
+    product: spia
+    inforce: inforce/spia.csv
+    inforce_layout: ../inforce/spia_layout.yaml
+    assumptions: ../assumptions/spia.yaml

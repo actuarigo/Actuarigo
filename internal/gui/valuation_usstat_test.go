@@ -27,7 +27,7 @@ func usStatServer(t *testing.T) (*Server, string) {
 		}
 	}
 	run := filepath.Join(root, "run.yaml")
-	if err := os.WriteFile(run, []byte("projection: testdata/reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644); err != nil {
+	if err := os.WriteFile(run, []byte("projection: testdata/reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -78,7 +78,7 @@ func usStatRows(page map[string]any, input string) (rows []map[string]any, headi
 	return rows, headings
 }
 
-// A US statutory valuation's page (UP1a): Results, Covered business,
+// A US statutory valuation's page (UP1a): Results, the Analysis of change (CL1b), Covered business,
 // Methodology, Liabilities, Assets, Reinvestment, Scenarios and rates, no
 // Capital; every row of the placement table on its section (or subpage),
 // with its words, the groups drawn per legal entity headed by the
@@ -95,7 +95,7 @@ func TestUSStatValuationPlaced(t *testing.T) {
 		ids = append(ids, m["id"].(string))
 		sections[m["id"].(string)] = m
 	}
-	if want := []string{"results", "covered", "methodology", "liabilities", "assets", "reinvestment", "scenarios"}; !slices.Equal(ids, want) {
+	if want := []string{"results", "change", "covered", "methodology", "liabilities", "assets", "reinvestment", "scenarios"}; !slices.Equal(ids, want) {
 		t.Fatalf("sections %v, want %v", ids, want)
 	}
 	if page["note"] != yamlx.UnvettedNote {
@@ -229,7 +229,9 @@ func TestUSStatBlockKeySaves(t *testing.T) {
 func TestValuationPlacesUsed(t *testing.T) {
 	used := map[string]bool{}
 	for _, h := range valuationHomes {
-		if _, ok := valuationPlaces[h.In+"/"+h.Kind]; ok {
+		if _, ok := valuationPlaces[homeID(h)]; ok {
+			used[homeID(h)] = true
+		} else if _, ok := valuationPlaces[h.In+"/"+h.Kind]; ok {
 			used[h.In+"/"+h.Kind] = true
 		} else if _, ok := valuationPlaces[h.In]; ok {
 			used[h.In] = true
@@ -286,6 +288,8 @@ var usStatPlacement = [][6]string{
 	{"scenarios", "", "Scenarios", "Stochastic scenarios", "The prescribed stochastic set", "The stochastic reserve is not calculated"},
 	{"scenarios", "", "Indices", "Index", vm20IndexHint, vm20IndexBlank},
 	{"scenarios", "", "Curves", "Curve for the starting asset split", "", "The split falls back to statutory reserve"},
+	// The valuation's index scenarios (owner, 2026-12-13), every basis's.
+	{"scenarios", "", "Scenarios", "Index scenarios", textIndexHelp, textIndexBlank},
 }
 
 // The US statutory rows are the placement table's, word for word, none

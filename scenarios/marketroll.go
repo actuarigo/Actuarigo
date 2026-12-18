@@ -71,25 +71,9 @@ func RolledSnapshot(s *Snapshot, months int, date time.Time) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("curve %s: %w", c.Name, err)
 		}
-		fmt.Fprintf(&b, "  - name: %s\n", quote(c.Name))
-		if c.Source != "" {
-			fmt.Fprintf(&b, "    source: %s\n", quote(c.Source))
+		if err := writeSpotCurve(&b, c.Name, c.Source, c.Published, spots, "rolled "); err != nil {
+			return nil, err
 		}
-		if !c.Published.IsZero() {
-			fmt.Fprintf(&b, "    published: %s\n", c.Published.Format(yamlx.DateLayout))
-		}
-		b.WriteString("    rates: {type: spot, compounding: annual}\n    values: {")
-		for m := 1; m < len(spots); m++ {
-			v := spots[m]
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return nil, fmt.Errorf("curve %s: the rolled %dm rate is not a finite number", c.Name, m)
-			}
-			if m > 1 {
-				b.WriteString(", ")
-			}
-			fmt.Fprintf(&b, "%dm: %s", m, strconv.FormatFloat(v+0, 'g', -1, 64))
-		}
-		b.WriteString("}\n")
 	}
 	if len(s.Parameters) > 0 {
 		b.WriteString("parameters:\n")
@@ -166,3 +150,44 @@ func RolledSnapshot(s *Snapshot, months int, date time.Time) ([]byte, error) {
 
 // quote is a name as a YAML double-quoted scalar.
 func quote(s string) string { return strconv.Quote(s) }
+
+// writeSpotCurve writes one curve of a snapshot's curves: list, its annual
+// effective spots by month term (spots[m], m from 1; spots[0] is not
+// written: a curve reads its first tenor's rate before it) with no
+// extrapolation block. what names the rates in an error ("rolled ").
+func writeSpotCurve(b *strings.Builder, name, source string, published time.Time, spots []float64, what string) error {
+	fmt.Fprintf(b, "  - name: %s\n", quote(name))
+	if source != "" {
+		fmt.Fprintf(b, "    source: %s\n", quote(source))
+	}
+	if !published.IsZero() {
+		fmt.Fprintf(b, "    published: %s\n", published.Format(yamlx.DateLayout))
+	}
+	b.WriteString("    rates: {type: spot, compounding: annual}\n    values: {")
+	for m := 1; m < len(spots); m++ {
+		v := spots[m]
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return fmt.Errorf("curve %s: the %s%dm rate is not a finite number", name, what, m)
+		}
+		if m > 1 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(b, "%dm: %s", m, strconv.FormatFloat(v+0, 'g', -1, 64))
+	}
+	b.WriteString("}\n")
+	return nil
+}
+
+// SpotCurveFile is a snapshot file of one curve (a close's curves file's
+// format): its annual effective spots by month term, spots[m] from m = 1,
+// at date. A group's locked-in curve is kept as one (IF2a).
+func SpotCurveFile(name, source string, date time.Time, spots []float64) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("# One curve, written by actuarigo: do not edit.\n")
+	b.WriteString("format_version: 1\n")
+	fmt.Fprintf(&b, "valuation_date: %s\ncurves:\n", date.Format(yamlx.DateLayout))
+	if err := writeSpotCurve(&b, name, source, time.Time{}, spots, ""); err != nil {
+		return nil, err
+	}
+	return []byte(b.String()), nil
+}

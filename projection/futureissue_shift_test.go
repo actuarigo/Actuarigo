@@ -222,7 +222,7 @@ func extendBasis(t *testing.T, basis, yaml string) *assumptions.Basis {
 	if err := os.WriteFile(over, []byte("format_version: 2\nextends: "+path+"\n"+yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(over)
+	b, err := loadFixture(t, over)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestNewIssueShiftsEveryScenarioFile(t *testing.T) {
 			if row.extra != "" {
 				b = extendBasis(t, row.basis, row.extra)
 			}
-			b.ExpenseInflation = assumptions.Flat(0.0)
+			setInflation(b, assumptions.Flat(0.0))
 			if row.set != nil {
 				row.set(t, b)
 			}

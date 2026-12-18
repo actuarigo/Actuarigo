@@ -12,16 +12,22 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // PageCloseDate is the close a page shows and edits a valuation's per-close
-// settings at (EB2a §6.2): its latest close, or, with none yet, the model's
-// own valuation date.
-func PageCloseDate(setup reporting.Setup, set projection.Settings) string {
+// settings at (EB2a §6.2): its latest close, or, with none yet, its own
+// first valuation date (first_valuation_date); with neither, the zero
+// date, which no page shows. A valuation's dates are its own: no model's
+// or projection's date is read (PJ1a).
+func PageCloseDate(setup reporting.Setup) string {
 	if idx, err := Scan(setup.Periods); err == nil && len(idx.Periods) > 0 {
 		return idx.Periods[len(idx.Periods)-1].Date
 	}
-	return set.ValuationDate.Format("2006-01-02")
+	if setup.FirstDate != "" {
+		return setup.FirstDate
+	}
+	return time.Time{}.Format(time.DateOnly)
 }
 
 // SetupReadbackReader inspects declarations using the same compiler as a
@@ -53,24 +59,24 @@ func (s SetupReadbackReader) Decorate(setup reporting.Setup, active, catalog []*
 	if markets == nil {
 		markets = []string{}
 	}
-	set, err := projection.LoadSettings(s.ModelPath)
+	set, err := compile.ModelSettings(s.ModelPath)
 	if err != nil {
 		return nil, err
 	}
 	structure := set.Structure
 	req := compile.Requirements{}
 	// The valuation compiles as the close the page edits reads it (EB2a):
-	// the bound close's, else the latest close's, else the model's date.
+	// the bound close's, else the latest close's, else its own first date.
 	date := periodDate
 	if date == "" {
-		date = PageCloseDate(setup, set)
+		date = PageCloseDate(setup)
 	}
 	if at, err := compile.PreviewSetup(set, setup, active, date); err != nil {
 		req.Inputs = append(req.Inputs, compile.MissingInput{Kind: "input", What: err.Error()})
 	} else {
 		setup = at
 	}
-	model, loadErr := compile.PreviewModel(runner.Options{Projection: s.ModelPath, Reserves: setup.Reserves, Nonforfeiture: setup.Nonforfeiture, Financials: setup.Financials}, date, setup.HorizonYears)
+	model, loadErr := compile.PreviewModel(runner.Options{Valuation: true, StatutoryValuation: setup.Regime == "us_stat", Projection: s.ModelPath, Nonforfeiture: setup.Nonforfeiture, Financials: setup.Financials, Select: OwnLines(set, setup), ValuationIndex: compile.ValuationIndex(setup, date)}, date, setup.HorizonYears)
 	if loadErr == nil {
 		structure = model.Structure()
 		for ch, names := range compile.ExclusionGroupNames(setup, active, model) {
@@ -382,7 +388,7 @@ func HomeSetupReadback(setup reporting.Setup, plans []*plan.Plan, st projection.
 		}
 		basis.Subtitle = SettingSubtitle(structure, members, effective[regime])
 	}
-	return &SetupSharedReadback{ValuationDate: st.ValuationDate.Format("2006-01-02")}, nil
+	return &SetupSharedReadback{ValuationDate: PageCloseDate(setup)}, nil
 }
 
 func setupLabel(label, key string) string {

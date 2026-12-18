@@ -66,7 +66,12 @@ async function remove(d, redraw) {
   const ok = await modal({ title: "Delete " + d.name + "?", body: h("p", { id: "delete-deal-note", text }),
     actions: [{ label: "Cancel" }, { label: "Delete deal", primary: true, value: true }] });
   if (!ok) return;
-  await api.deleteDeal(d.path);
+  try {
+    await api.deleteDeal(d.path);
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
   shell.changed();
   toast("Deleted the deal " + d.name);
   await redraw();

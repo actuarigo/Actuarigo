@@ -18,15 +18,17 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 )
 
-// The licence lines About shows: the licence's name, the copyright line
-// (NOTICE) and where the licence and the third-party notices are (the
+// The license lines About shows: the license's name, the copyright line
+// (NOTICE) and where the license and the third-party notices are (the
 // repository's root, and the package's folder: tools/package_beta.sh).
 const (
-	Licence   = "Licensed under the Apache License, Version 2.0."
+	License   = "Licensed under the Apache License, Version 2.0."
 	Copyright = "Copyright 2026 The Actuarigo Authors"
-	Notices   = "The licence and the third-party notices are in LICENSE, NOTICE and THIRD_PARTY_NOTICES.md, in the folder Actuarigo came in."
+	Notices   = "The license and the third-party notices are in LICENSE, NOTICE and THIRD_PARTY_NOTICES.md, in the folder Actuarigo came in."
 )
 
 // helpProducts is the engine id each product document is for: the Help
@@ -51,10 +53,13 @@ var helpProducts = map[string]string{
 var helpPages = map[string]bool{
 	"quick_start.md":   true,
 	"ebs.md":           true,
+	"ifrs17.md":        true,
 	"us_statutory.md":  true,
 	"asset_classes.md": true,
 	"limitations.md":   true,
+	"known_issues.md":  true,
 	"validation.md":    true,
+	"table_library.md": true,
 }
 
 // helpShown reports whether the Help menu shows the document at name
@@ -154,7 +159,8 @@ func (s *Server) getHelpImage(w http.ResponseWriter, r *http.Request) {
 	w.Write(raw)
 }
 
-// about is what About Actuarigo shows, sent in /api/state.
+// about is what About Actuarigo shows, sent in /api/state: build is the
+// build's full stamp (CL2a, buildstamp).
 func (s *Server) about() map[string]string {
-	return map[string]string{"version": s.version, "go": runtime.Version(), "licence": Licence, "copyright": Copyright, "notices": Notices}
+	return map[string]string{"version": s.version, "build": buildstamp.Stamp(s.version), "go": runtime.Version(), "license": License, "copyright": Copyright, "notices": Notices}
 }

@@ -21,8 +21,8 @@ specs and the assets/*.go comments write it:
   - each holding's schedule: sink dates (sink_start_date plus whole multiples of 12 /
     sink_frequency months before maturity, those on or before the valuation date past), amounts
     (original_par_share × original_par), the cap at the par left and the schedule's early end;
-    principal schedule rows; the level payment on the current par over the amortising payments
-    left (the interest-only period, the balloon, a fully amortising loan); a floating loan's
+    principal schedule rows; the level payment on the current par over the amortizing payments
+    left (the interest-only period, the balloon, a fully amortizing loan); a floating loan's
     payment re-solved at each reset, valued on the payment as last re-solved at forward coupons;
   - the prepayment vector (AM2a): on each payment but the last, outside lockout (a payment on or
     before lockout_end_date) and never under defeasance, the share 1 − (1 − CPR_y)^(step/12) of
@@ -40,11 +40,11 @@ specs and the assets/*.go comments write it:
     rate at the refinance term (blank: the loan's original term in whole years; 10 years for a
     CMBS) plus the calibrated spread less the period coupon reaches the trigger, share × the
     balloon (the par left after T's scheduled level-payment principal; a window's whole par)
-    extends to T + months: the level payment continued (the amortising payments left counting
+    extends to T + months: the level payment continued (the amortizing payments left counting
     down) or straight-line on the payment dates after T, the prepayment continued at its loan
     years, the fixed book yield coupon / 12, valued on the new schedule;
   - the book yield of a fixed holding solved on its schedule by bisection (the prepayment
-    included), the book value roll, the balance-weighted amortisation of a floating holding; the
+    included), the book value roll, the balance-weighted amortization of a floating holding; the
     market spread solved on the schedule at the valuation date, and the market value every month;
     where opening accrued interest is supplied, spread the unpaid portion of the first contractual
     coupon over the remaining months, applying it to each month's outstanding par;
@@ -91,8 +91,8 @@ DIR = f"{MODEL}/assets_scheduled"
 SCENARIOS = (1, 2, 3)
 TOL_FLOW, TOL_VALUE = 1e-8, 1e-6
 PRINTED = 5e-7  # half a unit in the sixth decimal the files are written to
-VALUE_KEYS = {"market_value_eom", "unrealised_gains", "market_value", "sales_proceeds", "realised_gains", "price", "proceeds",
-              "realised_gain", "earned_rate", "call_gains"}
+VALUE_KEYS = {"market_value_eom", "unrealized_gains", "market_value", "sales_proceeds", "realized_gains", "price", "proceeds",
+              "realized_gain", "earned_rate", "call_gains"}
 # AM4a's columns: rebuilt always, compared when the engine writes them.
 AM4A_FLOWS = ("scheduled_principal", "called_principal", "prepayment_penalties", "call_gains", "extended_principal", "extended_balance_eom")
 AM4A_HOLDINGS = ("shape", "final_principal_date", "wal_years", "extended")
@@ -264,9 +264,9 @@ class Asset:
         return s, capped
 
     def plan(self, r):
-        """A mortgage's amortising payments left at each future payment: 0 in the interest-only
+        """A mortgage's amortizing payments left at each future payment: 0 in the interest-only
         period (a payment on or before origination + io_months, or an interest-only loan), else the
-        amortisation term's payments less those made since the end of the interest-only period."""
+        amortization term's payments less those made since the end of the interest-only period."""
         total = int(r["amortization_months"]) // self.step
         io_end = add_months(self.orig, int(r["io_months"] or 0))
         dates = []  # the payment grid back from maturity, after the interest-only period
@@ -319,7 +319,7 @@ class Asset:
         return s
 
     def level_principal(self, n, rate):
-        """The share of the par outstanding an amortising payment with n payments left repays: the
+        """The share of the par outstanding an amortizing payment with n payments left repays: the
         level payment P = B·i / (1 − (1 + i)^−n) less the interest, P / B − i; 0 interest only, 1
         with one left."""
         if n == 0:
@@ -460,7 +460,7 @@ class Asset:
     def extended_to(self, frm, end, cv):
         """A copy extended from its maturity month frm to month end: payment months every step
         after frm, and end; the new periods' rates (the coupon, or the scenario's index rate at the
-        period's start plus the margin, bounded); the amortising payments left counting down; the
+        period's start plus the margin, bounded); the amortizing payments left counting down; the
         maturity date moved; a fixed holding's book yield coupon / 12."""
         nb = copy.copy(self)
         j = len(self.coupons) - 1
@@ -602,7 +602,7 @@ class Holding:
 
 F = ["par_eom", "book_value_eom", "accrued_eom", "market_value_eom", "cash_eom", "coupons", "principal", "prepayment", "default_losses",
      "interest_income", "amortization", "investment_expenses", "cash_interest", "borrowing_cost", "purchases_par", "sales_proceeds",
-     "realised_gains", "transaction_costs", "net_investment_income", "liability_cash_flow", "earned_rate", "unrealised_gains", *AM4A_FLOWS]
+     "realized_gains", "transaction_costs", "net_investment_income", "liability_cash_flow", "earned_rate", "unrealized_gains", *AM4A_FLOWS]
 
 
 def extend(h, t, cv, r):
@@ -628,7 +628,7 @@ def extend(h, t, cv, r):
     run = h.run[:k] + [1 - ext] + [0.0] * (nb.mat - t)
     prepay, rates = None, None
     if a.mortgage:
-        # The level payment continued, ending at the last amortising payment if that is sooner.
+        # The level payment continued, ending at the last amortizing payment if that is sooner.
         nb.level(t, lambda i: nb.period[i], into=run)
         end = run.index(1.0, k + 1) + 1
         if end < len(run):
@@ -730,7 +730,7 @@ def rebuild(run, out, sc, cv, tenors, assets, classes):
                 loss = h.q * (h.book + h.ai); h.par *= 1 - h.q; h.book *= 1 - h.q; h.ai *= 1 - h.q
             acc = h.par * a.accrual_rate(h.next, a.period[h.next]) / 12
             k = t - 1
-            # 1. Amortisation.
+            # 1. Amortization.
             if t == h.final:
                 amort = h.par - h.book
             elif a.floating:
@@ -774,7 +774,7 @@ def rebuild(run, out, sc, cv, tenors, assets, classes):
                 p = a.prices[i] if 0 <= i < len(a.prices) and a.coupons[i] == t and t < h.final else 0.0
                 if p and h.value(t, cv) - h.ai > p * h.par * (1 + a.threshold):
                     proceeds = h.par * p
-                    r["realised_gains"] += proceeds - h.book
+                    r["realized_gains"] += proceeds - h.book
                     r["call_gains"] += proceeds - h.book
                     cpn += h.ai; prin += proceeds; called = proceeds
                     h.par = h.book = h.ai = 0.0; h.done = True
@@ -804,7 +804,7 @@ def rebuild(run, out, sc, cv, tenors, assets, classes):
                 r["extended_balance_eom"] += h.par
         r["cash_eom"] = cash
         r["earned_rate"] = (1 + r["net_investment_income"] / prev_base) ** 12 - 1 if prev_base > 0 else 0.0
-        r["unrealised_gains"] = r["market_value_eom"] - r["book_value_eom"]
+        r["unrealized_gains"] = r["market_value_eom"] - r["book_value_eom"]
         prev_base = r["book_value_eom"] + r["accrued_eom"] + (cash if earns else 0)
         res.append(r)
         if t % 12 == 11 or t == len(liab):
@@ -861,9 +861,9 @@ def sell_pro_rata(t, hs, cash, strat, cost, r, trades):
         else:
             h.par -= par; h.book -= book; h.ai -= ai; h.mv -= mv
         cash += proceeds
-        r["sales_proceeds"] += proceeds; r["realised_gains"] += gain; r["transaction_costs"] += c
+        r["sales_proceeds"] += proceeds; r["realized_gains"] += gain; r["transaction_costs"] += c
         trades.append(dict(month=t, kind="sell", holding=h.a.id, template="", par=par, price=100 * mv / par if par > 0 else 0,
-                           book_value=book, accrued_interest=ai, proceeds=proceeds, realised_gain=gain, costs=c, reason="shortfall"))
+                           book_value=book, accrued_interest=ai, proceeds=proceeds, realized_gain=gain, costs=c, reason="shortfall"))
     return cash
 
 
@@ -879,8 +879,7 @@ RUNS = {
 
 def engine(run, input_dir):
     tmp = mkdtemp()
-    args = ["go", "run", "./cmd/actuarigo", "-projection", f"{input_dir}/projection.yaml", "-reserves", f"{MODEL}/reserves/reserves.yaml",
-            "-nonforfeiture", "none", "-financials", f"{MODEL}/financials_assets_scheduled.yaml", "-portfolios", run["portfolio"],
+    args = ["go", "run", "./cmd/actuarigo", "-projection", f"{input_dir}/projection.yaml", "-nonforfeiture", "none", "-financials", f"{MODEL}/financials_assets_scheduled.yaml", "-portfolios", run["portfolio"],
             "-strategy", "fixed" if run["strategy"] else "none", "-out", f"{tmp}/out"]
     p = subprocess.run(engine_cmd(MODEL, args), cwd=root, check=True, capture_output=True, text=True)
     return f"{tmp}/out", p.stdout + p.stderr
@@ -1007,7 +1006,7 @@ for name, run in RUNS.items():
             for k in ("month", "kind", "holding", "reason"):
                 if str(w[k]) != g[k]:
                     fail(f"{what}: trade {k} {g[k]} in Go, {w[k]} rebuilt")
-            for k in ("par", "price", "book_value", "accrued_interest", "proceeds", "realised_gain", "costs"):
+            for k in ("par", "price", "book_value", "accrued_interest", "proceeds", "realized_gain", "costs"):
                 comp(w[k], float(g[k]), f"{what} trade month {g['month']} {g['holding']} {k}", k in VALUE_KEYS)
         ga = {int(r["month"]): r for r in rows(f"{o}/alm_metrics.csv")}
         for t, want in snaps.items():

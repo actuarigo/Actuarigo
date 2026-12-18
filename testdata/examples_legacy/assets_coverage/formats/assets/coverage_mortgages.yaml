@@ -1,4 +1,4 @@
-# Coverage example's mortgage loan format: assets/mortgages.csv, a fixed amortising office loan
+# Coverage example's mortgage loan format: assets/mortgages.csv, a fixed amortizing office loan
 # with a lockout and a step-down prepayment penalty (its rates in mortgage_penalties.csv) and a
 # floating retail loan, interest only for two years. Ratings are CM1 to CM5.
 name: Coverage mortgage loans

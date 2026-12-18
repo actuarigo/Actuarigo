@@ -15,19 +15,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/modeltables"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/regimes"
 	"github.com/actuarigo/actuarigo/scenarios"
-	"github.com/goccy/go-yaml"
 )
 
 // tableGrid is a table file as the table page shows it.
@@ -55,6 +54,8 @@ type tableGrid struct {
 	// name the file.
 	UsedBy []tableUse `json:"used_by"`
 	Error  string     `json:"error,omitempty"`
+	// SameReference reports whether the optional reference names this file.
+	SameReference bool `json:"same_reference,omitempty"`
 	// Shape is the table's shape in words (TB2b: the drawer's preview,
 	// the page's read-back): "Rows: attained age 0–120 · Columns:
 	// duration 1–25, then ultimate · Varies by sex".
@@ -69,11 +70,30 @@ type tableGrid struct {
 	// what its Table row says of it.
 	Label     string `json:"label,omitempty"`
 	UsedWords string `json:"used_words,omitempty"`
+	// UseWords are, for a library table, what Use this table will do when
+	// the model already has a file at its copy's place ("" when it will
+	// copy the table): the picker says it before the table is used.
+	UseWords string `json:"use_words,omitempty"`
 	// Words are a declared shape's read-back sentence, the server's (UP1c:
 	// the yearly averages' years); Through the last year it holds
 	// ("through 2025"), for the page's field to show beside the table.
 	Words   string `json:"words,omitempty"`
 	Through string `json:"through,omitempty"`
+	// FolderTags are the tags the file's folder under the model's tables/
+	// gives where its header has none (D15), for the page to show beside
+	// the tag; nil when the header has both, or the folder gives none.
+	FolderTags *folderTags `json:"folder_tags,omitempty"`
+	// Provenance is where an import took the table from, in one quiet
+	// line ("Imported from Q3 assumptions.xlsx on 2026-11-30."; XL2b).
+	Provenance string `json:"provenance,omitempty"`
+}
+
+// folderTags are a table's kind and what it is for taken from its folder
+// ("" for one its header gives), and the words said beside each.
+type folderTags struct {
+	Kind       string `json:"kind,omitempty"`
+	For        string `json:"for,omitempty"`
+	FromFolder string `json:"from_folder"`
 }
 
 // sourceLine is the "Source: …" line among a table's comment records
@@ -105,6 +125,130 @@ type tableUse struct {
 	Strategy string `json:"strategy,omitempty"`
 	Key      string `json:"key"`
 	Label    string `json:"label"`
+	// Path is the table file named (cleaned, absolute).
+	Path string `json:"-"`
+	// Words are the place in words ("Term 20 › Mortality table"), Href
+	// its page with the input brought into view, TableHref the input's
+	// table page ("" where the place has none): the browser's and the table
+	// page's Used by links (CL4b).
+	Words     string `json:"words"`
+	Href      string `json:"href,omitempty"`
+	TableHref string `json:"table_href,omitempty"`
+	// treaty is a treaty's place among the line's treaties (0 first), for
+	// its page's route; generic marks a use found only by the scan of the
+	// model's YAML files (tableFallbackUses), not by an input's walk.
+	// item is an expense's or commission's sub-page under its product
+	// ("expenses/2", costItemUses).
+	item    string
+	treaty  int
+	generic bool
+}
+
+// tableUsersOf are every key of the model that names the table at path:
+// its lines' assumption files and treaties, its asset classes', its
+// strategies' and its sensitivities' files (Used by).
+func (s *Server) tableUsersOf(path string) []tableUse {
+	want := filepath.Clean(path)
+	keep := func(p string) bool { return p == want }
+	sk := s.tableSkip()
+	out := s.inputTableUses(keep, sk)
+	// The scan of the model's other YAML files only for a file under its
+	// tables/ folder that no walk reaches (no other file is a row of This
+	// model with no place).
+	if root := s.libraryRoot(); len(out) == 0 && root != "" && strings.HasPrefix(want, filepath.Join(root, "tables")+string(filepath.Separator)) {
+		out = s.tableFallbackUses(keep, out, sk)
+	}
+	return out
+}
+
+// tableUses are the keys of the model's documents (as tableUsersOf) that
+// name a table file keep takes, each with the file it names.
+func (s *Server) tableUses(keep func(string) bool) []tableUse {
+	sk := s.tableSkip()
+	out := s.inputTableUses(keep, sk)
+	return append(out, s.tableFallbackUses(keep, out, sk)...)
+}
+
+// inputTableUses are tableUses but the scan of the model's other YAML
+// files: the places the walks reach.
+func (s *Server) inputTableUses(keep func(string) bool, sk *modeltables.Skip) []tableUse {
+	out := lineTableUses(s.walkReader(), s.modelPath(), keep)
+	out = append(out, s.classTableUses(keep)...)
+	out = append(out, s.strategyTableUses(keep)...)
+	out = append(out, s.sensTableUses(keep)...)
+	out = append(out, s.reserveTableUses(keep, sk)...)
+	out = append(out, s.valuationTableUses(keep, sk)...)
+	s.placeUses(out)
+	return out
+}
+
+// placeUses fills each use's words and links: a product's input on its
+// page (#/product/<line>, its row brought into view, and its table page
+// table:<key> on the section that places it), a treaty's on the product's
+// Reinsurance section, an asset class's and a strategy's on theirs; a
+// sensitivity's in words only.
+func (s *Server) placeUses(us []tableUse) {
+	if len(us) == 0 {
+		return
+	}
+	products := map[string]string{}
+	if lines, err := s.parsed.projectionLines(s.modelPath()); err == nil {
+		for _, l := range lines {
+			products[l.Name] = l.Product
+		}
+	}
+	types := map[string]string{}
+	if model := s.modelPath(); model != "" {
+		if ps, _, err := modelAssets(s.files(), model); err == nil {
+			for _, p := range ps {
+				for _, c := range p.Classes {
+					types[c.Name] = classTypeOf(filepath.Dir(model), c)
+				}
+			}
+		}
+	}
+	for i := range us {
+		u := &us[i]
+		if u.Words != "" {
+			continue // a place that says itself (a reserve basis's, a valuation's)
+		}
+		switch {
+		case u.Class != "":
+			u.Words = u.Class + " › " + u.Label
+			base := "#/asset/" + url.PathEscape(u.Class)
+			u.Href = fieldRoute(base, "field-"+u.Key)
+			if l := classLayout(types[u.Class]); l != nil {
+				if sec := l.sectionIDOf(u.Key); sec != "" {
+					u.Href = fieldRoute(base+"/"+sec, "field-"+u.Key)
+					u.TableHref = base + "/" + sec + "/table:" + u.Key
+				}
+			}
+		case u.Strategy != "":
+			u.Words = u.Strategy + " › " + u.Label
+			base := "#/strategy/" + url.PathEscape(u.Strategy)
+			u.Href = fieldRoute(base, "field-"+u.Key)
+			u.TableHref = base + "/table:" + u.Key
+		case u.item != "":
+			u.Words = u.Line + " › " + u.Label
+			u.Href = "#/product/" + url.PathEscape(u.Line) + "/" + u.item
+		case strings.HasPrefix(u.Key, "treaty."):
+			u.Words = u.Line + " › " + u.Label
+			base := "#/product/" + url.PathEscape(u.Line) + "/" + secReinsurance + "/" + strconv.Itoa(u.treaty)
+			u.Href = base
+			u.TableHref = base + "/table:" + strings.TrimPrefix(u.Key, "treaty.")
+		default:
+			u.Words = u.Line + " › " + u.Label
+			product, ok := products[u.Line]
+			if !ok {
+				continue // a sensitivity's ("fda in lapse_up")
+			}
+			base := "#/product/" + url.PathEscape(u.Line)
+			u.Href = fieldRoute(base, "field-"+u.Key)
+			if sec := layoutFor(product).sectionIDOf(u.Key); sec != "" {
+				u.TableHref = base + "/" + sec + "/table:" + u.Key
+			}
+		}
+	}
 }
 
 // ageColumn reports whether a header cell names a table's age column (a
@@ -128,11 +272,39 @@ func (s *Server) tableGridAt(r *http.Request) (any, error) {
 		readTenors(&g, false)
 		return g, nil
 	}
-	g := readTableGrid(path)
-	g.UsedBy = tableUsers(&s.parsed, s.modelPath(), path)
-	g.UsedBy = append(g.UsedBy, s.classTableUsers(path)...)
-	g.UsedBy = append(g.UsedBy, s.strategyTableUsers(path)...)
-	g.UsedBy = append(g.UsedBy, s.sensTableUsers(path)...)
+	var g tableGrid
+	if r.URL.Query().Get("library") == "1" {
+		// A library table (CL4b): its embedded bytes, read only; Used by
+		// is the model's copy's, where the model has one.
+		t, ok := libraryAt(path)
+		if !ok {
+			return nil, fmt.Errorf("the library has no table %s", path)
+		}
+		g = tableGridOf(path, t.raw)
+		g.UsedBy = []tableUse{}
+		if root := s.libraryRoot(); root != "" && s.files().Exists(libraryCopyPath(root, path)) {
+			g.UsedBy = s.tableUsersOf(libraryCopyPath(root, path))
+			g.UseWords = libraryUseWords(s.files(), root, t)
+		}
+	} else {
+		g = readTableGrid(path)
+		query := r.URL.Query()
+		g.SameReference = namesFile(query.Get("reference"), query.Get("reference_dir"), filepath.Clean(path))
+		g.UsedBy = s.tableUsersOf(path)
+		// A tag the file's folder fills in (D15): the page says so,
+		// beside the tag; nothing is written to the file.
+		if g.Error == "" {
+			if t := modeltables.EffectiveTags(s.libraryRoot(), filepath.Clean(path), g.Metadata); t.KindFromFolder || t.ForFromFolder {
+				g.FolderTags = &folderTags{FromFolder: "from its folder"}
+				if t.KindFromFolder {
+					g.FolderTags.Kind = t.Kind
+				}
+				if t.ForFromFolder {
+					g.FolderTags.For = t.For
+				}
+			}
+		}
+	}
 	colWord := ""
 	var extra []string // additional indexes used in existing files
 	if key := strings.TrimSpace(r.URL.Query().Get("key")); key != "" {
@@ -180,18 +352,31 @@ func (s *Server) tableGridAt(r *http.Request) (any, error) {
 // readTableGrid reads a table file for the page: never more than the
 // preview limit.
 func readTableGrid(path string) tableGrid {
-	g := tableGrid{Path: path, Name: filepath.Base(path), Header: []string{}, Rows: [][]string{}, Keys: []tableKey{}, Age: -1, UsedBy: []tableUse{}}
 	f, err := disk.Open(path)
 	if err != nil {
+		g := newTableGrid(path)
 		g.Error = uiErr(err)
 		return g
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, yamlx.MaxCSVPreviewBytes+1))
 	if err != nil {
+		g := newTableGrid(path)
 		g.Error = uiErr(err)
 		return g
 	}
+	return tableGridOf(path, raw)
+}
+
+// newTableGrid is the grid of the table at path before it is read.
+func newTableGrid(path string) tableGrid {
+	return tableGrid{Path: path, Name: filepath.Base(path), Header: []string{}, Rows: [][]string{}, Keys: []tableKey{}, Age: -1, UsedBy: []tableUse{}}
+}
+
+// tableGridOf is the grid of a table whose bytes are raw (read from path,
+// at most one byte past the preview limit), as the page shows it.
+func tableGridOf(path string, raw []byte) tableGrid {
+	g := newTableGrid(path)
 	if len(raw) > yamlx.MaxCSVPreviewBytes {
 		g.TooLarge = true
 		raw = raw[:bytes.LastIndexByte(raw[:yamlx.MaxCSVPreviewBytes], '\n')+1]
@@ -202,6 +387,7 @@ func readTableGrid(path string) tableGrid {
 		return g
 	}
 	g.Metadata = metadata
+	g.Provenance = modeltables.Provenance(metadata)
 	if metadata.Source == "" {
 		lead := raw
 		for range skipped {
@@ -311,47 +497,95 @@ func gridSummary(g tableGrid) string {
 	return out
 }
 
-// tableUsers are the keys of the projection's lines' assumption files
-// that name the table at path (each a table file field, as written or in
-// any of its rules).
-func tableUsers(c *parseCache, proj, path string) []tableUse {
+// lineTableUses are the keys of the projection's lines' assumption files
+// and treaties that name a table file keep takes (each a table file field,
+// as written or in any of its rules): modeltables.LineLinks, in the
+// pages' words.
+func lineTableUses(r modeltables.Reader, proj string, keep func(string) bool) []tableUse {
 	out := []tableUse{}
-	lines, err := c.projectionLines(proj)
+	lines, err := r.Lines(proj)
 	if err != nil {
 		return out
 	}
-	want := filepath.Clean(path)
+	products := map[string]string{}
 	for _, l := range lines {
-		out = append(out, treatyTableUsers(l, filepath.Dir(proj), want, out)...)
-		if l.Assumptions == "" {
+		products[l.Name] = l.Product
+	}
+	for _, ln := range modeltables.LineLinks(r, proj) {
+		if !keep(ln.Path) {
 			continue
 		}
-		file := resolve(filepath.Dir(proj), l.Assumptions)
-		raw, err := disk.Read(file)
-		if err != nil {
-			continue
-		}
-		var doc any
-		if yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()) != nil {
-			continue
-		}
-		dir := filepath.Dir(file)
-		for _, key := range docTableUses(plain(doc), "", dir, want) {
-			label := strings.ReplaceAll(key, "_", " ")
-			if f, ok := fieldOfPath(key); ok {
-				key, label = f.Key, l.layoutLabel(f)
+		if ln.Place == modeltables.PlaceTreaty {
+			if u := treatyUse(ln); !slices.Contains(out, u) {
+				out = append(out, u)
 			}
-			if !slices.ContainsFunc(out, func(u tableUse) bool { return u.Line == l.Name && u.Key == key }) {
-				out = append(out, tableUse{Line: l.Name, Key: key, Label: label})
+			continue
+		}
+		key := ln.Key
+		if us := costItemUses(r, ln, products[ln.Line]); len(us) > 0 {
+			for _, u := range us {
+				if !slices.Contains(out, u) {
+					out = append(out, u)
+				}
 			}
+			continue
+		}
+		label := strings.ReplaceAll(key, "_", " ")
+		if f, ok := fieldOfPath(key); ok {
+			key, label = f.Key, lineForm{Name: ln.Line, Product: products[ln.Line]}.layoutLabel(f)
+		}
+		if !slices.ContainsFunc(out, func(u tableUse) bool { return u.Line == ln.Line && u.Key == key && u.Path == ln.Path }) {
+			out = append(out, tableUse{Line: ln.Line, Key: key, Label: label, Path: ln.Path})
 		}
 	}
 	return out
 }
 
-// treatyTableLabels are the treaty keys that name a table, by their
-// labels on the treaty page.
+// costItemUses are the expense or commission items of a line's file
+// (ln.File) whose rate names the table ln.Path: "Expenses › Home office",
+// each on its sub-page (expenses/<n>, commissions/<n>); none for a link
+// that is not under an item list.
+func costItemUses(r modeltables.Reader, ln modeltables.Link, product string) []tableUse {
+	var out []tableUse
+	for _, c := range []struct{ list, section, word string }{{expenseItemsKey, secExpenses, "Expense"}, {commissionItemsKey, secCommissions, "Commission"}} {
+		list := c.list
+		if !strings.HasPrefix(ln.Key, list+".") {
+			continue
+		}
+		f, _ := fieldByKey(list)
+		label := lineForm{Name: ln.Line, Product: product}.layoutLabel(f)
+		doc, _ := r.Doc(ln.File)
+		head, tail, _ := strings.Cut(list, ".")
+		m, _ := doc.(map[string]any)
+		m, _ = m[head].(map[string]any)
+		items, _ := m[tail].([]any)
+		for i, it := range items {
+			names := slices.ContainsFunc(modeltables.DocTableLinks(it, list, filepath.Dir(ln.File)), func(d modeltables.DocLink) bool {
+				return d.Key == ln.Key && d.Path == ln.Path
+			})
+			if !names {
+				continue
+			}
+			name, _ := it.(map[string]any)["name"].(string)
+			if name == "" {
+				name = c.word + " " + strconv.Itoa(i+1)
+			}
+			out = append(out, tableUse{Line: ln.Line, Key: list + "[" + strconv.Itoa(i) + "]" + strings.TrimPrefix(ln.Key, list),
+				Label: label + " › " + name, Path: ln.Path, item: c.section + "/" + strconv.Itoa(i)})
+		}
+	}
+	return out
+}
+
+// treatyTableLabels are the treaty keys that name a table
+// (modeltables.TreatyTableKeys), by their labels on the treaty page.
 var treatyTableLabels = map[string]string{"rates": "YRT rates"}
+
+// treatyUse is a treaty's link in the pages' words: "YRT rates of
+// yrt_xs_600" on the line.
+func treatyUse(ln modeltables.Link) tableUse {
+	return tableUse{Line: ln.Line, Key: "treaty." + ln.Key, Label: treatyTableLabels[ln.Key] + " of " + ln.Name, Path: ln.Path, treaty: ln.Treaty}
+}
 
 // treatyTableUsers are a line's treaties whose keys name the table want
 // (a YRT treaty's rates): "YRT rates of yrt_xs_600" on the line; had are
@@ -359,62 +593,12 @@ var treatyTableLabels = map[string]string{"rates": "YRT rates"}
 // line).
 func treatyTableUsers(l lineForm, projDir, want string, had []tableUse) []tableUse {
 	var out []tableUse
-	for _, rel := range treatyPaths(l.Reinsurance) {
-		file := resolve(projDir, rel)
-		raw, err := disk.Read(file)
-		if err != nil {
+	for _, ln := range modeltables.TreatyLinks(disk.Read, l.Name, l.Reinsurance, projDir) {
+		if ln.Path != want {
 			continue
 		}
-		var doc struct {
-			Treaties []map[string]any `yaml:"treaties"`
-		}
-		if yaml.Unmarshal(raw, &doc) != nil {
-			continue
-		}
-		for _, t := range doc.Treaties {
-			name, _ := t["name"].(string)
-			for key, label := range treatyTableLabels {
-				if !slices.ContainsFunc(docTableUses(map[string]any{key: t[key]}, "", filepath.Dir(file), want), func(k string) bool { return k == key || strings.HasPrefix(k, key+".") }) {
-					continue
-				}
-				u := tableUse{Line: l.Name, Key: "treaty." + key, Label: label + " of " + name}
-				if !slices.Contains(had, u) && !slices.Contains(out, u) {
-					out = append(out, u)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// docTableUses are the dotted keys under which a parsed YAML document (v,
-// at prefix) names the file want (a string resolving to it, relative to
-// dir): a key's own value, a {file, columns} mapping's file, a
-// from_table anywhere (a rule's, a block leaf's), a rule list's values.
-// A list's items count under the list's key.
-func docTableUses(v any, prefix, dir, want string) []string {
-	var out []string
-	switch x := v.(type) {
-	case string:
-		if prefix != "" && strings.HasSuffix(strings.ToLower(x), ".csv") && namesFile(x, dir, want) {
-			out = append(out, prefix)
-		}
-	case map[string]any:
-		for _, k := range slices.Sorted(maps.Keys(x)) {
-			p := k
-			if prefix != "" {
-				p = prefix + "." + k
-			}
-			// A table named under file, from_table, table or value counts as
-			// the key holding it.
-			if k == "file" || k == "from_table" || k == "value" {
-				p = prefix
-			}
-			out = append(out, docTableUses(x[k], p, dir, want)...)
-		}
-	case []any:
-		for _, it := range x {
-			out = append(out, docTableUses(it, prefix, dir, want)...)
+		if u := treatyUse(ln); !slices.Contains(had, u) && !slices.Contains(out, u) {
+			out = append(out, u)
 		}
 	}
 	return out
@@ -436,83 +620,49 @@ func fieldOfPath(path string) (assumptionField, bool) {
 	return assumptionField{}, false
 }
 
-// classTableUsers are the asset classes whose assumptions file names the
-// table at path (a key's from_table, a rule's).
-func (s *Server) classTableUsers(path string) []tableUse {
+// classTableUses are the keys of the asset classes' assumptions files that
+// name a table keep takes (a key's from_table, a rule's):
+// modeltables.ClassLinks, labeled as the class page labels them.
+func (s *Server) classTableUses(keep func(string) bool) []tableUse {
 	out := []tableUse{}
 	model := s.modelPath()
 	if model == "" {
 		return out
 	}
-	ps, _, err := modelAssets(s.files(), model)
-	if err != nil {
-		return out
-	}
-	want := filepath.Clean(path)
-	for _, p := range ps {
-		for _, c := range p.Classes {
-			if c.Assumptions == "" {
-				continue
+	for _, ln := range modeltables.ClassLinks(s.walkReader(), model) {
+		key := ln.Key
+		if keep(ln.Path) && !slices.ContainsFunc(out, func(u tableUse) bool { return u.Class == ln.Name && u.Key == key && u.Path == ln.Path }) {
+			label := strings.ReplaceAll(strings.ReplaceAll(key, ".", " "), "_", " ")
+			if f, ok := classField(key); ok && f.Name != "" {
+				label = f.Name // the class page's own label ("Default rate")
 			}
-			file := resolve(filepath.Dir(model), c.Assumptions)
-			raw, err := disk.Read(file)
-			if err != nil {
-				continue
-			}
-			var doc any
-			if yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()) != nil {
-				continue
-			}
-			for _, key := range docTableUses(plain(doc), "", filepath.Dir(file), want) {
-				if !slices.ContainsFunc(out, func(u tableUse) bool { return u.Class == c.Name && u.Key == key }) {
-					label := strings.ReplaceAll(strings.ReplaceAll(key, ".", " "), "_", " ")
-					if f, ok := classField(key); ok && f.Name != "" {
-						label = f.Name // the class page's own label ("Default rate")
-					}
-					out = append(out, tableUse{Class: c.Name, Key: key, Label: label})
-				}
-			}
+			out = append(out, tableUse{Class: ln.Name, Key: key, Label: label, Path: ln.Path})
 		}
 	}
 	return out
 }
 
-// strategyTableUsers are the keys of the model's strategy files that name
-// the table at path (a spread table, VP1b), labelled as the strategy page
-// labels them.
-func (s *Server) strategyTableUsers(path string) []tableUse {
+// strategyTableUses are the keys of the model's strategy files that name
+// a table keep takes (a spread table, VP1b): modeltables.StrategyLinks,
+// labeled as the strategy page labels them.
+func (s *Server) strategyTableUses(keep func(string) bool) []tableUse {
 	out := []tableUse{}
 	model := s.modelPath()
 	if model == "" {
 		return out
 	}
-	_, sts, err := modelAssets(s.files(), model)
-	if err != nil {
-		return out
-	}
 	sch, _ := schemaFor(docStrategy)
-	want := filepath.Clean(path)
-	for _, st := range sts {
-		if st.File == "" {
+	for _, ln := range modeltables.StrategyLinks(s.walkReader(), model) {
+		if !keep(ln.Path) {
 			continue
 		}
-		file := resolve(filepath.Dir(model), st.File)
-		raw, err := disk.Read(file)
-		if err != nil {
-			continue
+		key := ln.Key
+		label := strings.ReplaceAll(strings.ReplaceAll(key, ".", " "), "_", " ")
+		if i := slices.IndexFunc(sch.Fields, func(f assumptionField) bool { return f.Key == key }); i >= 0 && sch.Fields[i].Name != "" {
+			label = sch.Fields[i].Name
 		}
-		var doc any
-		if yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()) != nil {
-			continue
-		}
-		for _, key := range docTableUses(plain(doc), "", filepath.Dir(file), want) {
-			label := strings.ReplaceAll(strings.ReplaceAll(key, ".", " "), "_", " ")
-			if i := slices.IndexFunc(sch.Fields, func(f assumptionField) bool { return f.Key == key }); i >= 0 && sch.Fields[i].Name != "" {
-				label = sch.Fields[i].Name
-			}
-			if !slices.ContainsFunc(out, func(u tableUse) bool { return u.Strategy == st.Name && u.Key == key }) {
-				out = append(out, tableUse{Strategy: st.Name, Key: key, Label: label})
-			}
+		if !slices.ContainsFunc(out, func(u tableUse) bool { return u.Strategy == ln.Name && u.Key == key && u.Path == ln.Path }) {
+			out = append(out, tableUse{Strategy: ln.Name, Key: key, Label: label, Path: ln.Path})
 		}
 	}
 	return out
@@ -548,46 +698,30 @@ func namesFile(v any, dir, want string) bool {
 	return false
 }
 
-// sensTableUsers are the run's sensitivities' liability files that name
-// the table at path (a sensitivity's own copy, SN2b §5): each use's line
-// says which sensitivity ("fda in lapse_up", "every product in lapse_up").
-func (s *Server) sensTableUsers(path string) []tableUse {
+// sensTableUses are the keys of the run's sensitivities' liability files
+// that name a table keep takes (a sensitivity's own copy, SN2b §5:
+// modeltables.SensitivityLinks): each use's line says which sensitivity
+// ("fda in lapse_up", "every product in lapse_up").
+func (s *Server) sensTableUses(keep func(string) bool) []tableUse {
 	out := []tableUse{}
 	_, ctx, err := s.sensContext()
 	if err != nil || ctx.Path == "" {
 		return out
 	}
-	list, err := runner.LoadSensitivities(ctx.Path)
-	if err != nil {
-		return out
-	}
-	want := filepath.Clean(path)
-	add := func(file, where string) {
-		raw, err := disk.Read(file)
-		if err != nil {
-			return
+	for _, ln := range modeltables.SensitivityLinks(s.walkReader(), ctx.Path) {
+		if !keep(ln.Path) {
+			continue
 		}
-		var doc any
-		if yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()) != nil {
-			return
+		where := "every product in " + ln.Name
+		if ln.Line != "" {
+			where = ln.Line + " in " + ln.Name
 		}
-		for _, key := range docTableUses(plain(doc), "", filepath.Dir(file), want) {
-			label := strings.ReplaceAll(key, "_", " ")
-			if f, ok := fieldOfPath(key); ok {
-				key, label = f.Key, f.Label
-			}
-			out = append(out, tableUse{Line: where, Key: key, Label: label})
+		key := ln.Key
+		label := strings.ReplaceAll(key, "_", " ")
+		if f, ok := fieldOfPath(key); ok {
+			key, label = f.Key, f.Label
 		}
-	}
-	for _, x := range list {
-		if x.AllLines != "" {
-			add(x.AllLines, "every product in "+x.Name)
-		}
-		for _, line := range x.LineOrder {
-			if f := x.Lines[line]; f != "" {
-				add(f, line+" in "+x.Name)
-			}
-		}
+		out = append(out, tableUse{Line: where, Key: key, Label: label, Path: ln.Path})
 	}
 	return out
 }

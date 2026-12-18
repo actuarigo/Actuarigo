@@ -27,11 +27,11 @@ func loadWithErr(t *testing.T, extra string) (*Config, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := os.ReadFile(filepath.Join(td, "assets.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(base)
+	// The bond fixture as the old single asset file gave it (written here
+	// since that file is converted, TD1c; legacyPool converts it again).
+	body := "format_version: 2\ninforce: asset_inforce.csv\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0.0010\n" +
+		"defaults:\n  rate: 0.0020\n  method: haircut\ninterest_scenarios: interest_scenarios.yaml\nscenario: 1\nstrategy: none\n" +
+		"opening_assets: {scale_to: liabilities_plus_surplus}\n"
 	body = strings.Replace(body, "inforce: asset_inforce.csv", "inforce: "+filepath.Join(td, "asset_inforce.csv"), 1)
 	body = strings.Replace(body, "interest_scenarios: interest_scenarios.yaml", "interest_scenarios: "+filepath.Join(td, "interest_scenarios.yaml"), 1)
 	body = strings.Replace(body, "opening_assets: {scale_to: liabilities_plus_surplus}", "", 1) // the holdings as given
@@ -58,7 +58,7 @@ func loadWithErr(t *testing.T, extra string) (*Config, error) {
 	if err := os.WriteFile(p, []byte(body+"\n"+extra+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return LoadConfig(p)
+	return legacyPool(p, LoadOptions{})
 }
 
 func same(a, b []float64) bool {
@@ -164,7 +164,7 @@ func TestCashLoadErrors(t *testing.T) {
 			"defaults: {rate: 0.002, method: haircut}\nstrategy: none\ninterest_scenarios: " + filepath.Join(td, "interest_scenarios.yaml") + "\n" + extra + "\n"
 		p := filepath.Join(dir, "a.yaml")
 		os.WriteFile(p, []byte(body), 0o644)
-		if _, err := LoadConfig(p); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := legacyPool(p, LoadOptions{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", extra, err, want)
 		}
 	}

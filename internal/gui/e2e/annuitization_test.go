@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // Annuitization (UI01_4d): the annuitization rate, then the read-back in
@@ -81,12 +79,12 @@ func TestAnnuitizationPage(t *testing.T) {
 	e.save()
 	p := filepath.Join(e.td, "liability_assumptions_fda.yaml")
 	fileHas(t, p, "2012_iam_period_anb.csv", "rate: 0.03", `future_premium_rate_guarantee: "true"`)
-	if _, err := assumptions.LoadBasis(p); err != nil {
+	if _, err := loadBasis(p); err != nil {
 		raw, _ := os.ReadFile(p)
 		t.Errorf("the saved FDA does not load: %v\n%s", err, raw)
 	}
-	// Another product's Valuation settings: no inputs of its own, only its
-	// "Belongs to" row (ST3a).
+	// Another product's Valuation settings: no inputs of its layout's, only
+	// its reserve method rows (PJ2b) and its "Belongs to" row (ST3a).
 	e.open("/product/ul/valuation")
 	e.wait(`!!document.querySelector("#product-belongs-to a.row") && !document.querySelector("#section-empty")`)
 	e.chargesShot("UI02_3b_ul_valuation")

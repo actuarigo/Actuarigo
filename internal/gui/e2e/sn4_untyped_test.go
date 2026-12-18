@@ -38,7 +38,7 @@ const sn4PickJS = `(async () => {
 	const settled = () => until(() => ` + quiet + `, 20000);
 	const shown = (x) => !!(x.offsetParent || x.getClientRects().length);
 	const skip = (el) => el.closest('.kmenu, dialog, .vary-by, .varyby, .rules, [data-branch], [data-branch-rest], [data-list-ranges]');
-	const closeAll = () => { document.querySelectorAll('.kdrawer').forEach(d => d.close && d.close(null)); document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); }); };
+	const closeAll = () => { document.querySelectorAll('.kbrowser[data-browser=sheet]').forEach(d => d.close && d.close(null)); document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); }); };
 	await settled();
 	const nums = () => { const k = document.querySelector('#main .kpage'); return k ? [...k.querySelectorAll('.num[data-source]')].filter((n) => !skip(n) && shown(n)) : []; };
 	let picks = 0;

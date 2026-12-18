@@ -43,8 +43,6 @@ func writeHorizonProjection(t *testing.T, dir string, years int, on bool) string
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(dir, "av.yaml"), []byte("method: account_value\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "cv.yaml"), []byte("method: cash_value\n"), 0o644)
 	var b strings.Builder
 	fmt.Fprintf(&b, "valuation_date: 2026-01-31\nhorizon_years: %d\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n", years)
 	for _, l := range horizonLines {
@@ -55,7 +53,7 @@ func writeHorizonProjection(t *testing.T, dir string, years int, on bool) string
 		fmt.Fprintf(&b, "  - name: %s\n    product: %s\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n",
 			l[0], l[1], filepath.Join(td, l[2]), filepath.Join(td, "inforce", l[3]), basis)
 		if l[5] != "" {
-			fmt.Fprintf(&b, "    reserves: %s.yaml\n", l[5])
+			fmt.Fprintf(&b, "    reserve_method: %s\n", map[string]string{"av": "account_value", "cv": "cash_value"}[l[5]])
 		}
 		if l[6] != "" {
 			fmt.Fprintf(&b, "    reinsurance: %s\n", filepath.Join(td, l[6]))
@@ -65,7 +63,7 @@ func writeHorizonProjection(t *testing.T, dir string, years int, on bool) string
 	if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // runHorizon runs the horizon test lines with lapse_at_horizon on or off,
@@ -75,7 +73,7 @@ func runHorizon(t *testing.T, years int, on, seriatim bool) (string, string) {
 	p := writeHorizonProjection(t, t.TempDir(), years, on)
 	out := t.TempDir()
 	var log strings.Builder
-	o := Options{Projection: p, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, p)), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: "../../testdata/financials.yaml", Out: out, Seriatim: seriatim, Log: &log}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -242,12 +240,61 @@ func TestHorizonNotes(t *testing.T) {
 	}
 	n := horizonNotes(ul, agg(100, 1, 50), starts, false, 2)
 	if len(n) != 1 || !strings.Contains(n[0], "ul, scenario 2: 1.00 policies (1.0%") || !strings.Contains(n[0], "2026-03-31 with an account value of 50.00") ||
-		!strings.Contains(n[0], "lapse_at_horizon is off") {
+		!strings.Contains(n[0], "What they would be paid after that date is not in this projection.") {
 		t.Errorf("1%% in force: %q", n)
 	}
 	n = horizonNotes(spia, agg(100, 30, 0), starts, true, 0)
 	if len(n) != 2 || !strings.HasPrefix(n[0], "horizon     spia: ") || strings.Contains(n[1], " with a") {
 		t.Errorf("payout annuity: %q, want the lapse line and a warning on in force alone", n)
+	}
+}
+
+func TestHorizonOutflowWarning(t *testing.T) {
+	starts := make([]time.Time, 13)
+	for i := range starts {
+		starts[i] = time.Date(2026, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
+	}
+	line := projection.Line{Name: "deferred annuity", Product: projection.ProductFDA}
+	for _, tc := range []struct {
+		name          string
+		inForce, paid float64
+		lapses, warns bool
+		wantOutflow   float64
+	}{
+		{name: "one hundred small policies out of twenty thousand", inForce: 100, paid: 100, wantOutflow: 90},
+		{name: "amount exactly at 0.1 percent", inForce: 1, paid: 110, warns: true, wantOutflow: 100},
+		{name: "fully run off", paid: 110},
+		{name: "settled at the horizon", inForce: 100, paid: 90000, lapses: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := projection.NewAggregate(len(starts))
+			a.Policies = 20_000
+			a.Horizon.InForce = tc.inForce
+			a.Surrenders[0] = 100_010 - tc.paid // just outside the final 12 months
+			a.Premiums[1] = 10                  // offsets part of the final year's payments
+			a.Surrenders[12] = tc.paid
+			if tc.lapses {
+				a.Horizon.Lapsed, a.Horizon.Paid = tc.inForce, tc.paid
+				a.Horizon.Value = tc.paid
+			}
+			f, ok := horizonFacts(line, a, starts, tc.lapses, 0)
+			if !ok || f.FinalYearOutflow != tc.wantOutflow || (f.WarningRank() > 0) != tc.warns {
+				t.Fatalf("facts %+v, warning rank %g, want final-year outflow %g and warn=%v", f, f.WarningRank(), tc.wantOutflow, tc.warns)
+			}
+			var warning []string
+			for _, n := range horizonNotes(line, a, starts, tc.lapses, 0) {
+				if strings.HasPrefix(n, "warning ") {
+					warning = append(warning, n)
+				}
+			}
+			if tc.warns {
+				if len(warning) != 1 || !strings.Contains(warning[0], "100.00 in net cash outflow (0.100% of the projected total)") {
+					t.Errorf("want one warning with the amount and share, got %q", warning)
+				}
+			} else if len(warning) != 0 {
+				t.Errorf("unexpected warning %q", warning)
+			}
+		})
 	}
 }
 
@@ -273,7 +320,8 @@ func TestLapseAtHorizonScenariosAndSensitivity(t *testing.T) {
 	}
 	projection := func(basis string) string {
 		p := filepath.Join(t.TempDir(), "projection.yaml")
-		body := "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n" +
+		body := "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\n" +
+			"scenarios: {interest: " + filepath.Join(td, "interest_scenarios_3.yaml") + "}\nlines_of_business:\n" + // the three-scenario FDA's
 			"  - {name: fda_3, product: fda, inforce: " + filepath.Join(td, "modelpoints_fda.csv") + ", inforce_layout: " + filepath.Join(td, "inforce/actuarigo_fda.yaml") +
 			", assumptions: " + filepath.Join(td, basis) + "}\n"
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -282,7 +330,7 @@ func TestLapseAtHorizonScenariosAndSensitivity(t *testing.T) {
 		return p
 	}
 	run := func(proj, scen, sens string) string {
-		o := Options{Projection: proj, Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"),
+		o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"),
 			Financials: filepath.Join(td, "financials.yaml"), Out: t.TempDir(), Scenarios: scen, Sensitivities: sens, Log: &strings.Builder{}}
 		if err := Check(o); err != nil {
 			t.Fatal(err)
@@ -375,7 +423,7 @@ func TestIndexFileShorterThanHorizon(t *testing.T) {
 				filepath.Join(td, "interest_scenarios_3.yaml"), filepath.Join(td, "modelpoints_fia.csv"),
 				filepath.Join(td, "inforce", "actuarigo_fia.yaml"), filepath.Join(td, "run_scenarios", "fia.yaml"))), 0o644)
 			var log strings.Builder
-			o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Log: &log}
+			o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Log: &log}
 			if err := Run(context.Background(), o); err != nil {
 				t.Fatal(err)
 			}

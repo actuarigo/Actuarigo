@@ -175,7 +175,7 @@ func classScaleOf(dir, typ string, p portfolioForm) *classScale {
 	return out
 }
 
-// classBalanceKeys are the Current balances fields totalled.
+// classBalanceKeys are the Current balances fields totaled.
 var classBalanceKeys = []string{"par", "book_value", "market_value", "accrued_interest", "vendor_duration"}
 
 // classObserved is what a pass over a holdings file through its format
@@ -195,18 +195,18 @@ type classObserved struct {
 
 // observeClassFile reads the holdings file at path through layout l (up
 // to summaryMaxRecords records).
-func observeClassFile(files Files, path string, l *layout.Layout) *classObserved {
+func observeClassFile(files Files, path string, l *layout.Layout, val time.Time) *classObserved {
 	out := &classObserved{first: map[string][]string{}, fields: map[string]*fieldSummary{}, counts: map[string]map[string]int{}, sums: map[string]float64{}, attrs: map[string]*fieldSummary{}}
 	f, err := files.Open(path)
 	if err != nil {
 		return out
 	}
 	defer f.Close()
-	rd, err := layout.NewReader(bufio.NewReaderSize(f, 1<<20), l)
+	rd, err := assets.NewRecordReader(bufio.NewReaderSize(f, 1<<20), l, val)
 	if err != nil {
 		return out
 	}
-	cat := l.Catalogue()
+	cat := l.Catalog()
 	type mapped struct {
 		name string
 		num  int
@@ -271,7 +271,7 @@ func observeClassFile(files Files, path string, l *layout.Layout) *classObserved
 // classRuleDims are the holding rule keys a class's rules vary by (AC3a),
 // each with the field its file reads it from: rating, sector and statement
 // schedule (kind and portfolio are one value in a class).
-var classRuleDims = [][2]string{{"rating", "rating"}, {"sector", "asset_class"}, {"statement_schedule", "statement_schedule"}}
+var classRuleDims = assets.HoldingKeyFields
 
 // classHoldingsInfo fills a class summary's attributes from its format l
 // and, when the file is there, what a pass over it finds.
@@ -287,7 +287,7 @@ func classHoldingsInfo(files Files, out *classSummary, l *layout.Layout) {
 	if !out.Exists {
 		return
 	}
-	ob := observeClassFile(files, out.Inforce, l)
+	ob := observeClassFile(files, out.Inforce, l, out.val)
 	out.First, out.Fields = ob.first, ob.fields
 	// The rules' fields with the file's values (Varies by…, with their
 	// counts), a field the format does not read left out.

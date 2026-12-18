@@ -41,7 +41,7 @@ func ebsFixture(t *testing.T) (Model, reporting.Setup, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"), Files: map[string][]string{"market": {filepath.Join(dir, "reporting/market.yaml")}}}, setup, dir
+	return Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"), Files: map[string][]string{"market": {filepath.Join(dir, "reporting/market.yaml")}}}, setup, dir
 }
 
 // ebsPlanFolder points the copied fixture's setup at the copied package as
@@ -228,15 +228,45 @@ func TestEBSPeriod(t *testing.T) {
 	if err != nil || len(annual) < 2 || annual[0] != bel {
 		t.Fatalf("binding path %v %v", annual, err)
 	}
+	// From month 1, the risk-margin driver excludes value that no later
+	// liability draws. Read the retained binding projection directly and
+	// scan each year's future months through the last liability flow.
+	retained := solved.Solve.Result
+	lastLiability := len(retained.LiabilityCashFlow)
+	for lastLiability > 0 && retained.LiabilityCashFlow[lastLiability-1] == 0 {
+		lastLiability--
+	}
+	if lastLiability == 0 || evidence.Months[len(annual)-1] != lastLiability {
+		t.Fatalf("binding path ends at %d, last liability month %d", evidence.Months[len(annual)-1], lastLiability)
+	}
+	dirty := func(month int) float64 {
+		return retained.MarketValue[month] + retained.AccruedInterest[month] + retained.Cash[month]
+	}
 	for year := 1; year < len(annual); year++ {
 		month := evidence.Months[year] - 1
-		want := solved.Solve.Result.MarketValue[month] + solved.Solve.Result.AccruedInterest[month] + solved.Solve.Result.Cash[month]
+		leastFuture := math.Inf(1)
+		for m := month; m < lastLiability; m++ {
+			leastFuture = math.Min(leastFuture, dirty(m))
+		}
+		want := dirty(month) - math.Max(leastFuture, 0)
 		if annual[year] != want {
-			t.Fatalf("year %d did not read retained binding projection", year)
+			t.Fatalf("year %d binding path %.17g, want %.17g from retained assets less undrawn surplus", year, annual[year], want)
 		}
 	}
-	if math.Abs(annual[len(annual)-1]) > tol {
-		t.Fatalf("binding fixture path does not run off: %v", annual)
+	rawTerminal := dirty(lastLiability - 1)
+	if math.Abs(rawTerminal) > tol || annual[len(annual)-1] != math.Min(rawTerminal, 0) {
+		t.Fatalf("binding fixture terminal raw %.17g, published %.17g, tolerance %.17g", rawTerminal, annual[len(annual)-1], tol)
+	}
+	if rawTerminal > 0 {
+		if len(solved.RunOffTerminals) != 0 {
+			t.Fatalf("undrawn positive residual must not be certified on the published path: %+v", solved.RunOffTerminals)
+		}
+	} else {
+		certs := solved.RunOffTerminals
+		if len(certs) != 1 || certs[0].Month != lastLiability || certs[0].Value != rawTerminal ||
+			certs[0].Tolerance != tol || certs[0].CoveredThroughMonth != len(retained.LiabilityCashFlow) || certs[0].Source != "block=deal_7" {
+			t.Fatalf("binding path lacks the exact raw terminal certificate: %+v", certs)
+		}
 	}
 	// A warm run must retain identical native timing/proof artifacts.
 	beforeWarm, err := Hash(filepath.Join(p.Dir, ResultsFolder))

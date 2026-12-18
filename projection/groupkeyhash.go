@@ -94,6 +94,9 @@ func (k *groupKey) hash() uint64 {
 		h.s(t.GradedPcts)
 		h.i(t.CoverageYears)
 		h.i(t.CoverageToAge)
+		if t.coverEndDefaulted {
+			h.u(1)
+		}
 		h.i(t.PLTToAge)
 		h.i(t.FaceChangeYear)
 		h.f(t.FaceBeforeChange)
@@ -161,7 +164,7 @@ func (k *groupKey) hash() uint64 {
 		h.i(g.RollUpYears)
 		h.b(g.HasAmount)
 		h.f(g.Amount)
-		h.f(g.Utilised)
+		h.f(g.Utilized)
 		h.b(g.HasRollUpBase)
 		h.f(g.RollUpBase)
 		h.s(g.Withdrawing)

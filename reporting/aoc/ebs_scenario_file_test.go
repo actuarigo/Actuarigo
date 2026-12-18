@@ -49,7 +49,7 @@ func TestEBSScenarioFileSourceChange(t *testing.T) {
 	}
 	const sba = "ebs/bel_sba/block=deal_7"
 	value := map[string]float64{}
-	for _, row := range []string{Expected, NonEconomic, Economic} {
+	for _, row := range []string{Expected, NonEconomic, EconomicRiskFree, EconomicSpreads} {
 		r := ebsResult(t, run.Report, "aoc/ebs/"+row+"/"+sba)
 		if r.NotComputed != "" || len(r.Scalars) == 0 {
 			t.Fatalf("the %s rung: %+v", row, r)
@@ -57,16 +57,19 @@ func TestEBSScenarioFileSourceChange(t *testing.T) {
 		value[row] = r.Scalars[0].Value
 		given := len(r.ScenarioNames) == 3 && strings.HasSuffix(r.ScenarioNames[0], " of three.csv")
 		built := len(r.ScenarioNames) == 9 && r.ScenarioNames[0] == "(a) base"
-		if row == Economic && !built || row != Economic && !given {
+		// The scenario file is read with the risk-free curve: its change of
+		// source is on the risk-free rate update (CL1c).
+		economic := row == EconomicRiskFree || row == EconomicSpreads
+		if economic && !built || !economic && !given {
 			t.Errorf("the %s rung's scenarios: %q", row, r.ScenarioNames)
 		}
 	}
 	closing := ebsResult(t, run.Report, sba)
-	if len(closing.ScenarioNames) != 9 || closing.Scalars[0].Value != value[Economic] {
-		t.Errorf("closing %.17g on %d scenarios; the economic rung %.17g", closing.Scalars[0].Value, len(closing.ScenarioNames), value[Economic])
+	if len(closing.ScenarioNames) != 9 || closing.Scalars[0].Value != value[EconomicSpreads] {
+		t.Errorf("closing %.17g on %d scenarios; the spread update %.17g", closing.Scalars[0].Value, len(closing.ScenarioNames), value[EconomicSpreads])
 	}
-	if value[NonEconomic] == value[Economic] {
-		t.Errorf("the change of source moved nothing on the economic row: %.17g", value[Economic])
+	if value[NonEconomic] == value[EconomicRiskFree] {
+		t.Errorf("the change of source moved nothing on the risk-free row: %.17g", value[EconomicRiskFree])
 	}
-	t.Logf("deal_7's SBA BEL: expected %.17g, before the economic row %.17g, after %.17g", value[Expected], value[NonEconomic], value[Economic])
+	t.Logf("deal_7's SBA BEL: expected %.17g, before the economic rows %.17g, after the risk-free rate update %.17g, after the spread update %.17g", value[Expected], value[NonEconomic], value[EconomicRiskFree], value[EconomicSpreads])
 }

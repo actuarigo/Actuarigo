@@ -40,11 +40,11 @@
 //   - terminal_interpolated: (1 − s) V_{y−1} + s V_y, V_t exactly at month
 //     12t (USL01_2a's convention).
 //   - terminal_interpolated_plus_unearned (the default): that plus the
-//     unearned part of the net premium instalment paid, u P_y, u being the
+//     unearned part of the net premium installment paid, u P_y, u being the
 //     months left in the current modal period after the month-end ÷ 12
 //     (the record's premium mode, ModelPoint.PremiumDue): an annual payer's
 //     1 − s, a monthly payer's 0, a quarterly payer's 2/12, 1/12, 0 through
-//     each quarter. Where no instalment falls due later in the policy year,
+//     each quarter. Where no installment falls due later in the policy year,
 //     u is 1 − s (an annual payer's, a part last year included).
 //   - mean: ½ (V_{y−1} + P_y + V_y), the same at every month-end of policy
 //     year y (months 12(y−1)+1 … 12y), held per policy in force at the
@@ -54,8 +54,8 @@
 //     convention until the accompanying unearned premium reserve is built.
 //
 // deferred_premium_asset (mean only): the net premiums of policy year y not
-// yet due at the month-end, (instalments not yet due / instalments due in
-// the year) × P_y, an instalment due at policy month k (the start of month
+// yet due at the month-end, (installments not yet due / installments due in
+// the year) × P_y, an installment due at policy month k (the start of month
 // k + 1) counting as paid at month-ends after k; per policy in force at the
 // month-end, like the mean reserve. Its own output column
 // (deferred_premium_asset_eom); reserve_eom stays the mean reserve and the
@@ -95,7 +95,7 @@
 //     of death, by one half. The curtate reserve may be split into death and
 //     pure endowment portions by approximation.
 //   - AG XXXII Text III: an insurer paying interest earlier than its
-//     contracts require must reflect it (not modelled: a user's choice of
+//     contracts require must reflect it (not modeled: a user's choice of
 //     ag32_half).
 //   - AG XVIII: on a semi-continuous, fully continuous or discounted
 //     continuous basis, (A) − (B) may be computed on the same basis.
@@ -112,15 +112,15 @@
 //   - Net premiums are valued as paid annually on the anniversary (the
 //     annual-premium assumption of the mean reserve), whatever the premium
 //     mode: the reserve is. The modal adjustments are the unearned premium
-//     addition (the unearned part of the instalment paid) and the deferred
+//     addition (the unearned part of the installment paid) and the deferred
 //     premium asset.
 //   - The mean reserve and the deferred premium asset are held per policy
 //     in force at each month-end (USL02_1 1b; they were held per policy in
 //     force at the start of the policy year before).
 //   - At the issue date (month 0) the mean and mid-terminal reserves are
-//     policy year 1's, and the unearned premium is the first instalment's
+//     policy year 1's, and the unearned premium is the first installment's
 //     share of P_1 (the whole of P_1 for an annual payer); the deferred
-//     premium asset there is all of P_1 (no instalment counts as paid at
+//     premium asset there is all of P_1 (no installment counts as paid at
 //     month-end 0).
 //   - Single premium: the reserve at issue is the net single premium, so no
 //     net premium is added (P_y = 0).
@@ -372,7 +372,7 @@ func (tm usStatTiming) at(mp *projection.ModelPoint, lv *lifeValues, x []float64
 		if s == 1 {
 			return x[y]
 		}
-		return (1-s)*x[y-1] + s*x[y] + unearnedShare(mp, m, a, min(12*y, K), s)*p
+		return (1-s)*x[y-1] + s*x[y] + unearnedShare(mp, m, min(12*y, K), s, m == a)*p
 	case timingMean:
 		return (x[y-1] + p + x[y]) / 2
 	default: // mid_terminal
@@ -381,14 +381,13 @@ func (tm usStatTiming) at(mp *projection.ModelPoint, lv *lifeValues, x []float64
 }
 
 // unearnedShare is the unearned part of the year's net premium at month-end
-// m of the policy year running from policy month a to end, s of it
-// elapsed: the months from m to the next instalment due in the year ÷ 12
-// (at the issue date, m = 0, to the second instalment: the first one's
-// share), or 1 − s when no instalment falls due later in the year (an
-// annual payer's, today's rule).
-func unearnedShare(mp *projection.ModelPoint, m, a, end int, s float64) float64 {
+// m of the policy year ending at end, s of it elapsed. The share is the
+// months to the next due installment divided by 12, or 1 − s when none
+// is due during the year. Skip a current installment already paid
+// (including the issue premium).
+func unearnedShare(mp *projection.ModelPoint, m, end int, s float64, settled bool) float64 {
 	from := m
-	if m == a { // the issue date: the first instalment is paid
+	if settled {
 		from = m + 1
 	}
 	for k := from; k < end; k++ {
@@ -427,7 +426,7 @@ func deathPortions(lv *lifeValues) ([]float64, func(int) float64) {
 }
 
 // deferredPremiumAsset is the deferred premium asset per policy at
-// month-ends 0..last: (instalments not yet due / instalments due in the
+// month-ends 0..last: (installments not yet due / installments due in the
 // year) × the year's net premium; 0 after the end of cover.
 func deferredPremiumAsset(mp *projection.ModelPoint, lv *lifeValues, K, last int) []float64 {
 	out := make([]float64, last+1)

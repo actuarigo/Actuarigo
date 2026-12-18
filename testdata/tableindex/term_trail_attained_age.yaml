@@ -5,4 +5,14 @@
 # next, the first before it, the last held.
 extends: ../liability_assumptions_term.yaml
 commissions:
-  trail_pct_of_premium_by_policy_year: {from_table: trail_attained_age.csv}
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate:      # share of each premium received in policy year 1
+        - {plan: T10, value: 0.60}
+        - {value: 0.80}
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: {from_table: trail_attained_age.csv}
+      from_policy_year: 2

@@ -10,7 +10,7 @@ package upgrade
 //     defaults.by_rating as rules by rating, the default scalars and
 //     require_scenario_cashflows) and strategies/N.yaml (the
 //     strategy block's keys at the top level, templates, spreads, cash,
-//     trading costs, realised gains, and bought_assets from L's expense and
+//     trading costs, realized gains, and bought_assets from L's expense and
 //     defaults), beside the model;
 //   - adds N to the model's asset_portfolios (one class N: L's holdings and
 //     external cash flows through the built-in legacy layouts,
@@ -85,6 +85,10 @@ type ModelAssets struct {
 	// moved gets portfolios: and strategy:, and its sensitivities file's
 	// financials overrides are rewritten.
 	Runs []string
+	// Pending is the text files will have once an earlier step is written
+	// (absolute path to text: a preview's scenario move), read in place of
+	// the file on disk.
+	Pending map[string][]byte
 }
 
 // legacyFile is a legacy asset file as text.
@@ -109,11 +113,7 @@ func sameAt(a, b *legacyFile, key string) bool {
 	return x.IsStr && y.IsStr && yamlx.Rel(a.path, x.Str) == yamlx.Rel(b.path, y.Str)
 }
 
-func readLegacy(path string) (*legacyFile, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
+func readLegacy(path string, raw []byte) (*legacyFile, error) {
 	doc, err := yamlx.ParseText(raw, path)
 	if err != nil {
 		return nil, err
@@ -289,14 +289,17 @@ func (l *legacyFile) strategyText(from, dir string) (string, error) {
 	default:
 		return "", fmt.Errorf("%s: strategy is not a block of keys", l.path)
 	}
-	for _, k := range []string{"templates", "spreads", "cash", "transaction_costs_bps", "realised_gains"} {
+	for _, k := range []string{"templates", "spreads", "cash", "transaction_costs_bps", "realized_gains"} {
 		n := l.doc.Get(k)
 		if n == nil {
 			continue
 		}
 		t, _ := l.entry(k)
 		if k == "spreads" {
-			// Its tables, relative to the strategy file.
+			// Its tables, relative to the strategy file, on a copy: the
+			// legacy file's own paths stay relative to it, however often
+			// it is rendered.
+			n = n.Clone()
 			for _, pk := range []string{"table", "long_term_table", "pbr_rating_table", "rating_columns"} {
 				if p := n.Get(pk); p != nil && p.IsStr && p.Str != "" && !filepath.IsAbs(p.Str) {
 					p.Str = yamlx.RelTo(dir, yamlx.Rel(l.path, p.Str))
@@ -331,7 +334,7 @@ func SplitAssets(m ModelAssets) ([]*Change, error) {
 		return nil, err
 	}
 	dir := filepath.Dir(model)
-	plan := &assetPlan{model: model, dir: dir, byLegacy: map[string]*legacyFile{}, finOf: map[string]string{}, changes: map[string]*Change{}}
+	plan := &assetPlan{model: model, dir: dir, pending: m.Pending, byLegacy: map[string]*legacyFile{}, finOf: map[string]string{}, changes: map[string]*Change{}}
 	if err := plan.read(model); err != nil {
 		return nil, err
 	}
@@ -362,6 +365,7 @@ func SplitAssets(m ModelAssets) ([]*Change, error) {
 // by path (the text each file will have).
 type assetPlan struct {
 	model, dir string
+	pending    map[string][]byte // ModelAssets.Pending
 	legacy     []*legacyFile
 	byLegacy   map[string]*legacyFile
 	finOf      map[string]string // financials file -> its legacy asset file
@@ -374,14 +378,31 @@ func (p *assetPlan) text(path string) ([]byte, error) {
 	if c, ok := p.changes[path]; ok {
 		return c.New, nil
 	}
+	return p.original(path)
+}
+
+// original is a file's text before the step: pending, or on disk.
+func (p *assetPlan) original(path string) ([]byte, error) {
+	if raw, ok := p.pending[path]; ok {
+		return raw, nil
+	}
 	return os.ReadFile(path)
+}
+
+// readLegacy reads a legacy asset file as the step finds it.
+func (p *assetPlan) readLegacy(path string) (*legacyFile, error) {
+	raw, err := p.original(path)
+	if err != nil {
+		return nil, err
+	}
+	return readLegacy(path, raw)
 }
 
 // set plans a file's new text; made says what changed.
 func (p *assetPlan) set(path, kind string, text []byte, made string) error {
 	c, ok := p.changes[path]
 	if !ok {
-		old, err := os.ReadFile(path)
+		old, err := p.original(path)
 		switch {
 		case err == nil:
 		case os.IsNotExist(err):
@@ -469,7 +490,7 @@ func (p *assetPlan) legacyFile(path string) (*legacyFile, error) {
 	if l := p.byLegacy[path]; l != nil {
 		return l, nil
 	}
-	l, err := readLegacy(path)
+	l, err := p.readLegacy(path)
 	if err != nil {
 		return nil, err
 	}
@@ -724,7 +745,7 @@ func (p *assetPlan) sensitivities(path string, base *legacyFile) error {
 			}
 			continue
 		}
-		l2, err := readLegacy(other)
+		l2, err := p.readLegacy(other)
 		if err != nil {
 			return err
 		}

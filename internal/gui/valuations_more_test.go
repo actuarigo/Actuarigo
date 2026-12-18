@@ -17,7 +17,7 @@ import (
 // file and closes, never the removed bb's.
 func TestValuationRenameKeepsOwnCloses(t *testing.T) {
 	s, dir := starterServer(t)
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "aa"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "aa", "date": "2026-01-31"})
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "bb", "date": "2026-03-31"})
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "remove", "name": "bb"})
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "rename", "name": "aa", "to": "bb"})
@@ -34,7 +34,7 @@ func TestValuationRenameKeepsOwnCloses(t *testing.T) {
 		t.Fatalf("bb shows another valuation's close: %v", rows)
 	}
 	// A new aa takes a free file and folder, never the renamed one's.
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "aa"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "aa", "date": "2026-01-31"})
 	raw, _ = os.ReadFile(filepath.Join(dir, "valuations/aa_2.yaml"))
 	if !strings.Contains(string(raw), "closes: aa_2/closes") {
 		t.Fatalf("a new aa: %q", raw)
@@ -46,8 +46,8 @@ func TestValuationCreateRemoveByteIdentical(t *testing.T) {
 	s, dir := starterServer(t)
 	model := filepath.Join(dir, "projection.yaml")
 	before, _ := os.ReadFile(model)
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "one"})
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "two"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "one", "date": "2026-01-31"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "two", "date": "2026-01-31"})
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "rename", "name": "two", "to": "deux"})
 	mid, _ := os.ReadFile(model)
 	if !strings.HasPrefix(string(mid), string(before)) {
@@ -72,7 +72,7 @@ func TestValuationsLeaveProjectionsFresh(t *testing.T) {
 		return runInput{role: "projection", path: model, size: fi.Size(), modified: fi.ModTime().UTC().Format(time.RFC3339), sha: shaHex(raw)}
 	}
 	ran := in()
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "one"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "one", "date": "2026-01-31"})
 	if how := s.changed(s.files(), ran); how != "" {
 		t.Fatalf("after Create: %q", how)
 	}
@@ -99,7 +99,7 @@ func TestValuationsLeaveProjectionsFresh(t *testing.T) {
 // moves no number. A user's model input changed is named.
 func TestValuationRenameStaysFresh(t *testing.T) {
 	s, dir := starterServer(t)
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "aa"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "aa", "date": "2026-01-31"})
 	model := filepath.Join(dir, "projection.yaml")
 	st, _ := projection.LoadSettings(model)
 	setup, err := period.LoadValuation(st, "aa")
@@ -139,10 +139,10 @@ func TestValuationRenameStaysFresh(t *testing.T) {
 // A listed valuation whose file cannot be found is said as a file.
 func TestValuationRowFileMissing(t *testing.T) {
 	s, dir := starterServer(t)
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "gone"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "gone", "date": "2026-01-31"})
 	os.Remove(filepath.Join(dir, "valuations/gone.yaml"))
 	r := homeRows(homeOf(t, s))
-	if len(r) != 1 || r[0]["file_error"] != true || !strings.Contains(r[0]["error"].(string), "The file for valuation Gone cannot be found") || r[0]["label"] != "Gone" || r[0]["state"] != "" || r[0]["status"] != "" || r[0]["date_sub"] != "" {
+	if len(r) != 1 || r[0]["file_error"] != true || !strings.Contains(r[0]["error"].(string), "The file for valuation gone cannot be found") || r[0]["label"] != "gone" || r[0]["state"] != "" || r[0]["status"] != "" || r[0]["date_sub"] != "" {
 		t.Fatalf("a missing file: %v", r)
 	}
 }

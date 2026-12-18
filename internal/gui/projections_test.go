@@ -27,7 +27,7 @@ func projectionsModel(t *testing.T) (*Server, string) {
 	model := filepath.Join(root, "model")
 	files := map[string]string{
 		"projection.yaml":                 "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n  - {name: fda, product: fda, inforce: a.csv, inforce_layout: l.yaml, assumptions: f.yaml}\n  - {name: spia, product: spia, inforce: a.csv, inforce_layout: l.yaml, assumptions: s.yaml}\n  - {name: term, product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: t.yaml}\n",
-		"run.yaml":                        "projection: projection.yaml\nreserves: reserves.yaml\nout: ../output\n",
+		"run.yaml":                        "projection: projection.yaml\nout: ../output\n",
 		"projections/p2.yaml":             "projection: ../projection.yaml\nlines: [fda, spia]\nout: ../../output/p2\n",
 		"projections/p3.yaml":             "projection: p3.projection.yaml\nout: ../../output/p3\nscenarios: 1-3\n",
 		"projections/p3.projection.yaml":  "extends: ../projection.yaml\nvaluation_date: 2027-01-31\n",
@@ -133,12 +133,12 @@ func TestProjectionsList(t *testing.T) {
 	}
 }
 
-// Create writes the run file only (a copy of the current, on the model,
-// with the lines picked and an output folder of its own) and makes it
-// current; changing the valuation date on it writes its own projection
-// file and points the run file at it; reverting the date deletes the file
-// and points the run file back at the model. The files are ordinary: the
-// runner's loaders read them.
+// Create writes the run file and the projection's own file, which extends
+// the model and holds the dates of the projection it was made from, and
+// makes it current. Its dates are saved in its own file through /api/doc:
+// no other projection's file changes and the model's file never does. The
+// override action takes the scenario sets only. The files are ordinary:
+// the runner's loaders read them.
 func TestProjectionsCreateOverrideRevert(t *testing.T) {
 	s, model := projectionsModel(t)
 	before := listFiles(t, model)
@@ -147,41 +147,58 @@ func TestProjectionsCreateOverrideRevert(t *testing.T) {
 		t.Fatalf("create: %d %s", code, body)
 	}
 	run := filepath.Join(model, "projections", "p5.yaml")
-	if got := listFiles(t, model); !reflect.DeepEqual(got, append(slices.Clone(before), "projections/p5.yaml")) && !sameSet(got, append(before, "projections/p5.yaml")) {
+	own := filepath.Join(model, "projections", "p5.projection.yaml")
+	if got, want := listFiles(t, model), append(slices.Clone(before), "projections/p5.projection.yaml", "projections/p5.yaml"); !sameSet(got, want) {
 		t.Errorf("files after create: %v", got)
 	}
 	rf, err := runner.LoadRunFile(run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rf.Projection != "../projection.yaml" || !reflect.DeepEqual(rf.Lines, []string{"fda", "spia"}) || rf.Out != "../../output/p5" || rf.Reserves != "../reserves.yaml" {
+	if rf.Projection != "p5.projection.yaml" || !reflect.DeepEqual(rf.Lines, []string{"fda", "spia"}) || rf.Out != "../../output/p5" || rf.Reserves != nil {
 		t.Errorf("p5's run file: %+v", rf)
 	}
 	if s.prefs.RunFile != run || !rowOf(t, resp, "p5").Current {
 		t.Errorf("current after create: %q", s.prefs.RunFile)
 	}
+	// The dates of the projection it was made from (run, on the model's file).
+	if raw, _ := os.ReadFile(own); string(raw) != "extends: ../projection.yaml\nvaluation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\n" {
+		t.Errorf("own projection file after create:\n%s", raw)
+	}
 
-	// The valuation date changed on p5: its own file.
-	code, resp, body = postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: run, Set: map[string]any{"valuation_date": "2027-06-30", "horizon_years": 40.0}})
-	if code != 200 {
-		t.Fatalf("override: %d %s", code, body)
+	// The dates change on p5: saved in its own file, as the page saves them.
+	others := map[string][]byte{}
+	for _, f := range []string{"projection.yaml", "projections/p3.projection.yaml", "projections/p4.projection.yaml", "projections/p9.projection.yaml"} {
+		others[f], _ = os.ReadFile(filepath.Join(model, f))
 	}
-	own := filepath.Join(model, "projections", "p5.projection.yaml")
-	raw, err := os.ReadFile(own)
-	if err != nil {
-		t.Fatalf("no own projection file: %v", err)
+	d := apiGetDoc(t, s, docProjection, own, "")
+	values := map[string]any{}
+	for k, v := range d.Values {
+		values[k] = v
 	}
-	if !strings.Contains(string(raw), "extends: ../projection.yaml") || !strings.Contains(string(raw), "valuation_date: 2027-06-30") || !strings.Contains(string(raw), "horizon_years: 40") {
+	values["valuation_date"], values["horizon_years"], values["cash_flow_timing"] = "2027-06-30", 40.0, nil
+	if out := apiSaveDoc(t, s, docReq{Kind: docProjection, Path: own, Values: values}); out["saved"] != true || out["ok"] != true {
+		t.Fatalf("save p5's dates: %v", out)
+	}
+	raw, _ := os.ReadFile(own)
+	if !strings.Contains(string(raw), "extends: ../projection.yaml") || !strings.Contains(string(raw), "valuation_date: \"2027-06-30\"") || !strings.Contains(string(raw), "horizon_years: 40") ||
+		!strings.Contains(string(raw), "time_step: monthly") || strings.Contains(string(raw), "lines_of_business") {
 		t.Errorf("own projection file:\n%s", raw)
 	}
-	if rf, _ := runner.LoadRunFile(run); rf.Projection != "p5.projection.yaml" {
-		t.Errorf("p5's projection: %q", rf.Projection)
+	for f, was := range others {
+		if now, _ := os.ReadFile(filepath.Join(model, f)); string(now) != string(was) {
+			t.Errorf("saving p5's dates changed %s:\n%s", f, now)
+		}
 	}
-	if p5 := rowOf(t, resp, "p5"); !reflect.DeepEqual(p5.OwnKeys, []string{"horizon_years", "valuation_date"}) || p5.ValuationDate != "2027-06-30" {
-		t.Errorf("p5 after override: %+v", p5)
+	resp = getProjectionsOf(t, s)
+	if p5 := rowOf(t, resp, "p5"); p5.ValuationDate != "2027-06-30" || p5.OwnFile != own {
+		t.Errorf("p5 after the save: %+v", p5)
 	}
 	if r := rowOf(t, resp, "run"); r.ValuationDate != "2026-01-31" {
 		t.Errorf("run's date moved: %q", r.ValuationDate)
+	}
+	if r := rowOf(t, resp, "p3"); r.ValuationDate != "2027-01-31" {
+		t.Errorf("p3's date moved: %q", r.ValuationDate)
 	}
 	// The runner reads it: its lines from the model, its dates its own.
 	set, err := projection.LoadSettings(own)
@@ -192,34 +209,13 @@ func TestProjectionsCreateOverrideRevert(t *testing.T) {
 		t.Errorf("settings read from the own file: %v, %d years, %d lines", set.ValuationDate, set.HorizonYears, len(set.Lines))
 	}
 
-	// Detach refuses while it still changes something.
-	if code, _, _ := postProjectionsOf(t, s, projectionsReq{Action: "detach", RunFile: run}); code == 200 {
-		t.Error("detach with keys left was accepted")
+	// The override action takes no date, on any projection.
+	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: run, Set: map[string]any{"valuation_date": "2027-01-31"}}); code == 200 || !strings.Contains(body, "is not a key a projection sets for itself") {
+		t.Errorf("a date override on p5: %d %s", code, body)
 	}
-	// Revert one, then the last: the file goes, the run file is back on the model.
-	postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: run, Unset: []string{"horizon_years"}})
-	if raw, _ := os.ReadFile(own); strings.Contains(string(raw), "horizon_years") {
-		t.Errorf("horizon not reverted:\n%s", raw)
-	}
-	code, resp, body = postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: run, Unset: []string{"valuation_date"}})
-	if code != 200 {
-		t.Fatalf("revert: %d %s", code, body)
-	}
-	if _, err := os.Stat(own); !os.IsNotExist(err) {
-		t.Errorf("the empty own file is still there: %v", err)
-	}
-	if rf, _ := runner.LoadRunFile(run); rf.Projection != "../projection.yaml" {
-		t.Errorf("p5's projection after revert: %q", rf.Projection)
-	}
-	if p5 := rowOf(t, resp, "p5"); len(p5.OwnKeys) != 0 || p5.ProjectionFile != filepath.Join(model, "projection.yaml") {
-		t.Errorf("p5 after revert: %+v", p5)
-	}
-
-	// The run file beside the model has no own file: it edits the model.
 	if code, _, _ := postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: filepath.Join(model, "run.yaml"), Set: map[string]any{"valuation_date": "2027-01-31"}}); code == 200 {
-		t.Error("an override on the model's own run file was accepted")
+		t.Error("a date override on run was accepted")
 	}
-	// Only the model's dates.
 	if code, _, _ := postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: run, Set: map[string]any{"lines_of_business": "x"}}); code == 200 {
 		t.Error("an override of lines_of_business was accepted")
 	}
@@ -228,6 +224,35 @@ func TestProjectionsCreateOverrideRevert(t *testing.T) {
 		if code, _, _ := postProjectionsOf(t, s, projectionsReq{Action: "create", Name: n}); code == 200 {
 			t.Errorf("create %q was accepted", n)
 		}
+	}
+}
+
+// The "own" action gives a projection whose run file names the model's
+// file directly its own file, holding the model's dates as they read today,
+// and points the run file at it; the model's file is not touched.
+func TestProjectionsOwnAction(t *testing.T) {
+	s, model := projectionsModel(t)
+	wasModel, _ := os.ReadFile(filepath.Join(model, "projection.yaml"))
+	runFile := filepath.Join(model, "run.yaml")
+	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "own", RunFile: runFile}); code != 200 {
+		t.Fatalf("own: %d %s", code, body)
+	}
+	own := filepath.Join(model, "run.projection.yaml")
+	if raw, _ := os.ReadFile(own); string(raw) != "extends: projection.yaml\nvaluation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\n" {
+		t.Errorf("run's own file:\n%s", raw)
+	}
+	if rf, _ := runner.LoadRunFile(runFile); rf.Projection != "run.projection.yaml" {
+		t.Errorf("run's projection: %q", rf.Projection)
+	}
+	if now, _ := os.ReadFile(filepath.Join(model, "projection.yaml")); string(now) != string(wasModel) {
+		t.Errorf("the model's file changed:\n%s", now)
+	}
+	// Twice is once.
+	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "own", RunFile: runFile}); code != 200 {
+		t.Fatalf("own again: %d %s", code, body)
+	}
+	if rf, _ := runner.LoadRunFile(runFile); rf.Projection != "run.projection.yaml" {
+		t.Errorf("run's projection after the second: %q", rf.Projection)
 	}
 }
 
@@ -336,13 +361,17 @@ func TestProjectionsRemoveRename(t *testing.T) {
 	if _, err := os.Stat(s.prefs.RunFile); !os.IsNotExist(err) {
 		t.Errorf("the place-holder run file %s was written: %v", s.prefs.RunFile, err)
 	}
-	// New projection with none to copy: the defaults, over the model.
+	// New projection with none to copy: the defaults, over the model, its
+	// own file with no date.
 	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "create", Name: "fresh"}); code != 200 {
 		t.Fatalf("create with no projection: %d %s", code, body)
 	}
 	fresh := filepath.Join(model, "projections", "fresh.yaml")
-	if rf, err := runner.LoadRunFile(fresh); err != nil || rf.Projection != "../projection.yaml" || s.prefs.RunFile != fresh {
+	if rf, err := runner.LoadRunFile(fresh); err != nil || rf.Projection != "fresh.projection.yaml" || s.prefs.RunFile != fresh {
 		t.Errorf("fresh: %+v %v, current %q", rf, err, s.prefs.RunFile)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(model, "projections", "fresh.projection.yaml")); string(raw) != "extends: ../projection.yaml\n" {
+		t.Errorf("fresh's own file:\n%s", raw)
 	}
 }
 
@@ -386,6 +415,17 @@ func TestProjectionsDuplicate(t *testing.T) {
 	if s.prefs.RunFile != filepath.Join(model, "run.yaml") {
 		t.Errorf("duplicate changed the current: %q", s.prefs.RunFile)
 	}
+	// A projection on the model's file directly: the copy's own file holds
+	// the dates it reads.
+	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "duplicate", RunFile: filepath.Join(model, "projections", "p2.yaml"), Name: "p2b"}); code != 200 {
+		t.Fatalf("duplicate p2: %d %s", code, body)
+	}
+	if rf, err := runner.LoadRunFile(filepath.Join(model, "projections", "p2b.yaml")); err != nil || rf.Projection != "p2b.projection.yaml" || !reflect.DeepEqual(rf.Lines, []string{"fda", "spia"}) {
+		t.Errorf("p2b: %+v %v", rf, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(model, "projections", "p2b.projection.yaml")); string(raw) != "extends: ../projection.yaml\nvaluation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\n" {
+		t.Errorf("p2b's own file:\n%s", raw)
+	}
 }
 
 // The testdata model: a projection made in the GUI is a run file the
@@ -394,7 +434,7 @@ func TestProjectionRunFileChecks(t *testing.T) {
 	td := copyTree(t)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(td, "config"))
 	run := filepath.Join(td, "run_p.yaml")
-	os.WriteFile(run, []byte("projection: projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: none\nout: ../output\n"), 0o644)
+	os.WriteFile(run, []byte("projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: ../output\n"), 0o644)
 	s := &Server{prefs: prefs{RunFile: run}}
 	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "create", Name: "p2", Lines: []string{"term", "fda_re"}}); code != 200 {
 		t.Fatalf("create: %d %s", code, body)
@@ -442,7 +482,7 @@ func sameSet(a, b []string) bool {
 // listed as run), another run file beside the model, and the last one.
 func TestProjectionsRemoveWhy(t *testing.T) {
 	s, model := projectionsModel(t)
-	os.WriteFile(filepath.Join(model, "run_stress.yaml"), []byte("projection: projection.yaml\nreserves: reserves.yaml\nout: ../output_stress\n"), 0o644)
+	os.WriteFile(filepath.Join(model, "run_stress.yaml"), []byte("projection: projection.yaml\nout: ../output_stress\n"), 0o644)
 	resp := getProjectionsOf(t, s)
 	for _, r := range resp.Projections {
 		if !r.Removable || r.RemoveWhy != "" {
@@ -552,7 +592,7 @@ func TestProjectionsOwnScenarios(t *testing.T) {
 		t.Errorf("an override of scenarios.run: %d %s", code, body)
 	}
 
-	// Both sets reverted: the file left with extends alone goes, as for the dates.
+	// Both sets reverted: the own file stays, with its dates.
 	postProjectionsOf(t, s, projectionsReq{Action: "override", RunFile: run, Set: map[string]any{"scenarios.index": "scenarios/index_scenarios.yaml"}})
 	if raw, _ := os.ReadFile(own); !strings.Contains(string(raw), "  index: ../scenarios/index_scenarios.yaml") {
 		t.Errorf("index not set:\n%s", raw)
@@ -561,10 +601,10 @@ func TestProjectionsOwnScenarios(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("revert: %d %s", code, body)
 	}
-	if _, err := os.Stat(own); !os.IsNotExist(err) {
-		t.Errorf("the own file with extends alone is still there: %v", err)
+	if raw, _ := os.ReadFile(own); strings.Contains(string(raw), "scenarios") || !strings.Contains(string(raw), "extends: ../projection.yaml") {
+		t.Errorf("the own file after revert:\n%s", raw)
 	}
-	if p5 := rowOf(t, resp, "p5"); p5.ProjectionFile != filepath.Join(model, "projection.yaml") || p5.OwnScenarios || p5.InterestFile != base {
+	if p5 := rowOf(t, resp, "p5"); p5.ProjectionFile != own || p5.OwnScenarios || p5.InterestFile != base {
 		t.Errorf("p5 after revert: %+v", p5)
 	}
 

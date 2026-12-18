@@ -19,14 +19,14 @@
 // through the loader). Duplicate and Remove are in the frame's ⋯ menu.
 //
 // The page holds a design as the schema's items do: inner keys dotted
-// (roll_up.rate); a Varying key (utilisation_by_policy_year) as rules.
+// (roll_up.rate); a Varying key (utilization_by_policy_year) as rules.
 
 import { h, button, field, fill, clone, rangeEditor, segmented, register, num, decimalText, tableChoices, browseTable } from "./ui.js";
 import { registerEditor, flat, one, editor } from "./form.js";
 import { kgroup, listRows, readback, row, mutedRow, sourceField, sourceMenu, tablePages } from "./kit.js";
 import { inforceColumns, readColumn, attrColumn } from "./widgets.js";
-import { varyBy, variesEditor } from "./varies.js";
-import { itemKit, itemMenu, policies, leafRules, rulesLeaf } from "./itempage.js";
+import { varyWhole, variesEditor, varyBy } from "./varies.js";
+import { itemKit, itemMenu, policies, leafRules, rulesLeaf, listGroup, rowLine } from "./itempage.js";
 import { api } from "./api.js";
 import { alsoSet } from "./alsoset.js";
 
@@ -36,9 +36,6 @@ const words = (t) => h("span", { text: t });
 
 // NONE is the glwb_rider value of a policy holding no rider (as a blank).
 const NONE = "none";
-
-// START is a new design's terms: 5% from 65, everyone withdrawing from 65.
-const START = () => ({ withdrawal_pct_by_age: [{ age: 65, value: 0.05 }], utilisation_by_age: [{ age: 65, value: 1 }] });
 
 // isSteps reports whether a value is a plain step table ([{age, value}]),
 // not rules varying by policy.
@@ -115,7 +112,11 @@ function stepsField(o, ctx) {
     : single ? decimalText(steps[0].value) : listed ? `${gridWord} · ${steps.length} ${steps.length === 1 ? "step" : "steps"} from ${steps[0].age}` : mode === "varies" ? "varies by policy" : "";
   const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
   const set = (x) => o.set(x, true);
-  let el;
+  // rulesRow: the varied rules under the field; cur, the rules as edited
+  // there (opened again on them).
+  let el, rulesRow = null, cur = v;
+  const rulesEditor = (start) => variesEditor({ key: o.key, name: o.label, kind: "age_steps" }, leafRules(cur), (x) => { cur = rulesLeaf(x); o.set(cur, false); }, { ...ctx, legacy: true, ...start });
+  const uses = (d) => (leafRules(cur) || []).some((r) => r && r.when && d in r.when);
   const menu = async () => {
     const cols = inforceColumns(ctx.summary);
     const { items, opt } = sourceMenu({ mode, blank: "0 at every age", valueSmall: "one share at every age",
@@ -127,7 +128,20 @@ function stepsField(o, ctx) {
       if (x.startsWith("inforce:")) { const a = await readColumn(ctx, x.slice(8)); if (a) set({ from_inforce: a }); return; }
       if (x === "browse") { const p = await browseTable(ctx.dir || "", tabled ? v.from_table : "", o.label); if (p) set({ from_table: rel(p) }); return; }
       if (x.startsWith("table:")) return set({ from_table: rel(x.slice(6)) });
-      if (x === "more:Varies by…") return varyBy(el.querySelector(".src") || el, ctx, steps || [], (rules) => { if (rules) set(rules.map((r) => ({ ...(r.when || {}), value: r.value }))); });
+      // Varies by…: a table by age for each value of a field, or the rules
+      // editor in the row's place (nothing changes until a rule does).
+      if (x === "more:Varies by…") {
+        // Varied already: the field picked (or every rule, More than one
+        // field…) in the rules shown under the field, on its rules.
+        if (mode === "varies" && rulesRow) {
+          return varyBy(el.querySelector(".src") || el, ctx, null, (next, d) => fill(rulesRow, rulesEditor(d && !uses(d) ? { addVary: d } : { startVary: "" })));
+        }
+        // (Rules back to the steps it opened on: the field as it was.)
+        let now = v;
+        const back = (r) => one(r) !== undefined && JSON.stringify(one(r)) === JSON.stringify(steps || []);
+        return varyWhole(el.querySelector(".src") || el, ctx, steps || [], { f: { key: o.key, name: o.label, kind: "age_steps" },
+          set: (r) => { now = back(r) ? v : rulesLeaf(r); o.set(now, false); }, draw: () => o.set(now, true) });
+      }
     } };
   };
   el = sourceField({ name: o.label, mode, value: shown, unit: "share / yr", blankMeaning: "0 at every age", pick: true, menu,
@@ -138,10 +152,10 @@ function stepsField(o, ctx) {
   if (o.tableKey !== undefined) r.dataset.tableKey = o.tableKey || "";
   if (mode !== "varies") return [r];
   // Varied (a table by age for each value of a field): its rules in place
-  // under the field, each rule's steps its own (TB4, D13).
-  const rules = h("div", { class: "row wide sub", "data-steps-rules": o.key },
-    variesEditor({ key: o.key, name: o.label, kind: "age_steps" }, leafRules(v), (x) => o.set(rulesLeaf(x), false), { ...ctx, legacy: true }));
-  return [r, rules];
+  // under the field, each rule's steps its own (TB4, D13); Varies by…
+  // again opens them there (start: a field added, or every rule).
+  rulesRow = h("div", { class: "row wide sub", "data-steps-rules": o.key }, rulesEditor({}));
+  return [r, rulesRow];
 }
 
 // pointsTable is a table of points ([{moneyness, value}], each value from
@@ -199,7 +213,7 @@ function newName(base, designs) {
 const varies = (label, key) => { const r = mutedRow(label, "Varies by policy · set in the file", null); r.dataset.row = key; return r; };
 
 const wide = (label, key, ...body) => h("div", { class: "row wide", "data-row": key }, h("div", { class: "lbl" }, h("span", { text: label })), h("div", { class: "control" }, ...body));
-const group = (heading, list) => h("section", { class: "kgroup", "data-group": heading }, h("div", { class: "gh", text: heading }), list);
+const group = listGroup;
 
 // incomeRiders is the Riders page of an FDA or FIA (the layout item's
 // widget, a groups widget): value the field's (a block, or a list of
@@ -213,24 +227,18 @@ function incomeRiders(f, value, onChange, ctx) {
     if (again && ctx.form && ctx.form.redraw) ctx.form.redraw();
   };
   const n = /^\d+$/.test(ctx.sub || "") ? Number(ctx.sub) : -1;
-  // Just switched on (an empty block), its page opened: one rider every
-  // policy holds, on START's terms, written at once.
-  if (n === 0 && !list && designs.length === 1 && !Object.keys(designs[0]).length) {
-    designs[0] = START();
-    onChange(clone(designs[0]));
-  }
   if (n >= 0 && designs[n]) return designPage(f, designs, n, list, ctx, emit, href);
   if (ctx.frameMenu) ctx.frameMenu(null);
   const counts = heldCounts(ctx);
   const add = () => {
-    if (!designs.length) designs.push(START()); // the first: one rider every policy holds
+    if (!designs.length) designs.push({}); // the first: one rider every policy holds
     else if (!list) { // one rider becomes the first of a list: each named
-      const first = designs[0] || START();
+      const first = designs[0];
       if (!first.name) first.name = "INC1";
       designs[0] = first;
-      designs.push({ ...START(), name: newName("INC", [first, { name: "INC" }]) });
+      designs.push({ name: newName("INC", [first, { name: "INC" }]) });
       list = true;
-    } else designs.push({ ...START(), name: newName("INC" + (designs.length + 1), designs) });
+    } else designs.push({ name: newName("INC" + (designs.length + 1), designs) });
     emit(false);
     location.hash = href(designs.length - 1);
   };
@@ -244,13 +252,7 @@ function incomeRiders(f, value, onChange, ctx) {
   const said = [];
   designs.forEach((d, i) => api.describe(ctx.product || "", f.key, d, i, ctx.docPath).then((r) => {
     if (!r) return;
-    const at = rows.querySelectorAll("a.row")[i];
-    if (at) {
-      const lbl = at.querySelector(".lbl");
-      let sm = lbl.querySelector("small");
-      if (!sm) lbl.append((sm = h("small")));
-      sm.textContent = r.summary || (r.errors || []).map((e) => e.message).join("; ");
-    }
+    rowLine(rows, i, r.summary || (r.errors || []).map((e) => e.message).join("; "));
     said[i] = r.text || "";
     fill(words, ...designs.map((_, j) => (said[j] ? h("p", { text: said[j] }) : null)),
       counts && list ? h("p", { "data-none": String(counts.none) }, `${policies(counts.none)} hold no income rider.`) : null);
@@ -285,7 +287,7 @@ function designPage(f, designs, n, list, ctx, emit, back) {
   const table = given(item.withdrawal_pct_table);
   const pctRow = row("Withdrawal % of the base", segmented("Withdrawal % of the base", [["age", "By attained age"], ["table", "From a table"]], table ? "table" : "age", (v) => {
     if (v === "table") { delete item.withdrawal_pct_by_age; item.withdrawal_pct_table = ""; }
-    else { delete item.withdrawal_pct_table; if (!given(item.withdrawal_pct_by_age)) item.withdrawal_pct_by_age = [{ age: 65, value: 0.05 }]; }
+    else delete item.withdrawal_pct_table;
     emit(true);
   }), { key: "withdrawal_pct" });
   const pctBody = table || item.withdrawal_pct_table === ""
@@ -293,25 +295,25 @@ function designPage(f, designs, n, list, ctx, emit, back) {
     : stepsField({ key: "withdrawal_pct_by_age", label: "By attained age at the first withdrawal", ageWord: "attained age at the first withdrawal", colLabel: "Share per year",
       value: item.withdrawal_pct_by_age, set: (s, again) => set("withdrawal_pct_by_age", s, again), tableKey: place + "withdrawal_pct_by_age" }, ctx);
   // Who takes income: by age, or by policy year.
-  const byYear = given(item.utilisation_by_policy_year);
+  const byYear = given(item.utilization_by_policy_year);
   const useRow = row("Share taking income", segmented("Share taking income", [["age", "By attained age"], ["year", "By policy year"]], byYear ? "year" : "age", (v) => {
-    if (v === "year") { delete item.utilisation_by_age; item.utilisation_by_policy_year = flat([]); }
-    else { delete item.utilisation_by_policy_year; if (!given(item.utilisation_by_age)) item.utilisation_by_age = [{ age: 65, value: 1 }]; }
+    if (v === "year") { delete item.utilization_by_age; item.utilization_by_policy_year = flat([]); }
+    else delete item.utilization_by_policy_year;
     emit(true);
-  }), { key: "utilisation" });
+  }), { key: "utilization" });
   let useBody;
   if (byYear) {
     // The standard field (UI04): Default · Value · By policy year (the
     // grid) · In-force · Table · Varies by…, the varied input on the
     // schedule's rules.
-    const d = (f.item || []).find((x) => x.key === "utilisation_by_policy_year") || { key: "utilisation_by_policy_year", kind: "v_vector" };
+    const d = (f.item || []).find((x) => x.key === "utilization_by_policy_year") || { key: "utilization_by_policy_year", kind: "v_vector" };
     const ed = editor("varied");
-    useBody = ed ? h("div", { class: "krowset", "data-row": "utilisation_by_policy_year" }, ed({ ...d, name: "By policy year", unit: "share", share: true }, given(item.utilisation_by_policy_year) ? item.utilisation_by_policy_year : null,
-      (v) => set("utilisation_by_policy_year", v && v.length ? v : flat([]), false), { ...ctx, name: "By policy year", sub: true, tableKey: place + "utilisation_by_policy_year" }))
-      : varies("By policy year", "utilisation_by_policy_year");
+    useBody = ed ? h("div", { class: "krowset", "data-row": "utilization_by_policy_year" }, ed({ ...d, name: "By policy year", unit: "share", share: true }, given(item.utilization_by_policy_year) ? item.utilization_by_policy_year : null,
+      (v) => set("utilization_by_policy_year", v && v.length ? v : flat([]), false), { ...ctx, name: "By policy year", sub: true, tableKey: place + "utilization_by_policy_year" }))
+      : varies("By policy year", "utilization_by_policy_year");
   } else {
-    useBody = stepsField({ key: "utilisation_by_age", label: "By attained age", ageWord: "attained age", colLabel: "Share taking income (cumulative)",
-      value: item.utilisation_by_age, set: (s, again) => set("utilisation_by_age", s, again), tableKey: place + "utilisation_by_age" }, ctx);
+    useBody = stepsField({ key: "utilization_by_age", label: "By attained age", ageWord: "attained age", colLabel: "Share taking income (cumulative)",
+      value: item.utilization_by_age, set: (s, again) => set("utilization_by_age", s, again), tableKey: place + "utilization_by_age" }, ctx);
   }
   const codes = codesOf(ctx, item.name);
   const groups = [

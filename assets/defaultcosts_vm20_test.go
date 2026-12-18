@@ -10,7 +10,7 @@ import (
 )
 
 // The amendment to EB1b (2026-11-12): the table's axis, whether it
-// is annualised and its rating columns are the table's own, not the BMA's,
+// is annualized and its rating columns are the table's own, not the BMA's,
 // so VM-20 can reuse the machinery.
 
 // writeTable writes a table in a temporary folder and returns its path.
@@ -26,7 +26,7 @@ func writeTable(t *testing.T, name, body string) string {
 // TestDefaultCostByWAL: a table by wal_at_valuation reads each holding's
 // WAL at the valuation date, frozen: the same rate in every projection year
 // though the holding's remaining life shortens; a holding bought later
-// reads its WAL at purchase. A blank *_annualised reads it plain; yes is a
+// reads its WAL at purchase. A blank *_annualized reads it plain; yes is a
 // typed-table error.
 func TestDefaultCostByWAL(t *testing.T) {
 	tab := writeTable(t, "wal.csv", "rating,wal_at_valuation,rate\nBBB,0,0.001\nBBB,5,0.002\nBBB,8,0.003\n")
@@ -66,7 +66,7 @@ func TestDefaultCostByWAL(t *testing.T) {
 		t.Errorf("bought in month 40, month 70: %v, want its WAL at purchase kept", got)
 	}
 	// A WAL part sums with a projection-year part: the shipped expected
-	// loss (annualised) plus the WAL table's rate.
+	// loss (annualized) plus the WAL table's rate.
 	el, _ := filepath.Abs(ddTables + "dd_sr_unsecured_expected_loss.csv")
 	mixed, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+el+", downgrade_table: "+tab+", downgrade_share: 1}", "")
 	if err != nil {
@@ -82,22 +82,22 @@ func TestDefaultCostByWAL(t *testing.T) {
 			t.Errorf("year %d: %v, want the expected loss's %v + 0.3%%", y+1, a[y], b[y])
 		}
 	}
-	// Annualised: yes on a table by WAL is an error; no reads it as blank.
-	if _, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+tab+", expected_loss_annualised: true}", ""); err == nil ||
-		!strings.Contains(err.Error(), "expected_loss_annualised") || !strings.Contains(err.Error(), "wal_at_valuation") {
-		t.Errorf("annualised WAL table: %v", err)
+	// Annualized: yes on a table by WAL is an error; no reads it as blank.
+	if _, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+tab+", expected_loss_annualized: true}", ""); err == nil ||
+		!strings.Contains(err.Error(), "expected_loss_annualized") || !strings.Contains(err.Error(), "wal_at_valuation") {
+		t.Errorf("annualized WAL table: %v", err)
 	}
-	if _, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+tab+", expected_loss_annualised: false}", ""); err != nil {
+	if _, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+tab+", expected_loss_annualized: false}", ""); err != nil {
 		t.Errorf("a plain WAL table: %v", err)
 	}
 }
 
-// TestDefaultCostPlainAnnual: a projection-year table marked not annualised
+// TestDefaultCostPlainAnnual: a projection-year table marked not annualized
 // holds each year's rate as given.
 func TestDefaultCostPlainAnnual(t *testing.T) {
 	el, _ := filepath.Abs(ddTables + "dd_sr_unsecured_expected_loss.csv")
 	holdings := costsHeader + "B1,fixed,1000,1000,1000,0.05,1,2036-12-31,,,BBB,\n"
-	c, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+el+", expected_loss_annualised: false}", "")
+	c, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+el+", expected_loss_annualized: false}", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,18 +107,18 @@ func TestDefaultCostPlainAnnual(t *testing.T) {
 			t.Errorf("year %d: %v, want the table's %v as given", y+1, q, want)
 		}
 	}
-	// The same table annualised (blank) reads as the BMA's: year 2 differs.
+	// The same table annualized (blank) reads as the BMA's: year 2 differs.
 	ann, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+el+"}", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a := ann.DefaultCosts.AnnualRates("BBB", 2); near(a[1], got[1], 1e-9) || !near(a[0], got[0], 1e-15) {
-		t.Errorf("annualised %v, plain %v: year 1 should agree and year 2 differ", a, got[:2])
+		t.Errorf("annualized %v, plain %v: year 1 should agree and year 2 differ", a, got[:2])
 	}
-	// One plain and one annualised: the downgrade as given is added to the
-	// annualised expected loss's yearly rate.
+	// One plain and one annualized: the downgrade as given is added to the
+	// annualized expected loss's yearly rate.
 	dg, _ := filepath.Abs(ddTables + "dd_sr_unsecured_downgrade.csv")
-	sum, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+el+", downgrade_table: "+dg+", downgrade_annualised: false}", "")
+	sum, err := costsFixture(t, holdings, "defaults: {method: nominal_by_year, expected_loss_table: "+el+", downgrade_table: "+dg+", downgrade_annualized: false}", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestDefaultCostAnyColumns(t *testing.T) {
 	tab := writeTable(t, "custom.csv", "# a made-up table\nrating,projection_year,rate\ngrade-7,1,0.004\nX1,1,0.009\nX1,3,0.001\n")
 	cols := writeTable(t, "cols.csv", "rating,column\nAAA,X1\n3,grade-7\n,grade-7\nCM4,X1\n")
 	holdings := costsHeader + "B1,fixed,1000,1000,1000,0.05,1,2036-12-31,,,AAA,\n"
-	c, err := costsFixture(t, holdings, fmt.Sprintf("defaults: {method: nominal_by_year, expected_loss_table: %s, expected_loss_annualised: false, rating_columns: %s}", tab, cols), "")
+	c, err := costsFixture(t, holdings, fmt.Sprintf("defaults: {method: nominal_by_year, expected_loss_table: %s, expected_loss_annualized: false, rating_columns: %s}", tab, cols), "")
 	if err != nil {
 		t.Fatal(err)
 	}

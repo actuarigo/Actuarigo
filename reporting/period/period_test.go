@@ -78,7 +78,7 @@ func fixture(t *testing.T, plan string) (Model, reporting.Setup) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	return Model{Projection: proj, Nonforfeiture: "none", Financials: "none",
 		Files: map[string][]string{"market": {filepath.Join(m, "market", "snapshot.yaml")}}}, setup
 }
 
@@ -238,7 +238,7 @@ func TestModelEditedAfterNew(t *testing.T) {
 	v := total(t, p.Dir)
 	assumptions := filepath.Join(filepath.Dir(m.Projection), "term.yaml")
 	raw, _ := os.ReadFile(assumptions)
-	write(t, assumptions, strings.Replace(string(raw), "per_policy_annual: 60.00", "per_policy_annual: 90.00", 1))
+	write(t, assumptions, strings.Replace(string(raw), "rate: 60.00", "rate: 90.00", 1))
 	ch, err := p.InputsChanged()
 	if err != nil {
 		t.Fatal(err)

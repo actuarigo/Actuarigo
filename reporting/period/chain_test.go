@@ -595,10 +595,10 @@ func TestGroupKeyCoversRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "per_policy_annual: 60.00") {
-		t.Fatal("the fixture's basis has no per_policy_annual: 60.00")
+	if !strings.Contains(string(raw), "rate: 60.00") {
+		t.Fatal("the fixture's basis has no rate: 60.00")
 	}
-	write(t, basis, strings.Replace(string(raw), "per_policy_annual: 60.00", "per_policy_annual: 61.00", 1))
+	write(t, basis, strings.Replace(string(raw), "rate: 60.00", "rate: 61.00", 1))
 	refresh()
 	cats(rungraph.Done)
 	if g, err = readGroups(filepath.Join(p.Dir, GroupsFile)); err != nil || g.Len() != 6 {

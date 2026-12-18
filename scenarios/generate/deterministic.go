@@ -336,7 +336,7 @@ func newDeterministic(c *Config) (Generator, error) {
 	}
 	g := &deterministicGen{c: c, def: d, name: c.Generator}
 	if d.Base == "forward" {
-		g.disc, err = discounts(c.Curve, c.Months+longestTerm(c.Curve.Tenors))
+		g.disc, err = c.startDiscounts()
 		if err != nil {
 			return nil, fmt.Errorf("starting_curve: %w", err)
 		}
@@ -390,7 +390,11 @@ func (g *deterministicGen) Generate(k int, out *ScenarioBuf) error {
 		}
 		return nil
 	}
-	copy(out.Rates[0], g.c.Curve.Values) // month 0 is the starting curve, unbounded
+	start := g.c.Curve.Values
+	if g.disc != nil {
+		start = g.c.startQuotes(g.disc)
+	}
+	copy(out.Rates[0], start) // month 0 is the starting curve, unbounded
 	for _, st := range g.def.Scenarios[k-1].Steps {
 		if month >= g.c.Months {
 			break

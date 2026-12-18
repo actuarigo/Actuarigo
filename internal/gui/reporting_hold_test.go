@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The reporting writes (Refresh, Sign, Re-open, a Structure save) hold the shared job slot: while a run
+// The reporting writes (Sign, Re-open, a Structure save) hold the shared job slot: while a run
 // holds it each is refused in the run's plain words and writes nothing;
 // while a write holds it a run is refused, and the status shows no run.
 func TestReportingWritesHoldTheJobSlot(t *testing.T) {
@@ -20,7 +20,6 @@ func TestReportingWritesHoldTheJobSlot(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{"POST", "/api/reporting/periods/2026-01-31/refresh", map[string]any{}},
 		{"POST", "/api/reporting/periods/2026-01-31/sign", map[string]any{"by": "x"}},
 		{"POST", "/api/reporting/periods/2026-01-31/reopen", map[string]any{"reason": "x"}},
 		{"POST", "/api/structure", map[string]any{"documents": map[string]any{}}},
@@ -40,9 +39,9 @@ func TestReportingWritesHoldTheJobSlot(t *testing.T) {
 	if status["running"] != false {
 		t.Errorf("a held write shows as a run: %v", status)
 	}
-	r := s.call("POST", "/api/reporting/periods/2026-01-31/run", nil)
+	r := s.call("POST", "/api/reporting/periods/2026-01-31/verify", nil)
 	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "The reporting setup save is in progress") {
-		t.Errorf("a run while a write holds the slot: %d %s", r.Code, r.Body)
+		t.Errorf("a Check while a write holds the slot: %d %s", r.Code, r.Body)
 	}
 	release()
 	if s.run.isRunning() {

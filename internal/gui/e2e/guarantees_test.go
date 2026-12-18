@@ -47,7 +47,7 @@ func (e *env) addGuarantee(kind string) {
 // ulsgBasis loads the saved UL secondary guarantee basis.
 func ulsgBasis(t *testing.T, p string) *assumptions.UniversalLife {
 	t.Helper()
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		raw, _ := os.ReadFile(p)
 		t.Fatalf("the saved file does not load: %v\n%s", err, raw)
@@ -78,8 +78,8 @@ func TestGuaranteesKindFirst(t *testing.T) {
 	if want := []string{"Guarantees", "Testing", "Lapse while guaranteed", "Read-back"}; !slices.Equal(shape.Groups, want) {
 		t.Errorf("the block's groups %v, want %v", shape.Groups, want)
 	}
-	if !slices.Equal(shape.Items, []string{"nlg", "min85", "spec"}) || shape.Sums[0] != "Shadow account · to age 100 · credited at a rate that varies by policy · own charges and COI" ||
-		shape.Sums[2] != "Specified premium · to age 121 · no catch-up" {
+	if !slices.Equal(shape.Items, []string{"nlg", "min85", "spec"}) || shape.Sums[0] != "Shadow account · to age 100 · credited by rules on plan · own charges and COI" ||
+		shape.Sums[2] != "Specified premium · to age 121 · specified premium by rules on sex · no catch-up" {
 		t.Errorf("the collapsed rows: %v %q", shape.Items, shape.Sums)
 	}
 	if rb := e.readBackFor("universal_life.secondary_guarantees_block"); !strings.HasPrefix(rb, "3 guarantees: nlg (Shadow account") || !strings.Contains(rb, "0.8 × the base lapse rate") {
@@ -273,7 +273,7 @@ func TestGuaranteeBalanceColumns(t *testing.T) {
 		!strings.Contains(string(after), "sg_premiums_paid:      {column: sg_premiums_paid}") {
 		t.Errorf("the layout's own balance fields moved:\nbefore\n%s\nafter\n%s", layoutBefore, after)
 	}
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_ulsg.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_ulsg.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,4 +36,4 @@ fields:
   glwb_benefit_base:        {column: glwb_benefit_base}
   glwb_withdrawals_started: {column: glwb_withdrawals_started}
   glwb_guaranteed_amount:   {column: glwb_guaranteed_amount}
-  glwb_utilisation_reached: {column: glwb_utilisation_reached}
+  glwb_utilization_reached: {column: glwb_utilization_reached}

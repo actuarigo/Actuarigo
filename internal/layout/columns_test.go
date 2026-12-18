@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// listCatalogue is testCatalogue with a second list field, aligned with
+// listCatalog is testCatalog with a second list field, aligned with
 // items.
-func listCatalogue() *Catalogue {
-	c := testCatalogue()
+func listCatalog() *Catalog {
+	c := testCatalog()
 	c.Fields = append(c.Fields, Field{Name: "shares", Kind: List})
 	c.Aligned = [][]string{{"items", "shares"}}
 	return c
@@ -19,7 +19,7 @@ const sharesF = countF + 1
 
 func parseList(t *testing.T, body string) *Layout {
 	t.Helper()
-	l, err := Parse([]byte(body), "l.yaml", listCatalogue())
+	l, err := Parse([]byte(body), "l.yaml", listCatalog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,12 +80,14 @@ fields:
   amount: {start: 2, length: 1}
   items: {columns: [{start: 3, length: 2}, {start: 5, length: 2}]}
 `)
-	rows, err = readAll(t, l, "X1ab  \nY2cdef\n")
+	rows, err = readAll(t, l, "界1ab  \nY2cdef\nZ3𐐀xq\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows[0][itemsF] != "ab|" || rows[1][itemsF] != "cd|ef" {
-		t.Errorf("fixed width: %q, %q", rows[0][itemsF], rows[1][itemsF])
+	for i, want := range []string{"ab|", "cd|ef", "𐐀x|q"} {
+		if got := rows[i][itemsF]; got != want {
+			t.Errorf("fixed-width row %d: %q, want %q", i+1, got, want)
+		}
 	}
 }
 
@@ -183,7 +185,7 @@ func TestListLoadErrors(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := Parse([]byte(c.body), "l.yaml", listCatalogue())
+			_, err := Parse([]byte(c.body), "l.yaml", listCatalog())
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err %v, want mention of %q", err, c.want)
 			}

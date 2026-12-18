@@ -43,7 +43,7 @@ func glwbWith(t *testing.T, repl []string, extra map[string]string) string {
 func TestGLWBNumbersPerPolicy(t *testing.T) {
 	const rollUp = "      roll_up: {rate: 0.07, type: simple, years: 10, until_first_withdrawal: true, from: issue}\n"
 	const fee = "      fee_pct: 0.0095\n"
-	flat, err := LoadBasis(glwbWith(t, []string{rollUp, "      roll_up: {rate: 0.06, type: simple, years: 8, until_first_withdrawal: true, from: issue}\n"}, nil))
+	flat, err := loadFixture(t, glwbWith(t, []string{rollUp, "      roll_up: {rate: 0.06, type: simple, years: 8, until_first_withdrawal: true, from: issue}\n"}, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestGLWBNumbersPerPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := fp.FixedIndexedAnnuity.GLWB
-	b, err := LoadBasis(glwbWith(t, []string{
+	b, err := loadFixture(t, glwbWith(t, []string{
 		rollUp, "      roll_up: {rate: {from_inforce: ru, default: 0.07}, type: simple, years: {from_table: years.csv}, until_first_withdrawal: true, from: issue}\n",
 		fee, "      fee_pct: [{sex: female, value: 0.0095}, {value: 0.01}]\n",
 	}, map[string]string{"years.csv": "plan_code,value\nA,8\nB,10\n"}))
@@ -87,8 +87,8 @@ func TestGLWBNumbersPerPolicy(t *testing.T) {
 // share at every age from an in-force column or a table of numbers, as the
 // table [{age: 0, value: x}] gives it.
 func TestGLWBStepsPerPolicy(t *testing.T) {
-	const use = "      utilisation_by_age: [{age: 60, value: 0.10}, {age: 65, value: 0.50}, {age: 70, value: 0.80}, {age: 75, value: 0.95}]\n"
-	flat, err := LoadBasis(glwbWith(t, []string{use, "      utilisation_by_age: [{age: 0, value: 0.4}]\n"}, nil))
+	const use = "      utilization_by_age: [{age: 60, value: 0.10}, {age: 65, value: 0.50}, {age: 70, value: 0.80}, {age: 75, value: 0.95}]\n"
+	flat, err := loadFixture(t, glwbWith(t, []string{use, "      utilization_by_age: [{age: 0, value: 0.4}]\n"}, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,9 +97,9 @@ func TestGLWBStepsPerPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fp.FixedIndexedAnnuity.GLWB.UtilisationByAge
+	want := fp.FixedIndexedAnnuity.GLWB.UtilizationByAge
 	for _, src := range []string{"{from_inforce: use}", "{from_table: use.csv}"} {
-		b, err := LoadBasis(glwbWith(t, []string{use, "      utilisation_by_age: " + src + "\n"}, map[string]string{"use.csv": "plan_code,value\nA,0.4\nB,0.9\n"}))
+		b, err := loadFixture(t, glwbWith(t, []string{use, "      utilization_by_age: " + src + "\n"}, map[string]string{"use.csv": "plan_code,value\nA,0.4\nB,0.9\n"}))
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}
@@ -107,7 +107,7 @@ func TestGLWBStepsPerPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}
-		if got := gp.FixedIndexedAnnuity.GLWB.UtilisationByAge; !reflect.DeepEqual(got, want) {
+		if got := gp.FixedIndexedAnnuity.GLWB.UtilizationByAge; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", src, got, want)
 		}
 	}

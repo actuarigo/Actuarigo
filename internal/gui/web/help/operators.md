@@ -4,7 +4,7 @@ A sensitivity changes one thing against the base. It is edited on the pages it c
 
 | In the menu | In the file | What the number becomes |
 |---|---|---|
-| **Base** | nothing written | what the base has: the field shows it, greyed |
+| **Base** | nothing written | what the base has: the field shows it, grayed |
 | **Scale ×** | `scalar: {times: 1.2}` | the base's value × 1.2 |
 | **Add +** | `additive: {plus: 0.005}` | the base's value + 0.005 |
 | **Value** | `scalar: 1.2` | 1.2, whatever the base had |

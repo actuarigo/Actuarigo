@@ -83,7 +83,6 @@ func writeCashFlows(path string, r projection.Result) error {
 	// After the columns below: the in-force exits (inforce_output.go), the account value
 	// roll-forward (av_output.go), then the features' (featureOutputs).
 	o := &outCtx{flows: &r.Flows}
-	w := newFIACSV(f, joinCols(inforceColumns(outDetail, o), avColumns(outDetail, o), featureCols(outDetail, o)))
 	c := r.Flows
 	header := []string{"month", "period_start", "policy_year", "attained_age", "qx_table", "mortality_scalar", "improvement_factor", "mortality_additive", "qx_annual", "qx_monthly",
 		"wx_base", "lapse_scalar", "lapse_additive", "wx_annual", "wx_monthly",
@@ -124,7 +123,8 @@ func writeCashFlows(path string, r projection.Result) error {
 			header = append(header, cd.Name+"_initial_premium", cd.Name+"_ceding_commission")
 		}
 	}
-	w.Write(header)
+	w := newMonthlyCSV(f, outDetail, o, header, inforceColumns(outDetail, o), avColumns(outDetail, o))
+	w.Write(nil)
 	ff := ff10
 	for t := 0; t < c.Len(); t++ {
 		row := []string{

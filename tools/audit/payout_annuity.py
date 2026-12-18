@@ -12,6 +12,8 @@ import datetime as dt
 from workbook import (ATTAINED_Q, COUNT, DATE, INT, MONEY, RATE, RATE8, RATE9, Projection, f_in, f_link, f_norm, f_title,
                       header, load_assumptions, put)
 
+from workbook import cost  # noqa: E402  (the expense and commission items)
+
 PRODUCTS = ("spia",)
 TITLES = {"bm_spia": "Payout annuity (Bermuda reinsurer)"}
 
@@ -19,14 +21,14 @@ TITLES = {"bm_spia": "Payout annuity (Bermuda reinsurer)"}
 def build(b):
     N, TAU = b.N, b.TAU
     y = load_assumptions(b.apath)
-    exp, acq, comm, mort = y["expenses"], y["expenses"]["acquisition"], y["commissions"], y["mortality"]
+    exp, mort = cost.view(y), y["mortality"]
     assert mort["table"].endswith("2012_iam_period_anb.csv") and float(mort.get("scalar", 1)) == 1 and not float(mort.get("additive", 0))
     imp = mort.get("improvement")
     IMPROVE = bool(imp)
     assert not imp or (imp["scale"].endswith("scale_g2_anb.csv") and imp["type"] == "generational" and imp["base_year"] == 2012)
-    assert not any(float(v or 0) for v in (exp.get("pct_of_premium"), acq.get("per_policy"), acq.get("per_1000_face"),
-                                           acq.get("pct_of_first_year_premium"), comm.get("upfront_pct_of_premium")))
-    assert not comm.get("trail_pct_of_premium_by_policy_year")
+    assert not any(float(v or 0) for v in (exp["maint_premium"], exp["acq_per_policy"], exp["acq_per_1000"],
+                                           exp["acq_premium"], exp["comm_first"]))
+    assert not exp["comm_renewal"]
     for m in b.inforce:
         assert m["annuity_form"] == "life" and m["annuity_frequency"] == "monthly", f"{m['id']}: a monthly single life annuity only"
         assert not any(m.get(k) for k in ("temporary_years", "joint_sex", "survivor_pct", "cola_rate", "refund_type",
@@ -64,7 +66,7 @@ def build(b):
         "1 - (1 - annual rate)^(1/12). Every cash flow in a month is paid at the cash flow timing, a fraction of the month. "
         "The month's payment goes to the annuitants alive at the start of the month, and to the certain group; deaths come "
         "after it.",
-        f"The starter model as shipped: {rel(MODEL + '/projection.yaml')} (line {b.name_}), {rel(b.apath)}, "
+        f"The starter model as shipped: {rel(b.dates_path)} (dates), {rel(MODEL + '/projection.yaml')} (line {b.name_}), {rel(b.apath)}, "
         f"{rel(b.inforce_path)}, and the mortality tables under tables/.",
         "The engine reports the death rate in every month, also after the last annuitant has gone; the workbook does the same.",
         input_sheets="Assumptions and Mortality")
@@ -85,25 +87,17 @@ def build(b):
     b.iam_g2_sheet(IMPROVE)
 
     # ---------------------------------------------------------------- Assumptions
-    wa = b.wb.create_sheet("Assumptions")
-    wa.column_dimensions["A"].width = 58
-    wa.column_dimensions["B"].width = 14
-    wa.column_dimensions["C"].width = 64
-    put(wa, "A1", "Assumptions", f_title)
-    put(wa, "A2", f"Source: {rel(b.apath)} and {rel(MODEL + '/projection.yaml')}, as shipped.")
-    header(wa, 4, ["Assumption", "Value", "Note"])
+    wa = b.assumptions_sheet(f"Source: {rel(b.apath)}, {rel(b.dates_path)} (dates) and {rel(MODEL + '/projection.yaml')} (lines, scenarios), as shipped.")
     scalars = [
         ("Discount rate, annual", "Disc", y["discount_rate"], RATE, "Discounts the net cash flow"),
         ("Cash flow timing, fraction of the month", "Timing", TAU, RATE, "0.5 is the middle of the month"),
         ("Expense inflation, annual", "Infl", exp["inflation"], RATE, "Applied to per-contract expenses from the projection start"),
-        ("Maintenance expense per contract per year", "Maint", exp["per_policy_annual"], MONEY, "On the living annuitants and the certain group"),
+        ("Maintenance expense per contract per year", "Maint", exp["maint_per_policy"], MONEY, "On the living annuitants and the certain group"),
         ("Mortality improvement applied", "ImproveOn", 1 if IMPROVE else 0, INT, "1: Scale G2 from the table's base year. 0: the table's rates as they are"),
         ("Mortality improvement: base year of the table", "MortBaseYear", int(imp["base_year"]) if imp else 0, INT,
          "The year the table's rates apply to, from the assumption file; 0: no improvement"),
     ]
-    for r, (label, nm, val, fmt, note) in enumerate(scalars, start=5):
-        put(wa, f"A{r}", label); put(wa, f"B{r}", val, f_in, fmt); put(wa, f"C{r}", note)
-        b.name(nm, f"Assumptions!$B${r}")
+    b.assumption_scalars(wa, scalars)
     wa.freeze_panes = "A5"
 
     # ---------------------------------------------------------------- Policy
@@ -133,12 +127,7 @@ def build(b):
     pj = Projection(b)
     colm = pj.col
     RN = pj.RN
-    colm("month", "Projection month", "=1", "={month}{p}+1", INT)
-    colm("date", "Month starts", "=StartDate", "=EDATE(StartDate,{month}{r}-1)", DATE)
-    colm("dur", "Policy months completed at the start", "=Dur0+{month}{r}-1", fmt=INT)
-    colm("py", "Policy year", "=INT({dur}{r}/12)+1", fmt=INT)
-    colm("year", "Calendar year", "=YEAR({date}{r})", fmt=INT)
-    colm("age", "Attained age", "=IssueAge+{py}{r}-1", fmt=INT)
+    pj.calendar()
     colm("q", "Death rate, annual", "=" + ATTAINED_Q, fmt=RATE8)
     colm("qm", "Death rate, monthly", "=1-(1-{q}{r})^(1/12)", fmt=RATE9)
     colm("payno", "Payment number this month", "=(YEAR({date}{r})-YEAR(FirstPay))*12+MONTH({date}{r})-MONTH(FirstPay)+1", fmt=INT)
@@ -162,7 +151,10 @@ def build(b):
         ("Reserve: present value of future payments and expenses", f"=-SUM({rng('pv')})"),
         ("Present value of annuity payments", f"=SUMPRODUCT({rng('pay')},{rng('df')})"),
         ("Present value of expenses", f"=SUMPRODUCT({rng('maint')},{rng('df')})"),
-        (f"Policies in force after {N} months", f"=Projection!${letter['A']}${RN}-Projection!${letter['deaths']}${RN}"),
+        # The living annuitants and the certain group at the last month's start, less the contracts that end in it: the
+        # certain group's last payment and the deaths outside a certain period (a death within it moves to the certain group).
+        (f"Policies in force after {N} months", f"=Projection!${letter['A']}${RN}+Projection!${letter['C']}${RN}"
+         f"-Projection!${letter['expiry']}${RN}-Projection!${letter['ended']}${RN}"),
     ])
 
     # ---------------------------------------------------------------- Reference and Check

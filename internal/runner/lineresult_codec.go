@@ -8,18 +8,19 @@ import (
 	"encoding/gob"
 	"fmt"
 	"io"
-	"runtime/debug"
 	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
 // lcfFormat starts an encoded line result's header. A change to what the
 // encoding holds raises the version (5: decoded size, 6: treaty aggregate
-// PVs, 7: paid-up addition reserves and dividend deposit treatment).
-const lcfFormat = "actuarigo-lcf 7"
+// PVs, 7: paid-up addition reserves and dividend deposit treatment, 8: the
+// in-force file's absent columns).
+const lcfFormat = "actuarigo-lcf 8"
 
 // lcfHeader is the build's part of the header an encoded line result
 // starts with, one text line before the gzip stream: the format, the
@@ -81,23 +82,12 @@ func (c *countWriter) Write(p []byte) (int, error) {
 // build does not record. An empty revision says nothing about the code:
 // two builds without one look the same here (see lcfHeader).
 func buildIdentity() (version, revision string) {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "", ""
-	}
-	modified := false
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			revision = s.Value
-		case "vcs.modified":
-			modified = s.Value == "true"
-		}
-	}
-	if modified {
+	in := buildstamp.Read()
+	revision = in.Revision
+	if in.Modified {
 		revision += "+modified"
 	}
-	return bi.Main.Version, revision
+	return in.Module, revision
 }
 
 // maxLCFHeader bounds the header line read back.
@@ -140,6 +130,8 @@ type lineResultWire struct {
 	ReadWarnings   []string
 	MidTermWarning string
 	FaceChangeNote string
+	// Absent are the in-force file's absent columns (lineResult.absent).
+	Absent []projection.AbsentColumn
 }
 
 // encodeLineResult appends lr to b: the header (lcfHeader and the decoded
@@ -148,7 +140,7 @@ type lineResultWire struct {
 // field after. float64s are written bit for bit.
 func encodeLineResult(b *bytes.Buffer, lr *lineResult) error {
 	wire := lineResultWire{Result: lr.res, Streamed: lr.streamed, KeptStreamed: lr.streamed != nil, InforceSHA: lr.inforceSHA,
-		ReadWarnings: lr.readWarnings, MidTermWarning: lr.midTermWarning, FaceChangeNote: lr.faceChangeNote}
+		ReadWarnings: lr.readWarnings, MidTermWarning: lr.midTermWarning, FaceChangeNote: lr.faceChangeNote, Absent: lr.absent}
 	if info := lr.info; info != nil {
 		wire.Anchored, wire.Rejected = info.anchored, info.rejected
 		wire.Factors, wire.HasFactors = info.factors, info.factors != nil
@@ -237,7 +229,7 @@ func decodeLineResult(r io.Reader) (*lineResult, error) {
 		return nil, wrongSize()
 	}
 	lr := &lineResult{res: wire.Result, inforceSHA: wire.InforceSHA, replay: true,
-		readWarnings: wire.ReadWarnings, midTermWarning: wire.MidTermWarning, faceChangeNote: wire.FaceChangeNote}
+		readWarnings: wire.ReadWarnings, midTermWarning: wire.MidTermWarning, faceChangeNote: wire.FaceChangeNote, absent: wire.Absent}
 	if lr.res.Groups == nil {
 		lr.res.Groups = map[string]*projection.Aggregate{}
 	}

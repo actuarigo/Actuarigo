@@ -28,7 +28,7 @@ var elsewhere = []struct{ page, label, why string }{
 	// and no source field (varies.js variedInput's varied-grid view).
 	{`^strategies/`, `^Cap, by policy year$`, "varies.js: a vector varied by a field (NDX_CAP's cap by sex)"},
 	// Not converted yet (the report says what it takes): an income rider's
-	// step tables by age (withdrawal_pct_by_age, utilisation_by_age), drawn
+	// step tables by age (withdrawal_pct_by_age, utilization_by_age), drawn
 	// as From age and a range of ages, need the step table as a source of a
 	// standard field and the loader's number and from_inforce forms for
 	// them.

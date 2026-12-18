@@ -15,6 +15,16 @@ tools/starter/check_starter.sh                # paths stay in the model or table
 tools/starter/check_myga_mva.sh               # bm_myga's MVA differs in each of the nine EBS scenarios
 ```
 
+The generator builds the command line (`go build`, `GOARCH=amd64`, so the figures are the same on
+any machine) to write the Bermuda blocks' March files for the IFRS 17 valuation's second close
+(`config/bermuda/ifrs17.yaml`, the model's valuation `ifrs17`): `config/inforce/bermuda_myga_2026-03-31.csv`,
+`bermuda_fia_2026-03-31.csv` and `bermuda_spia_2026-03-31.csv`, each the December file rolled three
+months by the starter's projection (`actuarigo -roll-months 3`; `roll_bermuda`), the payout
+annuity's with a quarter's new issues (`spia_new_issues`) and its premium column headed
+`modal_premium` (`Q1_HEADERS`, so the In-force file page matches it by header), the indexed
+annuity's rolled format `config/inforce/indexed_annuity_layout_2026-03-31.yaml` and the payout
+annuity's `config/inforce/payout_annuity_layout_2026-03-31.yaml`. So `check_starter.sh` needs go too.
+
 ## The runs (review section 5)
 
 ```sh
@@ -29,7 +39,7 @@ same) and, pinned to the CPUs given, runs and measures (`tools/perf/starter/meas
 
 | Label | What | Command (in the copy's `config/`) |
 |---|---|---|
-| `proj` | every projection: all eight lines of the projection file, one plain run, financials on | `actuarigo -projection projection.yaml -reserves none -nonforfeiture none -financials financials.yaml -out output` |
+| `proj` | every projection: all eight lines of the projection file, one plain run, financials on | `actuarigo -projection projection.yaml -nonforfeiture none -financials financials.yaml -out output` |
 | `ebs` | the EBS valuation alone, cold | `actuarigo period new -model projection.yaml -valuation bermuda_ebs -date 2025-12-31`, then `period run` with the same flags |
 | `us` | the US statutory valuation alone, cold | the same with `-valuation us_stat` |
 | `both/ebs`, `both/us` | both, first run: EBS then US statutory on one cold store | as above, one after the other |
@@ -37,18 +47,18 @@ same) and, pinned to the CPUs given, runs and measures (`tools/perf/starter/meas
 | `rerun_new/...` | a new close of each on the warm store (closes deleted, store kept) | `period new`, `period run` |
 
 "Every projection" is the plain projection run (the CLI, no valuation) of the projection file's
-eight lines: from the model folder, `actuarigo -reserves none -nonforfeiture none -out output`
-(`config/projection.yaml` and `config/financials.yaml` are the defaults). `-reserves none` is needed:
-the CLI's default `config/reserves/reserves.yaml` does not exist in the starter, and the two VM-20
-lines (us_ulsg, us_term) name no reserve file (their reserves are the valuation's); the three legacy
-lines keep their own. The starter's one projection, `config/projections/all_blocks.yaml` (SM4), is
-that run as a run file: every line, `reserves: none`, `nonforfeiture: none`, the model's financials,
+eight lines: from the model folder, `actuarigo -nonforfeiture none -out output`
+(`config/projection.yaml` and `config/financials.yaml` are the defaults). The two VM-20 lines
+(us_ulsg, us_term) name no reserve method (their reserves are the valuation's); the three legacy
+lines keep their own (`reserve_method: us_stat` with `statutory_basis`). The starter's one
+projection, `config/projections/all_blocks.yaml` (SM4), is that run as a run file: every line,
+`nonforfeiture: none`, the model's financials,
 results to the model's `output/`; the GUI opens the starter on it, and
 `actuarigo -run config/projections/all_blocks.yaml` from the model folder runs it.
 
 Results go to `tools/perf/starter/results/review/<LABEL>/` (gitignored): `measure.jsonl` (one line a
 command: `wall_s`, `cpu_s`, `peak_rss_bytes`), `<label>.log` (the command's output),
-`<label>.summary.txt` and `.json` (`tools/perf/starter/summarise.py`: each close's node times per
+`<label>.summary.txt` and `.json` (`tools/perf/starter/summarize.py`: each close's node times per
 step and block), `<label>.runtime.yaml` (the close's `_runtime.yaml`), `machine.txt`, and
 `closes/us/`, `closes/bermuda/` (the last closes, `rerun_new`) for the figures below.
 
@@ -73,7 +83,7 @@ python3 tools/starter/review_figures.py --timings-only
 It reads the inputs from `examples/starter/model/config/`, the closes from `<LABEL>/closes/` and the
 projections from `<LABEL>/figures/`; its docstring and functions say how each figure is made (the
 asset durations, the hedge's present values, section 4's ranges in its `row` calls). The by-step
-breakdown of a close is `<LABEL>/<label>.summary.txt` (`tools/perf/starter/summarise.py`). Section
+breakdown of a close is `<LABEL>/<label>.summary.txt` (`tools/perf/starter/summarize.py`). Section
 6's lines are the closes' `requirements.yaml` (open, failed, not_needed, information),
 `grep -l path_not_computed <LABEL>/closes/bermuda/2025-12-31.tmp/results/*.yaml` and the plain run's
 `<LABEL>/proj.log`; the GUI's, `go run ./cmd/actuarigo-gui -no-browser` (with a scratch `HOME`),

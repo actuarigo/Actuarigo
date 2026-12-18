@@ -15,16 +15,19 @@ lines_of_business:
     inforce: fixture_fda_mva.csv
     inforce_layout: ../inforce/actuarigo_fda.yaml
     assumptions: fda_mva.yaml
-    reserves: fixture_fda_mva_reserves_none.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_fda_mva_basis_none.yaml
   - name: us_fda_mva_held
     product: fda
     inforce: fixture_fda_mva.csv
     inforce_layout: ../inforce/actuarigo_fda.yaml
     assumptions: fda_mva.yaml
-    reserves: fixture_fda_mva_reserves_held.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_fda_mva_basis_held.yaml
   - name: us_fda_mva_bound
     product: fda
     inforce: fixture_fda_mva.csv
     inforce_layout: ../inforce/actuarigo_fda.yaml
     assumptions: fda_mva.yaml
-    reserves: fixture_fda_mva_reserves_bound.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_fda_mva_basis_bound.yaml

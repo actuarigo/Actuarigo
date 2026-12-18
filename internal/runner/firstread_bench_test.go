@@ -74,7 +74,7 @@ func firstReadUL(tb testing.TB, records int) *firstReadLine {
 
 func newFirstReadLine(tb testing.TB, proj string, records int) *firstReadLine {
 	tb.Helper()
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Log: io.Discard}
+	o := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Log: io.Discard}
 	sh, lines, err := load(o, newRunInputs())
 	if err != nil {
 		tb.Fatal(err)

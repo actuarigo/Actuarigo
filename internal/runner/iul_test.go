@@ -20,18 +20,17 @@ func writeIULProjection(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "projection.yaml")
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 	line := func(name, basis string) string {
 		return "  - name: " + name + "\n    product: iul\n    inforce: " + filepath.Join(td, "modelpoints_iul.csv") +
 			"\n    inforce_layout: " + filepath.Join(td, "inforce/actuarigo_iul.yaml") + "\n    assumptions: " + filepath.Join(td, basis) +
-			"\n    reserves: reserves_av.yaml\n"
+			"\n    reserve_method: account_value\n"
 	}
 	body := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n" +
 		line("iul", "liability_assumptions_iul.yaml") + line("iul_fixed_first", "iul_fixed_first.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The IUL lines run end to end with statements in every scenario, and
@@ -39,7 +38,7 @@ func writeIULProjection(t *testing.T) string {
 // with no output code of their own.
 func TestRunIULLines(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeIULProjection(t), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeIULProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "SIX_M50_A", PolicySummary: true, Scenarios: "1-3"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -98,16 +97,15 @@ func TestRunIULReinsurance(t *testing.T) {
 		}
 		return p
 	}
-	write("reserves_av.yaml", "method: account_value\n")
 	write("treaties.yaml", "treaties:\n"+
 		"  - {name: coins_40, form: coinsurance, quota_share: 0.40, allowance_pct_of_premium_by_policy_year: [0.80, 0.10]}\n"+
 		"  - name: yrt_50\n    form: yrt\n    quota_share: 0.50\n    applies_to_retained: true\n    nar_basis: death_benefit_less_account_value\n"+
 		"    rates: {table: "+filepath.Join(td, "yrt_rates_made_up.csv")+", scalar: 1.0}\n")
 	proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+
 		"  - {name: iul_re, product: iul, inforce: "+filepath.Join(td, "modelpoints_iul.csv")+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_iul.yaml")+
-		", assumptions: "+filepath.Join(td, "liability_assumptions_iul.yaml")+", reserves: reserves_av.yaml, reinsurance: treaties.yaml}\n")
+		", assumptions: "+filepath.Join(td, "liability_assumptions_iul.yaml")+", reserve_method: account_value, reinsurance: treaties.yaml}\n")
 	out := t.TempDir()
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out,
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out,
 		Detail: "SIX_M50_A,THREE_F40_B", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)

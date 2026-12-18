@@ -39,7 +39,7 @@ import (
 //
 // Market value, analytics and calibration ignore the call: they discount
 // the contractual schedule to maturity. make_whole_spread loads and is
-// ignored, with a load-report note (make-whole calls are not modelled).
+// ignored, with a load-report note (make-whole calls are not modeled).
 // The legacy single-CSV holdings file takes none of these (D17).
 
 // DefaultCallThreshold is calls.threshold when a portfolio's assumptions
@@ -117,57 +117,13 @@ type callSchedule map[string][]callStep
 
 // readCallSchedule reads a call schedule file through its layout: one row
 // per asset and date. reject is as for ReadBondHoldings.
-func readCallSchedule(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats) (callSchedule, error) {
-	cat := bondCallScheduleCatalogue
-	if l.Catalogue() != cat {
-		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalogue().RecordName(), RecordBondCallSchedule)
-	}
-	rd, err := layout.NewReader(r, l)
-	if err != nil {
-		return nil, err
-	}
-	out := callSchedule{}
-	seen := map[string]int{} // asset and date -> line
-	st, err := readRows(rd, func(row *layout.Row) error {
-		get := func(name string) string { return row.Fields[cat.Field(name)] }
-		var errs errList
-		id := get("asset_id")
-		if id == "" {
-			errs.addf("asset_id is blank")
-		}
-		d, err := yamlx.ParseDate(get("call_date"))
-		if err != nil {
-			errs.addf("call_date %q must be YYYY-MM-DD", get("call_date"))
-		}
-		p, err := yamlx.ParseFinite(get("call_price"))
-		if err != nil {
-			errs.addf("call_price %q is not a %s", get("call_price"), yamlx.Number(err))
-		} else if err := checkCallPrice("call_price", p); err != nil {
-			errs = append(errs, err)
-		}
-		if err := errors.Join(errs...); err != nil {
-			return fmt.Errorf("asset %s: %w", id, err)
-		}
-		key := id + "\x00" + d.Format(yamlx.DateLayout)
-		if first, dup := seen[key]; dup {
-			return fmt.Errorf("asset %s: call_date %s is given twice (line %d): one row per asset and date", id, d.Format(yamlx.DateLayout), first)
-		}
-		seen[key] = rd.Line()
-		out[id] = append(out[id], callStep{date: d, price: p, line: rd.Line()})
-		return nil
-	}, reject)
-	if err != nil {
-		return nil, err
-	}
-	if stats != nil {
-		*stats = st
-	}
-	if len(out) == 0 {
-		if err := noRows(st, reject, "call schedule rows"); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+func readCallSchedule(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope) (callSchedule, error) {
+	return readSchedule(r, l, scheduleKind[callStep]{
+		cat: bondCallScheduleCatalog, record: RecordBondCallSchedule,
+		dateField: "call_date", valueField: "call_price", noun: "asset", rows: "call schedule rows",
+		check: func(p float64) error { return checkCallPrice("call_price", p) },
+		step:  func(d time.Time, p float64, line int) callStep { return callStep{date: d, price: p, line: line} },
+	}, reject, stats, scope)
 }
 
 // attachCalls gives each bond its call schedule rows and checks each
@@ -270,7 +226,7 @@ func makeWholeNote(bonds []Bond) string {
 	if n == 1 {
 		what = "bond gives"
 	}
-	return fmt.Sprintf("%d %s make_whole_spread; make-whole calls are not modelled (priced so that the issuer rarely gains by calling), so these bonds are projected without them", n, what)
+	return fmt.Sprintf("%d %s make_whole_spread; make-whole calls are not modeled (priced so that the issuer rarely gains by calling), so these bonds are projected without them", n, what)
 }
 
 // setCallPrices sets b.callPrices, the call price in effect at each of its
@@ -331,7 +287,7 @@ func callPays(clean, price, par, threshold float64) bool {
 // ReadBondHoldings. Whether each is a bond of the portfolio is the pool's
 // check (attachCalls).
 func ReadBondCallSchedule(r io.Reader, l *layout.Layout, reject func(layout.Rejection)) ([]string, error) {
-	sch, err := readCallSchedule(r, l, reject, nil)
+	sch, err := readCallSchedule(r, l, reject, nil, nil)
 	if err != nil {
 		return nil, err
 	}

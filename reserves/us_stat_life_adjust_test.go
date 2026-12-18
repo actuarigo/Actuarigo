@@ -396,9 +396,8 @@ func TestUSStatAdjustThroughEngine(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.SetNonforfeitureBasis(nf)
-		cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-		os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.08", "crvm", opts)+"\n"), 0o644)
-		rb, err := Load(cfg)
+		cfg := lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.08", "crvm", opts)
+		rb, err := NewStatutory(cfg, false)
 		if err != nil {
 			t.Fatal(err)
 		}

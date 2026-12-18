@@ -68,6 +68,12 @@ type leafRead struct {
 	// value read (apply, yamlx operators.go: SN1a); a table's are its
 	// pending's.
 	ops []yamlx.Op
+	// leaveOut: a policy the read gives no value (leftOut) has the leaf
+	// left out, the item's own blank meaning (ItemReads.LeaveOut), not an
+	// error; words name the leaf and meaning says what that is, for the
+	// run log's count.
+	leaveOut       bool
+	words, meaning string
 }
 
 // mappingForm is a block type with its own UnmarshalYAML whose mapping form
@@ -378,10 +384,7 @@ func decodeLeafRead(n ast.Node, key string, integer bool) (leafRead, error) {
 				errs = append(errs, fmt.Errorf("%s: default %q is not a %s", key, val, yamlx.Number(err)))
 				continue
 			}
-			if integer && x != math.Trunc(x) {
-				errs = append(errs, fmt.Errorf("%s: default %v is not a whole number", key, x))
-			}
-			r.def, r.hasDefault = x, true
+			r.def, r.hasDefault = x, true // a whole-number leaf's fraction: wholeDefaults
 		default:
 			errs = append(errs, fmt.Errorf("%s: unknown key %q with %s (the keys are %s and default)", key, k, fromInforceKey, fromInforceKey))
 		}
@@ -445,7 +448,10 @@ func decodeBlock[T any](un func(any) error, dst *T) ([]leafRead, error) {
 }
 
 // decodeLeaves is decodeBlock; blanks decodes a pointer leaf given no
-// default as left out (a list item's, items.go) rather than as 0.
+// default as left out (a list item's, items.go) rather than as 0. A
+// pointer leaf given by rules is decoded as left out in any block: a rule
+// with no value leaves it so for its policies (readLeaves), the leaf's own
+// blank meaning (a scalar's 1), and every other rule sets it.
 func decodeLeaves[T any](un func(any) error, dst *T, blanks bool) ([]leafRead, error) {
 	err := un(dst)
 	if err == nil {
@@ -460,8 +466,13 @@ func decodeLeaves[T any](un func(any) error, dst *T, blanks bool) ([]leafRead, e
 		return nil, err
 	}
 	sites, errs := blockLeafSites(bt, node.n, "", nil)
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+	if !blanks { // a block's (an item's are its own: DecodeItem, decodeItem)
+		for _, s := range sites {
+			errs = append(errs, s.read.wholeDefault())
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	if len(sites) == 0 {
 		return nil, err
@@ -479,7 +490,7 @@ func decodeLeaves[T any](un func(any) error, dst *T, blanks bool) ([]leafRead, e
 		if s.read.vector {
 			n, nerr = listNode(s.read.def, s.read.hasDefault)
 		}
-		if blanks && s.read.blank {
+		if (blanks || s.read.rules) && s.read.blank {
 			n, nerr = nullNode()
 		}
 		if nerr != nil {
@@ -536,8 +547,15 @@ func readLeaves[T any](base T, leaves []leafRead, p Policy) (T, error) {
 	root := reflect.ValueOf(&t).Elem()
 	for _, l := range leaves {
 		x := l.def
+		if l.leaveOut && l.leftOut(p) {
+			clearLeaf(root, l.path) // the item's own blank meaning (ItemReads.LeaveOut)
+			continue
+		}
 		if l.missed(p) {
 			continue // no row: the leaf as left out, the block's own blank meaning (TB D10)
+		}
+		if l.rules && l.table.noValueFor(p) {
+			continue // a rule with no value: the leaf as left out for this policy, the item's own blank meaning
 		}
 		if l.vector { // a list by policy year (UI03)
 			var xs []float64
@@ -596,24 +614,59 @@ func readLeaves[T any](base T, leaves []leafRead, p Policy) (T, error) {
 	return t, nil
 }
 
+// wholeDefault is the error for a whole-number leaf's default that is not
+// a whole number (the number left in its place would be cut down); nil
+// for any other.
+func (l *leafRead) wholeDefault() error {
+	if l.integer && l.hasDefault && l.def != math.Trunc(l.def) {
+		return fmt.Errorf("%s: default %v is not a whole number", l.key, l.def)
+	}
+	return nil
+}
+
+// leftOut reports whether the leaf's read gives the policy no value: a
+// blank cell with no default (or a default of 0), a rule list no rule of
+// which matches the policy, a table with no row for it, or a 0 from any of
+// them. A value that is not a number is not left out: the read's error.
+func (l *leafRead) leftOut(p Policy) bool {
+	if l.vector {
+		return false
+	}
+	if l.table != nil {
+		if l.missed(p) || (l.rules && !l.table.matchesAny(p)) {
+			return true
+		}
+		x, err := l.table.For(p)
+		return err == nil && x == 0
+	}
+	s := strings.TrimSpace(p.Attrs[l.from])
+	if s == "" {
+		return !l.hasDefault || l.def == 0
+	}
+	x, err := yamlx.ParseFinite(s)
+	return err == nil && yamlx.ApplyOps(x, l.ops) == 0
+}
+
+// clearLeaf sets the pointer at path in v (addressable) to nil: the leaf
+// left out. Each pointer above it is copied first, as setLeaf.
+func clearLeaf(v reflect.Value, path []int) {
+	if len(path) == 0 {
+		return
+	}
+	for _, i := range path[:len(path)-1] {
+		v = ownValue(v).Field(i)
+	}
+	f := ownValue(v).Field(path[len(path)-1])
+	f.Set(reflect.Zero(f.Type()))
+}
+
 // setLeaf sets the number at path in v (addressable), copying each pointer
 // on the way so that the block the rule holds is never written.
 func setLeaf(v reflect.Value, path []int, x float64) {
-	own := func(v reflect.Value) reflect.Value {
-		for v.Kind() == reflect.Pointer {
-			n := reflect.New(v.Type().Elem())
-			if !v.IsNil() {
-				n.Elem().Set(v.Elem())
-			}
-			v.Set(n)
-			v = v.Elem()
-		}
-		return v
-	}
 	for _, i := range path {
-		v = own(v).Field(i)
+		v = ownValue(v).Field(i)
 	}
-	v = own(v)
+	v = ownValue(v)
 	if v.Kind() == reflect.Int {
 		v.SetInt(int64(x))
 		return
@@ -624,21 +677,25 @@ func setLeaf(v reflect.Value, path []int, x float64) {
 // setLeafList sets the list at path in v (addressable), copying each
 // pointer on the way, as setLeaf.
 func setLeafList(v reflect.Value, path []int, xs []float64) {
-	own := func(v reflect.Value) reflect.Value {
-		for v.Kind() == reflect.Pointer {
-			n := reflect.New(v.Type().Elem())
-			if !v.IsNil() {
-				n.Elem().Set(v.Elem())
-			}
-			v.Set(n)
-			v = v.Elem()
-		}
-		return v
-	}
 	for _, i := range path {
-		v = own(v).Field(i)
+		v = ownValue(v).Field(i)
 	}
-	own(v).Set(reflect.ValueOf(slices.Clone(xs)))
+	ownValue(v).Set(reflect.ValueOf(slices.Clone(xs)))
+}
+
+// ownValue is v (addressable) through its pointers, each replaced by a
+// copy of what it points at (a new zero value for a nil one), so that a
+// leaf set below it never writes the block the rule holds.
+func ownValue(v reflect.Value) reflect.Value {
+	for v.Kind() == reflect.Pointer {
+		n := reflect.New(v.Type().Elem())
+		if !v.IsNil() {
+			n.Elem().Set(v.Elem())
+		}
+		v.Set(n)
+		v = v.Elem()
+	}
+	return v
 }
 
 // leafNote names a policy's leaf reads, for a message about the value they

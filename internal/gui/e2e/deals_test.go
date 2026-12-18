@@ -23,10 +23,11 @@ import (
 const dealProjection = `valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
+scenarios: {interest: interest_scenarios.yaml, run: 1}
 lines_of_business:
-  - {name: wl, product: whole_life, inforce: modelpoints_wl.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_wl.yaml}
-  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}
-  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserves: reserves/reserves.yaml}
+  - {name: wl, product: whole_life, inforce: modelpoints_wl.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_wl.yaml, reserve_method: pv_cash_flows}
+  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml, reserve_method: pv_cash_flows}
+  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserve_method: pv_cash_flows}
 `
 
 const dealPath = "deals/closed_block_2026.yaml"
@@ -173,8 +174,9 @@ func TestDealCreate(t *testing.T) {
 	}
 	lines := e.dealLines()
 	for _, n := range []string{"wl", "term", "fda"} {
+		l := lines[n]
 		if names, first := e.namesDeal(lines[n]); !names || !first {
-			t.Errorf("%s names the deal %v, first %v: %v", n, names, first, lines[n].ReinsurancePaths())
+			t.Errorf("%s names the deal %v, first %v: %v", n, names, first, l.ReinsurancePaths())
 		}
 	}
 	proj := e.readFile("e2e_projection.yaml")
@@ -355,7 +357,7 @@ func TestDealsList(t *testing.T) {
 // joining names it first; a deal holding YRT is not listed for an FDA
 // line.
 func TestDealJoin(t *testing.T) {
-	proj := strings.Replace(dealProjection, "assumptions: liability_assumptions_wl.yaml}", "assumptions: liability_assumptions_wl.yaml, reinsurance: [deals/closed_block_2026.yaml, deals/yrt_pool.yaml]}", 1) +
+	proj := strings.Replace(dealProjection, "assumptions: liability_assumptions_wl.yaml,", "assumptions: liability_assumptions_wl.yaml, reinsurance: [deals/closed_block_2026.yaml, deals/yrt_pool.yaml],", 1) +
 		"  - {name: term2, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}\n"
 	e := newEnvWith(t, proj)
 	os.MkdirAll(filepath.Join(e.td, "deals"), 0o755)
@@ -396,7 +398,7 @@ func TestDealJoin(t *testing.T) {
 func TestDealResultsAndRoundTrip(t *testing.T) {
 	e := newEnvWith(t, dealProjection)
 	out := filepath.Join(filepath.Dir(e.td), "out")
-	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [term, fda]\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [term, fda]\n"), 0o644)
 	e.createClosedBlock(false)
 	// A second deal on FDA, so the file holds another deal's rows.
 	os.WriteFile(filepath.Join(e.td, "deals/second.yaml"), []byte("deal: Second\ntreaties:\n  - name: co_second\n    form: coinsurance\n    quota_share: 0.1\n    allowance_pct_of_premium_by_policy_year: []\n"), 0o644)
@@ -404,7 +406,8 @@ func TestDealResultsAndRoundTrip(t *testing.T) {
 	raw, _ := os.ReadFile(p)
 	os.WriteFile(p, bytes.Replace(raw, []byte("    reinsurance:\n      - file: deals/closed_block_2026.yaml\n        allowance_overrides:\n          funds_withheld_1: []\n"),
 		[]byte("    reinsurance:\n      - file: deals/closed_block_2026.yaml\n        allowance_overrides:\n          funds_withheld_1: []\n      - deals/second.yaml\n"), 1), 0o644)
-	if names := e.dealLines()["fda"].ReinsurancePaths(); len(names) != 2 {
+	fda := e.dealLines()["fda"]
+	if names := fda.ReinsurancePaths(); len(names) != 2 {
 		t.Fatalf("fda names %v:\n%s", names, e.readFile("e2e_projection.yaml"))
 	}
 

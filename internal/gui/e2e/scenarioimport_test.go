@@ -22,8 +22,8 @@ lines_of_business:
 `
 
 // creditAtFiveYear makes the copy's UL credit, from the valuation date
-// and at issue, the scenarios' 5-year rate plus 0.50%, and read the
-// projection's scenario set (its own keys for one removed).
+// and at issue, the scenarios' 5-year rate plus 0.50%, read from the
+// projection's scenario set.
 func creditAtFiveYear(t *testing.T, td string) {
 	t.Helper()
 	p := filepath.Join(td, "liability_assumptions_ul.yaml")
@@ -33,9 +33,8 @@ func creditAtFiveYear(t *testing.T, td string) {
 	}
 	s := string(raw)
 	for old, repl := range map[string]string{
-		"  interest_scenarios: interest_scenarios.yaml\n  scenario: 1\n": "",
-		"    stub:    {rate: 0.0400}\n":                                  "    stub:    {tenor: 5y, scalar: 1.0, spread: 0.0050}\n",
-		"    issue:   {rate: 0.0400}\n":                                  "    issue:   {tenor: 5y, scalar: 1.0, spread: 0.0050}\n",
+		"    stub:    {rate: 0.0400}\n": "    stub:    {tenor: 5y, scalar: 1.0, spread: 0.0050}\n",
+		"    issue:   {rate: 0.0400}\n": "    issue:   {tenor: 5y, scalar: 1.0, spread: 0.0050}\n",
 	} {
 		if !strings.Contains(s, old) {
 			t.Fatalf("liability_assumptions_ul.yaml: no %q", old)
@@ -57,7 +56,7 @@ func TestBringYourOwnScenarios(t *testing.T) {
 	creditAtFiveYear(t, e.td)
 	root := filepath.Dir(e.td)
 	out := filepath.Join(root, "out")
-	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: "+out+"\ndetail: UL_A_M35_NEW\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nout: "+out+"\ndetail: UL_A_M35_NEW\n"), 0o644)
 	data, err := os.ReadFile(filepath.Join(e.td, "scenarios", "import", "user_rates.csv"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,7 @@ func TestBringYourOwnScenarios(t *testing.T) {
 	os.WriteFile(userCSV, data, 0o644)
 
 	// 1. Browse, the CSV: the sheet, everything detected.
-	e.open("/projection")
+	e.open("/projection?s=scenarios")
 	e.wait(`!!document.getElementById("field-scenarios.interest")`)
 	var title string
 	e.js(`document.querySelector("[data-browse='scenarios.interest']").title`, &title)
@@ -93,8 +92,10 @@ func TestBringYourOwnScenarios(t *testing.T) {
 	e.screenshot("scn1_describe_sheet")
 	e.click("dialog .dfoot", "Save")
 	e.wait(`!document.querySelector("dialog") && /3 scenarios on tenors 3m, 1y, 5y, 10y, 30y/.test(document.getElementById("field-scenarios.interest").textContent)`)
-	if text := e.setRow("scenarios.interest"); !strings.HasPrefix(text, "Interest ratesinterest_scenarios") {
-		t.Errorf("the row: %q", text)
+	var setName string
+	e.js(`document.querySelector("[id='field-scenarios.interest'] [data-file-name]").textContent`, &setName)
+	if text := e.setRow("scenarios.interest"); !strings.HasPrefix(text, "Interest rates") || setName != "interest_scenarios" {
+		t.Errorf("the row: %q (the set's name %q)", text, setName)
 	}
 	desc := filepath.Join(e.td, "scenarios", "interest_scenarios.yaml")
 	raw, err := os.ReadFile(desc)
@@ -159,7 +160,7 @@ func TestBringYourOwnScenarios(t *testing.T) {
 	// 4. A wrong file: one line under the row, the set unchanged.
 	png := filepath.Join(root, "05_scenarios", "chart.png")
 	os.WriteFile(png, []byte("\x89PNG\r\n"), 0o644)
-	e.open("/projection")
+	e.open("/projection?s=scenarios")
 	e.wait(`!!document.getElementById("field-scenarios.interest")`)
 	e.clickSel("[data-browse='scenarios.interest']")
 	e.pickPath(png)
@@ -184,8 +185,8 @@ func TestBringYourOwnScenarios(t *testing.T) {
 // A projection naming the scenario CSV itself (the old mistake): the
 // page says so once, in plain words, with none of the file.
 func TestScenarioCSVNamedOnce(t *testing.T) {
-	e := newEnvWith(t, e2eProjection+"scenarios:\n  interest: interest_scenarios_3.csv\n")
-	e.open("/projection")
+	e := newEnvWith(t, e2eProjectionNoScenarios+"scenarios:\n  interest: interest_scenarios_3.csv\n")
+	e.open("/projection?s=scenarios")
 	e.wait(`!!document.getElementById("field-scenarios.interest") && /scenario data file/.test(document.getElementById("main").textContent)`)
 	var text string
 	e.js(`document.getElementById("main").textContent`, &text)

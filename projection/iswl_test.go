@@ -31,7 +31,8 @@ func iswlTestBasis(t *testing.T, q, w, acc float64) *assumptions.Basis {
 	if w > 0 {
 		b.LapseByPolicyYear = assumptions.Flat([]float64{w})
 	}
-	b.CommissionUpfront, b.CommissionTrail = assumptions.Flat(0.03), assumptions.Flat([]float64{0.02})
+	setCost(b, commFirstYear, 0.03)
+	setCost(b, commRenewal, []float64{0.02})
 	src := scenarios.RateSource{Rate: acc, Scalar: 1}
 	b.ISWL = &assumptions.InterestSensitiveWholeLife{Scenario: 1, Increase: assumptions.ISWLPaidUpAdditions, Conversion: assumptions.ISWLConvertAnnual,
 		AccumulationRate:                assumptions.Flat(assumptions.AVCrediting{GuaranteeMonths: 12, Stub: src, Issue: src, Renewal: src, Floor: 0.02}),
@@ -63,7 +64,8 @@ func iswlULBasis(t *testing.T, q, w, acc float64) *assumptions.Basis {
 	u.Per1000FaceMonthly = assumptions.Flat([]float64{})
 	u.PctOfAVAnnual = assumptions.Flat(0.005)
 	u.Corridor = assumptions.Corridor{Kind: assumptions.CorridorNone}
-	u.CommissionUpToTarget, u.CommissionExcess = assumptions.Flat([]float64{}), assumptions.Flat([]float64{0.03, 0.02})
+	setCost(b, commUpToTarget, []float64{})
+	setCost(b, commExcessTarget, []float64{0.03, 0.02})
 	return b
 }
 
@@ -497,7 +499,7 @@ func TestISWLRejects(t *testing.T) {
 // market value adjustment from the basis.
 func iswlMVAEngine(t *testing.T, file string, noMVA bool) (*Engine, []ModelPoint) {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/" + file)
+	b, err := loadFixture(t, "../testdata/"+file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +512,7 @@ func iswlMVAEngine(t *testing.T, file string, noMVA bool) (*Engine, []ModelPoint
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: ProductISWL}))
+	e, err := NewEngine(b, s.Config(&Line{Product: ProductISWL}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +616,7 @@ func TestISWLMVAByHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(&tight, s.Config(Line{Product: ProductISWL}))
+	e, err := NewEngine(&tight, s.Config(&Line{Product: ProductISWL}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -818,7 +820,7 @@ func iswlBaseColumns(t *testing.T, mp ModelPoint, b *assumptions.Basis, months i
 	w := pb.ISWL
 	mp.UniversalLife.DBOption = DBLevel
 	mp.Premium = iswlPremium(w, mp.Premium)
-	lastAge := lastAttainableAge(&pb, mp.IssueAge)
+	lastAge := contractTableLastAge(&pb, mp.IssueAge)
 	conv := &iswlConversion{dur0: mp.DurationMonths, issueAge: mp.IssueAge, lastAge: lastAge, monthly: w.Conversion == assumptions.ISWLConvertMonthly,
 		convert: w.Increase == assumptions.ISWLPaidUpAdditions, purchase: w.PUAPurchaseRate,
 		stock: make([]float64, months), excess: make([]float64, months), taken: make([]float64, months), bought: make([]float64, months), face: mp.ISWL.IncreasedFace}

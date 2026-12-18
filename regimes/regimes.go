@@ -24,7 +24,7 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
-//go:embed all:ebs all:us_stat
+//go:embed all:ebs all:us_stat all:ifrs17
 var embedded embed.FS
 
 var (
@@ -353,7 +353,7 @@ var hashPart = regexp.MustCompile(`^[0-9a-f]{12}$`)
 // In is the built-in folder a file sits in: for a path
 // …/builtin/<hash>/<name>/<rel> with name a built-in, the name and the
 // folder …/builtin/<hash>/<name>. A close's run finds its snapshot's
-// built-in files this way, wherever they were materialised.
+// built-in files this way, wherever they were materialized.
 func In(path string) (name, dir string, ok bool) {
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(path)), "/")
 	for i := len(parts) - 3; i >= 0; i-- {

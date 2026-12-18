@@ -7,10 +7,13 @@ package gui
 // progress" a projection gives). The run panel (web/shell.js) shows it by
 // the valuation's label; its log is the engine's information lines and
 // what was not calculated, in the basis's labels (reportingWords.plain).
-// What cannot be calculated never stops the run: it ends done, "with <n>
-// things not calculated". The one stop is a file the run names that
-// cannot be found or read, said as the file (file_error, the run panel's
-// red); any other failure is the engine's message in plain words.
+// What a blank leaves not calculated never stops the run: it ends done,
+// "with <n> things not calculated". The one stop is a file the run names
+// that cannot be found or read, said as the file (file_error, the run
+// panel's red). A close with a calculation that failed (IV1a, D1: one
+// that failed, one skipped for it, or an input present and refused) ends
+// failed, with its date and count, its failures first in the log; any
+// other failure is the engine's message in plain words.
 //
 // Everything acts on the valuation named (valuationSetup,
 // period.LoadValuation), never the model's first.
@@ -33,6 +36,7 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting"
+	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/scenarios"
 	"github.com/goccy/go-yaml"
@@ -51,6 +55,9 @@ const (
 	valuationRunNewClose = "Make a new close on Methodology to run again"
 	valuationRunHoldings = "The holdings file %s (portfolio %s) cannot be found"
 	valuationRunFile     = "The file %s %s"
+	// valuationRunFailed is one calculation that failed, listed first in
+	// the run's log (IV1a).
+	valuationRunFailed = "Failed: %s"
 )
 
 // notCalculatedNote is the end of a run that left n things uncalculated
@@ -127,21 +134,30 @@ func (s *Server) stoppedValuationRun(name, text string) (any, error) {
 // load: its basis read from its own file where that loads, else its name
 // alone (period.ValuationLabel).
 func valuationLabelOf(model, name string) string {
-	view, _ := projection.InspectSettings(model)
+	view, _ := valuationModelView(model)
 	if view == nil {
-		return period.ValuationLabel(name, "")
+		return valuationLabel(name, "")
 	}
 	if v, err := period.ValuationOf(*view, name); err == nil {
 		if setup, err := reporting.LoadSetupOrTemplate(v.File, v.Name); err == nil {
-			return period.ValuationLabel(name, setup.Basis())
+			return valuationLabel(name, setup.Basis())
 		}
 	}
-	return period.ValuationLabel(name, "")
+	return valuationLabel(name, "")
 }
 
-// runValuation is POST /api/valuation/run?name=…: the valuation's current
-// close refreshed from its inputs as saved and run, in the background.
-func (s *Server) runValuation(_ *http.Request, vc *valuationCtx) (any, error) {
+// runNoDate is Run's answer for a valuation with no close on a model with
+// no valuation date of its own.
+const runNoDate = "Type the first close's date in New close…: this model has no valuation date of its own."
+
+// runNoClose is Run's answer for a close the valuation does not have.
+const runNoClose = "The valuation has no %s close."
+
+// runValuation is POST /api/valuation/run?name=…[&close=<date>]: the
+// valuation's current close (or the close named, a re-opened one Results
+// offers Run for) refreshed from its inputs as saved and run, in the
+// background.
+func (s *Server) runValuation(r *http.Request, vc *valuationCtx) (any, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	rs := &s.run
 	if !rs.claim(cancel, nil) {
@@ -154,7 +170,7 @@ func (s *Server) runValuation(_ *http.Request, vc *valuationCtx) (any, error) {
 		cancel()
 		return nil, err
 	}
-	st, err := projection.LoadSettings(model)
+	st, err := valuationModelSettings(model)
 	if err != nil {
 		return fail(err)
 	}
@@ -168,21 +184,36 @@ func (s *Server) runValuation(_ *http.Request, vc *valuationCtx) (any, error) {
 	}
 	// The current close: the last of the valuation's closes; with none,
 	// the first is made at the page's date (period.PageCloseDate).
-	date, current := vc.date, (*period.Period)(nil)
+	date, current, earlier := vc.date, (*period.Period)(nil), false
 	idx, err := period.Scan(setup.Periods)
 	if err != nil {
 		return fail(err)
 	}
 	if n := len(idx.Periods); n > 0 {
 		date = idx.Periods[n-1].Date
+		if want := r.URL.Query().Get("close"); want != "" {
+			x, ok := idx.Get(want)
+			if !ok {
+				return fail(fmt.Errorf(runNoClose, want))
+			}
+			date, earlier = x.Date, x.Date != idx.Periods[n-1].Date
+		}
 		if current, err = f.Get(date); err != nil {
 			return fail(err)
 		}
 	}
-	label := period.ValuationLabel(vc.name, vc.regime)
+	if shownDate(date) == "" {
+		// No close and no valuation date of the model's own: the first
+		// close's date is asked for in words, never the zero date.
+		return fail(errors.New(runNoDate))
+	}
+	label := valuationLabel(vc.name, vc.regime)
 	rs.mu.Lock()
 	rs.kind, rs.name, rs.valuation = valuationJob, label, vc.name
 	rs.resultHref = "#/valuation/" + vc.name + "/" + vsecResults
+	if earlier {
+		rs.resultHref += "?close=" + date
+	}
 	rs.queue = nil
 	rs.err, rs.stopped, rs.out, rs.runFile = "", "", setup.Periods, ""
 	rs.began, rs.ended = time.Now(), time.Time{}
@@ -196,13 +227,17 @@ func (s *Server) runValuation(_ *http.Request, vc *valuationCtx) (any, error) {
 	named := s.programFiles(vc.name, vc)
 	solved := sbaBlocks(vc)
 	members := slices.Clone(vc.members.Blocks)
+	var notes func([]closeCause) []resultsMissing
+	if decl, ok := valuationResultsDecls[vc.regime]; ok && decl.rollForward != nil {
+		notes = func(causes []closeCause) []resultsMissing { return s.wholeCloseNotes(vc, causes) }
+	}
 	run := func(ctx context.Context) error {
 		market, _ := setup.Market(date)
-		err := s.valuationRunOf(ctx, &valuationRun{f: f, st: st, model: model, name: vc.name, date: date, p: current, words: words, market: market, solved: solved, members: members})
+		err := s.valuationRunOf(ctx, &valuationRun{f: f, st: st, model: model, name: vc.name, date: date, p: current, words: words, market: market, solved: solved, members: members, notes: notes, index: compile.ValuationIndex(vc.setup, date)})
 		if err == nil || errors.Is(err, context.Canceled) {
 			return err
 		}
-		if text, section, ok := settingNoValueStop(err, words, vc.regime, period.ValuationLabel(vc.name, vc.regime)); ok {
+		if text, section, ok := settingNoValueStop(err, words, vc.regime, valuationLabel(vc.name, vc.regime)); ok {
 			fmt.Fprintln(rs, text)
 			rs.mu.Lock()
 			rs.quietNote = text
@@ -211,6 +246,10 @@ func (s *Server) runValuation(_ *http.Request, vc *valuationCtx) (any, error) {
 			}
 			rs.mu.Unlock()
 			return nil
+		}
+		var failed *closeFailedStop
+		if errors.As(err, &failed) {
+			return failed
 		}
 		var signed *signedClose
 		if errors.As(err, &signed) {
@@ -253,6 +292,14 @@ type valuationRun struct {
 	// members are every block the valuation covers: a standalone one among
 	// them reads its segment's holdings for its deficit (missingHoldings).
 	members []string
+	// index is the index scenarios the valuation names for the close
+	// (compile.ValuationIndex): what a model it loads reads.
+	index *runner.ValuationIndex
+	// notes, for a basis whose Results says every cause of the whole close
+	// (a roll-forward, IFRS 17), are the notes Results shows for the
+	// close's causes: the run's count is theirs, so the panel and the page
+	// agree (walk 10); nil: the count is the causes'.
+	notes func([]closeCause) []resultsMissing
 }
 
 // valuationRunStart is called as a valuation's run starts; a test
@@ -288,7 +335,7 @@ func (s *Server) valuationRunOf(ctx context.Context, v *valuationRun) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := missingHoldings(v.st, v.model, v.solved, v.members); err != nil {
+	if err := missingHoldings(v.st, v.model, v.solved, v.members, v.index); err != nil {
 		return err
 	}
 	// The close's curves file and the tables and scenario files it names:
@@ -315,15 +362,10 @@ func (s *Server) valuationRunOf(ctx context.Context, v *valuationRun) error {
 		return &signedClose{date: v.date}
 	default:
 		fmt.Fprintf(rs, valuationRunTaking+"\n", v.date)
-		files, err := p.Files()
-		if err != nil {
-			return err
-		}
 		// A close made before a Rename records the valuation's old name
 		// (open question 13): it is this valuation's close (it is in its
 		// closes folder), so it takes the name the model lists now.
-		p.Meta.Valuation = v.name
-		if err := p.Refresh(files); err != nil {
+		if err := p.RefreshFromModel(v.name); err != nil {
 			return err
 		}
 	}
@@ -332,24 +374,104 @@ func (s *Server) valuationRunOf(ctx context.Context, v *valuationRun) error {
 		return err
 	}
 	fmt.Fprintf(rs, valuationRunRunning+"\n", v.date)
-	if _, err := p.Run(ctx); err != nil {
+	res, err := p.Run(ctx)
+	if err != nil {
 		return err
 	}
 	entries, err := closeEntries(p.Dir)
 	if err != nil {
 		return err
 	}
-	info, notCalc := v.words.closeReport(entries)
-	lines := append(info, notCalc...)
+	// A close with a failure (IV1a, D1) fails: its failures are listed
+	// first; a stopped run keeps its own label.
+	var failed *period.CloseFailed
+	if ctx.Err() == nil {
+		failed, _ = res.Failure(v.date).(*period.CloseFailed)
+	}
+	var lines []string
+	if failed != nil {
+		lines = v.words.failureLines(v.model, res)
+	}
+	info, causes := v.words.closeCauses(entries)
+	var notCalc []string
+	for _, c := range causes {
+		notCalc = append(notCalc, c.text)
+	}
+	lines = append(lines, info...)
+	for _, c := range notCalc {
+		// A cause the close also says as information (an IFRS 17 close
+		// that formed no cohorts) is logged once.
+		if !slices.Contains(info, c) {
+			lines = append(lines, c)
+		}
+	}
+	// The count the run ends with: the notes Results shows, where the
+	// basis says every cause it can link (walk 10); the log keeps every
+	// line. A close whose causes give Results no note keeps their count,
+	// so the run never ends a plain "done" with something not calculated.
+	count := len(notCalc)
+	if v.notes != nil {
+		if n := len(v.notes(causes)); n > 0 {
+			count = n
+		}
+	}
+	// (VX2) A results workbook the run could not write: said, never a stop.
+	if res.WorkbookNotWritten != "" {
+		lines = append(lines, res.WorkbookNotWritten)
+	}
 	for _, l := range lines {
 		fmt.Fprintln(rs, l)
 	}
+	if failed != nil {
+		return &closeFailedStop{text: failed.Headline()}
+	}
 	rs.mu.Lock()
 	if ctx.Err() == nil {
-		rs.doneNote = notCalculatedNote(len(notCalc))
+		rs.doneNote = notCalculatedNote(count)
+		// The build the close recorded, and now (CL2a's run line).
+		rs.ranWith = ranWith(p.Meta.Engine, time.Now())
 	}
 	rs.mu.Unlock()
 	return nil
+}
+
+// closeFailedStop is a close that ran with a failed calculation (IV1a,
+// D1): the run fails, said by the close's date and its count.
+type closeFailedStop struct{ text string }
+
+func (e *closeFailedStop) Error() string { return e.text }
+
+// failureLines are the run's failures, each once: first each refused
+// input, as its file relative to the model and the loader's own message;
+// then the calculations that failed themselves for another reason, in the
+// basis's words (those skipped for them are in the count).
+func (w *reportingWords) failureLines(model string, res *period.RunResult) []string {
+	var out []string
+	if res == nil {
+		return out
+	}
+	add := func(text string) {
+		if line := fmt.Sprintf(valuationRunFailed, text); !slices.Contains(out, line) {
+			out = append(out, line)
+		}
+	}
+	for _, r := range res.Refused {
+		if r.File == "" {
+			add(r.Message)
+		} else {
+			add(modelRel(model, r.File) + ": " + r.Message)
+		}
+	}
+	if res.Report == nil {
+		return out
+	}
+	for _, n := range res.Report.Nodes {
+		if n.State != rungraph.Failed || slices.ContainsFunc(res.Refused, func(r compile.Refused) bool { return strings.Contains(n.Error, r.Message) }) {
+			continue
+		}
+		add(w.plain(n.Error))
+	}
+	return out
 }
 
 // closeEntries are a run close's requirements file read as entries:
@@ -375,12 +497,12 @@ func closeEntries(dir string) ([]period.RequirementEntry, error) {
 // nothing; a model that does not load has every portfolio checked (the
 // run cannot go on, and a file it names is said as the file). A blank file
 // is not a file named.
-func missingHoldings(st projection.Settings, model string, blocks, members []string) error {
+func missingHoldings(st projection.Settings, model string, blocks, members []string, index *runner.ValuationIndex) error {
 	if len(blocks) == 0 && len(members) == 0 {
 		return nil
 	}
 	var read map[string]bool // nil: every portfolio
-	if m, err := runner.LoadModel(runner.Options{Projection: model, Reserves: "none", Nonforfeiture: "none", Financials: "none"}); err == nil {
+	if m, err := valuationModelAt(model, index); err == nil {
 		blocks = slices.Clone(blocks)
 		if sh := m.Structure(); sh != nil {
 			for _, b := range sh.Blocks {
@@ -528,14 +650,14 @@ func (s *Server) programFiles(name string, vc *valuationCtx) map[string]string {
 	out := map[string]string{}
 	label := valuationLabelOf(model, name)
 	if vc != nil {
-		label = period.ValuationLabel(name, vc.regime)
+		label = valuationLabel(name, vc.regime)
 		if rules := valuationRulesFile(vc); rules != "" {
 			out[filepath.Clean(rules)] = rulesFileWords
 		}
 		// The curves the pages write on Scenarios and rates (VP2d).
 		out[curvesDirKey], out[regimeKey] = programCurvesDir(vc), vc.regime
 	}
-	if view, _ := projection.InspectSettings(model); view != nil {
+	if view, _ := valuationModelView(model); view != nil {
 		if v, err := period.ValuationOf(*view, name); err == nil {
 			out[filepath.Clean(v.File)] = fmt.Sprintf(valuationFileWords, label)
 		}
@@ -544,7 +666,7 @@ func (s *Server) programFiles(name string, vc *valuationCtx) map[string]string {
 }
 
 // modelRel is path relative to the model's folder when it is under it;
-// a file in a close's work folder (a run's materialised copy) by its name.
+// a file in a close's work folder (a run's materialized copy) by its name.
 func modelRel(model, path string) string {
 	if i := strings.Index(filepath.ToSlash(path), "/"+period.WorkFolder+"/"); i >= 0 && strings.Contains(filepath.ToSlash(path), ".tmp/") {
 		return filepath.Base(path)

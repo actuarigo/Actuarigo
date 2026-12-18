@@ -3,6 +3,8 @@ package scenarios
 import (
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -38,7 +40,8 @@ type RateSource struct {
 // ReadsScenario reports whether the source reads an interest rate scenario.
 func (s RateSource) ReadsScenario() bool { return s.Tenor != "" }
 
-// Validate checks the source on its own, without a scenario.
+// Validate checks the source on its own, without a scenario: a specified
+// rate must be greater than -1.
 func (s RateSource) Validate() error {
 	if s.Portfolio {
 		if s.Tenor != "" || s.Rate != 0 {
@@ -53,7 +56,7 @@ func (s RateSource) Validate() error {
 		if s.Spread != 0 || (s.Scalar != 0 && s.Scalar != 1) {
 			return errors.New("scalar and spread apply to a scenario tenor; with a specified rate, leave them at 1 and 0")
 		}
-		return nil
+		return yamlx.AboveMinusOne("rate", s.Rate) // a rate is used as 1 + rate
 	}
 	var errs []error
 	if _, err := ParseTenor(s.Tenor); err != nil {
@@ -81,11 +84,25 @@ func (s RateSource) Path(rates *InterestRates, scenario, months int) ([]float64,
 }
 
 // PathInto is Path writing into out, one rate per time index t < len(out).
+// Every rate it writes is checked, for it is used as 1 + rate: a
+// specified rate must be greater than -1 (as Validate; with the scenario
+// and month when a scenario is given), and a rate built
+// from the scenario that is at or below -1, or not finite, is an error
+// showing how it was built, in the first month it fails and the count and
+// first few of the scenario's other months (builtError).
 func (s RateSource) PathInto(out []float64, rates *InterestRates, scenario int) error {
 	if s.Portfolio {
 		return errors.New("the portfolio's earned rate is the run's: it has no scenario path")
 	}
 	if !s.ReadsScenario() {
+		if len(out) > 0 {
+			if err := yamlx.AboveMinusOne("rate", s.Rate); err != nil {
+				if scenario > 0 {
+					return fmt.Errorf("scenario %d, month 1 and every month after: %w", scenario, err)
+				}
+				return err
+			}
+		}
 		for t := range out {
 			out[t] = s.Rate
 		}
@@ -102,8 +119,56 @@ func (s RateSource) PathInto(out []float64, rates *InterestRates, scenario int) 
 		return err
 	}
 	sc := rates.Scenarios[scenario-1]
+	bad := 0
 	for t := range out {
-		out[t] = s.Scalar*sc.Rate(t, k) + s.Spread
+		r := s.Scalar*sc.Rate(t, k) + s.Spread
+		out[t] = r
+		if r <= -1 || math.IsNaN(r) || math.IsInf(r, 0) { // yamlx.AboveMinusOne's test, before building a message: this runs every month
+			bad++
+		}
+	}
+	if bad > 0 {
+		return s.builtError(out, sc, k, scenario, bad)
 	}
 	return nil
+}
+
+// builtShown is how many months besides the first a built rate's error
+// shows.
+const builtShown = 3
+
+// builtError is the error of a scenario in which bad of the rates in out,
+// built from the scenario's rate at tenor index k, are at or below -1 or
+// not finite: the first month it fails in (projection month t+1) with how
+// the rate was built, then the count of the others and the first few.
+func (s RateSource) builtError(out []float64, sc Scenario, k, scenario, bad int) error {
+	failed := func(r float64) bool { return r <= -1 || math.IsNaN(r) || math.IsInf(r, 0) }
+	var b strings.Builder
+	shown := 0
+	for t, r := range out {
+		if !failed(r) {
+			continue
+		}
+		switch {
+		case shown == 0:
+			fmt.Fprintf(&b, "scenario %d, month %d: the annual rate must be finite and greater than minus 100 percent: the %s scenario rate %v × scalar %v + spread %v = %v",
+				scenario, t+1, s.Tenor, sc.Rate(t, k), s.Scalar, s.Spread, r)
+			if bad > 1 {
+				fmt.Fprintf(&b, "; so too in %d more months of the scenario: ", bad-1)
+			}
+		case shown <= builtShown:
+			if shown > 1 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "month %d (%v × %v + %v = %v)", t+1, sc.Rate(t, k), s.Scalar, s.Spread, r)
+		}
+		shown++
+		if shown > builtShown {
+			break
+		}
+	}
+	if more := bad - shown; more > 0 {
+		fmt.Fprintf(&b, ", and %d more", more)
+	}
+	return errors.New(b.String())
 }

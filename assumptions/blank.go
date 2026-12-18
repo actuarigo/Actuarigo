@@ -87,7 +87,7 @@ func (v *Varying[T]) blankDefault(def T) {
 	for i := range v.rules {
 		r := &v.rules[i]
 		if r.blankValue || r.from != "" && !r.hasDefault {
-			r.value, r.hasDefault, r.blankValue = def, r.from != "", false
+			r.value, r.hasDefault, r.blankValue, r.blankMeant = def, r.from != "", false, true
 		} else if xs, ok := any(r.value).([]float64); ok && len(xs) == 0 && r.read == nil {
 			r.value = def
 		}

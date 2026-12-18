@@ -1,0 +1,6 @@
+# TEST FIXTURE (IF5): two made-up legal entities, one with a December and one
+# with a March fiscal year end.
+format_version: 1
+entities:
+  - {name: dec_co, year_end: 12-31}
+  - {name: mar_co, year_end: 03-31}

@@ -147,7 +147,7 @@ func (e *env) usRunResults() {
 // linking to Liabilities. No banned word in any of these states.
 func TestUSStatResultsPage(t *testing.T) {
 	td := ""
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(dir string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(dir string) {
 		td = dir
 		file := filepath.Join(dir, "reporting", "us_stat_two_entities", "a", "valuation.yaml")
 		raw, err := os.ReadFile(file)
@@ -352,12 +352,26 @@ func TestUSStatResultsPage(t *testing.T) {
 	e.noErrors("Results, not calculated")
 }
 
-// UP3 §4.4: the all-products fixture with a refused legacy UL record, run
+// UP3 §4.4: the all-products fixture with two refused legacy UL records, run
 // from Results: the note carries each of the close's not-valued sentences
 // once, each linking to Covered business; no banned word.
 func TestUSStatResultsNotValued(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_all_products/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n",
-		func(td string) { addRefusedLegacyGuarantee(t, filepath.Join(td, "reporting", "us_stat_all_products")) })
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_all_products/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n",
+		func(td string) {
+			addRefusedLegacyGuarantee(t, filepath.Join(td, "reporting", "us_stat_all_products"))
+			file := filepath.Join(td, "us_stat", "fixture_uf1d.csv")
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, row, ok := strings.Cut(string(raw), "\n")
+			if !ok || !strings.HasPrefix(row, "UL_DB_B_LEGACY,") {
+				t.Fatal("the refused fixture no longer has the expected record")
+			}
+			if err := os.WriteFile(file, append(raw, strings.Replace(row, "UL_DB_B_LEGACY,", "UL_DB_B_LEGACY_SECOND,", 1)...), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		})
 	dir := filepath.Join(e.td, "reporting", "us_stat_all_products")
 	e.open("/valuation/us_stat_all/results")
 	e.wait(`!!document.getElementById("results-empty")`)
@@ -381,15 +395,16 @@ func TestUSStatResultsNotValued(t *testing.T) {
 	raw, _ := os.ReadFile(found[0])
 	var said []string
 	for _, ln := range strings.Split(string(raw), "\n") {
-		if s, ok := strings.CutPrefix(ln, "- "); ok && strings.Contains(s, " is not valued: ") {
+		if s, ok := strings.CutPrefix(ln, "- "); ok && strings.Contains(s, " are not valued: ") {
 			s = strings.Trim(s, `"`)
 			if !slices.Contains(said, s) {
 				said = append(said, s)
 			}
 		}
 	}
-	if !slices.Equal(said, []string{legacyGuaranteeRefusal}) {
-		t.Fatalf("the close's refusals: got %q, want %q for UL_DB_B_LEGACY", said, legacyGuaranteeRefusal)
+	want := strings.Replace(strings.Replace(legacyGuaranteeRefusal, "1 universal life record", "2 universal life records", 1), " is not valued:", " are not valued:", 1)
+	if !slices.Equal(said, []string{want}) {
+		t.Fatalf("the close's refusals: got %q, want %q for the two legacy records", said, want)
 	}
 	r := e.usResults()
 	for _, s := range said {
@@ -411,5 +426,10 @@ func TestUSStatResultsNotValued(t *testing.T) {
 	}
 	valuationRuleCheck(e, "Results, records not valued")
 	e.groupsShot("us_results_not_valued")
+	e.clickSel(`[data-requirement] a[href="#/valuation/us_stat_all/covered"]`)
+	e.wait(`!!document.querySelector('[data-counts="co"]')`)
+	if counts := e.counts("co"); !strings.Contains(counts.Foot, want) {
+		t.Errorf("the Covered business link should show the same exclusion, got %+v", counts)
+	}
 	e.noErrors("Results, records not valued")
 }

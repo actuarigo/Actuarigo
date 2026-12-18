@@ -1,12 +1,15 @@
 package assets
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // Two projections summed: every monthly column and opening balance is the
 // sum of the two, holdings concatenated, ALM present values added; one
 // result is returned as it is.
 func TestSum(t *testing.T) {
-	c, err := LoadConfig("../testdata/assets/assets_external.yaml")
+	c, err := fixturePool("trading", "asset_inforce_external", "assets_external")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,5 +50,50 @@ func TestSum(t *testing.T) {
 	}
 	if sa.Defined() && !near(ss.Duration, sa.Duration, 1e-9) { // b is a scaled copy of a: the same duration
 		t.Fatalf("summed duration %v, want %v", ss.Duration, sa.Duration)
+	}
+}
+
+// notSummed are the Result's monthly series that Sum deliberately does not
+// add, each with its reason. Every other []float64 field of Result is added
+// by Sum: a new series that is on neither side fails this test (TD1d).
+var notSummed = map[string]string{}
+
+// Every monthly series on a Result is added up by Sum, or is listed above
+// with its reason: a series left out of Sum is zero in the total of a run
+// with more than one portfolio and right in a run with one.
+func TestSumCoversEverySeries(t *testing.T) {
+	const n = 3
+	full := func(v float64) *Result {
+		r := &Result{}
+		rv := reflect.ValueOf(r).Elem()
+		for i := 0; i < rv.NumField(); i++ {
+			f := rv.Field(i)
+			if f.Type() == reflect.TypeOf([]float64(nil)) && f.CanSet() {
+				s := make([]float64, n)
+				for k := range s {
+					s[k] = v
+				}
+				f.Set(reflect.ValueOf(s))
+			}
+		}
+		return r
+	}
+	got := Sum(full(1), full(2))
+	gv := reflect.ValueOf(got).Elem()
+	rt := gv.Type()
+	for i := 0; i < rt.NumField(); i++ {
+		name := rt.Field(i).Name
+		if rt.Field(i).Type != reflect.TypeOf([]float64(nil)) || !rt.Field(i).IsExported() {
+			continue
+		}
+		reason, listed := notSummed[name]
+		s, _ := gv.Field(i).Interface().([]float64)
+		added := len(s) == n && s[0] == 3 && s[n-1] == 3
+		switch {
+		case added && listed:
+			t.Errorf("Result.%s is added by Sum but is listed in notSummed (%s): remove it from the list", name, reason)
+		case !added && !listed:
+			t.Errorf("Result.%s is a monthly series Sum (assets/sum.go) does not add: add it to Sum, or to notSummed in sum_test.go with its reason (and check its column in asset_cashflows.csv, internal/runner/asset_output.go)", name)
+		}
 	}
 }

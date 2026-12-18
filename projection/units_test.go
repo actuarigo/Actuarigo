@@ -2,6 +2,7 @@ package projection
 
 import (
 	"github.com/actuarigo/actuarigo/assumptions"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,7 +166,7 @@ func TestGroupNeverCrossesUnit(t *testing.T) {
 		t.Fatalf("without rules %d model points, want 1", n)
 	}
 	u := &UnitRules{Name: "pf", parts: []unitPart{{kind: unitAttribute, arg: "portfolio"}}}
-	e.SetUnitRules(u, Line{Name: "l"}, MonthDay{})
+	e.SetUnitRules(u, &Line{Name: "l"}, MonthDay{})
 	if n := grouped(t, e, mps); n != 2 {
 		t.Fatalf("with rules %d model points, want 2", n)
 	}
@@ -281,14 +282,14 @@ func TestStickyNeedsID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := u.CheckStickyLine(Line{Name: "X"}, &InforceLayout{}); err == nil || err.Error() != "line X has no policy number column: sticky groups need one" {
+	if err := u.CheckStickyLine(&Line{Name: "X"}, &InforceLayout{}); err == nil || err.Error() != "line X has no policy number column: sticky groups need one" {
 		t.Errorf("got %v", err)
 	}
 	if _, _, err := u.Assign(&ModelPoint{PlanCode: "T10"}, &Line{Name: "X"}, NewUnitTable(), "1", MonthDay{}, nil); err == nil {
 		t.Error("record without id accepted")
 	}
 	ns, _ := LoadUnitRules(writeUnits(t, strings.Replace(stickyRules, "  sticky: true\n", "", 1)))
-	if err := ns.CheckStickyLine(Line{Name: "X"}, &InforceLayout{}); err != nil {
+	if err := ns.CheckStickyLine(&Line{Name: "X"}, &InforceLayout{}); err != nil {
 		t.Errorf("non-sticky refused: %v", err)
 	}
 }
@@ -410,6 +411,39 @@ units:
 	}
 }
 
+// An edge a setting gives (LoadUnitRulesWith): a blank lowest edge drops its
+// band; a setting's edge equal to the next leaves the band between empty,
+// so it is dropped (an IFRS 17 margin of 0); literal equal edges are still
+// an error.
+func TestUnitResultSettingEdges(t *testing.T) {
+	body := "format_version: 1\nunits:\n  name: g\n  key:\n    - {result: pv, from: base, edges: [setting.m, 0], labels: [nsr, other, onerous]}\n"
+	res := UnitResults{{"pv", "base", 0}: {"A": "-0.5", "B": "-0.000001", "C": "0", "D": "0.000001"}}
+	for _, c := range []struct {
+		x     float64
+		blank bool
+		want  map[string]string
+	}{
+		{-0.1, false, map[string]string{"A": "nsr", "B": "other", "C": "other", "D": "onerous"}},
+		{0, false, map[string]string{"A": "nsr", "B": "nsr", "C": "nsr", "D": "onerous"}},
+		{math.Copysign(0, -1), false, map[string]string{"A": "nsr", "B": "nsr", "C": "nsr", "D": "onerous"}},
+		{0, true, map[string]string{"A": "other", "B": "other", "C": "other", "D": "onerous"}},
+	} {
+		u, err := LoadUnitRulesWith(writeUnits(t, body), func(string) (float64, bool, error) { return c.x, c.blank, nil })
+		if err != nil {
+			t.Fatalf("edge %v blank %v: %v", c.x, c.blank, err)
+		}
+		for id, want := range c.want {
+			if got, err := u.Label(&ModelPoint{ID: id}, &Line{Name: "L"}, MonthDay{}, res); err != nil || got != want {
+				t.Errorf("edge %v blank %v: %s in %s %v, want %s", c.x, c.blank, id, got, err, want)
+			}
+		}
+	}
+	// A setting's edge above the next is still out of order.
+	if _, err := LoadUnitRulesWith(writeUnits(t, body), func(string) (float64, bool, error) { return 0.1, false, nil }); err == nil || !strings.Contains(err.Error(), "must be increasing") {
+		t.Errorf("an edge above the next: %v", err)
+	}
+}
+
 // A part value containing "/" is refused, naming the part (VB01_13a): two
 // tuples could otherwise print the same label ("a/b" + "c" and "a" + "b/c").
 func TestUnitLabelRefusesSlash(t *testing.T) {
@@ -494,5 +528,28 @@ func TestUnitBasisPartAndMapOf(t *testing.T) {
 	}
 	if _, err := noDefault.Label(mp, &Line{Product: "ul"}, MonthDay{}); err == nil || !strings.Contains(err.Error(), `line: product "ul" is not in the map`) {
 		t.Errorf("unmapped: %v", err)
+	}
+}
+
+// TestUnitLabelLineEntity: a line: entity part reads SetEntities, and a
+// line of no entity reads DefaultEntity.
+func TestUnitLabelLineEntity(t *testing.T) {
+	u, err := ParseUnitRules([]byte("units:\n  name: groups\n  key: [{line: product}, {line: entity}]\n"), "groups.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.SetEntities(map[string]string{"a": "first_co", "b": "second_co"})
+	mp := &ModelPoint{IssueDate: day("2022-01-01")}
+	for _, c := range []struct {
+		line Line
+		want string
+	}{
+		{Line{Name: "a", Product: "term"}, "term/first_co"},
+		{Line{Name: "b", Product: "term"}, "term/second_co"},
+		{Line{Name: "c", Product: "term"}, "term/" + DefaultEntity},
+	} {
+		if got, err := u.Label(mp, &c.line, MonthDay{}); err != nil || got != c.want {
+			t.Errorf("line %s: %q, %v; want %q", c.line.Name, got, err, c.want)
+		}
 	}
 }

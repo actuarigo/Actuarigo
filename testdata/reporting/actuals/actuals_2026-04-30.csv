@@ -1,0 +1,5 @@
+# TEST FIXTURE (IF1c): made-up actuals for the thin slice's 2026-04-30 close. Not data.
+item,amount,line
+premiums,1100,term
+premiums,4800,wl
+expenses,75,wl

@@ -10,7 +10,7 @@ import (
 
 // The FIA rider loads as written, its withdrawal table varying by sex.
 func TestLoadGLWBFIA(t *testing.T) {
-	b, err := LoadBasis("../testdata/fia_glwb.yaml")
+	b, err := loadFixture(t, "../testdata/fia_glwb.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,12 +32,12 @@ func TestLoadGLWBFIA(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := pb.FixedIndexedAnnuity.GLWB
-		if p == nil || StepAt(p.WithdrawalPct, 65) != c.at65 || StepAt(p.UtilisationByAge, 67) != 0.50 {
+		if p == nil || StepAt(p.WithdrawalPct, 65) != c.at65 || StepAt(p.UtilizationByAge, 67) != 0.50 {
 			t.Fatalf("%v: %+v", c.sex, p)
 		}
 	}
 	// The base has no rider.
-	base, err := LoadBasis("../testdata/liability_assumptions_fia.yaml")
+	base, err := loadFixture(t, "../testdata/liability_assumptions_fia.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestLoadGLWBFIA(t *testing.T) {
 // The benefit-base features of income FIAs: fia_glwb_income.yaml over
 // fia_glwb.yaml, and their defaults.
 func TestLoadGLWBIncome(t *testing.T) {
-	b, err := LoadBasis("../testdata/fia_glwb_income.yaml")
+	b, err := loadFixture(t, "../testdata/fia_glwb_income.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLoadGLWBIncome(t *testing.T) {
 		g.IncomeMinAge != 60 || !g.FeeAnnual || g.CreditedMultiplier() != 1.5 {
 		t.Fatalf("glwb %+v", g)
 	}
-	b, err = LoadBasis("../testdata/fia_glwb.yaml")
+	b, err = loadFixture(t, "../testdata/fia_glwb.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +71,10 @@ func TestLoadGLWBIncome(t *testing.T) {
 	}
 }
 
-// The FDA rider takes the same keys under account_value; utilisation by
+// The FDA rider takes the same keys under account_value; utilization by
 // policy year.
 func TestLoadGLWBFDA(t *testing.T) {
-	b, err := LoadBasis("../testdata/fda_glwb.yaml")
+	b, err := loadFixture(t, "../testdata/fda_glwb.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestLoadGLWBFDA(t *testing.T) {
 	}
 	g := pb.AccountValue.GLWB
 	if g == nil || g.RollUp.Type != RollUpCompound || g.RollUp.From != RollUpFromValuation || g.RollUp.UntilFirstWithdrawal || g.RatchetAfterWithdrawals ||
-		!g.ByPolicyYear || len(g.UtilisationByPolicyYear) != 10 || g.Efficiency != 0.9 || g.ExcessTreatment != ExcessDollarForDollar || g.LapseFactor != nil {
+		!g.ByPolicyYear || len(g.UtilizationByPolicyYear) != 10 || g.Efficiency != 0.9 || g.ExcessTreatment != ExcessDollarForDollar || g.LapseFactor != nil {
 		t.Fatalf("glwb %+v", g)
 	}
 }
@@ -123,10 +123,10 @@ func TestLoadGLWBRejected(t *testing.T) {
 		{replace("from: issue", "from: purchase"), `roll_up.from "purchase" must be issue or valuation`},
 		{replace("ratchet: annual", "ratchet: quarterly"), `ratchet "quarterly" must be annual or none`},
 		{replace("excess_treatment: pro_rata", "excess_treatment: proportional"), `excess_treatment "proportional" must be pro_rata or dollar_for_dollar`},
-		{replace("{age: 70, value: 0.80}", "{age: 70, value: 0.40}"), key + ".utilisation_by_age[2].value = 0.4 is below the value before it (0.5): utilisation is cumulative"},
-		{replace("{age: 70, value: 0.80}", "{age: 64, value: 0.80}"), key + ".utilisation_by_age[2].age = 64 must be above the age before it (65)"},
-		{replace("{age: 75, value: 0.95}", "{age: 75, value: 1.95}"), "utilisation_by_age[3].value = 1.95 is outside [0, 1]"},
-		{replace("      utilisation_by_age:", "      utilisation_by_policy_year: [0.1]\n      utilisation_by_age:"), "give utilisation_by_age or utilisation_by_policy_year, not both"},
+		{replace("{age: 70, value: 0.80}", "{age: 70, value: 0.40}"), key + ".utilization_by_age[2].value = 0.4 is below the value before it (0.5): utilization is cumulative"},
+		{replace("{age: 70, value: 0.80}", "{age: 64, value: 0.80}"), key + ".utilization_by_age[2].age = 64 must be above the age before it (65)"},
+		{replace("{age: 75, value: 0.95}", "{age: 75, value: 1.95}"), "utilization_by_age[3].value = 1.95 is outside [0, 1]"},
+		{replace("      utilization_by_age:", "      utilization_by_policy_year: [0.1]\n      utilization_by_age:"), "give utilization_by_age or utilization_by_policy_year, not both"},
 		{replace("efficiency: 1.0", "efficiency: 1.2"), key + ".efficiency = 1.2 is outside [0, 1]"},
 		{replace("fee_pct: 0.0095", "fee_pct: -0.01"), key + ".fee_pct = -0.01 is outside [0, 1]"},
 		{replace("{moneyness: 1.5, value: 0.5}", "{moneyness: 0.5, value: 0.5}"), "lapse_factor_by_moneyness[1].moneyness = 0.5 must be above the moneyness before it (1)"},
@@ -161,7 +161,7 @@ func TestGLWBVaryingNoRule(t *testing.T) {
 	text = strings.Replace(text, "      - {value: [{age: 55, value: 0.045}", "      - {sex: male, value: [{age: 55, value: 0.045}", 1)
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(text), 0o644)
-	b, err := LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}

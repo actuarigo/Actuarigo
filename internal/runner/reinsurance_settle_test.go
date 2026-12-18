@@ -27,7 +27,7 @@ func writeRun(t *testing.T, product, inforce, layout, assumptions, scenarios, tr
 		}
 	}
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: "none", Out: out, Workers: 1}
 	if scenarios != "" {
 		o.Scenarios = "all"

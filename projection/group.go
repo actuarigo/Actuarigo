@@ -108,6 +108,7 @@ type traditionalKey struct {
 	ROPPaidOn                    ROPPaidOn
 	ROPPct                       float64
 	Graded                       bool
+	coverEndDefaulted            bool
 	GradedPcts                   string
 	CoverageYears, CoverageToAge int
 	PLTToAge                     int
@@ -141,7 +142,7 @@ type glwbKey struct {
 	RollUpYears        int
 	HasAmount          bool
 	Amount             float64
-	Utilised           float64
+	Utilized           float64
 	HasRollUpBase      bool
 	RollUpBase         float64
 	// Withdrawing is a carried withdrawing pool (GLWBPoolTerms) as text,
@@ -248,6 +249,7 @@ var groupKeyFields = map[string]string{
 	"UniversalLife.InitialFace":         "compared by value",
 	"art":                               "set by the engine from the basis and PLTToAge, which is in the key",
 	"rateFace":                          "set by the engine from Face, the face pattern and the durations, which are in the key",
+	"defaultSingle":                     "represented by an internal premium mode in the key when it matters on a flexible deferred annuity",
 	"blankZero":                         "set by the in-force reader: a face or annuity payment of 0 reaches grouping only when left blank, and both are in the key",
 	"Traditional.Limit":                 "set by the engine from the basis (limited_death_benefit), whose rules match fields in the key",
 	"Traditional.AccidentalShare":       "set by the engine from the basis (accidental_death_share), whose rules match fields in the key",
@@ -316,8 +318,8 @@ func writeSGValues(u *UniversalLifeTerms) string {
 // error, and whether an FDA's or an FIA's terms are linear in the account
 // value (no minimum cash value share of premiums, no policy fee).
 type groupBasis struct {
-	err                  error
-	fdaLinear, fiaLinear bool
+	err                                    error
+	fdaLinear, fiaLinear, deferredFlexible bool
 }
 
 // groupBasisOf resolves the basis for p and reads what grouping needs of
@@ -329,9 +331,11 @@ func (e *Engine) groupBasisOf(p *assumptions.Policy, fda, fia bool) groupBasis {
 	}
 	var gb groupBasis
 	if fda {
+		gb.deferredFlexible = pb.AccountValue.PremiumType == assumptions.FlexiblePremium
 		gb.fdaLinear = pb.AccountValue.Terms.MinimumCashValue.PremiumPct == 0 && pb.AccountValue.Terms.PolicyFee == 0
 	}
 	if f := pb.FixedIndexedAnnuity; fia && f != nil {
+		gb.deferredFlexible = f.PremiumType == assumptions.FlexiblePremium
 		gb.fiaLinear = f.Terms.MinimumCashValue.PremiumPct == 0 && f.Terms.PolicyFee == 0
 	}
 	return gb
@@ -360,7 +364,8 @@ func (e *Engine) groupBy(mp *ModelPoint, memo *lookupMemo[groupBasis], k *groupK
 		PremiumByPolicyYear: floatsText(mp.PremiumByPolicyYear),
 		Traditional: traditionalKey{ROP: tr.ROP, ROPYears: tr.ROPYears, ROPInterest: tr.ROPInterest, ROPPaidOn: tr.ROPPaidOn, ROPPct: tr.ROPPct, Graded: tr.Graded,
 			CoverageYears: tr.CoverageYears, CoverageToAge: tr.CoverageToAge, PLTToAge: tr.PLTToAge, FacePattern: tr.FacePattern,
-			MaturityAge: tr.MaturityAge, FaceChangeYear: tr.FaceChangeYear, FaceBeforeChange: tr.FaceBeforeChange},
+			coverEndDefaulted: tr.coverEndDefaulted && ProductValuedByModel830(e.cfg.Product),
+			MaturityAge:       tr.MaturityAge, FaceChangeYear: tr.FaceChangeYear, FaceBeforeChange: tr.FaceBeforeChange},
 		Annuity:      mp.Annuity,
 		AccountValue: accountValueKey{Value: av.Value},
 		UniversalLife: universalLifeKey{DBOption: mp.UniversalLife.DBOption, TargetPremium: mp.UniversalLife.TargetPremium,
@@ -416,7 +421,7 @@ func (e *Engine) groupBy(mp *ModelPoint, memo *lookupMemo[groupBasis], k *groupK
 	}
 	if g := av.GLWB; g.set() {
 		k.AccountValue.GLWB.WithdrawalsStarted, k.AccountValue.GLWB.Rider, k.AccountValue.GLWB.RollUpYears = g.WithdrawalsStarted, g.Rider, g.RollUpYears
-		k.AccountValue.GLWB.Utilised = g.Utilised
+		k.AccountValue.GLWB.Utilized = g.Utilized
 		if b := g.RollUpBase; b != nil {
 			k.AccountValue.GLWB.HasRollUpBase, k.AccountValue.GLWB.RollUpBase = true, *b
 		}
@@ -456,6 +461,11 @@ func (e *Engine) groupBy(mp *ModelPoint, memo *lookupMemo[groupBasis], k *groupK
 	}
 	if gb.err != nil {
 		return gb.err // left for the projection to report
+	}
+	if gb.deferredFlexible && mp.defaultSingle {
+		// Keep a valid defaulted mode apart from an explicitly incompatible
+		// single mode. This value is used only in the grouping key.
+		k.PremiumMode = "defaulted_single"
 	}
 	// Compare durations rather than issue dates where the projection depends
 	// only on the duration: not for a payout annuity with a first payment

@@ -120,8 +120,8 @@ func TestSN2aFieldGallery(t *testing.T) {
 		t.Errorf("a table-file input offers Scale or Add: %s", got)
 	}
 
-	// 2. Base: the same box, greyed, the base's value read only, its file
-	// the tooltip; the same width and left edge as its neighbour; 4.5:1.
+	// 2. Base: the same box, grayed, the base's value read only, its file
+	// the tooltip; the same width and left edge as its neighbor; 4.5:1.
 	var base struct {
 		Source, Text, Title, Tab, Unit string
 		Linked                         bool
@@ -136,10 +136,10 @@ func TestSN2aFieldGallery(t *testing.T) {
 		t.Errorf("a field on Base: %+v", base)
 	}
 	if base.W != base.PlainW || base.L != base.PlainL {
-		t.Errorf("a field on Base is %.0f wide at %.0f, its neighbour %.0f at %.0f", base.W, base.L, base.PlainW, base.PlainL)
+		t.Errorf("a field on Base is %.0f wide at %.0f, its neighbor %.0f at %.0f", base.W, base.L, base.PlainW, base.PlainL)
 	}
 	if base.Contrast < 4.5 {
-		t.Errorf("the greyed base value's contrast is %.2f:1", base.Contrast)
+		t.Errorf("the grayed base value's contrast is %.2f:1", base.Contrast)
 	}
 	// Clicking the value area opens the menu.
 	e.clickSel(rate + " .txt.sbase")
@@ -602,10 +602,10 @@ func TestSN2aInforceChoicesBlanked(t *testing.T) {
 	e.noErrors("SN2a QA 1")
 }
 
-// QA 2: on a sensitivity's page a column no attribute reads is greyed, not
+// QA 2: on a sensitivity's page a column no attribute reads is grayed, not
 // offered and refused; one an attribute reads is picked, and the in-force
 // format is not written (P9).
-func TestSN2aInforceUnreadGreyed(t *testing.T) {
+func TestSN2aInforceUnreadGrayed(t *testing.T) {
 	e, model := sn2aEnv(t)
 	layout := filepath.Join(model, "inforce_layout.yaml")
 	raw, _ := os.ReadFile(layout)
@@ -618,8 +618,8 @@ func TestSN2aInforceUnreadGreyed(t *testing.T) {
 	e.clickSel(add + " .src")
 	e.wait(`!!document.querySelector(".kmenu [data-sub=columns]")`)
 	var cols map[string]string
-	e.js(`Object.fromEntries([...document.querySelectorAll(".kflyout button")].map((b) => [b.querySelector(".kml").textContent, (b.disabled ? "greyed " : "") + ((b.querySelector("small") || {}).textContent || "")]))`, &cols)
-	if cols["issue_age"] != "greyed not read yet" || cols["policy_count"] != "greyed not read yet" || strings.HasPrefix(cols["pay_years"], "greyed") {
+	e.js(`Object.fromEntries([...document.querySelectorAll(".kflyout button")].map((b) => [b.querySelector(".kml").textContent, (b.disabled ? "grayed " : "") + ((b.querySelector("small") || {}).textContent || "")]))`, &cols)
+	if cols["issue_age"] != "grayed not read yet" || cols["policy_count"] != "grayed not read yet" || strings.HasPrefix(cols["pay_years"], "grayed") {
 		t.Errorf("the flyout's columns: %v", cols)
 	}
 	e.clickSel(".kmenu [data-sub=columns]")

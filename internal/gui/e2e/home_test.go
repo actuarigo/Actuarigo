@@ -37,8 +37,8 @@ func TestHome(t *testing.T) {
 	os.WriteFile(run, append(raw, "lines: [preneed, term]\n"...), 0o644)
 	out := filepath.Join(filepath.Dir(e.td), "out_p2")
 	os.MkdirAll(filepath.Join(e.td, "projections"), 0o755)
-	os.WriteFile(filepath.Join(e.td, "projections", "p2.yaml"), []byte("projection: ../e2e_projection.yaml\nreserves: ../reserves/reserves.yaml\nnonforfeiture: none\nfinancials: none\nlines: [term]\nout: "+out+"\n"), 0o644)
-	os.WriteFile(filepath.Join(e.td, "projections", "p3.yaml"), []byte("projection: ../e2e_projection.yaml\nreserves: ../reserves/reserves.yaml\nnonforfeiture: none\nfinancials: none\nlines: [broken]\nout: "+out+"_p3\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "projections", "p2.yaml"), []byte("projection: ../e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [term]\nout: "+out+"\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "projections", "p3.yaml"), []byte("projection: ../e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [broken]\nout: "+out+"_p3\n"), 0o644)
 
 	// Opening the app lands on Home: a row each, the current first (nothing
 	// says so).
@@ -153,9 +153,9 @@ func TestHomeOutOfDate(t *testing.T) {
 	e := newEnvWith(t, homeProjection)
 	os.WriteFile(filepath.Join(e.td, "liability_assumptions_broken.yaml"), []byte("basis_name: broken\nmortality: {table: not_there.csv}\n") /* a table that cannot be found: the one thing that holds a product out (UI02_2a) */, 0o644)
 	run := filepath.Join(e.td, "e2e_run.yaml")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+filepath.Join(filepath.Dir(e.td), "out")+"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+filepath.Join(filepath.Dir(e.td), "out")+"\n"), 0o644)
 	os.MkdirAll(filepath.Join(e.td, "projections"), 0o755)
-	os.WriteFile(filepath.Join(e.td, "projections", "p2.yaml"), []byte("projection: ../e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nlines: [broken]\nout: "+filepath.Join(filepath.Dir(e.td), "out_p2")+"\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "projections", "p2.yaml"), []byte("projection: ../e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [broken]\nout: "+filepath.Join(filepath.Dir(e.td), "out_p2")+"\n"), 0o644)
 
 	row := func(name string) string { return "article[data-projection='" + name + "']" }
 	status := func(name string) string {
@@ -229,7 +229,7 @@ func TestHomeRunAgainReused(t *testing.T) {
 	t.Cleanup(func() { runner.StoreAnyBuild(was) })
 	e := newEnvWith(t, homeProjection)
 	out := filepath.Join(filepath.Dir(e.td), "out")
-	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+out+"\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+out+"\n"), 0o644)
 
 	row := "article[data-projection='e2e_run']"
 	state := `document.querySelector("` + row + ` .hfresh")?.dataset.state`
@@ -253,7 +253,7 @@ func TestHomeRunAgainReused(t *testing.T) {
 	}
 	var text string
 	e.js(`document.querySelector("`+row+` .hstatus").textContent + " | " + document.getElementById("home-run-queue").textContent`, &text)
-	if !strings.HasPrefix(text, "Up to date · ran ") || !strings.HasSuffix(text, " | Everything is up to date") {
+	if !strings.HasPrefix(text, "Up to date · ran ") || !strings.HasSuffix(text, " | Projections are up to date") {
 		t.Errorf("after running again with nothing changed: %q", text)
 	}
 	e.noErrors("home, run again reused")

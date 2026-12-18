@@ -55,14 +55,14 @@ func writeHeldBench(b testing.TB, records, scenarios int) (projection, sensitivi
 	write("interest_scenarios.csv", sc.String())
 	rates := write("interest_scenarios.yaml", "name: bench\nfile:\n  path: interest_scenarios.csv\nscenario: {column: scenario}\ntime:     {column: time}\n"+
 		"tenors:\n  - {tenor: 3m,  column: 3m}\n  - {tenor: 5y,  column: 5y}\n  - {tenor: 10y, column: 10y}\n")
-	basis := write("fda.yaml", "format_version: 2\nextends: "+filepath.Join(td, "fda_three_scenarios.yaml")+"\naccount_value:\n  interest_scenarios: "+rates+"\n")
+	basis := write("fda.yaml", "format_version: 2\nextends: "+filepath.Join(td, "fda_three_scenarios.yaml")+"\n")
 	var sens strings.Builder
 	sens.WriteString("format_version: 2\nsensitivities:\n")
 	for i := 1; i <= 3; i++ {
 		over := write(fmt.Sprintf("fda_mort_%d.yaml", i), fmt.Sprintf("format_version: 2\nextends: %s\nmortality:\n  scalar: %.2f\n", basis, 1+0.05*float64(i)))
 		fmt.Fprintf(&sens, "  - name: mort_%d\n    lines:\n      fda: %s\n", i, over)
 	}
-	proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 30\ntime_step: monthly\nlines_of_business:\n  - name: fda\n    product: fda\n"+
+	proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 30\ntime_step: monthly\nscenarios: {interest: "+rates+"}\nlines_of_business:\n  - name: fda\n    product: fda\n"+
 		"    inforce: "+inforce+"\n    inforce_layout: "+filepath.Join(td, "inforce/actuarigo_fda.yaml")+"\n    assumptions: "+basis+"\n")
 	return proj, write("sensitivities.yaml", sens.String())
 }
@@ -83,7 +83,7 @@ func BenchmarkHeldRecordsScenarios(b *testing.B) {
 		defer func() { holdNone, readerTime = false, nil }()
 		out := b.TempDir()
 		for b.Loop() {
-			o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Scenarios: "all",
+			o := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Scenarios: "all",
 				Sensitivities: sensitivities, PolicySummary: true, LoadReport: true, Workers: workers, Out: out, Log: io.Discard}
 			if err := Run(context.Background(), o); err != nil {
 				b.Fatal(err)

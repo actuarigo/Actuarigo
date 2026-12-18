@@ -54,8 +54,8 @@ func (e *env) saveKeyOnEveryPage(after func(route string)) {
 }
 
 // D2: New model… makes the blank model; the Save key on every page with
-// nothing changed writes nothing; started again, the same model opens with
-// no projection, its one file byte for byte emptyModelFile.
+// nothing changed writes nothing; started again, the start screen's Recent
+// row opens the same model with no projection, its one file byte for byte emptyModelFile.
 func TestMF3BlankModelSavesAndReopens(t *testing.T) {
 	parallel(t)
 	dir := t.TempDir()
@@ -88,9 +88,12 @@ func TestMF3BlankModelSavesAndReopens(t *testing.T) {
 		}
 	})
 
-	// Quit and start again (no model named: start-up's own order).
+	// Quit and start again (no model named: the start screen, CL3); the
+	// model is first in Recent and its row opens it.
 	r, _ := mf2aStart(t, dir, filepath.Join(cfg, "projection.yaml"), nil, false)
 	r.open("/home")
+	r.wait(`!!document.getElementById("home-start") && document.querySelector('[data-col="recent"] [data-recent]').dataset.recent === "Blank"`)
+	r.clickSel(`[data-col="recent"] [data-recent="Blank"]`)
 	r.wait(modelBtn("Blank") + ` && !!document.getElementById("home-first-product") && !document.querySelector("[data-projection]")`)
 	var st struct {
 		Projection string `json:"projection"`

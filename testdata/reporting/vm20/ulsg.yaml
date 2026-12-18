@@ -3,6 +3,3 @@
 format_version: 2
 extends: ../../us_stat/fixture_ulsg.yaml
 basis_name: vm20_ulsg_fixture
-universal_life:
-  interest_scenarios: ~
-  scenario: ~

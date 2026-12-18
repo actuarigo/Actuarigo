@@ -10,9 +10,17 @@ lapse:
   rates_by_policy_year:
     - {value: [0.05]}
 expenses:
-  per_policy_annual: 75.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 75.00
 commissions:
-  trail_pct_of_av_by_policy_year: [0.0025]
+  items:
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0.0025]
+      from_policy_year: 2
 account_value:
   crediting:
     guarantee_months: 12

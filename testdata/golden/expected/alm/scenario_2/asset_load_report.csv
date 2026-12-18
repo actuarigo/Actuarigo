@@ -1,0 +1,3 @@
+portfolio,role,file,layout,record,sha256,rows_read,rows_accepted,rows_rejected,asset_id
+asset_inforce_external,holdings,../../testdata/golden/inputs/assets/asset_inforce_external.csv,builtin:legacy_holdings,legacy holdings,268c808e3997476a50efffe4aa1238fe98f691fa2fa75630c26f5e9821ff3f63,4,4,0,
+asset_inforce_external,cashflows,../../testdata/golden/inputs/assets/external_cashflows.csv,builtin:legacy_external_cashflows,legacy external cash flows,7c9d1b6db97f9ac8c4946f5fe72c12448796c98913c84e7e796caf8c6f6fc917,929,929,0,

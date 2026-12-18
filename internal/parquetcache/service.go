@@ -159,7 +159,7 @@ func (s *Service) execute(j *Job) {
 	j.result, j.err = Build(j.ctx, s.root, j.request)
 }
 
-// Close is idempotent and waits for running and queued jobs to finish cancelling.
+// Close is idempotent and waits for running and queued jobs to finish canceling.
 func (s *Service) Close() {
 	s.mu.Lock()
 	if !s.closed {

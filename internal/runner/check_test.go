@@ -14,12 +14,12 @@ func TestCheckEarnedNeedsFinancials(t *testing.T) {
 	raw, _ := os.ReadFile("../../testdata/liability_assumptions_fda.yaml")
 	start, end := strings.Index(string(raw), "  crediting:"), strings.Index(string(raw), "  contract:")
 	path := writeFDABasis(t, raw, start, end, "  crediting: {guarantee_months: 12, stub: {rate: 0.04}, renewal: {earned_rate: portfolio}, floor: 0.01}\n")
-	o := Options{Projection: writeProjection(t, "fda", path), Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	o := Options{Projection: writeProjection(t, "fda", path), Nonforfeiture: "none", Financials: "none"}
 	runErr := Run(context.Background(), o)
 	if runErr == nil {
 		t.Fatal("Run passed")
 	}
-	if !strings.Contains(runErr.Error(), "a crediting earned_rate follows") {
+	if !strings.Contains(runErr.Error(), "a product's crediting follows the portfolio's earned rate") {
 		t.Fatalf("Run: %v", runErr)
 	}
 	if err := Check(o); err == nil || err.Error() != runErr.Error() {
@@ -48,14 +48,14 @@ lines_of_business:
     inforce: ` + td + `/modelpoints.csv
     inforce_layout: ` + td + `/inforce/actuarigo_standard.yaml
     assumptions: ` + td + `/liability_assumptions.yaml
-    reserves: ` + td + `/reserves/reserves.yaml
+    reserve_method: pv_cash_flows
     reinsurance: ` + tp + `
 `
 	pp := filepath.Join(dir, "projection.yaml")
 	if err := os.WriteFile(pp, []byte(proj), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: pp, Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	o := Options{Projection: pp, Nonforfeiture: "none", Financials: "none"}
 	err := Check(o)
 	if err == nil || !strings.Contains(err.Error(), "recapture_date 2020-01-31 is not after the valuation date") {
 		t.Errorf("Check: %v", err)

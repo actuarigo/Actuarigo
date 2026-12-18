@@ -34,7 +34,7 @@ func blockModel(t *testing.T, files map[string]string, edit func(dir string)) (*
 		edit(dir)
 	}
 	run := filepath.Join(dir, "run.yaml")
-	os.WriteFile(run, []byte("projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644)
+	os.WriteFile(run, []byte("projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644)
 	return &Server{prefs: prefs{RunFile: run}}, dir
 }
 
@@ -77,7 +77,7 @@ func TestBlockViewRowsAndTotals(t *testing.T) {
 	if len(general.Assets.Rows) != 0 || general.Assets.Total != "" || general.ChangeHref != "#/structure/mapping?block=general" {
 		t.Fatalf("general assets: %+v %s", general.Assets, general.ChangeHref)
 	}
-	if !strings.HasPrefix(general.Header, "reinsurer_a · pooled · valuation date 31 Jan 2026 · from the in-force") {
+	if !strings.HasPrefix(general.Header, "reinsurer_a · pooled · from the in-force") {
 		t.Fatalf("header %q", general.Header)
 	}
 	deal, err := readBlock(t, s, "deal_7")

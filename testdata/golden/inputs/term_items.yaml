@@ -1,0 +1,73 @@
+# GOLDEN INPUT (internal/drift): the main run's term basis (term.yaml: chargebacks, post-level term) and the
+# expense and commission items' options (EC2a): expenses.scale; an expense on premiums paid to
+# date and a maintenance expense per 1,000 of face, by policy year with inflation; a commission
+# per policy, a heaped renewal commission, a first-year commission not heaped and one not charged
+# back, a commission with inflation. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+
+extends: term.yaml
+basis_name: golden_term_items
+expenses:
+  scale: 1.1
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 150.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 0.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.05
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.02
+      inflation: 0.01
+    - name: Premiums paid to date
+      counts_as: maintenance
+      charged_on: premiums_paid_to_date
+      rate: 0.001
+      from_policy_year: 2
+    - name: Per 1,000 of face
+      counts_as: maintenance
+      charged_on: per_1000_face
+      rate_by_policy_year: [0.10, 0.08, 0.06]
+      to_policy_year: 8
+      inflation: 0.015
+commissions:
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate:
+        - {plan: T10, value: 0.60}
+        - {value: 0.80}
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.03, 0.03, 0.03, 0.03, 0.00]
+      from_policy_year: 2
+      heaped: "yes"
+    - name: Bonus commission
+      charged_on: premium
+      rate: 0.05
+      to_policy_year: 1
+      heaped: "no"
+    - name: Override
+      charged_on: premium
+      rate: 0.04
+      to_policy_year: 2
+      charged_back: "no"
+    - name: Service fee
+      charged_on: per_policy
+      rate: 12.00
+      inflation: 0.02

@@ -21,7 +21,7 @@ var reportingWordsCache struct {
 // valuation named name (reportingName); nil (the model's keys only) when
 // the valuation, its file or a plan cannot be read.
 func (s *Server) reportingWordsOf(name string) *reportingWords {
-	st, err := projection.LoadSettings(s.modelPath())
+	st, err := valuationModelSettings(s.modelPath())
 	if err != nil || !st.ReportingOn() {
 		return nil
 	}
@@ -41,6 +41,18 @@ func (s *Server) reportingWordsOf(name string) *reportingWords {
 			fmt.Fprintf(&key, "@%d/%d;", fi.ModTime().UnixNano(), fi.Size())
 		}
 	}
+	// The model's own members' names (memberLead).
+	for _, l := range st.Lines {
+		fmt.Fprintf(&key, "line %s;", l.Name)
+	}
+	if st.Structure != nil {
+		for _, b := range st.Structure.Blocks {
+			fmt.Fprintf(&key, "block %s;", b.Name)
+		}
+		for _, e := range st.Structure.Entities {
+			fmt.Fprintf(&key, "entity %s=%s;", e.Name, e.Label)
+		}
+	}
 	c := &reportingWordsCache
 	c.Lock()
 	defer c.Unlock()
@@ -52,6 +64,7 @@ func (s *Server) reportingWordsOf(name string) *reportingWords {
 		return nil
 	}
 	w := newReportingWords(plans)
+	w.setModel(&st)
 	for _, ch := range setup.USStat.Chapters {
 		for _, g := range ch.ExclusionGroups {
 			w.elected = append(w.elected, g.Name)
@@ -84,3 +97,16 @@ type plainErr struct {
 
 func (e plainErr) Error() string { return e.text }
 func (e plainErr) Unwrap() error { return e.err }
+
+// structureEntities are the model's entity names (none without a
+// structure).
+func structureEntities(st *projection.Structure) []string {
+	if st == nil {
+		return nil
+	}
+	out := make([]string, 0, len(st.Entities))
+	for _, e := range st.Entities {
+		out = append(out, e.Name)
+	}
+	return out
+}

@@ -38,10 +38,9 @@ func ulsgOpeningsLine(t *testing.T, dir, inforce, layout string, extra map[strin
 	}
 	bp := filepath.Join(dir, "basis.yaml")
 	os.WriteFile(bp, []byte(basis), 0o644)
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 	p := filepath.Join(dir, "projection.yaml")
 	os.WriteFile(p, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n  - name: ulsg\n    product: ul\n    inforce: "+inforce+
-		"\n    inforce_layout: "+layout+"\n    assumptions: "+bp+"\n    reserves: reserves_av.yaml\n"), 0o644)
+		"\n    inforce_layout: "+layout+"\n    assumptions: "+bp+"\n    reserve_method: account_value\n"), 0o644)
 	return p
 }
 
@@ -49,7 +48,7 @@ func ulsgOpeningsLine(t *testing.T, dir, inforce, layout string, extra map[strin
 func runULSGOpenings(t *testing.T, p string) string {
 	t.Helper()
 	out := t.TempDir()
-	o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
+	o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

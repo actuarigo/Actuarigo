@@ -13,7 +13,7 @@ import (
 
 // premiumsRows are a Premiums page's rows: whether the premiums paid to
 // date is drawn, the heading of its group, whether it is a sub-row, and
-// whether any row of the page is labelled Single premium or the scheduled
+// whether any row of the page is labeled Single premium or the scheduled
 // premium is drawn.
 type premiumsRows struct {
 	Paid, Sub, Single, Scheduled bool

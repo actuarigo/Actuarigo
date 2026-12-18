@@ -54,7 +54,7 @@ func LoadFromTable(base, file, key, shape string, indexes []string, columns map[
 	if err != nil {
 		return nil, err
 	}
-	pt := &pendingTable{key: key, file: rateTableFile{File: file, Columns: columns, Between: between}, indexes: indexes, allowFlat: strings.HasSuffix(key, "withdrawal_pct_by_age") || strings.HasSuffix(key, "utilisation_by_age")}
+	pt := &pendingTable{key: key, file: rateTableFile{File: file, Columns: columns, Between: between}, indexes: indexes, allowFlat: strings.HasSuffix(key, "withdrawal_pct_by_age") || strings.HasSuffix(key, "utilization_by_age")}
 	blank, _ := NumericBlank(key)
 	pt.units = blank.TableUnits()
 	switch shape {

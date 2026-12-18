@@ -90,12 +90,12 @@ func TestProductFlagsReproduceLists(t *testing.T) {
 			var want string
 			switch {
 			case method == "account_value" && !slices.Contains(withAV, p):
-				want = "r.yaml: method account_value is for products fda, fia, ul, iswl and iul, which have an account value; product " + p + " has none"
+				want = "reserve_method account_value is for products fda, fia, ul, iswl and iul, which have an account value; product " + p + " has none"
 			case method == "cash_value" && slices.Contains(noCV, p):
-				want = "r.yaml: method cash_value needs cash values, which product spia does not have"
+				want = "reserve_method cash_value needs cash values, which product spia does not have"
 			}
 			var got string
-			if err := (&Basis{Method: method, SourceFile: "r.yaml"}).CheckLine(p, true); err != nil {
+			if err := (&Basis{Method: method}).CheckLine(p, true); err != nil {
 				got = err.Error()
 			}
 			if got != want {

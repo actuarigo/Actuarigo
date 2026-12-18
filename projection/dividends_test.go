@@ -19,7 +19,7 @@ import (
 
 func parBasis(t *testing.T) *assumptions.Basis {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_wl_par.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_wl_par.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

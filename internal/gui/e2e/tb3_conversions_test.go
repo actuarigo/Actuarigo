@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // TB3 (TB3_standard_field_conversions): the grid
@@ -98,7 +96,7 @@ func TestLapseRatesOnTablePage(t *testing.T) {
 	if !strings.Contains(string(raw), "{plan: T10, value: [0.1, 0.09, 0.06, 0.05]}") || !strings.Contains(string(raw), "{value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03]}") {
 		t.Errorf("saved:\n%s", raw)
 	}
-	if _, err := assumptions.LoadBasis(file); err != nil {
+	if _, err := loadBasis(file); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.noErrors("lapse rates on the table page")
@@ -205,7 +203,7 @@ func TestFaceMultipleOnTablePage(t *testing.T) {
 	if !strings.Contains(string(text), "face_by_policy_year: [1, 0.85, 0.8]") {
 		t.Errorf("saved:\n%s", text)
 	}
-	if _, err := assumptions.LoadBasis(file); err != nil {
+	if _, err := loadBasis(file); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.noErrors("face multiple")
@@ -238,7 +236,9 @@ func TestGuaranteeListsOnTablePage(t *testing.T) {
 	}
 	e.typeIn("[data-table-page-of] input[data-row='1'][data-col='0']", "0.04")
 	e.save()
-	if text, _ := os.ReadFile(p); !strings.Contains(string(text), "premium_load_by_policy_year: [0.1, 0.04]") {
+	// The value edited is written in place; the file's own spelling of the
+	// others (0.10) stays.
+	if text, _ := os.ReadFile(p); !strings.Contains(string(text), "premium_load_by_policy_year: [0.10, 0.04]") {
 		t.Errorf("saved:\n%s", text)
 	}
 
@@ -268,7 +268,7 @@ func TestGuaranteeListsOnTablePage(t *testing.T) {
 	if !strings.Contains(string(text), "coi_by_attained_age: {rates: [1, 1.2, 1.6], start_age: 40}") && !strings.Contains(string(text), "coi_by_attained_age: {start_age: 40, rates: [1, 1.2, 1.6]}") {
 		t.Errorf("saved:\n%s", text)
 	}
-	if _, err := assumptions.LoadBasis(p); err != nil {
+	if _, err := loadBasis(p); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.noErrors("guarantee lists")
@@ -301,7 +301,7 @@ func TestRuleListsOnTablePage(t *testing.T) {
 	if !strings.Contains(string(text), "  - {plan: T10, value: {face_by_policy_year: [1, 0.85, 0.8]}}\n  - {value: {face_growth: {basis: simple}}}\n") {
 		t.Errorf("saved:\n%s", text)
 	}
-	if _, err := assumptions.LoadBasis(file); err != nil {
+	if _, err := loadBasis(file); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 
@@ -323,7 +323,7 @@ func TestRuleListsOnTablePage(t *testing.T) {
 	if !strings.Contains(string(text), "{value: {pct_of_face: {by_policy_year: [0, 0.06]}}}") || !strings.Contains(string(text), "{plan: T10, value: {pct_of_face: {by_policy_year: [0, 0.1, 0.2]}}}") {
 		t.Errorf("saved:\n%s", text)
 	}
-	if _, err := assumptions.LoadBasis(file); err != nil {
+	if _, err := loadBasis(file); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.noErrors("rule lists")

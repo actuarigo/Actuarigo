@@ -36,7 +36,7 @@ func TestMortgagePenaltyInStatements(t *testing.T) {
 	assume := write("a.yaml", "defaults: {method: haircut}\n")
 	loanAssume := write("loans.yaml", "prepayment:\n  cpr: [0, 0.5]\n")
 	build := func(penalty string) (*Statement, *assets.Result) {
-		cfg, err := LoadConfig("../testdata/financials_assets.yaml")
+		cfg, err := loadAssets("../testdata/financials_assets.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}

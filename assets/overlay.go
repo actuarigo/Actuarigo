@@ -45,13 +45,17 @@ const OverlayFormatVersion = 1
 const (
 	ForbidBorrowing     = "borrowing"      // shortfall: borrow, unless cash.borrowing_limit_pct is 0
 	ForbidExternalSales = "external_sales" // a sale of an external, vendor-projected asset (bonds may be sold)
+	// A purchase of a template marked sba_category: not_eligible: not
+	// made, the amount the strategy gives it held in cash, with one note
+	// (owner, 2026-12-02, group 28; LIM-EBS-004).
+	ForbidNotEligiblePurchases = "not_eligible_purchases"
 )
 
 // ForbidChecks are the forbid: values.
-var ForbidChecks = []string{ForbidBorrowing, ForbidExternalSales}
+var ForbidChecks = []string{ForbidBorrowing, ForbidExternalSales, ForbidNotEligiblePurchases}
 
 // OverlayReplaceable are the asset assumption keys replace: may name.
-var OverlayReplaceable = []string{"defaults", "spreads", "templates", "strategy", "investment_expense", "transaction_costs_bps", "realised_gains"}
+var OverlayReplaceable = []string{"defaults", "spreads", "templates", "strategy", "investment_expense", "transaction_costs_bps", "realized_gains"}
 
 // overlayFixed are the keys an overlay may not override, with the reason.
 var overlayFixed = map[string]string{
@@ -93,7 +97,7 @@ type overlayParts struct {
 	Strategy          *strategyFile  `yaml:"strategy"`
 	InvestmentExpense *float64       `yaml:"investment_expense" blank:"0" blankclass:"additive"`
 	TransactionCosts  *float64       `yaml:"transaction_costs_bps" blank:"0" blankclass:"feature"`
-	RealisedGains     *string        `yaml:"realised_gains"`
+	RealizedGains     *string        `yaml:"realized_gains"`
 }
 
 // OverlayFileShape is a zero value of the struct an asset overlay decodes
@@ -217,12 +221,15 @@ func loadReinvestMix(f *reinvestMixFile, errs *errList) *reinvestMix {
 // replaces the reinvestment templates and strategy by alt's reinvestment
 // mix (its reinvest_as:): one bullet template per mix entry, all of one
 // term, the weighted average life of the company strategy's reinvestment
-// templates (by its weights; equal weights for a strategy with none) in
+// templates as the company run builds them (a purchase universe merged in;
+// by its weights, the first projection year's under
+// weights_by_projection_year; equal weights for a strategy with none) in
 // whole coupon periods, bought by an invest-new-money of the mix's weights
 // keeping the company strategy's shortfall rule and minimum trade. A
 // segment that reinvests nothing (no strategy, or no templates) is left as
-// it is. Its hash is the overlay's and alt's. An alt with no mix is an
-// error.
+// it is, and so is one whose templates carry no weight (no weighted average
+// life: the alternative is not run for it, its note says so). Its hash is
+// the overlay's and alt's. An alt with no mix is an error.
 func (o *Overlay) WithReinvestmentOf(alt *Overlay) (*Overlay, error) {
 	if alt == nil || alt.reinvestAs == nil {
 		return nil, fmt.Errorf("asset rules %s declare no reinvest_as: mix", alt.File)
@@ -234,59 +241,134 @@ func (o *Overlay) WithReinvestmentOf(alt *Overlay) (*Overlay, error) {
 	return &cp, nil
 }
 
-// reinvestAs is WithReinvestmentOf's change to the parts an overlay has
-// applied; the company strategy's weighted average life (0 when the
-// segment reinvests nothing, and parts are left as they are).
-func (m *reinvestMix) apply(parts *strategyParts) float64 {
+// altOutcome is what applying a reinvestment mix did: the company
+// strategy's weighted average life (0 when the parts were left as they
+// are), whether it was read on the first projection year's weights, and
+// why the alternative was not run when the segment reinvests but no
+// weighted average life can be found ("" otherwise).
+type altOutcome struct {
+	wal       float64
+	firstYear bool
+	refused   string
+}
+
+// apply is WithReinvestmentOf's change to the parts an overlay has
+// applied. The company strategy's templates and weights are read as its
+// build reads them: a purchase universe is merged into a copy of the parts
+// (mergeUniverse, the build's own merge; its errors are the company
+// build's to report).
+func (m *reinvestMix) apply(parts *strategyParts, rating func(string) string) altOutcome {
 	st := parts.strategy
-	if st == nil || st.old != "" && st.old != StrategyNewMoney || st.Kind != nil && strings.TrimSpace(*st.Kind) == StrategyNone || len(parts.templates) == 0 {
-		return 0
+	if st == nil || st.old != "" || st.Kind != nil && strings.TrimSpace(*st.Kind) == StrategyNone {
+		return altOutcome{}
+	}
+	built := parts
+	if parts.universe != nil {
+		cp := parts.clone()
+		_ = cp.mergeUniverse()
+		built = &cp
+	}
+	if len(built.templates) == 0 {
+		return altOutcome{}
+	}
+	var out altOutcome
+	weights := built.strategy.Weights
+	if by := built.strategy.WeightsByYear; len(by) > 0 {
+		weights, out.firstYear = by[0].Weights, true // from_year 1: the valuation date's reinvestment
 	}
 	var sum, wsum float64
-	for _, t := range parts.templates {
+	for _, t := range built.templates {
 		if t.Name == nil || t.TermYears == nil || *t.TermYears <= 0 {
 			continue
 		}
 		w := 1.0
-		if len(st.Weights) > 0 {
-			w = st.Weights[strings.TrimSpace(*t.Name)]
+		if len(weights) > 0 {
+			w = weights[strings.TrimSpace(*t.Name)]
 		}
 		if w > 0 {
 			sum, wsum = sum+w**t.TermYears, wsum+w
 		}
 	}
 	if wsum <= 0 {
-		return 0
+		return altOutcome{refused: "is not run for this segment: the company strategy puts no weight on a reinvestment asset with a term, so the weighted average life of its reinvestment assets cannot be found, and the company strategy's reserve is used"}
 	}
 	f := float64(m.frequency)
-	wal := max(math.Round(sum/wsum*f), 1) / f // whole coupon periods
-	weights := map[string]float64{}
+	out.wal = max(math.Round(sum/wsum*f), 1) / f // whole coupon periods
+	mixWeights := map[string]float64{}
 	parts.templates, parts.universe = nil, nil
 	for i, n := range m.names {
-		name, rating, term, freq := n, m.ratings[i], wal, m.frequency
+		name, rating, term, freq := n, rating(m.ratings[i]), out.wal, m.frequency
 		parts.templates = append(parts.templates, templateFile{Name: &name, Rating: &rating, TermYears: &term, Frequency: &freq})
-		weights[n] = m.weights[i]
+		mixWeights[n] = m.weights[i]
 	}
 	kind := StrategyNewMoney
-	alt := strategyFile{strategyMapping: strategyMapping{Kind: &kind, Weights: weights, Shortfall: st.Shortfall, MinTrade: st.MinTrade}}
+	alt := strategyFile{strategyMapping: strategyMapping{Kind: &kind, Weights: mixWeights, Shortfall: st.Shortfall, MinTrade: st.MinTrade}}
 	parts.strategy = &alt
-	return wal
+	return out
+}
+
+// alternativeRating is how the alternative's bonds are rated on c, its
+// spreads sp: a rating as the mix writes it where the spreads are read by
+// PBR credit rating (spreads.method vm20); on spreads by the scheme's
+// ratings (a segment's own table), a PBR credit rating is written as the
+// first of the scheme's ratings with that PBR credit rating in Table K (the
+// one c's VM-20 default costs read; the shipped one when they read none),
+// so the table's rows are read as they were: under letters, PBR 6 is A and
+// PBR 3 is AA. A PBR credit rating no scheme rating has is left as it is.
+func (c *Config) alternativeRating(sp *spreadsFile) func(string) string {
+	same := func(r string) string { return r }
+	if sp != nil && sp.Method != nil && strings.EqualFold(strings.TrimSpace(*sp.Method), SpreadsVM20) {
+		return same
+	}
+	var tk *tableK
+	if k := c.vmCosts(); k != nil {
+		tk = k.vm.tk
+	}
+	if tk == nil {
+		var err error
+		if tk, err = loadTableK(""); err != nil {
+			return same
+		}
+	}
+	return func(r string) string {
+		n, ok := pbrOfKey(r)
+		if !ok {
+			return r
+		}
+		for _, s := range ratingScales[c.RatingScheme] {
+			if m, err := tk.ofRating(c.RatingScheme, s); err == nil && m == n {
+				return s
+			}
+		}
+		return r
+	}
 }
 
 // note is the mix's line in the config's notes.
-func (m *reinvestMix) note(wal float64) string {
+func (m *reinvestMix) note(r altOutcome) string {
 	label := m.label
 	if label == "" {
 		label = "the alternative reinvestment"
 	}
-	if wal == 0 {
+	switch {
+	case r.refused != "":
+		return label + " " + r.refused
+	case r.wal == 0:
 		return label + ": this segment reinvests nothing, so it is the company strategy"
 	}
 	var parts []string
 	for i, n := range m.names {
-		parts = append(parts, fmt.Sprintf("%s%% %s (%s)", strconv.FormatFloat(100*m.weights[i], 'f', -1, 64), m.ratings[i], n))
+		rating := m.ratings[i]
+		if k, ok := pbrOfKey(rating); ok {
+			rating = "PBR credit rating " + strconv.Itoa(k)
+		}
+		parts = append(parts, fmt.Sprintf("%s%% %s (%s)", strconv.FormatFloat(100*m.weights[i], 'f', -1, 64), rating, n))
 	}
-	return fmt.Sprintf("%s: reinvestment in %s of %s years, the company strategy's weighted average life", label, strings.Join(parts, ", "), strconv.FormatFloat(wal, 'f', -1, 64))
+	s := fmt.Sprintf("%s: reinvestment in %s of %s years, the company strategy's weighted average life", label, strings.Join(parts, ", "), strconv.FormatFloat(r.wal, 'f', -1, 64))
+	if r.firstYear {
+		s += ". The weighted average life is taken on the company strategy's weights for the first projection year, the reinvestment it makes at the valuation date"
+	}
+	return s
 }
 
 // HasNotes reports an overlay whose rules carry information lines on the
@@ -294,7 +376,7 @@ func (m *reinvestMix) note(wal float64) string {
 // spreads.
 func (o *Overlay) HasNotes() bool {
 	d, s := o.replace.Defaults, o.replace.Spreads
-	return o.alternative != nil || d != nil && strings.EqualFold(strings.TrimSpace(strOr(d.Method)), DefaultVM20) ||
+	return o.alternative != nil || slices.Contains(o.Forbid, ForbidNotEligiblePurchases) || d != nil && strings.EqualFold(strings.TrimSpace(strOr(d.Method)), DefaultVM20) ||
 		s != nil && strings.EqualFold(strings.TrimSpace(strOr(s.Method)), SpreadsVM20)
 }
 
@@ -369,7 +451,7 @@ func MergeOverlays(list ...*Overlay) *Overlay {
 		}
 		set("replace.defaults", r.Defaults != nil)
 		if r.Spreads != nil {
-			m.replace.Spreads = r.Spreads
+			m.replace.Spreads = overSpreads(m.replace.Spreads, r.Spreads)
 		}
 		set("replace.spreads", r.Spreads != nil)
 		if o.templates {
@@ -388,10 +470,10 @@ func MergeOverlays(list ...*Overlay) *Overlay {
 			m.replace.TransactionCosts = r.TransactionCosts
 		}
 		set("replace.transaction_costs_bps", r.TransactionCosts != nil)
-		if r.RealisedGains != nil {
-			m.replace.RealisedGains = r.RealisedGains
+		if r.RealizedGains != nil {
+			m.replace.RealizedGains = r.RealizedGains
 		}
-		set("replace.realised_gains", r.RealisedGains != nil)
+		set("replace.realized_gains", r.RealizedGains != nil)
 		if oc := o.cash; oc != nil {
 			c := &cashFile{}
 			if m.cash != nil {
@@ -623,8 +705,8 @@ func (f *overlayFile) dropBlank(blank []string) {
 				r.InvestmentExpense = nil
 			case "replace.transaction_costs_bps":
 				r.TransactionCosts = nil
-			case "replace.realised_gains":
-				r.RealisedGains = nil
+			case "replace.realized_gains":
+				r.RealizedGains = nil
 			}
 		}
 		if c := f.Cash; c != nil {
@@ -655,7 +737,7 @@ var blankLabels = map[string]string{
 	"replace.strategy":              "reinvestment strategy",
 	"replace.investment_expense":    "investment expense",
 	"replace.transaction_costs_bps": "transaction costs",
-	"replace.realised_gains":        "realised gains treatment",
+	"replace.realized_gains":        "realized gains treatment",
 	"cash":                          "cash rules",
 	"cash.rate":                     "cash interest rate",
 	"cash.borrowing_rate":           "borrowing rate",
@@ -694,7 +776,7 @@ type configSource struct {
 	parts strategyParts // as read, before a universe merges into them
 	path  string        // the file the parts' paths are relative to
 	// A pool's strategy file's bought_assets and the portfolio whose costs
-	// what it buys takes (loadStrategy); nil for a legacy file.
+	// what it buys takes (loadStrategy).
 	bought *boughtFile
 	port   *PortfolioAssumptions
 	cls    *ClassAssumptions // the per-holding assumptions whose costs it takes
@@ -712,6 +794,30 @@ func (p *strategyParts) clone() strategyParts {
 		cp.strategy = &s
 	}
 	return cp
+}
+
+// overSpreads is base with each spread key over gives in its place: a
+// spread override changes only what it names and inherits the rest from the
+// overlay before it, or from the segment's own spreads (owner, 2026-12-02).
+// A path inherited from the segment stays relative to the segment's
+// strategy file; the overlay's own are already absolute (LoadOverlay).
+func overSpreads(base, over *spreadsFile) *spreadsFile {
+	m := spreadsFile{}
+	if base != nil {
+		m = *base
+	}
+	for _, kv := range []struct{ dst, src **string }{
+		{&m.Method, &over.Method}, {&m.Table, &over.Table}, {&m.LongTermTable, &over.LongTermTable},
+		{&m.PBRRatingTable, &over.PBRRatingTable}, {&m.RatingColumns, &over.RatingColumns},
+	} {
+		if *kv.src != nil {
+			*kv.dst = *kv.src
+		}
+	}
+	if over.GradeMonths != nil {
+		m.GradeMonths = over.GradeMonths
+	}
+	return &m
 }
 
 // Apply returns a copy of c with the overlay applied: each replaced key
@@ -739,7 +845,7 @@ func (o *Overlay) Apply(c *Config) (*Config, error) {
 	}
 	parts := src.parts.clone()
 	if r.Spreads != nil {
-		parts.spreads = r.Spreads
+		parts.spreads = overSpreads(parts.spreads, r.Spreads)
 	}
 	if o.templates {
 		parts.templates, parts.universe = slices.Clone(r.Templates), nil
@@ -752,12 +858,12 @@ func (o *Overlay) Apply(c *Config) (*Config, error) {
 	if r.TransactionCosts != nil {
 		parts.transactionCosts = r.TransactionCosts
 	}
-	if r.RealisedGains != nil {
-		parts.realisedGains = r.RealisedGains
+	if r.RealizedGains != nil {
+		parts.realizedGains = r.RealizedGains
 	}
-	altWAL := 0.0
+	var alt altOutcome
 	if o.alternative != nil {
-		altWAL = o.alternative.apply(&parts)
+		alt = o.alternative.apply(&parts, cp.alternativeRating(parts.spreads))
 	}
 	if oc := o.cash; oc != nil {
 		var cf cashFile
@@ -784,7 +890,7 @@ func (o *Overlay) Apply(c *Config) (*Config, error) {
 	cp.Spreads, cp.Templates, cp.Cash, cp.TransactionCostsBps, cp.Strategy = nil, nil, Cash{}, 0, StrategySpec{}
 	errs = append(errs, cp.applyStrategy(&parts, func(p string) string { return yamlx.Rel(src.path, p) })...)
 	cp.source.path, cp.source.bought, cp.source.port, cp.source.cls = src.path, src.bought, src.port, src.cls
-	if c.Pool != nil && len(errs) == 0 && cp.Strategy.Kind != StrategyNone {
+	if len(errs) == 0 && cp.Strategy.Kind != StrategyNone {
 		errs = append(errs, cp.applyBought(src.bought, parts.universe, src.port, src.cls)...)
 	}
 	if len(errs) == 0 {
@@ -801,7 +907,7 @@ func (o *Overlay) Apply(c *Config) (*Config, error) {
 	}
 	cp.setLabels()
 	if o.alternative != nil {
-		cp.alternativeNote = o.alternative.note(altWAL)
+		cp.alternativeNote = o.alternative.note(alt)
 	}
 	return &cp, nil
 }
@@ -846,6 +952,7 @@ func (c *Config) checkForbid(forbid []string) errList {
 	for _, f := range forbid {
 		switch f {
 		case ForbidBorrowing:
+			c.forbidBorrowing = true
 			if c.Strategy.Kind != StrategyNone && c.Strategy.Shortfall == ShortfallBorrow && !(c.Cash.HasBorrowingLimit && c.Cash.BorrowingLimitPct == 0) {
 				limit := "no cash.borrowing_limit_pct"
 				if c.Cash.HasBorrowingLimit {
@@ -861,6 +968,19 @@ func (c *Config) checkForbid(forbid []string) errList {
 			// sale of one (a Go strategy) is refused when it is made, with
 			// this check's name (executor.sell).
 			c.forbidExternalSales = true
+		case ForbidNotEligiblePurchases:
+			// Not a refusal: the executor skips such a purchase (executor.buy),
+			// leaving its amount in cash, and the solve says so once.
+			c.forbidNotEligible = true
+			var names []string
+			for _, t := range c.Templates {
+				if t.SBACategory == SBANotEligible {
+					names = append(names, t.Name)
+				}
+			}
+			if len(names) > 0 {
+				c.Warnings = append(c.Warnings, fmt.Sprintf("reinvestment is held in cash where the strategy buys assets marked not eligible (%s)", strings.Join(names, ", ")))
+			}
 		}
 	}
 	return errs

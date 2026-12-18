@@ -1,6 +1,9 @@
 """Largest relative difference between two output trees, over the numeric cells of every CSV that
 differs. For telling floating-point noise (such as arm64 FMA choices) from a real change.
 
+run_inputs.csv is left out, as tools/compare_outputs.sh leaves it out: it records the run's input
+files, whose paths and times differ between any two runs, and its rows are no result.
+
 Usage: python3 tools/max_reldiff.py BASE NEW"""
 import csv, os, sys
 
@@ -9,7 +12,7 @@ worst = (0.0, "")
 text = {}  # (old, new) -> files it differs in
 for d, _, files in os.walk(new):
     for f in files:
-        if not f.endswith(".csv"):
+        if not f.endswith(".csv") or f == "run_inputs.csv":
             continue
         p = os.path.join(d, f)
         b = os.path.join(base, os.path.relpath(p, new))

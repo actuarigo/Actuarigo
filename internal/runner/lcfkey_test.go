@@ -22,7 +22,7 @@ import (
 func lcfKeyOf(t *testing.T, root, line string, change func(*Options), sc int) (lcfKey, *preparedLine) {
 	t.Helper()
 	in := func(f string) string { return filepath.Join(root, "testdata/golden/inputs", f) }
-	o := Options{Projection: in("projection.yaml"), Reserves: in("reserves/reserves.yaml"),
+	o := Options{Projection: in("projection.yaml"),
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: in("financials.yaml"),
 		PolicySummary: true, LoadReport: true, Workers: 1, Batch: 100, Log: io.Discard}
 	if change != nil {
@@ -174,7 +174,7 @@ func TestLCFKeyListing(t *testing.T) {
 // scenario or sensitivity) are in the key: other factors, another key.
 func TestLCFKeyAnchorFactors(t *testing.T) {
 	in := func(f string) string { return filepath.Join("../../testdata/golden/inputs", f) }
-	o := Options{Projection: in("projection.yaml"), Reserves: in("reserves/reserves.yaml"),
+	o := Options{Projection: in("projection.yaml"),
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: in("financials.yaml"),
 		PolicySummary: true, LoadReport: true, Workers: 1, Batch: 100, Log: io.Discard}
 	sh, lines, err := load(o, newRunInputs())

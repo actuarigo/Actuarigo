@@ -176,3 +176,34 @@ func TestOnePayYearModeRefused(t *testing.T) {
 		t.Fatalf("single premium and two pay years: %v", err)
 	}
 }
+
+func TestDefaultCoverageGrouping(t *testing.T) {
+	fields := minimalFields + "  coverage_to_age: {position: 7}\n"
+	path := writeTemp(t, "l.yaml", "name: cover test\nfile: {type: delimited, delimiter: pipe, header: false}\n"+fields)
+	layout, err := LoadInforceLayout(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := "blank|1|40|20251201|10|900|\nexplicit|1|40|20251201|10|900|121\n"
+	for _, product := range []string{ProductTerm, ProductEndowment} {
+		points, err := ReadInforce(strings.NewReader(data), layout, product)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := NewEngine(basisWith(flatTable(t, 0.01)), Config{Product: product, HorizonMonths: 12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		blank, err := e.keyOf(&points[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		explicit, err := e.keyOf(&points[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := blank != explicit, product == ProductTerm; got != want {
+			t.Errorf("%s grouping distinguishes inferred and stated expiry = %t, want %t", product, got, want)
+		}
+	}
+}

@@ -13,7 +13,8 @@ import (
 // CloseOptionPricingKey is the VM-20 chapter's option market at a close.
 const CloseOptionPricingKey = "option_pricing"
 
-// OptionPricing holds annual decimals for the AG 36 indexed credit market.
+// OptionPricing holds annual decimals for the AG 36 indexed credit market:
+// the risk-free rate and each index's dividend yield annual effective.
 // A complete market needs the common rate and both inputs for the index.
 type OptionPricing struct {
 	RiskFree *float64                    `yaml:"risk_free,omitempty" blank:"The floor reserve with no option cost" blankclass:"rate"`

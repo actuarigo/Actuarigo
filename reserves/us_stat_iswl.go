@@ -57,11 +57,13 @@
 // The VM-20 net premium reserve (All Other category, 3.B.6) is this method
 // on the VM-20 band's table and rate, through the All Other route
 // (vm20Fund): every death benefit × i/δ, no deficiency reserve, the 3.D.2
-// floors. The route passes one policy value per policy, the fund with the
-// increased sum assured's cash value; this method takes the increased sum
-// assured as the record's at the valuation date and the fund as the rest
-// (the cash value at the anniversary's attained age), so on the VM-20 route
-// an increase bought after the valuation date is valued as fund.
+// floors. At a projected month-end the route values the fund and the
+// increased sum assured the projection carries then (iswlMonthEnd), as the
+// legacy method does, so an increase bought after the valuation date is
+// valued as paid-up cover. At the valuation date it splits the policy value
+// (the fund with the increased sum assured's cash value) at the record's
+// increased sum assured, the fund the rest (the cash value at the
+// anniversary's attained age).
 //
 // Refused, each a record not valued: a contract with no cost of insurance
 // table (the guaranteed basis the fund is rolled on); a death benefit option
@@ -75,8 +77,11 @@
 //     increased sums assured as they stand (Model 585's 1987 rule on
 //     changes the scheduled premium did not anticipate is not applied).
 //   - Those of the universal life method: annual guaranteed fund rolls,
-//     deaths at the end of the year, no corridor (the fund factor) in the
-//     guaranteed fund, with level or specified amount plus fund death benefits.
+//     deaths at the end of the year, with level or specified amount plus
+//     fund death benefits. The contract's death benefit fund factor floors
+//     the death benefit of either option, as the projection's corridor does:
+//     on the fund at the start of the year in the guaranteed fund's cost of
+//     insurance, on the year-end fund in the benefits valued.
 //   - The guaranteed maturity fund is rebuilt from issue; the record's own
 //     guaranteed fund is not read. The line's premium pattern (a scale by
 //     policy year from the premium block) is not read: the scheduled
@@ -208,11 +213,7 @@ func newISWLValuation(s *projection.Summary, pb *usStatPolicyBasis, vi, claims f
 	cap19 := nineteenPayWL(x+1, tbl, endOfYearStream(vi)) * claims
 	allow := lifeAllowancePaid(n, len(prem), face, vq, vi, cap19, o.zeroNegative(mp.IssueDate), crvm, claims)
 	gb := iswlGuaranteed(w, mp, n)
-	var deathBenefit func(float64, int) float64
-	if gb.increasing {
-		deathBenefit = gb.benefit
-	}
-	u, err := newUL585IssueSchedule(n, face, gb.roll, vq, vi, prem, allow, claims, deathBenefit)
+	u, err := newUL585IssueSchedule(n, face, gb.roll, vq, vi, prem, allow, claims, gb)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", mp.ID, err)
 	}
@@ -235,12 +236,14 @@ func newISWLValuation(s *projection.Summary, pb *usStatPolicyBasis, vi, claims f
 // cost of insurance table × its scalar plus its addition (annual, per 1 of
 // net amount at risk), the guaranteed rate, the premium load by policy
 // year, the policy fee and the share of the fund; the base sum assured as
-// the face.
+// the face; the death benefit floored at the fund × the contract's death
+// benefit fund factor (death_benefit_fund_factor, the projection's corridor),
+// whatever the death benefit option.
 func iswlGuaranteed(w *assumptions.PolicyISWL, mp *projection.ModelPoint, n int) *ul585Guaranteed {
-	g := &ul585Guaranteed{q: make([]float64, n), i: w.GuaranteedRate, load: make([]float64, n), fee: make([]float64, n), pctAV: w.PctOfFundAnnual, f: mp.Face}
+	g := &ul585Guaranteed{q: make([]float64, n), i: w.GuaranteedRate, load: make([]float64, n), fee: make([]float64, n), pctAV: w.PctOfFundAnnual, f: mp.Face,
+		corridor: []float64{w.DeathBenefitFundFactor}}
 	if mp.UniversalLife.DBOption == projection.DBIncreasing {
 		g.increasing = true
-		g.corridor = []float64{w.DeathBenefitFundFactor}
 	}
 	for y := range n {
 		r := math.Max(w.COITable.Qx(mp.IssueAge, y+1)*w.COIScalar+w.COIAdditive*1000, 0)
@@ -324,14 +327,10 @@ func (usStatISWL) fillReserves(s *projection.Summary, pb *usStatPolicyBasis, cf 
 	floor := pb.band.life.adjust.floor
 	return fillFundReserves(s, cf, func(t, k int, av, csv, count float64) (float64, error) {
 		fund, inc := av, v.inc0
-		switch {
-		case t < 0: // the valuation date: the fund is the policy value less the increased sum assured's cash value
-			if v.cvAt != nil {
-				fund -= v.inc0 * v.cvAt[min(mp.DurationMonths/12, len(v.cvAt)-1)]
-			}
-		case cf.ISWL != nil && cf.Par != nil && cf.InForce[t] > 0:
-			fund = cf.ISWL.Fund[t] / count
-			inc = cf.Par.PUAFace[t]/cf.InForce[t] + cf.Par.PUAPurchased[t]/count
+		if f, i, ok := iswlMonthEnd(cf, t, count); ok {
+			fund, inc = f, i
+		} else if t < 0 && v.cvAt != nil { // the valuation date: the fund is the policy value less the increased sum assured's cash value
+			fund -= v.inc0 * v.cvAt[min(mp.DurationMonths/12, len(v.cvAt)-1)]
 		}
 		r := interpolatedAnniversaries(k, fund, func(y int, f float64) float64 { return v.at(y, f, inc) })
 		if floor {
@@ -339,6 +338,17 @@ func (usStatISWL) fillReserves(s *projection.Summary, pb *usStatPolicyBasis, cf 
 		}
 		return r, nil
 	})
+}
+
+// iswlMonthEnd is the fund and the increased sum assured per policy at the
+// end of projection month t (count the policies staying then), as the
+// projection carries them; false at the valuation date (t < 0) and where
+// the projection carries neither.
+func iswlMonthEnd(cf *projection.CashFlows, t int, count float64) (fund, inc float64, ok bool) {
+	if t < 0 || cf.ISWL == nil || cf.Par == nil || !(cf.InForce[t] > 0) {
+		return 0, 0, false
+	}
+	return cf.ISWL.Fund[t] / count, cf.Par.PUAFace[t]/cf.InForce[t] + cf.Par.PUAPurchased[t]/count, true
 }
 
 // vm20Fund is an ISWL policy's Model 585 reserve on the VM-20 All Other
@@ -358,11 +368,14 @@ func (usStatISWL) vm20Fund(s *projection.Summary, pb *usStatPolicyBasis, i, clai
 		net[y], gross[y] = u.vnp, u.premiums[y-1]
 	}
 	net[1] -= u.ea
-	fund := &vm20Fund{face: u.f, q: u.vq, reserve: v.onTotal, net: net, gross: gross}
-	if increasing := u.increasingBenefit(); increasing != nil {
-		fund.increasingBenefit = func(pv float64, t int) float64 {
-			return increasing(v.fundPortion(t, pv), t) + v.inc0
-		}
-	}
+	// The death benefit 3.D.2.a's floor reads: the base policy's on the fund
+	// (the face, or the specified amount plus the fund, either floored at the
+	// fund × its factor) and the increased sum assured.
+	// At the valuation date the policy value is split at the record's
+	// increased sum assured (onTotal); at a projected month-end the fund and
+	// the increased sum assured are the projection's (iswlMonthEnd).
+	fund := &vm20Fund{face: u.f, q: u.vq, reserve: v.onTotal, net: net, gross: gross,
+		deathBenefit: func(pv float64, t int) float64 { return u.deathBenefit(v.fundPortion(t, pv), t) + v.inc0 },
+		split:        &vm20Split{monthEnd: iswlMonthEnd, reserve: v.at, deathBenefit: func(f, inc float64, t int) float64 { return u.deathBenefit(f, t) + inc }}}
 	return fund, nil
 }

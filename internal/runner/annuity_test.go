@@ -29,7 +29,7 @@ func TestSPIALineEndToEnd(t *testing.T) {
 		"  - {name: spia, product: spia, inforce: "+td+"/modelpoints_spia.csv, inforce_layout: "+td+"/inforce/actuarigo_spia.yaml, assumptions: "+
 		td+"/liability_assumptions_spia.yaml}\n")
 	sens := write("sensitivities.yaml", "sensitivities:\n  - name: mort_down_10\n    lines:\n      spia: "+td+"/sens/spia_mort_down_10.yaml\n")
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: td + "/financials.yaml",
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: td + "/financials.yaml",
 		PolicySummary: true, Sensitivities: sens, Detail: "SPJ50_M70_F68_Q", Out: filepath.Join(dir, "out")}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

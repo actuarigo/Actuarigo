@@ -147,7 +147,7 @@ func TestFloorAttributeInPage(t *testing.T) {
 	}
 }
 
-// A line with no in-force file is summarised as such (no_file), a
+// A line with no in-force file is summarized as such (no_file), a
 // new-sales line is not: it never gets one.
 func TestSummaryNoFile(t *testing.T) {
 	dir := t.TempDir()

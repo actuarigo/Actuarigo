@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -37,8 +36,8 @@ func changedLines(a, b []byte) []string {
 // One edit rewrites that key's line only, and the file loads with it.
 func TestDocEditOneValue(t *testing.T) {
 	td := copyTree(t)
-	s := &Server{}
 	p := filepath.Join(td, "liability_assumptions_fda.yaml")
+	s := fixtureRun(t, p)
 	before, _ := os.ReadFile(p)
 	d := apiGetDoc(t, s, docLiability, p, "fda")
 	d.Values["mortality.scalar"] = []any{map[string]any{"when": map[string]any{}, "value": 1.1}}
@@ -50,7 +49,7 @@ func TestDocEditOneValue(t *testing.T) {
 	if ch := changedLines(before, after); len(ch) != 1 || strings.TrimSpace(ch[0]) != "scalar: 1.1" {
 		t.Errorf("changed lines %q", ch)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +62,8 @@ func TestDocEditOneValue(t *testing.T) {
 // with the feature off, and saves without it.
 func TestDocImprovementAbsentStaysAbsent(t *testing.T) {
 	td := copyTree(t)
-	s := &Server{}
 	p := filepath.Join(td, "liability_assumptions_fda.yaml")
+	s := fixtureRun(t, p)
 	raw, _ := os.ReadFile(p)
 	block := `  improvement: {scale: ../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
 `
@@ -84,7 +83,7 @@ func TestDocImprovementAbsentStaysAbsent(t *testing.T) {
 	if strings.Contains(string(after), "improvement") {
 		t.Errorf("saved with an improvement key:\n%s", after)
 	}
-	if _, err := assumptions.LoadBasis(p); err != nil {
+	if _, err := loadFixture(t, p); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -95,8 +94,8 @@ func TestDocImprovementAbsentStaysAbsent(t *testing.T) {
 func listEdit(t *testing.T, fixture, product, key, golden string, edit func(items []any) []any) {
 	t.Helper()
 	td := copyTree(t)
-	s := &Server{}
 	p := filepath.Join(td, fixture)
+	s := fixtureRun(t, p)
 	if product == projection.ProductUL {
 		// The maturity age the UL page requires (SPEC_38f), at the
 		// loader's default.

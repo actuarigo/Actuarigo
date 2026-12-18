@@ -64,8 +64,14 @@ type ownSwitch struct {
 // plainOf is a value as one: a varies-by field's one rule with no
 // conditions, its value; anything else as it is.
 func plainOf(f assumptionField, v any) any {
-	if !strings.HasPrefix(f.Kind, "v_") || f.Kind == kindVItemList {
+	if !strings.HasPrefix(f.Kind, "v_") {
 		return v
+	}
+	if f.Kind == kindVItemList {
+		_, shape := listShape(f.Key)
+		if shape != kindVList {
+			return v
+		}
 	}
 	if l, ok := v.([]any); ok && len(l) == 1 {
 		if m, ok := l[0].(map[string]any); ok && m["raw"] == nil {

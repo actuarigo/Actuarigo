@@ -70,17 +70,19 @@
 //   - Basic reserve = the greatest of the segmented, unitary and §6D
 //     reserves (§6A, §6D), each reported at the month-end by the band's
 //     timing convention (us_stat_timing.go: each on its own net premiums,
-//     then the greatest), not below the tabular cost of insurance for the
-//     rest of the period (§6C): with timing: mean, half the year's cost
-//     (the PV at the start of the year of its death benefits); otherwise
-//     the cost × the share of the year to the next premium due date (or to
-//     the anniversary), and never below 0.
-//   - Deficiency (§6B, with deficiency: svl): per segment, quantity A is the
-//     segment's reserve recomputed with each year's net premium replaced by
-//     the gross where the gross is lower, the first segment on q_y ×
-//     x_factors(y) (§5B(3)); deficiency = max(0, A − basic) at each
-//     anniversary, reported as the basic reserve's timing without a net
-//     premium term (deficiency_reserve_eom).
+//     then the greatest; the deferred premium asset, with timing: mean and
+//     deferred_premium_asset, is that of the candidate setting it, the first
+//     on a tie), not below the tabular cost of insurance for the
+//     balance of the policy year on the mean basis or of the paid-to
+//     period on the other bases (§6C), and never below 0. From 2004
+//     issues the floor uses the applicable table's ultimate mortality.
+//   - Deficiency (§6B, with deficiency: svl): quantity A is the whole
+//     prospective reserve on the segmented or unitary method setting the
+//     basic method reserve at each anniversary, on deficiency mortality
+//     (q_y × x_factors(y) in the first segment). Replace each year's net
+//     premium on that method by the gross where it is lower, including
+//     in future segments. Deficiency = max(0, A − basic), reported using
+//     the basic reserve's timing without a net premium term.
 //
 // A term policy with one segment, no post-level phase, no select_factors
 // and no unusual cash value is the pre-XXX CRVM of us_stat_life.go (its
@@ -115,6 +117,10 @@
 //     the level-equivalent A) is not used.
 //   - The segment test's 1% adjustment is read as R_t × 1.01 (Appendix A
 //     T5); R_t + 0.01 gives the same segments there.
+//   - After the first segment, an attained age below the table's first
+//     ultimate age (25 on the 2001 and 2017 CSO) takes the rate at that
+//     age, the table having no ultimate rates below it; the run log notes
+//     it once per band (juvenile issues with an early segment break).
 //   - The first segment's end is found on the table's select rates, then the
 //     segments on select rates in the first segment and ultimate after: a
 //     policy whose first break moves when the rates after it turn ultimate
@@ -125,9 +131,6 @@
 //     valuation rates by policy year for the deficiency only; no minimum X
 //     (the 20% floor is a Vermont rule, not the model's) and the
 //     qualifying conditions (opinion, experience) are not tested.
-//   - The deficiency's quantity A is per segment, on the segmented method;
-//     with the unitary or §6D reserve binding, the deficiency is A less
-//     that basic reserve.
 //   - The unusual cash value test is at the nonforfeiture rate (Appendix A
 //     T8: at the valuation rate more years are unusual), on the line's cash
 //     values at the anniversaries, with no first-year surrender charge
@@ -136,12 +139,6 @@
 //     net-to-gross wording of §6D(2)(b)–(c) not read in full. The §6D floor
 //     is on the whole policy, not per segment. A term policy with cash
 //     values and no nonforfeiture rate on its band is not tested.
-//   - The §6C minimum under the terminal conventions is the tabular cost to
-//     the next premium due date (the paid-to date), not beyond the
-//     anniversary, compared with the reported reserve (the unearned premium
-//     included with terminal_interpolated_plus_unearned); under
-//     terminal_interpolated without it, the minimum binds in the first
-//     year of a full preliminary term policy paid annually.
 //   - The guaranteed post-level premiums are annual, on the anniversary,
 //     whatever the mode (no modal factors); a policy fee is in the premium
 //     the uniform percentage applies to.
@@ -153,17 +150,18 @@
 //   - The basic reserve is held at 0 after the §6C minimum (practice, as
 //     us_stat_life.go); the segmented and unitary terminal reserves are
 //     compared unfloored.
-//   - The guarantee duration (the valuation rate's band) is the level term's,
-//     as for the pre-XXX method.
 package reserves
 
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -204,7 +202,7 @@ func (o *usStatLifeOptions) parseXXX(key, product string, opts map[string]any) [
 		o.xxx.on = b
 	}
 	if v, ok := opts["segment_mortality_adjustment"]; ok {
-		x, isNum := yamlNumber(v)
+		x, isNum := yamlx.YAMLNumber(v)
 		if !isNum || !(x >= 0 && x <= maxSegmentAdjustment) {
 			errs = append(errs, fmt.Errorf("%s.segment_mortality_adjustment: %v: give 0 (none) to %v (Model 830 §4B's one percent)", key, v, maxSegmentAdjustment))
 		}
@@ -222,7 +220,7 @@ func (o *usStatLifeOptions) parseXXX(key, product string, opts map[string]any) [
 		}
 		out := make([]float64, len(xs))
 		for i, x := range xs {
-			f, isNum := yamlNumber(x)
+			f, isNum := yamlx.YAMLNumber(x)
 			if !isNum || !(f > 0) || math.IsInf(f, 0) {
 				errs = append(errs, fmt.Errorf("%s.%s[%d]: %v is not a positive number", key, name, i, x))
 			}
@@ -252,10 +250,16 @@ type segment struct{ from, to int }
 // segmentsOf is Model 830 §4B's contract segmentation of the guaranteed
 // gross premiums g and valuation rates of death q by policy year (index y,
 // 1..n; index 0 unused): a segment ends at year t − 1 where g_t / g_{t−1}
-// exceeds q_t / q_{t−1} (× (1 + adjust), not below 1, when adjust > 0);
+// exceeds q_t / q_{t−1} × (1 + adjust), with the adjusted ratio floored at 1;
 // g_{t−1} = 0 < g_t counts as 1,000 and 0 / 0 as 0. Shared with the UL
 // secondary guarantee reserve (Model 830 §7, USL02_1 Phase 4).
 func segmentsOf(g, q []float64, n int, adjust float64) []segment {
+	return segmentByMortality(g, q, n, adjust, true)
+}
+
+// The Section 7 secondary-guarantee path retains its existing ratio test:
+// only apply the floor when the optional adjustment is used.
+func segmentByMortality(g, q []float64, n int, adjust float64, floorRatio bool) []segment {
 	var out []segment
 	start := 1
 	for t := 2; t <= n; t++ {
@@ -272,7 +276,7 @@ func segmentsOf(g, q []float64, n int, adjust float64) []segment {
 		if q[t-1] > 0 {
 			r = q[t] / q[t-1]
 		}
-		if adjust > 0 {
+		if floorRatio || adjust > 0 {
 			r = math.Max(r*(1+adjust), 1)
 		}
 		if gr > r*(1+1e-12) { // beyond rounding: premiums proportional to q are one segment
@@ -293,9 +297,12 @@ type xxxTally struct {
 	points                                                 int
 	policies                                               float64
 	unitary, segmented, exempt, unusual, plt, belowCurrent float64
+	// young is each band's first ultimate age where a policy's mortality
+	// after its first segment reads it for a younger attained age.
+	young map[string]int
 }
 
-func (z *xxxTally) add(mp *projection.ModelPoint, v *xxxValues) {
+func (z *xxxTally) add(mp *projection.ModelPoint, band string, v *xxxValues) {
 	if z == nil {
 		return
 	}
@@ -321,6 +328,12 @@ func (z *xxxTally) add(mp *projection.ModelPoint, v *xxxValues) {
 	if v.belowCurrent {
 		z.belowCurrent += n
 	}
+	if v.youngAge > 0 {
+		if z.young == nil {
+			z.young = map[string]int{}
+		}
+		z.young[band] = v.youngAge
+	}
 }
 
 func (z *xxxTally) reset() {
@@ -331,6 +344,7 @@ func (z *xxxTally) reset() {
 	defer z.mu.Unlock()
 	z.points, z.policies = 0, 0
 	z.unitary, z.segmented, z.exempt, z.unusual, z.plt, z.belowCurrent = 0, 0, 0, 0, 0, 0
+	z.young = nil
 }
 
 func (z *xxxTally) lines() []string {
@@ -347,6 +361,10 @@ func (z *xxxTally) lines() []string {
 	if z.belowCurrent > 0 {
 		out = append(out, fmt.Sprintf("warning: Model 830: %.2f policies have a guaranteed post-level premium rate (post_level_term.guaranteed_art_premium_per_1000) below the current rate at some age", z.belowCurrent))
 	}
+	for _, b := range slices.Sorted(maps.Keys(z.young)) {
+		a := z.young[b]
+		out = append(out, fmt.Sprintf("Model 830 (XXX), band %s: mortality after the first segment for attained ages under %d uses the valuation table's ultimate rate at age %d, as the table has no ultimate rates below that age.", b, a, a))
+	}
 	return out
 }
 
@@ -358,6 +376,10 @@ type xxxValues struct {
 	unusual      bool
 	plt          bool
 	belowCurrent bool
+	// youngAge is the table's first ultimate age when a year after the
+	// first segment is at an attained age below it (and takes its rate);
+	// 0 otherwise.
+	youngAge int
 	// cands are the basic reserve's candidates (segmented, unitary, §6D),
 	// each with its terminal reserves V (unfloored) and net premiums.
 	cands []*lifeValues
@@ -365,7 +387,8 @@ type xxxValues struct {
 	D  []float64
 	st *stream
 	// cost is each policy year's tabular cost (index y).
-	cost []float64
+	cost     []float64
+	section7 bool // UL secondary-guarantee path, not the direct term minimum
 }
 
 // errPLTNeedsGuaranteed refuses a post-level term record with no
@@ -402,20 +425,27 @@ func xxxMonthEnd(mp *projection.ModelPoint, pb *usStatPolicyBasis, last int, end
 		return lifeMonthEnd{}, fmt.Errorf("band %s: immediate_claims %s is not applied to a Model 830 segmented valuation (USL02_1 Phase 3); use none, half_year or i_over_delta", pb.band.name, o.tm.claims)
 	}
 	if !pb.xxxCounted {
-		pb.xxx.add(mp, v)
+		pb.xxx.add(mp, pb.band.name, v)
 		pb.xxxCounted = true
 	}
 	tm := o.tm
 	basic := make([]float64, last+1)
+	var asset []float64 // the deferred premium asset of the candidate setting basic (the first on a tie)
 	for i, c := range v.cands {
 		me := tm.monthEnd(mp, c, v.st, last, pb.valuationRate)
+		if i == 0 && me.asset != nil {
+			asset = make([]float64, last+1)
+		}
 		for m, x := range me.reserve {
 			if i == 0 || x > basic[m] {
 				basic[m] = x
+				if asset != nil {
+					asset[m] = me.asset[m]
+				}
 			}
 		}
 	}
-	out := lifeMonthEnd{reserve: basic}
+	out := lifeMonthEnd{reserve: basic, asset: asset}
 	v.floor(mp, tm, basic)
 	if v.D != nil {
 		dl := &lifeValues{n: len(v.D) - 1, V: v.D, netYear: make([]float64, len(v.D)+1), yearFactor: v.cands[0].yearFactor, pvfb: v.cands[0].pvfb}
@@ -446,7 +476,11 @@ func floorPreXXX(mp *projection.ModelPoint, pb *usStatPolicyBasis, last int, end
 	if lv.single {
 		return me, nil
 	}
-	v := &xxxValues{st: st, cost: tabularCosts(lv)}
+	tbl, err := pb.band.life.tableFor(pb.band.table, pb.band.tableKey, mp.TableKey())
+	if err != nil {
+		return lifeMonthEnd{}, err
+	}
+	v := &xxxValues{st: st, cost: xxxTabularCosts(mp, tbl, st, lv, pb.section7), section7: pb.section7}
 	basic := make([]float64, len(me.reserve))
 	for m, r := range me.reserve {
 		basic[m] = r
@@ -474,37 +508,125 @@ func tabularCosts(lv *lifeValues) []float64 {
 	return c
 }
 
-// floor applies §6C's minimum to the basic reserve at each month-end (and
-// holds it at 0): with timing: mean half the year's tabular cost, otherwise
-// the cost × the share of the year to the next premium due date (not
-// beyond the anniversary). A minimum within 1e-12 of the reserve does not
-// replace it (the two are the same amount, the first year of a full
-// preliminary term policy paid annually).
+// xxxTabularCosts applies Appendix A-830 ¶23's ultimate mortality from
+// 2004 issues. Each year's cost is the value of its death benefits at the
+// start of that year, with no endowment or later benefits.
+func xxxTabularCosts(mp *projection.ModelPoint, tbl *assumptions.SelectUltimateTable, st *stream, lv *lifeValues, section7 bool) []float64 {
+	if section7 || mp.IssueDate.Year() < 2004 {
+		return tabularCosts(lv)
+	}
+	c := make([]float64, lv.n+1)
+	for y := 1; y <= lv.n; y++ {
+		a, end := 12*(y-1), min(12*y, st.K)
+		q := tbl.Qx(mp.IssueAge+y-1-tbl.SelectPeriod, tbl.SelectPeriod+1)
+		for k := end - 1; k >= a; k-- {
+			d := uddQ(q, k-a)
+			c[y] = d*st.db[k]*st.vDeath[k%12] + (1-d)*st.v*c[y]
+		}
+	}
+	return c
+}
+
+// floor applies §6C's minimum before deficiency reserve. The mean method
+// covers the balance of the policy year. Other timing methods cover the
+// balance of the current paid-to period, capped at the policy anniversary.
 func (v *xxxValues) floor(mp *projection.ModelPoint, tm usStatTiming, basic []float64) {
+	period := coiPaidTo
+	if v.section7 {
+		period = coiLegacyPaidTo
+	}
+	if tm.convention == timingMean {
+		period = coiPolicyYearBalance
+		if v.section7 {
+			period = coiHalfYear
+		}
+	}
+	v.floorPeriod(mp, basic, period)
+}
+
+type coiFloorPeriod uint8
+
+const (
+	coiPaidTo coiFloorPeriod = iota
+	coiLegacyPaidTo
+	coiPolicyYearBalance
+	coiHalfYear
+)
+
+// floorPeriod shares the floor calculation with VM-20 without imposing
+// the direct reserve's timing convention on the term paid-to minimum.
+func (v *xxxValues) floorPeriod(mp *projection.ModelPoint, basic []float64, period coiFloorPeriod) {
 	K := v.st.K
 	n := len(v.cost) - 1
 	for m := range basic {
 		if m > K {
 			continue
 		}
-		y, a, s := yearOf(m, K)
+		y, a, s, openingPaid := floorPosition(mp, m, K, period == coiPaidTo || period == coiPolicyYearBalance)
 		if y > n {
 			continue
 		}
 		var share float64
 		switch {
-		case tm.convention == timingMean: // the year's mean, at each of its month-ends
+		case period == coiPolicyYearBalance:
+			share = 1 - s
+		case period == coiHalfYear:
 			share = 0.5
-		case s == 1:
-			share = 0
-		default:
-			share = unearnedShare(mp, m, a, min(12*y, K), s)
+		case s != 1:
+			share = unearnedShare(mp, m, min(12*y, K), s, m == a || openingPaid)
 		}
 		if f := share * v.cost[y]; f > basic[m]+1e-12*math.Max(1, math.Abs(f)) {
 			basic[m] = f
 		}
 		basic[m] = math.Max(0, basic[m])
 	}
+}
+
+// floorPosition uses the next policy year's tabular cost at a paid
+// opening anniversary. Projected anniversaries and unpaid openings
+// remain on the expiring year and have no remaining cost at its end.
+func floorPosition(mp *projection.ModelPoint, m, K int, honorPaid bool) (y, a int, s float64, openingPaid bool) {
+	y, a, s = yearOf(m, K)
+	openingPaid = honorPaid && m == mp.DurationMonths && mp.PaidMonths > m
+	if openingPaid && s == 1 && m < K {
+		y, a, s = y+1, m, 0
+	}
+	return
+}
+
+// model830ContractYears uses the contractual end of guaranteed cover for
+// Model 830 §§4H(3), 4K(2). The mortality table can bound the reserve
+// benefit stream, but it does not shorten that interest-rate guarantee.
+// Without an explicit end, retain the original table-based fallback.
+func model830ContractYears(mp *projection.ModelPoint, fallback int) int {
+	months := mp.DeclaredCoverageMonths()
+	if mp.Traditional.PLTToAge > 0 {
+		months = (mp.Traditional.PLTToAge - mp.IssueAge) * 12
+	}
+	if mm := mp.MaturityMonths(); mm > 0 && (months < 0 || mm < months) {
+		months = mm
+	}
+	if months < 0 {
+		return fallback
+	}
+	return (months + 11) / 12
+}
+
+// termGuaranteeYears is the existing VM-20 §3.C.2.a.iii duration, to
+// the end of guaranteed post-level term but bounded by the table.
+func termGuaranteeYears(mp *projection.ModelPoint, table *assumptions.SelectUltimateTable, input string) (int, error) {
+	if mp.Traditional.PLTToAge <= 0 {
+		return guaranteeYears(mp, table, input)
+	}
+	mpX := *mp
+	setGuaranteedTermEnd(&mpX)
+	return guaranteeYears(&mpX, table, input)
+}
+
+// setGuaranteedTermEnd extends the valuation copy of a post-level policy
+// to the guaranteed renewal age.
+func setGuaranteedTermEnd(mp *projection.ModelPoint) {
+	mp.Traditional.CoverageYears, mp.Traditional.CoverageToAge, mp.Traditional.PLTToAge = 0, mp.Traditional.PLTToAge, 0
 }
 
 // termSchedule is a term policy's guaranteed gross premium schedule to the
@@ -543,10 +665,10 @@ func guaranteedSchedule(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *a
 			return nil, errPLTNeedsGuaranteed
 		}
 		ts.plt = true
-		ts.mp.Traditional.CoverageYears, ts.mp.Traditional.CoverageToAge, ts.mp.Traditional.PLTToAge = 0, mp.Traditional.PLTToAge, 0
+		setGuaranteedTermEnd(&ts.mp)
 	}
 	var err error
-	if ts.st, ts.tbl, err = lifeStream(&ts.mp, pb, end); err != nil {
+	if ts.st, ts.tbl, err = lifeScheduledStream(&ts.mp, pb, end); err != nil {
 		return nil, err
 	}
 	base := annualValues(&ts.mp, ts.st)
@@ -580,7 +702,7 @@ func guaranteedSchedule(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *a
 // xxxValuation works out a Model 830 policy's segments and candidates.
 func xxxValuation(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumptions.PolicyEndowment, cv issueCVs) (*xxxValues, error) {
 	o := pb.band.life
-	v := &xxxValues{}
+	v := &xxxValues{section7: pb.section7}
 	ts, err := guaranteedSchedule(mp, pb, end)
 	if err != nil {
 		return nil, err
@@ -595,15 +717,18 @@ func xxxValuation(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumpt
 	for y := 1; y <= n; y++ {
 		sel[y] = tbl.Qx(x, y) * factorAt(o.xxx.selectFactors, y)
 	}
-	first := segmentsOf(g, sel, n, o.xxx.adjust)[0].to
+	first := segmentByMortality(g, sel, n, o.xxx.adjust, !pb.section7)[0].to
 	q := make([]float64, n+1)
 	for y := 1; y <= n; y++ {
 		q[y] = sel[y]
 		if y > first {
 			q[y] = tbl.Qx(x+y-1-tbl.SelectPeriod, tbl.SelectPeriod+1)
+			if x+y-1-tbl.SelectPeriod < tbl.MinIssueAge { // below the table's first ultimate age: Qx reads that age's rate
+				v.youngAge = tbl.MinIssueAge + tbl.SelectPeriod
+			}
 		}
 	}
-	v.segs = segmentsOf(g, q, n, o.xxx.adjust)
+	v.segs = segmentByMortality(g, q, n, o.xxx.adjust, !pb.section7)
 	first = v.segs[0].to
 	// The stream and annual values on q.
 	on := func(qa []float64) *lifeValues {
@@ -623,7 +748,7 @@ func xxxValuation(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumpt
 		stQ.q[k] = uddQ(q[k/12+1], k%12)
 	}
 	v.st = &stQ
-	v.cost = tabularCosts(full)
+	v.cost = xxxTabularCosts(mpX, tbl, &stQ, full, pb.section7)
 	cap19 := nineteenPayWL(mp.IssueAge+1, tbl, st)
 	zeroNeg := o.zeroNegative(mp.IssueDate)
 	crvm := o.method == methodCRVM
@@ -701,30 +826,68 @@ func xxxValuation(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumpt
 		if o.xxx.xFactors != nil {
 			onX = on(qx)
 		}
-		A := make([]float64, n+1)
-		for i, sg := range v.segs {
-			s := subs[i]
-			if i == 0 && o.xxx.xFactors != nil {
-				s = onX.sub(sg.from, sg.to, endowAt(onX, sg.to), crvm, cap19, zeroNeg, 0)
+		xSubs := subs
+		if onX != full {
+			xSubs = append([]*lifeValues(nil), subs...)
+			xSubs[0] = onX.sub(1, first, endowAt(onX, first), crvm, cap19, zeroNeg, 0)
+		}
+		var segA, unitA []float64
+		if pb.section7 {
+			// AG 38 values each secondary-guarantee window separately.
+			// Preserve its existing segment-local Step 2 calculation.
+			segA = make([]float64, n+1)
+			for i, sg := range v.segs {
+				s := xSubs[i]
+				pv := s.shortfalls()
+				for d := sg.from; d <= sg.to; d++ {
+					j := d - sg.from + 1
+					segA[d] = s.formulaV[j] + pv[j]
+				}
+				if i == 0 {
+					segA[0] = s.formulaV[0] + pv[0]
+				}
 			}
-			pv := s.shortfalls()
-			for d := sg.from; d <= sg.to; d++ {
-				A[d] = s.formulaV[d-sg.from+1] + pv[d-sg.from+1]
+		} else {
+			segX, unitX := seg, unit
+			if onX != full {
+				segX = onX.compose(v.segs, xSubs)
+				if unit != nil {
+					unitX = onX.sub(1, n, endowAt(onX, n), crvm, cap19, zeroNeg, 0)
+				}
 			}
-			if i == 0 {
-				A[0] = s.formulaV[0] + pv[0]
+			segA = segX.cappedProspective()
+			if unitX != nil {
+				unitA = unitX.cappedProspective()
 			}
 		}
 		v.D = make([]float64, n+1)
 		for t := 0; t <= n; t++ {
-			b := math.Inf(-1)
+			a, b := segA[t], seg.V[t]
+			if unitA != nil && unit.V[t] > b+1e-9 { // a numerical tie takes the segmented basis (A-830 ¶22(a)(iii))
+				a, b = unitA[t], unit.V[t]
+			}
 			for _, c := range v.cands {
 				b = math.Max(b, c.V[t])
 			}
-			v.D[t] = math.Max(0, A[t]-b)
+			v.D[t] = math.Max(0, a-b)
 		}
 	}
 	return v, nil
+}
+
+// cappedProspective values all future benefits less capped net premiums
+// at each anniversary. On a composed basis the premium schedule retains
+// each segment's own net premiums, but the calculation does not stop at
+// the first segment boundary.
+func (lv *lifeValues) cappedProspective() []float64 {
+	a := make([]float64, lv.n+1)
+	a[lv.n] = lv.pvfb[lv.n]
+	pv := 0.0
+	for t := lv.n - 1; t >= 0; t-- {
+		pv = math.Min(lv.net(t+1), lv.g[t+1]) + lv.yearFactor[t+1]*pv
+		a[t] = lv.pvfb[t] - pv
+	}
+	return a
 }
 
 // factorAt is a by-policy-year factor (1 past the vector; nil: 1).

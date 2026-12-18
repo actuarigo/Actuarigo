@@ -10,9 +10,9 @@ steps:
   - {id: history, kind: balances, read: [actuals_history]}
   - {id: base, kind: run}
   - {id: lfpb, kind: derived, per: "unit:ldti_cohorts", fn: replay_npr, of: [base, history, cohorts], args: {cap: 1.0}}
-  - {id: mrb, kind: run, scenarios: risk_neutral, flavour: risk_neutral, scope: {rider: glwb}}
+  - {id: mrb, kind: run, scenarios: risk_neutral, flavor: risk_neutral, scope: {rider: glwb}}
   - {id: fee, kind: derived, fn: solve, of: [mrb], when: new_this_period, args: {target: mrb_zero_at_inception}}
-  - {id: dac, kind: derived, per: "unit:ldti_cohorts", fn: dac_amortisation, of: [base]}
+  - {id: dac, kind: derived, per: "unit:ldti_cohorts", fn: dac_amortization, of: [base]}
   - {id: comp, kind: compose, per: "unit:ldti_cohorts", fn: sum, of: [lfpb, mrb, dac]}
   - {id: close, kind: balances, of: [history, fee, lfpb], write: [actuals_history, attributed_fee, locked_rate]}
 output: matrix

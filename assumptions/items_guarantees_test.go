@@ -36,7 +36,7 @@ func TestGuaranteeNumbersPerPolicy(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		b, err := LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}

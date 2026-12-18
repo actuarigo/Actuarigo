@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -86,8 +87,8 @@ func (e *env) chooseTable(fieldSel, path string) {
 	e.clickSel(fieldSel + " .num .src")
 	e.wait(`!!document.querySelector(".kmenu button[data-value=drawer]")`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-browse]")`)
-	e.clickSel(".kdrawer [data-drawer-browse]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]")`)
+	e.clickSel(".kbrowser [data-browser-browse]")
 	e.pickPath(path)
 }
 
@@ -100,6 +101,18 @@ func TestProductSections(t *testing.T) {
 	e := newEnv(t)
 	e.open("/product/ul")
 	e.wait(`location.hash === "#/product/ul/policies" && document.getElementById("page-title").textContent === "Policies"`)
+	// A document can open while the browser refreshes the product schema.
+	var loaded bool
+	path := jsString(filepath.Join(e.td, "liability_assumptions_ul.yaml"))
+	e.js(`(async () => {
+		const { api } = await import("./api.js");
+		const [schema, doc] = await Promise.all([api.schema(true), api.doc("liability", `+path+`, "ul")]);
+		const guarantees = schema.kinds.liability.fields.find(f => f.key === "universal_life.secondary_guarantees");
+		return doc.exists && guarantees.block && guarantees.item.some(f => f.key === "kind" && f.name === "Kind");
+	})()`, &loaded)
+	if !loaded {
+		t.Fatal("concurrent reads did not load the UL document and its secondary guarantee schema")
+	}
 	want := []string{"Policies", "Current balances", "Product features", "Premiums", "Crediting rates", "COI and charges", "Mortality", "Lapse", "Partial withdrawals", "Loans",
 		"Commissions", "Expenses", "Riders", "Reinsurance", "Valuation settings", "Modeling"}
 	if got := e.indexLabels(); strings.Join(got, "|") != strings.Join(want, "|") {

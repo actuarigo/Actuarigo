@@ -28,7 +28,7 @@ func unitRulesFile(t *testing.T, body string) *projection.UnitRules {
 
 func unitRun(t *testing.T, u *projection.UnitRules, reject bool) (Options, error) {
 	t.Helper()
-	o := Options{Projection: ledgerProjection(t, ""), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, ledgerProjection(t, "")), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: t.TempDir(), RejectRows: reject, Workers: 1, unitRules: u}
 	return o, Run(context.Background(), o)
 }

@@ -55,6 +55,9 @@ func NewGLWBGuarantee(mp *ModelPoint, pol assumptions.Policy, g *assumptions.Pol
 	if t.StartAge != nil {
 		startAge = *t.StartAge
 	}
+	if err := checkRollUpYears(mp, g); err != nil {
+		return nil, err
+	}
 	r := &GLWBGuarantee{g: g, issueAge: mp.IssueAge, paid: mp.PaidMonths, feeUntil: glwbFeeUntil(g), anniversaries: t.RollUpYears}
 	r.st.open(g, base0, mp.PaidMonths, t.RollUpBase, t.WithdrawalsStarted, startAge, mp.IssueAge, t.GuaranteedAmount)
 	return r, nil

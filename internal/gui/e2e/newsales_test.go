@@ -15,9 +15,9 @@ import (
 // newSalesProjection is the e2e projection with a linked new-sales line of
 // fda, a new-sales-only line, and term's plan in the old form.
 var newSalesProjection = strings.Replace(e2eProjection,
-	"  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}\n",
-	"  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml, new_business: nb_term.yaml}\n", 1) +
-	"  - {name: spda, product: fda, new_business: nb_fda.yaml, assumptions: liability_assumptions_fda.yaml, inforce_layout: inforce/actuarigo_fda.yaml}\n" +
+	"  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml, reserve_method: pv_cash_flows}\n",
+	"  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml, reserve_method: pv_cash_flows, new_business: nb_term.yaml}\n", 1) +
+	"  - {name: spda, product: fda, new_business: nb_fda.yaml, assumptions: liability_assumptions_fda.yaml, inforce_layout: inforce/actuarigo_fda.yaml, reserve_method: pv_cash_flows}\n" +
 	"  - {name: fda_new_sales, new_sales_of: fda, new_business: nb_fda.yaml}\n"
 
 // New sales on the pages (SPEC_44a): Products in this model puts the
@@ -73,7 +73,7 @@ func TestNewSalesLines(t *testing.T) {
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	setMode := func(mode string) []string {
 		t.Helper()
-		e.open("/projections/settings")
+		e.open("/projections/settings?s=liabilities")
 		e.pickRuns("custom") // the modes are Custom…'s (ST3b)
 		e.wait(`!!document.querySelector("select[data-modes='fda']")`)
 		e.js(`(() => { const s = document.querySelector("select[data-modes='fda']"); s.value = "`+mode+`"; s.dispatchEvent(new Event("change")); return true; })()`, nil)
@@ -86,13 +86,14 @@ func TestNewSalesLines(t *testing.T) {
 		return rf.Lines
 	}
 	var own bool
-	e.open("/projections/settings")
-	e.wait(`!!document.querySelector("#scope-lines tr[data-scope-line='fda']")`)
-	e.js(`!!document.querySelector("#scope-lines tr[data-scope-line='fda_new_sales'], input[aria-label='Include fda_new_sales']")`, &own)
+	e.open("/projections/settings?s=liabilities")
+	e.wait(`!!document.querySelector("#scope-lines [data-scope-line='fda']")`)
+	e.js(`!!document.querySelector("#scope-lines [data-scope-line='fda_new_sales'], input[aria-label='Include fda_new_sales']")`, &own)
 	if own {
 		t.Error("the linked line has a row of its own")
 	}
 	var est string
+	e.projGo("summary")
 	e.wait(`/fda \(in-force and new sales\)/.test(document.getElementById("proj-readback").textContent)`)
 	e.js(`document.getElementById("proj-readback").textContent`, &est)
 	if !strings.Contains(est, "fda (in-force and new sales)") || !strings.Contains(est, "spda (new sales)") {

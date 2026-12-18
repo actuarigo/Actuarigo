@@ -335,7 +335,9 @@ func (t *rateTable) buildStd(c *tableCombo, axes []tableAxis) error {
 				first = 1
 			}
 			g.ax[k] = stdAxis{kind: ix, first: first, n: vals[len(vals)-1] - first + 1, rule: spec.outside[ix]}
-			if slices.Contains(interpolatedIndexes, ix) {
+			// Attained age when the table has it, else issue age (TB1a: a
+			// 2-D table interpolates along attained age only).
+			if ix == IndexAttainedAge || (ix == IndexIssueAge && (interp < 0 || axes[interp].kind != IndexAttainedAge)) {
 				interp = j
 			}
 		}

@@ -3,6 +3,3 @@
 format_version: 2
 extends: ../../liability_assumptions_iswl.yaml
 basis_name: uc3_iswl
-interest_sensitive_whole_life:
-  interest_scenarios: ~
-  scenario: ~

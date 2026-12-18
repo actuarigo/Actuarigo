@@ -25,7 +25,7 @@ def main():
     for tau,months,horizon,method in [(.0,120,False,'pv_cash_flows'),(.5,120,False,'pv_cash_flows'),(1.,120,False,'pv_cash_flows'),(.25,24,True,'pv_cash_flows'),(.75,120,False,'cash_value')]:
         d=tmp/f'{tau}_{months}_{method}'
         p=write_fixture(root,d,cases,tau=tau,months=months,horizon=horizon,method=method)
-        cmd=engine(model,['go','run','./cmd/actuarigo','-projection',p,'-reserves',str(d/'reserves.yaml'),'-nonforfeiture','none','-financials','none','-seriatim','-detail','all','-workers','1','-out',str(d/'out')])
+        cmd=engine(model,['go','run','./cmd/actuarigo','-projection',p,'-nonforfeiture','none','-financials','none','-seriatim','-detail','all','-workers','1','-out',str(d/'out')])
         run=subprocess.run(cmd,cwd=root,capture_output=True,text=True)
         if run.returncode: raise RuntimeError(run.stdout+run.stderr)
         for c in cases:

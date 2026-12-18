@@ -323,7 +323,7 @@ func TestPreneedLayout(t *testing.T) {
 		t.Errorf("Benefits and maturity: %+v", benefits)
 	}
 	comm := l.Sections[8].Blocks
-	if len(comm) != 3 || comm[0].Items[0].Key != "commissions.upfront_pct_of_premium" || comm[1].Heading != "Chargebacks" || comm[1].Items[0].Feature != "chargebacks" {
+	if len(comm) != 3 || comm[0].Items[0].Key != commissionItemsKey || comm[1].Heading != "Chargebacks" || comm[1].Items[0].Feature != "chargebacks" {
 		t.Errorf("Commissions: %+v", comm)
 	}
 	for key, want := range map[string]string{"dividends.method": "Dividends", "policy_loans.charged_rate": "Loans",
@@ -338,7 +338,7 @@ func TestPreneedLayout(t *testing.T) {
 			blank = append(blank, it.Key)
 		}
 	})
-	if want := []string{"maturity_age", "eti_mortality_scalar", "premium.policy_fee_annual", "expenses.premium_tax", "mortality.table", "mortality.additive", "accidental_death_share", "lapse.rates_by_policy_year", "lapse.scalar", "lapse.additive", "paid_up_lapse.scalar", "paid_up_lapse.additive"}; !slices.Equal(blank, want) {
+	if want := []string{"maturity_age", "eti_mortality_scalar", "premium.policy_fee_annual", "expenses.premium_tax", "mortality.table", "mortality.additive", "accidental_death_share", "lapse.rates_by_policy_year", "lapse.scalar", "lapse.additive", "paid_up_lapse.scalar", "paid_up_lapse.additive", "expenses.scale"}; !slices.Equal(blank, want) {
 		t.Errorf("starting blank: %v, want %v", blank, want)
 	}
 	if got := l.labelOf("lapse.rates_by_policy_year"); got != "Lapse rate, by policy year" {
@@ -443,7 +443,7 @@ func TestSPIALayout(t *testing.T) {
 	if !strings.Contains(l.Note, "in-force file") {
 		t.Errorf("SPIA note %q", l.Note)
 	}
-	if got := blankKeys(projection.ProductSPIA); !slices.Equal(got, []string{"mortality.table", "mortality.additive", "expenses.premium_tax"}) {
+	if got := blankKeys(projection.ProductSPIA); !slices.Equal(got, []string{"mortality.table", "mortality.additive", "expenses.premium_tax", "expenses.scale"}) {
 		t.Errorf("SPIA starts blank %v, want the mortality table and the numbers left out at their default", got)
 	}
 }

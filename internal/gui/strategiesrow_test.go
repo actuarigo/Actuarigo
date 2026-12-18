@@ -64,7 +64,7 @@ func TestDetectStrategies(t *testing.T) {
 // A description's words suggest the strategy whose name, method and index
 // they match best, and say why; a tie or no match suggests none.
 func TestSuggestStrategy(t *testing.T) {
-	b, err := assumptions.LoadBasis("../../testdata/liability_assumptions_fia.yaml")
+	b, err := loadFixture(t, "../../testdata/liability_assumptions_fia.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

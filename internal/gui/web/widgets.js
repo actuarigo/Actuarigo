@@ -101,7 +101,7 @@ export async function declareColumnAs(ctx, column, number) {
   const opts = { kind: number ? "number" : "", copy: where === "copy" };
   let name = snake(column);
   try {
-    await api.declareAttribute({ layout: s.layout, column, name, line: ctx.line, ...opts });
+    await shell.queueSave(() => api.declareAttribute({ layout: s.layout, column, name, line: ctx.line, ...opts }));
   } catch (e) {
     name = await declareAttribute({ ...s, line: ctx.line }, column, { ...opts, error: e.message });
     if (!name) return undefined;
@@ -114,7 +114,7 @@ export async function declareColumnAs(ctx, column, number) {
 // (UI01_6c §1): every column of the line's in-force file, in file order,
 // by its header, with its type on the right (TB2a, D2: number, text, date,
 // from the summary's column facts); a column with no numbers (every filled
-// cell fails to read as one) or none filled is listed greyed with why.
+// cell fails to read as one) or none filled is listed grayed with why.
 // Entries are sourceField's {value, label, disabled, small, title}; []
 // with no file.
 export function inforceColumns(summary) {
@@ -124,7 +124,7 @@ export function inforceColumns(summary) {
   return s.columns.map((c) => {
     const f = facts[c];
     // An every-product sensitivity's summary (SN2a §4.3): a column some
-    // product's file lacks is greyed, naming the first.
+    // product's file lacks is grayed, naming the first.
     const lack = s.missing_in && s.missing_in[c];
     // ("not in the file of Commercial mortgage loans": a name that ends
     // in s takes no 's.)
@@ -156,8 +156,8 @@ export function attrReading(summary, header) {
 // dialog (kind: number, named by the server from the header), alongside
 // the standard field that reads it when one does. When another line
 // reads the format it asks first (askSharedFormat). Undefined when
-// cancelled or refused (a toast says why).
-export async function readColumn(ctx, header) {
+// canceled or refused (a toast says why).
+export async function readColumn(ctx, header, inSave = false) {
   // An asset class's page: its link reads the column through an attribute
   // of the class's holdings format (from_holdings in its file).
   if (ctx.inforce && ctx.inforce.readColumn) return ctx.inforce.readColumn(header, true);
@@ -169,7 +169,8 @@ export async function readColumn(ctx, header) {
   if (!where) return undefined;
   let r;
   try {
-    r = await api.declareAttribute({ layout: s.layout, column: header, line: ctx.line, kind: "number", alongside: true, copy: where === "copy" });
+    const write = () => api.declareAttribute({ layout: s.layout, column: header, line: ctx.line, kind: "number", alongside: true, copy: where === "copy" });
+    r = await (inSave ? write() : shell.queueSave(write));
   } catch (e) {
     toast(e.message);
     return undefined;
@@ -659,7 +660,10 @@ export function pairedValue(def, obj, onChange) {
 // default}), Table ({from_table: file}), Varies by… (the whole block,
 // opt.vary). x is the leaf as the block holds it; set(x) its new value
 // (null: left out). opt: unit, placeholder or blank (the Default's text),
-// show / read, inherited, more, vary(anchor), ctx (summary, line, dir).
+// show / read, inherited, more, vary(anchor), ctx (summary, line, dir);
+// opt.only, a leaf that takes fewer sources ({noDefault, columns: false,
+// tables: false, varies: false}: those left out of its menu, a strategy's
+// cash rate's).
 // Returns the field; el.err is its error line, for under the label.
 export function leafSource(label, x, set, opt = {}) {
   const given = (y) => y !== undefined && y !== null && y !== "";
@@ -672,12 +676,13 @@ export function leafSource(label, x, set, opt = {}) {
   const mode = reads ? "inforce" : tabled ? "table" : given(x) ? "value" : opt.placeholder || opt.blank || opt.defaultText ? "default" : "value";
   const shown = reads ? attrColumn(ctx.summary, x.from_inforce) || x.from_inforce : tabled ? String(x.from_table) : given(x) ? show(x) : "";
   const menu = async () => {
+    const only = opt.only || {};
     const cols = inforceColumns(ctx.summary);
-    const tables = await tableChoices(ctx.dir || "", tabled ? x.from_table : "");
+    const tables = only.tables === false ? [] : await tableChoices(ctx.dir || "", tabled ? x.from_table : "");
     const ownVary = (opt.more || []).some((m) => m.label === "Varies by…");
-    const { items, opt: mopt } = sourceMenu({ mode, blank: opt.blank ? blankShort(opt.blank) : opt.placeholder ? opt.placeholder.replace(/^blank: /, "") : "",
-      columns: ctx.line ? cols : [], columnOn: (c) => reads && shown === c.value, tables,
-      varies: ownVary ? {} : { disabled: !opt.vary, small: opt.vary ? "" : opt.varyNote || "" }, more: opt.more || [] });
+    const { items, opt: mopt } = sourceMenu({ mode, noDefault: !!only.noDefault, blank: opt.blank ? blankShort(opt.blank) : opt.placeholder ? opt.placeholder.replace(/^blank: /, "") : "",
+      columns: only.columns === false ? false : ctx.line ? cols : [], columnOn: (c) => reads && shown === c.value, tables,
+      varies: only.varies === false ? false : ownVary ? {} : { disabled: !opt.vary, small: opt.vary ? "" : opt.varyNote || "" }, more: opt.more || [] });
     const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
     return { items, opt: mopt, pick: async (v) => {
       if (!v) return;

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
 )
 
@@ -112,6 +113,13 @@ type productFile struct {
 // new assumptions file's path as the projection writes it ("" when it
 // shares its source's).
 func (s *Server) changeProducts(req productsReq) (string, error) {
+	return s.changeProductsWith(req, nil)
+}
+
+// changeProductsWith lets the sales editor save its plan after the new
+// product's assumptions destination is checked, but before it is written.
+// The editor owns rolling its own files back if the assumptions save fails.
+func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (string, error) {
 	model := s.modelPath()
 	if model == "" {
 		return "", errNoModel
@@ -161,7 +169,7 @@ func (s *Server) changeProducts(req productsReq) (string, error) {
 			dst, asm = filepath.Join(dir, fileName), fileName
 		}
 		plan = append(plan, productFile{path: dst, doc: &docReq{Kind: docLiability, Path: dst, Product: product, Extends: src,
-			Overrides: []string{}, Values: map[string]any{"basis_name": req.Name}, Draft: draft}})
+			Overrides: []string{"basis_name"}, Values: map[string]any{"basis_name": req.Name}, Draft: draft}})
 		return asm
 	}
 	lineFile := func(name string) (*modelLine, string, error) {
@@ -188,6 +196,11 @@ func (s *Server) changeProducts(req productsReq) (string, error) {
 			asm = extend(resolve(dir, rel), rel, p.str("product"), false, false)
 		case req.Start == "" || req.Start == "blank":
 			dst := filepath.Join(dir, fileName)
+			if req.Action == "assumptions" {
+				if err := checkDestination(s.files(), dst); err != nil {
+					return "", err
+				}
+			}
 			doc, err := s.loadDoc(docLiability, dst, req.Product)
 			if err != nil {
 				return "", err
@@ -269,10 +282,14 @@ func (s *Server) changeProducts(req productsReq) (string, error) {
 		}
 		// The copy reads a copy of the line's own file format (its in-force
 		// file stays the same file), so a column changed for one product
-		// never changes the other's.
-		if lay, _ := l.own["inforce_layout"].(string); lay != "" {
+		// never changes the other's. A built-in format (builtin:standard)
+		// is no file: the copy keeps the same reference.
+		if lay, _ := l.own["inforce_layout"].(string); lay != "" && !strings.HasPrefix(strings.TrimSpace(lay), projection.BuiltinPrefix) {
 			src := resolve(dir, lay)
-			dst := newFormatPath(s.files(), model, req.Name)
+			dst, err := newFormatPath(s.files(), model, req.Name)
+			if err != nil {
+				return "", err
+			}
 			text, err := rebaseCopy(s.files(), src, dst, nil)
 			if err != nil {
 				return "", err
@@ -308,8 +325,17 @@ func (s *Server) changeProducts(req productsReq) (string, error) {
 		return "", fmt.Errorf("unknown action %q", req.Action)
 	}
 	for _, f := range plan {
-		if s.files().Exists(f.path) {
+		if req.Action == "assumptions" {
+			if err := checkDestination(s.files(), f.path); err != nil {
+				return "", err
+			}
+		} else if s.files().Exists(f.path) {
 			return "", fmt.Errorf("%s already exists: choose another name", filepath.Base(f.path))
+		}
+	}
+	if beforeWrite != nil {
+		if err := beforeWrite(); err != nil {
+			return "", err
 		}
 	}
 	var written []string
@@ -320,14 +346,22 @@ func (s *Server) changeProducts(req productsReq) (string, error) {
 	}
 	for _, f := range plan {
 		if f.doc != nil {
-			if r := s.save(*f.doc); r["saved"] != true {
+			doc := *f.doc
+			doc.New = req.Action == "assumptions"
+			if r := s.save(doc); r["saved"] != true {
 				undo()
 				errs, _ := r["errors"].([]string)
 				return "", fmt.Errorf("%s: %s", filepath.Base(f.path), strings.Join(errs, "; "))
 			}
-		} else if err := s.files().Write(f.path, []byte(f.text)); err != nil {
-			undo()
-			return "", err
+		} else {
+			write := s.files().Write
+			if req.Action == "assumptions" {
+				write = s.files().WriteNew
+			}
+			if err := write(f.path, []byte(f.text)); err != nil {
+				undo()
+				return "", err
+			}
 		}
 		written = append(written, f.path)
 	}

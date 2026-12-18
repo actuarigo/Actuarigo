@@ -35,7 +35,7 @@ import { api } from "../api.js";
 import { pages, shell, routeShown } from "../shell.js";
 import { h, button, modal, toast, fill, basename, resolvePath, num, pctText, pctValue, segmented, switchInput, sumsTo, TOLERANCE } from "../ui.js";
 import { model, nameProblem } from "../model.js";
-import { saveLines, leaveOutOfRuns, createAssumptions } from "./assumptions.js";
+import { saveLines, leaveOutOfRuns, STARTS } from "./assumptions.js";
 import { removeLine } from "./remove.js";
 import { masterSwitch as kitMasterSwitch, sourceField, sheet, summaryRow, linkRow, readback, formula, note, fileNote, kgroup, row, mutedRow, dropdown, numRow, sourceMenu } from "../kit.js";
 
@@ -87,7 +87,6 @@ const ym = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
 const parseYM = (s) => { const m = /^(\d{4})-(\d{2})$/.exec(String(s || "").trim()); return m ? { y: +m[1], m: +m[2] } : null; };
 const monthText = (s) => { const p = parseYM(s); return p ? `${MONTHS[p.m - 1]} ${p.y}` : s; };
 const addMonths = (s, n) => { const p = parseYM(s); const k = p.y * 12 + p.m - 1 + n; return ym(Math.floor(k / 12), (k % 12) + 1); };
-const monthIndex = (s) => { const p = parseYM(s); return p ? p.y * 12 + p.m - 1 : NaN; };
 // amountOf is a typed amount: 0 when blank (blank sales are no sales).
 const amountOf = (v) => num(v) ?? 0;
 
@@ -216,20 +215,6 @@ export function salesOf(plan) {
 const seasonalityOf = (sales, byMonth) => (sales.through === "month" ? sales.season.slice()
   : sales.through === "recent" && byMonth && byMonth[sales.size] ? byMonth[sales.size] : null);
 
-// leftOut are the warnings on sales outside the current projection's
-// months (first, last: YYYY-MM).
-function leftOut(sales, proj) {
-  const issues = issuesOf(sales).filter((e) => parseYM(e.from) && parseYM(e.to));
-  if (!issues.length || !proj || !proj.first) return [];
-  const lo = Math.min(...issues.map((e) => monthIndex(e.from))), hi = Math.max(...issues.map((e) => monthIndex(e.to)));
-  const name = proj.projection || "the projection";
-  const out = [];
-  const text = (a, b) => (a === b ? monthText(fromIndex(a)) : `${monthText(fromIndex(a))} – ${monthText(fromIndex(b))}`);
-  if (lo < monthIndex(proj.first)) out.push(`The sales in ${text(lo, Math.min(hi, monthIndex(proj.first) - 1))} are before ${name}'s first month (${monthText(proj.first)}): they are left out of that projection.`);
-  if (hi > monthIndex(proj.last)) out.push(`The sales in ${text(Math.max(lo, monthIndex(proj.last) + 1), hi)} run past ${name}'s horizon (${monthText(proj.last)}): they are left out of that projection.`);
-  return out;
-}
-const fromIndex = (k) => ym(Math.floor(k / 12), (k % 12) + 1);
 
 // salesText is the Sales card's "How much": "$50m of premium a year,
 // growing 5%, Jan 2027 – Dec 2031 · evenly".
@@ -383,13 +368,69 @@ export function salesEditor(o) {
   const m = o.m;
   const parent = o.parent || null;
   let line = o.line || null;
+  let creating = false, unlinked = null;
   const product = o.product;
   const name = line ? line.name : o.name;
+  let linking = false, finishRuns = false;
+  const changedRuns = new Map();
+
+  // Only a receipt for this creation can undo it. Failed cancellation
+  // remains dirty and retries the same files, even after unlink succeeds.
+  let receipt = "";
+  async function cancelFiles() {
+    if (!receipt) return true;
+    const r = await api.saveSalesPlan({ cancel: receipt });
+    if (!r.ok) return fail("Could not cancel these sales.", r.errors);
+    receipt = "";
+    unlinked = null;
+    return true;
+  }
+
+  function linked() {
+    linking = false;
+    line = unlinked;
+    unlinked = null;
+    m.lines.push(line);
+    finishRuns = true;
+  }
+
+  // An HTTP failure can arrive after the server committed the projection.
+  // Resolve that uncertainty before accepting either switch position.
+  async function reconcileLink() {
+    const doc = await api.doc("projection", m.st.projection);
+    const lines = doc.values?.lines_of_business;
+    if (doc.error || !Array.isArray(lines)) return false;
+    const found = lines.find(l => l.name === name);
+    if (found) {
+      if (found.new_business !== unlinked.new_business || found.assumptions !== unlinked.assumptions) {
+        return fail("The sales line changed on disk.", [name]);
+      }
+      linked();
+    } else linking = false;
+    return true;
+  }
+
+  async function finishCreation() {
+    if (on) await leaveOutOfRuns(m, m.lines.filter(l => l.name !== name).map(l => l.name), changedRuns);
+    if (!on) {
+      if (await unlink()) await cancelFiles();
+      return false;
+    }
+    if (receipt) {
+      // Confirmation only drops the server's rollback receipt.
+      api.saveSalesPlan({ confirm: receipt }).catch(() => {});
+      receipt = "";
+    }
+    changedRuns.clear();
+    finishRuns = false;
+    reloaded = true;
+    return true;
+  }
   const switchable = !!parent;
   const host = h("div", { class: "nsales", id: "new-sales" });
   let sub = "";
   let on = !!line || !!o.start || !switchable;
-  let dirty = !line && !!o.start;
+  let dirty = !line && !!o.start, revision = 0;
   let cleanShell = !shell.dirty;
   let reloaded = false;
   let errors = [], errTitle = "";
@@ -399,6 +440,7 @@ export function salesEditor(o) {
   let fields = { needed: [], characteristics: [], one_of: [] }, hasRecent = false, common = {};
   const byMonth = {};
   let sales, way, table, copied, build, orig, buildTouched, copy, firstYearPolicies = null;
+  let sharedWith = [];
   const allFields = () => [...fields.needed, ...fields.characteristics];
   const label = (f) => {
     if (f === "modal_premium") return premiumLabel();
@@ -457,15 +499,18 @@ export function salesEditor(o) {
     hasRecent = !!(recent0 && recent0.has_recent);
     byMonth.policies = recent0 && recent0.by_month;
     common = (recent0 && recent0.common) || {};
-    sales = { size: "policies", start: fields.first || "", fill: { x: 0, y: 0, n: 5 }, years: [], edited: false, periodsMode: false, periods: [], through: "even", season: Array(12).fill(1 / 12) };
+    // No start month is offered: a page outside a projection reads no
+    // projection's months (the plan's own Starts is given).
+    sales = { size: "policies", start: "", fill: { x: 0, y: 0, n: 5 }, years: [], edited: false, periodsMode: false, periods: [], through: "even", season: Array(12).fill(1 / 12) };
     way = "build";
     table = null; copied = ""; orig = {}; buildTouched = false;
     copy = { window: "24", from: "", to: "", group: { plan_code: true, sex: true, issue_age: true }, band: 5, data: null };
     await seedFor("policies");
     build = defaultBuild();
     if (line) {
-      const r = await api.salesPlan(planPath());
+      const r = await api.salesPlan(planPath(), line.name);
       if (!r) throw new Error("The sales plan " + basename(planPath()) + " cannot be read.");
+      sharedWith = r.shared_with || [];
       sales = { ...sales, ...salesOf(r.plan) };
       if (sales.years.length === 0 && !sales.periodsMode) sales.years = fillYears(sales.start, num(sales.fill.x) || 0, sales.fill.y, sales.fill.n);
       buildTouched = true;
@@ -485,6 +530,7 @@ export function salesEditor(o) {
   const ready = () => (loaded = loaded || load().catch((e) => { failed = e.message; }));
 
   const touch = () => {
+    revision++;
     if (!dirty && !shell.dirty) cleanShell = true;
     dirty = true;
     shell.setDirty(true);
@@ -512,64 +558,97 @@ export function salesEditor(o) {
     }
     return r;
   };
-  // writePlan writes the cells file (a table) and the plan, and notes where
-  // a copied mix came from in the plan's first line.
-  const writePlan = async (lineName, path) => {
-    if (way !== "build" && !noTable()) {
-      const r = await api.saveFile(resolvePath(path.slice(0, path.lastIndexOf("/")), orig.cells || cellsName(lineName)), csvOf(cleanTable()), "");
-      if (r && r.ok === false) { shell.banner("bad", "The cells file was not saved:", r.errors); return false; }
-    }
-    const v = values();
-    if (way !== "build" && !noTable()) v.cells = orig.cells || cellsName(lineName);
-    const r = await api.saveDoc({ kind: "plan", path, values: v });
-    if (!r.saved) { shell.banner("bad", "The sales plan was not saved:", r.errors); return false; }
-    const f = await api.file(path).catch(() => null);
-    if (f) {
-      const kept = f.content.split("\n").filter((l) => !l.startsWith(COPIED));
-      const text = (way === "table" && copied ? [COPIED + copied + ".", ...kept] : kept).join("\n");
-      if (text !== f.content) await api.saveFile(path, text, "");
-    }
-    return true;
+  // Save the plan and the cells together. A new line also needs an
+  // assumptions file before it can be added to the model.
+  const writePlan = async (path, create) => {
+    const r = await api.saveSalesPlan({ line: name, path, create, provisional: !!create && !!parent, values: values(),
+      cells: way === "build" || noTable() ? "" : csvOf(cleanTable()), copied: way === "table" ? copied : "" })
+      .catch((e) => ({ ok: false, errors: [e.message] }));
+    if (!r.ok) { shell.banner("bad", "The sales plan was not saved:", r.errors); return null; }
+    return r;
   };
   const fail = (title, items) => { errTitle = title; errors = items; draw(); window.scrollTo(0, 0); return false; };
+
+  // Keep the shared collection in sync with each acknowledged write.
+  // A failed or thrown rollback leaves the new line linked and retryable.
+  async function unlink() {
+    if (finishRuns) {
+      for (const [path, values] of changedRuns) {
+        const r = await api.saveDoc({ kind: "run", path, values: { lines: null, ...values } });
+        if (!r.saved) return false;
+        changedRuns.delete(path);
+      }
+      if (!(await saveLines(m, m.lines.filter(l => l.name !== name)))) return false;
+      unlinked = line;
+      finishRuns = false;
+    } else {
+      if (!(await removeLine(name))) return false;
+      reloaded = true;
+    }
+    const i = m.lines.findIndex(l => l.name === name);
+    if (i >= 0) m.lines.splice(i, 1);
+    line = null;
+    return true;
+  }
 
   // save writes the new sales (Save: the product page's hook, or the page
   // alone): nothing when unchanged; the line removed when switched off; the
   // plan checked by the engine, then written, a new line's files first.
   async function save() {
     if (!dirty) return true;
+    const submitted = revision;
+    if (linking && !(await reconcileLink())) return false;
     await ready();
+    if (submitted !== revision) return false;
     if (switchable && !on) {
-      if (line) {
-        if (!(await removeLine(line.name))) return false;
-        reloaded = true;
-      }
+      if (line && !(await unlink())) return false;
+      if (!(await cancelFiles())) return false;
+      if (submitted !== revision) return false;
       dirty = false;
       return true;
     }
+    if (!line && !(await cancelFiles())) return false;
     const r = await check();
+    if (submitted !== revision) return false;
     if (!r.ok) return fail("Not saved yet: the run could not read these sales.", r.errors);
     errors = [];
     if (line) {
-      if (!(await writePlan(line.name, planPath()))) return false;
+      if (finishRuns && !(await finishCreation())) return false;
+      if (!(await writePlan(planPath()))) return false;
       toast("Saved " + basename(planPath()));
     } else {
       const bad = nameProblem(name, { taken: m.lines.map((l) => l.name) });
       if (bad) return fail("The name:", [bad]);
-      const file = parent ? await createAssumptions(m, parent.product, name, "", "", parent.name)
-        : await createAssumptions(m, product, name, o.choices.start, o.choices.from);
-      if (!file) return false;
+      const create = parent ? { parent: parent.name }
+        : { product, start: STARTS[o.choices.start], from: o.choices.from };
       const planFile = planName(name);
-      if (!(await writePlan(name, m.dir + "/" + planFile))) return false;
-      await leaveOutOfRuns(m, m.lines.map((l) => l.name));
-      const entry = parent ? { name, new_sales_of: parent.name, new_business: planFile, assumptions: file } : { name, product, new_business: planFile, assumptions: file };
-      if (!(await saveLines(m, [...m.lines, entry]))) return false;
-      line = entry;
-      reloaded = true;
+      // The plan and the link to it are separate writes. Keep the plan
+      // for a retry and never accept an obsolete switch position.
+      creating = true;
+      try {
+        const written = await writePlan(m.dir + "/" + planFile, unlinked ? undefined : create);
+        if (!written) return false;
+        receipt = written.receipt || "";
+        unlinked ||= { name, ...(parent ? { new_sales_of: parent.name } : { product }), new_business: planFile, assumptions: written.assumptions };
+        if (!on) { await cancelFiles(); return false; }
+        linking = true;
+        try {
+          if (await saveLines(m, [...m.lines, unlinked])) linked();
+          else { linking = false; return false; }
+        } catch (err) {
+          if (!(await reconcileLink()) || !line) throw err;
+        }
+        if (!(await finishCreation())) return false;
+      } finally {
+        creating = false;
+      }
       toast(parent ? `${parent.name} sells new business as ${name}` : "Created " + name);
     }
-    dirty = false;
     shell.changed();
+    // Only the checked plan and cells were written. Keep a later edit
+    // dirty, without redrawing it from the acknowledged plan.
+    if (submitted !== revision) return false;
+    dirty = false;
     draw();
     return true;
   }
@@ -632,7 +711,7 @@ export function salesEditor(o) {
     return kitMasterSwitch({ name: "new_sales", label: "New sales", on, small: `Projects policies sold after the valuation date as their own line, ${name}`,
       onChange: (v) => {
         on = v;
-        if (!v && !line) { dirty = false; if (cleanShell) shell.setDirty(false); } else touch();
+        if (!v && !line && !creating && !linking && !receipt) { revision++; dirty = false; if (cleanShell) shell.setDirty(false); } else touch();
         draw();
       } });
   }
@@ -647,7 +726,10 @@ export function salesEditor(o) {
         err.textContent = "";
         f.classList.remove("err");
         sales.start = v;
-        if (!sales.periodsMode) sales.years = sales.edited ? framesOf(v, sales.years.length).map((fr, i) => ({ ...fr, amount: sales.years[i].amount })) : fillYears(v, num(sales.fill.x) || 0, sales.fill.y, sales.fill.n);
+        // A new plan with nothing filled yet keeps its empty grid: the start
+        // typed draws as the start once offered did.
+        const untouched = !sales.edited && !sales.years.length && !num(sales.fill.x);
+        if (!sales.periodsMode && !untouched) sales.years = sales.edited ? framesOf(v, sales.years.length).map((fr, i) => ({ ...fr, amount: sales.years[i].amount })) : fillYears(v, num(sales.fill.x) || 0, sales.fill.y, sales.fill.n);
         touch();
         drawGrid();
         refreshReadback();
@@ -773,8 +855,6 @@ export function salesEditor(o) {
     const out = [errorNote()];
     if (switchable) out.push(masterRow());
     if (!on) return out;
-    const warns = leftOut(sales, fields);
-    if (warns.length && !errors.length) out.unshift(note("warn", h("ul", { id: "ns-leftout" }, warns.map((w) => h("li", { text: w })))));
     readbackEl = readback();
     out.push(salesGroup(), mixGroup(), kgroup("Read-back", readbackEl));
     refreshReadback();
@@ -1003,7 +1083,7 @@ export function salesEditor(o) {
       fill(box,
         kgroup("",
           row("Use policies issued", segmented("Use policies issued", [["12", "Last 12 months"], ["24", "Last 24 months"], ["between", "Between"], ["any", "At any time"]], copy.window,
-            (v) => { copy.window = v; if (v !== "between") read(); else drawC(); }), { note: "Counted back from the valuation date" }),
+            (v) => { copy.window = v; if (v !== "between") read(); else drawC(); }), { note: "Counted back from the newest issue date in the in-force file" }),
           copy.window === "between" ? [row("From", month("From", "from"), { sub: true }), row("To", month("To", "to"), { sub: true })] : null,
           row("Group by", h("div", { class: "nsticks", id: "copy-group" }, ticks)),
           copy.group.issue_age ? row("Issue age bands", dropdown("Band width", [["1", "1 year"], ["5", "5 years"], ["10", "10 years"]], String(copy.band), (w) => { copy.band = +w; read(); }), { sub: true }) : null),
@@ -1058,8 +1138,14 @@ export function salesEditor(o) {
     }
     if (dirty && !shell.dirty) shell.setDirty(true);
     readbackEl = null; readoutEl = null; gridHost = null;
-    const view = sub === "every_policy" ? everyView() : sub === "exceptions" ? exceptionsView() : sub === "model_points" ? pointsView() : mainView();
-    fill(host, ...view.flat().filter(Boolean));
+    const view = (sub === "every_policy" ? everyView() : sub === "exceptions" ? exceptionsView() : sub === "model_points" ? pointsView() : mainView()).flat().filter(Boolean);
+    if (on && sharedWith.length) {
+      const text = "This sales mix is also used by " + sharedWith.join(", ") + ".";
+      const existing = view.find((el) => el.classList.contains("note"));
+      if (existing) existing.prepend(h("p", { text }));
+      else view.unshift(note("muted", text));
+    }
+    fill(host, ...view);
   }
 
   return {
@@ -1145,18 +1231,22 @@ pages.register("newsales", async ({ args }) => {
   const frameOf = (s) => ({ crumbs: [{ label: choices.name }, { label: "Policies" }, ...(s ? [{ label: "New sales", href: base }, { label: SALES_SUBS[s] }] : [{ label: "New sales" }])],
     title: s ? SALES_SUBS[s] : "New sales", back: s ? { href: base, label: "‹ Back to New sales" } : null });
   shell.rail({ product: { name: choices.name, type: m.productLabel(choices.type) }, sections: [{ id: "policies", label: "Policies", href: base, active: true }] });
-  const cancel = async () => {
+  let closed = false;
+  const cancel = () => shell.queueSave(async () => {
+    if (closed) return;
     if (ed.dirty && !(await ed.confirmLeave())) return;
+    closed = true;
     shell.setDirty(false);
     location.hash = "#/liabilities/products";
-  };
+  });
   shell.setActions([button("Cancel", cancel, "", { id: "ns-cancel" })]);
-  shell.setSave(async () => {
-    if (!(await ed.save())) return false;
+  shell.setSave(() => shell.queueSave(async () => {
+    if (closed || !(await ed.save())) return false;
+    closed = true;
     shell.setDirty(false);
     location.hash = "#/product/" + enc(choices.name);
     return true;
-  }, "Save", choices.name);
+  }), "Save", choices.name);
   const frame = shell.frame(frameOf(""));
   fill(frame.body, ed.at(""));
   fill(shell.main(), frame.el);

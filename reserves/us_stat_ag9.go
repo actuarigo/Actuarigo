@@ -34,7 +34,9 @@
 //	deferred_valuation_rate: the rate of a contract that fails AG IX's
 //	                     immediate annuity test (valuation_rate is the
 //	                     immediate annuity rate). Required when a contract
-//	                     fails it.
+//	                     fails it, unless valuation_rate is the VM-V
+//	                     formula: VM-V covers deferred income annuities,
+//	                     so such a contract then takes its quarterly rate.
 //	ix_c_rate:           the level Plan Type A rate the AG IX-C rated-age
 //	                     present value is taken at. Required when an
 //	                     impairment_basis ix_c record qualifies.
@@ -271,6 +273,9 @@ type ag9Result struct {
 	partial   ag9Partial
 	maxRatio  float64
 	immediate bool
+	// vmv: a contract that is not an immediate annuity took the band's VM-V
+	// valuation_rate (no deferred_valuation_rate given; contractRate).
+	vmv bool
 }
 
 // growthPasses reports whether a largest ratio passes the 115% test.
@@ -419,9 +424,18 @@ func (c *payoutSetup) classify(band *usStatBand) (ag9Result, error) {
 }
 
 // contractRate is the contract's valuation rate: valuation_rate for an
-// immediate annuity, deferred_valuation_rate otherwise.
+// immediate annuity, deferred_valuation_rate otherwise (valuation_rate
+// still when it is the VM-V formula and the band gives no
+// deferred_valuation_rate).
 func (c *payoutSetup) contractRate(band *usStatBand, t *ag9Result) (float64, error) {
 	if t.immediate {
+		return payoutRate(&c.mp, band, &c.sch, band.valuation, "valuation_rate")
+	}
+	if !band.deferred.given() && band.valuation.kind == rateVMV {
+		// VM-V §1.A covers deferred income annuities: the quarterly rate of
+		// the contract's bucket, read on its reference period (vmvBucket),
+		// is the valuation rate whether payments start now or later.
+		t.vmv = true
 		return payoutRate(&c.mp, band, &c.sch, band.valuation, "valuation_rate")
 	}
 	if !band.deferred.given() {
@@ -620,7 +634,7 @@ func (t *ag9Tally) add(mp *projection.ModelPoint, band string, pv *payoutValues)
 		return
 	}
 	which := "valuation_rate"
-	if !pv.ag9.immediate {
+	if !pv.ag9.immediate && !pv.ag9.vmv {
 		which = "deferred_valuation_rate"
 	}
 	if pv.ag9b != nil {

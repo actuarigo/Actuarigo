@@ -12,12 +12,12 @@ import (
 	"testing"
 )
 
-// movedFDA writes an FDA basis in the new shape: fda_three_scenarios.yaml
-// with its scenario keys removed (the projection names them).
+// movedFDA writes an FDA basis in the new shape: fda_three_scenarios.yaml,
+// extended (the projection names its scenario files).
 func movedFDA(t *testing.T) string {
 	t.Helper()
 	td, _ := filepath.Abs("../../testdata")
-	body := "extends: " + filepath.ToSlash(filepath.Join(td, "fda_three_scenarios.yaml")) + "\naccount_value:\n  interest_scenarios: ~\n  scenario: ~\n"
+	body := "extends: " + filepath.ToSlash(filepath.Join(td, "fda_three_scenarios.yaml")) + "\n"
 	p := filepath.Join(t.TempDir(), "fda_moved.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,26 +71,15 @@ func scenarioBlock(t *testing.T, interest, run string) string {
 }
 
 // A product file with its scenario keys moved to the projection gives the
-// same results, scenario by scenario, as today's file on its own keys.
+// same results, scenario by scenario, as the file on its own keys did,
+// which no run reads now (TD1b): its run's outputs saved from the code
+// before (run_scenarios/legacy_outputs.sha256, fda_three/).
 func TestProjectionScenariosMatchLegacy(t *testing.T) {
 	opts := func(proj string) Options {
-		return Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+		return Options{Projection: proj, Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 			Detail: "SP7_M60_A", PolicySummary: true, Out: t.TempDir()}
 	}
-	legacy := opts(writeScenarioProjection(t, "fda_three_scenarios.yaml"))
-	legacy.Scenarios = "all"
-	var legacyLog bytes.Buffer
-	legacy.Log = &legacyLog
-	if err := Run(context.Background(), legacy); err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range []string{"account_value.interest_scenarios is deprecated: name the interest rate scenario file once, as projection.scenarios.interest",
-		"account_value.scenario is deprecated: give the scenarios to run as projection.scenarios.run"} {
-		if n := strings.Count(legacyLog.String(), w); n != 1 {
-			t.Errorf("legacy log has %q %d times", w, n)
-		}
-	}
-
+	sums := savedSums(t, "../../testdata/run_scenarios/legacy_outputs.sha256")
 	moved := opts(withScenarios(t, writeScenarioProjection(t, movedFDA(t)), scenarioBlock(t, "interest_scenarios_3.yaml", "all")))
 	var movedLog bytes.Buffer
 	moved.Log = &movedLog
@@ -111,13 +100,15 @@ func TestProjectionScenariosMatchLegacy(t *testing.T) {
 		dir := fmt.Sprintf("scenario_%d", sc)
 		for _, name := range []string{"aggregate_cashflows.csv", "income_statement_annual.csv", "balance_sheet_monthly.csv",
 			"fda1/aggregate_cashflows.csv", "fda1/policy_summary.csv", "fda1/SP7_M60_A_cashflows.csv", "fda1/income_statement_monthly.csv"} {
-			sameFile(t, filepath.Join(legacy.Out, dir, name), filepath.Join(moved.Out, dir, name))
+			sameSum(t, sums, "fda_three/"+dir+"/"+name, fileSum(t, filepath.Join(moved.Out, dir, name)))
 		}
-		sameSummary(t, filepath.Join(legacy.Out, dir, "aggregate_summary.csv"), filepath.Join(moved.Out, dir, "aggregate_summary.csv"))
-		sameSummary(t, filepath.Join(legacy.Out, dir, "fda1/aggregate_summary.csv"), filepath.Join(moved.Out, dir, "fda1/aggregate_summary.csv"))
+		for _, name := range []string{"aggregate_summary.csv", "fda1/aggregate_summary.csv"} {
+			sameSum(t, sums, "fda_three/"+dir+"/"+name+" (but the columns naming the files read)", summaryDigest(t, filepath.Join(moved.Out, dir, name)))
+		}
 	}
-	sameFile(t, filepath.Join(legacy.Out, "scenario_summary.csv"), filepath.Join(moved.Out, "scenario_summary.csv"))
-	sameFile(t, filepath.Join(legacy.Out, "whole_life/aggregate_cashflows.csv"), filepath.Join(moved.Out, "whole_life/aggregate_cashflows.csv"))
+	for _, name := range []string{"scenario_summary.csv", "whole_life/aggregate_cashflows.csv"} {
+		sameSum(t, sums, "fda_three/"+name, fileSum(t, filepath.Join(moved.Out, name)))
+	}
 	if _, err := os.Stat(filepath.Join(moved.Out, "scenario_1/whole_life")); err == nil {
 		t.Error("the whole life line reads no scenario but was projected per scenario")
 	}
@@ -155,7 +146,7 @@ func TestProjectionScenarioRun(t *testing.T) {
 	moved := movedFDA(t)
 	opts := func(run, override string) Options {
 		proj := withScenarios(t, writeScenarioProjection(t, moved), scenarioBlock(t, "interest_scenarios_3.yaml", run))
-		return Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Scenarios: override}
+		return Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Scenarios: override}
 	}
 
 	all := opts("all", "")
@@ -196,20 +187,13 @@ func TestProjectionScenarioRun(t *testing.T) {
 	sameFile(t, filepath.Join(all.Out, "scenario_1/fda1/aggregate_cashflows.csv"), filepath.Join(one.Out, "fda1/aggregate_cashflows.csv"))
 }
 
-// A line still naming a different file than the projection's fails, and a
-// projection that no line reads warns.
+// A projection that no line reads warns, and a scenario not in its file
+// is an error.
 func TestProjectionScenarioErrors(t *testing.T) {
-	proj := withScenarios(t, writeScenarioProjection(t, "liability_assumptions_fda.yaml"), scenarioBlock(t, "interest_scenarios_3.yaml", "all"))
-	err := Run(context.Background(), Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none"})
-	if err == nil || !strings.Contains(err.Error(), "line fda1: ") ||
-		!strings.Contains(err.Error(), "account_value.interest_scenarios is ") || !strings.Contains(err.Error(), "interest_scenarios.yaml but the projection reads ") {
-		t.Fatalf("err = %v", err)
-	}
-
 	for _, run := range []string{"all", "1"} {
 		quiet := withScenarios(t, writeScenarioProjection(t), scenarioBlock(t, "interest_scenarios_3.yaml", run))
 		var log bytes.Buffer
-		if err := Run(context.Background(), Options{Projection: quiet, Reserves: "none", Nonforfeiture: "none", Financials: "none", Log: &log}); err != nil {
+		if err := Run(context.Background(), Options{Projection: withFixtureScenarios(t, quiet), Nonforfeiture: "none", Financials: "none", Log: &log}); err != nil {
 			t.Fatalf("run %s: %v", run, err)
 		}
 		if !strings.Contains(log.String(), "warning") || !strings.Contains(log.String(), "reads them") && !strings.Contains(log.String(), "no line reads the projection's scenarios") {
@@ -218,7 +202,7 @@ func TestProjectionScenarioErrors(t *testing.T) {
 	}
 
 	bad := withScenarios(t, writeScenarioProjection(t, movedFDA(t)), scenarioBlock(t, "interest_scenarios_3.yaml", "all"))
-	if err := Check(Options{Projection: bad, Reserves: "none", Nonforfeiture: "none", Financials: "none", Scenarios: "4"}); err == nil ||
+	if err := Check(Options{Projection: withFixtureScenarios(t, bad), Nonforfeiture: "none", Financials: "none", Scenarios: "4"}); err == nil ||
 		!strings.Contains(err.Error(), "scenarios: scenario 4 is not in") {
 		t.Fatalf("-scenarios 4 on a 3-scenario projection: %v", err)
 	}
@@ -255,11 +239,11 @@ func TestOneProductThreeWorlds(t *testing.T) {
 	for _, n := range []int{7, 9, 20} {
 		ladder := writeLadder(t, dir, n)
 		world := filepath.Join(dir, fmt.Sprintf("world_%d.yaml", n))
-		body := "extends: " + filepath.ToSlash(base) + "\nscenarios:\n  interest: " + filepath.ToSlash(ladder) + "\n  run: all\n"
+		body := "extends: " + filepath.ToSlash(base) + "\nvaluation_date: 2026-01-31\nhorizon_years: 30\ntime_step: monthly\nscenarios:\n  interest: " + filepath.ToSlash(ladder) + "\n  run: all\n"
 		if err := os.WriteFile(world, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		o := Options{Projection: world, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
+		o := Options{Projection: withFixtureScenarios(t, world), Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatalf("%d scenarios: %v", n, err)
 		}
@@ -276,7 +260,8 @@ func TestOneProductThreeWorlds(t *testing.T) {
 }
 
 // An FIA reading both files: index strategies by name, the files named in
-// the projection, the same results in every scenario as today's file.
+// the projection, the same results in every scenario as the file on its
+// own keys gave (saved from the code before, run_scenarios/legacy_outputs.sha256, fia/).
 func TestProjectionScenariosFIA(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	dir := t.TempDir()
@@ -312,13 +297,9 @@ func TestProjectionScenariosFIA(t *testing.T) {
 		}
 		return p
 	}
-	legacy := Options{Projection: write("legacy.yaml", line(filepath.Join(td, "liability_assumptions_fia.yaml"))), Reserves: "none", Nonforfeiture: "none",
-		Financials: "none", Out: t.TempDir(), Scenarios: "all", PolicySummary: true}
-	if err := Run(context.Background(), legacy); err != nil {
-		t.Fatal(err)
-	}
+	sums := savedSums(t, "../../testdata/run_scenarios/legacy_outputs.sha256")
 	proj := write("moved.yaml", line(moved)+"scenarios:\n  interest: "+filepath.Join(td, "interest_scenarios_3.yaml")+"\n  index: "+filepath.Join(td, "index_scenarios.yaml")+"\n  run: all\n")
-	now := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), PolicySummary: true}
+	now := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), PolicySummary: true}
 	var log bytes.Buffer
 	now.Log = &log
 	if err := Run(context.Background(), now); err != nil {
@@ -330,87 +311,13 @@ func TestProjectionScenariosFIA(t *testing.T) {
 	for sc := 1; sc <= 3; sc++ {
 		d := fmt.Sprintf("scenario_%d", sc)
 		for _, name := range []string{"aggregate_cashflows.csv", "fia/aggregate_cashflows.csv", "fia/policy_summary.csv"} {
-			sameFile(t, filepath.Join(legacy.Out, d, name), filepath.Join(now.Out, d, name))
+			sameSum(t, sums, "fia/"+d+"/"+name, fileSum(t, filepath.Join(now.Out, d, name)))
 		}
-		sameSummary(t, filepath.Join(legacy.Out, d, "fia/aggregate_summary.csv"), filepath.Join(now.Out, d, "fia/aggregate_summary.csv"))
+		sameSum(t, sums, "fia/"+d+"/fia/aggregate_summary.csv (but the columns naming the files read)", summaryDigest(t, filepath.Join(now.Out, d, "fia/aggregate_summary.csv")))
 	}
 	rows := readCSV(t, filepath.Join(now.Out, "scenario_1", "fia", "aggregate_summary.csv"))
 	if r := rows[1]; r[len(r)-3] != "interest_scenarios_3.yaml" || r[len(r)-2] != "index_scenarios.yaml" {
 		t.Errorf("scenario file columns %v", r[len(r)-3:])
-	}
-}
-
-// The asset portfolio reads the projection's interest file too: the
-// trading run on the projection's scenarios equals today's, where the
-// FDA line and the portfolio each name the same file.
-func TestProjectionScenariosAssets(t *testing.T) {
-	td, _ := filepath.Abs("../../testdata")
-	dir := t.TempDir()
-	write := func(name, body string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	// The asset assumptions without their scenario keys, paths absolute.
-	raw, err := os.ReadFile(filepath.Join(td, "assets", "assets_trading.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kept []string
-	for _, l := range strings.Split(string(raw), "\n") {
-		if strings.HasPrefix(l, "interest_scenarios:") || strings.HasPrefix(l, "scenario:") {
-			continue
-		}
-		for _, f := range []string{"asset_inforce_rated.csv", "spreads_by_rating_term.csv"} {
-			l = strings.Replace(l, " "+f, " "+filepath.ToSlash(filepath.Join(td, "assets", f)), 1)
-		}
-		kept = append(kept, l)
-	}
-	assets := write("assets_trading.yaml", strings.Join(kept, "\n")) // the name of the portfolio it holds, as the legacy file's
-	fin := write("financials.yaml", "investment_income: asset_portfolio\nassets: "+filepath.ToSlash(assets)+"\ninitial_surplus: 500000\n")
-	fda := write("fda.yaml", "extends: "+filepath.ToSlash(filepath.Join(td, "fda_trading_scenarios.yaml"))+"\naccount_value:\n  interest_scenarios: ~\n  scenario: ~\n")
-
-	legacy := Options{Projection: writeScenarioProjection(t, "fda_trading_scenarios.yaml"), Reserves: "none", Nonforfeiture: "none",
-		Financials: filepath.Join(td, "financials_assets_trading.yaml"), Out: t.TempDir(), Scenarios: "1-3"}
-	var legacyLog bytes.Buffer
-	legacy.Log = &legacyLog
-	if err := Run(context.Background(), legacy); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(legacyLog.String(), "interest_scenarios is deprecated: name the interest rate scenario file once") {
-		t.Errorf("legacy log has no asset deprecation warning:\n%s", legacyLog.String())
-	}
-	moved := Options{Projection: withScenarios(t, writeScenarioProjection(t, fda), scenarioBlock(t, "assets/interest_scenarios_trading.yaml", "1-3")),
-		Reserves: "none", Nonforfeiture: "none", Financials: fin, Out: t.TempDir()}
-	var movedLog bytes.Buffer
-	moved.Log = &movedLog
-	if err := Run(context.Background(), moved); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(movedLog.String(), "scenarios is deprecated") || strings.Contains(movedLog.String(), "scenario is deprecated") {
-		t.Errorf("moved log has a scenario deprecation warning:\n%s", movedLog.String())
-	}
-	for sc := 1; sc <= 3; sc++ {
-		d := fmt.Sprintf("scenario_%d", sc)
-		for _, name := range []string{"income_statement_monthly.csv", "balance_sheet_monthly.csv", "asset_cashflows.csv", "asset_trades.csv",
-			"asset_holdings_eoy.csv", "alm_metrics.csv", "fda1/aggregate_cashflows.csv"} {
-			sameFile(t, filepath.Join(legacy.Out, d, name), filepath.Join(moved.Out, d, name))
-		}
-	}
-	sameFile(t, filepath.Join(legacy.Out, "scenario_summary.csv"), filepath.Join(moved.Out, "scenario_summary.csv"))
-
-	// A single run on the projection's scenario 2: the portfolio on
-	// scenario 2 too.
-	two := moved
-	two.Projection = withScenarios(t, writeScenarioProjection(t, fda), scenarioBlock(t, "assets/interest_scenarios_trading.yaml", "2"))
-	two.Out, two.Log = t.TempDir(), nil
-	if err := Run(context.Background(), two); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"income_statement_monthly.csv", "asset_cashflows.csv", "alm_metrics.csv"} {
-		sameFile(t, filepath.Join(legacy.Out, "scenario_2", name), filepath.Join(two.Out, name))
 	}
 }
 
@@ -429,9 +336,6 @@ func TestRunFIAMVAScenarios(t *testing.T) {
 	base := write("basis.yaml", fmt.Sprintf(`format_version: 2
 extends: %s
 fixed_indexed_annuity:
-  interest_scenarios: ~
-  index_scenarios: ~
-  scenario: ~
   strategies:
     - {name: SP500_CAP, method: specified, term_months: 12, credit_by_policy_year: [0.02]}
   contract:
@@ -455,7 +359,7 @@ lines_of_business:
 `, filepath.ToSlash(filepath.Join(td, "interest_scenarios_3.yaml")), inforce,
 		filepath.ToSlash(filepath.Join(td, "inforce/actuarigo_fia.yaml")), base))
 	out := t.TempDir()
-	if err := Run(context.Background(), Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all"}); err != nil {
+	if err := Run(context.Background(), Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, sc := range []int{2, 3} {

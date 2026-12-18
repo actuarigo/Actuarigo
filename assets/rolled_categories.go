@@ -52,7 +52,7 @@ func withRolledCategories(files []RolledFile, categories map[string][]SBACategor
 		if len(tags) != len(rows)-1 {
 			return nil, fmt.Errorf("rolled holdings %s category row count differs", pair[0])
 		}
-		tagged := slices.ContainsFunc(tags, func(c SBACategory) bool { return c != SBAUncategorised })
+		tagged := slices.ContainsFunc(tags, func(c SBACategory) bool { return c != SBAUncategorized })
 		if !tagged {
 			continue
 		}

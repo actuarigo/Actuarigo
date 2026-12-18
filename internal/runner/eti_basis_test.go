@@ -47,7 +47,7 @@ func TestETINeedsABasis(t *testing.T) {
 			proj := write("projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n"+
 				"  - name: whole_life\n    product: whole_life\n    inforce: "+filepath.Join(td, "modelpoints_wl.csv")+
 				"\n    inforce_layout: "+filepath.Join(td, "inforce/actuarigo_standard.yaml")+"\n    assumptions: "+a+"\n")
-			err := Check(Options{Projection: proj, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: c.nf, Financials: "none"})
+			err := Check(Options{Projection: withPVReserves(t, proj), Nonforfeiture: c.nf, Financials: "none"})
 			switch {
 			case c.want == "" && err != nil:
 				t.Fatalf("refused: %v", err)

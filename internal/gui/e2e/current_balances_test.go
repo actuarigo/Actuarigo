@@ -47,7 +47,7 @@ func TestCurrentBalances(t *testing.T) {
 		if !balancesReadback.MatchString(page.Readback) || !strings.Contains(page.Readback, "account value") || !strings.HasSuffix(page.Readback, ".") {
 			t.Errorf("%s: the read-back %q", c.line, page.Readback)
 		}
-		if want := "12 records: 191 policies, 40 million face and 5 million account value. Premiums paid to date not in the file."; c.line == "ul" && page.Readback != want {
+		if want := "12 records: 191 policies, 40 million face and 5 million account value. Premiums paid to date: no column picked."; c.line == "ul" && page.Readback != want {
 			t.Errorf("ul: the read-back %q, want %q", page.Readback, want)
 		}
 		e.noErrors(c.line + " current balances")

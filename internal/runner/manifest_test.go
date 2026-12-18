@@ -29,11 +29,11 @@ func manifestRun(t *testing.T) (Options, string) {
 		"scenarios:\n  interest: "+td+"/interest_scenarios.yaml\n  run: 1\n"+
 		"lines_of_business:\n"+
 		"  - name: preneed\n    product: preneed\n    inforce: "+td+"/modelpoints.csv\n    inforce_layout: "+td+"/inforce/actuarigo_standard.yaml\n"+
-		"    assumptions: "+td+"/liability_assumptions.yaml\n    reinsurance: "+td+"/reinsurance_preneed.yaml\n"+
+		"    assumptions: "+td+"/liability_assumptions.yaml\n    reinsurance: "+td+"/reinsurance_preneed.yaml\n    reserve_method: pv_cash_flows\n"+
 		"  - name: fda_glwb\n    product: fda\n    inforce: "+td+"/modelpoints_fda_glwb.csv\n    inforce_layout: "+td+"/inforce/actuarigo_fda_glwb.yaml\n"+
-		"    assumptions: "+td+"/fda_glwb.yaml\n    nonforfeiture: none\n")
+		"    assumptions: "+td+"/fda_glwb.yaml\n    nonforfeiture: none\n    reserve_method: pv_cash_flows\n")
 	write("sensitivities.yaml", "sensitivities:\n  - name: mort_up_10\n    lines:\n      preneed: "+td+"/sens/preneed_mort_up_10.yaml\n")
-	run := write("run.yaml", "projection: projection.yaml\nreserves: "+td+"/reserves/reserves.yaml\nnonforfeiture: "+td+"/nonforfeiture/preneed_us_snfl.yaml\n"+
+	run := write("run.yaml", "projection: projection.yaml\nnonforfeiture: "+td+"/nonforfeiture/preneed_us_snfl.yaml\n"+
 		"financials: "+td+"/financials.yaml\nsensitivities: sensitivities.yaml\nout: out\nworkers: 1\n")
 	rf, err := LoadRunFile(run)
 	if err != nil {
@@ -82,7 +82,7 @@ func TestRunManifest(t *testing.T) {
 	}
 	rows, _ := readInputs(t, o.Out)
 	csvInputs := map[string]string{}
-	for _, r := range rows[1:] { // after the program row
+	for _, r := range rows[3:] { // after the program, started and finished rows
 		csvInputs[r[1]] = r[4]
 	}
 	if len(m.Inputs) != len(csvInputs) {
@@ -147,7 +147,7 @@ func TestRunManifest(t *testing.T) {
 // An asset holdings file is read by the company build only.
 func TestRunManifestHoldings(t *testing.T) {
 	dir := poolModel(t)
-	o := poolOptions(dir)
+	o := poolOptions(t, dir)
 	o.Out = t.TempDir()
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

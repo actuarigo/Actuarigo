@@ -41,8 +41,7 @@ def run(pricing):
         if strategy["name"] == "PAR2Y":
             strategy["index"] = "GROWTH"
 
-    reserve_path = rel(PROJECTION, source_line["reserves"])
-    basis_path = rel(reserve_path, yaml.safe_load(open(reserve_path))["valuation_basis"])
+    basis_path = rel(PROJECTION, source_line["statutory_basis"])
     basis = yaml.safe_load(open(basis_path))
     basis["rate_tables"] = {name: rel(basis_path, path) for name, path in basis["rate_tables"].items()}
     for band in basis["products"]["iul"]["bands"]:
@@ -61,7 +60,7 @@ def run(pricing):
     line = {**source_line, "inforce": rel(PROJECTION, source_line["inforce"]),
             "inforce_layout": rel(PROJECTION, source_line["inforce_layout"]),
             "assumptions": dump("assumptions.yaml", assumptions),
-            "reserves": dump("reserves.yaml", {"method": "us_stat", "valuation_basis": dump("basis.yaml", basis)})}
+            "reserve_method": "us_stat", "statutory_basis": dump("basis.yaml", basis)}
     fixture.update(lines_of_business=[line], horizon_years=2, scenarios={"index": index, "run": 1})
     return recompute(dump("projection.yaml", fixture), line, vm20_only=True)
 

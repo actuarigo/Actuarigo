@@ -22,25 +22,24 @@ func writeGLWBProjection(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "projection.yaml")
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
-	line := func(name, product, mps, layout, basis, reserves, treaty string) string {
+	line := func(name, product, mps, layout, basis, method, treaty string) string {
 		s := "  - name: " + name + "\n    product: " + product + "\n    inforce: " + filepath.Join(td, mps) +
 			"\n    inforce_layout: " + filepath.Join(td, "inforce", layout) + "\n    assumptions: " + filepath.Join(td, basis) +
-			"\n    reserves: " + reserves + "\n"
+			"\n    reserve_method: " + method + "\n"
 		if treaty != "" {
 			s += "    reinsurance: " + filepath.Join(td, treaty) + "\n"
 		}
 		return s
 	}
-	pv := filepath.Join(td, "reserves", "reserves.yaml")
+	const pv = "pv_cash_flows"
 	body := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n" +
-		line("fia_glwb", "fia", "modelpoints_fia_glwb.csv", "actuarigo_fia_glwb.yaml", "fia_glwb.yaml", "reserves_av.yaml", "") +
+		line("fia_glwb", "fia", "modelpoints_fia_glwb.csv", "actuarigo_fia_glwb.yaml", "fia_glwb.yaml", "account_value", "") +
 		line("fda_glwb", "fda", "modelpoints_fda_glwb.csv", "actuarigo_fda_glwb.yaml", "fda_glwb.yaml", pv, "reinsurance_fda_glwb.yaml") +
 		line("fda", "fda", "modelpoints_fda.csv", "actuarigo_fda.yaml", "liability_assumptions_fda.yaml", pv, "")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The GLWB lines run end to end with reserves, reinsurance and statements:
@@ -49,7 +48,7 @@ func writeGLWBProjection(t *testing.T) string {
 // without a rider has none of the columns.
 func TestRunGLWBLines(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeGLWBProjection(t), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeGLWBProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "all"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -80,7 +79,7 @@ func TestRunGLWBLines(t *testing.T) {
 				continue
 			}
 			d := readCSV(t, path)
-			for _, c := range []string{"glwb_benefit_base", "glwb_guaranteed_amount", "glwb_withdrawals", "glwb_fee", "glwb_payments", "glwb_utilisation", "glwb_moneyness"} {
+			for _, c := range []string{"glwb_benefit_base", "glwb_guaranteed_amount", "glwb_withdrawals", "glwb_fee", "glwb_payments", "glwb_utilization", "glwb_moneyness"} {
 				column(t, d, c)
 			}
 			pc := column(t, d, "glwb_payments")
@@ -142,7 +141,7 @@ func TestGLWBMinimumChecks(t *testing.T) {
 		"\n    assumptions: "+filepath.Join(td, "fda_glwb.yaml")+"\n"), 0o644)
 	out := t.TempDir()
 	var log bytes.Buffer
-	o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, RejectRows: true, Log: &log}
+	o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "none", Out: out, RejectRows: true, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

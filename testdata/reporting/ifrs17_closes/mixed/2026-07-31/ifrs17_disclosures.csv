@@ -1,0 +1,87 @@
+# IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,coverage,section,item,value,note
+block,ifrs_co,deal_t,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",5644.340599,
+block,ifrs_co,deal_t,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",687.877290,
+block,ifrs_co,deal_t,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,ifrs_co,deal_t,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,ifrs_co,deal_t,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,ifrs_co,deal_t,issued,Insurance revenue (106),Insurance revenue,6332.217889,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,0.000000,
+block,ifrs_co,deal_t,issued,Expected recognition of the CSM in profit or loss (109),Total,0.000000,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,ifrs_co,deal_t,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_coins,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,ifrs_co,deal_t,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,ifrs_co,deal_t,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+block,ifrs_co,general,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",76092.671018,
+block,ifrs_co,general,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",2842.480231,
+block,ifrs_co,general,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,11574.474919,
+block,ifrs_co,general,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,ifrs_co,general,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,334.355447,
+block,ifrs_co,general,issued,Insurance revenue (106),Insurance revenue,90843.981615,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,44041.003587,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,40657.456225,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,37753.504708,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,35148.537474,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,32743.726958,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,131377.001051,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,88093.218665,
+block,ifrs_co,general,issued,Expected recognition of the CSM in profit or loss (109),Total,409814.448667,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,ifrs_co,general,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,ifrs_co,general,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,ifrs_co,general,issued,"Risk adjustment for non-financial risk (117, 119)",Method for wl,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,ifrs_co,general,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,ifrs_co,general,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+block,ifrs_co,general,issued,"Insurance finance income or expenses (88, 89)",Other comprehensive income,,Insurance finance income or expenses are split: profit or loss takes the unwind at the locked-in curve and the CSM's accretion; other comprehensive income takes the rest.
+entity,ifrs_co,,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",81737.011618,
+entity,ifrs_co,,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",3530.357520,
+entity,ifrs_co,,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,11574.474919,
+entity,ifrs_co,,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+entity,ifrs_co,,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,334.355447,
+entity,ifrs_co,,issued,Insurance revenue (106),Insurance revenue,97176.199504,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,44041.003587,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,40657.456225,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,37753.504708,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,35148.537474,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,32743.726958,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,131377.001051,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,88093.218665,
+entity,ifrs_co,,issued,Expected recognition of the CSM in profit or loss (109),Total,409814.448667,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,ifrs_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,ifrs_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,ifrs_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_coins,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,ifrs_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for wl,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,ifrs_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+entity,ifrs_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+entity,ifrs_co,,issued,"Insurance finance income or expenses (88, 89)",Other comprehensive income,,Insurance finance income or expenses are split: profit or loss takes the unwind at the locked-in curve and the CSM's accretion; other comprehensive income takes the rest.
+treaty,ifrs_co,coins_term_50,held,Reinsurance result (86),Allocation of the premiums paid,2531.758982,"The expected recoveries and other amounts from the reinsurer, the risk adjustment's change and the contractual service margin recognized."
+treaty,ifrs_co,coins_term_50,held,Reinsurance result (86),Amounts recovered from the reinsurer,2459.736738,Including the loss-recovery component's changes.
+treaty,ifrs_co,coins_term_50,held,Reinsurance result (86),Recoveries of losses on onerous underlying contracts and their reversals,0.000000,
+treaty,ifrs_co,coins_term_50,held,Reinsurance result (86),Reinsurance result,-72.022244,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Within 1 year,-1700.171395,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),1 to 2 years,-1553.231842,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),2 to 3 years,-1429.024544,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),3 to 4 years,-1318.675620,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),4 to 5 years,-1215.396566,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),5 to 10 years,-4299.068717,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Over 10 years,-2105.530419,
+treaty,ifrs_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Total,-13621.099102,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+treaty,ifrs_co,coins_term_50,held,"Risk adjustment for non-financial risk (117, 119)",Method,,"The risk transferred: each underlying cohort's risk adjustment of the treaty's products gross less net of the treaty, on the same stresses, combined the same way."
+entity,ifrs_co,,held,Reinsurance result (86),Allocation of the premiums paid,2531.758982,"The expected recoveries and other amounts from the reinsurer, the risk adjustment's change and the contractual service margin recognized."
+entity,ifrs_co,,held,Reinsurance result (86),Amounts recovered from the reinsurer,2459.736738,Including the loss-recovery component's changes.
+entity,ifrs_co,,held,Reinsurance result (86),Recoveries of losses on onerous underlying contracts and their reversals,0.000000,
+entity,ifrs_co,,held,Reinsurance result (86),Reinsurance result,-72.022244,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Within 1 year,-1700.171395,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),1 to 2 years,-1553.231842,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),2 to 3 years,-1429.024544,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),3 to 4 years,-1318.675620,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),4 to 5 years,-1215.396566,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),5 to 10 years,-4299.068717,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Over 10 years,-2105.530419,
+entity,ifrs_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Total,-13621.099102,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,ifrs_co,,held,"Risk adjustment for non-financial risk (117, 119)",Method,,"The risk transferred: each underlying cohort's risk adjustment of the treaty's products gross less net of the treaty, on the same stresses, combined the same way."

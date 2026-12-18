@@ -371,6 +371,16 @@ func (mp *ModelPoint) validateAnnuity() error {
 	if err := mp.checkSettlementTerms(); err != nil {
 		return err
 	}
+	// The terms become payment counts (paymentCount): bound them first, so a
+	// malformed term cannot wrap to a shorter guarantee on any form.
+	switch {
+	case a.CertainYears > yamlx.MaxHorizonYears:
+		return years(yamlx.OverLimit(mp.ID+": certain_years", a.CertainYears, yamlx.MaxHorizonYears, "a certain period runs within the longest horizon"))
+	case a.TemporaryYears > yamlx.MaxHorizonYears:
+		return years(yamlx.OverLimit(mp.ID+": temporary_years", a.TemporaryYears, yamlx.MaxHorizonYears, "a temporary period runs within the longest horizon"))
+	case a.CertainYears+a.TemporaryYears > yamlx.MaxHorizonYears:
+		return years(yamlx.OverLimit(mp.ID+": certain_years + temporary_years", a.CertainYears+a.TemporaryYears, yamlx.MaxHorizonYears, "the certain and temporary periods together run within the longest horizon"))
+	}
 	switch a.Form {
 	case "":
 		return needsError(mp.ID, ProductSPIA, fieldAnnuityForm)
@@ -577,9 +587,9 @@ func (f *AnnuityFlows) clone() *AnnuityFlows { return cloneFlows(f, annuityFlowC
 type annuityScratch struct {
 	flows    *AnnuityFlows
 	schedule PaymentSchedule
-	// inflation is the expense inflation index of a policy whose
-	// expenses.inflation is not the line's (Engine.inflationIndex).
-	inflation []float64
+	// expense holds the items' inflation indexes not the line's, their
+	// steps and their columns (expenseBasis.start).
+	expense expenseStore
 }
 
 // annuityFlows returns cf's payout annuity columns, zeroed, and sets
@@ -865,7 +875,6 @@ func (e *Engine) projectAnnuity(mp ModelPoint, pb *assumptions.PolicyBasis, cf *
 	cf.Product, cf.Timing = e.cfg.Product, uniformTiming(e.tau)
 	af, sch := cf.annuityFlows()
 	af.RatedAgeGradeOff = pb.Mortality.RatedAgeGradeOff
-	inflation := e.inflationIndex(pb.ExpenseInflation, &cf.ann.inflation)
 	a := &mp.Annuity
 	record := *a // the record's terms, in the summary
 	if mp.RefundExhausted() {
@@ -949,6 +958,7 @@ func (e *Engine) projectAnnuity(mp ModelPoint, pb *assumptions.PolicyBasis, cf *
 		}
 	}
 	exp := newExpenseBasis(pb)
+	exp.start(e, &mp, &cf.ann.expense, &cf.ExpenseFlows, nil, false)
 	if err := exp.chargebacks(&mp, pb, &cf.ExpenseFlows); err != nil {
 		return Summary{}, err
 	}
@@ -1082,7 +1092,7 @@ func (e *Engine) projectAnnuity(mp ModelPoint, pb *assumptions.PolicyBasis, cf *
 		}
 		var x expenseMonth
 		exp.month(&expenseBase{policyMonth: dur, newSale: mp.PaidMonths == 0, policyYear: policyYear, inForce: inForce, maintained: inForce + bom.certain + bom.refund,
-			premiums: premiums, planned: premiums, share: 1, inflation: inflation[t], deaths: ended}, &x)
+			premiums: premiums, planned: premiums, share: 1, month: t, deaths: ended}, &x)
 
 		cf.PeriodStart[t] = e.periodStart[t]
 		cf.PolicyYear[t] = policyYear

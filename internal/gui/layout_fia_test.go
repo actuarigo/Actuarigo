@@ -23,7 +23,7 @@ func TestFIALayoutCoverage(t *testing.T) {
 		"premium.bonus_by_policy_year":                                     "Premiums",
 		"fixed_indexed_annuity.premium_type":                               "Premiums",
 		"fixed_indexed_annuity.strategies":                                 "Index strategies",
-		"commissions.upfront_pct_of_premium":                               "Commissions",
+		"commissions.items":                                                "Commissions",
 		"fixed_indexed_annuity.contract.glwb":                              "Riders",
 		"fixed_indexed_annuity.contract.minimum_cash_value.rate":           "Product features", // What a surrender pays (SPEC_V7)
 		"fixed_indexed_annuity.contract.partial_withdrawal_by_policy_year": "Partial withdrawals",
@@ -31,9 +31,9 @@ func TestFIALayoutCoverage(t *testing.T) {
 		"fixed_indexed_annuity.default_premium_allocation":                 "Index strategies",
 		"fixed_indexed_annuity.hedge.cash_flows":                           "Index strategies",
 		"fixed_indexed_annuity.hedge.term_in_progress_payoff":              "Index strategies",
-		"lapse.dynamic":      "Surrenders",
-		"expenses.pct_of_av": "Expenses",
-		"lapse_at_horizon":   "Modeling",
+		"lapse.dynamic":                                                    "Surrenders",
+		"expenses.items":                                                   "Expenses",
+		"lapse_at_horizon":                                                 "Modeling",
 	} {
 		if got := l.sectionOf(key); got != group {
 			t.Errorf("%s is in %q, want %q", key, got, group)

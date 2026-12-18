@@ -7,6 +7,7 @@ format_version: 1
 basis: ebs
 entities: [bermuda]
 horizon_years: 45
+first_valuation_date: 2025-12-31 # its own date: its pages read it until its first close
 closes: closes
 financials: ../financials.yaml
 settings:

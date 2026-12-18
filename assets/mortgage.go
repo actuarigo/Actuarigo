@@ -17,12 +17,12 @@ import (
 // through a layout only (D17), into a Bond with Mortgage set, projected on
 // the expected-principal schedule (Bond.sch, AM0a) of shape level_payment:
 // interest only for io_months from origination, then the level payment on
-// the remaining amortisation term, the balance left at maturity paid as a
+// the remaining amortization term, the balance left at maturity paid as a
 // balloon.
 //
 // With f payments a year, payment k's period rate i_k = coupon / f, the
-// current par B and N_k the amortising payments left at payment k, an
-// amortising payment repays the share P_k / B_{k−1} − i_k of the par, with
+// current par B and N_k the amortizing payments left at payment k, an
+// amortizing payment repays the share P_k / B_{k−1} − i_k of the par, with
 // P_k = B_{k−1} · i_k / (1 − (1 + i_k)^−N_k) (1 / N_k when i_k = 0, the
 // whole par when N_k ≤ 1); an interest-only payment repays none; the
 // maturity month repays the rest (the balloon). Shares are of the current
@@ -51,7 +51,7 @@ var PropertyTypes = []string{"office", "multifamily", "retail", "industrial", "h
 // Mortgage; nil for any other holding).
 type MortgageTerms struct {
 	Origination time.Time
-	// AmortizationMonths is the amortisation term from the end of the
+	// AmortizationMonths is the amortization term from the end of the
 	// interest-only period; 0 is interest only to maturity.
 	AmortizationMonths int
 	IOMonths           int // interest-only months from origination
@@ -92,7 +92,7 @@ func reserved(name, label string, kind layout.Kind, help string) layout.Field {
 // IsReservedIn stay for the next field a feature reserves.
 var mortgageReserved = []string{}
 
-var mortgageHoldingsCatalogue = &layout.Catalogue{
+var mortgageHoldingsCatalog = &layout.Catalog{
 	Record:         RecordMortgageHoldings,
 	Name:           "mortgage holdings field",
 	Records:        "mortgage holdings",
@@ -101,7 +101,7 @@ var mortgageHoldingsCatalogue = &layout.Catalogue{
 	Fields: []layout.Field{
 		assetIDField("The loan's identifier, unique in the portfolio and across the portfolios a projection selects."),
 		{Name: "coupon_type", Label: "Rate type", Kind: layout.Text, Required: true, Choices: []string{"fixed", "float"},
-			Help:    "fixed: the note rate for the loan's life; float: the rate resets each payment period to the scenario rate at the index tenor plus the spread, and the payment re-solves on the remaining amortisation term.",
+			Help:    "fixed: the note rate for the loan's life; float: the rate resets each payment period to the scenario rate at the index tenor plus the spread, and the payment re-solves on the remaining amortization term.",
 			Aliases: []string{"COUPONTYPE", "RATETYPE", "FIXEDFLOAT", "CPNTYPE"}},
 		{Name: "par", Label: "Outstanding balance", Kind: layout.Number, Blank: yamlx.BlankDefault{Value: "0", Class: "feature"}, Required: true,
 			Help:    "The loan's current outstanding balance at the valuation date.",
@@ -131,8 +131,8 @@ var mortgageHoldingsCatalogue = &layout.Catalogue{
 		{Name: "maturity_date", Label: "Maturity date", Kind: layout.Date, Required: true,
 			Help:    "The loan's maturity, after the valuation date: the balance left then is paid as a balloon.",
 			Aliases: []string{"MATURITY", "MATDATE", "MATURITYDATE", "BALLOONDATE"}},
-		{Name: "amortization_months", Label: "Amortisation months", Kind: layout.Integer, Blank: yamlx.BlankDefault{Value: "0", Class: "feature"}, Required: true,
-			Help:    "The amortisation term in months from the end of the interest-only period (360 for a 30-year schedule), a multiple of the months between payments. 0: interest only to maturity. A term that ends on or before maturity amortises the loan fully.",
+		{Name: "amortization_months", Label: "Amortization months", Kind: layout.Integer, Blank: yamlx.BlankDefault{Value: "0", Class: "feature"}, Required: true,
+			Help:    "The amortization term in months from the end of the interest-only period (360 for a 30-year schedule), a multiple of the months between payments. 0: interest only to maturity. A term that ends on or before maturity amortizes the loan fully.",
 			Aliases: []string{"AMORTTERM", "AMORTIZATIONMONTHS", "AMORTISATIONMONTHS", "AMORTMONTHS", "AMORTIZATIONTERM"}},
 		{Name: "io_months", Label: "Interest-only months", Kind: layout.Integer, Blank: yamlx.BlankDefault{Value: "0", Class: "feature"},
 			Help:    "Months of interest-only payments from origination, at most the months to maturity. Blank: 0.",
@@ -193,19 +193,19 @@ func readExtended(get func(string) string, errs *errList) bool {
 	}
 }
 
-// MortgageHoldingsCatalogue is the fields a mortgage holdings layout can
+// MortgageHoldingsCatalog is the fields a mortgage holdings layout can
 // map.
-func MortgageHoldingsCatalogue() *layout.Catalogue { return mortgageHoldingsCatalogue }
+func MortgageHoldingsCatalog() *layout.Catalog { return mortgageHoldingsCatalog }
 
 // ReadMortgageHoldings reads a mortgage holdings file in a
 // mortgage_holdings layout. reject is as for ReadBondHoldings.
-func ReadMortgageHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection)) ([]Bond, []string, error) {
-	return readMortgageHoldings(r, l, reject, nil)
+func ReadMortgageHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), at ...time.Time) ([]Bond, []string, error) {
+	return readMortgageHoldings(r, l, reject, nil, nil, dateOf(at))
 }
 
-func readMortgageHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats) ([]Bond, []string, error) {
+func readMortgageHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope, val time.Time) ([]Bond, []string, error) {
 	var warnings []string
-	got, err := readHoldings(r, l, mortgageHoldingsCatalogue, reject, stats, func(get func(string) string) (Bond, error) {
+	got, err := readHoldings(r, l, mortgageHoldingsCatalog, reject, stats, scope, val, func(get func(string) string) (Bond, error) {
 		return parseMortgage(get, func(w string) { warnings = append(warnings, w) })
 	})
 	return got, warnings, err
@@ -271,13 +271,13 @@ func readMortgage(b *Bond, get func(string) string, num func(string) float64, er
 	m.Extended = readExtended(get, errs)
 	for _, k := range mortgageReserved {
 		if get(k) != "" {
-			errs.addf("%s is set, but its feature is not modelled yet; until then leave the column unmapped or blank", k)
+			errs.addf("%s is set, but its feature is not modeled yet; until then leave the column unmapped or blank", k)
 		}
 	}
 }
 
 // checkMortgage checks a mortgage row's fields against each other once the
-// bond's are read: the amortisation term a multiple of the payment period,
+// bond's are read: the amortization term a multiple of the payment period,
 // the interest-only period within the loan, origination before maturity.
 // It sets the defaults of a blank asset_class (mortgage) and
 // statement_schedule (B).
@@ -318,13 +318,15 @@ func (b *Bond) Kind() string {
 	return "bonds"
 }
 
-// planLevel sets levelN, the amortising payments left at each payment
+// planLevel sets levelN, the amortizing payments left at each payment
 // (couponMonths), from the loan's dates and the valuation date: 0 for an
 // interest-only payment (its date on or before origination + io_months, or
-// every payment of an interest-only loan), else the amortisation term's
+// every payment of an interest-only loan), else the amortization term's
 // payments less those already made between the end of the interest-only
-// period and the valuation date, less those since (at least 1: a loan
-// already fully amortised repays its par at its next payment).
+// period and the valuation date, less those since (at least 1: a loan that
+// amortizes fully before its maturity repays the rest at that payment). A
+// loan whose amortizing payments all fall on or before the valuation date,
+// with payments still to come, is refused: its dates and term disagree.
 func (b *Bond) planLevel(val time.Time) error {
 	m := b.Mortgage
 	if m.Origination.After(val) {
@@ -344,6 +346,13 @@ func (b *Bond) planLevel(val time.Time) error {
 		}
 	}
 	n := len(b.couponMonths)
+	if total > 0 && past >= total && n > 1 {
+		// Every amortizing payment is on or before the valuation date, yet
+		// par is outstanding and payments remain: the dates and term
+		// disagree (a loan fully amortized before its maturity is paid off).
+		return fmt.Errorf("amortization_months %d from origination_date %s (after io_months %d) is fully paid by the valuation date %s, but par %v is outstanding to maturity_date %s: check the dates and the amortization term",
+			m.AmortizationMonths, m.Origination.Format(yamlx.DateLayout), m.IOMonths, val.Format(yamlx.DateLayout), b.Par, b.Maturity.Format(yamlx.DateLayout))
+	}
 	b.levelN = make([]int, n)
 	left := total - past
 	for j := range b.levelN {
@@ -358,7 +367,7 @@ func (b *Bond) planLevel(val time.Time) error {
 
 // levelShare is the share of the par outstanding before payment j that it
 // repays at annual period rate rate: 0 interest only, 1 at maturity or with
-// at most one amortising payment left, else the level payment's principal
+// at most one amortizing payment left, else the level payment's principal
 // share P / B − i.
 func (b *Bond) levelShare(j int, rate float64) float64 {
 	if j == len(b.couponMonths)-1 {
@@ -367,7 +376,7 @@ func (b *Bond) levelShare(j int, rate float64) float64 {
 	return b.levelPrincipal(b.levelN[j], rate)
 }
 
-// levelPrincipal is the share of the par outstanding that an amortising
+// levelPrincipal is the share of the par outstanding that an amortizing
 // payment with n payments left (0: interest only) repays at annual period
 // rate rate: 0 interest only, 1 with at most one left, else P / B − i.
 func (b *Bond) levelPrincipal(n int, rate float64) float64 {
@@ -408,7 +417,7 @@ func (b *Bond) fillLevel(dst []float64, from, start int, rate func(j int) float6
 // valued on (the payment as now solved: every period at the current
 // period's rate), and for a floating loan run, the projection's (each
 // period at its own rate, re-solved at each reset). A fixed loan's are the
-// same, run nil. The last share is 1 (the balloon); a fully amortising
+// same, run nil. The last share is 1 (the balloon); a fully amortizing
 // loan's first 1 is its last payment.
 func (b *Bond) levelSchedule(month int) *schedule {
 	n := b.MaturityMonth() - month
@@ -426,7 +435,7 @@ func (b *Bond) levelSchedule(month int) *schedule {
 // resolve rebuilds the schedule h is valued on after the reset at the end
 // of month (a floating level-payment loan's): the payment re-solved at the
 // new period's rate (couponMonths[h.next]) on the remaining term, and the
-// expected balances the balance-weighted amortisation divides by. In place:
+// expected balances the balance-weighted amortization divides by. In place:
 // the step's own copy.
 func (e *events) resolve(h *Holding, month int) {
 	b := h.Bond

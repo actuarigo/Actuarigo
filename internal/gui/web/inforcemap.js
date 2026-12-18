@@ -35,6 +35,19 @@ export function mappedColumn(s, key) {
   return "";
 }
 
+// absentWords is what a field or attribute reads when its format's column is not in
+// the file and the format gives a value for a blank (the summary's absent,
+// absent_columns and blank): every record reads that value (a list: in
+// the entries whose columns are not there). "" for any other.
+export function absentWords(mp, noun = "policy") {
+  if (!mp || !mp.absent || mp.blank == null) return "";
+  const cols = (mp.absent_columns || []).length ? mp.absent_columns : mp.columns || [];
+  const which = cols.length === 1 ? `Column ${cols[0]} isn't` : `Columns ${cols.join(", ")} aren't`;
+  // A list read from several columns: only those entries read the value.
+  const place = (mp.columns || []).length > 1 ? (cols.length === 1 ? " in its place" : " in their place") : "";
+  return `${which} in this file, so every ${noun} reads ${mp.blank}${place}, the format's value for a blank.`;
+}
+
 // readerOf is the field another field's column is read for (its name),
 // "" for a column no field reads.
 export function readerOf(s, col, except) {
@@ -104,7 +117,7 @@ export function inforcePick(o, ctx) {
   const label = (name) => (link && link.labelOf ? link.labelOf(name) : name);
   const def = (link && link.fieldOf && link.fieldOf(o.key)) || {};
   // o.options: the choice's labels on this page (an asset class's Fixed,
-  // Floating), else its catalogue values as they are.
+  // Floating), else its catalog values as they are.
   const options = o.options && o.options.length ? o.options : (def.choices || []).length ? def.choices.map((c) => ({ value: c, label: c }))
     : def.kind === "switch" ? [{ value: "Y", label: "Yes" }, { value: "N", label: "No" }] : null;
   // A blank that is one of the choices reads as its label.
@@ -243,6 +256,16 @@ export function inforcePick(o, ctx) {
       }
     } else if (mode === "inforce") {
       f = sourceField({ ...common, mode, value: col, blankMeaning: col ? undefined : blank });
+      // The column is not in this file: what every policy reads instead,
+      // quiet, under the label.
+      const words = absentWords(mp, (ctx && ctx.inforce && ctx.inforce.noun) || "policy");
+      if (words) {
+        f.errEl = h("div", { class: "help", "data-absent": o.key, text: words });
+        f.dataset.inforceKey = o.key;
+        f.dataset.mapped = col;
+        f.dataset.inforceSource = mode;
+        return f;
+      }
     } else if (mode === "table") {
       f = sourceField({ ...common, mode, value: mp.table });
     } else {

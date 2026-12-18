@@ -345,7 +345,7 @@ func TestULGuaranteedUnderSensitivity(t *testing.T) {
 		file   string
 		capped bool
 	}{{"base.yaml", false}, {"sens.yaml", true}} {
-		b, err := assumptions.LoadBasis(filepath.Join(dir, c.file))
+		b, err := loadFixture(t, filepath.Join(dir, c.file))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -390,7 +390,7 @@ func TestULGuaranteedKeyedTable(t *testing.T) {
 	basis := func(name, table string) *assumptions.Basis {
 		p := filepath.Join(dir, name+".yaml")
 		writeFile(t, p, "format_version: 2\nextends: "+td+"/liability_assumptions_ul.yaml\nbasis_name: "+name+"\nuniversal_life:\n  coi:\n    guaranteed_table: "+table+"\n")
-		b, err := assumptions.LoadBasis(p)
+		b, err := loadFixture(t, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -423,7 +423,7 @@ func TestULGuaranteedByPlan(t *testing.T) {
 	p := filepath.Join(dir, "plan.yaml")
 	writeFile(t, p, "format_version: 2\nextends: "+td+"/liability_assumptions_ul.yaml\nbasis_name: plan\nuniversal_life:\n"+
 		"  coi:\n    guaranteed_table:\n      - {plan: UL1, value: "+td+"/ul_guaranteed_coi.csv}\n      - {value: \"\"}\n")
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,11 +43,46 @@
 // under "This run". Its footer New close… and Run. Nothing is added up
 // here.
 
+// CL1a: under Results' title, the strip of the valuation's closes (kit.js
+// timeline, the server's cells: date, state in words, total); a click on a
+// cell chooses that close (kept in the route, ?close=<date>, so Back
+// returns to it) and Results below shows it, read again from the server.
+// The foot follows the chosen close: New close… and Run for the current
+// close, Sign off…, Check and Re-open… where the server offers them, or the
+// server's one sentence in their place. Sign off… and Re-open… are the
+// kit's dialog in the server's words; Check runs in the run panel and its
+// outcome is the server's line under the strip. While the current close
+// is signed off, each input section has the server's line at its head and
+// the close's dated values (a group the server marks read only) are shown,
+// not edited.
+
+// CL1b: the Analysis of change (#/valuation/<name>/change[?close=<date>]),
+// under Results in the rail: the same strip, choosing the close it shows
+// against the close before it; the server's line under the title; the
+// basis's note; the steps' table for the entity's total or one block (the
+// chooser), or the server's one sentence when there is nothing to show
+// (changeEl). Nothing is added up here.
+
+// IP2a: Results of a shape of its own (the server's results.shape: a
+// roll-forward) drawn by the function registered for it
+// (valuation_kinds.js resultsKind). What it shows within the close (its
+// view: the route's query beside ?close=, the server's words for a choice)
+// is part of the address as the close is: a pick is a new entry in the
+// history, and choosing another close keeps it.
+
+// CL1d: what changed since the last close. On the Analysis of change, each
+// step's line opens the inputs that differ between the two closes which
+// that step swaps (the server's list, or its one sentence), the inputs no
+// step swaps under the table's last line; on Results, What changed opens
+// the whole list (changedEl). Each input opens its rows: a setting's
+// label and its value at each close, or a data file's rows, size and
+// shape (inputsList). All of it the server's.
+
 
 import { api } from "../api.js";
 import { pages, shell } from "../shell.js";
 import { h, fill, field, switchInput, segmented, modal, toast, resolvePath, dirname } from "../ui.js";
-import { kgroup, krows, row, mutedRow, linkRow, note, controlTable, textCell, dropdown, blankShort, sourceField, fileNote, formula, tablePages, TABLE_SUB, requirementsNote, scenarioTable, amountsTable } from "../kit.js";
+import { kgroup, krows, row, mutedRow, linkRow, note, controlTable, textCell, dropdown, blankShort, sourceField, fileNote, formula, tablePages, TABLE_SUB, requirementsNote, scenarioTable, amountsTable, timeline } from "../kit.js";
 import { editor } from "../form.js";
 import { leaveTablePage } from "../tablepage.js";
 import { chooseScenarioFile } from "../scenariosheet.js";
@@ -56,8 +91,9 @@ import { resolveSection, sectionFrame, sectionIndex, sectionNav, footButton } fr
 import { openTablePage } from "./doc.js";
 import { freshDot } from "./homemenu.js";
 import { TONES, runValuation, runButton } from "./valuations_home.js";
-import { rowKinds } from "./valuation_kinds.js";
+import { rowKinds, resultsKinds } from "./valuation_kinds.js";
 import { statementGroups } from "./valuation_results.js";
+import { closePageOf } from "./valuation_closepages.js";
 // The row kinds drawn in files of their own (valuation_kinds.js): one line
 // each.
 import "./valuation_line.js";
@@ -66,6 +102,19 @@ import "./valuation_groups.js";
 import "./valuation_dated.js";
 import "./valuation_liabilities.js";
 import "./valuation_assets.js";
+// The shapes of Results drawn in files of their own (valuation_kinds.js
+// resultsKind): one line each.
+import "./valuation_rollforward.js";
+// The sections under Results drawn in files of their own
+// (valuation_closepages.js): one line each.
+import "./valuation_cohorts.js";
+import "./valuation_disclosures.js";
+import "./valuation_file.js";
+import "./valuation_choicemenu.js";
+import "./valuation_choicetable.js";
+import "./valuation_savefile.js";
+import "./valuation_amounts.js";
+import "./valuation_members.js";
 
 const enc = encodeURIComponent;
 
@@ -101,8 +150,16 @@ pages.register("valuation", async ({ args }) => {
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   let data;
+  // asked is the close the page read Results for (the route's ?close=,
+  // "" for the current close).
+  const routeQuery = () => new URLSearchParams(location.hash.split("?")[1] || "");
+  let asked = routeQuery().get("close") || "";
+  // (IP2a) view is Results' choice within the close, as the route's query
+  // holds it (all but ?close= and the landing's own words).
+  const viewOf = (q) => { const k = new URLSearchParams(q || ""); for (const x of ["close", "new_close", "field", "q"]) k.delete(x); return k.toString(); };
+  let view = viewOf(location.hash.split("?")[1]);
   try {
-    data = await api.valuation(name);
+    data = await api.valuation(name, asked, view);
   } catch (e) {
     // An unknown name: the kit's plain "not found", with a way Home. Any
     // other failure is a file that cannot be read, named in the server's
@@ -112,7 +169,11 @@ pages.register("valuation", async ({ args }) => {
     return;
   }
   const href = (sec, sub) => valuationHref(name, sec, sub);
-  const railSections = (at) => data.sections.map((s, i) => ({ id: s.id, label: s.title, href: href(s.id), active: s.id === at, rule: i === 1 }));
+  // (CL1b) The rail's divider above the section the server marks (the
+  // first of the inputs, under Results and the Analysis of change).
+  // (IP2b) A section under another (s.under: Cohorts under Results)
+  // indented beneath it.
+  const railSections = (at) => data.sections.map((s) => ({ id: s.id, label: s.title, href: href(s.id), active: s.id === at, rule: !!s.rule, sub: !!s.under }));
 
   // A table row's table page: the standard table page (VP1b's
   // openTablePage) on the document the row's table is named in, in the
@@ -159,7 +220,14 @@ pages.register("valuation", async ({ args }) => {
   const searching = () => !!search.query;
   // A table page's title: its row's label.
   const tableRow = (key) => { for (const s of data.sections) for (const g of s.groups) for (const r of g.rows) if (inPageTable(r) && tableKey(r.input) === key) return r; return null; };
-  const frameFor = (a) => sectionFrame(layout, a, { name: data.label, home: data.first, href, itemName: () => "", tableTitle: (key) => (tableRow(key) || {}).label || "" });
+  // (IP2b) A section under another: that section in the crumb before it.
+  const frameFor = (a) => {
+    const fr = sectionFrame(layout, a, { name: data.label, home: data.first, href, itemName: () => "", tableTitle: (key) => (tableRow(key) || {}).label || "" });
+    const sec = data.sections.find((s) => s.id === a.section);
+    const parent = sec && sec.under && data.sections.find((s) => s.id === sec.under);
+    if (parent) fr.crumbs.splice(1, 0, { label: parent.title, href: href(parent.id) });
+    return fr;
+  };
   const frame = shell.frame(frameFor(at));
   fill(main, frame.el);
   const body = h("div", { class: "kpage", id: "valuation-page", "data-valuation": name });
@@ -219,7 +287,7 @@ pages.register("valuation", async ({ args }) => {
   // memberCell is a member's control: a choice the kit's two-way choice
   // (a blank the file's default, shown as its unselected default; the
   // blank's meaning beneath when there is none), anything else the
-  // standard cell with the blank's meaning greyed in it.
+  // standard cell with the blank's meaning grayed in it.
   const memberCell = (r, m) => {
     const v = memberOf(r, m);
     const label = r.label + ": " + m.label;
@@ -230,15 +298,59 @@ pages.register("valuation", async ({ args }) => {
     return { cell: segmented(label, opts, blank ? undefined : String(v), (x) => editMember(r.input, m.name, x)), small: blank && dflt === null ? "Blank: " + m.blank : null };
   };
 
+  // (IP2d) memberCells are a column's cells for a member where the column
+  // gives its cell kind (c.cell: a tick, a dropdown, a number; a cell for
+  // each of its parts, c.parts, typing in one clearing the other): a
+  // blank shows what it runs as (m.default, its words m.blank) as the kit
+  // shows an inherited value; a member's fixed words (m.fixed) in place of
+  // its control; a cell quiet, its value (else its blank) in words, while
+  // another column's value for the member (cols: the table's columns) is
+  // none of c.cell_when's values. A column another reads draws the page
+  // again when changed.
+  const isBlankValue = (x) => x === null || x === undefined || x === "";
+  const memberCells = (c, m, cols) => {
+    const runsAs = (col) => { const cm = (col.members || []).find((x) => x.name === m.name) || m; const x = memberOf(col, cm); return isBlankValue(x) ? cm.default : x; };
+    const w = c.cell_when;
+    const other = w && cols.find((x) => x.input === w.input);
+    const parts = c.parts || [null];
+    const label = c.label + ": " + m.label;
+    const own = memberOf(c, m);
+    if (m.fixed) return parts.map(() => ({ cell: h("span", { "data-fixed": "", text: m.fixed }) }));
+    if (other && !w.values.includes(cellText(runsAs(other)))) {
+      const words = (x) => (c.options || []).find((o) => o.value === cellText(x))?.label ?? cellText(x);
+      return parts.map((p) => ({ cell: h("span", { class: "muted", "data-quiet": "", text: p ? cellText(own && own[p.value]) : isBlankValue(own) ? m.blank || "" : words(own) }) }));
+    }
+    const read = cols.some((x) => x.cell_when && x.cell_when.input === c.input);
+    const set = (x, again) => { editMember(c.input, m.name, x); if (again || read) draw(); };
+    if (c.parts) {
+      return c.parts.map((p) => ({ cell: textCell(label + " · " + p.label, cellText(own && typeof own === "object" ? own[p.value] : undefined),
+        (x) => set(x === "" ? null : { [p.value]: x }, true), { placeholder: m.blank || "" }) }));
+    }
+    if (c.cell === "bool") {
+      const on = isBlankValue(own) ? m.default : own;
+      return [{ cell: switchInput(label, on === true || on === "true", (x) => set(x)) }];
+    }
+    if (c.cell === "choice") {
+      const sel = dropdown(label, (c.options || []).map((o) => [o.value, o.label]), isBlankValue(own) ? cellText(m.default) : String(own), (x) => set(x));
+      if (isBlankValue(own)) sel.classList.add("blank");
+      return [{ cell: sel }];
+    }
+    return [{ cell: textCell(label, cellText(own), (x) => set(x === "" ? null : x), { placeholder: m.blank || "" }) }];
+  };
+
   // membersTable: a row per block or entity, with the kit's control cells;
   // rows joined (r.joined) are one table, a column each.
+  // (IP2d: a row per member of r.member_head's heading, a product too; a
+  // column giving its cell kind drawn by memberCells.)
   const membersTable = (r, joined) => {
     const cols = joined || [r];
+    const align = (c) => (c.cell ? (c.cell === "rate" || c.cell === "number" ? "right" : null) : c.kind === "choice" ? null : "right");
     return controlTable({ name: cols.map((c) => c.input).join(" "),
-      columns: [{ label: r.per === "entity" ? "Legal entity" : "Block" }, ...cols.map((c) => ({ label: joined ? c.label : c.column || c.label, align: c.kind === "choice" ? null : "right" }))],
+      columns: [{ label: r.member_head || (r.per === "entity" ? "Legal entity" : "Block") },
+        ...cols.flatMap((c) => (c.parts ? c.parts.map((p) => ({ label: p.label, align: "right" })) : [{ label: joined ? c.label : c.column || c.label, align: align(c) }]))],
       rows: (r.members || []).map((m) => {
-        const cells = cols.map((c) => memberCell(c, (c.members || []).find((x) => x.name === m.name) || m));
-        return { key: m.name, cells: [m.label, ...cells.map((x) => x.cell)], small: [m.small || null, ...cells.map((x) => x.small)] };
+        const cells = cols.flatMap((c) => { const cm = (c.members || []).find((x) => x.name === m.name) || m; return c.cell ? memberCells(c, cm, cols) : [memberCell(c, cm)]; });
+        return { key: m.name, cells: [m.label, ...cells.map((x) => x.cell)], small: [m.small || null, ...cells.map((x) => x.small ?? null)] };
       }) });
   };
 
@@ -260,20 +372,25 @@ pages.register("valuation", async ({ args }) => {
   // own (valuation_kinds.js) may give how: choose(start, el), its own
   // choice ({path}, a path "" for none, with said its words; {message};
   // undefined), in place of the import.
+  // (IP2d) how may also give key, the row's own name for its file picked
+  // (a legal entity's row: input@entity), and value() and set(path), its
+  // value and its edit, in place of the row's input's.
   const scenarioFileRow = (r, how = {}) => {
-    const said = fileSaid[r.input] || { name: r.value_name || "", small: r.small || "", error: r.error || "" };
+    const key = how.key || r.input;
+    const said = fileSaid[key] || { name: r.value_name || "", small: r.small || "", error: r.error || "" };
     // (No file named: the row's small print is its blank's words.)
     const blankSmall = r.value ? "" : r.small || "";
     const el = linkRow({ label: r.label, small: said.small || (said.name ? "" : blankSmall), state: said.name || W("choose_file"), href: "#", name: r.input });
     el.dataset.row = r.input;
     el.addEventListener("click", async (e) => {
       e.preventDefault();
-      const v = valueOf(r);
+      const v = how.value ? how.value() : valueOf(r);
       const got = await (how.choose ? how.choose(v ? dirname(v) : data.dir, el) : chooseScenarioFile("interest", v ? dirname(v) : data.dir));
       if (!got) return;
-      if (got.message) { fileSaid[r.input] = { name: "", small: "", error: got.message }; draw(); return; }
-      edit(r.input, got.path || null);
-      fileSaid[r.input] = got.said || await api.valuationScenarioFile(name, got.path).catch((x) => ({ name: "", small: "", error: String(x.message || x) }));
+      if (got.message) { fileSaid[key] = { name: "", small: "", error: got.message }; draw(); return; }
+      if (how.set) how.set(got.path || null);
+      else edit(r.input, got.path || null);
+      fileSaid[key] = got.said || await api.valuationScenarioFile(name, got.path).catch((x) => ({ name: "", small: "", error: String(x.message || x) }));
       draw();
     });
     redLine(el, said.error || fileRefused(r.input), r.input);
@@ -381,8 +498,11 @@ pages.register("valuation", async ({ args }) => {
   };
 
   // rowView is what a row kind's drawing function is given (valuation_kinds.js).
+  // (IP2d) field(r, value, onPick) is the frame's standard field for a
+  // row, drawn as its cell kind (r.cell) where it has one.
   const rowView = (sec) => ({ sec, data, name, href, W, valueOf, edit, memberOf, editMember, current, draw: () => draw(),
-    row, formula, withNote: (r, el) => { const line = noteOf(r); return line ? [el, formula(line)] : el; }, membersTable, scenarioFile: scenarioFileRow });
+    row, formula, withNote: (r, el) => { const line = noteOf(r); return line ? [el, formula(line)] : el; }, membersTable, scenarioFile: scenarioFileRow,
+    field: (r, value, onPick) => field(defOf({ ...r, kind: r.cell || r.kind }), value, onPick, { kit: true, dir: data.dir, named: true }) });
 
   // rowEl is one row of a group (sec its section), with its line beneath.
   const rowEl = (r, sec) => {
@@ -482,13 +602,22 @@ pages.register("valuation", async ({ args }) => {
   // tableNote: the note above an open table page (replaced in place when
   // its table is refused, so the grid and its edits stay).
   let tableNote = null;
-  const noteEl = (onResults) => {
+  // (IP2d) sec: the section shown, whose quiet line (sec.note, the
+  // server's) is a line of the same note.
+  const noteEl = (onResults, sec) => {
     const quiet = refusedNow.filter((x) => !x.file);
     // (One quiet note: the refusals are a line of the basis's note; on
     // Results, what was not calculated too, VP3b.)
     const said = quiet.length ? h("div", { id: "valuation-refused", text: "Not saved: " + quiet.map((x) => x.text).join(" ") }) : null;
     const missing = onResults && data.results ? requirementsNote({ items: data.results.missing || [], inline: true }) : null;
-    return data.note || said || missing ? note("warn", data.note || "", said, missing) : null;
+    // (CL1a) The close before the current one not signed off: a line of
+    // the same note, choosing that close.
+    const u = onResults && data.closes && data.closes.unsigned;
+    // (A close that measured nothing for want of it: one plain sentence.)
+    const unsigned = u && u.plain ? h("p", { "data-unsigned": u.date, "data-close-waits": u.date, text: u.text })
+      : u ? h("p", { "data-unsigned": u.date }, h("a", { href: closeHref(u.date), onclick: (e) => { e.preventDefault(); choose(u.date); }, text: u.text })) : null;
+    const quietLine = sec && sec.note ? h("p", { "data-section-note": sec.id, text: sec.note }) : null;
+    return data.note || said || missing || unsigned || quietLine ? note("warn", data.note || "", said, missing, unsigned, quietLine) : null;
   };
   // statusEl is Results' status line (VP3a): the server's status, as
   // Home's row says it, and Run.
@@ -507,6 +636,9 @@ pages.register("valuation", async ({ args }) => {
     const groups = [];
     if ((r.lines || []).length) groups.push(kgroup(r.heading, box(amountsTable({ columns: r.columns, lines: r.lines }))));
     groups.push(...statementGroups(r));
+    // (IP2a) A shape of Results of its own: its drawing's groups.
+    const own = r.shape ? resultsKinds.get(r.shape) : null;
+    if (own) groups.push(...own(r, { pick: pickView, href: viewHref }).filter(Boolean));
     const sc = r.scenarios || [];
     if (sc.length) {
       if (!sc.some((x) => x.block === chosen)) chosen = sc[0].block;
@@ -518,35 +650,290 @@ pages.register("valuation", async ({ args }) => {
         h("div", { "data-results-scenarios": c.block }, scenarioTable({ columns: r.scenario_columns, binding: r.binding, rows: c.rows })),
         c.line ? h("p", { class: "vline", "data-results-line": "", text: c.line }) : null)));
     }
-    const run = (r.this_run || []).length ? h("div", { class: "thisrun", id: "results-this-run" }, h("h3", { text: r.this_run_heading }), h("ul", {}, r.this_run.map((x) => h("li", { text: x })))) : null;
+    // (Walk 15) This run: the server's lines in its order, then the lines
+    // the same at every close once, folded under the server's words.
+    const standing = (r.this_run_standing || []).length ? h("details", { "data-this-run-standing": "" }, h("summary", { text: r.this_run_standing_heading }),
+      h("ul", {}, r.this_run_standing.map((x) => h("li", { text: x })))) : null;
+    const run = (r.this_run || []).length || standing ? h("div", { class: "thisrun", id: "results-this-run" }, h("h3", { text: r.this_run_heading }),
+      (r.this_run || []).length ? h("ul", {}, r.this_run.map((x) => h("li", { text: x }))) : null, standing) : null;
     return h("div", { class: "vresults", id: "valuation-results" }, ...groups, run);
+  };
+  // changeEl is the Analysis of change (CL1b): the server's one sentence
+  // when there is nothing to show (its link to Results on the earlier
+  // close, or Run); else the group of the steps' table with the chooser
+  // of whose change it shows above it (the kit's segmented choice, its
+  // menu where the entries do not fit on one line), the binding
+  // scenarios that changed, and the line on whether it adds up with the
+  // close's movements.csv. All of it the server's; nothing added up here.
+  let changeChosen = "";
+  const changeEl = () => {
+    const c = data.change;
+    if (!c) return null;
+    if (c.empty) return h("p", { class: "muted", id: "change-empty" }, c.empty,
+      c.href ? [" ", h("a", { href: c.href, "data-change-link": "", text: c.link })] : null,
+      c.run ? [" ", runButton(data.label, run, { "data-run-valuation": name, id: "change-run" })] : null);
+    const views = c.views || [];
+    if (!views.length) return null;
+    if (!views.some((v) => v.key === changeChosen)) changeChosen = views[0].key;
+    const v = views.find((x) => x.key === changeChosen);
+    const choices = (c.choices || []).map((x) => [x.value, x.label]);
+    const pickIt = (x) => { changeChosen = x; draw(); };
+    const pick = segmented(c.chooser, choices, changeChosen, pickIt, { idPrefix: "vp-change" });
+    pick.dataset.changeChooser = "";
+    const chooser = h("div", { class: "chooser", id: "change-chooser" }, pick);
+    // Entries that do not fit on one line (the segmented choice wraps,
+    // seen once it is laid out and whenever its size changes): the same
+    // choice as the kit's menu.
+    const watch = new ResizeObserver(() => {
+      if (!pick.isConnected) { watch.disconnect(); return; }
+      const labels = pick.querySelectorAll("label");
+      if (labels.length < 2 || labels[labels.length - 1].offsetTop <= labels[0].offsetTop) return;
+      watch.disconnect();
+      const menu = dropdown(c.chooser, choices, changeChosen, pickIt);
+      menu.dataset.changeChooser = "";
+      fill(chooser, menu);
+    });
+    watch.observe(pick);
+    const box = (...xs) => h("div", { class: "vbox" }, ...xs);
+    const steps = amountsTable({ columns: c.columns, lines: v.lines, method: false, numbered: false, numeric: [false, true, true] });
+    stepInputs(steps, c.inputs);
+    return h("div", { class: "vresults", id: "valuation-change" },
+      kgroup(c.heading, box(chooser,
+        h("div", { "data-change-view": v.key }, steps),
+        (v.bindings || []).map((b) => h("p", { class: "vline", "data-change-binding": "", text: b })))),
+      h("p", { class: "vchange-foot", id: "change-foot" }, h("span", { "data-change-foot": "", text: v.foot || "" }), c.file ? [" ", h("a", { href: "#", "data-change-file": "", text: c.file,
+        // Shown in its folder (the Outputs page's Show in folder); the
+        // page stays where it is.
+        onclick: (e) => { e.preventDefault(); api.reveal(c.file_path).catch(() => {}); } })] : null));
+  };
+  // inputsList is the inputs that differ (CL1d), those of keys from the
+  // server's list: each its name (its file, in the monospace face) and how
+  // it differs, opening its rows (the input, its value at each close; a
+  // key with no label in the monospace face) or its one sentence.
+  const inputsList = (list, keys) => h("ul", { class: "vinputs" }, keys.map((k) => list.inputs.find((x) => x.key === k)).filter(Boolean).map((x) => {
+    const head = [x.name ? h("span", { class: "vin-name", text: x.name }) : null, h("span", { class: "mono vin-file", text: x.file }), h("span", { class: "vin-change", text: x.change })];
+    const rows = (x.rows || []).length ? amountsTable({ columns: list.columns, method: false, numbered: false, numeric: [false, false, false],
+      lines: x.rows.map((r) => ({ kind: "block", name: r.label, label: r.mono ? h("span", { class: "mono", text: r.label }) : r.label, cells: [{ text: r.was }, { text: r.now }] })) }) : null;
+    const said = x.note ? h("p", { class: "muted", "data-input-note": "", text: x.note }) : null;
+    if (!rows && !said) return h("li", { "data-input": x.key, "data-state": x.state }, h("div", { class: "vin-head" }, ...head));
+    return h("li", { "data-input": x.key, "data-state": x.state }, h("details", {}, h("summary", { class: "vin-head" }, ...head), h("div", { class: "vin-body", "data-input-rows": "" }, rows, said)));
+  }));
+  // stepInputs gives each step's line of the Analysis of change's table
+  // (and its last line, the inputs no step swaps) the server's toggle,
+  // which opens a line beneath it with the step's inputs or its sentence.
+  const stepInputs = (table, ins) => {
+    if (!ins) return;
+    for (const tr of table.querySelectorAll("tr[data-name]")) {
+      const keys = ins.steps[tr.dataset.name];
+      if (!keys) continue;
+      const cell = tr.querySelector(".kr-label");
+      const btn = h("button", { type: "button", class: "link vin-toggle", "data-step-inputs": tr.dataset.name, "aria-expanded": "false", text: ins.toggle });
+      btn.onclick = () => {
+        const open = tr.nextElementSibling && tr.nextElementSibling.dataset.stepList === tr.dataset.name;
+        if (open) { tr.nextElementSibling.remove(); btn.setAttribute("aria-expanded", "false"); return; }
+        const body = keys.length ? inputsList(ins.list, keys) : h("p", { class: "muted", text: ins.step_none });
+        tr.after(h("tr", { class: "vin-row", "data-step-list": tr.dataset.name }, h("td", { colSpan: tr.children.length }, body)));
+        btn.setAttribute("aria-expanded", "true");
+      };
+      cell.append(h("div", { class: "vin-toggle-line" }, btn));
+    }
+  };
+  // changedEl is Results' What changed (CL1d), for a close with a close
+  // before it: the link opens the whole list (or the server's sentence)
+  // beneath it.
+  const changedEl = () => {
+    const ch = data.closes && data.closes.changed;
+    if (!ch) return null;
+    const box = h("div", { class: "vchanged", id: "results-changed" });
+    const link = h("button", { type: "button", class: "link", "data-changed-link": "", "aria-expanded": "false", text: ch.link });
+    link.onclick = () => {
+      const open = box.querySelector("[data-changed-list]");
+      if (open) { open.remove(); link.setAttribute("aria-expanded", "false"); return; }
+      box.append(h("div", { "data-changed-list": "" }, h("h3", { text: ch.heading }),
+        ch.empty ? h("p", { class: "muted", text: ch.empty }) : inputsList(ch, ch.inputs.map((x) => x.key))));
+      link.setAttribute("aria-expanded", "true");
+    };
+    box.append(link);
+    return box;
   };
   // resultsFoot is Results' footer (VP3b): New close… and Run; Save only
   // while another section has unsaved changes, no Reset. Another section
   // its own footer back.
-  const resultsFoot = (on) => {
+  // (CL1b) The Analysis of change (change): Results' footer with none of
+  // its buttons (its Run is beside its sentence).
+  const resultsFoot = (on, change) => {
     const foot = frame.foot;
     if (!foot) return;
+    // (CL1a) What the server offers for the close chosen; with no close,
+    // New close… and Run as before.
+    const f = change ? {} : (data.closes && data.closes.foot) || { new_close: true, run: true };
     shell.setSave(on && !changed() ? null : save, "Save", data.label);
     footButton(page, !on, "Reset", reset, "valuation-reset");
-    footButton(page, on, W("new_close_link"), newClose, "results-new-close");
+    footButton(page, on && !!f.new_close, W("new_close_link"), newClose, "results-new-close");
     const btn = foot.querySelector("#valuation-run");
-    if (on && !btn) {
+    if (on && f.run && !btn) {
       const b = runButton(data.label, run, { "data-run-valuation": name, id: "valuation-run" });
       b.classList.remove("small");
       foot.querySelector("#btnSave")?.before(b);
     }
-    if (!on && btn) btn.remove();
+    if ((!on || !f.run) && btn) btn.remove();
+    footButton(page, on && !!f.sign, W("sign_button"), signOff, "results-sign");
+    footButton(page, on && !!f.check, W("check_button"), check, "results-check");
+    footButton(page, on && !!f.reopen, W("reopen_button"), reopen, "results-reopen");
+    // (VX3) The chosen close's results workbook, on Results and every
+    // section under it: Open in Excel and Show in folder.
+    const wb = on && data.closes && data.closes.foot && data.closes.foot.workbook;
+    for (const id of ["results-open-workbook", "results-show-workbook"]) foot.querySelector("#" + id)?.remove();
+    footButton(page, !!wb, W("open_workbook"), () => api.open(wb).catch((e) => toast(e.message)), "results-open-workbook");
+    footButton(page, !!wb, W("show_workbook"), () => api.reveal(wb), "results-show-workbook");
+    foot.querySelector("#results-sign")?.classList.add("primary");
+    // The server's one sentence where a button would be.
+    foot.querySelector("#results-foot-sentence")?.remove();
+    if (on && f.sentence) foot.querySelector("#btnSave")?.before(h("span", { class: "vfoot-sentence", id: "results-foot-sentence" }, f.sentence,
+      f.link ? [" ", h("a", { href: f.href, "data-foot-link": "", text: f.link })] : null));
+    // In one order, whatever was drawn before.
+    for (const id of ["results-foot-sentence", "results-open-workbook", "results-show-workbook", "results-new-close", "valuation-run", "results-check", "results-reopen", "results-sign"]) {
+      const el = foot.querySelector("#" + id);
+      if (el) foot.querySelector("#btnSave")?.before(el);
+    }
   };
+  // closeHref is Results (or, CL1b, the Analysis of change: sec) on a
+  // close (the current one with no ?close=).
+  // (IP2a) Results keeps its view. (IP2b) A section under Results with a
+  // drawing of its own (valuation_closepages.js): the choices of its route
+  // it keeps.
+  const closeHref = (date, sec = "results") => {
+    const q = new URLSearchParams(sec === "results" ? view : "");
+    if (date && data.closes && date !== data.closes.current) q.set("close", date);
+    const cp = closePageOf(sec);
+    if (cp) for (const k of cp.keep) { const v = routeQuery().get(k); if (v) q.set(k, v); }
+    const t = q.toString();
+    return href(sec) + (t ? "?" + t : "");
+  };
+  // viewHref is Results on the close shown with the view query names (the
+  // server's); pickView shows it, a new entry in the history.
+  const viewHref = (query) => {
+    const q = new URLSearchParams(query || "");
+    if (asked) q.set("close", asked);
+    const t = q.toString();
+    return href("results") + (t ? "?" + t : "");
+  };
+  const pickView = (query) => {
+    const target = viewHref(query);
+    if (location.hash === target) return;
+    shell.pushRoute(target);
+    go(target);
+  };
+  // choose shows a close chosen in the strip (or the note): a new entry
+  // in the history, so Back returns to the close shown before. On the
+  // Analysis of change the strip chooses the close it shows.
+  const choose = (date) => {
+    const target = closeHref(date, at.section === "change" || closePageOf(at.section) ? at.section : "results");
+    if (location.hash === target) return;
+    shell.pushRoute(target);
+    go(target);
+  };
+  // readClose reads Results for the close close ("" the current one) and
+  // takes what the server says of it: the strip, the foot, the subtitle,
+  // the results; the inputs and their edits stay.
+  const readClose = async (close, v = view) => {
+    const fresh = await api.valuation(name, close, v).catch(() => null);
+    if (!fresh) return false;
+    asked = close;
+    view = v;
+    takeResults(fresh);
+    return true;
+  };
+  const takeResults = (fresh) => {
+    data.status = fresh.status;
+    data.results = fresh.results;
+    data.closes = fresh.closes;
+    data.change = fresh.change;
+    data.pages = fresh.pages;
+    for (const sec of data.sections) {
+      if (sec.id !== "results" && sec.id !== "change" && !closePageOf(sec.id)) continue;
+      const next = fresh.sections.find((s) => s.id === sec.id);
+      if (next) sec.subtitle = next.subtitle;
+    }
+  };
+  // afterClose reads the page again after a close changed (signed,
+  // re-opened): its input sections' line and read-only values too.
+  const afterClose = async (said) => {
+    let fresh;
+    try { fresh = await api.valuation(name, asked, view); } catch (e) { return; }
+    data = fresh;
+    layout = layoutOf();
+    noteDependents();
+    shell.changed();
+    toast(said);
+    draw();
+    drawRail();
+  };
+  // askFirst asks about unsaved changes first (Save or Discard), as Run.
+  const askFirst = async () => {
+    if (changed() || shell.dirty) {
+      if (!(await shell.askToLeave())) return false;
+      if (changed()) reset();
+    }
+    return true;
+  };
+  // signOff is Sign off…: the name to record, the
+  // name last used filled in, may be left blank; the server's sentence on
+  // what signing does. A refusal is said in the dialog in the server's
+  // words.
+  async function signOff() {
+    const d = data.closes && data.closes.sign;
+    if (!d || !(await askFirst())) return;
+    const date = data.closes.chosen;
+    const input = h("input", { type: "text", value: d.value || "", "aria-label": d.label, spellcheck: false, "data-sign-name": "" });
+    const problem = h("p", { class: "muted", "data-close-problem": "" });
+    const done = await modal({ title: d.title, body: h("div", { class: "newclose" },
+      krows(row(d.label, input, { note: d.small })), problem, h("p", { class: "muted", "data-close-sentence": "", text: d.sentence })),
+    actions: [{ label: d.cancel }, { label: d.action, primary: true, value: true, run: async () => {
+      try { await api.signClose(name, date, input.value); } catch (e) { problem.textContent = e.message; return false; }
+    } }] });
+    if (done) await afterClose(W("signed"));
+  }
+  // reopen is Re-open…: a reason, may be left blank;
+  // the server's sentence names the later closes that will need to run
+  // again.
+  async function reopen() {
+    const d = data.closes && data.closes.reopen;
+    if (!d || !(await askFirst())) return;
+    const date = data.closes.chosen;
+    const input = h("input", { type: "text", placeholder: d.placeholder || "", "aria-label": d.label, "data-reopen-reason": "" });
+    const problem = h("p", { class: "muted", "data-close-problem": "" });
+    const done = await modal({ title: d.title, body: h("div", { class: "newclose" },
+      krows(row(d.label, input, { note: d.small })), problem, h("p", { class: "muted", "data-close-sentence": "", text: d.sentence })),
+    actions: [{ label: d.cancel }, { label: d.action, primary: true, value: true, run: async () => {
+      try { await api.reopenClose(name, date, input.value); } catch (e) { problem.textContent = e.message; return false; }
+    } }] });
+    if (done) await afterClose(W("reopened"));
+  }
+  // check is Check: the chosen close checked against what was signed, in
+  // the run panel; its outcome is the server's line under the strip.
+  async function check() {
+    if (!data.closes) return;
+    let accepted;
+    try { accepted = await api.checkClose(name, data.closes.chosen); } catch (e) {
+      if (e.status === 409) shell.runPanel.notice("info", h("span", { id: "run-busy", text: e.message }));
+      else toast(e.message);
+      return;
+    }
+    shell.runPanel.follow(accepted);
+    shell.runPanel.open(false);
+  }
   // run is Results' Run: unsaved changes asked about first (Save or
   // Discard, the page's own question, as New close…), then the close run
-  // on its inputs as saved.
+  // on its inputs as saved: the close chosen when it is an earlier,
+  // re-opened one (the server offers Run for it), else the current one.
   async function run() {
     if (changed() || shell.dirty) {
       if (!(await shell.askToLeave())) return;
       if (changed()) reset();
     }
-    await runValuation(name);
+    const c = data.closes;
+    await runValuation(name, c && c.foot && c.foot.run && c.chosen !== c.current ? c.chosen : undefined);
   }
   // groupsOf draws groups: the joined per-member rows of a group one table
   // (the lapse cost subpage's), every other row its own.
@@ -554,7 +941,10 @@ pages.register("valuation", async ({ args }) => {
     const joined = g.rows.filter((r) => r.joined && r.per);
     const rows = g.rows.filter((r) => !(r.joined && r.per)).map((r) => rowEl(r, sec));
     if (joined.length) rows.unshift(row("", membersTable(joined[0], joined), { wide: true, key: joined.map((r) => r.input).join(" ") }));
-    return kgroup(g.heading, ...rows);
+    const el = kgroup(g.heading, ...rows);
+    // (CL1a) A signed close's dated values: shown, not edited.
+    if (el && g.read_only) { el.inert = true; el.dataset.readOnly = ""; }
+    return el;
   });
 
   // subOf draws a subpage: its groups and the line beneath them, or its
@@ -595,6 +985,8 @@ pages.register("valuation", async ({ args }) => {
     for (const k of Object.keys(edits.values)) if (k.startsWith("rules:")) delete edits.values[k];
     delete edits.members["setting:dd_downgrade_share"];
     data = next;
+    asked = "";
+    view = "";
     layout = layoutOf();
     noteDependents();
     shell.setDirty(changed());
@@ -604,6 +996,23 @@ pages.register("valuation", async ({ args }) => {
     drawRail();
   };
 
+  // closeBody is a section's drawing (valuation_closepages.js) on its
+  // part of the server's answer, null while the server has none.
+  const closeBody = (sec, cp) => {
+    const part = data.pages && data.pages[sec.id];
+    if (!part) return null;
+    const go = (query) => {
+      const q = new URLSearchParams(query);
+      const close = routeQuery().get("close");
+      if (close) q.set("close", close);
+      const t = q.toString();
+      const target = href(sec.id) + (t ? "?" + t : "");
+      if (location.hash === target) return;
+      shell.pushRoute(target);
+      draw();
+    };
+    return cp.draw({ data: part, name, query: routeQuery(), go });
+  };
   const draw = () => {
     redSaid.clear();
     if (searching()) {
@@ -625,10 +1034,22 @@ pages.register("valuation", async ({ args }) => {
     }
     const sub = at.sub && (sec.subs || []).find((x) => x.id === at.sub);
     const results = sec.id === "results" && !sub && !!data.results;
+    // (CL1b) The Analysis of change: the same strip, its line, the basis's
+    // note and its table. (IP2b) A section under Results with a drawing of
+    // its own: the same, its body its drawing's.
+    const change = sec.id === "change" && !sub;
+    const closePage = !sub && closePageOf(sec.id);
+    const onStrip = change || !!closePage;
     const subtitleText = sub ? sub.subtitle : sec.subtitle;
-    const subtitle = subtitleText ? h("p", { class: "muted", "data-subtitle": "", id: results ? "valuation-status" : null, text: subtitleText }) : null;
-    fill(body, subtitle, noteEl(results), sec.id === "results" && !sub && !data.results ? statusEl() : null, results ? resultsEl() : null, ...(sub ? subOf(sec, sub) : groupsOf(sec, sec.groups)));
-    resultsFoot(results);
+    const subtitle = subtitleText ? h("p", { class: "muted", "data-subtitle": "", id: results ? "valuation-status" : change ? "change-subtitle" : null, text: subtitleText }) : null;
+    // (CL1a) Results: the strip under the title and Check's line; an input
+    // section: the signed close's line at its head.
+    const c = (results || onStrip) && data.closes;
+    const strip = c ? timeline({ ...c, label: "Closes", onPick: choose }) : null;
+    const checked = results && c && c.check ? h("p", { class: "vcheck", id: "valuation-check", text: c.check }) : null;
+    const signedNote = sec.id !== "results" && !onStrip && data.signed_note ? h("p", { class: "muted", "data-signed-note": "", text: data.signed_note }) : null;
+    fill(body, strip, checked, signedNote, subtitle, noteEl(results, sec), results ? changedEl() : null, sec.id === "results" && !sub && !data.results ? statusEl() : null, results ? resultsEl() : null, change ? changeEl() : null, closePage ? closeBody(sec, closePage) : null, ...(sub ? subOf(sec, sub) : groupsOf(sec, sec.groups)));
+    resultsFoot(results || onStrip, onStrip);
     copyButton();
   };
 
@@ -663,6 +1084,9 @@ pages.register("valuation", async ({ args }) => {
     } }] });
     if (!made) return;
     try { data = await api.valuation(name); } catch (e) { return; }
+    asked = "";
+    view = "";
+    if (location.hash !== href(at.section, at.sub)) shell.replaceRoute(href(at.section, at.sub));
     layout = layoutOf();
     edits = { values: {}, members: {} };
     // (VP2d) The last save's refusals and picked files were the old close's.
@@ -677,7 +1101,7 @@ pages.register("valuation", async ({ args }) => {
 
   const drawRail = () => shell.rail({
     keepSearch: true, query: search.query, product: { name: data.label, type: data.subtitle },
-    sections: sectionIndex(layout, { href, searching, at: () => at }).map((s, i) => ({ ...s, rule: i === 1 })),
+    sections: sectionIndex(layout, { href, searching, at: () => at }).map((s, i) => ({ ...s, rule: !!(data.sections[i] || {}).rule, sub: !!(data.sections[i] || {}).under })),
     onSearch: (q) => {
       search.set(q);
       const fr = searching() ? { crumbs: [{ label: data.label, href: href(at.section) }, { label: "Search results" }], title: "Search results", back: null } : frameFor(at);
@@ -695,14 +1119,21 @@ pages.register("valuation", async ({ args }) => {
     shell.setDirty(false);
     draw();
   };
-  const save = async () => {
+  const save = () => shell.queueSave(async () => {
     // An open table page writes its table first (its file, and the row's
     // value when it is a new one).
     const wrote = tableDirty;
     for (const fn of [...tableHooks]) if ((await fn()) === false) return false;
     tableDirty = false;
+    const generation = shell.editGeneration;
     if (!changed()) {
-      if (wrote) { shell.setDirty(false); shell.changed(); toast("Saved"); data = await api.valuation(name); draw(); return true; }
+      if (wrote) {
+        const fresh = await api.valuation(name);
+        if (generation !== shell.editGeneration) return false;
+        data = fresh;
+        shell.setDirty(false); shell.changed(); toast("Saved");
+        asked = ""; view = ""; draw(); return true;
+      }
       toast("Nothing to save");
       return true;
     }
@@ -712,7 +1143,10 @@ pages.register("valuation", async ({ args }) => {
     } catch (e) {
       return false; // the server's reason is in the banner; the edits stay
     }
+    if (generation !== shell.editGeneration) return false;
     data = next;
+    asked = "";
+    view = "";
     layout = layoutOf();
     noteDependents();
     // A change the server refused stays on the page, its reason said in
@@ -733,13 +1167,32 @@ pages.register("valuation", async ({ args }) => {
     draw();
     drawRail();
     return true;
-  };
+  });
   shell.setSave(save, "Save", data.label);
   const page = { frame, form: { set: () => draw() }, clearSearch: () => { if (search.query) { search.set(""); const s = document.getElementById("search"); if (s) s.value = ""; } }, drawRail };
   // Leaving a table page with its grid changed asks first; Leave drops its
   // changes: its save hooks and its dirty mark go with it, so the next
   // Save writes only the inputs.
-  const before = async () => {
+  const before = async (next, query) => {
+    // (CL1a) Results on another close (the route's ?close=): read first;
+    // (CL1b) the Analysis of change too.
+    const onClose = next.section === "results" || next.section === "change" || !!closePageOf(next.section);
+    const close = (onClose && new URLSearchParams(query || "").get("close")) || "";
+    // (IP2a) Results' view too.
+    const v = next.section === "results" ? viewOf(query) : view;
+    if (onClose && (close !== asked || v !== view)) {
+      await readClose(close, v);
+      // (IF4 I) A cohort another close named otherwise (its name follows
+      // its measure): the address takes this close's name for it.
+      const named = new URLSearchParams(v).get("cohort");
+      const now = new URLSearchParams(data.results?.roll_forward?.cohort || "").get("cohort");
+      if (next.section === "results" && named && now && now !== named) {
+        const q = new URLSearchParams(v);
+        q.set("cohort", now);
+        view = q.toString();
+        shell.replaceRoute(viewHref(view));
+      }
+    }
     if (!TABLE_SUB.test(at.sub || "")) return true;
     if (!(await leaveTablePage())) return false;
     tableHooks.clear();
@@ -753,6 +1206,11 @@ pages.register("valuation", async ({ args }) => {
   footButton(page, true, "Reset", reset, "valuation-reset");
   draw();
   drawRail();
+  // (CL1a) Home's New close… on a signed-off row: the dialog, open.
+  if (routeQuery().get("new_close")) {
+    shell.replaceRoute(href(at.section));
+    newClose();
+  }
   // A run starting or ending (or a new run seen already ended): the
   // status read again, the edits kept; only the latest read is shown.
   const known = await shell.runPanel.status().catch(() => null);
@@ -763,19 +1221,24 @@ pages.register("valuation", async ({ args }) => {
     lastSeq = st.seq;
     const n = ++reads;
     const readFrom = data;
-    const fresh = await api.valuation(name).catch(() => null);
+    const fresh = await api.valuation(name, asked, view).catch(() => null);
     if (!fresh || n !== reads || data !== readFrom) return;
     data.status = fresh.status;
     data.results = fresh.results;
-    // Read-only rows are refreshed from disk. Keep editable rows and their
-    // unsaved values, including the grid on an open table page.
+    data.closes = fresh.closes;
+    data.change = fresh.change;
+    data.pages = fresh.pages;
+    // Read-only rows are refreshed from disk, and a row marked refresh (its
+    // value partly the close's, its edits held apart). Keep editable rows
+    // and their unsaved values, including the grid on an open table page.
+    const fromDisk = (r) => r.read_only || r.refresh;
     const refreshGroups = (groups, next) => {
       const key = (r) => JSON.stringify([r.input, r.member]);
-      const rows = new Map(next.flatMap((g) => g.rows.filter((r) => r.read_only).map((r) => [key(r), r])));
+      const rows = new Map(next.flatMap((g) => g.rows.filter(fromDisk).map((r) => [key(r), r])));
       let changed = false;
       for (const g of groups) {
         g.rows = g.rows.map((r) => {
-          const fresh = r.read_only && rows.get(key(r));
+          const fresh = fromDisk(r) && rows.get(key(r));
           if (!fresh || JSON.stringify(fresh) === JSON.stringify(r)) return r;
           changed = true;
           return fresh;
@@ -787,9 +1250,10 @@ pages.register("valuation", async ({ args }) => {
     for (const sec of data.sections) {
       const next = fresh.sections.find((s) => s.id === sec.id);
       if (!next) continue;
-      if (sec.id === "results") sec.subtitle = next.subtitle;
+      const onClose = sec.id === "results" || sec.id === "change" || !!closePageOf(sec.id);
+      if (onClose) sec.subtitle = next.subtitle;
       const changed = refreshGroups(sec.groups, next.groups);
-      if (sec.id === at.section && !at.sub && (changed || sec.id === "results")) redraw = true;
+      if (sec.id === at.section && !at.sub && (changed || onClose)) redraw = true;
       for (const sub of sec.subs || []) {
         const newer = (next.subs || []).find((s) => s.id === sub.id);
         if (newer && refreshGroups(sub.groups, newer.groups) && sec.id === at.section && sub.id === at.sub) redraw = true;

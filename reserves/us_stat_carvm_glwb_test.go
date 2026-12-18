@@ -2,7 +2,6 @@ package reserves
 
 import (
 	"math"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,7 +33,7 @@ func glwbQ(n int, q0, growth float64) []float64 {
 // given roll-up and fee, no ratchet.
 func glwbRider(pct []assumptions.Step, ru assumptions.GLWBRollUp, fee float64) *assumptions.GLWB {
 	return &assumptions.GLWB{RollUp: ru, Ratchet: assumptions.RatchetNone, Efficiency: 1, FeePct: fee, ByPolicyYear: true,
-		UtilisationByPolicyYear: assumptions.Flat([]float64{0}), WithdrawalPct: assumptions.Flat(pct)}
+		UtilizationByPolicyYear: assumptions.Flat([]float64{0}), WithdrawalPct: assumptions.Flat(pct)}
 }
 
 // glwbPolicy is a CARVM set-up of a fixed deferred annuity with rider g,
@@ -152,7 +151,8 @@ func TestCARVMGLWBIncomeBelowFreeWithdrawal(t *testing.T) {
 // no surrender charge, the cash value, every surrender at an anniversary and
 // every income stream "start at anniversary j0 (amount[j0]), then for life"
 // of a valuation at an anniversary, h anniversaries on, table q from policy
-// year y0. started: the one stream from the valuation point (amount[0]).
+// year y0, the valuation point (j0 = 0) included: the owner is eligible
+// from issue. started: the one stream from the valuation point (amount[0]).
 // It returns the greatest value and its kind and anniversary.
 func typedStreams(av float64, amount func(j0 int) float64, started bool, q []float64, y0, h int) (best float64, income bool, at int) {
 	growth := math.Pow(math.Pow(1.01, 1.0/12), 12)
@@ -182,11 +182,11 @@ func typedStreams(av float64, amount func(j0 int) float64, started bool, q []flo
 			best, income, at = x, false, j
 		}
 	}
-	first, last := 1, h-1
+	last := h - 1
 	if started {
-		first, last = 0, 0
+		last = 0
 	}
-	for j0 := first; j0 <= last; j0++ {
+	for j0 := 0; j0 <= last; j0++ {
 		a := amount(j0)
 		pv, fund := 0.0, av
 		for j := 1; j <= h; j++ {
@@ -278,12 +278,12 @@ func TestCARVMGLWBIndexedClosedForm(t *testing.T) {
 
 func TestCARVMGLWBMonthEndState(t *testing.T) {
 	basis := carvmBasisFile(t, "{fixed: 0.0425}", "{fixed: 0.05}", "issue_year", "")
-	exp := assumptionsWith(t, "  contract:\n", "  contract:\n    glwb: {ratchet: none, withdrawal_pct_by_age: [{age: 0, value: 0.04}], utilisation_by_age: [{age: 0, value: 1}]}\n")
+	exp := assumptionsWith(t, "  contract:\n", "  contract:\n    glwb: {ratchet: none, withdrawal_pct_by_age: [{age: 0, value: 0.04}], utilization_by_age: [{age: 0, value: 1}]}\n")
 	mp := d1MP()
 	base := 160000.0
 	mp.AccountValue.Value, mp.AccountValue.GLWB.BenefitBase = 1, &base
 	r := mustCarvmRun(t, basis, exp, mp, 12)
-	if r.Flows.AccountValue[0] != 0 || r.Flows.GLWB.Utilisation[0] != 1 {
+	if r.Flows.AccountValue[0] != 0 || r.Flows.GLWB.Utilization[0] != 1 {
 		t.Fatal("the first withdrawal must exhaust the account")
 	}
 	p := carvmPolicyOf(t, basis, &r)
@@ -402,7 +402,12 @@ func TestCARVMGLWBIndexedFee(t *testing.T) {
 	}
 }
 
-func TestCARVMGLWBMixedRecord(t *testing.T) {
+// A record whose cell has started (glwb_utilization_reached) but carries no
+// withdrawing pool holds only policies not yet withdrawing: the utilization
+// is the cell's history (as the projection reads it), so the reserve is the
+// record's without it. A carried pool splits the record
+// (TestCARVMGLWBSeededPool).
+func TestCARVMGLWBUtilizationWithoutPool(t *testing.T) {
 	const av, base, u = 100000.0, 200000.0, 0.3
 	base0 := base
 	g := richRider()
@@ -410,7 +415,7 @@ func TestCARVMGLWBMixedRecord(t *testing.T) {
 	with := projection.GLWBTerms{BenefitBase: &base0, WithdrawalsStarted: true}
 	without := projection.GLWBTerms{BenefitBase: &base0}
 	mixed := without
-	mixed.Utilised = u
+	mixed.Utilized = u
 	for _, indexed := range []bool{false, true} {
 		value := func(gt projection.GLWBTerms) carvmValue {
 			p := glwbPolicy(t, g, gt, 55, 120, av, 20, q)
@@ -430,8 +435,7 @@ func TestCARVMGLWBMixedRecord(t *testing.T) {
 		if a.reserve == b.reserve {
 			t.Fatal("the two contract states must produce different reserves")
 		}
-		want := (1-u)*a.reserve + u*b.reserve
-		rel(t, "mixed rider reserve", value(mixed).reserve, want, 1e-12)
+		rel(t, "reserve with utilization and no withdrawing pool", value(mixed).reserve, a.reserve, 1e-12)
 	}
 }
 
@@ -441,7 +445,7 @@ func TestCARVMGLWBSeededPool(t *testing.T) {
 	base0, baseW, amount := base, wBase, wAmount
 	pending := projection.GLWBTerms{BenefitBase: &base0}
 	mixed := pending
-	mixed.Utilised = .3
+	mixed.Utilized = .3
 	mixed.Withdrawing = &projection.GLWBPoolTerms{Policies: 3, Values: []float64{wAV}, Base: wBase, Amount: wAmount}
 	active := projection.GLWBTerms{BenefitBase: &baseW, WithdrawalsStarted: true, GuaranteedAmount: &amount}
 	m := glwbPolicy(t, rider, mixed, 55, 120, av, 20, q)
@@ -457,12 +461,12 @@ func TestCARVMGLWBSeededPool(t *testing.T) {
 // valued.
 func TestCARVMGLWBRecordRefusal(t *testing.T) {
 	basis := carvmBasisFile(t, "{fixed: 0.0425}", "{fixed: 0.05}", "issue_year", "")
-	rb, err := Load(filepath.Join(filepath.Dir(basis), "reserves.yaml"))
+	rb, err := NewStatutory(basis, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fda := rb.ForProduct(projection.ProductFDA)
-	rider := "{roll_up: {rate: 0.07, type: compound, years: 10, from: issue}, ratchet: none, withdrawal_pct_by_age: [{age: 55, value: 0.05}], utilisation_by_age: [{age: 0, value: 0.0}]"
+	rider := "{roll_up: {rate: 0.07, type: compound, years: 10, from: issue}, ratchet: none, withdrawal_pct_by_age: [{age: 55, value: 0.05}], utilization_by_age: [{age: 0, value: 0.0}]"
 	one := assumptionsWith(t, "  contract:\n", "  contract:\n    glwb: "+rider+"}\n")
 	designs := assumptionsWith(t, "  contract:\n", "  contract:\n    glwb:\n      - "+rider+", name: INC}\n")
 	policy := func(exp *assumptions.Basis, mp projection.ModelPoint) func() (*assumptions.PolicyBasis, bool) {
@@ -476,7 +480,7 @@ func TestCARVMGLWBRecordRefusal(t *testing.T) {
 		t.Errorf("a GLWB record refused: %v", r)
 	}
 	part := d1MP()
-	part.AccountValue.GLWB.Utilised = 0.3
+	part.AccountValue.GLWB.Utilized = 0.3
 	if r := fda.RecordRefusal(&part, policy(one, part)); r != nil {
 		t.Errorf("a partly started GLWB record refused: %v", r)
 	}
@@ -701,4 +705,23 @@ func TestCARVMGLWBIndexedFundedStrategies(t *testing.T) {
 	if got != want {
 		t.Errorf("funded strategies: got %+v, want %+v", got, want)
 	}
+}
+
+// A credited-interest roll-up valued midyear: the first anniversary takes
+// the policy year's months before the valuation date too, at the declared
+// rate in the guarantee period in progress and at the floor before it. A
+// three-month guarantee period from month 6: months 0–6 at the 1% floor,
+// 6–9 at the declared 5%, 9–12 at the floor.
+func TestCARVMGLWBMidyearRollUpBoundary(t *testing.T) {
+	ru := assumptions.GLWBRollUp{Type: assumptions.RollUpCreditedInterest, Multiplier: 1, Years: 1, From: assumptions.RollUpFromIssue, UntilFirstWithdrawal: true}
+	g := glwbRider([]assumptions.Step{{At: 0, Value: .05}}, ru, 0)
+	p := glwbPolicy(t, g, projection.GLWBTerms{}, 60, 6, 100000, 20, glwbQ(50, .005, 1.09))
+	p.guaranteeMonths = 3
+	s := p.streamsHook().(*glwbStreams)
+	s.init(p)
+	s.guaranteedRate = .05
+	want := math.Pow(1.05, 3.0/12)*math.Pow(1.01, 9.0/12) - 1
+	rel(t, "midyear roll-up across a guarantee period boundary", s.rollUpCredit(p, 6, 12, 100000), want, 1e-12)
+	// Past the first anniversary only the months after k count.
+	rel(t, "second anniversary", s.rollUpCredit(p, 6, 24, 100000), math.Pow(1.01, 1)-1, 1e-12)
 }

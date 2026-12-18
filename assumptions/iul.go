@@ -30,19 +30,15 @@ import (
 //	  premium_stop_age: 100
 //	  corridor: gpt
 //	  maturity_age: 121
-//	  commissions_on_premium: {up_to_target_by_policy_year: [0.90, 0.05], excess_by_policy_year: [0.03]}
 //	  secondary_guarantees: [...]                   # optional; universal_life's list
 //	  # --- FIA half ---
-//	  index_scenarios: index_scenarios.yaml         # optional
-//	  interest_scenarios: interest_scenarios.yaml   # optional (fixed strategy rate source, dynamic lapse)
-//	  scenario: 1                                   # one number for both files
 //	  strategies: [...]                             # fixed_indexed_annuity's strategy list, same schema
 //	  # --- IUL's own ---
 //	  default_premium_allocation: {FIXED: 0.25, SP500_CAP: 0.75}   # optional
 //	  charge_source: pro_rata                       # pro_rata (default) | fixed_first
 //
 // The keys of either block that IUL does not take (universal_life's
-// crediting, timing and secondary_guarantee; fixed_indexed_annuity's
+// crediting; fixed_indexed_annuity's
 // premium_type, surrender_charge_by_policy_year, market_value_adjustment,
 // free_withdrawal, minimum_cash_value, annuitization_rate, policy_fee and
 // rider_fee_pct_of_av) are unknown keys. minimum_cumulative_credit (an
@@ -127,13 +123,12 @@ var iulNotYetSupported = map[string]string{
 // iulFile is the block as the file gives it: universal_life's keys (its
 // file struct, inline, so a key added to universal_life reaches IUL too),
 // the strategies and index scenarios of fixed_indexed_annuity, and the IUL's
-// own keys. universal_life's crediting and its deprecated timing and
-// secondary_guarantee are rejected (iulRejected) before decoding.
+// own keys. universal_life's crediting is rejected (iulRejected) before
+// decoding.
 type iulFile struct {
 	UL ulFileKeys `yaml:",inline"`
 
-	IndexScenarios *string        `yaml:"index_scenarios"` // optional
-	Strategies     []strategyFile `yaml:"strategies"`
+	Strategies []strategyFile `yaml:"strategies"`
 
 	DefaultPremiumAllocation map[string]Varying[float64] `yaml:"default_premium_allocation" blank:"strategy values shares, then equal shares" blankclass:"split"` // optional; default none
 	ChargeSource             *string                     `yaml:"charge_source"`                                                                                   // optional; default pro_rata
@@ -145,11 +140,9 @@ type iulFile struct {
 type ulFileKeys universalLifeFile
 
 // iulRejected are universal_life's keys an IUL does not take: an IUL has no
-// fixed account of its own, and takes no deprecated key.
+// fixed account of its own.
 var iulRejected = map[string]string{
-	"crediting":           "an IUL credits each account by its strategy; give strategies, not crediting",
-	"timing":              "every flow is at the run's cash_flow_timing (projection.yaml)",
-	"secondary_guarantee": "give secondary_guarantees (a list)",
+	"crediting": "an IUL credits each account by its strategy; give strategies, not crediting",
 }
 
 // iulFileKeys is iulFile, so UnmarshalYAML can decode into it strictly.
@@ -247,7 +240,7 @@ func (f *iulFile) ulHalf() *universalLifeFile {
 // use (UL's are its own).
 func (f *iulFile) fiaHalf() *fiaFile {
 	flexible, none := string(FlexiblePremium), Flat([]float64{})
-	return &fiaFile{PremiumType: &flexible, InterestScenarios: f.UL.InterestScenarios, IndexScenarios: f.IndexScenarios, Scenario: f.UL.Scenario,
+	return &fiaFile{PremiumType: &flexible,
 		Strategies: f.Strategies, Contract: &fiaContractFile{Terms: contractFile{SurrenderCharge: &none}}, Hedge: f.Hedge}
 }
 

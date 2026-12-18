@@ -12,7 +12,7 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 )
 
-// Exercise actual shipped layout catalogues without coupling the cache package
+// Exercise actual shipped layout catalogs without coupling the cache package
 // to the engine. These are the adapter calls future loader wiring will use.
 func TestShippedRecordAdapters(t *testing.T) {
 	inforce, err := projection.LoadInforceLayout("../../testdata/examples_legacy/alm/inforce_layout.yaml")

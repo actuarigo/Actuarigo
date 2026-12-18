@@ -24,7 +24,7 @@ func refusedAtRun(t *testing.T, ts ...*reinsurance.Treaty) error {
 	}
 	e.SetReserveBasis(testReserves{})
 	if err := e.SetTreaties(&reinsurance.Treaties{Treaties: ts, SourceFile: "test.yaml"}); err != nil {
-		t.Fatalf("SetTreaties: %v; the pinned behaviour is that the load accepts the set", err)
+		t.Fatalf("SetTreaties: %v; the pinned behavior is that the load accepts the set", err)
 	}
 	_, err = e.Project(auditULPoint(2.5e6, 3e5, DBLevel))
 	if err == nil {

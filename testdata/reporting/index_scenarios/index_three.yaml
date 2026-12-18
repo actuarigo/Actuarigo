@@ -1,0 +1,12 @@
+# TEST FIXTURE (valuation index scenarios): three paths. EVERY VALUE IS MADE UP FOR TESTING.
+name: "three paths"
+
+file:
+  path: index_three.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}
+  - {index: NDX, column: NDX}

@@ -10,8 +10,8 @@ package gui
 // in the key says how the table is read.
 //
 // Declared once: the rows of spreads.table and spreads.long_term_table
-// (the strategy file's, the legacy asset file's, copied onto the asset
-// rules' replace. keys); TestSpreadTablesDeclared fails on a spread input
+// (the strategy file's, and the asset keys' copied onto the asset rules'
+// replace. keys); TestSpreadTablesDeclared fails on a spread input
 // drawn without the declaration.
 
 import (
@@ -23,6 +23,7 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/regimes"
 )
 
 // tableSpread is the spread table's shape (meta.Table); tableCost a
@@ -69,7 +70,7 @@ func inputOfShape(key, shape string) tableInput {
 	case tableSpread:
 		ytm := assumptions.IndexYearsToMaturity
 		in.Format, in.Label, in.Generic, in.Holdings = "generic", "Spread table", true, true
-		in.Indexes, in.Interpolate, in.Default, in.OneIndex = []string{ytm}, []string{ytm}, ytm, true
+		in.Indexes, in.Interpolate, in.Default, in.OneIndex = []string{ytm}, []string{ytm, assumptions.IndexTenor}, ytm, true
 		in.KeyColumns = []string{"rating"}
 		in.Value, in.ValueLabel = "value", "Annual spread"
 		in.Between, in.BetweenLabel = "interpolate", "In a straight line, always"
@@ -94,6 +95,13 @@ func inputOfShape(key, shape string) tableInput {
 		in.Between, in.BetweenLabel = "interpolate", "In a straight line, always"
 		in.BetweenWords = "read in a straight line in the term between the tenors; before the first tenor its rate holds, and past the last the last holds"
 		in.IndexPattern, in.IndexFirst = assumptions.TenorIndexPattern, assumptions.TenorIndexFirst
+		// A new curve's table is for the basis whose row reads it.
+		for _, h := range valuationHomes {
+			if h.Table == tableCurve && h.Key == key {
+				in.NewFor = regimes.Label(h.Basis)
+				break
+			}
+		}
 	}
 	return in
 }

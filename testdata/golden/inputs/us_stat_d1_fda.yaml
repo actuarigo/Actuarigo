@@ -20,21 +20,11 @@ paid_up_lapse:
 rpu_election: 0.00
 
 expenses:
-  per_policy_annual: 0.00
-  pct_of_premium: 0.00
-  pct_of_av: 0.00
+  items: []
   premium_tax: 0.00
-  inflation: 0.00
-  acquisition:
-    per_policy: 0.00
-    per_1000_face: 0.00
-    pct_of_first_year_premium: 0.00
 
 commissions:
-  upfront_pct_of_premium: 0.00
-  trail_pct_of_premium_by_policy_year: []
-  upfront_pct_of_av: 0.00
-  trail_pct_of_av_by_policy_year: []
+  items: []
 
 mortality:
   table: ../../../tables/USA_Mortality/2012_iam_period_anb.csv

@@ -19,7 +19,7 @@ import (
 )
 
 // TestHoldingsSnapshotFilter exercises the real segment loader and real solve:
-// five synthetic holdings, two eligible, with one uncategorised holding.
+// five synthetic holdings, two eligible, with one uncategorized holding.
 func TestHoldingsSnapshotFilter(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	o := fixtureOptions(t, filepath.Join(td, "modelpoints_term.csv"), false, "")
@@ -46,7 +46,7 @@ func TestHoldingsSnapshotFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	inforce := write(t, dir, "paid_up_term.csv", paidUp.String())
-	body := fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n  - name: term\n    product: term\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\nstructure: {entities: entities.yaml, blocks: blocks.yaml}\n", inforce, filepath.Join(td, "inforce/actuarigo_standard.yaml"), filepath.Join(td, "liability_assumptions_term.yaml"))
+	body := fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n  - name: term\n    product: term\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reserve_method: pv_cash_flows\nstructure: {entities: entities.yaml, blocks: blocks.yaml}\n", inforce, filepath.Join(td, "inforce/actuarigo_standard.yaml"), filepath.Join(td, "liability_assumptions_term.yaml"))
 	ep := filepath.Join(td, "earned_portfolio")
 	holdings := write(t, dir, "holdings.csv", "asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,sba_category\n"+
 		"a,fixed,10000,10000,10000,0.04,2,2030-01-31,,,AA,,acceptable\n"+

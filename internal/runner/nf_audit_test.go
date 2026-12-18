@@ -85,7 +85,7 @@ func TestRunPlanCodeALL(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none",
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: "none",
 		Out: filepath.Join(dir, "out"), Workers: 1, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestRunPlanCodeALL(t *testing.T) {
 
 	// No plan coded ALL: no warning.
 	log.Reset()
-	o.Projection, o.Out = anchoredProjection(t, ""), filepath.Join(dir, "plain")
+	o.Projection, o.Out = withPVReserves(t, anchoredProjection(t, "")), filepath.Join(dir, "plain")
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

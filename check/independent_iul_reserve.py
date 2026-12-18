@@ -19,8 +19,10 @@ every later term as if it began on the valuation date; each accumulated to its t
 the valuation rate and added to the floor in the year the term ends; the fixed account at its
 guaranteed rate; weighted by the valuation date's allocation. Issue quantities on the premium
 allocation and issue-date option costs. Month-ends: the anniversaries on each side on the
-month-end's account value and credits, interpolated. On the VM-20 route the anniversary
-reserves take the opening allocation and use the opening value of the term in progress there.
+month-end's account value and credits, interpolated. On the VM-20 route each anniversary
+reserve takes the allocation and the term in progress at the valuation date or month-end
+being valued (the opening's at the opening): a term in progress at both anniversaries is
+priced at that date, and a term that starts at an anniversary as if it began there.
 
 These calculations have not been vetted. Do not rely on them for valuation reporting.
 Usage: python3 check/independent_iul_reserve.py ROOT [MODEL]
@@ -41,7 +43,7 @@ from _lib.tables import by_issue_age_and_year
 from _lib.tables import decrement_dicts
 from _lib.uf4 import close_market, isolated_line
 from _lib.scratch import mkdtemp  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, statutory_basis  # noqa: E402
 
 root, MODEL = model_paths()
 PROJECTION = os.path.join(MODEL, "us_stat", "fixture_iul_reserve.yaml")
@@ -88,7 +90,7 @@ def ncdf(x):
 
 def call(spot, strike, years, rf, dy, vol):
     """A European call on the index (Black-Scholes), per unit of the term's starting level."""
-    r, q = math.log1p(rf), -math.log1p(-dy)
+    r, q = math.log1p(rf), math.log1p(dy)
     if strike <= 0:
         return spot * math.exp(-q * years) - strike * math.exp(-r * years)
     sd = vol * math.sqrt(years)
@@ -145,8 +147,7 @@ def guarantee_fixture():
     iul["secondary_guarantees"] = [dict(name="spec", kind="specified_premium",
                                       to_policy_year=20, specified_premium_annual=3000,
                                       catch_up="not_allowed")]
-    config_path = rel(PROJECTION, source["reserves"])
-    basis_path = rel(config_path, yaml.safe_load(open(config_path))["valuation_basis"])
+    basis_path = statutory_basis(PROJECTION, source)
     b = yaml.safe_load(open(basis_path))
     b["rate_tables"] = {k: rel(basis_path, v) for k, v in b["rate_tables"].items()}
     for band in b["products"]["iul"]["bands"]:
@@ -165,14 +166,13 @@ def guarantee_fixture():
             yaml.safe_dump(data, f)
     dump("assumptions.yaml", a)
     dump("basis.yaml", b)
-    dump("reserves.yaml", {"method": "us_stat", "valuation_basis": "basis.yaml"})
     with open(os.path.join(temp, "inforce.csv"), "w") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0])
         writer.writeheader()
         writer.writerows(rows)
     line = {**source, "name": "us_iul_sg", "inforce": "inforce.csv",
             "inforce_layout": rel(PROJECTION, source["inforce_layout"]),
-            "assumptions": "assumptions.yaml", "reserves": "reserves.yaml"}
+            "assumptions": "assumptions.yaml", "reserve_method": "us_stat", "statutory_basis": "basis.yaml"}
     fixture.update(lines_of_business=[line], horizon_years=2)
     path = os.path.join(temp, "projection.yaml")
     dump("projection.yaml", fixture)
@@ -300,8 +300,7 @@ def recompute(projection_path, line, vm20_only=False, opening_only=False, guaran
         raise ValueError(f"unsupported raw IUL corridor: {corridor}")
     factor = gpt if corridor == "gpt" else lambda age: 1.0
     strategies = {s["name"]: s for s in iul["strategies"]}
-    reserves_path = rel(projection_path, line["reserves"])
-    basis_path = rel(reserves_path, yaml.safe_load(open(reserves_path))["valuation_basis"])
+    basis_path = statutory_basis(projection_path, line)
     basis = yaml.safe_load(open(basis_path))
     bands = basis["products"]["iul"]["bands"]
     summary = {r["id"]: r for r in read_csv(os.path.join(out, "policy_summary.csv"))}
@@ -532,13 +531,13 @@ def recompute(projection_path, line, vm20_only=False, opening_only=False, guaran
                             continue
                         tm = s["term_months"]
                         ts = kk - (kk - term_start[j]) % tm
-                        o = open_state[j]
+                        o = state[j]
                         if o[0] == ts:
-                            st.append(o if start % 12 else (ts, kk, o[2], o[3]))
+                            st.append(o if k % 12 else (ts, kk, o[2], o[3]))
                         else:
                             st.append((ts, kk, 1.0, None))
-                    return max(m585(ag36, roll(credits(kk, open_w, st, True)), t, av),
-                               m585(flo, roll(credits(kk, open_w, st, False)), t, av))
+                    return max(m585(ag36, roll(credits(kk, w, st, True)), t, av),
+                               m585(flo, roll(credits(kk, w, st, False)), t, av))
                 r = interp(k, anniversary)
                 t0 = k // 12
                 if t0 < n:
@@ -614,8 +613,7 @@ def uf4_gate():
     for case, with_guarantee in (("iul_named", False), ("iul_increasing_sg", True)):
         scratch = mkdtemp()
         projection, doc, line = isolated_line(MODEL, scratch, case)
-        reserve = line["reserves"]
-        basis_path = rel(reserve, yaml.safe_load(open(reserve))["valuation_basis"])
+        basis_path = line["statutory_basis"]
         basis = yaml.safe_load(open(basis_path))
         basis["rate_tables"] = {name: rel(basis_path, path) for name, path in basis["rate_tables"].items()}
         for band in basis["products"]["iul"]["bands"]:
@@ -623,12 +621,9 @@ def uf4_gate():
             if band["options"]["method"] == "vm20_npr":
                 band["ag35_pricing"] = close_market(MODEL)
         local_basis = os.path.join(scratch, "basis.yaml")
-        local_reserves = os.path.join(scratch, "reserves.yaml")
         with open(local_basis, "w") as f:
             yaml.safe_dump(basis, f)
-        with open(local_reserves, "w") as f:
-            yaml.safe_dump({"method": "us_stat", "valuation_basis": local_basis}, f)
-        line["reserves"] = local_reserves
+        line["statutory_basis"] = local_basis
         projection.write_text(yaml.safe_dump(doc))
         worst, legacy, vm20, comparisons = recompute(str(projection), line, vm20_only=True,
                                                      opening_only=True, guarantee_binds=with_guarantee)
@@ -643,7 +638,7 @@ def midterm_fixture():
     doc = yaml.safe_load(open(PROJECTION))
     doc["valuation_date"] = "2031-07-31"
     line = doc["lines_of_business"][0]
-    for key in ("inforce", "inforce_layout", "assumptions", "reserves"):
+    for key in ("inforce", "inforce_layout", "assumptions", "statutory_basis"):
         line[key] = rel(PROJECTION, line[key])
     record = next(rec for rec in read_csv(line["inforce"]) if rec["id"] == "IUL_V_F45")
     # Make the indexed fund reserve bind above the cash and mortality floors.

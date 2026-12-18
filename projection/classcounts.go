@@ -61,7 +61,7 @@ func ClassCounts(in io.Reader, l *InforceLayout, line string, keep []KeepRule) (
 		names = append(names, r.Field)
 	}
 	only := &InforceLayout{l.Only(names...)}
-	r, err := layout.NewReader(in, only.Layout)
+	r, err := openInforce(in, only.Layout)
 	if err != nil {
 		return nil, false, err
 	}

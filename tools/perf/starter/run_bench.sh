@@ -9,7 +9,7 @@
 # change, stochastic, one, h1000. Results go to tools/perf/starter/results/SIZE/:
 # measure.jsonl (one line per command: wall, CPU, peak memory, bytes written,
 # from measure.py) and, for each close, <label>.json (its node times grouped by
-# step, summarise.py) and <label>.runtime.yaml (the close's _runtime.yaml).
+# step, summarize.py) and <label>.runtime.yaml (the close's _runtime.yaml).
 #
 # Environment: BM_CPUS the CPUs every run is pinned to (default 0,1: this
 # benchmark's machine is treated as 2 cores; the run graph's and the engine's
@@ -75,7 +75,7 @@ keep() {
 	k=$(echo "$1" | tr / _)
 	c=$W/$2/closes/$DATE.tmp
 	cp "$c/_runtime.yaml" "$R/$k.runtime.yaml" || true
-	python3 "$HERE/summarise.py" "$c" "$R/$k.json" >"$R/$k.summary.txt" || true
+	python3 "$HERE/summarize.py" "$c" "$R/$k.json" >"$R/$k.summary.txt" || true
 	du -sb "$W/store" "$W/$2/closes" >"$R/$k.disk.txt" 2>/dev/null || true
 }
 
@@ -108,12 +108,12 @@ if has lines; then
 			while [ $i -le "$RUNS" ]; do
 				rm -rf "$W/out_lines"
 				measure "lines/$line/$mode/$i" "$CPUS" "$BIN" -projection projection.yaml -lines "$line" -out out_lines \
-					-reserves none -nonforfeiture none -financials "$fin" $flag
+					-nonforfeiture none -financials "$fin" $flag
 				i=$((i + 1))
 			done
 			rm -rf "$W/out_lines"
 			measure "lines/$line/$mode/one" 0 "$BIN" -projection projection.yaml -lines "$line" -out out_lines \
-				-reserves none -nonforfeiture none -financials "$fin" -workers 1 $flag
+				-nonforfeiture none -financials "$fin" -workers 1 $flag
 			du -sb "$W/out_lines" >"$R/lines_${line}_$mode.disk.txt"
 		done
 	done
@@ -167,20 +167,28 @@ if has rerun; then
 fi
 if has change; then
 	mkdir -p "$W/changed"
-	cat >"$W/changed/spia.yaml" <<-EOF
-		# BM: the payout annuity basis with its maintenance expense raised (a change to one line).
-		format_version: 2
-		extends: ../assumptions/payout_annuity.yaml
-		expenses:
-		  per_policy_annual: 60.00
-	EOF
-	cat >"$W/changed/wl.yaml" <<-EOF
-		# BM: the whole life basis with its maintenance expense raised (a change to one line).
-		format_version: 2
-		extends: ../assumptions/whole_life.yaml
-		expenses:
-		  per_policy_annual: 90.00
-	EOF
+	# A basis with its maintenance per policy raised (a change to one line): the
+	# base's expense items, that item's rate replaced (a list over a base is
+	# replaced whole).
+	raise_maintenance() {
+		python3 - "$W/assumptions/$1.yaml" "$2" "$3" <<-'PY'
+			import sys, yaml
+			base, rate, words = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+			items = (yaml.safe_load(open(base)).get("expenses") or {}).get("items") or []
+			for it in items:
+				if (it.get("counts_as") or "maintenance") == "maintenance" and (it.get("charged_on") or "per_policy") == "per_policy":
+					it["rate"] = rate
+					break
+			else:
+				items.append({"name": "Maintenance per policy", "counts_as": "maintenance", "charged_on": "per_policy", "rate": rate})
+			print(f"# BM: the {words} basis with its maintenance expense raised (a change to one line).")
+			print("format_version: 2")
+			print(f"extends: ../assumptions/{base.rsplit('/', 1)[1]}")
+			print(yaml.safe_dump({"expenses": {"items": items}}, sort_keys=False), end="")
+		PY
+	}
+	raise_maintenance payout_annuity 60.00 "payout annuity" >"$W/changed/spia.yaml"
+	raise_maintenance whole_life 90.00 "whole life" >"$W/changed/wl.yaml"
 	for pair in bermuda_ebs:bermuda:bm_spia:spia us_stat:us:us_wl:wl; do
 		val=$(echo "$pair" | cut -d: -f1) dir=$(echo "$pair" | cut -d: -f2)
 		line=$(echo "$pair" | cut -d: -f3) file=$(echo "$pair" | cut -d: -f4)

@@ -132,67 +132,14 @@ func sensitivityPlace(key string) (id, title string, ok bool) {
 // the one sentence, yamlx.UnvettedNote, and what it is on.
 const towardUnvetted = yamlx.UnvettedNote + " The weights and margins are VM-20's."
 
-// shippedIndustryTables are the shipped industry mortality tables a
-// prudent estimate grades toward: each one's file under the program's
-// tables folder and its name in words. The Industry table row picks one
-// by name (layoutItem.Shipped); any other table is named by its file.
-var shippedIndustryTables = []struct{ File, Words string }{
-	{"USA_Mortality/2015_vbt_anb.csv", "2015 VBT"},
-}
-
-// industryTableWords is an industry table's name in words.
+// industryTableWords is an industry table's name in words: a shipped
+// table's (the library's name for its file, CL4a), else its file's name.
 func industryTableWords(path string) string {
+	if n := libraryNameOf(path); n != "" {
+		return n
+	}
 	base := filepath.Base(filepath.ToSlash(strings.TrimSpace(path)))
-	for _, t := range shippedIndustryTables {
-		if base == filepath.Base(t.File) {
-			return t.Words
-		}
-	}
 	return strings.TrimSuffix(base, filepath.Ext(base))
-}
-
-// shippedTablesNear are the shipped industry tables where this install
-// has them: the tables folder beside the folder dir is in, or beside one
-// of its parents (a model's config/ beside the program's tables/; the
-// starter model under the repository's), the nearest first. None when
-// no such folder has them: the row is the table field.
-func shippedTablesNear(files Files, dir string) []shippedPickTable {
-	for d := filepath.Clean(dir); ; {
-		var out []shippedPickTable
-		for _, t := range shippedIndustryTables {
-			f := filepath.Join(d, "tables", filepath.FromSlash(t.File))
-			if fi, err := files.Stat(f); err == nil && fi.Mode().IsRegular() {
-				out = append(out, shippedPickTable{Label: t.Words, File: f})
-			}
-		}
-		if len(out) > 0 {
-			return out
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			return nil
-		}
-		d = up
-	}
-}
-
-// withShippedPicks gives the Industry table row of a sensitivity's layout
-// the shipped tables near dir (the run's folder), picked by name.
-func withShippedPicks(l *pageLayout, files Files, dir string) {
-	tables := shippedTablesNear(files, dir)
-	if len(tables) == 0 {
-		return
-	}
-	for i := range l.Sections {
-		for j := range l.Sections[i].Blocks {
-			items := l.Sections[i].Blocks[j].Items
-			for k := range items {
-				if items[k].Kind == itemField && items[k].Key == towardTable {
-					items[k].Shipped = tables
-				}
-			}
-		}
-	}
 }
 
 // describeToward is the prudent-estimate mortality group's read-back:

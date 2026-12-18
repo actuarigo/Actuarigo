@@ -27,7 +27,7 @@ func (p pvLoanReserve) PolicyReserves(_ *Summary, cf *CashFlows) (float64, error
 
 // pvLoanEngine is a whole life engine at a 5% discount rate, with no
 // expenses or reduced paid-up elections, offsetNF's cash values, loans
-// charged at charged with utilisation u, the pv_cash_flows reserve and the
+// charged at charged with utilization u, the pv_cash_flows reserve and the
 // treaties; lapse sets the lapse at the horizon.
 func pvLoanEngine(t *testing.T, months int, u []float64, charged float64, lapse bool, ts ...*reinsurance.Treaty) *Engine {
 	t.Helper()

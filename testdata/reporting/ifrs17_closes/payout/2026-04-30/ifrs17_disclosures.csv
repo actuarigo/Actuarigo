@@ -1,0 +1,37 @@
+# IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,coverage,section,item,value,note
+block,payout_co,payout,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",50926.459386,
+block,payout_co,payout,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",3739.498865,
+block,payout_co,payout,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,payout_co,payout,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,payout_co,payout,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,1327.864552,
+block,payout_co,payout,issued,Insurance revenue (106),Insurance revenue,55993.822803,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,0.000000,
+block,payout_co,payout,issued,Expected recognition of the CSM in profit or loss (109),Total,0.000000,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,payout_co,payout,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,payout_co,payout,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,payout_co,payout,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+entity,payout_co,,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",50926.459386,
+entity,payout_co,,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",3739.498865,
+entity,payout_co,,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+entity,payout_co,,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+entity,payout_co,,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,1327.864552,
+entity,payout_co,,issued,Insurance revenue (106),Insurance revenue,55993.822803,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,0.000000,
+entity,payout_co,,issued,Expected recognition of the CSM in profit or loss (109),Total,0.000000,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,payout_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,payout_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+entity,payout_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.

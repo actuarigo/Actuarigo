@@ -226,17 +226,17 @@ func TestNoAssetClassWording(t *testing.T) {
 		raw, _ := fs.ReadFile(webFS, p)
 		say(p, string(raw))
 	}
-	for _, c := range layoutCatalogues {
+	for _, c := range layoutCatalogs {
 		for _, f := range wizardFields(c.cat) {
 			say(c.Record+"."+f.Name, f.Help+" "+f.Default)
 		}
 	}
 }
 
-// About's licence lines match the repository's files: the copyright line is
-// NOTICE's, the licence LICENSE's, and every file the notices line names is
+// About's license lines match the repository's files: the copyright line is
+// NOTICE's, the license LICENSE's, and every file the notices line names is
 // at the root (and so in the package, tools/package_beta.sh).
-func TestAboutLicence(t *testing.T) {
+func TestAboutLicense(t *testing.T) {
 	notice, err := os.ReadFile("../../NOTICE")
 	if err != nil {
 		t.Fatal(err)
@@ -244,12 +244,12 @@ func TestAboutLicence(t *testing.T) {
 	if !strings.Contains(string(notice), Copyright+"\n") {
 		t.Errorf("NOTICE does not hold the copyright line About shows, %q", Copyright)
 	}
-	licence, err := os.ReadFile("../../LICENSE")
+	license, err := os.ReadFile("../../LICENSE")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(licence), "Apache License\n                           Version 2.0, January 2004") || !strings.Contains(Licence, "Apache License, Version 2.0") {
-		t.Errorf("About says %q; LICENSE is not the Apache License 2.0", Licence)
+	if !strings.Contains(string(license), "Apache License\n                           Version 2.0, January 2004") || !strings.Contains(License, "Apache License, Version 2.0") {
+		t.Errorf("About says %q; LICENSE is not the Apache License 2.0", License)
 	}
 	for _, name := range []string{"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"} {
 		if !strings.Contains(Notices, name) {
@@ -260,7 +260,7 @@ func TestAboutLicence(t *testing.T) {
 		}
 	}
 	a := (&Server{version: "1.0"}).about()
-	if a["licence"] != Licence || a["copyright"] != Copyright || a["notices"] != Notices {
+	if a["license"] != License || a["copyright"] != Copyright || a["notices"] != Notices {
 		t.Errorf("about: %v", a)
 	}
 }

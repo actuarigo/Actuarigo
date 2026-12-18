@@ -16,9 +16,9 @@ import (
 func TestStandardFieldSources(t *testing.T) {
 	e := newEnv(t)
 	file := filepath.Join(e.td, "liability_assumptions_fda.yaml")
-	os.WriteFile(filepath.Join(e.td, "inflation.csv"), []byte("sex,value\nmale,0.02\nfemale,0.03\n"), 0o644)
-	e.open("/product/fda/expenses")
-	const fld = "[id='field-expenses.inflation']"
+	os.WriteFile(filepath.Join(e.td, "tax.csv"), []byte("sex,value\nmale,0.02\nfemale,0.03\n"), 0o644)
+	e.open("/product/fda/premiums")
+	const fld = "[id='field-expenses.premium_tax']"
 	e.wait(`!!document.querySelector("` + fld + ` .num .src")`)
 	e.clickSel(fld + " .num .src")
 	e.wait(`!!document.querySelector(".kmenu button[data-value='more:Varies by…']")`)
@@ -28,14 +28,14 @@ func TestStandardFieldSources(t *testing.T) {
 	if got := strings.Join(items, ","); got != "default,value,drawer,more,inforce" {
 		t.Errorf("the menu offers %s", got)
 	}
-	e.drawerPick("inflation.csv")
+	e.browserPick("tax.csv")
 	e.wait(`document.querySelector("` + fld + ` [data-varied]").dataset.view === "table"`)
 	e.save()
 	raw, _ := os.ReadFile(file)
-	if !strings.Contains(string(raw), "inflation: {from_table: inflation.csv}") {
+	if !strings.Contains(string(raw), "premium_tax: {from_table: tax.csv}") {
 		t.Fatalf("saved:\n%s", raw)
 	}
-	e.open("/product/fda/expenses")
+	e.open("/product/fda/premiums")
 	e.wait(`document.querySelector("` + fld + ` [data-varied]") && document.querySelector("` + fld + ` [data-varied]").dataset.view === "table"`)
 	// Default: the key left out.
 	e.clickSel(fld + " .num .src")
@@ -44,8 +44,8 @@ func TestStandardFieldSources(t *testing.T) {
 	e.wait(`document.querySelector("` + fld + ` [data-varied]").dataset.view === "default"`)
 	e.save()
 	raw, _ = os.ReadFile(file)
-	if strings.Contains(string(raw), "inflation:") {
-		t.Errorf("Default saved inflation:\n%s", raw)
+	if strings.Contains(string(raw), "premium_tax:") {
+		t.Errorf("Default saved the premium tax:\n%s", raw)
 	}
 	e.noErrors("standard field")
 }

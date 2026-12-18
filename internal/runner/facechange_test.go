@@ -73,7 +73,7 @@ func TestFaceChangeFieldsRun(t *testing.T) {
 	run := func(name, proj, nf, store string) (string, string) {
 		t.Helper()
 		out := filepath.Join(dir, name)
-		o := Options{Projection: proj, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: nf, Financials: "none",
+		o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: nf, Financials: "none",
 			PolicySummary: true, Workers: 1, Batch: 100}
 		if store != "" {
 			_, log := storeRun(t, o, out, store, true)
@@ -151,7 +151,7 @@ func TestFaceChangeFieldsRun(t *testing.T) {
 	st := filepath.Join(dir, "store")
 	run("store_first", projWith, plain, st)
 	out := filepath.Join(dir, "store_second")
-	o := Options{Projection: projWith, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: plain, Financials: "none",
+	o := Options{Projection: withPVReserves(t, projWith), Nonforfeiture: plain, Financials: "none",
 		PolicySummary: true, Workers: 1, Batch: 100}
 	projected, log := storeRun(t, o, out, st, true)
 	if len(projected) != 0 || strings.Count(log, said) != 1 {

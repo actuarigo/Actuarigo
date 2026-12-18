@@ -38,7 +38,7 @@ func TestAG35ValuationPointMonthlyControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rb, err := Load(filepath.Join(filepath.Dir(basis), "reserves.yaml"))
+	rb, err := NewStatutory(basis, false)
 	if err != nil {
 		t.Fatal(err)
 	}

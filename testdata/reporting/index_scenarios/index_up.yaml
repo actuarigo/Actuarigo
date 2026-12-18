@@ -1,0 +1,12 @@
+# TEST FIXTURE (valuation index scenarios): one rising path. EVERY VALUE IS MADE UP FOR TESTING.
+name: "one rising path"
+
+file:
+  path: index_up.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}
+  - {index: NDX, column: NDX}

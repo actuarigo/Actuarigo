@@ -30,6 +30,15 @@ Two legal entities in one model:
     bm_spia     payout annuity                700  gen_spia (seed 1005), life and life with certain
   (each Bermuda block scaled to its size, BM_SIZE)
 
+The Bermuda entity is also valued under IFRS 17 (config/bermuda/ifrs17.yaml), whose second close
+(Q1, 2026-03-31) reads the Bermuda blocks' March in-force: each December file rolled forward three
+months by the program's own projection (roll_bermuda: it builds the command line with go,
+GOARCH=amd64), as config/inforce/<file>_2026-03-31.csv, the payout annuity's with a quarter's new
+issues (spia_new_issues, seed 1105). Its risk adjustment is the stressed present value of the
+five stresses its template gives on the Bermuda entity: lapses up and down 0.40 (the lapse shock
+the Bermuda EBS valuation runs with, that basis's default), mortality up, longevity and expenses
+up 0.10 each (made up).
+
 Each block has its own segment and holdings (about 300 by default; seeds 2000 + block number +
 100 a class): the same asset mix for every block by book value (MIX below: bullet, sinking fund
 and floating bonds, commercial mortgage loans, CLO and ABS tranches, and cash), book value (par)
@@ -61,6 +70,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 TEMPLATES = os.path.join(HERE, "model")
 VAL = dt.date(2025, 12, 31)
+# The Bermuda IFRS 17 valuation's second close (config/bermuda/ifrs17.yaml): its in-force files are
+# the December files rolled forward Q1_MONTHS months by the program's own projection (roll_bermuda).
+Q1 = dt.date(2026, 3, 31)
+Q1_MONTHS = 3
 SIZES = {"tenth": 0.1, "third": 1 / 3, "full": 1.0}
 COUNTS = {"us_preneed": 25000, "us_wl": 4000, "us_fda": 1000, "us_ulsg": 5200, "us_term": 127500,
           "bm_myga": 1000, "bm_fia": 850, "bm_spia": 700}
@@ -407,10 +420,12 @@ def gen_myga(n, out, size):
     """The multi-year guaranteed annuity (D5): single premium, guarantees of 3, 5 and 7 years,
     issued on the 1st of a month over the ten years before the valuation month, issue ages 55 to
     80; the account value is the premium accumulated at each guarantee period's declared rate,
-    less 2% withdrawn a year from year 2 (the basis's partial withdrawals); credited_rate is the
-    rate declared for the guarantee period in progress. Premiums and account values are scaled so
-    the account values sum to size."""
+    less 2% withdrawn a year from year 2 (the basis's partial withdrawals). The minimum starts
+    at 87.5% of premium, earns 1% a year and is reduced by those same withdrawals. credited_rate
+    is the rate declared for the guarantee period in progress. Premiums, account values and minimum
+    cash values are scaled so the account values sum to size."""
     rng = random.Random(1006)
+    withdrawal_keep, minimum_growth = 0.98 ** (1 / 12), 1.01 ** (1 / 12)
     h = "id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,credited_rate,cohort"
     rows = []
     for i in range(n):
@@ -421,16 +436,20 @@ def gen_myga(n, out, size):
         prem = round(lognorm(rng, 60000, 0.7, 10000, 1000000), -2)
         # Months since issue as the engine counts them (the valuation month complete).
         months = (VAL.year - issue.year) * 12 + VAL.month - issue.month + 1
-        av, rate = prem, 0.0
+        av, minimum, rate = prem, 0.875 * prem, 0.0
         for m in range(months):
             if m % (12 * years) == 0:
                 rate = (BM_RATE_BY_YEAR[issue.year] + margin if m == 0 else
                         max(MYGA_MINIMUM, BM_RATE_BY_YEAR[issue.year + m // 12] + MYGA_RENEWAL_SPREAD))
-            av *= (1 + rate) ** (1 / 12) * (0.98 ** (1 / 12) if m >= 12 else 1)
-        rows.append([f"B{i:07d}", plan, sex, age, issue, 1, "single", 1, prem, av, "", f"{rate:.4f}", issue.year])
+            credit = (1 + rate) ** (1 / 12)
+            keep = withdrawal_keep if m >= 12 else 1
+            withdrawal = av * credit * (1 - keep)
+            av *= credit * keep
+            minimum = max(0.0, minimum * minimum_growth - withdrawal)
+        rows.append([f"B{i:07d}", plan, sex, age, issue, 1, "single", 1, prem, av, minimum, f"{rate:.4f}", issue.year])
     k = size / sum(r[9] for r in rows)
     for r in rows:
-        r[8], r[9] = f"{r[8] * k:.2f}", f"{r[9] * k:.2f}"
+        r[8], r[9], r[10] = (f"{r[j] * k:.2f}" for j in (8, 9, 10))
     write_rows(out, h, rows)
 
 
@@ -462,27 +481,55 @@ def gen_fia(n, out, size):
     write_rows(out, h, rows)
 
 
+# The payout annuity's issue dates (gen_spia): the 1st of a month from the first to the last.
+SPIA_ISSUED = (dt.date(2016, 1, 1), dt.date(2025, 12, 1))
+
+
+def spia_row(rng, i, first, last):
+    """A payout annuity record, unscaled: its plan (SPIA_PLANS), issue age 60 to the plan's oldest,
+    issued on the 1st of a month from first to last, its monthly payment and the premium paid at
+    issue."""
+    plan, certain, _, oldest = pick(rng, SPIA_PLANS)
+    age = rng.randint(60, oldest)
+    issue = issue_between(rng, first, last)
+    pay = lognorm(rng, 1370, 0.5, 250, 13000)
+    # The premium paid at issue: a rough annuity factor, more with a longer certain period.
+    factor = max(6, 16 - 0.35 * (age - 60)) + {0: 0, 5: 0.3, 10: 1.0, 20: 3.0}[certain]
+    return [f"S{i:07d}", plan, rng.choice("MF"), age, issue, 1, pay * 12 * factor, "life", pay, "monthly",
+            certain or "", "", issue.year] + [""] * 14
+
+
+def scale_spia(rows, k):
+    """Payout annuity records' premiums and payments times k, in cents."""
+    for r in rows:
+        r[6], r[8] = f"{r[6] * k:.2f}", f"{r[8] * k:.2f}"
+    return rows
+
+
 def gen_spia(n, out, size):
     """The payout annuity (D7): retail single premium immediate annuities in payment, life only
     and life with 5, 10 or 20 years certain, monthly, issue ages 60 to 80 (75 with 20 years
-    certain), issued on the 1st of a month from 2016. Payments and premiums are scaled so the
-    monthly payments sum to size."""
+    certain), issued on the 1st of a month from 2016 (SPIA_ISSUED). Payments and premiums are
+    scaled so the monthly payments sum to size. Returns the scale (spia_new_issues takes it)."""
     rng = random.Random(1005)
     h = "id,plan_code,sex,issue_age,issue_date,policy_count,single_premium,annuity_form,annuity_payment,annuity_frequency,certain_years,temporary_years,cohort,joint_sex,joint_issue_age,survivor_pct,reduce_on,annuitant_status,payment_timing,first_payment_date,cola_rate,cola_type,refund_type,deferral_death_benefit,rop_interest,payments_to_date,payment_basis"
-    rows = []
-    for i in range(n):
-        plan, certain, _, oldest = pick(rng, SPIA_PLANS)
-        age = rng.randint(60, oldest)
-        issue = issue_between(rng, dt.date(2016, 1, 1), dt.date(2025, 12, 1))
-        pay = lognorm(rng, 1370, 0.5, 250, 13000)
-        # The premium paid at issue: a rough annuity factor, more with a longer certain period.
-        factor = max(6, 16 - 0.35 * (age - 60)) + {0: 0, 5: 0.3, 10: 1.0, 20: 3.0}[certain]
-        rows.append([f"S{i:07d}", plan, rng.choice("MF"), age, issue, 1, pay * 12 * factor, "life", pay, "monthly",
-                     certain or "", "", issue.year] + [""] * 14)
+    rows = [spia_row(rng, i, *SPIA_ISSUED) for i in range(n)]
     k = size / sum(r[8] for r in rows)
-    for r in rows:
-        r[6], r[8] = f"{r[6] * k:.2f}", f"{r[8] * k:.2f}"
-    write_rows(out, h, rows)
+    write_rows(out, h, scale_spia(rows, k))
+    return k
+
+
+def spia_new_issues(n, k):
+    """The payout annuity's issues in the quarter to Q1 (seed 1105): a quarter's share of the
+    block's issue rate (its n records over the months of SPIA_ISSUED), drawn as gen_spia draws
+    them (spia_row), issued on the 1st of January to March 2026, numbered on from the block's
+    n, at the block's scale k. The rows, as CSV lines."""
+    first, last = SPIA_ISSUED
+    months = (last.year - first.year) * 12 + last.month - first.month + 1
+    rng = random.Random(1105)
+    rows = [spia_row(rng, n + j, dt.date(Q1.year, 1, 1), dt.date(Q1.year, Q1.month, 1))
+            for j in range(max(1, round(n * Q1_MONTHS / months)))]
+    return [",".join(str(c) for c in r) for r in scale_spia(rows, k)]
 
 
 # The asset mix (D4), the same for every block, by book value: each class's share of the block's
@@ -498,7 +545,7 @@ CLASS_RATINGS = {"bullet": ["AAA", "AA", "AA", "A", "A", "A", "A", "BBB", "BBB",
                  "cml": ["CM1", "CM1", "CM2"], "clo": ["AAA", "AAA", "AA"], "abs": ["AAA"]}
 # A made-up credit spread over the coupon base by rating.
 CLASS_SPREAD = {"AAA": 0.004, "AA": 0.006, "A": 0.009, "BBB": 0.014, "CM1": 0.016, "CM2": 0.020}
-# Each block's target maturity (years): the centre of its bullets' maturity ladder, and from it
+# Each block's target maturity (years): the center of its bullets' maturity ladder, and from it
 # the sinking funds' maturities and the mortgage loans' terms (maturity_ranges). Set so each block's assets match its liabilities: the asset duration
 # (tools/starter/review_figures.py, section 4) 0.8 to 1.2 times the liability's; the two annuities
 # whose credited rate resets (us_fda every 5 years, bm_myga at its guarantee's end) against the
@@ -514,7 +561,7 @@ PRICE_RATING = {"CM1": "A", "CM2": "BBB"}
 
 def maturity_ranges(m):
     """A block's maturity ranges from its target maturity m (MATURITY, 1 to 50 years): the
-    bullets' years (centred on m, from 0.4 m to 1.6 m and within 1 to 50), the sinking funds'
+    bullets' years (centered on m, from 0.4 m to 1.6 m and within 1 to 50), the sinking funds'
     years (0.8 m to 1.2 m, within 10 to 40) and the mortgage loans' term in years (0.6 m, within
     5 to 30)."""
     w = min(0.6 * m, 50 - m)
@@ -672,7 +719,7 @@ def floating_row(rng, aid, par, rating, ranges):
 
 
 def cml_row(rng, aid, par, rating, ranges):
-    """A commercial mortgage loan: fixed, monthly level payments on a 25 or 30 year amortisation,
+    """A commercial mortgage loan: fixed, monthly level payments on a 25 or 30 year amortization,
     a term (the block's) ending in a balloon, originated in the term before the valuation date, no
     prepayment, no extension, no interest-only period. par is the balance at the valuation date."""
     term = ranges[2]
@@ -683,7 +730,7 @@ def cml_row(rng, aid, par, rating, ranges):
     prop = rng.choice(["office", "multifamily", "retail", "industrial"])
     ltv = round(rng.uniform(0.45, 0.60) if rating == "CM1" else rng.uniform(0.60, 0.70), 2)
     dscr = round(rng.uniform(1.8, 2.4) if rating == "CM1" else rng.uniform(1.4, 1.8), 2)
-    # The level payment on the balance over the amortisation left, the balloon at maturity.
+    # The level payment on the balance over the amortization left, the balloon at maturity.
     left = amort - ((VAL.year - orig.year) * 12 + VAL.month - orig.month)
     r = cpn / 12
     pay = r / (1 - (1 + r) ** -left)
@@ -725,6 +772,76 @@ def abs_row(rng, aid, par, rating, ranges):
 CLASS_ID = {"bullet": "b", "sinking": "s", "floating": "f", "cml": "m", "clo": "c", "abs": "a"}
 CLASS_ROW = {"bullet": bullet_row, "sinking": sinking_row, "floating": floating_row,
              "cml": cml_row, "clo": clo_row, "abs": abs_row}
+
+
+# The Bermuda blocks rolled to Q1 (roll_bermuda): block, in-force format, whether the rolled file
+# needs its own format.
+BM_ROLLED = [("bm_myga", "myga_layout.yaml", False), ("bm_fia", "indexed_annuity_layout.yaml", True),
+             ("bm_spia", "payout_annuity_layout.yaml", False)]
+# Columns the March files carry under another header (roll_bermuda): the payout annuity's premium as
+# modal_premium, the input's own name, so choosing the file on its In-force file page reads it.
+Q1_HEADERS = {"bm_spia": ("single_premium", "modal_premium")}
+
+
+def actuarigo_cli(work):
+    """The actuarigo command line, built from this repository into work with GOARCH=amd64 (on
+    Apple silicon the arm64 build fuses multiply-adds, which can move last digits; the amd64
+    build runs there too)."""
+    exe = os.path.join(work, "actuarigo")
+    env = dict(os.environ, GOARCH="amd64")
+    subprocess.run(["go", "build", "-o", exe, "./cmd/actuarigo"], cwd=REPO, env=env, check=True)
+    return exe
+
+
+def roll_bermuda(c, spia_n, spia_k):
+    """The Bermuda blocks' in-force at Q1, beside their December files in c/inforce/ as
+    <file>_<Q1>.csv: the December files rolled forward Q1_MONTHS months by the program's own
+    projection (actuarigo -roll-months, on the starter's projection, financials and nonforfeiture
+    off; rolled/<line>/inforce_t3.csv): the expected position, deaths and surrenders as policy
+    counts below 1, credited account values, a payout annuity's records split by their state.
+    The payout annuity's file also holds the quarter's new issues (spia_new_issues). A rolled
+    format that reads what the block's December format reads is not written; the indexed
+    annuity's reads one more column (each strategy's share of premium), so it is written as
+    <format>_<Q1>.yaml. A column renamed in the March file (Q1_HEADERS: the payout annuity's
+    premium, so the In-force file page's attach matches it by its header) has its block's format
+    written as <format>_<Q1>.yaml, reading the column by its new header. The roll's work folder is
+    removed; nothing else is written to c."""
+    import tempfile
+    import yaml
+    before = sorted(os.listdir(c))
+    with tempfile.TemporaryDirectory() as work:
+        exe = actuarigo_cli(work)
+        out = os.path.join(work, "roll")
+        subprocess.run([exe, "-projection", os.path.join(c, "projections", "all_blocks.projection.yaml"),
+                        "-financials", "none", "-nonforfeiture", "none", "-lines", ",".join(b for b, _, _ in BM_ROLLED),
+                        "-roll-months", str(Q1_MONTHS), "-out", out], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        for b, layout, own in BM_ROLLED:
+            src = os.path.join(out, "rolled", b, f"inforce_t{Q1_MONTHS}")
+            text = open(src + ".csv").read()
+            stem = os.path.splitext(layout)[0]
+            if b in Q1_HEADERS:
+                was, now = Q1_HEADERS[b]
+                head, rest = text.split("\n", 1)
+                cols = head.split(",")
+                assert cols.count(was) == 1 and now not in cols, f"{b}: the rolled file's header {head}"
+                text = ",".join(now if x == was else x for x in cols) + "\n" + rest
+                december = open(os.path.join(c, "inforce", layout)).read()
+                line = f"{{column: {was}}}"
+                assert december.count(line) == 1, f"{b}: {layout} reads {was} once"
+                note = (f"# The March file's format (the December file rolled forward {Q1_MONTHS} months, {Q1}): as\n"
+                        f"# {layout}, the column {was} read under its March header {now}.\n")
+                open(os.path.join(c, "inforce", f"{stem}_{Q1}.yaml"), "w").write(note + december.replace(line, f"{{column: {now}}}"))
+            if b == "bm_spia":
+                text += "".join(r + "\n" for r in spia_new_issues(spia_n, spia_k))
+            open(os.path.join(c, "inforce", f"{file_stem(b)}_{Q1}.csv"), "w").write(text)
+            rolled_layout = open(src + "_layout.yaml").read()
+            if own:
+                open(os.path.join(c, "inforce", f"{stem}_{Q1}.yaml"), "w").write(rolled_layout)
+            else:
+                strip = lambda d: {k: v for k, v in d.items() if k != "name"}
+                december = yaml.safe_load(open(os.path.join(c, "inforce", layout)))
+                assert strip(yaml.safe_load(rolled_layout)) == strip(december), f"{b}: the rolled format reads other columns than {layout}"
+    assert sorted(os.listdir(c)) == before, "the roll wrote into the model folder"
 
 
 def goes_file(n, src, out):
@@ -803,7 +920,7 @@ def main():
     gen_term(n["us_term"], inf("us_term"))
     gen_myga(n["bm_myga"], inf("bm_myga"), BM_SIZE["bm_myga"] * f)
     gen_fia(n["bm_fia"], inf("bm_fia"), BM_SIZE["bm_fia"] * f)
-    gen_spia(n["bm_spia"], inf("bm_spia"), BM_SIZE["bm_spia"] * f)
+    spia_k = gen_spia(n["bm_spia"], inf("bm_spia"), BM_SIZE["bm_spia"] * f)
 
     # The holdings.
     for i, b in enumerate(COUNTS):
@@ -822,6 +939,9 @@ def main():
             fill(market, os.path.join(c, "us", "market.yaml"), t)
         if len(sets) > 1:
             fill(market, os.path.join(c, "us", f"market_n{s}.yaml"), t)
+    # The Bermuda blocks' March in-force (the IFRS 17 valuation's second close), rolled from the
+    # December files by the program's own projection.
+    roll_bermuda(c, n["bm_spia"], spia_k)
     print(f"{a.size}: {w}")
     for b, k in n.items():
         print(f"  {b:11s} {k:6d} records")

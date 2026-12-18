@@ -25,7 +25,7 @@ func TestRunParInterestAdjustmentColumn(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := t.TempDir()
-		o := Options{Projection: p, Reserves: "none", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none",
+		o := Options{Projection: p, Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none",
 			Out: out, Detail: "PAR_ACC_F45_OPEN"}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatal(err)

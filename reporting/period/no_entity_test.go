@@ -2,7 +2,6 @@ package period
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,12 +9,13 @@ import (
 	"github.com/actuarigo/actuarigo/reporting"
 )
 
-// ST1a: a line in no entity (a two-entity model whose blocks leave it out)
-// is valued by no basis: one requirement per basis naming it, and sign-off
-// waits on it. With the line mapped, none.
-func TestLineInNoEntityIsARequirement(t *testing.T) {
-	// named: the setup names the basis's entities (scope: {t: {entities:
-	// [re_bm]}}); the line in no entity is a requirement there too.
+// ACT-53: a line in no entity (a two-entity model whose blocks leave it out)
+// is valued by no basis, and no valuation covers it: it never stops sign-off.
+// Each basis says it once as information, never as an open requirement.
+// With the line mapped, nothing is said.
+func TestLineInNoEntityDoesNotStopSignOff(t *testing.T) {
+	// named: the setup names the basis's entities (entities: [re_bm]); blank,
+	// every entity. Neither covers a line in no entity.
 	for _, c := range []struct{ mapped, named bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
 		mapped := c.mapped
 		m, setup := fixture(t, testPlan)
@@ -50,24 +50,19 @@ func TestLineInNoEntityIsARequirement(t *testing.T) {
 		if len(res.Failed) != 0 {
 			t.Fatalf("mapped %v: failed %v", mapped, res.Failed)
 		}
-		want := []string{"t: term_b is in no entity, so t does not value it"}
-		if mapped {
-			want = nil
+		if len(res.Open) != 0 {
+			t.Errorf("mapped %v named %v: open %q, want none", mapped, c.named, res.Open)
 		}
-		if !slices.Equal(res.Open, want) {
-			t.Errorf("mapped %v: open %q, want %q", mapped, res.Open, want)
+		req, err := p.ReadRequirements(ReadbackOptions{})
+		if err != nil {
+			t.Fatal(err)
 		}
-		err = p.Sign("A. Actuary")
-		if mapped && err != nil {
-			t.Errorf("mapped: sign-off refused: %v", err)
+		said := slices.Contains(req.Information, "term_b: in no entity, so t does not value it")
+		if said == mapped {
+			t.Errorf("mapped %v named %v: information %q", mapped, c.named, req.Information)
 		}
-		if !mapped && err == nil {
-			t.Error("sign-off does not wait on the line in no entity")
-		}
-		// The period's one note names the item (ST1a follow-up).
-		var un signUnavailable
-		if !mapped && errors.As(err, &un) && un.reason != "term_b is in no entity, so this period does not value it. Give it an entity on Structure › Mapping, then run this period before signing." {
-			t.Errorf("note %q", un.reason)
+		if err := p.Sign("A. Actuary"); err != nil {
+			t.Errorf("mapped %v named %v: sign-off refused: %v", mapped, c.named, err)
 		}
 	}
 }

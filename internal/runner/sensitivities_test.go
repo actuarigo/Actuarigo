@@ -15,7 +15,7 @@ import (
 // statements.
 func sensOptions(t *testing.T) Options {
 	t.Helper()
-	return Options{Projection: "../../testdata/projection.yaml", Reserves: "../../testdata/reserves/reserves.yaml",
+	return Options{Projection: "../../testdata/projection.yaml",
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials.yaml",
 		PolicySummary: true, Out: t.TempDir()}
 }
@@ -133,7 +133,7 @@ func TestRunSensitivities(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	projection := func(preneed string) string {
 		body := strings.Replace(mustReadFile(t, td+"/projection.yaml"), "assumptions: liability_assumptions.yaml", "assumptions: "+preneed, 1)
-		for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_"} {
+		for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "interest_scenarios"} {
 			body = strings.ReplaceAll(body, ": "+k, ": "+td+"/"+k)
 		}
 		p := filepath.Join(t.TempDir(), "projection.yaml")
@@ -141,12 +141,12 @@ func TestRunSensitivities(t *testing.T) {
 		return p
 	}
 	s := sensOptions(t)
-	s.Projection, s.Sensitivities = projection(td+"/liability_assumptions.yaml"), td+"/sensitivities.yaml"
+	s.Projection, s.Sensitivities = withFixtureScenarios(t, projection(td+"/liability_assumptions.yaml")), td+"/sensitivities.yaml"
 	if err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	d := sensOptions(t)
-	d.Projection = projection(td + "/sens/preneed_mort_up_10.yaml")
+	d.Projection = withFixtureScenarios(t, projection(td+"/sens/preneed_mort_up_10.yaml"))
 	if err := Run(context.Background(), d); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestSensitivitiesWithScenarios(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "fda_lapse.yaml"), []byte("extends: "+td+"/fda_three_scenarios.yaml\nbasis_name: fda lapse_down\nlapse_scalar: 0.8\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "sens.yaml"), []byte("sensitivities:\n  - name: fda_lapse\n    lines: {fda1: fda_lapse.yaml}\n  - name: wl_only\n    lines: {whole_life: "+td+"/sens/whole_life_lapse_down_20.yaml}\n"), 0o644)
-	o := Options{Projection: writeScenarioProjection(t, "fda_three_scenarios.yaml"), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeScenarioProjection(t, "fda_three_scenarios.yaml")), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: t.TempDir(), Scenarios: "1-3", Sensitivities: filepath.Join(dir, "sens.yaml")}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

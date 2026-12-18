@@ -145,10 +145,15 @@ type CededFlows struct {
 	Maturities         []float64
 	RiderClaims        []float64 // ceded living rider claims (coinsurance and modco)
 	NAR                []float64
-	YRTPremiums        []float64
-	ReserveBOM         []float64
-	ReserveEOM         []float64
-	ModcoAdjustment    []float64 // paid by the reinsurer to the cedant
+	// AmountAtRisk is a YRT treaty's net amount at risk before any share,
+	// on its basis (fullNAR, for the policies in force at the start of the
+	// month): what its ceded NAR is a part of. No output writes it; IFRS
+	// 17's held coverage units read the ceded NAR over it.
+	AmountAtRisk    []float64
+	YRTPremiums     []float64
+	ReserveBOM      []float64
+	ReserveEOM      []float64
+	ModcoAdjustment []float64 // paid by the reinsurer to the cedant
 	// Settlements, received by the cedant (InitialPremium is paid): at a
 	// recapture, and at the treaty's effective date.
 	RecapturePayment []float64
@@ -172,6 +177,15 @@ type CededFlows struct {
 	// (Aggregate.OpeningYRTCredit). A VM-20 NPR band's credit is in
 	// CashFlows.NPR instead.
 	OpeningYRTCredit float64
+	// YRTReserveCreditEOM is the monthly counterpart, kept separate
+	// from the ceded reserves of coinsurance and modified coinsurance.
+	YRTReserveCreditEOM []float64
+	// NAREnd is a YRT treaty's ceded net amount at risk per policy in force
+	// at the end of the last projected month (endNAR), the month-end
+	// exposure no later month's NAR gives; 0 for other forms. The month-end
+	// reserve credit of every earlier month reads the next month's NAR.
+	NAREnd float64
+	LegacyYRTValued     bool
 
 	fullSurrenders []float64 // the ceded part of CashFlows.fullSurrenders
 
@@ -193,7 +207,9 @@ var cededCols = colSet[CededFlows]{
 	{"Maturities", func(c *CededFlows) *[]float64 { return &c.Maturities }, nil},
 	{"RiderClaims", func(c *CededFlows) *[]float64 { return &c.RiderClaims }, nil},
 	{"NAR", func(c *CededFlows) *[]float64 { return &c.NAR }, nil},
+	{"AmountAtRisk", func(c *CededFlows) *[]float64 { return &c.AmountAtRisk }, nil},
 	{"YRTPremiums", func(c *CededFlows) *[]float64 { return &c.YRTPremiums }, nil},
+	{"YRTReserveCreditEOM", func(c *CededFlows) *[]float64 { return &c.YRTReserveCreditEOM }, nil},
 	{"ReserveBOM", func(c *CededFlows) *[]float64 { return &c.ReserveBOM }, nil},
 	{"ReserveEOM", func(c *CededFlows) *[]float64 { return &c.ReserveEOM }, nil},
 	{"ModcoAdjustment", func(c *CededFlows) *[]float64 { return &c.ModcoAdjustment }, nil},
@@ -210,7 +226,7 @@ func newCededFlows(t *reinsurance.Treaty, n int) CededFlows {
 }
 
 func (c *CededFlows) clone() CededFlows {
-	out := CededFlows{Name: c.Name, Form: c.Form, SettlesRecapture: c.SettlesRecapture, Inception: c.Inception, recapturedAtStart: c.recapturedAtStart, PV: c.PV}
+	out := CededFlows{Name: c.Name, Form: c.Form, SettlesRecapture: c.SettlesRecapture, Inception: c.Inception, recapturedAtStart: c.recapturedAtStart, OpeningYRTCredit: c.OpeningYRTCredit, LegacyYRTValued: c.LegacyYRTValued, PV: c.PV}
 	cededCols.clone(&out, c)
 	return out
 }
@@ -319,18 +335,26 @@ func CheckTreatyScenarios(ts *reinsurance.Treaties, b *assumptions.Basis) error 
 // coinsurance cash flows with no reserve movement. YRT needs none, unless
 // its net amount at risk is the death benefit less the reserve.
 func CheckTreatyReserves(ts *reinsurance.Treaties, hasReserves bool) error {
-	if hasReserves {
+	if hasReserves || ts == nil {
 		return nil
 	}
 	var errs []error
 	for _, t := range ts.Treaties {
 		if t.Ceding() {
-			errs = append(errs, fmt.Errorf("%s: treaty %s: %s cedes a share of the gross reserve, but the line holds no reserves; give the line a reserve method (reserves:, or the run's -reserves)", ts.SourceFile, t.Name, t.Form))
+			errs = append(errs, fmt.Errorf("%s: treaty %s: %s cedes a share of the gross reserve, but the line holds no reserves; give the product a reserve method (reserve_method)", ts.SourceFile, t.Name, t.Form))
 		} else if t.NARBasis == reinsurance.NARLessReserve {
-			errs = append(errs, fmt.Errorf("%s: treaty %s: nar_basis %s reads the reserve, but the line holds no reserves; give the line a reserve method (reserves:, or the run's -reserves)", ts.SourceFile, t.Name, t.NARBasis))
+			errs = append(errs, fmt.Errorf("%s: treaty %s: nar_basis %s reads the reserve, but the line holds no reserves; give the product a reserve method (reserve_method)", ts.SourceFile, t.Name, t.NARBasis))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// TreatiesReadReserve reports whether a line's treaties read its reserve
+// (a coinsurance or modco treaty's ceded reserve, or a YRT net amount at
+// risk less the reserve): what CheckTreatyReserves needs a reserve for. A
+// valuation reads the product's reserve method for these only.
+func TreatiesReadReserve(ts *reinsurance.Treaties) bool {
+	return CheckTreatyReserves(ts, false) != nil
 }
 
 // CheckTreatyDividends refuses coinsurance and modco on a line paying a
@@ -700,7 +724,9 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 		yrtCeded := false // a YRT treaty has ceded some NAR in a projected month
 		byFlows := e.cededByFlows && pt.Ceding()
 		c.recapturedAtStart = atStart && pt.Form != reinsurance.YRT
-		c.OpeningYRTCredit = 0 // the reserve basis's, written after the overlay (ReserveCreditBasis)
+		// The reserve basis writes these after the overlay.
+		clear(c.YRTReserveCreditEOM)
+		c.OpeningYRTCredit, c.LegacyYRTValued, c.NAREnd = 0, false, 0
 		if byFlows {
 			valueBOM = e.cededFlowValues(cf, pt, c.ReserveEOM)
 			if mp.NewIssue { // nothing of it is in force at the valuation date, as its gross opening reserve
@@ -747,11 +773,12 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 				// nar is the ceded NAR per policy, s × amount, with amount the
 				// part of the NAR the share applies to (the layer's, under
 				// constant).
-				nar, amount, full := 0.0, 0.0, 0.0
+				nar, amount := 0.0, 0.0
+				full := fullNAR(cf, t, pt.NARBasis, grossBOM, accumulationsBOM, loans)
 				if s > 0 {
-					full = fullNAR(cf, t, pt.NARBasis, grossBOM, accumulationsBOM, loans)
 					nar, amount, c.Share[t] = yrtNAR(&pt, s, retained, full)
 				}
+				c.AmountAtRisk[t] = cf.InForce[t] * full
 				// The treaty cedes the policy this month when the amount its
 				// share applies to is above rounding (narTolerance of the NAR,
 				// whatever the share): the per-policy fee is charged only then,
@@ -760,6 +787,10 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 				cedes := s > 0 && amount > narTolerance*math.Max(1, full)
 				yrtCeded = yrtCeded || cedes
 				c.NAR[t] = cf.InForce[t] * nar
+				if last := len(cf.InForce) - 1; t == last && s > 0 {
+					reserveEOM, accumulationsEOM := start.at(cf, t+1)
+					c.NAREnd, _, _ = yrtNAR(&pt, s, retained, endNAR(cf, t, pt.NARBasis, reserveEOM, accumulationsEOM, loans))
+				}
 				c.DeathBenefits[t] = cf.Deaths[t] * nar
 				c.YRTPremiums[t] = 0
 				if nar > 0 && cf.InForce[t] > 0 {
@@ -795,7 +826,7 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 					c.ReserveBOM[t] = 0
 				}
 				c.ReserveEOM[t] = s * cededEOM
-				c.NAR[t], c.YRTPremiums[t], c.ModcoAdjustment[t] = 0, 0, 0
+				c.NAR[t], c.AmountAtRisk[t], c.YRTPremiums[t], c.ModcoAdjustment[t] = 0, 0, 0, 0
 				if pt.Form == reinsurance.Modco {
 					c.ModcoAdjustment[t] = c.ReserveEOM[t] - c.ReserveBOM[t] - c.ReserveBOM[t]*modco[t]
 				}
@@ -943,9 +974,9 @@ func (c *CashFlows) valueCededOutgo(t int, v, allowance float64) float64 {
 	if c.Riders != nil {
 		claims = c.Riders.Claims[t]
 	}
-	flows := [...]timedFlow{{-(1 - allowance) * c.Premiums[t], tm.Premiums}, {c.DeathBenefits[t] + claims, tm.DeathBenefits},
+	flows := [...]TimedFlow{{-(1 - allowance) * c.Premiums[t], tm.Premiums}, {c.DeathBenefits[t] + claims, tm.DeathBenefits},
 		{c.Surrenders[t], tm.Surrenders}, {c.AnnuityPayments[t], tm.AnnuityPayments}, {c.AnnuitizationAV[t], tm.Annuitizations}}
-	outgo := atTiming(flows[:], func(tau float64) float64 { return math.Pow(v, tau) })
+	outgo := AtTiming(flows[:], func(tau float64) float64 { return math.Pow(v, tau) })
 	if h := &c.horizon; h.paid != 0 && t == c.Len()-1 { // the lapse at the horizon, at the month-end (horizon.go)
 		outgo += h.paid * (v - math.Pow(v, tm.Surrenders))
 	}
@@ -1095,6 +1126,9 @@ func (e *Engine) checkCededNAR(cf *CashFlows, mp *ModelPoint, treaties []PolicyT
 			}
 		}
 		if ceded-nar > narTolerance*math.Max(1, nar) {
+			if notFinite(ceded) {
+				return notFiniteOperand("ceded_nar", ceded, t, len(cf.InForce)) // an overflow, not the treaties' shares: the record's whole projection is written
+			}
 			return e.narError(cf, mp, treaties, t, nar, basis)
 		}
 	}
@@ -1457,6 +1491,47 @@ func fullNAR(cf *CashFlows, t int, b reinsurance.NARBasis, grossBOM, accumulatio
 		offset += cf.Loans.BalanceBOM[t]
 	}
 	return math.Max(0, narDeathBenefit(cf, t)-narOffset(cf, t, b, offset))
+}
+
+// endNAR is the net amount at risk per policy in force at the end of month
+// t on basis b, before any share, for the month-end reserve credit of the
+// last projected month, which no later month's NAR gives: the month's
+// opening death benefit per policy (narDeathBenefit: no later month gives a
+// month-end one) less the offset at the month-end (the cash
+// value, the account value, or the gross reserve less the deposits it
+// holds, plus the loan when the reserve holds it, per policy in force at
+// the end, floored at 0), floored at 0. The share and retention are the
+// month's.
+func endNAR(cf *CashFlows, t int, b reinsurance.NARBasis, reserveEOM, accumulationsEOM float64, loans bool) float64 {
+	db := narDeathBenefit(cf, t)
+	n := inForceAtEnd(cf, t)
+	offset := 0.0
+	switch b {
+	case reinsurance.NARLessCashValue:
+		offset = cf.CashValueEOM[t]
+	case reinsurance.NARLessAccountValue:
+		if n > 0 {
+			offset = cf.AccountValue[t] / n
+		}
+	case reinsurance.NARLessReserve:
+		if n > 0 {
+			r := reserveEOM - accumulationsEOM
+			if loans {
+				r += cf.Loans.BalanceEOM[t]
+			}
+			offset = math.Max(r, 0) / n
+		}
+	}
+	return math.Max(0, db-offset)
+}
+
+// inForceAtEnd is the policies in force at the end of month t: the start of
+// month t+1's, or after the last month its own less its decrements.
+func inForceAtEnd(cf *CashFlows, t int) float64 {
+	if t+1 < len(cf.InForce) {
+		return cf.InForce[t+1]
+	}
+	return cf.InForce[t] - cf.Deaths[t] - cf.Lapses[t] - cf.Expiries[t] - cf.MaturityCount[t] - cf.CIClaimants[t]
 }
 
 // narDeathBenefit is the death benefit per policy a YRT net amount at risk

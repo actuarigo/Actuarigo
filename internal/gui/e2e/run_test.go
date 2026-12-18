@@ -36,7 +36,7 @@ func TestSettingsPage(t *testing.T) {
 	runBefore, _ := os.ReadFile(run)
 	projBefore, _ := os.ReadFile(proj)
 
-	e.open("/projections/settings")
+	e.open("/projections/settings?s=statements")
 	e.screenshot("settings")
 	var saved bool
 	e.js(saveClick, &saved)
@@ -47,27 +47,26 @@ func TestSettingsPage(t *testing.T) {
 		t.Error("Save with no edit changed the projection")
 	}
 
-	var own string
-	e.js(`(() => { const f = [...document.querySelectorAll("#main .field")].find(x => x.querySelector("select[aria-label='Reserves']")); const o = f.querySelector(".own"); return o ? o.textContent : ""; })()`, &own)
-	if own != "fda uses its own" {
-		t.Errorf("under the reserves dropdown: %q, want fda uses its own", own)
+	// Each product's reserve method is set on the product (PJ1b): the
+	// projection's settings offer no reserves.
+	e.projGo("statements")
+	e.wait(`!!document.getElementById("statement-settings")`)
+	var reserves bool
+	e.js(`!!document.querySelector("select[aria-label='Reserves'], #field-reserves")`, &reserves)
+	if reserves {
+		t.Error("the projection's settings still offer reserves")
 	}
-	var opts []string
-	e.js(`[...document.querySelectorAll("select[aria-label='Reserves'] option")].map(o => o.value)`, &opts)
-	if !slices.Contains(opts, "none") || !slices.Contains(opts, "reserves/cash_value.yaml") {
-		t.Fatalf("the reserves dropdown offers %v", opts)
-	}
-	e.typeIn(`#main input[aria-label='Projection years']`, "40")
-	e.js(`(() => { const s = document.querySelector("select[aria-label='Reserves']"); s.value = "reserves/cash_value.yaml"; s.dispatchEvent(new Event("change")); return true; })()`, nil)
+	e.projGo("dates")
+	e.typeIn(`#main input[aria-label='Projection horizon']`, "40")
 	e.js(saveClick, &saved)
 	if !saved {
 		t.Fatal("Save did not finish")
 	}
-	if p, _ := os.ReadFile(proj); !regexp.MustCompile(`(?m)^horizon_years: 40$`).Match(p) {
-		t.Errorf("the horizon is not in the projection:\n%s", p)
+	if p, _ := os.ReadFile(ownProjectionFile(run)); !regexp.MustCompile(`(?m)^horizon_years: 40$`).Match(p) {
+		t.Errorf("the horizon is not in the projection's own file:\n%s", p)
 	}
-	if rf, err := runner.LoadRunFile(run); err != nil || rf.Reserves != "reserves/cash_value.yaml" {
-		t.Errorf("the run file's reserves: %q (%v)", rf.Reserves, err)
+	if rf, err := runner.LoadRunFile(run); err != nil || rf.Reserves != nil {
+		t.Errorf("the run file has reserves: %v (%v)", rf.Reserves, err)
 	}
 
 	e.open("/doc/financials/" + enc(filepath.Join(e.td, "financials.yaml")))
@@ -82,12 +81,12 @@ func TestSettingsPage(t *testing.T) {
 // stays.
 func TestLeavingSettings(t *testing.T) {
 	e := newEnv(t)
-	e.open("/projections/settings")
-	e.typeIn(`#main input[aria-label='Projection years']`, "45")
+	e.open("/projections/settings?s=dates")
+	e.typeIn(`#main input[aria-label='Projection horizon']`, "45")
 	e.js(`document.querySelector(".menubar .menu.full [data-item='outputs/runs']").click()`, nil)
 	e.wait(`!!document.querySelector("dialog") && /Save changes to e2e_run\?/.test(document.querySelector("dialog").textContent)`)
 	e.click("dialog .dfoot", "Cancel")
-	e.wait(`location.hash === "#/projection" && !document.querySelector("dialog")`)
+	e.wait(`location.hash === "#/projection?s=dates" && !document.querySelector("dialog")`)
 	e.noErrors("leaving settings")
 }
 
@@ -99,21 +98,24 @@ func TestSettingsLines(t *testing.T) {
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	e.open("/projections/lines")
 	e.wait(`location.hash === "#/projection"`)
+	e.projGo("liabilities")
 	e.pickRuns("custom") // the tick list is Custom…'s (ST3b)
 	e.wait(`!!document.querySelector("input[aria-label='Include term']")`)
 	e.screenshot("settings_lines")
 	var linked bool
-	e.js(`!!document.querySelector("input[aria-label='Include term']").closest("tr").querySelector("a[href='#/product/term']")`, &linked)
+	e.js(`!!document.querySelector("input[aria-label='Include term']").closest("[data-row]").querySelector("a[href='#/product/term']")`, &linked)
 	if !linked {
 		t.Error("the term row does not link to its product page")
 	}
 	var text string
 	e.js(`(() => { document.querySelector("input[aria-label='Include term']").click(); return true; })()`, nil)
+	e.projGo("summary")
 	e.wait(`!/\bterm \(/.test(document.getElementById("proj-readback").textContent)`)
 	e.js(`document.getElementById("proj-readback").textContent`, &text)
 	if !strings.Contains(text, "preneed (in-force)") {
 		t.Errorf("the read-back says %q", text)
 	}
+	e.projGo("liabilities")
 	var saved bool
 	e.js(saveClick, &saved)
 	rf, err := runner.LoadRunFile(run)
@@ -121,6 +123,7 @@ func TestSettingsLines(t *testing.T) {
 		t.Errorf("the run file's lines: %v (%v)", rf.Lines, err)
 	}
 
+	e.projGo("scenarios")
 	e.js(`document.querySelector("#field-scenarios input").placeholder`, &text)
 	if text != "1" {
 		t.Errorf("the scenarios to run's placeholder: %q", text)
@@ -163,6 +166,7 @@ func (e *env) panelSeq() int {
 func (e *env) startRun() int {
 	e.t.Helper()
 	before := e.panelSeq()
+	e.projOn("summary", "proj-run")
 	e.wait(`!!document.getElementById("proj-run") && !document.getElementById("proj-run").disabled`)
 	// The page can draw again after it opens (on a loaded machine): Run is
 	// pressed once it is there and the page quiet, for at most 20 s more,
@@ -206,7 +210,9 @@ func (e *env) pressRun() {
 	}
 	var done string
 	e.js(`document.getElementById("runpanel-bar").textContent`, &done)
-	if !regexp.MustCompile(`^.+ done in .+Open resultsShow log ▴✕$`).MatchString(done) {
+	// After Open results, the run line: the build that made the run and
+	// when (CL2a).
+	if !regexp.MustCompile(`^.+ done in .+Open resultsRun with Actuarigo .+ on \d{4}-\d\d-\d\d \d\d:\d\d\.Show log ▴✕$`).MatchString(done) {
 		e.t.Errorf("when done: %q", done)
 	}
 }
@@ -249,9 +255,9 @@ func (e *env) sameAsCLI(run string) (string, int) {
 // gives the outputs a run of the same run file outside the GUI gives, file
 // for file, with exactly the sensitivities ticked; the panel goes from
 // Running to "done in" and Open results lands on the run's folder under the
-// Outputs menu. With Advanced on, the worker count is on the Advanced card
+// Outputs menu. With Advanced on, the worker count is on the Advanced section
 // and Policy summary, Detail for policies, Load report and Seriatim on the
-// Output card. The old Run route lands on the page with the log open.
+// Output section. The old Run route lands on the page with the log open.
 func TestRunPage(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
@@ -263,19 +269,29 @@ func TestRunPage(t *testing.T) {
 
 	// No run yet: no panel.
 	e.open("/projection")
-	e.wait(`!!document.querySelector('input[aria-label="mort_b"]')`)
+	e.waitReadback([]string{"Projects "})
 	var hidden bool
 	e.js(`document.getElementById("runpanel").classList.contains("hidden")`, &hidden)
 	if !hidden {
 		t.Error("the run panel shows before any run")
 	}
+	// Check and Run are Summary's footer (PJ2a), no Save; a section's
+	// footer Reset and Save.
+	footer := `[...document.querySelectorAll("#page-foot button")].filter(b => b.offsetParent).map(b => b.textContent).join(",")`
 	var strip string
-	e.js(`[...document.querySelectorAll("#strip button:not(.hidden)")].map(b => b.textContent).join(",")`, &strip)
-	if strip != "Check,Run,Save" {
-		t.Errorf("the strip's buttons: %q, want Check,Run,Save", strip)
+	e.js(footer, &strip)
+	if strip != "Check,Run" {
+		t.Errorf("Summary's footer buttons: %q, want Check,Run", strip)
+	}
+	e.projGo("sensitivities")
+	e.wait(`!!document.querySelector('input[aria-label="mort_b"]')`)
+	e.js(footer, &strip)
+	if strip != "Reset,Save" {
+		t.Errorf("Sensitivities' footer buttons: %q, want Reset,Save", strip)
 	}
 	// The sensitivities to run are picked on the page; Run saves them.
 	e.js(`document.querySelector('input[aria-label="mort_b"]').click()`, nil)
+	e.projGo("summary")
 	e.checkRun()
 	if got, _ := os.ReadFile(run); !strings.Contains(string(got), "sensitivities_run:") || !strings.Contains(string(got), "mort_a") || strings.Contains(string(got), "mort_b") {
 		t.Errorf("Check did not save sensitivities_run:\n%s", got)
@@ -292,6 +308,13 @@ func TestRunPage(t *testing.T) {
 	e.js(`document.getElementById("runpanel-bar").textContent`, &done)
 	if !regexp.MustCompile(`^e2e_run done in .+Open results`).MatchString(done) {
 		t.Fatalf("when done: %q", done)
+	}
+	// The run line (CL2a): the build that made the run and when, the
+	// server's words; the same on Outputs below.
+	var ranWith string
+	e.js(`(document.getElementById("runpanel-ran-with") || {}).textContent || ""`, &ranWith)
+	if !runLine.MatchString(ranWith) {
+		t.Errorf("the panel's run line: %q", ranWith)
 	}
 	e.screenshot("run_finished")
 	pageOut, n := e.sameAsCLI(run)
@@ -310,7 +333,7 @@ func TestRunPage(t *testing.T) {
 	e.wait(`!!document.getElementById("runpanel-log") && document.activeElement === document.getElementById("runpanel-log")`)
 	var log string
 	e.js(`document.getElementById("runpanel-log").textContent`, &log)
-	if !strings.Contains(log, "run file") {
+	if !strings.Contains(log, "run file") || !regexp.MustCompile(`^actuarigo e2e \(rev unknown\), started \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\nrun file `).MatchString(log) {
 		t.Errorf("the log: %.300s", log)
 	}
 	e.screenshot("run_log_open")
@@ -328,7 +351,17 @@ func TestRunPage(t *testing.T) {
 	if !strings.Contains(text, "sensitivity_summary.csv") || !strings.Contains(text, "aggregate_summary.csv") {
 		t.Errorf("results page: %.400s", text)
 	}
+	var outLine string
+	e.js(`(document.getElementById("outputs-ran-with") || {}).textContent || ""`, &outLine)
+	if outLine != ranWith {
+		t.Errorf("Outputs' run line %q, the panel's %q", outLine, ranWith)
+	}
 	e.screenshot("results")
+	// The shot shows the run line under the folder's: the page's preview
+	// scrolls itself into view first, then the page goes back to its top.
+	e.wait(`!!document.querySelector("[data-file] table")`)
+	e.js(`new Promise((r) => setTimeout(() => { document.getElementById("outputs-ran-with")?.scrollIntoView({ block: "center", behavior: "instant" }); r(true); }, 800))`, nil)
+	e.vpShot("cl2a_outputs_run_line")
 	// The sensitivity summary shows, with the summary measures' names.
 	e.js(`[...document.querySelectorAll("#main a")].find((a) => a.firstChild && a.firstChild.textContent === "sensitivity_summary.csv").click()`, nil)
 	e.wait(`!!document.querySelector("[data-file='sensitivity_summary.csv'] table")`)
@@ -347,16 +380,18 @@ func TestRunPage(t *testing.T) {
 		e.clickSel("#runpanel-toggle")
 	}
 
-	// Advanced: the worker count on the Advanced card, what the run
-	// writes on the Output card.
+	// Advanced: the worker count on the Advanced section, what the run
+	// writes on the Output section.
 	e.open("/projection")
 	e.waitReadback([]string{"Projects "})
 	e.js(`document.querySelector("#advSwitch input").click()`, nil)
+	e.projGo("advanced")
 	e.wait(`!!document.querySelector("#advanced-card #field-workers")`)
+	e.projGo("output")
 	var outKeys []string
-	e.js(`[...document.querySelectorAll("#output-card .field")].map(f => f.id)`, &outKeys)
+	e.js(`[...document.querySelectorAll("#output-card .row[id^='field-']")].map(f => f.id)`, &outKeys)
 	if strings.Join(outKeys, ",") != "field-out,field-policy_summary,field-detail,field-load_report,field-seriatim" {
-		t.Errorf("the Output card's fields: %v", outKeys)
+		t.Errorf("the Output section's fields: %v", outKeys)
 	}
 	var note bool
 	e.js(`/Projections › Run/.test(document.getElementById("main").textContent)`, &note)
@@ -367,13 +402,17 @@ func TestRunPage(t *testing.T) {
 	e.noErrors("run")
 }
 
-// Check with problems: the run panel lists them, in the error colour; ✕
+// runLine is the run line's words (CL2a): the build, with its short commit
+// when one is recorded, and when the run finished.
+var runLine = regexp.MustCompile(`^Run with Actuarigo \S+( \([0-9a-f]{1,12}(\+modified)?\))? on \d{4}-\d\d-\d\d \d\d:\d\d\.$`)
+
+// Check with problems: the run panel lists them, in the error color; ✕
 // dismisses them.
 func TestCheckFinds(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	raw, _ := os.ReadFile(run)
-	raw = bytes.Replace(raw, []byte("reserves: reserves/reserves.yaml"), []byte("reserves: reserves/missing.yaml"), 1)
+	raw = bytes.Replace(raw, []byte("nonforfeiture: none"), []byte("nonforfeiture: nonforfeiture/missing.yaml"), 1)
 	raw = append(raw, []byte("lines: [preneed]\n")...)
 	os.WriteFile(run, raw, 0o644)
 	e.open("/projection")
@@ -430,7 +469,7 @@ func TestRunPanelStop(t *testing.T) {
 	defer release()
 	e := newEnv(t)
 	// One product, no sensitivities: Stop stops the run as it starts.
-	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+filepath.Join(filepath.Dir(e.td), "out")+"\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "e2e_run.yaml"), []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+filepath.Join(filepath.Dir(e.td), "out")+"\n"), 0o644)
 	e.open("/projection")
 	seq := e.startRun()
 	var run struct {
@@ -449,9 +488,13 @@ func TestRunPanelStop(t *testing.T) {
 	// On a product page, the panel still follows it, collapsed.
 	e.open("/product/term")
 	e.wait(`document.getElementById("runpanel-bar") && document.getElementById("runpanel-bar").dataset.running === "yes" && /^Running e2e_run/.test(document.getElementById("runpanel-bar").textContent)`)
+	// The run is held before the runner starts, so its log is still empty:
+	// the run file follows the runner's first line, the build's stamp
+	// (CL2a). The progress is the elapsed time alone, and a log line it
+	// shows is at most 80 characters.
 	var progress string
 	e.js(`document.querySelector("#runpanel-bar .rpprogress").textContent`, &progress)
-	if !strings.HasPrefix(progress, "run file") || len([]rune(strings.Split(progress, " · ")[0])) > 80 {
+	if parts := strings.Split(progress, " · "); progress == "" || len(parts) > 1 && len([]rune(parts[0])) > 80 {
 		t.Errorf("the progress: %q", progress)
 	}
 	// The panel sits under the page: the main area's end is above it.
@@ -501,10 +544,10 @@ func TestRunPanelQueue(t *testing.T) {
 	defer release()
 	e := newEnvWith(t, homeProjection)
 	run := filepath.Join(e.td, "e2e_run.yaml")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+filepath.Join(filepath.Dir(e.td), "out")+"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\nout: "+filepath.Join(filepath.Dir(e.td), "out")+"\n"), 0o644)
 	os.MkdirAll(filepath.Join(e.td, "projections"), 0o755)
 	// p2 names no output folder: its run fails.
-	os.WriteFile(filepath.Join(e.td, "projections", "p2.yaml"), []byte("projection: ../e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\n"), 0o644)
+	os.WriteFile(filepath.Join(e.td, "projections", "p2.yaml"), []byte("projection: ../e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [preneed]\n"), 0o644)
 
 	e.open("")
 	e.wait(`document.querySelectorAll("article.hrow").length === 2 && !document.getElementById("home-run-queue").disabled && /\(2\)/.test(document.getElementById("home-run-queue").textContent)`)
@@ -541,7 +584,7 @@ func TestRunPanelQueue(t *testing.T) {
 }
 
 // The run file's Result store (the LCF store, VB01_2a) is on the
-// projection page's Advanced card, with its help, and saves as the run
+// projection page's Advanced section, with its help, and saves as the run
 // file's store:.
 func TestRunPageResultStore(t *testing.T) {
 	e := newEnv(t)
@@ -549,13 +592,17 @@ func TestRunPageResultStore(t *testing.T) {
 	e.open("/projection")
 	e.waitReadback([]string{"Projects "})
 	e.js(`document.querySelector("#advSwitch input").click()`, nil)
-	e.wait(`!!document.querySelector("#advanced-card #field-store input[aria-label='Result store']")`)
+	e.projGo("advanced")
+	e.wait(`!!document.querySelector("#advanced-card #field-store [data-browse]")`)
 	var text string
 	e.js(`document.querySelector("#advanced-card #field-store").textContent`, &text)
 	if !strings.Contains(text, "Result store") || !strings.Contains(text, "reporting setup") {
 		t.Errorf("the Result store field reads %q", text)
 	}
-	e.typeIn("#advanced-card #field-store input[aria-label='Result store']", "my_store")
+	os.MkdirAll(filepath.Join(e.td, "my_store"), 0o755)
+	e.clickSel("#advanced-card #field-store [data-browse]")
+	e.pickFolder(filepath.Join(e.td, "my_store"))
+	e.wait(`document.querySelector("#advanced-card #field-store [data-file-name]").textContent === "my_store"`)
 	var saved bool
 	e.js(saveClick, &saved)
 	if !saved {

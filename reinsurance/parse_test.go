@@ -33,11 +33,11 @@ func TestParseIsLoad(t *testing.T) {
 	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "reinsurance.yaml")
-	bad := "treaties:\n  - name: a\n    form: yrt\n    quota_share: 0.5\n    rates: {table: yrt.csv, scalar: 1}\n    colour: red\n"
+	bad := "treaties:\n  - name: a\n    form: yrt\n    quota_share: 0.5\n    rates: {table: yrt.csv, scalar: 1}\n    color: red\n"
 	os.WriteFile(p, []byte(bad), 0o644)
 	_, lerr := Load(p)
 	_, perr := Parse([]byte(bad), p)
-	if lerr == nil || perr == nil || lerr.Error() != perr.Error() || !strings.Contains(perr.Error(), "colour") {
+	if lerr == nil || perr == nil || lerr.Error() != perr.Error() || !strings.Contains(perr.Error(), "color") {
 		t.Errorf("an unknown key: Load %v, Parse %v", lerr, perr)
 	}
 }

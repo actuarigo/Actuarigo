@@ -55,6 +55,15 @@ func (e *env) presetAdd() string {
 	return msg
 }
 
+// addAndSavePreset uses the product's explicit save to commit staged treaties.
+func (e *env) addAndSavePreset() string {
+	e.t.Helper()
+	if msg := e.presetAdd(); msg != "" {
+		return msg
+	}
+	return e.treatySave()
+}
+
 // treatySave clicks the page's Save on a treaty's page and waits for it:
 // "" when saved, else the page's banner (the loader's refusal).
 func (e *env) treatySave() string {
@@ -149,7 +158,7 @@ func TestReinsuranceYRTAboveRetention(t *testing.T) {
 	e.pickPreset("yrt_excess")
 	e.typeIn(`dialog.presets input[aria-label='Retention']`, "1000000")
 	e.typeIn(`dialog.presets input[aria-label='YRT rates table']`, "yrt_rates_made_up.csv")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	e.wait(`!!document.getElementById("reins-most")`)
@@ -191,6 +200,47 @@ func TestReinsuranceYRTAboveRetention(t *testing.T) {
 	e.noErrors("YRT above a retention")
 }
 
+// A term line's YRT band given no retention basis: the engine's default
+// depends on the policy (level death benefit: proportional; a changing
+// one: constant), so the drawer picks neither and says which policies
+// take which.
+func TestReinsuranceRetentionDefaultByPolicy(t *testing.T) {
+	e := newEnv(t)
+	e.open("/product/term/reinsurance")
+	e.reinsOn()
+	e.wait(`!!document.querySelector("#reinsurance #add-treaty")`)
+	e.pickPreset("yrt_excess")
+	e.typeIn(`dialog.presets input[aria-label='Retention']`, "1000000")
+	e.typeIn(`dialog.presets input[aria-label='YRT rates table']`, "yrt_rates_made_up.csv")
+	if msg := e.addAndSavePreset(); msg != "" {
+		t.Fatalf("not added: %s", msg)
+	}
+	e.wait(`!!document.getElementById("reins-most")`)
+	e.openTreaty("yrt_excess_1")
+	e.wait(`!!document.querySelector("[data-row='retention_basis']")`)
+	var got struct {
+		Checked []string
+		Note    string
+		Help    string
+	}
+	e.js(`(() => {
+		const r = document.querySelector("[data-row='retention_basis']");
+		const help = document.querySelector("[data-retention-default]");
+		return { Checked: [...r.querySelectorAll("input[type=radio]:checked")].map((i) => i.value),
+			Note: (r.querySelector(".lbl small") || {}).textContent || "", Help: help ? help.textContent : "" };
+	})()`, &got)
+	if len(got.Checked) != 0 {
+		t.Errorf("the drawer shows %v as the default for every policy", got.Checked)
+	}
+	if got.Note != "The default depends on the policy" || !strings.Contains(got.Help, "(Proportional)") || !strings.Contains(got.Help, "(Constant)") {
+		t.Errorf("the default's words: note %q, help %q", got.Note, got.Help)
+	}
+	if text := e.readFile("reinsurance_term.yaml"); strings.Contains(text, "retention_basis") {
+		t.Errorf("retention_basis written with no choice made:\n%s", text)
+	}
+	e.noErrors("retention default by policy")
+}
+
 // 2. The excess pool: two blank reinsurer rows, listed as missing; 0.5,
 // 0.4, 0.3 is refused live, with the engine's message (its band check on
 // the line with the pool); 0.5, 0.3, 0.2 writes three treaties, each with
@@ -226,7 +276,7 @@ func TestReinsuranceExcessPool(t *testing.T) {
 	}
 	e.typeIn(`dialog.presets input[aria-label='Reinsurer 2 share']`, "0.3")
 	e.typeIn(`dialog.presets input[aria-label='Reinsurer 3 share']`, "0.2")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	text := e.readFile("reinsurance_term.yaml")
@@ -265,7 +315,7 @@ func TestReinsuranceRetentionCap(t *testing.T) {
 	if !strings.Contains(note, "10,000,000") {
 		t.Errorf("the note says %q", note)
 	}
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	text := e.readFile("reinsurance_term.yaml")
@@ -322,7 +372,7 @@ func TestReinsuranceFDABlockDeal(t *testing.T) {
 	e.typeIn(`dialog.presets input[aria-label='Share ceded']`, "0.8")
 	e.typeIn(`dialog.presets input[aria-label='Interest credited (Rate)'], dialog.presets [data-input='modco_rate'] input[type=text]`, "0.0425")
 	e.typeIn(`dialog.presets input[aria-label='Ceding commission']`, "0.025")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	// testdata has a reinsurance_fda.yaml (another projection's): the new
@@ -362,7 +412,7 @@ func TestReinsuranceTreatyRows(t *testing.T) {
 	e.pickPreset("coins_block")
 	e.typeIn(`dialog.presets input[aria-label='Share ceded']`, "0.8")
 	e.typeIn(`dialog.presets input[aria-label='Ceding commission']`, "0.05")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	name := "coinsurance_block_1"
@@ -427,7 +477,7 @@ func TestReinsuranceSomethingElse(t *testing.T) {
 	e.typeIn(`#treaty-page [data-row='excess_of_retention'] input`, "250000")
 	// The rates' Table is the rate table itself (UI03; Value is one rate).
 	e.clickSel(`#treaty-page [data-row='rates'] .src`)
-	e.drawerPick("yrt_rates_made_up.csv")
+	e.browserPick("yrt_rates_made_up.csv")
 	e.wait(`!!document.querySelector("#treaty-page [data-row='rates.scalar']")`)
 	if msg := e.treatySave(); msg != "" {
 		t.Fatalf("not saved: %s", msg)
@@ -458,7 +508,7 @@ func TestReinsuranceListFallback(t *testing.T) {
 	}
 	p := filepath.Join(e.td, "reinsurance_preneed.yaml")
 	raw, _ := os.ReadFile(p)
-	os.WriteFile(p, bytes.Replace(raw, []byte("    per_policy_annual: 1.00\n"), []byte("    per_policy_annual: 1.00\n    colour: red\n"), 1), 0o644)
+	os.WriteFile(p, bytes.Replace(raw, []byte("    per_policy_annual: 1.00\n"), []byte("    per_policy_annual: 1.00\n    color: red\n"), 1), 0o644)
 	e.open("/liabilities/products")
 	e.open("/product/preneed_re/reinsurance")
 	e.reinsOn()
@@ -470,7 +520,7 @@ func TestReinsuranceListFallback(t *testing.T) {
 	}
 	var file string
 	e.js(`document.querySelector('.reins-errors[data-file="reinsurance_preneed.yaml"]').textContent`, &file)
-	if !strings.Contains(file, "colour") {
+	if !strings.Contains(file, "color") {
 		t.Errorf("the file's error %q", file)
 	}
 	e.noErrors("list fallback")
@@ -479,7 +529,7 @@ func TestReinsuranceListFallback(t *testing.T) {
 // Whole life with coinsurance and YRT on the retained share: a YRT
 // treaty's ladder is the bands of what you keep; the most kept on a life.
 func TestReinsuranceRetainedLadder(t *testing.T) {
-	e := newEnvWith(t, strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml}", "reinsurance: reinsurance_layers_base_pool.yaml}", 1))
+	e := newEnvWith(t, strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml,", "reinsurance: reinsurance_layers_base_pool.yaml,", 1))
 	e.open("/product/preneed_re/reinsurance")
 	e.reinsOn()
 	e.wait(`!!document.getElementById("reins-most")`)
@@ -522,7 +572,7 @@ func TestReinsuranceRoundTrip(t *testing.T) {
 	}
 	e := newEnv(t)
 	for _, f := range files {
-		proj := strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml}", "reinsurance: "+f+"}", 1)
+		proj := strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml,", "reinsurance: "+f+",", 1)
 		os.WriteFile(filepath.Join(e.td, "e2e_projection.yaml"), []byte(proj), 0o644)
 		before, _ := os.ReadFile(filepath.Join(e.td, f))
 		e.open("/liabilities/products")
@@ -545,7 +595,7 @@ func TestReinsuranceRoundTrip(t *testing.T) {
 // 9. Edit as text opens today's editor; an edit there shows in the view
 // after Back.
 func TestReinsuranceEditAsText(t *testing.T) {
-	e := newEnvWith(t, strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml}", "reinsurance: reinsurance_loans.yaml}", 1))
+	e := newEnvWith(t, strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml,", "reinsurance: reinsurance_loans.yaml,", 1))
 	e.open("/product/preneed_re/reinsurance")
 	e.reinsOn()
 	e.wait(`!!document.getElementById("reins-file")`)
@@ -673,8 +723,8 @@ func TestAddTreatyOneQuestion(t *testing.T) {
 }
 
 // SPEC_E1a. Every preset input starts blank: the pool and the cap open
-// with two blank reinsurer rows and grey example shares, and Add lists
-// what is missing; a share ceded shows 0.5 in grey.
+// with two blank reinsurer rows and gray example shares, and Add lists
+// what is missing; a share ceded shows 0.5 in gray.
 func TestAddTreatyBlankInputs(t *testing.T) {
 	e := newEnv(t)
 	e.open("/product/term/reinsurance")

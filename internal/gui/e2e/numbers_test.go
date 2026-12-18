@@ -99,7 +99,7 @@ func TestShareTextSameOnStrategyAndReinsurance(t *testing.T) {
 	f.typeIn(`dialog.presets input[aria-label='Reinsurer 1 name']`, "Reinsurer A")
 	f.typeIn(`dialog.presets input[aria-label='Reinsurer 1 share']`, "0.123456")
 	f.typeIn(`dialog.presets input[aria-label='Reinsurer 1 rates table']`, "yrt_rates_made_up.csv")
-	if msg := f.presetAdd(); msg != "" {
+	if msg := f.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	f.wait(`!!document.querySelector("#reinsurance [data-list='treaties'] a.row small")`)
@@ -158,7 +158,7 @@ func TestReinsuranceShareJustOverRefused(t *testing.T) {
 		t.Error("shares over 1 were written")
 	}
 	e.typeIn(`dialog.presets input[aria-label='Reinsurer 2 share']`, "0.5")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("0.5 and 0.5 not added: %s", msg)
 	}
 	e.noErrors("share just over")
@@ -197,7 +197,7 @@ func TestNewSalesTableAnyTotal(t *testing.T) {
 // refuses a point without its ratio); text that is not a number marks the
 // cell invalid and is not saved.
 func TestJumpRatioCellBlankAndInvalid(t *testing.T) {
-	e := newEnvWith(t, strings.Replace(e2eProjection, "assumptions: liability_assumptions_term.yaml}", "assumptions: liability_assumptions_term_plt.yaml}", 1))
+	e := newEnvWith(t, strings.Replace(e2eProjection, "assumptions: liability_assumptions_term.yaml,", "assumptions: liability_assumptions_term_plt.yaml,", 1))
 	file := filepath.Join(e.td, "liability_assumptions_term_plt.yaml")
 	e.open("/product/term/features/post_level_term")
 	box := `document.querySelector('[data-key="post_level_term.shock_lapse_by_jump_ratio"]')`

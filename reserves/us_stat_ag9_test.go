@@ -519,11 +519,8 @@ func TestUSStatAG9RecordNotes(t *testing.T) {
 // notes, recorded by the valuation itself.
 func TestUSStatAG9ThroughProjection(t *testing.T) {
 	basis := payoutBasisFile(t, "{fixed: 0.045}, ix_c_rate: {fixed: 0.045}", "{mortality_improvement: {scale: "+mustAbs(t, scaleG2)+", base_year: 2012}, fractional_ages: udd, ix_c_qualifying_table: pricing}")
-	cfg := filepath.Join(filepath.Dir(basis), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: basis.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := filepath.Join(filepath.Dir(basis), "basis.yaml")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

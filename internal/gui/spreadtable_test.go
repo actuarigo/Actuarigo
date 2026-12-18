@@ -25,21 +25,15 @@ var spreadInputs = []string{"spreads.table", "spreads.long_term_table"}
 var costInputs = []string{"replace.defaults.expected_loss_table", "replace.defaults.downgrade_table"}
 
 // TestSpreadTablesDeclared (VP1b): every row of a spread table input, in
-// every document kind (the strategy file, the legacy asset file, the asset
-// rules' replace. keys), declares the spread table's shape, and no other
+// every document kind (the strategy file, the asset rules' replace. keys), declares the spread table's shape, and no other
 // row does. A spread input drawn without the declaration would be a path
 // box with no table page: this fails first.
-// The asset file's own cost table rows (a model with no valuation) are as
-// before VP2c: no declared shape, so no cost table small print and no
-// table page fixed to projection_year (they also read a table by WAL);
-// only the asset rules' rows declare the cost shape.
+// The asset keys' own cost table rows are as before VP2c: no declared
+// shape, so no cost table small print and no table page fixed to
+// projection_year (they also read a table by WAL); only the asset rules'
+// rows declare the cost shape.
 func TestAssetFileCostRowsUnchanged(t *testing.T) {
 	for _, k := range []string{"defaults.expected_loss_table", "defaults.downgrade_table"} {
-		for _, f := range documentSchemas[docAssets].Fields {
-			if f.Key == k && (f.TableShape != "" || f.Kind != kindPath) {
-				t.Errorf("assets %s: shape %q kind %q", k, f.TableShape, f.Kind)
-			}
-		}
 		if in := inputOf(k, false, ""); in.Shape != "" || slices.Contains(in.Indexes, "projection_year") && in.OneIndex {
 			t.Errorf("assets %s reads as shape %q (%v)", k, in.Shape, in.Indexes)
 		}
@@ -73,9 +67,9 @@ func TestSpreadTablesDeclared(t *testing.T) {
 			}
 		}
 	}
-	// The strategy file's two, the legacy asset file's and the asset rules'.
-	if seen < 6 {
-		t.Errorf("found %d spread table rows, want at least 6", seen)
+	// The strategy file's two and the asset rules' two.
+	if seen < 4 {
+		t.Errorf("found %d spread table rows, want at least 4", seen)
 	}
 	// Undeclared, a key is not read as a spread table: the shape comes
 	// from the row, never the key's name.

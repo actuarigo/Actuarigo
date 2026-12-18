@@ -119,10 +119,10 @@ func checkClosedBlock(t *testing.T, gross, net *Statement, cf *projection.CashFl
 func relNear(a, b, tol float64) bool { return math.Abs(a-b) <= tol*math.Max(1, math.Abs(b)) }
 
 // newLoansHook sets new loans on a basis through the engine's Go hook (the
-// loader takes none): utilisation u by policy year, up to 90% of the
+// loader takes none): utilization u by policy year, up to 90% of the
 // available value.
 func newLoansHook(b *assumptions.Basis, u []float64) {
-	b.PolicyLoans.Utilisation, b.PolicyLoans.MaxLoanPct = assumptions.Flat(u), assumptions.Flat(0.9)
+	b.PolicyLoans.Utilization, b.PolicyLoans.MaxLoanPct = assumptions.Flat(u), assumptions.Flat(0.9)
 }
 
 // SPEC_40c: a universal life closed block with policy loans (charged 6%,
@@ -159,12 +159,12 @@ func TestReinsuredLoanClosedBlockUL(t *testing.T) {
 	for _, tau := range []float64{0, 0.5, 1} {
 		for _, treaty := range closedBlockTreaties() {
 			t.Run(fmt.Sprintf("tau=%v/%s", tau, treaty.Name), func(t *testing.T) {
-				b, err := assumptions.LoadBasis("../testdata/ul_loans.yaml")
+				b, err := loadFixture(t, "../testdata/ul_loans.yaml")
 				if err != nil {
 					t.Fatal(err)
 				}
 				newLoansHook(b, []float64{0, 0, 0, 0.02, 0.03})
-				cfg := s.Config(projection.Line{Product: projection.ProductUL})
+				cfg := s.Config(&projection.Line{Product: projection.ProductUL})
 				cfg.CashFlowTiming = &tau
 				gross, net, cf, paid := closedBlock(t, b, cfg, mp, treaty, false)
 				newLoans := 0.0
@@ -225,7 +225,7 @@ func TestReinsuredLoanClosedBlockWL(t *testing.T) {
 						t.Fatal(err)
 					}
 					newLoansHook(b, []float64{0, 0.02})
-					cfg := s.Config(l)
+					cfg := s.Config(&l)
 					cfg.CashFlowTiming = &tau
 					gross, net, cf, paid := closedBlock(t, b, cfg, mp, treaty, lapse)
 					checkClosedBlock(t, gross, net, cf, tau, paid)

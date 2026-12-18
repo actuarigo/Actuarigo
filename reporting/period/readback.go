@@ -29,18 +29,56 @@ func (o ReadbackOptions) defaults() ReadbackOptions {
 }
 
 // ReadNodes reads retained engine evidence without compiling or projecting.
+// With a Cache, a close already read (and unchanged since) is not read
+// again.
 func (p *Period) ReadNodes(options ReadbackOptions) ([]NodeReadback, error) {
 	o := options.defaults()
-	files, err := o.Glob(filepath.Join(p.Dir, ResultsFolder, "*.scalars.yaml"))
+	if o.Cache == nil || len(o.Nodes) > 0 {
+		return p.readNodes(o)
+	}
+	dir := filepath.Join(p.Dir, ResultsFolder)
+	info, err := os.Stat(dir)
+	if err != nil {
+		return p.readNodes(o)
+	}
+	if nodes, ok := o.Cache.get(dir, info.ModTime()); ok {
+		if o.keep != nil {
+			nodes = slices.DeleteFunc(nodes, func(n NodeReadback) bool { return !o.keep(rungraph.FileName(n.ID) + scalarsFile) })
+		}
+		return nodes, nil
+	}
+	nodes, err := p.readNodes(o)
+	if err == nil && o.keep == nil {
+		o.Cache.put(dir, info.ModTime(), nodes)
+	}
+	return nodes, err
+}
+
+// readNodes is ReadNodes without its cache.
+func (p *Period) readNodes(o ReadbackOptions) ([]NodeReadback, error) {
+	files, err := o.Glob(filepath.Join(p.Dir, ResultsFolder, "*"+scalarsFile))
 	if err != nil {
 		return nil, err
+	}
+	if o.keep != nil {
+		files = slices.DeleteFunc(files, func(f string) bool { return !o.keep(filepath.Base(f)) })
 	}
 	if len(o.Nodes) > 0 {
 		want := map[string]bool{}
 		for _, id := range o.Nodes {
-			want[filepath.Join(p.Dir, ResultsFolder, rungraph.FileName(id)+".scalars.yaml")] = true
+			want[filepath.Join(p.Dir, ResultsFolder, rungraph.FileName(id)+scalarsFile)] = true
 		}
 		files = slices.DeleteFunc(files, func(f string) bool { return !want[f] })
+	}
+	// A node's path files (rungraph.FileName(node)+"*.path.csv") are found
+	// in one listing of the folder, not a listing for each node: a close
+	// keeps thousands of nodes.
+	var pathFiles []string
+	if len(files) > 0 {
+		if pathFiles, err = o.Glob(filepath.Join(p.Dir, ResultsFolder, "*"+pathSuffix)); err != nil {
+			return nil, err
+		}
+		slices.Sort(pathFiles) // nodePathFiles searches it
 	}
 	nodes := []NodeReadback{}
 	for _, file := range files {
@@ -82,11 +120,7 @@ func (p *Period) ReadNodes(options ReadbackOptions) ([]NodeReadback, error) {
 			return nil, fmt.Errorf("node %s: %w", header.Node, err)
 		}
 		parts := map[string][]float64{}
-		paths, err := o.Glob(filepath.Join(filepath.Dir(file), rungraph.FileName(header.Node)+"*.path.csv"))
-		if err != nil {
-			return nil, err
-		}
-		for _, part := range paths {
+		for _, part := range nodePathFiles(pathFiles, filepath.Dir(file), rungraph.FileName(header.Node)) {
 			values, err := rungraph.ReadPathWith(filepath.Dir(file), header.Node, func(string) (io.ReadCloser, error) { return o.Open(part) })
 			if err != nil {
 				return nil, err
@@ -96,6 +130,30 @@ func (p *Period) ReadNodes(options ReadbackOptions) ([]NodeReadback, error) {
 		nodes = append(nodes, NodeReadback{SuccessfulNoScalar: v.SuccessfulNoScalar, ID: header.Node, Key: v.Key, Engine: v.Engine, Scalars: v.Scalars, Notes: v.Notes, NotComputed: v.NotComputed, Scenarios: scenarios, Path: path, RunOffTerminals: v.RunOffTerminals, PathMonths: v.PathMonths, MonthlyPath: v.MonthlyPath, PathNotComputed: v.PathNotComputed, Parts: parts, SolverReadback: v.SolverReadback, CostOfCapitalReadback: v.CostOfCapitalReadback})
 	}
 	return nodes, nil
+}
+
+// scalarsFile and pathSuffix end a node's scalars file's name and its path
+// files' names.
+const (
+	scalarsFile = ".scalars.yaml"
+	pathSuffix  = ".path.csv"
+)
+
+// nodePathFiles are the path files of the node whose file name is base, in
+// folder dir: the paths of sorted listing that begin with base and end
+// with pathSuffix after it, in listing's order (the glob base+"*.path.csv";
+// a node's file name holds no * or ?, rungraph.fileBase, and is read as
+// plain text).
+func nodePathFiles(listing []string, dir, base string) []string {
+	prefix := filepath.Join(dir, base)
+	i, _ := slices.BinarySearch(listing, prefix)
+	var out []string
+	for ; i < len(listing) && strings.HasPrefix(listing[i], prefix); i++ {
+		if len(listing[i]) >= len(prefix)+len(pathSuffix) && strings.HasSuffix(listing[i], pathSuffix) {
+			out = append(out, listing[i])
+		}
+	}
+	return out
 }
 
 // ReadResults builds declared compositions from retained scalar evidence. The
@@ -123,6 +181,53 @@ func (p *Period) ReadResults(options ReadbackOptions) ([]DisplayBasisResults, er
 		}
 	}
 	return BuildResults(view, nodes, prior), nil
+}
+
+// ReadStepRows are the rows of step (a step's ID in the close's plans) as
+// ReadResults gives them, read from that step's own result files only: a
+// close's headline is one step, not its thousands of results. A node is
+// the step's when its ID is the step's or under it, or an alias of one is
+// (BuildResults); its file name begins with the step's
+// (rungraph.FileName), so only those files are read. The prior close is
+// not read: the rows carry no prior value or change.
+func (p *Period) ReadStepRows(options ReadbackOptions, step string) ([]DisplayScalar, error) {
+	view, err := p.InspectForDisplay()
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	var prefixes []string
+	for _, pl := range view.Plans {
+		for _, st := range pl.Steps {
+			if st.ID != step {
+				continue
+			}
+			id := pl.Regime + "/" + st.ID
+			names[rungraph.FileName(id)+scalarsFile] = true
+			prefixes = append(prefixes, rungraph.FileName(id+"/"))
+			for alias, to := range view.Aliases {
+				if alias == id || strings.HasPrefix(alias, id+"/") {
+					names[rungraph.FileName(to)+scalarsFile] = true
+				}
+			}
+		}
+	}
+	options.keep = func(name string) bool {
+		return names[name] || slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+	}
+	nodes, err := p.ReadNodes(options)
+	if err != nil {
+		return nil, err
+	}
+	rows := []DisplayScalar{}
+	for _, b := range BuildResults(view, nodes, nil) {
+		for _, r := range b.Rows {
+			if r.Step == step {
+				rows = append(rows, r)
+			}
+		}
+	}
+	return rows, nil
 }
 
 // BuildResults is also the read-only injected-artifact seam for other clients.

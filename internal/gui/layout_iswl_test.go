@@ -25,7 +25,7 @@ func TestISWLLayoutSections(t *testing.T) {
 	for k, want := range map[string]string{"interest_sensitive_whole_life.market_value_adjustment": "Product features", "policy_loans.charged_rate": "Loans",
 		"interest_sensitive_whole_life.surrender_charge_by_policy_year": "Product features", "interest_sensitive_whole_life.increase": "Product features",
 		"interest_sensitive_whole_life.conversion": "Modeling",
-		"riders": "Riders", "lapse.rates_by_policy_year": "Lapse", "commissions.upfront_pct_of_premium": "Commissions",
+		"riders": "Riders", "lapse.rates_by_policy_year": "Lapse", "commissions.items": "Commissions",
 		"lapse_at_horizon": "Modeling", "interest_sensitive_whole_life.accumulation_rate": "Crediting rates",
 		"interest_sensitive_whole_life.guaranteed_rate": "Crediting rates"} {
 		if g := l.sectionOf(k); g != want {

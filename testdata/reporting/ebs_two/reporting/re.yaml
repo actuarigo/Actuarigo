@@ -1,6 +1,7 @@
 # Synthetic inputs only, not assumptions. Reinsurer A's valuation (EB2a).
 format_version: 1
 basis: ebs
+first_valuation_date: 2026-01-31
 entities: [reinsurer_a]
 horizon_years: 15
 closes: re_closes

@@ -9,9 +9,9 @@ import (
 func TestSBACategoryHoldings(t *testing.T) {
 	for _, cat := range []*struct{ record string }{{RecordBondHoldings}, {RecordExternalHoldings}, {RecordMortgageHoldings}, {RecordStructuredHoldings}} {
 		var found bool
-		for _, catalogue := range Catalogues() {
-			if catalogue.RecordName() == cat.record {
-				found = catalogue.Field("sba_category") >= 0
+		for _, catalog := range Catalogs() {
+			if catalog.RecordName() == cat.record {
+				found = catalog.Field("sba_category") >= 0
 			}
 		}
 		if !found {
@@ -34,7 +34,7 @@ func TestSBACategoryHoldings(t *testing.T) {
 	}
 	without := layoutOf(t, RecordBondHoldings, fields[:7], "")
 	bonds, _, err := ReadBondHoldings(strings.NewReader(strings.Join(fields[:7], ",")+"\nb,fixed,100,100,100,0,2030-01-31\n"), without, nil)
-	if err != nil || bonds[0].SBACategory != SBAUncategorised {
+	if err != nil || bonds[0].SBACategory != SBAUncategorized {
 		t.Fatalf("unmapped category: %v", err)
 	}
 }

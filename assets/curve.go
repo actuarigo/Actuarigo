@@ -3,7 +3,6 @@ package assets
 import (
 	"fmt"
 	"math"
-	"sync"
 
 	"github.com/actuarigo/actuarigo/scenarios"
 )
@@ -83,8 +82,9 @@ func newScenarioCurve(r scenarios.InterestRates, scenario int) (scenarioCurve, e
 		c.tenors = append(c.tenors, t.Months)
 	}
 	if !r.Rates.IsAnnualSpot() {
-		c.conv = &converted{def: r.Rates, byMonth: map[int][]float64{}}
+		c.conv = &converted{def: r.Rates}
 		if r.Rates.Type == scenarios.RatePar {
+			c.conv.byMonth = make([][]float64, len(c.sc.Rates))
 			for month := range c.sc.Rates {
 				spots, err := c.conv.bootstrap(c, month)
 				if err != nil {
@@ -116,12 +116,13 @@ func (c scenarioCurve) Tenors() []int { return c.tenors }
 
 // converted is a scenario curve whose file gives par yields, or spot rates
 // compounded other than annually (scenarios.RateDefinition), as annual
-// effective spot rates (scenarios.AnnualSpots), cached by month (the
-// scenario's month: later months repeat the last).
+// effective spot rates (scenarios.AnnualSpots), by month (the scenario's
+// month: later months repeat the last). A par curve's months are all
+// bootstrapped by newScenarioCurve before the curve is used and never
+// written after, so reads take no lock.
 type converted struct {
 	def     scenarios.RateDefinition
-	mu      sync.Mutex
-	byMonth map[int][]float64 // annual effective spot by term in months (index term), for par
+	byMonth [][]float64 // by scenario month, annual effective spot by term in months (index term), for par
 }
 
 func (v *converted) rate(c scenarioCurve, month, term int) float64 {
@@ -129,14 +130,7 @@ func (v *converted) rate(c scenarioCurve, month, term int) float64 {
 	if v.def.Type != scenarios.RatePar {
 		return scenarios.Compounded(v.def.Compounding, c.quoted(month, term))
 	}
-	month = min(month, len(c.sc.Rates)-1)
-	v.mu.Lock()
-	spots := v.byMonth[month]
-	if spots == nil { // every month was bootstrapped, and checked, by newScenarioCurve
-		spots, _ = v.bootstrap(c, month)
-		v.byMonth[month] = spots
-	}
-	v.mu.Unlock()
+	spots := v.byMonth[min(month, len(v.byMonth)-1)]
 	return spots[min(term, len(spots)-1)]
 }
 

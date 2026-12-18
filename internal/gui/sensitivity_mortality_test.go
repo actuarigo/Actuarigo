@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -98,7 +99,7 @@ func TestSensitivityMortalityReadBack(t *testing.T) {
 		}
 		return d.Text
 	}
-	if got := say(map[string]any{towardTable: "../tables/USA_Mortality/2015_vbt_anb.csv", towardCredibility: 0.96}); got != "Mortality graded toward 2015 VBT, credibility 0.96. "+towardUnvetted {
+	if got := say(map[string]any{towardTable: "../tables/USA_Mortality/2015_vbt_anb.csv", towardCredibility: 0.96}); got != "Mortality graded toward 2015 VBT, age nearest birthday, credibility 0.96. "+towardUnvetted {
 		t.Errorf("graded: %q", got)
 	}
 	if got := say(map[string]any{towardTable: "industry.csv"}); got != "Mortality graded toward industry, credibility 0. "+towardUnvetted {
@@ -189,44 +190,57 @@ func TestSensitivityMortalitySaveAndRun(t *testing.T) {
 	}
 }
 
-// UP1b §1: the Industry table row is a pick of the shipped tables by
-// name: the server gives the row the tables folder's industry tables
-// nearest the run (the run's folder or a parent's tables/), each with its
-// name; with none near, the row is the table field.
+// UP1b §1, CL4a item 10, CL4b: the Industry table row is a table field
+// like every other table input (no pick of its own: Table… opens the table
+// browser, whose Library lists the mortality tables first, CL4b), drawn
+// once; a library table used there is copied into the model's tables/
+// folder (POST /api/library/use) and saved as the copy's path, which the
+// loader reads.
 func TestSensitivityMortalityShippedPick(t *testing.T) {
 	s, dir := newModel(t)
 	if out := call(t, s, "POST", "/api/sensitivities/create", createSensReq{Name: "pe", Lines: []string{"preneed"}}); out["ok"] != true {
 		t.Fatalf("create: %v", out)
 	}
-	served := func() []shippedPickTable {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		handle(s.everyProductLayout)(rec, httptest.NewRequest("GET", "/api/layout/every?line=preneed", nil))
-		var resp struct {
-			Layout pageLayout `json:"layout"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatal(err, rec.Body.String())
-		}
-		var got []shippedPickTable
-		n := 0
-		resp.Layout.walk(func(it layoutItem, _ string) {
-			if it.Kind == itemField && it.Key == towardTable {
-				got, n = it.Shipped, n+1
+	rec := httptest.NewRecorder()
+	handle(s.everyProductLayout)(rec, httptest.NewRequest("GET", "/api/layout/every?line=preneed", nil))
+	var resp struct {
+		Layout struct {
+			Sections []struct {
+				Blocks []struct {
+					Items []map[string]any `json:"items"`
+				} `json:"blocks"`
+			} `json:"sections"`
+		} `json:"layout"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err, rec.Body.String())
+	}
+	n := 0
+	for _, sec := range resp.Layout.Sections {
+		for _, b := range sec.Blocks {
+			for _, it := range b.Items {
+				if it["key"] == towardTable {
+					n++
+					if it["table_file"] != true || it["shipped"] != nil {
+						t.Errorf("the industry table's row: %v", it)
+					}
+				}
 			}
-		})
-		if n != 1 {
-			t.Fatalf("the industry table drawn %d times", n)
 		}
-		return got
 	}
-	if got := served(); len(got) != 0 {
-		t.Errorf("no tables folder near: %v", got)
+	if n != 1 {
+		t.Fatalf("the industry table drawn %d times", n)
 	}
-	vbt := filepath.Join(filepath.Dir(dir), "tables", "USA_Mortality", "2015_vbt_anb.csv")
-	os.MkdirAll(filepath.Dir(vbt), 0o755)
-	os.WriteFile(vbt, []byte("age,1\n"), 0o644)
-	if got := served(); len(got) != 1 || got[0].Label != "2015 VBT" || got[0].File != vbt {
-		t.Errorf("the shipped tables: %+v, want 2015 VBT at %s", got, vbt)
+	if f, _ := fieldByKey(towardTable); f.TableKind != yamlx.TableKindMortality {
+		t.Errorf("the industry table declares kind %q", f.TableKind)
+	}
+	vbt := filepath.Join(dir, "tables", "USA_Mortality", "2015_vbt_anb.csv")
+	// The pick saves the path of the model's copy, which the loader reads.
+	use := libraryUseCall(t, s, libraryUseReq{Path: "USA_Mortality/2015_vbt_anb.csv", From: filepath.Join(dir, "liability_assumptions.yaml")})
+	if use.File != vbt || use.Link != "tables/USA_Mortality/2015_vbt_anb.csv" || use.State != libraryCopied {
+		t.Fatalf("use: %+v", use)
+	}
+	if _, err := assumptions.LoadSelectUltimateCSV(filepath.Join(dir, filepath.FromSlash(use.Link))); err != nil {
+		t.Fatal(err)
 	}
 }

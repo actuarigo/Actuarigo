@@ -6,7 +6,8 @@ package gui
 //
 // kind is line (a product: the model's line, its <line>_nb with it, and
 // its entries in every projection's lines: and every sensitivities file's
-// lines:), generator (a scenario generator config), layout (an in-force
+// lines:, and its IFRS 17 entries in every valuation file, with those of a
+// treaty or block it leaves to no product: planValuations), generator (a scenario generator config), layout (an in-force
 // or asset file format no line or portfolio uses) or inforce (a line's
 // in-force file unassigned: its inforce and inforce_layout cleared). Spec
 // 19 adds portfolio (the model's asset portfolio, and its entries in every
@@ -26,6 +27,7 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -33,6 +35,8 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"github.com/actuarigo/actuarigo/reinsurance"
+	"github.com/actuarigo/actuarigo/reporting/compile"
 )
 
 type removeReq struct {
@@ -67,11 +71,23 @@ type removePlan struct {
 	// Linked are a removed line's linked new-sales lines (new_sales_of),
 	// removed with it; their files are kept.
 	Linked []string `json:"linked"`
+	// Valuations are the valuations (by name) whose files lose the removed
+	// product's IFRS 17 entries: its own, and those of a treaty or block
+	// no product left has.
+	Valuations []string `json:"valuations"`
 
 	model string     // the model (absolute)
 	file  string     // an asset_file removal's file (absolute)
 	runs  []runEdit  // the run files whose lines change
 	sens  []sensEdit // the sensitivities files whose lines change
+	vals  []valEdit  // the valuation files that change
+}
+
+// valEdit is a valuation file a removal rewrites: its path and its text
+// with the entries taken out.
+type valEdit struct {
+	path string
+	text []byte
 }
 
 // removeUser is something that uses what a removal would remove: a line,
@@ -118,7 +134,7 @@ type sensEdit struct {
 }
 
 func newRemovePlan(kind, name string) *removePlan {
-	return &removePlan{Kind: kind, Name: name, Projections: []string{}, Sensitivities: []string{}, Deletable: []string{}, Refused: []string{}, UsedBy: []removeUser{}, Changed: []string{}, Linked: []string{}}
+	return &removePlan{Kind: kind, Name: name, Projections: []string{}, Sensitivities: []string{}, Deletable: []string{}, Refused: []string{}, UsedBy: []removeUser{}, Changed: []string{}, Linked: []string{}, Valuations: []string{}}
 }
 
 // planHead starts a plan on the model, refused while a run is in progress
@@ -293,7 +309,7 @@ func (s *Server) planLine(name string, unassign bool) (*removePlan, error) {
 		if l.Name == name {
 			continue
 		}
-		for _, p := range append([]string{l.Assumptions, l.Reserves, l.Nonforfeiture, l.Ledger, l.NewBusiness, l.Inforce, l.InforceLayout}, treatyPaths(l.Reinsurance)...) {
+		for _, p := range append([]string{l.Assumptions, l.StatutoryBasis, l.Nonforfeiture, l.Ledger, l.NewBusiness, l.Inforce, l.InforceLayout}, treatyPaths(l.Reinsurance)...) {
 			if p == "" || p == "none" {
 				continue
 			}
@@ -309,7 +325,100 @@ func (s *Server) planLine(name string, unassign bool) (*removePlan, error) {
 			plan.Deletable = append(plan.Deletable, abs)
 		}
 	}
+	s.planValuations(plan, lines, gone)
 	return plan, nil
+}
+
+// planValuations finds the valuation files that name what a removed
+// product leaves behind (the run would stop on it): the product's IFRS 17
+// facts and per-product settings, and the IFRS 17 facts of a treaty no
+// product left has and of a block left holding none of the model's
+// products. Nothing else in a valuation file changes. A valuation file
+// that cannot be edited and names the product refuses the removal.
+func (s *Server) planValuations(plan *removePlan, lines []lineForm, gone []string) {
+	_, vals, err := s.modelValuations(plan.model)
+	if err != nil || len(vals) == 0 {
+		return
+	}
+	mdir := filepath.Dir(plan.model)
+	var edits []entityEdit
+	for _, g := range gone {
+		edits = append(edits, entityEdit{Kind: editLine, Name: g, Remove: true})
+	}
+	treatiesOf := func(l lineForm) []string {
+		var out []string
+		for _, p := range treatyPaths(l.Reinsurance) {
+			if p == "" || p == "none" {
+				continue
+			}
+			if ts, err := reinsurance.Load(resolve(mdir, p)); err == nil && ts != nil {
+				for _, t := range ts.Treaties {
+					if t != nil {
+						out = append(out, t.Name)
+					}
+				}
+			}
+		}
+		return out
+	}
+	kept := map[string]bool{}
+	for _, l := range lines {
+		if !slices.Contains(gone, l.Name) {
+			for _, t := range treatiesOf(l) {
+				kept[t] = true
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, l := range lines {
+		if !slices.Contains(gone, l.Name) {
+			continue
+		}
+		for _, t := range treatiesOf(l) {
+			if !kept[t] && !seen[t] {
+				seen[t] = true
+				edits = append(edits, entityEdit{Kind: editTreaty, Name: t, Remove: true})
+			}
+		}
+	}
+	// A block holding products (as IFRS 17's cohorts read it) only
+	// removed ones.
+	if set, _, err := s.parsed.settings(plan.model); err == nil && set.Structure != nil {
+		held, had := map[string]bool{}, map[string]bool{}
+		for _, l := range set.Lines {
+			b, _, declared := compile.IFRS17CohortPlace(set.Structure, l.Name)
+			switch {
+			case !declared:
+			case slices.Contains(gone, l.Name):
+				had[b] = true
+			default:
+				held[b] = true
+			}
+		}
+		for _, b := range slices.Sorted(maps.Keys(had)) {
+			if !held[b] {
+				edits = append(edits, entityEdit{Kind: editIFRS17Block, Name: b, Remove: true})
+			}
+		}
+	}
+	for _, v := range vals {
+		path, _ := filepath.Abs(resolve(mdir, v.File))
+		raw, err := s.files().Read(path)
+		if err != nil {
+			continue // a valuation file not found stops its run as it is
+		}
+		text, changed, err := setupText(raw, edits)
+		if err != nil {
+			if slices.ContainsFunc(gone, func(g string) bool { return strings.Contains(string(raw), g) }) {
+				plan.Refused = append(plan.Refused, fmt.Sprintf("valuation %s does not load (%v): fix it first", v.Name, err))
+			}
+			continue
+		}
+		if changed {
+			plan.Valuations = append(plan.Valuations, v.Name)
+			plan.vals = append(plan.vals, valEdit{path, text})
+		}
+	}
 }
 
 // planRunsUnassign keeps a line whose in-force file is cleared out of the
@@ -386,7 +495,7 @@ func (s *Server) planGenerator(path string) (*removePlan, error) {
 	return plan, nil
 }
 
-// planLayout is the plan for removing an in-force layout no line uses.
+// planLayout is the plan for removing an in-force layout no line or sales mix uses.
 func (s *Server) planLayout(path string) (*removePlan, error) {
 	plan, err := s.planHead("layout", filepath.Base(path), true)
 	if err != nil {
@@ -404,12 +513,7 @@ func (s *Server) planLayout(path string) (*removePlan, error) {
 	if i < 0 || !inside(filepath.Dir(plan.model), abs) {
 		return nil, fmt.Errorf("%s is not an in-force file format of this model", path)
 	}
-	var users []removeUser
-	for _, l := range lines {
-		if l.InforceLayout != "" && resolve(filepath.Dir(plan.model), l.InforceLayout) == abs {
-			users = append(users, removeUser{Name: l.Name, Kind: "line"})
-		}
-	}
+	users := s.inforceFormatUsers(plan.model, lines, abs)
 	if len(users) > 0 {
 		plan.refuseUsedBy(users, "give "+themIt(len(users))+" another format first")
 	}
@@ -447,6 +551,12 @@ func (s *Server) doRemove(plan *removePlan, req removeReq) error {
 		plan.Changed = append(plan.Changed, plan.model)
 		if err := s.editRunsAndSensitivities(plan); err != nil {
 			return err
+		}
+		for _, e := range plan.vals {
+			if err := s.files().Write(e.path, e.text); err != nil {
+				return err
+			}
+			plan.Changed = append(plan.Changed, e.path)
 		}
 	case "portfolio", "strategy", "asset_file":
 		if err := s.removeAsset(plan); err != nil {

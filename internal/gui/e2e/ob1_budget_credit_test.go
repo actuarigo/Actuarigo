@@ -19,7 +19,7 @@ func TestStrategyCreditsBudget(t *testing.T) {
 	e.open("/product/fia/strategies")
 	e.wait(`!!document.querySelector("[data-add-strategy]")`)
 	e.clickSel("[data-add-strategy]")
-	e.wait(`!!document.querySelector("[data-strategy=STRATEGY]")`)
+	e.wait(`!!document.querySelector(".kstrat[data-strategy='']")`)
 	e.typeIn("[data-field=Name] input", "BUDGET")
 	e.js(`(() => { const s = document.querySelector("select[aria-label=Method]"); s.value = "specified"; s.dispatchEvent(new Event("change")); return true; })()`, nil)
 	e.wait(`!!document.querySelector('[data-row="renewal"]') && !!document.querySelector("[data-row=credit_by_policy_year]")`)

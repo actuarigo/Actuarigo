@@ -67,7 +67,7 @@ const maxReuseRecords = 12
 // reads its records.
 func reuseEngine(t *testing.T, l reuseLine) (*Engine, []ModelPoint) {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/" + l.basis)
+	b, err := loadFixture(t, "../testdata/"+l.basis)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func reuseEngine(t *testing.T, l reuseLine) (*Engine, []ModelPoint) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: l.product}))
+	e, err := NewEngine(b, s.Config(&Line{Product: l.product}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,8 @@ func TestCashFlowsReset(t *testing.T) {
 // In one batch with one group, a run's totals are the policies' added up
 // in input order, into zeros: every column of Aggregate and of each
 // sub-aggregate (ceded, par, riders, loans, SG, GLWB, FIA, ISWL,
-// endowment, annuity, grace, bonus) bit for bit. The expected columns are
+// endowment, annuity, grace, bonus) and each expense and commission
+// item's column bit for bit. The expected columns are
 // summed here, field by field by name (policySum), not through the sets.
 func TestAggregatesEqualSumOfPoliciesBitForBit(t *testing.T) {
 	for _, l := range reuseLines {
@@ -448,6 +449,13 @@ func policySum(a *Aggregate, rs []Result) error {
 		}
 		if cf.AccountValueContract() { // the account value roll-forward: CashFlows' columns of the same names
 			byName("AV.", reflect.ValueOf(a.AV).Elem(), reflect.ValueOf(cf).Elem())
+		}
+		for _, c := range cf.Items { // each item's column, by its name
+			for k := range a.Items {
+				if a.Items[k].Name == c.Name {
+					add("Items."+c.Name, a.Items[k].Amount, c.Amount)
+				}
+			}
 		}
 		for name, src := range map[string]any{"GLWB": cf.GLWB, "ETI": cf.ETI, "ISWL": cf.ISWL, "Riders": cf.Riders, "Grace": cf.Grace, "Bonus": cf.Bonus, "Caps": cf.Caps} {
 			if sv := reflect.ValueOf(src); !sv.IsNil() {

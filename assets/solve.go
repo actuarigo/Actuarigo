@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,7 +60,7 @@ type SolveInput struct {
 
 // SolveResult is what a solve found. When Settled is false, Reason says why
 // in a sentence; Scale and Result are then the best point seen, not an
-// answer.
+// answer. A settled liquidity-limited run-off names its binding cash month.
 type SolveResult struct {
 	Scale, StartMarketValue float64
 	Iterations              int
@@ -70,25 +71,38 @@ type SolveResult struct {
 	// carry (VM-20's, Config.Notes), each once, for the close's
 	// information and the run's warnings.
 	Notes []string
-	// Tolerance is how close to 0 the least monthly value had to come for
-	// a run-off or sufficiency solve to stop, in currency units: the one it
-	// was told, else runOffTolerance (PF3). 0 for any other target.
+	// Tolerance is the residual tolerance for a run-off or sufficiency
+	// solve, in currency units: the one it was told, else half a cent.
+	// It does not change the one-cent run-off cash allowance. Zero for any other target.
 	Tolerance float64
 }
 
 // The run-off solve's numerical choices (methods, not assumptions: these
 // are how closely the root is found, not what is assumed).
 const (
-	// runOffTolerance is the least monthly value the run-off answer may be
-	// away from 0, in currency units: cents on a run-off.
+	// runOffTolerance is the default tolerance in currency units. It
+	// applies to the terminal surplus in a no-borrowing run-off.
 	runOffTolerance = 0.005
+	// runOffCashAllowance is the maximum monthly cash shortfall accepted
+	// for rounding when no borrowing is allowed. It is independent of
+	// the terminal asset tolerance.
+	runOffCashAllowance = 0.01
 	// runOffMaxIter is the most projections the root finder makes after
 	// the bracket's two ends; regula falsi with bisection fallback halves
 	// the bracket at worst, so 60 steps narrow [0, 2] below 1e-17.
 	runOffMaxIter = 60
+	// runOffFundingMaxIter lets the one-sided search find adjacent scales
+	// when liquidity rather than terminal assets determines the answer.
+	runOffFundingMaxIter = 192
+	// Precision of the funded-side liquidity search, not an allowance on
+	// any cash balance or a replacement for the terminal asset tolerance.
+	runOffFundingPrecision = 1e-7
+	// Before accepting a liquidity hint with terminal surplus, prove a
+	// lower scale fails within this distance in opening asset value.
+	runOffFundingAssetPrecision = 0.005
 	// runOffGrow and runOffWiden widen the starting bracket [0, 2] by ×2 at
 	// most 20 times when its ends do not change sign. ExpandBracket widens
-	// about the centre, 1, so the widest bracket's Hi is 1 + 2^20 =
+	// about the center, 1, so the widest bracket's Hi is 1 + 2^20 =
 	// 1,048,577 (its Lo, negative, is held at 0).
 	runOffGrow  = 2.0
 	runOffWiden = 20
@@ -133,23 +147,13 @@ type explainer interface {
 // strategy's reinvestment and shortfall rules, is exhausted exactly at the
 // end of the liabilities and funds every flow on the way.
 //
-// Value is the least, over every month up to the last month with a non-zero
-// liability cash flow, of the portfolio's value V(t) after that month's
-// flows and trades:
-//
-//	V(t) = market value + accrued interest + cash   when cash ≥ 0
-//	V(t) = cash                                       when cash < 0
-//
-// Cash below zero after the month's trades is a flow the strategy's sales
-// could not fund (a hold-only holding: an external asset, or one in
-// sale_priority's never tier, State.Sellable; nothing left to sell; or a
-// strategy that does not trade): the month is short by that much, whatever else is
-// still held, so a scale that ends at zero but could not fund a flow in
-// some month is not an answer. Where everything saleable has been sold the
-// two forms meet (no market value is left but what cannot be sold), and a
-// larger scale only adds holdings to sell, so Value increases with s; the
-// root is the smallest s at which the least monthly value is 0. VB01_3b's
-// sufficiency target reuses this function.
+// Value is the largest cash shortfall (expressed as negative cash) through
+// the last liability cash flow when any month cannot be funded. Otherwise
+// it is the last liability month's market value plus accrued interest plus
+// cash. This can jump at a liquidity threshold when hold-only assets cannot
+// fund an earlier payment. The solve then returns the first funded scale,
+// even if it has terminal surplus. Sufficiency without borrowing reuses
+// this target.
 //
 // Shortfalls are met by selling, never by borrowing: a strategy whose
 // shortfall rule is borrow, or a cash block with a borrowing_limit_pct, is
@@ -161,10 +165,27 @@ type explainer interface {
 // (VB01_11f), and so does a liability stream that is zero in every month
 // (OT2d: nothing to fund, projected once at scale 0).
 //
-// Tolerance is how close to 0 the least monthly value must come for the
-// solve to stop, in currency units (PF3); 0 is runOffTolerance, half a
-// cent.
-type RunOff struct{ Tolerance float64 }
+// Tolerance is how close to zero the terminal surplus must come for the
+// search to stop before locating the funding boundary, in currency units.
+// It does not change the one-cent monthly cash allowance. Zero uses
+// half a cent for the terminal tolerance.
+type RunOff struct {
+	Tolerance float64
+	// start, when above 0, is the previous answer RunOffSet.Start hands a
+	// scenario's solve (runOffGrid keeps it when it still meets the target).
+	start float64
+}
+
+// startScaler is a target with a previous answer to try (RunOffSet.Start).
+type startScaler interface{ startScale() float64 }
+
+func (r RunOff) startScale() float64 { return r.start }
+func (s single) startScale() float64 {
+	if st, ok := s.t.(startScaler); ok {
+		return st.startScale()
+	}
+	return 0
+}
 
 // Name is the target's name in a plan (solve: run_off).
 func (RunOff) Name() string { return "run_off" }
@@ -172,14 +193,17 @@ func (RunOff) Name() string { return "run_off" }
 // Bracket is [0, 2]; Solve widens it when its ends do not change sign.
 func (RunOff) Bracket() numeric.Bracket { return numeric.Bracket{Lo: 0, Hi: 2} }
 
-// Value is the least monthly value (see RunOff).
+// Value is the negative cash shortfall or terminal value (see RunOff).
 func (RunOff) Value(r *Result, liab []float64) (float64, error) {
-	v, _, err := runOffLeast(r, liab)
+	v, _, err := runOffValue(r, liab)
 	return v, err
 }
 
 func (r RunOff) tolerance() numeric.Tolerance {
-	return numeric.Tolerance{AbsF: r.runOffTol(), MaxIter: runOffMaxIter}
+	// A cash constraint can make the objective jump instead of crossing
+	// zero continuously. Allow enough iterations to resolve that boundary
+	// even when it lies near zero within a widened bracket.
+	return numeric.Tolerance{AbsF: r.runOffTol(), MaxIter: runOffFundingMaxIter, FromAbove: true}
 }
 
 func (r RunOff) runOffTol() float64 { return runOffTol(r.Tolerance) }
@@ -206,16 +230,19 @@ func (RunOff) checkConfig(c *Config) error {
 func (RunOff) settlesAtZero() bool { return true }
 
 func (RunOff) explain(r *Result, liab []float64) string {
-	v, t, err := runOffLeast(r, liab)
+	v, t, err := runOffValue(r, liab)
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("the least monthly value is %.2f at month %d", v, t+1)
+	if !runOffCashFunded(r.Cash[t]) {
+		return fmt.Sprintf("cash is short by %.2f at month %d", -r.Cash[t], t+1)
+	}
+	return fmt.Sprintf("the terminal asset value is %.2f at month %d", v, t+1)
 }
 
-// runOffLeast is the least V(t) (see RunOff) over months 1 to the last
-// month with a non-zero liability cash flow, and its index t (month t+1).
-func runOffLeast(r *Result, liab []float64) (float64, int, error) {
+// runOffValue returns the largest cash shortfall outside the monthly
+// allowance, or the raw terminal asset value if all months are funded.
+func runOffValue(r *Result, liab []float64) (float64, int, error) {
 	last := lastFlow(liab)
 	if last < 0 {
 		return 0, -1, errors.New("assets: run-off: the liability cash flow is zero in every month")
@@ -223,17 +250,23 @@ func runOffLeast(r *Result, liab []float64) (float64, int, error) {
 	if r.Len() <= last {
 		return 0, -1, fmt.Errorf("assets: run-off: a %d-month projection for liabilities to month %d", r.Len(), last+1)
 	}
-	least, at := math.Inf(1), -1
+	if at := cashShortfall(r, last); at >= 0 {
+		return r.Cash[at], at, nil
+	}
+	return r.MarketValue[last] + r.AccruedInterest[last] + r.Cash[last], last, nil
+}
+
+func runOffCashFunded(cash float64) bool { return cash >= -runOffCashAllowance }
+
+// cashShortfall is the lowest unfunded cash month's index, or -1 if funded.
+func cashShortfall(r *Result, last int) int {
+	at := -1
 	for t := 0; t <= last; t++ {
-		v := r.Cash[t]
-		if v >= 0 {
-			v += r.MarketValue[t] + r.AccruedInterest[t]
-		}
-		if v < least {
-			least, at = v, t
+		if cash := r.Cash[t]; !runOffCashFunded(cash) && (at < 0 || cash < r.Cash[at]) {
+			at = t
 		}
 	}
-	return least, at, nil
+	return at
 }
 
 // lastFlow is the index of the last non-zero entry of liab, −1 for none.
@@ -275,7 +308,7 @@ func Solve(in SolveInput) (SolveResult, error) {
 // target is Settled false with the reason, never a silent zero. A target
 // that is per-scenario solves then a statistic (RunOffSet, Sufficiency) is
 // solved so, not as one root, its scenarios side by side (SolveRun: here
-// on all the machine's cores, never cancelled). It is SolveSegments with
+// on all the machine's cores, never canceled). It is SolveSegments with
 // one segment.
 func SolveSet(cfgs []*Config, opts []Options, t SetTarget) (SetResult, error) {
 	return SolveRun{}.SolveSet(cfgs, opts, t)
@@ -287,8 +320,8 @@ func SolveSet(cfgs []*Config, opts []Options, t SetTarget) (SetResult, error) {
 // the same trials in the same order to the same answer, its result in its
 // own place, so the set's result does not depend on it.
 type SolveRun struct {
-	// Context, when cancelled, stops the solve at its next trial with the
-	// context's error. Nil is never cancelled.
+	// Context, when canceled, stops the solve at its next trial with the
+	// context's error. Nil is never canceled.
 	Context context.Context
 	// Workers is the most scenarios solved at once: the run's worker
 	// count, 0 for all the machine's cores; never more than the set has.
@@ -491,7 +524,8 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		for k := range sg.Configs {
 			bases[b][k] = *sg.Configs[k]
 			pos[b][k] = sg.Options[k]
-			pos[b][k].Unscaled, pos[b][k].MarketValues = true, true
+			pos[b][k].Unscaled, pos[b][k].MarketValues = true, trialMarketValues(t)
+			pos[b][k].runOff = t.Name() == (RunOff{}).Name()
 		}
 	}
 	// project projects every segment's scenarios at scale s. A trial (the
@@ -511,6 +545,7 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 				o := pos[b][k]
 				o.OpeningCash = s * segs[b].Options[k].OpeningCash
 				o.trial = trial
+				o.MarketValues = o.MarketValues || !trial // a projection that leaves the solve has every month's
 				r, err := Project(bases[b][k].Scale(s), o)
 				if err != nil {
 					return nil, err
@@ -535,7 +570,15 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		if multi {
 			return st.valueSegments(rs)
 		}
-		return t.Value(rs[0], liabs[0])
+		v, err := t.Value(rs[0], liabs[0])
+		if err == nil && tol.FromAbove && v < 0 && v >= -tol.AbsF &&
+			cashShortfall(rs[0][0], lastFlow(liabs[0][0])) < 0 {
+			// A signed terminal residual can be inside the terminal
+			// tolerance when the monthly cash test has passed. Tell the
+			// one-sided search that this funded trial meets the target.
+			return 0, nil
+		}
+		return v, err
 	}
 	settleCheck := func(rs [][]*Result) string {
 		if multi {
@@ -557,11 +600,26 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 	// negative Lo to 0, so it would otherwise re-project s = 0 each step.
 	var zeroR [][]*Result
 	var zeroV float64
+	// ExpandBracket hands its endpoints to FindRoot. Reuse its last
+	// nonzero projection when the root search asks for that same point.
+	var edgeR [][]*Result
+	var edgeV float64
+	// Headroom can guide the search even when it cannot prove the position
+	// of the cash threshold by itself (for example, a flat price region).
+	var fundingHint *Result
+	allowFundingStop := true
+	// At a discontinuity, the closest unfunded scale identifies the cash
+	// month that determined the first funded scale.
+	belowScale, belowMonth := -1.0, -1
 	f := func(s float64) (float64, error) {
 		s = max(s, 0) // a negative scale is no portfolio: the widening is held at 0
 		if s == 0 && zeroR != nil {
 			last = zeroR
 			return zeroV, nil
+		}
+		if tol.FromAbove && edgeR != nil && s == edgeR[0][0].trialScale {
+			last = edgeR
+			return edgeV, nil
 		}
 		rs, err := project(s, true)
 		if err != nil {
@@ -570,6 +628,34 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		}
 		last = rs
 		v, err := value(rs)
+		if err == nil && tol.FromAbove {
+			r := rs[0][0]
+			month := cashShortfall(r, lastFlow(liabs[0][0]))
+			if month >= 0 {
+				v = r.Cash[month] + runOffCashAllowance
+			}
+			if v < 0 && s > belowScale {
+				belowScale, belowMonth = s, month
+			} else if v > 0 && belowMonth >= 0 && belowMonth < len(r.fundingRoom)-1 {
+				// A late inflow can leave material terminal assets even
+				// when cash funding binds earlier. Use that month's
+				// remaining sale capacity to approach the boundary.
+				room := r.fundingRoom[belowMonth]
+				if room >= 0 {
+					v = min(v, room)
+					if room <= runOffFundingPrecision {
+						if allowFundingStop {
+							fundingHint, v = r, 0
+						} else {
+							v = 2 * runOffFundingPrecision
+						}
+					}
+				}
+			}
+			if s != 0 {
+				edgeR, edgeV = rs, v
+			}
+		}
 		if err == nil && s == 0 {
 			zeroR, zeroV = rs, v
 		}
@@ -663,6 +749,9 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 	}
 	var b numeric.Bracket
 	search := f
+	// onGrid: a told tolerance above a cent is searched on a grid
+	// (runOffGrid, below).
+	onGrid := tol.FromAbove && tol.AbsF > runOffCashAllowance && !multi
 	// fewer is what a search from the portfolio as held adds to a reason it
 	// ends unsettled on: why the last scale it read as too few assets was.
 	fewer := func() string { return "" }
@@ -778,6 +867,29 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		top = hi
 		b = numeric.Bracket{Lo: lo, Hi: hi}
 	} else {
+		// A run-off searched on the tolerance's grid (runOffGrid) starts near
+		// its answer: at the previous answer when the target has one
+		// (RunOffSet.Start), else at the portfolio as held (scale 1), and
+		// brackets from there, not from [0, 2] about 1 (LIM-EBS-021). The
+		// grid's answer is the smallest funded grid point above an unfunded
+		// one, so where the search starts does not move it; a cent's search
+		// (FindRoot) keeps its bracket.
+		warm, warmV := 0.0, 0.0
+		if onGrid {
+			warm = 1
+			if st, ok := t.(startScaler); ok {
+				if p := st.startScale(); p > 0 && !math.IsInf(p, 0) {
+					warm = p
+				}
+			}
+			var err error
+			if warmV, err = f(warm); err != nil {
+				if out, ok, rerr := stopped(err); ok {
+					return out, rerr
+				}
+				return SetResult{}, err
+			}
+		}
 		v0, err := f(max(t.Bracket().Lo, 0))
 		if err != nil {
 			if out, ok, rerr := stopped(err); ok {
@@ -799,15 +911,38 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 			return unsettled(0, last, "the liabilities need no starting assets: with none the portfolio's value is above 0 in every month")
 		}
 		start := t.Bracket()
-		b, err = numeric.ExpandBracket(f, start, runOffGrow, runOffWiden)
-		if err != nil {
+		if onGrid {
+			// From the warm scale: funded, [0, warm]; short, doubling until
+			// funded, as far as runOffWiden doublings.
+			lo, hi := 0.0, warm
+			for k := 0; warmV < 0; k++ {
+				if k == runOffWiden {
+					rs, perr := project(hi, false)
+					if perr != nil {
+						return SetResult{}, perr
+					}
+					return unsettled(hi, rs, fmt.Sprintf("no scale up to %g meets the target", hi))
+				}
+				lo, hi = hi, hi*runOffGrow
+				if warmV, err = f(hi); err != nil {
+					if projErr != nil {
+						return SetResult{}, projErr
+					}
+					if out, ok, rerr := stopped(err); ok {
+						return out, rerr
+					}
+					return SetResult{}, err
+				}
+			}
+			b = numeric.Bracket{Lo: lo, Hi: hi}
+		} else if b, err = numeric.ExpandBracket(f, start, runOffGrow, runOffWiden); err != nil {
 			if projErr != nil {
 				return SetResult{}, projErr
 			}
 			if out, ok, rerr := stopped(err); ok {
 				return out, rerr
 			}
-			// The widest bracket ExpandBracket tried (it widens about the centre).
+			// The widest bracket ExpandBracket tried (it widens about the center).
 			hi := (start.Lo+start.Hi)/2 + (start.Hi-start.Lo)*math.Pow(runOffGrow, runOffWiden)/2
 			rs, perr := project(hi, false)
 			if perr != nil {
@@ -817,7 +952,144 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		}
 	}
 	b.Lo = max(b.Lo, 0)
-	root, err := numeric.FindRoot(search, b, tol)
+	searchTol := tol
+	if tol.FromAbove {
+		searchTol.AbsF = min(tol.AbsF, runOffFundingPrecision)
+	}
+	var root numeric.RootResult
+	var err error
+	// gridIn is the grid search (runOffGrid) of the bracket b from the
+	// previous answer start (0 for none).
+	gridIn := func(b numeric.Bracket, start float64) (numeric.RootResult, error) {
+		return runOffGrid(runOffGridIn{
+			bracket: b, tol: tol.AbsF, last: lastFlow(liabs[0][0]), start: start,
+			seeded: edgeR != nil && edgeR[0][0].trialScale == b.Hi,
+			perScale: func() (float64, error) {
+				o := pos[0][0]
+				o.Months, o.LiabilityCashFlow, o.OpeningCash, o.trial = 0, nil, segs[0].Options[0].OpeningCash, true
+				r, err := Project(bases[0][0].Scale(1), o)
+				if err != nil {
+					projErr = err
+					return 0, err
+				}
+				return startValue(r), nil
+			},
+			probe: func(s float64) (runOffProbe, error) {
+				rs := edgeR // the warm scale's projection, when the grid asks for it again
+				if rs == nil || rs[0][0].trialScale != s {
+					var err error
+					if rs, err = project(s, true); err != nil {
+						projErr = err
+						return runOffProbe{}, err
+					}
+				}
+				last = rs
+				v, err := value(rs)
+				if err != nil {
+					var ue *unsettledError
+					if errors.As(err, &ue) {
+						stopS, stopRs = s, rs
+					}
+					return runOffProbe{}, err
+				}
+				m := cashShortfall(rs[0][0], lastFlow(liabs[0][0]))
+				if m >= 0 && s > belowScale {
+					belowScale, belowMonth = s, m
+				}
+				return runOffProbe{funded: m < 0, value: v, month: m}, nil
+			},
+			fallback: func() (numeric.RootResult, error) { return numeric.FindRoot(search, b, searchTol) },
+		})
+	}
+	if onGrid {
+		// A told tolerance above a cent locates the required assets that
+		// closely, on a grid (runOffGrid); fundingHint is the headroom
+		// search's, which the grid does not use. A cent (what a tolerance
+		// of 0 or less means) is solved to the cent as before.
+		fundingHint = nil
+		start := 0.0
+		if st, ok := t.(startScaler); ok {
+			start = st.startScale()
+		}
+		root, err = gridIn(b, start)
+	} else {
+		root, err = numeric.FindRoot(search, b, searchTol)
+	}
+	if err == nil && root.Settled && fundingHint != nil && fundingHint.trialScale == root.X && belowScale < root.X {
+		check := math.Nextafter(root.X, belowScale)
+		if opening := startValue(fundingHint); opening > 0 {
+			check = min(check, root.X*(1-runOffFundingAssetPrecision/opening))
+		}
+		if check > belowScale {
+			// A cash headroom close to zero is a useful hint, but could
+			// stay near zero across a wide range. Confirm the scale just
+			// below the proposed answer is infeasible. If it also funds
+			// the payments, continue from that smaller upper bound.
+			var v float64
+			v, err = f(check)
+			root.Iterations++
+			if err == nil && v >= 0 {
+				allowFundingStop = false
+				fundingHint = nil
+				edgeR = nil // the cached objective used the shortcut
+				iterations := root.Iterations
+				root, err = numeric.FindRoot(search, numeric.Bracket{Lo: belowScale, Hi: check}, searchTol)
+				root.Iterations += iterations
+			}
+		}
+	}
+	// atRoot is the answer's recorded projection when the island search
+	// made it (nil otherwise): the result reuses it.
+	var atRoot [][]*Result
+	if err == nil && root.Settled && tol.FromAbove && !multi && len(bases[0]) == 1 && bases[0][0].Strategy.MinTrade > 0 {
+		// A minimum trade can leave an island of funded scales below the
+		// answer: just under a breakpoint, a purchase is skipped and its cash
+		// pays later flows that the purchase would have paid only after a
+		// costly sale (LIM-EBS-002). Look below each breakpoint of the
+		// answer's purchases down to half the answer (owner, 2026-12-08), and
+		// from a funded one search down again; repeat from the new answer.
+		for range runOffWiden {
+			x := root.X
+			rx, perr := project(x, false)
+			if perr != nil {
+				return SetResult{}, perr
+			}
+			atRoot = rx
+			lower, n, ierr := minTradeIsland(x, rx[0][0], bases[0][0].Strategy.MinTrade, project, func(s float64) (bool, error) {
+				v, err := f(s)
+				return v >= 0, err
+			})
+			root.Iterations += n
+			if ierr != nil || lower <= 0 {
+				err = ierr
+				break
+			}
+			// The island's lowest funded scale: 0 is not funded (the search
+			// would have settled there).
+			keepScale, keepMonth := belowScale, belowMonth
+			allowFundingStop, fundingHint, edgeR = false, nil, nil
+			belowScale, belowMonth = -1, -1
+			if _, err = f(lower); err != nil {
+				break
+			}
+			var r numeric.RootResult
+			if onGrid {
+				r, err = gridIn(numeric.Bracket{Lo: 0, Hi: lower}, 0)
+			} else {
+				r, err = numeric.FindRoot(search, numeric.Bracket{Lo: 0, Hi: lower}, searchTol)
+			}
+			r.Iterations += root.Iterations
+			if err != nil || !r.Settled || r.X >= root.X {
+				if err == nil && !r.Settled {
+					root = r
+				} else {
+					belowScale, belowMonth = keepScale, keepMonth
+				}
+				break
+			}
+			root = r
+		}
+	}
 	if err != nil {
 		if projErr != nil {
 			return SetResult{}, projErr
@@ -828,9 +1100,11 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		}
 		return SetResult{}, err
 	}
-	rs, err := project(root.X, false)
-	if err != nil {
-		return SetResult{}, err
+	rs := atRoot
+	if rs == nil || rs[0][0].trialScale != root.X {
+		if rs, err = project(root.X, false); err != nil {
+			return SetResult{}, err
+		}
 	}
 	if !root.Settled {
 		out, err := unsettled(root.X, rs, root.Reason+fewer())
@@ -843,8 +1117,110 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 		return out, err
 	}
 	out := SetResult{SolveResult: SolveResult{Scale: root.X, Iterations: root.Iterations, Settled: true}}
+	if tol.FromAbove {
+		v, err := value(rs)
+		if err != nil {
+			return SetResult{}, err
+		}
+		if v < 0 || (v > tol.AbsF && belowMonth < 0) {
+			out, err := unsettled(root.X, rs, "the funded scale did not meet the terminal tolerance")
+			out.Iterations = root.Iterations
+			return out, err
+		}
+		if v > tol.AbsF {
+			out.Reason = fmt.Sprintf("cash funding binds at month %d; terminal asset surplus %.2f", belowMonth+1, v)
+		}
+	}
 	out.fill(t, rs)
 	return out, nil
+}
+
+// islandStep is how far under a minimum-trade breakpoint the island search
+// looks, as a share of the scale: a method's precision.
+const islandStep = 1e-9
+
+// minTradeIsland looks below the answer x (a scale) for an island of funded
+// scales that a minimum trade leaves (LIM-EBS-002). Each purchase of x's
+// recorded projection atX, by month and template, stops at the scale where its par would
+// fall under minTrade: about x × minTrade / par. Nearest first, down to half
+// of x (owner, 2026-12-08), it finds a scale just under each such
+// breakpoint where the purchase is not made (secant steps on the purchase's
+// par, at most four projections) and asks funded there. It returns the first
+// funded scale (0 for none) and the projections it made.
+func minTradeIsland(x float64, atX *Result, minTrade float64, project func(float64, bool) ([][]*Result, error), funded func(float64) (bool, error)) (float64, int, error) {
+	type key struct {
+		month    int
+		template string
+	}
+	buys := func(r *Result) map[key]float64 {
+		out := map[key]float64{}
+		for _, tr := range r.Trades {
+			if tr.Kind == KindBuy {
+				out[key{tr.Month, tr.Template}] += tr.Par
+			}
+		}
+		return out
+	}
+	n := 0
+	type candidate struct {
+		s, par float64
+		k      key
+	}
+	var cs []candidate
+	for k, par := range buys(atX) {
+		if par < minTrade {
+			continue
+		}
+		if s := x * minTrade / par; s >= x/2 && s < x {
+			cs = append(cs, candidate{s, par, k})
+		}
+	}
+	sort.Slice(cs, func(i, j int) bool {
+		if cs[i].s != cs[j].s {
+			return cs[i].s > cs[j].s
+		}
+		if cs[i].k.month != cs[j].k.month {
+			return cs[i].k.month < cs[j].k.month
+		}
+		return cs[i].k.template < cs[j].k.template
+	})
+	for _, c := range cs {
+		s, absent := c.s*(1-islandStep), false
+		for range 4 {
+			r, err := project(s, false)
+			n++
+			if err != nil {
+				return 0, n, err
+			}
+			p := buys(r[0][0])[c.k]
+			if p < minTrade {
+				absent = true
+				break
+			}
+			// The secant through (x, its par) and (s, p) to where the par is
+			// minTrade, just under it.
+			if p == c.par {
+				break
+			}
+			next := (s + (minTrade-p)*(s-x)/(p-c.par)) * (1 - islandStep)
+			if !(next < s) || next < x/2 {
+				break
+			}
+			s = next
+		}
+		if !absent {
+			continue
+		}
+		ok, err := funded(s)
+		n++
+		if err != nil {
+			return 0, n, err
+		}
+		if ok {
+			return s, n, nil
+		}
+	}
+	return 0, n, nil
 }
 
 // fill sets a set result's projections, starting assets and per-scenario
@@ -852,6 +1228,13 @@ func searchSegments(ctl solveCtl, segs []Segment, t SetTarget) (SetResult, error
 // scale: Result is the binding scenario's (of the first segment, across
 // several).
 func (out *SetResult) fill(t SetTarget, segs [][]*Result) {
+	out.fillAll(t, segs)
+	if c, ok := t.(*Collar); ok && !c.KeepResults {
+		out.Results, out.Segments = nil, nil // the scalars by scenario and the binding scenario's Result stay
+	}
+}
+
+func (out *SetResult) fillAll(t SetTarget, segs [][]*Result) {
 	if len(segs) > 1 {
 		st := t.(segmentsTarget) // solveSegments checked it
 		out.Segments = segs
@@ -902,6 +1285,18 @@ func (out *SetResult) fill(t SetTarget, segs [][]*Result) {
 	}
 }
 
+// marketFree is a target whose value reads no market value after the
+// valuation date: its trials need not price the holdings in a month no sale
+// reads prices (Options.trial, lazy pricing in Project).
+type marketFree interface{ readsNoMarketValues() bool }
+
+// trialMarketValues reports whether t's trial projections need every
+// month's market values: all but a marketFree target's.
+func trialMarketValues(t SetTarget) bool {
+	m, ok := t.(marketFree)
+	return !ok || !m.readsNoMarketValues()
+}
+
 // startValue is the starting assets of a projection: market value plus
 // accrued interest plus opening cash at the valuation date.
 func startValue(r *Result) float64 {
@@ -939,7 +1334,7 @@ type Binding struct {
 // binding scenario's projection at the answer) and the set's own.
 type SetResult struct {
 	SolveResult
-	Results []*Result // each scenario's projection at the answer (the first segment's, across several)
+	Results []*Result // each scenario's projection at the answer (the first segment's, across several); nil for a collar without KeepResults
 	// Segments are each segment's projections by scenario at the answer,
 	// for a solve across several blocks (SolveSegments); nil for one.
 	Segments    [][]*Result
@@ -1147,8 +1542,15 @@ func (st Statistic) of(xs []float64) (float64, int, error) {
 // the binding scenario's. Settled when every scenario settled; a scenario
 // whose liabilities need no starting assets settles at 0 (RunOff) and
 // counts as 0 in the max. Tolerance is each scenario's solve's (RunOff's;
-// 0 is half a cent).
-type RunOffSet struct{ Tolerance float64 }
+// 0 is half a cent). Start, when given, is each scenario's previous answer
+// (in the set's order), a coupled block's previous pass (internal/runner):
+// under a tolerance above a cent a scenario keeps it while it still
+// meets the target (runOffGrid). It is never part of the solve's key
+// (SolveKey).
+type RunOffSet struct {
+	Tolerance float64
+	Start     []float64
+}
 
 // Name is the target's name in a plan (solve: run_off).
 func (RunOffSet) Name() string             { return "run_off" }
@@ -1183,7 +1585,7 @@ func (RunOffSet) checkConfig(c *Config) error { return RunOff{}.checkConfig(c) }
 func (r RunOffSet) runOffTol() float64 { return runOffTol(r.Tolerance) }
 
 func (r RunOffSet) solveEach(ctl solveCtl, cfgs []*Config, opts []Options) (SetResult, error) {
-	each, err := runOffEach(ctl, cfgs, opts, false, r.Tolerance)
+	each, err := runOffEach(ctl, cfgs, opts, false, r.Tolerance, r.Start)
 	if err != nil {
 		return SetResult{}, err
 	}
@@ -1196,10 +1598,30 @@ func (r RunOffSet) solveEach(ctl solveCtl, cfgs []*Config, opts []Options) (SetR
 			out.Settled, out.Reason = false, fmt.Sprintf("scenario %d of the set: %s", k+1, r.Reason)
 		}
 	}
-	v, i := numeric.Max(out.PerScenario)
+	v, i := bindingMax(out.PerScenario, cfgs)
 	out.Binding = Binding{Scenario: i, Value: v, PerScenario: out.PerScenario}
 	out.Scale, out.StartMarketValue, out.StartValue, out.Result = each[i].Scale, v, v, each[i].Result
+	if out.Settled {
+		out.Reason = each[i].Reason
+	}
 	return out, nil
+}
+
+// bindingMax is the largest of xs and the index of the scenario that binds:
+// among exact ties, the lowest-numbered scenario (Config.Scenario), whatever
+// order the set lists them in (owner, 2026-12-02: when scenarios tie for the
+// risk margin, the lowest-numbered scenario drives it).
+func bindingMax(xs []float64, cfgs []*Config) (float64, int) {
+	v, i := numeric.Max(xs)
+	if i < 0 {
+		return v, i
+	}
+	for k, x := range xs {
+		if x == v && cfgs[k].Scenario < cfgs[i].Scenario {
+			i = k
+		}
+	}
+	return v, i
 }
 
 // runOffEach is one run-off solve per scenario of the set: RunOff, or for
@@ -1211,9 +1633,9 @@ func (r RunOffSet) solveEach(ctl solveCtl, cfgs []*Config, opts []Options) (SetR
 // one of them failing would be the error. A panic in a scenario's solve is
 // that scenario's error. Every scenario's solve has returned when
 // runOffEach does.
-func runOffEach(ctl solveCtl, cfgs []*Config, opts []Options, net bool, tol float64) ([]SolveResult, error) {
+func runOffEach(ctl solveCtl, cfgs []*Config, opts []Options, net bool, tol float64, start []float64) ([]SolveResult, error) {
 	n := len(cfgs)
-	e := &eachRun{ctl: ctl, cfgs: cfgs, opts: opts, net: net, tol: tol, out: make([]SolveResult, n), errs: make([]error, n)}
+	e := &eachRun{ctl: ctl, cfgs: cfgs, opts: opts, net: net, tol: tol, start: start, out: make([]SolveResult, n), errs: make([]error, n)}
 	e.lowest.Store(int64(n))
 	w := ctl.workers(n)
 	if w == 1 {
@@ -1249,7 +1671,8 @@ type eachRun struct {
 	cfgs   []*Config
 	opts   []Options
 	net    bool
-	tol    float64 // each scenario's run-off tolerance (RunOff.Tolerance)
+	tol    float64   // each scenario's run-off tolerance (RunOff.Tolerance)
+	start  []float64 // each scenario's previous answer (RunOffSet.Start), or nil
 	out    []SolveResult
 	errs   []error
 	lowest atomic.Int64
@@ -1276,6 +1699,9 @@ func (e *eachRun) solveScenario(k int) {
 		return
 	}
 	var t Target = RunOff{Tolerance: e.tol}
+	if k < len(e.start) {
+		t = RunOff{Tolerance: e.tol, start: e.start[k]}
+	}
 	if e.net && borrows(e.cfgs[k]) {
 		t = netRunOff{Tolerance: e.tol}
 	}
@@ -1336,7 +1762,7 @@ func (s Sufficiency) solveEach(ctl solveCtl, cfgs []*Config, opts []Options) (Se
 	if math.IsNaN(s.Held) || math.IsInf(s.Held, 0) {
 		return SetResult{}, fmt.Errorf("assets: sufficiency: the held amount %g is not a finite number", s.Held)
 	}
-	each, err := runOffEach(ctl, cfgs, opts, true, s.Tolerance)
+	each, err := runOffEach(ctl, cfgs, opts, true, s.Tolerance, nil)
 	if err != nil {
 		return SetResult{}, err
 	}
@@ -1394,9 +1820,11 @@ func (netRunOff) Value(r *Result, liab []float64) (float64, error) {
 	v, _, err := netLeast(r, liab)
 	return v, err
 }
-func (n netRunOff) tolerance() numeric.Tolerance { return RunOff(n).tolerance() }
-func (n netRunOff) runOffTol() float64           { return runOffTol(n.Tolerance) }
-func (netRunOff) settlesAtZero() bool            { return true }
+func (n netRunOff) tolerance() numeric.Tolerance {
+	return numeric.Tolerance{AbsF: n.runOffTol(), MaxIter: runOffMaxIter}
+}
+func (n netRunOff) runOffTol() float64 { return runOffTol(n.Tolerance) }
+func (netRunOff) settlesAtZero() bool  { return true }
 func (netRunOff) explain(r *Result, liab []float64) string {
 	v, t, err := netLeast(r, liab)
 	if err != nil {
@@ -1435,8 +1863,8 @@ func netLeast(r *Result, liab []float64) (float64, int, error) {
 // discount:, required: VM-20 alone uses two different paths).
 const (
 	// DiscountEarnedRate is each scenario's own asset earned rate path from
-	// the projection at the iteration (Result.EarnedRate), recomputed every
-	// iteration.
+	// the projection at the iteration (Result.DiscountRate: realized gains
+	// in it, over the total assets), recomputed every iteration.
 	DiscountEarnedRate = "earned_rate"
 	// DiscountScenarioColumn is a column (tenor) of each scenario's interest
 	// rate scenario file (the portfolio's), × factor + spread: fixed across
@@ -1534,7 +1962,7 @@ const (
 // The values a collar's portfolio is taken at (the plan's solve args
 // value:, VB01_12d).
 const (
-	// ValueBook is statement value: each holding's book value (amortised
+	// ValueBook is statement value: each holding's book value (amortized
 	// cost, from its holdings row) plus accrued interest plus cash. The
 	// default: a VM-20-style accumulated deficiency is on statement value.
 	ValueBook = "book"
@@ -1584,7 +2012,9 @@ const NoEarnedBaseBorrowingRate = "borrowing_rate"
 // |A − R| ≤ Width × |R|. With UpperAtLeast given, the upper end is the
 // largest of that end, UpperAtLeast and 0 (VM-20 7.D.3: the net premium
 // reserve net of the due and deferred premium asset, the plan's to give);
-// the lower end is unchanged. The reported reserve is R at the answer
+// the lower end is unchanged. With PIMR given, A − PIMR is held within the
+// ends about R − PIMR (VM-20 7.D.3, the allocated interest maintenance
+// reserve of 4.A and 5.F). The reported reserve is R at the answer
 // (SetResult.Reserve), not A.
 //
 // The root finder's value is A less the lower bound below the collar, 0
@@ -1655,6 +2085,22 @@ type Collar struct {
 	// (Width, Low and High are not read). A negative amount is not
 	// available.
 	Amount *float64
+	// PIMR is the interest maintenance reserve allocated to the
+	// liabilities the collar is about (VM-20 7.D.3, with 4.A and 5.F), on
+	// the collar's value basis; 0 for none. The collar then holds the
+	// starting assets less it within the collar about the reserve less it
+	// (the upper end raised to UpperAtLeast as before): A − PIMR between
+	// the ends about R − PIMR. The reported reserve is still R, which the
+	// valuation reduces by the allocated amount itself.
+	PIMR float64
+	// KeepResults keeps each scenario's asset projection at the answer in
+	// SetResult.Results (and Segments) for a caller that reads them: a
+	// coupled line's earned path, the present value of benefits on each
+	// scenario's discount path. False keeps only the binding scenario's
+	// (SetResult.Result) with the scalars by scenario, so a large
+	// stochastic set does not hold every scenario's monthly projection.
+	// Not part of the solve's key: the answer does not depend on it.
+	KeepResults bool
 
 	// fixed are scenario_column's or curve's factors by segment then
 	// scenario, fixed across iterations (prepareSegments).
@@ -1698,8 +2144,10 @@ func (c *Collar) bounds(r float64) (lo, hi float64) {
 	return lo, hi
 }
 
-// within is whether the starting assets a are within the collar of r.
+// within is whether the starting assets a are within the collar of r,
+// both less the allocated PIMR.
 func (c *Collar) within(a, r float64) bool {
+	a, r = a-c.PIMR, r-c.PIMR
 	if c.factorsGiven() || c.UpperAtLeast != nil {
 		lo, hi := c.bounds(r)
 		return lo <= a && a <= hi
@@ -1714,6 +2162,10 @@ func (c *Collar) value() string {
 	}
 	return c.Basis
 }
+
+// readsNoMarketValues: on book value the collar's V(t) is book plus
+// accrued plus cash (marketFree).
+func (c *Collar) readsNoMarketValues() bool { return c.value() == ValueBook }
 
 // start is a projection's starting assets on the collar's value basis.
 func (c *Collar) start(r *Result) float64 {
@@ -1765,6 +2217,9 @@ func (c *Collar) Key() string {
 	if c.Observation != "" {
 		k += " observation " + c.Observation
 	}
+	if c.PIMR != 0 {
+		k += " pimr " + g(c.PIMR)
+	}
 	return k
 }
 
@@ -1810,6 +2265,9 @@ func (c *Collar) prepareSegments(segs []Segment) error {
 	}
 	if c.UpperAtLeast != nil && (math.IsNaN(*c.UpperAtLeast) || math.IsInf(*c.UpperAtLeast, 0)) {
 		return fmt.Errorf("assets: collar: the amount the collar's upper end is at least, %g, is not a finite number", *c.UpperAtLeast)
+	}
+	if math.IsNaN(c.PIMR) || math.IsInf(c.PIMR, 0) {
+		return fmt.Errorf("assets: collar: the allocated interest maintenance reserve %g is not a finite number", c.PIMR)
 	}
 	c.noBook = ""
 	if c.value() == ValueBook {
@@ -1901,7 +2359,7 @@ func (c *Collar) factors(b, k int, r *Result) ([]float64, error) {
 		for t := range d {
 			var rate float64
 			if base := r.EarnedRateBase(t); base > floor {
-				rate = r.EarnedRate(t)
+				rate = r.DiscountRate(t)
 			} else if c.NoEarnedBase == NoEarnedBaseBorrowingRate && r.borrowingRate != nil {
 				rate = r.borrowingRate[t]
 			} else {
@@ -2062,6 +2520,7 @@ func (c *Collar) valueSegments(rs [][]*Result) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
+	a, r = a-c.PIMR, r-c.PIMR // both less the allocated PIMR
 	switch lo, hi := c.bounds(r); {
 	case a < lo:
 		return a - lo, nil
@@ -2178,6 +2637,10 @@ func (c *Collar) checkSettledSegments(rs [][]*Result) string {
 	if c.Amount != nil || c.within(a, r) {
 		return ""
 	}
+	if c.PIMR != 0 {
+		lo, hi := c.bounds(r - c.PIMR)
+		return fmt.Sprintf("the starting assets %.2f less the allocated interest maintenance reserve %.2f are not between %.2f and %.2f, the collar about the reserve %.2f they produce less it", a, c.PIMR, lo, hi, r)
+	}
 	if c.factorsGiven() || c.UpperAtLeast != nil {
 		lo, hi := c.bounds(r)
 		return fmt.Sprintf("the starting assets %.2f are not between %.2f and %.2f, the collar about the reserve %.2f they produce", a, lo, hi, r)
@@ -2223,4 +2686,171 @@ func SolveKey(t SetTarget, ov *Overlay) string {
 		overlay = ov.SHA256()
 	}
 	return fmt.Sprintf("solve %s\nasset_overlay %s\n", target, overlay)
+}
+
+// runOffProbe is one trial of runOffGrid: whether every month up to the
+// last liability cash flow is funded to the cent (runOffCashFunded), the
+// target's value (the shortfall, negative, or the terminal assets), and the
+// month whose cash is lowest when it is not funded.
+type runOffProbe struct {
+	funded bool
+	value  float64
+	month  int
+}
+
+// runOffGridIn is what runOffGrid searches: the bracket (unfunded at Lo,
+// funded at Hi), the told tolerance, the index of the last liability cash
+// flow, the starting assets per unit of scale (perScale, a projection of
+// no months), one trial (probe), and the search to use when the portfolio
+// has no starting assets to measure by (fallback). start, when above 0, is
+// a coupled block's previous answer for the scenario (RunOffSet.Start).
+type runOffGridIn struct {
+	bracket numeric.Bracket
+	tol     float64
+	last    int
+	start   float64
+	// seeded: the bracket's funded end is a trial already made (the warm
+	// start's), which the secant starts from; probing it again projects
+	// nothing.
+	seeded   bool
+	perScale func() (float64, error)
+	probe    func(s float64) (runOffProbe, error)
+	fallback func() (numeric.RootResult, error)
+}
+
+// runOffGrid is the run-off search under a told tolerance of a cent or
+// more: it locates the required starting assets to within the tolerance,
+// and every month of the answer is funded to the cent whatever the
+// tolerance. The grid's step is the scale that adds the tolerance in
+// starting assets (the holdings', fixed across a coupled block's passes).
+// The answer is the smallest funded scale on the grid; when its terminal
+// assets are above the tolerance and the grid point below it fails in the
+// last liability month (the terminal binds), the step is halved toward that
+// point until they are within it; when the point below fails in an earlier
+// month, cash funding binds and the surplus stays. Trials are secant steps
+// snapped to the grid, a bisection after two on the same side, and the
+// search ends only on adjacent points, so the answer depends on which grid
+// points are funded, not on the path to it: a coupled block's earned-rate
+// loop does not see it move within the tolerance from pass to pass.
+//
+// A previous answer (start) is kept when it still meets the target: funded
+// in every month, the scale one step (the tolerance in starting assets)
+// below it not funded, and its terminal assets within the tolerance or that
+// lower scale failing before the last liability month. A kept answer is
+// within the tolerance of the required assets like any other; it stays
+// while the requirement moves within a step, so the loop settles sooner.
+// Otherwise its two trials narrow the bracket.
+func runOffGrid(in runOffGridIn) (numeric.RootResult, error) {
+	a1, err := in.perScale()
+	if err != nil {
+		return numeric.RootResult{}, err
+	}
+	if !(a1 > 0) || math.IsInf(a1, 0) {
+		return in.fallback()
+	}
+	it := 0
+	probe := func(s float64) (runOffProbe, error) {
+		it++
+		return in.probe(s)
+	}
+	h := in.tol / a1
+	lo, hi := math.Floor(in.bracket.Lo/h), math.Ceil(in.bracket.Hi/h)
+	if p := in.start; p > h && !math.IsInf(p, 0) {
+		pp, err := probe(p)
+		if err != nil {
+			return numeric.RootResult{Iterations: it}, err
+		}
+		if pp.funded {
+			below, err := probe(p - h)
+			if err != nil {
+				return numeric.RootResult{Iterations: it}, err
+			}
+			if !below.funded && (pp.value <= in.tol || below.month != in.last) {
+				return numeric.RootResult{X: p, Iterations: it, Settled: true}, nil
+			}
+			hi = min(hi, math.Ceil(p/h))
+			if !below.funded {
+				lo = max(lo, math.Floor((p-h)/h))
+			}
+		} else {
+			lo = max(lo, math.Floor(p/h))
+		}
+		if lo >= hi { // a scale the bracket's ends do not agree with: search it whole
+			lo, hi = math.Floor(in.bracket.Lo/h), math.Ceil(in.bracket.Hi/h)
+		}
+	}
+	var loP, hiP runOffProbe
+	loSeen, hiSeen := false, false
+	// The secant runs through the last two trials (on the unfunded side the
+	// shortfall is close to linear in the scale, so two trials there point
+	// at the boundary), snapped to the grid inside the bracket; a bisection
+	// when it cannot, or when the bracket has not halved in two trials.
+	var x1, f1, x2, f2 float64
+	n := 0
+	if hb := in.bracket.Hi / h; in.seeded && hb > lo && hb <= hi {
+		p, err := in.probe(in.bracket.Hi) // not a trial: already projected
+		if err != nil {
+			return numeric.RootResult{Iterations: it}, err
+		}
+		if p.funded {
+			x2, f2, n = hb, p.value, 1
+		}
+	}
+	w0, w1 := hi-lo, hi-lo
+	for hi-lo > 1 {
+		if it >= runOffFundingMaxIter {
+			return numeric.RootResult{X: hi * h, Iterations: it, Reason: fmt.Sprintf("did not settle in %d trials on the tolerance's grid", it)}, nil
+		}
+		k := math.Floor(lo + (hi-lo)/2)
+		if n >= 2 && f1 != f2 && !(n > 3 && hi-lo > w0/2) {
+			if x := x2 - f2*(x2-x1)/(f2-f1); x > lo && x < hi && !math.IsNaN(x) {
+				k = min(max(math.Round(x), lo+1), hi-1)
+			}
+		}
+		w0, w1 = w1, hi-lo
+		p, err := probe(k * h)
+		if err != nil {
+			return numeric.RootResult{Iterations: it}, err
+		}
+		x1, f1, x2, f2 = x2, f2, k, p.value
+		n++
+		if p.funded {
+			hi, hiP, hiSeen = k, p, true
+		} else {
+			lo, loP, loSeen = k, p, true
+		}
+	}
+	loS, hiS := lo*h, hi*h
+	if !hiSeen {
+		if hiP, err = probe(hiS); err != nil {
+			return numeric.RootResult{Iterations: it}, err
+		}
+		if !hiP.funded {
+			return numeric.RootResult{X: hiS, Iterations: it, Reason: "the bracket's funded end is not funded on the tolerance's grid"}, nil
+		}
+	}
+	if hiP.value > in.tol && !loSeen && loS > 0 {
+		if loP, err = probe(loS); err != nil {
+			return numeric.RootResult{Iterations: it}, err
+		}
+		loSeen = true
+	}
+	// The terminal binds: halve toward the unfunded point until the
+	// terminal assets are within the tolerance.
+	for hiP.value > in.tol && loSeen && loP.month == in.last && it < runOffFundingMaxIter {
+		mid := loS + (hiS-loS)/2
+		if !(mid > loS && mid < hiS) {
+			break
+		}
+		p, err := probe(mid)
+		if err != nil {
+			return numeric.RootResult{Iterations: it}, err
+		}
+		if p.funded {
+			hiS, hiP = mid, p
+		} else {
+			loS, loP = mid, p
+		}
+	}
+	return numeric.RootResult{X: hiS, Iterations: it, Settled: true}, nil
 }

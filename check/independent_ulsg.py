@@ -46,8 +46,8 @@ each is credited for the whole month from there. The exits (deaths,
 surrenders, maturities) are at tau, the run's cash_flow_timing, on the
 account value grown from the monthiversary to tau (the fixed account at
 its rate, the collateral at its own): the death benefit and corridor, the
-cash value surrendered and the maturity value read it; the deficit and the
-loan are those at the monthiversary; every flow is discounted at tau.
+cash value surrendered and the maturity value read it; the deficit is the
+monthiversary value and the loan balance accrues to tau; every flow is discounted at tau.
 
 Opening and every monthly prospective reserve are direct sums of future
 outgo less premiums and raw loan cash, including the month-end horizon
@@ -208,11 +208,12 @@ if os.environ.get("AUDIT2_COMPARE_PROBE"):
     sys.exit(0)
 # --- runs ------------------------------------------------------------------------
 def fix_paths(src):
-    return (src.replace("../tables/", f"{root}/tables/").replace("table: ul", f"table: {td}/ul")
-            .replace("interest_scenarios: interest_scenarios", f"interest_scenarios: {td}/interest_scenarios"))
+    return src.replace("../tables/", f"{root}/tables/").replace("table: ul", f"table: {td}/ul")
 
-def run(name, basis_src, tmp, child=None, mps="modelpoints_ulsg.csv", layout="actuarigo_ulsg.yaml", tau=0.5, require_negative=False):
-    """basis_src is the base fixture's text; child, a fixture extending it."""
+def run(name, basis_src, tmp, child=None, mps="modelpoints_ulsg.csv", layout="actuarigo_ulsg.yaml", tau=0.5, require_negative=False,
+        scenario=1):
+    """basis_src is the base fixture's text; child, a fixture extending it; scenario, the scenario of the
+    projection's interest_scenarios_3 (its scenarios: block) the run runs."""
     d = f"{tmp}/{name}"; os.makedirs(d)
     open(f"{d}/base.yaml", "w").write(fix_paths(basis_src))
     basis = f"{d}/base.yaml"
@@ -220,15 +221,15 @@ def run(name, basis_src, tmp, child=None, mps="modelpoints_ulsg.csv", layout="ac
         lines = [l for l in child.splitlines(keepends=True) if not l.startswith("extends:")]
         open(f"{d}/child.yaml", "w").write("extends: base.yaml\n" + fix_paths("".join(lines)))
         basis = f"{d}/child.yaml"
-    b = raw.load_fixture_basis(basis)
+    b = raw.load_fixture_basis(basis, (f"{td}/interest_scenarios_3.yaml", scenario))
     b["tau"] = tau
     mps = f"{td}/{mps}"
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\ncash_flow_timing: {tau}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n"
-        f"  - {{name: ulsg, product: ul, inforce: {mps}, inforce_layout: {td}/inforce/{layout}, assumptions: {basis}}}\n")
-    open(f"{d}/reserves.yaml", "w").write("method: pv_cash_flows\n")
+        f"valuation_date: {VAL}\ncash_flow_timing: {tau}\nhorizon_years: {N // 12}\ntime_step: monthly\n"
+        f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, run: {scenario}}}\nlines_of_business:\n"
+        f"  - {{name: ulsg, product: ul, inforce: {mps}, inforce_layout: {td}/inforce/{layout}, assumptions: {basis}, reserve_method: pv_cash_flows}}\n")
     p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{d}/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+                        "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"FAIL {name}: the engine failed:\n{p.stderr}")
     worst, n, bad_text, negative = {}, 0, [], False
@@ -303,15 +304,18 @@ annual = src.replace("\nuniversal_life:\n", "\nuniversal_life:\n  test_frequency
 assert annual != src
 ok &= run("annual", annual, tmp)
 
-rising = src.replace("  scenario: 1\n", "  scenario: 2\n")
-assert rising.count("  scenario: 2\n") == 1
-ok &= run("rising", rising, tmp)
+ok &= run("rising", src, tmp, scenario=2)
 
 child = lambda f: open(f"{td}/{f}").read()
 ok &= run("loans", child("liability_assumptions_ulsg_loans.yaml"), tmp, None, "modelpoints_ulsg_loans.csv", "actuarigo_ulsg_ext.yaml")
 ok &= run("deficit", src, tmp, child("ulsg_deficit.yaml"), "modelpoints_ulsg_deficit.csv", "actuarigo_ulsg_ext.yaml")
 ok &= run("deficit_all", src, tmp, child("ulsg_deficit.yaml"))
 ok &= run("shadow", src, tmp, child("ulsg_shadow.yaml"), "modelpoints_ulsg_shadow.csv")
+# shadow_ended: the fund guarantee ends at 60, before SGCV_NEG's start (age 64): with no opening given,
+# its shadow account opens at 0, not rebuilt from issue
+ended = child("ulsg_shadow.yaml")
+assert ended.count("      to_age: 90\n") == 1
+ok &= run("shadow_ended", src, tmp, ended.replace("      to_age: 90\n", "      to_age: 60\n"), "modelpoints_ulsg_shadow.csv")
 old_ul, old_nlg = "    table: ul_coi_select_ultimate.csv\n", "      coi: {table: ulsg_coi.csv, scalar: 1.0}\n"
 assert src.count(old_ul) == 1 and src.count(old_nlg) == 1
 floored = src.replace(old_ul, old_ul + "    additive: -0.002\n").replace(old_nlg, "      coi: {table: ulsg_coi.csv, scalar: 1.0, additive: -0.0015}\n")

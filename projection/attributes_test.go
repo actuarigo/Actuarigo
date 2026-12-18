@@ -29,7 +29,7 @@ func attrRecords(t *testing.T) []ModelPoint {
 
 func loadBasisFile(t *testing.T, path string) *assumptions.Basis {
 	t.Helper()
-	b, err := assumptions.LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,15 +96,19 @@ func TestInforceAttributesLayoutErrors(t *testing.T) {
 			t.Errorf("%s: error %v, want mention of %q", name, err, c.want)
 		}
 	}
-	// A header without the attribute's column.
+	// A header without the attribute's column: the attribute reads blank,
+	// and the reader says so.
 	l, err := LoadInforceLayout(attrLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(attrCSV)
-	_, err = NewInforceReader(strings.NewReader(strings.Replace(string(data), "MortAdj", "Adj", 1)), l)
-	if err == nil || !strings.Contains(err.Error(), `"mortadj" (for attribute mort_adj)`) {
-		t.Errorf("missing column: %v", err)
+	ir, err := NewInforceReader(strings.NewReader(strings.Replace(string(data), "MortAdj", "Adj", 1)), l)
+	if err != nil {
+		t.Fatalf("missing column: %v", err)
+	}
+	if a := ir.Absent(); len(a) != 1 || a[0] != (AbsentColumn{Name: "mort_adj", Attribute: true, Heading: "MortAdj"}) {
+		t.Errorf("absent %+v", a)
 	}
 }
 

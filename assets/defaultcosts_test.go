@@ -36,7 +36,7 @@ func costsFixture(t *testing.T, holdings, defaults, extra string) (*Config, erro
 		body += "strategy: none\n"
 	}
 	write("assets.yaml", body)
-	return LoadConfig(filepath.Join(dir, "assets.yaml"))
+	return legacyPool(filepath.Join(dir, "assets.yaml"), LoadOptions{})
 }
 
 const (
@@ -332,29 +332,28 @@ func TestDefaultCostOwnRates(t *testing.T) {
 // by the survival the tables' monthly rates build; one without keeps its
 // vendor's flows.
 func TestDefaultCostExternalAndSelling(t *testing.T) {
-	src, err := os.ReadFile("../testdata/assets/assets_external.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
 	abs, _ := filepath.Abs(ddTables)
-	td, _ := filepath.Abs("../testdata/assets")
-	body := string(src)
-	old := "defaults: {method: par_decrement, rate: 0.0020, by_rating: {AAA: 0.0001, AA: 0.0002, A: 0.0005, BBB: 0.0015, BB: 0.0060}}"
-	if !strings.Contains(body, old) || !strings.Contains(body, "shortfall: sell_pro_rata") {
-		t.Fatal("the fixture's defaults or strategy moved")
-	}
+	// The trading asset model's external portfolio, on its strategy (which
+	// sells); its defaults at a par write-off of 0, or the cost tables (an
+	// asset overlay's: the file that reads them on a pool).
 	load := func(defaults string) *Config {
 		t.Helper()
-		b := strings.Replace(body, old, defaults, 1)
-		for _, k := range []string{"inforce: ", "external_cashflows: {file: ", "interest_scenarios: ", "spreads: {table: "} {
-			b = strings.Replace(b, k, k+td+"/", 1)
-		}
-		p := filepath.Join(t.TempDir(), "assets.yaml")
-		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+		c, err := fixturePool("trading", "asset_inforce_external", "assets_external", "defaults: {rate: 0}\n")
+		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := LoadConfig(p)
+		if defaults == "" {
+			return c
+		}
+		p := filepath.Join(t.TempDir(), "costs.asset.yaml")
+		if err := os.WriteFile(p, []byte("format_version: 1\nasset_overlay: costs\nreplace:\n  "+defaults+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		o, err := LoadOverlay(p)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err = o.Apply(c); err != nil {
 			t.Fatal(err)
 		}
 		return c
@@ -381,7 +380,7 @@ func TestDefaultCostExternalAndSelling(t *testing.T) {
 	}
 	tables := fmt.Sprintf("defaults: {method: nominal_by_year, expected_loss_table: %s, downgrade_table: %s, rating_columns: %s}",
 		filepath.Join(abs, "dd_sr_unsecured_expected_loss.csv"), filepath.Join(abs, "dd_sr_unsecured_downgrade.csv"), filepath.Join(abs, "dd_rating_columns.csv"))
-	nominal, none := load(tables), load("defaults: {method: par_decrement, rate: 0}")
+	nominal, none := load(tables), load("")
 	if !nominal.Strategy.sells() {
 		t.Fatal("the fixture's strategy does not sell")
 	}
@@ -415,6 +414,11 @@ func TestDefaultCostExternalAndSelling(t *testing.T) {
 	cp.DefaultCosts, cp.Warnings, cp.Bonds, cp.Templates = only, nil, nil, nil
 	for _, b := range nominal.Bonds {
 		if b.ID == "RMBS1" || b.ID == "PP1" {
+			if b.assumed != nil { // the tables are each holding's (an overlay's, overlayAssumed)
+				a := *b.assumed
+				a.costs = only
+				b.assumed = &a
+			}
 			cp.Bonds = append(cp.Bonds, b)
 		}
 	}

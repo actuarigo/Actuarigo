@@ -32,10 +32,10 @@ func TestWholeLifeLayout(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"premium.type": "Premiums", "death_benefit": "Product features", "cash_values": "Product features", "eti_election": "Product features",
-		"eti_amount": "Product features", "commissions.upfront_pct_of_premium": "Commissions", "commissions.chargebacks.base": "Commissions",
+		"eti_amount": "Product features", "commissions.items": "Commissions", "commissions.chargebacks.base": "Commissions",
 		"dividends.method": "Dividends", "dividends.bonus.kind": "Dividends", "dividends.interest_adjustment.scale_rate": "Dividends",
 		"policy_loans.charged_rate": "Loans", "riders": "Riders", "limited_death_benefit": "Product features",
-		"mortality.table": "Mortality", "paid_up_lapse.rates_by_policy_year": "Lapse", "expenses.per_policy_annual": "Expenses", "expenses.premium_tax": "Premiums",
+		"mortality.table": "Mortality", "paid_up_lapse.rates_by_policy_year": "Lapse", "expenses.items": "Expenses", "expenses.premium_tax": "Premiums",
 		"discount_rate": "Modeling", "lapse.on_due_date": "Lapse", "lapse_at_horizon": "Modeling",
 	} {
 		if got := l.sectionOf(key); got != want {
@@ -48,7 +48,7 @@ func TestWholeLifeLayout(t *testing.T) {
 			blank = append(blank, it.Key)
 		}
 	})
-	if want := []string{"maturity_age", "eti_mortality_scalar", "premium.policy_fee_annual", "expenses.premium_tax", "mortality.table", "mortality.additive", "accidental_death_share", "lapse.rates_by_policy_year", "lapse.scalar", "lapse.additive", "paid_up_lapse.scalar", "paid_up_lapse.additive"}; !slices.Equal(blank, want) {
+	if want := []string{"maturity_age", "eti_mortality_scalar", "premium.policy_fee_annual", "expenses.premium_tax", "mortality.table", "mortality.additive", "accidental_death_share", "lapse.rates_by_policy_year", "lapse.scalar", "lapse.additive", "paid_up_lapse.scalar", "paid_up_lapse.additive", "expenses.scale"}; !slices.Equal(blank, want) {
 		t.Errorf("starting blank: %v, want %v", blank, want)
 	}
 	if got := l.labelOf("lapse.rates_by_policy_year"); got != "Lapse rate, by policy year" {

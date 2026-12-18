@@ -3,7 +3,7 @@ package generate
 // The generators' random numbers: their own, not math/rand, so a Go
 // upgrade cannot move a generated set. Each normal draw is a function of
 // (seed, scenario, stream, draw) alone, through a counter-based mixer
-// (SplitMix64's finaliser), so scenario k is the same whether 10 or 10,000
+// (SplitMix64's finalizer), so scenario k is the same whether 10 or 10,000
 // scenarios are generated, serially or in parallel. Matching the Academy
 // workbook's random stream (its C3RNG) is not a goal.
 
@@ -12,7 +12,7 @@ import (
 	"math"
 )
 
-// mix is SplitMix64's step and finaliser (Steele, Lea and Flood, "Fast
+// mix is SplitMix64's step and finalizer (Steele, Lea and Flood, "Fast
 // splittable pseudorandom number generators", 2014): a bijection of the 64
 // bits that passes BigCrush on a counter.
 func mix(x uint64) uint64 {
@@ -40,7 +40,7 @@ func newStream(seed uint64, scenario int, s int) stream {
 	return stream{key: mix(h ^ uint64(s))}
 }
 
-// uniform is draw n of the stream, on (0, 1): the top 53 bits, centred in
+// uniform is draw n of the stream, on (0, 1): the top 53 bits, centered in
 // their interval, so neither 0 nor 1 is drawn.
 func (s stream) uniform(n int) float64 {
 	return (float64(mix(s.key^uint64(n))>>11) + 0.5) / (1 << 53)
@@ -141,10 +141,10 @@ var (
 	tailDen    = [8]float64{2.04426310338993978564e-15, 1.4215117583164458887e-7, 1.8463183175100546818e-5, 7.868691311456132591e-4, 0.0148753612908506148525, 0.13692988092273580531, 0.59983220655588793769, 1}
 )
 
-// cholesky is the lower triangular L with L Lᵀ = c, for a correlation
+// Cholesky is the lower triangular L with L Lᵀ = c, for a correlation
 // matrix c; name names the matrix in the error when c is not symmetric
 // positive definite.
-func cholesky(c [][]float64, name string) ([][]float64, error) {
+func Cholesky(c [][]float64, name string) ([][]float64, error) {
 	n := len(c)
 	l := make([][]float64, n)
 	for i := range l {

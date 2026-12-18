@@ -100,8 +100,10 @@ func TestFDAMatchesModules(t *testing.T) {
 	b := fdaTestBasis(t, 0.01, 0.05, 0.035, []float64{0.05, 0.03}, assumptions.AVMinimumCashValue{PremiumPct: 0.875, Rate: 0.01})
 	b.AccountValue.PremiumType = assumptions.FlexiblePremium
 	b.AccountValue.PartialWithdrawal = assumptions.Flat([]float64{0, 0.02})
-	b.ExpensePerPolicyPA, b.ExpensePctAV = assumptions.Flat(50.0), assumptions.Flat(0.001)
-	b.CommissionUpfront, b.CommissionTrailPctAV = assumptions.Flat(0.05), assumptions.Flat([]float64{0.0025})
+	setCost(b, maintPerPolicy, 50.0)
+	setCost(b, maintAV, 0.001)
+	setCost(b, commFirstYear, 0.05)
+	setCost(b, commRenewalAV, []float64{0.0025})
 	mp := fdaPoint(0, 0)
 	mp.PremiumMode, mp.PayYears, mp.ModalPremium = Monthly, 5, 100
 	e, err := NewEngine(b, Config{Product: ProductFDA, HorizonMonths: 240})
@@ -220,7 +222,7 @@ func TestFDAFiles(t *testing.T) {
 	if mps[0].AccountValue.MinimumCashValue != nil {
 		t.Fatal("a blank minimum_cash_value should be nil")
 	}
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_fda.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_fda.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +230,7 @@ func TestFDAFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: ProductFDA}))
+	e, err := NewEngine(b, s.Config(&Line{Product: ProductFDA}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +283,7 @@ func TestFDAFiles(t *testing.T) {
 // minimum_cash_value rebuilds it from every premium since issue, each at τ
 // of its month: here 24 monthly premiums of 100, 87.5% of each at 3%.
 func TestFDAFlexiblePremium(t *testing.T) {
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_fda_flex.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_fda_flex.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +291,7 @@ func TestFDAFlexiblePremium(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: ProductFDA}))
+	e, err := NewEngine(b, s.Config(&Line{Product: ProductFDA}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +623,7 @@ func TestFDAIssueRateDefault(t *testing.T) {
 	}
 	write := func(crediting string) *assumptions.Basis {
 		t.Helper()
-		yml := "basis_name: t\ndiscount_rate: 0.04\nmortality:\n  table: q.csv\n  scalar: 1\nexpenses: {per_policy_annual: 0, pct_of_premium: 0, inflation: 0, acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}}\ncommissions: {upfront_pct_of_premium: 0, trail_pct_of_premium_by_policy_year: []}" + "\nlapse:\n  rates_by_policy_year: []\naccount_value:\n  crediting: " + crediting +
+		yml := "basis_name: t\ndiscount_rate: 0.04\nmortality:\n  table: q.csv\n  scalar: 1\nexpenses: {items: []}\ncommissions: {items: []}" + "\nlapse:\n  rates_by_policy_year: []\naccount_value:\n  crediting: " + crediting +
 			"\n  contract:\n    surrender_charge_by_policy_year: []\n"
 		if err := os.WriteFile(path, []byte(yml), 0o644); err != nil {
 			t.Fatal(err)

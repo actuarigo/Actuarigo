@@ -13,14 +13,14 @@ lines_of_business:
     inforce_layout: inforce/spia.yaml
     assumptions: spia.yaml
     reinsurance: deal_7.yaml
-    reserves: reserves.yaml
+    reserve_method: pv_cash_flows
   - name: fda
     product: fda
     inforce: inforce/fda.csv
     inforce_layout: inforce/fda.yaml
     assumptions: fda.yaml
     reinsurance: deal_7.yaml
-    reserves: reserves.yaml
+    reserve_method: pv_cash_flows
   - name: term
     product: term
     inforce: inforce/term.csv

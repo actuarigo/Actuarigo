@@ -66,7 +66,7 @@ func writeParStatementsProjection(t *testing.T) string {
 		line("whole_life", filepath.Join(td, "modelpoints_wl.csv"), stdLayout, filepath.Join(td, "liability_assumptions_wl.yaml"))), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // statementRows reads a statement file's rows for one group, by column name.
@@ -94,12 +94,15 @@ func statementRows(t *testing.T, path, group string) []map[string]string {
 // dividends; an accumulate line's liability is its accumulation balance; a
 // par line with a zero scale has the non-par line's statements.
 func TestParStatements(t *testing.T) {
-	proj := writeParStatementsProjection(t)
-	for _, reserves := range []string{"../../testdata/reserves/reserves.yaml", "../../testdata/reserves/cash_value.yaml", "none"} {
-		t.Run(filepath.Base(reserves), func(t *testing.T) {
+	for _, method := range []string{"pv_cash_flows", "cash_value", "none"} {
+		t.Run(method, func(t *testing.T) {
+			proj := writeParStatementsProjection(t)
+			if method != "none" {
+				proj = withReserveKeys(t, proj, "reserve_method: "+method)
+			}
 			out := t.TempDir()
 			// The bases elect reduced paid-up: the SNFL nonforfeiture basis.
-			o := Options{Projection: proj, Reserves: reserves, Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials.yaml", Out: out}
+			o := Options{Projection: proj, Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials.yaml", Out: out}
 			if err := Run(context.Background(), o); err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +160,7 @@ func TestParSensitivityStatements(t *testing.T) {
 	if err := os.WriteFile(sens, []byte("sensitivities:\n  - name: nier\n    financials: "+fin+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: writeParProjection(t, false), Reserves: "none", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none",
+	o := Options{Projection: writeParProjection(t, false), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none",
 		Sensitivities: sens, Out: t.TempDir()}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

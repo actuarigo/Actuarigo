@@ -57,9 +57,11 @@ func (s *Server) reportingOn() bool {
 	if p == "" {
 		return false
 	}
-	st, _, err := s.parsed.settings(p)
+	// Read as a valuation reads the model: never its own index scenarios,
+	// which no valuation's page reads (valuation_model.go).
+	st, err := s.parsed.settingsWithoutIndex(p)
 	if err != nil {
-		view, _ := projection.InspectSettings(p)
+		view, _ := projection.InspectSettingsWithoutIndex(p)
 		return view.ReportingOn()
 	}
 	return st.ReportingOn()

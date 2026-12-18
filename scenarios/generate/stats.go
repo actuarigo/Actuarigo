@@ -104,7 +104,7 @@ func percentile(sorted []float64, p float64) float64 {
 	return sorted[lo] + (h-float64(lo))*(sorted[lo+1]-sorted[lo])
 }
 
-func (s *stats) write(path string) error {
+func (s *stats) csv() []byte {
 	var b bytes.Buffer
 	b.WriteString("variable,month,statistic,value\n")
 	row := func(v string, m int, stat string, x float64) {
@@ -129,5 +129,10 @@ func (s *stats) write(path string) error {
 	for t, sum := range s.sum20 {
 		row("ust_20y", t, "mean", sum/float64(s.n))
 	}
-	return yamlx.WriteFileAtomic(path, b.Bytes(), 0o644)
+	return b.Bytes()
+}
+
+// write is used when checking the calibration without writing a scenario set.
+func (s *stats) write(path string) error {
+	return yamlx.WriteNewFileAtomic(path, s.csv(), 0o644)
 }

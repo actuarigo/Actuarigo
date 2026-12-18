@@ -19,7 +19,7 @@ Amounts are in one currency. Rates are decimals: 0.02 is 2%.
 | Lump sums | Scheduled lump sums by policy month, guaranteed or paid only to a living annuitant; or a record that is one lump sum and nothing else |
 | Contracts in force at the valuation date | Who is alive then; the payment being paid then in place of the original one; the payments and premiums paid to date |
 | Rated ages | Years added to the primary annuitant's age, graded off to the true age between two ages |
-| Expenses and commissions | Per contract, share of premium, premium tax, acquisition; commission on premium; commission chargebacks on death |
+| Expenses and commissions | Two lists of named items. An expense counts as acquisition or maintenance. Each item is charged per contract, on premium or on premiums paid to date, for the policy years given. Premium tax. Commission chargebacks on death. |
 | Reinsurance | Coinsurance and modified coinsurance, by share of the contract |
 | New business | From a sales plan, each contract issued on the first day of a projected month |
 
@@ -40,7 +40,7 @@ One record per contract, or per group of identical contracts. The file is the po
 | Annuity payment | Per contract: the first payment, before any increase or survivor reduction. Blank: 0, and the annuity pays nothing. |
 | Payment basis | Original, or current: the annuity payment is then the payment being paid at the valuation date, after increases and any survivor reduction. Blank: original. |
 | Payment frequency | Blank: annual |
-| Certain years and temporary years | The certain period, and the years of life-contingent payments that follow it, or that start with the first payment on the temporary form |
+| Certain years and temporary years | The certain period, and the years of life-contingent payments that follow it, or that start with the first payment on the temporary form. Above 150 years, alone or together, is refused. |
 | Payment timing | Immediate or due. Blank: immediate. |
 | First payment date, or deferral months | Either one, not both. The date is read as the first of its month. Blank: the timing's default. |
 | Joint life sex and issue age | A second life. Blank issue age: a single life. |
@@ -58,21 +58,22 @@ One record per contract, or per group of identical contracts. The file is the po
 
 The valuation date is the last day of a month. A valuation date on any other day is refused. The projection starts the day after it, and each projected month is a calendar month. Policy months and policy years count from the issue date as moved. A record dated after the valuation date is refused. New business comes only from a sales plan.
 
-Some combinations are refused: a refund with certain years, a second life on a certain annuity, a survivor share or reducing death without a second life, and lump sums on a joint annuity or with a refund or a return of premium. A refund under the current payment basis needs the payments to date.
+Some combinations are refused: a refund with certain years, a second life on a certain annuity, a nonzero survivor share or a reduction on the primary death only without a second life, and lump sums on a joint annuity or with a refund or a return of premium. A refund under the current payment basis needs the payments to date.
 
 ### 2.2 Assumptions
 
 | Group on the product page | Inputs |
 |---|---|
 | Mortality | Table, scale, addition, improvement; deaths within the year at a constant rate or spread evenly; the age at which a rated age starts to grade off, and the age at which it reaches the true age |
-| Commissions | Upfront in policy year 1 and trail by policy year from year 2, as shares of premium; chargebacks on death by policy year, on the upfront commission or on all |
-| Expenses | Acquisition per contract, per 1,000 of face and as a share of first-year premium; per contract per year; share of each premium; premium tax; inflation on the per-contract amounts |
+| Commissions | A list of commissions (3.4), each with its name, what it is charged on, a rate or a rate by policy year, From and To policy years, heaped or renewal, and whether it is charged back; chargebacks on death by policy year, on the upfront commissions or on all |
+| Expenses | A list of expenses (3.4), each with its name, whether it counts as acquisition or maintenance, what it is charged on, a rate or a rate by policy year, inflation, and From and To policy years; premium tax; a scale on every expense |
 | Reinsurance | The treaties |
+| Valuation settings | The reserve method a projection holds (4); the legacy US statutory settings file |
 | Modeling | Discount rate; lapse everything at the horizon |
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code. Both lives are on the line's one mortality basis. The second life takes its own sex and issue age, with the record's plan, class, smoker status and cohort.
 
-No input is required. A blank expense, commission or premium tax is zero. A payout annuity has no face, so the acquisition expense per 1,000 of face is zero. Lapse rates and chargebacks on lapse are refused. A trail commission on premium pays nothing, since no premium is due after issue.
+No input is required. A blank expense, commission or premium tax is zero. An expense item with no base is charged per contract, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A payout annuity has no face, so an item per 1,000 of face is refused. Lapse rates and chargebacks on lapse are refused. A trail commission on premium pays nothing, since no premium is due after issue.
 
 ## 3. The month, in order
 
@@ -81,12 +82,12 @@ Each contract is followed month by month from the day after the valuation date. 
 | Conversion | Formula |
 |---|---|
 | Monthly rate of death, at a constant rate | `1 − (1 − annual rate)^(1/12)` |
-| Monthly rate of death, spread evenly | `annual rate / (12 − months into the policy year × annual rate)`, with 0 months into the policy year in its first month |
+| Monthly rate of death, spread evenly | `annual rate / (12 − months into the mortality age year × annual rate)`. The count resets at a new whole mortality age, which can fall within a policy year during grade-off. If one age lasts longer, the 12-month count repeats. |
 | Discount factor at the cash flow timing of a projected month | `(1 + discount rate)^(−(projection month − 1 + cash flow timing) / 12)`, with projection month 1 the first |
 
 The in-force record is the position at the valuation date. A payment due in a policy month that began on or before the valuation date has been paid. One due later, from the first projected month on, is projected.
 
-Every cash flow in a month is paid at one point, the cash flow timing. It is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
+Regular liability cash flows are paid and discounted at the cash flow timing. Cash flow timing is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
 
 | Point in the month | What happens |
 |---|---|
@@ -95,12 +96,12 @@ Every cash flow in a month is paid at one point, the cash flow timing. It is a f
 | During the month | Deaths, after the month's payment |
 | End | The contracts move to their new states. A group whose last payment was this month expires. |
 
-Contracts are in force in one of five states: both lives alive, the primary only, the secondary only, no life alive in the certain period (the certain-only group), and no life alive in the installment refund period (the refund group). A single life contract's annuitant is the primary.
+Contracts are in force in one of five states: both lives alive, the primary only, the secondary only, only guaranteed payments remain (the certain-only group), and no life alive in the installment refund period (the refund group). A single life contract's annuitant is the primary.
 
 For one group of contracts, each month:
 
-1. Mortality applies while a life-contingent payment or lump sum is still ahead, and in the deferral when the contract has a return of premium. Elsewhere the rate of death is zero: a certain annuity has no deaths.
-2. A payment due this month is paid to the contracts in force at the start of the month. In the certain period and the installment refund period, every contract is paid the full payment, the certain-only and refund groups included. Otherwise a contract is paid the full payment while both lives live, and the survivor share of it with one life left. A contingent annuitant's primary keeps the full payment.
+1. Mortality applies while a life-contingent payment or lump sum is still ahead, and in the deferral when the contract has a return of premium. Otherwise the rate of death is zero. On a certain annuity, mortality applies only before the first payment if the premium is returned on death.
+2. A payment due this month is paid to the contracts in force at the start of the month. During the certain period, every contract receives the full payment. A refund group receives the scheduled payment or the amount still owed, whichever is less. Outside the certain period, a living survivor receives its share, including during an installment refund period. A contingent annuitant's primary keeps the full payment.
 3. A guaranteed lump sum due this month is paid to every contract, the certain-only group included. A life-contingent one is paid to the contracts with a life alive.
 4. The lives die independently. With monthly rates of death for the primary and the secondary:
 
@@ -120,12 +121,7 @@ For one group of contracts, each month:
    - with a cash refund: it is paid the premium less the payments made to date, this month's included, at least zero, and the contract ends;
    - otherwise the contract ends.
 6. The single premium is received in the issue month only for a new sale, a contract issued from a sales plan. A contract in force at the valuation date has paid it.
-7. Expenses and commissions are paid:
-   - maintenance per contract: the annual amount, divided by 12, times the inflation index, times the contracts in force, the certain-only and refund groups included. The index is 1 in the first projected month and grows monthly at the inflation rate;
-   - premium expense and premium tax: their shares of the month's premium;
-   - acquisition, for a new sale in its issue month: the per-contract amount, inflated, and the share of premium;
-   - commissions: the upfront share of the month's premium in policy year 1, and the trail share of it after;
-   - chargebacks: the commission paid per contract since issue, times the deaths that end the life-contingent payments, times the rate for the policy year. These deaths include those that move a contract to the certain-only or refund group.
+7. Expenses and commissions are paid, item by item, on the contracts in force at the start of the month and on the month's premium (3.4). Chargebacks are taken on the deaths that end the life-contingent payments, those that move a contract to the certain-only or refund group included.
 8. The certain-only group expires after the last payment of the certain period, or the last guaranteed lump sum if later. The refund group expires after the last refund payment. Every contract expires after the form's last payment or lump sum.
 9. The net cash flow is premiums, less annuity payments and lump sums, death benefits, expenses, and commissions net of chargebacks. It is discounted from the cash flow timing at the discount rate.
 10. With lapse everything at the horizon, the contracts still in force at the end of the last month leave then and are paid nothing.
@@ -145,7 +141,7 @@ Payments are counted in whole policy months. The months between payments are 12,
 | Form | Payments |
 |---|---|
 | Life | While a life the payment depends on is alive. With certain years, the payments of the certain period are paid whoever has died. |
-| Certain | The payments of the certain period, whoever has died. No mortality. |
+| Certain | The payments of the certain period, whoever has died. Mortality applies only before the first payment if the premium is returned on death. |
 | Certain and temporary | The certain period, then the payments of the temporary years while a life lives |
 | Temporary | The payments of the temporary years from the first payment, while a life lives |
 
@@ -160,13 +156,31 @@ The anniversaries passed are the whole part of `payment number × months between
 
 The premium a refund returns is the premiums paid to date when the record gives them, and the single premium otherwise. The payments made to date are the scheduled payments with their increases from the first payment. A record's payments to date replace those made before the valuation date.
 
-An installment refund continues the full payment after the death that ends the life-contingent payments, until the payments made reach the premium. Its period is the smallest number of payments from the first whose total reaches the premium, the last of them only the remainder. It is no longer than the form pays. If the payments to date already reach the premium, the contract has no refund left and is projected as a life annuity.
+An installment refund continues the full payment after the death that ends the life-contingent payments, until the payments made reach the premium. Its period is the smallest number of payments from the first whose total reaches the premium, the last of them only the remainder. It is no longer than the form pays. If the payments to date already reach the premium, the contract keeps its original payment form and is projected without a refund.
 
 On a joint annuity with a refund and a reduced survivor payment, the payments made depend on when the first death was. Its contracts are followed by the month of the first death, each group with its own payments made and premium left to repay.
 
 ### 3.3 Rated ages
 
 The rated years are added to the primary annuitant's age for the mortality table. The true age advances monthly from the issue age. With a grade-off, the rating falls in a straight line from the full rating at the start age to none at the end age, by true attained age. The age looked up is rounded down to a whole year, with no interpolation. The second life is not rated.
+
+### 3.4 Expenses and commissions
+
+Each item's amount in a month, in total:
+
+| Charged on | Maintenance expense or commission | Acquisition expense |
+|---|---|---|
+| Per policy | `annual amount × contracts / 12` | `amount × contracts`, in the issue month |
+| Premium | `share × the month's premiums` | The same, on premiums in policy year 1 |
+| Premiums paid to date | `annual share × premiums paid to date per contract × contracts / 12` | The same, in policy year 1 |
+
+The contracts are those in force at the start of the month, with the certain-only and refund groups for a maintenance expense per contract. The rate is the one for the policy year: a single rate, or a rate for each policy year from the item's From policy year, the last repeating. An item is charged from its From to its To policy year and not outside them. An acquisition item is charged in the issue month or in policy year 1, whatever its From and To. A contract issued before the projection start has no issue month in the projection, so it takes no acquisition expense per contract.
+
+Premiums paid to date per contract are the record's, or rebuilt from the premium schedule since issue, plus each premium paid in the projection. Each amount is multiplied by the item's inflation index, `(1 + inflation rate)^(months since the start of the first projected month / 12)`, which is 1 in the first projected month. Each expense item is also multiplied by the expense scale. Premium tax is its share of the month's premiums, with no scale.
+
+A commission is heaped in policy year 1 and renewal after, unless it is set to heaped or to renewal in every year. Heaped amounts are reported as upfront commissions and renewal amounts as trail commissions. A chargeback is the commission paid per contract since issue on the items charged back, the upfront commissions only or all, times the deaths, times their share for the policy year, 0 after the last year given. A commission set not to be charged back is paid but stays out of that base.
+
+Each item has its own column, named from its name, in each contract's monthly detail and in the aggregate cash flows. The item columns add up to the expense and commission totals, except for premium tax.
 
 ## 4. Reserves and valuation
 
@@ -177,10 +191,15 @@ The rated years are added to the primary annuitant's age for the mortality table
 | US statutory, VM-20 | Not available: annuities are outside VM-20 | Not available |
 | US statutory, VM-22 | Not available | Not available |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the contract's block, on the scenario-based approach or the standard approach. A payout annuity has no lapse rates for the lapse stresses to move. A risk margin is calculated. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the contract's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the annuity payment in force and there is no investment component. | Unvetted |
 
-Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. The amounts are for projection and analysis, not for a statutory filing.
+Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
-In the US statutory reserve, refunds and the return of premium are paid at the end of the policy year of death. In the projected cash flows they are paid in the month of death. A jumbo contract under VM-V and a joint annuity with a refund and a reduced survivor payment are refused. The [US statutory](../us_statutory.md) and [EBS](../ebs.md) documents describe each basis.
+In the US statutory reserve, a cash refund or a return of premium is paid at the end of the policy year of death. In the projected cash flows it is paid in the month of death. If valuation mortality is generational, the improved annual rate uses the calendar year of each policy anniversary and is held until the next. A jumbo contract under VM-V and a joint annuity with a refund and a reduced survivor payment are refused. If no legacy reserve basis applies, the records are counted as not valued in Covered business. No amount is shown for a wholly unvalued block or entity.
+
+The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's contracts as not valued.
+
+The [US statutory](../us_statutory.md), [EBS](../ebs.md) and [IFRS 17](../ifrs17.md) documents describe each basis.
 
 ## 5. A worked example
 
@@ -215,12 +234,12 @@ The issue date moves to 1 March 2023, policy month 0. The first payment fell due
 
 The deaths of month 1 are in the certain period, so those contracts keep their payment in month 2. In April 2026, the third anniversary of the first payment, each payment rises to 500 × 1.02^3.
 
-Each figure in this section that is one of the engine's outputs is compared with a fresh run of the example by the documentation tests.
+The documentation tests compare the tagged figures in this section with a fresh run of the example.
 
 ## 6. What it does not do
 
 - A contract covers two lives at most, and their deaths are independent. Both lives are on the line's one mortality basis, and the second life takes the record's class, smoker status and plan.
-- There is no surrender, lapse or commutation of the payments, and no cash value.
+- There is no surrender, experience lapse or commutation of the payments, and no cash value. The optional horizon setting ends remaining contracts without payment, so payments due after the horizon are left out and the present value and reserve are understated. A horizon past the last payment avoids it.
 - A payment is paid at the cash flow timing of the month it falls due in, not on its date.
 - The cost-of-living increase is a fixed rate. An increase linked to an inflation index or a scenario is not projected.
 - Lump sums are for a single life without a refund or a return of premium, and take no cost-of-living increase.
@@ -228,7 +247,7 @@ Each figure in this section that is one of the engine's outputs is compared with
 - A policy ID repeated in the in-force file is refused. With Allow repeated policy IDs switched on (In-force file, Benefit streams), each record is projected as a separate benefit stream, and records sharing an ID are not combined into one contract. Valuations and scoped runs refuse the switch: each stream needs its own ID there.
 - An annuitization on a fixed deferred annuity or a fixed indexed annuity pays the account value out in the month it happens. The payout annuity that follows is not projected. A payout annuity is projected only as a payout annuity line of its own.
 - Rated ages apply to the experience mortality of the primary annuitant only. The valuation mortality of the US statutory reserve is not rated.
-- Reinsurance is coinsurance or modified coinsurance only. Yearly renewable term reinsurance is refused.
+- Reinsurance is coinsurance or modified coinsurance only, by share of the contract. Yearly renewable term reinsurance, and a retention or layer measured on a face, are refused.
 
 ## 7. How it was checked
 
@@ -243,20 +262,19 @@ An independent calculation recomputes every contract month by month from the in-
 
 The same calculation runs the 26 contracts again with everything lapsed at the horizon, and runs six more contracts with guaranteed and life-contingent lump sums.
 
-A separate independent check recomputes the US statutory reserve on seven shipped contracts, including joint lives, a VM-V rate, impaired lives and lump sums. Guideline 9-B's methods are checked on fixed worked examples. The financial statements check rebuilds the statements of a payout annuity line, among other lines, including one on the US statutory reserve. A test recomputes the EBS valuation of a standalone block of temporary life annuities on the standard approach by hand from the contract terms: the best estimate liability, risk margin, technical provisions and standalone deficit, at two closes, to a relative 1e-9.
+A separate independent check recomputes the US statutory reserve on seven shipped contracts, including joint lives, a VM-V rate, impaired lives and lump sums. Guideline 9-B's methods are checked on fixed worked examples. The financial statements check rebuilds the statements of a payout annuity line, among other lines, including one on the US statutory reserve. The IFRS 17 check recomputes a payout annuity case from the raw inputs at three closes: the cohorts, the present values by component at the current and locked-in curves, the risk adjustment, the contractual service margin or loss, and its roll-forward and insurance revenue. The same case is tied by hand in a test. A test recomputes the EBS valuation of a standalone block of temporary life annuities on the standard approach by hand from the contract terms: the best estimate liability, risk margin, technical provisions and standalone deficit, at two closes, to a relative 1e-9.
 
-No independent calculation covers these, among the features no check runs:
+The 50-year check does not cover the following cases. Other tests cover some of them.
 
-- a life annuity with a period certain;
-- semiannual payments;
-- an annuity due on the certain, certain and temporary or temporary form;
-- a record that is one lump sum, and a deferral given in months;
-- rated ages and their grade-off;
-- deaths spread evenly within the year;
-- expenses, commissions, chargebacks and premium tax: the checked contracts have none;
-- new business from a sales plan, and premiums paid to date;
-- reinsurance on a payout annuity line;
-- the US statutory reserve of any refund or cost-of-living design beyond the seven checked contracts. The month-by-month check covers these designs in the projection, not in the US statutory reserve;
-- the EBS valuation on the scenario-based approach.
+| Outside the 50-year check | Separate coverage |
+|---|---|
+| Life with a period certain, and maintenance expense | The worked example |
+| Annuity due on the certain, certain and temporary or temporary form | A schedule test for a quarterly certain annuity due |
+| Standalone lump sums and deferrals in months | Monthly schedules in a settlement test |
+| Rated ages, grade-off and deaths spread evenly within the year | Table ages after rating and grade-off, and the reset of evenly spread mortality at a new whole mortality age |
+| Sales plans and premiums paid to date | A refund test checks the effect of changing premiums paid to date |
+| Reinsurance | Modified coinsurance adjustments in three interest rate scenarios |
+| Refund and cost-of-living reserves beyond the seven model comparisons | Cash refund, installment refund and cost-of-living arithmetic against published targets |
+| Semiannual payments, commissions, chargebacks, premium tax and the EBS scenario-based approach | |
 
-Last reviewed: 2026-11-23, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
@@ -52,12 +51,14 @@ func upgradeScenarios(args []string) error {
 		}
 	}
 	if *fin != "" && *fin != "none" {
-		c, err := financials.LoadConfig(*fin)
+		// The asset file the financials names or inherits (assets:), as
+		// upgrade finds it (addFinancials).
+		a, err := legacyAssets(*fin)
 		if err != nil {
 			return err
 		}
-		if c.Assets != nil {
-			assets = append(assets, c.Assets.SourceFile)
+		if a != "" {
+			assets = append(assets, a)
 		}
 	}
 	changed, err := scenarios.UpgradeProjectionTree(proj, products, assets)

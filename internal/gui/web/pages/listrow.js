@@ -1,6 +1,6 @@
 // pages/listrow.js: the product page's list rows (SPEC_V0c), generalized
 // from the Index strategies row (SPEC_I3a, strategiesrow.js, its first
-// user). A list group (listrow.go: the catalogue's aligned strategies, and
+// user). A list group (listrow.go: the catalog's aligned strategies, and
 // the groups later specs add) is several entries per record, read one
 // column per entry. Its File columns panel:
 //   - what the file's headers say (the summary's detection);
@@ -148,9 +148,21 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
     for (const [n, c] of have) if (!items.includes(n)) state.perItem.push({ ...c });
   }
   const err = h("div", { class: "werr", role: "alert", id: P + "-error" });
-  const select = (value, none, onchange, attrs = {}) => h("select", { ...attrs, onchange: (e) => onchange(e.target.value) },
-    h("option", { value: "", selected: !value, text: none }),
-    cols.map((c) => h("option", { value: c, selected: c === value, text: c })));
+  // select is a column picker. A column the format names that the file
+  // lacks stays chosen (Save columns keeps it), said so beside it, with
+  // what the entry reads: the field's value for a blank (field: the list
+  // it is an entry of), else blank. Never red: the run reads the format.
+  const select = (value, none, onchange, attrs = {}, field = "") => {
+    const absent = !!value && !cols.includes(value);
+    const sel = h("select", { ...attrs, onchange: (e) => onchange(e.target.value) },
+      h("option", { value: "", selected: !value, text: none }),
+      absent ? h("option", { value, selected: true, text: value + " (not in this file)" }) : null,
+      cols.map((c) => h("option", { value: c, selected: c === value, text: c })));
+    if (!absent) return sel;
+    const blank = ((s.mapped || {})[field] || {}).blank;
+    return h("span", { class: "stack" }, sel, h("span", { class: "muted small", "data-entry-absent": value,
+      text: blank != null ? `isn't in this file, so that entry reads ${blank}, the format's value for a blank` : "isn't in this file, so that entry reads as blank" }));
+  };
   // grid is a table's class: the strategies' own (cols4, cols6), else by
   // its kind and the number of value columns (pairs1, per1 ...).
   const grid = (kind, cls) => ({ class: "strattable " + (cls || kind + Math.min(3, Math.max(1, values.length))) });
@@ -171,7 +183,7 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
       [cap(W.item), ...values.map((v) => v.label), ...(meanCol ? [W.meaningLabel] : [])].map((t) => h("span", { class: "sthead", text: t })),
       state.perItem.flatMap((c, i) => [
         h("span", { class: "mono", text: c.item, title: meaning[c.item] || "" }),
-        ...values.map((v) => select(c[v.role], v.none, (x) => { c[v.role] = x; }, { "aria-label": `${v.label} of ${c.item}`, "data-per": i, "data-role": v.role })),
+        ...values.map((v) => select(c[v.role], v.none, (x) => { c[v.role] = x; }, { "aria-label": `${v.label} of ${c.item}`, "data-per": i, "data-role": v.role }, v.field)),
         ...(meanCol ? [h("span", { class: "small muted", "data-per-meaning": c.item, text: meaning[c.item] || "—" })] : []),
       ]));
   } else if (state.how === "one") {
@@ -194,8 +206,8 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
         ["Pair", cap(W.code) + " column", ...values.map((v) => v.label), "Policies"].map((t) => h("span", { class: "sthead", text: t })),
         state.pairs.flatMap((p, i) => [
           h("span", { text: String(i + 1) }),
-          select(p.description, "Choose a column", (v) => { p.description = v; }, { "aria-label": `${cap(W.code)} column of pair ${i + 1}`, "data-pair": i, "data-role": "description" }),
-          ...values.map((v) => select(p[v.role], v.role === amountRole ? "Choose a column" : v.none, (x) => { p[v.role] = x; }, { "aria-label": `${v.label} of pair ${i + 1}`, "data-pair": i, "data-role": v.role })),
+          select(p.description, "Choose a column", (v) => { p.description = v; }, { "aria-label": `${cap(W.code)} column of pair ${i + 1}`, "data-pair": i, "data-role": "description" }, group.names),
+          ...values.map((v) => select(p[v.role], v.role === amountRole ? "Choose a column" : v.none, (x) => { p[v.role] = x; }, { "aria-label": `${v.label} of pair ${i + 1}`, "data-pair": i, "data-role": v.role }, v.field)),
           h("span", { class: "num small", "data-filled": i, text: filledOf(row, p) }),
         ])));
   }
@@ -297,7 +309,7 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
             d.pending && d.suggest ? h("span", { class: "small muted", "data-suggest": d.value }, `Suggested: ${d.suggest}${d.why ? " (" + d.why + ")" : ""} `,
               button("Use it", () => pick(d.value, d.suggest), "small", { "data-use": d.value })) : null,
             d.item && meaning[d.item] ? h("span", { class: "small muted", "data-meaning": d.value, text: W.meaningLabel ? `${W.meaningLabel} ${meaning[d.item]}` : `Its ${(values[0] || { label: "value" }).label.replace(/ column$/, "").toLowerCase()} column: ${meaning[d.item]}` }) : null,
-            d.left_out ? h("span", { class: "small muted", text: "Rejected rows: a run stops at them unless it skips bad records (Projections › Settings, Advanced)." }) : null,
+            d.left_out ? h("span", { class: "small muted", text: "Rejected rows: a run stops at them unless it skips bad records (Advanced on the projection's page)." }) : null,
             d.ignored ? h("span", { class: "small muted", text: `Its entries are dropped; the policies are kept.` }) : null),
         ];
       })) : h("p", { class: "muted small", text: `No ${W.codes} in the file.` })) : null;
@@ -317,7 +329,9 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
   if (row.left_out) check("muted", "left_out", `${policies(row.left_out)} left out (Leave these policies out)`);
 
   return h("div", { class: "stratbody", id: W.bodyId || P + "-body" },
-    det ? h("p", { class: "help", id: P + "-detected", "data-detected": det.form || "none", text: det.text }) : null,
+    // "Nothing found from the headers" is said only while the layout reads
+    // no form either: beside a mapping in place it would contradict it.
+    det && (det.form || !row.form) ? h("p", { class: "help", id: P + "-detected", "data-detected": det.form || "none", text: det.text }) : null,
     W.defineText && addItem ? h("p", { class: "small" }, h("a", { href: "#", id: P + "-define", "data-define": group.names, onclick: (e) => { e.preventDefault(); addItem(); } }, W.defineText + " ›")) : null,
     h("h4", { text: W.how }),
     one,

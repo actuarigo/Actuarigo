@@ -144,19 +144,27 @@ func ReadUnits(r io.Reader) (*UnitTable, error) {
 // new record's row (Basis is the rules'). A rule set that is not sticky
 // ignores carried. carried may be nil.
 func (u *UnitRules) Assign(mp *ModelPoint, line *Line, carried *UnitTable, period string, yearEnd MonthDay, results UnitResults) (unit, formed string, err error) {
+	return u.AssignAs(mp.ID, mp, line, carried, period, yearEnd, results)
+}
+
+// AssignAs is Assign with the row id the record is carried under: mp.ID,
+// or a membership of the record of its own (IFRS 17's reinsurance held: a
+// record ceded to two treaties is a member of a group of each, one row per
+// record and treaty).
+func (u *UnitRules) AssignAs(id string, mp *ModelPoint, line *Line, carried *UnitTable, period string, yearEnd MonthDay, results UnitResults) (unit, formed string, err error) {
 	ln := ""
 	if line != nil {
 		ln = line.Name
 	}
 	if u.sticky {
-		if strings.TrimSpace(mp.ID) == "" {
+		if strings.TrimSpace(id) == "" {
 			return "", "", fmt.Errorf("line %s has no policy number column: sticky groups need one", ln)
 		}
 		if carried != nil {
-			if other, ok := carried.lines[unitOwner{u.Name, mp.ID}]; ok && other != ln {
-				return "", "", fmt.Errorf("record %s is in line %s and line %s of rules %s: ids are per line", mp.ID, other, ln, u.Name)
+			if other, ok := carried.lines[unitOwner{u.Name, id}]; ok && other != ln {
+				return "", "", fmt.Errorf("record %s is in line %s and line %s of rules %s: ids are per line", id, other, ln, u.Name)
 			}
-			if r, ok := carried.Get(u.Name, ln, mp.ID); ok {
+			if r, ok := carried.Get(u.Name, ln, id); ok {
 				return r.Unit, r.Formed, nil
 			}
 		}

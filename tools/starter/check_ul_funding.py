@@ -10,8 +10,8 @@ annual modal_premium paid at the start of each policy year started (issued on th
 policy months counted to the month after the valuation date), each accumulated monthly at the
 record's credited_rate to the valuation date. A record with no credited_rate is accumulated at the
 basis' highest rate at the valuation date (config/assumptions/universal_life_base.yaml's issue and
-stub rates and its renewal tenor read at month 0 of the interest scenarios it names), an upper
-bound for any rate the record was credited. Annual premiums only: another mode is a FAIL.
+stub rates and its renewal tenor read at month 0 of the interest rate scenarios the projection,
+config/projection.yaml, names), an upper bound for any rate the record was credited. Annual premiums only: another mode is a FAIL.
 
 Prints a FAIL line for the worst records and a count, and exits 1 if any record fails; prints
 nothing and exits 0 otherwise. Used by tools/starter/check_starter.sh. Needs PyYAML.
@@ -37,9 +37,12 @@ def basis_rate():
     if "rate" in ren:
         rates.append(ren["rate"])
     elif "tenor" in ren:
-        sc = yaml.safe_load(open(os.path.join(asm, ul["interest_scenarios"])))
+        # The projection's scenario file (its scenarios: block; a product file names none).
+        cfg = os.path.join(model, "config")
+        layout = os.path.join(cfg, yaml.safe_load(open(os.path.join(cfg, "projection.yaml")))["scenarios"]["interest"])
+        sc = yaml.safe_load(open(layout))
         col = next(t["column"] for t in sc["tenors"] if t["tenor"] == ren["tenor"])
-        with open(os.path.join(asm, sc["file"]["path"])) as f:
+        with open(os.path.join(os.path.dirname(layout), sc["file"]["path"])) as f:
             row = next(r for r in csv.DictReader(f) if int(r[sc["time"]["column"]]) == 0)
         rates.append(ren.get("scalar", 1.0) * float(row[col]) + ren.get("spread", 0.0))
     return min(cr.get("ceiling", 1.0), max(cr.get("floor", 0.0), max(rates)))

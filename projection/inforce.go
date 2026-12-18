@@ -5,7 +5,7 @@ package projection
 // described in a YAML layout file (see config/inforce/), so a new admin
 // extract needs a new layout, not new code. The layout and its reader are
 // internal/layout's, shared with the other record files; this file holds
-// the in-force catalogue and builds model points from its fields.
+// the in-force catalog and builds model points from its fields.
 
 import (
 	"errors"
@@ -137,7 +137,7 @@ const (
 	fGraceFees
 	fGraceCOI
 	fGLWBAmount
-	fGLWBUtilised
+	fGLWBUtilized
 	fGLWBRollUpBase
 	fPremiumFace
 	fAvgSum
@@ -268,7 +268,7 @@ var inforceFields = []fieldDef{
 	{"premium_pattern", "Premium pattern", kindText, false, "", "Planned: the planned premium. Minimum: the minimum or specified premium of the longest-lasting premium-based guarantee still in force, none once all have ended. Blank: planned.", sectionDetails, 0, yamlx.BlankDefault{Value: "", Class: ""}},
 	{"strategy_premium_allocation", "Premium split by strategy", kindList, false, "", "Share of each new premium going to each strategy, in strategy order, summing to 1. Blank: the strategy values' shares, else the default split in the assumptions.", sectionValues, 0, yamlx.BlankDefault{Value: "the strategy values' shares, else the default split in the assumptions", Class: "rate"}},
 	{"glwb_benefit_base", "GLWB benefit base", kindNumber, false, "", "Benefit base per policy at the valuation date. Blank: the account value.", sectionValues, 0, yamlx.BlankDefault{Value: "the account value", Class: "feature"}},
-	{"glwb_withdrawals_started", "GLWB withdrawals started", kindSwitch, false, "N", "Y when lifetime withdrawals had started by the valuation date: the policy then withdraws in full. Blank: N, the utilisation in the assumptions.", sectionValues, 0, yamlx.BlankDefault{Value: "", Class: ""}},
+	{"glwb_withdrawals_started", "GLWB withdrawals started", kindSwitch, false, "N", "Y when lifetime withdrawals had started by the valuation date: the policy then withdraws in full. Blank: N, the utilization in the assumptions.", sectionValues, 0, yamlx.BlankDefault{Value: "", Class: ""}},
 	{"glwb_start_age", "GLWB start age", kindInt, false, "", "Attained age at the first withdrawal, which sets the withdrawal percentage, once withdrawals have started. Blank: the attained age at the valuation date.", sectionValues, 0, yamlx.BlankDefault{Value: "the attained age at the valuation date", Class: "feature"}},
 	{"glwb_rider", "Income rider", kindText, false, "", "The income rider (GLWB design) the policy holds, by its name in the assumptions. Read only when they list several designs. Blank: none.", sectionDetails, 0, yamlx.BlankDefault{Value: "", Class: ""}},
 	{"guaranteed_fund", "Guaranteed fund", kindNumber, false, "", "Fund per policy at the valuation date, rolled at the guaranteed rate. Blank: the account value.", sectionValues, 0, yamlx.BlankDefault{Value: "the account value", Class: "feature"}},
@@ -303,7 +303,7 @@ var inforceFields = []fieldDef{
 	{"grace_arrears_fees", "Fees in arrears", kindNumber, false, "", "Policy fees per policy left unpaid in default and carried to the next month (the rolled snapshot writes it). Blank: 0.", sectionValues, 0, yamlx.BlankDefault{Value: "0", Class: "feature"}},
 	{"grace_arrears_coi", "COI in arrears", kindNumber, false, "", "Cost of insurance per policy left unpaid in default and carried to the next month (the rolled snapshot writes it). Blank: 0.", sectionValues, 0, yamlx.BlankDefault{Value: "0", Class: "feature"}},
 	{"glwb_guaranteed_amount", "GLWB guaranteed amount", kindNumber, false, "", "Annual guaranteed withdrawal per policy once withdrawals have started (the rolled snapshot writes it). Blank: the withdrawal percentage at the start age on the benefit base.", sectionValues, 0, yamlx.BlankDefault{Value: "the withdrawal percentage at the start age on the benefit base", Class: "feature"}},
-	{"glwb_utilisation_reached", "GLWB utilisation reached", kindNumber, false, "", "Share of the cell's policies whose withdrawals have started, the record holding those not started (the rolled snapshot writes it). Blank: 0.", sectionValues, 0, yamlx.BlankDefault{Value: "0", Class: "feature"}},
+	{"glwb_utilization_reached", "GLWB utilization reached", kindNumber, false, "", "Share of the cell's policies whose withdrawals have started, the record holding those not started (the rolled snapshot writes it). Blank: 0.", sectionValues, 0, yamlx.BlankDefault{Value: "0", Class: "feature"}},
 	{"glwb_roll_up_base", "GLWB roll-up base", kindNumber, false, "", "Base per policy a simple GLWB roll-up runs on (the rolled snapshot writes it). Blank: rebuilt from the benefit base.", sectionValues, 0, yamlx.BlankDefault{Value: "rebuilt from the benefit base", Class: "feature"}},
 	{"premium_face", "Premium face", kindNumber, false, "", "Face per policy a rate per 1,000 premium is priced on (the rolled snapshot writes it once the face has changed). Blank: the face.", sectionValues, 0, yamlx.BlankDefault{Value: "the face", Class: "feature"}},
 	{"strategy_average_sum", "Average so far", kindList, false, "", "Each monthly average strategy's levels so far in its term, summed, ÷ the level at the valuation date, in strategy order (the rolled snapshot writes it). Blank: none.", sectionValues, 0, yamlx.BlankDefault{Value: "none", Class: "rate"}},
@@ -320,8 +320,8 @@ var inforceFields = []fieldDef{
 	{"rated_years", "Rated years", kindInt, false, "", "Years added to the primary annuitant's true age for experience mortality. Grade-off uses true attained age; lookup ages round down without interpolation. Blank: 0.", sectionDetails, 0, yamlx.BlankDefault{Value: "0", Class: "rate"}},
 }
 
-// inforceCatalogue is inforceFields as a layout catalogue (init).
-var inforceCatalogue = &layout.Catalogue{
+// inforceCatalog is inforceFields as a layout catalog (init).
+var inforceCatalog = &layout.Catalog{
 	Name:           "in-force field",
 	Records:        "in-force",
 	CheckAttribute: assumptions.CheckAttributeName,
@@ -342,7 +342,7 @@ const fieldMVAReferenceRate = "mva_reference_rate"
 const MVAReferenceRateRetired = "mva_reference_rate is no longer used: the MVA compares the crediting rate of the guarantee period (credited_rate) with the market rate. Map the admin's declared rate to credited_rate."
 
 // inforceAliases are the headers, beyond the field's own name, that
-// suggest a column holds a field (normalised: upper case, letters and
+// suggest a column holds a field (normalized: upper case, letters and
 // digits): the GUI's layout wizard suggests columns by them.
 var inforceAliases = map[string][]string{
 	"id":                {"POLICY", "POLICYNO", "POLICYNUMBER", "POLNO", "POLNUM", "POLICYID", "CONTRACT", "CONTRACTNO", "CERTNO", "MPID"},
@@ -383,33 +383,40 @@ var inforceAliases = map[string][]string{
 	"premiums_paid":            {"PREMPAID", "PREMIUMSPAID", "PREMPAIDITD", "TOTPREMPAID", "CUMPREM"},
 }
 
-// init numbers the catalogue and builds the layout catalogue from it;
+// inforceFallbacks are headers, normalized as inforceAliases', that suggest
+// a field only when no column is headed with its name or an alias: a
+// payout annuity's single premium is its premium.
+var inforceFallbacks = map[string][]string{
+	"modal_premium": {"SINGLEPREMIUM"},
+}
+
+// init numbers the catalog and builds the layout catalog from it;
 // TestInforceFieldNumbers checks the numbers and the f* constants are in
 // step.
 func init() {
 	choices := fieldChoices()
-	inforceCatalogue.Fields = make([]layout.Field, len(inforceFields))
+	inforceCatalog.Fields = make([]layout.Field, len(inforceFields))
 	for i := range inforceFields {
 		f := &inforceFields[i]
 		f.num = i
-		c := layout.Field{Name: f.name, Label: f.label, Kind: f.kind, Required: f.required, Default: f.dflt, Blank: f.blank, Help: f.help, Choices: choices[f.name], Aliases: inforceAliases[f.name]}
+		c := layout.Field{Name: f.name, Label: f.label, Kind: f.kind, Required: f.required, Default: f.dflt, Blank: f.blank, Help: f.help, Choices: choices[f.name], Aliases: inforceAliases[f.name], Fallbacks: inforceFallbacks[f.name]}
 		if f.kind == kindSwitch {
 			c.Choices = []string{"Y", "N"}
 		}
-		inforceCatalogue.Fields[i] = c
+		inforceCatalog.Fields[i] = c
 	}
 }
 
-// InforceCatalogue is the in-force fields a layout can map, as a layout
-// catalogue (the GUI's layout wizard reads it).
-func InforceCatalogue() *layout.Catalogue { return inforceCatalogue }
+// InforceCatalog is the in-force fields a layout can map, as a layout
+// catalog (the GUI's layout wizard reads it).
+func InforceCatalog() *layout.Catalog { return inforceCatalog }
 
 // FieldNames returns the names a layout can map.
-func FieldNames() []string { return inforceCatalogue.FieldNames() }
+func FieldNames() []string { return inforceCatalog.FieldNames() }
 
-// CatalogueField describes one in-force field a layout can map, for the
+// CatalogField describes one in-force field a layout can map, for the
 // GUI's File formats page and layout wizard.
-type CatalogueField struct {
+type CatalogField struct {
 	Name     string
 	Label    string
 	Help     string
@@ -420,7 +427,7 @@ type CatalogueField struct {
 	Kind string
 	// Choices are the values a text field with fixed choices reads, as the
 	// engine writes them (a code table maps a file's codes to them); nil
-	// for a free field. TestCatalogueChoices reads a record per value.
+	// for a free field. TestCatalogChoices reads a record per value.
 	Choices []string
 	// Section is the product page's section for it (FieldSection).
 	Section string
@@ -439,7 +446,7 @@ var (
 	premiumPatterns       = []string{"planned", string(PayMinimum)}
 )
 
-// fieldChoices are the catalogue fields with fixed choices and the values
+// fieldChoices are the catalog fields with fixed choices and the values
 // the reader takes for each (the ones it parses with yamlx.Choice share the
 // parser's list; the others' parsers also take aliases, left out here).
 func fieldChoices() map[string][]string {
@@ -475,7 +482,7 @@ func fieldChoices() map[string][]string {
 
 // ChoiceOf is the choice of a coded in-force field (one with fixed
 // choices: sex, smoker, premium_mode, dividend_option ...) the engine
-// reads a file's value v as, written as the catalogue's Choices write it,
+// reads a file's value v as, written as the catalog's Choices write it,
 // and whether the engine reads v at all: v is a choice (without regard to
 // case) or one of the engine's own aliases for one (MALE, NS, standard+,
 // level, arrears). The GUI's coded field rows tell matched codes from
@@ -486,7 +493,7 @@ func ChoiceOf(field, v string) (string, bool) {
 	if i < 0 || v == "" {
 		return "", false
 	}
-	choices := inforceCatalogue.Fields[i].Choices
+	choices := inforceCatalog.Fields[i].Choices
 	find := func(s string) (string, bool) {
 		for _, c := range choices {
 			if strings.EqualFold(c, s) {
@@ -526,11 +533,11 @@ func ChoiceOf(field, v string) (string, bool) {
 	return "", false
 }
 
-// Catalogue lists the in-force fields a layout can map, in order.
-func Catalogue() []CatalogueField {
-	out := make([]CatalogueField, len(inforceCatalogue.Fields))
-	for i, f := range inforceCatalogue.Fields {
-		out[i] = CatalogueField{Name: f.Name, Label: f.Label, Help: f.Help, Required: f.Required, Default: f.Default, Kind: f.Kind.String(), Choices: f.Choices, Section: inforceFields[i].section}
+// Catalog lists the in-force fields a layout can map, in order.
+func Catalog() []CatalogField {
+	out := make([]CatalogField, len(inforceCatalog.Fields))
+	for i, f := range inforceCatalog.Fields {
+		out[i] = CatalogField{Name: f.Name, Label: f.Label, Help: f.Help, Required: f.Required, Default: f.Default, Kind: f.Kind.String(), Choices: f.Choices, Section: inforceFields[i].section}
 	}
 	return out
 }
@@ -540,7 +547,7 @@ func Catalogue() []CatalogueField {
 type FieldMapping = layout.FieldMapping
 
 // InforceLayout describes an in-force file: a layout on the in-force
-// catalogue.
+// catalog.
 type InforceLayout struct {
 	*layout.Layout
 }
@@ -562,15 +569,15 @@ func (l *InforceLayout) ForBasis(b *assumptions.Basis) *InforceLayout {
 const BuiltinStandardLayout = BuiltinPrefix + "standard"
 
 // StandardLayout is the built-in standard layout: a comma-delimited file
-// with a header row whose columns are named as the catalogue's fields
+// with a header row whose columns are named as the catalog's fields
 // (dates YYYY-MM-DD, lists separated by |), with no code tables or scales.
-// It is built from the catalogue, so a new field is in it. Every field is
+// It is built from the catalog, so a new field is in it. Every field is
 // optional by column: a reader of a cells file (ReadCells) leaves out the
 // fields whose column the file does not have, as if unmapped.
 func StandardLayout() *InforceLayout {
-	l, err := layout.Parse([]byte(StandardLayoutYAML()), BuiltinStandardLayout, inforceCatalogue)
+	l, err := layout.Parse([]byte(StandardLayoutYAML()), BuiltinStandardLayout, inforceCatalog)
 	if err != nil {
-		panic("the built-in standard layout does not parse: " + err.Error()) // the catalogue's own fields
+		panic("the built-in standard layout does not parse: " + err.Error()) // the catalog's own fields
 	}
 	return &InforceLayout{l}
 }
@@ -601,7 +608,7 @@ func LoadInforceLayout(path string) (*InforceLayout, error) {
 	if path == BuiltinStandardLayout {
 		return StandardLayout(), nil
 	}
-	l, err := layout.Load(path, inforceCatalogue)
+	l, err := layout.Load(path, inforceCatalog)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +619,7 @@ func LoadInforceLayout(path string) (*InforceLayout, error) {
 // layout wizard parses the YAML it builds with it): source names the
 // layout in errors and is its SourceFile.
 func ParseInforceLayout(raw []byte, source string) (*InforceLayout, error) {
-	l, err := layout.Parse(raw, source, inforceCatalogue)
+	l, err := layout.Parse(raw, source, inforceCatalog)
 	if err != nil {
 		return nil, err
 	}
@@ -686,6 +693,9 @@ type InforceReader struct {
 	// had some.
 	ignoreSG  bool
 	ignoredSG int
+	// ignorePLT blanks each record's post-level term to age
+	// (IgnorePostLevelTermAge).
+	ignorePLT bool
 	// oldTimings counts the records giving payment_timing a deprecated
 	// value (arrears, advance: OldPaymentTiming).
 	oldTimings int
@@ -708,7 +718,7 @@ type InforceReader struct {
 	// place of a column (UI03, layout.Derived): each record's value is
 	// read for its policy before the record is built (derive); nil for
 	// none, the path every shipped layout takes.
-	derived []derivedField
+	derived *assumptions.DerivedFields
 	// fund is the line's fund by deposit year (SetFundByDepositYear), nil
 	// for none; fundBlank and fundScaled count the records accepted with
 	// no shares in it and with shares scaled to sum to 1.
@@ -716,45 +726,24 @@ type InforceReader struct {
 	fundBlank, fundScaled int
 }
 
-// derivedField is a field given by rules or a table: its number and its
-// rules.
-type derivedField struct {
-	num   int
-	rules *assumptions.FieldRules
-}
-
 // newDerived reads the layout's derived fields' rules and tables (a table
-// relative to the layout's file). A rule on an attribute the layout does
-// not declare is an error.
-func newDerived(l *InforceLayout) ([]derivedField, error) {
+// relative to the layout's file) through the shared step
+// (assumptions.DerivedFields). A rule on an attribute the layout does not
+// declare is an error.
+func newDerived(l *InforceLayout) (*assumptions.DerivedFields, error) {
 	ds := l.Derived()
 	if len(ds) == 0 {
 		return nil, nil
 	}
 	attrs := l.Attributes()
-	var out []derivedField
-	var errs []error
-	for _, d := range ds {
+	specs := make([]assumptions.DerivedSpec, len(ds))
+	for i, d := range ds {
 		num := fieldNumber(d.Field)
 		kind := inforceFields[num].kind
-		r, err := assumptions.NewFieldRules(d.Spec, d.Field, l.SourceFile, kind == kindText || kind == kindSwitch)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for _, a := range r.Attributes() {
-			if a == d.Field {
-				errs = append(errs, fmt.Errorf("fields.%s: its rules read %s itself", d.Field, a))
-			} else if fieldNumber(a) < 0 && !slices.Contains(attrs, a) {
-				errs = append(errs, fmt.Errorf("fields.%s: its rules read %s, which is not an in-force field or an attribute the format declares", d.Field, a))
-			}
-		}
-		out = append(out, derivedField{num, r})
+		specs[i] = assumptions.DerivedSpec{Num: num, Field: d.Field, Spec: d.Spec, Text: kind == kindText || kind == kindSwitch}
 	}
-	if len(errs) > 0 {
-		return nil, fmt.Errorf("%s: %w", l.SourceFile, errors.Join(errs...))
-	}
-	return out, nil
+	known := func(a string) bool { return fieldNumber(a) >= 0 || slices.Contains(attrs, a) }
+	return assumptions.NewDerivedFields(specs, l.SourceFile, known, "an in-force field or an attribute the format declares")
 }
 
 // derive fills in the record's derived fields, each read for the policy
@@ -772,16 +761,12 @@ func (ir *InforceReader) derive(col *record, row *layout.Row) error {
 	if x, err := yamlx.ParseFinite(col[fAge]); err == nil {
 		p.IssueAge = int(x)
 	}
-	for _, d := range ir.derived {
-		v, err := d.rules.Text(p)
-		if err != nil {
-			id := col[fID]
-			if id == "" {
-				id = "record"
-			}
-			return fieldErr(fmt.Errorf("%s: %w", id, err), inforceFields[d.num].name)
+	if name, err := ir.derived.Fill(col[:], p); err != nil {
+		id := col[fID]
+		if id == "" {
+			id = "record"
 		}
-		col[d.num] = v
+		return fieldErr(fmt.Errorf("%s: %w", id, err), name)
 	}
 	return nil
 }
@@ -813,12 +798,38 @@ type IgnoredEntry = layout.IgnoredEntry
 // once Next has returned io.EOF.
 func (ir *InforceReader) Ignored() []IgnoredEntry { return ir.r.Ignored() }
 
+// AbsentColumn is a column the layout names that the in-force file lacks:
+// read from the column headed with the field's name, or blank
+// (layout.ReaderOptions.AbsentColumns).
+type AbsentColumn = layout.AbsentColumn
+
+// Absent are the columns the layout names that the file lacks, each read
+// from the column headed with its field's name or blank; nil for none.
+func (ir *InforceReader) Absent() []AbsentColumn { return ir.r.Absent() }
+
+// openInforce is the layout reader every in-force read opens: a column the
+// layout names that the file lacks reads the column headed with the
+// field's name, else blank, so a format kept for another quarter's file
+// still reads it (by design: choosing a file never rewrites its
+// format, and an input with no column reads blank).
+func openInforce(r io.Reader, l *layout.Layout) (*layout.Reader, error) {
+	return layout.NewReaderWithOptions(r, l, layout.ReaderOptions{AbsentColumns: true})
+}
+
 // NewInforceReader prepares to read a file in the given layout.
 func NewInforceReader(r io.Reader, l *InforceLayout) (*InforceReader, error) {
-	if l.Catalogue() != inforceCatalogue {
+	return newInforceReader(r, l, true)
+}
+
+// newInforceReader is NewInforceReader; with absentColumns false a column
+// the layout names that the file lacks refuses the file, as a sales plan's
+// cells file is read (ReadCells): its columns are the plan's own, never a
+// file chosen for a format kept from another.
+func newInforceReader(r io.Reader, l *InforceLayout, absentColumns bool) (*InforceReader, error) {
+	if l.Catalog() != inforceCatalog {
 		return nil, fmt.Errorf("layout %q (%s) is not an in-force layout", l.Name, l.SourceFile)
 	}
-	lr, err := layout.NewReader(r, l.Layout)
+	lr, err := layout.NewReaderWithOptions(r, l.Layout, layout.ReaderOptions{AbsentColumns: absentColumns})
 	if err != nil {
 		return nil, err
 	}
@@ -839,6 +850,10 @@ func NewInforceReader(r io.Reader, l *InforceLayout) (*InforceReader, error) {
 			ir.riderPerItem = ir.riderPerItem || (i == fRiders && m.List != nil)
 		}
 	}
+	// One amount column per rider only when rider_amounts is mapped: a
+	// constant list of riders with no amounts is every record holding them
+	// with no amount (pairRiders).
+	ir.riderPerItem = ir.riderPerItem && l.Maps("rider_amounts")
 	lr.Accept = ir.accept
 	return ir, nil
 }
@@ -931,11 +946,11 @@ func (ir *InforceReader) blankNeeds(col *record) uint64 {
 // blank (blankNeeds) their blank meaning, and counts them for the run log
 // (BlankFields): no record is refused for a blank (the project rules, "Nothing is
 // required"). Most took it as text (FieldDefault); the premium mode and
-// paying years are set here (blankPremiumTerms). A blank account_value is
+// paying years are set before validation. A blank account_value is
 // not counted for a contract not yet funded at the valuation date (one
 // issued after it, a new business cell), nor a blank modal_premium that a
 // single premium's premiums_paid stands in for.
-func (ir *InforceReader) checkNeeds(mp *ModelPoint, blank uint64, yearsBlank bool) error {
+func (ir *InforceReader) checkNeeds(mp *ModelPoint, blank uint64) error {
 	if blank == 0 {
 		return nil
 	}
@@ -959,9 +974,6 @@ func (ir *InforceReader) checkNeeds(mp *ModelPoint, blank uint64, yearsBlank boo
 		}
 		ir.countBlank(i)
 	}
-	if yearsBlank {
-		ir.blankPayYears(mp)
-	}
 	return nil
 }
 
@@ -973,6 +985,7 @@ func (ir *InforceReader) checkNeeds(mp *ModelPoint, blank uint64, yearsBlank boo
 func (ir *InforceReader) blankCoverEnd(mp *ModelPoint) {
 	if productBlankCoverEnd(ir.product) && mp.CoverageMonths() < 0 && mp.Traditional.PLTToAge == 0 {
 		mp.Traditional.CoverageToAge = blankCoverAge
+		mp.Traditional.coverEndDefaulted = true
 		ir.countBlank(fCovAge)
 	}
 }
@@ -1083,6 +1096,16 @@ func (ir *InforceReader) blankPayYears(mp *ModelPoint) {
 		months = (121 - mp.IssueAge) * 12
 	}
 	mp.PayYears = max(1, months/12)
+}
+
+// blankRefundYears is the term of cover for a return paid only at expiry.
+// A return paid on death uses its own explicitly supplied period.
+func blankRefundYears(mp *ModelPoint) {
+	months := mp.CoverageMonths()
+	if months < 0 && mp.Traditional.PLTToAge == 0 {
+		months = (blankCoverAge - mp.IssueAge) * 12
+	}
+	mp.Traditional.ROPYears = months / 12
 }
 
 // BlankField is a field the records of a line left blank, and how many.
@@ -1244,6 +1267,12 @@ func (ir *InforceReader) SetFilter(keep func(mp *ModelPoint) bool) {
 // counts the records that had some.
 func (ir *InforceReader) IgnoreSecondaryGuaranteeFields() { ir.ignoreSG = true }
 
+// IgnorePostLevelTermAge blanks the post-level term to age (plt_to_age)
+// of every record read from now on, as if the file did not give it: for a
+// line projected on a basis with post-level term switched off (a
+// sensitivity), whose policies then end with their level term.
+func (ir *InforceReader) IgnorePostLevelTermAge() { ir.ignorePLT = true }
+
 // TableMissNotes are the run log's notes on the records a rate table in
 // the basis had no row for, one per table (complete once Next has returned
 // io.EOF): each such record ran at the key's blank meaning (TB D10).
@@ -1284,7 +1313,7 @@ func (ir *InforceReader) SetBlock(line, block string) {
 // SetKeep applies a line's keep_records to every row read from now on,
 // before the row is built or checked: a row a rule leaves out is not
 // accepted, rejected or checked (Stats' LeftOut; KeepTally by rule). Each
-// rule's field must be a catalogue field the layout maps or an attribute it
+// rule's field must be a catalog field the layout maps or an attribute it
 // declares. No rules keeps every row.
 func (ir *InforceReader) SetKeep(line string, rules []KeepRule) error {
 	if len(rules) == 0 {
@@ -1368,6 +1397,7 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	}
 	identity := blankIdentity(col)
 	blank, premiumBlank := ir.blankNeeds(col), col[fPrem] == ""
+	modeBlank := col[fMode] == "" && !ir.givesMode
 	yearsBlank := ir.blankPremiumText(col, blank)
 	for _, d := range ir.defaults {
 		if col[d.num] == "" {
@@ -1380,9 +1410,34 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	}
 	mp := &ir.cur // reused, as col
 	var err error
-	*mp, err = buildModelPoint(col)
+	paidOn := strings.TrimSpace(col[fROPPaidOn])
+	expiryRefund := productROPPaidOn(ir.product) == ROPAtExpiry && (paidOn == "" || strings.EqualFold(paidOn, string(ROPAtExpiry)))
+	*mp, err = parseModelPoint(col, expiryRefund)
 	if err == nil {
 		mp.Attrs, mp.NumberAttrs = row.Attributes(), ir.layout.NumberAttributes()
+		if yearsBlank {
+			ir.blankPayYears(mp)
+		}
+		mp.defaultSingle = modeBlank && mp.PremiumMode == Single && productTakesAccountValue(ir.product)
+		if mp.defaultSingle && mp.PayYears > 1 {
+			// The blank mode means one payment at issue, regardless of a
+			// longer duration entered for periodic payments.
+			mp.PayYears = 1
+		}
+		if expiryRefund && mp.Traditional.ROP && col[fROPYears] == "" {
+			blankRefundYears(mp)
+		}
+		// An endowment with one year of cover and no selected mode
+		// pays its default annual premium only once, at issue.
+		if modeBlank && productTakesEndowment(ir.product) && mp.PayYears == 1 {
+			cover := mp.CoverageMonths()
+			if cover == 12 || yearsBlank || cover < 0 && mp.IssueAge == blankCoverAge-1 {
+				mp.PremiumMode = Single
+			}
+		}
+		err = mp.Validate()
+	}
+	if err == nil {
 		if ir.filter != nil && !ir.filter(mp) {
 			return layout.Filtered // out of the run's scope: not checked, accepted or rejected
 		}
@@ -1402,6 +1457,15 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 		// nothing yet, and its premiums go by its allocation.
 		mp.FIA.Values = make([]float64, len(mp.FIA.Strategies))
 	}
+	if err == nil && ir.ignorePLT && mp.Traditional.PLTToAge > 0 {
+		// As if the file did not give it: cover ends with the level term,
+		// and a policy past its level term at the valuation date is no
+		// longer in force.
+		mp.Traditional.PLTToAge = 0
+		if level := mp.CoverageMonths(); level >= 0 && !ir.valuation.IsZero() && ValuationDuration(mp.IssueDate, ir.valuation) >= level {
+			return layout.Filtered
+		}
+	}
 	if err == nil && ir.ignoreSG && mp.UniversalLife.HasSecondaryGuaranteeFields() {
 		mp.UniversalLife.clearSecondaryGuaranteeFields()
 		ir.ignoredSG++
@@ -1409,7 +1473,7 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	if err == nil && ir.product != "" {
 		if err = mp.CheckProduct(ir.product); err == nil {
 			ir.blankCoverEnd(mp)
-			if err = ir.checkNeeds(mp, blank, yearsBlank); err == nil {
+			if err = ir.checkNeeds(mp, blank); err == nil {
 				err = mp.validateProduct(ir.product)
 				if err != nil && ir.inspectUnsupportedULOptionC {
 					var refused unsupportedULOptionC
@@ -1493,6 +1557,9 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	}
 	if ir.fund != nil {
 		d := ir.fund.Of(mp.ID)
+		if err := d.checkDates(mp, ir.valuation); err != nil {
+			return err
+		}
 		mp.AccountValue.FundByDepositYear = d
 		switch {
 		case d == nil:
@@ -1733,8 +1800,11 @@ func listValues(list []*float64) []float64 {
 }
 
 // yesNo is field i as a flag. Not yamlx.Choice: a flag takes several
-// spellings each way (Y/yes/true/1).
+// spellings each way (Y/yes/true/1). A blank switch is off.
 func (r *fieldReader) yesNo(i int) bool {
+	if r.col[i] == "" {
+		return false
+	}
 	v, err := yamlx.ParseYesNo(r.col[i])
 	if err != nil {
 		r.fail(i, err)
@@ -1758,8 +1828,9 @@ func PlanCodeTotalWarning(line string, res RunResult, ledger bool) string {
 	return w
 }
 
-// buildModelPoint applies the field rules to standard text values.
-func buildModelPoint(col *record) (ModelPoint, error) {
+// parseModelPoint applies the field rules to standard text values. The
+// reader sets defaults that need the parsed fields before validation.
+func parseModelPoint(col *record, expiryRefund bool) (ModelPoint, error) {
 	r := &fieldReader{col: col}
 	fail, num, integer, yesNo := r.fail, r.num, r.integer, r.yesNo
 
@@ -1796,7 +1867,7 @@ func buildModelPoint(col *record) (ModelPoint, error) {
 		fail(fDate, err)
 	}
 	mp.Face = num(fFace, true)
-	mp.FaceGrowth = num(fGrowth, false)
+	mp.FaceGrowth = num(fGrowth, true)
 	mp.PolicyCount = num(fCount, false)
 	if mp.PremiumMode, err = ParsePremiumMode(col[fMode]); err != nil {
 		fail(fMode, err)
@@ -1804,8 +1875,9 @@ func buildModelPoint(col *record) (ModelPoint, error) {
 	mp.PayYears = integer(fPay, false)
 	mp.ModalPremium = num(fPrem, true)
 	mp.Traditional.ROP = yesNo(fROP)
-	mp.Traditional.ROPYears = integer(fROPYears, !mp.Traditional.ROP)
-	mp.Traditional.ROPInterest = num(fROPInt, !mp.Traditional.ROP)
+	blankRefund := !mp.Traditional.ROP || expiryRefund
+	mp.Traditional.ROPYears = integer(fROPYears, blankRefund)
+	mp.Traditional.ROPInterest = num(fROPInt, blankRefund)
 	if col[fROPPaidOn] != "" {
 		v, err := yamlx.Choice("rop_paid_on", col[fROPPaidOn], string(ROPOnDeath), string(ROPAtExpiry))
 		if err != nil {
@@ -1846,14 +1918,12 @@ func buildModelPoint(col *record) (ModelPoint, error) {
 	mp.AccountValue.MinimumCashValue = r.optNum(fMinCV)
 	mp.AccountValue.CreditedRate = r.optNum(fCredRate)
 	mp.AccountValue.GLWB.BenefitBase = r.optNum(fGLWBBase)
-	// Blank is N: one layout serves in-force records and new business
-	// cells, which leave the state at the valuation date blank.
-	mp.AccountValue.GLWB.WithdrawalsStarted = col[fGLWBStarted] != "" && yesNo(fGLWBStarted)
+	mp.AccountValue.GLWB.WithdrawalsStarted = yesNo(fGLWBStarted)
 	mp.AccountValue.GLWB.StartAge = r.optInt(fGLWBStartAge)
 	mp.AccountValue.GLWB.GuaranteedAmount = r.optNum(fGLWBAmount)
 	mp.AccountValue.GLWB.RollUpBase = r.optNum(fGLWBRollUpBase)
-	if u := r.optNum(fGLWBUtilised); u != nil {
-		mp.AccountValue.GLWB.Utilised = *u
+	if u := r.optNum(fGLWBUtilized); u != nil {
+		mp.AccountValue.GLWB.Utilized = *u
 	}
 	if y := r.optInt(fGLWBRollUpYears); y != nil {
 		mp.AccountValue.GLWB.RollUpYears = *y
@@ -1915,9 +1985,6 @@ func buildModelPoint(col *record) (ModelPoint, error) {
 		return ModelPoint{}, r.errs.Joined(mp.ID + ": ")
 	}
 	if err := mp.FIA.fillAccountValue(&mp); err != nil {
-		return ModelPoint{}, err
-	}
-	if err := mp.Validate(); err != nil {
 		return ModelPoint{}, err
 	}
 	return mp, nil

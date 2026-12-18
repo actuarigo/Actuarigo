@@ -282,9 +282,13 @@ func mergeSeq(base, child *yamlx.Node, idKey string, removed map[string]bool) *y
 	return out
 }
 
+// KindShareOrAmount is a setting whose value is {share: <rate>} or
+// {amount: <number>} (IF1a: a supplied risk adjustment, per line).
+const KindShareOrAmount = "share_or_amount"
+
 var (
-	settingKinds = []string{"choice", "list", "rate", "number", "integer", "bool", "text", "date", "file"}
-	flavours     = []string{"real_world", "risk_neutral"}
+	settingKinds = []string{"choice", "list", "rate", "number", "integer", "bool", "text", "date", "file", KindShareOrAmount}
+	flavors      = []string{"real_world", "risk_neutral"}
 	levels       = []string{"product", "block", "entity", "consolidation"}
 	sources      = []string{"inforce", "holdings", "assumptions", "market", "actuals", "tables", "rolled"}
 	// ReservedStepID is no step's id (VB01_13b): a compose's reads:
@@ -293,20 +297,20 @@ var (
 	// SolveStatistics are the statistics a solve may take over its
 	// scenarios: a closed list (VB01_13b, Q33).
 	SolveStatistics = []string{"max", "mean", "cte", "tail_average"}
-	perPattern      = regexp.MustCompile(`^(block|entity|stress|unit:[a-z0-9_]+)$`)
+	perPattern      = regexp.MustCompile(`^(block|entity|line|stress|unit:[a-z0-9_]+)$`)
 )
 
 // Keys of a setting and of a movement.
 var (
-	settingKeys  = []string{"name", "kind", "label", "values", "values_from", "per", "default", "per_close", "blank"}
-	movementKeys = []string{"name", "row"}
+	settingKeys  = []string{"name", "kind", "label", "values", "values_from", "per", "default", "per_close", "blank", "min", "max"}
+	movementKeys = []string{"name", "row", "curves"}
 )
 
 // Keys of a step, by kind (the common keys are in commonKeys).
 var commonKeys = []string{"id", "kind", "of", "per", "when", "scope", "label"}
 var kindKeys = map[string][]string{
 	KindSnapshot: {"source", "filter", "overlay", "curves", "shocks", "shock_sets", "set", "from", "month"},
-	KindRun:      {"scenarios", "flavour", "liability_overlay", "assumptions", "assets", "asset_overlay", "solve", "reinsurance", "stresses", "assumption_cells"},
+	KindRun:      {"scenarios", "flavor", "liability_overlay", "assumptions", "assets", "asset_overlay", "solve", "reinsurance", "stresses", "assumption_cells", "discount"},
 	KindDerived:  {"fn", "args", "uses", "sticky", "rules"},
 	KindCompose:  {"fn", "level", "matrix", "rules", "reads", "allocate_to", "by", "args"},
 	KindBalances: {"read", "write", "opening"},
@@ -335,7 +339,7 @@ type rawStep struct {
 	Month     any                     `yaml:"month"`
 
 	Scenarios        string    `yaml:"scenarios"`
-	Flavour          string    `yaml:"flavour"`
+	Flavor           string    `yaml:"flavor"`
 	LiabilityOverlay string    `yaml:"liability_overlay"`
 	Assumptions      string    `yaml:"assumptions"`
 	Assets           string    `yaml:"assets"`
@@ -345,6 +349,9 @@ type rawStep struct {
 	Stresses         any       `yaml:"stresses"`
 	// AssumptionCells: an exclusion test's assumption set (US3b, P7).
 	AssumptionCells any `yaml:"assumption_cells"`
+	// Discount: the curve a run's per-record values are discounted at
+	// after the projection (IF2a).
+	Discount map[string]any `yaml:"discount"`
 
 	Fn     string         `yaml:"fn"`
 	Args   map[string]any `yaml:"args"`
@@ -372,7 +379,7 @@ type rawSolve struct {
 	Target    string         `yaml:"target"`
 	Statistic map[string]any `yaml:"statistic"`
 	Args      map[string]any `yaml:"args"`
-	// The modelled reserve's choices (US3a, P5), each also accepted in
+	// The modeled reserve's choices (US3a, P5), each also accepted in
 	// args: and taken into Solve.Args under its own name (SolveArgKeys).
 	StartingAssets any `yaml:"starting_assets"`
 	Discount       any `yaml:"discount"`
@@ -497,6 +504,7 @@ type rawTop struct {
 	Output       string         `yaml:"output"`
 	Vetting      *Vetting       `yaml:"vetting"`
 	Methods      *MethodsDecl   `yaml:"methods"`
+	Ladder       string         `yaml:"ladder"`
 }
 
 type rawSetting struct {
@@ -515,11 +523,16 @@ type rawSetting struct {
 	// Blank is what the setting left blank means, in words (US2b): the
 	// setup page shows it.
 	Blank string `yaml:"blank"`
+	// Min and Max bound a rate, number or integer setting (IV1b).
+	// They are read as given and turned into numbers in setting.
+	Min any `yaml:"min"`
+	Max any `yaml:"max"`
 }
 
 type rawMovement struct {
-	Name string `yaml:"name"`
-	Row  any    `yaml:"row"` // a row, or a list of rows (one name split over several, VB01_9a)
+	Name   string   `yaml:"name"`
+	Row    any      `yaml:"row"`    // a row, or a list of rows (one name split over several, VB01_9a)
+	Curves []string `yaml:"curves"` // setting.<name> of each risk-free curve (CL1c)
 }
 
 // rows is a movement's row: one name, or a list of names (each once).
@@ -539,6 +552,28 @@ func (m rawMovement) rows() ([]string, bool) {
 		return out, len(out) > 0
 	}
 	return nil, false
+}
+
+// movementCurves are a movement's curves: (CL1c) as setting names, each
+// setting.<name> of a declared setting whose values are the market
+// snapshot's curves, once; bad says each that is not.
+func movementCurves(curves []string, declared map[string]*SettingDecl) (names, bad []string) {
+	for _, c := range curves {
+		name, ok := strings.CutPrefix(c, "setting.")
+		switch d := declared[name]; {
+		case !ok || name == "":
+			bad = append(bad, fmt.Sprintf("%q is not setting.<name>", c))
+		case d == nil:
+			bad = append(bad, fmt.Sprintf("%q names no setting of the plan", c))
+		case d.ValuesFrom != "market.curves":
+			bad = append(bad, fmt.Sprintf("%q is not a setting naming a market curve (values_from: market.curves)", c))
+		case slices.Contains(names, name):
+			bad = append(bad, fmt.Sprintf("%q is named twice", c))
+		default:
+			names = append(names, name)
+		}
+	}
+	return names, bad
 }
 
 func where(n *yamlx.Node) string { return fmt.Sprintf("%s:%d", n.File, n.Line) }
@@ -601,6 +636,9 @@ func (l *loader) build(doc *yamlx.Node, path string) (*Plan, error) {
 	if p.Output != "" && p.Output != OutputWaterfall && p.Output != OutputMatrix {
 		fail("%s: output %q is not one of %s, %s", path, p.Output, OutputWaterfall, OutputMatrix)
 	}
+	if p.Ladder = top.Ladder; p.Ladder != "" && p.Ladder != LadderInClose {
+		fail("%s: ladder %q: the only value is %s (the analysis of change is part of the close's valuation); leave it out for a ladder reported after the valuation", path, p.Ladder, LadderInClose)
+	}
 	for _, c := range p.Capabilities {
 		if c == "" {
 			fail("%s: capabilities: a capability name is empty", path)
@@ -645,9 +683,11 @@ func (l *loader) build(doc *yamlx.Node, path string) (*Plan, error) {
 					fail("%s: movement %q: row is a row's name or a list of rows, each named once", where(n), m.Name)
 				} else if seen[m.Name] {
 					fail("%s: movement %q is mapped twice", where(n), m.Name)
+				} else if curves, bad := movementCurves(m.Curves, declared); len(bad) > 0 {
+					fail("%s: movement %q: curves: %s", where(n), m.Name, strings.Join(bad, "; "))
 				} else {
 					seen[m.Name] = true
-					p.Movements = append(p.Movements, Movement{Name: m.Name, Rows: rows})
+					p.Movements = append(p.Movements, Movement{Name: m.Name, Rows: rows, Curves: curves})
 				}
 			}
 		}
@@ -663,6 +703,13 @@ func (l *loader) build(doc *yamlx.Node, path string) (*Plan, error) {
 				continue
 			}
 			p.Steps = append(p.Steps, s)
+			if s.Balances != nil {
+				for _, n := range s.Balances.Write {
+					if s.Balances.Kinds[n] == "curve" && !slices.Contains(p.CurveBalances, n) {
+						p.CurveBalances = append(p.CurveBalances, n)
+					}
+				}
+			}
 		}
 	}
 	if len(errs) == 0 {
@@ -694,8 +741,8 @@ func (l *loader) setting(n *yamlx.Node, dir string) (SettingDecl, error) {
 	}
 	pos := where(n)
 	switch {
-	case r.Per != "" && r.Per != "block" && r.Per != "entity":
-		return SettingDecl{}, fmt.Errorf("%s: setting %q: per %q is not block or entity", pos, r.Name, r.Per)
+	case r.Per != "" && r.Per != "block" && r.Per != "entity" && r.Per != "line":
+		return SettingDecl{}, fmt.Errorf("%s: setting %q: per %q is not block, entity or line", pos, r.Name, r.Per)
 	case !settingName.MatchString(r.Name):
 		return SettingDecl{}, fmt.Errorf("%s: setting name %q must be lower case letters, digits and _", pos, r.Name)
 	case !slices.Contains(settingKinds, r.Kind):
@@ -704,6 +751,29 @@ func (l *loader) setting(n *yamlx.Node, dir string) (SettingDecl, error) {
 		return SettingDecl{}, fmt.Errorf("%s: setting %q: a choice has values: or values_from:, one of them", pos, r.Name)
 	case r.Kind != "choice" && r.Kind != "list" && !(r.Kind == "text" && r.ValuesFrom == "market.curves" && len(r.Values) == 0) && (len(r.Values) > 0 || r.ValuesFrom != ""):
 		return SettingDecl{}, fmt.Errorf("%s: setting %q: values and values_from belong to a choice or list", pos, r.Name)
+	}
+	var min, max *float64
+	if r.Min != nil || r.Max != nil {
+		if r.Kind != "rate" && r.Kind != "number" && r.Kind != "integer" {
+			return SettingDecl{}, fmt.Errorf("%s: setting %q: min and max belong to a rate, number or integer setting, not %s", pos, r.Name, r.Kind)
+		}
+		for _, b := range []struct {
+			key string
+			in  any
+			out **float64
+		}{{"min", r.Min, &min}, {"max", r.Max, &max}} {
+			if b.in == nil {
+				continue
+			}
+			f, ok := yamlx.YAMLNumber(b.in)
+			if !ok {
+				return SettingDecl{}, fmt.Errorf("%s: setting %q: %s %v is not a number", pos, r.Name, b.key, b.in)
+			}
+			*b.out = &f
+		}
+		if min != nil && max != nil && *min > *max {
+			return SettingDecl{}, fmt.Errorf("%s: setting %q: min %v is above max %v", pos, r.Name, *min, *max)
+		}
 	}
 	switch r.Default.(type) {
 	case map[string]any:
@@ -727,7 +797,7 @@ func (l *loader) setting(n *yamlx.Node, dir string) (SettingDecl, error) {
 		}
 		r.Default = full
 	}
-	s := SettingDecl{Name: r.Name, Kind: r.Kind, Label: r.Label, Per: r.Per, Default: r.Default, PerClose: r.PerClose, Blank: r.Blank}
+	s := SettingDecl{Name: r.Name, Kind: r.Kind, Label: r.Label, Per: r.Per, Default: r.Default, PerClose: r.PerClose, Blank: r.Blank, Min: min, Max: max}
 	for _, v := range r.Values {
 		if r.Kind == "list" {
 			if _, ok := v.(string); !ok {
@@ -793,7 +863,7 @@ func (l *loader) step(n *yamlx.Node, p *Plan, declared map[string]*SettingDecl) 
 		return bad("of: a step id or a list of step ids")
 	}
 	if r.Per != "" && !perPattern.MatchString(r.Per) {
-		return bad("per: %q is not one of block, entity, stress, unit:<rule set>", r.Per)
+		return bad("per: %q is not one of block, entity, line, stress, unit:<rule set>", r.Per)
 	}
 	if r.When != "" {
 		e, err := ParseWhen(r.When)
@@ -932,9 +1002,9 @@ func (l *loader) step(n *yamlx.Node, p *Plan, declared map[string]*SettingDecl) 
 		}
 		s.Snapshot = sn
 	case KindRun:
-		ru := &RunStep{Scenarios: r.Scenarios, Flavour: r.Flavour, Assumptions: r.Assumptions, Assets: r.Assets, Reinsurance: r.Reinsurance}
-		if r.Flavour != "" && !slices.Contains(flavours, r.Flavour) {
-			return bad("flavour %q is not one of %s", r.Flavour, strings.Join(flavours, ", "))
+		ru := &RunStep{Scenarios: r.Scenarios, Flavor: r.Flavor, Assumptions: r.Assumptions, Assets: r.Assets, Reinsurance: r.Reinsurance}
+		if r.Flavor != "" && !slices.Contains(flavors, r.Flavor) {
+			return bad("flavor %q is not one of %s", r.Flavor, strings.Join(flavors, ", "))
 		}
 		if r.Reinsurance != "" && r.Reinsurance != "gross" && r.Reinsurance != "net" {
 			return bad("reinsurance %q is not gross or net", r.Reinsurance)
@@ -955,6 +1025,27 @@ func (l *loader) step(n *yamlx.Node, p *Plan, declared map[string]*SettingDecl) 
 		}
 		if len(ru.AssumptionCells) > 0 && (r.Per == "stress" || len(ru.Stresses) > 0) {
 			return bad("assumption_cells and per: stress are two fan-outs over the same stresses: give one")
+		}
+		if r.Discount != nil {
+			d := &RunDiscount{}
+			for k, v := range r.Discount {
+				switch k {
+				case "curve":
+					c, ok := v.(string)
+					if !ok || strings.TrimSpace(c) == "" {
+						return bad("discount: curve: a curve's name (setting.<name>, or <market step>.<curve>)")
+					}
+					d.Curve = strings.TrimSpace(c)
+				case "spread":
+					d.Spread = v
+				default:
+					return bad("discount: %q is not curve or spread", k)
+				}
+			}
+			if d.Curve == "" {
+				return bad("discount: needs curve:")
+			}
+			ru.Discount = d
 		}
 		if ru.LiabilityOverlay, err = file("liability_overlay", r.LiabilityOverlay); err != nil {
 			return Step{}, err
@@ -1002,7 +1093,7 @@ func (l *loader) step(n *yamlx.Node, p *Plan, declared map[string]*SettingDecl) 
 					if !slices.Contains(SolveStatistics, name) {
 						return bad("solve: statistic %q is not one of %s", name, strings.Join(SolveStatistics, ", "))
 					}
-					f, isNum := number(v)
+					f, isNum := yamlx.YAMLNumber(v)
 					if !isNum {
 						return bad("solve: statistic %s: a number", name)
 					}
@@ -1100,10 +1191,11 @@ func (l *loader) step(n *yamlx.Node, p *Plan, declared map[string]*SettingDecl) 
 				if !slices.Contains(ba.Read, name) {
 					return bad("opening: %s is not a balance this step reads", name)
 				}
-				if v != OpeningZeroIfAbsent {
-					return bad("opening: %s: %v: the one choice is %s (a new group has no balance before inception)", name, v, OpeningZeroIfAbsent)
+				o, _ := v.(string)
+				if !slices.Contains(Openings, o) {
+					return bad("opening: %s: %v: one of %s (what a new group's read is before initial recognition)", name, v, strings.Join(Openings, ", "))
 				}
-				ba.Opening[name] = OpeningZeroIfAbsent
+				ba.Opening[name] = o
 			}
 		}
 		s.Balances = ba
@@ -1211,20 +1303,6 @@ func cmpValues(e *Expr, setting string) []string {
 	return out
 }
 
-func number(v any) (float64, bool) {
-	switch x := v.(type) {
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case float64:
-		return x, true
-	}
-	return 0, false
-}
-
 // useFunction checks a function name against the registry: registered, it
 // must be used where it belongs and with its arguments; not registered, it
 // is Missing.
@@ -1269,7 +1347,7 @@ func argFits(k ArgKind, v any) bool {
 	}
 	switch k {
 	case ArgNumber, ArgRate:
-		_, ok := number(v)
+		_, ok := yamlx.YAMLNumber(v)
 		return ok
 	case ArgString:
 		_, ok := v.(string)
@@ -1308,6 +1386,24 @@ func checkSettingRefs(v any, declared map[string]*SettingDecl, at string, errs *
 	}
 }
 
+// readsARung is id, or the first step it reads (deps: the plan's reads
+// but rung reads) that reads a rung, "" when none does.
+func readsARung(id string, byID map[string]*Step, deps map[string][]string, seen map[string]bool) string {
+	if seen[id] || byID[id] == nil {
+		return ""
+	}
+	seen[id] = true
+	if len(byID[id].RungReads()) > 0 {
+		return id
+	}
+	for _, d := range deps[id] {
+		if via := readsARung(d, byID, deps, seen); via != "" {
+			return via
+		}
+	}
+	return ""
+}
+
 // crossCheck checks the steps against each other: of, uses, when, a
 // compose's reads (but balances.<name>, the ledger's: no step has the id
 // balances, ReservedStepID) and by, a balances write's names (with no of) and a rolled
@@ -1330,6 +1426,19 @@ func (l *loader) crossCheck(p *Plan, declared map[string]*SettingDecl) []error {
 			if r.Kind == ReadFrom {
 				continue
 			}
+			if r.Kind == ReadRung {
+				// <step>@<rung>: a step of this plan on a rung of the
+				// analysis of change; not an edge of the close's own steps.
+				step, rung, _ := SplitRungRef(r.Ref)
+				id, _, _ := strings.Cut(step, ".")
+				switch {
+				case byID[id] == nil:
+					errs = append(errs, fmt.Errorf("%s: %s names %q, which is not a step of this plan", at, r.In, r.Ref))
+				case !slices.Contains(RungReadNames, rung):
+					errs = append(errs, fmt.Errorf("%s: %s names %q: %q is not a rung of the analysis of change (%s; the step unmarked is its closing value)", at, r.In, r.Ref, rung, strings.Join(RungReadNames, ", ")))
+				}
+				continue
+			}
 			id, _, _ := strings.Cut(r.Ref, ".")
 			if r.Kind == ReadReads && id == ReservedStepID {
 				continue // balances.<name>: the ledger's balance, not a step
@@ -1349,6 +1458,26 @@ func (l *loader) crossCheck(p *Plan, declared map[string]*SettingDecl) []error {
 				errs = append(errs, fmt.Errorf("%s: from %q must be a run step of this plan", at, s.Snapshot.From))
 			} else {
 				deps[s.ID] = append(deps[s.ID], id)
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	// A step read on a rung the ladder compiles (every rung but opening) is
+	// valued on that rung with what it reads, so neither it nor anything it
+	// reads may itself read a rung: a rung values its plan without the steps
+	// that read the ladder (IF1b).
+	for i := range p.Steps {
+		s := &p.Steps[i]
+		for _, ref := range s.RungReads() {
+			step, rung, _ := SplitRungRef(ref)
+			if rung == RungOpening {
+				continue
+			}
+			id, _, _ := strings.Cut(step, ".")
+			if via := readsARung(id, byID, deps, map[string]bool{}); via != "" {
+				errs = append(errs, fmt.Errorf("%s:%d: step %q reads %q, but %s reads the analysis of change itself: a step valued on a rung reads no rung (only @opening, the prior close's value, may name such a step)", s.File, s.Line, s.ID, ref, via))
 			}
 		}
 	}

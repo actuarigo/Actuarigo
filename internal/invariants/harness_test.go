@@ -67,12 +67,13 @@ func TestMain(m *testing.M) {
 // template is a golden line the generator builds records from: its bases
 // (paths relative to the inputs folder) and its records, as field values.
 type template struct {
-	name                                        string // the line's name in a generated projection (unique)
-	run                                         string // the golden run it is from (testdata/golden/expected/<run>)
-	golden                                      string // its name in that run
-	product                                     string
-	basis, reinsurance, reserves, nonforfeiture string
-	// fields are the fields its golden layout maps, in catalogue order.
+	name                              string // the line's name in a generated projection (unique)
+	run                               string // the golden run it is from (testdata/golden/expected/<run>)
+	golden                            string // its name in that run
+	product                           string
+	basis, reinsurance, nonforfeiture string
+	reserve                           projection.ReserveSetting // the golden line's, its statutory_basis relative
+	// fields are the fields its golden layout maps, in catalog order.
 	fields  []string
 	records []record
 	// states are the product states the generator may put a record in
@@ -195,8 +196,12 @@ func readTemplate(tl templateLine) (*template, error) {
 			continue
 		}
 		tp := &template{name: tl.name, run: tl.run, golden: tl.golden, product: l.Product,
-			basis: rel(l.Assumptions), reinsurance: rel(l.ReinsuranceFile()), reserves: rel(l.Reserves), nonforfeiture: rel(l.Nonforfeiture),
+			basis: rel(l.Assumptions), reinsurance: rel(l.ReinsuranceFile()), nonforfeiture: rel(l.Nonforfeiture),
 			states: tl.states, modes: tl.modes, spia: l.Product == projection.ProductSPIA}
+		tp.reserve = l.Reserve
+		if l.Reserve.StatutoryBasis != "" {
+			tp.reserve.StatutoryBasis = rel(l.Reserve.StatutoryBasis)
+		}
 		tp.fields, tp.records, err = readRecords(l.Inforce, l.InforceLayout)
 		if err != nil {
 			return nil, err
@@ -359,9 +364,9 @@ type genLine struct {
 	tp      *template
 	name    string // "" is the template's
 	records []record
-	// basis, reinsurance and reserves replace the template's when set
-	// ("none" for no reinsurance).
-	basis, reinsurance, reserves string
+	// basis, reinsurance and reserveMethod replace the template's when
+	// set ("none" for no reinsurance).
+	basis, reinsurance, reserveMethod string
 }
 
 func (g genLine) lineName() string {
@@ -406,22 +411,25 @@ func (m *model) writeProjection(t *testing.T, p projectionSpec) {
 		layoutFile := "gen/" + stem + "_" + name + "_layout.yaml"
 		fields := writeInforce(t, m.path(inforce), l.tp, l.records)
 		m.write(t, layoutFile, layoutYAML(fields))
-		basis, reins, reserves := l.tp.basis, l.tp.reinsurance, l.tp.reserves
+		basis, reins, reserve := l.tp.basis, l.tp.reinsurance, l.tp.reserve
 		if l.basis != "" {
 			basis = l.basis
 		}
 		if l.reinsurance != "" {
 			reins = l.reinsurance
 		}
-		if l.reserves != "" {
-			reserves = l.reserves
+		if l.reserveMethod != "" {
+			reserve = projection.ReserveSetting{Method: l.reserveMethod}
 		}
 		fmt.Fprintf(&b, "  - name: %s\n    product: %s\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n", name, l.tp.product, inforce, layoutFile, basis)
 		if reins != "" && reins != "none" {
 			fmt.Fprintf(&b, "    reinsurance: %s\n", reins)
 		}
-		if reserves != "" {
-			fmt.Fprintf(&b, "    reserves: %s\n", reserves)
+		for _, kv := range [][2]string{{"reserve_method", reserve.Method}, {"reserve_anchor", reserve.Anchor},
+			{"reserve_anchor_missing_groups", reserve.AnchorMissingGroups}, {"statutory_basis", reserve.StatutoryBasis}} {
+			if kv[1] != "" {
+				fmt.Fprintf(&b, "    %s: %s\n", kv[0], kv[1])
+			}
 		}
 		if l.tp.nonforfeiture != "" {
 			fmt.Fprintf(&b, "    nonforfeiture: %s\n", l.tp.nonforfeiture)
@@ -467,7 +475,7 @@ func writeInforce(t *testing.T, path string, tp *template, records []record) []s
 }
 
 // writeInforceFields are the columns of a generated in-force file: the
-// template's fields and any other a record sets, in catalogue order.
+// template's fields and any other a record sets, in catalog order.
 func writeInforceFields(tp *template, records []record) []string {
 	set := map[string]bool{}
 	for _, f := range tp.fields {
@@ -494,7 +502,6 @@ type runOpts struct {
 	detail     bool   // every policy's monthly detail
 	seriatim   bool   // no grouping
 	financials string // "" is none
-	reserves   string // the run's reserve basis; "" is the golden runs'
 }
 
 // run runs a generated projection into a temporary folder.
@@ -512,7 +519,6 @@ func (m *model) tryRun(t *testing.T, projectionFile string, o runOpts) (string, 
 	out := filepath.Join(t.TempDir(), strings.TrimSuffix(projectionFile, ".yaml"))
 	opts := runner.Options{
 		Projection:    m.path(projectionFile),
-		Reserves:      m.path("reserves/reserves.yaml"),
 		Nonforfeiture: m.path("nonforfeiture/preneed_us_snfl.yaml"),
 		Financials:    "none",
 		Out:           out,
@@ -528,9 +534,6 @@ func (m *model) tryRun(t *testing.T, projectionFile string, o runOpts) (string, 
 	}
 	if o.financials != "" {
 		opts.Financials = m.path(o.financials)
-	}
-	if o.reserves != "" {
-		opts.Reserves = m.path(o.reserves)
 	}
 	if err := runner.Check(opts); err != nil {
 		return "", err

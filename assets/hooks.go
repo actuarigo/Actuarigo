@@ -62,8 +62,8 @@ func (NoTrades) Reinvest(int, *State, *Context) []Purchase  { return nil }
 //	par              falls by s × par at the end of the month, received as
 //	                 principal (× survival under the haircut default method)
 //	book value       falls by the repaid par: the effective yield already
-//	                 carries the discount or premium, so a sink realises no
-//	                 gain and makes no amortisation jump
+//	                 carries the discount or premium, so a sink realizes no
+//	                 gain and makes no amortization jump
 //	accrued interest stays, paid at the next coupon date (all of it when s
 //	                 is 1, which retires the holding and ends its coupons)
 //	market value     and analytics discount the remaining schedule
@@ -86,17 +86,17 @@ type PrincipalSchedule func(month int) float64
 //
 //	cash             par × p as principal, plus the accrued interest as a
 //	                 coupon (× survival under the haircut default method)
-//	realised gain    par × p − book value, in the month's RealisedGains
-//	                 (recognised as a sale's is)
+//	realized gain    par × p − book value, in the month's RealizedGains
+//	                 (recognized as a sale's is)
 //	holding          retired: par, book value and accrued interest 0
 //
 // Result.CalledPrincipal and CallGains carry the called part of Principal
-// and of RealisedGains.
+// and of RealizedGains.
 type CallRule func(month int, cv Curve, h *Holding) (called bool, price float64)
 
 // hooks applies a live bond's call rule (its step's: the Go CallRule or
 // the built parCall) in month (t is month − 1) to h, after the month's own
-// flows, and returns the month's amortisation, coupon and principal with
+// flows, and returns the month's amortization, coupon and principal with
 // it (see CallRule). A PrincipalSchedule is not here: it is the bond's
 // schedule (events.go's vector mode).
 func (h *Holding) hooks(month, t int, cv Curve, r *Result, survival, amort, coupon, principal float64) (float64, float64, float64) {

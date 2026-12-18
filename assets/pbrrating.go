@@ -1,7 +1,7 @@
 package assets
 
 // The PBR credit rating (US2a; VM-20 9.F.3, App2.H): Table K converts the
-// NAIC-approved rating organisations' ratings and NAIC designations to a
+// NAIC-approved rating organizations' ratings and NAIC designations to a
 // numeric rating 1 to 20, 21 for any rating below the table. VM-22 reads
 // the same (4.D.3.a.iii, 4.D.4.a.ii), so nothing here is VM-20's alone.
 //
@@ -9,7 +9,7 @@ package assets
 //   - a commercial or agricultural mortgage: its CM category's (9.F.3.d);
 //   - an NAIC designation not derived solely from agency ratings
 //     (designation_adjusted Y), or one with no agency rating given: the
-//     second least favourable numeric rating of the designation (9.F.3.c);
+//     second least favorable numeric rating of the designation (9.F.3.c);
 //   - else the average of the numeric ratings of its agency ratings,
 //     rounded to the nearest whole number, halves up (9.F.3.b). Under the
 //     letters scheme the holding's rating column is one of them, read as
@@ -47,6 +47,20 @@ const pbrMax = 21
 // pbrKey is PBR rating n as a key: PBR1 to PBR21.
 func pbrKey(n int) string { return "PBR" + strconv.Itoa(n) }
 
+// pbrOfKey is the PBR rating a key PBR1 to PBR21 names (any case, trimmed);
+// false for anything else.
+func pbrOfKey(s string) (int, bool) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if !strings.HasPrefix(s, "PBR") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s[3:])
+	if err != nil || n < 1 || n > pbrMax || s[3:] != strconv.Itoa(n) {
+		return 0, false
+	}
+	return n, true
+}
+
 // pbrRatings are the PBR credit ratings as keys, PBR1 to PBR21: rows a
 // rating_columns file may map (costRatings), never a holding's rating.
 var pbrRatings = func() []string {
@@ -64,7 +78,7 @@ const (
 	scaleCM   = "cm"
 )
 
-// agencies are Table K's rating organisations: the scale's name in the
+// agencies are Table K's rating organizations: the scale's name in the
 // table and the holdings column that carries its rating.
 var agencies = []struct{ scale, column, label string }{
 	{"moodys", "moodys_rating", "Moody's rating"},
@@ -92,7 +106,7 @@ type creditInputs struct {
 }
 
 // creditFields are the holdings records' VM-20 credit columns (US2a), read
-// by every holdings catalogue beside rating.
+// by every holdings catalog beside rating.
 var creditFields = func() []layout.Field {
 	var out []layout.Field
 	for _, a := range agencies {
@@ -101,7 +115,7 @@ var creditFields = func() []layout.Field {
 	}
 	return append(out,
 		layout.Field{Name: "designation_adjusted", Label: "Designation not from agency ratings", Kind: layout.Switch, Default: "N",
-			Help: "Y: the holding's NAIC designation is not derived solely from its agency ratings (an SVO-modelled or private designation, VM-20 9.F.3.c): its PBR credit rating is the second least favourable of the designation's. Read under the NAIC rating scheme. N or blank: the agency ratings, where given."},
+			Help: "Y: the holding's NAIC designation is not derived solely from its agency ratings (an SVO-modeled or private designation, VM-20 9.F.3.c): its PBR credit rating is the second least favorable of the designation's. Read under the NAIC rating scheme. N or blank: the agency ratings, where given."},
 		layout.Field{Name: "oas", Label: "Option adjusted spread", Kind: layout.Number, Blank: yamlx.BlankDefault{Value: "left out of the VM-20 maximum net spread adjustment", Class: "feature"},
 			Help: "The holding's option adjusted spread over Treasuries at the valuation date, a decimal (0.0150 for 150 bps), read only by the VM-20 maximum net spread adjustment (9.F.1.c). Blank: the holding is left out of that calculation (the run says how many)."},
 	)
@@ -138,7 +152,7 @@ func readCredit(b *Bond, get func(string) string, num func(string) float64, errs
 // tableK is VM-20 Table K as read (loadTableK).
 type tableK struct {
 	file   string
-	byCode map[string]map[string]int // scale → normalised code → numeric rating
+	byCode map[string]map[string]int // scale → normalized code → numeric rating
 	naic   map[string][]int          // designation → its numeric ratings, ascending
 }
 
@@ -148,6 +162,46 @@ func normCode(s string) string { return strings.ToUpper(strings.Join(strings.Fie
 
 // shippedTableK names the shipped Table K in messages.
 const shippedTableK = "the shipped VM-20 Table K (tables/" + tables.TableK + ")"
+
+// ReadsShippedTableK reports whether a run reads the shipped VM-20 Table K
+// (tables.TableK in tables.Prescribed, the read in shippedTableKBytes) for
+// the YAML file at path, loaded through its extends chain: an asset class's
+// assumptions, a strategy file or an asset overlay whose defaults or
+// spreads (an overlay's replace.defaults or replace.spreads) are method
+// vm20 with pbr_rating_table blank. Every read of it is there:
+// loadVM20Files and loadVM20Spreads read Table K under method vm20, the
+// shipped one for a blank pbr_rating_table (loadTableK("")). XL2a's
+// export lists it for a model whose classes, strategies or valuations'
+// asset rules read it.
+func ReadsShippedTableK(path string) bool {
+	doc, _, _, err := yamlx.LoadMerged(path, nil)
+	if err != nil {
+		return false
+	}
+	text := func(n *yamlx.Node) string {
+		if n == nil || n.Kind != yamlx.ScalarNode {
+			return ""
+		}
+		if n.IsStr {
+			return strings.TrimSpace(n.Str)
+		}
+		return strings.TrimSpace(n.Raw)
+	}
+	reads := func(block *yamlx.Node) bool {
+		if block == nil {
+			return false
+		}
+		method := strings.ToLower(text(block.Get("method")))
+		k := text(block.Get("pbr_rating_table"))
+		return (method == DefaultVM20 || method == SpreadsVM20) && (k == "" || k == "null" || k == "~")
+	}
+	for _, at := range []*yamlx.Node{doc, doc.Get("replace")} {
+		if reads(at.Get("defaults")) || reads(at.Get("spreads")) {
+			return true
+		}
+	}
+	return false
+}
 
 // shippedTableKBytes are the shipped Table K's bytes (tables.Prescribed),
 // for a blank pbr_rating_table and its hash.
@@ -253,7 +307,7 @@ func (k *tableK) agency(scale, code string) (int, error) {
 }
 
 // designation is the PBR rating of an NAIC designation not derived solely
-// from agency ratings: the second least favourable numeric rating it spans
+// from agency ratings: the second least favorable numeric rating it spans
 // (9.F.3.c), the one it has when it spans one.
 func (k *tableK) designation(d string) (int, error) {
 	v := k.naic[normCode(d)]

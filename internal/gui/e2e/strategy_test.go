@@ -180,9 +180,8 @@ func TestStrategyPage(t *testing.T) {
 	}
 	t.Logf("borrow: %d → %d inputs", before, after)
 	e.js(saveClick, &ok)
-	e.js(`(document.querySelector('[data-error="cash.borrowing_rate"]') || {}).textContent || ""`, &msg)
-	if ok || msg != "Give a borrowing rate." {
-		t.Errorf("borrow with no rate: saved %v, %q", ok, msg)
+	if !ok || !strings.Contains(read(), "shortfall: borrow") {
+		t.Error("Borrow did not save with a blank borrowing rate")
 	}
 	e.noErrors("strategy page")
 }
@@ -544,62 +543,72 @@ func TestStrategySBACategoryReportingGate(t *testing.T) {
 	}
 	open()
 	assertOff()
-	// The alternate legacy-assets document form obeys the same rendering
-	// gate while continuing to accept and preserve tagged source data.
-	legacyDir := filepath.Join(e.td, "legacy_purchase")
-	if err := os.CopyFS(legacyDir, os.DirFS("../../../testdata/assets")); err != nil {
-		t.Fatal(err)
-	}
-	legacyFile := filepath.Join(legacyDir, "assets_mix.yaml")
-	openLegacy := func() {
-		e.open("/doc/assets/" + enc(legacyFile))
-		e.wait(`!!document.getElementById('field-templates')`)
-	}
-	assertLegacyOff := func() {
-		t.Helper()
-		var hidden bool
-		e.js(`!document.querySelector('#main').textContent.includes('SBA category') && !document.querySelector('[data-key="sba_category"], [id*="sba_category"], [aria-label*="SBA category"]')`, &hidden)
-		if !hidden {
-			t.Fatal("generic assets form exposed reporting category while off")
-		}
-	}
-	openLegacy()
-	assertLegacyOff()
-	raw, err = os.ReadFile(legacyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var document map[string]any
-	if err := yaml.Unmarshal(raw, &document); err != nil {
-		t.Fatal(err)
-	}
-	document["templates"].([]any)[0].(map[string]any)["sba_category"] = "approval"
-	tagged, err := yaml.Marshal(document)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacyFile, tagged, 0644); err != nil {
-		t.Fatal(err)
-	}
-	e.open("/home")
-	openLegacy()
-	assertLegacyOff()
-	// Change an ordinary legacy asset input through the form, not a direct
-	// save API, so the hidden row value traverses the real editor lifecycle.
-	e.act(`(()=>{const x=document.querySelector('[id="field-transaction_costs_bps"] input');if(!x)throw new Error('Missing ordinary transaction cost input');x.value='12';x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)
-	e.clickSel("#btnSave")
-	e.wait(`document.getElementById('unsaved').classList.contains('hidden')`)
-	raw, err = os.ReadFile(legacyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &document); err != nil {
-		t.Fatal(err)
-	}
-	if document["templates"].([]any)[0].(map[string]any)["sba_category"] != "approval" {
-		t.Fatal("generic form discarded hidden tag on unrelated save")
-	}
-	openLegacy()
-	assertLegacyOff()
 	e.noErrors("SBA purchase category reporting gate")
+}
+
+// Clearing a share and the cash minimum writes removals in the child
+// without changing the base. The removed share is not included in the
+// total on reopen.
+func TestStrategyInheritedValuesCleared(t *testing.T) {
+	e, child := strategyModel(t, "edited", "format_version: 3\nextends: base.yaml\n")
+	base := filepath.Join(filepath.Dir(child), "base.yaml")
+	const fixed = `format_version: 3
+kind: invest_new_money
+weights: {corp_a_10y: 0.6, corp_bbb_5y: 0.4}
+templates:
+  - {name: corp_a_10y, term_years: 10, frequency: 2, rating: A, spread: 0.01}
+  - {name: corp_bbb_5y, term_years: 5, frequency: 2, rating: BBB, spread: 0.02}
+cash: {minimum_pct: 0.01}
+`
+	if err := os.WriteFile(base, []byte(fixed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.open("/strategy/edited")
+	e.wait(`document.querySelector('input[aria-label="Share of corp_bbb_5y"]')?.value === "0.4"`)
+	e.typeIn(`input[aria-label="Minimum cash share"]`, "")
+	e.typeIn(`input[aria-label="Share of corp_bbb_5y"]`, "")
+	e.typeIn(`input[aria-label="Share of corp_a_10y"]`, "1")
+	var ok bool
+	e.js(saveClick, &ok)
+	if !ok {
+		t.Fatal("edited strategy did not save")
+	}
+	e.open("/assets/strategies")
+	e.open("/strategy/edited")
+	e.wait(`document.querySelector('input[aria-label="Share of corp_a_10y"]')?.value === "1"`)
+	e.wait(`document.querySelector('input[aria-label="Share of corp_bbb_5y"]')?.value === "" &&
+		document.querySelector('input[aria-label="Minimum cash share"]')?.value === ""`)
+	if got, err := os.ReadFile(base); err != nil || string(got) != fixed {
+		t.Fatalf("base file changed: %s (%v)", got, err)
+	}
+	e.noErrors("inherited strategy after clearing values")
+}
+
+func TestStrategyLaterYearsKeepTheirDigits(t *testing.T) {
+	e, path := strategyModel(t, "wide_years", laterStrategy)
+	e.open("/strategy/wide_years")
+	const input = "#field-weights_by_projection_year input[aria-label='From year of change "
+	e.typeIn(input+"1']", "9007199254740993")
+	e.clickSel("#later-mix-add")
+	e.wait(`document.querySelector("#field-weights_by_projection_year input[aria-label='From year of change 2']")?.value === "9007199254740994"`)
+	e.save()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Steps []struct {
+			Year int64 `yaml:"from_year"`
+		} `yaml:"weights_by_projection_year"`
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Steps) != 3 || file.Steps[1].Year != 9007199254740993 || file.Steps[2].Year != 9007199254740994 {
+		t.Fatalf("wrong years saved:\n%s", raw)
+	}
+	e.open("/assets/strategies")
+	e.open("/strategy/wide_years")
+	e.wait(`document.querySelector("#field-weights_by_projection_year input[aria-label='From year of change 1']")?.value === "9007199254740993"`)
+	e.noErrors("exact strategy years")
 }

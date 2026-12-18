@@ -166,7 +166,7 @@ func TestSNFLCurtateConventions(t *testing.T) {
 			}
 		}
 		// Inside a year: the year's deaths are paid at its end, and the
-		// year's adjusted premium is owed in the instalments still to be
+		// year's adjusted premium is owed in the installments still to be
 		// paid this year (the modal fraction, WL E2): none for an annual
 		// payer, whose values are the law's recursion.
 		tbl, _ := assumptions.LoadSelectUltimateCSV("../testdata/tables/1958_cso_male_anb.csv")
@@ -177,7 +177,7 @@ func TestSNFLCurtateConventions(t *testing.T) {
 			surv := (1 - q) / (1 - float64(j)*q/12) // UDD survival from month j to the year-end
 			dies := (float64(12-j) * q / 12) / (1 - float64(j)*q/12)
 			v := math.Pow(1.025, -float64(12-j)/12)
-			unpaid := 0 // the instalments due from month j to the year-end
+			unpaid := 0 // the installments due from month j to the year-end
 			for m := j; m < 12; m++ {
 				if m%(12/perYear) == 0 {
 					unpaid++

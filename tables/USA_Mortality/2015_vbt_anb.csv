@@ -1,6 +1,9 @@
 # actuarigo table: 1
-# name: 2015 vbt anb
+# name: 2015 VBT, age nearest birthday
+# kind: mortality
+# for: life
 # source: Society of Actuaries mortality table collection
+# table date: 2015-07-01
 # units: rate
 # between rows: step
 # past last row: hold

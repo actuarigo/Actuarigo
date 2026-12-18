@@ -1,0 +1,28 @@
+# TEST FIXTURE (valuation index scenarios): the US statutory fixture's IUL assumptions with strategies
+# crediting from index paths: a spread with a floor above 0, a trigger, a cap on NDX and the fixed
+# account. EVERY VALUE IS MADE UP FOR TESTING.
+format_version: 2
+extends: ../../us_stat/fixture_iul_assumptions.yaml
+indexed_universal_life:
+  strategies:
+    - name: FIXED
+      method: fixed
+      declared_rate_by_policy_year: [0.035]
+      floor: 0.02
+    - name: SP500_SPREAD
+      method: spread
+      term_months: 12
+      index: {scenario: SP500}
+      spread_by_policy_year: [0.02]
+      floor: 0.0025
+    - name: SP500_TRIGGER
+      method: trigger
+      term_months: 12
+      index: {scenario: SP500}
+      trigger_rate_by_policy_year: [0.065, 0.06]
+      trigger_level: 0.0
+    - name: NDX_CAP
+      method: cap
+      term_months: 12
+      index: {scenario: NDX}
+      cap_by_policy_year: [0.10]

@@ -171,7 +171,7 @@ func ledgerProjection(t *testing.T, ledger string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ledgerProjectionOn(t, ledger, filepath.Join(td, "liability_assumptions.yaml"))
+	return withFixtureScenarios(t, ledgerProjectionOn(t, ledger, filepath.Join(td, "liability_assumptions.yaml")))
 }
 
 // anchoredProjection is ledgerProjection with the line at 4%, the rate
@@ -179,7 +179,7 @@ func ledgerProjection(t *testing.T, ledger string) string {
 // (liability_assumptions_ledger.yaml).
 func anchoredProjection(t *testing.T, ledger string) string {
 	t.Helper()
-	return ledgerProjectionOn(t, ledger, filepath.Join(td(t), "liability_assumptions_ledger.yaml"))
+	return withFixtureScenarios(t, ledgerProjectionOn(t, ledger, filepath.Join(td(t), "liability_assumptions_ledger.yaml")))
 }
 
 // ledgerProjectionOn is ledgerProjection on the assumptions file given.
@@ -201,7 +201,7 @@ func ledgerProjectionOn(t *testing.T, ledger, assumptions string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // summaryRows reads aggregate_summary.csv as maps by group.
@@ -233,7 +233,7 @@ func num(t *testing.T, s string) float64 {
 // the statements balance on the anchored reserves.
 func TestRunAnchored(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
-	base := Options{Projection: anchoredProjection(t, filepath.Join(td, "ledger_preneed.csv")), Reserves: "../../testdata/reserves/reserves.yaml",
+	base := Options{Projection: withPVReserves(t, anchoredProjection(t, filepath.Join(td, "ledger_preneed.csv"))),
 		Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", PolicySummary: true, Workers: 1}
 	plain := base
 	plain.Out = t.TempDir()
@@ -241,7 +241,8 @@ func TestRunAnchored(t *testing.T) {
 		t.Fatal(err)
 	}
 	anch := base
-	anch.Reserves, anch.Out = "../../testdata/reserves/pv_anchored.yaml", t.TempDir()
+	anch.Projection = withAnchoredReserves(t, anchoredProjection(t, filepath.Join(td, "ledger_preneed.csv")))
+	anch.Out = t.TempDir()
 	if err := Check(anch); err != nil {
 		t.Fatal(err)
 	}
@@ -329,17 +330,20 @@ func TestAnchorLoadErrors(t *testing.T) {
 		}
 		return p
 	}
+	anchored := []string{"reserve_method: pv_cash_flows", "reserve_anchor: ledger"}
 	for _, c := range []struct {
-		ledger, reserves, want string
+		ledger string
+		keys   []string
+		want   string
 	}{
-		{"", "../../testdata/reserves/pv_anchored.yaml", "anchors to the ledger (anchor: ledger), but the line has no ledger"},
-		{write("noreserve.csv", "group,face\nA1,1\n"), "../../testdata/reserves/pv_anchored.yaml", "has no reserve column"},
-		{filepath.Join(td, "ledger_preneed.csv"), write("av.yaml", "method: account_value\nanchor: ledger\n"), `method account_value takes no "anchor"`},
-		{write("bad.csv", "group,booked\nA1,1\n"), "../../testdata/reserves/reserves.yaml", `unknown column "booked"`},
+		{"", anchored, "its reserve is scaled to the ledger (reserve_anchor: ledger), but the line has no ledger"},
+		{write("noreserve.csv", "group,face\nA1,1\n"), anchored, "has no reserve column"},
+		{filepath.Join(td, "ledger_preneed.csv"), []string{"reserve_method: account_value", "reserve_anchor: ledger"}, "reserve_method account_value takes no reserve_anchor"},
+		{write("bad.csv", "group,booked\nA1,1\n"), []string{"reserve_method: pv_cash_flows"}, `unknown column "booked"`},
 	} {
-		o := Options{Projection: ledgerProjection(t, c.ledger), Reserves: c.reserves, Nonforfeiture: "none", Financials: "none"}
+		o := Options{Projection: withReserveKeys(t, ledgerProjection(t, c.ledger), c.keys...), Nonforfeiture: "none", Financials: "none"}
 		if err := Check(o); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("ledger %q, reserves %s: got %v, want %q", c.ledger, c.reserves, err, c.want)
+			t.Errorf("ledger %q, reserve keys %v: got %v, want %q", c.ledger, c.keys, err, c.want)
 		}
 	}
 }
@@ -360,11 +364,11 @@ func TestAnchorScenariosReuseBaseFactor(t *testing.T) {
 	}
 	// Only the FDA line has a ledger and anchors; whole life keeps the
 	// run's unanchored PV reserve.
-	text := strings.Replace(string(body), "fda_three_scenarios.yaml\n", "fda_three_scenarios.yaml\n    reserves: "+filepath.Join(td(t), "reserves/pv_anchored.yaml")+"\n    ledger: "+led+"\n", 1)
+	text := strings.Replace(string(body), "fda_three_scenarios.yaml\n", "fda_three_scenarios.yaml\n    reserve_method: pv_cash_flows\n    reserve_anchor: ledger\n    ledger: "+led+"\n", 1)
 	if err := os.WriteFile(proj, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Scenarios: "1-2", Out: t.TempDir(), Workers: 1}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -429,7 +433,7 @@ func TestAnchorSensitivityReusesBaseFactor(t *testing.T) {
 	if err := os.WriteFile(sens, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: ledgerProjectionOn(t, filepath.Join(td(t), "ledger_preneed.csv"), basis), Reserves: "../../testdata/reserves/pv_anchored.yaml",
+	o := Options{Projection: withAnchoredReserves(t, ledgerProjectionOn(t, filepath.Join(td(t), "ledger_preneed.csv"), basis)),
 		Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Sensitivities: sens, Out: t.TempDir(), Workers: 1}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -459,10 +463,7 @@ func TestAnchorCededReserves(t *testing.T) {
 		g := projection.NewAggregate(3)
 		g.OpeningReserve = v[0]
 		copy(g.Reserves, v[1:])
-		z := func() []float64 { return make([]float64, 3) }
-		g.ByTreaty = []*projection.TreatyAggregate{{Name: "m", Premiums: z(), Allowances: z(), DeathBenefits: z(), Surrenders: z(), PartialWithdrawals: z(),
-			AnnuityPayments: z(), Annuitizations: z(), Maturities: z(), RiderClaims: z(), NAR: z(), YRTPremiums: z(), ReserveBOM: z(), ReserveEOM: z(), ModcoAdjustment: z(),
-			RecapturePayment: z(), InitialPremium: z(), CedingCommission: z()}}
+		g.ByTreaty = []*projection.TreatyAggregate{projection.NewTreatyAggregate("m", "", 3)}
 		ta := g.ByTreaty[0]
 		g.OpeningCededReserve, g.OpeningReserveCredit, ta.OpeningCededReserve = v[0]/2, v[0]/4, v[0]/2
 		for m := range 3 {

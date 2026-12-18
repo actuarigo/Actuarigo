@@ -49,7 +49,7 @@ func writeBasis(t *testing.T, fixture, body string, tables map[string]string) *a
 	if err := os.WriteFile(p, []byte("extends: "+base+"\n"+body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,13 @@ package assumptions
 import (
 	"errors"
 	"fmt"
+	"math"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 )
@@ -39,10 +45,36 @@ type ItemReads struct{ leaves []leafRead }
 // Any reports whether the item reads any leaf per policy.
 func (r ItemReads) Any() bool { return len(r.leaves) > 0 }
 
+// Reads reports whether the item reads the leaf at key (its dotted key in
+// the item) per policy.
+func (r ItemReads) Reads(key string) bool {
+	for i := range r.leaves {
+		if r.leaves[i].key == key {
+			return true
+		}
+	}
+	return false
+}
+
 // DecodeItem decodes a list item with un into dst (a struct type with no
 // decoder of its own: the item type's plain twin), its number leaves read
 // per policy as ItemReads.
 func DecodeItem[T any](un func(any) error, dst *T) (ItemReads, error) {
+	r, err := decodeItem(un, dst)
+	if err == nil {
+		var errs []error
+		for i := range r.leaves {
+			errs = append(errs, r.leaves[i].wholeDefault())
+		}
+		err = errors.Join(errs...)
+	}
+	return r, err
+}
+
+// decodeItem is DecodeItem leaving a whole-number leaf's default that is
+// not whole to the item's build to say (ItemReads.NotWhole: the secondary
+// guarantee's end).
+func decodeItem[T any](un func(any) error, dst *T) (ItemReads, error) {
 	leaves, err := decodeLeaves(un, dst, true)
 	return ItemReads{leaves}, err
 }
@@ -66,6 +98,62 @@ func (r *ItemReads) loadTable(base string) error {
 		l.table = &lv
 	}
 	return errors.Join(errs...)
+}
+
+// Has reports whether the item reads the leaf at key per policy.
+func (r ItemReads) Has(key string) bool {
+	return slices.ContainsFunc(r.leaves, func(l leafRead) bool { return l.key == key })
+}
+
+// LeaveOut is the reads with the leaves named left out, the item's own
+// blank meaning, for a policy whose read gives no value or 0 (a blank
+// cell, no rule that matches, no table row): not an error. names are the
+// leaves' keys, each with its words for the run log's count of such
+// records (TableMisses: "To age of secondary guarantee nlg"), and meaning
+// says what such a record has ("the guarantee does not cover them").
+func (r ItemReads) LeaveOut(meaning string, names map[string]string) ItemReads {
+	out := ItemReads{leaves: slices.Clone(r.leaves)}
+	for i := range out.leaves {
+		if w, ok := names[out.leaves[i].key]; ok {
+			out.leaves[i].leaveOut, out.leaves[i].meaning, out.leaves[i].words = true, meaning, w
+		}
+	}
+	return out
+}
+
+// Source is where the leaf at key is read from per policy; ok is false
+// when the item does not read it per policy.
+func (r ItemReads) Source(key string) (s ReadSource, ok bool) {
+	i := slices.IndexFunc(r.leaves, func(l leafRead) bool { return l.key == key })
+	if i < 0 {
+		return ReadSource{}, false
+	}
+	l := r.leaves[i]
+	switch {
+	case l.rules:
+		return l.table.Source(), true
+	case l.table != nil:
+		return ReadSource{Table: l.table.table.file}, true
+	case l.vtable != nil:
+		return ReadSource{Table: l.vtable.table.file}, true
+	case l.pending != nil:
+		return ReadSource{Table: l.pending.file.File}, true
+	}
+	return ReadSource{Column: l.from, Default: l.def, HasDefault: l.hasDefault}, true
+}
+
+// ReadSource is where a number read per policy comes from, for its words:
+// an in-force attribute (Column, with Default for a blank cell when
+// HasDefault), a table (Table, its file) or rules on the policy's
+// characteristics (Rules, matching on Fields: in-force field and attribute
+// names, as Varying.Attributes). The zero value is no read: one value.
+type ReadSource struct {
+	Column     string
+	Default    float64
+	HasDefault bool
+	Table      string
+	Rules      bool
+	Fields     []string
 }
 
 // LoadTables is loadTable for a file read outside the liability loader
@@ -99,6 +187,10 @@ func NewItemPolicy[T any](key string, reads ItemReads, build func(p Policy) (T, 
 // For is the item built for p.
 func (x *ItemPolicy[T]) For(p Policy) (T, error) {
 	t, err := x.build(p)
+	var named *LeafError
+	if errors.As(err, &named) {
+		return t, err // names the item, its leaf and the source already
+	}
 	if err != nil {
 		return t, fmt.Errorf("%s, %s: %w", x.key, leafNote(x.reads.leaves, p), err)
 	}
@@ -127,7 +219,33 @@ func (x ItemPolicy[T]) attributeUses() []AttributeUse {
 	return out
 }
 
-func (x ItemPolicy[T]) readTables() []tabled { return leafTables(x.reads.leaves) }
+// readTables are the tables the item's leaves read, but those of leaves
+// left out when blank (LeaveOut): their records are counted by
+// leftOutSources, once.
+func (x ItemPolicy[T]) readTables() []tabled {
+	return leafTables(slices.DeleteFunc(slices.Clone(x.reads.leaves), func(l leafRead) bool { return l.leaveOut }))
+}
+
+// Source is ItemReads.Source for the item's reads.
+func (x *ItemPolicy[T]) Source(key string) (ReadSource, bool) {
+	if x == nil {
+		return ReadSource{}, false
+	}
+	return x.reads.Source(key)
+}
+
+// leftOutSources are the item's leaves left out when blank (LeaveOut),
+// for the run log's count of the records each gives no value.
+func (x ItemPolicy[T]) leftOutSources() []leftOutSource {
+	var out []leftOutSource
+	for _, l := range x.reads.leaves {
+		if l.leaveOut {
+			l := l
+			out = append(out, leftOutSource{key: l.words, meaning: l.meaning, of: l.leftOut})
+		}
+	}
+	return out
+}
 
 func (x ItemPolicy[T]) builtinUses() []AttributeUse {
 	var out []AttributeUse
@@ -144,6 +262,99 @@ func (x ItemPolicy[T]) checkPolicy(p Policy) error {
 	return err
 }
 
+// leafFraction is a number with a fraction typed at a whole-number leaf:
+// its key and its text as written.
+type leafFraction struct{ key, text string }
+
+// fractionsAtWholeLeaves are the numbers with a fraction typed at a
+// whole-number leaf of item type t (to_age: 92.5), which the decoder cuts
+// down (92): the item's decoder callback un skips yamlx.Decode's own check,
+// so the item's build says them at its key. A leaf read per policy is
+// checked where its values are read (ItemReads.NotWhole).
+func fractionsAtWholeLeaves(un func(any) error, t reflect.Type) []leafFraction {
+	var node nodeOf
+	if un(&node) != nil || node.n == nil {
+		return nil
+	}
+	var out []leafFraction
+	for _, e := range mappingEntries(node.n) {
+		key := entryKey(e)
+		idx := yamlFieldIndex(t, key)
+		if idx == nil {
+			continue
+		}
+		if _, integer := isNumberLeaf(t.FieldByIndex(idx).Type); !integer {
+			continue
+		}
+		if f, ok := e.Value.(*ast.FloatNode); ok && f.Value != math.Trunc(f.Value) {
+			out = append(out, leafFraction{key, strings.TrimSpace(f.GetToken().Value)})
+		}
+	}
+	return out
+}
+
+// NotWhole is, for the whole-number leaf at key read by rules or from a
+// table, the first value they give that is not a whole number, in words
+// naming the source ("a Varies by… rule gives 1.5, not a whole number"),
+// or for one read from the in-force file its fallback (default) that is
+// not; "" when every one is whole or the leaf is not read so. A cell of
+// the in-force file is checked per policy (notWholeFor).
+func (r ItemReads) NotWhole(key string) string {
+	i := slices.IndexFunc(r.leaves, func(l leafRead) bool { return l.key == key })
+	if i < 0 {
+		return ""
+	}
+	l := r.leaves[i]
+	if l.wholeDefault() != nil { // a column's fallback
+		return fmt.Sprintf("the fallback, %s, is not a whole number", yamlx.FormatNumber(l.def))
+	}
+	if l.table == nil {
+		return ""
+	}
+	what := "a Varies by… rule"
+	if !l.rules {
+		what = "the table " + filepath.Base(l.table.table.file)
+	}
+	for _, x := range l.table.Values() {
+		if x != math.Trunc(x) {
+			return fmt.Sprintf("%s gives %s, not a whole number", what, yamlx.FormatNumber(x))
+		}
+	}
+	return ""
+}
+
+// notWholeFor is, for the leaves at keys read from the in-force file, the
+// first whose cell holds a number that is not whole for the policy: its key
+// and the words naming the source ("the in-force column sg_end gives 92.5,
+// not a whole number"); "" when none does. A cell that is not a number is
+// the read's own error.
+func (r ItemReads) notWholeFor(p Policy, keys []string) (key, words string) {
+	for _, l := range r.leaves {
+		if l.from == "" || l.table != nil || !slices.Contains(keys, l.key) {
+			continue
+		}
+		s := strings.TrimSpace(p.Attrs[l.from])
+		if s == "" {
+			continue
+		}
+		x, err := yamlx.ParseFinite(s)
+		if err != nil {
+			continue
+		}
+		if x = yamlx.ApplyOps(x, l.ops); x != math.Trunc(x) {
+			return l.key, fmt.Sprintf("the in-force column %s gives %s, not a whole number", l.from, yamlx.FormatNumber(x))
+		}
+	}
+	return "", ""
+}
+
+// LeafError is an error a list item's build gives for a policy that names
+// the item, the leaf and its source in full: ItemPolicy.For passes it on
+// as it is.
+type LeafError struct{ Msg string }
+
+func (e *LeafError) Error() string { return e.Msg }
+
 // isRuleSeq reports whether n is a rule list (a sequence of mappings): a
 // leaf that varies by policy characteristics (Varies by…).
 func isRuleSeq(n ast.Node) bool {
@@ -159,7 +370,8 @@ func isRuleSeq(n ast.Node) bool {
 	return true
 }
 
-// decodeLeafRules reads a leaf given as a rule list into its Varying.
+// decodeLeafRules reads a leaf given as a rule list into its Varying. A
+// whole-number leaf's rules each give a whole number (or none).
 func decodeLeafRules(n ast.Node, key string, integer bool) (leafRead, error) {
 	var v Varying[float64]
 	if err := yaml.NodeToValue(n, &v, yaml.DisallowUnknownField()); err != nil {

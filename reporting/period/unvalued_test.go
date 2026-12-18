@@ -131,16 +131,16 @@ var unvaluedCases = []unvaluedCase{
 		copyRecords(t, dir, "testdata/us_stat/fixture_fda.csv", "a_fda.csv", "2015-04-01", 2)
 		write(t, filepath.Join(dir, "fda_mva.yaml"), "format_version: 2\nextends: ../../us_stat/d1_fda.yaml\nbasis_name: fda_mva\naccount_value:\n  contract:\n    market_value_adjustment:\n"+
 			"      period_months: 60\n      renews: true\n      market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}\n      floor: -0.10\n      cap: 0.10\n")
-		addLine(t, dir, "  - {name: a_fda, product: fda, inforce: inforce/a_fda.csv, inforce_layout: ../../inforce/actuarigo_fda.yaml, assumptions: fda_mva.yaml, reserves: ../../us_stat/fixture_reserves.yaml}\n")
+		addLine(t, dir, "  - {name: a_fda, product: fda, inforce: inforce/a_fda.csv, inforce_layout: ../../inforce/actuarigo_fda.yaml, assumptions: fda_mva.yaml, reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml}\n")
 		addBlock(t, dir, "a_fda", "a_fda")
 	}},
 	{name: "fda with a partly started glwb cell", block: "a_glwb", line: "a_glwb", add: func(t *testing.T, dir string) {
 		// A rolled snapshot's record of a cell part of whose GLWB
 		// withdrawals have started, now valued by CARVM (UF2c).
-		write(t, filepath.Join(dir, "inforce", "a_glwb.csv"), "id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort,glwb_benefit_base,glwb_withdrawals_started,glwb_guaranteed_amount,glwb_utilisation_reached\n"+
+		write(t, filepath.Join(dir, "inforce", "a_glwb.csv"), "id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort,glwb_benefit_base,glwb_withdrawals_started,glwb_guaranteed_amount,glwb_utilization_reached\n"+
 			"GLWB_PART_F60,MYGA5,F,60,2016-01-31,10,single,1,100000.00,90000.00,,usstat,150000.00,N,,0.25\n")
-		write(t, filepath.Join(dir, "glwb_layout.yaml"), readText(t, "../../testdata/us_stat/glwb/glwb_layout.yaml")+"  glwb_utilisation_reached: {column: glwb_utilisation_reached}\n")
-		addLine(t, dir, "  - {name: a_glwb, product: fda, inforce: inforce/a_glwb.csv, inforce_layout: glwb_layout.yaml, assumptions: ../../us_stat/glwb/glwb_fda.yaml, reserves: ../../us_stat/fixture_reserves.yaml}\n")
+		write(t, filepath.Join(dir, "glwb_layout.yaml"), readText(t, "../../testdata/us_stat/glwb/glwb_layout.yaml")+"  glwb_utilization_reached: {column: glwb_utilization_reached}\n")
+		addLine(t, dir, "  - {name: a_glwb, product: fda, inforce: inforce/a_glwb.csv, inforce_layout: glwb_layout.yaml, assumptions: ../../us_stat/glwb/glwb_fda.yaml, reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml}\n")
 		addBlock(t, dir, "a_glwb", "a_glwb")
 	}},
 	{name: "ulsg ceded on yrt", block: "a_ulsg", line: "a_ul3", add: func(t *testing.T, dir string) {
@@ -159,7 +159,7 @@ var unvaluedCases = []unvaluedCase{
 		// records are VM-20's: the line is emptied one record at a time.
 		write(t, filepath.Join(dir, "inforce", "r_ul_db_b.csv"), "id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort\n"+
 			"UL_B_M45,UL1,M,45,2015-06-01,250000,20,annual,55,3000,12000,,B,2400,,,nonsmoker,test\n")
-		addLine(t, dir, "  - {name: r_ul_db_b, product: ul, inforce: inforce/r_ul_db_b.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ../vm20/ulsg.yaml, reserves: ../../us_stat/fixture_reserves.yaml}\n")
+		addLine(t, dir, "  - {name: r_ul_db_b, product: ul, inforce: inforce/r_ul_db_b.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ../vm20/ulsg.yaml, reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml}\n")
 		path := filepath.Join(dir, "blocks.yaml")
 		write(t, path, strings.Replace(readText(t, path), "lines: [a_ulsg]}", "lines: [a_ulsg, r_ul_db_b]}", 1))
 	}},
@@ -460,7 +460,7 @@ func TestUnvaluedRecordsEBS(t *testing.T) {
 				"      period_months: 60\n      renews: true\n      market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}\n      floor: -0.10\n      cap: 0.10\n")
 			path := filepath.Join(dir, "projection.yaml")
 			write(t, path, strings.Replace(readText(t, path), "asset_portfolios:\n",
-				"  - {name: fda_mva, product: fda, inforce: inforce/fda_mva.csv, inforce_layout: ../../inforce/actuarigo_fda.yaml, assumptions: fda_mva.yaml, reserves: ../../us_stat/fixture_reserves.yaml}\nasset_portfolios:\n", 1))
+				"  - {name: fda_mva, product: fda, inforce: inforce/fda_mva.csv, inforce_layout: ../../inforce/actuarigo_fda.yaml, assumptions: fda_mva.yaml, reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml}\nasset_portfolios:\n", 1))
 			path = filepath.Join(dir, "blocks.yaml")
 			write(t, path, strings.Replace(readText(t, path), "lines: [term, wl]}", "lines: [term, wl, fda_mva]}", 1))
 		}

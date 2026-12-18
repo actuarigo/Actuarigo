@@ -17,6 +17,11 @@ type ScopeMembers struct {
 }
 
 func setupScopeForStructure(setup reporting.Setup, regime string, st *projection.Structure, top scope) (scope, error) {
+	if out := setup.LinesOutOfScope(regime); len(out) > 0 {
+		// The lines the valuation file marks out of the basis's scope
+		// (IF1a §4.1): left out of every step.
+		top = top.intersect(scope{outLines: out})
+	}
 	selected, ok := setup.Scope[regime]
 	if len(setup.HeldElsewhere) > 0 && st != nil {
 		// An entity an earlier valuation on the basis lists is left out

@@ -5,8 +5,8 @@ package runner
 // complete ones when it names none) and the one strategy (strategy:, a name
 // in asset_strategies; none when blank, absent or the model has none),
 // pooled into one asset portfolio (assets.LoadPool) that the statements
-// project when financials.yaml says investment_income: asset_portfolio and
-// names no legacy asset file. A portfolio without a holdings file, or with
+// project when financials.yaml says investment_income: asset_portfolio. A
+// portfolio without a holdings file, or with
 // a holdings or cash flow file that is missing, is incomplete: a projection
 // that selects every portfolio leaves it out, with a run-log line; one that
 // names it is an error.
@@ -199,7 +199,7 @@ func printPool(w io.Writer, a *assets.Config, notes []string) {
 	for _, n := range notes {
 		fmt.Fprintf(w, "portfolio   %s\n", n)
 	}
-	if a == nil || a.Pool == nil {
+	if a == nil {
 		return
 	}
 	bonds, external, mortgages := 0, 0, 0
@@ -227,6 +227,13 @@ func printPool(w io.Writer, a *assets.Config, notes []string) {
 		for _, f := range p.Files {
 			fmt.Fprintf(w, "            %s %s (layout %s, %s; sha256 %.12s)\n", f.Role, f.File, f.Layout, f.Record, f.SHA256)
 		}
+		// A column a file's format names that the file lacks: once per
+		// file, what each input read in its place (absentcolumns.go).
+		for _, f := range p.Files {
+			for _, l := range absentLines(p.Name+" "+f.Class, f.Role+" file "+filepath.Base(f.File), f.Absent) {
+				fmt.Fprintln(w, l)
+			}
+		}
 		if n := len(p.YellowLine); n > 0 {
 			fmt.Fprintf(w, "warning     %s: %s %s (asset_load_report.csv lists them)\n", p.Name, structuredHoldings(n), assets.YellowLineMessage)
 		}
@@ -241,6 +248,9 @@ func printPool(w io.Writer, a *assets.Config, notes []string) {
 		fmt.Fprintf(w, "strategy    %s: %s (sha256 %.12s)\n", s.Name, strings.Join(s.SourceFiles, " extends "), s.SourceSHA256)
 		if u := s.Universe; u != nil {
 			fmt.Fprintf(w, "            universe %s (layout %s; sha256 %.12s)\n", u.File, u.Layout, u.SHA256)
+			for _, l := range absentLines("strategy "+s.Name, "universe file "+filepath.Base(u.File), u.Absent) {
+				fmt.Fprintln(w, l)
+			}
 		}
 		if len(s.Operators) > 0 {
 			fmt.Fprintf(w, "operators   %s  %s\n", s.Name, strings.Join(s.Operators, "; "))
@@ -260,14 +270,14 @@ func printPool(w io.Writer, a *assets.Config, notes []string) {
 // orphan cash flow ID left out, and a row per universe column the built-in
 // layout does not read, named in the asset_id column; first, for each
 // portfolio whose assumptions give sale_priority, a sale_priority row
-// whose asset_id column summarises its tiers, "tiers 1, 2; never 3"; last,
+// whose asset_id column summarizes its tiers, "tiers 1, 2; never 3"; last,
 // for each portfolio with structured holdings rated below A, a yellow_line
 // row per holding (the file column its rating, or blank, and the asset_id
 // column its ID) and a summary row (the file column the count, the
 // asset_id column assets.YellowLineMessage)) and, when rows were rejected,
 // asset_rejected_records.csv (file, line, reason, row).
 func writeAssetLoadReport(dir string, cfg *financials.Config) error {
-	if cfg == nil || cfg.Assets == nil || cfg.Assets.Pool == nil {
+	if cfg == nil || cfg.Assets == nil {
 		return nil
 	}
 	pool := cfg.Assets.Pool

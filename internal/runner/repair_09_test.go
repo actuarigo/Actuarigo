@@ -25,14 +25,12 @@ func repairCollateralFixture(t *testing.T, values, loan, collateral, allocation 
 	dir := t.TempDir()
 	basis := fmt.Sprintf(`discount_rate: 0.04
 premium: {scale_by_policy_year: [0, 0, 1]}
-expenses: {per_policy_annual: 0, pct_of_premium: 0, pct_of_av: 0, inflation: 0, acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}}
-commissions: {upfront_pct_of_premium: 0, trail_pct_of_premium_by_policy_year: []}
+expenses: {items: []}
+commissions: {items: []}
 mortality: {table: %s/USA_Mortality/2015_preneed_basic_alb.csv, scalar: 0}
 lapse: {rates_by_policy_year: [0], when_guaranteed_zero_av_by_policy_year: [0], scalar_while_guaranteed: 1}
 policy_loans: {type: standard, charged_rate: 0.03, credited_rate_on_collateral: 0.04, loan_basis: account_value, overloan_lapse: false, collateral_from: pro_rata}
 indexed_universal_life:
-  index_scenarios: %s/index_scenarios.yaml
-  scenario: 1
   coi: {table: %s/ul_coi_select_ultimate.csv, scalar: 0}
   nar_discount_rate: 0
   nar_on: start_of_month
@@ -43,7 +41,6 @@ indexed_universal_life:
   premium_stop_age: 100
   corridor: gpt
   maturity_age: 121
-  commissions_on_premium: {up_to_target_by_policy_year: [0], excess_by_policy_year: [0]}
   secondary_guarantees:
     - name: hold
       kind: shadow_account
@@ -60,7 +57,7 @@ indexed_universal_life:
     - {name: INDEX, method: cap, term_months: 12, index: {scenario: SP500}, cap_by_policy_year: [0.08], option_budget_pct_by_policy_year: [0]}
     - {name: FIXED, method: fixed, declared_rate_by_policy_year: [0], floor: 0}
   charge_source: pro_rata
-`, tables, td, td, td, td)
+`, tables, td, td, td)
 	bp := filepath.Join(dir, "basis.yaml")
 	if err := os.WriteFile(bp, []byte(basis), 0644); err != nil {
 		t.Fatal(err)
@@ -90,11 +87,11 @@ indexed_universal_life:
 		t.Fatal(err)
 	}
 	pp := filepath.Join(dir, "projection.yaml")
-	proj := fmt.Sprintf("valuation_date: 2025-12-31\nhorizon_years: 4\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n  - name: repair\n    product: iul\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n", ip, lp, bp)
+	proj := fmt.Sprintf("valuation_date: 2025-12-31\nhorizon_years: 4\ntime_step: monthly\ncash_flow_timing: 0.5\nscenarios: {index: %s/index_scenarios.yaml}\nlines_of_business:\n  - name: repair\n    product: iul\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n", td, ip, lp, bp)
 	if err := os.WriteFile(pp, []byte(proj), 0644); err != nil {
 		t.Fatal(err)
 	}
-	sh, lines, err := load(Options{Projection: pp, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
+	sh, lines, err := load(Options{Projection: withFixtureScenarios(t, pp), Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
 	if err != nil {
 		t.Fatal(err)
 	}

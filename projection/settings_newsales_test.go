@@ -9,7 +9,7 @@ import (
 )
 
 // newSalesParent is an in-force line for the linked lines below.
-const newSalesParent = "  - name: fda\n    product: fda\n    inforce: in.csv\n    inforce_layout: layout.yaml\n    assumptions: a.yaml\n    reserves: r.yaml\n    reinsurance: re.yaml\n"
+const newSalesParent = "  - name: fda\n    product: fda\n    inforce: in.csv\n    inforce_layout: layout.yaml\n    assumptions: a.yaml\n    reserve_method: pv_cash_flows\n    reinsurance: re.yaml\n"
 
 func loadLines(t *testing.T, lines string) (Settings, error) {
 	t.Helper()
@@ -26,7 +26,7 @@ func loadLines(t *testing.T, lines string) (Settings, error) {
 func TestNewSalesLines(t *testing.T) {
 	s, err := loadLines(t, newSalesParent+
 		"  - name: fda_new_sales\n    new_sales_of: fda\n    new_business: nb.yaml\n"+
-		"  - name: fda_2027\n    new_sales_of: fda\n    new_business: nb27.yaml\n    assumptions: a27.yaml\n    reserves: none\n"+
+		"  - name: fda_2027\n    new_sales_of: fda\n    new_business: nb27.yaml\n    assumptions: a27.yaml\n    reserve_method: account_value\n"+
 		"  - name: spda_2028\n    product: fda\n    new_business: nb28.yaml\n    assumptions: a28.yaml\n")
 	if err != nil {
 		t.Fatal(err)
@@ -38,11 +38,11 @@ func TestNewSalesLines(t *testing.T) {
 	if p.SalesOnly() || !ns.SalesOnly() || !ns27.SalesOnly() || !so.SalesOnly() {
 		t.Errorf("SalesOnly: %v %v %v %v", p.SalesOnly(), ns.SalesOnly(), ns27.SalesOnly(), so.SalesOnly())
 	}
-	if ns.NewSalesOf != "fda" || ns.Product != "fda" || ns.InforceLayout != p.InforceLayout || ns.Assumptions != p.Assumptions || ns.Reserves != p.Reserves ||
+	if ns.NewSalesOf != "fda" || ns.Product != "fda" || ns.InforceLayout != p.InforceLayout || ns.Assumptions != p.Assumptions || ns.Reserve != p.Reserve ||
 		!reflect.DeepEqual(ns.Reinsurance, p.Reinsurance) || ns.Inforce != "" || ns.Ledger != "" {
 		t.Errorf("linked line %+v, parent %+v", ns, p)
 	}
-	if ns27.Reserves != "none" || filepath.Base(ns27.Assumptions) != "a27.yaml" {
+	if ns27.Reserve.Method != "account_value" || filepath.Base(ns27.Assumptions) != "a27.yaml" {
 		t.Errorf("linked line's own keys: %+v", ns27)
 	}
 	if so.NewSalesOf != "" || so.InforceLayout != "" || so.Product != "fda" || filepath.Base(so.NewBusiness) != "nb28.yaml" {

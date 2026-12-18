@@ -11,8 +11,9 @@
 // over-full), the engine's errors for the line, each shown next to the
 // treaty or band it names (the line's at the top), and Check a policy's
 // amounts; a preset's or the drawer's treaties are checked the same way
-// before they are saved. Add treaty offers presets, then their terms;
-// Something else is a short interview. Each treaty opens in a drawer
+// before they are saved. Add treaty offers presets, then their terms.
+// Save and check writes the staged treaties. Something else is a short
+// interview. Each treaty opens in a drawer
 // showing only its inputs. Check a policy illustrates the amounts held at
 // a few amounts, as the engine cedes them. The
 // first treaty writes reinsurance_<line>.yaml next to the projection and
@@ -35,7 +36,7 @@ import { api } from "../api.js";
 import { shell } from "../shell.js";
 import { h, button, field, fill, toast, modal, basename, dirname, resolvePath, clone, checkNumber, pickFile, tableChoices, browseTable } from "../ui.js";
 import { one, flat, same, editor } from "../form.js";
-import { variesEditor, varyBy } from "../varies.js";
+import { variesEditor, varyWhole } from "../varies.js";
 import { segmented } from "../widgets.js";
 import { masterSwitch, kgroup, listRows, readback, row, numRow, dropdown, note, fileNote, menuAt, sourceField, sourceMenu, tablePages } from "../kit.js";
 import { itemKit, leafRow } from "../itempage.js";
@@ -158,7 +159,7 @@ export function reinsuranceSection(m, line, opts = {}) {
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   const fields = (((m.schema.kinds.reinsurance.fields.find((f) => f.key === "treaties") || {}).item) || []);
   const env = { m, line, info, view: (info.forms || []).includes(YRT) ? "life" : "annuity", box, files: [], own: null, summary: null, check: null,
-    item: Object.fromEntries(fields.map((f) => [f.key, f])), fields, opts, sub: "", loaded: false, ed: null, draft: null, focus: null,
+    item: Object.fromEntries(fields.map((f) => [f.key, f])), fields, opts, sub: "", loaded: false, ed: null, draft: null, presets: [], focus: null,
     route: q.get("treaty") ? { treaty: q.get("treaty"), field: q.get("field") } : null, sample: null };
   box.dataset.view = env.view;
   fill(box, h("p", { class: "muted small", text: "Reading the treaties…" }));
@@ -182,6 +183,8 @@ export function reinsuranceSection(m, line, opts = {}) {
     return box;
   };
   box.on = () => reinsOn(env);
+  box.savePresets = () => savePresets(env);
+  box.hasPresets = () => env.presets.length > 0;
   box.opened = () => {
     env.opened = true;
     if (env.pending) { const to = env.pending; env.pending = null; env.opts.show(to); }
@@ -189,7 +192,7 @@ export function reinsuranceSection(m, line, opts = {}) {
   // tableTitle is a treaty table page's title: its field's label.
   box.tableTitle = (key) => TABLE_KEYS[key] || key;
   box.itemName = (n) => {
-    const list = all(env);
+    const list = listed(env);
     const i = Number(n);
     if (i < list.length) return list[i].t.name || "Treaty " + (i + 1);
     return i === list.length && env.draft ? env.draft.name || "New treaty" : "";
@@ -222,15 +225,58 @@ async function load(env) {
   env.own = files.find((f) => !f.readOnly && !f.deal) || null;
 }
 
-async function reload(env) {
+async function reload(env, generation, destination, confirmed) {
   await load(env);
+  // A failed readback must not detach a submitted preset. The successful
+  // POST supplies its file-local baseline until the next read succeeds.
+  if (confirmed) {
+    const f = env.files.find(x => x.path === confirmed.path);
+    if (f && (f.doc.error || !f.doc.exists || !f.doc.values || !Array.isArray(f.doc.values.treaties))) {
+      f.values = confirmed.values;
+      f.deal = f.values.deal || "";
+      f.readOnly = false;
+      f.why = "";
+      if (!f.deal) env.own = f;
+    }
+  }
   // Once the page has shown treaties it stays On until switched off here:
   // removing the last treaty leaves the section On, empty.
   if (env.files.length) env.forced = true;
   env.check = await engineCheck(env);
   env.loaded = true;
+  // A new treaty appends to one file, possibly before other files in
+  // the combined list. Only the submitted file and local slot identify it.
+  const ed = env.ed;
+  const slot = destination || (ed?.at.file && { path: ed.at.file.path, i: ed.at.i });
+  const entries = all(env);
+  const n = slot ? entries.findIndex(x => x.file.path === slot.path && x.i === slot.i) : -1;
+  const move = destination && location.hash === destination.route && env.box.isConnected && n >= 0 && String(n) !== env.sub;
+  if (generation !== undefined && generation !== shell.editGeneration && ed) {
+    // Keep the live controls (including any table hook) and their draft.
+    // Compare the next save with what actually reached disk, even when
+    // the user typed the original value back or the treaty was just added.
+    const at = entries[n];
+    if (at) {
+      ed.n = n;
+      ed.orig = at.t;
+      ed.at = at;
+      ed.file = at.file;
+      ed.key = at.file.path + "|" + at.i;
+      ed.isNew = false;
+      if (ed.deal) {
+        ed.deal = at.file;
+        ed.alw0 = allowanceByProduct(env.m, at.file, at.t);
+      }
+    }
+    if (move) {
+      env.sub = String(n); // the same editor under its persisted route
+      go(env, env.sub + (env.table ? "/table:" + env.table : ""));
+    }
+    return;
+  }
   env.ed = null;
-  draw(env);
+  if (move) go(env, String(n) + (env.table ? "/table:" + env.table : ""));
+  else draw(env);
   // The product's "Before this product can run" lists what the engine
   // refuses (product.js readiness).
   document.dispatchEvent(new CustomEvent("treaty-check", { detail: { line: env.line.name, errors: env.check ? env.check.errors.map((e) => e.text) : [] } }));
@@ -289,6 +335,10 @@ function lineRules(env, file, treaties) {
 // all are the line's treaties in the order they apply: {t, file, i}.
 const all = (env) => env.files.flatMap((file) => file.values.treaties.map((t, i) => ({ t, file, i })));
 
+// Presets appear beside saved treaties, without joining the list of files
+// the product uses. The working copies are kept across its sub-pages.
+const listed = (env) => [...all(env), ...env.presets.map((t, i) => ({ t, i, preset: true }))];
+
 // ---- the section page (UI01_4c, on the kit) --------------------------------
 
 // go shows treaty sub's page (opts.show, in place of the route) once the
@@ -314,7 +364,7 @@ function draw(env) {
     }
   }
   const n = env.sub === "" ? -1 : Number(env.sub);
-  const list = all(env);
+  const list = listed(env);
   // The frame names the treaty once the files are read.
   if (n >= 0 && env.opts.retitle) env.opts.retitle();
   if (n >= 0 && (n < list.length || (n === list.length && env.draft))) fill(env.box, env.table && TABLE_KEYS[env.table] ? treatyTablePage(env, n, env.table) : treatyPage(env, n));
@@ -353,7 +403,7 @@ function errorNotes(env, which) {
 // rows (a sub-page each) and Add treaty, the share stack on one policy
 // (life) or per 100 of the block (annuity), and the read-back.
 function sectionKit(env) {
-  const list = all(env);
+  const list = listed(env);
   const sw = reinsSwitch(env);
   if (!reinsOn(env)) return [sw];
   const out = [sw, h("div", { id: "reins-line-errors" }, errorNotes(env, () => true))];
@@ -361,8 +411,8 @@ function sectionKit(env) {
   out.push(kgroup("", fileRow(env)));
   const rows = listRows({ name: "treaties", addLabel: "Add treaty", onAdd: () => addTreaty(env),
     items: list.map((x, i) => ({ name: x.t.name || "Treaty " + (i + 1), line: summary(x.t), href: env.opts.href(String(i)),
-      state: x.file.deal ? "Shared deal" : x.file.readOnly ? basename(x.file.path) : "" })) });
-  rows.querySelectorAll("a.row").forEach((r, i) => { if (list[i] && list[i].file.deal) r.dataset.dealBadge = list[i].file.deal; });
+      state: x.file?.deal ? "Shared deal" : x.file?.readOnly ? basename(x.file.path) : "" })) });
+  rows.querySelectorAll("a.row").forEach((r, i) => { if (list[i]?.file?.deal) r.dataset.dealBadge = list[i].file.deal; });
   const addBtn = rows.querySelector(".addrow");
   if (addBtn) addBtn.id = "add-treaty";
   out.push(h("section", { class: "kgroup", "data-group": "Treaties", id: "reins-list" }, h("div", { class: "gh", text: "Treaties" }), rows));
@@ -371,7 +421,8 @@ function sectionKit(env) {
     out.push(note("warn", h("span", { id: "reins-varies", "data-list-reason": "varies",
       text: `Drawn at the largest share: ${andList(chk.varies)} ${chk.varies.length === 1 ? "has a share that varies" : "have shares that vary"} by policy.` })));
   }
-  if (list.length) out.push(env.view === "life" ? policyStack(env, list) : blockStack(env, list));
+  const saved = all(env);
+  if (saved.length) out.push(env.view === "life" ? policyStack(env, saved) : blockStack(env, saved));
   if (list.length) out.push(kgroup("Read-back", readback(h("span", { "data-readback": "reinsurance" }, sectionWords(env, list)))));
   return out;
 }
@@ -414,6 +465,7 @@ function reinsSwitch(env) {
       shell.changed();
     }
     env.forced = false;
+    env.presets = [];
     if (env.opts.onState) env.opts.onState();
     named.length ? await reload(env) : draw(env);
   } });
@@ -475,7 +527,7 @@ function policyStack(env, list) {
     const r = await engineCheck(env, x);
     if (env.sample !== x || !r || !r.held) return;
     const held = r.held;
-    const segs = held.rows.map((p) => ({ w: p.share, cls: colour(list, (list.find((t) => label(t.t) === p.label || t.t.name === p.label) || {}).t), label: p.label + " " + amount(Math.round(p.amount)), share: p.share, said: true,
+    const segs = held.rows.map((p) => ({ w: p.share, cls: color(list, (list.find((t) => label(t.t) === p.label || t.t.name === p.label) || {}).t), label: p.label + " " + amount(Math.round(p.amount)), share: p.share, said: true,
       treaty: (list.find((t) => t.t.name === p.label || label(t.t) === p.label) || {}).t }));
     segs.unshift({ w: held.kept.share, cls: "you", label: "Kept " + amount(Math.round(held.kept.amount)), share: held.kept.share, said: true });
     fill(table, bar(env, list, segs), h("table", { class: "data", id: "check-table", "data-face": String(x) }, h("tbody", {}, [...held.rows, held.kept].map((p) => h("tr", { "data-holder": p.label },
@@ -501,12 +553,12 @@ function blockStack(env, list) {
       text: chk && chk.varies.length ? "Who holds what is not drawn: a share varies by policy." : "Not drawn: the treaties do not load." })));
   } else {
     const shared = stack.treaties.map((p) => ({ ...p, t: (list.find((x) => x.t.name === p.name) || {}).t })).filter((p) => p.t);
-    const flows = [...shared.map(({ t, share }) => ({ w: share, cls: colour(list, t), label: label(t), share, treaty: t })), { w: stack.kept, cls: "you", label: "You", share: stack.kept }];
+    const flows = [...shared.map(({ t, share }) => ({ w: share, cls: color(list, t), label: label(t), share, treaty: t })), { w: stack.kept, cls: "you", label: "You", share: stack.kept }];
     const reserve = shared.map(({ t, share }) => {
       const n = amount(share * 100);
       const rate = t.form === MODCO && has(t.modco_rate) ? " · earns it " + rateWord(t.modco_rate) : "";
-      return t.form === MODCO ? { w: share, cls: "withheld " + colour(list, t), label: `You hold ${n} for ${label(t)}${rate}`, share, treaty: t, said: true }
-        : { w: share, cls: colour(list, t), label: `${label(t)} holds ${n}`, share, treaty: t, said: true };
+      return t.form === MODCO ? { w: share, cls: "withheld " + color(list, t), label: `You hold ${n} for ${label(t)}${rate}`, share, treaty: t, said: true }
+        : { w: share, cls: color(list, t), label: `${label(t)} holds ${n}`, share, treaty: t, said: true };
     });
     reserve.push({ w: stack.kept, cls: "you", label: "You hold " + amount(stack.kept * 100), share: stack.kept, said: true });
     body.push(h("div", { class: "row wide", id: "who-holds" }, h("div", { class: "stackbox" },
@@ -520,7 +572,7 @@ function blockStack(env, list) {
 // a key to land on.
 function openTreatyPage(env, at, opts = {}) {
   if (!at) return;
-  const list = all(env);
+  const list = listed(env);
   const focus = (sub) => { env.focus = opts.focus ? { sub, key: opts.focus } : null; };
   if (at.draft) {
     focus(String(list.length));
@@ -541,17 +593,17 @@ const openTreaty = (env, list, t) => openTreatyPage(env, list.find((x) => x.t ==
 // edOf is the page's working copy of treaty n (the line's n-th, or the
 // draft one past the last), kept while the page is on it.
 function edOf(env, n) {
-  const list = all(env);
-  const at = n < list.length ? list[n] : { draft: env.draft };
-  const key = n < list.length ? at.file.path + "|" + at.i : "draft";
+  const list = listed(env);
+  const at = list[n] || { draft: env.draft };
+  const key = at.preset ? "preset|" + at.i : at.draft ? "draft" : at.file.path + "|" + at.i;
   if (env.ed && env.ed.key === key) return env.ed;
-  const isNew = !!at.draft;
+  const isNew = !!(at.draft || at.preset);
   const file = isNew ? env.own : at.file;
   const readOnly = !isNew && at.file.readOnly;
   const orig = isNew ? null : at.t;
-  const t = clone(isNew ? at.draft : orig);
+  const t = at.preset ? at.t : clone(isNew ? at.draft : orig);
   const deal = !isNew && !readOnly && at.file.deal ? at.file : null;
-  env.ed = { key, env, at, n, isNew, file, readOnly, orig, t, others: list.filter((x) => x.t !== orig).map((x) => x.t), deal, named: !isNew || env.draftNamed !== false,
+  env.ed = { key, env, at, n, isNew, file, readOnly, orig, t, others: list.filter((x) => x.t !== (orig || t)).map((x) => x.t), deal, named: !!at.preset || !isNew || env.draftNamed !== false,
     dir: file ? dirname(file.path) : env.m.dir, view: deal && deal.products.length ? dealView(deal.products) : env.view, dealName: deal ? deal.deal : "",
     alw: deal ? allowanceByProduct(env.m, deal, orig) : null, units: {}, live: null };
   env.ed.alw0 = env.ed.alw && clone(env.ed.alw);
@@ -565,26 +617,32 @@ const changed = (ed) => ed.isNew || !same(ed.t, ed.orig) || (ed.deal && ed.dealN
 // file (a deal's allowance by product on its products' links). Resolves
 // false when the loader refuses it (the page's save stops).
 async function saveTreaty(env) {
+  const generation = shell.editGeneration;
   const ed = env.ed;
-  if (!ed || ed.readOnly || !changed(ed)) return true;
+  if (!ed || ed.at.preset || ed.readOnly || !changed(ed)) return true;
   const { t, deal, file, orig, isNew } = ed;
-  const bad = nameError(t.name, ed.others.map((x) => x.name));
-  if (bad) { shell.banner("bad", "Not saved:", [bad]); return false; }
+  if (!prepareTreaty(t, ed.others.map((x) => x.name))) return false;
   if (deal && !ed.dealName.trim()) { shell.banner("bad", "Not saved:", ["Give the deal a name."]); return false; }
-  // A recapture fee needs a recapture: with none, the fee goes too.
-  if (!has(t.recapture_after_policy_year) && !has(t.recapture_date)) { delete t.recapture_fee; delete t.recapture_fee_pct_of_ceded_reserve; }
   const renamed = deal && ed.dealName.trim() !== deal.deal;
-  const links = deal ? dealLinks(env.m, deal, orig.name, ed, ed.alw0) : false;
+  const pending = deal && { ...env.m, lines: clone(env.m.lines) };
+  const links = deal && dealLinks(pending, deal, orig.name, ed, ed.alw0);
+  const commitLinks = async () => {
+    if (!links) return true;
+    if (!(await saveLines(env.m, pending.lines))) return false;
+    for (const l of pending.lines) {
+      const current = env.m.lines.find(x => x.name === l.name);
+      if (current && l.reinsurance !== undefined) current.reinsurance = l.reinsurance;
+    }
+    return true;
+  };
   const ts = file ? clone(file.values.treaties) : [];
   if (isNew) ts.push(t);
   else ts[ed.at.i] = t;
-  const r = await writeTreaties(env, file, ts, renamed ? { deal: ed.dealName.trim() } : undefined);
+  const r = await writeTreaties(env, file, ts, renamed ? { deal: ed.dealName.trim() } : undefined, commitLinks);
   if (r.errors && !r.saved) { shell.banner("bad", "Not saved:", r.errors); return false; }
   if (isNew) env.draft = null;
-  if (links && !(await saveLines(env.m, env.m.lines))) { shell.banner("bad", `${basename(file.path)} is saved, but the products' allowances are not: the model was not saved.`, []); await reload(env); return false; }
-  if (links) await reload(env);
   if (r.errors) shell.banner("bad", "Saved, but the file does not load:", r.errors);
-  return true;
+  return generation === shell.editGeneration;
 }
 
 // treatyMenu is the frame's ⋯ menu on a treaty's page: Remove (from the
@@ -593,7 +651,13 @@ async function saveTreaty(env) {
 function treatyMenu(env, ed) {
   if (!env.opts.frameMenu) return;
   if (ed.isNew) {
-    env.opts.frameMenu([{ label: "Discard this treaty", run: () => { env.draft = null; env.ed = null; shell.setDirty(false); location.hash = env.opts.href(""); } }]);
+    env.opts.frameMenu([{ label: "Discard this treaty", run: () => {
+      if (ed.at.preset) env.presets.splice(ed.at.i, 1);
+      else env.draft = null;
+      env.ed = null;
+      if (!env.presets.length) shell.setDirty(false);
+      location.hash = env.opts.href("");
+    } }]);
     return;
   }
   if (ed.readOnly) { env.opts.frameMenu(null); return; }
@@ -687,12 +751,27 @@ function treatyPage(env, n) {
   let timer = 0, asked = 0;
   const recheck = () => {
     clearTimeout(timer);
+    const k = ++asked;
+    if (ed.readOnly || !t.form) return;
+    // The loader checks complete files. Don't show its missing-key errors
+    // while a custom draft (Something else) is still blank: no share or
+    // band, a YRT treaty's rates, a modco treaty's interest credited.
+    const rates = Array.isArray(t.rates) ? one(t.rates) : t.rates;
+    if (ed.at.draft && env.draftNamed === false && ((!has(t.quota_share) && !layered(t)) ||
+      (t.form === MODCO && !has(t.modco_rate)) || (t.form === YRT && !(rates && typeof rates === "object" && has(rates.table))))) {
+      ed.live = null;
+      fill(live);
+      fill(ladderBox, ladder(env, ed, env.check));
+      return;
+    }
     timer = setTimeout(async () => {
-      if (ed.readOnly || !t.form) return;
-      const k = ++asked;
       const ts = ed.file ? clone(ed.file.values.treaties) : [];
-      if (ed.isNew) ts.push(clone(t));
-      else ts[ed.at.i] = clone(t);
+      if (ed.at.preset) ts.push(...env.presets);
+      else {
+        if (ed.isNew) ts.push(clone(t));
+        else ts[ed.at.i] = clone(t);
+        if (ed.file === env.own) ts.push(...env.presets);
+      }
       const r = await checkWith(env, ed.file, lineRules(env, ed.file, ts));
       if (k !== asked || !page.isConnected) return;
       ed.live = r;
@@ -728,9 +807,15 @@ function treatyPage(env, n) {
     const cover = [K.row("quota_share", { label: banded ? "Share of the band" : "Share ceded", unit: "share" })];
     if (edges) cover.push(...K.rows(["excess_of_retention", "layer_limit"], { excess_of_retention: { label: "Above", placeholder: "0" }, layer_limit: { label: "Up to", placeholder: "no limit" } }));
     if (t.form === YRT && banded) {
-      const dflt = (t.applies_to_retained === true && ed.others.some(ceding)) || env.info.death_benefit_varies ? "constant" : "proportional";
-      if (!has(t.retention_basis)) cover.push(row("Retention follows the amount at risk", segmented("Retention basis", (env.item.retention_basis.choices || []).map((c) => [c.id, c.label]), dflt, (v) => { t.retention_basis = v; edited(false); }), { key: "retention_basis", note: "The default" }));
-      else cover.push(K.row("retention_basis"));
+      // The default: constant beside coinsurance or modco on what you keep,
+      // or where the product's death benefit always varies; otherwise it
+      // depends on the policy, and no choice is shown as made.
+      const dflt = (t.applies_to_retained === true && ed.others.some(ceding)) ? "constant" : env.info.retention_default || null;
+      if (!has(t.retention_basis)) {
+        cover.push(row("Retention follows the amount at risk", segmented("Retention basis", (env.item.retention_basis.choices || []).map((c) => [c.id, c.label]), dflt, (v) => { t.retention_basis = v; edited(false); }),
+          { key: "retention_basis", note: dflt ? "The default" : "The default depends on the policy" }));
+        if (!dflt && env.info.retention_default_note) cover.push(h("div", { class: "row wide help", "data-retention-default": "", text: env.info.retention_default_note }));
+      } else cover.push(K.row("retention_basis"));
     }
     cover.push(h("div", { class: "row wide" }, ladderBox));
     groups.push(kgroup("What it covers", ...cover));
@@ -739,6 +824,7 @@ function treatyPage(env, n) {
       const yrt = [ratesRow(ed, ctx, edited), narRow(env, ed, edited)];
       if (ed.others.some(ceding)) { t.applies_to_retained = true; yrt.push(row("Works on", h("span", { class: "val", id: "retained-note", text: RETAINED_NOTE }), { key: "applies_to_retained" })); }
       else yrt.push(K.row("applies_to_retained"));
+      yrt.push(K.row("rates_not_guaranteed"));
       groups.push(kgroup("YRT", ...yrt));
     }
     // Modco.
@@ -793,7 +879,7 @@ function ladder(env, ed, chk) {
     for (const b of l.bands) {
       const word = rangeWord(b, retained);
       const parts = b.treaties.map((p) => (p.name === name ? `this treaty ${pct(p.share)}` : `${p.name} ${pct(p.share)}`));
-      const segs = b.treaties.map((p) => ({ w: p.share, cls: p.name === name ? "c0" : colour(list, (list.find((x) => x.t.name === p.name) || {}).t), label: p.name, share: p.share }));
+      const segs = b.treaties.map((p) => ({ w: p.share, cls: p.name === name ? "c0" : color(list, (list.find((x) => x.t.name === p.name) || {}).t), label: p.name, share: p.share }));
       segs.push({ w: b.kept, cls: "you", label: "Kept", share: b.kept });
       const err = chk.errors.find((e) => e.ladder === i && e.band === b.lower);
       rows.push(h("div", { class: "kband" + (b.over ? " over" : ""), "data-band": word, "data-ladder": i, "data-amount": l.amount, "data-filler": b.filler ? "" : null,
@@ -849,12 +935,12 @@ function ratesRow(ed, ctx, edited) {
       if (x.startsWith("table:")) return put(flat({ table: relTo(ed.dir, x.slice(6)), scalar: obj && obj.scalar !== undefined ? obj.scalar : 1 }));
       if (x.startsWith("inforce:")) { const at = await readColumn(ctx, x.slice(8)); if (at) put([{ when: {}, raw: { from_inforce: at } }]); return; }
       // Varies by… (D13): the field picker in place; a field the file
-      // lists gives a rule per value, each the rates as they are.
-      if (x === "more:Varies by…") return varyBy(el.querySelector(".src") || el, ctx, obj || (rate !== undefined ? rate : { table: "", scalar: 1 }), (next) => {
-        ed.ratesVaried = true;
-        set(t, "rates", next || (rules && rules.length ? rules : flat({ table: "", scalar: 1 })));
-        edited(true);
-      });
+      // lists gives a rule per value, each the rates as they are; anything
+      // else the rules editor in the row's place (nothing changes until a
+      // rule does).
+      if (x === "more:Varies by…") return varyWhole(el.querySelector(".src") || el, ctx, obj || (rate !== undefined ? rate : { table: "", scalar: 1 }), {
+        f: { ...ed.env.item.rates, name: "YRT rates" }, was: t.rates ?? null,
+        set: (r) => { set(t, "rates", r); ed.ratesVaried = Array.isArray(r) && one(r) === undefined; edited(false); }, draw: () => edited(true) });
     } };
   };
   const el = sourceField({ name: "YRT rates", mode, value: shownText, unit: "per 1,000", blankMeaning: "none: no YRT premiums", menu, pick: true,
@@ -946,8 +1032,8 @@ function rangeWord(b, retained) {
   return "From " + amount(b.lower) + " to " + amount(b.upper) + of;
 }
 
-// The bar colours: a treaty's place among the line's treaties, cycled.
-const colour = (list, t) => "c" + (list.findIndex((x) => x.t === t) % 6);
+// The bar colors: a treaty's place among the line's treaties, cycled.
+const color = (list, t) => "c" + (list.findIndex((x) => x.t === t) % 6);
 
 let hatches = 0;
 
@@ -996,37 +1082,73 @@ function bar(env, list, segs) {
 
 // ---- writing ------------------------------------------------------------
 
+function prepareTreaty(t, names) {
+  const bad = nameError(t.name, names);
+  if (bad) { shell.banner("bad", "Not saved:", [bad]); return false; }
+  // A recapture fee needs a recapture: with none, the fee goes too.
+  if (!has(t.recapture_after_policy_year) && !has(t.recapture_date)) { delete t.recapture_fee; delete t.recapture_fee_pct_of_ceded_reserve; }
+  return true;
+}
+
+// A preset's Add button only stages it. The product's save commits the
+// batch, even if the user has moved to another section of this product.
+async function savePresets(env) {
+  if (!env.presets.length) return true;
+  const names = all(env).map((x) => x.t.name);
+  for (const t of env.presets) {
+    if (!prepareTreaty(t, names)) return false;
+    names.push(t.name);
+  }
+  const count = env.presets.length;
+  const r = await writeTreaties(env, env.own, [...(env.own ? env.own.values.treaties : []), ...env.presets], undefined,
+    () => { env.presets.splice(0, count); });
+  if (r.errors && !r.saved) { shell.banner("bad", "Not saved:", r.errors); return false; }
+  if (r.errors) shell.banner("bad", "Saved, but the file does not load:", r.errors);
+  return true;
+}
+
 // writeTreaties saves a file's treaties (file null: the line has none of
 // its own yet, so reinsurance_<line>.yaml is written next to the projection
 // and named on the line), then reads the files again and redraws.
 // Resolves to {} or {errors}: a save the loader refuses is not written.
-// extra: other keys of the file to write (a deal's name). The YRT
+// extra: other keys of the file to write (a deal's name). afterWrite runs
+// once the file is written and linked, before the list is reloaded. The YRT
 // treaties are written with what the line requires of them (lineRules).
-async function writeTreaties(env, file, treaties, extra) {
+async function writeTreaties(env, file, treaties, extra, afterWrite) {
   const { m, line } = env;
-  treaties = lineRules(env, file, treaties);
-  let target = file;
+  const generation = shell.editGeneration;
+  const added = env.ed?.isNew ? treaties.indexOf(env.ed.t) : -1;
+  treaties = lineRules(env, file, clone(treaties));
+  const here = env.opts.href(env.sub + (env.table ? "/table:" + env.table : ""));
+  const route = location.hash.split("?")[0] === here.split("?")[0] ? location.hash : null;
+  let target = file || env.unlinked;
   if (!target) {
     // reinsurance_<line>.yaml, or _2, _3, … when a file of that name is
     // there already (another product's, perhaps): never written over.
     let path = "";
     for (let n = 1; !path; n++) {
       const p = m.dir + "/reinsurance_" + line.name + (n > 1 ? "_" + n : "") + ".yaml";
-      const doc = await api.doc("reinsurance", p, "", true).catch(() => ({ exists: true }));
+      const doc = await api.doc("reinsurance", p, "", true);
+      if (doc.error) return { errors: [doc.error] };
       if (!doc.exists) path = p;
     }
     target = { path, rel: relTo(m.dir, path), values: { treaties: [] }, fresh: true };
   }
-  const r = await api.saveDoc({ kind: "reinsurance", path: target.path, values: { ...target.values, ...extra, treaties } });
+  const values = { ...target.values, ...extra, treaties };
+  const r = await api.saveDoc({ kind: "reinsurance", path: target.path, values });
   if (!r.saved) return { errors: r.errors };
   if (target.fresh) {
+    env.unlinked = target;
     const cur = line.reinsurance;
-    line.reinsurance = Array.isArray(cur) ? [...cur, target.rel] : treatyFiles(cur).length ? [cur, target.rel] : target.rel;
-    if (!(await saveLines(m, m.lines))) return { errors: [`${basename(target.path)} is written, but the product does not name it: the model was not saved.`] };
+    const reinsurance = Array.isArray(cur) ? [...cur, target.rel] : treatyFiles(cur).length ? [cur, target.rel] : target.rel;
+    if (!(await saveLines(m, m.lines.map(l => l === line ? { ...l, reinsurance } : l)))) return { errors: [`${basename(target.path)} is written, but the product does not name it: the model was not saved.`] };
+    line.reinsurance = reinsurance;
+    env.unlinked = null;
     toast("Reinsured: " + basename(target.path));
   }
+  if (afterWrite && (await afterWrite()) === false) return { errors: ["The treaty was written but the model was not saved. Save again to retry."] };
   shell.changed();
-  await reload(env);
+  await reload(env, generation, added < 0 ? null : { path: target.path, i: added, route }, { path: target.path, values });
   return r.ok ? {} : { errors: r.errors, saved: true };
 }
 
@@ -1114,6 +1236,17 @@ function dealLinks(m, deal, name, ed, alw0) {
   return changed;
 }
 
+// deleteDealFile shows the refusal without changing the treaty page.
+async function deleteDealFile(path) {
+  try {
+    await api.deleteDeal(path);
+    return true;
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+}
+
 // leaveDeal takes this product out of a deal: its link only. When no
 // product names the deal any more, it asks whether to delete its file.
 async function leaveDeal(env, deal) {
@@ -1124,8 +1257,7 @@ async function leaveDeal(env, deal) {
   if (!productsOf(m, deal.path).length) {
     const del = await modal({ title: "Delete the deal's file?", body: h("p", { id: "deal-orphan", text: `No product uses ${deal.deal} now. Delete its file?` }),
       actions: [{ label: "Keep", value: false }, { label: "Delete", primary: true, value: true }] });
-    if (del) {
-      await api.deleteDeal(deal.path);
+    if (del && await deleteDealFile(deal.path)) {
       shell.changed();
       toast("Deleted " + basename(deal.path));
     }
@@ -1146,7 +1278,7 @@ async function removeFromDeal(env, at) {
   actions: [{ label: "Cancel" }, { label: "Remove treaty", primary: true, value: true }] });
   if (!ok) return false;
   if (last) {
-    await api.deleteDeal(deal.path);
+    if (!(await deleteDealFile(deal.path))) return false;
     toast("Deleted the deal " + deal.deal);
     for (const l of m.lines) unlink(m, l, deal.path);
     shell.changed();
@@ -1319,8 +1451,9 @@ function addTreaty(env) {
   };
   const interview = (draft) => {
     close();
-    const names = all(env).map((x) => x.t.name);
-    openTreatyPage(env, { draft: draft || { name: newName(env.view === "life" ? "yrt" : "coinsurance", names), form: env.view === "life" ? YRT : COINSURANCE, ...(env.view === "life" ? {} : { allowance_pct_of_premium_by_policy_year: flat([]) }) } }, { named: !!draft });
+    const t = draft || {};
+    if (!draft) setForm({ t, env, view: env.view, others: listed(env).map((x) => x.t), named: false }, st.choice);
+    openTreatyPage(env, { draft: t }, { named: !!draft });
   };
   const joinList = (ds) => {
     head.textContent = "Join an existing deal";
@@ -1348,12 +1481,12 @@ function addTreaty(env) {
     const vals = {};
     // Every input starts blank; a reinsurers input with two blank rows.
     for (const i of p.inputs) vals[i.key] = i.kind === "rates" ? { table: "", scalar: 1 } : i.kind === "reinsurers" ? [{}, {}] : undefined;
-    const ctx = () => ({ names: all(env).map((x) => x.t.name), nar: lineBasis(env) });
+    const ctx = () => ({ names: listed(env).map((x) => x.t.name), nar: lineBasis(env) });
     // ask is the engine's verdict on the line with the preset's treaties
     // added: the errors they would add (null: no answer).
     const ask = async () => {
       const made = p.build(vals, ctx());
-      const r = await checkWith(env, env.own, lineRules(env, env.own, [...(env.own ? env.own.values.treaties : []), ...made]));
+      const r = await checkWith(env, env.own, lineRules(env, env.own, [...(env.own ? env.own.values.treaties : []), ...env.presets, ...made]));
       return r ? { errors: newErrors(env.check, r), most: r.most } : null;
     };
     // A deal's allowance is by product (a row each), else the preset's.
@@ -1382,13 +1515,10 @@ function addTreaty(env) {
         close();
         return;
       }
-      const made = p.build(vals, ctx());
-      const r = await writeTreaties(env, env.own, [...(env.own ? env.own.values.treaties : []), ...made]);
-      add.disabled = false;
-      if (r.errors && !r.saved) { err.textContent = "Not added: " + r.errors.join("; "); return; }
+      env.presets.push(...p.build(vals, ctx()));
       close();
-      if (r.errors) shell.banner("bad", "Saved, but the file does not load:", r.errors);
-      else toast("Added " + made.map((t) => t.name).join(", "));
+      shell.setDirty(true);
+      draw(env);
     }, "primary", { id: deal ? "create-deal" : "preset-add" });
     // update checks each value as entered, then (shortly after, with every
     // input filled in) the treaties with the engine.

@@ -269,7 +269,7 @@ func TestAG38ShadowAndCumulativeThroughEngine(t *testing.T) {
 		{"ag38_cumulative.yaml", "method_i_design_2", false},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
-			exp, err := assumptions.LoadBasis("../testdata/us_stat/" + tc.file)
+			exp, err := loadFixture(t, "../testdata/us_stat/"+tc.file)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -422,7 +422,7 @@ func TestAG38MethodIIRefusalFollowsRecordRoute(t *testing.T) {
 		band.life.ag38.method = "method_ii"
 	}
 	rb := &Basis{ReserveBasis: &USStat{basis: bands, product: projection.ProductUL}}
-	contract, err := assumptions.LoadBasis("../testdata/us_stat/fixture_ulsg.yaml")
+	contract, err := loadFixture(t, "../testdata/us_stat/fixture_ulsg.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestAG38MixedFormsAndVM20Compatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ file, plan string }{{"fixture_ulsg.yaml", "UL1"}, {"ag38_shadow.yaml", "SHADOW"}} {
-		exp, err := assumptions.LoadBasis("../testdata/us_stat/" + tc.file)
+		exp, err := loadFixture(t, "../testdata/us_stat/"+tc.file)
 		if err != nil {
 			t.Fatal(err)
 		}

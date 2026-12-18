@@ -104,7 +104,7 @@ func TestUP2bLiabilitiesPage(t *testing.T) {
 	for _, o := range pe["options"].([]any) {
 		opts = append(opts, o.(map[string]any)["label"].(string))
 	}
-	if pe["value"] != "prudent_estimate" || !slices.Equal(opts, []string{"No margins: each product's own assumptions", "prudent_estimate", "term_margins"}) || pe["links"].(map[string]any)["term_margins"] != "#/sensitivity/term_margins" {
+	if pe["value"] != "prudent_estimate@pe.yaml" || !slices.Equal(opts, []string{"No margins: each product's own assumptions", "prudent_estimate", "term_margins", "prudent_estimate · pe"}) || pe["links"].(map[string]any)["term_margins"] != "#/sensitivity/term_margins" {
 		t.Errorf("the prudent estimate: %v", pe)
 	}
 	for sub, want := range map[string]string{subExclusionGroups: textGroupsBlank, subAggregation: "a_ulsg with a_wl", subAmounts: "None"} {
@@ -185,7 +185,7 @@ func TestUP2bLiabilitiesSaves(t *testing.T) {
 	if code := doJSON(t, s, http.MethodGet, "/api/sensitivities/changes?name=term_margins&path="+url.QueryEscape(sens), nil, &changes); code != http.StatusOK {
 		t.Fatalf("changes: %d %v", code, changes)
 	}
-	if u := asList(changes["used_by"]); len(u) != 1 || u[0].(map[string]any)["text"] != "Used by the valuation A Stat as its prudent estimate" || u[0].(map[string]any)["href"] != "#/valuation/a_stat/liabilities" {
+	if u := asList(changes["used_by"]); len(u) != 1 || u[0].(map[string]any)["text"] != "Used by the valuation a_stat as its prudent estimate" || u[0].(map[string]any)["href"] != "#/valuation/a_stat/liabilities" {
 		t.Errorf("term_margins' read-back: %v", changes["used_by"])
 	}
 	if code := doJSON(t, s, http.MethodGet, "/api/sensitivities/changes?name=prudent_estimate&path="+url.QueryEscape(sens), nil, &changes); code != http.StatusOK || len(asList(changes["used_by"])) != 0 {

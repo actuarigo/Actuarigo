@@ -5,6 +5,7 @@ import datetime as dt
 from pathlib import Path
 import yaml
 from .paid import duration_months, face_at_start
+from . import costitems as cost
 
 VAL = dt.date(2026, 1, 31)
 STEP = dict(single=12, annual=12, semiannual=6, quarterly=3, monthly=1)
@@ -86,11 +87,11 @@ def project(mp,basis,basispath,nf,nfpath,months,tau,horizon=False):
     select={int(r['issue_age']):[float(r[f'dur{i}']) for i in range(1,11)] for r in table}
     ultimate={int(r['issue_age'])+10:float(r['ultimate']) for r in table}
     assert mort['improvement']['type']=='generational', 'unsupported raw improvement type'
-    scalar=rule(mort['scalar'],mp); imp=mort['improvement']; exp=basis['expenses']; comm=basis['commissions']
+    scalar=rule(mort['scalar'],mp); imp=mort['improvement']; infl=cost.expense_inflation(basis)
     limit=rule(basis.get('limited_death_benefit','none'),mp)
     n=float(mp['policy_count']); rows=[]; stop=(basis.get('maturity_age',0)-x)*12 if basis.get('maturity_age') else 0
     for t in range(months):
-        k=d+t; py=k//12+1; age=x+py-1; year=2026+(1+t)//12
+        k=d+t; py=k//12+1; age=x+py-1; year=VAL.year+(VAL.month+t)//12
         face=face_at_start(mp,VAL)*(1+g)**(t/12)
         q=select[x][py-1] if py<=10 else ultimate.get(age,1.)
         qa=1. if age>max(ultimate) else min(1.,q*scalar*(1-imp['rate'])**max(0,year-imp['base_year']))
@@ -102,11 +103,11 @@ def project(mp,basis,basispath,nf,nfpath,months,tau,horizon=False):
         deaths=n*qm; lapses=(n-deaths)*wm; premium=(n-lapses if before else n)*float(mp['modal_premium']) if due else 0.
         share=next((p.get('face_share',1.) for p in limit['periods'] if k<p['to_month']),1.) if isinstance(limit,dict) else 1.
         death=deaths*face*share
-        maintenance=n*rule(exp['per_policy_annual'],mp)/12*(1+exp['inflation'])**(t/12)
-        pe=premium*rule(exp['pct_of_premium'],mp)
-        acq=premium*rule(exp['acquisition']['pct_of_first_year_premium'],mp) if py==1 else 0.
-        if k==0: acq+=n*(rule(exp['acquisition']['per_policy'],mp)+rule(exp['acquisition']['per_1000_face'],mp)*face/1000)
-        commission=premium*(rule(comm['upfront_pct_of_premium'],mp) if py==1 else repeat(rule(comm['trail_pct_of_premium_by_policy_year'],mp),py-1))
+        maintenance=n*rule(cost.expense(basis,'maintenance','per_policy'),mp)/12*(1+infl)**(t/12)
+        pe=premium*rule(cost.expense(basis,'maintenance','premium'),mp)
+        acq=premium*rule(cost.expense(basis,'acquisition','premium'),mp) if py==1 else 0.
+        if k==0: acq+=n*(rule(cost.expense(basis,'acquisition','per_policy'),mp)+rule(cost.expense(basis,'acquisition','per_1000_face'),mp)*face/1000)
+        commission=premium*(rule(cost.commission(basis,'premium','first'),mp) if py==1 else repeat(rule(cost.commission(basis,'premium','renewal',[]),mp),py-1))
         surrender=lapses*(cv(k) if before else (1-tau)*cv(k,due)+tau*cv(k+1))
         lives=n-deaths-lapses; maturity=lives*face if mat else 0.
         surrender+=maturity
@@ -114,9 +115,11 @@ def project(mp,basis,basispath,nf,nfpath,months,tau,horizon=False):
         hp=lives*cv(k+1) if horizon and t==months-1 else 0.
         if hp: surrender+=hp; lapses+=lives; lives=0.
         active=n>=1e-9
-        row=dict(inforce_bom=n,deaths=deaths,lapses=lapses,premiums=premium,death_benefits=death,surrenders=surrender,maintenance_expenses=maintenance,premium_expenses=pe,acquisition_expenses=acq,commissions=commission,cash_value_per_policy_eom=(face if mat else cv(k+1)) if active else 0.,cash_value_inforce_eom=lives*cv(k+1),maturities=maturity,maturity_count=(n-deaths if mat else 0.))
+        row=dict(inforce_bom=n,deaths=deaths,lapses=lapses,premiums=premium,death_benefits=death,surrenders=surrender,maintenance_expenses=maintenance,premium_expenses=pe,acquisition_expenses=acq,commissions=commission,_commissions_year1=commission if py==1 else 0.,cash_value_per_policy_eom=(face if mat else cv(k+1)) if active else 0.,cash_value_inforce_eom=lives*cv(k+1),maturities=maturity,maturity_count=(n-deaths if mat else 0.))
         row['_net']=death+surrender+maintenance+pe+acq+commission-premium
-        row['_hp']=hp; rows.append(row); n=lives
+        # _death_benefit_bom: the death benefit a death this month pays, per policy in force
+        # at the start (IFRS 17 coverage units); no benefit moves within the month here
+        row['_hp']=hp; row['_death_benefit_bom']=face*share if active else 0.; rows.append(row); n=lives
         if n<1e-9: n=0.
     v=(1+basis['discount_rate'])**(-1/12)
     reserves=[sum(r['_net']*v**(j+tau-k)+r['_hp']*(v**(j+1-k)-v**(j+tau-k)) for j,r in enumerate(rows) if j>=k) for k in range(months+1)]

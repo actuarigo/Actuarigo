@@ -231,9 +231,9 @@ func (e *env) editOwnTable(want string) {
 	e.t.Helper()
 	e.js(`(() => { window.__askedSave = false; if (!window.__watchAsk) { window.__watchAsk = new MutationObserver(() => { if (document.querySelector("dialog[open]")) window.__askedSave = true; }); window.__watchAsk.observe(document.body, { childList: true, subtree: true, attributes: true }); } return true; })()`, nil)
 	e.openMenu(`[id="field-spreads.table"]`)
-	e.drawerShow("spreads.csv")
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-edit]").disabled`)
-	e.clickSel(".kdrawer [data-drawer-edit]")
+	e.browserOpenOn("spreads.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-open]").disabled`)
+	e.clickSel(".kbrowser [data-browser-open]")
 	e.wait(`location.hash === ` + jsString(want) + ` && !!document.querySelector(".ktablepage [data-col-index]")`)
 	var st struct {
 		Asked, Dialog, Unsaved bool
@@ -270,9 +270,9 @@ func spreadOtherTable(t *testing.T, e *env, open func(), base, file, rel2 string
 	// Cancel stays, the pick kept, written relative as the field spells it.
 	open()
 	e.openMenu(field)
-	e.drawerShow("spreads2.csv")
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-edit]").disabled`)
-	e.clickSel(".kdrawer [data-drawer-edit]")
+	e.browserOpenOn("spreads2.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-open]").disabled`)
+	e.clickSel(".kbrowser [data-browser-open]")
 	e.answerLeave("Cancel")
 	var st struct{ Hash, Value string }
 	e.js(`({ Hash: location.hash, Value: document.querySelector('`+field+` input').value })`, &st)
@@ -291,9 +291,9 @@ func spreadOtherTable(t *testing.T, e *env, open func(), base, file, rel2 string
 	// field's own (spreads.csv), never the dropped spreads2.csv.
 	open()
 	e.openMenu(field)
-	e.drawerShow("spreads2.csv")
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-edit]").disabled`)
-	e.clickSel(".kdrawer [data-drawer-edit]")
+	e.browserOpenOn("spreads2.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-open]").disabled`)
+	e.clickSel(".kbrowser [data-browser-open]")
 	e.answerLeave("Discard")
 	e.wait(shown("spreads.csv"))
 	if now, _ := os.ReadFile(file); !bytes.Equal(now, orig) {
@@ -303,9 +303,9 @@ func spreadOtherTable(t *testing.T, e *env, open func(), base, file, rel2 string
 	// table page shows it.
 	open()
 	e.openMenu(field)
-	e.drawerShow("spreads2.csv")
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-edit]").disabled`)
-	e.clickSel(".kdrawer [data-drawer-edit]")
+	e.browserOpenOn("spreads2.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-open]").disabled`)
+	e.clickSel(".kbrowser [data-browser-open]")
 	e.answerLeave("Save")
 	e.wait(shown("spreads2.csv"))
 	if now, _ := os.ReadFile(file); !strings.Contains(string(now), rel2) {
@@ -336,22 +336,6 @@ func TestSpreadTableOtherTable(t *testing.T) {
 		e.open(doc[1:])
 		e.wait(`!!document.querySelector('[id="field-spreads.table"] [data-table-std]')`)
 	}, doc, strat, "../assets/spreads2.csv")
-	// A sensitivity's copy of the old asset file, its tables beside it.
-	legacy, err := os.ReadFile("../../../testdata/assets/assets_trading.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sens := filepath.Join(model, "sens")
-	os.MkdirAll(sens, 0o755)
-	cp := filepath.Join(sens, "assets_copy.yaml")
-	os.WriteFile(cp, bytes.Replace(legacy, []byte("spreads: {table: spreads_by_rating_term.csv}"), []byte("spreads: {table: spreads.csv}"), 1), 0o644)
-	os.WriteFile(filepath.Join(sens, "spreads.csv"), two, 0o644)
-	os.WriteFile(filepath.Join(sens, "spreads2.csv"), two, 0o644)
-	asset := "#/sensitivities/assets/" + url.PathEscape(cp)
-	spreadOtherTable(t, e, func() {
-		e.open(asset[1:])
-		e.wait(`!!document.querySelector('[id="field-spreads.table"] [data-table-std]')`)
-	}, asset, cp, "spreads2.csv")
 	e.noErrors("another table from a page with no layout")
 }
 

@@ -14,7 +14,11 @@ import (
 // and the first column's name would otherwise carry it. An archtest forbids
 // csv.NewReader outside NewCSVReader.
 
-var bom = []byte{0xEF, 0xBB, 0xBF}
+const bom = "\ufeff"
+
+// TrimBOM removes one initial UTF-8 byte-order mark from a line already read
+// from the start of a file.
+func TrimBOM(line string) string { return strings.TrimPrefix(line, bom) }
 
 // SkipBOM returns r without a leading UTF-8 byte-order mark (EF BB BF), and
 // nothing else changed.
@@ -23,7 +27,7 @@ func SkipBOM(r io.Reader) io.Reader {
 	if !ok {
 		br = bufio.NewReader(r)
 	}
-	if b, err := br.Peek(len(bom)); err == nil && bytes.Equal(b, bom) {
+	if b, err := br.Peek(len(bom)); err == nil && bytes.Equal(b, []byte(bom)) {
 		br.Discard(len(bom))
 	}
 	return br
@@ -34,6 +38,13 @@ func SkipBOM(r io.Reader) io.Reader {
 // ReuseRecord) as before.
 func NewCSVReader(r io.Reader) *csv.Reader {
 	return csv.NewReader(SkipBOM(r))
+}
+
+// NewCSVLineReader parses a physical line of a CSV sample. The caller has
+// already removed the file's optional initial byte-order mark, so a mark
+// anywhere on this line is data.
+func NewCSVLineReader(line string) *csv.Reader {
+	return csv.NewReader(strings.NewReader(line))
 }
 
 // HeadedCSV reads a small CSV whose header starts with fixed names

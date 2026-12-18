@@ -39,8 +39,12 @@ mortality:
   scalar: %s
   improvement: {rate: 0, type: generational, base_year: 2026}
 expenses:
-  per_policy_annual: [{issue_age: [40, 45], value: 120}]
-  inflation: 0
+  items:
+    - {name: Acquisition per policy, counts_as: acquisition, charged_on: per_policy, rate: 150}
+    - {name: "Acquisition per 1,000 of face", counts_as: acquisition, charged_on: per_1000_face, rate: 0.5}
+    - {name: Acquisition share of first-year premium, counts_as: acquisition, charged_on: premium, rate: 0.05}
+    - {name: Maintenance per policy, charged_on: per_policy, rate: [{issue_age: [40, 45], value: 120}]}
+    - {name: Maintenance share of premium, charged_on: premium, rate: 0.025}
 riders:
   - {name: SPOUSE, kind: term, life: secondary, term_years: 20}
 `, base, tablePath, mortalityScalar))

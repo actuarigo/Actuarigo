@@ -14,7 +14,10 @@ package projection
 // fund_share a decimal share of the fund (0.25, not 25%). One value per
 // column. Blank: a policy with no rows (or a line with no file) has its whole
 // fund from its issue year. A policy whose shares do not sum to 1 is scaled
-// to 1 and counted; one whose shares are all 0 is blank.
+// to 1 and counted; one whose shares are all 0 is blank. A row whose share
+// is 0 holds no fund and is dropped. A positive share's year is from the
+// policy's issue year to the valuation year (InforceReader.Next refuses
+// another).
 
 import (
 	"errors"
@@ -23,6 +26,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -112,9 +116,14 @@ func ReadFundByDepositYear(r io.Reader, name string) (*FundByDepositYear, error)
 	}
 	for id, d := range f.policies {
 		sum := 0.0
+		kept := d.Shares[:0]
 		for _, s := range d.Shares {
-			sum += s.Share
+			if s.Share > 0 { // an empty deposit year has nothing to value
+				kept = append(kept, s)
+				sum += s.Share
+			}
 		}
+		d.Shares = kept
 		switch {
 		case !(sum > 0):
 			delete(f.policies, id) // every share 0: the blank
@@ -135,6 +144,28 @@ func (f *FundByDepositYear) Of(id string) *DepositYears {
 		return nil
 	}
 	return f.policies[id]
+}
+
+// checkDates refuses a positive share of record mp dated before its issue
+// year or, with a valuation date, after the valuation year.
+func (d *DepositYears) checkDates(mp *ModelPoint, valuation time.Time) error {
+	if d == nil || mp.IssueDate.IsZero() {
+		return nil
+	}
+	first, last := mp.IssueDate.Year(), 0
+	if !valuation.IsZero() {
+		last = valuation.Year()
+	}
+	for _, s := range d.Shares {
+		if s.Year < first || (last > 0 && s.Year > last) {
+			span := fmt.Sprintf("from its issue year %d", first)
+			if last > 0 {
+				span = fmt.Sprintf("between its issue year %d and the valuation year %d", first, last)
+			}
+			return fmt.Errorf("%s: the fund by deposit year gives deposit year %d, not %s", mp.ID, s.Year, span)
+		}
+	}
+	return nil
 }
 
 // SharesOf is d's shares; nil for none (d nil).

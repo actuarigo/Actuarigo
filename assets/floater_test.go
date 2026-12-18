@@ -116,7 +116,7 @@ func floaterAnalytics(month int) Analytics {
 	cv := reviewCurve()
 	b := floater5y(0, cv)
 	h := Holding{Bond: &b, Par: b.Par}
-	return Analyse(month, cv, cv.Tenors(), DefaultBump, h.stream(month, cv))
+	return Analyze(month, cv, cv.Tenors(), DefaultBump, h.stream(month, cv))
 }
 
 func TestFloaterDuration(t *testing.T) {
@@ -156,7 +156,7 @@ func TestFloaterDuration(t *testing.T) {
 	cv := reviewCurve()
 	b := floater5y(0, cv)
 	h := Holding{Bond: &b, Par: b.Par}
-	if static := Analyse(0, cv, cv.Tenors(), DefaultBump, Static(h.remainingFlows(0, cv))); static.Duration < 4 {
+	if static := Analyze(0, cv, cv.Tenors(), DefaultBump, Static(h.remainingFlows(0, cv))); static.Duration < 4 {
 		t.Fatalf("static flows: duration %v", static.Duration)
 	}
 }
@@ -174,7 +174,7 @@ func TestFixedBondAnalyticsUnchangedByStreams(t *testing.T) {
 		}
 		h := Holding{Bond: b, Par: b.Par}
 		fl := []Flows{h.remainingFlows(0, cv)}
-		a := Analyse(0, cv, tenors, DefaultBump, h.stream(0, cv))
+		a := Analyze(0, cv, tenors, DefaultBump, h.stream(0, cv))
 		none := func(int) float64 { return 0 }
 		up := pv(0, cv, func(int) float64 { return DefaultBump }, fl)
 		down := pv(0, cv, func(int) float64 { return -DefaultBump }, fl)
@@ -217,8 +217,8 @@ func TestDefaultMethodsHeldToMaturity(t *testing.T) {
 	// The review's 10y 5% semiannual bond at 2% defaults, held to maturity:
 	// the same total cash, 1,267,519, under both methods.
 	for _, method := range []string{DefaultHaircut, DefaultParDecrement} {
-		c := load(t)
-		c.InvestmentExpense, c.DefaultRate, c.DefaultMethod = 0, 0.02, method
+		c := load(t, "investment_expense: 0\ndefaults: {rate: 0.02}\n")
+		c.DefaultMethod = method
 		b := c.Bonds[0]
 		b.Par, b.BookValue, b.MarketValue, b.CouponRate, b.Floating = 1e6, 1e6, 1e6, 0.05, false
 		b.Maturity = date("2036-01-31")

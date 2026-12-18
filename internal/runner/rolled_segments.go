@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assets"
@@ -20,11 +21,19 @@ type RolledSegment struct {
 	Portfolios []RolledPortfolio
 }
 type RolledPortfolio struct {
-	Name  string
-	Files []assets.RolledFile
+	Name    string
+	Files   []assets.RolledFile
+	Classes []RolledAssetClass
 }
 
-func rolledHoldingsFrom(sh shared, pls []*preparedLine, totals []*projection.Aggregate, statements []*financials.Statement, t int, dir string, result *RollResult) ([]rolledFile, error) {
+// RolledAssetClass holds the ordinary roll for one original holdings input.
+type RolledAssetClass struct {
+	Input assets.FileInfo
+	Files []assets.RolledFile
+	Empty bool
+}
+
+func rolledHoldingsFrom(sh shared, pls []*preparedLine, totals []*projection.Aggregate, statements []*financials.Statement, t int, dir string, result *RollResult, byClass bool) ([]rolledFile, error) {
 	if sh.finCfg == nil || sh.finCfg.Assets == nil || sh.finCfg.InvestmentIncome != financials.IncomeAssetPortfolio || len(pls) == 0 {
 		return nil, nil
 	}
@@ -45,6 +54,13 @@ func rolledHoldingsFrom(sh shared, pls []*preparedLine, totals []*projection.Agg
 	}
 	var out []rolledFile
 	var segments []RolledSegment
+	var usedIDs map[string]bool
+	if byClass {
+		usedIDs = make(map[string]bool, len(sh.finCfg.Assets.Bonds))
+		for _, b := range sh.finCfg.Assets.Bonds {
+			usedIDs[b.ID] = true
+		}
+	}
 	for _, pool := range sh.segments.pools {
 		if !safeRolledRole(pool.name) {
 			return nil, fmt.Errorf("rolled snapshot: unsafe segment role %q", pool.name)
@@ -91,11 +107,27 @@ func rolledHoldingsFrom(sh shared, pls []*preparedLine, totals []*projection.Agg
 					return nil, fmt.Errorf("rolled snapshot: segment %s has reinvestment with several portfolio roles; no unique destination", pool.name)
 				}
 				if h.Portfolio == name || len(names) == 1 && h.Portfolio == assets.PortfolioReinvestment {
+					if byClass && h.Portfolio == assets.PortfolioReinvestment {
+						h.ID = rolledPurchaseID(usedIDs, name, h.ID)
+					}
 					cp.Holdings = append(cp.Holdings, h)
 				}
 			}
 			ar := *sr.Result
 			ar.Snapshots = []assets.Snapshot{cp}
+			if byClass {
+				classes, err := rolledAssetClasses(sr.Assets, &ar, cp, name, t)
+				if err != nil {
+					return nil, fmt.Errorf("segment %s portfolio %s: %w", pool.name, name, err)
+				}
+				seg.Portfolios = append(seg.Portfolios, RolledPortfolio{Name: name, Classes: classes})
+				for i, c := range classes {
+					for _, f := range c.Files {
+						out = append(out, rolledFile{filepath.Join(dir, pool.name, name, fmt.Sprint(i), f.Name), f.Body})
+					}
+				}
+				continue
+			}
 			fs, err := assets.RolledHoldings(&ar, t)
 			if err != nil {
 				return nil, fmt.Errorf("segment %s portfolio %s: %w", pool.name, name, err)
@@ -113,4 +145,79 @@ func rolledHoldingsFrom(sh shared, pls []*preparedLine, totals []*projection.Agg
 
 func safeRolledRole(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\")
+}
+
+// rolledAssetClasses partitions the held state using the already-loaded
+// holdings inputs. In particular, CLO and ABS have the same record type
+// but must keep their own source and class assumptions.
+func rolledAssetClasses(cfg *assets.Config, ar *assets.Result, snap assets.Snapshot, portfolio string, t int) ([]RolledAssetClass, error) {
+	var dest []RolledAssetClass
+	purchases := -1
+	fileIndex := map[string]int{}
+	for _, p := range cfg.Pool.Portfolios {
+		if p.Name != portfolio {
+			continue
+		}
+		for _, f := range p.Files {
+			if f.Role != "holdings" {
+				continue
+			}
+			switch f.Record {
+			case assets.RecordBondHoldings:
+				if purchases < 0 {
+					purchases = len(dest)
+				}
+			case assets.RecordMortgageHoldings, assets.RecordStructuredHoldings:
+			case assets.RecordPrincipalSchedule, assets.RecordBondCallSchedule, assets.RecordMortgagePenalties:
+				continue
+			default:
+				return nil, fmt.Errorf("cannot place a rolled %s input", f.Record)
+			}
+			fileIndex[f.File] = len(dest)
+			dest = append(dest, RolledAssetClass{Input: f})
+		}
+	}
+	rows := make([][]assets.HoldingRow, len(dest))
+	for _, h := range snap.Holdings {
+		i := purchases
+		if h.Portfolio != assets.PortfolioReinvestment {
+			var ok bool
+			i, ok = fileIndex[cfg.HoldingFile(h.ID)]
+			if !ok {
+				return nil, fmt.Errorf("holding %s has no original holdings input", h.ID)
+			}
+		}
+		if i < 0 {
+			return nil, fmt.Errorf("reinvestment holding %s has no bond holdings input", h.ID)
+		}
+		rows[i] = append(rows[i], h)
+	}
+	for i := range dest {
+		snap.Holdings = rows[i]
+		cp := *ar
+		cp.Snapshots = []assets.Snapshot{snap}
+		files, err := assets.RolledClassHoldings(&cp, t, dest[i].Input.Record)
+		if err != nil {
+			return nil, err
+		}
+		dest[i].Files = files
+		dest[i].Empty = len(rows[i]) == 0
+	}
+	return dest, nil
+}
+
+// Keep a purchase's usual ID when it is free. Investment strategies use
+// the same template names and months in different accounts, so scope an
+// otherwise-colliding ID to the destination portfolio. An in-force ID
+// can have any spelling; reserve those IDs before allocating purchases.
+func rolledPurchaseID(used map[string]bool, portfolio, id string) string {
+	if used[id] {
+		base := portfolio + "/" + id
+		id = base
+		for i := 2; used[id]; i++ {
+			id = base + "/" + strconv.Itoa(i)
+		}
+	}
+	used[id] = true
+	return id
 }

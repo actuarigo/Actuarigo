@@ -1,0 +1,122 @@
+# IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,coverage,section,item,value,note
+block,bermuda,bm_fia,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",0.000000,
+block,bermuda,bm_fia,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,bermuda,bm_fia,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,bermuda,bm_fia,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,bermuda,bm_fia,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,bermuda,bm_fia,issued,Insurance revenue (106),Insurance revenue,0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash outflows other than insurance acquisition cash flows,12570812.472656,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Insurance acquisition cash flows (present value),0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash inflows,0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Risk adjustment for non-financial risk,43149.942391,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Contractual service margin,293106.674953,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Cash flows before the close,12907069.090000,"Paid before the close by the contracts recognized, so not in the present values."
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), not onerous",Loss recognized,0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash outflows other than insurance acquisition cash flows,787299.917949,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Insurance acquisition cash flows (present value),0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash inflows,0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Risk adjustment for non-financial risk,1392.943339,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Contractual service margin,0.000000,
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Cash flows before the close,781977.730000,"Paid before the close by the contracts recognized, so not in the present values."
+block,bermuda,bm_fia,issued,"Contracts initially recognized in the period (107), onerous",Loss recognized,6715.131288,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,27489.327263,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,26534.932249,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,25459.107214,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,24275.117070,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,22985.153055,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,81381.683727,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,84981.354376,
+block,bermuda,bm_fia,issued,Expected recognition of the CSM in profit or loss (109),Total,293106.674953,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,bermuda,bm_fia,issued,"Risk adjustment for non-financial risk (117, 119)",Method for bm_fia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,bermuda,bm_fia,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,bermuda,bm_fia,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+block,bermuda,bm_myga,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",0.000000,
+block,bermuda,bm_myga,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,bermuda,bm_myga,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,bermuda,bm_myga,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,bermuda,bm_myga,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,bermuda,bm_myga,issued,Insurance revenue (106),Insurance revenue,0.000000,
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash outflows other than insurance acquisition cash flows,7844655.458472,
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Insurance acquisition cash flows (present value),0.000000,
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash inflows,0.000000,
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Risk adjustment for non-financial risk,44979.054717,
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Contractual service margin,0.000000,
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Cash flows before the close,7525841.890000,"Paid before the close by the contracts recognized, so not in the present values."
+block,bermuda,bm_myga,issued,"Contracts initially recognized in the period (107), onerous",Loss recognized,363792.623189,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,0.000000,
+block,bermuda,bm_myga,issued,Expected recognition of the CSM in profit or loss (109),Total,0.000000,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,bermuda,bm_myga,issued,"Risk adjustment for non-financial risk (117, 119)",Method for bm_myga,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,bermuda,bm_myga,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,bermuda,bm_myga,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+block,bermuda,bm_spia,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",0.000000,
+block,bermuda,bm_spia,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,bermuda,bm_spia,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,bermuda,bm_spia,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,bermuda,bm_spia,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,bermuda,bm_spia,issued,Insurance revenue (106),Insurance revenue,0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash outflows other than insurance acquisition cash flows,5217863.685367,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Insurance acquisition cash flows (present value),0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash inflows,0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Risk adjustment for non-financial risk,85584.068656,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Contractual service margin,106143.345976,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Cash flows before the close,5409591.100000,"Paid before the close by the contracts recognized, so not in the present values."
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), not onerous",Loss recognized,0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash outflows other than insurance acquisition cash flows,6990479.061371,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Insurance acquisition cash flows (present value),0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash inflows,0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Risk adjustment for non-financial risk,166476.839511,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Contractual service margin,0.000000,
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Cash flows before the close,6714293.710000,"Paid before the close by the contracts recognized, so not in the present values."
+block,bermuda,bm_spia,issued,"Contracts initially recognized in the period (107), onerous",Loss recognized,442662.190882,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,7332.324503,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,7061.746535,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,6794.435833,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,6529.821258,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,6262.123800,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,27027.542689,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,45135.351360,
+block,bermuda,bm_spia,issued,Expected recognition of the CSM in profit or loss (109),Total,106143.345976,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,bermuda,bm_spia,issued,"Risk adjustment for non-financial risk (117, 119)",Method for bm_spia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,bermuda,bm_spia,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,bermuda,bm_spia,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+entity,bermuda,,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",0.000000,
+entity,bermuda,,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+entity,bermuda,,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+entity,bermuda,,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+entity,bermuda,,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+entity,bermuda,,issued,Insurance revenue (106),Insurance revenue,0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash outflows other than insurance acquisition cash flows,17788676.158023,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Insurance acquisition cash flows (present value),0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash inflows,0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Risk adjustment for non-financial risk,128734.011047,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Contractual service margin,399250.020930,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Cash flows before the close,18316660.190000,"Paid before the close by the contracts recognized, so not in the present values."
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), not onerous",Loss recognized,0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash outflows other than insurance acquisition cash flows,15622434.437792,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Insurance acquisition cash flows (present value),0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash inflows,0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Risk adjustment for non-financial risk,212848.837567,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Contractual service margin,0.000000,
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Cash flows before the close,15022113.330000,"Paid before the close by the contracts recognized, so not in the present values."
+entity,bermuda,,issued,"Contracts initially recognized in the period (107), onerous",Loss recognized,813169.945359,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,34821.651766,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,33596.678784,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,32253.543046,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,30804.938327,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,29247.276855,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,108409.226416,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,130116.705735,
+entity,bermuda,,issued,Expected recognition of the CSM in profit or loss (109),Total,399250.020930,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,bermuda,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for bm_fia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,bermuda,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for bm_myga,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,bermuda,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for bm_spia,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,bermuda,,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+entity,bermuda,,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.

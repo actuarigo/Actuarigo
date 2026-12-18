@@ -1,0 +1,27 @@
+# The Bermuda reinsurer's IFRS 17 valuation (the general model): the same three blocks as its EBS
+# valuation (the multi-year guaranteed annuity, the indexed annuity and the payout annuity), every
+# one in scope. Two closes: 2025-12-31 on the December files, then 2026-03-31 on the March files
+# (inforce/*_2026-03-31.csv). The current discount curve is the Bermuda market file's risk-free
+# curve (rf), which the 2026-03-31 close carries. The risk adjustment is the stressed present value
+# (no method is given) of five stresses on the Bermuda entity: lapses up and down 40%, the lapse
+# shock the Bermuda EBS valuation runs with (the EBS basis's 0.40), and mortality up, longevity
+# (mortality down) and maintenance expenses up 10% each, made up. Their losses combine by the
+# program's own rule (no correlation file), and no confidence level is given. The inputs not
+# named here take the basis's defaults. No actuals are given, so each close takes the expected
+# amounts. Every value is made up and the market data is illustrative.
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are
+# not IFRS 17 financial statements.
+format_version: 1
+basis: ifrs17
+entities: [bermuda]
+first_valuation_date: 2025-12-31 # its own date: its pages read it until its first close
+settings:
+  current_curve: rf
+  ra_mortality_shock: {entities: {bermuda: 0.10}}
+  ra_longevity_shock: {entities: {bermuda: 0.10}}
+  ra_lapse_up_shock: {entities: {bermuda: 0.40}}
+  ra_lapse_down_shock: {entities: {bermuda: 0.40}}
+  ra_expense_shock: {entities: {bermuda: 0.10}}
+at_close:
+  2025-12-31:
+    market: market.yaml

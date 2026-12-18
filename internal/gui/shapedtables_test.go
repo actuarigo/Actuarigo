@@ -18,13 +18,9 @@ import (
 // shapedInputs are the rows declaring UP1c's three shapes: the yearly
 // averages (the valuation file's net premium reserve series), a default
 // cost by rating and WAL (NAIC Table A) and a spread by rating and WAL
-// (Tables F and G, H and I), on the asset file's VM-20 default cost rows
-// and their asset rules copies.
+// (Tables F and G, H and I), on the asset rules' VM-20 default cost rows.
 var shapedInputs = map[string]string{
 	"us_stat.vm20.npr_rates.series":           tableAverages,
-	"defaults.baseline_table":                 tableCostWAL,
-	"defaults.current_spread_table":           tableSpreadWAL,
-	"defaults.long_term_spread_table":         tableSpreadWAL,
 	"replace.defaults.baseline_table":         tableCostWAL,
 	"replace.defaults.current_spread_table":   tableSpreadWAL,
 	"replace.defaults.long_term_spread_table": tableSpreadWAL,
@@ -287,11 +283,11 @@ func TestShapedNewTables(t *testing.T) {
 	}
 }
 
-// TestShapedDrawerList (§2.3): the drawer's list for a key of the three
-// shapes is the model's tables of that shape, wherever in the model's
-// folder they are (both closes' tables, each with its folder), and the
-// field's own folder's; a spread table by years to maturity lists its
-// folder as before ({listed: false}).
+// TestShapedDrawerList (§2.3): the list for a key of the three shapes
+// (the table browser's "Tables of this kind", CL4b) is the model's tables
+// of that shape, wherever in the model's folder they are (both closes'
+// tables, each with its folder), and the field's own folder's; a spread
+// table by years to maturity has none (its folder, as before).
 func TestShapedDrawerList(t *testing.T) {
 	s, dir, paths := shapedModel(t)
 	other := filepath.Join(dir, "naic", "2027-01-31")
@@ -304,14 +300,8 @@ func TestShapedDrawerList(t *testing.T) {
 	os.WriteFile(filepath.Join(out, "run_inputs.csv"), []byte("file\n"), 0o644)
 	os.WriteFile(filepath.Join(out, "copy.csv"), raw, 0o644)
 	list := func(key, at string) (bool, []shapedTableFile) {
-		var r struct {
-			Listed bool              `json:"listed"`
-			Tables []shapedTableFile `json:"tables"`
-		}
-		getJSON(t, func(w *httptest.ResponseRecorder) {
-			handle(s.tableShaped)(w, httptest.NewRequest("GET", "/api/table/shaped?"+url.Values{"key": {key}, "dir": {at}}.Encode(), nil))
-		}, &r)
-		return r.Listed, r.Tables
+		ts, listed := s.shapedFiles(key, at)
+		return listed, ts
 	}
 	listed, ts := list("replace.defaults.current_spread_table", "")
 	var got []string

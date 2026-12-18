@@ -18,7 +18,8 @@ func (l ReserveLabel) String() string {
 // ReserveBasis calculates a policy's reserves from its projected cash flows.
 // Implementations live in the reserves package, one method per file; the
 // engine calls only this interface, so a new method is a new
-// implementation (registered in reserves.Load) and nothing here changes.
+// implementation (registered in the reserves package's methods table) and
+// nothing here changes.
 type ReserveBasis interface {
 	// Name describes the method for logs and outputs, e.g.
 	// "PV of future net cash flows at 4.00%".
@@ -46,7 +47,7 @@ type NonforfeitureSchedule struct {
 	// A basis that gives it takes its array from AfterPremium; nil when it
 	// gives none, and the engine then reads CashValue for it.
 	CashValueAfterPremium []float64
-	AdjustedPremium       float64 // annualised adjusted premium
+	AdjustedPremium       float64 // annualized adjusted premium
 	Rate                  float64 // nonforfeiture interest rate used
 	Table                 string  // nonforfeiture mortality table used
 	// WantETI asks the basis for extended term insurance values (a line

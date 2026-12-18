@@ -1,0 +1,7 @@
+# Synthetic actuals, made up (IF5): the March entity's second close.
+line,cohort,item,amount
+term_m,,premiums,8900.00
+term_m,,claims,1000.00
+term_m,,expenses,560.00
+spia_m,,claims,98000.00
+spia_m,,expenses,900.00

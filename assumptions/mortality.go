@@ -52,6 +52,7 @@ type SelectUltimateTable struct {
 	ult            []float64                          // ultimate rate for attained age MinIssueAge+SelectPeriod+i
 	blocks         *tableBlocks[*SelectUltimateTable] // nil when unkeyed
 	holdLastColumn bool
+	heldMortality  bool // a held mortality column has no terminal attained age
 	grid           *stdGrid
 	axes           [2]decrementAxis
 	clockNeeded    bool
@@ -319,9 +320,9 @@ func (t *SelectUltimateTable) issueAges() (first, last int, bounded bool) {
 	return 0, maxTableAge, false
 }
 
-// LastAge is the last attained age the table has a rate for; older ages
-// take its rate in Qx, but a decrement read from the table ends there
-// (Ended).
+// LastAge is the last tabulated attained age. Older ages still have
+// a rate in Qx. Whether a decrement ends there depends on the table's
+// shape (Ended).
 func (t *SelectUltimateTable) LastAge() int {
 	if t.grid != nil {
 		if a, ok := t.ageAxis(IndexAttainedAge); ok {
@@ -342,14 +343,24 @@ func (t *SelectUltimateTable) Ended(issueAge, policyYear int) bool {
 }
 
 func (t *SelectUltimateTable) pastLastAge(issueAge, policyYear int) bool {
-	return issueAge+max(policyYear, 1)-1 > t.LastAge()
+	// Holding the last duration does not turn an issue age into a terminal
+	// attained age. The looked-up rate can still end the table at 1.
+	return !t.heldMortality && issueAge+max(policyYear, 1)-1 > t.LastAge()
 }
 
-// LastAttainableAge is the last attained age a life issued at issueAge can
-// reach on the table: the first age whose rate is 1, or else the table's
-// last age. A keyed table is read through For first.
+// mortalityHorizonAge supplies a finite horizon for mortality calculations.
+// A held column does not use the last tabulated age as its horizon.
+func (t *SelectUltimateTable) mortalityHorizonAge() int {
+	if t.heldMortality {
+		return maxTableAge
+	}
+	return t.LastAge()
+}
+
+// LastAttainableAge is the first age whose rate is 1, or else the
+// mortality calculation's horizon. A keyed table is read through For first.
 func (t *SelectUltimateTable) LastAttainableAge(issueAge int) int {
-	last := t.LastAge()
+	last := t.mortalityHorizonAge()
 	for y := 1; issueAge+y-1 < last; y++ {
 		if t.Qx(issueAge, y) >= 1 {
 			return issueAge + y - 1
@@ -408,10 +419,10 @@ func readSelectUltimate(name string, r io.Reader, what, units string, maxRate fl
 			return nil, fmt.Errorf("%s uses the old layout. Convert it with go run ./tools/convert_select_ultimate", name)
 		}
 	}
-	return decrementRows(name, what, maxRate, between, past, pastRow, metadata, recs, lines)
+	return decrementRows(name, what, maxRate, between, past, pastRow, units == yamlx.TableUnitRate, metadata, recs, lines)
 }
 
-func decrementRows(name, what string, maxRate float64, between, past, pastRow string, metadata TableMetadata, recs [][]string, lines []int) (*SelectUltimateTable, error) {
+func decrementRows(name, what string, maxRate float64, between, past, pastRow string, mortality bool, metadata TableMetadata, recs [][]string, lines []int) (*SelectUltimateTable, error) {
 	if len(recs) == 0 {
 		return nil, fmt.Errorf("%s: need a header and at least one row", name)
 	}
@@ -458,6 +469,7 @@ func decrementRows(name, what string, maxRate float64, between, past, pastRow st
 			slices.Equal(indexes, []string{IndexAttainedAge}):
 			view.MinIssueAge, view.SelectPeriod = g.ax[0].first, cols-1
 			view.holdLastColumn = g.ax[1].n > 0 && !g.continueByAge
+			view.heldMortality = mortality && view.holdLastColumn
 			view.ult, view.sel = make([]float64, max(ages, 1)), make([][]float64, ages)
 			for i := range view.ult {
 				view.ult[i] = g.cells[(i+1)*cols-1]
@@ -520,7 +532,7 @@ func loadDecrementTable(ref, what, units string, maxRate float64) (*SelectUltima
 		for i := range lines {
 			lines[i] = i + 1
 		}
-		return decrementRows(path, what, maxRate, between, past, pastRow, TableMetadata{}, rows, lines)
+		return decrementRows(path, what, maxRate, between, past, pastRow, units == yamlx.TableUnitRate, TableMetadata{}, rows, lines)
 	}
 	f, err := openTable(path)
 	if err != nil {

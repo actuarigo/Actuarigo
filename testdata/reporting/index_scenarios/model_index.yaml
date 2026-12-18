@@ -1,0 +1,12 @@
+# TEST FIXTURE (valuation index scenarios): the model's own index paths, which no valuation may read. EVERY VALUE IS MADE UP FOR TESTING.
+name: "the model's own index paths, which no valuation may read"
+
+file:
+  path: model_index.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}
+  - {index: NDX, column: NDX}

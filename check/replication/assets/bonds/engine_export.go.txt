@@ -1,0 +1,97 @@
+// Temporary one-holding engine exporter. Run via compare.py.
+package main
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/scenarios"
+)
+
+type Input struct {
+	ID, Valuation, ScenarioFile string
+	Scenario, Months            int
+	Portfolio                   assets.PortfolioSpec
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	var cases []Input
+	check(json.NewDecoder(os.Stdin).Decode(&cases))
+	w := csv.NewWriter(os.Stdout)
+	fields := []string{"opening_par", "opening_book_value", "opening_accrued_income", "coupon_rate", "annual_default_rate", "monthly_default_rate", "default_cost", "investment_expense", "interest_accrued", "amortization", "coupon_cash", "scheduled_principal_cash", "call_principal_cash", "principal_cash", "total_cash_flow", "realized_gain", "net_investment_income", "closing_par", "book_value", "accrued_income", "annual_book_yield"}
+	check(w.Write(append([]string{"asset_id", "month", "month_end"}, fields...)))
+	for _, in := range cases {
+		val, err := time.Parse(time.DateOnly, in.Valuation)
+		check(err)
+		rates, err := scenarios.LoadInterestRates(in.ScenarioFile)
+		check(err)
+		cfg, err := assets.LoadPool(assets.PoolSpec{
+			ValuationDate: val, Portfolios: []assets.PortfolioSpec{in.Portfolio},
+		}, assets.LoadOptions{InterestRates: &rates})
+		check(err)
+		if in.Scenario != 1 {
+			cfg, err = cfg.ForScenario(in.Scenario)
+			check(err)
+		}
+		if len(cfg.Bonds) != 1 || cfg.Bonds[0].ID != in.ID {
+			panic(fmt.Sprintf("expected one bond %s, got %+v", in.ID, cfg.Bonds))
+		}
+		b := &cfg.Bonds[0]
+		r, err := assets.Project(cfg, assets.Options{
+			ValuationDate: val, Months: in.Months, Strategy: assets.NoTrades{}, Unscaled: true,
+		})
+		check(err)
+		p, bv, ai := r.OpeningPar, r.OpeningBookValue, r.OpeningAccruedInterest
+		for k := range r.Len() {
+			called := 0.0
+			if r.CalledPrincipal != nil {
+				called = r.CalledPrincipal[k]
+			}
+			coupon, principal := r.Coupons[k], r.Principal[k]
+			monthEnd := val.AddDate(0, 0, 1).AddDate(0, k+1, -1)
+			row := []string{in.ID, strconv.Itoa(k + 1), monthEnd.Format(time.DateOnly)}
+			// These three rates are inputs or inferred from the engine's monthly results.
+			// Opening/default and cash-flow sums are reconstructed from Result, not
+			// the replication. Coupon rate is inferred from interest / surviving par.
+			rate, q, annual := "", "", ""
+			if p > 0 {
+				monthly := r.DefaultLosses[k] / (bv + ai)
+				q, annual = fmt.Sprint(monthly), fmt.Sprint(1-pow12(1-monthly))
+				rate = fmt.Sprint(r.InterestIncome[k] * 12 / (p * (1 - monthly)))
+			}
+			row = append(row, fmt.Sprint(p), fmt.Sprint(bv), fmt.Sprint(ai), rate, annual, q)
+			for _, x := range []float64{
+				r.DefaultLosses[k], r.InvestmentExpenses[k], r.InterestIncome[k], r.Amortization[k], coupon,
+				principal - called, called, principal, coupon + principal, r.RealizedGains[k], r.NetInvestmentIncome[k],
+				r.Par[k], r.BookValue[k], r.AccruedInterest[k],
+			} {
+				row = append(row, fmt.Sprint(x))
+			}
+			yield := ""
+			if !b.Floating && p > 0 {
+				yield = fmt.Sprint(b.BookYield())
+			}
+			check(w.Write(append(row, yield)))
+			p, bv, ai = r.Par[k], r.BookValue[k], r.AccruedInterest[k]
+		}
+	}
+	w.Flush()
+	check(w.Error())
+}
+
+func pow12(x float64) float64 {
+	x2 := x * x
+	x4 := x2 * x2
+	return x4 * x4 * x4
+}

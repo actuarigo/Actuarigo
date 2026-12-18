@@ -58,6 +58,9 @@ type PortfolioSpec struct {
 	// portfolio-wide keys over the portfolio's file, their per-holding keys
 	// over every class's (PortfolioLayers, ClassLayers).
 	Layers []yamlx.Layer
+	// OmitSegments names row tags held by another legal entity when the
+	// portfolio is shared. Standalone projections leave it nil.
+	OmitSegments map[string]bool
 }
 
 // ClassSpec is one asset class of a portfolio (classes.go), its paths
@@ -92,6 +95,12 @@ type PoolSpec struct {
 	// file, keeping it in PoolInfo.Rejected, and the load goes on without
 	// it (reject_rows); off, a bad row fails the load.
 	RejectRows bool
+	// OnReject, with RejectRows, also hears each row left out as it is
+	// left out, the file's own rejections and those of a holding the
+	// portfolio's checks reject (a call date with no price), whether or
+	// not the load then succeeds: the Holdings page counts each file's
+	// accepted rows as the load does.
+	OnReject func(RejectedRow)
 }
 
 // RejectedRow is a row a pool's load left out (reject_rows): its file and
@@ -118,6 +127,11 @@ type FileInfo struct {
 	// Unread are, for a universe read through the built-in layout, the
 	// columns of its header that are not a field (a warning: kept, unread).
 	Unread []string
+	// Absent are the columns its format names that the file lacks, each
+	// read from the column headed with its field's name, as the format's
+	// value for a blank, or blank (layout.Reader.Absent); none when it has
+	// them all.
+	Absent []layout.AbsentColumn
 }
 
 // PortfolioInfo is one portfolio of the pool as loaded.
@@ -157,14 +171,18 @@ type ClassInfo struct {
 
 // PoolInfo is what a pool was built from.
 type PoolInfo struct {
-	Portfolios []PortfolioInfo
-	Strategy   *StrategyInfo // nil: none
-	Rejected   []RejectedRow // with reject_rows, the rows left out, in load order
+	holdingsFiles map[string]string // original holdings input by asset ID
+	Portfolios    []PortfolioInfo
+	Strategy      *StrategyInfo // nil: none
+	Rejected      []RejectedRow // with reject_rows, the rows left out, in load order
 	// YellowLine are the asset IDs of the pool's structured holdings rated
 	// below A (YellowLineMessage), portfolio by portfolio in load order;
 	// nil with none. For the Assets pages' banner.
 	YellowLine []string
 }
+
+// HoldingFile is the input file that supplied id, or blank for a purchase.
+func (c *Config) HoldingFile(id string) string { return c.Pool.holdingsFiles[id] }
 
 // LoadPool builds the pool: each portfolio's assumptions, holdings and cash
 // flows, checked and calibrated on the scenario curve, and the strategy.
@@ -176,11 +194,14 @@ func LoadPool(spec PoolSpec, opts LoadOptions) (*Config, error) {
 		return nil, errors.New("assets: the pool has no portfolio")
 	}
 	c := &Config{ValuationDate: spec.ValuationDate, Scenario: 1, SourceFile: spec.Source, InterestRates: opts.InterestRates, ScaleTo: ScaleNone,
-		RealisedGains: GainsImmediate, Pool: &PoolInfo{}}
+		RealizedGains: GainsImmediate, Pool: &PoolInfo{}, undated: opts.Undated, holdingsDate: opts.HoldingsDate}
 	var reject func(string, layout.Rejection)
 	if spec.RejectRows {
 		reject = func(file string, r layout.Rejection) {
 			c.Pool.Rejected = append(c.Pool.Rejected, RejectedRow{File: file, Rejection: r})
+			if spec.OnReject != nil {
+				spec.OnReject(RejectedRow{File: file, Rejection: r})
+			}
 		}
 	}
 	var errs []error
@@ -242,9 +263,12 @@ func LoadPool(spec PoolSpec, opts LoadOptions) (*Config, error) {
 	c.salePriority = first.HasSalePriority()
 
 	fileOf := map[string]string{} // asset ID -> its holdings file, across the pool
+	if opts.TrackHoldingInputs {
+		c.Pool.holdingsFiles = fileOf
+	}
 	var merged *externalFile
 	for i, p := range spec.Portfolios {
-		bonds, ext, info, err := c.readPortfolio(&p, as[i], cls[i], reject)
+		bonds, ext, info, err := c.readPortfolio(&p, as[i], cls[i], reject, opts.EmptyRolledHoldings)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("portfolio %s: %w", p.Name, err))
 			continue
@@ -274,8 +298,7 @@ func LoadPool(spec PoolSpec, opts LoadOptions) (*Config, error) {
 		return nil, err
 	}
 	c.External = merged
-	// The holdings files, for the statements' basis line: one file reads
-	// as a legacy file's holdings do.
+	// The holdings files, for the statements' basis line.
 	var holdings, sums []string
 	for _, p := range c.Pool.Portfolios {
 		for _, f := range p.Files {
@@ -302,6 +325,9 @@ func LoadPool(spec PoolSpec, opts LoadOptions) (*Config, error) {
 		c.Pool.Strategy = info
 	}
 	c.setLabels()
+	if c.undated {
+		return c, nil
+	}
 	if err := c.calibrate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", spec.Source, err)
 	}
@@ -361,11 +387,12 @@ type classFileRef struct {
 // for each holding: its sale tier from the portfolio's (a), the rest from
 // its class's (cls, one per class). Companion rows attach to the
 // portfolio's holdings by asset ID, as before classes.
-func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []*ClassAssumptions, reject func(string, layout.Rejection)) ([]Bond, *externalFile, *portfolioRead, error) {
+func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []*ClassAssumptions, reject func(string, layout.Rejection), emptyRolled map[string]bool) ([]Bond, *externalFile, *portfolioRead, error) {
 	pr := &portfolioRead{PortfolioInfo: PortfolioInfo{Name: p.Name, Tags: p.Tags, Assumptions: a}, fileOf: map[string]string{}}
 	if len(p.Classes) == 0 {
 		return nil, nil, nil, errors.New("give an asset class (classes:)")
 	}
+	scope := newHoldingScope(p.OmitSegments)
 	types := make([]string, len(p.Classes))
 	var refs, flows []classFileRef
 	for i := range p.Classes {
@@ -379,6 +406,20 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			flows = append(flows, classFileRef{FileRef: f, class: i})
 		}
 		pr.Classes = append(pr.Classes, ClassInfo{Name: k.name(), Assumptions: cls[i]})
+	}
+	if scope != nil {
+		// Collect foreign holding IDs before any companion is read.
+		// A schedule may name a holding in another class of this portfolio.
+		slices.SortStableFunc(refs, func(a, b classFileRef) int {
+			switch {
+			case a.companion == b.companion:
+				return 0
+			case a.companion:
+				return 1
+			default:
+				return -1
+			}
+		})
 	}
 	classOf := map[string]int{} // asset ID -> its class
 	inClass := func(i int, err error) error {
@@ -404,7 +445,8 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		fi.Record = l.Catalogue().RecordName()
+		fi.Record = l.Catalog().RecordName()
+		fi.Absent = absentIn(body, l)
 		return body, l, fi, nil
 	}
 	var bonds []Bond
@@ -415,6 +457,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 	callFile := map[string]string{}
 	var penalties penaltySchedule // the mortgage penalties files' rows (AM2a); nil: none
 	penaltyFile := map[string]string{}
+	emptyClasses := 0
 	for _, ref := range refs {
 		body, l, fi, err := read(ref, "holdings")
 		if err != nil {
@@ -429,34 +472,36 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		switch {
 		case ref.Layout == BuiltinLegacyHoldings:
 			var warnings []string
-			got, warnings, err = readLegacyHoldings(body)
+			before := scope.count()
+			got, warnings, err = readLegacyHoldings(body, scope)
 			pr.warnings = append(pr.warnings, warnings...)
 			fi.Record = "legacy holdings"
-			fi.Stats = layout.ReadStats{Read: len(got), Accepted: len(got)}
+			leftOut := scope.count() - before
+			fi.Stats = layout.ReadStats{Read: len(got) + leftOut, Accepted: len(got), LeftOut: leftOut}
 		case l == nil:
 			err = fmt.Errorf("layout %s: no built-in layout of that name for holdings (the built-in is %s)", ref.Layout, BuiltinLegacyHoldings)
-		case l.Catalogue() == bondHoldingsCatalogue:
+		case l.Catalog() == bondHoldingsCatalog:
 			var warnings []string
-			got, warnings, err = readBondHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats)
+			got, warnings, err = readBondHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats, scope, c.datedAt())
 			pr.warnings = append(pr.warnings, warnings...)
-		case l.Catalogue() == externalHoldingsCatalogue:
-			got, err = readExternalHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats)
-		case l.Catalogue() == mortgageHoldingsCatalogue:
+		case l.Catalog() == externalHoldingsCatalog:
+			got, err = readExternalHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats, scope, c.datedAt())
+		case l.Catalog() == mortgageHoldingsCatalog:
 			var warnings []string
-			got, warnings, err = readMortgageHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats)
+			got, warnings, err = readMortgageHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats, scope, c.datedAt())
 			pr.warnings = append(pr.warnings, warnings...)
-		case l.Catalogue() == structuredHoldingsCatalogue:
+		case l.Catalog() == structuredHoldingsCatalog:
 			var warnings []string
-			got, warnings, err = readStructuredHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats)
+			got, warnings, err = readStructuredHoldings(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats, scope, c.datedAt())
 			pr.warnings = append(pr.warnings, warnings...)
-		case l.Catalogue() == principalScheduleCatalogue:
+		case l.Catalog() == principalScheduleCatalog:
 			var rows map[string][]sinkPayment
-			if rows, err = readPrincipalSchedule(bytes.NewReader(body), l, c.ValuationDate, rejectIn(ref.File), &fi.Stats); err == nil {
+			if rows, err = readPrincipalSchedule(bytes.NewReader(body), l, c.ValuationDate, rejectIn(ref.File), &fi.Stats, scope); err == nil {
 				err = sched.add(ref.File, rows)
 			}
-		case l.Catalogue() == bondCallScheduleCatalogue:
+		case l.Catalog() == bondCallScheduleCatalog:
 			var sch callSchedule
-			if sch, err = readCallSchedule(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats); err == nil {
+			if sch, err = readCallSchedule(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats, scope); err == nil {
 				if calls == nil {
 					calls = callSchedule{}
 				}
@@ -468,9 +513,9 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 					callFile[id], calls[id] = ref.File, rows
 				}
 			}
-		case l.Catalogue() == mortgagePenaltiesCatalogue:
+		case l.Catalog() == mortgagePenaltiesCatalog:
 			var sch penaltySchedule
-			if sch, err = readPenaltySchedule(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats); err == nil {
+			if sch, err = readPenaltySchedule(bytes.NewReader(body), l, rejectIn(ref.File), &fi.Stats, scope); err == nil {
 				if penalties == nil {
 					penalties = penaltySchedule{}
 				}
@@ -484,6 +529,10 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			}
 		default:
 			err = fmt.Errorf("layout %s is a %s layout: a holdings file is read through a %s, %s, %s, %s, %s, %s or %s layout", ref.Layout, fi.Record, RecordBondHoldings, RecordMortgageHoldings, RecordStructuredHoldings, RecordExternalHoldings, RecordPrincipalSchedule, RecordBondCallSchedule, RecordMortgagePenalties)
+		}
+		if !ref.companion && emptyRolled[ref.File] && errors.Is(err, errNoHoldings) && fi.Stats.Read == 0 {
+			emptyClasses++
+			err = nil
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", ref.File, err))
@@ -499,6 +548,12 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			}
 			pr.fileOf[b.ID] = ref.File
 			classOf[b.ID] = ref.class
+			if scope != nil {
+				scope.own[b.ID] = true
+				if b.ext != nil && b.ext.ID != "" {
+					scope.own[b.ext.ID] = true
+				}
+			}
 			bonds = append(bonds, b)
 		}
 		pr.Files = append(pr.Files, *fi)
@@ -517,15 +572,17 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		var got map[string]*ExternalAsset
 		switch {
 		case ref.Layout == BuiltinLegacyCashflows:
-			got, err = ReadExternalCashFlows(bytes.NewReader(body), c.ValuationDate)
+			got, err = readLegacyCashFlows(body, c.flowsDate(body, nil), &fi.Stats, scope)
 			fi.Record = "legacy external cash flows"
-			n := dataRows(body)
-			fi.Stats = layout.ReadStats{Read: n, Accepted: n}
+			if scope == nil {
+				n := dataRows(body)
+				fi.Stats = layout.ReadStats{Read: n, Accepted: n}
+			}
 		case l == nil:
 			err = fmt.Errorf("layout %s: no built-in layout of that name for cash flows (the built-in is %s)", ref.Layout, BuiltinLegacyCashflows)
-		case l.Catalogue() == externalCashflowsCatalogue:
+		case l.Catalog() == externalCashflowsCatalog:
 			var warnings []string
-			got, warnings, err = readFlows(bytes.NewReader(body), l, c.ValuationDate, "asset_id", rejectIn(ref.File), &fi.Stats)
+			got, warnings, err = readFlows(bytes.NewReader(body), l, c.flowsDate(body, l), "asset_id", rejectIn(ref.File), &fi.Stats, scope)
 			pr.warnings = append(pr.warnings, warnings...)
 		default:
 			err = fmt.Errorf("layout %s is a %s layout: a cash flow file is read through an %s layout", ref.Layout, fi.Record, RecordExternalCashflows)
@@ -534,8 +591,12 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			errs = append(errs, fmt.Errorf("%s: %w", ref.File, err))
 			continue
 		}
+		if len(got) == 0 && fi.Stats.LeftOut > 0 {
+			pr.Files = append(pr.Files, *fi)
+			continue
+		}
 		if ext == nil {
-			ext = &externalFile{assets: map[string]*ExternalAsset{}, strict: true, require: require}
+			ext = &externalFile{assets: map[string]*ExternalAsset{}, require: require}
 			ext.path, ext.sha256 = ref.File, fi.SHA256
 		} else {
 			ext.path += ", " + ref.File
@@ -566,7 +627,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			}
 		}
 	}
-	sub := &Config{ValuationDate: c.ValuationDate, InterestRates: c.InterestRates, Scenario: 1, RatingScheme: a.RatingScheme, Bonds: bonds,
+	sub := &Config{ValuationDate: c.ValuationDate, undated: c.undated, InterestRates: c.InterestRates, Scenario: 1, RatingScheme: a.RatingScheme, Bonds: bonds,
 		InforceFile: p.Classes[0].Holdings.File}
 	for i, b := range sub.Bonds {
 		if b.Rating == "" {
@@ -620,7 +681,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		}
 	}
 	for i := range sub.Bonds {
-		if b := &sub.Bonds[i]; !rejected[b.ID] {
+		if b := &sub.Bonds[i]; !rejected[b.ID] && !c.undated {
 			if note := b.buildSinks(c.ValuationDate); note != "" {
 				pr.warnings = append(pr.warnings, note)
 			}
@@ -677,7 +738,13 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		sub.Bonds = slices.DeleteFunc(sub.Bonds, func(b Bond) bool { return rejected[b.ID] })
 	}
 	if len(sub.Bonds) == 0 {
-		return nil, nil, nil, errors.New("every holding was rejected")
+		// An empty portfolio is valid when the close excludes all foreign
+		// rows or when the expected roll generated every class with no
+		// holdings. Neither case hides a rejected row.
+		if (scope.count() == 0 && emptyClasses != len(p.Classes)) || len(rejected) > 0 ||
+			slices.ContainsFunc(pr.Files, func(f FileInfo) bool { return f.Role == "holdings" && f.Stats.Rejected > 0 }) {
+			return nil, nil, nil, errors.New("every holding was rejected")
+		}
 	}
 	if note := ratingConflictNote(sub.Bonds, c.RatingScheme); note != "" {
 		pr.warnings = append(pr.warnings, "portfolio "+p.Name+": "+note)
@@ -732,7 +799,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			StatementSchedule: b.StatementSchedule, Attrs: b.Attrs}
 		k := classOf[b.ID]
 		pr.Classes[k].Holdings++
-		if d := b.PurchaseDate(); d.After(c.ValuationDate) {
+		if d := b.PurchaseDate(); d.After(c.ValuationDate) && !c.undated {
 			errs = append(errs, fmt.Errorf("asset %s: purchase_date %s is after the valuation date %s", b.ID, d.Format(yamlx.DateLayout), c.ValuationDate.Format(yamlx.DateLayout)))
 			continue
 		}
@@ -758,7 +825,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		}
 		if b.Mortgage != nil {
 			b.Mortgage.CPR = cpr
-			if cprAt != nil {
+			if cprAt != nil && !c.undated {
 				b.Mortgage.cprAt, b.Mortgage.cprClock = cprAt, b.clock(c.ValuationDate)
 			}
 		}
@@ -812,7 +879,7 @@ func checkClassFile(ref *classFileRef, typ *string, l *layout.Layout, cashflows 
 				*typ = ClassBonds
 			default:
 				if *typ = ClassTypeOf(l); *typ == "" {
-					return fmt.Errorf("its format's record is %s, not a holdings record (bond, mortgage, structured or external holdings)", l.Catalogue().RecordName())
+					return fmt.Errorf("its format's record is %s, not a holdings record (bond, mortgage, structured or external holdings)", l.Catalog().RecordName())
 				}
 			}
 		} else if !slices.Contains(ClassTypes, *typ) {
@@ -829,7 +896,7 @@ func checkClassFile(ref *classFileRef, typ *string, l *layout.Layout, cashflows 
 	if l == nil {
 		return fmt.Errorf("a companion file is read through a format (%s takes %s)", *typ, strings.Join(ClassCompanions(*typ), ", "))
 	}
-	if rec := l.Catalogue().RecordName(); !slices.Contains(ClassCompanions(*typ), rec) {
+	if rec := l.Catalog().RecordName(); !slices.Contains(ClassCompanions(*typ), rec) {
 		takes := "no companion files"
 		if t := ClassCompanions(*typ); len(t) > 0 {
 			takes = strings.Join(t, " and ") + " files"
@@ -859,4 +926,13 @@ func dataRows(body []byte) int {
 		}
 	}
 	return max(n, 0)
+}
+
+// datedAt is the valuation date a holdings file is read at: an undated
+// load's (a page's check) holdings date, zero when it has none.
+func (c *Config) datedAt() time.Time {
+	if c.undated {
+		return c.holdingsDate
+	}
+	return c.ValuationDate
 }

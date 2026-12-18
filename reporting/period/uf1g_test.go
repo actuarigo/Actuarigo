@@ -48,11 +48,10 @@ func TestIULOptionPricingUnusedCloseIndexAndScopedRun(t *testing.T) {
 	basis = strings.ReplaceAll(basis, "moodys_june30.csv", "../../us_stat/moodys_june30.csv")
 	basis = strings.ReplaceAll(basis, "dividend_yield: 0.01}", "dividend_yield: 0.01, by_index: {SP50O: {volatility: 0.2}}}")
 	write(t, filepath.Join(dir, "iul_basis.yaml"), basis)
-	write(t, filepath.Join(dir, "iul_reserves.yaml"), "method: us_stat\nvaluation_basis: iul_basis.yaml\n")
 	proj := readText(t, m.Projection)
-	proj = strings.Replace(proj, "reserves: ../../us_stat/fixture_iul_reserves.yaml", "reserves: iul_reserves.yaml", 1)
+	proj = strings.Replace(proj, "statutory_basis: ../../us_stat/fixture_iul_basis.yaml", "statutory_basis: iul_basis.yaml", 1)
 	write(t, m.Projection, proj)
-	o := runner.Options{Projection: m.Projection, Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	o := runner.Options{Projection: m.Projection, Nonforfeiture: "none", Financials: "none"}
 	const want = `unknown indexed universal life index "SP50O"`
 	_, err = runner.LoadModel(o)
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -60,8 +59,8 @@ func TestIULOptionPricingUnusedCloseIndexAndScopedRun(t *testing.T) {
 	}
 	write(t, filepath.Join(dir, "iul_basis.yaml"), strings.ReplaceAll(basis, "SP50O", "SP500"))
 	proj = strings.Replace(proj, "  - name: term\n    product: term\n", "  - name: term\n    product: iul\n", 1)
-	proj = strings.Replace(proj, "    assumptions: ../../us_stat/fixture_vm20_assumptions.yaml\n    reserves: ../us_stat_two_entities/legacy_reserves.yaml",
-		"    assumptions: unavailable.yaml\n    reserves: iul_reserves.yaml", 1)
+	proj = strings.Replace(proj, "    assumptions: ../../us_stat/fixture_vm20_assumptions.yaml\n    reserve_method: us_stat\n    statutory_basis: ../us_stat_two_entities/legacy_basis.yaml",
+		"    assumptions: unavailable.yaml\n    reserve_method: us_stat\n    statutory_basis: iul_basis.yaml", 1)
 	write(t, m.Projection, proj)
 	o.Lines = "iul"
 	model, err := runner.LoadModel(o)
@@ -95,7 +94,7 @@ func nameIULIndex(t *testing.T, dir string, mapped bool) {
 	}
 }
 
-// turnOffSET makes the modelled reserves exercise both scenario sets.
+// turnOffSET makes the modeled reserves exercise both scenario sets.
 func turnOffSET(t *testing.T, dir string) {
 	t.Helper()
 	path := filepath.Join(dir, "valuation.yaml")

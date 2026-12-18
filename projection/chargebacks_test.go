@@ -23,7 +23,7 @@ func cbNear(a, b float64) bool { return math.Abs(a-b) <= 1e-12*math.Max(1, math.
 // last rate does not repeat).
 func TestChargebacksSinglePremiumFDA(t *testing.T) {
 	b := fdaTestBasis(t, 0.01, 0.10, 0.03, nil, assumptions.AVMinimumCashValue{})
-	b.CommissionUpfront = assumptions.Flat(0.05)
+	setCost(b, commFirstYear, 0.05)
 	b.Chargebacks = chargebacks(assumptions.ChargebackUpfront, []float64{1, 0.5}, []float64{1, 0.5})
 	r, err := Project(fdaPoint(0, 0), b, Config{Product: ProductFDA, HorizonMonths: 48})
 	if err != nil {
@@ -59,8 +59,8 @@ func TestChargebacksBaseAll(t *testing.T) {
 	for _, base := range []assumptions.ChargebackBase{assumptions.ChargebackAll, assumptions.ChargebackUpfront} {
 		b := basisWith(flatTable(t, 0.01))
 		b.LapseByPolicyYear = assumptions.Flat([]float64{0.10})
-		b.CommissionUpfront = assumptions.Flat(0.5)
-		b.CommissionTrail = assumptions.Flat([]float64{0.10, 0.05})
+		setCost(b, commFirstYear, 0.5)
+		setCost(b, commRenewal, []float64{0.10, 0.05})
 		b.Chargebacks = chargebacks(base, nil, []float64{1, 1, 1})
 		r, err := Project(multiPay(), b, Config{Product: ProductWholeLife, HorizonMonths: 72})
 		if err != nil {
@@ -99,7 +99,7 @@ func TestChargebacksBaseAll(t *testing.T) {
 func TestChargebacksInForceRebuild(t *testing.T) {
 	// FDA, single premium paid 6 months ago: 50 per policy.
 	b := fdaTestBasis(t, 0.01, 0.10, 0.03, nil, assumptions.AVMinimumCashValue{})
-	b.CommissionUpfront = assumptions.Flat(0.05)
+	setCost(b, commFirstYear, 0.05)
 	b.Chargebacks = chargebacks(assumptions.ChargebackUpfront, []float64{1}, []float64{1})
 	for _, c := range []struct {
 		paid *float64
@@ -124,8 +124,8 @@ func TestChargebacksInForceRebuild(t *testing.T) {
 	// more in the first month projected.
 	wl := basisWith(flatTable(t, 0.01))
 	wl.LapseByPolicyYear = assumptions.Flat([]float64{0.10})
-	wl.CommissionUpfront = assumptions.Flat(0.5)
-	wl.CommissionTrail = assumptions.Flat([]float64{0.10})
+	setCost(wl, commFirstYear, 0.5)
+	setCost(wl, commRenewal, []float64{0.10})
 	wl.Chargebacks = chargebacks(assumptions.ChargebackAll, nil, []float64{1, 1})
 	mp := multiPay()
 	mp.DurationMonths = 18
@@ -156,7 +156,7 @@ func TestChargebacksETIElectionIsALapse(t *testing.T) {
 	b := basisWith(flatTable(t, 0.02))
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0.10})
 	b.ETIElection = assumptions.Flat(1.0)
-	b.CommissionUpfront = assumptions.Flat(0.5)
+	setCost(b, commFirstYear, 0.5)
 	b.Chargebacks = chargebacks(assumptions.ChargebackUpfront, []float64{1}, []float64{1})
 	e, err := NewEngine(b, Config{Product: ProductWholeLife, HorizonMonths: 12})
 	if err != nil {
@@ -182,7 +182,7 @@ func TestChargebacksETIElectionIsALapse(t *testing.T) {
 func TestChargebacksLapsesBeforePremium(t *testing.T) {
 	b := basisWith(flatTable(t, 0.02))
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0.10})
-	b.CommissionUpfront = assumptions.Flat(0.5)
+	setCost(b, commFirstYear, 0.5)
 	b.Chargebacks = chargebacks(assumptions.ChargebackUpfront, []float64{1}, []float64{1})
 	b.LapseBeforePremium = true
 	e, err := NewEngine(b, Config{Product: ProductWholeLife, HorizonMonths: 24})
@@ -215,11 +215,11 @@ func TestChargebacksLapsesBeforePremium(t *testing.T) {
 // month, and the net cash flow, PVs and aggregate take the net.
 func TestChargebacksNetIdentity(t *testing.T) {
 	b := ulTestBasis(t, 0.002, 0.06)
-	b.CommissionTrailPctAV = assumptions.Flat([]float64{0.0025})
+	setCost(b, commRenewalAV, []float64{0.0025})
 	b.Chargebacks = chargebacks(assumptions.ChargebackAll, []float64{1, 0.8, 0.6}, []float64{1, 0.8, 0.6, 0.4})
 	r := projectUL(t, ulPoint(0, 0), b, 120)
 	nb := ulTestBasis(t, 0.002, 0.06)
-	nb.CommissionTrailPctAV = b.CommissionTrailPctAV
+	setCost(nb, commRenewalAV, []float64{0.0025})
 	gross := projectUL(t, ulPoint(0, 0), nb, 120)
 	f, g := &r.Flows, &gross.Flows
 	agg := NewAggregate(120)
@@ -249,7 +249,7 @@ func TestChargebacksNetIdentity(t *testing.T) {
 // Without a chargebacks block nothing is charged back.
 func TestNoChargebacks(t *testing.T) {
 	b := fdaTestBasis(t, 0.01, 0.10, 0.03, nil, assumptions.AVMinimumCashValue{})
-	b.CommissionUpfront = assumptions.Flat(0.05)
+	setCost(b, commFirstYear, 0.05)
 	r, err := Project(fdaPoint(0, 0), b, Config{Product: ProductFDA, HorizonMonths: 24})
 	if err != nil {
 		t.Fatal(err)

@@ -1,5 +1,5 @@
 # TEST FIXTURE. Made up for testing: the universal life basis with policy loans: the in-force
-# balances grow at 6% capitalised (no new loans); the collateral is credited 4%.
+# balances grow at 6% capitalized (no new loans); the collateral is credited 4%.
 format_version: 2
 
 extends: liability_assumptions_ul.yaml

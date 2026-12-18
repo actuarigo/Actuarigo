@@ -1,0 +1,67 @@
+# IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,coverage,section,item,value,note
+block,mar_co,mar_life,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Insurance revenue,0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash outflows other than insurance acquisition cash flows,132604.029254,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Insurance acquisition cash flows (present value),0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash inflows,0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Risk adjustment for non-financial risk,0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Contractual service margin,56995.970746,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Cash flows before the close,189600.000000,"Paid before the close by the contracts recognized, so not in the present values."
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), not onerous",Loss recognized,0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash outflows other than insurance acquisition cash flows,14471.675215,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Insurance acquisition cash flows (present value),0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash inflows,6964.311665,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Risk adjustment for non-financial risk,0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Contractual service margin,0.000000,
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Cash flows before the close,855.000000,"Paid before the close by the contracts recognized, so not in the present values."
+block,mar_co,mar_life,issued,"Contracts initially recognized in the period (107), onerous",Loss recognized,6652.363549,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,5212.286153,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,5007.455464,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,4800.649766,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,4591.747775,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,4381.533341,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,18831.688563,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,14170.609684,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),Total,56995.970746,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+entity,mar_co,,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",0.000000,
+entity,mar_co,,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Insurance revenue,0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash outflows other than insurance acquisition cash flows,132604.029254,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Insurance acquisition cash flows (present value),0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Present value of future cash inflows,0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Risk adjustment for non-financial risk,0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Contractual service margin,56995.970746,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Cash flows before the close,189600.000000,"Paid before the close by the contracts recognized, so not in the present values."
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), not onerous",Loss recognized,0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash outflows other than insurance acquisition cash flows,14471.675215,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Insurance acquisition cash flows (present value),0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Present value of future cash inflows,6964.311665,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Risk adjustment for non-financial risk,0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Contractual service margin,0.000000,
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Cash flows before the close,855.000000,"Paid before the close by the contracts recognized, so not in the present values."
+entity,mar_co,,issued,"Contracts initially recognized in the period (107), onerous",Loss recognized,6652.363549,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,5212.286153,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,5007.455464,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,4800.649766,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,4591.747775,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,4381.533341,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,18831.688563,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,14170.609684,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),Total,56995.970746,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.

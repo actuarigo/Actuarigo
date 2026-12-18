@@ -33,7 +33,7 @@ func TestLoadUniversalLifeReviewKeys(t *testing.T) {
 		t.Fatalf("resolved %v %v %v %v", pu.PremiumLoadUpToTarget, pu.PremiumLoadExcess, pu.PerPremiumCharge, pu.PremiumLoad)
 	}
 
-	// Left out, each takes today's behaviour.
+	// Left out, each takes today's behavior.
 	b, err = LoadBasis(writeULBasis(t, universalLifeYAML))
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestLoadUniversalLifeReviewKeysRejected(t *testing.T) {
 		"grace":        {strings.Replace(ul, "  corridor: gpt\n", "  corridor: gpt\n  grace_period_months: -1\n", 1), "universal_life.grace_period_months = -1 must not be negative"},
 		"per 1000 on":  {strings.Replace(ul, "    pct_of_av_annual: 0.0025\n", "    pct_of_av_annual: 0.0025\n    per_1000_on: face\n", 1), `universal_life.charges.per_1000_on "face" must be current_face, initial_face or greater_of`},
 		"grading":      {strings.Replace(ul, "  corridor: gpt\n", "  corridor: gpt\n  surrender_charge_grading: daily\n", 1), `universal_life.surrender_charge_grading "daily" must be annual or monthly`},
-		"split alone":  {strings.Replace(ul, "    policy_fee_monthly: 10\n", "    premium_load_excess_by_policy_year: [0.05]\n    policy_fee_monthly: 10\n", 1), "give both or neither"},
+		"split alone":  {strings.Replace(ul, "    policy_fee_monthly: 10\n", "    premium_load_excess_by_policy_year: [0.05]\n    policy_fee_monthly: 10\n", 1), "give premium_load_by_policy_year or the load split at target"},
 		"split and load": {strings.Replace(ul, "    policy_fee_monthly: 10\n", split+"    policy_fee_monthly: 10\n", 1),
 			"give premium_load_by_policy_year or the load split at target"},
 		"split rate": {strings.Replace(strings.Replace(ul, "    premium_load_by_policy_year: [0.06, 0.04]\n", "", 1), "    policy_fee_monthly: 10\n", strings.Replace(split, "[0.1]", "[1.5]", 1)+"    policy_fee_monthly: 10\n", 1),

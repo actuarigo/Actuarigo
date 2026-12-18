@@ -8,14 +8,17 @@ horizon_years: 50
 time_step: monthly
 cash_flow_timing: 0.5
 
+scenarios: {interest: interest_scenarios_3.yaml, run: 1}
 lines_of_business:
   - name: preneed
+    reserve_method: pv_cash_flows
     product: preneed
     inforce: modelpoints.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions.yaml
     new_business: nb_preneed.yaml
   - name: term_re
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term.csv
     inforce_layout: inforce/actuarigo_standard.yaml
@@ -27,5 +30,5 @@ lines_of_business:
     inforce: modelpoints_fda.csv
     inforce_layout: inforce/actuarigo_fda.yaml
     assumptions: fda_three_scenarios.yaml
-    reserves: reserves/reserves.yaml
+    reserve_method: pv_cash_flows
     new_business: nb_fda.yaml

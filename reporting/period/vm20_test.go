@@ -48,7 +48,7 @@ func vm20Fixture(t *testing.T, valuation string) (Model, string) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(dir, "valuation.yaml"), valuation)
-	return Model{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	return Model{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none", Financials: "none",
 		Files: map[string][]string{"market": {filepath.Join(root, "testdata/reporting/market/goes_sets.yaml")}}}, dir
 }
 

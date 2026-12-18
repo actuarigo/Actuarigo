@@ -177,7 +177,7 @@ func TestPoliciesPages(t *testing.T) {
 }
 
 // An FIA from an admin file whose issue age column is not named as the
-// catalogue knows it: the other identity fields matched by name, issue age
+// catalog knows it: the other identity fields matched by name, issue age
 // left at its blank meaning (0, decided 2026-11-05) with no
 // note that the product cannot run; its columns used by input pages muted.
 func TestNewFIALanding(t *testing.T) {

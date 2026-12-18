@@ -1,0 +1,14 @@
+# TEST FIXTURE (IF1a, D1): an IFRS 17 valuation of the payout case. Every
+# blank is left blank but the current curve. Made up. The closes' actuals are
+# in ../actuals/, one file per close, each close's own at_close actuals.
+format_version: 1
+basis: ifrs17
+first_valuation_date: 2026-01-31
+horizon_years: 45
+closes: closes
+settings:
+  current_curve: ifrs_rf
+at_close:
+  2026-01-31: {market: ../../market/2026-01-31.yaml, actuals: ../actuals/2026-01-31.csv}
+  2026-04-30: {market: ../../market/2026-04-30.yaml, actuals: ../actuals/2026-04-30.csv}
+  2026-07-31: {market: ../../market/2026-07-31.yaml, actuals: ../actuals/2026-07-31.csv}

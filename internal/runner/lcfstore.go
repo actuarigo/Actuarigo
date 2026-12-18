@@ -554,6 +554,7 @@ func (pl *preparedLine) writeStored(o Options, sh shared, dir, note string, k lc
 // to log (a scenario's projection of a line, scenarioSet.run).
 func (pl *preparedLine) writeStoredTo(o Options, log io.Writer, header bool, sh shared, dir, note string, k lcfKey, lr *lineResult, stored time.Time) error {
 	pl.adopt(lr)
+	sh.inputs.noteAbsent(absentOf(pl.line.Name, "in-force file", pl.line.Inforce, lr.absent)...)
 	if lr.info.anchored && pl.factors == nil {
 		pl.factors = lr.info.factors // the factors a later projection of the line (another scenario) takes
 	}
@@ -578,6 +579,9 @@ func (pl *preparedLine) writeStoredTo(o Options, log io.Writer, header bool, sh 
 		if pl.plan != nil {
 			for _, warn := range pl.planWarns {
 				fmt.Fprintf(log, "warning     %s\n", warn)
+			}
+			for _, a := range pl.planAbsent {
+				fmt.Fprintln(log, a.line())
 			}
 		}
 		pl.printHeaderWarnings(log)

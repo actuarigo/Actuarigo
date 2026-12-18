@@ -204,11 +204,11 @@ dividends:
 			}
 			out := filepath.Join(outDir, "out.yaml")
 			os.WriteFile(out, text, 0o644)
-			want, err := assumptions.LoadBasis(src)
+			want, err := loadFixture(t, src)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := assumptions.LoadBasis(out)
+			got, err := loadFixture(t, out)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, text)
 			}
@@ -241,8 +241,7 @@ func TestEmitRules(t *testing.T) {
 		"  - {uw_class: preferred, smoker: nonsmoker, cohort: \"2020\", value: 0.4}\n  - {value: 0.3}\n",
 		"\n  rates_by_policy_year: []\n",
 		"\nexpenses:\n",
-		"  acquisition:\n",
-		"    per_policy: 0\n",
+		"  items: []\n",
 		"  improvement:\n    rate: 0\n    type: generational\n    base_year: 2015\n",
 	} {
 		if !strings.Contains(string(text), want) {
@@ -390,7 +389,7 @@ func TestSaveForProductDropsOtherProductsAssumptions(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !pb.Lapse.None() || !pb.PaidUpLapse.None() || pb.ETIElection != 0 || len(pb.CommissionTrail) != 0 {
+				if !pb.Lapse.None() || !pb.PaidUpLapse.None() || pb.ETIElection != 0 || pb.CommissionRate(2) != 0 {
 					t.Fatalf("a SPIA file should have no lapse, extended term or trail commission:\n%s", text)
 				}
 			}
@@ -404,7 +403,7 @@ func TestSaveForProductDropsOtherProductsAssumptions(t *testing.T) {
 // compares what each policy in a grid of characteristics resolves to.
 func sameBasis(t *testing.T, want, got *assumptions.Basis, text string) {
 	t.Helper()
-	if want.Name != got.Name || want.DiscountRate != got.DiscountRate || !slices.Equal(want.ExpenseInflation.Values(), got.ExpenseInflation.Values()) ||
+	if want.Name != got.Name || want.DiscountRate != got.DiscountRate || want.ExpenseInflationRate() != got.ExpenseInflationRate() ||
 		(want.PostLevelTerm == nil) != (got.PostLevelTerm == nil) {
 		t.Fatalf("bases differ after the round trip\n%s", text)
 	}
@@ -608,7 +607,7 @@ func TestEmitEmptyList(t *testing.T) {
 		seen++
 		got, err := emitField(f, empty, "/x", "  ")
 		switch f.Key {
-		case "endowment.survival_benefits":
+		case "endowment.survival_benefits", expenseItemsKey, commissionItemsKey:
 			if err != nil || got != " []" {
 				t.Errorf("%s: got %q (%v), want []", f.Key, got, err)
 			}
@@ -617,7 +616,7 @@ func TestEmitEmptyList(t *testing.T) {
 				t.Errorf("%s: an empty list was saved as %q", f.Key, got)
 			}
 		}
-		if f.EmptyList != (f.Key == "endowment.survival_benefits") {
+		if f.EmptyList != (f.Key == "endowment.survival_benefits" || f.Key == expenseItemsKey || f.Key == commissionItemsKey) {
 			t.Errorf("%s: EmptyList = %v", f.Key, f.EmptyList)
 		}
 	}

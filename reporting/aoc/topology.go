@@ -60,8 +60,9 @@ func samePortfolioTopology(prior, current *projection.Structure, portfolio strin
 func (r *rolled) prepareAssetTransition(in rollIn) {
 	r.actualHoldings = map[string]bool{}
 	r.actualCash = map[string]bool{}
-	old, _ := in.prior.AssetFiles()
-	current, _ := in.current.AssetFiles()
+	old := in.prior.AssetFiles()
+	current := in.current.AssetFiles()
+	priorStructure, currentStructure := in.prior.AssetStructure(), in.current.AssetStructure()
 	for _, f := range old {
 		if f.Role != "holdings" {
 			continue
@@ -82,16 +83,16 @@ func (r *rolled) prepareAssetTransition(in rollIn) {
 				matches++
 			}
 		}
-		if matches == 1 && samePortfolioTopology(in.prior.Structure(), in.current.Structure(), f.Portfolio) {
+		if matches == 1 && samePortfolioTopology(priorStructure, currentStructure, f.Portfolio) {
 			r.actualHoldings[hp] = true
 			r.actualHoldings[lp] = true
 		}
 	}
-	if st := in.prior.Structure(); st != nil {
-		for _, s := range st.Segments {
+	if priorStructure != nil {
+		for _, s := range priorStructure.Segments {
 			compatible := true
 			for _, p := range s.Portfolios {
-				compatible = compatible && samePortfolioTopology(st, in.current.Structure(), p)
+				compatible = compatible && samePortfolioTopology(priorStructure, currentStructure, p)
 			}
 			r.actualCash[s.Name] = compatible
 		}
@@ -283,7 +284,7 @@ func financialOwnerIDs(st *projection.Structure) []string {
 // unrelated file/loader error, or reject an ordinary treaty without assets.
 func checkDeferredAssetDeclarations(in rollIn) error {
 	refs := func(m *runner.Model, root string) []string {
-		fs, _ := m.AssetFiles()
+		fs := m.AssetFiles()
 		var out []string
 		for _, f := range fs {
 			if f.Role != "holdings" {
@@ -297,10 +298,11 @@ func checkDeferredAssetDeclarations(in rollIn) error {
 		return out
 	}
 	changed := !slices.Equal(refs(in.prior, in.dir), refs(in.current, in.curDir))
-	if st := in.prior.Structure(); st != nil {
+	currentStructure := in.current.AssetStructure()
+	if st := in.prior.AssetStructure(); st != nil {
 		for _, s := range st.Segments {
 			for _, p := range s.Portfolios {
-				changed = changed || !samePortfolioTopology(st, in.current.Structure(), p)
+				changed = changed || !samePortfolioTopology(st, currentStructure, p)
 			}
 		}
 	}

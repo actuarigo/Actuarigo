@@ -54,7 +54,7 @@ type codedField struct {
 // one column (a text field with choices), up to summaryMaxRecords rows:
 // by field.
 func codedFieldsOf(files Files, inforce string, l *projection.InforceLayout) map[string]*codedField {
-	cat := projection.InforceCatalogue()
+	cat := projection.InforceCatalog()
 	type plan struct {
 		name string
 		m    projection.FieldMapping

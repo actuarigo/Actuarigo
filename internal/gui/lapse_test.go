@@ -21,7 +21,7 @@ func TestDescribeLapse(t *testing.T) {
 		lapseDynamicKey: flat(map[string]any{"market_rate": map[string]any{"tenor": "5y", "scalar": 1.0, "spread": 0.0}, "sensitivity": 10.0, "floor": 0.5, "cap": 3.0})}
 	d := describeLapse(assumptionField{}, "fda", vals, lapseRatesKey)
 	want := "Surrenders run at 2% per year in years 1–7, then 8% per year. 40% of year 8's surrenders fall in its first month. " +
-		"Dynamic lapse is on: surrenders rise when market rates are higher than the credited rate (the market rate is the 5y scenario rate), by a multiple kept between 0.5 and 3."
+		"Dynamic lapse is on: surrenders rise when market rates are higher than the credited rate (the market rate is the 5-year scenario rate), by a multiple kept between 0.5 and 3."
 	if d.Text != want || len(d.Errors) != 0 {
 		t.Errorf("fda:\n got %q %v\nwant %q", d.Text, d.Errors, want)
 	}

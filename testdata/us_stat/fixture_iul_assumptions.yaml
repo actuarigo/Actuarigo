@@ -13,9 +13,13 @@ paid_up_lapse:
   rates_by_policy_year: []
 rpu_election: 0
 expenses:
-  per_policy_annual: 50.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 50.00
 commissions:
-  upfront_pct_of_premium: 0
+  items: []
 mortality:
   table: ../../tables/USA_Mortality/2015_preneed_basic_alb.csv
   scalar: 1.00

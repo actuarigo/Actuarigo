@@ -78,8 +78,8 @@ func fallbackLayout(product string) *pageLayout {
 	}
 	for _, f := range fs {
 		ft, owned := byName[f.Feature]
-		if f.Pick != "" || owned && ft.Pick != "" {
-			continue // in its kinds' rows (expensesOn, commissionsSection)
+		if f.Pick != "" || owned && ft.Pick != "" || strings.HasPrefix(f.Key, "expenses.") || strings.HasPrefix(f.Key, "commissions.") {
+			continue // on the Expenses and Commissions pages (expensesOn, commissionsSection)
 		}
 		heading := f.Block
 		if heading == "" {
@@ -106,20 +106,9 @@ func fallbackLayout(product string) *pageLayout {
 		g := fallbackGroup[home(ft)]
 		blocks[g] = append([]layoutBlock{{Heading: home(ft), Items: []layoutItem{pageSwitch(ft.Name)}}}, blocks[g]...)
 	}
-	// The expenses' and commissions' kinds, as groups of rows.
+	// The expenses' and commissions' lists and rows.
 	takes := func(list string) bool {
-		for _, p := range picks {
-			if p.List != list {
-				continue
-			}
-			if p.Feature != "" && slices.ContainsFunc(fs, func(f assumptionField) bool { return f.Feature == p.Feature }) {
-				return true
-			}
-			if slices.ContainsFunc(fs, func(f assumptionField) bool { return slices.Contains(p.Keys, f.Key) }) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(fs, func(f assumptionField) bool { return strings.HasPrefix(f.Key, list+".") })
 	}
 	if takes("expenses") {
 		blocks[secExpenses] = append(blocks[secExpenses], expensesOn(product, true).Blocks...)
@@ -156,8 +145,6 @@ func sectionFor(key string) string {
 	switch {
 	case key == "basis_name" || key == "discount_rate" || key == "lapse_at_horizon":
 		return "General"
-	case suffixIs(key, "interest_scenarios", "index_scenarios", "scenario"):
-		return "Advanced" // named in the projection now (PR #43)
 	case top == "mortality", key == "post_level_term.deterioration_effectiveness", key == "post_level_term.deterioration_method",
 		key == "post_level_term.flat_multiple", key == "post_level_term.excess_lapse_reference":
 		return "Mortality"
@@ -175,7 +162,7 @@ func sectionFor(key string) string {
 	case top == "riders", top == "policy_loans", top == "dividends",
 		suffixIs(key, "secondary_guarantees", "test_frequency", "glwb") || strings.Contains(key, ".glwb."):
 		return "Riders and guarantees"
-	case top == "expenses", top == "commissions", strings.Contains(key, ".commissions_on_premium."):
+	case top == "expenses", top == "commissions":
 		return "Expenses and commissions"
 	case strings.Contains(key, ".minimum_cash_value"):
 		return "Account value" // under Guaranteed minimum, after the crediting floor
@@ -236,8 +223,7 @@ var pageOrder = map[string][]string{
 		"fixed_indexed_annuity.contract.surrender_charge_by_policy_year", "fixed_indexed_annuity.contract.free_withdrawal",
 		"fixed_indexed_annuity.contract.free_withdrawal_on_full_surrender", "fixed_indexed_annuity.contract.partial_withdrawal_by_policy_year", "fixed_indexed_annuity.contract.partial_withdrawal_table", "fixed_indexed_annuity.contract.annuitization_rate",
 		"fixed_indexed_annuity.contract.policy_fee", "fixed_indexed_annuity.rider_fee_pct_of_av"},
-	"Expenses and commissions": {"expenses.per_policy_annual", "expenses.pct_of_premium", "expenses.pct_of_av", "expenses.premium_tax",
-		"expenses.acquisition.per_policy", "expenses.acquisition.per_1000_face", "expenses.acquisition.pct_of_first_year_premium", "expenses.inflation"},
+	"Expenses and commissions": {"expenses.items", "expenses.premium_tax", "expenses.scale", "commissions.items"},
 }
 
 // blockFor is the sub-heading of an account value product's own keys

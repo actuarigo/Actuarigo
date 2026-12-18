@@ -41,11 +41,11 @@ func generateScenarios(args []string) error {
 		fs.Usage()
 		return fmt.Errorf("give -config generator.yaml")
 	}
-	c, err := generate.Load(*config)
+	c, err := generate.ReadSettings(*config)
 	if err != nil {
 		return err
 	}
-	opt := generate.Options{Scenarios: *n, Workers: *workers}
+	opt := generate.Options{Scenarios: *n, Workers: *workers, CreateOnly: true}
 	if *seed != "" {
 		s, err := strconv.ParseUint(*seed, 10, 64)
 		if err != nil {

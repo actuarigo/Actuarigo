@@ -2,7 +2,7 @@ package projection
 
 import "github.com/actuarigo/actuarigo/internal/layout"
 
-// FieldError is an error about a record's fields: the in-force catalogue's
+// FieldError is an error about a record's fields: the in-force catalog's
 // names (graded, graded_pcts) or declared attributes' names, in the order
 // the message names them. Its message is Err's: naming the fields changes
 // no text. The in-force reader passes them to Reject (Rejection.Fields).

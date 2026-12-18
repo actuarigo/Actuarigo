@@ -54,7 +54,7 @@ func TestRunULKeyedSurrenderCharge(t *testing.T) {
 	write("projection.yaml", strings.Replace(string(p), filepath.Join(td, "modelpoints_ul.csv"), "mps.csv", 1))
 
 	out := t.TempDir()
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out, PolicySummary: true}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out, PolicySummary: true}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

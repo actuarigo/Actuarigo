@@ -67,7 +67,8 @@ from _lib.tables import decrement_rows
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.paid import effective_issue  # noqa: E402
 
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
+from _lib import costitems as cost  # noqa: E402
 root, MODEL = model_paths()
 cfg = MODEL
 TOL = 1e-6  # relative (absolute below 1): the detail is written to 10 decimals, the summaries to 6
@@ -94,7 +95,6 @@ def diff(a, b):
 src = open(f"{cfg}/liability_assumptions_term_plt.yaml").read()
 base_src = open(f"{cfg}/liability_assumptions_term.yaml").read()
 BASE = yaml.safe_load(base_src)
-assert yaml.safe_load(open(f'{cfg}/reserves/reserves.yaml'))['method'] == 'pv_cash_flows', 'actual PV reserve basis required'
 
 def fail_hook(kind, value, traceback):
     print(f'FAIL post-level term: {kind.__name__}: {value}', file=sys.stderr)
@@ -125,18 +125,17 @@ def exempt_term(mp):
 
 def complete(rows, mp, dur0, horizon_paid=0):
     """Raw expense outgo and direct prospective PVs, never engine cash-flow columns."""
-    ex, co = BASE['expenses'], BASE['commissions']
     for t, row in enumerate(rows):
         m = dur0 + t
         py = m // 12 + 1
         n, premium = row['inforce_bom'], row['premiums']
-        inflation = (1 + ex['inflation']) ** (t / 12)
-        acq = premium * ex['acquisition']['pct_of_first_year_premium'] if py == 1 else 0
+        inflation = (1 + cost.expense_inflation(BASE)) ** (t / 12)
+        acq = premium * cost.expense(BASE, 'acquisition', 'premium') if py == 1 else 0
         if m == 0:
-            acq += n * (ex['acquisition']['per_policy'] * inflation + ex['acquisition']['per_1000_face'] * float(mp['face']) / 1000)
+            acq += n * (cost.expense(BASE, 'acquisition', 'per_policy') * inflation + cost.expense(BASE, 'acquisition', 'per_1000_face') * float(mp['face']) / 1000)
         row['acquisition_expenses'] = acq
-        row['expenses'] = n * ex['per_policy_annual'] / 12 * inflation + premium * ex['pct_of_premium'] + acq
-        rate = rule(co['upfront_pct_of_premium'], mp) if py == 1 else at(co['trail_pct_of_premium_by_policy_year'], py - 2)
+        row['expenses'] = n * cost.expense(BASE, 'maintenance', 'per_policy') / 12 * inflation + premium * cost.expense(BASE, 'maintenance', 'premium') + acq
+        rate = rule(cost.commission(BASE, 'premium', 'first'), mp) if py == 1 else at(cost.commission(BASE, 'premium', 'renewal', []), py - 2)
         row['commissions'] = premium * rate
         row.setdefault('surrenders', 0.0)
     v = (1 + DISCOUNT) ** (-1 / 12)
@@ -424,7 +423,7 @@ for name, text in variants.items():
         f"valuation_date: 2026-01-31\nhorizon_years: {H_YEARS if name == 'H' else YEARS}\ntime_step: monthly\ncash_flow_timing: {TAU}\nlines_of_business:\n"
         f"  - {{name: plt, product: term, inforce: {cfg}/modelpoints_term_plt.csv, inforce_layout: {layout}, assumptions: {d}/basis.yaml}}\n"
         f"  - {{name: every, product: term, inforce: {cfg}/modelpoints_term_plt_every_jump.csv, inforce_layout: {layout}, assumptions: {d}/basis_every.yaml}}\n")
-    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-out", f"{d}/out", "-detail", "all"]),
+    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-out", f"{d}/out", "-detail", "all"]),
                    cwd=root, check=True, capture_output=True)
     for line, csvf, every_jump in (("plt", "modelpoints_term_plt.csv", False), ("every", "modelpoints_term_plt_every_jump.csv", True)):
         raw = read_csv(f"{cfg}/{csvf}", ['id', 'face', 'policy_count'])
@@ -469,7 +468,7 @@ for name, text in variants.items():
 # --- D: return of premium term ------------------------------------------------------------
 ROP_HEAD = "id,plan_code,sex,issue_age,issue_date,face,face_growth,policy_count,premium_mode,pay_years,modal_premium,rop,rop_years,rop_interest,graded,graded_pcts,coverage_years,coverage_to_age,uw_class,smoker,cohort,plt_to_age,rop_paid_on,rop_pct"
 ROP_ROWS = [
-    "ROP20_M40_A,T20,M,40,2014-03-01,100000,0.00,100,annual,20,500.00,Y,20,0,N,,20,,standard,nonsmoker,made_up,,,",
+    "ROP20_M40_A,T20,M,40,2014-03-01,100000,0.00,100,annual,20,500.00,Y,,,N,,20,,standard,nonsmoker,made_up,,,",
     "ROP20_F35_M,T20,F,35,2020-07-01,250000,0.00,60,monthly,20,45.00,Y,20,0.02,N,,20,,standard,smoker,made_up,,expiry,0.9",
     "ROP20_M45_D,T20,M,45,2016-01-01,100000,0.00,80,annual,20,600.00,Y,20,0.01,N,,20,,standard,nonsmoker,made_up,,death,",
 ]
@@ -481,9 +480,12 @@ def project_rop(mp):
     tbl = TABLES[(mp["sex"], mp["smoker"])]
     issue = effective_issue(dt.date.fromisoformat(mp["issue_date"]), (start - dt.timedelta(days=1)))
     dur0 = (start.year - issue.year) * 12 + start.month - issue.month - (start.day < issue.day)
-    E, pay, ry = int(mp["coverage_years"]) * 12, int(mp["pay_years"]) * 12, int(mp["rop_years"])
-    g = (1 + float(mp["rop_interest"] or 0)) ** (1 / 12)
+    cover = int(mp["coverage_years"])
+    E, pay = cover * 12, int(mp["pay_years"] or cover) * 12
     expiry = mp["rop_paid_on"] in ("", "expiry")  # blank: term's default
+    ry = cover if expiry and not mp["rop_years"] else int(mp["rop_years"])
+    interest = mp["rop_interest"] or ("0" if expiry else "")
+    g = (1 + float(interest)) ** (1 / 12)
     pct = float(mp["rop_pct"] or 1)
     prem = lambda m: P if m < pay and m % step == 0 else 0.0
     acc = 0.0
@@ -516,7 +518,7 @@ open(f"{d}/layout.yaml", "w").write(open(layout).read() + "  rop_paid_on:     {c
 open(f"{d}/projection.yaml", "w").write(
     f"valuation_date: 2026-01-31\nhorizon_years: {YEARS}\ntime_step: monthly\ncash_flow_timing: {TAU}\nlines_of_business:\n"
     f"  - {{name: rop, product: term, inforce: {d}/rop.csv, inforce_layout: {d}/layout.yaml, assumptions: {cfg}/liability_assumptions_term_plt.yaml}}\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-out", f"{d}/out", "-detail", "all",
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-out", f"{d}/out", "-detail", "all",
                 "-nonforfeiture", "none"]), cwd=root, check=True, capture_output=True)
 for mp in csv.DictReader(open(f"{d}/rop.csv")):
     records_checked += 1

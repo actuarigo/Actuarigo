@@ -1,7 +1,7 @@
 // Package stress is the regression suite of the stability review
 // (SPEC_12, the stability review): one test per
 // review item, each feeding the review's input and asserting a clean error,
-// or the right behaviour, within a deadline of a few seconds. The suite runs
+// or the right behavior, within a deadline of a few seconds. The suite runs
 // in go test ./... and stays under 10 s.
 package stress
 
@@ -99,7 +99,7 @@ lines_of_business:
     inforce_layout: %s
     assumptions: %s
 `, inforce, filepath.Join(td, "inforce", "actuarigo_standard.yaml"), basis))
-	write(t, runFile, fmt.Sprintf("projection: %s\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\nlines: []\nseriatim: true\nworkers: %d\n", projection, workers))
+	write(t, runFile, fmt.Sprintf("projection: %s\nnonforfeiture: none\nfinancials: none\nout: out\nlines: []\nseriatim: true\nworkers: %d\n", projection, workers))
 	return runFile, projection, out
 }
 

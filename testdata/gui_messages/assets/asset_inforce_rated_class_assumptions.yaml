@@ -1,0 +1,14 @@
+# Asset class assumptions upgraded from assets_floaters.yaml by actuarigo upgrade: what
+# the holdings cost and how they default.
+format_version: 3
+
+investment_expense: 0.0010
+
+defaults:
+  rate:
+    - {rating: AAA, value: 0.0001}
+    - {rating: AA, value: 0.0002}
+    - {rating: A, value: 0.0005}
+    - {rating: BBB, value: 0.0015}
+    - {rating: BB, value: 0.0060}
+    - {value: 0.0020}

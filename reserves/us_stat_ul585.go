@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/actuarigo/actuarigo/internal/numeric"
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 // ul585Roll is one policy year of the guaranteed fund: the fund at the
@@ -35,10 +36,15 @@ type ul585ChargeBenefit func(available, corridorBenefit, q, i float64) float64
 // an indexed account's floor plus its accumulated option cost in the year
 // its term ends, us_stat_iul.go); empty is i in every year.
 type ul585Guaranteed struct {
-	q          []float64
-	i          float64
-	credit     []float64
-	load       []float64
+	q      []float64
+	i      float64
+	credit []float64
+	load   []float64
+	// split, when set, is the maximum premium load split at the record's
+	// target premium (each part's maximum, or its current rate where the
+	// contract gives none) in place of load: the engine's split
+	// (projection.TargetCommissions.YearAmount) on the year's premium.
+	split      *projection.TargetCommissions
 	fee        []float64
 	pctAV      float64
 	f          float64
@@ -72,6 +78,9 @@ func (g *ul585Guaranteed) roll(av, prem float64, t int) float64 {
 
 func (g *ul585Guaranteed) rollWithBenefit(av, prem float64, t int, benefit ul585ChargeBenefit) float64 {
 	a := av + prem*(1-yearAt(g.load, t)) - yearAt(g.fee, t)
+	if g.split != nil {
+		a = av + prem - g.split.YearAmount(t+1, prem) - yearAt(g.fee, t)
+	}
 	a -= g.pctAV * math.Max(a, 0)
 	var corridorBenefit float64
 	if factor := yearAt(g.corridor, t); factor > 1 {
@@ -90,12 +99,16 @@ func (g *ul585Guaranteed) levelChargeBenefit(a, corridorBenefit, q, i float64) f
 
 // Option B's discounted end-of-year fund cancels the fund used to
 // measure the amount at risk, leaving COI of q × face payable at year end.
-// A binding corridor can require a larger charge.
+// That holds while the year-end fund is not negative; below zero the
+// benefit is the face alone (benefit), so the amount at risk is the face
+// less the negative fund and the level-benefit charge on the face applies.
+// A binding corridor can require a larger charge. At q = 1 the charge is
+// the whole face, the formula's limit (no division by 1 - q here).
 func (g *ul585Guaranteed) increasingChargeBenefit(a, corridorBenefit, q, i float64) float64 {
-	if q >= 1 {
-		return a * (1 + i)
-	}
 	end := a*(1+i) - q*g.f
+	if end < 0 && q < 1 {
+		end = ul585AfterCOI(a, g.f, q, i)
+	}
 	if corridorBenefit > g.f+math.Max(0, end) {
 		end = math.Min(end, ul585AfterCOI(a, corridorBenefit, q, i))
 	}
@@ -351,12 +364,16 @@ func newUL585IssueClaims(n int, face float64, roll ul585Roll, vq []float64, vi, 
 // (r = 1) whose guaranteed maturity premium is the contract's premium by
 // policy year, premiums (index t from 0), over the premium-paying period,
 // its length: a limited-pay or single-premium policy, or one whose premium
-// varies by year.
-func newUL585IssueSchedule(n int, face float64, roll ul585Roll, vq []float64, vi float64, premiums []float64, allow ulAllowance, claims float64, deathBenefit func(float64, int) float64) (*ul585Issue, error) {
+// varies by year; the death benefit guaranteed's (nil: the greater of the
+// face and the fund).
+func newUL585IssueSchedule(n int, face float64, roll ul585Roll, vq []float64, vi float64, premiums []float64, allow ulAllowance, claims float64, guaranteed *ul585Guaranteed) (*ul585Issue, error) {
 	if n < 1 || len(vq) < n || len(premiums) == 0 {
 		return nil, fmt.Errorf("Model 585: %d policy years to maturity, %d valuation rates and %d premium years", n, len(vq), len(premiums))
 	}
-	u := &ul585Issue{n: n, f: face, roll: roll, vq: vq, vi: vi, claims: claims, premiums: premiums, gmp: premiums[0], fixed: true, deathBenefit: deathBenefit, increasing: deathBenefit != nil}
+	u := &ul585Issue{n: n, f: face, roll: roll, vq: vq, vi: vi, claims: claims, premiums: premiums, gmp: premiums[0], fixed: true}
+	if guaranteed != nil {
+		u.deathBenefit, u.increasing = guaranteed.benefit, guaranteed.increasing
+	}
 	u.atIssue(allow)
 	return u, nil
 }
@@ -374,18 +391,48 @@ func (u *ul585Issue) atIssue(allow ulAllowance) {
 	u.ea, u.vnp = allow(u.pvfb0, u.ax, db1)
 }
 
-// solveGMP is the existing level-premium solve on this issue's fund roll.
+// gmpScan is the fallback search's: the scanned range [0, face × 2^k]
+// for k up to scans, in pieces parts, a part halved to gmpScanWidth where
+// the terminal fund is not linear in the premium (to gmpScanLinear).
+const (
+	gmpScanPieces = 64
+	gmpScans      = 20
+	gmpScanWidth  = 1e-9
+	gmpScanLinear = 1e-9
+)
+
+// solveGMP is the level-premium solve on this issue's fund roll: the
+// bracket widened from [0, face]. Where that finds no root (a binding
+// corridor can make the terminal fund rise through the face and fall back,
+// so the widened ends never straddle it), the lowest nonnegative premium
+// that matures the policy: the first sign change scanned from 0 over the
+// piecewise-linear fund roll (numeric.FirstBracket), the range doubled from
+// the face until one is found.
 func (u *ul585Issue) solveGMP() (float64, error) {
 	f := func(p float64) (float64, error) { return u.project(0, 0, p)[u.n] - u.f, nil }
-	b, err := numeric.ExpandBracket(f, numeric.Bracket{Lo: 0, Hi: u.f}, 2, 40)
-	if err != nil {
-		return 0, errNoGMP
+	if b, err := numeric.ExpandBracket(f, numeric.Bracket{Lo: 0, Hi: u.f}, 2, 40); err == nil {
+		if r, err := numeric.FindRoot(f, b, gmpTolerance); err == nil && r.Settled {
+			return r.X, nil
+		}
 	}
-	r, err := numeric.FindRoot(f, b, gmpTolerance)
-	if err != nil || !r.Settled {
-		return 0, errNoGMP
+	return u.firstGMP(f)
+}
+
+// firstGMP is solveGMP's fallback: the lowest nonnegative root of f.
+func (u *ul585Issue) firstGMP(f func(float64) (float64, error)) (float64, error) {
+	lo, hi := 0.0, math.Max(u.f, 1)
+	for range gmpScans {
+		b, err := numeric.FirstBracket(f, lo, hi, gmpScanPieces, gmpScanWidth, gmpScanLinear)
+		if err == nil {
+			r, err := numeric.FindRoot(f, b, gmpTolerance)
+			if err != nil || !r.Settled {
+				return 0, errNoGMP
+			}
+			return r.X, nil
+		}
+		lo, hi = hi, 2*hi
 	}
-	return r.X, nil
+	return 0, errNoGMP
 }
 
 // ul585Value is the Model 585 reserve at an anniversary and its parts.

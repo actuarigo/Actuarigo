@@ -180,9 +180,9 @@ func TestEntitiesDealBlockReadOnly(t *testing.T) {
 // it): the dialog says the projection will run nothing, the run file
 // keeps the name, and the projection page says it selects nothing.
 func TestEntitiesRemoveLeavesProjectionSelectingNothing(t *testing.T) {
-	run := "projection: ../projection.yaml\nentities: [bermuda]\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: ../out_p6\n"
+	run := "projection: ../projection.yaml\nentities: [bermuda]\nnonforfeiture: none\nfinancials: none\nout: ../out_p6\n"
 	var dir string
-	r := newModelEnv(t, "e2e_run.yaml", "projection: reporting/thin_slice/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	r := newModelEnv(t, "e2e_run.yaml", "projection: reporting/thin_slice/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir = filepath.Join(td, "reporting", "thin_slice")
 		p := filepath.Join(dir, "projection.yaml")
 		raw, _ := os.ReadFile(p)
@@ -209,7 +209,7 @@ func TestEntitiesRemoveLeavesProjectionSelectingNothing(t *testing.T) {
 	if text, _ := os.ReadFile(filepath.Join(dir, "projections", "p6.yaml")); string(text) != run {
 		t.Fatalf("the run file was rewritten:\n%s", text)
 	}
-	r.open("/projection/p6")
+	r.open("/projection/p6/liabilities")
 	r.wait(`(document.querySelector('#scope-readback')?.textContent || '').includes('bermuda is no longer in the model, so it selects nothing.')`)
 	r.ruleCheck("the projection page on a selection whose entity is gone")
 	r.noErrors("removing the entity a projection selects alone")
@@ -219,9 +219,9 @@ func TestEntitiesRemoveLeavesProjectionSelectingNothing(t *testing.T) {
 // its entities, so it keeps following Structure › Mapping); a projection
 // of every product names the others, as before.
 func TestNewProductLeavesEntityProjection(t *testing.T) {
-	byEntity := "projection: ../projection.yaml\nentities: [bermuda]\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: ../out_p6\n"
+	byEntity := "projection: ../projection.yaml\nentities: [bermuda]\nnonforfeiture: none\nfinancials: none\nout: ../out_p6\n"
 	var dir string
-	r := newModelEnv(t, "e2e_run.yaml", "projection: reporting/thin_slice/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	r := newModelEnv(t, "e2e_run.yaml", "projection: reporting/thin_slice/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir = filepath.Join(td, "reporting", "thin_slice")
 		p := filepath.Join(dir, "projection.yaml")
 		raw, _ := os.ReadFile(p)
@@ -230,7 +230,7 @@ func TestNewProductLeavesEntityProjection(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "blocks.yaml"), []byte("blocks:\n  - {name: life, entity: us, fungibility: pooled, lines: [term]}\n  - {name: wl_block, entity: bermuda, fungibility: pooled, lines: [wl]}\n"), 0o644)
 		os.MkdirAll(filepath.Join(dir, "projections"), 0o755)
 		os.WriteFile(filepath.Join(dir, "projections", "p6.yaml"), []byte(byEntity), 0o644)
-		os.WriteFile(filepath.Join(dir, "projections", "all.yaml"), []byte("projection: ../projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: ../out_all\n"), 0o644)
+		os.WriteFile(filepath.Join(dir, "projections", "all.yaml"), []byte("projection: ../projection.yaml\nnonforfeiture: none\nfinancials: none\nout: ../out_all\n"), 0o644)
 	})
 	entitiesFailureDetails(t, r, dir)
 	r.newProduct("term", "term_two")

@@ -2,12 +2,14 @@ package compile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
@@ -74,41 +76,48 @@ func withoutBlanks(d plan.SettingDecl, v any) (any, bool) {
 // omitted member is deliberately allowed: its readers get a requirement.
 func checkMemberSetting(d plan.SettingDecl, values map[string]any) error {
 	if d.Per == "" {
-		return fmt.Errorf("a member map needs a setting declared per: block or entity")
+		return fmt.Errorf("a member map needs a setting declared per: block, entity or line")
 	}
-	group := d.Per + "s"
-	if d.Per == "entity" {
-		group = "entities"
-	}
+	groups := settingMemberGroups(d.Per)
 	keys := slices.Sorted(maps.Keys(values))
 	for _, key := range keys {
 		value := values[key]
-		switch key {
-		case "default":
-			if _, nested := value.(map[string]any); nested {
+		switch {
+		case key == "default":
+			if _, nested := value.(map[string]any); nested && !shareOrAmountValue(d, value) {
 				return fmt.Errorf("default must be a value, not a member map")
 			}
-			if err := checkSetting(d, value); err != nil {
-				return fmt.Errorf("default: %w", err)
+			if err := checkSettingAt(d, value, d.Name+".default"); err != nil {
+				return memberError("default", err)
 			}
-		case group:
+		case slices.Contains(groups, key):
+			group := key
 			members, ok := value.(map[string]any)
 			if !ok {
 				return fmt.Errorf("%s: expected a map of member names to values", group)
 			}
 			for _, name := range slices.Sorted(maps.Keys(members)) {
-				if _, nested := members[name].(map[string]any); nested {
+				if _, nested := members[name].(map[string]any); nested && !shareOrAmountValue(d, members[name]) {
 					return fmt.Errorf("%s.%s must be a value, not a member map", group, name)
 				}
-				if err := checkSetting(d, members[name]); err != nil {
-					return fmt.Errorf("%s.%s: %w", group, name, err)
+				if err := checkSettingAt(d, members[name], d.Name+"."+group+"."+name); err != nil {
+					return memberError(group+"."+name, err)
 				}
 			}
 		default:
-			return fmt.Errorf("%q is not default or %s for per: %s", key, group, d.Per)
+			return fmt.Errorf("%q is not default or %s for per: %s", key, strings.Join(groups, " or "), d.Per)
 		}
 	}
 	return nil
+}
+
+// memberError is err with the member's place before it, unless err is a
+// range refusal, which names the member itself.
+func memberError(where string, err error) error {
+	if errors.As(err, &rangeError{}) {
+		return err
+	}
+	return fmt.Errorf("%s: %w", where, err)
 }
 
 func (c *compiler) checkSettingMembers(p *plan.Plan, settings map[string]any) error {
@@ -122,30 +131,100 @@ func checkStructureSettingMembers(p *plan.Plan, settings map[string]any, structu
 			continue
 		}
 		d := decls[key]
-		group := "blocks"
-		if d.Per == "entity" {
-			group = "entities"
+		if shareOrAmountValue(d, value) {
+			continue // a share or an amount for every member, not a member map
 		}
-		members, _ := value[group].(map[string]any)
-		known := map[string]bool{}
-		if st := structure; st != nil {
-			if d.Per == "block" {
-				for _, b := range st.Blocks {
-					known[b.Name] = true
-				}
-			} else {
-				for _, e := range st.Entities {
-					known[e.Name] = true
+		for _, group := range settingMemberGroups(d.Per) {
+			members, _ := value[group].(map[string]any)
+			known := map[string]bool{}
+			if st := structure; st != nil {
+				switch group {
+				case "blocks":
+					for _, b := range st.Blocks {
+						known[b.Name] = true
+					}
+				case "lines":
+					for _, b := range st.Blocks {
+						for _, l := range b.Lines {
+							known[l] = true
+						}
+					}
+				default:
+					for _, e := range st.Entities {
+						known[e.Name] = true
+					}
 				}
 			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(members)) {
-			if !known[name] {
-				return fmt.Errorf("reporting setup: settings: %s: %s: unknown %s %q", p.Regime, key, d.Per, name)
+			for _, name := range slices.Sorted(maps.Keys(members)) {
+				if !known[name] {
+					return fmt.Errorf("reporting setup: settings: %s: %s: unknown %s %q", p.Regime, key, memberKind(group), name)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// settingMemberGroup is the key of a per-member setting's map that holds its
+// members' values: blocks for per: block, entities for per: entity, lines
+// for per: line.
+func settingMemberGroup(per string) string {
+	switch per {
+	case "entity":
+		return "entities"
+	case "line":
+		return "lines"
+	}
+	return "blocks"
+}
+
+// settingMemberGroups are the keys a per-member setting's map may give
+// members' values under, the first winning: a line's value over its
+// entity's for per: line (IF1a §2.2); the one group for the others.
+func settingMemberGroups(per string) []string {
+	if per == "line" {
+		return []string{"lines", "entities"}
+	}
+	return []string{settingMemberGroup(per)}
+}
+
+// memberKind is a member group's member in words: block, entity, line.
+func memberKind(group string) string {
+	switch group {
+	case "entities":
+		return "entity"
+	case "lines":
+		return "line"
+	}
+	return "block"
+}
+
+// memberSettingValue is a per-member setting's value for one member: given
+// (set false when the setup gives none) read at the member's name under its
+// group's map (owners: group → the member's name), else at the map's
+// default, else the plan's own default; exists is false when none of them
+// gives one. A value that is not a member map is every member's.
+func memberSettingValue(d plan.SettingDecl, given any, set bool, owners map[string]string) (any, bool) {
+	value, exists := given, set
+	if values, ok := value.(map[string]any); ok && !shareOrAmountValue(d, value) {
+		exists = false
+		for _, group := range settingMemberGroups(d.Per) {
+			byMember, _ := values[group].(map[string]any)
+			if value, exists = byMember[owners[group]]; exists {
+				break
+			}
+		}
+		if !exists {
+			value, exists = values["default"]
+		}
+	}
+	if !exists && d.Default != nil {
+		// The plan's own default (EB1a): a member the setup's map
+		// leaves out, with no default of the setup's own, or a file
+		// setting the setup leaves blank.
+		value, exists = d.Default, true
+	}
+	return value, exists
 }
 
 // At flatten time a member setting cannot constrain every member's scope.
@@ -208,6 +287,11 @@ func structureSettingsForMemberReads(fs *fstep, member string, reads []string, s
 			}
 		}
 	}
+	if kind == "line" && structure != nil {
+		if b := structure.BlockOf(name); b != nil {
+			entity = b.Entity
+		}
+	}
 	for _, key := range reads {
 		d := decls[key]
 		if d.Per == "" {
@@ -217,28 +301,16 @@ func structureSettingsForMemberReads(fs *fstep, member string, reads []string, s
 		if d.Per == "entity" {
 			owner = entity
 		}
-		if (d.Per == "block" && kind != "block") || owner == "" {
+		if (d.Per == "block" && kind != "block") || (d.Per == "line" && kind != "line") || owner == "" {
 			copy.settingRef = key
 			return &copy, fmt.Sprintf("step %s reads per-%s setting %s above its member level: %s not computed", fs.id, d.Per, key, fs.id)
 		}
-		value, exists := fs.settings[key]
-		if values, ok := value.(map[string]any); ok {
-			group := "blocks"
-			if d.Per == "entity" {
-				group = "entities"
-			}
-			byMember, _ := values[group].(map[string]any)
-			value, exists = byMember[owner]
-			if !exists {
-				value, exists = values["default"]
-			}
+		given, set := fs.settings[key]
+		owners := map[string]string{settingMemberGroup(d.Per): owner}
+		if d.Per == "line" {
+			owners["entities"] = entity
 		}
-		if !exists && d.Default != nil {
-			// The plan's own default (EB1a): a member the setup's map
-			// leaves out, with no default of the setup's own, or a file
-			// setting the setup leaves blank.
-			value, exists = d.Default, true
-		}
+		value, exists := memberSettingValue(d, given, set, owners)
 		if !exists {
 			delete(copy.settings, key)
 			copy.settingRef = key
@@ -540,4 +612,39 @@ func (c *compiler) noMemberUsesStep(fs *fstep) bool {
 		c.recordInactive(fs, member)
 	}
 	return true
+}
+
+// shareOrAmountValue reports whether v is one value of a share_or_amount
+// setting ({share: <rate>} or {amount: <number>}), not a member map.
+func shareOrAmountValue(d plan.SettingDecl, v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok || d.Kind != plan.KindShareOrAmount || len(m) == 0 {
+		return false
+	}
+	for k := range m {
+		if k != "share" && k != "amount" {
+			return false
+		}
+	}
+	return true
+}
+
+// checkShareOrAmount checks one value of a share_or_amount setting: a map
+// giving exactly one of share (a rate, 0 or more) and amount (a number, 0
+// or more); key names where it was given.
+func checkShareOrAmount(v any, key string) error {
+	m, ok := v.(map[string]any)
+	if !ok || len(m) != 1 {
+		return fmt.Errorf("%v is not {share: <rate>} or {amount: <number>}", v)
+	}
+	for k, x := range m {
+		f, ok := yamlx.YAMLNumber(x)
+		if !ok {
+			return fmt.Errorf("%s: %v is not a number", k, x)
+		}
+		if err := yamlx.AtLeast(key+"."+k, f, 0); err != nil {
+			return rangeError{err}
+		}
+	}
+	return nil
 }

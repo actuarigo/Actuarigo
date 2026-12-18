@@ -14,12 +14,12 @@ import (
 // runs; the structure says so in a warning, never an error; and the line's
 // results are those of the same model with the line mapped.
 func TestUnassignedLineRuns(t *testing.T) {
-	mapped, _, err := icRun(t, map[string]string{"deal7.yaml": icPlainDeal}, "75.00", "reserves.yaml")
+	mapped, _, err := icRun(t, map[string]string{"deal7.yaml": icPlainDeal}, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatal(err)
 	}
 	loose, log, err := icRun(t, map[string]string{"deal7.yaml": icPlainDeal,
-		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: cedant, fungibility: pooled, lines: [whole_life]}\n"}, "75.00", "reserves.yaml")
+		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: cedant, fungibility: pooled, lines: [whole_life]}\n"}, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatalf("a line in no entity stops the run: %v\n%s", err, log)
 	}
@@ -125,7 +125,7 @@ func sameDir(t *testing.T, out string) map[string][]byte {
 func TestIntercompanyAssumedInNoEntity(t *testing.T) {
 	_, _, err := icRun(t, map[string]string{
 		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: cedant, fungibility: pooled, lines: [whole_life]}\n",
-	}, "75.00", "reserves.yaml")
+	}, "75.00", "pv_cash_flows")
 	if err == nil || !strings.Contains(err.Error(), "deal deal7: line wl_assumed is in no entity, and an intercompany deal is between two entities of the model") {
 		t.Errorf("assumed line in no entity: %v", err)
 	}

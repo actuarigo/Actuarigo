@@ -56,7 +56,7 @@ func (s *Server) valuationIndexNames(vc *valuationCtx, takesStrategies func(stri
 		if !takesStrategies(l.Product) || vc.membersKnown && !scoped[l.Name] {
 			continue
 		}
-		b, err := s.parsed.runBasis(s.modelPath(), l.Assumptions)
+		b, err := valuationLineBasis(vc.set, l.Assumptions)
 		if err == nil {
 			for _, name := range b.IndexNames(projection.ProductBlocks(l.Product)) {
 				names[name] = true

@@ -91,3 +91,36 @@ func TestAnnuityLivesEndWithTheirTable(t *testing.T) {
 		}
 	}
 }
+
+func TestTermClaimsWithHeldMortalityColumn(t *testing.T) {
+	tbl, err := assumptions.ReadSelectUltimateCSV("hold", strings.NewReader(`# actuarigo table: 1
+# past last column: hold
+issue_age,policy_year,rate
+40,1,0.01
+40,2,0.02
+41,1,0.03
+41,2,0.04
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp := limitedPayTerm
+	mp.DurationMonths, mp.PolicyCount = 36, 1000
+	r, err := Project(mp, basisWith(tbl), Config{Product: ProductTerm, HorizonMonths: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The held annual rate is 2%. Twelve months at 1 - 0.98^(1/12)
+	// leave 0.98 × 1,000 = 980 survivors. The 20 deaths each pay
+	// $100,000, for $2 million in claims with no competing decrements.
+	if got := r.EndInForce; !near(got, 980, 1e-9) {
+		t.Errorf("ending in force = %g, want 980", got)
+	}
+	var claims float64
+	for _, x := range r.Flows.DeathBenefits {
+		claims += x
+	}
+	if !near(claims, 2_000_000, 1e-6) {
+		t.Errorf("annual death claims = %g, want 2 million", claims)
+	}
+}

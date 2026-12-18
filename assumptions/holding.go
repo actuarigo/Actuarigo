@@ -52,6 +52,27 @@ func (h Holding) field(key string) string {
 	return h.Attrs[key]
 }
 
+// SetKey sets the holding's value for a holding key (kind, rating, sector,
+// portfolio, statement_schedule), field's other half; false for any other
+// key.
+func (h *Holding) SetKey(key, value string) bool {
+	switch key {
+	case "kind":
+		h.Kind = value
+	case "rating":
+		h.Rating = value
+	case "sector":
+		h.Sector = value
+	case "portfolio":
+		h.Portfolio = value
+	case "statement_schedule":
+		h.StatementSchedule = value
+	default:
+		return false
+	}
+	return true
+}
+
 // where names the holding for messages: its ID and file.
 func (h Holding) where() string {
 	if h.File == "" {

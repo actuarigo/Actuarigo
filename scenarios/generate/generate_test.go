@@ -157,10 +157,10 @@ func TestNormalMoments(t *testing.T) {
 }
 
 func TestCholeskyErrors(t *testing.T) {
-	if _, err := cholesky([][]float64{{1, 0.9, 0.9}, {0.9, 1, -0.9}, {0.9, -0.9, 1}}, "the matrix"); err == nil || !strings.Contains(err.Error(), "not positive definite") {
+	if _, err := Cholesky([][]float64{{1, 0.9, 0.9}, {0.9, 1, -0.9}, {0.9, -0.9, 1}}, "the matrix"); err == nil || !strings.Contains(err.Error(), "not positive definite") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := cholesky([][]float64{{1, 0.2}, {0.3, 1}}, "m"); err == nil || !strings.Contains(err.Error(), "symmetric") {
+	if _, err := Cholesky([][]float64{{1, 0.2}, {0.3, 1}}, "m"); err == nil || !strings.Contains(err.Error(), "symmetric") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -303,7 +303,7 @@ func TestCancelLeavesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := Run(ctx, c, Options{}); err == nil {
-		t.Fatal("a cancelled run succeeded")
+		t.Fatal("a canceled run succeeded")
 	}
 	entries, _ := os.ReadDir(filepath.Dir(c.Output.Interest))
 	if len(entries) != 0 {

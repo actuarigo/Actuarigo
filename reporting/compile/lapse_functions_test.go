@@ -84,13 +84,17 @@ func TestLapseBuiltins(t *testing.T) {
 			t.Fatal(v)
 		}
 	})
-	t.Run("zero divisor requirement", func(t *testing.T) {
+	// A divide_by setting of zero switches that direction off (ACT-10
+	// group 29): zero, with a note, and no requirement.
+	t.Run("zero divisor switches the direction off", func(t *testing.T) {
 		g, req, err := memberGraph(t, selectorPlan, map[string]any{"shock": 0})
-		if err != nil || req.Empty() || !strings.Contains(strings.Join(req.Sentences(), " "), "shock") {
+		if err != nil || !req.Empty() {
 			t.Fatalf("%v %v", err, req.Sentences())
 		}
-		if memberValues(t, g)["members/scaled"].NotComputed == "" {
-			t.Fatal("computed division by zero")
+		scaled := memberValues(t, g)["members/scaled"]
+		if scaled.NotComputed != "" || len(scaled.Scalars) != 1 || scaled.Scalars[0].Value != 0 ||
+			len(scaled.Notes) != 1 || !strings.HasPrefix(scaled.Notes[0], DirectionOffNotePrefix) {
+			t.Fatalf("scaled %+v", scaled)
 		}
 	})
 	t.Run("missing take propagates", func(t *testing.T) {

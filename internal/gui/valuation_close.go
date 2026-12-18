@@ -11,13 +11,14 @@ package gui
 // error: the dialog says it and its button does nothing.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reporting/session"
 )
@@ -32,6 +33,7 @@ const (
 	newCloseCreate = "Create close"
 
 	closeNotADate = "Type the date as year-month-day, such as %s."
+	closeExample  = "2026-09-30" // the example where no close gives one
 	closeNotMonth = "%s is not a month end. A close is on the last day of a month."
 	closeTaken    = "There is already a close on %s."
 	closeNotAfter = "%s is not after the last close, %s."
@@ -62,23 +64,28 @@ func closeDates(vc *valuationCtx) []string {
 }
 
 // closeHistory are the closes the page has shown, in order: the
-// valuation's closes, after the model's own valuation date where that is
+// valuation's closes, after its own first valuation date where that is
 // earlier than the first of them (before a first close the page's close
-// is the model's date, period.PageCloseDate, and the next close follows
-// on from it).
+// is that date, period.PageCloseDate, and the next close follows on from
+// it). No model's date is read (PJ1a).
 func closeHistory(vc *valuationCtx) []string {
 	closes := closeDates(vc)
-	model := vc.set.ValuationDate.Format(time.DateOnly)
-	if vc.set.ValuationDate.IsZero() || len(closes) > 0 && model >= closes[0] {
+	first := vc.setup.FirstDate
+	if first == "" || len(closes) > 0 && first >= closes[0] {
 		return closes
 	}
-	return append([]string{model}, closes...)
+	return append([]string{first}, closes...)
 }
 
 // newCloseOf is the dialog for the valuation's current close (vc.date).
+// With no close and no valuation date of the model's own, no date is said
+// and the box starts blank.
 func newCloseOf(vc *valuationCtx, rows []placedRow) *valuationNewClose {
-	return &valuationNewClose{Title: fmt.Sprintf(newCloseTitle, period.ValuationLabel(vc.name, vc.regime)), Label: newCloseLabel,
-		Small: fmt.Sprintf(newCloseSmall, vc.date), Date: nextCloseDate(closeHistory(vc), vc.date), Sentence: newCloseSentence(vc.regime, vc.date, rows), Create: newCloseCreate}
+	out := &valuationNewClose{Title: fmt.Sprintf(newCloseTitle, valuationLabel(vc.name, vc.regime)), Label: newCloseLabel, Create: newCloseCreate}
+	if d := shownDate(vc.date); d != "" {
+		out.Small, out.Date, out.Sentence = fmt.Sprintf(newCloseSmall, d), nextCloseDate(closeHistory(vc), d), newCloseSentence(vc.regime, d, rows)
+	}
+	return out
 }
 
 // newCloseSentence reads the basis's carried rows. Published scenario
@@ -155,7 +162,11 @@ func nextCloseDate(closes []string, last string) string {
 func closeProblem(vc *valuationCtx, date string) string {
 	d, err := time.Parse(time.DateOnly, strings.TrimSpace(date))
 	if err != nil {
-		return fmt.Sprintf(closeNotADate, nextCloseDate(closeHistory(vc), vc.date))
+		example := nextCloseDate(closeHistory(vc), shownDate(vc.date))
+		if example == "" {
+			example = closeExample
+		}
+		return fmt.Sprintf(closeNotADate, example)
 	}
 	date = d.Format(time.DateOnly)
 	if !monthEnd(d, 0).Equal(d) {
@@ -190,7 +201,7 @@ func (s *Server) newValuationClose(r *http.Request, vc *valuationCtx) (any, erro
 	}
 	defer release()
 	date := strings.TrimSpace(req.Date)
-	st, err := projection.LoadSettings(s.modelPath())
+	st, err := valuationModelSettings(s.modelPath())
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +220,14 @@ func (s *Server) newValuationClose(r *http.Request, vc *valuationCtx) (any, erro
 		prior = vc.date
 	}
 	if _, err := f.New(period.Model{Projection: s.modelPath()}, date, prior); err != nil {
-		return nil, err
+		// A file that cannot be found or read is the banner's (in red);
+		// any other refusal is said in the dialog, in the page's words
+		// (12-09 #4).
+		var fe *yamlx.FileError
+		if errors.As(err, &fe) {
+			return nil, err
+		}
+		return map[string]any{"problem": uiErr(err)}, nil
 	}
 	if err := s.uncarryDatedSets(vc.name, date); err != nil { // UP2e: valuation_place_market.go
 		return nil, err

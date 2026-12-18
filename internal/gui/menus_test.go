@@ -65,7 +65,7 @@ func TestStateMenus(t *testing.T) {
 			got = append(got, it.ID)
 		}
 	}
-	want := "liabilities/products liabilities/inforce liabilities/formats liabilities/deals assets/classes assets/portfolios assets/holdings assets/formats assets/strategies structure/mapping structure/entities economics/sets economics/generators sensitivities/all sensitivities/new outputs/runs projection outputs/latest"
+	want := "liabilities/products liabilities/inforce liabilities/formats liabilities/deals liabilities/tables assets/classes assets/portfolios assets/holdings assets/formats assets/strategies assets/tables structure/mapping structure/entities economics/sets economics/generators sensitivities/all sensitivities/new outputs/runs projection outputs/latest"
 	if strings.Join(got, " ") != want {
 		t.Errorf("shown items:\n%s\nwant\n%s", strings.Join(got, " "), want)
 	}
@@ -98,10 +98,6 @@ func TestBarMenus(t *testing.T) {
 // devPages are pages no menu holds, and why.
 var devPages = map[string]string{
 	"schema-preview": "a document read-only through the form, for development",
-	// The period page (VP3c, P1): not imported by app.js and its route
-	// redirected to Home, kept for the series that rebuilds sign-off and
-	// the analysis of change on a valuation's page.
-	"period": "the old period page, unreachable, kept for sign-off's return",
 }
 
 // redirectItems are items whose route the router redirects to another
@@ -281,7 +277,8 @@ func TestNoReportingMenu(t *testing.T) {
 			t.Errorf("app.js still imports %s", gone)
 		}
 	}
-	for _, gone := range []string{"web/pages/reporting_setup.js", "web/pages/reporting_home.js"} {
+	// The old period page went with CL1b (P11): its routes still go Home.
+	for _, gone := range []string{"web/pages/reporting_setup.js", "web/pages/reporting_home.js", "web/pages/period.js", "web/pages/period_aoc.js"} {
 		if _, err := fs.Stat(webFS, gone); err == nil {
 			t.Errorf("%s is still in the tree", gone)
 		}

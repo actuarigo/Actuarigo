@@ -178,6 +178,17 @@ func (s *Server) postDeals(r *http.Request) (any, error) {
 	if !inside(filepath.Dir(model), abs) {
 		return nil, fmt.Errorf("%s is outside the model's folder: it is not deleted from here", req.Path)
 	}
+	users, err := s.inheritedDealUsers(model, abs)
+	if err != nil {
+		return nil, err
+	}
+	if len(users) > 0 {
+		treaties := "the treaty file "
+		if len(users) > 1 {
+			treaties = "the treaty files "
+		}
+		return nil, conflict(fmt.Errorf("Cannot delete %s. It is still used by %s%s.", list.Deals[i].Name, treaties, andList(users)))
+	}
 	changed := []string{}
 	if len(list.Deals[i].Products) > 0 {
 		dir := filepath.Dir(model)

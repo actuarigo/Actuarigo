@@ -278,6 +278,22 @@ func (c *parseCache) settings(path string) (projection.Settings, string, error) 
 	return s, stamp, err
 }
 
+// settingsWithoutIndex is projection.LoadSettingsWithoutIndex(path): the
+// model's settings as a valuation reads them, its own index scenarios
+// neither read nor checked (reportingOn: which valuations the model
+// lists). The Settings are a copy, shared as settings' are.
+func (c *parseCache) settingsWithoutIndex(path string) (projection.Settings, error) {
+	v, _, err := c.get(cacheKey{kind: "settings without index", path: path}, nil, func() (loaded, error) {
+		s, err := projection.LoadSettingsWithoutIndex(path)
+		if err != nil {
+			return loaded{}, err
+		}
+		return loaded{value: *s, files: settingsFiles(*s)}, nil
+	})
+	s, _ := v.(projection.Settings)
+	return s, err
+}
+
 // settingsFiles are the files projection.LoadSettings read for s: the
 // projection's chain and its scenario files (as a run records them).
 func settingsFiles(s projection.Settings) []string {
@@ -319,13 +335,13 @@ func basisFiles(b *assumptions.Basis) []string {
 
 // runBasis loads a line's basis as the run does: with the projection's
 // scenarios when the projection at proj names them (its settings load and
-// have a scenarios: block), else with its own.
+// have a scenarios: block), else with none.
 func (c *parseCache) runBasis(proj, path string) (*assumptions.Basis, error) {
 	set, stamp, err := c.settings(proj)
 	if err != nil || !set.HasScenarios() {
 		return c.basisWith(path, "", assumptions.LoadOptions{})
 	}
-	opts := assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true}
+	opts := assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels}
 	if stamp == "" { // the projection's files are not confirmed: nothing to key the basis on
 		return assumptions.LoadBasisWith(path, opts)
 	}

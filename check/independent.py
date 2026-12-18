@@ -96,7 +96,7 @@ def check(mp, go, tables=None, scalar=1.0, H=H, cv=None, limit=None):
     surrenders and end_inforce are compared too. With limit (periods (to_month, face_share,
     premiums_multiple, lesser)), the death benefit is the limited one."""
     issue = effective_issue(dt.date.fromisoformat(mp["issue_date"]), val); x = int(mp["issue_age"])
-    sel, ult = (tables or T)[mp["sex"]]; face0 = float(mp["face"]); g = float(mp["face_growth"])
+    sel, ult = (tables or T)[mp["sex"]]; face0 = float(mp["face"]); g = float(mp["face_growth"] or 0)
     prem = premium_of(mp); pay = int(mp["pay_years"]); step = STEP[mp["premium_mode"]]
     due_dates = [add_months(issue, k) for k in range(0, pay * 12, step)]
     # rop_interest is not read: preneed's limited death benefit refunds the premiums with no interest
@@ -169,7 +169,7 @@ open(f"{tmp}/projection.yaml", "w").write(
     "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"
     f"  - {{name: modprem, product: preneed, inforce: {MODEL}/modelpoints_wl_modprem.csv, "
     f"inforce_layout: {MODEL}/inforce/actuarigo_modprem.yaml, assumptions: {tmp}/basis.yaml}}\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-reserves", "none", "-nonforfeiture", "none",
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-nonforfeiture", "none",
                 "-financials", "none", "-seriatim", "-out", f"{tmp}/out"]), cwd=root, check=True, capture_output=True)
 go = {r["id"]: r for r in csv.DictReader(open(f"{tmp}/out/modprem/policy_summary.csv"))}
 worst = max(check(mp, go) for mp in csv.DictReader(open(f"{MODEL}/modelpoints_wl_modprem.csv")))
@@ -209,7 +209,7 @@ open(f"{tmp}/basis.yaml", "w").write(
 open(f"{tmp}/projection.yaml", "w").write(
     "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"
     f"  - {{name: attributes, product: preneed, inforce: {tmp}/inforce.csv, inforce_layout: {tmp}/layout.yaml, assumptions: {tmp}/basis.yaml}}\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-reserves", "none", "-nonforfeiture", "none",
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-nonforfeiture", "none",
                 "-financials", "none", "-seriatim", "-out", f"{tmp}/out"]), cwd=root, check=True, capture_output=True)
 go = {r["id"]: r for r in csv.DictReader(open(f"{tmp}/out/attributes/policy_summary.csv"))}
 worst = 0.0
@@ -231,7 +231,7 @@ open(f"{tmp}/projection.yaml", "w").write(
     "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n"
     f"  - {{name: horizon, product: preneed, inforce: {MODEL}/modelpoints.csv, "
     f"inforce_layout: {MODEL}/inforce/actuarigo_standard.yaml, assumptions: {tmp}/basis.yaml}}\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-reserves", "none", "-nonforfeiture", "none",
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-nonforfeiture", "none",
                 "-financials", "none", "-seriatim", "-out", f"{tmp}/out"]), cwd=root, check=True, capture_output=True)
 go = {r["id"]: r for r in csv.DictReader(open(f"{tmp}/out/horizon/policy_summary.csv"))}
 check.paid = 0.0
@@ -256,7 +256,7 @@ open(f"{tmp}/projection.yaml", "w").write(
     "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"
     f"  - {{name: limit, product: preneed, inforce: {tmp}/inforce.csv, "
     f"inforce_layout: {MODEL}/inforce/actuarigo_standard.yaml, assumptions: {tmp}/basis.yaml}}\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-reserves", "none", "-nonforfeiture", "none",
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-nonforfeiture", "none",
                 "-financials", "none", "-seriatim", "-out", f"{tmp}/out"]), cwd=root, check=True, capture_output=True)
 go = {r["id"]: r for r in csv.DictReader(open(f"{tmp}/out/limit/policy_summary.csv"))}
 worst = check(cell, go, limit=LIMIT)

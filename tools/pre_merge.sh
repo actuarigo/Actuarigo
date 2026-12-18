@@ -48,10 +48,15 @@ $untracked"
     fi
 fi
 
+# American English: no British spelling in any tracked file or file name (a few seconds; exceptions
+# with their reasons in tools/spelling/allow.txt). Not part of go test ./...
+python3 -I tools/spelling/check.py
 go build ./...
-# The period close tests took about 10 minutes even in isolation on main and
-# can take substantially longer under load. Allow three times that baseline.
-go test -timeout 30m ./...
+# The reporting period and analysis-of-change packages (the IFRS 17 closes
+# among them) each took 15 to 26 minutes on a shared four-core machine
+# (2026-12-05), and the GUI package about 25: allow well over four times the
+# largest under load.
+go test -timeout 120m ./...
 # SPEC_G1: goldens are byte-exact on amd64 (elsewhere at 1e-12). On Apple silicon
 # this also checks under Rosetta; a no-op repeat on amd64 machines.
 GOARCH=amd64 go test ./internal/drift

@@ -86,7 +86,7 @@ func (e *Engine) projectFutureIssue(mp ModelPoint, cf *CashFlows) (Summary, erro
 func (e *Engine) place(dst, src *CashFlows, m int) {
 	var out CashFlows
 	placeValue(reflect.ValueOf(&out).Elem(), reflect.ValueOf(src).Elem(), m, e.n, src.Len(), true)
-	out.nf, out.cvs, out.ann, out.steps, out.pools, out.mayStop = dst.nf, dst.cvs, dst.ann, dst.steps, dst.pools, dst.mayStop
+	out.nf, out.cvs, out.ann, out.steps, out.items, out.pools, out.mayStop = dst.nf, dst.cvs, dst.ann, dst.steps, dst.items, dst.pools, dst.mayStop
 	// Every column may be written; but the US statutory adjustments, which
 	// add output columns, only where the policy's reserve method wrote them.
 	out.written = grpAll&^grpStatAdjust | src.written&grpStatAdjust
@@ -96,12 +96,15 @@ func (e *Engine) place(dst, src *CashFlows, m int) {
 			col[t] = col[m] * e.discBOM[t] / e.discBOM[m]
 		}
 	}
+	for i := range out.ExpenseFlows.Items { // placed: any month may be non-zero
+		out.ExpenseFlows.Items[i].part = false
+	}
 	*dst = out
 }
 
 // workingSpace are the CashFlows fields that are scratch for the
 // projection, not results.
-var workingSpace = map[string]bool{"nf": true, "cvs": true, "ann": true, "steps": true, "pools": true}
+var workingSpace = map[string]bool{"nf": true, "cvs": true, "ann": true, "steps": true, "items": true, "pools": true}
 
 var timeType = reflect.TypeOf(time.Time{})
 

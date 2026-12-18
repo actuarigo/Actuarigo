@@ -19,7 +19,7 @@
 #   sg_specified_premium   annual specified premium for a specified_premium guarantee the basis gives none for
 #   premium_pattern        planned (blank) or minimum
 #   sg_deficit             the guarantee deficit at the valuation date (blank = 0; zero_av_charges: deficit only)
-#   loan_balance           policy loan balance per policy, interest capitalised (account_value includes its collateral)
+#   loan_balance           policy loan balance per policy, interest capitalized (account_value includes its collateral)
 #   loan_rate              the rate charged on this loan (blank = the basis')
 
 name: "Actuarigo UL with secondary guarantees model point CSV, with loans and deficit"

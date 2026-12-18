@@ -47,8 +47,8 @@ func TestTB5SurrenderChargeNewTable(t *testing.T) {
 	e.open("/product/ul/features/surrender")
 	e.openMenu(`[id="field-universal_life.surrender_charge_per_1000.table"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-new]")`)
-	e.clickSel(".kdrawer [data-drawer-new]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-new]")`)
+	e.clickSel(".kbrowser [data-browser-new]")
 	e.wait(`location.hash.endsWith("table:universal_life.surrender_charge_per_1000.table?new=1") && !!document.querySelector("[data-table-page-of] [data-shape-rows]")`)
 	e.typeIn("select[data-shape-rows]", "issue_age")
 	e.typeIn("select[data-shape-cols]", "policy_year")
@@ -210,8 +210,8 @@ func TestTB5MortalityNewTable(t *testing.T) {
 	e.open("/product/term/mortality")
 	e.openMenu(`[id="field-mortality.table"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-new]")`)
-	e.clickSel(".kdrawer [data-drawer-new]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-new]")`)
+	e.clickSel(".kbrowser [data-browser-new]")
 	e.wait(`location.hash.endsWith("table:mortality.table?new=1") && !!document.querySelector("[data-shape-rows]")`)
 	tgSelectUltimate(t, e)
 	e.save()
@@ -284,7 +284,7 @@ func TestTB5SurrenderChargeInterpolate(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^\s+table: \{file: "?ul_sc_per_1000\.csv"?, between: "?interpolate"?\}\s*$`).Match(raw) {
 		t.Fatalf("the key is not {file, between}:\n%s", raw[strings.Index(string(raw), "surrender_charge_per_1000"):][:120])
 	}
-	if _, err := assumptions.LoadBasis(yml); err != nil {
+	if _, err := loadBasis(yml); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.open("/product/ul/features/table:universal_life.surrender_charge_per_1000.table")

@@ -1,0 +1,2 @@
+asset_id,structure,coupon_type,par,book_value,market_value,coupon_rate,frequency,window_start_date,window_end_date,legal_final_date,rating,annual_default_rate
+rep_cmbs_balloon,cmbs,fixed,100000,102000,102000,0.054,2,2027-06-30,2027-06-30,2030-06-30,AA,0.024

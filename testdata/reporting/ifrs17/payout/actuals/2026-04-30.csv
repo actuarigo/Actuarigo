@@ -1,0 +1,4 @@
+# Synthetic actuals, made up (IF1c reads this file's columns: line, cohort, item, amount).
+line,cohort,item,amount
+spia,,claims,53350.00
+spia,,expenses,540.00

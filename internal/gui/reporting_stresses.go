@@ -13,8 +13,8 @@ type reportingStressPair = period.StressPairReadback
 type reportingStressEdit = period.StressEditReadback
 type reportingStress = period.StressReadback
 
-func (s *Server) stressReadbackReader() period.StressReadbackReader {
-	return period.StressReadbackReader{ReadFile: s.files().Read, LiabilityOptions: s.runLiabilityOptions()}
+func (s *Server) stressReadbackReader(set projection.Settings) period.StressReadbackReader {
+	return period.StressReadbackReader{ReadFile: s.files().Read, LiabilityOptions: valuationLiabilityOptions(set)}
 }
 
 // stressesQuietNote is the engine's quiet note for a declared stress that
@@ -32,17 +32,14 @@ const (
 // each valuation's blocks (mergeStressGroups). The answer is in plain
 // words already (wordsDone).
 func (s *Server) reportingStresses(r *http.Request) (any, error) {
-	set, err := projection.LoadSettings(s.modelPath())
+	set, err := valuationModelSettings(s.modelPath())
 	if err != nil {
 		return nil, err
 	}
 	if !set.ReportingOn() {
 		return nil, notFound(period.ErrNoReporting)
 	}
-	st, _, err := s.parsed.settings(s.modelPath())
-	if err != nil {
-		return nil, err
-	}
+	st := set // the model as a valuation reads it (valuation_model.go)
 	var parts []stressPart
 	for _, v := range set.Reporting {
 		setup, err := valuationSetup(&set, v.Name)
@@ -53,7 +50,7 @@ func (s *Server) reportingStresses(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		groups, err := s.stressReadbackReader().Read(setup, plans, st)
+		groups, err := s.stressReadbackReader(st).Read(setup, plans, st)
 		if err != nil {
 			return nil, err
 		}

@@ -17,11 +17,11 @@ import (
 // reserves.
 func ulRun(t *testing.T, basis string, mp projection.ModelPoint, months int) (projection.Result, error) {
 	t.Helper()
-	exp, err := assumptions.LoadBasis(basis)
+	exp, err := loadFixture(t, basis)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rb, err := Load("../testdata/us_stat/fixture_reserves.yaml")
+	rb, err := NewStatutory("../testdata/us_stat/fixture_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}

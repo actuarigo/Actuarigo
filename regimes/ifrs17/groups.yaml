@@ -1,0 +1,27 @@
+# The IFRS 17 cohorts (IFRS 17 14, 16, 22; IP1 §4): each record's block
+# ("(no block)" where its line is in no block the structure declares: never
+# a block's name, so never shared with a block named like its entity), then its
+# product type, or whole_block where the valuation's ifrs17: blocks: gives
+# the block cohorts_by: whole_block, then the fiscal year it was issued in
+# (an entity with no fiscal year end, the calendar year), then its
+# profitability at initial recognition. Profitability bands the record's
+# recognition ratio, (PV of outflows - PV of inflows + risk adjustment load
+# x PV of outflows) / PV of premiums, its premiums paid before the close
+# counted in inflows and premiums: above 0 onerous; from minus the
+# valuation file's no-significant-risk margin to 0 other; at or below it,
+# no significant possibility of becoming onerous (a blank margin: no record
+# is in that band). Last, the line's entity. A cohort never holds contracts
+# of two blocks, so never of two entities. A record keeps its cohort at
+# every later close.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+units:
+  name: ifrs17_groups
+  sticky: true
+  key:
+    - {line: block}
+    - {line: cohort_product}
+    - {issue_year: fiscal}
+    - {result: recognition, from: recognition, edges: [setting.no_significant_risk_edge, 0],
+       labels: [no_significant_risk, other, onerous]}
+    - {line: entity}

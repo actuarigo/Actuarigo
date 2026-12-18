@@ -1,0 +1,35 @@
+# Strategy upgraded from assets_external.yaml by actuarigo upgrade: what the pool does
+# with cash (the old strategy: block's keys at the top level), the new-money
+# spreads, cash, trading, and what a bond bought is charged and defaults at.
+format_version: 3
+
+kind: invest_new_money
+weights: {corp_a_10y: 0.5, corp_bbb_5y: 0.2, corp_aa_30y: 0.2, cash: 0.1}
+shortfall: sell_pro_rata
+min_trade: 1000
+
+templates:
+  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}
+  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}
+  - {name: corp_aa_30y, term_years: 30, frequency: 2, rating: AA}
+
+spreads: {table: ../../assets/spreads_by_rating_term.csv}
+
+cash: {rate: {rate: 0.02}, minimum: 50000, minimum_pct: 0.005, maximum_pct: 0.02}
+
+transaction_costs_bps: 10
+
+realized_gains: immediate
+
+# What a bond the strategy buys is charged and defaults at: the asset
+# file's investment expense and default rates.
+bought_assets:
+  investment_expense: 0.0010
+  defaults:
+    rate:
+      - {rating: AAA, value: 0.0001}
+      - {rating: AA, value: 0.0002}
+      - {rating: A, value: 0.0005}
+      - {rating: BBB, value: 0.0015}
+      - {rating: BB, value: 0.0060}
+      - {value: 0.0020}

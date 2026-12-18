@@ -10,8 +10,19 @@ lapse:
 cash_values:
   pct_of_face: {by_policy_year: [0, 0.10, 0.20, 0.30, 0.38, 0.46], interpolate: true}
 expenses:
-  per_policy_annual: 18.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 18.00
   premium_tax: 0.02
 commissions:
-  upfront_pct_of_premium: 0.10
-  trail_pct_of_premium_by_policy_year: [0.02]
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.10
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02]
+      from_policy_year: 2

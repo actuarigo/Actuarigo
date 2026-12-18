@@ -15,7 +15,7 @@ func TestALMMixedHorizon(t *testing.T) {
 	run := func(short int) SetResult {
 		la := flowAt(short, map[int]float64{12: -100})
 		lb := flowAt(24, map[int]float64{24: -1000})
-		out, er := SolveSegments([]Segment{{Configs: []*Config{c}, Options: setOpts(c, la)}, {Configs: []*Config{c}, Options: setOpts(c, lb)}}, &Collar{Width: .02, Statistic: Statistic{Kind: StatisticNone}, Discount: zero})
+		out, er := SolveSegments([]Segment{{Configs: []*Config{c}, Options: setOpts(c, la)}, {Configs: []*Config{c}, Options: setOpts(c, lb)}}, &Collar{Width: .02, Statistic: Statistic{Kind: StatisticNone}, Discount: zero, KeepResults: true})
 		if short == 12 {
 			if er == nil {
 				t.Fatal("different horizons must be refused")

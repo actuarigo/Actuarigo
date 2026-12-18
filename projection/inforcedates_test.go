@@ -236,7 +236,7 @@ func glwbAt(t *testing.T, issue, valuation time.Time, base float64, ru assumptio
 	mp := ModelPoint{ID: "G", IssueAge: 60, IssueDate: issue, AccountValue: AccountValueTerms{Value: 100000, GLWB: GLWBTerms{BenefitBase: &base}}}
 	mp.DurationMonths, mp.PaidMonths = ValuationDuration(issue, valuation), ValuationPaidMonths(issue, valuation)
 	g := &assumptions.PolicyGLWB{GLWB: &assumptions.GLWB{RollUp: ru, Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata},
-		WithdrawalPct: []assumptions.Step{{At: 0, Value: 0.05}}, UtilisationByAge: []assumptions.Step{{At: 0, Value: 0}}}
+		WithdrawalPct: []assumptions.Step{{At: 0, Value: 0.05}}, UtilizationByAge: []assumptions.Step{{At: 0, Value: 0}}}
 	lb, err := newGLWB(&mp, g, &assumptions.ContractTerms{}, "account_value", &AccountValueBasis{}, 30)
 	if err != nil {
 		t.Fatal(err)

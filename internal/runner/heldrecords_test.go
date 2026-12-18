@@ -74,11 +74,11 @@ func heldCases() []heldCase {
 		{name: "scenarios", o: func(t *testing.T) Options {
 			// whole_life reads no scenario (projected once); fda1 is
 			// projected in each of three.
-			return Options{Projection: writeScenarioProjection(t, "fda_three_scenarios.yaml"), Reserves: "none", Nonforfeiture: "none",
+			return Options{Projection: withFixtureScenarios(t, writeScenarioProjection(t, "fda_three_scenarios.yaml")), Nonforfeiture: "none",
 				Financials: "../../testdata/financials.yaml", Scenarios: "all", PolicySummary: true, LoadReport: true, Workers: 2, Batch: 2}
 		}, opens: map[string]int{"whole_life": 1, "fda1": 1}},
 		{name: "scenarios_seriatim", o: func(t *testing.T) Options {
-			return Options{Projection: writeScenarioProjection(t, "fda_three_scenarios.yaml"), Reserves: "none", Nonforfeiture: "none",
+			return Options{Projection: withFixtureScenarios(t, writeScenarioProjection(t, "fda_three_scenarios.yaml")), Nonforfeiture: "none",
 				Financials: "../../testdata/financials.yaml", Scenarios: "all", PolicySummary: true, Seriatim: true, Workers: 1}
 		}, opens: map[string]int{"whole_life": 1, "fda1": 1}},
 		{name: "golden_main_scenarios", o: func(t *testing.T) Options {

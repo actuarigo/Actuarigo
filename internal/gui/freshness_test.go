@@ -19,7 +19,8 @@ import (
 
 // freshModel is a model folder with an assumptions file, a table and an
 // in-force file, and a finished run folder whose run_inputs.csv lists them
-// as they are, by the program "actuarigo dev".
+// as they are, by the program "actuarigo dev (rev unknown)" (the stamp of
+// a build under go test, CL2a).
 func freshModel(t *testing.T) (model string, last *runFolder) {
 	t.Helper()
 	root := t.TempDir()
@@ -38,7 +39,7 @@ func freshModel(t *testing.T) (model string, last *runFolder) {
 			t.Fatal(err)
 		}
 	}
-	writeRunInputs(t, out, "actuarigo dev", map[string]string{"run": "run.yaml", "assumptions": "assumptions/fda.yaml", "table": "tables/lapse.csv", "inforce": "inforce/myga.csv"}, model,
+	writeRunInputs(t, out, testStamp, map[string]string{"run": "run.yaml", "assumptions": "assumptions/fda.yaml", "table": "tables/lapse.csv", "inforce": "inforce/myga.csv"}, model,
 		"run", "assumptions", "table", "inforce")
 	rf, ok := readRunFolder(out)
 	if !ok {
@@ -155,6 +156,37 @@ func TestFreshnessProgramVersion(t *testing.T) {
 	}
 }
 
+// The whole stamp is compared (CL2a): a run made by another commit of the
+// same version number, or one made before the stamp named the commit, is
+// out of date with the same words; the started and finished rows are not
+// files.
+func TestFreshnessProgramCommit(t *testing.T) {
+	s := &Server{}
+	for _, program := range []string{"actuarigo dev (rev 0123456789ab)", "actuarigo dev (rev 0123456789ab+modified)", "actuarigo dev"} {
+		model, last := freshModel(t)
+		writeRunInputs(t, last.Dir, program, map[string]string{"run": "run.yaml"}, model, "run")
+		got := s.freshnessOf(disk, last, model, "dev")
+		if got.State != freshOutOfDate || !got.Updated || got.First != "Actuarigo was updated" || got.Title != "Actuarigo was updated" {
+			t.Errorf("%s: %+v", program, got)
+		}
+	}
+	model, last := freshModel(t)
+	p := filepath.Join(last.Dir, runInputsFile)
+	raw, _ := os.ReadFile(p)
+	stamped := strings.Replace(string(raw), testStamp+",,,\n", testStamp+",,,\nstarted,2026-11-26T09:30:00Z,,,\nfinished,2026-11-26T09:31:00Z,,,\n", 1)
+	os.WriteFile(p, []byte(stamped), 0o644)
+	if got := s.freshnessOf(disk, last, model, "dev"); got.State != freshUpToDate {
+		t.Errorf("with started and finished rows: %+v", got)
+	}
+	head, _, err := readRunInputs(disk, p)
+	if err != nil || head != (runHead{program: testStamp, started: "2026-11-26T09:30:00Z", finished: "2026-11-26T09:31:00Z"}) {
+		t.Errorf("head %+v %v", head, err)
+	}
+}
+
+// testStamp is the build's stamp under go test.
+const testStamp = "actuarigo dev (rev unknown)"
+
 // More than ten changes: ten listed, More counting the rest.
 func TestFreshnessMore(t *testing.T) {
 	s := &Server{}
@@ -167,7 +199,7 @@ func TestFreshnessMore(t *testing.T) {
 		os.WriteFile(filepath.Join(model, files[role]), []byte("x\n"), 0o644)
 		order = append(order, role)
 	}
-	writeRunInputs(t, last.Dir, "actuarigo dev", files, model, order...)
+	writeRunInputs(t, last.Dir, testStamp, files, model, order...)
 	for _, role := range order {
 		os.Remove(filepath.Join(model, files[role]))
 	}

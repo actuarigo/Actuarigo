@@ -1,11 +1,12 @@
 package reserves
 
 import (
-	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/projection"
 	"math"
 	"testing"
 	"time"
+
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 func TestFDAAG41RedeterminationFixture(t *testing.T) {

@@ -75,7 +75,7 @@ export function drawable(rules) {
   });
 }
 
-// STATUS_HEADERS are the normalised headers of a status column.
+// STATUS_HEADERS are the normalized headers of a status column.
 const STATUS_HEADERS = ["STATUS", "POLSTATUS", "POLICYSTATUS", "STAT", "STATUSCD", "STATCD"];
 
 // looksLikeStatus reports whether a column header looks like a policy

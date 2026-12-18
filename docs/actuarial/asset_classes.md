@@ -9,17 +9,35 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Class | What is entered | What is projected |
 |---|---|---|
 | Bonds | Par, book value, market value, accrued interest, coupon (fixed, floating or zero), coupons a year, maturity date, rating; optionally a sinking fund, a principal schedule, a call date and call prices | Coupons on the coupon dates, principal at maturity or on the schedule, calls on a value test |
-| Commercial mortgage loans | The same balances, note rate (fixed or floating), payments a year, origination and maturity dates, amortisation months, interest-only months, a rating from CM1 to CM5; optionally a lockout end date and a prepayment penalty | The level payment after the interest-only months, the balloon at maturity, prepayment at a rate by loan year, penalties, balloon extension |
+| Commercial mortgage loans | The same balances, note rate (fixed or floating), payments a year, origination and maturity dates, amortization months, interest-only months, a rating from CM1 to CM5; optionally a lockout end date and a prepayment penalty | The level payment after the interest-only months, the balloon at maturity, prepayment at a rate by loan year, penalties, balloon extension |
 | CMBS, CLO and ABS | The same balances, coupon (fixed or floating, or for CMBS the weighted average coupon, WAC), payments a year, the principal window's start and end dates; for a CLO a reinvestment end date; optionally an expected call date | Principal in equal parts over the window, an expected call, balloon extension for CMBS |
 | Schedule BA debt | A bond record reported on Schedule BA | As the bond it is |
 | External cash flows | Par, book value, market value, accrued interest, and a file of monthly interest and principal for each holding, one path or one per scenario | The file's flows, with book value, income and market value built on them |
 | Cash | The opening cash, a cash rate and a borrowing rate | Interest on a positive balance, borrowing cost on a negative one |
 
-Ratings are on one scheme for the portfolio: letters (AAA, AA, A, BBB, BB, B, CCC, NR) or NAIC designations 1 to 6. Commercial mortgage loans are always rated CM1 to CM5.
+Ratings are on one scheme for the portfolio: letters (AAA, AA, A, BBB, BB, B, CCC, NR) or NAIC designations 1 to 6. Commercial mortgage loans are always rated CM1 to CM5. A code table turns the rating codes in a holdings file into the scheme's grades. The presets on File formats (S&P / Fitch, Moody's, NAIC) combine notches into grades, so an assumption by rating cannot tell A+ from A−.
 
 The sector and the statement schedule (D, B or BA) are labels. They group the outputs and can select a holding in an assumption, and no calculation reads them otherwise. A blank statement schedule is D for bonds and structured tranches and B for mortgage loans.
 
 What a strategy buys during the projection is always a bullet bond, fixed or floating, bought at par. Mortgage loans, structured tranches and external cash flows are never bought. External cash flows are never sold either.
+
+### 1.1 How a holdings field is read
+
+Each field of a holdings file's format takes its value from one source, chosen on the class's pages:
+
+| Source | Each holding's value |
+|---|---|
+| Default | The field's blank meaning |
+| Value | One value for every holding |
+| In-force column | The holding's cell in that column of the file |
+| Table… | The holding's row of a table, found by the table's key columns |
+| Varies by… | The first rule whose conditions the holding meets. A holding no rule matches takes the rule with no condition (Everyone else), else the field's blank meaning. |
+
+A table or a rule gives each holding the same value a column holding those values would give. Its key columns and conditions read a holding's rating, sector (a blank sector is Other), statement schedule, class type and the attributes the format declares. A rule or table that reads the portfolio, or any name not among these, is refused when the format loads. The portfolio cannot be read because the file is read before a portfolio holds it. A rule that reads a field itself given by rules or a table reads that field's filled value. Fields are filled in the order they depend on each other, and rules that come back to their own field are refused.
+
+A table's value may be text, such as a rating, a sector, a collateral type or a penalty type. A table may also step along an index of the holding's life: years to maturity, tenor, loan age, time held, projection year or calendar year. Each holding takes its row at the valuation date, measured on its own clock from its maturity, origination and purchase dates. A row applies from its index value until the next row's. With Between rows set to Interpolate on the table's page, a table along years to maturity or tenor reads in a straight line between rows. Interpolate along any other index is refused. A holding with no maturity date, such as an external holding, takes the first row of a table along years to maturity or tenor. A table along the weighted average life at valuation, and a text table along two indexes, are refused. A rule's value that does not fit the field, such as text in a number field, is refused, naming the field. Every broken field of a format is reported at once.
+
+The asset pages read a field's table at the valuation date of the projection that runs, so they show the values a run uses. Otherwise they place nothing in time: they show each holding's dates as the file gives them, and time to maturity, what has matured, weighted average life, balloon amounts and extensions are only in a run. A holdings file's rows are counted as the portfolio loads them: a holding the portfolio's checks reject is shown as rejected. With Skip bad records on, a record that does not load is skipped and listed in the rejected records file. With it off, a run stops at that record, and the portfolio's page shows the portfolio as one that does not load.
 
 ## 2. A holding's month, in order
 
@@ -39,12 +57,12 @@ The valuation date is the last day of a month, the same for the assets and the l
 | Monthly cash rate | `(1 + annual rate)^(1/12) − 1`, read at the start of the month |
 | Discounting a payment `months` ahead | `(1 + spot rate for that term + spread)^(−months / 12)`, on the scenario's curve at the month of valuation |
 
-The scenario's rates are annual effective spot rates, read in a straight line between its tenors and flat beyond the shortest and the longest. A scenario given as par rates is converted to spot rates when it loads.
+The scenario's rates are annual effective spot rates, read in a straight line between its tenors and flat beyond the shortest and the longest. A scenario given as par rates is converted to spot rates when it loads. A month without a supplied curve uses the most recent supplied curve, including after the last observation.
 
 | Point in the month | What happens |
 |---|---|
 | Start | Cash earns or pays interest on its opening balance. The investment expense is set on book value. Defaults that come off the balance then write the holding down. |
-| During | Interest accrues on par and book value amortises. |
+| During | Interest accrues on par and book value amortizes. |
 | End | Coupons and principal are paid. Calls, prepayments and balloon extensions are tested. Each holding's market value is struck. The liability net cash flow for the month goes to cash. The strategy trades at those market values. The month-end totals of par, book value, accrued interest and market value are taken after the trades. |
 
 Cash earns interest only on its balance at the start of the month. Asset and liability flows that arrive during a month earn nothing until the next.
@@ -55,23 +73,23 @@ For each holding, each month:
 
 1. The investment expense is `annual investment expense rate / 12 × book value`, on the book value at the start of the month, before any default write-down.
 2. If defaults come off the balance, par, book value and accrued interest are each multiplied by `1 − monthly rate of default`. The default loss is `monthly rate of default × (book value + accrued interest)`.
-3. Interest accrues: `par × coupon rate / 12`. A floating coupon resets at the start of each coupon period to the scenario's rate at the index tenor plus the spread, held between the floor and the cap. The coupon period in progress at the valuation date keeps the coupon rate entered.
-4. Book value amortises. A fixed-rate holding amortises at its book yield: `book value × monthly book yield − interest accrued`. A floating holding amortises its discount or premium in a straight line to maturity, or in proportion to its expected balance if it repays principal before maturity. In the final principal month book value moves to par.
+3. Interest accrues: `par × coupon rate / 12`. A floating coupon resets at the start of each coupon period to the scenario's rate at the index tenor plus the spread, held between the floor and the cap. The first projected coupon period keeps the entered rate, even if the previous coupon was paid on the valuation date.
+4. Book value amortizes. A fixed-rate holding amortizes at its book yield: `book value × monthly book yield − interest accrued`. A floating holding amortizes its discount or premium in a straight line to maturity, or in proportion to its expected balance if it repays principal before maturity. In the final principal month book value moves to par.
 5. In a coupon month the accrued interest is paid as the coupon.
 6. A balloon extension is tested in the final principal month of a mortgage loan or CMBS tranche that has one switched on.
-7. Scheduled principal is repaid at par: the scheduled share of the par outstanding. Book value falls by the same amount, so a scheduled repayment realises no gain.
+7. Scheduled principal is repaid at par: the scheduled share of the par outstanding. Book value falls by the same amount, so a scheduled repayment realizes no gain.
 8. A mortgage loan's prepayment is repaid at par from the par left after the scheduled principal, with its penalty.
 9. A callable bond's call is tested.
-10. If defaults cut each payment, the coupon, principal and penalty received are each multiplied by the survival from defaults since purchase, `(1 − monthly rate of default)^(months since purchase)`. The default loss is the part of the coupon and principal not received. The part of the penalty not received books no default loss.
+10. If defaults cut each payment, the coupon, principal and penalty received are each multiplied by survival from defaults since the valuation date for an opening holding, or since purchase for a new holding. Any default survival carried into the run is included. The default loss is the part of the coupon and principal not received. The part of the penalty not received books no default loss.
 11. The holding's market value at the month end is struck, before the strategy trades.
 
 When all of par is repaid, whatever interest has accrued is paid with the last principal and the holding ends. Principal received goes to cash like any other payment.
 
 Net investment income for the month is:
 
-`interest accrued + amortisation + prepayment penalties − investment expenses − default losses + cash interest − borrowing cost − trading costs`
+`interest accrued + amortization + prepayment penalties + principal rounding − investment expenses − default losses + cash interest − borrowing cost − trading costs`
 
-Cash interest and borrowing cost count only when a cash rate or borrowing rate is set. If the borrowing rate is blank and a cash rate is given, the borrowing rate is the cash rate plus 0.02. Under Hold to maturity, if both are blank, a negative balance costs nothing. Under Invest new money by weight or Rebalance to a target mix, a portfolio with neither rate is refused at load, because the strategy can leave cash negative. Realised gains and losses are reported beside net investment income and recognised in income in the month of the sale or call.
+Cash interest and borrowing cost count only when a cash rate or borrowing rate is set. If Cash rate is set, Borrow can be saved with Borrowing rate blank. The borrowing rate is then the cash rate plus 0.02. Under Hold to maturity, if both are blank, a negative balance costs nothing. Under Invest new money by weight or Rebalance to a target mix, a portfolio with neither rate is refused at load, because the strategy can leave cash negative. Realized gains and losses are reported beside net investment income and recognized in income in the month of the sale or call.
 
 ### 2.3 Defaults
 
@@ -79,8 +97,8 @@ The annual default rate is net of recoveries. It is the holding's own default ra
 
 | How defaults are taken | Effect |
 |---|---|
-| Comes off the balance | Par, book value and accrued interest fall each month. The loss is recognised as the holding shrinks. |
-| Cuts each payment | Par and book value stay contractual. Each payment arrives short by the default probability since purchase, and the loss is recognised when the payment arrives, mostly at maturity. |
+| Comes off the balance | Par, book value and accrued interest fall each month. The loss is recognized as the holding shrinks. |
+| Cuts each payment | Par and book value stay contractual. Each payment arrives short by the default probability since the valuation date or purchase, including any opening default already carried in, and the loss is recognized when the payment arrives, mostly at maturity. |
 
 Both give the same expected cash. A strategy that can sell needs defaults that come off the balance: under cut payments a sale at market value would recover the expected defaults on what is sold. Only Hold to maturity, and Invest new money by weight that borrows with no borrowing limit, never sell.
 
@@ -88,9 +106,9 @@ Both give the same expected cash. A strategy that can sell needs defaults that c
 
 ### 3.1 Bonds
 
-A bond is fixed or floating. A fixed bond with a coupon rate of 0 is a zero coupon, paid once at maturity. Coupons are paid 1, 2, 4 or 12 times a year.
+A bond is fixed or floating. A fixed bond with a coupon rate of 0 is a zero coupon, paid once at maturity. Coupons are paid 1, 2, 4 or 12 times a year. A floating bond's current coupon rate may be negative, down to −0.5, as after a reset below 0 with no floor. Its accrued interest is then 0 or negative.
 
-A sinking fund repays a sink amount on dates from its start date every 12 / sinks a year months, up to the last date before maturity. The amount is either an amount of par or a share of original par. Each sink is capped at the par left. If the sinks repay all of par early, the schedule and the coupons end there, and the load report says so. Sinks on or before the valuation date are past: the par entered is already after them.
+A sinking fund repays a sink amount on dates from its start date every 12 / sinks a year months, up to the last date before maturity. With Amount or a blank amount basis, the sink is in currency. With Share of original par, the sink is a fraction and is applied to the original par. Each sink is capped at the par left. If the sinks repay all of par early, the schedule and the coupons end there, and the load report says so. Sinks on or before the valuation date are past: the par entered is already after them.
 
 A principal schedule gives dated amounts instead, one row per date. Whatever is left is repaid at maturity. A bond has a sinking fund or a principal schedule, not both.
 
@@ -100,26 +118,28 @@ A call is tested in each coupon month from the month of the first call date to t
 
 `clean value > call price × par × (1 + call threshold)`
 
-with the clean value the remaining contractual flows discounted at the scenario curve plus the bond's spread, less accrued interest. A blank call threshold is 0.01. A called bond pays `par × call price` as principal and its accrued interest as a coupon. It realises `par × call price − book value` as a gain. On a sinking fund bond the call comes after the month's sink and retires the par left.
+with the clean value the remaining contractual flows discounted at the scenario curve plus the bond's spread, less accrued interest. A blank call threshold is 0.01. A called bond pays `par × call price` as principal and its accrued interest as a coupon. It realizes `par × call price − book value` as a gain. On a sinking fund bond the call comes after the month's sink and retires the par left.
 
 ### 3.2 Commercial mortgage loans
 
-A loan pays interest only for its interest-only months from origination. It then pays a level payment on the current par over the amortising payments left in the amortisation term, and the par left at maturity as a balloon. An amortisation of 0 months is interest only to maturity.
+A loan pays interest only for its interest-only months from origination. It then pays a level payment on the current par over the amortizing payments left in the amortization term, and the par left at maturity as a balloon. An amortization of 0 months is interest only to maturity.
 
 | Term | Formula |
 |---|---|
 | Period rate | `note rate / payments a year` |
-| Level payment | `par × period rate / (1 − (1 + period rate)^(−amortising payments left))` |
+| Level payment | `par × period rate / (1 − (1 + period rate)^(−amortizing payments left))` |
 | Scheduled principal | `level payment − par × period rate` |
 | Principal at maturity | The par left: the balloon |
 
-A fixed loan's payment is level from the valuation date. A floating loan re-solves its payment at each reset at the period's rate over the payments left.
+A fixed loan's contractual payment is level at valuation. Scheduled principal is a share of the balance then outstanding, so prior prepayments or defaults reduce expected payments. A floating loan re-solves its payment at each reset at the period's rate over the payments left.
+
+The original amortization payment count is reduced by the payment dates on or before valuation and after the interest-only period. The dates are counted back from maturity. At maturity, ordinary principal and the balloon are combined in total principal. A loan whose amortizing payments all fall on or before the valuation date, while par is outstanding and payments remain, is refused at load, naming the amortization months, origination date, interest-only months and maturity date.
 
 A loan prepays at its prepayment rate (CPR), an annual rate or a list by loan year. Loan year 1 is the 12 months after origination, and the last value in a list carries forward. On each payment date but the last, the share
 
 `1 − (1 − CPR for the loan year)^(months between payments / 12)`
 
-of the par left after the scheduled principal prepays. A payment on or before the lockout end date does not prepay, and a loan with a defeasance penalty never prepays. A blank CPR is 0, and the loan is held to maturity. The prepayment rate is the same in every scenario.
+of the par left after the scheduled principal prepays. A payment on or before the lockout end date does not prepay, and a loan with a defeasance penalty never prepays. A lockout end date before the origination date, or after the maturity date, is refused at load. Where the balloon may extend, the limit is the extended maturity. A blank CPR is 0, and the loan is held to maturity. The prepayment rate is the same in every scenario.
 
 | Penalty | On the prepaid par |
 |---|---|
@@ -134,11 +154,11 @@ Balloon extension is switched on by "Extend balloons when rates are high", and o
 
 `spot rate at the refinance term + market spread − coupon rate ≥ trigger`
 
-The market spread is the loan's own, solved to its market value at the valuation date. If the test is met, the share that extends moves to a new maturity that many months later and the rest of the balloon is paid. The extended part keeps its coupon and its payment dates, goes on amortising as its original schedule would have, and goes on prepaying at its CPR if it prepaid before. It pays off at the new maturity whatever rates are then. A blank refinance term is the loan's original term in whole years, at least 1. At the balloon the extended part's book value is its par and no gain or loss is realised.
+The market spread is the loan's own, solved to its market value at the valuation date. If the test is met, the share that extends moves to a new maturity that many months later and the rest of the balloon is paid. The extended part keeps its coupon and its payment dates, goes on amortizing as its original schedule would have, and can prepay at its CPR once the lockout ends, even if it could not prepay before maturity. It pays off at the new maturity whatever rates are then. A blank refinance term is the loan's original term in whole years, at least 1. At the balloon the extended part's book value is its par and no gain or loss is realized.
 
 ### 3.3 CMBS, CLO and ABS
 
-A tranche's principal is paid over a window. Its payment dates are the coupon dates counted back from the window end date. The window holds those on or after the window start date and after the valuation date. Each window payment date repays the par outstanding divided by the number of window payment dates left, that one included. A window of one date is a bullet. Nothing is paid after the window end date.
+A tranche's principal is paid over a window. Its payment dates are the coupon dates counted back from the window end date. The window holds those on or after the window start date and after the valuation date. Each window payment date repays the par outstanding divided by the number of window payment dates left, that one included. A one-date window is a bullet. Its payment is reported as scheduled principal rather than as a separate balloon. Nothing is paid after the window end date.
 
 | Structure | What differs |
 |---|---|
@@ -147,7 +167,7 @@ A tranche's principal is paid over a window. Its payment dates are the coupon da
 | ABS | Collateral is a label (auto, card, student, equipment, other). A card ABS with no window start is a bullet at the window end. |
 | Any structure with an expected call date | The par left is repaid at par on the first payment date on or after the expected call date. It is a fixed date, part of the expected schedule, not a test on rates. |
 
-The legal final date is information only. A tranche takes no call prices and no prepayment rate.
+A CMBS balloon extension that would run past the legal final date pays as extended up to that date and the rest on it. With the legal final date in the month of the window end, nothing extends. The legal final date has no other effect. A tranche takes no call prices and no prepayment rate.
 
 A tranche rated below A loads and runs with one warning: "rated below A: this approximation can misstate cash flows under severe credit stress; externally projected cash flows are recommended". Below A is any letter rating but AAA, AA and A, any NAIC designation but 1, and a blank rating. No number reads the warning.
 
@@ -161,7 +181,7 @@ Assets with no contractual principal and coupon terms are not entered as records
 
 The file holds one row per holding, month and scenario: interest, and principal either as one total or as scheduled principal and prepayment. It may also hold a default loss (par written off with no cash), a recovery (cash received on defaulted par) and the vendor's par, book and market balances, which are compared with the projected balances and do not drive them. A row is dated, or numbered by projection month. Rows of the same holding, month and scenario add up. A month with no row is 0.
 
-A holding has either one path, used in every scenario, or a path for every scenario. With "Cash flows for every scenario" switched on, a holding with one path is refused in a run of more than one scenario. The vendor's scenario numbers are not matched to the projection's beyond the count. The file's principal, recovery and default loss must add up to the opening par within 0.01%. The difference is written off with the last flow.
+A holding has either one path, used in every scenario, or a path for every scenario. With "Cash flows for every scenario" switched on, a holding with one path is refused in a run of more than one scenario. The vendor's scenario numbers are not matched to the projection's beyond the count. The file's principal, recovery and default loss must add up to the opening par within 0.01%. A shortfall is written off as a default loss with the last flow. An overage is principal rounding on the last flow: income in net investment income, and a principal rounding column in the asset cash flow output, written only when some holding has one. A negative interest payment, scheduled principal or prepayment in the file is refused.
 
 Apply defaults says whether the flows are before or after defaults:
 
@@ -175,11 +195,13 @@ A blank Apply defaults takes the vendor's flows as they are, with no default cos
 | Item | Each month |
 |---|---|
 | Interest accrued | Each interest payment spread evenly over the months since the payment before; the first since the valuation date, less the opening accrued interest |
-| Book yield | The monthly rate at which book value equals the present value of accruals, principal and default losses. If no rate between −0.04 and 0.10 a month solves, book value amortises in a straight line, with a warning. |
-| Book value | Amortises at the book yield, falls by principal, recovery and default loss, and reaches the remaining principal at the last flow |
+| Book yield | The monthly rate that equates opening book value to the present value of interest accrual, scheduled and prepaid principal, recovery and default losses. If no rate between −0.04 and 0.10 a month solves, book value amortizes in a straight line, with a warning. |
+| Book value | Amortizes at the book yield, falls by principal, recovery and default loss, and reaches the remaining principal at the last flow |
 | Cash | Interest, principal and recovery received, less the investment expense |
 
-A file that holds a fixed bond's own coupons and principal reproduces that bond.
+Reported principal includes scheduled principal and prepayments. Recovery is shown separately. Default losses are not cash receipts.
+
+A file that holds a fixed bond's own coupons and principal reproduces that bond. Holdings rolled forward from a run to a later month keep an external holding's split of principal into scheduled and prepaid.
 
 External holdings are never sold. A strategy counts them in total assets and skips them in every sale and every rebalancing bucket. Any option model is the vendor's, in its flows. Durations are measured on the flows as given, so they are not option-adjusted.
 
@@ -187,7 +209,7 @@ External holdings are never sold. A strategy counts them in total assets and ski
 
 Book value at the valuation date is entered. A fixed-rate holding's monthly book yield is solved at the valuation date so that book value equals the present value of its monthly accruals and its expected principal, scheduled and prepaid. Book value then rolls at that yield. The book yield reported is annual: `(1 + monthly book yield)^12 − 1`.
 
-The market spread is the constant annual spread over the scenario curve at which the holding's expected flows are worth its market value plus accrued interest at the valuation date. Each month-end market value discounts the remaining expected flows at that month's curve plus the same spread, less accrued interest. A floating coupon that resets later is valued at the curve's forward rate for the index tenor plus the holding's spread over the index, held between the floor and the cap. A floating mortgage loan is valued on its payment as last re-solved. If no spread between −0.5 and 2.0 reproduces the market value, the holding is refused at load. An external holding's spread is solved on the first scenario's curve and flows and used in every scenario.
+The market spread is the constant annual spread over the scenario curve at which the holding's expected flows are worth its market value plus accrued interest at the valuation date. Each month-end market value discounts the remaining expected flows at that month's curve plus the same spread, less accrued interest. A floating coupon that resets later is valued at the curve's forward rate for the index tenor plus the holding's spread over the index, held between the floor and the cap. A floating mortgage loan is valued on its payment as last re-solved. If no spread between −0.5 and 2.0 reproduces the market value, the holding is refused at load. The message gives the curve's lowest and highest spot rates over the holding's payments, with their terms. An external holding's spread is solved on the first scenario's curve and flows and used in every scenario.
 
 The expected flows are contractual. Market value takes no account of defaults, and the spread solved to the market value carries the market's view of them.
 
@@ -213,36 +235,47 @@ Cash is kept between a floor and a cap, set from total assets at the month end b
 | Cap | The larger of the floor and `maximum cash share × total assets`. No cap without a maximum cash share. |
 | Spare cash | `cash − floor` |
 
-A bought bond is a bullet at par. Its spread is its own, or the new money spread table's for its rating at its term, read in a straight line between rows. With a long-term spread table the table's spread moves to the long-term one over the months given. A fixed coupon is set so that the bond is worth par at the curve plus its spread. A floating bond pays the index plus a margin solved the same way. After purchase it is valued each month at its own spread, or at the table's spread for its rating and years left.
+A bought bond is a bullet at par. Its term is a whole number of its coupon periods: the strategy page refuses any other. Its spread is its own, or the new money spread table's for its rating at its term, read in a straight line between rows and flat beyond the first and last. With a long-term spread table the table's spread moves to the long-term one in a straight line over the months given. Months given with no long-term table grade nothing. Where Costs of what it buys is blank, a bought bond takes the investment expense and default rate of the holdings of the projection's first portfolio. A fixed coupon is set so that the bond is worth par at the curve plus its spread. A floating bond pays the index plus a margin solved the same way. After purchase it is valued each month at its own spread, or at the table's spread for its rating and years left.
 
-Each purchase spends `par × (1 + trading cost rate)`. Spare cash is split by the shares, and the share kept in cash builds up month by month. Cash above the cap is invested in the bonds by their shares even where the cash share would keep it. Trades of less par than the smallest trade are skipped.
+Each purchase spends `par × (1 + trading cost rate)`. Spare cash is split by the shares, and the share kept in cash builds up month by month. Cash above the cap is invested in the bonds by their shares even where the cash share would keep it. Purchases below the smallest trade size are skipped.
 
 When cash is below the floor, the shortfall is covered by the rule chosen:
 
 | When cash runs short | Sales |
 |---|---|
-| Sell a slice of everything | Every holding by the same fraction of par |
+| Sell a slice of everything | The same fraction of par for each sale. Slices below the smallest trade size are left out and the fraction is recalculated. |
 | Sell the shortest first | Whole holdings by years to the final principal date, shortest first, the last in part |
 | Sell the longest first | The same, longest first |
 | Sell the biggest losses first | By `(market value − book value) / par`, largest loss first, ties pro rata |
 | Sell the biggest gains first | The same, largest gain first |
 | Borrow | Cash goes negative at the borrowing rate in place of a sale. With a borrowing limit, a share of total assets, the Beyond the limit choice names one of the other sale rules to raise what is needed past the limit. A borrowing limit with Beyond the limit blank is refused at load, and so is Beyond the limit with no borrowing limit. With no borrowing limit, borrowing is unlimited and nothing is sold. |
 
-A sale of a fraction of a holding receives that fraction of market value plus accrued interest, less trading costs on the par sold. It realises that fraction of `market value − book value`. If every sellable holding together cannot cover the shortfall, all are sold and the rest is borrowed.
+A sale of a fraction of a holding receives that fraction of market value plus accrued interest, less trading costs on the par sold. It realizes that fraction of `market value − book value`. If a shortfall remains after the sale rule, the remaining holdings are sold shortest first, or longest first under that rule. The last sale covers only the shortfall and can be smaller than the smallest trade size. If every sellable holding together cannot cover the shortfall, all are sold and the rest is borrowed where borrowing is allowed. Where borrowing is not allowed (a run-off solve, or asset rules that refuse borrowing), a negative opening cash balance is met at the valuation date by the shortfall rule's sales, so it pays no borrowing cost.
 
 Sale priority gives each holding a tier: 1 is sold first, then 2 and so on, and never is not sold. A whole tier is sold before the next, and the sale rule orders the holdings within a tier. A holding that is never sold is treated as an external holding is. With no sale priority every holding is in one tier. If one portfolio gives sale priority, every portfolio and the bonds the strategy buys must give it too.
 
 Rebalance to a target mix assigns each holding to the first bucket that matches its rating and its years left to the final principal date. A bucket's share is its value over the total value, `holdings + spare cash`, at market value or book value as chosen. On a rebalance month, a bucket more than the tolerance above target sells its excess, tier by tier under sale priority. A bucket more than the tolerance below target then buys its bonds in equal amounts, all purchases scaled down together if spare cash cannot pay for them. A bucket of CM ratings buys nothing, because mortgage loans are never bought. Holdings in no bucket, external holdings and holdings that are never sold count in the total and are not traded to target. Between rebalances spare cash is invested by weight.
 
-With First trade set to the valuation date, the strategy also trades once at the valuation date, so that opening cash does not wait a month.
+With First trade set to Also at the valuation date, the strategy trades once at the valuation date, so that opening cash does not wait a month.
 
 ## 7. Default costs by valuation basis
 
-Every EBS and US statutory basis is unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation.
+These calculations have not been vetted. Do not rely on them for valuation reporting. Every EBS and US statutory basis is unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation.
 
-On the Bermuda EBS scenario-based approach, the default cost of every holding is replaced by the Bermuda Monetary Authority's senior unsecured bond default and downgrade cost tables, shipped with the model, applied by rating as its method of adjusting the nominal amount. A holding at the valuation date reads the tables by projection year. A bond bought during the projection reads them from year 1 at its purchase. Each block's downgrade phase-in scales the downgrade table only. The yearly cost is turned into a monthly rate and written off the balance. Borrowing is not allowed. The valuation's Assets section may choose the alternative method in place of the tables: one annual default rate for each rating, with a rate for any other rating. A holding that carries its own default rate then keeps it, and there is no downgrade cost. An external holding without Apply defaults keeps its vendor's flows. The [EBS document](ebs.md) describes the basis.
+On the Bermuda EBS scenario-based approach, the default cost of holdings other than external flows taken as net is replaced by the Bermuda Monetary Authority's senior unsecured bond default and downgrade cost tables, shipped with the model, applied by rating as its method of adjusting the nominal amount. A holding at the valuation date reads the tables by projection year. A bond bought during the projection reads them from year 1 at its purchase. Each block's downgrade phase-in scales the downgrade table only. The yearly cost is turned into a monthly rate and written off the balance. Borrowing is not allowed. The valuation's Assets section may choose the alternative method in place of the tables: one annual default rate for each rating, with a rate for any other rating. A holding that carries its own default rate then keeps it, and there is no downgrade cost. An external holding without Apply defaults keeps its vendor's flows. Default and downgrade costs read from tables need at least one of the two tables: a setting that names neither is refused. Under the SBA asset rules, a purchase the strategy marks as not eligible is not made. Its amount stays in cash, and the close says so once. An override of the spreads in a valuation's asset rules changes only the parts it names. The rest comes from the asset rules before it, or from the segment's own spreads. The [EBS document](ebs.md) describes the basis.
 
-On US statutory VM-20, the annual default cost is the sum of three parts (VM-20 Section 9.F). The baseline cost and the spread-related cost are read by the holding's principle-based reserving (PBR) credit rating at its weighted average life. The maximum net spread cost is one figure for the segment's starting assets, not read by rating, and bought assets never take it. The spread-related and maximum net spread parts are graded by projection year: in full in year 1, two thirds in year 2, one third in year 3 and zero from year 4. The baseline cost applies in every year. The cost is written off the balance monthly. The table that converts agency ratings and NAIC designations to PBR credit ratings is shipped. The NAIC's baseline and spread tables are not shipped: until they are named, their parts are zero, and the run's notes say so. The [US statutory document](us_statutory.md) describes the basis.
+On US statutory VM-20, the annual default cost is the sum of three parts (VM-20 Section 9.F). The baseline cost and the spread-related cost are read by the holding's principle-based reserving (PBR) credit rating at its weighted average life. For the first-year spread-related cost, the formula is `0.25 × (current benchmark spread − long-term benchmark spread)`. The spreads are read by PBR rating at the holding's weighted average life at valuation or purchase. It is bounded by the negative of the baseline cost and twice that cost. The maximum net spread cost is one figure for the segment's starting assets. Bought assets never take it. A holding's own default rate takes priority unless the basis overrides it. Holdings that keep their own rate are left out of the maximum net spread calculation. The spread-related and maximum net spread parts are graded by projection year: in full in year 1, two thirds in year 2, one third in year 3 and zero from year 4. The baseline cost applies in every year. The cost is written off the balance monthly. The table that converts agency ratings and NAIC designations to PBR credit ratings is shipped. The NAIC's baseline and spread tables are not shipped: until they are named, their parts are zero, and the run's notes say so.
+
+A holding's PBR credit rating, 1 to 21, is set in this order (VM-20 Section 9.F.3):
+
+| Holding | PBR credit rating |
+|---|---|
+| Commercial mortgage loan | Its CM category's |
+| NAIC designation not derived solely from agency ratings, or with no agency rating | The second least favorable PBR rating of its designation |
+| Rated by agencies | The average of its agency ratings' PBR ratings, rounded to a whole number, halves up. Each agency counts once. Under letters, the rating column is read as S&P's, and a separate S&P rating takes precedence. |
+| No rating, or NR | None |
+
+On VM-20 the spreads on new purchases are the NAIC's current benchmark tables in projection year 1 and the long-term tables from year 4, in equal yearly steps between. A purchase reads the row of its PBR credit rating at the nearest weighted average life in the table, at most 30 years, the longer one when halfway. A purchase rated by its PBR credit rating reads that rating's own maturities. A purchase rated on the portfolio's scheme reads its PBR rating's spread at the nearest of the maturities that any rating's rows give. The [US statutory document](us_statutory.md) describes the basis.
 
 ## 8. What it does not do
 
@@ -256,7 +289,8 @@ On US statutory VM-20, the annual default cost is the sum of three parts (VM-20 
 - A floating coupon resets with no lag, lookback or day count.
 - A strategy buys only bullet bonds. Duration matching and key rate matching strategies are not available.
 - External holdings are never sold.
-- Realised gains and losses are recognised in income at once. They are not deferred.
+- A holdings field's table interpolates between rows only along years to maturity or tenor.
+- Realized gains and losses are recognized in income at once. They are not deferred.
 
 ## 9. How it was checked
 
@@ -288,4 +322,4 @@ Among the features no independent check runs:
 - the multiplier of default rates by projection year;
 - the EBS default cost tables in a full run.
 
-Last reviewed: 2026-11-23, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

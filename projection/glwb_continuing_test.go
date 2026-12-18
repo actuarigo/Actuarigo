@@ -24,7 +24,7 @@ fixed_indexed_annuity:
       roll_up: {rate: 0.10, type: compound, years: 10, from: issue, until_first_withdrawal: false}
       ratchet: none
       withdrawal_pct_by_age: [{age: 0, value: 0.10}]
-      utilisation_by_age: [{age: 0, value: 1}]
+      utilization_by_age: [{age: 0, value: 1}]
       efficiency: 1
       fee_pct: 0
       lapse_factor_by_moneyness: []
@@ -33,7 +33,7 @@ fixed_indexed_annuity:
 	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,7 +77,8 @@ And for the traditional fixes (SPEC A4):
   before   lapse.on_due_date: before_premium (on both runs): a premium
            month's lapses leave before it, so the premium credit is released
            against the payers' premiums only and the lapses leave with all
-           of theirs
+           of theirs, and with the PUA cash value and the accumulations at
+           the month's start (no interest to τ)
 
 Usage, from the repo root: python3 check/independent_par.py ."""
 import csv, sys, os, subprocess, datetime as dt
@@ -106,8 +107,7 @@ def run_engine(d, basis_path, layout, tau, scenarios=""):
     open(f"{d}/projection.yaml", "w").write(
         f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\ncash_flow_timing: {tau}\n{scenarios}lines_of_business:\n"
         f"  - {{name: wl, product: whole_life, inforce: {td}/modelpoints_wl_par.csv, inforce_layout: {td}/inforce/{layout}, assumptions: {basis_path}}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-reserves", "none",
-                        "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]),
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]),
                        cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{d}: the engine failed:\n{p.stderr}")

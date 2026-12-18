@@ -39,7 +39,7 @@ func TestPremiumsPaidBenchmark(t *testing.T) {
 		"  - {name: term, product: term, inforce: "+term+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_standard.yaml")+", assumptions: "+basisAt(t, filepath.Join(td, "liability_assumptions_term.yaml"), 0.04)+"}\n"+
 		"  - {name: spia, product: spia, inforce: "+spia+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_spia.yaml")+", assumptions: "+filepath.Join(td, "liability_assumptions_spia.yaml")+"}\n")
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", PolicySummary: true}
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", PolicySummary: true}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

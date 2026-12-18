@@ -7,6 +7,4 @@
 format_version: 2
 extends: liability_assumptions.yaml
 
-basis_name: preneed_2015_basic_v1
-
 discount_rate: 0.04

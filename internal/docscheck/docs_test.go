@@ -281,7 +281,8 @@ lapse:
   rates_by_policy_year:
     - {value: [0.05]}
 expenses:
-  per_policy_annual: 75.00
+  items:
+    - {name: Maintenance per policy, charged_on: per_policy, rate: 75.00}
 account_value:
   crediting:
     guarantee_months: 12

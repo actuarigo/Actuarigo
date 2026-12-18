@@ -118,9 +118,7 @@ func TestGuaranteedChargeErrors(t *testing.T) {
 		"negative load":    {"", "    guaranteed:\n      premium_load_by_policy_year: [-0.1]\n", "universal_life.charges.guaranteed.premium_load_by_policy_year[0] = -0.1"},
 		"negative per 1,000": {"", "    guaranteed:\n      per_1000_face_monthly_by_policy_year: [-0.1]\n",
 			"universal_life.charges.guaranteed.per_1000_face_monthly_by_policy_year[0] = -0.1"},
-		"pct of av":      {"", "    guaranteed:\n      pct_of_av_annual: 1.5\n", "universal_life.charges.guaranteed.pct_of_av_annual = 1.5 is outside [0, 1]"},
-		"split unsplit":  {"", "    guaranteed:\n" + strings.ReplaceAll(split, "    ", "      "), "cap a load split at target, and charges.premium_load_by_policy_year is not split"},
-		"split one part": {"", "    guaranteed:\n      premium_load_excess_by_policy_year: [0.05]\n", "give both or neither"},
+		"pct of av": {"", "    guaranteed:\n      pct_of_av_annual: 1.5\n", "universal_life.charges.guaranteed.pct_of_av_annual = 1.5 is outside [0, 1]"},
 		"split and single": {"", "    guaranteed:\n      premium_load_by_policy_year: [0.1]\n" + strings.ReplaceAll(split, "    ", "      "),
 			"universal_life.charges.guaranteed: give premium_load_by_policy_year or the load split at target (premium_load_up_to_target_by_policy_year and premium_load_excess_by_policy_year), not both"},
 		// Under the maximums [] is a maximum of 0, not none: refused beside
@@ -155,5 +153,112 @@ func TestGuaranteedChargeErrors(t *testing.T) {
 	}
 	if _, err := b.For(Policy{IssueAge: 35}); err != nil {
 		t.Fatalf("a table to age 38 for maturity at 39: %v", err)
+	}
+}
+
+// A part of the load split at target left blank (left out, or ~ in a file
+// over a base) runs as its field's blank meaning, beside the other part
+// given: a current part as a load of 0, a maximum's part as no maximum
+// (capped at its own current load, never cut). A blank never stops a run.
+// The single load and the split both carrying values are still refused.
+func TestLoadSplitBlankPart(t *testing.T) {
+	const whole = "    premium_load_by_policy_year: [0.06, 0.04]\n"
+	if !strings.Contains(universalLifeYAML, whole) {
+		t.Fatal("the UL fixture's single load moved")
+	}
+	load := func(body string) *PolicyUniversalLife {
+		t.Helper()
+		b, err := LoadBasis(writeULBasis(t, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pb, err := b.For(Policy{IssueAge: 35})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pb.UniversalLife
+	}
+	// A current part alone: the other part is a load of 0.
+	for name, c := range map[string]struct {
+		part   string
+		up, ex float64
+	}{
+		"up to target alone":         {"    premium_load_up_to_target_by_policy_year: [0.1]\n", 0.1, 0},
+		"above target alone":         {"    premium_load_excess_by_policy_year: [0.05]\n", 0, 0.05},
+		"above target, single blank": {"    premium_load_by_policy_year: ~\n    premium_load_excess_by_policy_year: [0.05]\n", 0, 0.05},
+	} {
+		u := load(strings.Replace(universalLifeYAML, whole, c.part, 1))
+		if !u.HasLoadSplit || u.PremiumLoadUpToTarget.At(1) != c.up || u.PremiumLoadExcess.At(1) != c.ex || u.PremiumLoad.At(1) != 0 {
+			t.Errorf("%s: split %v, up to target %v, above %v, single %v", name, u.HasLoadSplit, u.PremiumLoadUpToTarget, u.PremiumLoadExcess, u.PremiumLoad)
+		}
+	}
+	// A maximum's part alone, on a split current load: the other part has
+	// no maximum (its own current load).
+	split := "    premium_load_up_to_target_by_policy_year: [0.1]\n    premium_load_excess_by_policy_year: [0.05]\n"
+	for name, c := range map[string]struct {
+		max    string
+		up, ex RepeatingVector
+	}{
+		"maximum above target alone": {"      premium_load_excess_by_policy_year: [0.04]\n", RepeatingVector{0.1}, RepeatingVector{0.04}},
+		"maximum up to target alone": {"      premium_load_up_to_target_by_policy_year: [0.12]\n", RepeatingVector{0.12}, RepeatingVector{0.05}},
+		"maximum part blank":         {"      premium_load_up_to_target_by_policy_year: ~\n      premium_load_excess_by_policy_year: [0.04]\n", RepeatingVector{0.1}, RepeatingVector{0.04}},
+	} {
+		u := load(strings.Replace(universalLifeYAML, whole, split+"    guaranteed:\n"+c.max, 1))
+		g := u.Guaranteed
+		if !g.Split || g.Set != MaxPremiumLoad || !slices.Equal(g.PremiumLoadUpToTarget, c.up) || !slices.Equal(g.PremiumLoadExcess, c.ex) {
+			t.Errorf("%s: %+v", name, g)
+		}
+	}
+	// A maximum split at target over a single current load: the load is read
+	// as split, both parts the single load, each part capped by its own
+	// maximum (a part left blank: no maximum, the load itself).
+	for name, c := range map[string]struct {
+		max    string
+		up, ex RepeatingVector
+	}{
+		"both parts":         {"      premium_load_up_to_target_by_policy_year: [0.05]\n      premium_load_excess_by_policy_year: [0.03]\n", RepeatingVector{0.05}, RepeatingVector{0.03}},
+		"above target alone": {"      premium_load_excess_by_policy_year: [0.091]\n", RepeatingVector{0.06, 0.04}, RepeatingVector{0.091}},
+		"single max blank":   {"      premium_load_by_policy_year: ~\n      premium_load_up_to_target_by_policy_year: [0.061]\n", RepeatingVector{0.061}, RepeatingVector{0.06, 0.04}},
+	} {
+		u := load(strings.Replace(universalLifeYAML, whole, whole+"    guaranteed:\n"+c.max, 1))
+		g := u.Guaranteed
+		if !u.HasLoadSplit || !slices.Equal(u.PremiumLoadUpToTarget, RepeatingVector{0.06, 0.04}) || !slices.Equal(u.PremiumLoadExcess, RepeatingVector{0.06, 0.04}) || len(u.PremiumLoad) != 0 {
+			t.Errorf("%s: the single load read as split: split %v, %v, %v, single %v", name, u.HasLoadSplit, u.PremiumLoadUpToTarget, u.PremiumLoadExcess, u.PremiumLoad)
+		}
+		if !g.Split || g.Set != MaxPremiumLoad || !slices.Equal(g.PremiumLoadUpToTarget, c.up) || !slices.Equal(g.PremiumLoadExcess, c.ex) {
+			t.Errorf("%s: %+v", name, g)
+		}
+	}
+	// Rules that give some policies none (no rule matches, or a rule with no
+	// value): for those policies a current part is a load of 0, a maximum no
+	// maximum (a blank never stops a run).
+	b, err := LoadBasis(writeULBasis(t, strings.Replace(universalLifeYAML, whole,
+		"    premium_load_excess_by_policy_year:\n      - {sex: female, value: [0.05]}\n    guaranteed:\n"+
+			"      premium_load_up_to_target_by_policy_year:\n        - {sex: female, value: [0.02]}\n"+
+			"      policy_fee_monthly:\n        - {sex: female, value: 3}\n        - {}\n", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	female, err := b.For(Policy{IssueAge: 35, Sex: Female})
+	if err != nil {
+		t.Fatal(err)
+	}
+	male, err := b.For(Policy{IssueAge: 35, Sex: Male})
+	if err != nil {
+		t.Fatalf("a policy the rules give none: %v", err)
+	}
+	if f, m := female.UniversalLife, male.UniversalLife; f.PremiumLoadExcess.At(1) != 0.05 || m.PremiumLoadExcess.At(1) != 0 ||
+		f.Guaranteed.Set != MaxPremiumLoad|MaxPolicyFee || f.Guaranteed.PolicyFeeMonthly != 3 || f.Guaranteed.PremiumLoadUpToTarget.At(1) != 0.02 ||
+		m.Guaranteed.Set != 0 {
+		t.Errorf("female %+v %v; male %+v %v", f.Guaranteed, f.PremiumLoadExcess, m.Guaranteed, m.PremiumLoadExcess)
+	}
+	// Both forms carrying values: refused, current and maximum.
+	for name, body := range map[string]string{
+		"current": strings.Replace(universalLifeYAML, whole, whole+"    premium_load_excess_by_policy_year: [0.05]\n", 1),
+		"maximum": strings.Replace(universalLifeYAML, whole, split+"    guaranteed:\n      premium_load_by_policy_year: [0.1]\n      premium_load_excess_by_policy_year: [0.04]\n", 1),
+	} {
+		if _, err := LoadBasis(writeULBasis(t, body)); err == nil || !strings.Contains(err.Error(), "give premium_load_by_policy_year or the load split at target") {
+			t.Errorf("%s: both forms: %v", name, err)
+		}
 	}
 }

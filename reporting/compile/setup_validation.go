@@ -3,10 +3,8 @@ package compile
 import (
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
-	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting"
 )
 
@@ -37,10 +35,10 @@ func ValidateSetupContent(path, valuation, projectionPath, date string, body []b
 	if err != nil {
 		return Requirements{}, err
 	}
-	set, parseErr := projection.LoadSettings(projectionPath)
+	set, parseErr := ModelSettings(projectionPath)
 	if parseErr == nil {
 		if date == "" {
-			date = set.ValuationDate.Format(time.DateOnly)
+			date = OwnDate(setup)
 		}
 		if setup, err = PreviewSetup(set, setup, plans, date); err != nil {
 			return Requirements{}, err
@@ -48,7 +46,7 @@ func ValidateSetupContent(path, valuation, projectionPath, date string, body []b
 	} else {
 		date = ""
 	}
-	model, err := PreviewModel(runner.Options{Projection: projectionPath, Reserves: setup.Reserves, Nonforfeiture: setup.Nonforfeiture, Financials: setup.Financials}, date, setup.HorizonYears)
+	model, err := PreviewModel(runner.Options{Valuation: true, StatutoryValuation: setup.Regime == "us_stat", Projection: projectionPath, Nonforfeiture: setup.Nonforfeiture, Financials: setup.Financials, ValuationIndex: ValuationIndex(setup, date)}, date, setup.HorizonYears)
 	if err != nil {
 		if parseErr != nil {
 			return Requirements{}, parseErr

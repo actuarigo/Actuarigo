@@ -18,9 +18,9 @@ import (
 func riderExpenseBasis(t *testing.T, termYears int) *assumptions.Basis {
 	b := basisWith(flatTable(t, 0))
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0.10})
-	b.CommissionUpfront = assumptions.Flat(0.5)
-	b.CommissionTrail = assumptions.Flat([]float64{0.10})
-	b.AcqPctFirstYear = assumptions.Flat(0.5)
+	setCost(b, commFirstYear, 0.5)
+	setCost(b, commRenewal, []float64{0.10})
+	setCost(b, acqPremium, 0.5)
 	b.Riders = []*assumptions.Rider{{Name: "T", Kind: assumptions.RiderTerm, Life: assumptions.LifeInsured,
 		PremiumPctOfBase: assumptions.Flat(0.5), TermYears: termYears}}
 	return b

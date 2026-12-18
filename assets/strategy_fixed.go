@@ -2,6 +2,7 @@ package assets
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -33,7 +34,7 @@ import (
 //	sell_shortest   whole holdings by remaining term, shortest first, the
 //	                last one in part, until the proceeds cover the shortfall
 //	sell_longest    the same, longest first
-//	sell_losses_first  holdings by unrealised gain per unit of par (market
+//	sell_losses_first  holdings by unrealized gain per unit of par (market
 //	                value − book value) / par, the largest loss first: the
 //	                holdings with the same gain together, pro rata, until
 //	                covered
@@ -55,6 +56,17 @@ import (
 // sell_longest), whatever their size.
 type NewMoney struct {
 	Spec *StrategySpec
+
+	// A run-off owns its strategy and consumes each month's sales before
+	// asking for another plan. Reuse those temporary buffers across months.
+	saleScratch *saleScratch
+}
+
+type saleScratch struct {
+	full       []float64
+	live, keep []int
+	sales      []Sale
+	sold       map[int]bool
 }
 
 func (a *NewMoney) Sales(month int, s *State, x *Context) []Sale {
@@ -66,6 +78,10 @@ func (a *NewMoney) Sales(month int, s *State, x *Context) []Sale {
 }
 
 func (a *NewMoney) Purchases(int, *State, *Context) []Purchase { return nil }
+
+// pricesAt: only Sales reads market values (sale proceeds), and only when
+// cash is below the minimum (pricesWhen).
+func (a *NewMoney) pricesAt(_ int, s *State, x *Context) bool { return x.CashMinimum-s.Cash > 0 }
 
 func (a *NewMoney) Reinvest(month int, s *State, x *Context) []Purchase {
 	investable := s.Cash - x.CashMinimum
@@ -135,7 +151,14 @@ func (a *NewMoney) cover(s *State, x *Context, short float64, left []float64) []
 	}
 	// full[i] is what selling all that is left of holding i brings in.
 	var live []int
-	full := make([]float64, len(s.Holdings))
+	var full []float64
+	if a.saleScratch != nil {
+		live = a.saleScratch.live[:0]
+		full = slices.Grow(a.saleScratch.full[:0], len(s.Holdings))[:len(s.Holdings)]
+		a.saleScratch.full = full
+	} else {
+		full = make([]float64, len(s.Holdings))
+	}
 	for i := range s.Holdings {
 		h := &s.Holdings[i]
 		if !s.Sellable(i) || rest(i) <= 0 {
@@ -145,7 +168,15 @@ func (a *NewMoney) cover(s *State, x *Context, short float64, left []float64) []
 			live = append(live, i)
 		}
 	}
-	sc := &shortfallSales{s: s, full: full, short: short, rest: rest, minTrade: a.Spec.MinTrade, sold: map[int]bool{}}
+	sc := &shortfallSales{s: s, full: full, short: short, rest: rest, minTrade: a.Spec.MinTrade, sold: map[int]bool{}, strictFunding: x.strictFunding, scratch: a.saleScratch}
+	if scratch := a.saleScratch; scratch != nil {
+		scratch.live = live
+		if scratch.sold == nil {
+			scratch.sold = make(map[int]bool)
+		}
+		clear(scratch.sold)
+		sc.sold, sc.out = scratch.sold, scratch.sales[:0]
+	}
 	// The rule runs tier by tier (sale_priority): a tier is sold, by the
 	// rule and then whole for what min_trade left, before the next is
 	// touched. With no sale_priority there is one tier, live.
@@ -155,18 +186,23 @@ func (a *NewMoney) cover(s *State, x *Context, short float64, left []float64) []
 		}
 		sc.cover(rule, tier)
 	}
+	if a.saleScratch != nil {
+		a.saleScratch.sales = sc.out
+	}
 	return sc.out
 }
 
 // shortfallSales are a month's shortfall sales as cover makes them.
 type shortfallSales struct {
-	s        *State
-	full     []float64           // what selling all that is left of holding i brings in
-	short    float64             // what is still to raise
-	rest     func(i int) float64 // the share of holding i earlier sales this month leave
-	minTrade float64
-	out      []Sale
-	sold     map[int]bool
+	s             *State
+	full          []float64           // what selling all that is left of holding i brings in
+	short         float64             // what is still to raise
+	rest          func(i int) float64 // the share of holding i earlier sales this month leave
+	minTrade      float64
+	out           []Sale
+	sold          map[int]bool
+	strictFunding bool
+	scratch       *saleScratch
 }
 
 // big reports whether a sale of fraction f of what is left of holding i
@@ -181,9 +217,24 @@ func (c *shortfallSales) sell(i int, f float64) {
 	c.short -= min(f, 1) * c.full[i]
 }
 
-// covered reports the shortfall met before holding i: what is left is
-// under one part in a billion of it, rounding, not a trade.
-func (c *shortfallSales) covered(i int) bool { return c.short <= 1e-9*max(1, c.full[i]) }
+// saleCutoff is the most cash an ordinary shortfall may leave unraised as
+// rounding (half a cent, below the one-cent run-off cash allowance): a
+// method's precision, not an assumption.
+const saleCutoff = 0.005
+
+// covered retains the ordinary trading cutoff below one part in a billion
+// of holding i, but never more than saleCutoff in cash, so a small payment
+// next to a very large holding is still sold for (LIM-EBS-015); the
+// floating-point residual of a sale sized to the shortfall, a few parts in
+// 1e16 of the holding, stays far inside it. Strict funding cannot use any
+// cutoff: a small payment relative to a large holding still needs actual
+// sale proceeds.
+func (c *shortfallSales) covered(i int) bool {
+	if c.strictFunding {
+		return c.short <= 0
+	}
+	return c.short <= min(1e-9*max(1, c.full[i]), saleCutoff)
+}
 
 // cover sells by rule from live, one sale tier's holdings (indexes into
 // s.Holdings, in holding order), then, for what min_trade left short, the
@@ -203,7 +254,7 @@ func (c *shortfallSales) cover(rule string, live []int) {
 	})
 	switch rule {
 	case ShortfallSellLossesFirst, ShortfallSellGainsFirst:
-		// By unrealised gain per unit of par, the largest loss (gain)
+		// By unrealized gain per unit of par, the largest loss (gain)
 		// first; holdings with the same gain together, pro rata.
 		gain := func(i int) float64 {
 			h := &s.Holdings[i]
@@ -244,10 +295,18 @@ func (c *shortfallSales) cover(rule string, live []int) {
 			}
 			f := min(1, c.short/total)
 			var keep []int
+			if c.scratch != nil {
+				// An in-place filter writes only at or before the index
+				// currently being read when eligible is already this buffer.
+				keep = c.scratch.keep[:0]
+			}
 			for _, i := range eligible {
 				if c.big(i, f) {
 					keep = append(keep, i)
 				}
+			}
+			if c.scratch != nil {
+				c.scratch.keep = keep
 			}
 			if len(keep) == len(eligible) {
 				for _, i := range eligible {

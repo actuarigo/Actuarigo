@@ -6,63 +6,33 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
 
-// rollSegments maps ordinary rolled input bytes to their original portfolio
-// roles. Ambiguous multi-file destinations are refused rather than guessed.
-func (r *rolled) rollSegments(in rollIn, ro *runner.Rolled, rel func(string) (string, error), add addFunc, note noteFunc) error {
-	files, legacy := in.prior.AssetFiles()
-	if legacy {
-		return fmt.Errorf("expected segment roll: legacy asset input has no portfolio roles")
-	}
-
+// rollSegments maps canonical rolled inputs back to their source classes.
+func (r *rolled) rollSegments(st *store.Store, in rollIn, ro *runner.Rolled, rel func(string) (string, error), add addFunc, note noteFunc) error {
+	r.rolledAssetEdits = map[rolledClassKey]rolledClassEdit{}
+	r.actualAssetEdits = map[rolledClassKey]rolledClassEdit{}
+	r.emptyAssetFiles = map[string]bool{}
+	r.generatedAssetFiles = map[string]bool{}
+	layoutUses := map[string]int{}
 	for _, seg := range ro.Segments {
 		for _, p := range seg.Portfolios {
-			var hs []assets.FileInfo
-			for _, f := range files {
-				if f.Portfolio == p.Name && f.Role == "holdings" {
-					hs = append(hs, f)
+			for _, c := range p.Classes {
+				layoutUses[c.Input.Layout]++
+			}
+		}
+	}
+	for _, seg := range ro.Segments {
+		for _, p := range seg.Portfolios {
+			for _, c := range p.Classes {
+				if err := r.rollAssetClass(st, in, c, layoutUses[c.Input.Layout] > 1, rel, add); err != nil {
+					return fmt.Errorf("expected segment %s portfolio %s: %w", seg.Name, p.Name, err)
 				}
+				note("holdings: segment %s portfolio %s replaced class %s with actual held month %d state", seg.Name, p.Name, c.Input.Class, in.t)
 			}
-			if len(hs) != 1 || hs[0].Record != "bond_holdings" {
-				return fmt.Errorf("expected segment %s portfolio %s: need one bond_holdings input role, found %d", seg.Name, p.Name, len(hs))
-			}
-			h := hs[0]
-			hp, err := rel(h.File)
-			if err != nil {
-				return err
-			}
-			lp, err := rel(h.Layout)
-			if err != nil {
-				return err
-			}
-			if _, ok := in.set.files[hp]; !ok {
-				return fmt.Errorf("expected segment %s: holdings %s is not in snapshot", seg.Name, hp)
-			}
-			if _, ok := in.set.files[lp]; !ok {
-				return fmt.Errorf("expected segment %s: layout %s is not in snapshot", seg.Name, lp)
-			}
-			hf, lf, _ := assets.RolledHoldingsFiles(in.t)
-			for _, f := range p.Files {
-				switch f.Name {
-				case hf:
-					if err := add(hp, f.Body, "holdings"); err != nil {
-						return err
-					}
-				case lf:
-					if err := add(lp, f.Body, "holdings"); err != nil {
-						return err
-					}
-				default:
-					if f.Name != fmt.Sprintf("cash_t%d.csv", in.t) {
-						return fmt.Errorf("expected segment %s: extra rolled record %s has no original destination", seg.Name, f.Name)
-					}
-				}
-			}
-			r.holdingsLayouts = append(r.holdingsLayouts, lp)
-			note("holdings: segment %s portfolio %s replaced %s and %s with actual held month %d state", seg.Name, p.Name, hp, lp, in.t)
 		}
 	}
 	// Only standalone segments read explicit opening_cash. Pooled cash retains
@@ -155,4 +125,132 @@ func rolledSegmentCash(body []byte, cashByName map[string]float64) ([]byte, []st
 	doc[i].Value = list
 	b, err := yaml.Marshal(doc)
 	return b, names, err
+}
+
+// rollAssetClass maps one class's held state and its generated companions
+// onto the model used by the expected rung.
+func (r *rolled) rollAssetClass(st *store.Store, in rollIn, c runner.RolledAssetClass, sharedLayout bool, rel func(string) (string, error), add addFunc) error {
+	hp, err := rel(c.Input.File)
+	if err != nil {
+		return err
+	}
+	lp, err := rel(c.Input.Layout)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{hp, lp} {
+		if _, ok := in.set.files[path]; !ok {
+			return fmt.Errorf("holdings input %s is not in snapshot", path)
+		}
+	}
+	bond, layout, cash := assets.RolledHoldingsFiles(in.t)
+	hf, lf := bond, layout
+	for _, f := range assets.RolledRecordFiles(in.t) {
+		if f.Record == c.Input.Record {
+			hf, lf = f.File, f.Layout
+		}
+	}
+	if c.Empty {
+		r.emptyAssetFiles[hp] = true
+	}
+	found := false
+	key := rolledClassKey{c.Input.Portfolio, hp}
+	if err := r.rollClassCompanions(st, in, key, c); err != nil {
+		return err
+	}
+	if err := r.prepareActualCompanions(in, key, c.Input, lp); err != nil {
+		return err
+	}
+	for _, f := range c.Files {
+		switch f.Name {
+		case hf:
+			found = true
+			if err := add(hp, f.Body, "holdings"); err != nil {
+				return err
+			}
+		case lf:
+			if sharedLayout {
+				e := r.rolledAssetEdits[key]
+				dst, err := r.stageClassFile(st, in, key, &e, f.Name, f.Body)
+				if err != nil {
+					return err
+				}
+				e.layout = dst
+				r.rolledAssetEdits[key] = e
+			} else if err := add(lp, f.Body, "holdings"); err != nil {
+				return err
+			}
+		case bond, layout, cash:
+			// The common writer emits a bonds header and cash alongside any
+			// specialized record. This class reads neither.
+		default:
+			if !companionFile(f.Name, in.t) {
+				return fmt.Errorf("extra rolled record %s has no original destination", f.Name)
+			}
+		}
+	}
+	if !found {
+		return fmt.Errorf("class %s has no rolled %s records", c.Input.Class, c.Input.Record)
+	}
+	if !slices.Contains(r.holdingsLayouts, lp) {
+		r.holdingsLayouts = append(r.holdingsLayouts, lp)
+	}
+	return nil
+}
+
+func isRolledCompanion(rec string) bool {
+	switch rec {
+	case assets.RecordPrincipalSchedule, assets.RecordBondCallSchedule, assets.RecordMortgagePenalties:
+		return true
+	}
+	return false
+}
+
+func companionFile(name string, t int) bool {
+	for _, f := range assets.RolledRecordFiles(t) {
+		if isRolledCompanion(f.Record) && (f.File == name || f.Layout == name) {
+			return true
+		}
+	}
+	return false
+}
+
+// A schedule is state, not an input assumption. Attach just the rolled
+// rows to the canonical class: the original schedule may refer to repaid
+// or sold principal and some inline sinking funds had no separate file.
+func (r *rolled) rollClassCompanions(st *store.Store, in rollIn, key rolledClassKey, c runner.RolledAssetClass) error {
+	e := r.rolledAssetEdits[key]
+	for _, old := range classCompanions(in.prior.AssetFiles(), in.dir, key.portfolio, c.Input.Class) {
+		e.replaceCompanions = true
+		if !slices.Contains(r.holdingsLayouts, old.layout) {
+			r.holdingsLayouts = append(r.holdingsLayouts, old.layout)
+		}
+	}
+	byName := make(map[string][]byte, len(c.Files))
+	for _, f := range c.Files {
+		byName[f.Name] = f.Body
+	}
+	for _, f := range assets.RolledRecordFiles(in.t) {
+		if !isRolledCompanion(f.Record) || byName[f.File] == nil {
+			continue
+		}
+		layout := byName[f.Layout]
+		if layout == nil {
+			return fmt.Errorf("no format for rolled companion %s", f.File)
+		}
+		hp, err := r.stageClassFile(st, in, key, &e, f.File, byName[f.File])
+		if err != nil {
+			return err
+		}
+		lp, err := r.stageClassFile(st, in, key, &e, f.Layout, layout)
+		if err != nil {
+			return err
+		}
+		e.replaceCompanions = true
+		e.companions = append(e.companions, rolledCompanion{hp, lp})
+	}
+	if e.replaceCompanions {
+		r.rolledAssetEdits[key] = e
+	}
+	return nil
 }

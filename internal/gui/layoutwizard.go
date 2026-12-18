@@ -5,14 +5,14 @@ package gui
 // Policies › In-force file page maps (UI01_6a), which open, sniff, preview
 // and save through the same routes:
 //
-//	GET  /api/layouts/catalogues  the records a layout can read, with their fields
+//	GET  /api/layouts/catalogs  the records a layout can read, with their fields
 //	POST /api/layouts/sniff       guesses how a sample file is written
 //	GET  /api/layouts/open        an existing layout as the wizard's state
 //	POST /api/layouts/preview     reads the sample through the layout being built
 //	POST /api/layouts/save        writes the layout file
 //
 // The wizard's state is the layout file's own structure (layoutState, JSON
-// with the YAML keys); its record says the catalogue (layoutCatalogues,
+// with the YAML keys); its record says the catalog (layoutCatalogs,
 // layoutwizard_assets.go). Every read goes through the YAML it renders and
 // the engine's own loader and reader (the projection package's for in-force
 // files, the assets package's for asset files), so the preview reads a file
@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -90,6 +91,9 @@ type specState struct {
 	LeaveOut  []string `json:"leave_out,omitempty"`
 	Ignore    []string `json:"ignore,omitempty"`
 	Kind      *string  `json:"kind,omitempty"` // attributes only: text or number
+	// AllowedValues are an attribute's allowed values (its values: list; a
+	// field's values: is the code table, Values). Kept as read.
+	AllowedValues []string `json:"allowed_values,omitempty"`
 	// A field given by rules or a table in place of a column (UI03): the
 	// table (from_table) and its headers mapped to in-force fields (the
 	// file's columns: under from_table), or the rule list (the field's
@@ -107,29 +111,29 @@ var wizardKeys = map[string][]string{
 	"":          {"name", "record", "file", "fields", "attributes", "defaults_confirmed"},
 	"file":      {"type", "delimiter", "header", "skip_rows"},
 	"field":     {"column", "position", "start", "length", "value", "values", "scale", "blank", "date_format", "separator", "columns", "positions", "leave_out", "ignore", "from_table"},
-	"attribute": {"column", "position", "start", "length", "value", "default", "kind"},
+	"attribute": {"column", "position", "start", "length", "value", "default", "kind", "values"},
 }
 
 // fromYAML reads a layout file into the wizard's state.
 func fromYAML(raw []byte, source string) (*layoutState, error) {
 	type rawSpec struct {
-		Column     *string        `yaml:"column"`
-		Position   *int           `yaml:"position" blank:"0" blankclass:"feature"`
-		Start      *int           `yaml:"start" blank:"0" blankclass:"feature"`
-		Length     *int           `yaml:"length" blank:"0" blankclass:"feature"`
-		Value      any            `yaml:"value"`
-		Values     map[string]any `yaml:"values"`
-		Scale      *float64       `yaml:"scale" blank:"0" blankclass:"feature"`
-		Blank      any            `yaml:"blank"`
-		DateFormat *string        `yaml:"date_format"`
-		Separator  *string        `yaml:"separator"`
-		Default    any            `yaml:"default"`
-		Columns    any            `yaml:"columns"`
-		Positions  []int          `yaml:"positions" blank:"0" blankclass:"feature"`
-		LeaveOut   []any          `yaml:"leave_out"`
-		Ignore     []any          `yaml:"ignore"`
-		Kind       *string        `yaml:"kind"`
-		FromTable  *string        `yaml:"from_table"`
+		Column     *string  `yaml:"column"`
+		Position   *int     `yaml:"position" blank:"0" blankclass:"feature"`
+		Start      *int     `yaml:"start" blank:"0" blankclass:"feature"`
+		Length     *int     `yaml:"length" blank:"0" blankclass:"feature"`
+		Value      any      `yaml:"value"`
+		Values     any      `yaml:"values"` // a field's code table (a mapping), an attribute's allowed values (a list)
+		Scale      *float64 `yaml:"scale" blank:"0" blankclass:"feature"`
+		Blank      any      `yaml:"blank"`
+		DateFormat *string  `yaml:"date_format"`
+		Separator  *string  `yaml:"separator"`
+		Default    any      `yaml:"default"`
+		Columns    any      `yaml:"columns"`
+		Positions  []int    `yaml:"positions" blank:"0" blankclass:"feature"`
+		LeaveOut   []any    `yaml:"leave_out"`
+		Ignore     []any    `yaml:"ignore"`
+		Kind       *string  `yaml:"kind"`
+		FromTable  *string  `yaml:"from_table"`
 	}
 	var f struct {
 		Name   *string `yaml:"name"`
@@ -198,11 +202,16 @@ func fromYAML(raw []byte, source string) (*layoutState, error) {
 		} else {
 			sp.Value = text(r.Value)
 		}
-		if len(r.Values) > 0 {
-			sp.Values = map[string]string{}
-			for k, v := range r.Values {
-				sp.Values[k] = codeText(v)
+		switch v := r.Values.(type) {
+		case map[string]any:
+			if len(v) > 0 {
+				sp.Values = map[string]string{}
+				for k, x := range v {
+					sp.Values[k] = codeText(x)
+				}
 			}
+		case []any:
+			sp.AllowedValues = texts(v)
 		}
 		return sp
 	}
@@ -299,15 +308,8 @@ func codeText(v any) string {
 // specKeyOrder is the order a spec's keys are written in.
 var specKeyOrder = []string{"from_table", "column", "position", "start", "length", "columns", "positions", "value", "values", "scale", "blank", "date_format", "separator", "leave_out", "ignore", "default", "kind"}
 
-// flowText writes a string for a flow map: quoted when YAML would read it
-// as anything but that string, or when it has a flow indicator.
-func flowText(s string) string {
-	q := yamlString(s)
-	if strings.ContainsAny(q, ",[]{}#") && !strings.HasPrefix(q, `"`) && !strings.HasPrefix(q, "'") {
-		return strconv.Quote(s)
-	}
-	return q
-}
+// flowText writes a text scalar for a flow map or list.
+func flowText(s string) string { return yamlx.TextScalar(s) }
 
 // renderSpec is a spec on one line: {column: FACE, scale: 0.01}; a field
 // given by rules its rule list, [{plan: A, value: 1000}, {value: 500}].
@@ -376,6 +378,9 @@ func renderSpec(sp *specState) string {
 	if sp.Ignore != nil {
 		parts["ignore"] = flowList(sp.Ignore)
 	}
+	if sp.AllowedValues != nil {
+		parts["values"] = flowList(sp.AllowedValues)
+	}
 	if len(sp.Values) > 0 {
 		codes := make([]string, 0, len(sp.Values))
 		for k := range sp.Values {
@@ -384,7 +389,7 @@ func renderSpec(sp *specState) string {
 		sortCodes(codes)
 		items := make([]string, len(codes))
 		for i, k := range codes {
-			items[i] = strconv.Quote(k) + ": " + flowText(sp.Values[k])
+			items[i] = yamlx.QuoteTextScalar(k) + ": " + flowText(sp.Values[k])
 		}
 		parts["values"] = "{" + strings.Join(items, ", ") + "}"
 	}
@@ -441,7 +446,7 @@ func renderNameList(names []string) string {
 func renderFileBlock(f fileState) []string {
 	out := []string{"  type: " + yamlString(f.Type)}
 	if f.Delimiter != "" {
-		d := strconv.Quote(f.Delimiter)
+		d := yamlx.QuoteTextScalar(f.Delimiter)
 		if f.Delimiter == "\t" || strings.EqualFold(f.Delimiter, "tab") {
 			d = "tab"
 		}
@@ -456,18 +461,18 @@ func renderFileBlock(f fileState) []string {
 	return out
 }
 
-// catalogueOrder is the catalogue's fields in order, for writing them.
-func catalogueOrder(cat *layout.Catalogue) []string {
+// catalogOrder is the catalog's fields in order, for writing them.
+func catalogOrder(cat *layout.Catalog) []string {
 	return cat.FieldNames()
 }
 
 // renderLayout writes a new layout file: a header comment, the name, the
-// record (an asset file's), the file block, the fields in catalogue order
+// record (an asset file's), the file block, the fields in catalog order
 // and the attributes sorted, each on one line as the shipped layouts are,
 // and a closing comment naming the columns not used.
 func renderLayout(st *layoutState, sample string, unused []string, today time.Time) []byte {
 	var b strings.Builder
-	wc := wizardCatalogueOf(st.Record)
+	wc := wizardCatalogOf(st.Record)
 	what := "In-force"
 	if wc != nil && wc.Asset {
 		what = wc.Name
@@ -477,7 +482,7 @@ func renderLayout(st *layoutState, sample string, unused []string, today time.Ti
 	} else {
 		fmt.Fprintf(&b, "# %s layout, set up in the GUI on %s.\n\n", what, today.Format(yamlx.DateLayout))
 	}
-	fmt.Fprintf(&b, "name: %s\n", strconv.Quote(st.Name))
+	fmt.Fprintf(&b, "name: %s\n", yamlx.QuoteTextScalar(st.Name))
 	if st.Record != "" && st.Record != layout.InForce {
 		fmt.Fprintf(&b, "record: %s\n", yamlString(st.Record))
 	}
@@ -491,11 +496,11 @@ func renderLayout(st *layoutState, sample string, unused []string, today time.Ti
 		}
 		width := 0
 		for _, n := range names {
-			width = max(width, len(n)+1)
+			width = max(width, len(flowText(n))+1)
 		}
 		fmt.Fprintf(&b, "\n%s:\n", key)
 		for _, n := range names {
-			fmt.Fprintf(&b, "  %-*s %s\n", width, n+":", renderSpec(specs[n]))
+			fmt.Fprintf(&b, "  %-*s %s\n", width, flowText(n)+":", renderSpec(specs[n]))
 		}
 	}
 	var fields []string
@@ -506,7 +511,7 @@ func renderLayout(st *layoutState, sample string, unused []string, today time.Ti
 	}
 	for n := range st.Fields {
 		if !slices.Contains(fields, n) {
-			fields = append(fields, n) // not a catalogue field: the loader says so
+			fields = append(fields, n) // not a catalog field: the loader says so
 		}
 	}
 	writeBlock("fields", fields, st.Fields)
@@ -526,10 +531,20 @@ func renderLayout(st *layoutState, sample string, unused []string, today time.Ti
 // (yamlx.Patch): a key whose value did not change keeps its lines, so the
 // file's comments and order survive and a layout saved unchanged is the
 // same bytes.
-func patchLayout(raw []byte, source string, st *layoutState) ([]byte, error) {
+func patchLayout(raw []byte, source string, st *layoutState, keep ...*columnMarks) ([]byte, error) {
+	// The original column mappings kept in the file (columnmemory.go): an
+	// asset class page's save says which it keeps and puts back; any
+	// other save carries over those it finds.
 	old, err := fromYAML(raw, source)
 	if err != nil {
 		return nil, err
+	}
+	marks := carriedMarks(raw, old, st)
+	if len(keep) > 0 && keep[0] != nil {
+		marks = keep[0]
+	}
+	if marks != nil {
+		raw = withoutKept(raw, old) // the app's own kept lines only; any other comment stays as it is
 	}
 	var keys []string
 	changed := map[string]bool{}
@@ -541,7 +556,7 @@ func patchLayout(raw []byte, source string, st *layoutState) ([]byte, error) {
 		del[key] = gone
 		values[key] = render
 	}
-	set("name", old.Name == st.Name, st.Name == "", func(string) string { return " " + strconv.Quote(st.Name) })
+	set("name", old.Name == st.Name, st.Name == "", func(string) string { return " " + yamlx.QuoteTextScalar(st.Name) })
 	set("record", old.Record == st.Record, st.Record == "", func(string) string { return " " + yamlString(st.Record) })
 	set("file.type", old.File.Type == st.File.Type, st.File.Type == "", func(string) string { return " " + yamlString(st.File.Type) })
 	set("file.delimiter", old.File.Delimiter == st.File.Delimiter, st.File.Delimiter == "", func(string) string {
@@ -562,7 +577,7 @@ func patchLayout(raw []byte, source string, st *layoutState) ([]byte, error) {
 			spec := nw
 			set(name+"."+n, reflect.DeepEqual(o, nw), nw == nil, func(ind string) string {
 				// Lined up with the block's other values.
-				pad := max(1, cols[name]-len(ind)-len(n)-1)
+				pad := max(1, cols[name]-len(ind)-len(flowText(n))-1)
 				return strings.Repeat(" ", pad) + renderSpec(spec)
 			})
 		}
@@ -585,7 +600,11 @@ func patchLayout(raw []byte, source string, st *layoutState) ([]byte, error) {
 	}
 	sort.Strings(attrs)
 	block("attributes", attrs, old.Attributes, st.Attributes)
-	return patchFields(raw, keys, changed, func(key, ind string) (string, error) { return values[key](ind), nil }, func(key string) bool { return del[key] })
+	out, err := patchFields(raw, keys, changed, func(key, ind string) (string, error) { return values[key](ind), nil }, func(key string) bool { return del[key] })
+	if err != nil || marks == nil {
+		return out, err
+	}
+	return marks.apply(out), nil
 }
 
 // valueColumns is the column most of each top-level block's values start
@@ -681,7 +700,7 @@ type sniffResp struct {
 	Rows      [][]string     `json:"rows"` // the first 20 data rows, split
 	Records   int            `json:"records"`
 	Truncated bool           `json:"truncated"`
-	Suggest   map[string]int `json:"suggest"` // catalogue field → the column (index) whose header names it
+	Suggest   map[string]int `json:"suggest"` // catalog field → the column (index) whose header names it
 	Guess     map[string]any `json:"guess"`   // what the sniff guessed, whatever the request set
 	// Wide: an external cash flow sample whose header looks wide (a column
 	// per date or period after the IDs), which the wizard refuses.
@@ -716,7 +735,7 @@ func readSampleLines(files Files, path string, n int) ([]string, bool, error) {
 
 // splitRow splits a delimited line as the reader does (quotes allowed).
 func splitRow(line string, delim rune) []string {
-	r := yamlx.NewCSVReader(strings.NewReader(line))
+	r := yamlx.NewCSVLineReader(line)
 	r.Comma, r.FieldsPerRecord, r.LazyQuotes = delim, -1, true
 	row, err := r.Read()
 	if err != nil {
@@ -777,14 +796,14 @@ func guessFixedSkip(lines []string) int {
 				n++
 			}
 		}
-		return float64(n) / float64(len(l))
+		return float64(n) / float64(utf8.RuneCountInString(l))
 	}
 	var shares []float64
 	lengths := map[int]int{}
 	for _, l := range lines {
 		if strings.TrimSpace(l) != "" {
 			shares = append(shares, share(l))
-			lengths[len(strings.TrimRight(l, " "))]++
+			lengths[utf8.RuneCountInString(strings.TrimRight(l, " "))]++
 		}
 	}
 	if len(shares) == 0 {
@@ -799,7 +818,7 @@ func guessFixedSkip(lines []string) int {
 	}
 	skip := 0
 	for _, l := range lines {
-		if len(l) > 0 && share(l) >= median/2 && len(strings.TrimRight(l, " ")) >= longest*3/4 {
+		if len(l) > 0 && share(l) >= median/2 && utf8.RuneCountInString(strings.TrimRight(l, " ")) >= longest*3/4 {
 			break
 		}
 		skip++
@@ -819,7 +838,11 @@ func sniff(files Files, req sniffReq) *sniffResp {
 		out.Error = uiErr(err)
 		return out
 	}
-	delim, _ := guessDelimiter(lines)
+	csvLines := slices.Clone(lines)
+	if len(csvLines) > 0 {
+		csvLines[0] = yamlx.TrimBOM(csvLines[0])
+	}
+	delim, _ := guessDelimiter(csvLines)
 	guessType := "fixed_width"
 	if delim != "" {
 		guessType = "delimited"
@@ -848,6 +871,9 @@ func sniff(files Files, req sniffReq) *sniffResp {
 	// Rows to skip: before the first row with the usual field count.
 	skip := 0
 	if out.FileType == "delimited" {
+		// The CSV reader never counts empty lines as records. A line with
+		// spaces, however, still counts when skip_rows passes over it.
+		lines = slices.DeleteFunc(csvLines, func(line string) bool { return line == "" })
 		counts := map[int]int{}
 		for _, l := range lines {
 			counts[len(splitRow(l, d))]++
@@ -865,6 +891,9 @@ func sniff(files Files, req sniffReq) *sniffResp {
 			skip = 0
 		}
 	} else {
+		if len(lines) > 0 {
+			lines[0] = yamlx.TrimBOM(lines[0])
+		}
 		skip = guessFixedSkip(lines)
 	}
 	out.Guess["skip_rows"] = skip
@@ -910,11 +939,15 @@ func sniff(files Files, req sniffReq) *sniffResp {
 			break
 		}
 		out.Lines = append(out.Lines, l)
-		out.Width = max(out.Width, len(l))
+		if out.FileType == "fixed_width" {
+			out.Width = max(out.Width, utf8.RuneCountInString(l))
+		} else {
+			out.Width = max(out.Width, len(l))
+		}
 	}
 	if out.FileType == "fixed_width" {
 		for _, l := range lines[min(skip, len(lines)):] {
-			out.Width = max(out.Width, len(l))
+			out.Width = max(out.Width, utf8.RuneCountInString(l))
 		}
 	}
 	// The columns.
@@ -938,16 +971,16 @@ func sniff(files Files, req sniffReq) *sniffResp {
 		if len(req.Breaks) == 0 {
 			starts = nil // no columns until breaks are placed
 		}
+		var fixedLine layout.FixedWidthLine
 		cut = func(line string) []string {
+			fixedLine.Reset(line)
 			row := make([]string, len(starts))
 			for i, s := range starts {
 				end := out.Width
 				if i+1 < len(starts) {
 					end = starts[i+1]
 				}
-				if s < len(line) {
-					row[i] = line[s:min(end, len(line))]
-				}
+				row[i] = fixedLine.Field(s, end-s)
 			}
 			return row
 		}
@@ -967,7 +1000,7 @@ func sniff(files Files, req sniffReq) *sniffResp {
 	if err := sniffColumns(files, req.Path, out, cut, names); err != nil {
 		out.Error = uiErr(err)
 	}
-	wc := wizardCatalogueOf(req.Record)
+	wc := wizardCatalogOf(req.Record)
 	if wc == nil {
 		out.Error = fmt.Sprintf("no record %q", req.Record)
 		return out
@@ -989,6 +1022,7 @@ func sniffColumns(files Files, path string, out *sniffResp, cut func(string) []s
 	}
 	defer f.Close()
 	br := bufio.NewReaderSize(f, 1<<20)
+	yamlx.SkipBOM(br)
 	type acc struct {
 		distinct            map[string]int // value -> rows
 		number, integer     bool
@@ -1019,8 +1053,23 @@ func sniffColumns(files Files, path string, out *sniffResp, cut func(string) []s
 			break
 		}
 		s = strings.TrimRight(s, "\r\n")
+		if s == "" && out.FileType == "delimited" {
+			if rerr != nil {
+				break
+			}
+			continue
+		}
 		line++
 		if line <= dataStart || strings.TrimSpace(s) == "" && out.FileType == "fixed_width" {
+			if rerr != nil {
+				break
+			}
+			continue
+		}
+		row := cut(s)
+		// Once skip_rows and the header have been consumed, the CSV
+		// reader also passes over records made of a single blank field.
+		if out.FileType == "delimited" && len(row) == 1 && strings.TrimSpace(row[0]) == "" {
 			if rerr != nil {
 				break
 			}
@@ -1031,7 +1080,6 @@ func sniffColumns(files Files, path string, out *sniffResp, cut func(string) []s
 			break
 		}
 		out.Records++
-		row := cut(s)
 		if len(out.Rows) < 20 {
 			out.Rows = append(out.Rows, row)
 		}
@@ -1135,17 +1183,29 @@ var nonAlnum = regexp.MustCompile(`[^A-Z0-9]`)
 // normHeader is a header as the suggestions compare it.
 func normHeader(s string) string { return nonAlnum.ReplaceAllString(strings.ToUpper(s), "") }
 
-// suggestColumns names, for each catalogue field, the first column whose
-// header is the field's name or one of its aliases.
-func suggestColumns(cat *layout.Catalogue, cols []sniffColumn) map[string]int {
+// headerColumn is the column of cols, by position in cols, that suggests
+// field c: the first not taken whose header is the field's name or one of
+// its aliases, else the first not taken whose header is one of its
+// fallbacks; -1 for none. Both the suggestions and the product page's
+// attach (headerMatch) match by it.
+func headerColumn(c layout.Field, cols []sniffColumn, taken map[int]bool) int {
+	for _, want := range [][]string{append([]string{normHeader(c.Name)}, c.Aliases...), c.Fallbacks} {
+		for i, col := range cols {
+			if !taken[col.Index] && slices.Contains(want, normHeader(col.Name)) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// suggestColumns names, for each catalog field, the column headerColumn
+// finds for it.
+func suggestColumns(cat *layout.Catalog, cols []sniffColumn) map[string]int {
 	out := map[string]int{}
 	for _, c := range cat.Fields {
-		want := append([]string{normHeader(c.Name)}, c.Aliases...)
-		for _, col := range cols {
-			if slices.Contains(want, normHeader(col.Name)) {
-				out[c.Name] = col.Index
-				break
-			}
+		if i := headerColumn(c, cols, nil); i >= 0 {
+			out[c.Name] = cols[i].Index
 		}
 	}
 	return out
@@ -1153,7 +1213,7 @@ func suggestColumns(cat *layout.Catalogue, cols []sniffColumn) map[string]int {
 
 // ---- the preview --------------------------------------------------------------
 
-// wizardField is a catalogue field as the wizard shows it.
+// wizardField is a catalog field as the wizard shows it.
 type wizardField struct {
 	Name     string   `json:"name"`
 	Label    string   `json:"label"`
@@ -1204,8 +1264,11 @@ type wizardField struct {
 	// the product page does not ask for it then.
 	Fixed map[string]fixedBy `json:"fixed,omitempty"`
 	// Aliases: the headers, beyond its name, that suggest a column holds
-	// it (normalised as normHeader writes them).
+	// it (normalized as normHeader writes them).
 	Aliases []string `json:"aliases,omitempty"`
+	// Fallbacks: headers, normalized as Aliases, that suggest it only when
+	// no column is headed with its name or an alias (headerColumn).
+	Fallbacks []string `json:"fallbacks,omitempty"`
 	// ChoiceWords: a coded field's choices in plain words, by choice
 	// (codedfields.go).
 	ChoiceWords map[string]string `json:"choice_words,omitempty"`
@@ -1232,9 +1295,9 @@ type fixedBy struct {
 // always lists (projection.Underwritten): its smoker status and class.
 var underwrittenFields = []string{"smoker", "uw_class"}
 
-// wizardFields is the catalogue, with the products that take each
+// wizardFields is the catalog, with the products that take each
 // in-force field.
-func wizardFields(cat *layout.Catalogue) []wizardField {
+func wizardFields(cat *layout.Catalog) []wizardField {
 	var out []wizardField
 	inforce := cat.RecordName() == layout.InForce
 	for _, c := range cat.Fields {
@@ -1279,7 +1342,7 @@ func wizardFields(cat *layout.Catalogue) []wizardField {
 					}
 				}
 			}
-			f.Section, f.Aliases, f.ChoiceWords = projection.FieldSection(c.Name), c.Aliases, choiceWords(c)
+			f.Section, f.Aliases, f.Fallbacks, f.ChoiceWords = projection.FieldSection(c.Name), c.Aliases, c.Fallbacks, choiceWords(c)
 			f.Identity = projection.IdentityField(c.Name) + 1
 			for _, p := range projection.ProductTypes {
 				for _, fx := range projection.FieldsFixedBy(p) {
@@ -1303,13 +1366,13 @@ func wizardFields(cat *layout.Catalogue) []wizardField {
 }
 
 // neededErrors are the errors for the fields a product needs (in
-// catalogue order) that a layout does not map, placed at their fields with
+// catalog order) that a layout does not map, placed at their fields with
 // the text of the loader's required fields (neededMessage), and for each
 // group of fields it needs one of (projection.NeededOneOf: term's cover
 // end) that the layout maps none of, placed at the group's first.
 func neededErrors(product string, maps func(field string) bool) []wizardError {
 	var out []wizardError
-	cat := projection.InforceCatalogue()
+	cat := projection.InforceCatalog()
 	for _, n := range projection.NeededFields(product) {
 		if !maps(n) {
 			out = append(out, wizardError{Step: 3, Field: n, Message: neededMessage(cat, n)})
@@ -1335,7 +1398,7 @@ func neededErrors(product string, maps func(field string) bool) []wizardError {
 // its label: an in-force field is needed for the product, an asset field
 // for every row. The step's field row leaves it out ("is needed"): its
 // — choose — already says so.
-func neededMessage(cat *layout.Catalogue, name string) string {
+func neededMessage(cat *layout.Catalog, name string) string {
 	label := name
 	if i := cat.Field(name); i >= 0 {
 		label = cat.Fields[i].Label
@@ -1372,6 +1435,9 @@ type previewReq struct {
 	// preview checks the two files against each other (crossCheck).
 	Holdings       string `json:"holdings"`
 	HoldingsLayout string `json:"holdings_layout"`
+	// LayoutPath is the asset format being edited ("" for a new one): a
+	// table its fields read is placed against it (previewAssetsAt).
+	LayoutPath string `json:"layout_path"`
 }
 
 // wizardError is a loader error, placed at the step and field it names.
@@ -1384,8 +1450,10 @@ type wizardError struct {
 // rejection is a rejected row: the fields its reason names, each one's raw
 // value in the row and where the layout reads it, in words (columnOf).
 type rejection struct {
-	Line    int               `json:"line"`
-	Reason  string            `json:"reason"`
+	Line   int    `json:"line"`
+	Reason string `json:"reason"`
+	// Words is Reason in the pages' labels (uiText), as step 6 shows it.
+	Words   string            `json:"words"`
 	Fields  []string          `json:"fields,omitempty"`
 	Values  map[string]string `json:"values,omitempty"`
 	Columns map[string]string `json:"columns,omitempty"`
@@ -1399,7 +1467,7 @@ type previewResp struct {
 	Rejected  int                 `json:"rejected"`
 	Rejects   []rejection         `json:"rejects"`  // the first 20
 	ByField   map[string]int      `json:"by_field"` // rejections under each field they name ("" for those naming none)
-	Rows      []map[string]string `json:"rows"`     // the first 20 records as read, by catalogue field and attribute
+	Rows      []map[string]string `json:"rows"`     // the first 20 records as read, by catalog field and attribute
 	Totals    map[string]float64  `json:"totals"`
 	IssueAge  *[2]int             `json:"issue_age,omitempty"`
 	Truncated bool                `json:"truncated"`
@@ -1410,14 +1478,56 @@ type previewResp struct {
 	Reasons      map[string]string            `json:"reasons"`
 	ValueReasons map[string]map[string]string `json:"value_reasons"`
 	Needs        []lineNeeds                  `json:"needs"` // always empty here: what lines' bases need is on In-force files (inforce.go)
+	// Absent are the columns the format names that the sample lacks, and
+	// what each input reads instead (wizardAbsent).
+	Absent []wizardAbsent `json:"absent"`
 	// Asset files: the load summary, the cash flows against their holdings
 	// and the first asset's balances (layoutwizard_assets.go).
 	Assets *assetPreview `json:"assets,omitempty"`
 }
 
+// wizardAbsent is a column the format names that the sample lacks, as the
+// reader reads it (layout.Reader.Absent): the input (Attribute: an
+// attribute's name; Entry: a list's entry), the heading as the format
+// writes it, and what is read in its place: ReadFrom, the column headed
+// with its own name; Blank, the format's value for a blank; neither,
+// blank. Never an error: the run reads the format (the page's one quiet
+// note names those reading blank).
+type wizardAbsent struct {
+	Name      string `json:"name"`
+	Attribute bool   `json:"attribute,omitempty"`
+	Entry     bool   `json:"entry,omitempty"`
+	Heading   string `json:"heading"`
+	ReadFrom  string `json:"read_from,omitempty"`
+	Blank     string `json:"blank,omitempty"`
+}
+
+// wizardAbsentOf are the reader's absent columns as the wizard shows them;
+// multi reports whether a field is a list read from several columns.
+func wizardAbsentOf(absent []layout.AbsentColumn, multi func(string) bool) []wizardAbsent {
+	out := []wizardAbsent{}
+	for _, a := range absent {
+		out = append(out, wizardAbsent{Name: a.Name, Attribute: a.Attribute, Entry: !a.Attribute && multi(a.Name), Heading: a.Heading, ReadFrom: a.ReadFrom, Blank: a.Blank})
+	}
+	return out
+}
+
+// multiIn reports, for a layout, whether a field is a list read from
+// several columns.
+func multiIn(l *layout.Layout) func(string) bool {
+	return func(name string) bool {
+		for _, m := range l.Mappings() {
+			if m.Field == name {
+				return len(m.Columns) > 0 || len(m.Positions) > 0
+			}
+		}
+		return false
+	}
+}
+
 // layoutErrors places the loader's errors on cat at the wizard's steps; a
 // required field the layout does not map reads as neededMessage.
-func layoutErrors(err error, source string, cat *layout.Catalogue) []wizardError {
+func layoutErrors(err error, source string, cat *layout.Catalog) []wizardError {
 	var out []wizardError
 	fieldRe := regexp.MustCompile(`^(fields|attributes)\.([A-Za-z0-9_]+): (.*)$`)
 	reqRe := regexp.MustCompile(`required field "([a-z_]+)" is not mapped`)
@@ -1449,6 +1559,9 @@ func layoutErrors(err error, source string, cat *layout.Catalogue) []wizardError
 		e := wizardError{Step: 1, Message: msg}
 		if m := fieldRe.FindStringSubmatch(msg); m != nil {
 			e.Field, e.Message = m[2], m[3]
+			if m[1] == "fields" && slices.Contains(holdingsRecords, cat.RecordName()) {
+				e.Message = holdingsRuleWords(cat.RecordName(), m[3]) // the keys its rules read, by their labels
+			}
 			switch {
 			case m[1] == "attributes":
 				e.Step = 5
@@ -1485,16 +1598,16 @@ func columnOf(sp *specState) string {
 	return ""
 }
 
-// previewLayout reads the sample through a layout's YAML on a catalogue:
+// previewLayout reads the sample through a layout's YAML on a catalog:
 // the loader's errors, or what the reader makes of the file.
-func previewLayout(files Files, cat *layout.Catalogue, raw []byte, sample, product string, st *layoutState) *previewResp {
+func previewLayout(files Files, cat *layout.Catalog, raw []byte, sample, product string, st *layoutState) *previewResp {
 	return previewLayoutAt(files, cat, raw, sample, product, st, "")
 }
 
 // previewLayoutAt is previewLayout on a layout to be saved at path: a
 // table a field reads (from_table, UI03) is found beside it ("": beside
 // nothing, as a layout not yet named).
-func previewLayoutAt(files Files, cat *layout.Catalogue, raw []byte, sample, product string, st *layoutState, path string) *previewResp {
+func previewLayoutAt(files Files, cat *layout.Catalog, raw []byte, sample, product string, st *layoutState, path string) *previewResp {
 	out := &previewResp{Errors: []wizardError{}, YAML: string(raw), Rejects: []rejection{}, ByField: map[string]int{}, ByValue: map[string]map[string]int{},
 		Reasons: map[string]string{}, ValueReasons: map[string]map[string]string{}, Rows: []map[string]string{}, Totals: map[string]float64{}}
 	const source = "layout"
@@ -1543,6 +1656,9 @@ func previewLayoutAt(files Files, cat *layout.Catalogue, raw []byte, sample, pro
 		out.Errors = append(out.Errors, layoutErrors(err, source, cat)...)
 		return out
 	}
+	// A column the format names that the sample lacks: what each input
+	// reads instead, never an error (the run reads the format).
+	out.Absent = wizardAbsentOf(rd.Absent(), multiIn(il.Layout))
 	if product != "" {
 		if err := rd.SetProduct(product); err != nil {
 			// A field the product needs is not mapped: CheckProduct said so
@@ -1617,7 +1733,7 @@ func (s *Server) layoutSniff(r *http.Request) (any, error) {
 }
 
 // layoutOpen is an existing layout as the wizard's state, with its
-// record's catalogue; with no path, the catalogue of the record asked for.
+// record's catalog; with no path, the catalog of the record asked for.
 func (s *Server) layoutOpen(r *http.Request) (any, error) {
 	path, record := r.URL.Query().Get("path"), r.URL.Query().Get("record")
 	resp := map[string]any{"date_formats": wizardDateFormats}
@@ -1632,7 +1748,7 @@ func (s *Server) layoutOpen(r *http.Request) (any, error) {
 		}
 		resp["layout"], resp["path"], record = st, path, st.Record
 	}
-	wc := wizardCatalogueOf(record)
+	wc := wizardCatalogOf(record)
 	if wc == nil {
 		return nil, fmt.Errorf("no record %q (records are %s)", record, strings.Join(recordNames(), ", "))
 	}
@@ -1670,16 +1786,16 @@ func (s *Server) layoutPreview(r *http.Request) (any, error) {
 		st.Name = "New file format"
 	}
 	raw := renderLayout(&st, req.Path, nil, time.Now())
-	wc := wizardCatalogueOf(st.Record)
+	wc := wizardCatalogOf(st.Record)
 	if wc == nil {
 		return nil, fmt.Errorf("no record %q", st.Record)
 	}
 	if wc.Asset {
-		out := s.previewAssets(wc, raw, &req, &st)
+		out := s.previewAssetsAt(wc, raw, &req, &st, req.LayoutPath)
 		out.Needs = []lineNeeds{}
 		return out, nil
 	}
-	out := previewLayout(s.files(), projection.InforceCatalogue(), raw, req.Path, req.Product, &st)
+	out := previewLayout(s.files(), projection.InforceCatalog(), raw, req.Path, req.Product, &st)
 	out.Needs = []lineNeeds{}
 	return out, nil
 }
@@ -1693,6 +1809,13 @@ type saveLayoutReq struct {
 	// used" comment (worked out here, from the file written).
 	Columns []layoutColumn `json:"columns"`
 	Layout  *layoutState   `json:"layout"`
+	// RestoreColumns: the save of an asset class page's source field. A
+	// column mapping it moves off is kept in the format, under its new
+	// entry, and put back when the field is mapped plainly to that column
+	// again (columnmemory.go); Assets › File formats saves without it.
+	RestoreColumns bool `json:"restore_columns,omitempty"`
+	// marks are the kept column mappings the save writes (columnMarksOf).
+	marks *columnMarks
 }
 
 // layoutColumn is a sniffed column of the sample: its name (its header, or
@@ -1723,7 +1846,7 @@ func layoutBytes(files Files, req saveLayoutReq, today time.Time) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	out, err := patchLayout(raw, req.Path, req.Layout)
+	out, err := patchLayout(raw, req.Path, req.Layout, req.marks)
 	if err != nil || len(req.Columns) == 0 {
 		return out, err
 	}
@@ -1846,20 +1969,29 @@ func (s *Server) layoutSave(r *http.Request) (any, error) {
 	if !filepath.IsAbs(req.Path) || filepath.Ext(req.Path) != ".yaml" {
 		return nil, errors.New("the layout's file must be an absolute path ending .yaml")
 	}
-	wc := wizardCatalogueOf(req.Layout.Record)
+	wc := wizardCatalogOf(req.Layout.Record)
 	if wc == nil {
 		return nil, fmt.Errorf("no record %q", req.Layout.Record)
 	}
 	files := s.files()
+	if req.Edit && slices.Contains(holdingsRecords, wc.Record) && req.RestoreColumns {
+		// The column mappings kept in the format: one moved off is kept,
+		// one put back is written as it was (columnmemory.go).
+		if was, err := files.Read(req.Path); err == nil {
+			if before, err := fromYAML(was, req.Path); err == nil {
+				req.marks = columnMarksOf(before, was, req.Layout, req.Path)
+			}
+		}
+	}
 	raw, err := layoutBytes(files, req, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	read := func(raw []byte) *previewResp {
 		if wc.Asset {
-			return s.previewAssets(wc, raw, &previewReq{Path: req.Sample}, req.Layout)
+			return s.previewAssetsAt(wc, raw, &previewReq{Path: req.Sample}, req.Layout, req.Path)
 		}
-		return previewLayoutAt(files, projection.InforceCatalogue(), raw, req.Sample, req.Product, req.Layout, req.Path)
+		return previewLayoutAt(files, projection.InforceCatalog(), raw, req.Sample, req.Product, req.Layout, req.Path)
 	}
 	saved := read(raw)
 	if len(saved.Errors) > 0 {

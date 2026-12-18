@@ -17,7 +17,7 @@ import (
 
 func fdaBasis(t *testing.T) *assumptions.Basis {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../../testdata/liability_assumptions_fda.yaml")
+	b, err := loadFixture(t, "../../testdata/liability_assumptions_fda.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestMixLoadErrors(t *testing.T) {
 		"cells_layout is not used with mix":                        issues + "cells_layout: builtin:standard\nmix:\n" + every,
 		"mix.splits.sex: the shares add up to 0.9, not 1":          issues + "mix:\n" + every + "  splits:\n    sex: {M: 0.5, F: 0.4}\n",
 		"mix.splits.sex.F: share -0.5 must not be negative":        issues + "mix:\n" + every + "  splits:\n    sex: {M: 1.5, F: -0.5}\n",
-		"mix.splits.colour: colour is not an in-force field":       issues + "mix:\n" + every + "  splits:\n    colour: {red: 1}\n",
+		"mix.splits.color: color is not an in-force field":         issues + "mix:\n" + every + "  splits:\n    color: {red: 1}\n",
 		"mix.splits.issue_age: 62-66 overlaps 60-64":               issues + "mix:\n" + every + "  splits:\n    issue_age: {60-64: 0.5, 62-66: 0.5}\n",
 		"mix.splits.issue_age: 63 overlaps 60-64":                  issues + "mix:\n" + every + "  splits:\n    issue_age: {60-64: 0.5, 63: 0.5}\n",
 		`mix.splits.issue_age: "old" is not an age or a band`:      issues + "mix:\n" + every + "  splits:\n    issue_age: {old: 1}\n",
@@ -235,5 +235,35 @@ func TestMixFixture(t *testing.T) {
 	p, err := LoadPlan("../../testdata/nb_fda_mix.yaml", nil, projection.ProductFDA, fdaBasis(t))
 	if err != nil || len(p.Cells) != 104 || p.CellsText() != "mix of 104" {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestPlanMixPaddedNumbersStayDecimalAndCodesKeepSpelling(t *testing.T) {
+	const plan = `issues: [{from: 2026-02, to: 2026-12, policies_per_month: 10}]
+mix:
+  every_policy: {issue_age: 060, modal_premium: 010, sex: M, pay_years: 1, premium_mode: single}
+  splits:
+    plan_code: {010: 0.50, 1e3: 0.50}
+    uw_class: {08: 0.25, 8: 0.75}
+  only:
+    - when: {plan_code: 010}
+      uw_class: [08]
+`
+	path := writePlan(t, plan, "unused\n")
+	child := filepath.Join(filepath.Dir(path), "child.yaml")
+	if err := os.WriteFile(child, []byte("extends: "+filepath.Base(path)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{path, child} {
+		parts, err := ReadPlanParts(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		every, splits, only := parts.Mix.EveryPolicy, parts.Mix.Splits, parts.Mix.Only
+		if every[0] != [2]string{"issue_age", "60"} || every[1] != [2]string{"modal_premium", "10"} ||
+			strings.Join(splits[0].Values, ",") != "010,1e3" || strings.Join(splits[1].Values, ",") != "08,8" ||
+			only[0].When[0] != [2]string{"plan_code", "010"} || strings.Join(only[0].Keep, ",") != "08" {
+			t.Errorf("%s: got %+v", filepath.Base(path), *parts.Mix)
+		}
 	}
 }

@@ -23,8 +23,8 @@ const (
 	ownA = "company_b_ebs"
 	ownB = "reinsurer_a_ebs"
 	// earnedRateRefusal is today's message for a line crediting off the
-	// earned rate in a run given no asset file (not reworded here, D5).
-	earnedRateRefusal = "a crediting earned_rate follows the portfolio's earned rate, so give a financials config (an asset portfolio or a NIER), not -financials none"
+	// earned rate in a run given no asset file.
+	earnedRateRefusal = "a product's crediting follows the portfolio's earned rate: choose financial statements with an asset portfolio or a fixed earned rate"
 )
 
 // ownLinesModel is the fixture with both valuations listed; with noAssets,
@@ -87,9 +87,7 @@ func TestValuationStandsOnItsOwn(t *testing.T) {
 }
 
 // A's snapshot holds A's lines' files and the model's shared files, and no
-// file only B's lines read (A given no asset file: with one, A's statements
-// read the model's asset pool, B's segment's holdings among them, as
-// before).
+// file only B's lines or asset segments read.
 func TestValuationSnapshotsOwnFiles(t *testing.T) {
 	m, dir := ownLinesModel(t, true)
 	p, err := folderOf(t, m, ownA).New(m, "2026-01-31", "")
@@ -104,7 +102,7 @@ func TestValuationSnapshotsOwnFiles(t *testing.T) {
 		}
 	}
 	for _, other := range []string{"inforce/spia.csv", "inforce/fda.csv", "inforce/spia.yaml", "inforce/fda.yaml", "spia.yaml", "fda.yaml",
-		"deal_7.yaml", "reserves.yaml", "assets/holdings.csv"} {
+		"deal_7.yaml", "assets/holdings.csv"} {
 		if slices.Contains(files, other) {
 			t.Errorf("A's snapshot holds %s, which only B's lines read", other)
 		}
@@ -115,7 +113,7 @@ func TestValuationSnapshotsOwnFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := snapshotFiles(t, pb, dir)
-	for _, own := range []string{"inforce/spia.csv", "inforce/fda.csv", "deal_7.yaml", "reserves.yaml", "assets/holdings.csv"} {
+	for _, own := range []string{"inforce/spia.csv", "inforce/fda.csv", "deal_7.yaml", "assets/holdings.csv"} {
 		if !slices.Contains(b, own) {
 			t.Errorf("B's snapshot lacks %s", own)
 		}
@@ -167,7 +165,7 @@ func TestOneEntitySnapshotsEveryLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := snapshotFiles(t, p, dir)
-	full, err := runner.LoadModel(runner.Options{Projection: m.Projection, Reserves: "none", Nonforfeiture: "none", Financials: m.Financials})
+	full, err := runner.LoadModel(runner.Options{Projection: m.Projection, Nonforfeiture: "none", Financials: m.Financials})
 	if err != nil {
 		t.Fatal(err)
 	}

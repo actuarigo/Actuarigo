@@ -1,0 +1,8 @@
+# TEST FIXTURE (valuation index scenarios): the illustrative FIA assumptions with the annuity
+# purchase basis a US statutory reserve values annuitizations against. EVERY VALUE IS MADE UP FOR
+# TESTING.
+format_version: 2
+extends: ../../liability_assumptions_fia.yaml
+fixed_indexed_annuity:
+  contract:
+    annuitization_purchase: {mortality: ../../../tables/USA_Mortality/2012_iam_period_anb.csv, rate: 0.015}

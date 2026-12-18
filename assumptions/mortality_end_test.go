@@ -119,7 +119,7 @@ func TestIssueAgeTablesFor(t *testing.T) {
 		n    int
 	}{{"liability_assumptions.yaml", 1}, {"liability_assumptions_ul.yaml", 2}, {"ulsg_shadow.yaml", 4},
 		{"liability_assumptions_iswl.yaml", 2}, {"liability_assumptions_iul.yaml", 3}} {
-		b, err := LoadBasis("../testdata/" + c.file)
+		b, err := loadFixture(t, "../testdata/"+c.file)
 		if err != nil {
 			t.Fatal(err)
 		}

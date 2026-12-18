@@ -156,7 +156,7 @@ func TestStructuredOneDateIsBullet(t *testing.T) {
 }
 
 // A floating CLO-style tranche with a window: its coupons reset as a
-// bond's do, and the balance-weighted amortisation of a discount reaches 0
+// bond's do, and the balance-weighted amortization of a discount reaches 0
 // at the last payment.
 func TestStructuredFloating(t *testing.T) {
 	step := stepCurve{lo: 0.03, hi: 0.05}

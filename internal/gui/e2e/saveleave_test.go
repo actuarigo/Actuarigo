@@ -12,30 +12,38 @@ import (
 	"github.com/actuarigo/actuarigo/internal/runner"
 )
 
-// A product page always saves (SPEC_E2c): a value that keeps the file from
-// loading is written, the field says it in muted text (not a file: no red
-// line, UI02_4), and the page is
-// left with no second question; the leave dialog's Save leaves once saved.
-// The product cannot run then: the products list carries no chip, Home tags
-// it and refuses its row's Run, and the projection page's Check leaves it
-// out of the run.
+// A product page always saves a file that is merely incomplete (SPEC_E2c;
+// a value that breaks its range is refused at the field instead, IV1f): a
+// limited death benefit switched on with its schedule's every row removed
+// keeps the file from loading and is written, the field says it in muted
+// text (not a file: no red line, UI02_4), and the page is left with no
+// second question; the leave dialog's Save leaves once saved. The product
+// cannot run then: the products list carries no chip, Home tags it and
+// refuses its row's Run, and the projection page's Check leaves it out of
+// the run.
 func TestSaveAlwaysLeaves(t *testing.T) {
-	e := newEnv(t)
-	p := filepath.Join(e.td, "liability_assumptions_term.yaml")
-	e.open("/product/term?s=field-discount_rate")
-	e.typeIn(`#field-discount_rate input`, "-2")
+	e := newEnvWith(t, strings.Replace(e2eProjection, "assumptions: liability_assumptions.yaml,", "assumptions: pn_limited.yaml,", 1))
+	p := withoutLimited(t, e.td)
+	const fld = `[id="field-limited_death_benefit"]`
+	e.open("/product/preneed/features")
+	e.toSection("features/limited_death_benefit")
+	e.clickSel("#feature-limited_death_benefit .switch")
+	e.wait(`!!document.querySelector('` + fld + ` [data-add-schedule]')`)
+	e.clickSel(fld + " [data-add-schedule]")
+	e.wait(`[...document.querySelectorAll('` + fld + ` .rangetable button')].some((x) => x.textContent.trim() === "✕")`)
+	e.js(`[...document.querySelectorAll('`+fld+` .rangetable button')].find((x) => x.textContent.trim() === "✕").click()`, nil)
 	e.save()
-	if raw, _ := os.ReadFile(p); !strings.Contains(string(raw), "discount_rate: -2") {
-		t.Fatalf("Save did not write the value that breaks the file:\n%s", raw)
+	if raw, _ := os.ReadFile(p); !strings.Contains(string(raw), "limited_death_benefit: {periods: []}") {
+		t.Fatalf("Save did not write the value that keeps the file from loading:\n%s", raw)
 	}
 	// Not a file: no red line (UI02_4); the field says it, muted.
 	items, _ := e.readiness()
 	if slices.Contains(items, "error") {
 		t.Errorf("the page's red line lists %v, want it for a missing file only", items)
 	}
-	e.wait(`[...document.querySelectorAll("#field-discount_rate .errtext")].some((x) => x.textContent.trim() !== "")`)
+	e.wait(`[...document.querySelectorAll('` + fld + ` .errtext')].some((x) => x.textContent.trim() !== "")`)
 	var why struct{ Text, Color string }
-	e.js(`(() => { const x = [...document.querySelectorAll("#field-discount_rate .errtext")].find((x) => x.textContent.trim() !== ""); return { Text: x.textContent, Color: getComputedStyle(x).color }; })()`, &why)
+	e.js(`(() => { const x = [...document.querySelectorAll('`+fld+` .errtext')].find((x) => x.textContent.trim() !== ""); return { Text: x.textContent, Color: getComputedStyle(x).color }; })()`, &why)
 	if why.Color != "rgb(110, 110, 115)" {
 		t.Errorf("the field's message %q is %s, want muted", why.Text, why.Color)
 	}
@@ -47,19 +55,19 @@ func TestSaveAlwaysLeaves(t *testing.T) {
 		t.Error("leaving after a save asked again")
 	}
 	var chips string
-	e.js(`document.querySelector("[data-line='term']").textContent`, &chips)
+	e.js(`document.querySelector("[data-line='preneed']").textContent`, &chips)
 	if strings.Contains(chips, "incomplete") {
-		t.Errorf("the products list tags term: %q", chips)
+		t.Errorf("the products list tags preneed: %q", chips)
 	}
 
-	// The leave dialog's Save on a value that breaks the file: saved, left.
-	e.open("/product/term?s=field-discount_rate")
-	e.typeIn(`#field-discount_rate input`, "-3")
+	// The leave dialog's Save on a file that still does not load: saved, left.
+	e.open("/product/preneed?s=field-discount_rate")
+	e.typeIn(`#field-discount_rate input`, "0.041")
 	e.js(`document.querySelector("#crumbs a").click()`, nil)
 	e.wait(`!!document.querySelector("dialog")`)
 	e.click("dialog .dfoot", "Save")
 	e.wait(`location.hash === "#/liabilities/products" && !document.querySelector("dialog")`)
-	if raw, _ := os.ReadFile(p); !strings.Contains(string(raw), "discount_rate: -3") {
+	if raw, _ := os.ReadFile(p); !strings.Contains(string(raw), "discount_rate: 0.041") {
 		t.Errorf("the leave dialog's Save did not write:\n%s", raw)
 	}
 
@@ -77,22 +85,26 @@ func TestSaveAlwaysLeaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rf.Lines) == 0 || strings.Contains(" "+strings.Join(rf.Lines, " ")+" ", " term ") {
-		t.Errorf("the run's lines after Check: %v, want term left out", rf.Lines)
+	if len(rf.Lines) == 0 || strings.Contains(" "+strings.Join(rf.Lines, " ")+" ", " preneed ") {
+		t.Errorf("the run's lines after Check: %v, want preneed left out", rf.Lines)
 	}
 	e.noErrors("save and leave")
 }
 
-// A line with its own reserve basis: the Policies page says so in
-// one muted line, naming only what it sets; the page has no Valuation and
-// run.
+// A line with its own ledger: the Policies page says so in one muted
+// line, naming only what it sets (its reserve_method is not among them:
+// PJ1b); the page has no Valuation and run.
 func TestOwnBasisNote(t *testing.T) {
-	e := newEnv(t)
-	e.open("/product/fda/policies")
+	const own = "assumptions: liability_assumptions.yaml, reserve_method: pv_cash_flows}"
+	if !strings.Contains(e2eProjection, own) {
+		t.Fatal("the preneed line not found in the projection")
+	}
+	e := newEnvWith(t, strings.Replace(e2eProjection, own, "assumptions: liability_assumptions.yaml, reserve_method: pv_cash_flows, ledger: ledger_preneed.csv}", 1))
+	e.open("/product/preneed/policies")
 	e.wait(`!!document.getElementById("own-basis")`)
 	var text string
 	e.js(`document.getElementById("own-basis").textContent`, &text)
-	if text != "This product uses its own reserve basis (reserves/reserves.yaml), set in the projection file." {
+	if text != "This product uses its own ledger (ledger_preneed.csv), set in the projection file." {
 		t.Errorf("the note says %q", text)
 	}
 	var placed bool

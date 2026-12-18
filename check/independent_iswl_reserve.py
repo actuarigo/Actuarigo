@@ -27,7 +27,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.scratch import mkdtemp  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, statutory_basis  # noqa: E402
 from _lib import vm20_raw  # noqa: E402
 from _lib import iswl_raw  # noqa: E402
 from _lib import iswl_reserve  # noqa: E402
@@ -47,10 +47,11 @@ def band_for(bands, rec):
                 <= dt.date.fromisoformat(str(b["issued_to"])))
 
 
-def contract_of(assumptions_path):
+def contract_of(assumptions_path, scenarios):
     """The ISWL contract terms, the guaranteed cost of insurance table and the increased sum
-    assured's cash value rates from the shipped assumptions."""
-    c = iswl_raw.basis(assumptions_path, os.path.dirname(assumptions_path))
+    assured's cash value rates from the shipped assumptions, on the projection's scenarios
+    ((layout, run), its scenarios: block)."""
+    c = iswl_raw.basis(assumptions_path, os.path.dirname(assumptions_path), scenarios)
     block = iswl_raw.load(assumptions_path)["interest_sensitive_whole_life"]
     coi = iswl_reserve.select_table(rel(assumptions_path, block["coi"]["table"]))
     cv = block.get("pua_cash_value_rate") or block["pua_purchase_rate"]
@@ -84,10 +85,10 @@ def main():
     for line in proj["lines_of_business"]:
         if line["product"] != "iswl":
             continue
-        res = vm20_raw.load_yaml(rel(PROJECTION, line["reserves"]))
-        basis_path = rel(rel(PROJECTION, line["reserves"]), res["valuation_basis"])
+        basis_path = statutory_basis(PROJECTION, line)
         bands = vm20_raw.load_yaml(basis_path)["products"]["iswl"]["bands"]
-        contract, coi, cv = contract_of(rel(PROJECTION, line["assumptions"]))
+        contract, coi, cv = contract_of(rel(PROJECTION, line["assumptions"]),
+                                        (rel(PROJECTION, proj["scenarios"]["interest"]), int(proj["scenarios"]["run"])))
         out = run_engine(PROJECTION, line["name"])
         summary = {r["id"]: r for r in vm20_raw.read_csv(os.path.join(out, "policy_summary.csv"))}
         for rec in vm20_raw.read_csv(rel(PROJECTION, line["inforce"])):

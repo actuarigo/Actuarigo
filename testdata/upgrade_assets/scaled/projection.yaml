@@ -11,6 +11,7 @@ scenarios:
 
 lines_of_business:
   - name: fda
+    reserve_method: pv_cash_flows
     product: fda
     inforce: ../shared/modelpoints_fda.csv
     inforce_layout: ../shared/inforce/actuarigo_fda.yaml

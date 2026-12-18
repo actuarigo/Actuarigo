@@ -74,7 +74,7 @@ func TestEarnedRecoveryContractAndFreshGuesses(t *testing.T) {
 			Interest, Sensitivity string
 			Gross                 bool
 		}
-		if unsafe.Sizeof(BlockSolve{}) != unsafe.Sizeof(originalBlockSolve{}) || unsafe.Sizeof(Options{}) != 384 || unsafe.Sizeof(assets.Bond{}) != 592 || unsafe.Sizeof(assets.HoldingRow{}) != 432 {
+		if unsafe.Sizeof(BlockSolve{}) != unsafe.Sizeof(originalBlockSolve{}) || unsafe.Sizeof(Options{}) != 376 || unsafe.Sizeof(assets.Bond{}) != 592 || unsafe.Sizeof(assets.HoldingRow{}) != 432 {
 			t.Fatal("common footprint changed")
 		}
 	}
@@ -174,7 +174,7 @@ func recoveryAprilModel(t *testing.T) (*Model, BlockSolve) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := LoadModel(Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Reserves: "none", Nonforfeiture: "none", Workers: 1, Store: t.TempDir(), ReportingProjectionKeys: true})
+	m, err := LoadModel(Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Nonforfeiture: "none", Workers: 1, Store: t.TempDir(), ReportingProjectionKeys: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,9 +248,14 @@ func TestEarnedRecoveryActualCycleStateAndCache(t *testing.T) {
 		assertState()
 		return out
 	}
+	// Since the run-off solve locates the funded scale from above (#469),
+	// this fixture's default earned-rate loop settles: its last month's
+	// residual cycle is about 9e-8 a year, under the one-basis-point
+	// tolerance (before #469 it was 1.4e-4 and the loop ran out of passes).
+	// A declared recovery is then unused and must change nothing.
 	before := solve(EarnedRecoveryNone)
-	if before.Settled || before.EarnedSettled || before.Passes != maxEarnedPasses || before.Move <= earnedTolerance || before.Recovery != nil {
-		t.Fatalf("default changed: %+v", before)
+	if !before.Settled || !before.EarnedSettled || before.Passes != 2 || before.Move > earnedTolerance || before.Recovery != nil {
+		t.Fatalf("default changed: passes%d move%.17g settled%t %s", before.Passes, before.Move, before.Settled, before.Reason)
 	}
 	beforeBytes, err := json.Marshal(before.SetResult)
 	if err != nil {
@@ -262,17 +267,20 @@ func TestEarnedRecoveryActualCycleStateAndCache(t *testing.T) {
 	}
 	engineBefore := engineRuns.Load()
 	recovered := solve(EarnedRecoveryMidpointAfterLimit)
-	if !recovered.Settled || !recovered.EarnedSettled || recovered.Passes != maxEarnedPasses+1 || recovered.Move > earnedTolerance {
-		t.Fatalf("actual raw criterion did not settle: passes%d move%.17g %s", recovered.Passes, recovered.Move, recovered.Reason)
+	if !recovered.Settled || !recovered.EarnedSettled || recovered.Passes != before.Passes || recovered.Move != before.Move {
+		t.Fatalf("declared recovery changed the settled loop: passes%d move%.17g %s", recovered.Passes, recovered.Move, recovered.Reason)
 	}
-	if recovered.Recovery == nil || !recovered.Recovery.Used || recovered.Recovery.InitialPasses != maxEarnedPasses || recovered.Recovery.RecoveryPasses != 1 {
+	if !reflect.DeepEqual(before.SetResult, recovered.SetResult) {
+		t.Fatal("unused recovery changed the numerical answer")
+	}
+	if recovered.Recovery == nil || recovered.Recovery.Used || recovered.Recovery.RecoveryPasses != 0 || recovered.Recovery.Passes != before.Passes {
 		t.Fatalf("untruthful recovery evidence %+v", recovered.Recovery)
 	}
 	if raw := recovered.Recovery.RawResidual; raw == nil || raw.MaximumAnnualRateDifference != recovered.Move || raw.Month != recovered.Month {
 		t.Fatalf("recovery did not retain actual raw comparison: %+v", raw)
 	}
-	if got := engineRuns.Load() - engineBefore; got > int64(len(bs.Scenarios)) {
-		t.Fatalf("recovery failed to reuse default first20 paths: %d extra projections", got)
+	if got := engineRuns.Load() - engineBefore; got != 0 {
+		t.Fatalf("unused recovery failed to reuse the default's paths: %d extra projections", got)
 	}
 	afterBytes, err := json.Marshal(before.SetResult)
 	if err != nil || !bytes.Equal(beforeBytes, afterBytes) {
@@ -314,7 +322,7 @@ func TestEarnedRecoveryUnneededPreservesPublicAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := LoadModel(Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Strategy: "starter_fixed", Reserves: "none", Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
+	m, err := LoadModel(Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Strategy: "starter_fixed", Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

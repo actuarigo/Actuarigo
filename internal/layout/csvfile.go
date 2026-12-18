@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -82,6 +83,8 @@ type CSVSpec struct {
 type CSV struct {
 	r       *csv.Reader
 	header  map[string]int
+	twice   map[string]bool // header keys named more than once
+	names   []string        // the header's headings as the file gives them
 	records int
 }
 
@@ -100,13 +103,26 @@ func OpenCSV(in io.Reader, s CSVSpec) (*CSV, error) {
 	}
 	if s.Header {
 		row, err := c.r.Read()
-		if err != nil {
+		switch {
+		case errors.Is(err, io.EOF) && c.records == 0:
+			return nil, errors.New("the file is empty: it has no header row naming its columns")
+		case errors.Is(err, io.EOF):
+			return nil, fmt.Errorf("the file has no header row naming its columns after the %d rows it skips", c.records)
+		case err != nil:
 			return nil, fmt.Errorf("reading header: %w", err)
 		}
 		c.records++
 		c.header = make(map[string]int, len(row))
+		c.names = slices.Clone(row)
 		for i, h := range row {
-			c.header[HeaderKey(h)] = i
+			k := HeaderKey(h)
+			if _, ok := c.header[k]; ok {
+				if c.twice == nil {
+					c.twice = map[string]bool{}
+				}
+				c.twice[k] = true // a reader refuses a lookup of k (Twice)
+			}
+			c.header[k] = i
 		}
 	}
 	return c, nil
@@ -117,6 +133,26 @@ func OpenCSV(in io.Reader, s CSVSpec) (*CSV, error) {
 func (c *CSV) Index(heading string) (int, bool) {
 	i, ok := c.header[HeaderKey(heading)]
 	return i, ok
+}
+
+// Heading is the header's i-th heading as the file gives it, trimmed.
+func (c *CSV) Heading(i int) string {
+	if i < 0 || i >= len(c.names) {
+		return ""
+	}
+	return strings.TrimSpace(c.names[i])
+}
+
+// Twice reports whether the header names a heading more than once (in any
+// case, around spaces): which column it means is ambiguous, so a reader
+// refuses it (TwiceColumns) rather than taking either.
+func (c *CSV) Twice(heading string) bool { return c.twice[HeaderKey(heading)] }
+
+// TwiceColumns is the error for the header names a file's header gives more
+// than once, each as "\"name\" (for its use)"; records names the file's
+// kind ("in-force").
+func TwiceColumns(records string, twice []string) error {
+	return fmt.Errorf("%s file header names column %s more than once, so which column to read is ambiguous", records, strings.Join(twice, ", "))
 }
 
 // Find sets a column given by name to its index in the header, and
@@ -170,6 +206,9 @@ func (c *CSV) Line() int {
 // Cell is a delimited row's 0-based cell i, or an error when the row is
 // shorter.
 func Cell(row []string, i int) (string, error) {
+	if i < 0 {
+		return "", nil // a column the file lacks, read blank (ReaderOptions.AbsentColumns)
+	}
 	if i >= len(row) {
 		return "", fmt.Errorf("the row has %d columns, expected column %d", len(row), i+1)
 	}

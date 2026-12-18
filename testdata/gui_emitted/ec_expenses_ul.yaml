@@ -1,0 +1,22 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: liability_assumptions_ul.yaml
+
+basis_name: ec_expenses_ul_v1
+
+expenses:
+  items: [{"charged_on":"per_policy","counts_as":"acquisition","inflation":0.02,"name":"Acquisition per policy","rate":250},{"charged_on":"per_1000_face","counts_as":"acquisition","name":"Acquisition per 1,000 of face","rate":1.5},{"charged_on":"premium","counts_as":"acquisition","name":"Acquisition on premium","rate":0.15},{"charged_on":"premium_up_to_target","counts_as":"acquisition","name":"Acquisition on target premium","rate":0.05},{"charged_on":"per_policy","inflation":0.02,"name":"Administration","rate":60},{"charged_on":"per_1000_face","from_policy_year":2,"inflation":0.025,"name":"Face fee","rate":0.12,"to_policy_year":20},{"charged_on":"premium","name":"Premium processing","rate":0.02},{"charged_on":"premium_up_to_target","name":"Target processing","rate_by_policy_year":[0.01,0.008]},{"charged_on":"premium_excess_of_target","inflation":0.03,"name":"Excess processing","rate":0.005},{"charged_on":"premiums_paid_to_date","name":"Paid to date fee","rate":0.0004,"to_policy_year":15},{"charged_on":"account_value","name":"Account value fee","rate":0.0005}]
+  premium_tax: 0.0225
+  scale: 0.9
+
+commissions:
+  items: [{"charged_on":"premium_up_to_target","name":"Commission up to target","rate_by_policy_year":[0.85,0.05,0.05,0.05,0.05,0.02]},{"charged_on":"premium_excess_of_target","name":"Commission in excess of target","rate_by_policy_year":[0.03,0.02]},{"charged_on":"account_value","from_policy_year":2,"name":"Renewal commission on account value","rate_by_policy_year":[0,0.001]},{"charged_back":"no","charged_on":"per_policy","name":"Service fee","rate":24,"to_policy_year":3},{"charged_on":"per_1000_face","from_policy_year":2,"heaped":"yes","name":"Face bonus heaped","rate":0.1,"to_policy_year":10},{"charged_on":"premiums_paid_to_date","heaped":"no","inflation":0.015,"name":"Paid to date trail","rate":0.0003}]
+  chargebacks:
+    base: all
+    death_by_policy_year: [1]
+    lapse_by_policy_year: [1, 0.8, 0.6, 0.4, 0.2]

@@ -41,7 +41,6 @@ func TestAuditReserveWrapperIssueCashValues(t *testing.T) {
 			// A large year-10 cash value makes ignoring values from issue material.
 			write("assumptions.yaml", "format_version: 2\nmortality:\n  table: "+table+"\n  scalar: 1\ncash_values:\n  pct_of_face: {by_policy_year: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.9]}\n")
 			write("basis.yaml", fmt.Sprintf("label: {valuation_basis: audit, regulatory_regime: unvetted}\nproducts:\n  %s:\n    bands:\n      - {name: A, issued_from: 1900-01-01, issued_to: 2099-12-31, mortality: %s, valuation_rate: {fixed: 0.08}, nonforfeiture_rate: {fixed: 0.045}, options: {method: crvm, table_age_basis: alb, policy_age_basis: alb, %s}}\n", tc.product, table, tc.opts))
-			write("reserves.yaml", "method: us_stat\nvaluation_basis: basis.yaml\n")
 			cover := 20
 			if tc.product == "whole_life" {
 				cover = 0
@@ -52,8 +51,8 @@ func TestAuditReserveWrapperIssueCashValues(t *testing.T) {
 				layout += "  " + f + ": {column: " + f + "}\n"
 			}
 			write("layout.yaml", layout)
-			proj := write("projection.yaml", fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n  - {name: audit, product: %s, assumptions: assumptions.yaml, inforce: inforce.csv, inforce_layout: layout.yaml, reserves: reserves.yaml}\n", tc.product))
-			o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), PolicySummary: true}
+			proj := write("projection.yaml", fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n  - {name: audit, product: %s, assumptions: assumptions.yaml, inforce: inforce.csv, inforce_layout: layout.yaml, reserve_method: us_stat, statutory_basis: basis.yaml}\n", tc.product))
+			o := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), PolicySummary: true}
 			sh, lines, err := load(o, newRunInputs())
 			if err != nil {
 				t.Fatal(err)
@@ -123,11 +122,7 @@ func TestAuditReserveWrapperIssueCashValues(t *testing.T) {
 func TestAuditReserveWrapperFallback(t *testing.T) {
 	for _, method := range []string{"account_value", "cash_value", "pv_cash_flows"} {
 		t.Run(method, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "reserves.yaml")
-			if err := os.WriteFile(path, []byte("method: "+method+"\n"), 0644); err != nil {
-				t.Fatal(err)
-			}
-			rb, err := reserves.Load(path)
+			rb, err := reserves.New(projection.ReserveSetting{Method: method}, false)
 			if err != nil {
 				t.Fatal(err)
 			}

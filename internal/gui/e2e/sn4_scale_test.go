@@ -100,8 +100,8 @@ type sn4ScaleCase struct {
 }
 
 var sn4ScaleCases = []sn4ScaleCase{
-	{"a value", "expenses.per_policy_annual", false, func(t *testing.T, model string, m float64) {
-		sn4Edit(t, model, "liability_assumptions.yaml", "  per_policy_annual: 75.00", "  per_policy_annual: "+sn4Num(75, m))
+	{"a value", "expenses.premium_tax", false, func(t *testing.T, model string, m float64) {
+		sn4Edit(t, model, "liability_assumptions.yaml", "  premium_tax: 0.00", "  premium_tax: "+sn4Num(0.02, m))
 	}},
 	{"a list by year", "lapse.rates_by_policy_year", false, func(t *testing.T, model string, m float64) {
 		sn4Edit(t, model, "liability_assumptions.yaml", sn4ShippedLapse, "  rates_by_policy_year: "+sn4List(sn4Lapse, m)+"\n")
@@ -109,11 +109,11 @@ var sn4ScaleCases = []sn4ScaleCase{
 	{"Varies by rules", "lapse.rates_by_policy_year", false, func(t *testing.T, model string, m float64) {
 		sn4Edit(t, model, "liability_assumptions.yaml", sn4ShippedLapse, "  rates_by_policy_year:\n    - {plan: SPDA5, value: "+sn4List(sn4Lapse5, m)+"}\n    - {value: "+sn4List(sn4Lapse, m)+"}\n")
 	}},
-	{"an in-force column", "expenses.per_policy_annual", false, func(t *testing.T, model string, m float64) {
-		sn4Column(t, model, "inforce.csv", "my_expense", func(i int) string { return sn4Num(float64(60+10*i), m) })
+	{"an in-force column", "expenses.premium_tax", false, func(t *testing.T, model string, m float64) {
+		sn4Column(t, model, "inforce.csv", "my_tax", func(i int) string { return sn4Num(0.01+0.005*float64(i), m) })
 		raw, _ := os.ReadFile(filepath.Join(model, "inforce_layout.yaml"))
-		sn4Write(t, model, "inforce_layout.yaml", string(raw)+"\nattributes:\n  my_expense: {column: my_expense}\n")
-		sn4Edit(t, model, "liability_assumptions.yaml", "  per_policy_annual: 75.00", "  per_policy_annual: {from_inforce: my_expense, default: "+sn4Num(75, m)+"}")
+		sn4Write(t, model, "inforce_layout.yaml", string(raw)+"\nattributes:\n  my_tax: {column: my_tax}\n")
+		sn4Edit(t, model, "liability_assumptions.yaml", "  premium_tax: 0.00", "  premium_tax: {from_inforce: my_tax, default: "+sn4Num(0.02, m)+"}")
 	}},
 	{"a table", "lapse.rates_by_policy_year", false, func(t *testing.T, model string, m float64) {
 		var b strings.Builder

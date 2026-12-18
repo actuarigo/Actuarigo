@@ -11,7 +11,7 @@ func TestPurchaseSBACategorySchemaAndRoundTrip(t *testing.T) {
 	for _, fixture := range []struct {
 		kind       docKind
 		root, file string
-	}{{docStrategy, "../../testdata/examples_legacy/alm", "strategies/starter_fixed.yaml"}, {docAssets, "../../testdata/assets", "assets_mix.yaml"}} {
+	}{{docStrategy, "../../testdata/examples_legacy/alm", "strategies/starter_fixed.yaml"}} {
 		t.Run(string(fixture.kind), func(t *testing.T) {
 			schema := documentSchemas[fixture.kind]
 			found := false

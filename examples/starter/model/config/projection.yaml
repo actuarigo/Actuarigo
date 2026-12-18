@@ -3,17 +3,14 @@
 # and a deferred annuity on legacy formula reserves; universal life with a secondary guarantee and
 # term on VM-20. The Bermuda reinsurer (bermuda) under EBS (bermuda/valuation.yaml): a multi-year
 # guaranteed annuity, an indexed annuity and a payout annuity, three standalone blocks on the
-# scenario-based approach. The market data is illustrative.
+# scenario-based approach, and under IFRS 17 (bermuda/ifrs17.yaml). The market data is illustrative.
 # These calculations have not been vetted. Do not rely on them for valuation reporting.
 # Rebuilt by tools/starter/gen_starter.py.
 format_version: 2
-valuation_date: 2025-12-31
-horizon_years: 60
-time_step: monthly
-cash_flow_timing: 0.5
 valuations:
   - {name: us_stat, file: us/valuation.yaml}
   - {name: bermuda_ebs, file: bermuda/valuation.yaml}
+  - {name: ifrs17, file: bermuda/ifrs17.yaml}
 structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
 scenarios: {interest: scenarios/interest_scenarios.yaml, run: 1}
 lines_of_business:
@@ -22,20 +19,23 @@ lines_of_business:
     inforce: inforce/us_preneed.csv
     inforce_layout: inforce/life_layout.yaml
     assumptions: assumptions/preneed.yaml
-    reserves: reserves/legacy_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: reserves/legacy_basis.yaml
   - name: us_wl
     product: whole_life
     inforce: inforce/us_wl.csv
     inforce_layout: inforce/life_layout.yaml
     assumptions: assumptions/whole_life.yaml
-    reserves: reserves/legacy_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: reserves/legacy_basis.yaml
     nonforfeiture: reserves/nonforfeiture_whole_life.yaml
   - name: us_fda
     product: fda
     inforce: inforce/us_fda.csv
     inforce_layout: inforce/deferred_annuity_layout.yaml
     assumptions: assumptions/deferred_annuity.yaml
-    reserves: reserves/legacy_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: reserves/legacy_basis.yaml
   - name: us_ulsg
     product: ul
     inforce: inforce/us_ulsg.csv

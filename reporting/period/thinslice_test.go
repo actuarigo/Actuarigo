@@ -45,7 +45,7 @@ func thinSlice(t *testing.T) (Model, reporting.Setup, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	return Model{Projection: proj, Nonforfeiture: "none", Financials: "none",
 		Files: map[string][]string{"market": {filepath.Join(m, "reporting", "market.yaml")}}}, setup, m
 }
 
@@ -108,7 +108,7 @@ func independentBEL(t *testing.T, m Model, market string, spread float64) float6
 // runPlain is the CLI's run of the model, no reporting: its output folder.
 func runPlain(t *testing.T, m Model, out string) error {
 	t.Helper()
-	return runner.Run(context.Background(), runner.Options{Projection: m.Projection, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, Log: io.Discard, Workers: 1})
+	return runner.Run(context.Background(), runner.Options{Projection: m.Projection, Nonforfeiture: "none", Financials: "none", Out: out, Log: io.Discard, Workers: 1})
 }
 
 func scalar(t *testing.T, dir, node string) float64 {

@@ -35,6 +35,12 @@ type TargetMix struct {
 
 func (m *TargetMix) rebalances(month int) bool { return month%m.Spec.RebalanceMonths == 0 }
 
+// pricesAt: a rebalancing month values the holdings and sells at market,
+// and any month short of the cash minimum sells (pricesWhen).
+func (m *TargetMix) pricesAt(month int, s *State, x *Context) bool {
+	return m.rebalances(month) || m.NewMoney.pricesAt(month, s, x)
+}
+
 // value is a holding's value by the measure.
 func (m *TargetMix) value(h *Holding) float64 {
 	if m.Spec.Measure == MeasureBook {

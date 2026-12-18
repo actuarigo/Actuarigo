@@ -11,20 +11,22 @@ import (
 // run's first read makes it (the run's reader set-up, then grouping), at
 // 5,000 records: the counts the in-force first read change reached (from
 // 33.95 and 36.50 on main at 38a4a62). A change that lowers a count lowers
-// its ceiling; one that raises it fails.
+// its ceiling; one that raises it fails. The expense and commission items,
+// with the attribute walk asking a value's type before boxing it: fda 4.54 to
+// 4.49, ul 5.30 to 5.27.
 var readAllocsCeilings = []struct {
 	file    string
 	ceiling float64
 }{
-	{"fda", 4.54},
-	{"ul", 5.30},
+	{"fda", 4.49},
+	{"ul", 5.27},
 }
 
 // TestAllocsPerRecord counts the allocations of the first read per record
 // and fails above its file's ceiling (readAllocsCeilings): the guard for
 // the in-force read, as TestAllocsPerPolicy is for the projection.
 func TestAllocsPerRecord(t *testing.T) {
-	if raceEnabled || optimisationsOff() {
+	if raceEnabled || optimizationsOff() {
 		t.Skip("allocation counts differ under -race and -gcflags=-N -l")
 	}
 	for _, c := range readAllocsCeilings {
@@ -47,9 +49,9 @@ func TestAllocsPerRecord(t *testing.T) {
 	}
 }
 
-// optimisationsOff reports whether the test binary was built with
-// optimisations or inlining off (-gcflags=-N -l), as a debugger builds it.
-func optimisationsOff() bool {
+// optimizationsOff reports whether the test binary was built with
+// optimizations or inlining off (-gcflags=-N -l), as a debugger builds it.
+func optimizationsOff() bool {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return false

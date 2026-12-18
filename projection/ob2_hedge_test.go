@@ -37,7 +37,8 @@ func hedgeBasis(t *testing.T, product string, r, w float64, h assumptions.Hedge,
 	u := ulTestBasis(t, 0, w)
 	ul := u.UniversalLife
 	ul.COIScalar, ul.PremiumLoad, ul.PolicyFeeMonthly, ul.Per1000FaceMonthly = assumptions.Flat(0.0), assumptions.Flat([]float64{0}), assumptions.Flat(0.0), assumptions.Flat([]float64{0})
-	ul.CommissionUpToTarget, ul.CommissionExcess = assumptions.Flat([]float64{0}), assumptions.Flat([]float64{0})
+	setCost(u, commUpToTarget, []float64{0})
+	setCost(u, commExcessTarget, []float64{0})
 	ul.InterestRates = rates
 	b := iulFromUL(u, strategies...)
 	b.IndexedUniversalLife.Indexed.Hedge = h

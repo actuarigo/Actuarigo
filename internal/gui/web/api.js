@@ -74,11 +74,12 @@ let schemaCache = null;
 const tabId = (crypto.randomUUID && crypto.randomUUID()) || Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 export const api = {
-  reportingSetup: (period) => get("/api/reporting/setup", {period}),
   reportingStresses: () => get("/api/reporting/stresses"),
   // A valuation's page (VP1), by its name; quiet: an unknown name is the
   // page's own "not found".
-  valuation: (name) => get("/api/valuation", { name }, true),
+  // close: the close chosen on Results (CL1a), the current close when blank.
+  // (IP2a) view: Results' choice within the close, a query ("entity=…").
+  valuation: (name, close, view) => get("/api/valuation", { ...Object.fromEntries(new URLSearchParams(view || "")), name, close }, true),
   saveValuation: (name, req) => post("/api/valuation?" + qs({ name }), req),
   // Home's valuations (VP2a): New valuation's offer, and Create, Rename and
   // Remove ({action, name, to, basis, entities, date}); quiet: the dialog
@@ -93,27 +94,24 @@ export const api = {
   // A scenario file picked on a valuation's Scenarios and rates (VP2d),
   // not saved yet: {name, small, error} in the server's words.
   valuationScenarioFile: (name, path, input) => post("/api/valuation/scenario-file?" + qs({ name }), { path, input }, true),
+  // A file picked on a valuation's file row (IP2c), not saved yet:
+  // {name, small, line, error} in the row's words.
+  valuationFile: (name, path, input) => post("/api/valuation/file?" + qs({ name }), { path, input }, true),
+  valuationSaveFile: (name, input, dir, file) => post("/api/valuation/save-file?" + qs({ name }), { input, dir, name: file }),
   // A curve's table as its table page is about to write it (VP2d),
   // checked as a picked table is: {problem} in the row's words, "" for none.
   valuationCurveCheck: (name, input, path, header, rows) => post("/api/valuation/curve-check?" + qs({ name }), { input, path, header, rows }),
-  // runValuation(name) runs the valuation's current close on its inputs as
-  // saved (VP3a); its progress is the run status's (kind "valuation").
+  // runValuation(name, close) runs the valuation's current close (or the
+  // re-opened close dated close) on its inputs as saved (VP3a); its
+  // progress is the run status's (kind "valuation").
   // Quiet: a run in progress is said in the run panel, as a note.
-  runValuation: (name) => post("/api/valuation/run?" + qs({ name }), {}, true),
-  // The period page's calls (pages/period.js, and reportingSetup above):
-  // unreachable since VP3c, kept with it for the series that rebuilds
-  // sign-off on a valuation's page (P1).
-  reportingPeriod: (date) => get(`/api/reporting/periods/${encodeURIComponent(date)}`),
-  refreshReportingPeriod: (date, req = {}) => post(`/api/reporting/periods/${encodeURIComponent(date)}/refresh`, req),
-  runReportingPeriod: (date) => post(`/api/reporting/periods/${encodeURIComponent(date)}/run`, {}),
-  reportingGraph: (date) => get(`/api/reporting/periods/${encodeURIComponent(date)}/graph`),
-  reportingResults: (date) => get(`/api/reporting/periods/${encodeURIComponent(date)}/results`),
-  reportingRequirements: (date) => get(`/api/reporting/periods/${encodeURIComponent(date)}/requirements`),
-  reportingMovements: (date) => get(`/api/reporting/periods/${encodeURIComponent(date)}/movements`),
-  signReportingPeriod: (date, req) => post(`/api/reporting/periods/${encodeURIComponent(date)}/sign`, req, true),
-  reopenReportingPeriod: (date, req) => post(`/api/reporting/periods/${encodeURIComponent(date)}/reopen`, req, true),
-  reportingVerify: (date) => post(`/api/reporting/periods/${encodeURIComponent(date)}/verify`, {}),
-  reportingNode: (period, id) => get("/api/reporting/node", {period, id}),
+  runValuation: (name, close) => post("/api/valuation/run?" + qs({ name, close }), {}, true),
+  // A valuation's Sign off…, Re-open… and Check on its Results (CL1a),
+  // each on the close date of the valuation named; quiet: the dialog says
+  // a refusal.
+  signClose: (valuation, date, by) => post(`/api/reporting/periods/${encodeURIComponent(date)}/sign?` + qs({ valuation }), { by }, true),
+  reopenClose: (valuation, date, reason) => post(`/api/reporting/periods/${encodeURIComponent(date)}/reopen?` + qs({ valuation }), { reason }, true),
+  checkClose: (valuation, date) => post(`/api/reporting/periods/${encodeURIComponent(date)}/verify?` + qs({ valuation }), {}, true),
 	structure: () => get("/api/structure"),
 	saveStructure: (documents) => post("/api/structure", documents),
 	checkStructure: () => post("/api/structure/check", {}),
@@ -127,6 +125,10 @@ export const api = {
 	exportStructureMapping: (dir) => post("/api/structure/mapping/export", { dir }),
 	structurePortfolio: (portfolio) => get("/api/structure/product", {portfolio}, true), // the same row, a portfolio's
 	structureProduct: (line) => get("/api/structure/product", {line}, true), // quiet: a read-back that fills in
+	// productReserve: the reserve methods a product can use and its legacy
+	// settings file's row (PJ2b); statutoryBasis, a file picked and not
+	// saved yet ("" for none), else the line's.
+	productReserve: (line, statutoryBasis) => get("/api/product/reserve", statutoryBasis === undefined ? {line} : {line, picked: 1, statutory_basis: statutoryBasis}, true),
   token,
   state: () => get("/api/state"),
   // The schema of every document kind, the feature registry and what the
@@ -190,36 +192,40 @@ export const api = {
   newSales: (line) => get("/api/new-sales", { line }, true),
   // The new-sales steps (pages/newsales.js): recentIssues({line, months,
   // from, to, group, size}): the policies a parent issued in a window
-  // counted back from the valuation date, grouped, with the groups as cells
+  // counted back from the newest issue date in the file, grouped, with the groups as cells
   // ({has_recent, records, policies, premium, face, first, last, fields,
-  // groups, columns, rows, common, truncated, max_records}); salesPlan(path):
-  // a plan's keys in order ({plan, columns, rows}); salesCheck({line,
+  // groups, columns, rows, common, truncated, max_records}); salesPlan(path, line):
+  // a plan's keys in order ({plan, columns, rows, shared_with}); salesCheck({line,
   // parent, product, assumptions, values, cells}): a plan not yet written
   // through the engine's checks ({ok, errors, warnings, cells, years,
   // projection, first, last}); salesFields(product): the in-force fields
   // the steps offer ({needed, one_of, characteristics}).
   recentIssues: (params) => get("/api/newsales/recent", params, true),
-  salesPlan: (path) => get("/api/newsales/plan", { path }, true),
+  salesPlan: (path, line) => get("/api/newsales/plan", { path, line }, true),
+  saveSalesPlan: (req) => post("/api/newsales/plan", req, true),
   salesCheck: (req) => post("/api/newsales/check", req, true),
   salesFields: (product) => get("/api/newsales/fields", { product }, true),
   // keepPreview({line, keep_records}): what rules on the rows a line uses
   // do with its file ({read, left_out (by rule), kept, undecided, rules,
   // totals: [{field, label, file, kept}], truncated, error}); quiet.
   keepPreview: (req) => post("/api/inforce/keep-preview", req, true),
-  // attachInforce({line, inforce, fields, strategies}): the file's columns
-  // matched to the product's inputs by header and its format written
-  // ({layout, matched, unused}); the projection file is the caller's to save.
+  // attachInforce({line, inforce, fields, strategies}): a line that has a
+  // format keeps it ({layout, kept: true}); one with none gets the file's
+  // columns matched to the product's inputs by header and its format
+  // written ({layout, matched, unused}); the projection file is the
+  // caller's to save.
   attachInforce: (req) => post("/api/inforce/attach", req, true),
   // The in-force layouts the projection can read, in plain words.
   layouts: (quiet) => get("/api/layouts", {}, quiet),
   // The asset layouts in the model's formats/assets/ folder, and the
   // built-in ones (read only).
   assetLayouts: () => get("/api/layouts/assets"),
-  // The records a layout can read ({catalogues: [{record, name, help,
+  duplicateAssetLayout: (source, path, name) => post("/api/layouts/duplicate", { source, path, name }, true),
+  // The records a layout can read ({catalogs: [{record, name, help,
   // asset, fields}], rating_presets}).
-  layoutCatalogues: () => get("/api/layouts/catalogues"),
-  // The layout wizard: an existing layout as its state and the catalogue
-  // (path "" for the record's catalogue alone), a sample file's guesses ({path, type, delimiter,
+  layoutCatalogs: () => get("/api/layouts/catalogs"),
+  // The layout wizard: an existing layout as its state and the catalog
+  // (path "" for the record's catalog alone), a sample file's guesses ({path, type, delimiter,
   // skip_rows, header, breaks, names, record}), the sample read through the layout
   // being built ({path, product, layout, holdings, holdings_layout}), and saving it ({path, edit,
   // sample, product, columns, layout}: columns, the sample's as sniffed,
@@ -237,14 +243,14 @@ export const api = {
   startAssets: () => post("/api/assets/starter", {}),
   // portfolios(): the model's asset portfolios (what each holds, file by
   // file, the cross-file problems, who uses it) and strategies ({model,
-  // valuation_date, portfolios, strategies, tags, line_tags, income}).
+  // portfolios, strategies, tags, line_tags, income}).
   portfolios: (quiet) => get("/api/portfolios", {}, quiet),
   // changePortfolios({action: create|duplicate|set_tags|add_file|replace_file,
   // name, tags, start, from, how, file, layout, old}): {ok, errors, list}.
   changePortfolios: (req) => post("/api/portfolios", req),
-  // holdingsTable(name): a portfolio's holdings at the valuation date, as a
-  // run loads it ({rows: [{id, record, shape, schedule_file, structure,
-  // rating, par, wal, has_wal, final, extendable, extended, below_line}],
+  // holdingsTable(name): a portfolio's holdings as its files give them,
+  // read undated ({rows: [{id, record, shape, schedule_file, structure,
+  // rating, par, maturity, below_line, blocks}],
   // total, yellow_line_text, error}).
   holdingsTable: (name) => get("/api/portfolios/holdings", { name }, true),
   // changeProducts({action: create|assumptions|duplicate, name, product,
@@ -254,8 +260,9 @@ export const api = {
   changeProducts: (req) => post("/api/products", req),
   // changeAssetClasses({action: create|attach|set_assumptions, name, type,
   // portfolio, new_portfolio, start, from, file, assumptions}): New asset
-  // class, a class's holdings file attached, its assumptions file named
-  // ({ok, errors, assumptions, layout, matched, attach_error}).
+  // class, a class's holdings file attached (a class that has a format
+  // keeps it: kept), its assumptions file named ({ok, errors, assumptions,
+  // layout, matched, kept, attach_error}).
   changeAssetClasses: (req) => post("/api/asset-classes", req),
   // classSummary(name): a class's holdings file in its format ({inforce,
   // layout, exists, records, columns, mapped, unused, error}); quiet.
@@ -293,13 +300,22 @@ export const api = {
   // header, rows, keys: [{col, name, values}], age, select, summary,
   // too_large, used_by: [{line, class, key, label}], shape, error}); quiet.
   // key (and cls, an asset class's name): the input reading it, its
-  // tableInput as input (TB2b).
-  tableGrid: (path, key, cls) => get("/api/table/grid", { path, side: /^#\/valuation\//.test(location.hash) ? "holdings" : undefined, ...(key ? { key } : {}), ...(cls ? { class: cls } : {}) }, true),
+  // tableInput as input (TB2b). A reference and its folder let the server
+  // report whether that reference names this same file.
+  tableGrid: (path, key, cls, reference) => get("/api/table/grid", { path, side: /^#\/valuation\//.test(location.hash) ? "holdings" : undefined, ...(key ? { key } : {}), ...(cls ? { class: cls } : {}), ...reference }, true),
   // tableInput(key, cls): what an input's table may be (TB2b: {key, format:
   // list | generic | a dedicated format, label, writable, read_only,
   // indexes, interpolate, default, list_index, value, rows, columns,
   // holdings}); quiet.
   tableInput: (key, cls) => get("/api/table/input", { key, side: /^#\/valuation\//.test(location.hash) ? "holdings" : undefined, ...(cls ? { class: cls } : {}) }, true),
+  // library(): the tables shipped with the program (CL4a, GET /api/library):
+  // {kinds: [{kind, label}], tables: [{path, name, kind, kind_label, for,
+  // source, date, sha256, shape, in_model, same, file}], model}; quiet.
+  library: () => get("/api/library", {}, true),
+  // libraryUse(path, from): a library table copied into the open model's
+  // tables/ folder at its path (never over a file there): {file, link (from
+  // the file from, absolute), state: copied | in_model | own, words}.
+  libraryUse: (path, from) => post("/api/library/use", { path, ...(from ? { from } : {}) }),
   // tableWrite(path, key, header, rows): a table written in its own format
   // (unchanged records keep their text; a format with no writer refused):
   // {ok, path}.
@@ -311,10 +327,31 @@ export const api = {
   // in words ("" when it can be saved) and its read-back {words, summary,
   // through}; name says a table not yet written ("The new table").
   tableCheck: (path, key, header, rows, name) => post("/api/table/check", { path, key, header, rows, ...(name ? { name } : {}) }),
-  // tableShaped(key, dir): the model's tables of the key's declared shape
-  // (UP1c: {listed, tables: [{path, name, folder}]}), {listed: false} for
-  // a key the drawer lists by its folder.
-  tableShaped: (key, dir) => get("/api/table/shaped", { key, ...(dir ? { dir } : {}) }, true),
+  // tables(q): the table browser's places (CL4b, GET /api/tables): for an
+  // input {folder, cur, key, line, class}, for the Tables view {view: 1}.
+  tables: (q) => get("/api/tables", q, true),
+  // tablesAdd(files, folder): CSV files (absolute) copied into the open
+  // model's tables/ folder (D16; a taken name gets _2, never over a file):
+  // {files: [{source, name, file, link, state: copied | renamed | in_model
+  // | refused, reason, words}], words, refused}.
+  tablesAdd: (files, folder) => post("/api/tables/add", { files, ...(folder ? { folder } : {}) }),
+  // Export to Excel… (XL2a): where the folder browser opens and the name it
+  // offers there ({dir, name}); the workbook written into dir as name (a
+  // taken name gets " (2)"): {file, tabs, words, notes}.
+  tablesExportStart: (dir) => get("/api/tables/export", { dir }),
+  tablesExport: (dir, name) => post("/api/tables/export", { dir, name }),
+  // tablesImport(workbook, old): what importing the workbook (absolute)
+  // into the open model would do, its report in words (XL2b; old: the old
+  // workbook's file name for a re-import); nothing is written.
+  tablesImport: (workbook, old) => post("/api/tables/import", { workbook, ...(old ? { old } : {}) }),
+  // tablesImportApply(workbook, old, edited): the import written; with
+  // tables edited in Actuarigo among them only when they are edited (their
+  // files, as the report shown named them), which it then overwrites;
+  // another set writes nothing ({stopped, reopen}).
+  tablesImportApply: (workbook, old, edited) => post("/api/tables/import/apply", { workbook, ...(old ? { old } : {}), edited, ...(edited.length ? { overwrite_edits: true } : {}) }),
+  // tableLibraryGrid(path): a library table as the table page reads one
+  // (its embedded bytes; Used by the model's copy's).
+  tableLibraryGrid: (path) => get("/api/table/grid", { path, library: 1 }, true),
   // tableDescribe(path): what a mortality table file is, read by the
   // engine's table reader ({text, error}); quiet.
   tableDescribe: (path) => get("/api/table/describe", { path }, true),
@@ -324,7 +361,7 @@ export const api = {
   deals: (quiet) => get("/api/deals", {}, quiet),
   // deleteDeal(path): the deal's links taken off every line, then its
   // file deleted ({ok, changed}).
-  deleteDeal: (path) => post("/api/deals", { action: "delete", path }),
+  deleteDeal: (path) => post("/api/deals", { action: "delete", path }, true),
   // reinsuranceCheck({line, files, face}): the engine's verdict on a
   // line's treaty set (files: [{path, values}] as the page has them, values
   // unsaved edits; none: the files as saved): {ok, errors: [{text, treaty,
@@ -360,7 +397,7 @@ export const api = {
   generateStatus: () => get("/api/generate/status", {}, true),
   // runFile(path) reads a run file; selectRunFile(path) also makes it the
   // current projection (saved in the preferences). Both {path, run, exists,
-  // projection_path, layouts, basis_files, projection, ...}.
+  // projection_path, layouts, projection, ...}.
   runFile: (path) => get("/api/run-file", { path }),
   selectRunFile: (path) => post("/api/run-file", { path }),
   // Model folders (MF1b). openModel(path, dry): the model in path opened
@@ -372,6 +409,11 @@ export const api = {
   openModel: (path, dry) => post("/api/models/open", { path, dry: !!dry }, !!dry),
   recentModels: () => get("/api/models/recent", {}, true),
   forgetModel: (projection) => post("/api/models/recent", { remove: projection }),
+  // startScreen(): the start screen with no model open (CL3), every word
+  // the server's: {heading, start_column, recent_column, start: [{label,
+  // small, action, projection, starter}], recent: [{name, folder,
+  // projection, gone, state, remove}], empty, note}.
+  startScreen: () => get("/api/models/start", {}, true),
   // newModel(name, where) and copyModel(name, where): New model and Save
   // model as (MF2a), {projection, outside}; quiet, the dialog says why.
   newModel: (name, where) => post("/api/models/new", { name, where }, true),
@@ -392,7 +434,7 @@ export const api = {
   // home(): the model's projections as Home reads them ({model,
   // projections: [{name, run_file, current, valuation_date, horizon_years,
   // products: [{line, product, label, mode, sales_lines, also_in}],
-  // every_line, assets: {income, nier_rate, portfolios, every_portfolio,
+  // every_line, assets: {income, nier_rate, nier_table, portfolios, every_portfolio,
   // strategy, also_in, error}, scenarios: {interest_set, index_set, run,
   // count, total, also_in, error}, sensitivities, sensitivities_error, out,
   // last_run, freshness: {state: not_run|failed|untracked|out_of_date|
@@ -414,7 +456,7 @@ export const api = {
   scenarioSave: (req) => post("/api/scenario-save", req, true),
   // changeProjections({action: create|duplicate|rename|remove|detach|override,
   // run_file, name, lines, set, unset}): the new list.
-  changeProjections: (req) => post("/api/projections", req),
+  changeProjections: (req) => post("/api/projections", req, req.action === "rename"),
   // remove({kind: line|generator|layout|inforce|portfolio|strategy|asset_file, name|path, delete_files,
   // dry}): what a removal does ({projections, sensitivities, deletable,
   // refused, used_by: [{name, kind}], used_by_fix}; dry: the plan only),

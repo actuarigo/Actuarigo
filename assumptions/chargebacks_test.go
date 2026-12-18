@@ -17,7 +17,7 @@ func writeChargebackBasis(t *testing.T, block string) string {
 		t.Fatal(err)
 	}
 	y := strings.Replace(validYAML, "TABLE", table, 1)
-	const anchor = "  trail_pct_of_premium_by_policy_year: [0.05, 0.02]\n"
+	const anchor = "      from_policy_year: 2\n"
 	if !strings.Contains(y, anchor) {
 		t.Fatal("validYAML has no trail commission line")
 	}

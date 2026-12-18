@@ -115,8 +115,9 @@ func TestUnderwrittenULAttach(t *testing.T) {
 	e.noErrors("underwritten UL attach")
 }
 
-// A FIA: Smoker and Class are not listed; a file with a SMOKER column
-// lists Smoker, its column read.
+// A FIA: Smoker and Class are not listed; another file with a SMOKER
+// column keeps the format (SMOKER not used yet); a new FIA whose first
+// file has it lists Smoker, its column read.
 func TestUnderwritingOnFIA(t *testing.T) {
 	e := newEnvWith(t, emptyProjection)
 	src, err := os.ReadFile(filepath.Join(e.td, "inforce", "fia_glwb_columns.csv"))
@@ -146,10 +147,20 @@ func TestUnderwritingOnFIA(t *testing.T) {
 			t.Errorf("%s is listed on a FIA", f)
 		}
 	}
+	// Another file for x1, which has a format now: the format is kept
+	// (owner's decision, 2026-12-15), so SMOKER is a column not used yet.
 	e.js(`document.getElementById("inforce-page").dataset.before = "1"`, nil)
 	e.clickSel("#inforce-file")
 	e.pickPath(withSmoker)
-	e.wait(`!!document.querySelector("#identity-grid [data-first=issue_age]") && !document.getElementById("inforce-page").dataset.before && !!document.querySelector("[data-src=smoker]")`)
+	e.wait(`!!document.querySelector("#identity-grid [data-first=issue_age]") && !document.getElementById("inforce-page").dataset.before && !!document.querySelector('#unused-columns [data-unused="SMOKER"]')`)
+	if _, ok := e.listed()["smoker"]; ok {
+		t.Error("smoker is listed after a file was chosen for a FIA whose format does not read it")
+	}
+	// A new FIA whose first file has the column: its format reads it.
+	e.newProduct("fia", "x2")
+	e.clickSel("#inforce-file")
+	e.pickPath(withSmoker)
+	e.wait(`/attached=1/.test(location.hash) && !!document.querySelector("#identity-grid [data-first=issue_age]") && !!document.querySelector("[data-src=smoker]")`)
 	rows = e.listed()
 	if r := rows["smoker"]; r.Kind != "column" {
 		t.Errorf("smoker: %+v, want its column", r)
@@ -164,6 +175,7 @@ func TestUnderwritingOnFIA(t *testing.T) {
 const ulProjection = `valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
+scenarios: {interest: interest_scenarios.yaml, run: 1}
 lines_of_business:
   - {name: ul, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: liability_assumptions_ul.yaml}
 `
@@ -333,7 +345,7 @@ func TestClassNoteOnAttach(t *testing.T) {
 	e.wait(`!!document.querySelector("#identity-grid")`)
 	e.clickSel("#inforce-file")
 	e.pickPath(file)
-	e.wait(`/attached=1/.test(location.hash) && !!document.getElementById("class-note") && !document.getElementById("class-note").classList.contains("hidden")`)
+	e.wait(`/attached=/.test(location.hash) && !!document.getElementById("class-note") && !document.getElementById("class-note").classList.contains("hidden")`)
 	var got struct {
 		Text, Policies string
 		Notes          int

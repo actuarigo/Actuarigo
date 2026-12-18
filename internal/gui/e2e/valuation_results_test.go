@@ -183,7 +183,9 @@ func TestValuationResults(t *testing.T) {
 	if len(p.ThisRun) == 0 || !strings.Contains(strings.Join(p.ThisRun, "\n"), "still in force at the horizon") || strings.Contains(strings.Join(p.ThisRun, "\n"), yamlx.UnvettedNote) {
 		t.Errorf("This run: %q", p.ThisRun)
 	}
-	if strings.Join(p.Foot, "|") != "New close…|Run" {
+	// (CL1a) A close run and not signed off offers Sign off… too; (VX3)
+	// its results workbook, Open in Excel and Show in folder.
+	if strings.Join(p.Foot, "|") != "Open in Excel|Show in folder|New close…|Run|Sign off…" {
 		t.Errorf("the footer: %v", p.Foot)
 	}
 	if len(p.Heading) != 2 || p.Heading[0] != "Technical provisions" || p.Heading[1] != "Scenario-based approach · deal_7" {
@@ -243,7 +245,7 @@ func TestValuationResults(t *testing.T) {
 // Results of a valuation of two entities (testdata/reporting/ebs_two's
 // both.yaml): each entity's blocks and total grouped under its name.
 func TestValuationResultsTwoEntities(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir := filepath.Join(td, "reporting/ebs")
 		repo, _ := filepath.Abs("../../..")
 		two := filepath.Join(repo, "testdata/reporting/ebs_two")
@@ -278,4 +280,90 @@ func TestValuationResultsTwoEntities(t *testing.T) {
 	}
 	valuationRuleCheck(e, "Results of two entities")
 	e.vpResultsShot("val_results_two_entities")
+}
+
+// ACT-5, ACT-7 E1, E3, E5 in the browser, on the mixed IFRS 17 fixture:
+// the first close run from Results and signed off, then the second run on
+// the same in-force files. This run's first line says the in-force files
+// are the first close's, by the products' names; the lines that ask for
+// an input come before the others; the lines the same at every close are
+// said once, folded (closed until opened) under their words, never among
+// the others; a line led by a product keeps the product's name; the
+// amounts taken as expected are one note.
+func TestIFRS17ThisRunNotes(t *testing.T) {
+	e := newModelEnvWithTimeout(t, valuationSweepBrowserLifetime, "e2e_run.yaml", usWalkRun("ifrs17"), nil)
+	e.open("/home")
+	e.wait(`!!document.getElementById("home-new-valuation")`)
+	e.ifrs17Close("2026-01-31")
+	e.ifrs17Run()
+	var signed string
+	e.js(`(async () => { const t = new URLSearchParams(location.search).get("t") || "";
+		const r = await fetch("/api/reporting/periods/2026-01-31/sign?valuation=ifrs17", {method: "POST", headers: {"X-Token": t, "Content-Type": "application/json"}, body: JSON.stringify({by: "Z. Tester"})});
+		return r.ok ? "" : await r.text(); })()`, &signed)
+	if signed != "" {
+		t.Fatalf("signing the first close: %s", signed)
+	}
+	e.ifrs17Close("2026-04-30")
+	e.ifrs17Run()
+	e.wait(`!!document.querySelector("#results-this-run [data-this-run-standing]")`)
+	var got struct {
+		Lines    []string
+		Summary  string
+		Open     bool
+		Standing []string
+	}
+	e.js(`(() => { const d = document.querySelector("#results-this-run [data-this-run-standing]");
+		return {Lines: [...document.querySelectorAll("#results-this-run > ul > li")].map((x) => x.textContent),
+			Summary: d.querySelector("summary").textContent, Open: d.open,
+			Standing: [...d.querySelectorAll("li")].map((x) => x.textContent)}; })()`, &got)
+	want := "The in-force files of term, wl, spia and term_coins are the same as at the 2026-01-31 close, so this close values their contracts as they were at 2026-01-31."
+	if len(got.Lines) == 0 || got.Lines[0] != want {
+		t.Fatalf("This run's first line: %q", got.Lines)
+	}
+	asks := func(l string) bool { return strings.Contains(l, " is given") || strings.Contains(l, " are given") }
+	last := 0
+	for i, l := range got.Lines {
+		if asks(l) {
+			last = i
+		}
+		if strings.Contains(strings.ToLower(l), "not covered by ifrs 17") {
+			t.Errorf("a standing line among the others: %q", l)
+		}
+	}
+	for _, l := range got.Lines[1 : last+1] {
+		if !asks(l) {
+			t.Errorf("a line before the last that asks for an input: %q", l)
+		}
+	}
+	if got.Summary != "What is not covered (the same at every close)" || got.Open {
+		t.Errorf("the folded lines' summary %q, open %v", got.Summary, got.Open)
+	}
+	n := 0
+	for _, l := range got.Standing {
+		if strings.HasPrefix(l, "Not covered by IFRS 17 in this version, for every product") {
+			n++
+		}
+	}
+	if n != 1 || len(got.Standing) != 5 {
+		t.Errorf("the folded lines: %q", got.Standing)
+	}
+	// The amounts taken as expected are one note (this close has no
+	// actuals file), never a line per product and item.
+	notes := 0
+	for _, l := range got.Lines {
+		if strings.HasPrefix(l, "No actual") && strings.HasSuffix(l, "; expected amounts are used.") {
+			notes++
+			if l != "No actuals are given; expected amounts are used." {
+				t.Errorf("the note on expected amounts: %q", l)
+			}
+		}
+		if strings.Contains(l, ": no actual") && strings.Contains(l, "for the period") {
+			t.Errorf("a product's own line on expected amounts: %q", l)
+		}
+	}
+	if notes != 1 {
+		t.Errorf("%d notes on expected amounts: %q", notes, got.Lines)
+	}
+	valuationRuleCheck(e, "IFRS 17 Results, This run at the second close")
+	e.vpShot("act57_this_run")
 }

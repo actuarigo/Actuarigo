@@ -8,6 +8,11 @@
 # upper limit); the increase, a decimal (4.00 = 400%), when increase_from <= increase < increase_to
 # (blank: any). shock_lapse is the annual lapse rate, a decimal.
 # These calculations have not been vetted. Do not rely on them for valuation reporting.
+# actuarigo table: 1
+# name: VM-20 net premium reserve shock lapse
+# kind: lapse
+# for: VM-20
+# source: NAIC Valuation Manual, Jan. 1, 2026 edition, VM-20 Section 3.C.3.b.vi
 level_before_from,level_before_to,level_after_from,level_after_to,increase_from,increase_to,shock_lapse
 1,5,0,1,,,0.50
 1,5,1,,,,0.25

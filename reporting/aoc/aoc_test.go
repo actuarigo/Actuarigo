@@ -100,6 +100,16 @@ type chainOpts struct {
 	// drop are in-force record ids left out of both lines' files (records
 	// whose cover ends before a later date).
 	drop []string
+	// keepProjection leaves the projection file as the prior close's (its
+	// own valuation date the first close's): the close's date comes from
+	// the period, as the app's New close makes it (CL6).
+	keepProjection bool
+	// only makes the current period's edits only market's, current's and
+	// replace's: no changed basis for term_b, no new issues (CL6).
+	only bool
+	// replace are edits of the model folder's files for the current period
+	// (relative path → the text replaced and its replacement).
+	replace map[string][2]string
 }
 
 func newChainWith(t *testing.T, co chainOpts) *chain {
@@ -158,7 +168,7 @@ func newChainWith(t *testing.T, co chainOpts) *chain {
 	if co.financials != "" {
 		fin = filepath.Join(m, co.financials)
 	}
-	c := &chain{model: period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: fin,
+	c := &chain{model: period.Model{Projection: proj, Nonforfeiture: "none", Financials: fin,
 		Files: map[string][]string{"market": {market}}}, setup: setup}
 	c.folder = openFolder(t, c)
 	p1, err := c.folder.New(c.model, "2026-01-31", "")
@@ -176,31 +186,49 @@ func newChainWith(t *testing.T, co chainOpts) *chain {
 	if date == "" {
 		date = "2026-04-30"
 	}
-	at(date)
-	b, err := os.ReadFile(filepath.Join(m, "term_b.yaml"))
-	if err != nil {
-		t.Fatal(err)
+	if !co.keepProjection {
+		at(date)
 	}
-	write(t, filepath.Join(m, "term_b.yaml"), strings.Replace(string(b), "per_policy_annual: 60.00", "per_policy_annual: 80.00", 1))
+	if !co.only {
+		b, err := os.ReadFile(filepath.Join(m, "term_b.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(m, "term_b.yaml"), strings.Replace(string(b), "rate: 60.00", "rate: 80.00", 1))
+	}
 	mk, err := os.ReadFile(market)
 	if err != nil {
 		t.Fatal(err)
 	}
 	edit := co.market
-	if edit == nil {
+	if edit == nil && !co.only {
 		edit = func(s string) string {
 			return strings.Replace(s, "values: {1y: 0.04, 10y: 0.04}", "values: {1y: 0.045, 10y: 0.045}", 1)
 		}
 	}
-	write(t, market, edit(string(mk)))
-	var nb strings.Builder
-	nb.WriteString(string(inforce))
-	for i := 0; i < 10; i++ {
-		fmt.Fprintf(&nb, "NEW_%d,T10,M,%d,2026-0%d-15,100000,0.00,10,annual,10,150.00,N,,,N,,10,,standard,nonsmoker,test\n", i, 30+i, 2+i%3)
+	if edit != nil {
+		write(t, market, edit(string(mk)))
 	}
-	write(t, filepath.Join(m, "inforce", "term.csv"), nb.String())
+	if !co.only {
+		var nb strings.Builder
+		nb.WriteString(string(inforce))
+		for i := 0; i < 10; i++ {
+			fmt.Fprintf(&nb, "NEW_%d,T10,M,%d,2026-0%d-15,100000,0.00,10,annual,10,150.00,N,,,N,,10,,standard,nonsmoker,test\n", i, 30+i, 2+i%3)
+		}
+		write(t, filepath.Join(m, "inforce", "term.csv"), nb.String())
+	}
 	for rel, body := range co.current {
 		write(t, filepath.Join(m, rel), body)
+	}
+	for rel, r := range co.replace {
+		b, err := os.ReadFile(filepath.Join(m, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), r[0]) {
+			t.Fatalf("%s has no %q", rel, r[0])
+		}
+		write(t, filepath.Join(m, rel), strings.Replace(string(b), r[0], r[1], 1))
 	}
 	if c.current, err = c.folder.New(c.model, date, "2026-01-31"); err != nil {
 		t.Fatal(err)
@@ -420,7 +448,7 @@ func TestLadder(t *testing.T) {
 	if notes := rung(t, rungs, NewBusiness).Notes; len(notes) != 1 || !strings.Contains(notes[0], "10 records") {
 		t.Errorf("new business notes %v: the rolled snapshot's notes are expected's", notes)
 	}
-	if notes := strings.Join(rung(t, rungs, Expected).Notes, "; "); !strings.Contains(notes, "input:market: model/market/snapshot.yaml's curves (flat_test, upward_test) rolled forward 3 months to 2026-04-30") || !strings.Contains(notes, "inforce, layout: lines term, term_b rolled 3 months") {
+	if notes := strings.Join(rung(t, rungs, Expected).Notes, "; "); !strings.Contains(notes, "input:market: kept the prior's model/market/snapshot.yaml: its curves as quoted, read at 2026-04-30") || !strings.Contains(notes, "inforce, layout: lines term, term_b rolled 3 months") {
 		t.Errorf("expected notes %q", notes)
 	}
 

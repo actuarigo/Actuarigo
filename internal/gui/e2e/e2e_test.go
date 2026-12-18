@@ -125,23 +125,29 @@ type env struct {
 	browser *chrome1 // the shared Chrome its tab is on
 }
 
-// e2eProjection is the projection the tests open: a line of each product.
+// e2eProjection is the projection the tests open: a line of each product,
+// each on present value reserves.
 const e2eProjection = `valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
+scenarios: {interest: interest_scenarios_3.yaml, index: index_scenarios.yaml, run: 1}
 lines_of_business:
-  - {name: preneed, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml}
-  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}
-  - {name: spia, product: spia, inforce: modelpoints_spia.csv, inforce_layout: inforce/actuarigo_spia.yaml, assumptions: liability_assumptions_spia.yaml}
-  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserves: reserves/reserves.yaml}
-  - {name: ul, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: liability_assumptions_ul.yaml}
-  - {name: ulsg, product: ul, inforce: modelpoints_ulsg.csv, inforce_layout: inforce/actuarigo_ulsg.yaml, assumptions: liability_assumptions_ulsg.yaml}
-  - {name: fia, product: fia, inforce: modelpoints_fia.csv, inforce_layout: inforce/actuarigo_fia.yaml, assumptions: liability_assumptions_fia.yaml}
-  - {name: iul, product: iul, inforce: modelpoints_iul.csv, inforce_layout: inforce/actuarigo_iul.yaml, assumptions: liability_assumptions_iul.yaml}
-  - {name: iswl, product: iswl, inforce: modelpoints_iswl.csv, inforce_layout: inforce/actuarigo_iswl.yaml, assumptions: liability_assumptions_iswl.yaml}
-  - {name: endowment, product: endowment, inforce: modelpoints_endowment.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_endowment.yaml}
-  - {name: preneed_re, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml, reinsurance: reinsurance_preneed.yaml}
+  - {name: preneed, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml, reserve_method: pv_cash_flows}
+  - {name: term, product: term, inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml, reserve_method: pv_cash_flows}
+  - {name: spia, product: spia, inforce: modelpoints_spia.csv, inforce_layout: inforce/actuarigo_spia.yaml, assumptions: liability_assumptions_spia.yaml, reserve_method: pv_cash_flows}
+  - {name: fda, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: liability_assumptions_fda.yaml, reserve_method: pv_cash_flows}
+  - {name: ul, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: liability_assumptions_ul.yaml, reserve_method: pv_cash_flows}
+  - {name: ulsg, product: ul, inforce: modelpoints_ulsg.csv, inforce_layout: inforce/actuarigo_ulsg.yaml, assumptions: liability_assumptions_ulsg.yaml, reserve_method: pv_cash_flows}
+  - {name: fia, product: fia, inforce: modelpoints_fia.csv, inforce_layout: inforce/actuarigo_fia.yaml, assumptions: liability_assumptions_fia.yaml, reserve_method: pv_cash_flows}
+  - {name: iul, product: iul, inforce: modelpoints_iul.csv, inforce_layout: inforce/actuarigo_iul.yaml, assumptions: liability_assumptions_iul.yaml, reserve_method: pv_cash_flows}
+  - {name: iswl, product: iswl, inforce: modelpoints_iswl.csv, inforce_layout: inforce/actuarigo_iswl.yaml, assumptions: liability_assumptions_iswl.yaml, reserve_method: pv_cash_flows}
+  - {name: endowment, product: endowment, inforce: modelpoints_endowment.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_endowment.yaml, reserve_method: pv_cash_flows}
+  - {name: preneed_re, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml, reinsurance: reinsurance_preneed.yaml, reserve_method: pv_cash_flows}
 `
+
+// e2eProjectionNoScenarios is e2eProjection with no scenarios block, for
+// a test that names its own or runs only lines that read none.
+var e2eProjectionNoScenarios = strings.Replace(e2eProjection, "scenarios: {interest: interest_scenarios_3.yaml, index: index_scenarios.yaml, run: 1}\n", "", 1)
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -165,6 +171,13 @@ func newEnvFiles(t *testing.T, projection string, files gui.Files) *env {
 // server before the browser opens it.
 func newEnvSetUp(t *testing.T, projection string, files gui.Files, setUp func(*gui.Server)) *env {
 	t.Helper()
+	return newEnvSetUpFor(t, projection, files, setUp, defaultBrowserLifetime)
+}
+
+// newEnvSetUpFor is newEnvSetUp with the browser's lifetime given (a test
+// whose steps take longer than the default's).
+func newEnvSetUpFor(t *testing.T, projection string, files gui.Files, setUp func(*gui.Server), lifetime time.Duration) *env {
+	t.Helper()
 	parallel(t)
 	bin := needChrome(t)
 	dir := t.TempDir()
@@ -176,8 +189,8 @@ func newEnvSetUp(t *testing.T, projection string, files gui.Files, setUp func(*g
 	completeULFixtures(t, td)
 	os.WriteFile(filepath.Join(td, "e2e_projection.yaml"), []byte(projection), 0o644)
 	run := filepath.Join(td, "e2e_run.yaml")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+filepath.Join(dir, "out")+"\nsensitivities: sensitivities.yaml\n"), 0o644)
-	return startEnvSetUp(t, bin, dir, files, defaultBrowserLifetime, setUp)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+filepath.Join(dir, "out")+"\nsensitivities: sensitivities.yaml\n"), 0o644)
+	return startEnvSetUp(t, bin, dir, files, lifetime, setUp)
 }
 
 // notCopied is the testdata folder no browser test reads: the golden
@@ -231,7 +244,7 @@ func cp(t *testing.T, dst string, srcs ...string) {
 
 // completeULFixtures gives the copy's UL files the maturity age the UL
 // page requires (SPEC_38f) that the frozen fixtures leave to the loader's
-// default, at that default (0: the COI table's last age), as
+// default, at that default (0: one year past the last age of the COI table), as
 // completeFDAFixtures does for the FDA's.
 func completeULFixtures(t *testing.T, td string) {
 	t.Helper()
@@ -393,7 +406,7 @@ func startServerWithTimeout(t *testing.T, bin, td string, dirs userDirs, files g
 	// Handler is dropped, so the gui.Server (and its parse cache) can go.
 	t.Cleanup(func() { srv.Close(); srv.Config.Handler = nil })
 	// A tab of its own in a browser context of its own (cookies, storage,
-	// cache), on the package's one Chrome; cancelling closes the tab and
+	// cache), on the package's one Chrome; canceling closes the tab and
 	// disposes of the context.
 	b := sharedBrowser(t, bin)
 	ctx, cancelC := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
@@ -573,13 +586,70 @@ func (e *env) quietPage() {
 // on (what the test checks next says what is wrong).
 func (e *env) settle() chromedp.Action {
 	return chromedp.Tasks{
-		chromedp.Poll(`(() => { const m = document.getElementById("main"); return m && m.children.length > 0 && !/^Opening/.test(m.textContent); })()`, nil, chromedp.WithPollingTimeout(30*time.Second)),
+		chromedp.Poll(mainDrawn, nil, chromedp.WithPollingTimeout(30*time.Second)),
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			qctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			chromedp.Poll(quiet, nil, chromedp.WithPollingTimeout(20*time.Second)).Do(qctx)
 			return nil
 		}),
+	}
+}
+
+// mainDrawn is true once the main area has drawn something other than the
+// opening note.
+const mainDrawn = `(() => { const m = document.getElementById("main"); return m && m.children.length > 0 && !/^Opening/.test(m.textContent); })()`
+
+// openAnswered is open for a page whose own request is slow for a reason
+// (a valuation's page read after its run: see waitAnswered): it waits for
+// the main area to draw as long as the page has a request in flight, then
+// for the page to be quiet.
+func (e *env) openAnswered(route string) {
+	e.t.Helper()
+	if e.loaded {
+		e.quietPage()
+	}
+	e.loaded = true
+	if err := chromedp.Run(e.ctx, chromedp.Navigate(e.url+"#"+route), chromedp.WaitReady("#main")); err != nil {
+		e.t.Fatalf("open %s: %v%s", route, err, e.browser.gone())
+	}
+	e.waitAnswered(mainDrawn)
+	e.quietPage()
+}
+
+// waitAnswered polls an expression in the page until it is true, as wait
+// does, but waits on the page's requests rather than for a fixed time:
+// while a request is in flight (other than the page's keep-alive ping, sent
+// every 20 s) the wait goes on, and it fails only once the page has had
+// none in flight for 20 s with the expression still false (or at the
+// test's own deadline, for a request that never answers). It is for a step
+// whose answer is slow for a reason: a valuation's page read after its run
+// reads the close's results, about 10 s on four cores alone and over 30 s
+// under the browser suite's load on two.
+func (e *env) waitAnswered(expr string) {
+	e.t.Helper()
+	check := `(async () => {
+	let done = false;
+	try { done = !!(await (
+` + expr + `
+	)); } catch (err) {}
+	return {done, busy: Object.values(window.__e2eNet?.pending || {}).some((r) => !r.url.includes("/api/ping"))};
+})()`
+	idle := time.Now()
+	for {
+		var state struct{ Done, Busy bool }
+		e.js(check, &state)
+		switch {
+		case state.Done:
+			return
+		case state.Busy:
+			idle = time.Now()
+		case time.Since(idle) > 20*time.Second:
+			var at string
+			chromedp.Run(e.ctx, chromedp.Evaluate(`location.hash + " | " + [...document.querySelectorAll(".banner.bad, .toast.bad")].map((b) => b.textContent).join(" / ")`, &at))
+			e.t.Fatalf("waiting for %s: no request in flight for 20 s and it is still false (at %s)%s", expr, at, e.browser.gone())
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

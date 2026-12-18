@@ -18,6 +18,8 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reporting"
+	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
 // scopeFields are the in-force fields a scope may list values of, beside
@@ -27,17 +29,33 @@ var scopeFields = []string{"plan_code", "issue_age", "sex", "uw_class", "smoker"
 // scope is an intersected scope. nil lists are "any".
 type scope struct {
 	products, lines []string
-	from, before    time.Time // zero: open
-	fields          map[string][]string
-	empty           bool
+	// outLines are lines the valuation file leaves out of its basis's
+	// scope (IF1a §4.1: IFRS 17's lines marked out of scope), nil for none.
+	outLines     []string
+	from, before time.Time // zero: open
+	fields       map[string][]string
+	empty        bool
 	// chapter is the rule table's chapter the scope keeps (scope:
 	// {chapter: <name>}, US2b), "" for any; methods the basis's rule table
 	// it is read on, bound by the compiler (bindChapter).
 	chapter string
 	methods *methodTable
 	// out are records left out of the scope one by one (UC1a: a reserve
-	// method refuses them), nil for none.
+	// method refuses them; newOnly: the records carried), nil for none.
 	out *outRecords
+	// newOnly keeps the records not yet in the carried table (scope:
+	// {new_this_period: true}, IF2a): the compiler leaves every carried
+	// record out (bindNew), so a line with none carried runs whole.
+	newOnly bool
+	// lineSettings is scope: {line_setting: {<setting>: <values>}}: the
+	// lines whose value of a per-line setting (the line's, else its
+	// entity's, else the plan's default) is one of the values. parseScope
+	// reads it; the compiler resolves it into outLines (lineSettingOut).
+	lineSettings map[string][]string
+	// ceded is scope: {ceded: true}: the lines under a reinsurance treaty
+	// (IFRS 17's reinsurance held, IF6a). parseScope reads it; the
+	// compiler resolves it into outLines (cededOut).
+	ceded bool
 }
 
 // outRecords are records left out of a scope, by line and record ID; a
@@ -145,6 +163,12 @@ func parseScope(m map[string]any, settings map[string]any) (sc scope, unset []st
 			if sc.lines, err = list(k, v); err != nil {
 				return sc, unset, err
 			}
+		case k == "new_this_period":
+			b, ok := v.(bool)
+			if !ok {
+				return sc, unset, fmt.Errorf("scope new_this_period: true or false")
+			}
+			sc.newOnly = b
 		case k == "chapter":
 			ch, ok := v.(string)
 			if !ok || strings.TrimSpace(ch) == "" {
@@ -174,6 +198,23 @@ func parseScope(m map[string]any, settings map[string]any) (sc scope, unset []st
 					return sc, unset, fmt.Errorf("scope issue_date: %q is not from or before", rk)
 				}
 			}
+		case k == "ceded":
+			b, ok := v.(bool)
+			if !ok {
+				return sc, unset, fmt.Errorf("scope ceded: true or false")
+			}
+			sc.ceded = b
+		case k == "line_setting":
+			r, ok := v.(map[string]any)
+			if !ok || len(r) == 0 {
+				return sc, unset, fmt.Errorf("scope line_setting: {<per-line setting>: <a value or a list of values>}")
+			}
+			sc.lineSettings = map[string][]string{}
+			for name, vals := range r {
+				if sc.lineSettings[name], err = list(k+" "+name, vals); err != nil {
+					return sc, unset, err
+				}
+			}
 		case slices.Contains(scopeFields, k):
 			vals, err := list(k, v)
 			if err != nil {
@@ -184,7 +225,7 @@ func parseScope(m map[string]any, settings map[string]any) (sc scope, unset []st
 			}
 			sc.fields[k] = vals
 		default:
-			return sc, unset, fmt.Errorf("scope key %q is not one of product, line, chapter, issue_date, %s", k, strings.Join(scopeFields, ", "))
+			return sc, unset, fmt.Errorf("scope key %q is not one of product, line, line_setting, ceded, chapter, issue_date, new_this_period, %s", k, strings.Join(scopeFields, ", "))
 		}
 	}
 	sc.empty = !sc.from.IsZero() && !sc.before.IsZero() && !sc.from.Before(sc.before)
@@ -220,7 +261,13 @@ func intersectList(a, b []string) []string {
 // intersect is a ∩ b: product, line and field lists intersected, issue-date
 // ranges intersected.
 func (a scope) intersect(b scope) scope {
-	out := scope{products: intersectList(a.products, b.products), lines: intersectList(a.lines, b.lines), from: a.from, before: a.before, chapter: a.chapter, methods: a.methods, out: a.out.union(b.out)}
+	out := scope{products: intersectList(a.products, b.products), lines: intersectList(a.lines, b.lines), from: a.from, before: a.before, chapter: a.chapter, methods: a.methods, out: a.out.union(b.out),
+		newOnly: a.newOnly || b.newOnly, ceded: a.ceded || b.ceded}
+	if len(b.outLines) > 0 {
+		out.outLines = slices.Concat(a.outLines, b.outLines)
+	} else {
+		out.outLines = a.outLines
+	}
 	if b.chapter != "" {
 		if out.chapter != "" && out.chapter != b.chapter {
 			out.empty = true
@@ -267,6 +314,9 @@ func (s scope) keepsLine(l projection.Line) bool {
 		return false
 	}
 	if s.lines != nil && !slices.Contains(s.lines, l.Name) {
+		return false
+	}
+	if slices.Contains(s.outLines, l.Name) {
 		return false
 	}
 	// A chapter keeps a line with records in it.
@@ -366,4 +416,89 @@ func fieldText(mp *projection.ModelPoint, name string) string {
 		return mp.Treaty
 	}
 	return ""
+}
+
+// bindNew leaves out of a new_this_period scope every record the carried
+// table holds (under any rule set), line by line: the records already
+// recognized at an earlier close. A first close carries none, so its
+// lines run whole (the unscoped run's key).
+func (c *compiler) bindNew(b *basis, s *plan.Step, sc *scope) {
+	if !sc.newOnly {
+		return
+	}
+	c.bindFresh(b, s, sc)
+	if c.carried == nil {
+		return
+	}
+	byLine := map[string]map[string]bool{}
+	for _, r := range c.carried.Rows() {
+		if byLine[r.Line] == nil {
+			byLine[r.Line] = map[string]bool{}
+		}
+		byLine[r.Line][r.ID] = true
+	}
+	for _, line := range slices.Sorted(maps.Keys(byLine)) {
+		sc.out = sc.out.with(line, byLine[line])
+	}
+}
+
+// bindFresh leaves out of IFRS 17's recognition run (a run step reading
+// the recognition measure, discount:) at a first close every record
+// issued before the period (periodStart) that starts fresh: all of them
+// when the close starts fresh, those whose cohort an imported opening
+// leaves out otherwise. Such a contract is not tested for a loss (IP1
+// §1.1, D1), so it is not projected for the test; its profitability is
+// Other (freshRecords).
+func (c *compiler) bindFresh(b *basis, s *plan.Step, sc *scope) {
+	if b.plan.Regime != reporting.IFRS17Regime || s.Run == nil || s.Run.Discount == nil || !c.firstClose() {
+		return
+	}
+	for _, l := range c.model.Lines() {
+		if ids := c.freshRecords(b.name, b.plan.Dir, l); len(ids) > 0 {
+			sc.out = sc.out.with(l.Name, ids)
+		}
+	}
+}
+
+// cededOut are the model's lines a scope's ceded: true leaves out: those
+// under no reinsurance treaty.
+func (c *compiler) cededOut() []string {
+	var out []string
+	for _, l := range c.model.Lines() {
+		if !c.model.Cedes(l.Name) {
+			out = append(out, l.Name)
+		}
+	}
+	return out
+}
+
+// lineSettingOut are the model's lines a scope's line_setting leaves out:
+// those whose value of each named per-line setting of p (given, resolved
+// line over entity over the plan's default; a line given none has none)
+// is not one of the listed values.
+func (c *compiler) lineSettingOut(p *plan.Plan, settings map[string]any, want map[string][]string) ([]string, error) {
+	decls := settingDecls(p)
+	st := c.model.Structure()
+	var out []string
+	for _, l := range c.model.Lines() {
+		entity := ""
+		if st != nil {
+			if b := st.BlockOf(l.Name); b != nil {
+				entity = b.Entity
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(want)) {
+			d, ok := decls[name]
+			if !ok || d.Per != "line" {
+				return nil, fmt.Errorf("scope line_setting: %s is not a per-line setting of the plan", name)
+			}
+			given, set := settings[name]
+			value, exists := memberSettingValue(d, given, set, map[string]string{"lines": l.Name, "entities": entity})
+			if !exists || !slices.Contains(want[name], fmt.Sprint(value)) {
+				out = append(out, l.Name)
+				break
+			}
+		}
+	}
+	return out, nil
 }

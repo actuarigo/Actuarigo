@@ -131,7 +131,7 @@ func TestStructuredClassPages(t *testing.T) {
 		if !strings.Contains(rb, "window end") {
 			t.Errorf("%s Principal read-back %q", c.class, rb)
 		}
-		if c.reinvest && c.class == "CLO tranches" && !strings.Contains(rb, "still reinvesting") {
+		if c.reinvest && c.class == "CLO tranches" && !strings.Contains(rb, "a reinvestment end") {
 			t.Errorf("the CLO's read-back %q", rb)
 		}
 		e.ruleCheck(c.class + " principal")

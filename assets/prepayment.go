@@ -50,7 +50,7 @@ import (
 //
 // Limitations (load report and field help): prepayment does not depend on
 // rates; defeasance is treated as no prepayment; yield maintenance on a
-// floating loan is not modelled (a row error).
+// floating loan is not modeled (a row error).
 
 // RecordMortgagePenalties is a portfolio's step-down prepayment penalty
 // schedules (AM2a, spec choice 6), one row per loan and date, listed among
@@ -95,8 +95,32 @@ func readPrepaymentFields(b *Bond, m *MortgageTerms, get func(string) string, er
 		m.Penalty = p
 	}
 	if m.Penalty == PenaltyYieldMaintenance && b.Floating {
-		errs.addf("yield maintenance on a floating loan is not modelled; give step_down or none")
+		errs.addf("yield maintenance on a floating loan is not modeled; give step_down or none")
 	}
+}
+
+// checkLockout refuses a lockout_end_date outside the loan's term: before
+// its origination_date (it would let the loan prepay from the start), or
+// after its maturity_date, or after the extended maturity when the loan's
+// balloon may extend (it would lock the loan out for its whole life).
+func (b *Bond) checkLockout() error {
+	m := b.Mortgage
+	if m.Lockout.IsZero() {
+		return nil
+	}
+	if m.Lockout.Before(m.Origination) {
+		return fmt.Errorf("lockout_end_date %s is before origination_date %s: check the date, or leave it blank for no lockout",
+			m.Lockout.Format(yamlx.DateLayout), m.Origination.Format(yamlx.DateLayout))
+	}
+	last, what := b.Maturity, "maturity_date "+b.Maturity.Format(yamlx.DateLayout)
+	if b.extension != nil && !b.alreadyExtended() {
+		last = addMonths(b.Maturity, b.extension.months)
+		what = fmt.Sprintf("the extended maturity %s (maturity_date and extension.months)", last.Format(yamlx.DateLayout))
+	}
+	if m.Lockout.After(last) {
+		return fmt.Errorf("lockout_end_date %s is after %s: check the date", m.Lockout.Format(yamlx.DateLayout), what)
+	}
+	return nil
 }
 
 // loanYear is the loan year holding date d: year 1 is the 12 months after
@@ -329,9 +353,9 @@ func defeasanceNote(bonds []Bond) string {
 	return fmt.Sprintf("%d mortgage %s penalty_type defeasance; defeasance is treated as no prepayment (locked out to maturity)", n, what)
 }
 
-// mortgagePenaltiesCatalogue is the long-format step-down penalty file
+// mortgagePenaltiesCatalog is the long-format step-down penalty file
 // (spec choice 6): one row per loan and date.
-var mortgagePenaltiesCatalogue = &layout.Catalogue{
+var mortgagePenaltiesCatalog = &layout.Catalog{
 	Record:         RecordMortgagePenalties,
 	Name:           "mortgage penalties field",
 	Records:        "mortgage penalties",
@@ -350,9 +374,9 @@ var mortgagePenaltiesCatalogue = &layout.Catalogue{
 	},
 }
 
-// MortgagePenaltiesCatalogue is the fields a mortgage penalties layout can
+// MortgagePenaltiesCatalog is the fields a mortgage penalties layout can
 // map.
-func MortgagePenaltiesCatalogue() *layout.Catalogue { return mortgagePenaltiesCatalogue }
+func MortgagePenaltiesCatalog() *layout.Catalog { return mortgagePenaltiesCatalog }
 
 // penaltySchedule is a mortgage_penalties file as read: each loan's rows,
 // in file order.
@@ -360,57 +384,18 @@ type penaltySchedule map[string][]penaltyStep
 
 // readPenaltySchedule reads a mortgage penalties file through its layout.
 // reject is as for ReadBondHoldings.
-func readPenaltySchedule(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats) (penaltySchedule, error) {
-	cat := mortgagePenaltiesCatalogue
-	if l.Catalogue() != cat {
-		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalogue().RecordName(), RecordMortgagePenalties)
-	}
-	rd, err := layout.NewReader(r, l)
-	if err != nil {
-		return nil, err
-	}
-	out := penaltySchedule{}
-	seen := map[string]int{} // loan and date -> line
-	st, err := readRows(rd, func(row *layout.Row) error {
-		get := func(name string) string { return row.Fields[cat.Field(name)] }
-		var errs errList
-		id := get("asset_id")
-		if id == "" {
-			errs.addf("asset_id is blank")
-		}
-		d, err := yamlx.ParseDate(get("start_date"))
-		if err != nil {
-			errs.addf("start_date %q must be YYYY-MM-DD", get("start_date"))
-		}
-		p, err := yamlx.ParseFinite(get("penalty"))
-		if err != nil {
-			errs.addf("penalty %q is not a %s", get("penalty"), yamlx.Number(err))
-		} else if !(p >= 0 && p < 1) {
-			errs.addf("penalty = %v must be at least 0 and below 1: a share of the prepaid balance (0.05 for 5%%)", p)
-		}
-		if err := errors.Join(errs...); err != nil {
-			return fmt.Errorf("asset %s: %w", id, err)
-		}
-		key := id + "\x00" + d.Format(yamlx.DateLayout)
-		if first, dup := seen[key]; dup {
-			return fmt.Errorf("asset %s: start_date %s is given twice (line %d): one row per loan and date", id, d.Format(yamlx.DateLayout), first)
-		}
-		seen[key] = rd.Line()
-		out[id] = append(out[id], penaltyStep{date: d, rate: p, line: rd.Line()})
-		return nil
-	}, reject)
-	if err != nil {
-		return nil, err
-	}
-	if stats != nil {
-		*stats = st
-	}
-	if len(out) == 0 {
-		if err := noRows(st, reject, "mortgage penalty rows"); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+func readPenaltySchedule(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope) (penaltySchedule, error) {
+	return readSchedule(r, l, scheduleKind[penaltyStep]{
+		cat: mortgagePenaltiesCatalog, record: RecordMortgagePenalties,
+		dateField: "start_date", valueField: "penalty", noun: "loan", rows: "mortgage penalty rows",
+		check: func(p float64) error {
+			if !(p >= 0 && p < 1) {
+				return fmt.Errorf("penalty = %v must be at least 0 and below 1: a share of the prepaid balance (0.05 for 5%%)", p)
+			}
+			return nil
+		},
+		step: func(d time.Time, p float64, line int) penaltyStep { return penaltyStep{date: d, rate: p, line: line} },
+	}, reject, stats, scope)
 }
 
 // ReadMortgagePenalties reads a mortgage penalties file through its
@@ -419,7 +404,7 @@ func readPenaltySchedule(r io.Reader, l *layout.Layout, reject func(layout.Rejec
 // ReadBondHoldings. Whether each is a step_down loan of the portfolio is
 // the pool's check (attachPenalties).
 func ReadMortgagePenalties(r io.Reader, l *layout.Layout, reject func(layout.Rejection)) ([]string, error) {
-	sch, err := readPenaltySchedule(r, l, reject, nil)
+	sch, err := readPenaltySchedule(r, l, reject, nil, nil)
 	if err != nil {
 		return nil, err
 	}

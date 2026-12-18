@@ -30,7 +30,7 @@ func badRowsProjection(t *testing.T) string {
 	if err := os.WriteFile(p, bytes.Replace(body, []byte("modelpoints.csv"), []byte("modelpoints_bad_rows.csv"), 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // reportValues reads load_report.csv as section/key -> value.
@@ -51,7 +51,7 @@ func reportValues(t *testing.T, path string) map[string]string {
 // with their line numbers, and the run log's note.
 func TestLoadReportAndRejectedRows(t *testing.T) {
 	var log bytes.Buffer
-	o := Options{Projection: badRowsProjection(t), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, badRowsProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: t.TempDir(), LoadReport: true, RejectRows: true, Workers: 1, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -65,13 +65,13 @@ func TestLoadReportAndRejectedRows(t *testing.T) {
 		"totals/policies":  "29.000000",
 		"totals/face":      "29000.000000",
 		// MP3, MP5 and MP10 pay modal premiums; MP3A_F65_PAIDUP has paid up.
-		"totals/annualised_premium":    "2885.000000",
+		"totals/annualized_premium":    "2885.000000",
 		"totals/single_premium":        "10690.000000",
 		"group=A1/records":             "12",
 		"group=A1/face":                "12000.000000",
 		"group=A1/single_premium":      "8890.000000",
 		"group=MP3/records":            "6",
-		"group=MP3/annualised_premium": "1468.000000",
+		"group=MP3/annualized_premium": "1468.000000",
 		"group=MP5/records":            "8",
 		"group=MP10/records":           "1",
 		"group=SP/records":             "2",
@@ -132,13 +132,13 @@ func TestLoadReportAndRejectedRows(t *testing.T) {
 // aggregates are those of the clean file. Without reject_rows the run stops
 // at the first bad row, as before.
 func TestRejectedRowsInNoAggregate(t *testing.T) {
-	clean := Options{Projection: ledgerProjection(t, ""), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	clean := Options{Projection: withPVReserves(t, ledgerProjection(t, "")), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: t.TempDir(), Workers: 1}
 	if err := Run(context.Background(), clean); err != nil {
 		t.Fatal(err)
 	}
 	bad := clean
-	bad.Projection, bad.RejectRows, bad.Out = badRowsProjection(t), true, t.TempDir()
+	bad.Projection, bad.RejectRows, bad.Out = withPVReserves(t, badRowsProjection(t)), true, t.TempDir()
 	if err := Run(context.Background(), bad); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestRejectedRowsInNoAggregate(t *testing.T) {
 // load_report off writes no report; a run that rejects nothing writes no
 // rejected_records.csv, and its summaries have no rejected_records column.
 func TestLoadReportOff(t *testing.T) {
-	o := Options{Projection: ledgerProjection(t, ""), Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), RejectRows: true, Workers: 1}
+	o := Options{Projection: ledgerProjection(t, ""), Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), RejectRows: true, Workers: 1}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestRejectedRowsInSensitivitySummary(t *testing.T) {
 	if err := os.WriteFile(sens, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: badRowsProjection(t), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, badRowsProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Sensitivities: sens, Out: t.TempDir(), RejectRows: true, Workers: 1}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -275,7 +275,7 @@ func TestLoadReportISWLGuaranteedFund(t *testing.T) {
 }
 
 // A post-level term record past its level term pays ART premiums, which the
-// annualised premium counts: PLT10_M50_PAST (10-year level, issued at 50 on
+// annualized premium counts: PLT10_M50_PAST (10-year level, issued at 50 on
 // 2014-08-01, annual, 138 months paid at 2026-01-31) pays at policy month
 // 144, policy year 13, attained age 62: 8.45 per 1,000 of 250,000 plus the
 // 65 fee.
@@ -309,7 +309,7 @@ func TestLoadReportARTPremium(t *testing.T) {
 		}
 	}
 	if want := (8.45/1000*250000 + 65) * 40; r.total.records != 1 || math.Abs(r.total.annualPrem-want) > 1e-9 || r.byYear[2014].annualPrem != r.total.annualPrem || r.byGroup["T10"].annualPrem != r.total.annualPrem {
-		t.Errorf("annualised premium %v (issue year %v, group %v), want %v", r.total.annualPrem, r.byYear[2014].annualPrem, r.byGroup["T10"].annualPrem, want)
+		t.Errorf("annualized premium %v (issue year %v, group %v), want %v", r.total.annualPrem, r.byYear[2014].annualPrem, r.byGroup["T10"].annualPrem, want)
 	}
 }
 

@@ -153,12 +153,16 @@ func riderCover(r *assumptions.Rider, short bool) string {
 }
 
 // rateWords is a rider rate in words: "adb_q.csv's rates", times its
-// scale; "rates that vary by policy" when it varies.
+// scale; "rates that vary by policy" when it varies; "a rate of 0" when
+// none is set (the loader reads a blank rate as 0).
 func rateWords(v assumptions.Varying[*assumptions.RiderRate]) string {
 	if !v.IsFlat() {
 		return "rates that vary by policy"
 	}
 	rr := v.Values()[0]
+	if rr == nil || rr.Path == "" {
+		return "a rate of 0 (none is set)"
+	}
 	s := filepath.Base(rr.Path) + "'s rates"
 	if rr.Scalar != 1 {
 		s += fmt.Sprintf(" times %s", numWord(rr.Scalar))
@@ -226,7 +230,13 @@ func riderReadBack(r *assumptions.Rider) string {
 			prem += ", " + r.PremiumMode + " once the base pays no more"
 		}
 	} else {
-		prem += " and paid while the base pays premiums"
+		// On a single premium base the rider keeps a schedule of its own to
+		// the end of its cover (projection/riders.go newRiderSchedule).
+		mode := r.PremiumMode
+		if mode == "" {
+			mode = "annual"
+		}
+		prem += " and paid with the base's premiums; on a single premium base, " + mode + " to the end of its cover"
 	}
 	return claims + " " + prem + ", with " + costWords(r) + "."
 }

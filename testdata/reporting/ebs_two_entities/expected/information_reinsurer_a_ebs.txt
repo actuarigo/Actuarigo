@@ -1,4 +1,5 @@
 ebs · SBA asset rules: the solves used the segment's own investment expense: the SBA asset rules file rules_re.yaml leaves them blank
 ebs · Default and downgrade costs: the BMA's Sr. Unsecured tables, method 1.B; phase-in 100% for deal_7
 1 holding in segment fw_7 has SBA category not eligible: left out (market value 25,000,000); block deal_7
+fda: 0.7% of policies are still in force at the horizon, 31 Jan 2056, with an account value of 15,823. The final year accounts for 5982.94 in net cash outflow (0.391% of the projected total). What they would be paid after that date is not in this valuation.
 These calculations have not been vetted. Do not rely on them for valuation reporting.

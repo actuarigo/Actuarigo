@@ -25,7 +25,7 @@ func TestZeroCouponAnalytics(t *testing.T) {
 		cv := flatCurve{r, tenors}
 		for _, term := range []int{12, 60, 120, 360} {
 			T := float64(term) / 12
-			a := Analyse(0, cv, curveTenors(cv), 1e-5, zero(term, 100))
+			a := Analyze(0, cv, curveTenors(cv), 1e-5, zero(term, 100))
 			// Modified duration of a zero: T / (1 + r); T on a zero curve.
 			if !near(a.Duration, T/(1+r), 1e-7) {
 				t.Errorf("r %v, %vy zero: duration %v, want %v", r, T, a.Duration, T/(1+r))
@@ -46,13 +46,13 @@ func TestZeroCouponAnalytics(t *testing.T) {
 		}
 		// Between tenors the key-rate durations split linearly and add up
 		// to the duration.
-		a := Analyse(0, cv, tenors, 1e-5, zero(84, 100)) // 7y: 60% at 5y, 40% at 10y
+		a := Analyze(0, cv, tenors, 1e-5, zero(84, 100)) // 7y: 60% at 5y, 40% at 10y
 		if !near(a.KRD[1]+a.KRD[2], a.Duration, 1e-9) || !near(a.KRD[1]/a.Duration, 0.6, 1e-6) || a.KRD[0] != 0 || a.KRD[3] != 0 {
 			t.Errorf("7y zero KRDs %v, duration %v", a.KRD, a.Duration)
 		}
 	}
 	// A stream with no value has no duration.
-	if a := Analyse(0, flatCurve{0.03, nil}, nil, DefaultBump, Static(Flows{CF: []float64{-5}})); a.Defined() || a.Duration != 0 {
+	if a := Analyze(0, flatCurve{0.03, nil}, nil, DefaultBump, Static(Flows{CF: []float64{-5}})); a.Defined() || a.Duration != 0 {
 		t.Errorf("negative PV: %+v", a)
 	}
 }
@@ -66,7 +66,7 @@ func TestHoldingAnalyticsMatchMarketValue(t *testing.T) {
 	for i := range c.Bonds {
 		b := &c.Bonds[i]
 		h := Holding{Bond: b, Par: b.Par}
-		a := Analyse(0, cv, curveTenors(cv), DefaultBump, h.stream(0, cv))
+		a := Analyze(0, cv, curveTenors(cv), DefaultBump, h.stream(0, cv))
 		if !near(a.PV, b.MarketValue+b.AccruedInterest(), 1e-9) {
 			t.Errorf("%s: PV %v, market value + accrued %v", b.ID, a.PV, b.MarketValue+b.AccruedInterest())
 		}

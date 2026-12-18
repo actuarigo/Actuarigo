@@ -24,8 +24,7 @@ func TestDocumentSchemasMatchLoaders(t *testing.T) {
 	var missing []string
 	for _, f := range liabilitySchema().Fields {
 		if f.Item != nil {
-			leaf := f.Key[lastDot(f.Key)+1:]
-			applyMeta(slices.Clone(f.Item), liabilityItemMeta, Sections, leaf+"[].", &missing)
+			applyMeta(slices.Clone(f.Item), liabilityItemMeta, Sections, listKey(f.Key)+"[].", &missing)
 		}
 	}
 	for _, k := range missing {
@@ -36,6 +35,12 @@ func TestDocumentSchemasMatchLoaders(t *testing.T) {
 	walk = func(fs []assumptionField, prefix string) {
 		for _, f := range fs {
 			all[prefix+f.Key] = true
+			// A block's own key names the block (the deal's assets:,
+			// over assets.kind and assets.portfolio).
+			for k := prefix + f.Key; strings.Contains(k, "."); {
+				k = k[:strings.LastIndex(k, ".")]
+				all[k] = true
+			}
 			walk(f.Item, prefix+f.Key+"[].")
 		}
 	}
@@ -45,11 +50,18 @@ func TestDocumentSchemasMatchLoaders(t *testing.T) {
 	for k := range liabilityLists {
 		walk(liabilityLists[k], k+"[].")
 	}
-	for _, metas := range []map[string]meta{treatyMeta, assetMeta, sensitivityMeta, financialsMeta, projectionMeta, runMeta, liabilityItemMeta} {
+	for _, metas := range []map[string]meta{treatyMeta, sensitivityMeta, financialsMeta, projectionMeta, runMeta, liabilityItemMeta} {
 		for k := range metas {
 			if !all[k] {
 				t.Errorf("docmeta.go names %q, which no loader takes", k)
 			}
+		}
+	}
+	// The asset keys an overlay replaces or sets (overlayMeta) are taken
+	// there.
+	for k := range assetMeta {
+		if !all[k] && !all["replace."+k] {
+			t.Errorf("docmeta.go names %q, which no loader takes", k)
 		}
 	}
 }
@@ -76,7 +88,7 @@ func TestSchemaEndpoint(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []docKind{docLiability, docReinsurance, docAssets, docSensitivities, docFinancials, docProjection, docRun, docGenerator} {
+	for _, k := range []docKind{docLiability, docReinsurance, docSensitivities, docFinancials, docProjection, docRun, docGenerator} {
 		if _, ok := out.Kinds[string(k)]; !ok {
 			t.Errorf("no %s schema", k)
 		}
@@ -146,24 +158,6 @@ func TestDocumentSections(t *testing.T) {
 			}
 		}
 	}
-	a := documentSchemas[docAssets]
-	if !slices.Equal(a.Sections, assetSections) {
-		t.Errorf("asset sections %v, want %v", a.Sections, assetSections)
-	}
-	for _, f := range a.Fields {
-		if f.Section == "General" || !slices.Contains(assetSections, f.Section) {
-			t.Errorf("assets: %s is in section %q", f.Key, f.Section)
-		}
-	}
-	// In page order (the form sorts by Order), the sections come in the
-	// list's order.
-	fs := slices.Clone(a.Fields)
-	slices.SortFunc(fs, func(x, y assumptionField) int { return x.Order - y.Order })
-	for i := 1; i < len(fs); i++ {
-		if slices.Index(assetSections, fs[i-1].Section) > slices.Index(assetSections, fs[i].Section) {
-			t.Errorf("assets: %s (%s) comes before %s (%s)", fs[i-1].Key, fs[i-1].Section, fs[i].Key, fs[i].Section)
-		}
-	}
 	g := documentSchemas[docGenerator]
 	if !slices.Equal(g.Sections, generatorSections) {
 		t.Errorf("generator sections %v, want %v", g.Sections, generatorSections)
@@ -183,6 +177,11 @@ func TestDocumentSections(t *testing.T) {
 		if !slices.Contains(financialsSections, f.Section) {
 			t.Errorf("financials: %s is in section %q", f.Key, f.Section)
 		}
+		// The earned rate, a number or a table, takes a sensitivity's
+		// operator (Scale ×, Add +: SN3a §4).
+		if f.Key == "nier" && !f.Operator {
+			t.Error("financials: nier takes no operator")
+		}
 	}
 	// Portfolio assumptions and strategies: every field in one of the
 	// kind's sections.
@@ -198,8 +197,8 @@ func TestDocumentSections(t *testing.T) {
 		}
 	}
 	for _, s := range documentSchemas {
-		if !slices.Contains([]docKind{docAssets, docGenerator, docFinancials, docPortfolio, docAssetClass, docPortfolioStress, docStrategy, docAssetOverlay}, s.Kind) && len(s.Sections) > 0 {
-			t.Errorf("%s has sections of its own; the test names only the asset, generator, financials, portfolio, asset class, portfolio sensitivity, strategy and asset overlay kinds'", s.Kind)
+		if !slices.Contains([]docKind{docGenerator, docFinancials, docPortfolio, docAssetClass, docPortfolioStress, docStrategy, docAssetOverlay}, s.Kind) && len(s.Sections) > 0 {
+			t.Errorf("%s has sections of its own; the test names only the generator, financials, portfolio, asset class, portfolio sensitivity, strategy and asset overlay kinds'", s.Kind)
 		}
 	}
 }

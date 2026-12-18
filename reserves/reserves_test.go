@@ -2,30 +2,20 @@ package reserves
 
 import (
 	"math"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/actuarigo/actuarigo/projection"
 )
 
-func writeConfig(t *testing.T, body string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func TestLoadShippedConfig(t *testing.T) {
-	b, err := Load("../testdata/reserves/reserves.yaml")
+func TestNewPVCashFlows(t *testing.T) {
+	b, err := New(projection.ReserveSetting{Method: "pv_cash_flows"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Method != "pv_cash_flows" || b.Name() != "PV of future net cash flows at the line's discount rate" || len(b.SourceSHA256) != 64 {
-		t.Fatalf("method %q, name %q, sha %q", b.Method, b.Name(), b.SourceSHA256)
+	if b.Method != "pv_cash_flows" || b.Name() != "PV of future net cash flows at the line's discount rate" || b.SourceFile != "" || b.SourceSHA256 != "" {
+		t.Fatalf("method %q, name %q, file %q, sha %q", b.Method, b.Name(), b.SourceFile, b.SourceSHA256)
 	}
 	if _, err := b.PolicyReserves(&projection.Summary{}, &projection.CashFlows{}); err == nil {
 		t.Fatal("pv_cash_flows reserved with no line's rate bound")
@@ -33,10 +23,10 @@ func TestLoadShippedConfig(t *testing.T) {
 }
 
 // pv_cash_flows takes each line's discount_rate (ForLine): lines sharing one
-// file each get their own copy at their own rate; the other methods are
+// setting each get their own copy at their own rate; the other methods are
 // returned as they are.
 func TestForLine(t *testing.T) {
-	b, err := Load("../testdata/reserves/reserves.yaml")
+	b, err := New(projection.ReserveSetting{Method: "pv_cash_flows"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,12 +35,12 @@ func TestForLine(t *testing.T) {
 		t.Fatalf("names %q, %q", at4.Name(), at5.Name())
 	}
 	if at4.ReserveBasis.(PVCashFlows).Rate != 0.04 || at5.ReserveBasis.(PVCashFlows).Rate != 0.05 || b.Name() != "PV of future net cash flows at the line's discount rate" {
-		t.Fatal("binding one line's rate changed another's, or the file's basis")
+		t.Fatal("binding one line's rate changed another's, or the setting's basis")
 	}
 	if at4.SourceFile != b.SourceFile || at4.SourceSHA256 != b.SourceSHA256 || at4.Method != b.Method {
-		t.Fatalf("bound copy %+v lost the file's fields", at4)
+		t.Fatalf("bound copy %+v lost the basis' fields", at4)
 	}
-	cv, err := Load(writeConfig(t, "method: cash_value\n"))
+	cv, err := New(projection.ReserveSetting{Method: "cash_value"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,50 +52,60 @@ func TestForLine(t *testing.T) {
 	}
 }
 
-func TestConfigValidation(t *testing.T) {
-	for body, want := range map[string]string{
-		"discount_rate: 0.04\n":                                                 `missing required key "method"`,
-		"method: crvm\n":                                                        `method "crvm" must be account_value, cash_value, pv_cash_flows or us_stat`,
-		"method: pv_cash_flows\ndiscount_rate: 0.04\n":                          "discount_rate is no longer a reserve setting: pv_cash_flows uses each line's discount_rate (the product's assumptions). Remove it from this file",
-		"method: account_value\ndiscount_rate: 0.04\n":                          `takes no "discount_rate"`,
-		"method: cash_value\ndiscount_rate: 0.04\n":                             `takes no "discount_rate"`,
-		"method: cash_value\nfloor_at_cash_value: 1\n":                          "floor_at_cash_value",
-		"method: account_value\nanchor: ledger\n":                               `method account_value takes no "anchor"`,
-		"method: cash_value\nanchor: ledger\nanchor_missing_groups: unscaled\n": `method cash_value takes no "anchor"`,
-		"method: pv_cash_flows\nanchor: book\n":                                 `anchor "book" must be ledger`,
-		"method: pv_cash_flows\nanchor_missing_groups: unscaled\n":              `"anchor_missing_groups" is for anchor: ledger`,
-		"method: pv_cash_flows\nanchor: ledger\nanchor_missing_groups: skip\n":  "must be error or unscaled",
+// A key that does not go with the method is an error (noKeys); a blank
+// method is no reserve, and us_stat with no settings file loads with none.
+func TestSettingValidation(t *testing.T) {
+	for _, c := range []struct {
+		s    projection.ReserveSetting
+		want string
+	}{
+		{projection.ReserveSetting{Method: "crvm"}, `reserve_method "crvm" must be account_value, cash_value, pv_cash_flows or us_stat`},
+		{projection.ReserveSetting{Method: "account_value", Anchor: "ledger"}, "reserve_method account_value takes no reserve_anchor"},
+		{projection.ReserveSetting{Method: "cash_value", Anchor: "ledger", AnchorMissingGroups: "unscaled"}, "reserve_method cash_value takes no reserve_anchor"},
+		{projection.ReserveSetting{Method: "pv_cash_flows", Anchor: "book"}, `reserve_anchor "book" must be ledger`},
+		{projection.ReserveSetting{Method: "pv_cash_flows", AnchorMissingGroups: "unscaled"}, "reserve_anchor_missing_groups is for reserve_anchor: ledger"},
+		{projection.ReserveSetting{Method: "pv_cash_flows", Anchor: "ledger", AnchorMissingGroups: "skip"}, "must be error or unscaled"},
+		{projection.ReserveSetting{Anchor: "ledger"}, "reserve_method blank takes no reserve_anchor"},
+		{projection.ReserveSetting{Method: "us_stat", Anchor: "ledger"}, "reserve_method us_stat takes no reserve_anchor"},
 	} {
-		if _, err := Load(writeConfig(t, body)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: got %v, want %q", body, err, want)
+		if _, err := New(c.s, false); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: got %v, want %q", c.s, err, c.want)
 		}
 	}
 	for _, m := range Methods() {
-		if m == "us_stat" { // needs its valuation_basis: TestUSStatConfig
+		if m == "us_stat" { // needs its statutory_basis: TestUSStatConfig
 			continue
 		}
-		if _, err := Load(writeConfig(t, "method: "+m+"\n")); err != nil {
-			t.Errorf("%s: %v", m, err)
+		if b, err := New(projection.ReserveSetting{Method: m}, false); err != nil || b == nil {
+			t.Errorf("%s: %v, %v", m, b, err)
 		}
+	}
+	for _, s := range []projection.ReserveSetting{{}, {Method: "us_stat"}} {
+		if b, err := New(s, false); b != nil || err != nil {
+			t.Errorf("%+v: %v, %v; want no reserve", s, b, err)
+		}
+	}
+	if !NoStatutoryBasis(projection.ReserveSetting{Method: "us_stat"}) || NoStatutoryBasis(projection.ReserveSetting{Method: "us_stat", StatutoryBasis: "b.yaml"}) || NoStatutoryBasis(projection.ReserveSetting{}) {
+		t.Error("NoStatutoryBasis")
 	}
 }
 
-// anchor: ledger is for pv_cash_flows; anchor_missing_groups chooses what a
-// group the ledger lacks does.
+// reserve_anchor: ledger is for pv_cash_flows; reserve_anchor_missing_groups
+// chooses what a group the ledger lacks does.
 func TestAnchorKeys(t *testing.T) {
-	b, err := Load("../testdata/reserves/pv_anchored.yaml")
+	b, err := New(projection.ReserveSetting{Method: "pv_cash_flows", Anchor: "ledger"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !b.Anchor || b.AnchorMissingUnscaled || b.Method != "pv_cash_flows" {
 		t.Fatalf("anchor %v, unscaled %v, method %s", b.Anchor, b.AnchorMissingUnscaled, b.Method)
 	}
-	b, err = Load(writeConfig(t, "method: pv_cash_flows\nanchor: ledger\nanchor_missing_groups: unscaled\n"))
+	b, err = New(projection.ReserveSetting{Method: "pv_cash_flows", Anchor: "ledger", AnchorMissingGroups: "unscaled"}, false)
 	if err != nil || !b.Anchor || !b.AnchorMissingUnscaled {
 		t.Fatalf("unscaled: %+v, %v", b, err)
 	}
-	if b, _ := Load("../testdata/reserves/reserves.yaml"); b.Anchor {
-		t.Fatal("a config without anchor anchors")
+	if b, _ := New(projection.ReserveSetting{Method: "pv_cash_flows"}, false); b.Anchor {
+		t.Fatal("a setting without reserve_anchor anchors")
 	}
 }
 
@@ -173,16 +173,20 @@ func TestAccountValueAndCashValue(t *testing.T) {
 // of the loan.
 func TestValuesLoans(t *testing.T) {
 	for method, want := range map[string]bool{"pv_cash_flows": true, "cash_value": false, "account_value": false} {
-		p := filepath.Join(t.TempDir(), "r.yaml")
-		if err := os.WriteFile(p, []byte("method: "+method+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		b, err := Load(p)
+		b, err := New(projection.ReserveSetting{Method: method}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if b.ValuesLoans() != want {
 			t.Errorf("%s: ValuesLoans %v", method, b.ValuesLoans())
 		}
+	}
+}
+
+// The values the model's file takes for reserve_method (checked where it is
+// loaded) are the methods registered here.
+func TestMethodsMatchProjection(t *testing.T) {
+	if !slices.Equal(Methods(), projection.ReserveMethods) {
+		t.Errorf("reserves.Methods() %v, projection.ReserveMethods %v", Methods(), projection.ReserveMethods)
 	}
 }

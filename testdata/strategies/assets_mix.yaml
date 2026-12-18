@@ -1,0 +1,44 @@
+# Strategy upgraded from assets/assets_mix.yaml by actuarigo upgrade: what the pool does
+# with cash (the old strategy: block's keys at the top level), the new-money
+# spreads, cash, trading, and what a bond bought is charged and defaults at.
+format_version: 3
+
+kind: target_mix
+weights: {corp_a_10y: 0.4, corp_bbb_5y: 0.3, corp_aa_30y: 0.3}
+shortfall: sell_shortest
+min_trade: 1000
+targets: {short: 0.3, medium: 0.4, long: 0.3}
+buckets:
+  - {name: short,  term_band: [0, 5],   templates: [corp_bbb_5y]}
+  - {name: medium, term_band: [5, 12],  templates: [corp_a_10y]}
+  - {name: long,   term_band: [12, 100], templates: [corp_aa_30y]}
+tolerance: 0.05
+rebalance_months: 12
+measure: market
+
+templates:
+  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}
+  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}
+  - {name: float_3m_5y, term_years: 5,  frequency: 4, rating: A, floating: {index: 3m}}
+  - {name: corp_aa_30y, term_years: 30, frequency: 2, rating: AA}
+
+spreads: {table: ../assets/spreads_by_rating_term.csv}
+
+cash: {rate: {tenor: 3m, scalar: 1.0, spread: -0.0025}, minimum: 50000, minimum_pct: 0.01}
+
+transaction_costs_bps: 10
+
+realized_gains: immediate
+
+# What a bond the strategy buys is charged and defaults at: the asset
+# file's investment expense and default rates.
+bought_assets:
+  investment_expense: 0.0010
+  defaults:
+    rate:
+      - {rating: AAA, value: 0.0001}
+      - {rating: AA, value: 0.0002}
+      - {rating: A, value: 0.0005}
+      - {rating: BBB, value: 0.0015}
+      - {rating: BB, value: 0.0060}
+      - {value: 0.0020}

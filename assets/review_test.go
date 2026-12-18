@@ -10,7 +10,7 @@ import (
 // trades: after them less the costs they paid (sales and purchases move
 // assets between bonds and cash, except for gains, which are 0 at par).
 func totalBefore(r *Result, k int) float64 {
-	return r.TotalAssets(k) + r.TransactionCosts[k] - r.RealisedGains[k]
+	return r.TotalAssets(k) + r.TransactionCosts[k] - r.RealizedGains[k]
 }
 
 func TestCashMinimumPct(t *testing.T) {
@@ -147,16 +147,16 @@ func TestReviewLoadErrors(t *testing.T) {
 
 func TestDollarDurations(t *testing.T) {
 	cv := flatCurve{0.04, []int{12, 60, 120}}
-	a := Analyse(0, cv, cv.tenors, 1e-5, zero(60, 100))
+	a := Analyze(0, cv, cv.tenors, 1e-5, zero(60, 100))
 	if !near(a.DollarDuration, a.PV*5/1.04, 1e-7) || !near(a.DollarKRD[1], a.DollarDuration, 1e-9) {
 		t.Fatalf("dollar duration %v, want %v; KRDs %v", a.DollarDuration, a.PV*5/1.04, a.DollarKRD)
 	}
 	// Defined for a negative PV, where the duration is not.
-	n := Analyse(0, cv, cv.tenors, 1e-5, zero(60, -100))
+	n := Analyze(0, cv, cv.tenors, 1e-5, zero(60, -100))
 	if n.Defined() || !near(n.DollarDuration, -a.DollarDuration, 1e-12) {
 		t.Fatalf("negative stream: %+v", n)
 	}
-	gap := ALM{Assets: a, Liabilities: Analyse(0, cv, cv.tenors, 1e-5, zero(120, 50))}
+	gap := ALM{Assets: a, Liabilities: Analyze(0, cv, cv.tenors, 1e-5, zero(120, 50))}
 	if want := a.DollarDuration - gap.Liabilities.DollarDuration; gap.DollarDurationGap() != want {
 		t.Fatalf("dollar gap %v, want %v", gap.DollarDurationGap(), want)
 	}

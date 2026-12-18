@@ -48,7 +48,8 @@ func basisWith(tbl *assumptions.SelectUltimateTable) *assumptions.Basis {
 func TestExpensesOnlyAnnuity(t *testing.T) {
 	// No deaths: PV expenses = (E/12) * sum v^((t+0.5)/12).
 	b := basisWith(flatTable(t, 0))
-	b.DiscountRate, b.ExpensePerPolicyPA = 0.05, assumptions.Flat(10.0)
+	b.DiscountRate = 0.05
+	setCost(b, maintPerPolicy, 10.0)
 	r, err := Project(ModelPoint{ID: "a", IssueAge: 50, Face: 1000, PolicyCount: 1}, b, Config{Product: ProductWholeLife, HorizonMonths: 600})
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +214,7 @@ func TestDefaultsReproducePreviousRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	issue, _ := yamlx.ParseDate("2026-01-01")
-	r, err := Project(ModelPoint{ID: "a", IssueAge: 50, IssueDate: issue, Face: 1000, FaceGrowth: 0.02, PolicyCount: 1}, b, s.Config(Line{Product: ProductPreneed}))
+	r, err := Project(ModelPoint{ID: "a", IssueAge: 50, IssueDate: issue, Face: 1000, FaceGrowth: 0.02, PolicyCount: 1}, b, s.Config(&Line{Product: ProductPreneed}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,21 +286,5 @@ func TestCashFlowTiming(t *testing.T) {
 	bad := 1.5
 	if _, err := NewEngine(b, Config{Product: ProductWholeLife, HorizonMonths: 24, CashFlowTiming: &bad}); err == nil {
 		t.Fatal("τ 1.5 accepted")
-	}
-}
-
-// The deprecated account_value.timing is accepted, with a warning, when it
-// equals cash_flow_timing, and an error when it does not.
-func TestDeprecatedAccountValueTiming(t *testing.T) {
-	b := fdaTestBasis(t, 0.01, 0.05, 0.03, nil, assumptions.AVMinimumCashValue{})
-	half, other := 0.5, 0.3
-	b.AccountValue.Timing = &half
-	e, err := NewEngine(b, Config{Product: ProductFDA, HorizonMonths: 12})
-	if err != nil || len(e.Warnings()) != 1 || !strings.Contains(e.Warnings()[0], "account_value.timing is deprecated") {
-		t.Fatalf("equal timing: %v, warnings %q", err, e.Warnings())
-	}
-	b.AccountValue.Timing = &other
-	if _, err := NewEngine(b, Config{Product: ProductFDA, HorizonMonths: 12}); err == nil || !strings.Contains(err.Error(), "differs from cash_flow_timing") {
-		t.Fatalf("different timing: %v", err)
 	}
 }

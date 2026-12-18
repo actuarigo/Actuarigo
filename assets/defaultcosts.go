@@ -8,9 +8,9 @@ package assets
 //	defaults:
 //	  method: nominal_by_year
 //	  expected_loss_table: dd_sr_unsecured_expected_loss.csv
-//	  expected_loss_annualised: no                        # optional; blank: yes
+//	  expected_loss_annualized: no                        # optional; blank: yes
 //	  downgrade_table: dd_sr_unsecured_downgrade.csv      # optional
-//	  downgrade_annualised: no                            # optional; blank: yes
+//	  downgrade_annualized: no                            # optional; blank: yes
 //	  downgrade_share: 1                                  # the downgrade table only; blank: 1
 //	  rating_columns: dd_rating_columns.csv               # optional
 //	  replaces_holding_rates: false                       # blank: no
@@ -31,13 +31,13 @@ package assets
 // expected loss, and the downgrade rate × downgrade_share rounded to a
 // whole basis point, halves up, in decimal arithmetic (phaseIn); a further
 // part (VM-20's spread related factor) is one more costPart. Whether a
-// table is annualised is a property of the table (*_annualised; blank yes
-// on a projection-year table): an annualised table's year-t value is an
-// average annual cost over the first t years, so the annualised parts sum
+// table is annualized is a property of the table (*_annualized; blank yes
+// on a projection-year table): an annualized table's year-t value is an
+// average annual cost over the first t years, so the annualized parts sum
 // to c_t, the share outstanding at the end of year t is (1 − c_t)^t, and
 // the year's rate is 1 − that share over year t−1's (0 when below 0). A
 // plain table's value is the year's rate as given, added to it. A table by
-// WAL is never annualised: its value is a rate for every year (blank reads
+// WAL is never annualized: its value is a rate for every year (blank reads
 // it plain; yes is an error). The month's rate within a year is
 // 1 − (1 − rate)^(1/12), as monthlyDefault converts an annual rate.
 //
@@ -89,12 +89,12 @@ type DefaultCosts struct {
 }
 
 // costPart is one summed part of the cost for a rating and a year: a table,
-// whether it holds annualised rates, and what is done to its value (scale,
+// whether it holds annualized rates, and what is done to its value (scale,
 // nil for as given; the downgrade's share).
 type costPart struct {
 	key, file  string
 	rules      *assumptions.HoldingRules[float64]
-	annualised bool
+	annualized bool
 	byWAL      bool // read along the WAL at valuation; else by projection year
 	scale      func(rate float64, year int) float64
 }
@@ -292,20 +292,26 @@ func loadDefaultCosts(d *defaultsFile, method string, resolve func(string) strin
 		p := &costPart{key: key, file: path, rules: &t, byWAL: t.Index() == assumptions.IndexWALAtValuation, scale: scale}
 		switch {
 		case p.byWAL && ann != nil && *ann:
-			errs.addf("defaults.%s: %s is by wal_at_valuation, its rate the same in every projection year, so it cannot be annualised: leave this blank or set it to no, or index the table by projection_year", annKey, path)
+			errs.addf("defaults.%s: %s is by wal_at_valuation, its rate the same in every projection year, so it cannot be annualized: leave this blank or set it to no, or index the table by projection_year", annKey, path)
 			return nil
 		case p.byWAL:
 			k.byWAL = true
 		default:
-			p.annualised = ann == nil || *ann
+			p.annualized = ann == nil || *ann
 		}
 		return p
+	}
+	if method == DefaultNominalByYear && k.ExpectedLossTable == "" && k.DowngradeTable == "" {
+		// The table method with no table at all would cost nothing, silently
+		// (owner, 2026-12-08: refused, as a file the program does not understand).
+		errs.addf("defaults.method is nominal_by_year, which reads its costs from tables, but neither defaults.expected_loss_table nor defaults.downgrade_table is given: give one or both, or choose another method")
+		return nil, errs
 	}
 	var parts []*costPart
 	candidates := func() []*costPart {
 		return []*costPart{
-			part("expected_loss_table", k.ExpectedLossTable, "expected_loss_annualised", d.ExpectedLossAnnualised, nil),
-			part("downgrade_table", k.DowngradeTable, "downgrade_annualised", d.DowngradeAnnualised, func(rate float64, _ int) float64 { return phaseIn(rate, k.Share) }),
+			part("expected_loss_table", k.ExpectedLossTable, "expected_loss_annualized", d.ExpectedLossAnnualized, nil),
+			part("downgrade_table", k.DowngradeTable, "downgrade_annualized", d.DowngradeAnnualized, func(rate float64, _ int) float64 { return phaseIn(rate, k.Share) }),
 		}
 	}
 	ratings := costRatings()
@@ -421,15 +427,15 @@ func partSchedule(p *costPart, row string) *assumptions.IndexSchedule {
 // monthly rates when no part reads the WAL.
 func ratingRates(rows []partRow) (*ratingCosts, error) {
 	rc := &ratingCosts{}
-	last, annualised := 0.0, false
+	last, annualized := 0.0, false
 	var plain, ann []partRow
 	for _, r := range rows {
 		switch {
 		case r.part.byWAL:
 			rc.wal = append(rc.wal, r)
 			continue
-		case r.part.annualised:
-			ann, annualised = append(ann, r), true
+		case r.part.annualized:
+			ann, annualized = append(ann, r), true
 		default:
 			plain = append(plain, r)
 		}
@@ -440,7 +446,7 @@ func ratingRates(rows []partRow) (*ratingCosts, error) {
 	prev := 1.0 // the share outstanding at the end of year 0
 	for y := 1; y <= n; y++ {
 		rate := 0.0
-		if annualised {
+		if annualized {
 			cost := 0.0
 			for _, r := range ann {
 				cost += r.part.value(r.sched, float64(y), y)

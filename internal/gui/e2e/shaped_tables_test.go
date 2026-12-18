@@ -251,13 +251,13 @@ func TestShapedOtherShapeAndDrawer(t *testing.T) {
 	e.openMenu(`[id="field-replace.defaults.current_spread_table"]`)
 	e.wait(`!!document.querySelector(".kmenu button[data-value=drawer]")`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`document.querySelectorAll(".kdrawer .kdlist button").length > 0`)
+	e.wait(`document.querySelectorAll(".kbrowser [data-col=table] button").length > 0`)
 	var d struct {
 		Heading string
 		Items   []string
 	}
-	e.js(`({ Heading: document.querySelector(".kdrawer [data-drawer-heading]").textContent,
-		Items: [...document.querySelectorAll(".kdrawer .kdlist button")].map((b) => b.textContent) })`, &d)
+	e.js(`document.querySelector(".kbrowser [data-place].on").textContent.replace("›", "")`, &d.Heading)
+	d.Items = e.browserList("shaped")
 	want := []string{"tables_f_g.csv reporting/us_stat_two_entities/naic/2026-01-31", "tables_h_i.csv reporting/us_stat_two_entities/naic/2026-01-31",
 		"tables_f_g.csv reporting/us_stat_two_entities/naic/2027-01-31", "tables_h_i.csv reporting/us_stat_two_entities/naic/2027-01-31"}
 	for _, w := range want {
@@ -265,14 +265,14 @@ func TestShapedOtherShapeAndDrawer(t *testing.T) {
 			t.Errorf("the drawer lists %v, want %q among them", d.Items, w)
 		}
 	}
-	if d.Heading != "Tables of this kind in the model" || strings.Contains(strings.Join(d.Items, "|"), "table_a.csv") {
+	if d.Heading != "Tables of this kind" || strings.Contains(strings.Join(d.Items, "|"), "table_a.csv") {
 		t.Errorf("the drawer %+v", d)
 	}
 	// A table picked: its preview headed in the page's words.
-	e.js(`(() => { [...document.querySelectorAll(".kdrawer .kdlist button")].find((b) => b.textContent.startsWith("tables_f_g.csv")).click(); return true; })()`, nil)
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-preview] .kdgrid th")`)
+	e.browserShow("shaped", "/tables_f_g.csv")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-grid] th")`)
 	var heads []string
-	e.js(`[...document.querySelectorAll(".kdrawer [data-drawer-preview] .kdgrid th")].map((x) => x.textContent)`, &heads)
+	e.js(`[...document.querySelectorAll(".kbrowser [data-browser-grid] th")].map((x) => x.textContent)`, &heads)
 	if strings.Join(heads, "|") != "Rating|Weighted average life (years)|Annual spread" {
 		t.Errorf("the drawer's preview headings %v", heads)
 	}

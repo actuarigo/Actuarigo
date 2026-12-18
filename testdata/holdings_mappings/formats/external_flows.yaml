@@ -1,0 +1,9 @@
+# TEST FIXTURE (holdings mappings, walk finding 97): the external assets' cash flows, by month.
+name: Mapped external cash flows
+record: external_cashflows
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  month: {column: month}
+  interest: {column: interest}
+  principal: {column: principal}

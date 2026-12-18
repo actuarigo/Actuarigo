@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// Every value a catalogue field's Choices lists is read by the reader, and
+// Every value a catalog field's Choices lists is read by the reader, and
 // a value outside them is not: the GUI's code tables offer what the reader
 // takes.
-func TestCatalogueChoices(t *testing.T) {
+func TestCatalogChoices(t *testing.T) {
 	base := func() record {
 		var col record
 		for i, d := range inforceFields {
@@ -31,7 +31,7 @@ func TestCatalogueChoices(t *testing.T) {
 		return err != nil && (strings.Contains(err.Error(), " "+name+":") || strings.Contains(err.Error(), "\""+name+"\""))
 	}
 	n := 0
-	for _, c := range Catalogue() {
+	for _, c := range Catalog() {
 		if c.Choices == nil {
 			if c.Kind == "switch" {
 				t.Errorf("%s: a switch with no choices", c.Name)

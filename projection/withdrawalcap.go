@@ -13,7 +13,7 @@ package projection
 // benefit rider adds its own (glwbStep.observe): a GLWB's withdrawals, the
 // guaranteed amount and its payments after exhaustion, are not capped.
 // Free withdrawal amounts, surrender charges and MVAs on partial
-// withdrawals, and withdrawal fees and minimums are not modelled, as
+// withdrawals, and withdrawal fees and minimums are not modeled, as
 // before.
 //
 // The cash values are valued on the account value projection, after it
@@ -25,7 +25,7 @@ package projection
 // until the caps reproduce. Each projection is exact for one month more
 // than the last at least (the opening value does not depend on the caps),
 // so it ends within the projection's months plus one; a cash value of 0,
-// the usual binding case, settles in two or three. In a partially utilised
+// the usual binding case, settles in two or three. In a partially utilized
 // GLWB cell (glwbpools.go) the withdrawing pool's cash value at the start
 // of a month is its own with the starters' joining it, at their share of
 // its policies, as its account values are.

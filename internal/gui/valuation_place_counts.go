@@ -82,7 +82,9 @@ func (s *Server) closeRecords(vc *valuationCtx) ([]compile.RecordCount, *period.
 	}
 	st := homeValuation{State: valNotRun}
 	s.valuationStatus(&st, vc, cur)
-	if st.State != valUpToDate || s.runningValuation() == vc.name {
+	// A failed close ran on its inputs: its counts stand (IV1a).
+	// So does one that measured nothing, waiting for the earlier close.
+	if st.State != valUpToDate && st.State != valFailed && !st.waits || s.runningValuation() == vc.name {
 		return nil, nil, nil, countsOutOfDate
 	}
 	var file struct {

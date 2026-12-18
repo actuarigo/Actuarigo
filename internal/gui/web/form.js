@@ -111,6 +111,16 @@ export const tableAtRest = (rules) => rules == null || (Array.isArray(rules) && 
 
 export const one = (rules) => (Array.isArray(rules) && rules.length === 1 && rules[0] && rules[0].raw == null && Object.keys(rules[0].when || {}).length === 0 ? rules[0].value : undefined);
 
+// keptRules is a varied input's value as a list item keeps it: null (the
+// key left out) for no rules or one rule for every policy with no value;
+// otherwise the rules as given: one value, a table, an in-force column or
+// rules by policy (a rule with no value among them is that rule's blank).
+export const keptRules = (rules) => {
+  if (!Array.isArray(rules) || !rules.length) return null;
+  const x = one(rules);
+  return rules.length === 1 && rules[0] && rules[0].raw == null && Object.keys(rules[0].when || {}).length === 0 && (x === null || x === undefined || x === "") ? null : rules;
+};
+
 // A field's starting value when it is turned on or added: a block of keys
 // (a GLWB rider) starts as its schema default, when it has one.
 export function defaultFor(f) {
@@ -193,6 +203,10 @@ export function createForm(opts) {
     if (it.block) g.block = true;
     if (it.read_back) g.read_back = true;
     if (it.item_groups) g.item_groups = it.item_groups;
+    // A list's item choices this product narrows (an expense item's
+    // bases): the options, and their labels, it takes.
+    // (In the layout's order of the options: the pages' order of bases.)
+    if (it.item_options && g.item) g.item = g.item.map((x) => (it.item_options[x.key] ? { ...x, options: it.item_options[x.key], choices: x.choices && it.item_options[x.key].map((id) => x.choices.find((c) => c.id === id)).filter(Boolean) } : x));
     if (it.column) g.column = it.column;
     if (it.after) g.after = it.after;
     if (it.draws) g.draws = it.draws;
@@ -205,12 +219,13 @@ export function createForm(opts) {
     // A schedule's index word, its shape on Table (an asset class's by
     // loan year or by projection year: kit.js LIST_WORDS).
     if (it.grid) g.grid = it.grid;
-    // The grey example an empty field shows (an asset class's balloon
+    // The gray example an empty field shows (an asset class's balloon
     // extension: 0.01), its blank meaning still its tooltip.
     if (it.hint) g.hint = it.hint;
     if (it.rows) g.rows = true;
     if (it.groups) g.groups = true;
     if (it.max) g.max = it.max;
+    if (it.replaces) g.replaces = it.replaces;
     if (it.table_page) g.table_page = it.table_page;
     // An every-product sensitivity's row some products do not take: which
     // (its tooltip, SN2b §1.5).
@@ -220,8 +235,6 @@ export function createForm(opts) {
     if (it.quiet) g.quiet = true;
     if (it.toggle) g.toggle = true;
     if (it.table_file) g.table_file = true;
-    // A table field picking a shipped table by name (ui.js shippedPick).
-    if (it.shipped) g.shipped = it.shipped;
     if (it.guarantee_years) g.guarantee_years = it.guarantee_years;
     // A key that starts blank adds no default of its own: blank is its
     // value, at its blank meaning (no input is required).
@@ -242,6 +255,9 @@ export function createForm(opts) {
   const dependedOn = new Set(fields.filter((f) => f.depends_on).map((f) => f.depends_on.key));
   const readLines = new Set(); // the read-back lines drawn (readBackLine)
   const overrides = o.overrides ? new Set(o.overrides) : null;
+  // firstOwn: the keys the file set itself as this session first found
+  // it on disk (the server's doc.first; null when not known).
+  const firstOwn = o.first ? new Set(o.first.own || []) : null;
   const ops = overrides ? { ...(o.operators || {}) } : {};
   // Sensitivity mode (SN2a): blanked, the keys set to none on purpose
   // (Default); pendingValue, the keys whose Value waits for a keystroke
@@ -263,20 +279,42 @@ export function createForm(opts) {
   const takes = (f) => !f.products || f.products.length === 0 || (productList ? f.products.some((p) => productList.includes(p)) : !o.product || f.products.includes(o.product));
   const featureFields = (name) => fields.filter((f) => f.feature === name && takes(f));
   const noneOf = (ft, key) => (ft.none && key in ft.none ? ft.none[key] : undefined);
+  // Some item lists (a survival-benefit schedule) are themselves
+  // varied, unlike a plain list whose individual items vary.
+  const featureRules = (f) => isVarying(f) || f.shape === "v_list";
   const isNone = (ft, f) => {
     const v = values[f.key];
     if (v === null || v === undefined) return true;
     const none = noneOf(ft, f.key);
     if (none === undefined) return false;
-    return JSON.stringify(isVarying(f) ? one(v) : v) === JSON.stringify(none);
+    return JSON.stringify(featureRules(f) ? one(v) : v) === JSON.stringify(none);
   };
   // A feature is on while a key it owns is not at its none-value, or since
   // it was turned on here (its defaults may be its none-values).
   const sessionOn = new Set(o.on || []);
   // A feature with ft.all (an asset class's balloon extension) is on only
   // while every one of those keys holds a value.
-  const featureOn = (ft) => sessionOn.has(ft.name) || (ft.all ? ft.all.every((k) => byKey[k] && !isNone(ft, byKey[k])) : featureFields(ft.name).some((f) => !isNone(ft, f)));
+  // (Every product's sensitivity: a key it does not set is each product's
+  // own, not held on the page: on while the base has the feature on for
+  // some product, so a Default on one of its keys leaves it on. Not a list
+  // feature, whose Off writes its list alone, its other keys left out.)
+  // (A sensitivity: a feature whose fields have maximums of their own, the
+  // load split at target's, is on while one of those maximums is the
+  // sensitivity's own: its rows stay where they are reached.)
+  const featureOn = (ft) => sessionOn.has(ft.name) || maxOwn(ft) || partDefault(ft) || (ft.all ? ft.all.every((k) => byKey[k] && !isNone(ft, byKey[k])) : featureFields(ft.name).some((f) => !isNone(ft, f)))
+    || (sensDoc && !!o.allLines && !ft.all && !ft.list && (((oo) => !!(oo && (oo.on || !oo.same)))((o.ownOn || {})[ft.name])) && featureFields(ft.name).some((f) => !overrides.has(f.key)));
   const featureOf = (name) => features.find((ft) => ft.name === name);
+  // maxOwn: a maximum of the feature's fields (f.max) is the sensitivity's own.
+  const maxOwn = (ft) => sensDoc && featureFields(ft.name).some((f) => f.max && overrides.has(f.max));
+  // partDefault: a sensitivity's Default on a stand-in feature's fields
+  // (one of them, or all: each part blank, the key they stand in for still
+  // replaced): still on. Its own Off is not Default (offStandIns).
+  const partDefault = (ft) => sensDoc && standInOnly(ft) && featureFields(ft.name).some((f) => overrides.has(f.key) && blanked.has(f.key));
+  // standInOnly: every field of the feature stands in place of another key
+  // (f.replaces: the load split at target): On alone changes nothing.
+  const standInOnly = (ft) => featureFields(ft.name).length > 0 && featureFields(ft.name).every((f) => f.replaces);
+  // unsetMaxima puts the feature's fields' maximums back to the base's.
+  const unsetMaxima = (fs) => { for (const f of fs) if (f.max && byKey[f.max]) { const m = f.max; overrides.delete(m); delete ops[m]; blanked.delete(m); pendingValue.delete(m); openTables.delete(m); values[m] = clone(baseOf(m)); } };
   const depOK = (f) => {
     if (!f.depends_on) return true;
     const d = byKey[f.depends_on.key];
@@ -328,6 +366,7 @@ export function createForm(opts) {
     const after = editors["after:" + f.key];
     if (after) for (const k of after({ values }) || []) if (byKey[k]) { if (overrides) overrides.add(k); for (const w of watchers) w(byKey[k]); }
     for (const w of watchers) w(f);
+    syncReplaced();
     o.onDirty && o.onDirty();
     for (const rb of readBacks) if (rb.keys.has(f.key)) rb.soon();
     if (dependedOn.has(f.key) || valueCondsMoved(f.key)) redraw();
@@ -359,10 +398,16 @@ export function createForm(opts) {
         if (!ok) { redraw(); return false; }
       }
       stash.set(o.docKey + "|" + ft.name, Object.fromEntries(fs.map((f) => [f.key, clone(values[f.key])])));
+      // A sensitivity's own maximums of the fields go back to the base's
+      // (none is left with no row to reach it).
+      if (sensDoc) unsetMaxima(fs);
       for (const f of fs) {
         const none = noneOf(ft, f.key);
-        values[f.key] = none === undefined ? null : isVarying(f) ? flat(clone(none)) : clone(none);
+        values[f.key] = none === undefined ? null : featureRules(f) ? flat(clone(none)) : clone(none);
         overrides && overrides.add(f.key);
+        // Off is not Default: a stand-in switched off puts back what it
+        // stood in for (syncReplaced).
+        if (sensDoc && f.replaces) blanked.delete(f.key);
       }
     } else {
       const saved = stash.get(o.docKey + "|" + ft.name);
@@ -371,11 +416,16 @@ export function createForm(opts) {
         // takes only at none) is left out, not written at its default.
         values[f.key] = saved ? clone(saved[f.key]) ?? null : f.legacy ? null : defaultFor(f);
         overrides && overrides.add(f.key);
+        blanked.delete(f.key);
       }
       // A key that applies only with another's value (the deficit rate,
       // with charges run as a deficit) is not written while that does not
-      // hold: the loader refuses it.
-      if (!saved) for (const f of fs) if (!depOK(f)) values[f.key] = null;
+      // hold: the loader refuses it. Restored values too: a key hidden by
+      // a choice (a reserve table under a cash value base) is left out.
+      for (const f of fs) if (!depOK(f)) values[f.key] = null;
+      // Just switched on, its blank fields are Value boxes to type in, not
+      // the Default a file's own key: ~ opens on (varies.js valuePickedOf).
+      if (!saved) { api.valuePicked ||= new Set(); for (const f of fs) if (isVarying(f)) api.valuePicked.add(f.key); }
       sessionOn.add(ft.name);
     }
     if (!on) sessionOn.delete(ft.name);
@@ -383,6 +433,7 @@ export function createForm(opts) {
     // rates: lapse.js) puts that value right, through its hook.
     const hook = editors["feature:" + ft.name];
     if (hook) hook({ on, before, values, docKey: o.docKey, allLines: !!o.allLines, mark: (k) => overrides && overrides.add(k) });
+    syncReplaced();
     o.onDirty && o.onDirty();
     redraw();
     return true;
@@ -474,6 +525,11 @@ export function createForm(opts) {
     if (!sensDoc && o.allLines && overrides && !overrides.has(f.key)) return unsetBox(f);
     const name = fieldName(f, o.product);
     const err = o.errors[f.key];
+    // A value refused for its range is a quiet note at the field (doc.js
+    // refusedNotes), not an error: no red.
+    const quietErr = !!(err && o.quiet && o.quiet[f.key]);
+    const errClass = quietErr ? " refused" : err ? " error" : "";
+    const errText = (t) => h("div", { class: "errtext" + (quietErr ? " quiet" : ""), "data-refused": quietErr ? "" : null, text: t });
     let widget;
     const vary = h("div", { class: "vary" });
     // A widget counts its warnings on its group's rail line (warn); a
@@ -496,7 +552,10 @@ export function createForm(opts) {
       // Sensitivity mode (SN2a): the field's state, kit.js sourceField's;
       // a widget drawing the field whole, its parts' (partSens) and the
       // base's value (sensBase), on one product.
-      sensitivity: sens, sensPart: sensDoc && !every ? partSens(f.key) : null, sensBase: sensDoc && !every ? baseOf(f.key) : undefined, ...(opt.ctx || {}) };
+      ...sensCtx(f, sens),
+      // The field's load error after a save, for a widget drawing whole
+      // groups, with no row of the field's own to hold it (the cost lists').
+      error: err || "", ...(opt.ctx || {}) };
     // A V block ends in its read-back, asked again after each change.
     const readBack = f.read_back ? readBackLine(f) : null;
     const setF = (v) => { set(f, opt.wrap ? opt.wrap(v) : v); if (opt.onSet) opt.onSet(); if (readBack) readBack.soon(); };
@@ -507,8 +566,10 @@ export function createForm(opts) {
     // A varied schedule too (UI03): the standard field, a list by year a
     // Table opening its table page (TB3).
     // (In sensitivity mode a number the product page draws as a pick of
-    // its options stays that pick, with Base first.)
-    const varied = !!(((f.varied || (sens && !f.pick && !f.options)) && (f.kind === "v_number" || (f.kind === "v_vector" || f.kind === "v_vector_ending") && !f.widget) || f.kind === "v_choice") && layout && editors.varied && !o.match && isVarying(f));
+    // its options stays that pick, with Base first; a charge with its
+    // guaranteed maximum, f.max, stays its pair, each row the standard
+    // field with its own state: charges.js.)
+    const varied = !!(((f.varied || (sens && !f.pick && !f.options && !f.max)) && (f.kind === "v_number" || (f.kind === "v_vector" || f.kind === "v_vector_ending") && !f.widget) || f.kind === "v_choice") && layout && editors.varied && !o.match && isVarying(f));
     // A table file (UI03): the standard table source field, while it is
     // one table, one flat rate, blank or read by in-force codes (ui.js
     // tableField); its rules editor while it varies by policy.
@@ -526,7 +587,7 @@ export function createForm(opts) {
           listOnly: { columns: "Not read from the holdings file", varies: "The same for every holding" } });
       const lbl = h("div", { class: "lbl" }, h("span", { class: "fname", text: name }), ls.err);
       if (from && !over) { lbl.append(h("span", { class: "tag inh", "data-inherited": "", text: "from Base" })); lbl.title = "from " + from; }
-      return h("div", { class: "field krows" + (err ? " error" : "") + (over ? " overridden" : ""), id: opt.id || "field-" + f.key, "data-key": f.key, "data-from": from && !over ? from : null },
+      return h("div", { class: "field krows" + errClass + (over ? " overridden" : ""), id: opt.id || "field-" + f.key, "data-key": f.key, "data-from": from && !over ? from : null },
         h("div", { class: "krowset" }, h("div", { class: "row" }, lbl, ls)));
     }
     if (varied) widget = editors.varied(f, values[f.key], setF, { ...ctx, name });
@@ -543,8 +604,8 @@ export function createForm(opts) {
     // rows in place of the field's one row.
     if (varied || (f.rows && layout && f.widget && editors[f.widget] && !o.match)) {
       const from = sensDoc ? "" : sourceOf(f), over = overrides && overrides.has(f.key);
-      const el = h("div", { class: "field krows" + (err ? " error" : "") + (over ? " overridden" : ""), id: opt.id || "field-" + f.key, "data-key": f.key, "data-from": from && !over ? from : null }, widget,
-        err ? h("div", { class: "row sub errrow" }, h("div", { class: "errtext", text: err })) : null);
+      const el = h("div", { class: "field krows" + errClass + (over ? " overridden" : ""), id: opt.id || "field-" + f.key, "data-key": f.key, "data-from": from && !over ? from : null }, widget,
+        err ? h("div", { class: "row sub errrow" }, errText(err)) : null);
       // Inherited: "from Base" beside the first row's label, the file its
       // tooltip.
       const lbl = from && !over ? el.querySelector(".row .lbl") : null;
@@ -577,7 +638,7 @@ export function createForm(opts) {
     // summary or a qualifier); the field's help is the label's tooltip.
     const kitNote = kitLabel && help ? (f.note && opt.help === undefined ? f.note : "") : "";
     const fromText = !from ? "" : !over ? "from " + from : ops[f.key] ? opResult(f, ops[f.key]) : "";
-    return h("div", { class: "field" + (kitLabel ? " krow" : "") + (kitLabel && f.indent ? " sub" : "") + (wide ? " wide" : "") + (block ? " block" : "") + (err ? " error" : "") + (over ? " overridden" : "") + (f.muted ? " muted-default" : ""), id: opt.id || "field-" + f.key, "data-key": f.key,
+    return h("div", { class: "field" + (kitLabel ? " krow" : "") + (kitLabel && f.indent ? " sub" : "") + (wide ? " wide" : "") + (block ? " block" : "") + errClass + (over ? " overridden" : "") + (f.muted ? " muted-default" : ""), id: opt.id || "field-" + f.key, "data-key": f.key,
       "data-from": from && !over ? from : null },
       h("div", { class: "label lbl", title: fromText || (kitLabel && !kitNote ? f.help : f.quiet && f.help) || null }, h("span", { class: "fname" }, o.highlight ? o.highlight(name) : name),
         f.unit && !/number|integer/.test(f.kind) && !kitLabel ? h("span", { class: "unit", text: f.unit }) : null,
@@ -586,11 +647,11 @@ export function createForm(opts) {
         over && o.allLines ? button("Clear", () => { overrides.delete(f.key); delete ops[f.key]; values[f.key] = null; o.onDirty && o.onDirty(); redraw(); }, "link small") : null,
         over && o.baseValues ? button("Revert to base", () => { overrides.delete(f.key); delete ops[f.key]; values[f.key] = clone(o.baseValues[f.key]); o.onDirty && o.onDirty(); redraw(); }, "link small") : null,
         // A kit row: its error and its one note under the label.
-        kitLabel && err ? h("div", { class: "errtext", text: err }) : null,
+        kitLabel && err ? errText(err) : null,
         kitNote ? h("small", { class: "help", "data-note": "" }, o.highlight ? o.highlight(kitNote) : kitNote) : null,
         ops[f.key] ? null : vary),
       h("div", { class: "control" }, opMode, widget,
-        !kitLabel && err ? h("div", { class: "errtext", text: err }) : null,
+        !kitLabel && err ? errText(err) : null,
         readBack ? readBack.el : null,
         !kitLabel && help ? h("div", { class: "help" }, o.highlight ? o.highlight(help) : help) : null,
         o.fieldExtra ? o.fieldExtra(f) : null));
@@ -784,6 +845,12 @@ export function createForm(opts) {
       },
     };
   };
+  // sensCtx is a field's sensitivity state as its widget is given it
+  // (ctx): its own (sensFor), its parts' (partSens) and the base's value
+  // (baseOf), on one product. sens: the field's state, when read already.
+  const sensCtx = (f, sens = sensOn(f) ? sensFor(f) : null) => ({
+    sensitivity: sens, sensPart: sensDoc && !every ? partSens(f.key) : null, sensBase: sensDoc && !every ? baseOf(f.key) : undefined,
+  });
   const appliedAll = () => Object.fromEntries(Object.keys(values).map((k) => [k, applied(k)]));
 
   // sensOn: a field drawn as the standard field in sensitivity mode (its
@@ -875,7 +942,7 @@ export function createForm(opts) {
       pick: (v) => sensPick(f, v),
       // unset: the field is the base's again, with no redraw (a varied
       // field's rows, none typed: varies.js).
-      unset: () => { overrides.delete(k); delete ops[k]; blanked.delete(k); pendingValue.delete(k); openTables.delete(k); values[k] = clone(baseOf(k)); },
+      unset: () => { overrides.delete(k); delete ops[k]; blanked.delete(k); pendingValue.delete(k); openTables.delete(k); values[k] = clone(baseOf(k)); syncReplaced(); },
       operandSet: (x) => { if (!ops[k]) return; ops[k].operand = x === null ? (ops[k].op === "times" ? 1 : 0) : x; changed(f); },
       ask: async (op, x) => {
         const r = await server.sensitivityResult({ key: k, op, operand: x, base: baseOf(k), every }).catch(() => null);
@@ -909,8 +976,48 @@ export function createForm(opts) {
       else if (!every && (f.kind === "choice" || f.kind === "v_choice") && base != null) { overrides.add(k); values[k] = base; }
       else { overrides.delete(k); pendingValue.add(k); values[k] = null; }
     }
+    syncReplaced();
     if (v === "default" || wasSet) o.onDirty && o.onDirty();
     redraw();
+  }
+  // syncReplaced keeps, in a sensitivity, each key a field stands in place
+  // of (f.replaces: the single premium load, while a load split at target
+  // is the sensitivity's own) blank while one of its stand-ins holds a
+  // value of the sensitivity's own (key: ~, where the base sets it, or on
+  // every product), and puts it back as it was once none does. Only a key
+  // blanked so (byStandIn: here, or in the file beside a stand-in of its
+  // own) is put back: a Default picked on the key itself stays. Called on
+  // each change the user makes, never on opening a page: a file is drawn
+  // as it is.
+  const standIns = new Set(fields.filter((g) => g.replaces && byKey[g.replaces]).map((g) => g.replaces));
+  const ownValue = (g) => overrides && overrides.has(g.key) && !blanked.has(g.key) && values[g.key] != null;
+  // standing: a stand-in for r holds a value of its own, or Default on
+  // some of them but not all (Default on every one is the file's Off).
+  // standing: a stand-in for r holds a value of its own or Default (each
+  // part blank is still the split, r replaced); a stand-in switched Off is
+  // neither (none, not blanked).
+  const standing = (r) => fields.some((g) => g.replaces === r && (ownValue(g) || (overrides.has(g.key) && blanked.has(g.key))));
+  const allDefault = (r) => fields.filter((g) => g.replaces === r).every((g) => overrides.has(g.key) && blanked.has(g.key));
+  const byStandIn = new Map();
+  function syncReplaced() {
+    if (!sensDoc) return;
+    for (const r of standIns) {
+      const off = overrides.has(r) && blanked.has(r);
+      // (Where the base sets r, or this sensitivity does: its own value is
+      // kept, to come back exactly.)
+      // (Default on every stand-in writes r ~ even where nothing sets it:
+      // the file then tells Default on each part from the switch's Off.)
+      if (standing(r) && !off && (every || sourceOf(byKey[r]) || overrides.has(r) || allDefault(r))) {
+        byStandIn.set(r, { over: overrides.has(r), value: clone(values[r]), op: ops[r] ? { ...ops[r] } : null });
+        overrides.add(r); delete ops[r]; pendingValue.delete(r); blanked.add(r); values[r] = null;
+      } else if (!standing(r) && off && byStandIn.has(r)) {
+        const was = byStandIn.get(r);
+        byStandIn.delete(r);
+        blanked.delete(r);
+        if (was && was.over) { values[r] = was.value; if (was.op) ops[r] = was.op; }
+        else { overrides.delete(r); delete ops[r]; values[r] = clone(baseOf(r)); }
+      }
+    }
   }
   // One portfolio's stress: a class key the stress does not set holds the
   // base's (its classes' one value, SN1b §3.1), as a product's override
@@ -929,6 +1036,15 @@ export function createForm(opts) {
       if (sensOn(byKey[k])) values[k] = null;
     }
   }
+  // A file's split with every part ~ and the key it stands in for not ~ is
+  // the switch's Off (the key the base's again): its parts are none, not
+  // Default. With the key ~ too it is Default on each part, the key
+  // replaced: blanked for its stand-ins.
+  if (sensDoc) for (const r of standIns) {
+    const gs = fields.filter((g) => g.replaces === r);
+    if (!(overrides.has(r) && blanked.has(r)) && gs.every((g) => overrides.has(g.key) && blanked.has(g.key))) for (const g of gs) blanked.delete(g.key);
+    if (overrides.has(r) && blanked.has(r) && standing(r)) byStandIn.set(r, null);
+  }
 
   // switchSens is a feature's sensitivity switch (kit.js sensSwitch):
   // Base while the sensitivity sets none of its keys; drawn (its rows)
@@ -936,7 +1052,7 @@ export function createForm(opts) {
   // product).
   function switchSens(ft) {
     const fs = featureFields(ft.name);
-    const set = fs.some((f) => overrides.has(f.key));
+    const set = fs.some((f) => overrides.has(f.key) || (f.max && overrides.has(f.max)));
     // Every product, On with nothing typed (pickedOn): its rows drawn, each
     // on Base; nothing written but the switch where the base has it off
     // (P6, P7; SN2a's open defect 3).
@@ -955,7 +1071,14 @@ export function createForm(opts) {
       pick: async (v) => {
         if (v === state) return;
         pickedOn.delete(ft.name);
-        if (every && v === "on" && !set) {
+        // Every product, Off in the file: On with nothing typed is as from
+        // Base, its rows each product's own (switchedoff.go).
+        if (every && v === "on" && set && !featureOn(ft)) {
+          for (const f of fs) { overrides.delete(f.key); delete ops[f.key]; blanked.delete(f.key); pendingValue.delete(f.key); openTables.delete(f.key); values[f.key] = clone(baseOf(f.key)); }
+        }
+        // (One product too, for a feature that only stands in for another
+        // key: its On alone writes nothing, its rows each on Base.)
+        if ((every || standInOnly(ft)) && v === "on" && !fs.some((f) => overrides.has(f.key))) {
           pickedOn.add(ft.name);
           if (!(oo && oo.same && oo.on)) sessionOn.add(ft.name);
           o.onDirty && o.onDirty();
@@ -964,19 +1087,22 @@ export function createForm(opts) {
         if (every && v === "base") sessionOn.delete(ft.name);
         if (v === "base") {
           for (const f of fs) { overrides.delete(f.key); delete ops[f.key]; blanked.delete(f.key); pendingValue.delete(f.key); openTables.delete(f.key); values[f.key] = clone(baseOf(f.key)); }
+          unsetMaxima(fs);
           sessionOn.delete(ft.name);
+          syncReplaced();
           o.onDirty && o.onDirty();
           return redraw();
         }
         if (v === "on" && !every && baseOn && !featureOn(ft)) {
           // On where the base has it on: its values as the base has them,
           // editable.
-          for (const f of fs) { values[f.key] = clone(baseOf(f.key)); overrides.add(f.key); }
+          for (const f of fs) { values[f.key] = clone(baseOf(f.key)); overrides.add(f.key); blanked.delete(f.key); }
           sessionOn.add(ft.name);
+          syncReplaced();
           o.onDirty && o.onDirty();
           return redraw();
         }
-        if (v === "on" && featureOn(ft)) { for (const f of fs) overrides.add(f.key); sessionOn.add(ft.name); o.onDirty && o.onDirty(); return redraw(); }
+        if (v === "on" && featureOn(ft)) { for (const f of fs) overrides.add(f.key); sessionOn.add(ft.name); syncReplaced(); o.onDirty && o.onDirty(); return redraw(); }
         return toggleFeature(ft, v === "on");
       },
     };
@@ -1375,6 +1501,14 @@ export function createForm(opts) {
   // tags.
   const itemOpt = (it) => (it && it.tags ? { ctx: { tags: it.tags } } : {});
 
+  // inItem reports whether a table page's key is inside a named item of a
+  // list field (expenses.items[2].rate_by_policy_year), not a field of its
+  // own: the path tablepage.js keyPlace sets through.
+  // (A list whose items are rules, the lifetime income riders, keys its
+  // item's table by the field and the item's key:
+  // fixed_indexed_annuity.contract.glwb.utilization_by_policy_year.)
+  const inItem = (k) => !byKey[k] && fields.some((x) => x.item && (k.startsWith(x.key + "[") || k.startsWith(x.key + ".")));
+
   // tableCtx is what a table block's widget gets (g its group, b the
   // block): the values and set (a field's value, or each of several,
   // redrawing nothing), the field and feature boxes, onChange(fn)
@@ -1387,8 +1521,11 @@ export function createForm(opts) {
     // A sensitivity's table page (P3, P9): base while the sensitivity sets
     // nothing of the key (the base's table, or each product's or
     // portfolio's own on every one: ownWord), change() to edit it here.
-    // (A shared template, P14, sets values of its own: not this.)
-    sensTable: sensDoc && !o.template ? (f) => ({ base: !overrides.has(f.key) && !pendingValue.has(f.key) && !openTables.has(f.key), every, own: every ? ownWord : "",
+    // A named item's table on one product (expenses.items[2].rate_by_policy_year)
+    // is edited as it opens, the item the sensitivity's own or the base's:
+    // a cell typed makes the list the sensitivity's on Save (walk finding
+    // 51). (A shared template, P14, sets values of its own: not this.)
+    sensTable: sensDoc && !o.template ? (f) => ({ item: inItem(f.key) && !every, base: !(inItem(f.key) && !every) && !overrides.has(f.key) && !pendingValue.has(f.key) && !openTables.has(f.key), every, own: every ? ownWord : "",
       change: () => { openTables.add(f.key); redraw(); } }) : null,
     set: (f, v) => set(f, v), fieldBox, featureBlock, onChange: (fn) => watchers.add(fn), warn: (id, n) => setWarn(id, g.title, n),
     holds, featureOf, featureOn,
@@ -1582,6 +1719,9 @@ export function createForm(opts) {
     const flush = () => { if (subs.length) out.push(subRows(sec, subs)); subs = []; };
     for (const b of sec.blocks || []) {
       if (b.sub && b.table_of) continue; // a table's page: its source field's chevron leads there
+      // A listed section's item: its page is its list's widget's alone
+      // (the Commissions page's chargebacks are not on a commission's).
+      if (item && !holdsList(b)) continue;
       if (b.sub) {
         if (!linked.has(b.sub) && !listed.has(b.sub)) subs.push(b);
         listed.add(b.sub);
@@ -1594,14 +1734,20 @@ export function createForm(opts) {
     flush();
     // The in-force fields whose cash flow this page holds and that have no
     // row above: each a standard in-force field in the page's own groups
-    // (policies.js otherInforce; UI04).
+    // (policies.js otherInforce; UI04); none on a listed section's item
+    // (the commission paid to date is the Commissions page's, not a
+    // commission's).
     const inf = o.ctx && o.ctx.inforce;
-    if (inf && inf.otherInforce && !o.match) out.push(inf.otherInforce(sec.id, o.ctx));
+    if (inf && inf.otherInforce && !o.match && !item) out.push(inf.otherInforce(sec.id, o.ctx));
     // The page's own groups after the layout's (an asset class's declared
     // attributes and read-back: o.sectionFoot).
     if (o.sectionFoot && !o.match) out.push(o.sectionFoot(sec.id));
     return out.filter(Boolean);
   }
+
+  // holdsList reports whether a block holds a listed section's list: a
+  // widget drawing whole groups, in a chunk or not.
+  const holdsList = (b) => (b.items || []).some((it) => it.groups || (it.items || []).some((x) => x.groups));
 
   // allSections draws every section on one page (a liability file opened
   // outside the product page: a sensitivity's override, a template), each
@@ -1691,7 +1837,7 @@ export function createForm(opts) {
   };
 
   function renderLayout(legacy) {
-    // A field's table page (kit.js tableDrawer's Edit and New table…).
+    // A field's table page (kit.js tableBrowser's Open the full table and New table…).
     tablePages.href = layout && o.subHref ? (key, q) => o.subHref(current().sec.id, "table:" + key) + (q || "") : null;
     tablePages.separate = false;
     readBacks = [];
@@ -1802,17 +1948,39 @@ export function createForm(opts) {
   const api = {
     mount(el) { root = el; redraw(); },
     redraw,
-    set: (opts2) => { Object.assign(o, opts2); redraw(); },
+    // A set of errors without quiet ones ends the quiet notes (o.quiet:
+    // values refused for their range, said at their fields, not in red).
+    set: (opts2) => { Object.assign(o, opts2); if ("errors" in opts2 && !("quiet" in opts2)) o.quiet = {}; redraw(); },
     values: () => values,
     // sensRevert puts a key back to the base's (a widget's Base pick on a
     // sensitivity's page: the sensitivity no longer changes it, nor the
     // feature it belongs to); baseOn, whether the base has a feature on.
+    // baseValue is what the file's base gives a key (undefined: the file
+    // has no base, or every product's page); inherit puts the key back to
+    // it, no longer the file's own (a page's control choosing what the
+    // base has: the premium's type). False when the file has no base.
+    baseValue: (key) => (overrides && o.baseValues && !every ? o.baseValues[key] ?? null : undefined),
+    // ownAtFirst: whether the file set key itself as this session first
+    // found it on disk (its own then, a pin to keep); undefined when not
+    // known.
+    ownAtFirst: (key) => (firstOwn ? firstOwn.has(key) : undefined),
+    // isOwn: whether the file sets key itself now (undefined: a file over
+    // no base, where every key is its own).
+    isOwn: (key) => (overrides ? overrides.has(key) : undefined),
+    inherit(key) {
+      if (!overrides || !o.baseValues || every) return false;
+      overrides.delete(key); delete ops[key]; blanked.delete(key); pendingValue.delete(key); openTables.delete(key);
+      values[key] = clone(o.baseValues[key] ?? null);
+      o.onDirty && o.onDirty();
+      return true;
+    },
     sensRevert(key) {
       if (!sensDoc) return;
       overrides.delete(key); delete ops[key]; blanked.delete(key); pendingValue.delete(key); openTables.delete(key);
       values[key] = clone(baseOf(key));
       const f = byKey[key], ft = f && f.feature && featureOf(f.feature);
       if (ft && !featureFields(ft.name).some((g) => overrides.has(g.key))) sessionOn.delete(ft.name);
+      syncReplaced();
       o.onDirty && o.onDirty();
       redraw();
     },
@@ -1820,6 +1988,10 @@ export function createForm(opts) {
     // fieldOf is a field's schema by key (undefined when the form has
     // none): a page's own control drawing a field of the form.
     fieldOf: (key) => byKey[key],
+    // sensCtx is a field's own sensitivity state for a widget drawing it
+    // beside another (a charge's guaranteed maximum, charges.js): never
+    // the other's. Empty when the form has no such field.
+    sensCtx: (key) => (byKey[key] ? sensCtx(byKey[key]) : {}),
     // setValue sets a field from outside the form (a page's own control):
     // marked set (an override) as an edit is; redraw: false leaves the
     // form as drawn (the control is the page's).
@@ -1887,6 +2059,14 @@ export function createForm(opts) {
       for (const fn of [...saveHooks]) if ((await fn()) === false) return false;
       return true;
     },
+    // fieldBox draws a field of the form where a widget places it (its
+    // groups' rows: the premium tax in the expenses' Maintenance), as the
+    // form draws it: its sensitivity state, its error; null when the
+    // product does not take it.
+    fieldBox: (key) => (byKey[key] && takes(byKey[key]) ? fieldBox(byKey[key]) : null),
+    // crumbRow is a muted row for an input set on another section's page
+    // (the premium tax, set on Premiums), where a widget places it.
+    crumbRow: (label, section) => crumbRow({ label, sub: section }),
     fields,
   };
   return api;

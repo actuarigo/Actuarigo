@@ -18,7 +18,7 @@ import (
 // first) for months of projection.
 func exampleCell(t *testing.T, months int, edit func(*assumptions.Basis)) (*Engine, ModelPoint, *assumptions.Basis) {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/wl_par_example/par.yaml")
+	b, err := loadFixture(t, "../testdata/wl_par_example/par.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestWLB9ZeroPremiumYear(t *testing.T) {
 }
 
 // WL B4 as SPEC_42 corrected it: max_loan_pct limits new loans, and an
-// existing balance grows past it with capitalised interest. A balance
+// existing balance grows past it with capitalized interest. A balance
 // above max_loan_pct × the opening cash value but within the cash value
 // (as the roll-forward's 2,822.74 on 3,131.06 at 0.9) loads and takes no
 // new loan in month 1, though the policies would otherwise borrow; a

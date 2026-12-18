@@ -58,7 +58,7 @@ its own purchase, its first twelve months held being year 1 (EF1a). Each block's
 rounded to a whole basis point; the tables never change. Every other rule left blank keeps the
 segment's own assumption, and the period's information says in plain words which rules were left
 to the segment's own assumptions, and that the shipped tables are in use with each block's
-phase-in. No other default assumptions are supplied. Categorise holdings according to your approvals. A valuation
+phase-in. No other default assumptions are supplied. Categorize holdings according to your approvals. A valuation
 has no list of eligible categories: an SBA solve holds every holding of the block except those the
 holdings file marks not eligible, whose count and market value are disclosed. A blank category
 counts as eligible, as do acceptable, approval and limited; none of the three changes the calculation. The scenario shapes alone are shipped, transcribed
@@ -75,7 +75,7 @@ BSCR, mass lapse, regions, the economic balance sheet and regulatory packs are o
 SBA BEL is never below zero, where the standard approach can be negative. A pooled block has no
 check that its assets are sufficient: only standalone blocks get a deficit. The lapse stresses
 move the main lapse scale only, not lapses under a secondary guarantee, extended-term lapses,
-partial withdrawals or annuitisation elections. Every liability cash flow lands at month end, so a
+partial withdrawals or annuitization elections. Every liability cash flow lands at month end, so a
 premium due at the start of a month is discounted a month too long. The standard approach is one
 path, with no time value of options and guarantees. The nine scenarios apply each year's shift at
 the end of the year, and longer rates do not anticipate shifts still to come. A scenario file a

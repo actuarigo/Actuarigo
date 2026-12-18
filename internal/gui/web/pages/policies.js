@@ -34,7 +34,7 @@ import { shell } from "../shell.js";
 import { fieldName } from "../form.js";
 import { layoutOf } from "../layout.js";
 import { readback, note, fileNote, dropdown } from "../kit.js";
-import { mappedColumn, readerOf, mappedRow } from "../inforcemap.js";
+import { mappedColumn, readerOf, mappedRow, absentWords } from "../inforcemap.js";
 import { BALANCES, balanceRows, balanceNote } from "../guaranteebalances.js";
 import { keepChips } from "../keeprows.js";
 import { saveLines } from "./assumptions.js";
@@ -44,7 +44,7 @@ import { listBody, wordsOf as listWords, summaryLine as listLine, confirmText as
 import { scrollToField } from "./doc.js";
 import { openFormat, sniffColumns, saveFormat, columnSpec, confirmMove } from "../formatwrite.js";
 import { isCoded, codeStatus, codeTable, codeSpec, wordsOf, unmatchedText as codesText, usedByLink } from "./codedfields.js";
-import { plural, lbl, linkRow, actRow, group, fileRow as fileRowOf, asOfRow as asOfRowOf, mappedCol as mappedColOf, mappingGrid, layoutHomes, usedRow, unusedRow as unusedRowOf } from "../inforcepage.js";
+import { plural, lbl, linkRow, actRow, group, fileRow as fileRowOf, asOfRow as asOfRowOf, mappedCol as mappedColOf, mappingGrid, layoutHomes, usedRow, unusedRow as unusedRowOf, noColumnNote, noColumnEntries, entryValueNotes } from "../inforcepage.js";
 
 // SUBS are the Policies section's sub-pages: In-force file, Load filter.
 export const SUBS = ["inforce", "filter"];
@@ -83,7 +83,7 @@ const HOME = {
   commission_paid: ["commissions"],
   riders: ["riders"], rider_amounts: ["riders"], rider_life_sex: ["riders"], rider_life_issue_age: ["riders"],
 };
-for (const n of ["glwb_benefit_base", "glwb_withdrawals_started", "glwb_start_age", "glwb_rider", "glwb_roll_up_years", "glwb_guaranteed_amount", "glwb_utilisation_reached", "glwb_roll_up_base",
+for (const n of ["glwb_benefit_base", "glwb_withdrawals_started", "glwb_start_age", "glwb_rider", "glwb_roll_up_years", "glwb_guaranteed_amount", "glwb_utilization_reached", "glwb_roll_up_base",
   "glwb_withdrawing_policies", "glwb_withdrawing_values", "glwb_withdrawing_base", "glwb_withdrawing_amount", "glwb_withdrawing_roll_up_base", "glwb_withdrawing_minimum_cash_value"]) HOME[n] = ["riders", "features"];
 // Product features: the face over time, the cover's end, return of
 // premium, graded death benefit, post-level term, the secondary
@@ -114,7 +114,7 @@ const HOME_GROUP = {
   guaranteed_fund: ["Guarantee", "Crediting"], minimum_cash_value: ["Minimum cash value", "Nonforfeiture"],
   dividend_option: ["Dividend option", "Option"], pua_face: ["Dividend option", "Option"], dividend_accumulations: ["Dividend option", "Option"],
   loan_collateral: ["Rates"], grace_months_in_default: ["When a policy"], grace_arrears_fees: ["When a policy"], grace_arrears_coi: ["When a policy"],
-  commission_paid: ["Chargebacks", "On premium"], eti_amount: ["Extended term"], eti_expiry_month: ["Extended term"], eti_endowment: ["Extended term"],
+  commission_paid: ["Chargebacks", "Commissions"], eti_amount: ["Extended term"], eti_expiry_month: ["Extended term"], eti_endowment: ["Extended term"],
   rop_years: ["Return of premium"], rop_pct: ["Return of premium"], rop_paid_on: ["Return of premium"], rop_interest: ["Return of premium"],
   graded_pcts: ["Graded"], plt_to_age: ["Post-level term"], initial_face: ["Death benefit"], face_growth: ["Death benefit"],
 };
@@ -122,7 +122,7 @@ for (const n of Object.keys(HOME)) if (/^glwb_/.test(n)) HOME_GROUP[n] = ["Lifet
 
 // homeDeclared says whether an in-force field's home is written down here:
 // a widget's (HOMES), an input page's (HOME) or the file's own
-// (FILE_LEVEL). Every field of the catalogue a product reads that is not
+// (FILE_LEVEL). Every field of the catalog a product reads that is not
 // an identity field or a layout row must be (e2e TestInforceHomeDeclared).
 export const homeDeclared = (name) => name in HOMES || name in HOME || FILE_LEVEL.includes(name);
 
@@ -149,13 +149,15 @@ const enc = (p) => encodeURIComponent(p);
 // a field of its own; a format still reading one keeps reading.
 const SG_BALANCES = new Set(Object.values(BALANCES).flat().map((b) => b.field));
 const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-const nf = (x) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 2 });
+// nf is a column's value in a range, without losing the file's precision;
+// a whole number under 10,000 (a year) has no thousands separator.
+const nf = (x) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 6, useGrouping: !(Number.isInteger(Number(x)) && Math.abs(x) < 10000) });
 const relTo = (dir, p) => (p && p.startsWith(dir + "/") ? p.slice(dir.length + 1) : p);
 const flatValue = (v) => (Array.isArray(v) ? (v[0] && typeof v[0] === "object" && "value" in v[0] ? v[0].value : v) : v);
 
-// catalogue is the in-force catalogue's fields, read once.
-let catalogue = null;
-const inforceCatalogue = () => (catalogue ||= api.layoutCatalogues().then((r) => (r.catalogues.find((c) => !c.asset) || { fields: [] }).fields).catch(() => []));
+// catalog is the in-force catalog's fields, read once.
+let catalog = null;
+const inforceCatalog = () => (catalog ||= api.layoutCatalogs().then((r) => (r.catalogs.find((c) => !c.asset) || { fields: [] }).fields).catch(() => []));
 
 // strategyNames are the basis' strategy names, from the form's values.
 function strategyNames(values, product) {
@@ -340,8 +342,8 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   const filePath = () => (s && s.inforce) || resolvePath(m.dir, line.inforce);
 
   async function load() {
-    if (!shown) { cat = await inforceCatalogue(); if (line.inforce) await loadDraft(); else drawPages(); return; }
-    [s, cat] = await Promise.all([api.summary({ line: line.name }).catch(() => null), inforceCatalogue()]);
+    if (!shown) { cat = await inforceCatalog(); if (line.inforce) await loadDraft(); else drawPages(); return; }
+    [s, cat] = await Promise.all([api.summary({ line: line.name }).catch(() => null), inforceCatalog()]);
     const first = !readAt;
     readAt = new Date();
     stratState = {}, listState = {};
@@ -357,7 +359,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   // blank meaning), so attaching a file writes its format at once; a line
   // has no format only when the attach could not write one (a file with no
   // header row, say). Until then the page reads the file's sniff: the
-  // identity fields matched by header (the catalogue's aliases) are the
+  // identity fields matched by header (the catalog's aliases) are the
   // draft's, the summary a stand-in made from the sniff (draftSummary);
   // mapping a field writes the format (createFormat).
   let draft = null;
@@ -398,7 +400,9 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   }
   // createFormat writes the draft as the line's format, once it maps a
   // field, and opens the page again on it.
-  async function createFormat() {
+  let created = "", mappingRevision = 0;
+  async function createFormat(revision) {
+    if (revision !== mappingRevision) return false;
     layoutsInfo ||= await api.layouts().catch(() => ({ layouts: [] }));
     const taken = new Set((layoutsInfo.layouts || []).map((l) => l.path));
     let path = "";
@@ -413,10 +417,14 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
       if ((catField(f) || {}).kind === "date" && c && c.dates && c.dates.length) sp.date_format = c.dates[0];
       L.fields[f] = sp;
     }
-    const r = await api.layoutSave({ path, edit: false, sample: "", product: "", columns: (sniffed.columns || []).map((c) => ({ name: c.name })), layout: L }).catch((e) => ({ error: e.message }));
+    if (created) path = created;
+    const r = await api.layoutSave({ path, edit: !!created, sample: "", product: "", columns: (sniffed.columns || []).map((c) => ({ name: c.name })), layout: L }).catch((e) => ({ error: e.message }));
     if (!r || r.error) { shell.banner("bad", "Not saved:", [r ? r.error : "the format could not be saved"]); return false; }
+    created = path;
     const lines = m.lines.map((l) => (l.name === line.name ? { ...l, inforce_layout: relTo(m.dir, path) } : l));
     if (!(await saveLines(m, lines))) return false;
+    line.inforce_layout = relTo(m.dir, path);
+    if (revision !== mappingRevision) return false;
     toast("Saved " + basename(path));
     const to = pageHref("inforce") + "?attached=1";
     if (location.hash === to) window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -435,7 +443,8 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     }
     if (col) draft.fields[name] = col; else delete draft.fields[name];
     s = draftSummary();
-    if (Object.keys(draft.fields).length) return createFormat();
+    const revision = ++mappingRevision;
+    if (Object.keys(draft.fields).length || created) return shell.queueSave(() => createFormat(revision));
     if (form) compute();
     drawPages();
     if (onChange) onChange();
@@ -585,14 +594,9 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   // product page puts the host of the route's page in its frame.
   const hosts = { "": h("div", { class: "policies", id: "policies-page" }), inforce: h("div", { class: "policies", id: "inforce-page" }),
     filter: h("div", { class: "policies", id: "filter-page" }) };
-  let asOf = "", readAt = null, notes = () => [];
-  // The valuation date the records are current as of: the current
-  // projection's.
-  api.projections().then((r) => {
-    const cur = (r.projections || []).find((p) => p.current) || (r.projections || [])[0];
-    asOf = (cur && cur.valuation_date) || "";
-    drawPages();
-  }).catch(() => {});
+  // The records are current as of the valuation date of the projection
+  // that runs them: the page reads no projection's date (PJ1a §5).
+  let readAt = null, notes = () => [];
 
   function drawPages() {
     fill(hosts[""], policiesPage());
@@ -617,7 +621,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   const countWords = (n) => ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][n] || n.toLocaleString("en-US");
 
   // identityFields are the record's identity fields this product reads
-  // (the catalogue's identity, in its order): smoker and class on an
+  // (the catalog's identity, in its order): smoker and class on an
   // underwritten product (asked), else while the format reads them.
   function identityFields() {
     return (cat || []).filter((f) => f.identity && ((f.products || []).includes(P) || (f.hidden || []).includes(P)) &&
@@ -656,8 +660,8 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
 
   // balanceWords is Current balances' read-back (CB1): the records, then
   // the total of each of the section's fields (the layout's rows, in
-  // order); those no column gives in a sentence of their own, "not in the
-  // file".
+  // order); those no column is picked for in a sentence of their own, "no
+  // column picked" (the file may still have one of that name).
   function balanceWords() {
     if (!(s && !s.error && !s.draft && s.records)) return notReadWords();
     const sec = (((layoutOf(m.schema, P) || {}).sections) || []).find((x) => x.id === "balances");
@@ -672,7 +676,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     if (missing.length) {
       const words = missing.map((k) => BALANCE_WORDS[k][1]);
       words[0] = words[0][0].toUpperCase() + words[0].slice(1);
-      out.push(" ", ...list(words.map((w) => [w])), " not in the file.");
+      out.push(" ", ...list(words.map((w) => [w])), ": no column picked.");
     }
     return out;
   }
@@ -684,7 +688,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     const file = line.inforce ? basename(filePath()) : "";
     const fileSmall = !line.inforce ? "No in-force file yet"
       : !s ? file : (s.error && !s.records) || s.draft ? `${file} · ${s.draft ? plural(s.records || 0, "record", "records") + " · " : ""}its identity fields are not mapped yet`
-        : `${file} · ${plural(s.records || 0, "record", "records")}${asOf ? " as of " + asOf : ""}`;
+        : `${file} · ${plural(s.records || 0, "record", "records")}`;
     const salesSmall = linked.length ? "Sold as " + linked.map((l) => l.name).join(", ") : line.new_business ? "The product's own sales plan (" + basename(line.new_business) + ")" : "No new sales";
     // Policies › New sales (UI01_6b) when the build shows it; else the
     // linked line's page, or the state alone; no row in a build without
@@ -704,14 +708,23 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   function inforcePage() {
     const out = [];
     if (attached && shown && s && cat && !s.error && !s.draft) out.push(attachedNote(s));
+    // The inputs the format reads from a column this file lacks: one
+    // quiet note (they read blank).
+    const blankNote = shown && s && cat && !s.draft ? noColumnNote([...(s.no_column || []).map(labelOf), ...(s.no_column_attrs || [])], undefined, noColumnEntries(s, labelOf)) : null;
+    if (blankNote) out.push(blankNote);
+    // A list's entries whose columns the file lacks, read as the format's
+    // value for a blank.
+    if (shown && s && cat && !s.draft) out.push(...entryValueNotes(s, labelOf));
     out.push(group("", fileRow(), asOfRow(), linkRow("Load filter", "Rules for which records this product takes from the file", (line.keep_records || []).length ? "On" : "Off", pageHref("filter"), { id: "inforce-load-filter" })));
     if (P === "spia") {
-      const sw = switchInput("Allow repeated policy IDs", !!line.allow_duplicate_ids, async (on) => {
-        const before = line.allow_duplicate_ids;
-        if (on) line.allow_duplicate_ids = true; else delete line.allow_duplicate_ids;
-        if (!(await saveLines(m, m.lines))) line.allow_duplicate_ids = before;
+      const sw = switchInput("Allow repeated policy IDs", !!line.allow_duplicate_ids, (on) => shell.queueSave(async () => {
+        const next = { ...line };
+        if (on) next.allow_duplicate_ids = true; else delete next.allow_duplicate_ids;
+        if (await saveLines(m, m.lines.map(l => l === line ? next : l))) {
+          if (on) line.allow_duplicate_ids = true; else delete line.allow_duplicate_ids;
+        }
         await load();
-      });
+      }));
       sw.id = "allow-duplicate-ids";
       out.push(group("Benefit streams", h("div", { class: "row" }, lbl("Allow repeated policy IDs"), sw),
         readback("Each record is a separate benefit stream. Valuations and scoped runs require a unique ID for each stream.")));
@@ -757,7 +770,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   }
 
   function asOfRow() {
-    return asOfRowOf("inforce-as-of", "Records are current as of the valuation date; issue dates snap to the 1st of their month", asOf);
+    return asOfRowOf("inforce-as-of", "Records are current as of the projection's valuation date. Issue dates snap to the 1st.");
   }
 
   // identityGrid is the record identity's mapping grid: each field, the
@@ -783,6 +796,8 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     }
     const fs = (s.fields || {})[f.name] || {};
     const parts = [];
+    const absent = absentWords((s.mapped || {})[f.name]);
+    if (absent) return h("span", { "data-absent": f.name, text: absent });
     if (f.kind === "date") {
       const d = /^(\d{4})-(\d{2})-\d{2}/.exec(((s.first || {})[f.name] || [])[0] || "");
       if (d) parts.push("snaps to ", h("b", { text: `${d[1]}-${d[2]}-01` }));
@@ -845,8 +860,11 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
       if (!col) return null;
       const f = catField(x.key);
       const cf = f && isCoded(f) ? (s.codes || {})[x.key] : null;
+      // The column is not in this file: what every policy reads instead.
+      const absent = absentWords((s.mapped || {})[x.key]);
       return usedRow(x, col, { href: homeHref(x),
-        more: cf ? [" · ", cf.unmatched ? codeStatus(f, cf, () => openCodes(x.key)) : h("a", { href: "#", "data-codes": x.key, onclick: (e) => { e.preventDefault(); openCodes(x.key); } }, "codes ›")] : null });
+        more: [absent ? h("span", { "data-absent": x.key, text: " · " + absent }) : null,
+          cf ? [" · ", cf.unmatched ? codeStatus(f, cf, () => openCodes(x.key)) : h("a", { href: "#", "data-codes": x.key, onclick: (e) => { e.preventDefault(); openCodes(x.key); } }, "codes ›")] : null] });
     });
   }
 
@@ -886,7 +904,8 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
       const cf = r.codes;
       const codes = cf ? codeStatus(r.f, cf, () => openPicker(r)) : null;
       return h("div", { class: "row" + (r.confirm ? " review" : ""), id: "src-" + r.f.name, "data-other": r.f.name, "data-src": r.f.name, "data-kind": r.src.kind },
-        h("div", { class: "lbl" }, h("span", { class: "fname", text: r.f.label }), h("small", {}, r.src.chip, codes ? [" · ", codes] : null)),
+        h("div", { class: "lbl" }, h("span", { class: "fname", text: r.f.label }), h("small", {}, r.src.chip, codes ? [" · ", codes] : null,
+          absentWords((s.mapped || {})[r.f.name]) ? h("span", { "data-absent": r.f.name, text: " · " + absentWords((s.mapped || {})[r.f.name]) }) : null)),
         h("span", { class: "val", text: r.src.from }), chipBtn(r.f.name, "Change…", () => openPicker(r)));
     });
     if (mapMore && rest.length) {
@@ -908,14 +927,16 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     attrs.length ? h("div", { class: "row dim tall", id: "attribute-columns" }, h("div", { class: "lbl" },
       h("span", { text: "Columns assumptions vary by" }),
       h("small", {}, attrs.flatMap((a, i) => [i ? " · " : "", h("span", { "data-attr-column": s.attr_columns[a], "data-attr": a,
-        text: `${s.attr_columns[a]}${s.attr_columns[a].toLowerCase() === a ? "" : ` (as ${a})`}: used by: ` + uses[a].join(", ") })])))) : null];
+        text: `${s.attr_columns[a]}${s.attr_columns[a].toLowerCase() === a ? "" : ` (as ${a})`}: used by: ` + uses[a].join(", ") }),
+        // Its column is not in this file: what every policy reads instead.
+        (s.attr_blank || {})[a] != null ? h("span", { "data-absent": a, text: " · " + absentWords({ absent: true, columns: [s.attr_columns[a]], blank: s.attr_blank[a] }) }) : null])))) : null];
   }
 
   // inforceWords is the In-force file page's read-back.
   function inforceWords() {
     const file = basename(filePath());
     const ps = plans();
-    const out = [h("b", { text: plural(s.records || 0, "policy", "policies") }), ` from ${file}${asOf ? " as of " + asOf : ""}` + (ps && ps.length ? `, in ${countWords(ps.length)} plan${ps.length === 1 ? "" : "s"}` : "") + "."];
+    const out = [h("b", { text: plural(s.records || 0, "policy", "policies") }), ` from ${file}` + (ps && ps.length ? `, in ${countWords(ps.length)} plan${ps.length === 1 ? "" : "s"}` : "") + "."];
     for (const f of identityFields()) {
       const cf = isCoded(f) && mappedCol(f.name) ? (s.codes || {})[f.name] : null;
       if (cf && cf.blanks && !(f.needed || []).includes(P)) {
@@ -1106,6 +1127,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     const toResolve = row.unmatched ? h("span", { class: "warn small", "data-to-resolve": "" }, `${row.unmatched} ${row.form === "pairs" ? (row.unmatched === 1 ? "description" : "descriptions") : row.unmatched === 1 ? "strategy" : "strategies"} to resolve before running`) : null;
     fill(fileCols.body,
       h("p", { class: "muted small row" }, h("code", { text: basename(filePath()) }), ` · ${(s.records || 0).toLocaleString("en-US")} policies` + (names.length ? ` · product strategies: ${names.join(", ")}` : ""), toResolve),
+      ...entryValueNotes({ mapped: Object.fromEntries(Object.entries(s.mapped || {}).filter(([f]) => f.startsWith("strategy_"))) }, labelOf),
       strategiesBody({ s, line, state: stratState, save: writeFormat, redraw: drawFileColumns, addStrategy: () => { fileCols.close(); location.hash = "#/product/" + encodeURIComponent(line.name) + "/strategies"; } }));
   }
 
@@ -1113,7 +1135,8 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   // writeFormat changes the format (edit(L), on its state) and saves it:
   // for every product reading it, or, asked when another line reads it, as
   // a copy for this product.
-  async function writeFormat(edit) {
+  const writeFormat = (edit) => shell.queueSave(() => updateFormat(edit));
+  async function updateFormat(edit) {
     layoutsInfo ||= await api.layouts().catch(() => ({ layouts: [] }));
     const info = (layoutsInfo.layouts || []).find((l) => l.path === layoutPath());
     const others = (s.used_by || (info && info.lines) || []).filter((n) => n !== line.name);
@@ -1137,8 +1160,9 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     const sample = (s.strategies && s.strategies.unmatched) || Object.values(s.lists || {}).some((r) => r.unmatched) ? "" : filePath();
     if (!(await saveFormat({ path, edit: where !== "copy", sample, columns, layout: L }))) return false;
     if (where === "copy") {
-      line.inforce_layout = relTo(m.dir, path);
-      if (!(await saveLines(m, m.lines))) return false;
+      const layout = relTo(m.dir, path);
+      if (!(await saveLines(m, m.lines.map(l => l === line ? { ...l, inforce_layout: layout } : l)))) return false;
+      line.inforce_layout = layout;
       layoutsInfo = null;
     }
     toast("Saved " + basename(path));
@@ -1181,8 +1205,10 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     if (BY_YEAR.includes(r.f.name)) { openYearsPicker(r); return; }
     const f = r.f;
     const cols = sniffed ? sniffed.columns : [];
+    // Ordered as the attach matches (headerColumn): the name or an alias,
+    // then a fallback heading, then a header containing the name.
     const want = [norm(f.name), ...(f.aliases || [])];
-    const best = (c) => (want.includes(norm(c.name)) ? 0 : norm(c.name).includes(norm(f.name)) ? 1 : 2);
+    const best = (c) => (want.includes(norm(c.name)) ? 0 : (f.fallbacks || []).includes(norm(c.name)) ? 1 : norm(c.name).includes(norm(f.name)) ? 2 : 3);
     const ordered = [...cols].sort((a, b) => best(a) - best(b) || a.index - b.index);
     const mp = (s.mapped || {})[f.name];
     const multi = mp && mp.columns && mp.columns.length > 1;
@@ -1317,13 +1343,15 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   }
 
   // ---- attaching a file ------------------------------------------------
-  // attach writes a format for the file, its columns matched to the
-  // inputs by header, and makes it the line's: the server's answer
-  // ({layout, matched, unused, floor_attribute, floor_key}), with error
-  // set when it cannot (no header row): the caller then sets the format
-  // up in the wizard.
+  // attach makes the file the line's. A line that has a format keeps it,
+  // unchanged: only which file is read changes (the server's answer is
+  // {layout, kept}). A line with none gets a format written for the
+  // file, its columns matched to the inputs by header: the server's
+  // answer ({layout, matched, unused, floor_attribute, floor_key}), with
+  // error set when it cannot (no header row): the caller then sets the
+  // format up in the wizard.
   async function attach(path) {
-    cat ||= await inforceCatalogue();
+    cat ||= await inforceCatalog();
     const values = form ? form.values() : {};
     const list = inputsOf({ cat, product: line.product, featureOn: (n) => (form ? form.featureOn(n) : false), values, summary: null, line, features: m.schema.features });
     // Smoker, class and cohort are matched by header on every product,
@@ -1332,9 +1360,10 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     const fields = [...new Set([...list.filter((x) => !x.why).map((x) => x.f.name), ...["smoker", "uw_class", "cohort"].filter((n) => cat.some((f) => f.name === n))])];
     const r = await api.attachInforce({ line: line.name, inforce: path, fields, strategies: strategyNames(values, line.product) }).catch((e) => ({ error: e.message }));
     if (r.error) return r;
-    const lines = m.lines.map((l) => (l.name === line.name ? { ...l, inforce: relTo(m.dir, path), inforce_layout: relTo(m.dir, r.layout) } : l));
+    const lines = m.lines.map((l) => (l.name !== line.name ? l : r.kept ? { ...l, inforce: relTo(m.dir, path) } : { ...l, inforce: relTo(m.dir, path), inforce_layout: relTo(m.dir, r.layout) }));
     if (!(await saveLines(m, lines))) return { error: "the model was not saved" };
-    toast(`${line.name} reads ${basename(path)}: ${Object.keys(r.matched).length} inputs matched`);
+    Object.assign(line, lines.find(l => l.name === line.name));
+    toast(r.kept ? `${line.name} reads ${basename(path)}` : `${line.name} reads ${basename(path)}: ${Object.keys(r.matched).length} inputs matched`);
     return r;
   }
 
@@ -1380,10 +1409,10 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
       writeFormat: (edit) => writeFormat(edit),
       mapField: (name, col) => mapField(name, col),
       labelOf: (name) => labelOf(name),
-      // fieldOf is a field's catalogue entry (its kind and choices), for
+      // fieldOf is a field's catalog entry (its kind and choices), for
       // the source field's Value (inforcemap.js).
       fieldOf: (name) => catField(name),
-      // fieldNames are the catalogue's fields, by name (a guarantee's
+      // fieldNames are the catalog's fields, by name (a guarantee's
       // column is never another field's: guaranteebalances.js).
       fieldNames: () => (cat || []).map((f) => f.name),
       blankOf: (name) => blankMeaning(catField(name), P),

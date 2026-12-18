@@ -18,7 +18,7 @@ package runner
 // surrender timing; both are in net_cash_flow. loan_netting is at most the
 // benefit each policy leaving is paid; loan_write_off is the balance beyond
 // it, closed with no cash (a memo, not in net_cash_flow). The interest is
-// capitalised, and loan_paid_up_conversion is the balance an extended term
+// capitalized, and loan_paid_up_conversion is the balance an extended term
 // election closes against its cover, so neither is cash. The
 // balance rolls forward as balance_bom + new_loans + interest − netting −
 // write_off − paid_up_conversion. overloan_lapses are inside lapses (and their gross

@@ -3,7 +3,6 @@ package gui
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/period"
@@ -34,7 +33,7 @@ func reportingServerOn(t *testing.T, fixture string) (*Server, string) {
 	}
 	model := filepath.Join(root, "testdata/reporting/"+fixture+"/projection.yaml")
 	run := filepath.Join(root, "run.yaml")
-	if err := os.WriteFile(run, []byte("projection: testdata/reporting/"+fixture+"/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0644); err != nil {
+	if err := os.WriteFile(run, []byte("projection: testdata/reporting/"+fixture+"/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -118,26 +117,33 @@ func reportingGenericPVControl(t *testing.T, s *Server) {
 	}
 }
 
+// closeResults is a close's results as the engine reads them back
+// (period.ReadResults), decoded as the pages read JSON.
+func closeResults(t *testing.T, s *Server, p *period.Period) map[string]any {
+	t.Helper()
+	bases, err := p.ReadResults(s.reportingReadbackOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{"bases": bases})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func TestReportingAPILifecycle(t *testing.T) {
 	s, model := reportingServer(t)
 	// This is an HTTP/session/comment/job lifecycle control using the generic
 	// PV default. Genuine original EBS financial lifecycles are independently
 	// covered by the natural-input browser and period acceptance tests.
 	reportingGenericPVControl(t, s)
-	setup := reportingOK(t, s, "GET", "/api/reporting/setup", nil)
-	if len(setup["bases"].([]any)) != 1 {
-		t.Fatal(setup)
-	}
 	market := filepath.Join(filepath.Dir(model), "reporting", "market.yaml")
 	newTestPeriod(t, s, "2026-01-31", "none", map[string][]string{"market": {market}})
-	draft := reportingOK(t, s, "GET", "/api/reporting/periods/2026-01-31", nil)
-	if len(draft["waiting"].([]any)) == 0 {
-		t.Fatal("draft must wait for its first run before sign-off")
-	}
-	if resp := s.call("POST", "/api/reporting/periods/2026-01-31/sign", map[string]string{"by": "too early"}); resp.Code != 400 {
-		t.Fatalf("draft sign allowed: %d", resp.Code)
-	}
-	reportingOK(t, s, "GET", "/api/reporting/periods/2026-01-31/graph", nil)
 	f, _, err := s.reportingFolder("", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +152,14 @@ func TestReportingAPILifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if draft, err := p.SignAction(); err != nil || draft.Available {
+		t.Fatalf("draft must wait for its first run before sign-off: %+v %v", draft, err)
+	}
+	if resp := s.call("POST", "/api/reporting/periods/2026-01-31/sign", map[string]string{"by": "too early"}); resp.Code != 400 {
+		t.Fatalf("draft sign allowed: %d", resp.Code)
+	}
 	s.reportingJobInBackground(context.Background(), func() {}, func(ctx context.Context) error { _, err := p.Run(ctx); return err })
-	result := reportingOK(t, s, "GET", "/api/reporting/periods/2026-01-31/results", nil)
+	result := closeResults(t, s, p)
 	basis := result["bases"].([]any)[0].(map[string]any)
 	if basis["unvetted"] != true {
 		t.Fatal("basis lost unvetted marker")
@@ -185,9 +197,6 @@ func TestReportingAPILifecycle(t *testing.T) {
 			}
 		}
 	}
-	for _, route := range []string{"requirements", "graph", "movements"} {
-		reportingOK(t, s, "GET", "/api/reporting/periods/2026-01-31/"+route, nil)
-	}
 	reportingOK(t, s, "POST", "/api/reporting/periods/2026-01-31/sign", map[string]string{"by": "API test"})
 	if signed, err := f.Get("2026-01-31"); err != nil || signed.Meta == nil || signed.Meta.Signed == nil {
 		t.Fatalf("not signed: %v", err)
@@ -212,7 +221,8 @@ func TestReportingAPILifecycle(t *testing.T) {
 		t.Fatal(job)
 	}
 	jobStatus := reportingOK(t, s, "GET", "/api/run/status", nil)
-	if jobStatus["name"] != "Verify period 2026-01-31" || jobStatus["result_href"] != "#/period/2026-01-31/close" {
+	// A valuation's Check (CL1a): named and led back in its words.
+	if jobStatus["name"] != "Check the 2026-01-31 close" || !strings.HasPrefix(jobStatus["result_href"].(string), "#/valuation/") || !strings.HasSuffix(jobStatus["result_href"].(string), "/results?close=2026-01-31") {
 		t.Fatal(jobStatus)
 	}
 	status := waitRun(t, s)
@@ -220,7 +230,7 @@ func TestReportingAPILifecycle(t *testing.T) {
 		t.Fatal(status.Error)
 	}
 	completed := reportingOK(t, s, "GET", "/api/run/status", nil)
-	expectedSummary := fmt.Sprintf("Period 2026-01-31 reproduces: %d files the same to the bit.", verified.Files)
+	expectedSummary := "The 2026-01-31 close is as it was signed."
 	if completed["result_summary"] != expectedSummary || completed["result_signed"] != signedTarget {
 		t.Fatal("Verify outcome did not retain actual typed evidence", completed)
 	}
@@ -246,9 +256,10 @@ func TestReportingAPILifecycle(t *testing.T) {
 	}
 	s.run.finish(nil)
 	reportingOK(t, s, "POST", "/api/reporting/periods/2026-01-31/reopen", map[string]string{"reason": "test reason"})
-	reopened := reportingOK(t, s, "GET", "/api/reporting/periods/2026-01-31", nil)
-	if reopened["signed"] == signedTarget {
-		t.Fatal("Reopen retained previous signed target", reopened)
+	if reopened, err := f.Get("2026-01-31"); err != nil {
+		t.Fatal(err)
+	} else if now, _ := reopened.Signed(); now == signedTarget {
+		t.Fatal("Reopen retained previous signed target", now)
 	}
 	reportingOK(t, s, "POST", "/api/reporting/periods/2026-01-31/verify", map[string]any{})
 	failed := waitRun(t, s)
@@ -272,7 +283,7 @@ func TestReportingAPISharedJob(t *testing.T) {
 	}
 	defer s.run.unclaim()
 	_ = ctx
-	for _, path := range []string{"periods/2026-01-31/run", "periods/2026-01-31/verify"} {
+	for _, path := range []string{"periods/2026-01-31/verify"} {
 		r := s.call("POST", "/api/reporting/"+path, map[string]string{"date": "2026-01-31"})
 		if r.Code != http.StatusConflict {
 			t.Fatalf("%s: %d %s", path, r.Code, r.Body)
@@ -282,13 +293,13 @@ func TestReportingAPISharedJob(t *testing.T) {
 func TestReportingAPIOff(t *testing.T) {
 	s, run, _ := runServer(t)
 	s.OpenRunFile(run)
-	for _, route := range []string{"setup", "periods/2026-01-31", "periods/2026-01-31/graph", "periods/2026-01-31/results", "periods/2026-01-31/requirements", "periods/2026-01-31/movements", "node?period=2026-01-31&id=x"} {
+	for _, route := range []string{"stresses"} {
 		r := s.call("GET", "/api/reporting/"+route, nil)
 		if r.Code != 404 {
 			t.Fatalf("%s: %d", route, r.Code)
 		}
 	}
-	for _, route := range []string{"periods/2026-01-31/refresh", "periods/2026-01-31/run", "periods/2026-01-31/sign", "periods/2026-01-31/reopen", "periods/2026-01-31/verify"} {
+	for _, route := range []string{"periods/2026-01-31/sign", "periods/2026-01-31/reopen", "periods/2026-01-31/verify"} {
 		r := s.call("POST", "/api/reporting/"+route, map[string]string{})
 		if r.Code != 404 {
 			t.Fatalf("%s: %d", route, r.Code)
@@ -297,7 +308,8 @@ func TestReportingAPIOff(t *testing.T) {
 }
 
 // The routes of the pages VP3c removed (the setup page's save, the Periods
-// archive and Home's New period) are not served, on a model with a
+// archive and Home's New period) and of the old period page (CL1b, P11:
+// its read-backs, refresh and run) are not served, on a model with a
 // valuation, and write nothing.
 func TestReportingMenuRoutesGone(t *testing.T) {
 	s, model := reportingServer(t)
@@ -306,7 +318,10 @@ func TestReportingMenuRoutesGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ method, path string }{{"POST", "/api/reporting/setup"}, {"GET", "/api/reporting/periods"}, {"POST", "/api/reporting/periods"}} {
+	for _, c := range []struct{ method, path string }{{"POST", "/api/reporting/setup"}, {"GET", "/api/reporting/periods"}, {"POST", "/api/reporting/periods"},
+		{"GET", "/api/reporting/setup"}, {"GET", "/api/reporting/periods/2026-01-31"}, {"POST", "/api/reporting/periods/2026-01-31/refresh"}, {"POST", "/api/reporting/periods/2026-01-31/run"},
+		{"GET", "/api/reporting/periods/2026-01-31/graph"}, {"GET", "/api/reporting/periods/2026-01-31/results"}, {"GET", "/api/reporting/periods/2026-01-31/requirements"},
+		{"GET", "/api/reporting/periods/2026-01-31/movements"}, {"GET", "/api/reporting/node?period=2026-01-31&id=x"}} {
 		r := s.call(c.method, c.path, map[string]any{"date": "2026-01-31", "prior": "none", "horizon_years": 30})
 		if r.Code == http.StatusOK {
 			t.Errorf("%s %s is still served: %s", c.method, c.path, r.Body)
@@ -321,18 +336,19 @@ func TestReportingMenuRoutesGone(t *testing.T) {
 }
 
 // No route or read-back acts on the model's first valuation (VP3c): on a
-// model of two valuations (life, re) the period page's routes act on the
-// valuation they name (valuation=), and with none named say both names; the
-// declared stresses and Structure's bases read every valuation.
+// model of two valuations (life, re) the closes' routes act on the
+// valuation they name (valuation=, reportingFolder), and with none named
+// say both names; the declared stresses and Structure's bases read every
+// valuation.
 func TestReportingActsByValuationName(t *testing.T) {
 	s, _ := valuationServer(t, true)
 	for _, name := range []string{"life", "re"} {
-		got := reportingOK(t, s, "GET", "/api/reporting/setup?valuation="+name, nil)["file"].(string)
-		if filepath.Base(got) != name+".yaml" {
-			t.Errorf("valuation=%s read %s", name, got)
+		_, setup, err := s.reportingFolder(name, nil)
+		if err != nil || filepath.Base(setup.File) != name+".yaml" {
+			t.Errorf("valuation=%s read %s: %v", name, setup.File, err)
 		}
 	}
-	if r := s.call("GET", "/api/reporting/setup", nil); r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "life, re") {
+	if r := s.call("POST", "/api/reporting/periods/2026-01-31/sign", map[string]string{"by": "x"}); r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "life, re") {
 		t.Errorf("no name on two valuations: %d %s", r.Code, r.Body)
 	}
 	stresses := reportingOK(t, s, "GET", "/api/reporting/stresses", nil)
@@ -418,13 +434,13 @@ func TestReportingVerifySummaryResetAndCancellation(t *testing.T) {
 	}
 	values := status.(map[string]any)
 	if values["stopped"] == "" {
-		t.Fatal("cancelled job was not recorded", values)
+		t.Fatal("canceled job was not recorded", values)
 	}
 	if _, ok := values["result_summary"]; ok {
-		t.Fatal("cancelled job claimed reproduction", values)
+		t.Fatal("canceled job claimed reproduction", values)
 	}
 	if _, ok := values["result_signed"]; ok {
-		t.Fatal("cancelled job retained success target", values)
+		t.Fatal("canceled job retained success target", values)
 	}
 }
 
@@ -444,7 +460,7 @@ func TestReportingAPINegativeEBSReadback(t *testing.T) {
 	if err != nil || len(run.Failed) != 0 {
 		t.Fatalf("original negative EBS: %+v %v", run, err)
 	}
-	result := reportingOK(t, server, "GET", "/api/reporting/periods/2026-01-31/results", nil)
+	result := closeResults(t, server, opened)
 	basis := result["bases"].([]any)[0].(map[string]any)
 	belFound, marginFound := false, false
 	for _, item := range basis["rows"].([]any) {
@@ -465,9 +481,8 @@ func TestReportingAPINegativeEBSReadback(t *testing.T) {
 	if !belFound || !marginFound {
 		t.Fatal("incomplete original negative readback", basis)
 	}
-	facts := reportingOK(t, server, "GET", "/api/reporting/periods/2026-01-31", nil)
-	if facts["signable"] != false || facts["quiet_note"] == "" {
-		t.Fatalf("unavailable action not quiet/typed: %v", facts)
+	if action, err := opened.SignAction(); err != nil || action.Available || action.Reason == "" {
+		t.Fatalf("unavailable action not typed: %+v %v", action, err)
 	}
 	if response := server.call("POST", "/api/reporting/periods/2026-01-31/sign", map[string]string{"by": "boundary control"}); response.Code != 400 {
 		t.Fatalf("signed unavailable original EBS: %d %s", response.Code, response.Body)

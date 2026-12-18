@@ -18,7 +18,7 @@ import (
 )
 
 // Cell is one row of a cells file: a policy at issue, and its weight (its
-// share of each period's issues before the weights are normalised).
+// share of each period's issues before the weights are normalized).
 type Cell struct {
 	Row        int // 1-based data row
 	Weight     float64
@@ -142,7 +142,10 @@ func ReadCells(r io.Reader, l *InforceLayout, product string, b *assumptions.Bas
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	ir, err := NewInforceReader(bytes.NewReader(data), cl)
+	// A column the layout names that the cells file lacks refuses it, as
+	// before the in-force files' absent-column rule: the cells are the
+	// plan's own (newInforceReader).
+	ir, err := newInforceReader(bytes.NewReader(data), cl, false)
 	if err != nil {
 		return nil, fmt.Errorf("cells file: %w", err)
 	}

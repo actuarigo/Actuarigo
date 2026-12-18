@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
@@ -18,7 +19,7 @@ import (
 	"github.com/actuarigo/actuarigo/reporting/period"
 )
 
-// ebsThreeScenarios points the copied fixture's SBA shock set at a labelled
+// ebsThreeScenarios points the copied fixture's SBA shock set at a labeled
 // three-scenario test definition. Tests of ladder mechanics (topology,
 // allocation, components on every rung) use it; the nine-scenario valuation,
 // the binding switch and the cold Verify keep the shipped bma_sba set.
@@ -65,7 +66,7 @@ func ebsChain(t *testing.T, full bool) (*period.Folder, period.Model, string) {
 		p := filepath.Join(dir, "reporting/setup.yaml")
 		write(t, p, strings.Replace(ebsRead(t, p), "  rm_curve: rf\n", "  rm_curve: rf\n  aoc_full_components: true\n", 1))
 	}
-	model := period.Model{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"), Files: map[string][]string{"market": {filepath.Join(dir, "reporting/market.yaml")}}}
+	model := period.Model{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"), Files: map[string][]string{"market": {filepath.Join(dir, "reporting/market.yaml")}}}
 	set, err := projection.LoadSettings(model.Projection)
 	if err != nil {
 		t.Fatal(err)
@@ -208,9 +209,11 @@ func TestEBSAnalysisOfChange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			started := time.Now()
 			run, err := current.Run(ctx)
+			t.Logf("the second close (2026-04-30) ran in %s", time.Since(started).Round(time.Millisecond))
 			if run != nil && run.Report != nil {
-				for _, rung := range []string{ModelSetup, Expected, NewBusiness, ExperienceLiability, ExperienceAsset, NonEconomic, Economic, Closing} {
+				for _, rung := range []string{ModelSetup, Expected, NewBusiness, ExperienceLiability, ExperienceAsset, NonEconomic, EconomicRiskFree, EconomicSpreads, Closing} {
 					id := "ebs/bel_sba/block=deal_7"
 					if rung != Closing {
 						id = "aoc/ebs/" + rung + "/" + id
@@ -242,11 +245,15 @@ func TestEBSAnalysisOfChange(t *testing.T) {
 			}
 			if tc.binding {
 				before := ebsResult(t, run.Report, "aoc/ebs/non_economic/ebs/bel_sba/block=deal_7")
-				after := ebsResult(t, run.Report, "aoc/ebs/economic/ebs/bel_sba/block=deal_7")
+				// The 15% curve is the risk-free curve: the switch is on the
+				// risk-free rate update, and holds through the spread update.
+				after := ebsResult(t, run.Report, "aoc/ebs/economic_risk_free/ebs/bel_sba/block=deal_7")
+				spreads := ebsResult(t, run.Report, "aoc/ebs/economic_spreads/ebs/bel_sba/block=deal_7")
 				a := before.Solve.Scenarios[before.Solve.Binding.Scenario]
 				b := after.Solve.Scenarios[after.Solve.Binding.Scenario]
-				if a != 3 || b != 4 || !strings.Contains(table, "binding scenario changed from 3 to 4") {
-					t.Fatalf("genuine economic binding switch absent: %d→%d", a, b)
+				c := spreads.Solve.Scenarios[spreads.Solve.Binding.Scenario]
+				if a != 3 || b != 4 || c != 4 || !strings.Contains(table, ",economic_risk_free,Risk-free rate update,") || !strings.Contains(table, "binding scenario changed from 3 to 4") {
+					t.Fatalf("genuine economic binding switch absent: %d→%d→%d", a, b, c)
 				}
 			}
 			found := map[string]bool{}
@@ -266,13 +273,15 @@ func TestEBSAnalysisOfChange(t *testing.T) {
 					t.Fatalf("LapC valued on intermediate rung: %v", row)
 				}
 			}
-			for _, name := range []string{"Model and methodology changes", "Expected run-off (incl. unwind)", "New business", "Liability experience", "Asset experience and trading", "Assumption changes (non-economic)", "Economic and market changes"} {
+			for _, name := range []string{"Model and methodology changes", "Expected run-off (incl. unwind)", "New business", "Liability experience", "Asset experience and trading", "Assumption changes (non-economic)", "Risk-free rate update", "Spread update"} {
 				if !found[name] {
 					t.Errorf("missing movement label %s", name)
 				}
 			}
+			// EBS values the economic change in two steps (CL1c).
+			ladder := canonicalOrder(true)
 			for _, component := range []string{"deal_7/tp", "general/tp", "/tp_entity"} {
-				for _, rung := range Canonical[1 : len(Canonical)-1] {
+				for _, rung := range ladder[1 : len(ladder)-1] {
 					if !componentRows[component+"/"+rung.Name] {
 						t.Errorf("missing TP accounting movement %s/%s", component, rung.Name)
 					}
@@ -305,7 +314,7 @@ func TestEBSAnalysisOfChange(t *testing.T) {
 					t.Errorf("missing component %s", key)
 				}
 			}
-			for _, rung := range Canonical[1 : len(Canonical)-1] {
+			for _, rung := range ladder[1 : len(ladder)-1] {
 				id := "aoc/ebs/" + rung.Name + "/ebs/rm_entity/entity=reinsurer_a"
 				r := ebsResult(t, run.Report, id)
 				if len(r.Scalars) != 1 || r.NotComputed != "" {
@@ -319,8 +328,8 @@ func TestEBSAnalysisOfChange(t *testing.T) {
 				}
 			}
 			// Read actual key transitions, including aliases reused by the base.
-			rungs := make([]RungGraph, len(Canonical))
-			for i, rung := range Canonical {
+			rungs := make([]RungGraph, len(ladder))
+			for i, rung := range ladder {
 				rungs[i] = RungGraph{Rung: rung}
 				if rung.Name == Opening {
 					rungs[i].Results = filepath.Join(prior.Dir, period.ResultsFolder)
@@ -336,12 +345,12 @@ func TestEBSAnalysisOfChange(t *testing.T) {
 				t.Logf("measured %s; lines=%v", cost.String(), cost.Lines)
 			}
 			for _, cost := range costs {
-				if cost.Rung == Economic || cost.Rung == ExperienceAsset {
+				if cost.Rung == EconomicRiskFree || cost.Rung == ExperienceAsset {
 					if cost.Solves == 0 {
 						t.Errorf("%s did not re-solve changed assets/curve", cost.Rung)
 					}
 				}
-				if cost.Rung == Economic {
+				if cost.Rung == EconomicRiskFree || cost.Rung == EconomicSpreads {
 					for _, line := range []string{"spia", "term", "wl"} {
 						if slices.Contains(cost.Lines, line) {
 							t.Errorf("%s reprojected non-coupled %s", cost.Rung, line)
@@ -445,7 +454,7 @@ func ebsDeficitInventory(t *testing.T, dir string) {
 func TestEBSUnderfundedHeldRollDoesNotInventEarnedRate(t *testing.T) {
 	_, model, dir := ebsChain(t, false)
 	ebsDeficitInventory(t, dir)
-	m, err := runner.LoadModel(runner.Options{Projection: model.Projection, Reserves: model.Reserves, Nonforfeiture: model.Nonforfeiture, Financials: model.Financials, Workers: 1, Store: t.TempDir(), ReportingProjectionKeys: true})
+	m, err := runner.LoadModel(runner.Options{Projection: model.Projection, Nonforfeiture: model.Nonforfeiture, Financials: model.Financials, Workers: 1, Store: t.TempDir(), ReportingProjectionKeys: true})
 	if err != nil {
 		t.Fatal(err)
 	}

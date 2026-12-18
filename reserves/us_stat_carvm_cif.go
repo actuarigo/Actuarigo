@@ -40,6 +40,9 @@ package reserves
 //     of the parts, which is what this hook fills (discount, partDiscount,
 //     annuitizationDiscount). The minimum cash value floor and a fixed
 //     dollar free amount are split in proportion like every other benefit.
+//   - A GLWB income stream's lifetime payments past the last grid point are
+//     converted to a value there at each part's own Plan A rate, then
+//     discounted at it (the December 2, 2026 owner decision, group 143).
 //   - The annuitization rate of a part elected y policy years after issue
 //     takes the guarantee duration from issue to the election, as on the
 //     issue-year basis, not from the part's deposit.

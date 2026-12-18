@@ -2,16 +2,17 @@ package reserves
 
 import (
 	"fmt"
-	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/projection"
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 func ulRegressionULRun(t *testing.T, b *assumptions.Basis, mp projection.ModelPoint, months int) projection.Result {
 	t.Helper()
-	rb, err := Load("../testdata/us_stat/fixture_reserves.yaml")
+	rb, err := NewStatutory("../testdata/us_stat/fixture_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func ulRegressionULRun(t *testing.T, b *assumptions.Basis, mp projection.ModelPo
 	return r
 }
 func ulRegressionBasis(t *testing.T) *assumptions.Basis {
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_ul_guaranteed.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_ul_guaranteed.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

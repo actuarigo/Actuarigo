@@ -40,7 +40,7 @@ var nbValuation = time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 
 func nbLoad(t *testing.T, basis, layout, data, product string) (*assumptions.Basis, []ModelPoint) {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/" + basis)
+	b, err := loadFixture(t, "../testdata/"+basis)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +97,9 @@ func monthlyColumns(a, b reflect.Value, path string, months int, f func(path str
 	case reflect.Slice:
 		if a.Type().Elem() == timeType {
 			return // period starts: checked on their own
+		}
+		if a.IsNil() && b.IsNil() {
+			return // made only when asked (deathCash), as a nil sub-struct
 		}
 		if a.Type().Elem().Kind() == reflect.Struct {
 			if a.Len() != b.Len() {
@@ -262,7 +265,7 @@ func TestNewIssueIsShiftedProjection(t *testing.T) {
 	for _, ln := range nbLines {
 		t.Run(ln.name, func(t *testing.T) {
 			b, mps := nbLoad(t, ln.basis, ln.layout, ln.data, ln.product)
-			b.ExpenseInflation = assumptions.Flat(0.0)
+			setInflation(b, assumptions.Flat(0.0))
 			e := nbEngine(t, b, ln.product, nbValuation, months)
 			issue := e.PeriodStarts()[m]
 			// The reference reads every scenario file from month m on through
@@ -301,7 +304,7 @@ func TestNewIssueIsShiftedProjection(t *testing.T) {
 func TestNewIssueExpenseInflation(t *testing.T) {
 	const months, m = 120, 30
 	b, mps := nbLoad(t, "liability_assumptions.yaml", "actuarigo_standard.yaml", "modelpoints.csv", ProductPreneed)
-	b.ExpenseInflation = assumptions.Flat(0.03)
+	setInflation(b, assumptions.Flat(0.03))
 	e := nbEngine(t, b, ProductPreneed, nbValuation, months)
 	mp := mps[0]
 	mp.IssueDate = e.PeriodStarts()[0]

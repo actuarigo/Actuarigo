@@ -30,10 +30,10 @@ import (
 const RecordPurchaseUniverse = "purchase_universe"
 
 // BuiltinPurchaseUniverse is the reserved name of the built-in layout of a
-// purchase universe CSV whose header names the catalogue's fields.
+// purchase universe CSV whose header names the catalog's fields.
 const BuiltinPurchaseUniverse = "builtin:purchase_universe"
 
-var purchaseUniverseCatalogue = &layout.Catalogue{
+var purchaseUniverseCatalog = &layout.Catalog{
 	Record:         RecordPurchaseUniverse,
 	Name:           "purchase universe field",
 	Records:        "purchase universe",
@@ -73,9 +73,9 @@ var purchaseUniverseCatalogue = &layout.Catalogue{
 	},
 }
 
-// PurchaseUniverseCatalogue is the fields a purchase universe layout can
+// PurchaseUniverseCatalog is the fields a purchase universe layout can
 // map.
-func PurchaseUniverseCatalogue() *layout.Catalogue { return purchaseUniverseCatalogue }
+func PurchaseUniverseCatalog() *layout.Catalog { return purchaseUniverseCatalog }
 
 // universe is a purchase universe as read: its rows as templates, with
 // their weights and buckets.
@@ -89,6 +89,7 @@ type universe struct {
 	attrs     []string
 	stats     layout.ReadStats
 	unread    []string // header columns the built-in layout does not read
+	absent    []layout.AbsentColumn
 }
 
 // readUniverse reads the purchase universe file at path through the layout
@@ -114,29 +115,30 @@ func readUniverse(path, layoutPath string, reject func(layout.Rejection), warn f
 		// name, and a file may leave the optional ones out. A column it does
 		// not map is kept (a universe may carry extra columns) but noted, so
 		// a misspelled optional column is not silently unread.
-		have, unknown, err := readHeader(body, func(h string) bool { return purchaseUniverseCatalogue.Field(h) >= 0 })
+		have, unknown, err := readHeader(body, func(h string) bool { return purchaseUniverseCatalog.Field(h) >= 0 })
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		unread = unknown
 		for _, h := range unknown {
-			warn(fmt.Sprintf("%s: column %q is not a purchase universe field, so it is not read (the fields are %s)", path, h, strings.Join(purchaseUniverseCatalogue.FieldNames(), ", ")))
+			warn(fmt.Sprintf("%s: column %q is not a purchase universe field, so it is not read (the fields are %s)", path, h, strings.Join(purchaseUniverseCatalog.FieldNames(), ", ")))
 		}
 		l = l.Without(absent(l, have)...)
 	} else if l, err = LoadLayout(layoutPath); err != nil {
 		return nil, err
 	}
-	if l.Catalogue() != purchaseUniverseCatalogue {
-		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalogue().RecordName(), RecordPurchaseUniverse)
+	if l.Catalog() != purchaseUniverseCatalog {
+		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalog().RecordName(), RecordPurchaseUniverse)
 	}
 	sum := sha256.Sum256(body)
 	u := &universe{weights: map[string]float64{}, buckets: map[string][]string{}, file: path, sha256: hex.EncodeToString(sum[:]),
 		layout: layoutPath, attrs: l.Attributes(), unread: unread}
-	cat := purchaseUniverseCatalogue
-	rd, err := layout.NewReader(bytes.NewReader(body), l)
+	cat := purchaseUniverseCatalog
+	rd, err := NewRecordReader(bytes.NewReader(body), l)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	u.absent = rd.Absent()
 	rd.SetKey(cat.Field("name"))
 	st, err := readRows(rd, func(row *layout.Row) error {
 		get := func(name string) string { return row.Fields[cat.Field(name)] }

@@ -82,7 +82,10 @@ func upgradeFiles(args []string) error {
 		return u.err
 	}
 	// The scenario keys move first: they are deleted from the files the
-	// key moves then read.
+	// key moves then read. pending is each file's text as the steps so far
+	// leave it, which the later steps read: with -check nothing is written,
+	// and a preview still sees what the upgrade would.
+	pending := map[string][]byte{}
 	for _, proj := range u.projections {
 		if u.hasScenarios[proj] {
 			continue // the projection names its scenarios already
@@ -94,6 +97,11 @@ func upgradeFiles(args []string) error {
 		if err := writeScenarioMove(changed, *check, ": scenario keys into "+proj); err != nil {
 			return err
 		}
+		for p, text := range changed {
+			if abs, err := filepath.Abs(p); err == nil {
+				pending[abs] = text
+			}
+		}
 	}
 	// The asset files' cross-file step (format version 3): each model whose
 	// financials name a legacy asset file gets its portfolio and strategy.
@@ -103,12 +111,13 @@ func upgradeFiles(args []string) error {
 		if *fin != "" && *fin != "none" {
 			fins = append(fins, *fin)
 		}
-		changes, err := upgrade.SplitAssets(upgrade.ModelAssets{Model: proj, Financials: fins, Runs: u.runs})
+		changes, err := upgrade.SplitAssets(upgrade.ModelAssets{Model: proj, Financials: fins, Runs: u.runs, Pending: pending})
 		if err != nil {
 			return err
 		}
 		for _, c := range changes {
 			n++
+			pending[c.Path] = c.New
 			verb, would := "rewrote", "rewrite"
 			if c.Old == nil {
 				verb, would = "wrote", "write"
@@ -124,7 +133,14 @@ func upgradeFiles(args []string) error {
 		}
 	}
 	for _, p := range u.order {
-		c, err := upgrade.File(p, u.kinds[p])
+		raw, ok := pending[p]
+		if !ok {
+			var err error
+			if raw, err = yamlx.ReadFile(p); err != nil {
+				return err
+			}
+		}
+		c, err := upgrade.FileText(p, u.kinds[p], raw)
 		if err != nil {
 			return err
 		}
@@ -240,8 +256,9 @@ func (u *upgrader) addProjection(path string) error {
 }
 
 // writeScenarioMove writes the files the scenario move changed
-// (scenarios.UpgradeProjectionTree), in path order, or with dry says only
-// which it would; each line printed ends with what.
+// (scenarios.UpgradeProjectionTree), in path order, each with its backup
+// (Change.Write), or with dry says only which it would; each line printed
+// ends with what.
 func writeScenarioMove(changed map[string][]byte, dry bool, what string) error {
 	paths := make([]string, 0, len(changed))
 	for p := range changed {
@@ -253,11 +270,13 @@ func writeScenarioMove(changed map[string][]byte, dry bool, what string) error {
 			fmt.Printf("would rewrite %s%s\n", p, what)
 			continue
 		}
-		info, err := os.Stat(p)
+		// As every step writes: the text before the upgrade kept as the
+		// backup, which a later step's write keeps.
+		old, err := yamlx.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		if err := yamlx.WriteFileAtomic(p, changed[p], info.Mode().Perm()); err != nil {
+		if err := (&upgrade.Change{Path: p, Old: old, New: changed[p]}).Write(); err != nil {
 			return err
 		}
 		fmt.Printf("rewrote %s%s\n", p, what)
@@ -268,16 +287,39 @@ func writeScenarioMove(changed map[string][]byte, dry bool, what string) error {
 func (u *upgrader) addFinancials(path string) {
 	u.fins = append(u.fins, path)
 	u.addChain(path, upgrade.KindFinancials)
-	doc, err := topKeys(path)
+	full, err := legacyAssets(path)
 	if err != nil {
 		u.err = err
 		return
 	}
-	if a := str(doc["assets"]); a != "" && a != "none" {
-		full := yamlx.Resolve(filepath.Dir(path), a)
+	if full != "" {
 		u.assets = append(u.assets, full)
 		u.add(full, upgrade.KindAssets)
 	}
+}
+
+// legacyAssets is the legacy asset file a financials file names (assets:),
+// read from its text (the loader no longer reads the key): its own, or as
+// it inherits it from a base it extends, the child's key winning. "" for
+// none.
+func legacyAssets(fin string) (string, error) {
+	chain, err := upgrade.Chain(fin)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range chain {
+		doc, err := topKeys(f)
+		if err != nil {
+			return "", err
+		}
+		if v, ok := doc["assets"]; ok {
+			if a := str(v); a != "" && a != "none" {
+				return yamlx.Resolve(filepath.Dir(f), a), nil
+			}
+			return "", nil
+		}
+	}
+	return "", nil
 }
 
 func (u *upgrader) addRun(path string) error {

@@ -52,7 +52,10 @@ package reserves
 //   - Specified term returns are a record refusal. Account-value rider fees
 //     scale each monthly fund balance, including the index option
 //     distribution. Market value adjustments use the AG33 surrender hook's
-//     none, held or bound reading and the band's plan type.
+//     none, held or bound reading and the band's plan type in the streams;
+//     at each valuation point the reserve is at least the cash value
+//     payable there with that point's own adjustment, as the projection
+//     computes it (the deferred annuity's floor, cashFloor).
 //   - Minimum value reduced pro-rata for withdrawals, by the share of
 //     account value the annual free-withdrawal election takes.
 //   - CARVM-UMV is AG35 Type 2. The appointed actuary's quarterly option-
@@ -69,6 +72,10 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 )
 
+// ag35PricingSpec is the band's flat option market: risk_free and
+// dividend_yield annual effective decimals (the dividend yield's continuous
+// yield is ln(1 + dividend_yield), as in the renewal pricer), volatility an
+// annual decimal.
 type ag35PricingSpec struct {
 	RiskFree          *float64 `yaml:"risk_free" blank:"0" blankclass:"feature"`
 	Volatility        *float64 `yaml:"volatility" blank:"0" blankclass:"rate"`
@@ -189,7 +196,7 @@ func (usStatIndexedCARVM) fillReserves(sum *projection.Summary, pb *usStatPolicy
 	value := func(t int, av, mcv, cash float64) (carvmValue, error) {
 		k := start + t
 		return p.valueGLWB(k, glwbPoint{av: av, mcv: mcv, cash: cash}, func(part *carvmPolicy, point glwbPoint) (carvmValue, error) {
-			if clone.Deferred.Terms.MVA != nil {
+			if clone.Deferred.Terms.MVA != nil && !point.pool {
 				point.cash = currentCashPolicy.cashValue(point.av, point.mcv, k)
 			}
 			v, err := fund.value(part, t, point.av, point.mcv, point.cash)
@@ -233,15 +240,15 @@ func (usStatIndexedCARVM) fillReserves(sum *projection.Summary, pb *usStatPolicy
 		if err != nil {
 			return 0, err
 		}
-		cash := cf.CashValueEOM[t]
 		if clone.Deferred.Terms.MVA != nil {
+			// The cash value payable there, with that point's own
+			// adjustment (the deferred annuity's floor, cashFloor).
 			mcv := 0.0
 			if p.mcv != nil {
 				mcv = mcvEnd[t]
 			}
-			cash = currentCashPolicy.cashValue(cf.AccountValue[t]/staying, mcv, start+t+1)
-		}
-		if cash > v.reserve {
+			v = p.cashFloor(v, t, start+t+1, mcv)
+		} else if cash := cf.CashValueEOM[t]; cash > v.reserve {
 			v = carvmValue{reserve: cash, binding: projection.CARVMCashValue, years: float64(start+t+1) / 12}
 		}
 		floor := p.expenseFloor(cf.AccountValue[t]/staying, kernelResult{reserve: v.reserve, binding: v.binding})
@@ -254,6 +261,10 @@ func (usStatIndexedCARVM) fillReserves(sum *projection.Summary, pb *usStatPolicy
 	opening, err := p.valuationAnnuitization(start, cf.AccountValueBOM[0]/cf.InForce[0], values[0])
 	if err != nil {
 		return 0, err
+	}
+	if clone.Deferred.Terms.MVA != nil {
+		m, _ := cf.MinimumCashValueOpening()
+		opening = p.cashFloor(opening, -1, start, m)
 	}
 	return cf.InForce[0] * opening.reserve, nil
 }

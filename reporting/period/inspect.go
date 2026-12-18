@@ -53,7 +53,7 @@ func (p *Period) inspect(includeLadder bool) (*Inspection, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Files: pr.files, Balances: op, ScenarioSets: filepath.Join(scratch, ScenarioSetsFolder), Blobs: p.f.st, Work: scratch})
+	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Files: pr.files, Balances: op, ScenarioSets: filepath.Join(scratch, ScenarioSetsFolder), Blobs: p.f.st, Work: scratch, Prior: p.Meta.Prior, PriorResults: p.PriorResults()})
 	if err != nil {
 		return nil, err
 	}

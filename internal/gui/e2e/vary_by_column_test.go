@@ -45,7 +45,7 @@ func withColumns(t *testing.T, td string) map[string]string {
 }
 
 // otherCols are a field's Varies by list's other columns in the file:
-// each one's text, a ! before it when greyed.
+// each one's text, a ! before it when grayed.
 const otherCols = `((sel) => [...document.querySelectorAll(sel + " .vpanel .othercols label")].map(l => (l.querySelector("input").disabled ? "!" : "") + l.textContent))`
 
 // setRow sets a table row's From, To and value (i from 1: the first rule).
@@ -61,7 +61,7 @@ const overlapMarks = `((sel) => [...document.querySelectorAll(sel + " table.rule
 
 // On the FIA line, every column the file has and nothing reads is offered
 // under Other columns in the file, with its number of values; a column of
-// one value is greyed with why. Picking QNQ declares it in the layout as a
+// one value is grayed with why. Picking QNQ declares it in the layout as a
 // number attribute, with no dialog, and varies the mortality scalar by it:
 // rows 1–3, 4–7, 8 and above and everyone else write between, at_least and
 // a catch-all; a row overlapping one above is marked. The first index

@@ -20,9 +20,6 @@ import (
 //
 //	fixed_indexed_annuity:
 //	  premium_type: single
-//	  interest_scenarios: interest_scenarios.yaml   # for fixed rates or a dynamic lapse market rate with a tenor
-//	  index_scenarios: index_scenarios.yaml         # for strategies with index: NAME
-//	  scenario: 1                                   # one number for both files
 //	  strategies:
 //	    - name: SP500_CAP
 //	      method: cap
@@ -50,10 +47,14 @@ import (
 // numbers (ContractTerms) can vary by policy like any other assumption.
 type FixedIndexedAnnuity struct {
 	ContractTerms
-	// IndexLevels is the index scenario file a strategy with index:
-	// {scenario: ...} reads; nil when the block names none. It runs on
-	// ContractTerms.Scenario, as the interest rate file does.
+	// IndexLevels is the index scenario file a strategy with an index
+	// reads (the projection's); nil when the loader is handed none. It runs
+	// on ContractTerms.Scenario, as the interest rate file does.
 	IndexLevels *IndexLevelsFile
+	// indexSubset: IndexLevels carries only the indices the run's records
+	// use (LoadOptions.IndexSubset), so a strategy's index is not checked
+	// against it here.
+	indexSubset bool
 	Strategies  []FIAStrategy
 	// RiderFee is an annual share of the account value charged for riders,
 	// beside any GLWB's fee on its benefit base (ContractTerms.GLWB); it
@@ -319,6 +320,13 @@ func (s *FIAStrategy) forPolicy(p Policy, r *PolicyFIAStrategy, errs []error) []
 		*v.dst, err = v.src.For(p)
 		errs = append(errs, err)
 	}
+	if s.Method.Formula() && !s.SpreadOrderGiven && (s.Participation.ReadsInforce() || s.Spread.ReadsInforce()) &&
+		slices.ContainsFunc(r.Participation, func(x float64) bool { return x != 1 }) &&
+		slices.ContainsFunc(r.Spread, func(x float64) bool { return x != 0 }) {
+		// The load-time check (needsSpreadOrder) reads only the file's
+		// values; a rate read from the in-force file is checked here.
+		errs = append(errs, fmt.Errorf("%s.strategies (%s): the policy %s", fiaKey, s.Name, spreadOrderMessage("")))
+	}
 	var err error
 	r.DeclaredRate, err = s.DeclaredRate.For(p)
 	errs = append(errs, err)
@@ -451,20 +459,17 @@ func (f *FixedIndexedAnnuity) readsInterestScenario() bool {
 const fiaKey = "fixed_indexed_annuity"
 
 type fiaFile struct {
-	PremiumType       *string           `yaml:"premium_type"`                            // optional; default single
-	InterestScenarios *string           `yaml:"interest_scenarios"`                      // optional
-	IndexScenarios    *string           `yaml:"index_scenarios"`                         // optional
-	Scenario          *int              `yaml:"scenario" blank:"1" blankclass:"feature"` // optional; default 1
-	Strategies        []strategyFile    `yaml:"strategies"`
-	RiderFee          *Varying[float64] `yaml:"rider_fee_pct_of_av" blank:"0.0" blankclass:"additive"` // optional; default 0
-	Contract          *fiaContractFile  `yaml:"contract"`
-	Hedge             *hedgeFile        `yaml:"hedge"` // optional; default none (hedge.go)
+	PremiumType *string           `yaml:"premium_type"` // optional; default single
+	Strategies  []strategyFile    `yaml:"strategies"`
+	RiderFee    *Varying[float64] `yaml:"rider_fee_pct_of_av" blank:"0.0" blankclass:"additive"` // optional; default 0
+	Contract    *fiaContractFile  `yaml:"contract"`
+	Hedge       *hedgeFile        `yaml:"hedge"` // optional; default none (hedge.go)
 
 	DefaultPremiumAllocation map[string]Varying[float64] `yaml:"default_premium_allocation" blank:"strategy values shares, then equal shares" blankclass:"split"` // optional; default none
 }
 
 func (f *fiaFile) terms() *contractTermsFile {
-	return f.Contract.terms(&contractTermsFile{PremiumType: f.PremiumType, InterestScenarios: f.InterestScenarios, Scenario: f.Scenario})
+	return f.Contract.terms(&contractTermsFile{PremiumType: f.PremiumType})
 }
 
 // fiaContractFile adds the indexed contract's MVA to the shared terms.
@@ -616,7 +621,7 @@ var fiaMethodKeys = func() map[FIAMethod]struct{ required, optional []string } {
 		FIATrigger:    {[]string{"term_months", "index", "trigger_rate_by_policy_year", "option_budget_pct_by_policy_year"}, []string{"trigger_level", "floor"}},
 		FIAFixed:      {[]string{"declared_rate_by_policy_year"}, []string{"floor", "ceiling"}},
 		FIASpecified:  {[]string{"term_months", "credit_by_policy_year"}, []string{"option_budget_pct_by_policy_year", "floor", "renewal"}}, // renewal: budget only (renewalFile.creditBudget)
-		FIAMonthlySum: {[]string{"term_months", "index", "monthly_cap_by_policy_year", "option_budget_pct_by_policy_year"}, []string{"floor"}},
+		FIAMonthlySum: {[]string{"term_months", "index", "option_budget_pct_by_policy_year"}, []string{"monthly_cap_by_policy_year", "floor"}},
 	}
 	for m, k := range out {
 		if m.Indexed() { // every index strategy takes a credit multiplier
@@ -836,6 +841,7 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 		var err error
 		s.DeclaredRate, err = buildYearRates(*f.DeclaredRate, b.at("declared_rate_by_policy_year"), true)
 		b.add(err)
+		s.DeclaredRate.blankRulesAs(FIADeclaredRate{ByPolicyYear: RepeatingVector{0}}) // a rule with no value: a rate of 0, as left out
 	} else if slices.Contains(fiaMethodKeys[m].required, "declared_rate_by_policy_year") { // blank: a rate of 0
 		s.DeclaredRate = Flat(FIADeclaredRate{ByPolicyYear: RepeatingVector{0}}).Named(b.at("declared_rate_by_policy_year"))
 	}
@@ -850,7 +856,7 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 		if s.Renewal != nil {
 			reason = " (renewal can change participation or spread)"
 		}
-		b.errorf("gives a participation rate other than 1 and a spread other than 0, so give spread_applies%s (%s: participation × (r − spread), or %s: participation × r − spread)", reason, SpreadBeforeParticipation, SpreadAfterParticipation)
+		b.errorf("%s", spreadOrderMessage(reason))
 	}
 
 	return s, b.errs
@@ -867,12 +873,18 @@ func strategyPerPolicy(a *FixedIndexedAnnuity, sf strategyFile, at string) *Item
 			return nil, err
 		}
 		s, errs := ff.build(at)
-		errs = append(errs, s.validate(at, a.InterestRates, a.IndexLevels)...)
+		errs = append(errs, s.validate(at, a.InterestRates, a.IndexLevels, a.indexSubset)...)
 		if err := errors.Join(errs...); err != nil {
 			return nil, err
 		}
 		return &s, nil
 	})
+}
+
+// spreadOrderMessage is the refusal of a participation rate other than 1
+// with a spread other than 0 and no spread_applies.
+func spreadOrderMessage(reason string) string {
+	return fmt.Sprintf("gives a participation rate other than 1 and a spread other than 0, so give spread_applies%s (%s: participation × (r − spread), or %s: participation × r − spread)", reason, SpreadBeforeParticipation, SpreadAfterParticipation)
 }
 
 // needsSpreadOrder considers opening schedules and every renewal-controlled
@@ -922,7 +934,7 @@ func (s *FIAStrategy) checkFloorTimes(key string, mult []float64) error {
 
 // validate checks a strategy's values: rates, the floor against the cap,
 // and the index and tenors against the scenario files.
-func (s *FIAStrategy) validate(key string, rates *scenarios.InterestRates, levels *scenarios.IndexLevels) []error {
+func (s *FIAStrategy) validate(key string, rates *scenarios.InterestRates, levels *scenarios.IndexLevels, subset bool) []error {
 	key += " (" + s.Name + ")"
 	b := &block{key: key}
 	// Every rate is checked with Check (Validate: also a participation or
@@ -952,10 +964,10 @@ func (s *FIAStrategy) validate(key string, rates *scenarios.InterestRates, level
 	if s.Renewal != nil {
 		b.add(s.Renewal.validate(fiaKey, key, s.Floor, rates)...)
 	}
-	if s.IndexName != "" {
+	if s.IndexName != "" && !subset {
 		switch {
 		case levels == nil:
-			b.addf("index: reads index %s from the index scenarios, so give %s (or the deprecated %s.index_scenarios)", s.IndexName, projectionIndexKey, fiaKey)
+			b.addf("index: reads index %s from the index scenarios, so give %s", s.IndexName, projectionIndexKey)
 		default:
 			if _, err := levels.IndexColumn(s.IndexName); err != nil {
 				b.addf("index: %v", err)
@@ -995,9 +1007,7 @@ func (f *fiaFile) build(src *scenarioSource, base string) (*FixedIndexedAnnuity,
 	if err := errors.Join(b.errs...); err != nil {
 		return nil, err
 	}
-	if err := a.loadScenarios(src, base, key, terms); err != nil {
-		return nil, err
-	}
+	a.loadScenarios(src)
 	if err := a.loadGLWBTables(base, key); err != nil {
 		return nil, err
 	}
@@ -1010,10 +1020,8 @@ func (f *fiaFile) build(src *scenarioSource, base string) (*FixedIndexedAnnuity,
 		}
 	}
 	terms.warnGLWB(src, key)
-	var err error
-	if a.IndexLevels, err = loadIndexScenarios(src, base, key, f.IndexScenarios); err != nil {
-		return nil, err
-	}
+	a.IndexLevels = loadIndexScenarios(src)
+	a.indexSubset = src != nil && src.opts.IndexSubset
 	for _, sf := range f.Strategies {
 		if sf.Index != nil && sf.Index.mapping && sf.Index.Scenario != nil {
 			src.warn("%s.strategies[].index: {scenario: NAME} is deprecated: write index: NAME, or {name: NAME} (a column of %s)", key, projectionIndexKey)
@@ -1113,53 +1121,22 @@ func checkAllocation(key string, shares []StrategyShare) []error {
 	return errs
 }
 
-// loadIndexScenarios is the index scenario file the block at key reads:
-// the projection's (projection.scenarios.index), or else the file its
-// deprecated index_scenarios key names (path, relative to the YAML file at
-// base); nil when there is none. As for the interest rate scenarios
-// (loadInterestScenarios), the key gets one warning, and in projection mode
-// naming a different file than the projection's is an error.
-func loadIndexScenarios(src *scenarioSource, base, key string, path *string) (*scenarios.IndexLevels, error) {
+// loadIndexScenarios is the index scenario file a block reads: the one the
+// loader is handed (LoadOptions.IndexLevels, the projection's
+// projection.scenarios.index, or a valuation's set in its place); nil when
+// there is none.
+func loadIndexScenarios(src *scenarioSource) *scenarios.IndexLevels {
 	if src == nil {
-		src = &scenarioSource{}
+		return nil
 	}
-	if src.opts.ReplaceIndex {
-		return src.opts.IndexLevels, nil
-	}
-	var own *scenarios.IndexLevels
-	if path != nil && strings.TrimSpace(*path) != "" {
-		l, err := scenarios.LoadIndexLevels(yamlx.Rel(base, strings.TrimSpace(*path)))
-		if err != nil {
-			return nil, fmt.Errorf("%s.index_scenarios: %w", key, err)
-		}
-		own = &l
-		src.read(key+".index_scenarios", l.DataFile)
-	}
-	if !src.fromProjection() {
-		if own != nil {
-			src.warn("%s.index_scenarios is deprecated: name the index scenario file once, as %s, for every line", key, projectionIndexKey)
-		}
-		return own, nil
-	}
-	shared := src.opts.IndexLevels
-	if own != nil {
-		switch {
-		case shared == nil:
-			return nil, fmt.Errorf("%s.index_scenarios is %s but the projection names no index scenario file (%s); remove the key, or name the file there",
-				key, own.LayoutFile, projectionIndexKey)
-		case !sameScenarioFile(own.LayoutSHA256, own.DataSHA256, shared.LayoutSHA256, shared.DataSHA256):
-			return nil, fmt.Errorf("%s.index_scenarios is %s but the projection reads %s (%s); remove the key", key, own.LayoutFile, shared.LayoutFile, projectionIndexKey)
-		}
-		src.warn("%s.index_scenarios is deprecated and ignored: every line reads the projection's file (%s); remove the key", key, projectionIndexKey)
-	}
-	return shared, nil
+	return src.opts.IndexLevels
 }
 
 func (a *FixedIndexedAnnuity) validate() error {
 	const key = fiaKey
 	errs := a.ContractTerms.validate(key)
 	for i := range a.Strategies {
-		errs = append(errs, a.Strategies[i].validate(fmt.Sprintf("%s.strategies[%d]", key, i), a.InterestRates, a.IndexLevels)...)
+		errs = append(errs, a.Strategies[i].validate(fmt.Sprintf("%s.strategies[%d]", key, i), a.InterestRates, a.IndexLevels, a.indexSubset)...)
 	}
 	errs = append(errs, Check(&a.RiderFee, key+".rider_fee_pct_of_av", yamlx.Unit)...)
 	if a.AllocationPerPolicy == nil { // per policy: checked for each (allocationFor)
@@ -1242,6 +1219,50 @@ func (b *Basis) IndexNames(blocks []string) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// StrategyIndexNames maps each strategy of the basis's blocks (an FIA's,
+// an IUL's indexed half) that reads a named scenario index to that index,
+// as IndexNames reads them; nil when none does.
+func (b *Basis) StrategyIndexNames(blocks []string) map[string]string {
+	var out map[string]string
+	add := func(f *FixedIndexedAnnuity) {
+		if f == nil {
+			return
+		}
+		for _, s := range f.Strategies {
+			if s.IndexName == "" {
+				continue
+			}
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[s.Name] = s.IndexName
+		}
+	}
+	if slices.Contains(blocks, fiaKey) {
+		add(b.FixedIndexedAnnuity)
+	}
+	if b.IndexedUniversalLife != nil && slices.Contains(blocks, iulKey) {
+		add(b.IndexedUniversalLife.Indexed)
+	}
+	return out
+}
+
+// DefaultAllocation is the default premium allocation of the basis's
+// strategy block (an FIA's, else an IUL's) for policy p, a share given per
+// policy resolved for it, as the block's For resolves it; nil when the
+// blocks take neither.
+func (b *Basis) DefaultAllocation(blocks []string, p Policy) ([]StrategyShare, error) {
+	switch {
+	case b.FixedIndexedAnnuity != nil && slices.Contains(blocks, fiaKey):
+		f := b.FixedIndexedAnnuity
+		return allocationFor(fiaKey, f.DefaultPremiumAllocation, f.AllocationPerPolicy, p)
+	case b.IndexedUniversalLife != nil && slices.Contains(blocks, iulKey):
+		u := b.IndexedUniversalLife
+		return allocationFor(iulKey, u.DefaultPremiumAllocation, u.AllocationPerPolicy, p)
+	}
+	return nil, nil
 }
 
 // IndexScenarios is the index scenario file an FIA's strategies read and

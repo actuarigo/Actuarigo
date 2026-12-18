@@ -9,10 +9,12 @@ check/independent_iul_reserve.py's own formulas; the fixture line
 testdata/us_stat/fixture_iul_reserve.yaml, its VM-20 records).
 
 Interest-sensitive whole life (UC2a, All Other 3.B.6): Model 585 as fixed premium universal life
-(check/_lib/iswl_reserve.py) on the VM-20 band's table and rate, deaths x i/delta, 3.D.2's floors,
-the policy value split into the fund and the valuation date's increased sum assured's cash value
-(raw_iswl_line; the VM-20 band's records of testdata/us_stat/fixture_iswl.yaml). The engine
-supplies the projected policy values and counts; check/independent_iswl.py checks the projection.
+(check/_lib/iswl_reserve.py) on the VM-20 band's table and rate, deaths x i/delta, 3.D.2's floors
+on the death benefit max(face, fund) plus the increased sum assured; at the valuation date the
+policy value split into the fund and the record's increased sum assured's cash value, at each
+month-end the projected fund and increased sum assured (raw_iswl_line; the VM-20 band's records of
+testdata/us_stat/fixture_iswl.yaml). The engine supplies the projected policy values, fund,
+increased sum assured and counts; check/independent_iswl.py checks the projection.
 
 Expected reserves, monthly in-force, UL guarantee state, account and cash values,
 reinsurance credit and minimum NPR use the shipped raw CSV, YAML and mortality/rate
@@ -42,8 +44,9 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.scratch import mkdtemp  # noqa: E402
+from _lib.plumbing import projection_scenarios  # noqa: E402
 from _lib.tables import decrement_rows
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, statutory_basis  # noqa: E402
 from _lib import vm20_raw
 from _lib import ul_death_benefit, ulsg_raw
 from _lib import netpremium
@@ -147,13 +150,9 @@ def vm20_lines(product="term"):
         if not isinstance(doc, dict) or "lines_of_business" not in doc:
             continue
         for line in doc.get("lines_of_business") or []:
-            res = line.get("reserves")
-            if line.get("product") != product or not res or res == "none" or not os.path.exists(rel(p, res)):
+            bp = statutory_basis(p, line)
+            if line.get("product") != product or bp is None or not os.path.exists(bp):
                 continue
-            cfg = yaml.safe_load(open(rel(p, res))) or {}
-            if cfg.get("method") != "us_stat":
-                continue
-            bp = rel(rel(p, res), cfg["valuation_basis"])
             basis = yaml.safe_load(open(bp)) or {}
             bands = ((basis.get("products") or {}).get(product) or {}).get("bands") or []
             if any((b.get("options") or {}).get("method") == "vm20_npr" for b in bands):
@@ -535,6 +534,18 @@ def run_output(proj, line):
     return os.path.join(tmp, line["name"])
 
 
+def term_paid_to_share(elapsed, mode_count, paying):
+    """VM-20 3.D.1(a): balance to the next installment within the policy year."""
+    year = max(1, (elapsed + 11) // 12)
+    m = elapsed - 12 * (year - 1)
+    step = 12 // mode_count
+    if not paying:
+        return (12 - m) / 12
+    if not m:
+        return step / 12
+    return ((-m) % step) / 12
+
+
 def check_line(proj, line, basis_path, basis):
     """Term NPR: every raw record, every 2026-2076 monthly result."""
     out = run_output(proj, line)
@@ -582,7 +593,7 @@ def check_line(proj, line, basis_path, basis):
                                                        final_month)
         opening_year = max(1, (duration + 11) // 12)
         opening_pp = max((V[opening_year-1] + P[opening_year] + V[opening_year])/2,
-                         .5 * cost[opening_year], 0.)
+                         term_paid_to_share(duration, per_year, gross[opening_year] > 0) * cost[opening_year], 0.)
         opening = float(summary_record(out, rec["id"])["opening_reserve"])
         worst = max(worst, delta(opening, opening_pp * float(rec["policy_count"]), face))
         comparisons += 1
@@ -600,7 +611,7 @@ def check_line(proj, line, basis_path, basis):
                 y = max(1, (k + 11) // 12)
                 due = [12 * (y-1) + m * 12 // per_year for m in range(per_year)] if gross[y] > 0 else []
                 rep = (V[y-1] + P[y] + V[y]) / 2
-                want = max(rep, .5 * cost[y], 0.) * after
+                want = max(rep, term_paid_to_share(k, per_year, gross[y] > 0) * cost[y], 0.) * after
                 asset = ((len(due) - sum(d < k for d in due)) / len(due) * P[y] * after
                          if due else 0.)
                 credit = max(face - retention, 0.) * (.5 * cost[y] / face) * after
@@ -620,7 +631,7 @@ def check_line(proj, line, basis_path, basis):
 def raw_ul_line(proj, line, basis_path, basis):
     """A universal life line: ULSG (3.B.5) with a secondary guarantee, All Other (3.B.6) without."""
     ulsg_raw.configure(root, MODEL)
-    if ulsg_raw.vm20_ulsg_basis(rel(proj, line["assumptions"]))["tiers"]:
+    if ulsg_raw.vm20_ulsg_basis(rel(proj, line["assumptions"]), projection_scenarios(proj))["tiers"]:
         return raw_ulsg_line(proj, line, basis_path, basis)
     return raw_ulsg_line(proj, line, basis_path, basis, all_other=True)
 
@@ -630,7 +641,7 @@ def raw_ulsg_line(proj, line, basis_path, basis, all_other=False):
     raw_records = read_model_points(proj, line)
     check_output_ids(out, [record["id"] for record in raw_records])
     ulsg_raw.configure(root, MODEL)
-    projection_basis = ulsg_raw.vm20_ulsg_basis(rel(proj, line["assumptions"]))
+    projection_basis = ulsg_raw.vm20_ulsg_basis(rel(proj, line["assumptions"]), projection_scenarios(proj))
     assumptions = vm20_raw.load_yaml(rel(proj, line["assumptions"]))
     ul = assumptions["universal_life"]
     charges = ul["charges"]["guaranteed"]
@@ -734,11 +745,21 @@ def raw_ulsg_line(proj, line, basis_path, basis, all_other=False):
             credit = 0.
             year, elapsed = divmod(duration + t + 1, 12)
             if binding is not None and n_eom > 0 and year < nmat:
-                start_av = opening_state["account_value"] if t == 0 else (
-                    raw_rows[t-1]["account_value_eom"] / raw_row["inforce_bom"])
-                benefit = max(face, start_av * ulsg_raw.gpt(x + (duration + t) // 12))
+                # The ceded amount at risk at the month's end (VM-20 8.B):
+                # the next month's opening death benefit, on the month-end
+                # account value per survivor and the next month's attained
+                # age; the projection's last month keeps its own month's.
+                if t + 1 < len(actual):
+                    end_av = raw_row["account_value_eom"] / n_eom
+                    benefit = max(face, end_av * ulsg_raw.gpt(x + (duration + t + 1) // 12))
+                else:
+                    start_av = opening_state["account_value"] if t == 0 else (
+                        raw_rows[t-1]["account_value_eom"] / raw_row["inforce_bom"])
+                    benefit = max(face, start_av * ulsg_raw.gpt(x + (duration + t) // 12))
                 ceded_nar = max(benefit - retention, 0.)
-                credit = ceded_nar * n_eom * q[year] / (1 + ib) * (1 - elapsed / 12)
+                # Deaths paid immediately on the NPR's basis (3.C.4): × i/δ.
+                immediate = ib / math.log(1 + ib) if ib else 1.
+                credit = ceded_nar * n_eom * q[year] / (1 + ib) * immediate * (1 - elapsed / 12)
                 if credit > 0 and elapsed == 0:
                     credit_legs.add(binding[t])
             fields = [("inforce_bom", raw_row["inforce_bom"]),
@@ -855,7 +876,7 @@ def raw_iswl_line(proj, line, basis_path, basis):
     check/independent_iswl_reserve.py's."""
     out = run_output(proj, line)
     assumptions_path = rel(proj, line["assumptions"])
-    contract = iswl_raw.basis(assumptions_path, os.path.dirname(assumptions_path))
+    contract = iswl_raw.basis(assumptions_path, os.path.dirname(assumptions_path), projection_scenarios(proj))
     block = iswl_raw.load(assumptions_path)["interest_sensitive_whole_life"]
     coi = iswl_reserve.select_table(rel(assumptions_path, block["coi"]["table"]))
     cv_rates = iswl_reserve.age_rates(rel(assumptions_path, (block.get("pua_cash_value_rate") or block["pua_purchase_rate"])["table"]))
@@ -876,13 +897,25 @@ def raw_iswl_line(proj, line, basis_path, basis):
         last = max(cv_rates)
         cv = lambda t: cv_rates.get(min(x + t, last), cv_rates[last])
 
+        def floored(r, k, fund, inc, pv, csv_pp):
+            """3.D.2: the mortality floor on the death benefit max(face, fund) + inc less the
+            policy value pv, and the cash surrender value."""
+            t0 = k // 12
+            if t0 < pol.n:
+                r = max(r, pol.q[t0] / 12 * max(max(face, fund) + inc - pv, 0))
+            return max(r, csv_pp)
+
         def npr(k, pv, csv_pp):
+            """At the valuation date: the policy value pv split at the record's increased sum
+            assured, the fund the rest."""
             t0, fr = k // 12, (k % 12) / 12
             at = lambda t: pol.anniversary(t, pv - inc0 * cv(t), inc0)
             r = at(t0) if fr == 0 else (1 - fr) * at(t0) + fr * at(t0 + 1)
-            if t0 < pol.n:
-                r = max(r, pol.q[t0] / 12 * max(face - pv, 0))
-            return max(r, csv_pp)
+            return floored(r, k, pv - inc0 * cv(t0), inc0, pv, csv_pp)
+
+        def npr_split(k, fund, inc, pv, csv_pp):
+            """At a projected month-end: the projected fund and increased sum assured."""
+            return floored(pol.month_end(k, fund, inc), k, fund, inc, pv, csv_pp)
         s = summary_record(out, rec["id"])
         if "All Other (Model 585 fixed premium" not in s["reserve_method"] or "unvetted" not in s["reserve_method"]:
             raise ValueError(f"{rec['id']}: reserve_method is not the All Other route: {s['reserve_method']}")
@@ -892,11 +925,14 @@ def raw_iswl_line(proj, line, basis_path, basis):
         worst = max(worst, delta(float(s["opening_reserve"]), want, face))
         comparisons += 1
         for t, row in enumerate(output_rows(os.path.join(out, rec["id"] + "_cashflows.csv"))):
-            stay = float(row["inforce_bom"]) - float(row["deaths"]) - float(row["lapses"])
+            lives = float(row["inforce_bom"])
+            stay = lives - float(row["deaths"]) - float(row["lapses"])
             want = 0.
             if stay > 0:
-                want = stay * npr(dur + t + 1, float(row["account_value_eom"]) / stay,
-                                  float(row["cash_value_per_policy_eom"]))
+                fund = float(row["fund_eom"]) / stay
+                inc = float(row["increased_face_bom"]) / lives + float(row["pua_purchased"]) / stay
+                want = stay * npr_split(dur + t + 1, fund, inc, float(row["account_value_eom"]) / stay,
+                                        float(row["cash_value_per_policy_eom"]))
             for field in ("reserve_eom", "minimum_npr_eom"):
                 err = delta(float(row[field]), want, face)
                 if VERBOSE and err > worst:

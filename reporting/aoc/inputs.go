@@ -23,7 +23,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/period"
-	"github.com/actuarigo/actuarigo/scenarios"
 )
 
 // entry is one file of an input set: its roles and its blob.
@@ -42,8 +41,8 @@ func (e entry) has(roles []InputRole) bool {
 }
 
 // InputSet is a valuation's inputs: each file by its path relative to the
-// inputs' common folder (the model folder, the same in every period of a
-// model), with its roles and its blob in the store.
+// inputs' common folder, with its roles and its blob in the store. The
+// ladder aligns earlier and later layouts before combining their inputs.
 type InputSet struct {
 	files map[string]entry
 }
@@ -57,7 +56,7 @@ func setOf(inputs []period.Input) (InputSet, string, error) {
 			paths = append(paths, in.File)
 		}
 	}
-	root, err := commonRoot(paths)
+	root, err := period.CommonRoot(paths)
 	if err != nil {
 		return InputSet{}, "", err
 	}
@@ -81,6 +80,45 @@ func setOf(inputs []period.Input) (InputSet, string, error) {
 		s.files[rel] = e
 	}
 	return s, root, nil
+}
+
+// alignInputs places the model folder at dir in the ladder's shared
+// layout. Each input remains at the same relative path from its recorded
+// projection folder, including shared files above that folder.
+func alignInputs(set InputSet, mf files, dir string) (InputSet, files, error) {
+	from := filepath.Dir(mf.projection)
+	if from == dir {
+		return set, mf, nil
+	}
+	move := func(path string) (string, error) {
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return "", err
+		}
+		dst := filepath.Join(dir, rel)
+		if !filepath.IsLocal(dst) {
+			return "", fmt.Errorf("input %s is outside the ladder's snapshot", path)
+		}
+		return dst, nil
+	}
+	out := InputSet{files: make(map[string]entry, len(set.files))}
+	for _, path := range set.paths() {
+		dst, err := move(path)
+		if err != nil {
+			return InputSet{}, files{}, err
+		}
+		out.files[dst] = set.files[path]
+	}
+	for _, path := range []*string{&mf.projection, &mf.nonforfeiture, &mf.financials} {
+		if *path != "none" {
+			dst, err := move(*path)
+			if err != nil {
+				return InputSet{}, files{}, err
+			}
+			*path = dst
+		}
+	}
+	return out, mf, nil
 }
 
 func (s InputSet) clone() InputSet {
@@ -115,6 +153,20 @@ func (s InputSet) withNew(role string, from InputSet) InputSet {
 	for rel, e := range from.files {
 		if _, ok := out.files[rel]; !ok && slices.Contains(e.roles, role) {
 			out.files[rel] = entry{roles: slices.Clone(e.roles), hash: e.hash}
+		}
+	}
+	return out
+}
+
+// only is s's files with one of the roles.
+func (s InputSet) only(roles ...string) InputSet {
+	out := InputSet{files: map[string]entry{}}
+	for rel, e := range s.files {
+		for _, r := range roles {
+			if slices.Contains(e.roles, r) {
+				out.files[rel] = entry{roles: slices.Clone(e.roles), hash: e.hash}
+				break
+			}
 		}
 	}
 	return out
@@ -212,9 +264,9 @@ func Differs(a, b InputSet) []InputRole {
 	return out
 }
 
-// materialise writes the set into dir, each file a copy read through the
+// materialize writes the set into dir, each file a copy read through the
 // store (which checks the bytes against the hash), never a link.
-func (s InputSet) materialise(st *store.Store, dir string) error {
+func (s InputSet) materialize(st *store.Store, dir string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
@@ -249,29 +301,6 @@ func copyBlob(st *store.Store, h store.Hash, tmp, dst string) error {
 	return commit(dst)
 }
 
-// commonRoot is the deepest folder holding every file (as a period's run
-// finds it, reporting/period's commonRoot).
-func commonRoot(files []string) (string, error) {
-	if len(files) == 0 {
-		return "", errors.New("a period has no inputs")
-	}
-	root := filepath.Dir(files[0])
-	for _, f := range files[1:] {
-		for {
-			rel, err := filepath.Rel(root, f)
-			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				break
-			}
-			up := filepath.Dir(root)
-			if up == root {
-				return "", fmt.Errorf("%s and %s share no folder (another volume): a period's inputs must", files[0], f)
-			}
-			root = up
-		}
-	}
-	return root, nil
-}
-
 // months is the whole months from the prior's date to the period's, both
 // YYYY-MM-DD (month ends: 2026-03-31 to 2026-06-30 is 3).
 func months(prior, date string) (int, error) {
@@ -300,10 +329,10 @@ func put(st *store.Store, body []byte) (store.Hash, error) {
 // date (runner.Model.RollWith, VB01_3e/4d/11d/12b), as files of an input set
 // at the paths the prior's model reads them from, with the roles of the
 // files they replace, stored as blobs by hash: each line's in-force file
-// and layout; the interest scenarios' file (its data beside it); the market
-// snapshot with its curves rolled forward; the company's holdings and their
-// layout; the portfolio files with their default scalars shifted. Notes
-// say, per role, what was rolled and what was kept.
+// and layout; the company's holdings and their layout; the portfolio files
+// with their default scalars shifted. The market snapshot and the interest
+// scenarios are the prior's as they are (keepMarket, CL6). Notes say, per
+// role, what was rolled and what was kept.
 type rolled struct {
 	files map[string]entry
 	// inforce are each line's in-force path in the set, and the rolled
@@ -312,22 +341,24 @@ type rolled struct {
 	bodies  map[string][]byte
 	// holdingsLayouts are the paths of the holdings layouts the roll
 	// replaced: they move with the holdings, not the in-force layouts.
-	holdingsLayouts []string
-	actualHoldings  map[string]bool     // prior destinations proved compatible with actual topology
-	actualCash      map[string]bool     // standalone segments with unchanged membership
-	cashFields      map[string][]string // standalone cash fields actually rolled, by structure file
-	// marketDate is the prior's market snapshot's valuation date, when it
-	// rolled.
-	marketDate string
-	notes      []string
+	holdingsLayouts     []string
+	lineLayouts         map[string]string // lines whose shared layout rolled differently: their own rolled layout's path
+	rolledAssetEdits    map[rolledClassKey]rolledClassEdit
+	actualAssetEdits    map[rolledClassKey]rolledClassEdit
+	emptyAssetFiles     map[string]bool
+	generatedAssetFiles map[string]bool
+	actualHoldings      map[string]bool     // prior destinations proved compatible with actual topology
+	actualCash          map[string]bool     // standalone segments with unchanged membership
+	cashFields          map[string][]string // standalone cash fields actually rolled, by structure file
+	notes               []string
 }
 
 // rollIn is what roll reads: the prior's model loaded from its
-// materialised inputs (dir), its input set, the period's model, the months
+// materialized inputs (dir), its input set, the period's model, the months
 // between the two and the period's date.
 type rollIn struct {
 	prior, current *runner.Model
-	set            InputSet
+	set, curSet    InputSet
 	dir, curDir    string
 	t              int
 	date           time.Time
@@ -339,7 +370,7 @@ type rollIn struct {
 // the prior's input paths.
 func roll(st *store.Store, in rollIn, out string) (*rolled, error) {
 	t, dir := in.t, in.dir
-	ro, err := in.prior.RollWith(t, out, runner.RollOptions{HoldingsOptional: true, HeldAssets: true})
+	ro, err := in.prior.RollWith(t, out, runner.RollOptions{HoldingsOptional: true, HeldAssets: true, AssetClasses: true})
 	if err != nil {
 		return nil, fmt.Errorf("the expected rung: %w", err)
 	}
@@ -378,18 +409,14 @@ func roll(st *store.Store, in rollIn, out string) (*rolled, error) {
 		if rl == nil {
 			return nil, fmt.Errorf("the expected rung: line %s: no rolled in-force", l.Name)
 		}
-		ip, err := rel(l.Inforce)
-		if err != nil {
-			return nil, err
-		}
-		lp, err := rel(l.InforceLayout)
+		ip, lp, err := rolledPaths(in, l, rel)
 		if err != nil {
 			return nil, err
 		}
 		if err := add(ip, rl.Inforce, "inforce"); err != nil {
 			return nil, err
 		}
-		if err := add(lp, rl.Layout, "layout"); err != nil {
+		if err := r.addLayout(st, in.set, l.Name, lp, rl.Layout, add); err != nil {
 			return nil, err
 		}
 		r.inforce[l.Name], r.bodies[l.Name] = ip, rl.Inforce
@@ -399,14 +426,8 @@ func roll(st *store.Store, in rollIn, out string) (*rolled, error) {
 		note("inforce, layout: lines %s rolled %d months to %s (runner.RollSnapshot)", strings.Join(lines, ", "), t, date)
 	}
 
-	snap, err := r.rollMarket(in, out, add, note)
-	if err != nil {
-		return nil, err
-	}
-	if err := r.rollScenarios(in, out, ro, snap, rel, add, note); err != nil {
-		return nil, err
-	}
-	if err := r.rollHoldings(in, out, ro, rel, add, note); err != nil {
+	r.keepMarket(in, ro, rel, note)
+	if err := r.rollHoldings(st, in, out, ro, rel, add, note); err != nil {
 		return nil, err
 	}
 	if err := r.shiftPortfolios(in, add, note); err != nil {
@@ -420,165 +441,24 @@ type (
 	noteFunc func(format string, a ...any)
 )
 
-// rollMarket replaces the prior's market snapshot (its first input:market
-// file, the one the compiler reads) with its curves rolled forward t months
-// to the period's date (scenarios.RolledSnapshot over RollForward), and
-// returns the rolled snapshot loaded; nil with a note when there is none or
-// it does not load.
-func (r *rolled) rollMarket(in rollIn, out string, add addFunc, note noteFunc) (*scenarios.Snapshot, error) {
-	paths := in.set.role(period.RoleInput + "market")
-	if len(paths) == 0 {
-		return nil, nil
+// keepMarket notes that the prior's market snapshot and interest scenario
+// files stay as they are on the expected rung (CL6): its curves as quoted,
+// read as at the period's date (a close reads its curves file as at its own
+// date, EB2a §3.5), not rolled to their forwards. The economic steps then
+// move by the change in the market inputs between the two closes, and by 0
+// where a curve, a parameter or a scenario file is the prior's.
+func (r *rolled) keepMarket(in rollIn, ro *runner.Rolled, rel func(string) (string, error), note noteFunc) {
+	date := in.date.Format(time.DateOnly)
+	if paths := in.set.role(period.RoleInput + "market"); len(paths) > 0 {
+		note("input:market: kept the prior's %s: its curves as quoted, read at %s; they move on the economic steps", paths[0], date)
 	}
-	mp := paths[0]
-	snap, err := scenarios.LoadSnapshot(filepath.Join(in.dir, mp))
-	if err != nil {
-		note("input:market: kept the prior's %s: it does not load as a market snapshot: %v", mp, err)
-		return nil, nil
-	}
-	// The prior close read its curves as at its own date, whatever date the
-	// file says (EB2a §3.5): the roll starts there, and the scenario files
-	// written from them carry that date (marketDate).
-	if in.prior != nil {
-		snap.ValuationDate = in.prior.Settings().ValuationDate
-	}
-	body, err := scenarios.RolledSnapshot(snap, in.t, in.date)
-	if err != nil {
-		note("input:market: kept the prior's %s: its curves do not roll forward: %v", mp, err)
-		return nil, nil
-	}
-	file := filepath.Join(out, "rolled", "market", filepath.Base(mp))
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return nil, err
-	}
-	if err := yamlx.WriteFileAtomic(file, body, 0o644); err != nil {
-		return nil, err
-	}
-	rolledSnap, err := scenarios.LoadSnapshot(file)
-	if err != nil {
-		return nil, fmt.Errorf("the expected rung: the rolled market snapshot does not load: %w", err)
-	}
-	// The temporary rolled snapshot can read the original materialised
-	// definition files by absolute path. The persisted snapshot lives back at
-	// mp, so preserve those references relative to that original directory.
-	if len(snap.ShockSets) > 0 {
-		portable := *snap
-		portable.ShockSets = slices.Clone(snap.ShockSets)
-		relative := func(path string) (string, error) {
-			if path == "" || slices.Contains(scenarios.DeterministicAliases, path) {
-				return path, nil
-			}
-			return filepath.Rel(filepath.Dir(filepath.Join(in.dir, mp)), path)
-		}
-		for i := range portable.ShockSets {
-			set := &portable.ShockSets[i]
-			set.Deterministic, err = relative(set.Deterministic)
-			if err != nil {
-				return nil, err
-			}
-			set.Definition, err = relative(set.Definition)
-			if err != nil {
-				return nil, err
-			}
-			// A scenario file the prior close gave (EF1c) is read as given
-			// on the expected rung too: never rolled.
-			set.File, err = relative(set.File)
-			if err != nil {
-				return nil, err
-			}
-		}
-		body, err = scenarios.RolledSnapshot(&portable, in.t, in.date)
+	if ro.Scenarios != nil {
+		lp, err := rel(in.prior.Settings().InterestRates.LayoutFile)
 		if err != nil {
-			return nil, err
+			lp = in.prior.Settings().InterestRates.LayoutFile
 		}
+		note("scenarios: kept the prior's %s from its month 0, read at %s; they move on the economic steps", lp, date)
 	}
-	if err := add(mp, body, slices.Clone(in.set.files[mp].roles)...); err != nil {
-		return nil, err
-	}
-	r.marketDate = snap.ValuationDate.Format(time.DateOnly)
-	var names []string
-	for _, c := range snap.Curves {
-		names = append(names, c.Name)
-	}
-	note("input:market: %s's curves (%s) rolled forward %d months to %s (scenarios.RollForward)", mp, strings.Join(names, ", "), in.t, in.date.Format(time.DateOnly))
-	return rolledSnap, nil
-}
-
-// rollScenarios replaces the prior's interest scenarios: a file written
-// from the prior's market snapshot (scenarios.WriteScenarioSet, its header)
-// is written again from the rolled snapshot (its curves rolled forward), the
-// same scenarios and roll, to the file's last month seen from t; any other
-// scenario file is seen from month t (scenarios.InterestRates.Shift).
-func (r *rolled) rollScenarios(in rollIn, out string, ro *runner.Rolled, snap *scenarios.Snapshot, rel func(string) (string, error), add addFunc, note noteFunc) error {
-	sc := ro.Scenarios // nil when the prior's model reads no interest scenario file
-	if sc == nil {
-		return nil
-	}
-	ir := in.prior.Settings().InterestRates
-	lp, err := rel(ir.LayoutFile)
-	if err != nil {
-		return err
-	}
-	base := sc.Base
-	var why string
-	yb, cb, err := r.fromSnapshot(in, out, ir, snap, base, &why)
-	if err != nil {
-		return err
-	}
-	if yb == nil {
-		// The scenarios RollWith wrote and read back (Model.Roll's
-		// mapping, VB01_11d), seen from month t.
-		yb, cb = sc.Layout, sc.Data
-		note("scenarios: %s seen from month %d (scenarios.InterestRates.Shift), not rolled from a curve: %s", lp, in.t, why)
-	} else {
-		note("scenarios: %s written again from the market snapshot's curves rolled forward %d months (scenarios.RollForward, WriteScenarioSet)", lp, in.t)
-	}
-	if err := add(lp, yb, "scenarios"); err != nil {
-		return err
-	}
-	return add(filepath.Join(filepath.Dir(lp), base+".csv"), cb, "scenarios")
-}
-
-// fromSnapshot is the scenario file ir written again from the rolled
-// snapshot, when ir was written from the prior's snapshot; nil, nil with
-// why set otherwise.
-func (r *rolled) fromSnapshot(in rollIn, out string, ir *scenarios.InterestRates, snap *scenarios.Snapshot, base string, why *string) ([]byte, []byte, error) {
-	lb, err := yamlx.ReadFile(ir.LayoutFile)
-	if err != nil {
-		return nil, nil, err
-	}
-	h, ok := scenarios.ReadSetHeader(lb)
-	switch {
-	case !ok:
-		*why = "it is a scenario file, not one written from the market snapshot"
-		return nil, nil, nil
-	case snap == nil:
-		*why = "it was written from a market snapshot, and the prior's inputs have no market snapshot that rolls"
-		return nil, nil, nil
-	}
-	if h.Date != r.marketDate {
-		*why = fmt.Sprintf("it was written from a market snapshot of %s, not the prior's of %s", h.Date, r.marketDate)
-		return nil, nil, nil
-	}
-	last := 0
-	for _, s := range ir.Scenarios {
-		last = max(last, len(s.Rates)-1)
-	}
-	dir := filepath.Join(out, "rolled", "scenarios_rolled")
-	set, err := scenarios.WriteScenarioSet(snap, h.Names, max(last-in.t, 0), dir, scenarios.SetOptions{Name: base, Roll: h.Roll})
-	if err != nil {
-		*why = fmt.Sprintf("its scenarios do not build on the rolled snapshot: %v", err)
-		return nil, nil, nil
-	}
-	yb, err := yamlx.ReadFile(set.Layout)
-	if err != nil {
-		return nil, nil, err
-	}
-	cb, err := yamlx.ReadFile(set.Data)
-	if err != nil {
-		return nil, nil, err
-	}
-	return yb, cb, nil
 }
 
 // rollHoldings replaces the prior's holdings file and its layout with the
@@ -589,11 +469,11 @@ func (r *rolled) fromSnapshot(in rollIn, out string, ir *scenarios.InterestRates
 // no file in the model to replace (the statements' opening cash is a
 // balance: the opening liabilities plus initial_surplus less the
 // holdings), so it is noted.
-func (r *rolled) rollHoldings(in rollIn, out string, ro *runner.Rolled, rel func(string) (string, error), add addFunc, note noteFunc) error {
+func (r *rolled) rollHoldings(st *store.Store, in rollIn, out string, ro *runner.Rolled, rel func(string) (string, error), add addFunc, note noteFunc) error {
 	if len(ro.Segments) > 0 {
-		return r.rollSegments(in, ro, rel, add, note)
+		return r.rollSegments(st, in, ro, rel, add, note)
 	}
-	files, legacy := in.prior.AssetFiles()
+	files := in.prior.AssetFiles()
 	var holdings []assets.FileInfo
 	other := 0
 	var names []string
@@ -645,9 +525,6 @@ func (r *rolled) rollHoldings(in rollIn, out string, ro *runner.Rolled, rel func
 		// records of their own, beside the bond holdings file.
 		kept("the rolled holdings are in more than one file (%s beside %s), and the model's holdings are replaced one file for one: name the rolled files in asset_portfolios", strings.Join(records, ", "), hf)
 		return nil
-	case legacy:
-		kept("a legacy asset file reads its holdings with no layout, and the rolled holdings are read through theirs (bond_holdings): name the holdings in asset_portfolios")
-		return nil
 	case len(holdings) > 1:
 		kept("the pool reads %d holdings files and the rolled holdings are one file", len(holdings))
 		return nil
@@ -667,7 +544,7 @@ func (r *rolled) rollHoldings(in rollIn, out string, ro *runner.Rolled, rel func
 		kept("its layout %s is not a file of the snapshot (a built-in layout): the rolled holdings need theirs", h.Layout)
 		return nil
 	}
-	if cur, _ := in.current.AssetFiles(); !sameHoldings(cur, in.curDir, hp, lp) {
+	if cur := in.current.AssetFiles(); !sameHoldings(cur, in.curDir, hp, lp) {
 		kept("the period's model reads its holdings from another file or layout")
 		return nil
 	}
@@ -801,12 +678,55 @@ func shiftScalars(body []byte, t int) (shifted []byte, what string, err error) {
 	return out, fmt.Sprintf("shifted %d years: a by-year vector shifts by whole years, so the %d months past them are not shifted", from, t%12), nil
 }
 
+// rolledPaths are where a line's rolled in-force and its layout go: the
+// line's in-force file and layout as the period's model names them, since
+// the rungs that read the rolled snapshot run on the period's model. A
+// close that gives the line's in-force under a new file name (a dated name
+// each close) so reads the same records as one that keeps the name. A
+// line the period's model lacks, or gives no in-force, keeps the prior's
+// paths; so does a layout the period's model does not name.
+func rolledPaths(in rollIn, l projection.Line, rel func(string) (string, error)) (string, string, error) {
+	inside := func(p string) (string, error) {
+		x, err := filepath.Rel(in.curDir, p)
+		if err != nil || x == ".." || strings.HasPrefix(x, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("the expected rung: %s is outside the period's snapshot", p)
+		}
+		return x, nil
+	}
+	if in.current != nil {
+		for _, c := range in.current.Lines() {
+			if c.Name != l.Name || c.Inforce == "" {
+				continue
+			}
+			ip, err := inside(c.Inforce)
+			if err != nil {
+				return "", "", err
+			}
+			if c.InforceLayout == "" {
+				lp, err := rel(l.InforceLayout)
+				return ip, lp, err
+			}
+			lp, err := inside(c.InforceLayout)
+			return ip, lp, err
+		}
+	}
+	ip, err := rel(l.Inforce)
+	if err != nil {
+		return "", "", err
+	}
+	lp, err := rel(l.InforceLayout)
+	return ip, lp, err
+}
+
 // newIssues is the rolled in-force of each line with the period's records
 // issued after the prior's date appended (rows as the period's in-force
 // file has them), stored as blobs at the lines' in-force paths. A line
 // whose rolled file's columns are not its in-force file's (the roll moved a
-// field to a column) keeps the rolled records alone, with a note.
-func newIssues(st *store.Store, r *rolled, current *runner.Model, curDir string, prior time.Time) (map[string]entry, []string, int, error) {
+// field to a column) keeps the rolled records alone, with a note. With
+// leaveOut (a basis that leaves the records the in-force reader rejects out
+// of the close: IFRS 17) a rejected row is passed over, never a new issue;
+// otherwise it stops the rung.
+func newIssues(st *store.Store, r *rolled, current *runner.Model, curDir string, prior time.Time, leaveOut bool) (map[string]entry, []string, int, error) {
 	files := map[string]entry{}
 	var notes []string
 	count := 0
@@ -816,13 +736,13 @@ func newIssues(st *store.Store, r *rolled, current *runner.Model, curDir string,
 			continue
 		}
 		if x, err := filepath.Rel(curDir, l.Inforce); err != nil || x != ip {
-			return nil, nil, 0, fmt.Errorf("the new business rung: line %s reads %s in this period and %s in the prior: the ladder needs the same in-force file names", l.Name, x, ip)
+			return nil, nil, 0, fmt.Errorf("the new business rung: line %s reads %s in this period but its rolled in-force is at %s", l.Name, x, ip)
 		}
 		lay, err := projection.LoadInforceLayout(l.InforceLayout)
 		if err != nil {
 			return nil, nil, 0, err
 		}
-		header, rows, err := newRows(l, lay, prior)
+		header, rows, err := newRows(l, lay, prior, leaveOut)
 		if err != nil {
 			return nil, nil, 0, fmt.Errorf("the new business rung: line %s: %w", l.Name, err)
 		}
@@ -905,8 +825,9 @@ func firstRow(body []byte, comma rune) ([]string, error) {
 }
 
 // newRows are the header and the rows of a line's in-force file whose
-// records are issued after date, as the file has them.
-func newRows(l projection.Line, lay *projection.InforceLayout, date time.Time) ([]string, [][]string, error) {
+// records are issued after date, as the file has them; with leaveOut a
+// row the reader rejects is passed over (newIssues).
+func newRows(l projection.Line, lay *projection.InforceLayout, date time.Time, leaveOut bool) ([]string, [][]string, error) {
 	f, err := yamlx.Open(l.Inforce)
 	if err != nil {
 		return nil, nil, err
@@ -918,6 +839,9 @@ func newRows(l projection.Line, lay *projection.InforceLayout, date time.Time) (
 	}
 	if err := ir.SetProduct(l.Product); err != nil {
 		return nil, nil, err
+	}
+	if leaveOut {
+		ir.Reject = func(projection.Rejection) {} // left out of the close: said by its information (compile/records.go)
 	}
 	var last []string
 	ir.OnRow(func(row []string) { last = slices.Clone(row) })

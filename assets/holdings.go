@@ -2,15 +2,14 @@ package assets
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -19,9 +18,10 @@ import (
 // The holdings files, read through layouts: a bond holdings file (record
 // bond_holdings) and an external holdings file (external_holdings), each
 // one row per asset, and the external assets' cash flow file
-// (external_cashflows, cashflows.go). The legacy holdings CSV (assets.yaml's
-// inforce:) holds both kinds in one file, split by its source column; it is
-// read through the built-in layouts in layouts/ by the legacy reader below.
+// (external_cashflows, cashflows.go). A holdings CSV in Actuarigo's own
+// columns (builtin:legacy_holdings) holds both kinds in one file, split by
+// its source column; it is read through the built-in layouts in layouts/ by
+// the legacy reader below.
 
 //go:embed layouts/*.yaml
 var layoutFiles embed.FS
@@ -74,15 +74,15 @@ func BuiltinLayoutFiles() (map[string][]byte, error) {
 // reject, when set, receives each bad row and the read goes on
 // (reject_rows); nil fails on bad rows, listing them. The warnings are the
 // load's notes for the run log.
-func ReadBondHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection)) ([]Bond, []string, error) {
-	return readBondHoldings(r, l, reject, nil)
+func ReadBondHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), at ...time.Time) ([]Bond, []string, error) {
+	return readBondHoldings(r, l, reject, nil, nil, dateOf(at))
 }
 
 // readBondHoldings is ReadBondHoldings, counting the rows into stats when
 // it is not nil.
-func readBondHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats) ([]Bond, []string, error) {
+func readBondHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope, val time.Time) ([]Bond, []string, error) {
 	var warnings []string
-	bonds, err := readHoldings(r, l, bondHoldingsCatalogue, reject, stats, func(get func(string) string) (Bond, error) {
+	bonds, err := readHoldings(r, l, bondHoldingsCatalog, reject, stats, scope, val, func(get func(string) string) (Bond, error) {
 		return parseBond(get, func(w string) { warnings = append(warnings, w) })
 	})
 	return bonds, warnings, err
@@ -92,14 +92,14 @@ func readBondHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejectio
 // external_holdings layout: each asset's par is its opening par, which its
 // cash flows must add up to (loadExternal), and its asset_id is its key
 // into the cash flows file. reject is as for ReadBondHoldings.
-func ReadExternalHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection)) ([]Bond, error) {
-	return readExternalHoldings(r, l, reject, nil)
+func ReadExternalHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), at ...time.Time) ([]Bond, error) {
+	return readExternalHoldings(r, l, reject, nil, nil, dateOf(at))
 }
 
 // readExternalHoldings is ReadExternalHoldings, counting the rows into
 // stats when it is not nil.
-func readExternalHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats) ([]Bond, error) {
-	return readHoldings(r, l, externalHoldingsCatalogue, reject, stats, func(get func(string) string) (Bond, error) {
+func readExternalHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope, val time.Time) ([]Bond, error) {
+	return readHoldings(r, l, externalHoldingsCatalog, reject, stats, scope, val, func(get func(string) string) (Bond, error) {
 		b, err := parseExternal(get)
 		if b.ext != nil {
 			b.ext.parGiven = true
@@ -108,15 +108,18 @@ func readExternalHoldings(r io.Reader, l *layout.Layout, reject func(layout.Reje
 	})
 }
 
-func readHoldings(r io.Reader, l *layout.Layout, cat *layout.Catalogue, reject func(layout.Rejection), stats *layout.ReadStats, parse func(func(string) string) (Bond, error)) ([]Bond, error) {
-	if l.Catalogue() != cat {
-		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalogue().RecordName(), cat.RecordName())
+// val is the valuation date (zero: none, an undated read): a field read
+// from a table along years to maturity takes the holding's row for it.
+func readHoldings(r io.Reader, l *layout.Layout, cat *layout.Catalog, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope, val time.Time, parse func(func(string) string) (Bond, error)) ([]Bond, error) {
+	if l.Catalog() != cat {
+		return nil, fmt.Errorf("layout %q (%s) is a %s layout, not a %s one", l.Name, l.SourceFile, l.Catalog().RecordName(), cat.RecordName())
 	}
-	rd, err := layout.NewReader(r, l)
+	rd, err := NewRecordReader(r, l, val)
 	if err != nil {
 		return nil, err
 	}
 	rd.SetKey(cat.Field("asset_id"))
+	scope.keepHoldings(rd, cat)
 	var out []Bond
 	st, err := readRows(rd, func(row *layout.Row) error {
 		b, err := parse(func(name string) string {
@@ -141,7 +144,7 @@ func readHoldings(r io.Reader, l *layout.Layout, cat *layout.Catalogue, reject f
 	if stats != nil {
 		*stats = st
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && st.LeftOut == 0 {
 		return nil, noRows(st, reject, "holdings")
 	}
 	return out, nil
@@ -174,12 +177,12 @@ func ReadBonds(r io.Reader) ([]Bond, error) {
 	if err != nil {
 		return nil, err
 	}
-	bonds, _, err := readLegacyHoldings(body)
+	bonds, _, err := readLegacyHoldings(body, nil)
 	return bonds, err
 }
 
 // readLegacyHoldings is ReadBonds, with the load's warnings.
-func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
+func readLegacyHoldings(body []byte, scope *holdingScope) ([]Bond, []string, error) {
 	col, unknown, err := readHeader(body, func(h string) bool { return contains(bondColumns, h) || contains(optionalBondColumns, h) })
 	if err != nil {
 		return nil, nil, err
@@ -213,6 +216,7 @@ func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
 	}
 	kinds := map[int]string{}
 	var bad lineErrs
+	before := scope.count()
 	for line := 2; ; line++ {
 		rec, err := cr.Read()
 		if err == io.EOF {
@@ -220,6 +224,12 @@ func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
 		}
 		if err != nil {
 			return nil, nil, err
+		}
+		if scope.omits(raw(rec, "segment"), raw(rec, "asset_id")) {
+			if id := raw(rec, "cashflow_id"); id != "" {
+				scope.foreign[id] = true
+			}
+			continue
 		}
 		src := raw(rec, "source")
 		if src != "" {
@@ -248,12 +258,12 @@ func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
 	var got []read
 	var warnings []string
 	for _, kind := range []string{SourceBond, SourceExternal} {
-		l, cat := ls.bonds, bondHoldingsCatalogue
+		l, cat := ls.bonds, bondHoldingsCatalog
 		parse := func(get func(string) string) (Bond, error) {
 			return parseBond(get, func(w string) { warnings = append(warnings, w) })
 		}
 		if kind == SourceExternal {
-			l, cat, parse = ls.external, externalHoldingsCatalogue, parseExternal
+			l, cat, parse = ls.external, externalHoldingsCatalog, parseExternal
 		}
 		var lines []int
 		for line, k := range kinds {
@@ -264,7 +274,7 @@ func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
 		if len(lines) == 0 {
 			continue
 		}
-		rd, err := layout.NewReader(bytes.NewReader(body), l.Without(absent(l, col)...))
+		rd, err := NewRecordReader(bytes.NewReader(body), l.Without(absent(l, col)...))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -272,10 +282,13 @@ func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
 		var rec []string
 		rd.OnRow(func(row []string) { rec = row })
 		if _, err := readRows(rd, func(row *layout.Row) error {
-			// The catalogue's fields through the layout; the other kind's
+			// The catalog's fields through the layout; the other kind's
 			// columns and cashflow_id as the file has them, for today's
 			// checks (a bond row with an external column set, ...).
 			b, err := parse(func(name string) string {
+				if name == "segment" && scope != nil {
+					return raw(rec, name)
+				}
 				if i := cat.Field(name); i >= 0 {
 					return row.Fields[i]
 				}
@@ -304,134 +317,8 @@ func readLegacyHoldings(body []byte) ([]Bond, []string, error) {
 	if err := bad.err(); err != nil {
 		return nil, nil, err
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && scope.count() == before {
 		return nil, nil, errors.New("no holdings")
 	}
 	return out, warnings, nil
-}
-
-// readFiles reads the holdings and cash flow files of LoadOptions.Files
-// into c: the bonds, then the external assets, and the external cash flow
-// file block, the assets.yaml block (for require_scenario_cashflows),
-// returned as loadExternal takes it.
-func (c *Config) readFiles(files *Files, block *externalFile) (*externalFile, error) {
-	reject := func(path string) func(layout.Rejection) {
-		if files.Reject == nil {
-			return nil
-		}
-		return func(r layout.Rejection) { files.Reject(path, r) }
-	}
-	read := func(path string, l *layout.Layout, what string) ([]byte, error) {
-		if l == nil {
-			return nil, fmt.Errorf("%s: give its layout", path)
-		}
-		body, err := yamlx.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", what, err)
-		}
-		if c.InforceFile == "" {
-			sum := sha256.Sum256(body)
-			c.InforceFile, c.InforceSHA256 = path, hex.EncodeToString(sum[:])
-		}
-		return body, nil
-	}
-	if files.Bonds == "" && files.External == "" {
-		return nil, errors.New("assets: give a bond holdings file, an external holdings file, or both")
-	}
-	if files.Bonds != "" {
-		body, err := read(files.Bonds, files.BondLayout, "bond holdings")
-		if err != nil {
-			return nil, err
-		}
-		bonds, warnings, err := ReadBondHoldings(bytes.NewReader(body), files.BondLayout, reject(files.Bonds))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", files.Bonds, err)
-		}
-		// Calls with their prices on the rows only: this path reads no
-		// call schedule file (a pool's portfolio does), and calls.threshold
-		// is the default.
-		if _, err := attachCalls(bonds, nil, nil); err != nil {
-			return nil, fmt.Errorf("%s: %w", files.Bonds, err)
-		}
-		if note := makeWholeNote(bonds); note != "" {
-			warnings = append(warnings, note)
-		}
-		c.Bonds, c.Warnings = append(c.Bonds, bonds...), append(c.Warnings, warnings...)
-	}
-	if files.External == "" {
-		if len(c.Bonds) == 0 {
-			return nil, fmt.Errorf("%s: every holding was rejected", files.Bonds)
-		}
-		if files.Cashflows != "" {
-			return nil, fmt.Errorf("%s: a cash flow file needs an external holdings file, which says the assets to look up in it", files.Cashflows)
-		}
-		return block, nil
-	}
-	body, err := read(files.External, files.ExternalLayout, "external holdings")
-	if err != nil {
-		return nil, err
-	}
-	ext, err := ReadExternalHoldings(bytes.NewReader(body), files.ExternalLayout, reject(files.External))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", files.External, err)
-	}
-	ids := map[string]bool{}
-	for _, b := range c.Bonds {
-		ids[b.ID] = true
-	}
-	for _, b := range ext {
-		if ids[b.ID] {
-			return nil, fmt.Errorf("asset_id %q is in both %s and %s: give each asset one id", b.ID, files.Bonds, files.External)
-		}
-	}
-	c.Bonds = append(c.Bonds, ext...)
-	if len(c.Bonds) == 0 {
-		return nil, errors.New("assets: every holding was rejected")
-	}
-	if files.Cashflows == "" {
-		return nil, yamlx.Missing("cash flows file", "the external assets' cash flows, read through an external_cashflows layout")
-	}
-	f := &externalFile{}
-	if block != nil {
-		f.RequireScenarioCashflows = block.RequireScenarioCashflows
-	}
-	f.path = files.Cashflows
-	f.require = f.RequireScenarioCashflows != nil && *f.RequireScenarioCashflows
-	if files.CashflowLayout == nil {
-		return nil, fmt.Errorf("%s: give its layout", files.Cashflows)
-	}
-	raw, err := yamlx.ReadFile(f.path)
-	if err != nil {
-		return nil, fmt.Errorf("external cash flows: %w", err)
-	}
-	sum := sha256.Sum256(raw)
-	f.sha256 = hex.EncodeToString(sum[:])
-	if f.assets, f.warnings, err = ReadExternalFlows(bytes.NewReader(raw), files.CashflowLayout, c.ValuationDate, reject(files.Cashflows)); err != nil {
-		return nil, fmt.Errorf("%s: %w", f.path, err)
-	}
-	return f, nil
-}
-
-// readLegacyExternal reads the external cash flow file assets.yaml's
-// external_cashflows names, through the built-in layout, when some holding
-// is external; loadExternal says what is missing otherwise.
-func (c *Config) readLegacyExternal(f *externalFile, resolve func(string) string) (*externalFile, error) {
-	if f == nil || !slices.ContainsFunc(c.Bonds, func(b Bond) bool { return b.ext != nil }) {
-		return f, nil
-	}
-	if f.File == nil || strings.TrimSpace(*f.File) == "" {
-		return nil, yamlx.Missing("external_cashflows.file", "the external assets' cash flow CSV, relative to this file")
-	}
-	f.path = resolve(strings.TrimSpace(*f.File))
-	f.require = f.RequireScenarioCashflows != nil && *f.RequireScenarioCashflows
-	body, err := yamlx.ReadFile(f.path)
-	if err != nil {
-		return nil, fmt.Errorf("external_cashflows: %w", err)
-	}
-	sum := sha256.Sum256(body)
-	f.sha256 = hex.EncodeToString(sum[:])
-	if f.assets, err = ReadExternalCashFlows(bytes.NewReader(body), c.ValuationDate); err != nil {
-		return nil, fmt.Errorf("external_cashflows %s: %w", f.path, err)
-	}
-	return f, nil
 }

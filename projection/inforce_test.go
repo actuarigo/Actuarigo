@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,18 +231,67 @@ func TestFlagThroughValuesTable(t *testing.T) {
 	}
 }
 
-func TestMissingHeaderColumn(t *testing.T) {
-	l := standardLayout(t)
-	_, err := ReadInforce(strings.NewReader("id,plan_code\nX,Y\n"), l, ProductPreneed)
-	if err == nil || !strings.Contains(err.Error(), `no column "sex"`) {
-		t.Fatalf("err %v", err)
+// A column the format names that the file lacks (a format kept when
+// another quarter's file is chosen) does not refuse the file. The field
+// reads the column headed with its own name when nothing else the format
+// reads takes it: a premium read from single_premium reads a file that
+// heads it modal_premium. With no such column it reads blank, as an
+// unmapped field does, and Absent lists it.
+func TestAbsentHeaderColumn(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/inforce/actuarigo_standard.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := ParseInforceLayout([]byte(strings.Replace(string(raw), "modal_premium: {column: modal_premium}", "modal_premium: {column: single_premium}", 1)), "kept.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := "id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,%s,uw_class,smoker\n"
+	row := "P1,WL,M,45,2020-01-01,10000,1,annual,20,250,standard,nonsmoker\n"
+	read := func(premium string) ([]ModelPoint, []AbsentColumn) {
+		t.Helper()
+		ir, err := NewInforceReader(strings.NewReader(fmt.Sprintf(head, premium)+row), l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ir.SetProduct(ProductWholeLife); err != nil {
+			t.Fatal(err)
+		}
+		var mps []ModelPoint
+		for {
+			mp, err := ir.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			mps = append(mps, mp)
+		}
+		return mps, ir.Absent()
+	}
+	// The field's own name heads a column nothing else reads: read.
+	mps, absent := read("modal_premium")
+	if len(mps) != 1 || mps[0].ModalPremium != 250 {
+		t.Errorf("premium from the column headed modal_premium: %+v", mps)
+	}
+	if !slices.Contains(absent, AbsentColumn{Name: "modal_premium", Heading: "single_premium", ReadFrom: "modal_premium"}) {
+		t.Errorf("absent %+v", absent)
+	}
+	// No column by either name: blank, and listed.
+	mps, absent = read("prem_q1")
+	if len(mps) != 1 || mps[0].ModalPremium != 0 {
+		t.Errorf("premium with no column: %+v", mps)
+	}
+	if !slices.Contains(absent, AbsentColumn{Name: "modal_premium", Heading: "single_premium"}) {
+		t.Errorf("absent %+v", absent)
 	}
 }
 
 func TestLayoutValidation(t *testing.T) {
 	head := "name: t\nfile: {type: delimited, header: true}\n"
 	cases := map[string]struct{ body, want string }{
-		"unknown field":      {head + "fields:\n  id: {column: id}\n  colour: {column: c}\n", `unknown field "colour"`},
+		"unknown field":      {head + "fields:\n  id: {column: id}\n  color: {column: c}\n", `unknown field "color"`},
 		"two sources":        {head + strings.Replace(minimalFields, "{position: 1}", "{position: 1, column: id}", 1), "exactly one"},
 		"position no header": {"name: t\nfile: {type: delimited, header: false}\n" + strings.Replace(minimalFields, "{position: 1}", "{column: id}", 1), "header: true"},
 		"start in csv":       {head + strings.Replace(minimalFields, "{position: 1}", "{start: 1, length: 4}", 1), "fixed_width"},
@@ -505,5 +555,48 @@ func TestInforceBlockColumn(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("reject=%v: error %v, want %q", reject, err, want)
 		}
+	}
+}
+
+// The class check's pass (ClassCounts) reads only the key columns, yet
+// which column an absent field reads in its place is judged on the whole
+// format, so it reads what the projection reads. The format reads the
+// plan code from a column headed smoker and the smoker from old_smoker;
+// the file has smoker and no old_smoker: the smoker column stays the plan
+// code's, and the smoker reads blank in both passes.
+func TestClassCountsAbsentColumnAsProjected(t *testing.T) {
+	raw := "name: x\nfile: {type: delimited, delimiter: \",\", header: true}\nfields:\n  id: {column: id}\n  plan_code: {column: smoker}\n  smoker: {column: old_smoker}\n" +
+		"  sex: {column: sex}\n  issue_age: {column: issue_age}\n  issue_date: {column: issue_date}\n  face: {column: face}\n  policy_count: {value: 1}\n" +
+		"  premium_mode: {value: annual}\n  pay_years: {value: 10}\n  modal_premium: {value: 100}\n"
+	l, err := ParseInforceLayout([]byte(raw), "x.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := "id,sex,issue_age,issue_date,face,smoker\nP1,M,45,2020-01-01,10000,nonsmoker\n"
+	counts, ok, err := ClassCounts(strings.NewReader(data), l, "wl", nil)
+	if err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	want := assumptions.TableKey{Sex: assumptions.Male}
+	if len(counts) != 1 || counts[want] != 1 {
+		t.Errorf("the class check's keys %v, want smoker blank: %v", counts, want)
+	}
+	mps, err := ReadInforce(strings.NewReader(data), l, ProductWholeLife)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mps) != 1 || mps[0].PlanCode != "nonsmoker" || mps[0].Smoker != "" {
+		t.Errorf("the projection reads plan %q, smoker %q", mps[0].PlanCode, mps[0].Smoker)
+	}
+}
+
+// A sales plan's cells file is the plan's own, never a file chosen for a
+// format kept from another: a column its layout names that the cells lack
+// still refuses it, as before the in-force files' absent-column rule.
+func TestCellsRefuseAbsentColumn(t *testing.T) {
+	l := standardLayout(t)
+	_, err := ReadCells(strings.NewReader("plan_code,issue_age,face,premium_mode,pay_years,modal_premium,weight\nWL,40,10000,annual,20,250,1\n"), l, ProductWholeLife, nil)
+	if err == nil || !strings.Contains(err.Error(), `no column "sex"`) {
+		t.Errorf("a cells file without the sex column: %v", err)
 	}
 }

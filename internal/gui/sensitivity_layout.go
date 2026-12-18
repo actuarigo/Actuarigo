@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -295,10 +294,7 @@ func (s *Server) everyProductLayout(r *http.Request) (any, error) {
 	if one != "" && len(lines) == 0 {
 		return nil, fmt.Errorf("the model has no product %s", one)
 	}
-	lay := everyLayout(lines)
-	// The industry table picked by name (layout_sensitivity.go).
-	withShippedPicks(lay, s.files(), filepath.Dir(s.prefs.RunFile))
-	return map[string]any{"layout": lay}, nil
+	return map[string]any{"layout": everyLayout(lines)}, nil
 }
 
 // notInSensitivity: the product page's sections a sensitivity does not

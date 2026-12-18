@@ -8,46 +8,91 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
-// TB2b: the table drawer (D3) and the full table page for every field on
-// Table (D4), each table shape stored in its own format (D6).
+// TB2b: the full table page for every field on Table (D4), each table
+// shape stored in its own format (D6); choosing a table is the table
+// browser (CL4b, which replaced TB2b's drawer, D3).
 
-// drawerPick picks file in the table drawer opened by the open source
-// menu's Table…, and uses it.
-func (e *env) drawerPick(file string) {
+// browserPick picks file in the table browser opened by the open source
+// menu's Table… (in its first place: This folder, or the model's tables
+// of the input's shape), and uses it.
+func (e *env) browserPick(file string) {
 	e.t.Helper()
-	e.drawerShow(file)
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-use]:not(:disabled)")`)
-	e.clickSel(".kdrawer [data-drawer-use]")
-	e.wait(`!document.querySelector(".kdrawer")`)
+	e.browserOpenOn(file)
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-use]:not(:disabled)")`)
+	e.clickSel(".kbrowser [data-browser-use]")
+	e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]")`)
 }
 
-// drawerShow opens the drawer from the open source menu's Table… and
-// shows file's preview.
-func (e *env) drawerShow(file string) {
+// browserOpenOn opens the browser from the open source menu's Table… and
+// shows file's details (in its first place).
+func (e *env) browserOpenOn(file string) {
 	e.t.Helper()
 	e.wait(`!!document.querySelector(".kmenu button[data-value=drawer]")`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	sel := ".kdrawer .kdlist button[data-value$='/" + file + "']"
-	e.wait(`!!document.querySelector("` + sel + `")`)
-	e.clickSel(sel)
-	e.wait(`(document.querySelector(".kdrawer [data-drawer-name]") || {}).textContent === ` + jsString(file))
+	e.wait(`!!document.querySelector(".kbrowser [data-place]")`)
+	e.browserShow("", "/"+file)
 }
 
-// The drawer selects and previews: it opens from Table… with the focus in
-// its list; a picked file shows its name, its shape in words, its first
-// rows and Used by; a file the input can't read says why and Use is
-// disabled; Esc closes it with nothing changed, the focus back on the
-// field; Use sets the field.
+// browserShow shows, in the open table browser, the table whose path ends
+// with suffix in the place (its id; "" the first place): the place chosen,
+// then each group in turn until the table's row is there, the row clicked
+// and its details read.
+func (e *env) browserShow(place, suffix string) {
+	e.t.Helper()
+	var found bool
+	e.js(`(async () => {
+		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+		const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await sleep(50); return f(); };
+		await until(() => document.querySelector(".kbrowser [data-place]"));
+		const pl = `+jsString(place)+` ? document.querySelector(".kbrowser [data-place=" + `+jsString(place)+` + "]") : document.querySelector(".kbrowser [data-place]");
+		if (!pl) return false;
+		if (!pl.classList.contains("on")) { pl.click(); await sleep(50); }
+		const row = () => [...document.querySelectorAll(".kbrowser [data-col=table] button[data-table]")].find((b) => b.dataset.table.replace(/\\/g, "/").endsWith(`+jsString(suffix)+`));
+		if (!row()) for (const g of document.querySelectorAll(".kbrowser [data-col=group] button[data-group]")) { g.click(); await sleep(30); if (row()) break; }
+		if (!row()) return false;
+		row().click();
+		return true; })()`, &found)
+	if !found {
+		var rows []string
+		e.js(`[...document.querySelectorAll(".kbrowser [data-col=table] button[data-table]")].map((b) => b.dataset.table)`, &rows)
+		e.t.Fatalf("the table browser has no %s in %q (shown: %q)", suffix, place, rows)
+	}
+	e.wait(`(() => { const s = document.querySelector(".kbrowser [data-browser-shape]"); return !!s && s.textContent !== "…" && !!document.querySelector(".kbrowser [data-browser-use], .kbrowser [data-browser-open], .kbrowser [data-browser-add]"); })()`)
+}
+
+// browserList are the tables of a place of the open browser, each "name
+// group", every group read in turn.
+func (e *env) browserList(place string) []string {
+	e.t.Helper()
+	var out []string
+	e.js(`(async () => {
+		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+		const pl = document.querySelector(".kbrowser [data-place=" + `+jsString(place)+` + "]");
+		if (!pl) return [];
+		pl.click(); await sleep(50);
+		const out = [];
+		for (const g of document.querySelectorAll(".kbrowser [data-col=group] button[data-group]")) {
+			g.click(); await sleep(30);
+			for (const b of document.querySelectorAll(".kbrowser [data-col=table] button[data-table]")) out.push(b.querySelector("span").textContent + " " + g.dataset.group);
+		}
+		return out; })()`, &out)
+	return out
+}
+
+// The table browser opened from an input (CL4b, the drawer's test moved
+// onto it): it opens from Table… as a sheet headed "Choose a table" with
+// the input's place, on This folder (the input names no table), New
+// table… and Choose a file… at the foot of Where; a picked file shows its
+// name, its shape in words, its first rows and Used by; Esc closes it with
+// nothing changed, the focus back on the field; a click outside closes it
+// too; Use this table sets the field.
 func TestTableDrawer(t *testing.T) {
 	e := fdaQualified(t, nil, nil, "fda_q")
 	os.WriteFile(filepath.Join(e.td, "scal.csv"), []byte("plan_code,value\nSPDA7,1.1\nSPDA5,0.9\n"), 0o644)
 	os.WriteFile(filepath.Join(e.td, "zz_bad_shape.csv"), []byte("policy_year,rate\n1,0.1\n"), 0o644)
 	file := filepath.Join(e.td, "liability_assumptions_fda.yaml")
-	before, _ := os.ReadFile(file)
 	e.open("/product/fda_q/mortality")
 	e.openMenu(scalSel)
 	var words []string
@@ -56,32 +101,32 @@ func TestTableDrawer(t *testing.T) {
 		t.Errorf("the menu %v", words)
 	}
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer .kdlist button[data-value$='/scal.csv']")`)
+	e.wait(`!!document.querySelector(".kbrowser [data-col=table] button[data-table$='/scal.csv']")`)
 	var st struct {
-		Focus, Tail string
-		Width       float64
+		Head, For, Where, On, Foot string
 	}
-	e.js(`({ Focus: document.activeElement.closest(".kdlist") ? "list" : document.activeElement.className, Tail: [...document.querySelectorAll(".kdrawer .kdtail button")].map(b => b.textContent).join("|"),
-		Width: document.querySelector(".kdrawer").getBoundingClientRect().width })`, &st)
-	if st.Focus != "list" || st.Tail != "New table…|Browse…" || st.Width > 500 {
-		t.Errorf("the drawer opened %+v", st)
+	e.js(`({ Head: document.querySelector(".kbrowser .kbtitle").textContent, For: document.querySelector("[data-browser-for]").textContent,
+		Where: [...document.querySelectorAll(".kbrowser [data-place]")].map(b => b.textContent.replace("›", "")).join("|"),
+		On: document.querySelector(".kbrowser [data-place].on").dataset.place,
+		Foot: [...document.querySelectorAll(".kbrowser .kbft button")].map(b => b.textContent).join("|") })`, &st)
+	if st.Head != "Choose a table" || st.For != "fda_q › Scale" || st.Where != "This folder|This model|Library" || st.On != "folder" || st.Foot != "New table…|Choose a file…" {
+		t.Errorf("the browser opened %+v", st)
 	}
-	// A file the input reads: its preview.
-	e.clickSel(".kdrawer .kdlist button[data-value$='/scal.csv']")
-	e.wait(`(document.querySelector(".kdrawer [data-drawer-name]") || {}).textContent === "scal.csv"`)
-	var pv struct{ Shape, Used, Grid string }
-	e.js(`({ Shape: document.querySelector("[data-drawer-shape]").textContent, Used: document.querySelector("[data-drawer-used]").textContent,
-		Grid: [...document.querySelectorAll(".kdrawer .kdgrid td")].map(x => x.textContent).join(",") })`, &pv)
-	if !strings.Contains(pv.Shape, "Varies by plan code") || !strings.HasPrefix(pv.Used, "Used by") || pv.Grid != "SPDA7,1.1,SPDA5,0.9" {
-		t.Errorf("the preview %+v", pv)
+	// A file the input reads: its details.
+	e.browserShow("folder", "/scal.csv")
+	var pv struct{ Name, Shape, Used, Grid string }
+	e.js(`({ Name: document.querySelector("[data-browser-name]").textContent, Shape: document.querySelector("[data-browser-shape]").textContent, Used: document.querySelector("[data-browser-used]").textContent,
+		Grid: [...document.querySelectorAll(".kbrowser [data-browser-grid] td")].map(x => x.textContent).join(",") })`, &pv)
+	if pv.Name != "scal.csv" || !strings.Contains(pv.Shape, "Varies by plan code") || pv.Used != "Nothing in this model yet" || pv.Grid != "SPDA7,1.1,SPDA5,0.9" {
+		t.Errorf("the details %+v", pv)
 	}
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-use]").disabled`)
+	e.wait(`!document.querySelector(".kbrowser [data-browser-use]").disabled`)
 	// A constant may read an indexed table.
-	e.clickSel(".kdrawer .kdlist button[data-value$='/zz_bad_shape.csv']")
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-use]").disabled`)
+	e.browserShow("folder", "/zz_bad_shape.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-use]").disabled`)
 	// Esc: closed, nothing changed, the focus back on the field.
 	e.js(`(document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true)`, nil)
-	e.wait(`!document.querySelector(".kdrawer")`)
+	e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]")`)
 	var back string
 	e.js(`document.activeElement.closest("[id]") ? document.activeElement.closest("[id]").id : ""`, &back)
 	if back != "field-mortality.scalar" {
@@ -91,26 +136,30 @@ func TestTableDrawer(t *testing.T) {
 	if back == "table" {
 		t.Error("Esc set the field")
 	}
-	// A click outside closes it too.
+	// A click outside closes it too, and the ✕.
 	e.openMenu(scalSel)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer")`)
+	e.wait(`!!document.querySelector(".kbrowser[data-browser=sheet]")`)
 	e.js(`(document.querySelector("#main").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true)`, nil)
-	e.wait(`!document.querySelector(".kdrawer")`)
+	e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]")`)
+	e.openMenu(scalSel)
+	e.clickSel(".kmenu button[data-value=drawer]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-close]")`)
+	e.clickSel(".kbrowser [data-browser-close]")
+	e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]")`)
 	// Use this table: the field reads it.
 	e.openMenu(scalSel)
-	e.drawerPick("scal.csv")
+	e.browserPick("scal.csv")
 	e.wait(`document.querySelector('` + scalSel + ` .num').dataset.source === "table"`)
 	e.save()
 	after, _ := os.ReadFile(file)
 	if !strings.Contains(string(after), "from_table: scal.csv") {
 		t.Errorf("saved:\n%s", after)
 	}
-	_ = before
-	e.noErrors("the drawer")
+	e.noErrors("the browser")
 }
 
-// Edit sets the field and opens the table's page: the file, Used by, its
+// Open the full table (the drawer's Edit) sets the field and opens the table's page: the file, Used by, its
 // shape (read once per policy: Varies by only), a grid per value; the
 // field opens the page when clicked, and its value edited and saved is
 // written to the CSV.
@@ -120,9 +169,9 @@ func TestTableDrawerEdit(t *testing.T) {
 	os.WriteFile(csv, []byte("plan_code,value\nSPDA7,1.1\nSPDA5,0.9\n"), 0o644)
 	e.open("/product/fda_q/mortality")
 	e.openMenu(scalSel)
-	e.drawerShow("scal.csv")
-	e.wait(`!document.querySelector(".kdrawer [data-drawer-edit]").disabled`)
-	e.clickSel(".kdrawer [data-drawer-edit]")
+	e.browserOpenOn("scal.csv")
+	e.wait(`!document.querySelector(".kbrowser [data-browser-open]").disabled`)
+	e.clickSel(".kbrowser [data-browser-open]")
 	e.wait(`location.hash.startsWith("#/product/fda_q/mortality/table:mortality.scalar?file=") && !!document.querySelector("[data-table-page-of='mortality.scalar'] [data-values-switch]")`)
 	var pg struct{ Name, Shape, Title string }
 	e.js(`({ Name: document.querySelector("[data-table-name]").textContent, Shape: document.querySelector("[data-table-shape]").textContent, Title: document.getElementById("page-title").textContent })`, &pg)
@@ -154,8 +203,8 @@ func (e *env) lapseNew() {
 	e.open("/product/term/lapse")
 	e.openMenu(`[id="field-lapse.rates_by_policy_year"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-new]")`)
-	e.clickSel(".kdrawer [data-drawer-new]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-new]")`)
+	e.clickSel(".kbrowser [data-browser-new]")
 	e.wait(`location.hash === "#/product/term/lapse/table:lapse.rates_by_policy_year?new=1" && !!document.querySelector("[data-table-page-of] [data-shape-rows]")`)
 }
 
@@ -247,7 +296,7 @@ func TestTableNewVariesByPlan(t *testing.T) {
 	if data, err := os.ReadFile(p); err != nil || !strings.HasPrefix(tableBody(t, data), "sex,rate\n") {
 		t.Errorf("the second table: %s (%v)", data, err)
 	}
-	if _, err := assumptions.LoadBasis(file); err != nil {
+	if _, err := loadBasis(file); err != nil {
 		t.Errorf("the flat table does not load: %v", err)
 	}
 	e.noErrors("varies by plan")
@@ -401,4 +450,39 @@ func TestTableListByCalendarYear(t *testing.T) {
 		t.Error("the saved file does not load")
 	}
 	e.noErrors("list by calendar year")
+}
+
+// Removing an inherited dividend scale row from the table must also
+// remove it from the liability assumptions the engine loads.
+func TestInheritedDividendScaleRowRemoved(t *testing.T) {
+	e := newParEnv(t)
+	child := filepath.Join(e.td, "liability_assumptions_wl_par.yaml")
+	base := filepath.Join(e.td, "dividends_base.yaml")
+	raw, err := os.ReadFile(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := strings.Replace(string(raw), "  method: scale\n", "  method: scale\n  scale_scalar_by_calendar_year: {2027: 0.9, 2030: 0.8}\n", 1)
+	if err := os.WriteFile(base, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(child, []byte("format_version: 2\nextends: dividends_base.yaml\nbasis_name: child\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.open("/product/wl/dividends/table:dividends.scale_scalar_by_calendar_year")
+	e.wait(`document.querySelectorAll("[data-index-cell]").length === 2`)
+	e.clickSel(`[data-row-drop="1"]`)
+	e.wait(`document.querySelectorAll("[data-index-cell]").length === 1`)
+	e.save()
+	b, err := loadBasis(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Dividends.CalendarScalar(2030); got != 0.9 {
+		t.Errorf("2030 dividend scalar = %v, want 0.9", got)
+	}
+	if got, err := os.ReadFile(base); err != nil || string(got) != original {
+		t.Fatalf("base file changed: %s (%v)", got, err)
+	}
+	e.noErrors("inherited dividend scale")
 }

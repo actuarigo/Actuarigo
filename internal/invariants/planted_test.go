@@ -65,7 +65,7 @@ func TestPlantedErrors(t *testing.T) {
 		// At u = 0 the split holds (nobody withdraws in either run): the
 		// control, then the planted error on it.
 		if d := splitDiff(t, m, tp, glwbBlock[tp.name], 0, nil); d != "" {
-			t.Fatalf("the split at utilisation 0 does not hold:\n%s", d)
+			t.Fatalf("the split at utilization 0 does not hold:\n%s", d)
 		}
 		d := splitDiff(t, m, tp, glwbBlock[tp.name], 0, func(started, never []record) ([]record, []record) {
 			never[0]["policy_count"] = fmtNum(num(never[0]["policy_count"]) * 1.001)

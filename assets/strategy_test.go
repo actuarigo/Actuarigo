@@ -273,7 +273,6 @@ func TestStrategyLoadErrors(t *testing.T) {
 		{"strategy: {kind: fixed_allocation, weights: {cash: 1}, shortfall: borrow}\n", `kind "fixed_allocation" must be none, invest_new_money, target_mix`},
 		{"strategy: {kind: constant_mix, weights: {cash: 1}, shortfall: borrow}\n", `kind "constant_mix" must be none, invest_new_money, target_mix`},
 		{"strategy: {weights: {cash: 1}}\n", `"kind"`},
-		{"strategy: hold\n", "give strategy: {kind"},
 		{strings.Replace(mixYAML, "%s", "0.02", 1) + "  measure: fair\n", "measure"},
 		{strings.Replace(strings.Replace(mixYAML, "%s", "0.02", 1), "long: 0.6", "long: 0.5", 1), "targets sum"},
 		{strings.Replace(strings.Replace(mixYAML, "%s", "0.02", 1), "templates: [corp_a_10y]", "templates: [x]", 1), "no template x"},

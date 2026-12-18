@@ -2,6 +2,7 @@
 # Synthetic inputs only, not assumptions.
 format_version: 1
 basis: ../../../../regimes/ebs
+first_valuation_date: 2026-01-31
 horizon_years: 15
 closes: periods
 financials: ../financials.yaml

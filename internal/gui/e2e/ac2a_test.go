@@ -218,7 +218,7 @@ func TestAssetClassPages(t *testing.T) {
 	}
 	e.fullShot("ac2a_new_class_assumptions")
 	e.js(`document.querySelector("dialog .dfoot .primary").click()`, nil)
-	// The holdings file picker: cancelled (none yet).
+	// The holdings file picker: canceled (none yet).
 	e.wait(`!!document.querySelector('dialog input[aria-label="Go to a folder or file"]')`)
 	e.fullShot("ac2a_new_class_file")
 	e.js(`[...document.querySelectorAll("dialog .dfoot button")].find((b) => b.textContent === "Cancel").click()`, nil)

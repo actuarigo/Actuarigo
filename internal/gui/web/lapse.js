@@ -23,7 +23,7 @@
 
 import { h, fill, clone, checkNumber, rateBox, register, pctText, tenorWords } from "./ui.js";
 import { registerEditor, editor, flat, one, fieldName } from "./form.js";
-import { variesEditor, varyBy } from "./varies.js";
+import { variesEditor, varyWhole } from "./varies.js";
 import { alsoSet } from "./alsoset.js";
 import { formulaBlock, roundShown, leafSource } from "./widgets.js";
 import { shell } from "./shell.js";
@@ -130,7 +130,10 @@ function dynamicBody(f, value, onChange, ctx, again) {
   let fb = null;
   const sens = h("small", { "data-dyn-small": "sensitivity" });
   const sayK = () => { const k = Number(v.sensitivity ?? 0); sens.textContent = Number.isFinite(k) ? `${roundShown(k, 4)} adds ${roundShown(k, 4)}% to the rate for each 1% gap` : ""; };
-  const emit = () => { onChange(flat(clone(v))); sayK(); if (fb) fb.update(); };
+  // cur is the value as held: typed here, or set by Varies by… (the rules
+  // editor's, drawn again once they are one value for every policy).
+  let cur = value;
+  const emit = () => { cur = flat(clone(v)); onChange(cur); sayK(); if (fb) fb.update(); };
   // numberRow is a row's standard source field over obj[key] (UI03,
   // widgets.js leafSource; blank: deleted); Varies by… the whole block.
   const blankOf = { scalar: "1", spread: "0", sensitivity: "0", floor: "0.5", cap: "3" };
@@ -142,7 +145,8 @@ function dynamicBody(f, value, onChange, ctx, again) {
       // A typed number keeps the box (and its caret); a new source redraws.
       if (typeof x !== "number" || !was) render();
     },
-      { unit, ctx, blank: blankOf[key], vary: (at) => varyBy(at, ctx, clone(v), (rules) => { const x = rules || flat(clone(v)); onChange(x); again(x); }) });
+      { unit, ctx, blank: blankOf[key], vary: (at) => varyWhole(at, ctx, clone(v), { f, was: cur, into: box, inheritKey: ctx.form && ctx.form.fields.some((g) => g.key === f.key) ? f.key : undefined,
+        set: (x) => { cur = x; onChange(x); }, draw: () => again(cur) }) });
     return h("div", { class: "row", "data-part": key, "data-dyn": key }, h("div", { class: "lbl" }, h("span", { text: label }), small || null, el.err), el);
   };
   const tenors = [...new Set([...(m.tenor ? [m.tenor] : []), ...((ctx.choices && ctx.choices.tenors) || [])])];

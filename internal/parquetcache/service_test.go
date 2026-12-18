@@ -133,7 +133,7 @@ func TestQueueFullDoesNotSupersedeAndCloseCancelsAll(t *testing.T) {
 	s.Close()
 	for _, j := range []*Job{active, queued} {
 		if r, err := waitResult(t, j); !errors.Is(err, context.Canceled) || r.Path != "" {
-			t.Fatalf("cancelled job: %+v %v", r, err)
+			t.Fatalf("canceled job: %+v %v", r, err)
 		}
 	}
 	if _, err := s.Schedule("after-close", r); !errors.Is(err, ErrClosed) {

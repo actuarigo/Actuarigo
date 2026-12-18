@@ -89,7 +89,7 @@ func TestBalloonExtensionBenchmark(t *testing.T) {
 	for k := 60; k < 83; k++ {
 		if r.Principal[k] != 0 || !near(r.Par[k], half, 1e-12) || !near(r.Coupons[k], coupon(half), 1e-12) || math.Abs(r.Amortization[k]) > 1e-6 ||
 			r.ExtendedBalance[k] != r.Par[k] || r.ExtendedPrincipal[k] != 0 || !(r.MarketValue[k] > 0) {
-			t.Fatalf("month %d: principal %v par %v coupons %v amortisation %v extended %v mv %v", k+1, r.Principal[k], r.Par[k], r.Coupons[k], r.Amortization[k], r.ExtendedBalance[k], r.MarketValue[k])
+			t.Fatalf("month %d: principal %v par %v coupons %v amortization %v extended %v mv %v", k+1, r.Principal[k], r.Par[k], r.Coupons[k], r.Amortization[k], r.ExtendedBalance[k], r.MarketValue[k])
 		}
 	}
 	// Valued after T on its new schedule at the curve plus its calibrated
@@ -104,9 +104,9 @@ func TestBalloonExtensionBenchmark(t *testing.T) {
 	if !near(r.Principal[k], half, 1e-12) || r.Par[k] != 0 || r.BookValue[k] != 0 || r.ExtendedBalance[k] != 0 || !near(r.Coupons[k], coupon(half), 1e-12) {
 		t.Fatalf("month 84: principal %v par %v book %v extended %v", r.Principal[k], r.Par[k], r.BookValue[k], r.ExtendedBalance[k])
 	}
-	for k := range r.RealisedGains {
-		if r.RealisedGains[k] != 0 {
-			t.Fatalf("month %d: gain %v", k+1, r.RealisedGains[k])
+	for k := range r.RealizedGains {
+		if r.RealizedGains[k] != 0 {
+			t.Fatalf("month %d: gain %v", k+1, r.RealizedGains[k])
 		}
 	}
 	for k := 84; k < 96; k++ {
@@ -146,12 +146,12 @@ func TestBalloonExtensionBenchmark(t *testing.T) {
 	}
 }
 
-// Amortising continuation: a fixed 5% monthly loan on a 30-year
-// amortisation, maturing at month 120, extended whole (share 1) by 24
+// Amortizing continuation: a fixed 5% monthly loan on a 30-year
+// amortization, maturing at month 120, extended whole (share 1) by 24
 // months: it keeps paying the level payment past month 120, its balance at
 // each month the annuity balance B(1+i)^k − P((1+i)^k − 1)/i, and pays off
 // that balance at month 144.
-func TestBalloonExtensionAmortising(t *testing.T) {
+func TestBalloonExtensionAmortizing(t *testing.T) {
 	row := fmt.Sprintf("M1,fixed,1000000,1000000,1000000,0.05,12,%s,%s,360,,,,\n", poolVal.Format("2006-01-02"), addMonths(poolVal, 120).Format("2006-01-02"))
 	c, err := loadExt(t, extAssumptions+"extension: {trigger: 0, share: 1, months: 24}\n", dropRates(-1, 0), row, "")
 	if err != nil {

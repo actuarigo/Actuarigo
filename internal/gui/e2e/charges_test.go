@@ -185,7 +185,7 @@ func TestCOIAndChargesPage(t *testing.T) {
 		Name: document.querySelector("[data-table-name]").textContent, Used: document.querySelector("[data-used-by]").textContent,
 		Basis: !!document.querySelector('[id="field-universal_life.coi.rate_basis"] .seg'),
 		Over: document.querySelectorAll("[data-table-page-of] td[data-over]").length, Read: document.querySelector("[data-table-readback]").textContent }))()`, &page)
-	if page.Title != "Current COI rates" || page.Back != "‹ Back to COI and charges" || page.Name != "ul_coi_select_ultimate.csv" || !strings.Contains(page.Used, "Current COI rates · ul") || !page.Basis {
+	if page.Title != "Current COI rates" || page.Back != "‹ Back to COI and charges" || page.Name != "ul_coi_select_ultimate.csv" || !strings.Contains(page.Used, "ul › Current COI rates") || !page.Basis {
 		t.Errorf("the table page %+v", page)
 	}
 	if !strings.Contains(page.Read, itoa(want)+" cells across the table exceed the guaranteed maximum") {
@@ -212,7 +212,7 @@ func TestCOITablePageSave(t *testing.T) {
 	e.ulCharges()
 	src := "[data-table-source='universal_life.coi.table']"
 	e.clickSel(src + " .num .src")
-	e.drawerPick("ul_coi_to_age_39.csv")
+	e.browserPick("ul_coi_to_age_39.csv")
 	e.wait(`document.querySelector(` + jsString(src+" .num input") + `).value === "#ul_coi_to_age_39"`)
 	e.clickSel(src + " a.chev")
 	e.wait(`location.hash === "#/product/ul/charges/coi_table" && !!document.querySelector("[data-table-page-of] input.cell")`)
@@ -271,7 +271,7 @@ func TestPairedGridSave(t *testing.T) {
 	e.setIn("[data-paired='universal_life.charges.policy_fee_monthly'] [data-pair='max']", ".num input", "")
 	e.chargesShot("UI01_3c_ul_premium_load_max")
 	e.save()
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatalf("the saved file does not load: %v", err)
 	}

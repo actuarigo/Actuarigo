@@ -12,54 +12,63 @@ valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
 cash_flow_timing: 0.5
+scenarios: {interest: ../interest_scenarios.yaml, run: 1}
 lines_of_business:
   - name: us_wl
     product: whole_life
     inforce: fixture_wl.csv
     inforce_layout: ../inforce/actuarigo_standard.yaml
     assumptions: ../liability_assumptions_wl.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
     reinsurance: fixture_reinsurance_wl.yaml
   - name: us_preneed
     product: preneed
     inforce: fixture_preneed.csv
     inforce_layout: ../inforce/actuarigo_standard.yaml
     assumptions: fixture_preneed.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
   - name: us_endowment
     product: endowment
     inforce: fixture_endowment.csv
     inforce_layout: ../inforce/actuarigo_standard.yaml
     assumptions: ../liability_assumptions_endowment.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
   - name: us_term
     product: term
     inforce: fixture_term.csv
     inforce_layout: ../inforce/actuarigo_standard.yaml
     assumptions: ../liability_assumptions_term.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
   - name: us_spia
     product: spia
     inforce: fixture_spia.csv
     inforce_layout: fixture_spia_layout.yaml
     assumptions: ../liability_assumptions_spia.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
   - name: us_fda
     product: fda
     inforce: fixture_fda.csv
     inforce_layout: ../inforce/actuarigo_fda.yaml
     assumptions: d1_fda.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
   - name: us_ul
     product: ul
     inforce: fixture_ul.csv
     inforce_layout: ../inforce/actuarigo_ul.yaml
     assumptions: fixture_ulsg.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml
 
   - name: us_fia
     product: fia
     inforce: fixture_fia.csv
     inforce_layout: ../inforce/actuarigo_fia.yaml
     assumptions: ag35_fia.yaml
-    reserves: fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_basis.yaml

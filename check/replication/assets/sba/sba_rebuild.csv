@@ -1,0 +1,11 @@
+scenario,name,scale,rebuilt_required_start,engine_required_start,difference,relative_difference,rebuilt_terminal_value,binding_rebuilt,binding_engine,vetting_note
+1,(a) base,0.930528805016,93671938.56,93672000.00,-61.44,-6.559e-07,4.96,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+2,(b) decrease,0.928147185434,93432192.17,93432250.00,-57.83,-6.189e-07,3.06,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+3,(c) increase,0.932674822841,93887968.04,93888000.00,-31.96,-3.404e-07,7.64,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+4,(d) decrease then return,0.930086508255,93627414.64,93627500.00,-85.36,-9.117e-07,4.50,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+5,(e) increase then return,0.930785203040,93697748.94,93697750.00,-1.06,-1.129e-08,5.47,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+6,"(f) decrease, positive twist",0.927661223956,93383272.73,93383375.00,-102.27,-1.095e-06,8.76,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+7,"(g) decrease, negative twist",0.930238480702,93642712.99,93642750.00,-37.01,-3.953e-07,0.00,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+8,"(h) increase, positive twist",0.930876230705,93706912.27,93707000.00,-87.73,-9.362e-07,15.20,0,0,These calculations have not been vetted. Do not rely on them for valuation reporting.
+9,"(i) increase, negative twist",0.933059236944,93926665.19,93926687.50,-22.31,-2.375e-07,0.00,1,1,These calculations have not been vetted. Do not rely on them for valuation reporting.
+0,best estimate liability (maximum),,93926665.19,93926687.50,-22.31,-2.375e-07,,9,9,These calculations have not been vetted. Do not rely on them for valuation reporting.

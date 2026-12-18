@@ -26,7 +26,7 @@
 // field's source field writes the format at once through the page's link
 // (ctx.inforce: holdingsLink), as a liability in-force field's row writes
 // its line's format. Holdings (AC2b) is the In-force file page's
-// analogue, drawn whole by the page (holdingsPage, from inforcepage.js,
+// analog, drawn whole by the page (holdingsPage, from inforcepage.js,
 // the pieces shared with pages/policies.js): File, As of, the identity
 // fields' mapping grid, the companion files (each to its own page,
 // holdings/<sub>: file, format, records; one the class has none of a
@@ -60,8 +60,8 @@ import { removeClass, removeButton, whileRunning } from "./remove.js";
 import { resolveSection, keptQuery, sectionFrame, sectionIndex, sectionNav, footButton } from "./sectioned.js";
 import { placeOf } from "../layout.js";
 import { openFormat, sniffColumns, saveFormat, columnSpec, confirmMove } from "../formatwrite.js";
-import { readerOf, mappedRow } from "../inforcemap.js";
-import { plural, lbl, actRow, linkRow as rowTo, group, fileRow as fileRowOf, asOfRow, mappingGrid, layoutHomes, usedRow, unusedRow } from "../inforcepage.js";
+import { readerOf, mappedRow, absentWords } from "../inforcemap.js";
+import { plural, lbl, actRow, linkRow as rowTo, group, fileRow as fileRowOf, asOfRow, mappedCol, mappingGrid, layoutHomes, usedRow, unusedRow, noColumnNote, noColumnEntries } from "../inforcepage.js";
 
 const enc = (p) => encodeURIComponent(p);
 const classHref = (name, sec, sub) => "#/asset/" + enc(name) + (sec ? "/" + sec + (sub ? "/" + sub : "") : "");
@@ -124,7 +124,7 @@ export async function newAssetClass(m, list, opts = {}) {
   const newBox = h("label", { class: "field" + (portfolio === NEW ? "" : " hidden"), id: "new-portfolio-name" }, h("span", { class: "label", text: "New portfolio's name" }),
     h("input", { type: "text", "aria-label": "New portfolio's name", value: fresh, placeholder: fresh, oninput: (e) => (newName = e.target.value.trim() || fresh) }));
   const portfolioBox = h("div", { class: "field", id: "new-class-portfolio" }, h("span", { class: "label", text: "Portfolio" }),
-    field({ name: "Portfolio", kind: "choice", options: [...names, NEW] }, portfolio, (v) => { portfolio = v; newBox.classList.toggle("hidden", v !== NEW); }), newBox);
+    field({ name: "Portfolio", kind: "choice", options: [...names, NEW].map((n) => ({ value: n, label: n })) }, portfolio, (v) => { portfolio = v; newBox.classList.toggle("hidden", v !== NEW); }), newBox);
   const sameType = (t = type) => classes.filter((c) => c.type === t && c.assumptions).map((c) => ({ value: c.name, label: c.name }));
   const got = await newDialog({ title: opts.from ? "Duplicate " + opts.from : "New asset class", taken: classes.map((c) => c.name), placeholder: "CML 2026 Q3", rule: { re: CLASS_NAME, why: "One line of text: no line break or tab" },
     typeLabel: "Class type", types, typeRows: true, onType: (v) => { type = v; }, after: [portfolioBox],
@@ -148,7 +148,7 @@ export async function newAssetClass(m, list, opts = {}) {
 // holdingsLink is the class page's link to its holdings file and format
 // (ctx.inforce, as the product page's link is to a line's in-force file:
 // pages/policies.js): the summary as last read (GET
-// /api/asset-classes/summary), a field's catalogue entry and name, and the
+// /api/asset-classes/summary), a field's catalog entry and name, and the
 // writes a source field makes: mapField (a column, asking before a
 // column another field reads is moved), writeFormat (any change) and
 // readColumn (AC3a: a class file key's In-force column, read through an
@@ -159,8 +159,28 @@ export async function newAssetClass(m, list, opts = {}) {
 // In-force column read (varies.js): the holding fields and attributes
 // with the file's values and counts, its columns and what a record is
 // called, the one object kept and filled again on each read.
-function holdingsLink(c, cat, onRead, portfolioHref, schema) {
+function holdingsLink(c, cat, onRead, onDraft, portfolioHref, schema) {
   let s = null, sniffed = null;
+  // Only the identity grid on Holdings edits this draft. Source fields
+  // on other sections continue to read and edit the saved format.
+  const draft = new Map();
+  let draftRevision = 0, writingDraft = false;
+  const draftSummary = () => {
+    if (!s || !draft.size) return s;
+    const mapped = { ...s.mapped }, first = { ...s.first }, fields = { ...s.fields };
+    for (const [name, col] of draft) {
+      if (!col) { delete mapped[name]; delete first[name]; delete fields[name]; continue; }
+      const i = sniffed?.columns?.findIndex((c) => c.name === col) ?? -1;
+      mapped[name] = { columns: [col] };
+      first[name] = [sniffed?.rows?.[0]?.[i] ?? ""];
+      fields[name] = { blanks: sniffed?.columns?.[i]?.blanks || 0 };
+    }
+    const used = new Set([
+      ...Object.values(mapped).flatMap((mp) => mp.columns || []),
+      ...Object.values(s.attr_columns || {}),
+    ]);
+    return { ...s, mapped, first, fields, unused: (s.columns || []).filter((col) => !used.has(col)) };
+  };
   const rules = { holdings: true, dims: {}, attr_names: [], attr_numbers: [], attr_columns: {}, columns: [], unused: [], unmapped: [], no_file: true };
   const shape = () => {
     for (const k of Object.keys(rules)) delete rules[k];
@@ -170,7 +190,7 @@ function holdingsLink(c, cat, onRead, portfolioHref, schema) {
   };
   const catField = (n) => (cat || []).find((f) => f.name === n) || null;
   const labelOf = (n) => (catField(n) || {}).label || n;
-  // fieldOf is a field's catalogue entry, the rating's choices the class's
+  // fieldOf is a field's catalog entry, the rating's choices the class's
   // scale (CM1 to CM5 on loans, else the portfolio's scheme); a declared
   // attribute a text or number of its own.
   const fieldOf = (n) => {
@@ -181,7 +201,7 @@ function holdingsLink(c, cat, onRead, portfolioHref, schema) {
     return null;
   };
   // blankOf is what a field no column feeds means: its row's blank meaning
-  // where its home declares one (assetHomes' Blank), else its catalogue's,
+  // where its home declares one (assetHomes' Blank), else its catalog's,
   // "none" where it declares none.
   const homeBlank = {};
   const walk = (items) => (items || []).forEach((it) => { if (it.kind === "inforce" && it.blank) homeBlank[it.key] = it.blank; walk(it.items); });
@@ -201,30 +221,64 @@ function holdingsLink(c, cat, onRead, portfolioHref, schema) {
     return [(s.scale.words || "no scheme") + " · ", h("a", { href: portfolioHref, "data-scale-link": "", text: "set on the portfolio" })];
   };
   const load = async () => { s = await api.classSummary(c.name).catch(() => null); shape(); if (onRead) onRead(); return s; };
-  const writeFormat = async (edit) => {
-    if (!s || !s.layout || s.layout.startsWith("builtin:")) { toast("This class's format cannot be changed here: set it up on Assets › File formats.", "bad"); return false; }
-    const L = await openFormat(s.layout, edit);
+  const editableFormat = () => {
+    if (s && s.layout && !s.layout.startsWith("builtin:")) return true;
+    toast("This class's format cannot be changed here: set it up on Assets › File formats.", "bad");
+    return false;
+  };
+  const writeFormat = (edit) => shell.queueSave(() => updateFormat(edit));
+  const updateFormat = async (edit, committed) => {
+    if (!editableFormat()) return false;
     if (s.exists) sniffed ||= await api.layoutSniff({ path: s.inforce }).catch(() => null);
-    if (!(await saveFormat({ path: s.layout, edit: true, sample: s.exists ? s.inforce : "", columns: sniffColumns(sniffed), layout: L }))) return false;
+    const L = await openFormat(s.layout, edit);
+    if (!(await saveFormat({ path: s.layout, edit: true, sample: s.exists ? s.inforce : "", columns: sniffColumns(sniffed), layout: L, restore: true }))) return false;
+    if (committed) committed();
     toast("Saved " + basename(s.layout));
     await load();
     return true;
   };
-  const mapField = async (name, col) => {
-    if (!s) return false;
-    let other = col ? readerOf(s, col, name) : "";
+  const setColumn = (L, name, col) => {
+    if (!col) { delete L.fields[name]; return; }
+    const old = L.fields[name] && L.fields[name].column === col ? L.fields[name] : {};
+    L.fields[name] = columnSpec(old, col, catField(name), sniffed);
+  };
+  const mapField = async (name, col, stage = false) => {
+    if (!s || (stage && !editableFormat())) return false;
+    let other = col ? readerOf(stage ? draftSummary() : s, col, name) : "";
     if (other) {
       const ok = await confirmMove(col, labelOf(other), labelOf(name));
       if (!ok) return false;
       if (ok === "both") other = "";
     }
-    if (s.exists) sniffed ||= await api.layoutSniff({ path: s.inforce }).catch(() => null);
+    if (stage) {
+      draftRevision++;
+      const original = (s.mapped || {})[name];
+      if (!writingDraft && ((!original && !col) || (col && mappedCol(s, name) === col))) draft.delete(name);
+      else draft.set(name, col);
+      if (other) {
+        if (writingDraft || (s.mapped || {})[other]) draft.set(other, null);
+        else draft.delete(other);
+      }
+      if (s.exists) sniffed ||= await api.layoutSniff({ path: s.inforce }).catch(() => null);
+      onDraft();
+      return true;
+    }
     return writeFormat((L) => {
-      if (other) delete L.fields[other];
-      if (!col) { delete L.fields[name]; return; }
-      const old = L.fields[name] && L.fields[name].column === col ? L.fields[name] : {};
-      L.fields[name] = columnSpec(old, col, catField(name), sniffed);
+      if (other) setColumn(L, other, null);
+      setColumn(L, name, col);
     });
+  };
+  const saveDraft = async () => {
+    const submitted = draftRevision, edits = [...draft];
+    writingDraft = true;
+    try {
+      const ok = await updateFormat((L) => {
+        for (const [name, col] of edits) setColumn(L, name, col);
+      }, () => { if (submitted === draftRevision) draft.clear(); });
+      return ok && submitted === draftRevision;
+    } finally {
+      writingDraft = false;
+    }
   };
   // readColumn reads a column per holding for a class file key: the
   // attribute already reading it, else one declared now in the format
@@ -243,8 +297,10 @@ function holdingsLink(c, cat, onRead, portfolioHref, schema) {
     return ok ? name : undefined;
   };
   return {
-    load, rules,
-    link: { shown: true, summary: () => s, columns: () => (s && s.columns) || [], labelOf, fieldOf,
+    load, rules, draftSummary, hasDraft: () => draft.size > 0, saveDraft,
+    clearDraft: () => { if (draft.size) { draft.clear(); onDraft(); } },
+    mapIdentity: (name, col) => mapField(name, col, true),
+    link: { shown: true, noun: "holding", summary: () => s, columns: () => (s && s.columns) || [], labelOf, fieldOf,
       blankOf, smallOf, mapField, writeFormat, readColumn, coverage: { portfolio: c.portfolio, class: c.name } },
   };
 }
@@ -261,7 +317,7 @@ const COMPANION_SUB = /^(principal_schedule|call_schedule|penalties|cashflows)(_
 // words are a read-back's runs (the summary's words: Go, describe_holdings.go).
 const words = (parts) => (parts || []).map((p) => (p.bold ? h("b", { text: p.text }) : p.text));
 
-// holdingsPage is a class's Holdings, the In-force file page's analogue
+// holdingsPage is a class's Holdings, the In-force file page's analog
 // (inforcepage.js): the File and As of rows; the identity fields' mapping
 // grid (the layout's Record identity and dates); the companion files (each
 // to its own page; one the class has none of, "None" to the picker) and an
@@ -277,14 +333,20 @@ function holdingsPage(o) {
   const items = hold.blocks.flatMap((b) => b.items || []);
   const ids = items.filter((it) => it.kind === "inforce").map((it) => link.fieldOf(it.key) || { name: it.key, label: it.label || it.key });
   const dated = ids.some((f) => f.name === "origination_date");
-  const out = [group("", file, asOfRow("class-as-of", "Holdings are current as of the valuation date" + (dated ? "; origination dates snap to the 1st of their month" : ""), s && s.as_of))];
+  const out = [group("", file, asOfRow("class-as-of", "Holdings are current as of the projection's valuation date." + (dated ? " Origination dates snap to the 1st of their month." : "")))];
   if (!s) return out;
-  if (s.error && !s.records) {
+  // No file attached yet (the class names a place for one, not on disk):
+  // the File row's empty state only, not the new format's check.
+  if (s.error && !s.records && (exists || /cannot be (found|read)/.test(s.error))) {
     // Red only for a file that cannot be found or read.
     const lost = /cannot be (found|read)/.exec(s.error);
     out.push(lost ? fileNote(`The holdings file ${basename(s.inforce)} can't be ${lost[1]}.`) : h("p", { class: "muted small", id: "class-file-error", text: s.error }));
   }
-  if (exists) out.push(group("Record identity and dates", mappingGrid({ summary: s, fields: ids, id: "class-identity", mapField: link.mapField,
+  // The fields the format reads from a column this file lacks: one quiet
+  // note (they read blank).
+  const blankNote = exists ? noColumnNote([...(s.no_column || []).map(link.labelOf), ...(s.no_column_attrs || [])], undefined, noColumnEntries(s, link.labelOf)) : null;
+  if (blankNote) out.push(blankNote);
+  if (exists) out.push(group("Record identity and dates", mappingGrid({ summary: s, fields: ids, id: "class-identity", mapField: o.mapIdentity,
     readOf: (f, col) => { const mp = (s.mapped || {})[f.name]; return mp && !col ? (mp.value != null ? "Always " + mp.value : mp.columns && mp.columns.length ? mp.columns.join(", ") : "Set in the format") : ""; },
     kindOf: (f, col, read) => (col ? "column" : read ? "typed" : "default"),
     oddCell: (f, read) => {
@@ -317,7 +379,8 @@ function holdingsPage(o) {
   out.push(group("Columns used by input pages", homes.map((x) => {
     const mp = (s.mapped || {})[x.key];
     const col = mp && (mp.columns || []).length ? mp.columns.join(", ") : "";
-    if (col) return usedRow(x, col, { href: toRow(x) });
+    const absent = absentWords(mp, "holding");
+    if (col) return usedRow(x, col, { href: toRow(x), more: absent ? h("span", { "data-absent": x.key, text: " · " + absent }) : null });
     if (mp || x.muted) return null;
     return rowTo(x.label, x.where + " · no column yet", null, toRow(x), { class: "row dim", "data-used": x.key, "data-column": "" });
   })));
@@ -346,7 +409,7 @@ pages.register("asset", async ({ args }) => {
   const name = args[0];
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
-  const [m, list, cats] = await Promise.all([model(), api.portfolios(), api.layoutCatalogues().catch(() => ({ catalogues: [] }))]);
+  const [m, list, cats] = await Promise.all([model(), api.portfolios(), api.layoutCatalogs().catch(() => ({ catalogs: [] }))]);
   const c = allClasses(list).find((x) => x.name === name);
   if (!c) { fill(main, h("p", { class: "muted" }, `The model has no asset class ${name}. `, h("a", { href: "#/assets/classes", text: "Asset classes and assumptions" }))); return; }
   const p = list.portfolios.find((x) => x.name === c.portfolio);
@@ -375,7 +438,10 @@ pages.register("asset", async ({ args }) => {
   const { go, show } = sectionNav({ href, resolve: (parts, q) => resolveSection(layout, parts, q, hooks), at: () => at, setAt: (x) => { at = x; }, page: () => page, frameFor, after: () => footFor(),
     // Leaving a table page with its changes asks first (TB2b).
     before: async (next) => {
-      if ((next.section !== at.section || next.sub !== at.sub) && !(await leaveTablePage())) { shell.replaceRoute(href(at.section, at.sub)); return false; }
+      if (next.section !== at.section || next.sub !== at.sub) {
+        if (!(await leaveTablePage())) { shell.replaceRoute(href(at.section, at.sub)); return false; }
+        holdings.clearDraft();
+      }
       return true;
     } });
   setFieldRouter(async (key) => {
@@ -386,15 +452,17 @@ pages.register("asset", async ({ args }) => {
   // is drawn and again after each write; the Holdings page, a companion's
   // page and the read-backs (and Classification's attributes) drawn
   // again on each read.
-  const cat = ((cats.catalogues || []).find((x) => x.record === (m.schema.class_types.find((t) => t.id === c.type) || {}).record) || {}).fields || [];
+  const cat = ((cats.catalogs || []).find((x) => x.record === (m.schema.class_types.find((t) => t.id === c.type) || {}).record) || {}).fields || [];
   const hosts = { holdings: h("div", { class: "policies", id: "holdings-page" }), companion: h("div", { class: "policies", id: "companion-page" }),
     balances: h("div", { id: "balances-foot" }), classification: h("div", { id: "classification-foot" }), note: h("div", { id: "class-note" }) };
   let readAt = null;
   const portfolioRatings = "#/portfolio/" + enc(c.portfolio) + "/ratings";
-  const holdings = holdingsLink(c, cat, () => { readAt = new Date(); draw(); if (form) form.redraw(); }, portfolioRatings, m.schema);
+  const holdings = holdingsLink(c, cat, () => { readAt = new Date(); draw(); if (form) form.redraw(); }, draw, portfolioRatings, m.schema);
   // attach is a file picked for the class (its holdings file, or a
-  // companion of record at the file at it replaces): its columns matched
-  // by header and its format written, saving the page's changes first.
+  // companion of record at the file at it replaces), saving the page's
+  // changes first: a class or companion that has a format keeps it (only
+  // the file changes); one with none gets its columns matched by header
+  // and its format written.
   const attach = async (title, req, done) => {
     if (shell.dirty && page && !(await page.save(false))) return;
     const f = await pickFile({ start: m.dir + "/", title });
@@ -402,7 +470,7 @@ pages.register("asset", async ({ args }) => {
     const r = await api.changeAssetClasses({ ...req, name, file: f });
     if (!r.ok) { shell.banner("bad", "Not attached:", r.errors); return; }
     shell.changed();
-    toast(`${name} reads ${basename(f)}: ${Object.keys(r.matched || {}).length} fields matched`);
+    toast(r.kept ? `${name} reads ${basename(f)}` : `${name} reads ${basename(f)}: ${Object.keys(r.matched || {}).length} fields matched`);
     await done();
   };
   const chooseFile = () => attach("Holdings file for " + name, { action: "attach" }, async () => window.dispatchEvent(new HashChangeEvent("hashchange")));
@@ -413,7 +481,7 @@ pages.register("asset", async ({ args }) => {
     toast("Read " + basename(cp ? cp.file || "" : (holdings.link.summary() || {}).inforce || c.file));
   };
   const ctx = { inforce: holdings.link };
-  const pageOpts = () => ({ s: holdings.link.summary(), layout, link: holdings.link, readAt, href, choose: chooseFile, chooseCompanion, form });
+  const pageOpts = () => ({ s: holdings.draftSummary(), layout, link: holdings.link, mapIdentity: holdings.mapIdentity, readAt, href, choose: chooseFile, chooseCompanion, form });
   // drawCompanion draws the route's companion page (the route moves within
   // the page: drawn when shown).
   const drawCompanion = () => {
@@ -447,7 +515,7 @@ pages.register("asset", async ({ args }) => {
   await holdings.load();
   // The class's assumptions file: its own, else one Save writes and the
   // class then names.
-  const own = !!c.assumptions;
+  let own = !!c.assumptions;
   const path = own ? c.assumptions : resolvePath(m.dir, "assets/" + name.replace(/[^A-Za-z0-9_-]/g, "_") + "_assumptions.yaml");
   const schema = await api.schema();
   page = await openDocument({
@@ -462,11 +530,14 @@ pages.register("asset", async ({ args }) => {
     sectionFoot: (sec) => (sec === "balances" || sec === "classification" ? hosts[sec] : null),
     rail: index, railProduct: { name, type: typeLabel },
     inforce: holdings.link, retitle: () => reframe(), onSearched: () => reframe(), onChange: () => { if (page) page.drawRail(); },
-    afterSave: async () => {
-      if (own) return;
+    saveDraft: holdings.saveDraft,
+    hasDrafts: holdings.hasDraft,
+    attach: async () => {
+      if (own) return true;
       const r = await api.changeAssetClasses({ action: "set_assumptions", name, assumptions: path });
       if (!r.ok) shell.banner("bad", "Saved, but the class does not name the file yet:", r.errors);
-      else shell.changed();
+      else { own = true; shell.changed(); }
+      return r.ok;
     },
     actions: () => [whileRunning(button("Remove", async () => {
       if (await removeClass(c.portfolio, name, c.file)) { shell.setDirty(false); location.hash = "#/assets/classes"; }

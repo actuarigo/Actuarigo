@@ -100,7 +100,7 @@ func lex(src string) ([]token, error) {
 }
 
 func isWord(c rune) bool {
-	return c == '_' || c == '.' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	return c == '_' || c == '.' || c == '-' || c == '@' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 type exprParser struct {
@@ -219,6 +219,9 @@ func (p *exprParser) unary() (*Expr, error) {
 		}
 		p.i++
 		return &Expr{Op: "cmp", Setting: name, Value: v.text}, nil
+	}
+	if step, rung, ok := SplitRungRef(t.text); ok && stepID.MatchString(step) && stepID.MatchString(rung) {
+		return &Expr{Op: "ref", Step: t.text}, nil // a step on a rung of the analysis of change
 	}
 	if !stepID.MatchString(t.text) {
 		return nil, fmt.Errorf("column %d: %q is neither setting.<name> == <value> nor a step id", t.col, t.text)

@@ -101,7 +101,7 @@ on what is left for the whole month. The exits (deaths, surrenders,
 maturities) are at tau, the run's cash_flow_timing, on each account's
 value grown from the monthiversary to tau: the death benefit and
 corridor, the cash value surrendered and the maturity value read it; the
-loan is netted at its balance at the monthiversary; every flow is
+loan is netted at its balance grown to tau; every flow is
 discounted at tau.
 Usage, from the repo root: python3 check/independent_iul.py ."""
 import csv, sys, os, subprocess, datetime as dt
@@ -111,7 +111,7 @@ from _lib.tables import by_issue_age_and_year, one_sex  # noqa: E402
 from _lib.tables import decrement_rows
 from _lib.paid import effective_issue, paid_months  # noqa: E402
 import yaml
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib.indexed_raw import prospective, read_unique, compare, mutation_probes
 root, MODEL = model_paths()
 td = MODEL
@@ -121,25 +121,8 @@ N = 600
 
 # --- the bases, read from the fixtures' YAML ------------------------------------------
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from _lib.plumbing import clear_gone, months_between  # noqa: E402
+from _lib import costitems as cost  # noqa: E402
 
 def load_yaml(path):
     """A liability assumptions file merged over the file it extends."""
@@ -217,8 +200,8 @@ def strategy(s):
 
 def basis(doc):
     """The basis for one record, from its resolved YAML."""
-    u, ex, cm = doc["indexed_universal_life"], doc["expenses"], doc["commissions"]
-    ch, co = u["charges"], u["commissions_on_premium"]
+    u = doc["indexed_universal_life"]
+    ch = u["charges"]
     lapse = doc.get("lapse") or {}
     assert not doc.get("premium"), "this check handles no premium block"
     dyn = lapse.get("dynamic")
@@ -241,8 +224,8 @@ def basis(doc):
         assert loans.get("loan_basis", "cash_value") == "cash_value", "this check handles loans on the cash value"
         assert kind == "participating" or isinstance(loans.get("credited_rate_on_collateral"), float), \
             "this check handles standard loans with one collateral rate"
-        # no new loans (SPEC_V14): the loader takes utilisation only as zeros, and one charged rate
-        assert not any(loans.get("utilisation_by_policy_year") or []), "new loans are not modeled"
+        # no new loans (SPEC_V14): the loader takes utilization only as zeros, and one charged rate
+        assert not any(loans.get("utilization_by_policy_year") or []), "new loans are not modeled"
         charged = loans.get("charged_rate_by_policy_year") or [loans["charged_rate"]]
         assert isinstance(charged[0], float) and len(set(charged)) == 1, "this check handles one specified charged rate"
         loans = dict(util=[0.0], max=0.9, charged=charged, standard=kind == "standard",
@@ -253,16 +236,16 @@ def basis(doc):
     yes = lambda x: x is True or str(x).strip().lower() == "true"  # as a file writes it: true, or "true"
     return dict(
         hedge=(yes(hedge.get("cash_flows")), yes(hedge.get("term_in_progress_payoff"))),
-        scenario=u.get("scenario", 1), disc=doc["discount_rate"], tau=0.5, infl=ex["inflation"],
+        scenario=RUN, disc=doc["discount_rate"], tau=0.5, infl=cost.expense_inflation(doc),
         mort_scalar=doc["mortality"]["scalar"], lapse=lapse["rates_by_policy_year"],
-        maint=ex["per_policy_annual"], maint_prem=ex["pct_of_premium"], maint_av=ex.get("pct_of_av", 0.0), tax=ex.get("premium_tax", 0.0),
-        acq_pp=ex["acquisition"]["per_policy"], acq_1000=ex["acquisition"]["per_1000_face"], acq_fy=ex["acquisition"]["pct_of_first_year_premium"],
-        trail_av=cm.get("trail_pct_of_av_by_policy_year", []),
+        maint=cost.expense(doc, "maintenance", "per_policy"), maint_prem=cost.expense(doc, "maintenance", "premium"), maint_av=cost.expense(doc, "maintenance", "account_value"), tax=cost.premium_tax(doc),
+        acq_pp=cost.expense(doc, "acquisition", "per_policy"), acq_1000=cost.expense(doc, "acquisition", "per_1000_face"), acq_fy=cost.expense(doc, "acquisition", "premium"),
+        trail_av=cost.commission(doc, "account_value", "renewal", []),
         coi_scalar=u["coi"]["scalar"], coi_add=u["coi"].get("additive", 0.0), nar_disc=u["nar_discount_rate"], dyn=dyn,
         load=ch["premium_load_by_policy_year"], fee=ch["policy_fee_monthly"], per1000=ch["per_1000_face_monthly_by_policy_year"],
         me=ch["pct_of_av_annual"], pw=u["partial_withdrawal_by_policy_year"], persist=u["premium_persistency_by_policy_year"],
-        stop_age=u.get("premium_stop_age", 0), maturity=u.get("maturity_age", 0), up_to=co["up_to_target_by_policy_year"],
-        excess=co["excess_by_policy_year"],
+        stop_age=u.get("premium_stop_age", 0), maturity=u.get("maturity_age", 0), up_to=cost.commission(doc, "premium_up_to_target", "all", []),
+        excess=cost.commission(doc, "premium_excess_of_target", "all", []),
         nlg=dict(name=g["name"], to_age=g["to_age"], rate=g["credited_rate_by_policy_year"], load=g.get("premium_load_by_policy_year", []),
                  per1000=g.get("per_1000_face_monthly_by_policy_year", []), fee=g.get("policy_fee_monthly", 0.0),
                  pct=g.get("pct_of_av_annual", 0.0), coi_scalar=g["coi"]["scalar"], coi_add=g["coi"].get("additive", 0.0),
@@ -307,6 +290,7 @@ def scenario_table(path, value_cols):
     return out
 LEVELS = scenario_table(f"{td}/index_scenarios.csv", ["SP500", "NDX"])
 RATES = scenario_table(f"{td}/interest_scenarios_3.csv", ["3m", "5y", "10y"])
+RUN = 1  # the scenario the run's projection runs (its scenarios.run; a product file names none)
 level = lambda sc, idx, m: LEVELS[sc][min(m, len(LEVELS[sc]) - 1)][idx]
 rate5y = lambda sc, t: RATES[sc][min(t, len(RATES[sc]) - 1)]["5y"]
 TENOR_MONTHS = [("3m", 3), ("5y", 60), ("10y", 120)]  # the file's columns, in months
@@ -349,9 +333,6 @@ def gpt(age):
 monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}
-
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
 
 def floats(s):
     return [float(x) for x in s.split("|")] if s.strip() else None
@@ -620,7 +601,8 @@ def project(doc, mp):
             # rest pro rata. Independently derive the desired fixed balances by applying those priorities
             # at the monthiversary, then grow each donor at its own rate to month-end. The indexed accounts
             # receive the resulting actual debit, in their pre-deduction shares. Their own bonus and term
-            # credits remain those earned on the original pro rata post-deduction balances.
+            # credits are those earned on the original pro rata post-deduction balances, and in a month
+            # that ends an index term what each receives also earns the term's credit (it never left).
             F = sum(p_ for p_, f in zip(pre, fixed) if f)
             I = sum(p_ for p_, f in zip(pre, fixed) if not f)
             endF = sum(e for e, f in zip(end_k, fixed) if f)
@@ -644,6 +626,10 @@ def project(doc, mp):
                 end_k = [wanted_fixed[k] if fixed[k] else e + transfer * pre[k] / I for k, e in enumerate(end_k)]
                 assert all(e >= -tolerance for e in end_k), f"{mp['id']} month {dur}: negative fixed-first balance {end_k}"
                 assert abs(sum(end_k) - total_before) <= tolerance, f"{mp['id']} month {dur}: fixed-first changed total value"
+                for k in range(len(strat)):
+                    if not fixed[k] and pre[k] > 0:
+                        extra = transfer * pre[k] / I * paths[k][0][t]  # the term's credit on what it received
+                        end_k[k] += extra; credit_k[k] += extra
         c_end = c_tau * (1 + ic)  # the collateral at the month-end, per policy
         # the account value at tau, what the exits are paid on: each account grown from the monthiversary
         avx = sum(a * (1 + ik) ** tau for a, ik in zip(avt_k, i)) + c_tau * (1 + ic) ** tau
@@ -663,12 +649,13 @@ def project(doc, mp):
         if lo:  # policies whose strategies are exhausted with a balance outstanding surrender: counted overloaned
             overloaned = (surr if over else 0.0) + (zero if at > 0 else 0.0)
             # each policy leaving settles the balance at most against what it is paid; the rest is written off
-            netting = deaths * min(at, db) + (surr + zero) * min(at, cv) + mat * min(at, avx)
+            exit_bal = at * (1 + ch) ** (tau / 12)
+            netting = deaths * min(exit_bal, db) + (surr + zero) * min(exit_bal, cv) + mat * min(exit_bal, avx)
             # the collateral's interest: on its value at the start for the month, and on what moved in at tau
             # less what the policies leaving took, from tau to the month-end
             c_int = L * C * ic + (L * moved - (L - stay) * c_tau) * ic + (L - stay) * c_tau * ((1 + ic) ** tau - 1)
-            loan_cols = dict(loan_balance_bom=L * bal, new_loans=L * new, loan_interest_accrued=L * (at - bal - new) + stay * (end_bal - at),
-                             loan_netting=netting, loan_write_off=(L - stay) * at - netting, overloan_lapses=overloaned,
+            loan_cols = dict(loan_balance_bom=L * bal, new_loans=L * new, loan_interest_accrued=(L - stay) * (exit_bal - bal - new) + stay * (end_bal - bal - new),
+                             loan_netting=netting, loan_write_off=(L - stay) * exit_bal - netting, overloan_lapses=overloaned,
                              collateral_value_eom=stay * c_end if stay > 0 else 0.0, collateral_interest=c_int,
                              loan_balance_eom=stay * end_bal if stay > 0 else 0.0)
             bal = end_bal if stay > 0 else 0.0
@@ -785,9 +772,12 @@ def project(doc, mp):
     return D, rows, summary, names
 
 # --- runs ------------------------------------------------------------------------------
-def run(name, basis_file, tmp, scenario=None, extra="", edit=None):
+def run(name, basis_file, tmp, scenario=1, extra="", edit=None):
     """extra, when given, is YAML over basis_file (a file extending it); edit, a function of the
-    file's text, a change to it."""
+    file's text, a change to it; scenario, the scenario of the projection's files (its scenarios:
+    block, interest_scenarios_3 and index_scenarios) the run runs."""
+    global RUN
+    RUN = scenario
     d = f"{tmp}/{name}"; os.makedirs(d)
     src = f"extends: {basis_file}\n{extra}" if extra else open(f"{td}/{basis_file}").read()
     if edit:
@@ -796,17 +786,15 @@ def run(name, basis_file, tmp, scenario=None, extra="", edit=None):
               "ul_sc_per_1000.csv", "ulsg_coi.csv", "ul_guaranteed_coi.csv", "iul_guaranteed.yaml"):
         src = src.replace(f" {f}", f" {td}/{f}")
     src = src.replace("../tables/", f"{root}/tables/")
-    if scenario:
-        assert src.count("  scenario: 1\n") == 1
-        src = src.replace("  scenario: 1\n", f"  scenario: {scenario}\n")
     open(f"{d}/basis.yaml", "w").write(src)
     doc = load_yaml(f"{d}/basis.yaml")
     mps = f"{td}/modelpoints_iul.csv"
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n"
+        f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\n"
+        f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, index: {td}/index_scenarios.yaml, run: {scenario}}}\nlines_of_business:\n"
         f"  - {{name: iul, product: iul, inforce: {mps}, inforce_layout: {td}/inforce/actuarigo_iul.yaml, assumptions: {d}/basis.yaml}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{td}/reserves/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                        "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{name}: the engine failed:\n{p.stderr}")
     worst, n = {}, 0
@@ -867,8 +855,8 @@ ok = run("base", "liability_assumptions_iul.yaml", tmp)
 ok &= run("fixed_first", "iul_fixed_first.yaml", tmp)
 ok &= run("down", "liability_assumptions_iul.yaml", tmp, scenario=3)
 ok &= run("review", "iul_review.yaml", tmp)
-ok &= run("dynamic", "liability_assumptions_iul.yaml", tmp,
-          extra="indexed_universal_life:\n  scenario: 2\nlapse:\n  dynamic:\n    market_rate: {tenor: 5y}\n    sensitivity: 5\n    floor: 0.5\n    cap: 2.5\n")
+ok &= run("dynamic", "liability_assumptions_iul.yaml", tmp, scenario=2,
+          extra="lapse:\n  dynamic:\n    market_rate: {tenor: 5y}\n    sensitivity: 5\n    floor: 0.5\n    cap: 2.5\n")
 ok &= run("coi_floor", "liability_assumptions_iul.yaml", tmp, extra="indexed_universal_life:\n  coi:\n    additive: -0.002\n")
 ok &= run("high_discount", "liability_assumptions_iul.yaml", tmp, extra="discount_rate: 1.00\n")
 ok &= run("base_horizon", "liability_assumptions_iul.yaml", tmp, extra="lapse_at_horizon: true\n")
@@ -892,14 +880,13 @@ ok &= run("loans_collateral_fixed_first", "iul_review.yaml", tmp, extra=standard
 cap = ("      method: cap\n      term_months: 12\n      index: {scenario: SP500}\n      cap_by_policy_year: [0.095, 0.09]\n"
        "      option_budget_pct_by_policy_year: [0.045]\n")
 def budget(src):
-    assert src.count(cap) == 1 and src.count("  scenario: 1\n") == 1
-    return src.replace(cap, "      method: specified\n      term_months: 12\n      renewal:\n        budget: {rate: {tenor: 5y, spread: -0.01}}\n").replace(
-        "  scenario: 1\n", "  scenario: 2\n")
-ok &= run("budget", "liability_assumptions_iul.yaml", tmp, edit=budget)
+    assert src.count(cap) == 1
+    return src.replace(cap, "      method: specified\n      term_months: 12\n      renewal:\n        budget: {rate: {tenor: 5y, spread: -0.01}}\n")
+ok &= run("budget", "liability_assumptions_iul.yaml", tmp, edit=budget, scenario=2)
 for held in ("true", "false"):
     def hedged(src, held=held):
         assert src.count("indexed_universal_life:\n") == 1
         return budget(src).replace("indexed_universal_life:\n", f"indexed_universal_life:\n  hedge: {{cash_flows: true, term_in_progress_payoff: {held}}}\n")
-    ok &= run("hedge" + ("" if held == "true" else "_held_not_included"), "liability_assumptions_iul.yaml", tmp, edit=hedged)
+    ok &= run("hedge" + ("" if held == "true" else "_held_not_included"), "liability_assumptions_iul.yaml", tmp, edit=hedged, scenario=2)
 print("all agree" if ok else "DIFFERENCES FOUND")
 sys.exit(0 if ok else 1)

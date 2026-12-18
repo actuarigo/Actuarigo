@@ -34,11 +34,11 @@ func annuityExtractRun(t *testing.T, product, basis, layout string, rows []strin
 	}
 	inforce := write("inforce.csv", strings.Join(rows, "\n")+"\n")
 	lp := write("layout.yaml", layout)
-	projText := "valuation_date: 2026-01-31\nhorizon_years: 40\ntime_step: monthly\nlines_of_business:\n  - name: annuities\n    product: " + product +
+	projText := "valuation_date: 2026-01-31\nhorizon_years: 40\ntime_step: monthly\n" + fixtureBlock(t, filepath.Join(td, basis)) + "lines_of_business:\n  - name: annuities\n    product: " + product +
 		"\n    inforce: " + inforce + "\n    inforce_layout: " + lp + "\n    assumptions: " + filepath.Join(td, basis) + "\n"
 	proj := write("projection.yaml", projText)
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(td, "financials.yaml"), Out: out, PolicySummary: true}
+	o := Options{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(td, "financials.yaml"), Out: out, PolicySummary: true}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

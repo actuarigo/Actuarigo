@@ -45,7 +45,7 @@ type Bond struct {
 	Segment    string // the reserved segment column (VB01_2c), read only by structure; "" when blank
 	// StatementSchedule is the statement_schedule label (StatementSchedules):
 	// a bond's D when blank, an external asset's "" when blank. A label
-	// only: no behaviour depends on it.
+	// only: no behavior depends on it.
 	StatementSchedule string
 	// Cap and Floor bound a floater's reset coupon (nil: none):
 	// min(max(index rate + spread, floor), cap).
@@ -54,7 +54,7 @@ type Bond struct {
 	// attributes:), by name; nil when the layout declares none.
 	Attrs map[string]string
 	// Portfolio is the name of the portfolio that holds it (a model's
-	// asset_portfolios, or the legacy file's implicit one); a bought bond's
+	// asset_portfolios); a bought bond's
 	// is PortfolioReinvestment.
 	Portfolio string
 
@@ -137,7 +137,7 @@ type Bond struct {
 	// sch is the bond's expected principal schedule; nil: a bullet, par
 	// at maturity.
 	sch *schedule
-	// levelN is a mortgage's amortising payments left at each payment
+	// levelN is a mortgage's amortizing payments left at each payment
 	// (couponMonths), 0 for interest only (planLevel); nil for a bond.
 	levelN []int
 	// windowFirst is a structured holding's first payment in its window
@@ -176,7 +176,7 @@ type schedule struct {
 	// expected balance from month from+k+1 to the end per 1 of par
 	// outstanding at its start, balSum[k] = 1 + (1 − sched[k])(1 −
 	// prepay[k]) · balSum[k+1], the last 1: what a floater's
-	// balance-weighted amortisation divides by.
+	// balance-weighted amortization divides by.
 	from   int
 	balSum []float64
 }
@@ -188,7 +188,7 @@ func (b *Bond) MaturityMonth() int { return b.couponMonths[len(b.couponMonths)-1
 func (b *Bond) AccruedInterest() float64 { return b.accrued }
 
 // BookYield is the annual effective book yield of a fixed bond or an external
-// asset (0 for a floater, or an external asset, that amortises straight-line):
+// asset (0 for a floater, or an external asset, that amortizes straight-line):
 // (1 + j)^12 − 1 of the monthly accrual yield j on monthly accruals (coupon
 // rate / 12 a month), not a bond-equivalent yield on the coupon dates.
 func (b *Bond) BookYield() float64 {
@@ -199,12 +199,12 @@ func (b *Bond) BookYield() float64 {
 }
 
 // firstIncome is the holding's income in projection month 1 before
-// expenses and defaults (coupon accrual plus amortisation, as Project
+// expenses and defaults (coupon accrual plus amortization, as Project
 // books it): book value × the monthly book yield for a fixed bond or an
 // external asset that solves one; for a floater, its first period's coupon
-// accrual plus straight-line amortisation to maturity; for an external
-// asset amortising straight-line, its first month's accrual plus
-// straight-line amortisation to its last flow.
+// accrual plus straight-line amortization to maturity; for an external
+// asset amortizing straight-line, its first month's accrual plus
+// straight-line amortization to its last flow.
 func (b *Bond) firstIncome() float64 {
 	if x := b.ext; x != nil {
 		accrual := 0.0
@@ -240,7 +240,7 @@ func (b *Bond) firstIncome() float64 {
 // date: their income in projection month 1 before expenses and defaults
 // (firstIncome) over their book value, (1 + that)^12 − 1; 0 with no book
 // value. For fixed bonds it is the book-value-weighted mean of their
-// monthly book yields, annualised. Cash does not count.
+// monthly book yields, annualized. Cash does not count.
 func (c *Config) BookYield() float64 {
 	var income, book float64
 	for i := range c.Bonds {
@@ -312,7 +312,7 @@ var optionalBondColumns = []string{"rating", "default_rate", "source", "accrued_
 	"moodys_rating", "sp_rating", "fitch_rating", "dbrs_rating", "realpoint_rating", "am_best_rating", "designation_adjusted", "oas"}
 
 // AssetClasses are the asset_class labels, in report order. A label only:
-// no behaviour depends on it.
+// no behavior depends on it.
 var AssetClasses = []string{"treasury", "agency", "municipal", "corporate", "private", "mbs", "mortgage", "cmbs", "clo", "abs", "private_credit", "other"}
 
 // alwaysReportedClasses are the classes a run with asset classes reports
@@ -357,7 +357,7 @@ func (c *Config) setLabels() {
 
 // StatementSchedules are the statement_schedule labels: the statutory
 // schedule a holding is reported on (D bonds, B mortgage loans, BA other
-// long-term invested assets). A label only: no behaviour depends on it.
+// long-term invested assets). A label only: no behavior depends on it.
 var StatementSchedules = []string{"D", "B", "BA"}
 
 // The records' default statement schedules, for a blank cell: bonds and
@@ -452,7 +452,13 @@ func parseRow(get func(string) string, warn func(string), kind rowKind) (Bond, e
 	b.Par, b.BookValue, b.MarketValue, b.CouponRate = num("par"), num("book_value"), num("market_value"), num("coupon_rate")
 	errs = appendErrs(errs, yamlx.Positive("par", b.Par),
 		yamlx.Positive("book_value", b.BookValue), yamlx.Positive("market_value", b.MarketValue))
-	if b.CouponRate < 0 || b.CouponRate > 0.5 {
+	// A floater's current coupon may be negative: an index reset below 0
+	// with no floor (a rolled holdings file writes it as projected).
+	lowest := 0.0
+	if b.Floating {
+		lowest = -0.5
+	}
+	if b.CouponRate < lowest || b.CouponRate > 0.5 {
 		errs.addf("coupon_rate = %v looks wrong (use a decimal, e.g. 0.05)", b.CouponRate)
 	}
 	freqName := "frequency"
@@ -514,7 +520,14 @@ func parseRow(get func(string) string, warn func(string), kind rowKind) (Bond, e
 	}
 	if get("accrued_interest") != "" {
 		v := num("accrued_interest")
-		errs = appendErrs(errs, yamlx.NonNegative("accrued_interest", v))
+		if b.Floating && b.CouponRate < 0 {
+			// A negative coupon accrues negative interest.
+			if v > 0 {
+				errs.addf("accrued_interest = %v must not be above 0 on a negative coupon_rate %v", v, b.CouponRate)
+			}
+		} else {
+			errs = appendErrs(errs, yamlx.NonNegative("accrued_interest", v))
+		}
 		b.accruedGiven = &v
 	}
 	for _, k := range externalOnlyColumns {
@@ -531,7 +544,7 @@ func parseRow(get func(string) string, warn func(string), kind rowKind) (Bond, e
 	}
 	for _, r := range reservedFields {
 		if get(r.name) != "" {
-			errs.addf("%s is set, but %s are not modelled yet (a Go hook exists, %s; until then leave the column unmapped or blank)", r.name, r.feature, r.hook)
+			errs.addf("%s is set, but %s are not modeled yet (a Go hook exists, %s; until then leave the column unmapped or blank)", r.name, r.feature, r.hook)
 		}
 	}
 	parseSinks(&b, get, num, &errs)
@@ -617,6 +630,9 @@ func (b *Bond) calibrate(val time.Time, cv Curve) error {
 	}
 	b.setCallPrices(val)
 	if b.Mortgage != nil {
+		if err := b.checkLockout(); err != nil {
+			return err
+		}
 		if err := b.planLevel(val); err != nil {
 			return err
 		}
@@ -631,8 +647,8 @@ func (b *Bond) calibrate(val time.Time, cv Curve) error {
 	if b.accruedGiven != nil {
 		// Used as is; the months to the first coupon accrue the rest of it.
 		coupon := b.Par * b.CouponRate / float64(b.Frequency)
-		if *b.accruedGiven > coupon {
-			return fmt.Errorf("accrued_interest %v is more than the first coupon, %v", *b.accruedGiven, coupon)
+		if a := *b.accruedGiven; (coupon >= 0 && a > coupon) || (coupon < 0 && a < coupon) {
+			return fmt.Errorf("accrued_interest %v is more than the first coupon, %v", a, coupon)
 		}
 		b.accrued = *b.accruedGiven
 		r := (coupon - b.accrued) / float64(b.couponMonths[0]) * 12 / b.Par
@@ -722,7 +738,7 @@ func (b *Bond) calibrateAt(month int, cv Curve) error {
 	}
 	s, ok := solveDecreasing(func(s float64) float64 { return b.dirtyValue(month, s, b.Par, cv) }, b.MarketValue+b.accrued, -0.5, 2)
 	if !ok {
-		return fmt.Errorf("no spread between -50%% and 200%% reproduces market_value %v", b.MarketValue)
+		return fmt.Errorf("no spread between -50%% and 200%% reproduces market_value %v%s", b.MarketValue, b.curveNote(month, cv))
 	}
 	b.mvSpread = s
 	return nil
@@ -773,7 +789,7 @@ func (b *Bond) calibrateSched(month int, cv Curve) error {
 	}
 	s, ok := solveDecreasing(func(s float64) float64 { return b.dirtyValueSched(b.sch, month, s, b.Par, b.accrued, cv) }, b.MarketValue+b.accrued, -0.5, 2)
 	if !ok {
-		return fmt.Errorf("no spread between -50%% and 200%% reproduces market_value %v", b.MarketValue)
+		return fmt.Errorf("no spread between -50%% and 200%% reproduces market_value %v%s", b.MarketValue, b.curveNote(month, cv))
 	}
 	b.mvSpread = s
 	return nil
@@ -958,6 +974,36 @@ func (b *Bond) dirtyValue(t int, s, par float64, cv Curve) float64 {
 		pv += cf * discount(base, u-t)
 	}
 	return pv
+}
+
+// curveNote is the curve context of a failed spread fit at the end of
+// month: the lowest and highest spot rates the holding's remaining
+// payments discount at, each with its term, or the first rate that cannot
+// discount (not a number, or at or below −100%), so that an extreme curve
+// rate is not taken for a wrong market_value. "" when no payment is left.
+func (b *Bond) curveNote(month int, cv Curve) string {
+	lo, hi, loTerm, hiTerm := math.Inf(1), math.Inf(-1), 0, 0
+	for _, u := range b.couponMonths {
+		if u <= month {
+			continue
+		}
+		term := u - month
+		r := cv.Rate(month, term)
+		if math.IsNaN(r) || math.IsInf(r, 0) || r <= -1 {
+			return fmt.Sprintf(": the curve's %d-month spot rate at month %d is %v, which cannot discount (check the interest rate scenarios)", term, month, r)
+		}
+		if r < lo {
+			lo, loTerm = r, term
+		}
+		if r > hi {
+			hi, hiTerm = r, term
+		}
+	}
+	if loTerm == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (the curve's spot rates for its payments at month %d run from %.4f%% at %d months to %.4f%% at %d months; check them as well as market_value)",
+		month, lo*100, loTerm, hi*100, hiTerm)
 }
 
 // solveDecreasing finds x in [lo, hi] with f(x) = target for f decreasing.

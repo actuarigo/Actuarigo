@@ -82,7 +82,7 @@ func layoutConstant(l *layout.Layout, field string) string {
 // from a column) or a constant statement_schedule BA on a bond format. ""
 // for a format that is not a holdings record.
 func ClassTypeOf(l *layout.Layout) string {
-	switch l.Catalogue().RecordName() {
+	switch l.Catalog().RecordName() {
 	case RecordBondHoldings:
 		if strings.EqualFold(layoutConstant(l, "statement_schedule"), "BA") {
 			return ClassScheduleBA
@@ -112,7 +112,7 @@ func checkClassType(typ string, l *layout.Layout, legacy bool) error {
 		}
 		return nil
 	}
-	rec := l.Catalogue().RecordName()
+	rec := l.Catalog().RecordName()
 	if want := ClassRecord(typ); rec != want {
 		return fmt.Errorf("type %s reads a %s format, and its format's record is %s: give the class the type of its format, or a %s format", typ, want, rec, want)
 	}

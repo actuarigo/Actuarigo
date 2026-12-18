@@ -92,7 +92,7 @@ func TestLineReconciliation(t *testing.T) {
 // The preneed line with its ledger, anchored: the line's file and the
 // company's, by line, which is the line's ALL row and the company ALL.
 func TestRunReconciliation(t *testing.T) {
-	o := Options{Projection: anchoredProjection(t, filepath.Join(td(t), "ledger_preneed.csv")), Reserves: "../../testdata/reserves/pv_anchored.yaml",
+	o := Options{Projection: withAnchoredReserves(t, anchoredProjection(t, filepath.Join(td(t), "ledger_preneed.csv"))),
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none", Out: t.TempDir(), Workers: 1}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

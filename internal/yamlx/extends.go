@@ -15,8 +15,10 @@ package yamlx
 //
 // Paths in a base keep meaning the file next to the base: before merging,
 // every string at one of the loader's path keys in the base is rewritten to
-// be relative to the child's folder. The strict decode then runs on the
-// merged tree, and its errors name the file and line each node came from.
+// be relative to the child's folder. Code table paths are resolved once
+// the chain is assembled, when the final child's folder is known. The
+// strict decode then runs on the merged tree, and its errors name the file
+// and line each node came from.
 //
 // Only loaders that opt in (LoadMerged, LoadExtends) read extends; Load
 // rejects it.
@@ -37,6 +39,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 )
 
 // ExtendsKey is the key that names a file's base.
@@ -188,6 +191,11 @@ func fromAST(an ast.Node, file string) (*Node, error) {
 	case *ast.NullNode:
 		return &Node{Kind: NullNode, File: file, Line: line}, nil
 	case *ast.StringNode:
+		if x.GetToken().Type == token.StringType {
+			if _, ok := paddedInteger(x.Value); ok {
+				return &Node{Kind: ScalarNode, Raw: x.Value, File: file, Line: line}, nil
+			}
+		}
 		return &Node{Kind: ScalarNode, IsStr: true, Str: x.Value, File: file, Line: line}, nil
 	case *ast.LiteralNode:
 		return &Node{Kind: ScalarNode, IsStr: true, Str: x.Value.Value, File: file, Line: line}, nil
@@ -329,6 +337,9 @@ func (l *chainLoad) merged(path string) (doc *Node, sources []string, sha string
 		}
 		sources = append(files, sources...)
 	}
+	if len(sources) > 1 {
+		resolveCodePaths(doc, l.opts.PathKeys, path)
+	}
 	if len(sources) == 1 {
 		sum := sha256.Sum256(raw)
 		return doc, sources, hex.EncodeToString(sum[:]), nil
@@ -376,7 +387,7 @@ func (l *chainLoad) chain(path string, seen []string) (*Node, []string, []byte, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	RewritePaths(base, l.opts.PathKeys, filepath.Dir(full), filepath.Dir(path))
+	rewritePaths(base, l.opts.PathKeys, filepath.Dir(full), filepath.Dir(path), false)
 	dropDependents(base, doc, l.opts.Dependents)
 	l.shortLists(base, doc, path, "")
 	merged, err := l.merge(base, doc)
@@ -464,7 +475,7 @@ func (l *chainLoad) layers(doc *Node, path string) (*Node, []string, error) {
 		if v := top.Get(ExtendsKey); v != nil {
 			return nil, nil, fmt.Errorf("%s:%d: %q is not supported in this file: it is merged over another, and extends none", ly.Path, v.Line, ExtendsKey)
 		}
-		RewritePaths(top, l.opts.PathKeys, filepath.Dir(ly.Path), filepath.Dir(path))
+		rewritePaths(top, l.opts.PathKeys, filepath.Dir(ly.Path), filepath.Dir(path), false)
 		dropDependents(doc, top, l.opts.Dependents)
 		l.shortLists(doc, top, ly.Path, "")
 		if doc, err = l.merge(doc, top); err != nil {
@@ -511,16 +522,74 @@ func Merge(base, child *Node) *Node {
 // varies-by rules applies to each rule's value, and the rest of a dotted key
 // continues inside it (mortality.improvement.scale in a rule's value). A
 // part ending in [] is a list of maps whose every item the rest of the key
-// continues in (treaties[].rates.table).
+// continues in (treaties[].rates.table). In a varies-by code table, entries and
+// file-valued defaults are paths, including the declared .file form.
 // Absolute paths, and the words an entry "key:word1,word2" names (in any
 // case), are left as they are.
 func RewritePaths(doc *Node, pathKeys []string, fromDir, toDir string) {
-	eachPath(doc, pathKeys, func(_ string, n *Node) {
-		if filepath.IsAbs(n.Str) {
+	rewritePaths(doc, pathKeys, fromDir, toDir, true)
+}
+
+func rewritePaths(doc *Node, pathKeys []string, fromDir, toDir string, includeCodes bool) {
+	eachPath(doc, pathKeys, func(_ string, n *Node, code bool) {
+		path := n.Str
+		if code {
+			if !includeCodes {
+				return
+			}
+			path = strings.TrimSpace(path)
+		}
+		n.Str = rebasePath(path, fromDir, toDir)
+	})
+}
+
+// rebasePath makes path, relative to fromDir, relative to toDir. When one
+// directory is absolute and the other relative, both are made absolute
+// first; a path on another volume becomes absolute.
+func rebasePath(path, fromDir, toDir string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	if filepath.IsAbs(fromDir) != filepath.IsAbs(toDir) {
+		af, err1 := filepath.Abs(fromDir)
+		at, err2 := filepath.Abs(toDir)
+		if err1 != nil || err2 != nil {
+			return path
+		}
+		fromDir, toDir = af, at
+	}
+	source := filepath.Join(fromDir, path)
+	if rel, err := filepath.Rel(toDir, source); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	if filepath.IsAbs(source) {
+		return filepath.ToSlash(source) // on another volume
+	}
+	return path
+}
+
+// resolveCodePaths makes each inherited code table path relative to the
+// file that supplied it. Wait until after the merge so a default can be
+// distinguished from a code using the complete code map.
+func resolveCodePaths(doc *Node, pathKeys []string, child string) {
+	toDir, err := filepath.Abs(filepath.Dir(child))
+	if err != nil {
+		return
+	}
+	eachPath(doc, pathKeys, func(_ string, n *Node, code bool) {
+		if !code || n.File == "" {
 			return
 		}
-		if rel, err := filepath.Rel(toDir, filepath.Join(fromDir, n.Str)); err == nil {
+		path := strings.TrimSpace(n.Str)
+		fromDir, err := filepath.Abs(filepath.Dir(n.File))
+		if err != nil || path == "" || filepath.IsAbs(path) || fromDir == toDir {
+			return
+		}
+		source := filepath.Join(fromDir, path)
+		if rel, err := filepath.Rel(toDir, source); err == nil {
 			n.Str = filepath.ToSlash(rel)
+		} else {
+			n.Str = filepath.ToSlash(source) // on another volume
 		}
 	})
 }
@@ -537,7 +606,7 @@ type PathValue struct {
 func PathsAt(doc *Node, pathKeys []string, path string) []PathValue {
 	var out []PathValue
 	seen := map[string]bool{}
-	eachPath(doc, pathKeys, func(key string, n *Node) {
+	eachPath(doc, pathKeys, func(key string, n *Node, _ bool) {
 		p := Rel(path, strings.TrimSpace(n.Str))
 		if !seen[p] {
 			seen[p] = true
@@ -550,7 +619,7 @@ func PathsAt(doc *Node, pathKeys []string, path string) []PathValue {
 // eachPath calls f with every path at one of pathKeys in doc (see
 // RewritePaths): a text value that is not blank, not one of its key's
 // words and not a number (isNumberText).
-func eachPath(doc *Node, pathKeys []string, f func(key string, n *Node)) {
+func eachPath(doc *Node, pathKeys []string, f func(key string, n *Node, code bool)) {
 	for _, pk := range pathKeys {
 		key, words, _ := strings.Cut(pk, ":")
 		if key == "**.from_table" {
@@ -565,7 +634,7 @@ func eachPath(doc *Node, pathKeys []string, f func(key string, n *Node)) {
 					for i, name := range n.Keys {
 						v := n.Values[i]
 						if name == "from_table" && v.Kind == ScalarNode && v.IsStr && strings.TrimSpace(v.Str) != "" && !isNumberText(v.Str) {
-							f(key, v)
+							f(key, v, false)
 						} else {
 							visit(v)
 						}
@@ -583,11 +652,11 @@ func eachPath(doc *Node, pathKeys []string, f func(key string, n *Node)) {
 		if words != "" {
 			keep = strings.Split(words, ",")
 		}
-		pathAt(doc, strings.Split(key, "."), keep, func(n *Node) { f(key, n) })
+		pathAt(doc, strings.Split(key, "."), keep, false, func(n *Node, code bool) { f(key, n, code) })
 	}
 }
 
-func pathAt(n *Node, parts, keep []string, f func(*Node)) {
+func pathAt(n *Node, parts, keep []string, code bool, f func(*Node, bool)) {
 	if n == nil {
 		return
 	}
@@ -596,28 +665,79 @@ func pathAt(n *Node, parts, keep []string, f func(*Node)) {
 		// A varies-by rule list: each rule's value.
 		for _, item := range n.Items {
 			if v := item.Get("value"); v != nil {
-				pathAt(v, parts, keep, f)
+				pathAt(v, parts, keep, code, f)
 			}
 		}
 	case len(parts) > 0 && n.Kind == MapNode && parts[0] == "*":
 		for _, v := range n.Values {
-			pathAt(v, parts[1:], keep, f)
+			pathAt(v, parts[1:], keep, code, f)
 		}
 	case len(parts) > 0 && n.Kind == MapNode && strings.HasSuffix(parts[0], "[]"):
 		if list := n.Get(strings.TrimSuffix(parts[0], "[]")); list != nil && list.Kind == SeqNode {
 			for _, item := range list.Items {
-				pathAt(item, parts[1:], keep, f)
+				pathAt(item, parts[1:], keep, code, f)
 			}
 		}
+	case n.Kind == MapNode && !code && (len(parts) == 0 || len(parts) == 1 && parts[0] == "file"):
+		codes := n.Get("codes")
+		if codes == nil || codes.Kind != MapNode {
+			if len(parts) == 1 {
+				explicitFile(n.Get(parts[0]), keep, false, f)
+			}
+			return
+		}
+		for _, value := range codes.Values {
+			pathAt(value, parts, keep, true, f)
+		}
+		fallback := n.Get("default")
+		if fallback == nil || namesCode(fallback, codes) {
+			return
+		}
+		pathAt(fallback, parts, keep, true, f)
+	case len(parts) == 1 && parts[0] == "file" && n.Kind == MapNode:
+		explicitFile(n.Get("file"), keep, code, f)
 	case len(parts) > 0 && n.Kind == MapNode:
-		pathAt(n.Get(parts[0]), parts[1:], keep, f)
+		pathAt(n.Get(parts[0]), parts[1:], keep, code, f)
 	case len(parts) == 0 && n.Kind == ScalarNode && n.IsStr:
 		p := n.Str
+		if code {
+			p = strings.TrimSpace(p)
+		}
 		if p == "" || containsKey(keep, strings.ToLower(strings.TrimSpace(p))) || isNumberText(p) {
 			return
 		}
-		f(n)
+		f(n, code)
 	}
+}
+
+// explicitFile visits the value of a mapping's file key: a file whatever
+// its text, so a file named by a number ({file: "2026"}) is not taken for a
+// flat rate (isNumberText applies to a bare value only).
+func explicitFile(n *Node, keep []string, code bool, f func(*Node, bool)) {
+	if n == nil || n.Kind != ScalarNode || !n.IsStr {
+		return
+	}
+	p := n.Str
+	if code {
+		p = strings.TrimSpace(p)
+	}
+	if strings.TrimSpace(p) == "" || containsKey(keep, strings.ToLower(strings.TrimSpace(p))) {
+		return
+	}
+	f(n, code)
+}
+
+// A default can name a code, even one that looks like a path.
+func namesCode(value, codes *Node) bool {
+	if value.Kind != ScalarNode {
+		return false
+	}
+	name := value.Raw
+	if value.IsStr {
+		name = value.Str
+	}
+	name = strings.TrimSpace(name)
+	return slices.ContainsFunc(codes.Keys, func(k string) bool { return strings.TrimSpace(k) == name })
 }
 
 // isNumberText reports whether a text value at a path key reads as a
@@ -681,13 +801,16 @@ type Pos struct {
 	Line int
 }
 
-var plainKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+// Keep the canonical block and flow writers' existing key formatting where
+// safe. Canonical bytes also identify the effective basis of an inherited
+// model, so an already safe key (such as on) should not gain quotes.
+var canonicalPlainKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
 func keyText(k string) string {
-	if plainKey.MatchString(k) {
+	if canonicalPlainKey.MatchString(k) && plainWordReadsAsText(k) {
 		return k
 	}
-	return quote(k)
+	return QuoteTextScalar(k)
 }
 
 func inline(n *Node) string {
@@ -700,28 +823,9 @@ func inline(n *Node) string {
 		return "null"
 	}
 	if n.IsStr {
-		return quote(n.Str)
+		return QuoteTextScalar(n.Str)
 	}
 	return n.Raw
-}
-
-// quote writes a YAML double-quoted string.
-func quote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"' || r == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, "\\u%04x", r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
 }
 
 var errPos = regexp.MustCompile(`^\[(\d+):(\d+)\] ?`)
@@ -831,6 +935,10 @@ func decodeError(err error, text []byte, pos []Pos) (int, error) {
 	}
 	return 0, errors.New(first)
 }
+
+// Clone is a deep copy of the tree: a caller that changes the copy leaves
+// the parsed file as it was.
+func (n *Node) Clone() *Node { return n.clone() }
 
 // clone is a deep copy of the tree.
 func (n *Node) clone() *Node {

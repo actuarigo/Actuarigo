@@ -52,7 +52,7 @@ type RolledAccountValue struct {
 	// Lives are the policies of the projection that wrote it in force at
 	// the start of Month (a GLWB cell's pool's own).
 	Lives float64
-	// Split is a partially utilised GLWB cell's pools at the start of
+	// Split is a partially utilized GLWB cell's pools at the start of
 	// Month (nil for a contract projected as one): see rolledSplitOf.
 	Split *GLWBSplit
 	// Allocation is each strategy's share of new premiums as the
@@ -140,16 +140,16 @@ var rolledAVFields = []rolledField{
 	{step: "loans", fields: []string{"loan_balance", "loan_collateral", "account_value", "strategy_values"}, how: "LoanBalanceBOM[t] ÷ InForce[t]; a standard loan's collateral account at t as loan_collateral, " +
 		"stated inside account_value, each earning account scaled by (earning + collateral) ÷ earning so that setAVLoans' proportional cut leaves it; with zero earnings the first strategy carries all collateral and the full cut restores exact zero earnings; the resolved premium allocation is retained; a participating loan has no collateral"},
 	{step: "pool", fields: []string{"glwb_withdrawing_policies", "glwb_withdrawing_values", "glwb_withdrawing_base", "glwb_withdrawing_amount", "glwb_withdrawing_roll_up_base", "glwb_withdrawing_minimum_cash_value"},
-		how: "a partially utilised GLWB cell's pools: exported while nobody has started by t (the cell is its not-withdrawing pool); " +
+		how: "a partially utilized GLWB cell's pools: exported while nobody has started by t (the cell is its not-withdrawing pool); " +
 			"once a withdrawing pool has contracts, split by state (rolledSplitOf); when more start after t, the pool they join (the last, not exhausted) is carried on the not-withdrawing record " +
 			"(glwb_withdrawing_*, carryPool; projectGLWBCell starts its first withdrawing pool from it, VB01_13c); " +
 			"refused: a withdrawing pool whose declared rate, strategies but their values, premiums or commission paid or roll-up years differ from the not-withdrawing record's, or a split not exported",
-		refusals: []string{"%s: rolled snapshot: a GLWB cell part-way through its utilisation, with more starting after the month rolled to, whose withdrawing pool's %s differs from its policies not withdrawing, is not supported yet (VB01_13c)", "a GLWB cell part-way through its utilisation, with contracts withdrawing by the month rolled to and more starting after"}},
-	{step: "glwb", fields: []string{"glwb_benefit_base", "glwb_withdrawals_started", "glwb_start_age", "glwb_roll_up_years", "glwb_guaranteed_amount", "glwb_utilisation_reached", "glwb_roll_up_base"}, how: "the rider's state at the start of month t (GLWB.snapshot): " +
+		refusals: []string{"%s: rolled snapshot: a GLWB cell part-way through its utilization, with more starting after the month rolled to, whose withdrawing pool's %s differs from its policies not withdrawing, is not supported yet (VB01_13c)", "a GLWB cell part-way through its utilization, with contracts withdrawing by the month rolled to and more starting after"}},
+	{step: "glwb", fields: []string{"glwb_benefit_base", "glwb_withdrawals_started", "glwb_start_age", "glwb_roll_up_years", "glwb_guaranteed_amount", "glwb_utilization_reached", "glwb_roll_up_base"}, how: "the rider's state at the start of month t (GLWB.snapshot): " +
 		"the base B (not started) or S (started, u = 1) as glwb_benefit_base, the start age the guaranteed amount was locked at (checked to reproduce A), the roll-up anniversaries counted from the valuation date; " +
 		"a simple roll-up's base as glwb_roll_up_base; exhausted contracts at a zero account value pay from the start; " +
-		"refused: a credited-interest roll-up or income increase mid-year, a contract part-way through its utilisation that the cell split does not cover, an exhausted contract with an account value",
-		refusals: []string{"a GLWB roll-up or income increase on credited interest part-way through the policy year", "a GLWB cell part-way through its utilisation", "an exhausted GLWB contract with an account value"}},
+		"refused: a credited-interest roll-up or income increase mid-year, a contract part-way through its utilization that the cell split does not cover, an exhausted contract with an account value",
+		refusals: []string{"a GLWB roll-up or income increase on credited interest part-way through the policy year", "a GLWB cell part-way through its utilization", "an exhausted GLWB contract with an account value"}},
 	{step: "shadow", fields: []string{"shadow_account_value"}, how: "each shadow account's AVStart[t] ÷ InForce[t], in guarantee order"},
 	{step: "guarantee", fields: []string{"sg_status", "sg_lost_guarantees", "sg_failed_last_test", "sg_premiums_paid", "sg_minimum_due"}, how: "the members' state at the start of month t (MultiGuarantee.snapshot): lost (all members failed for good: sg_status lost), " +
 		"some lost and others holding: sg_lost_guarantees, the lost members' names; each premium test's premiums paid and due at τ of month t − 1 restated as openings at t; an annual test failed at its last anniversary and holding the failure: sg_failed_last_test"},
@@ -240,9 +240,9 @@ func (e *Engine) rollAccountValue(mp *ModelPoint, res *Result, t int) ([]ModelPo
 	if g := ra.GLWB; g == nil || !g.Moved || sp == nil {
 		return e.rollAVPart(mp, f, ra, lives, mp.ID, t)
 	}
-	// A partially utilised GLWB cell with contracts withdrawing by t: its
+	// A partially utilized GLWB cell with contracts withdrawing by t: its
 	// not-withdrawing pool as <id>, holding the share started
-	// (glwb_utilisation_reached), and each withdrawing pool in force as
+	// (glwb_utilization_reached), and each withdrawing pool in force as
 	// <id>.w1, <id>.w2, … in the order they took starters. With more
 	// starting after t, the pool they join (the last, not exhausted) is
 	// carried on <id> instead (glwb_withdrawing_*, VB01_13c), so that they
@@ -264,7 +264,7 @@ func (e *Engine) rollAccountValue(mp *ModelPoint, res *Result, t int) ([]ModelPo
 			return nil, err
 		}
 		for i := range recs {
-			recs[i].AccountValue.GLWB.Utilised = sp.Utilised
+			recs[i].AccountValue.GLWB.Utilized = sp.Utilized
 		}
 		if carry >= 0 {
 			p := sp.Pools[carry]
@@ -301,7 +301,7 @@ func (e *Engine) rollAccountValue(mp *ModelPoint, res *Result, t int) ([]ModelPo
 // roll-up years), as one record carries one of each; otherwise refused.
 func carryPool(recs, pool []ModelPoint, p *RolledAccountValue, id string) error {
 	refuse := func(what string) error {
-		return fmt.Errorf("%s: rolled snapshot: a GLWB cell part-way through its utilisation, with more starting after the month rolled to, whose withdrawing pool's %s differs from its policies not withdrawing, is not supported yet (VB01_13c)", id, what)
+		return fmt.Errorf("%s: rolled snapshot: a GLWB cell part-way through its utilization, with more starting after the month rolled to, whose withdrawing pool's %s differs from its policies not withdrawing, is not supported yet (VB01_13c)", id, what)
 	}
 	if len(recs) != 1 || len(pool) != 1 {
 		return refuse("records")
@@ -337,7 +337,7 @@ func carryPool(recs, pool []ModelPoint, p *RolledAccountValue, id string) error 
 
 // rollAVPart is the record id of mp's policies whose state at t is ra,
 // lives of them at the start of month t: the base record, or one pool of a
-// partially utilised GLWB cell.
+// partially utilized GLWB cell.
 func (e *Engine) rollAVPart(mp *ModelPoint, f *CashFlows, ra *RolledAccountValue, lives float64, id string, t int) ([]ModelPoint, error) {
 	r := *mp
 	r.ID = id
@@ -700,7 +700,7 @@ func rollStrategies(r, mp *ModelPoint, ra *RolledAccountValue, t int, scale floa
 // policy year's credited growth so far, whether the account value has run
 // out, and the start age the guaranteed amount was locked at (StartAgeOK
 // false when none reproduces it). Pool is set for a pool of a partially
-// utilised cell, Moved when its starters had left it before the month.
+// utilized cell, Moved when its starters had left it before the month.
 type GLWBRolled struct {
 	Month                int
 	B, R, U, S, A, SR    float64
@@ -710,7 +710,7 @@ type GLWBRolled struct {
 	StartAge             int
 	StartAgeOK           bool
 	Pool, Moved, Written bool
-	// UMoved is a not-withdrawing pool's utilisation its starters had
+	// UMoved is a not-withdrawing pool's utilization its starters had
 	// reached before the month (GLWB.uMoved before the month's starters).
 	UMoved float64
 	// The design's roll-up and income increase, as the rider reads them:
@@ -730,6 +730,11 @@ func (r *GLWB) snapshot(t, dur int) {
 	ru := r.g.RollUp
 	s.Simple = ru.Rate > 0 && ru.Type == assumptions.RollUpSimple
 	s.FromValuation = ru.From == assumptions.RollUpFromValuation
+	if s.FromValuation && ru.Years > 0 {
+		// The anniversaries credited, not counted past the term: a later
+		// one rolls nothing up either way (checkRollUpYears).
+		s.RollUpYears = min(s.RollUpYears, ru.Years)
+	}
 	s.ReadsCredited = ru.Type == assumptions.RollUpCreditedInterest || r.g.IncomeIncrease == assumptions.IncomeIncreaseCredited
 	if x := r.pool; x != nil && !x.withdrawing {
 		for k := range t {
@@ -738,7 +743,7 @@ func (r *GLWB) snapshot(t, dur int) {
 	}
 	if r.u == 1 && r.s > 0 {
 		// The age the share locked its percentage at: the record's, or
-		// the age at which the cell's utilisation reached 1.
+		// the age at which the cell's utilization reached 1.
 		ages := []int{r.startAge}
 		for age := r.issueAge; age <= r.issueAge+dur/12; age++ {
 			ages = append(ages, age)
@@ -773,11 +778,11 @@ func writeRolledGLWB(lb LivingBenefit, cf *CashFlows) {
 }
 
 // rollGLWB sets a rolled record's GLWB fields from the rider's state at t,
-// or refuses it: a partially utilised cell with contracts withdrawing by t
+// or refuses it: a partially utilized cell with contracts withdrawing by t
 // and more starting after (its withdrawing pool takes the later starters,
 // which a record of its own would not), a credited-interest roll-up or
 // income increase part-way through the policy year, a contract part-way
-// through its utilisation that the cell split does not cover, or an
+// through its utilization that the cell split does not cover, or an
 // exhausted contract with an account value. A simple roll-up's base is
 // written as glwb_roll_up_base, and a guaranteed amount no start age
 // reproduces as glwb_guaranteed_amount.
@@ -789,7 +794,7 @@ func rollGLWB(r, mp *ModelPoint, g *GLWBRolled, t int) error {
 		return fmt.Errorf("%s: rolled snapshot: the result is not a roll's to month %d (Engine.ForRoll)", mp.ID, t)
 	}
 	if g.Pool && g.Moved && g.U == 0 {
-		return refuse("a GLWB cell part-way through its utilisation, with contracts withdrawing by the month rolled to and more starting after")
+		return refuse("a GLWB cell part-way through its utilization, with contracts withdrawing by the month rolled to and more starting after")
 	}
 	if g.ReadsCredited && g.YearGrowth != 1 {
 		return refuse("a GLWB roll-up or income increase on credited interest part-way through the policy year")
@@ -823,7 +828,7 @@ func rollGLWB(r, mp *ModelPoint, g *GLWBRolled, t int) error {
 			gt.GuaranteedAmount = &a
 		}
 	default:
-		return refuse("a GLWB cell part-way through its utilisation")
+		return refuse("a GLWB cell part-way through its utilization")
 	}
 	if g.Exhausted && r.AccountValue.Value != 0 {
 		return refuse("an exhausted GLWB contract with an account value")
@@ -988,20 +993,20 @@ func (g *graceStep) snapshot() {
 	g.rolled = &s
 }
 
-// GLWBSplit is a partially utilised GLWB cell's pools at the start of the
+// GLWBSplit is a partially utilized GLWB cell's pools at the start of the
 // rolled month: each withdrawing pool's state (Pools, in the order they
 // took starters; the not-withdrawing pool's is the RolledAccountValue
-// holding it), the share of the cell started by then (Utilised: the
-// not-withdrawing pool's utilisation reached), and whether no policy
+// holding it), the share of the cell started by then (Utilized: the
+// not-withdrawing pool's utilization reached), and whether no policy
 // starts from then on (NoMore): only then do the pools roll as records of
 // their own, since a later starter joins a withdrawing pool, pooled.
 type GLWBSplit struct {
 	Pools    []*RolledAccountValue
-	Utilised float64
+	Utilized float64
 	NoMore   bool
 }
 
-// rolledSplitOf is a partially utilised GLWB cell's split at the start of
+// rolledSplitOf is a partially utilized GLWB cell's split at the start of
 // month t (0: no roll, nil), once its not-withdrawing pool (its transfer
 // rec) is projected into cf.
 func rolledSplitOf(cf *CashFlows, rec *poolTransfer, t int) *GLWBSplit {
@@ -1013,7 +1018,7 @@ func rolledSplitOf(cf *CashFlows, rec *poolTransfer, t int) *GLWBSplit {
 		s.NoMore = s.NoMore && !(m > 0)
 	}
 	if g := cf.RolledAV.GLWB; g != nil {
-		s.Utilised = g.UMoved
+		s.Utilized = g.UMoved
 	}
 	// The split is the cell before month t's starters move (VB01_13c): the
 	// not-withdrawing pool still holds them (its InForce[t] is after they

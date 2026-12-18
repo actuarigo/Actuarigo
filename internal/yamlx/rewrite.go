@@ -333,7 +333,42 @@ func rewriteMoves(raw []byte, moves []Move) ([]byte, []string, error) {
 				e, _ := t.find(strings.Join(toParts[:have], "."))
 				at, insertAfter = e.end, true
 			} else {
-				at = g.first
+				// Where the first cut at the new block's own level was; with
+				// none there (every key comes from deeper down), where the
+				// entry holding the first cut was when the move empties it,
+				// else at the end of the parent, as the loader adds it
+				// (ApplyMoves). Never inside a deeper entry: the block would
+				// take that entry's later keys.
+				at = -1
+				for _, c := range g.cuts {
+					if strings.Count(c.m.From, ".") == have && (at < 0 || c.e.start < at) {
+						at = c.e.start
+					}
+				}
+				// The entry at that level holding the first cut, when the
+				// move empties it: the new block takes its place.
+				for _, c := range g.cuts {
+					if parts := strings.Split(c.m.From, "."); at < 0 && c.e.start == g.first && len(parts) > have+1 && cutKeys[strings.Join(parts[:have+1], ".")] {
+						if e, _ := t.find(strings.Join(parts[:have+1], ".")); e != nil {
+							at = e.start
+						}
+					}
+				}
+				if at < 0 {
+					parent := doc
+					if have > 0 {
+						parent = blockNode(doc, strings.Join(toParts[:have], "."))
+					}
+					last := parent.Keys[len(parent.Keys)-1]
+					if have > 0 {
+						last = strings.Join(toParts[:have], ".") + "." + last
+					}
+					e, err := t.find(last)
+					if err != nil || e == nil {
+						return nil, nil, fmt.Errorf("%s: cannot find where to write the new block %s; move its keys by hand", last, g.parent)
+					}
+					at, insertAfter = e.end, true
+				}
 			}
 		}
 		body = append(body, header...)
@@ -491,9 +526,6 @@ func RewriteEntryValues(raw []byte, key string, old map[string]string) ([]byte, 
 	return []byte(strings.Join(t.lines, "\n")), made, nil
 }
 
-// plainScalar matches a string written plain in flow style.
-var plainScalar = regexp.MustCompile(`^[A-Za-z_./][A-Za-z0-9_./-]*$`)
-
 // Flow writes a value in flow style, one line: {k: v, ...}, [a, b], a
 // number as written, a string plain when it reads back as the same string,
 // else double-quoted.
@@ -517,14 +549,7 @@ func (n *Node) Flow() string {
 	if !n.IsStr {
 		return n.Raw
 	}
-	switch strings.ToLower(n.Str) {
-	case "true", "false", "null", "yes", "no", "on", "off", "y", "n", "~":
-		return quote(n.Str)
-	}
-	if plainScalar.MatchString(n.Str) {
-		return n.Str
-	}
-	return quote(n.Str)
+	return TextScalar(n.Str)
 }
 
 // ParseText parses a file's text into its tree (source names it in errors).

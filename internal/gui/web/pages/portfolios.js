@@ -35,11 +35,12 @@ import { pages, shell, reroute } from "../shell.js";
 import { menus } from "../menus.js";
 import { openDocument } from "./doc.js";
 import { removePortfolio, removeButton, whileRunning } from "./remove.js";
-import { heldText, incomeNote, portfolioRecords, yellowCount } from "./holdings.js";
+import { heldText, incomeNote, portfolioRecords, rowsNote, yellowCount } from "./holdings.js";
 import { listRows } from "../kit.js";
 import { model } from "../model.js";
 import { newAssetClass, recordsWord } from "./classes.js";
 import { ruleWords } from "../salepriority.js";
+import { sectionNav } from "./sectioned.js";
 import { tagChips, tagFilter, tagsInput, TAG } from "../tags.js";
 
 // named are the name dialog's rules for a new portfolio: not one of the
@@ -54,7 +55,7 @@ async function newPortfolio(list) {
   const fromBox = h("div", { class: "hidden" }, names.length ? field({ name: "Portfolio", kind: "choice", options: names }, from, (v) => (from = v)) : null);
   const after = [
     h("label", { class: "field" }, h("span", { class: "label", text: "Tags" }), tagsInput([], (t) => (tags = t)),
-      h("div", { class: "help", text: "Labels to select by on Projections › Settings: a treaty, a legal entity. Optional." })),
+      h("div", { class: "help", text: "Labels to select by under Assets on a projection's page: a treaty, a legal entity. Optional." })),
     h("div", { class: "field" }, h("span", { class: "label", text: "Assumptions" }),
       field({ name: "Assumptions", kind: "choice", options: names.length ? ["blank", "copy of…", "based on…"] : ["blank"] }, "blank", (v) => { start = v; fromBox.classList.toggle("hidden", v === "blank"); }),
       fromBox,
@@ -137,7 +138,7 @@ pages.register("assets/portfolios", async () => {
   fill(main, h("p", { class: "muted", text: "Reading the portfolios…" }));
   const list = await api.portfolios();
   shell.setActions([button("New portfolio…", () => newPortfolio(list), "primary", { id: "new-portfolio" })]);
-  const help = h("p", { class: "muted small" }, "Each portfolio is its holdings files and its assumptions. A projection pools the portfolios it selects (by name or tag, on Projections › Settings) and runs one strategy. ",
+  const help = h("p", { class: "muted small" }, "Each portfolio is its holdings files and its assumptions. A projection pools the portfolios it selects (by name or tag, under Assets on its page) and runs one strategy. ",
     h("a", { href: "#/help/asset_portfolios", text: "Asset portfolios" }));
   if (!list.portfolios.length) {
     fill(main, h("h1", { text: "Asset portfolios" }), incomeNote(list), help,
@@ -166,14 +167,18 @@ export const holdingSummary = (schema, p) => {
 // left), who uses it, what it is based on.
 function header(list, p) {
   let tags = p.tags;
-  const save = async () => {
-    if (tags.join(",") === p.tags.join(",")) return;
-    if (tags.some((t) => !TAG.test(t))) { toast("Tags may use only letters, digits, _ and -", "bad"); return; }
-    const r = await api.changePortfolios({ action: "set_tags", name: p.name, tags });
+  const save = () => {
+    const submitted = [...tags];
+    return shell.queueSave(() => write(submitted));
+  };
+  const write = async (submitted) => {
+    if (submitted.join(",") === p.tags.join(",")) return;
+    if (submitted.some((t) => !TAG.test(t))) { toast("Tags may use only letters, digits, _ and -", "bad"); return; }
+    const r = await api.changePortfolios({ action: "set_tags", name: p.name, tags: submitted });
     if (!r.ok) { shell.banner("bad", "Tags not saved:", r.errors); return; }
-    p.tags = tags;
+    p.tags = submitted;
     shell.changed();
-    toast("Saved the tags");
+    if (tags.join(",") === submitted.join(",")) toast("Saved the tags");
   };
   const base = p.based_on ? list.portfolios.find((x) => x.assumptions === p.based_on) : null;
   return h("section", { class: "card portfoliohead", id: "portfolio-head" },
@@ -237,7 +242,7 @@ pages.register("portfolio", async ({ args }) => {
   if (!sec && s0.startsWith("field-")) sec = sectionOfKey(schema, s0.slice(6));
   if (!SECTIONS.some(([id]) => id === sec)) sec = "classes";
   // A sale priority rule's page (sales/<n>, SN3a).
-  const sub = sec === "sales" && /^\d+$/.test(args[2] || "") ? args[2] : "";
+  let sub = sec === "sales" && /^\d+$/.test(args[2] || "") ? args[2] : "";
   if (args[1] !== sec && (args[1] || sec !== "classes")) shell.replaceRoute(sectionHref(name, sec) + (s0 ? "?s=" + encodeURIComponent(s0) : ""));
   const [, title] = SECTIONS.find(([id]) => id === sec);
   const crumbs = [{ label: name, href: sectionHref(name, "classes") }, { label: title, href: sub ? sectionHref(name, sec) : null }];
@@ -247,7 +252,7 @@ pages.register("portfolio", async ({ args }) => {
     const add = async () => newAssetClass(await model(), list, { portfolio: name });
     const frame = shell.frame({ crumbs, title });
     fill(frame.body, header(list, p), belongsTo(name), classesGroup(p, add));
-    frame.notes.append(incomeNote(list) || "");
+    frame.notes.append(incomeNote(list) || rowsNote(p) || "");
     fill(main, frame.el);
     shell.rail({ sections: rail(), product: railProduct });
     // A new portfolio (?add=1): its first class, through New asset class.
@@ -264,12 +269,31 @@ pages.register("portfolio", async ({ args }) => {
   // Its sections on the kit, as a stress draws them (schema.portfolio_layout:
   // sale priority's rules a list, each rule a sub-page; SN3a).
   const layout = schema.portfolio_layout;
+  // frameAt is the frame of Sales or of rule n (its title the rule in
+  // words, from the rules as the page holds them, saved or not).
+  const frameAt = (n, rules) => {
+    if (!n) return { crumbs: [crumbs[0], { label: title }], title, back: null };
+    const ruleTitle = Array.isArray(rules) && rules[Number(n)] ? ruleWords(rules[Number(n)], { schema }, Number(n) === rules.length - 1 && rules.length > 1) : "";
+    return { crumbs: [crumbs[0], { label: title, href: sectionHref(name, sec) }, { label: ruleTitle }], title: ruleTitle, back: { href: sectionHref(name, sec), label: "‹ Back to " + title } };
+  };
   const rules = sub ? await api.doc("portfolio", p.assumptions, "", true).then((d) => d.values.sale_priority).catch(() => null) : null;
-  const ruleTitle = sub && Array.isArray(rules) && rules[Number(sub)] ? ruleWords(rules[Number(sub)], { schema }, Number(sub) === rules.length - 1 && rules.length > 1) : "";
-  const frame = sub ? { crumbs: [...crumbs.slice(0, 2), { label: ruleTitle }], title: ruleTitle, back: { href: sectionHref(name, sec), label: "‹ Back to " + title } } : { crumbs, title };
-  const page = await openDocument({ kind: "portfolio", path: p.assumptions, name: p.name, crumbs: [{ label: name }, { label: title }], frame,
+  // A rule the file does not have (one added, discarded, then Back):
+  // Sales instead.
+  if (sub && !(Array.isArray(rules) && rules[Number(sub)])) { sub = ""; shell.replaceRoute(sectionHref(name, sec)); }
+  const page = await openDocument({ kind: "portfolio", path: p.assumptions, name: p.name, crumbs: [{ label: name }, { label: title }], frame: frameAt(sub, rules),
     layout, section: sec, sub, sectionHref: (s) => sectionHref(name, s), subHref: (s, n) => sectionHref(name, s) + (n ? "/" + n : ""),
     summary: holdingSummary(schema, p), holdingsLayouts: p.layouts,
-    rail, railProduct, top: () => incomeNote(list) });
-  return page;
+    rail, railProduct, top: () => incomeNote(list) || rowsNote(p) });
+  if (sec !== "sales") return page;
+  // Sales and its rules' pages are one document, as a product's sections
+  // are (the shell's within, sectionNav's go): Add rule, a rule's row and
+  // Back to Sales move between them keeping the unsaved changes; leaving
+  // asks. A rule the page does not hold is Sales.
+  const salesBase = sectionHref(name, sec);
+  let at = { section: sec, sub };
+  const ruleAt = (n) => { const r = page.form.values().sale_priority; return /^\d+$/.test(n || "") && Array.isArray(r) && r[Number(n)] ? n : ""; };
+  const { go } = sectionNav({ href: (s, n) => sectionHref(name, s) + (n ? "/" + n : ""), resolve: (parts) => ({ section: sec, sub: ruleAt(parts[2]) }),
+    at: () => at, setAt: (x) => { at = x; }, page: () => page, frameFor: (a) => frameAt(a.sub, page.form.values().sale_priority) });
+  const within = (hash) => { const r = hash.split("?")[0]; return r === salesBase || (r.startsWith(salesBase + "/") && /^\d+$/.test(r.slice(salesBase.length + 1))); };
+  return { ...page, go, within };
 });

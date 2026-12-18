@@ -50,7 +50,7 @@ func (p *Period) MarketCurves() ([]string, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(scratch)
-	w, err := p.f.materialise(filepath.Join(scratch, "inputs"), selected)
+	w, err := p.f.materialize(filepath.Join(scratch, "inputs"), selected)
 	if err != nil {
 		return nil, err
 	}

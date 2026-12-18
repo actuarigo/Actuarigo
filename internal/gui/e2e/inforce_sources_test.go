@@ -215,3 +215,34 @@ func TestInforceIdentityBlank(t *testing.T) {
 
 // countTyped is the format's policy count typed as 2 for every record.
 var countTyped = regexp.MustCompile(`policy_count:\s+\{value: "2"\}`)
+
+// A new payout annuity: choosing a file whose premium column is headed
+// single_premium (as the starter's payout file is) reads that column as
+// the premium, in the format written and on the page; it is not listed as
+// not used.
+func TestInforceSourcesSinglePremiumHeading(t *testing.T) {
+	e := newEnvWith(t, emptyProjection)
+	file := filepath.Join(e.td, "inforce", "spia_single_premium.csv")
+	e.newProduct("spia", "x1")
+	e.toSection("policies/inforce")
+	e.clickSel("#inforce-file")
+	e.pickPath(file)
+	e.wait(`/attached=1/.test(location.hash) && !!document.querySelector("#identity-grid [data-first=issue_age]")`)
+
+	raw, err := os.ReadFile(filepath.Join(e.td, "inforce", "x1_format.yaml"))
+	if err != nil {
+		t.Fatalf("no format written: %v", err)
+	}
+	if !regexp.MustCompile(`(?m)^\s*modal_premium:\s*\{column: single_premium\b`).Match(raw) {
+		t.Errorf("the premium is not read from single_premium:\n%s", raw)
+	}
+	if r := e.sourceRows()["modal_premium"]; r.Kind != "column" || r.From != "single_premium" {
+		t.Errorf("modal_premium: %+v, want the column single_premium", r)
+	}
+	var unused string
+	e.js(`(document.querySelector("[data-unused-list]") || {}).textContent || ""`, &unused)
+	if strings.Contains(unused, "single_premium") {
+		t.Errorf("single_premium listed as not used: %q", unused)
+	}
+	e.noErrors("single premium heading")
+}

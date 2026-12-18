@@ -16,7 +16,7 @@ var stressPlan = strings.Replace(blockPlan, "  - {id: total,", "  - {id: stresse
 
 var stressFiles = map[string]string{
 	"regimes/t/stresses/up.yaml":      "format_version: 2\nsensitivities:\n  - name: up\n    lines:\n      term: ../overlays/term_up.yaml\n",
-	"regimes/t/overlays/term_up.yaml": "format_version: 2\nextends: ../../../term.yaml\nexpenses:\n  per_policy_annual: 90.00\n",
+	"regimes/t/overlays/term_up.yaml": "format_version: 2\nextends: ../../../term.yaml\n" + termExpenses("90.00", "0.025"),
 }
 
 // stressNodes counts the nodes of the stress fan-out (and its PV) a rung
@@ -177,7 +177,7 @@ func TestEndpointNestedPlanReads(t *testing.T) {
 		{ID: "of_base", Kind: plan.KindDerived, Of: []string{"n.base"}, Derived: &plan.DerivedStep{Fn: "scale"}},
 	}}
 	var got []string
-	for id := range endpointSteps(p) {
+	for id := range endpointSteps(p, Expected, false) {
 		got = append(got, id)
 	}
 	slices.Sort(got)
@@ -185,7 +185,7 @@ func TestEndpointNestedPlanReads(t *testing.T) {
 		t.Errorf("left out %v", got)
 	}
 	// The rung's plan: the nested plan without its stress steps.
-	q := withoutSteps(p, endpointSteps(p), "")
+	q := withoutSteps(p, endpointSteps(p, Expected, false), "")
 	if len(q.Steps) != 2 || q.Steps[0].ID != "n" || len(q.Steps[0].Nested.Loaded.Steps) != 1 || len(p.Steps[0].Nested.Loaded.Steps) != 3 {
 		t.Errorf("rung plan %+v", q.Steps)
 	}
@@ -198,7 +198,7 @@ func TestEndpointSelectorTake(t *testing.T) {
 		{ID: "stress", Kind: plan.KindRun, Per: "stress", Run: &plan.RunStep{}},
 		{ID: "selector", Kind: plan.KindDerived, Of: []string{"base"}, Derived: &plan.DerivedStep{Fn: "select_max", Args: map[string]any{"take": []any{"stress"}}}},
 	}}
-	dropped := endpointSteps(p)
+	dropped := endpointSteps(p, Expected, false)
 	if !dropped["stress"] || !dropped["selector"] || dropped["base"] {
 		t.Fatalf("endpoint closure: %v", dropped)
 	}

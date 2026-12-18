@@ -197,3 +197,22 @@ func TestNoRunFileAfterLastRemoved(t *testing.T) {
 	}
 	none("starting again")
 }
+
+// On the empty model (no valuation date of its own),
+// New valuation with its first valuation date blank asks for one in
+// words, never the zero date; Results' line with no close says no date.
+func TestEmptyModelNoZeroDate(t *testing.T) {
+	s, _ := emptyModelServer(t)
+	if _, err := s.createValuation(s.modelPath(), valuationsReq{Name: "v"}); err == nil || err.Error() != newValuationNoDate {
+		t.Fatalf("New valuation, no date: %v", err)
+	}
+	if got := resultsSubtitle(zeroDate, homeValuation{State: valNotRun}); got != "not run" {
+		t.Errorf("Results' line with no date: %q", got)
+	}
+	if got := resultsSubtitle("2026-01-31", homeValuation{State: valNotRun}); got != "Valuation date 2026-01-31 · not run" {
+		t.Errorf("Results' line with a date: %q", got)
+	}
+	if shownDate(zeroDate) != "" || zeroDate != "0001-01-01" {
+		t.Errorf("the zero date %q shown as %q", zeroDate, shownDate(zeroDate))
+	}
+}

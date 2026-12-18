@@ -58,13 +58,13 @@ package projection
 // (policy_loans.type participating), whose loaned value stays in the
 // strategies and goes on being credited at their rates (no transfer, so
 // fixed_first is unaffected). A standard loan's collateral (the new loan
-// and the capitalised interest swept to the collateral account at τ) is
+// and the capitalized interest swept to the collateral account at τ) is
 // taken from the strategies as policy_loans.collateral_from says: the
 // fixed strategies first (fixed_first) or every strategy in proportion to
 // its value after the month's deductions (pro_rata); left out, as the
 // charge_source. The loan step takes it pro rata, and fixedFirst moves the
 // index strategies' share back when it comes from the fixed strategies
-// first. Not modelled: overloan protection, cumulative
+// first. Not modeled: overloan protection, cumulative
 // (alternate) minimum credits and partial-term credits.
 
 import (
@@ -120,7 +120,7 @@ func iulStrategies(mp *ModelPoint, iul *assumptions.PolicyIUL) (names []string, 
 	for _, s := range iul.DefaultPremiumAllocation {
 		names, values, alloc = append(names, s.Name), append(values, 0), append(alloc, s.Share)
 	}
-	mp.FIA.Strategies, mp.FIA.Values = names, values // as the cell is projected (and summarised)
+	mp.FIA.Strategies, mp.FIA.Values = names, values // as the cell is projected (and summarized)
 	return names, values, alloc, nil
 }
 
@@ -248,9 +248,12 @@ func (e *Engine) projectIUL(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cash
 // fixed strategy's remaining value converts it to month-end dollars,
 // including each donor's own remaining-month growth. Indexed recipients
 // receive exactly the amount actually removed. In a month that ends an
-// index term the transfer is not credited that term's rate (the credit was
-// on the value after the pro rata deductions). The partial withdrawal is
-// part of D here, so it too comes from the fixed strategies first.
+// index term the module credited the term's rate on the value after the
+// pro rata deductions; under fixed_first the moved value was in the index
+// strategy all along, so the recipient is also credited the term's rate on
+// what it receives (RebalanceAccount.Rate and Credit). The partial
+// withdrawal is part of D here, so it too comes from the fixed strategies
+// first.
 //
 // Standard policy loans. The loan step moves the new loan and the interest
 // swept, L, from every strategy at τ to the collateral account, after the
@@ -365,6 +368,10 @@ func (r *fixedFirst) Rebalance(dur int, ends []float64, month []RebalanceAccount
 			}
 			ends[j] += credit
 			remaining -= credit
+			// A term ending this month: the moved value earns the term's
+			// credit, as it would have had it never left.
+			month[j].Credit = credit * month[j].Rate
+			ends[j] += month[j].Credit
 		}
 	}
 }
@@ -390,12 +397,22 @@ func (r *rebalanceStep) monthEnd(id string, dur int, staying float64, accts []ac
 		s := &accts[k]
 		ends[j] = s.end
 		sum += ends[j]
-		r.month = append(r.month, RebalanceAccount{Start: s.av, In: s.in, GrowTo: s.growTo, GrowAfter: s.growAfter, Loan: -s.loanIn})
+		rate := 0.0
+		if s.term > 1 && s.creditsAt(dur) { // the term's credit at this month-end
+			rate = s.rate
+		}
+		r.month = append(r.month, RebalanceAccount{Start: s.av, In: s.in, GrowTo: s.growTo, GrowAfter: s.growAfter, Loan: -s.loanIn, Rate: rate})
 	}
 	r.r.Rebalance(dur, ends, r.month)
 	after := 0.0
-	for _, x := range ends {
-		after += x
+	for j, k := range realIdx {
+		after += ends[j]
+		if c := r.month[j].Credit; c != 0 { // the credit on value moved in: the account's credit, kept out of its transfer
+			s := &accts[k]
+			s.credit += c
+			s.end += c
+			sum += c
+		}
 	}
 	if math.Abs(after-sum) > 1e-9*math.Max(1, math.Abs(sum)) {
 		return fmt.Errorf("%s: rebalancing in policy month %d changed the account value from %v to %v", id, dur, sum, after)

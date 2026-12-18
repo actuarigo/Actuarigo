@@ -54,7 +54,12 @@ type carvmStreamPart struct {
 	// the contract's withdrawals (the surrender rate).
 	planA        bool
 	electionYear int
-	d            []float64 // the discount to each grid point: filled by the valuation rates hook
+	// tail, on a Plan A part, is the valuation mortality from the last grid
+	// point: its payment there is the annual amount of a life annuity-
+	// immediate from that point, converted at the part's rate with its
+	// discount (so each deposit year converts at its own rate).
+	tail []float64
+	d    []float64 // the discount to each grid point: filled by the valuation rates hook
 }
 
 // carvmStreamsBand is a band's extra streams options (none today).

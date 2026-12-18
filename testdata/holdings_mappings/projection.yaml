@@ -1,0 +1,42 @@
+# TEST FIXTURE (holdings mappings, walk finding 97): one portfolio of four asset classes, bonds,
+# ABS, commercial mortgage loans and external assets, fifteen holdings each in five groups (grp),
+# whose holdings mappings the Go tests set to a column, a value, a table and rules.
+# EVERY VALUE IS MADE UP.
+format_version: 2
+
+valuation_date: 2026-01-31
+horizon_years: 10
+time_step: monthly
+
+scenarios:
+  interest: interest_scenarios.yaml
+  run: 1
+
+lines_of_business: []
+
+asset_portfolios:
+  - name: mapped
+    assumptions: portfolio_assumptions.yaml
+    classes:
+      - name: Bonds
+        type: bonds
+        file: bonds.csv
+        layout: formats/bonds.yaml
+        assumptions: class_assumptions.yaml
+      - name: ABS
+        type: abs
+        file: abs.csv
+        layout: formats/abs.yaml
+        assumptions: class_assumptions.yaml
+      - name: Commercial mortgage loans
+        type: cml
+        file: mortgages.csv
+        layout: formats/mortgages.yaml
+        assumptions: class_assumptions.yaml
+      - name: External
+        type: external
+        file: external.csv
+        layout: formats/external.yaml
+        assumptions: class_assumptions.yaml
+        cashflows:
+          - {file: external_flows.csv, layout: formats/external_flows.yaml}

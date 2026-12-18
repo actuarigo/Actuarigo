@@ -26,6 +26,7 @@ import { variesEditor } from "./varies.js";
 import { formulaBlock, roundShown, leafSchedule } from "./widgets.js";
 import { alsoSet } from "./alsoset.js";
 import { summary } from "./charges.js";
+import { shell } from "./shell.js";
 import { api } from "./api.js";
 import { BALANCES, pickOnSave } from "./guaranteebalances.js";
 
@@ -42,7 +43,7 @@ const KINDS = {
   specified_premium: { label: "Specified premium", name: "sg_specified" },
 };
 
-// part is one labelled input of a guarantee, data-part its inner key (the
+// part is one labeled input of a guarantee, data-part its inner key (the
 // read-back puts a loader error on it).
 const part = (key, label, ...body) => h("div", { class: "field sg-part", "data-part": key }, h("div", { class: "label" }, h("span", { class: "fname", text: label })), h("div", { class: "control" }, ...body));
 
@@ -75,6 +76,15 @@ function guaranteeForm(schema, item, onChange, ctx) {
     changed();
   };
   const setOne = (k, x) => set(k, given(x) ? (/^v_/.test(def(k).kind) ? flat(x) : x) : null);
+  // fromTable: a list by policy year read from a CSV table ({from_table}),
+  // one for every policy: drawn as any item's (the varied field, its Table
+  // opening the key's table page), never as rules.
+  const fromTable = (k) => {
+    const v = item[k];
+    return Array.isArray(v) && v.length === 1 && v[0] && !Object.keys(v[0].when || {}).length && v[0].raw && typeof v[0].raw === "object" && typeof v[0].raw.from_table === "string";
+  };
+  const tableField = (k, name, unit) => editor("varied")({ ...def(k), kind: "v_vector", name, unit: unit || "", blank: "none", vec_start: 1 }, item[k] ?? null,
+    (v) => set(k, v && v.length ? v : null), { ...ctx, name, sub: true, tableKey: placeOf(k) });
   const varies = (k) => variesEditor(def(k), item[k], (v) => { set(k, v); }, ctx);
   // placeOf is a key of the guarantee as its table page names it (its
   // place in the list); listField a list of it as the standard field
@@ -226,7 +236,9 @@ function guaranteeForm(schema, item, onChange, ctx) {
   function interest() {
     const c = sv("credited_rate_by_policy_year");
     let credited;
-    if (!c.ok) credited = varies("credited_rate_by_policy_year");
+    // (A rate by policy year from a CSV table is the rate by policy year's
+    // field, its Table opening the key's table page.)
+    if (!c.ok && !(ctx.kit && fromTable("credited_rate_by_policy_year"))) credited = varies("credited_rate_by_policy_year");
     else {
       const mode = isObj(c.v) ? "scenario" : Array.isArray(c.v) ? "years" : state.credited || "years";
       let body;
@@ -283,6 +295,11 @@ function guaranteeForm(schema, item, onChange, ctx) {
     // list by policy year a Table opening its table page, by the
     // guarantee's place); else its summary, the range editor when open.
     const years = (id, label, k, unit) => {
+      if (ctx.kit && fromTable(k)) {
+        row(id, label, tableField(k, label + ", shadow account", unit), null);
+        rows[rows.length - 1].dataset.tableKey = placeOf(k);
+        return;
+      }
       const v = sv(k);
       if (!v.ok) { row(id, label, h("span", { class: "csum", text: "varies by policy" }), () => varies(k)); return; }
       if (ctx.kit) {
@@ -443,9 +460,9 @@ function guaranteesBlock(block, entries, ctx) {
   const group = (heading, ...rows) => h("section", { class: "kgroup", "data-sg-group": heading }, h("div", { class: "gh" }, h("span", { text: heading })),
     h("div", { class: "group" }, ...rows.filter(Boolean)));
 
-  // unlabelled: the list's box without its name (the group's heading
+  // unlabeled: the list's box without its name (the group's heading
   // says it).
-  const unlabelled = (el) => { const l = el && el.querySelector(":scope > .label"); if (l) l.classList.add("hidden"); return el; };
+  const unlabeled = (el) => { const l = el && el.querySelector(":scope > .label"); if (l) l.classList.add("hidden"); return el; };
   // Testing's deficit rate is a sub-row of While the account value is
   // zero, drawn while charges run a deficit.
   const sub = (el) => { if (el) el.classList.add("sub"); return el; };
@@ -455,7 +472,7 @@ function guaranteesBlock(block, entries, ctx) {
   const readBack = h("div", { class: "readback block-readback pending", "data-readback-for": block.table.key, id: "readback-" + block.table.key });
   const redraw = () => {
     fill(holder,
-      list ? group("Guarantees", unlabelled(ctx.fieldBox(list, { help: "", ctx: { itemBody: guaranteeForm, addLabel: "Add guarantee", kindTitle: "Add a guarantee", startItem, docPath: ctx.docPath } }))) : null,
+      list ? group("Guarantees", unlabeled(ctx.fieldBox(list, { help: "", ctx: { itemBody: guaranteeForm, addLabel: "Add guarantee", kindTitle: "Add a guarantee", startItem, docPath: ctx.docPath } }))) : null,
       group("Testing",
         pick(freq, "Tested", [["monthly", "Monthly"], ["annual", "Annually"]], "monthly"),
         pick(zero, "While the account value is zero", [["waive", "Waive charges"], ["deficit", "Run a deficit"]], "waive"),
@@ -466,7 +483,9 @@ function guaranteesBlock(block, entries, ctx) {
   let timer = null;
   const ask = async () => {
     const v = Object.fromEntries(keys.map((k) => [k, values[k] === undefined ? null : values[k]]));
-    const res = await api.describeBlock(ctx.product, block.table.key, v, ctx.docPath).catch(() => null);
+    // The line (a product's, a sensitivity's): how many of its policies an
+    // end read per policy gives none, a record's refusal.
+    const res = await api.describeBlock(ctx.product, block.table.key, v, ctx.docPath, ctx.line || "").catch(() => null);
     if (!res || !readBack.isConnected) return;
     fill(readBack, res.text || "", ...(res.errors || []).map((x) => h("div", { class: "errtext", "data-readback-err": "", text: x.message })));
     readBack.classList.toggle("pending", !res.text);
@@ -479,8 +498,9 @@ function guaranteesBlock(block, entries, ctx) {
     if (!seenNames.has(ctx.form)) seenNames.set(ctx.form, new Set((values[list.key] || []).map((x) => x && x.name)));
     const seen = seenNames.get(ctx.form);
     ctx.beforeSave(async () => {
-      const now = values[list.key];
+      const now = values[list.key], generation = shell.editGeneration;
       const out = await pickOnSave(ctx, now, seen);
+      if (generation !== shell.editGeneration) return false;
       if (out !== now) ctx.set(list, out);
       for (const x of out || []) if (x && x.name) seen.add(x.name);
       return true;

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,11 +11,11 @@ import (
 	"github.com/actuarigo/actuarigo/internal/gui"
 )
 
-// The model the app starts on (MF1b, P6), each case beating the ones
-// below it: -run; the last model opened, when it still exists; a launch
-// folder's model (config/run.yaml, then config/projection.yaml alone),
-// saved as the current one; none: the default path, no model (Home's start
-// screen). The last model beating the launch folder reverses SPEC_37a.
+// What the app starts on (CL3 items 0 and 2, replacing MF's D4 and P6):
+// -run when given; else -model, the model in that folder; else no model
+// (the start screen), whatever the preferences name as the last model
+// and whatever model sits in a launch folder. A -model folder with no model
+// opens none either. The preferences' run file is not rewritten at start.
 func TestStartRunFile(t *testing.T) {
 	root := t.TempDir()
 	model := func(dir string, run bool) string {
@@ -31,60 +32,47 @@ func TestStartRunFile(t *testing.T) {
 	os.MkdirAll(filepath.Dir(modelC), 0o755)
 	os.WriteFile(modelC, []byte("projection: projection.yaml\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "c", "projection.yaml"), []byte("lines_of_business: []\n"), 0o644)
-	held := model("held", false) // a model with no projection: its run file a place-holder
-	heldModel := filepath.Join(filepath.Dir(held), "projection.yaml")
-	onlyModel := model("only", false) // a launch folder with a model and no run.yaml
-	broken := filepath.Join(root, "broken", "config", "run.yaml") // its projection file gone
-	os.MkdirAll(filepath.Dir(broken), 0o755)
-	os.WriteFile(broken, []byte("projection: projection.yaml\n"), 0o644)
-	empty := filepath.Join(root, "empty") // no config folder
 	noRun := filepath.Join(root, "norun") // a config folder, no model
-	os.MkdirAll(empty, 0o755)
 	os.MkdirAll(filepath.Join(noRun, "config"), 0o755)
-	gone := filepath.Join(root, "gone", "config", "run.yaml")
 	b := filepath.Join(root, "b")
 
 	for _, c := range []struct {
-		name, saved, savedModel, runFlag string
-		dirs                             []string
-		want                             string
-		saves                            bool // the preferences now name want
+		name, saved, runFlag, modelFlag string
+		dirs                            []string
+		want                            string
 	}{
-		{"-run beats the last opened and the launch folder", modelA, "", modelC, []string{b}, modelC, false},
-		{"the last opened beats the launch folder", modelA, "", "", []string{b}, modelA, false},
-		{"the last opened with no projection beats the launch folder", held, heldModel, "", []string{b}, held, false},
-		{"the last opened is gone: the launch folder", gone, "", "", []string{b}, modelB, true},
-		{"the last opened's model is gone: the launch folder", broken, "", "", []string{b}, modelB, true},
-		{"the executable's folder when the working directory has none", "", "", "", []string{empty, b}, modelB, true},
-		{"a launch folder's model with no run.yaml", "", "", "", []string{filepath.Join(root, "only")}, onlyModel, false},
-		{"nothing: the default path, no model", gone, "", "", []string{noRun, empty}, filepath.Join(noRun, "config", "run.yaml"), false},
+		{"-run beats -model, the last opened and the launch folder", modelA, modelC, b, []string{b}, modelC},
+		{"-model opens the model in that folder", modelA, "", b, nil, modelB},
+		{"-model on a folder with no model: none", modelA, "", noRun, []string{b}, ""},
+		{"the last opened and a launch folder's model: neither", modelA, "", "", []string{b}, ""},
+		{"nothing: none", "", "", "", []string{noRun}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := t.TempDir()
 			prefs := filepath.Join(cfg, "Actuarigo", "gui.json")
 			os.MkdirAll(filepath.Dir(prefs), 0o755)
-			raw, _ := json.Marshal(map[string]string{"run_file": c.saved, "model": c.savedModel})
+			raw, _ := json.Marshal(map[string]string{"run_file": c.saved})
 			os.WriteFile(prefs, raw, 0o644)
 
 			srv, err := gui.New(defaultRunFile(c.dirs), gui.Options{ConfigDir: cfg, HomeDir: cfg})
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv.OpenAtStart(c.runFlag, c.dirs)
+			srv.OpenAtStart(c.runFlag, c.modelFlag, c.dirs)
 			if got := srv.RunFile(); got != c.want {
-				t.Errorf("opens %s, want %s", got, c.want)
+				t.Errorf("opens %q, want %q", got, c.want)
 			}
 			var p struct {
 				RunFile string `json:"run_file"`
 			}
 			raw, _ = os.ReadFile(prefs)
 			json.Unmarshal(raw, &p)
-			if c.want == onlyModel {
-				if p.RunFile != onlyModel {
-					t.Errorf("preferences name %s, want %s", p.RunFile, onlyModel)
-				}
-			} else if want := map[bool]string{true: c.want, false: c.saved}[c.saves]; p.RunFile != want {
-				t.Errorf("preferences name %s, want %s", p.RunFile, want)
+			want := c.saved
+			if c.modelFlag != "" && c.runFlag == "" && c.want != "" {
+				want = c.want // -model opened a model, as Open model folder does
+			}
+			if p.RunFile != want {
+				t.Errorf("preferences name %q, want %q", p.RunFile, want)
 			}
 		})
 	}
@@ -119,21 +107,19 @@ func TestLaunchDirsFrom(t *testing.T) {
 	}
 }
 
-// The Mac app (DW2b, MF1b): the last model opened opens first; with none,
-// config/ beside Actuarigo.app opens on a double click (the working
-// directory is /); with no config/ anywhere (an app the system runs from a
-// temporary copy) and no last model, the default path, which does not
-// exist: Home's start screen (never an error).
+// The Mac app (DW2b, MF1b, CL3): config/ beside Actuarigo.app is found
+// (Finder starts the app in /) and offered on the start screen, not
+// opened; with no config/ anywhere (an app the system runs from a
+// temporary copy) the start screen has no row for it. No model opens
+// either way.
 func TestStartRunFileMacApp(t *testing.T) {
 	root := t.TempDir()
 	beside := filepath.Join(root, "beside")       // config/ beside the app
 	alone := filepath.Join(root, "translocation") // the app alone
-	last := filepath.Join(root, "last", "config", "run.yaml")
-	for _, p := range []string{filepath.Join(beside, "config", "run.yaml"), last} {
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		os.WriteFile(p, []byte("projection: projection.yaml\n"), 0o644)
-		os.WriteFile(filepath.Join(filepath.Dir(p), "projection.yaml"), []byte("lines_of_business: []\n"), 0o644)
-	}
+	p := filepath.Join(beside, "config", "run.yaml")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte("projection: projection.yaml\n"), 0o644)
+	os.WriteFile(filepath.Join(filepath.Dir(p), "projection.yaml"), []byte("lines_of_business: []\n"), 0o644)
 	exe := func(dir string) string {
 		p := filepath.Join(dir, "Actuarigo.app", "Contents", "MacOS", "actuarigo-gui")
 		os.MkdirAll(filepath.Dir(p), 0o755)
@@ -142,30 +128,48 @@ func TestStartRunFileMacApp(t *testing.T) {
 	}
 	wd := t.TempDir() // Finder starts an app in /; a folder with no config/ here
 	for _, c := range []struct {
-		name, saved, exe, want string
+		name, exe, row string
 	}{
-		{"the last model beats config/ beside the app", last, exe(beside), last},
-		{"config/ beside the app, no last model", "", exe(beside), filepath.Join(beside, "config", "run.yaml")},
-		{"none anywhere, a last model", last, exe(alone), last},
-		{"none anywhere, no last model", "", exe(alone), filepath.Join(alone, "config", "run.yaml")},
+		{"config/ beside the app", exe(beside), "Open beside"},
+		{"none anywhere", exe(alone), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := t.TempDir()
-			prefs := filepath.Join(cfg, "Actuarigo", "gui.json")
-			if c.saved != "" {
-				os.MkdirAll(filepath.Dir(prefs), 0o755)
-				raw, _ := json.Marshal(map[string]string{"run_file": c.saved})
-				os.WriteFile(prefs, raw, 0o644)
-			}
 			dirs := launchDirsFrom(wd, c.exe)
 			srv, err := gui.New(defaultRunFile(dirs), gui.Options{ConfigDir: cfg, HomeDir: cfg})
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv.OpenAtStart("", dirs)
-			if got := srv.RunFile(); got != c.want {
-				t.Errorf("opens %s, want %s", got, c.want)
+			srv.OpenAtStart("", "", dirs)
+			if got := srv.RunFile(); got != "" {
+				t.Errorf("opens %s, want none", got)
+			}
+			var start struct {
+				Start []struct{ Label string } `json:"start"`
+			}
+			getJSON(t, srv, "/api/models/start", &start)
+			var third string
+			if len(start.Start) > 2 {
+				third = start.Start[2].Label
+			}
+			if third != c.row {
+				t.Errorf("the start screen's third Start row %q, want %q", third, c.row)
 			}
 		})
+	}
+}
+
+// getJSON reads the server's answer to GET path into v.
+func getJSON(t *testing.T, srv *gui.Server, path string, v any) {
+	t.Helper()
+	req := httptest.NewRequest("GET", path, nil)
+	req.Header.Set("X-Token", srv.Token())
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), v); err != nil {
+		t.Fatalf("GET %s: %v", path, err)
 	}
 }

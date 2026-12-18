@@ -10,10 +10,9 @@
 // VALUATION BASIS:    the credit for YRT reinsurance ceded: a one year term
 //
 //	reserve on the ceded net amount at risk, on the reserve's
-//	own mortality and interest, reported by the band's timing
-//	convention (VM-20 8.B; for the legacy formula reserves,
-//	SSAP 61R paragraph 37's one year term reserve on the
-//	legacy band's own table and valuation rate).
+//	own mortality and interest. VM-20 8.B uses the band's
+//	timing. Legacy SSAP No. 61 paragraph 37 uses a one-year
+//	term mean, separately from the timing of the direct reserve.
 //
 // REGULATORY REGIME:  US statutory (NAIC); unvetted. These calculations have not been vetted. Do not rely on them for valuation reporting.
 //
@@ -23,14 +22,11 @@
 // amount at risk (the overlay's ceded NAR of the month, per policy in force
 // at its start).
 //
-// The legacy formula reserves take the credit at the valuation date only
-// (legacyYRTCredit, CededFlows.OpeningYRTCredit), which the reporting
-// layer's legacy chapter deducts; the run's own outputs and statements do
-// not. Simplifications to review: no
-// credit is built for a legacy universal life, annuity or payout reserve
-// (their methods value no annual life stream), and under a terminal
-// interpolated timing convention the one year term reserve is 0 (it has
-// no unearned net premium).
+// The legacy reporting layer deducts the opening credit and the treaty
+// output shows the monthly credits separately from the ceded coinsurance
+// and modco reserves. Ordinary projection and statement balances are
+// unchanged. Legacy universal life, annuity and payout methods do not
+// value an annual life stream and calculate no YRT credit.
 // =============================================================================
 package reserves
 
@@ -58,7 +54,9 @@ type yrtCredit struct {
 }
 
 // treaty adds YRT treaty c's credit at each projection month-end into
-// monthly (for the policies in force at the month-end; nil or empty: none)
+// monthly (for the policies in force at the month-end, on the ceded net
+// amount at risk then: the next month's NAR, the last month's NAREnd; nil
+// or empty: none)
 // and returns its credit at the valuation date: the ceded amount at risk
 // then (month 0's, for the policies in force at the start) at the policy
 // month the projection starts; ok is false when there is none to take (no
@@ -77,13 +75,24 @@ func (y *yrtCredit) treaty(c *projection.CededFlows, monthly []float64) (opening
 			continue
 		}
 		if m := start + t + 1; m >= 0 && m < len(unit) {
-			monthly[t] += inForceAtEnd(cf, t) * c.NAR[t] / cf.InForce[t] * unit[m]
+			monthly[t] += monthEndNAR(cf, c, t) * unit[m]
 		}
 	}
 	if len(c.NAR) > 0 && len(cf.InForce) > 0 && cf.InForce[0] > 0 && start >= 0 && start < len(unit) {
 		return c.NAR[0] * unit[start], true, nil
 	}
 	return 0, false, nil
+}
+
+// monthEndNAR is treaty c's ceded net amount at risk of the policies in
+// force at the end of month t: month t+1's NAR (its policies are those in
+// force at the end of month t), or for the last projected month the
+// overlay's NAREnd per policy in force at the end.
+func monthEndNAR(cf *projection.CashFlows, c *projection.CededFlows, t int) float64 {
+	if t+1 < len(c.NAR) {
+		return c.NAR[t+1]
+	}
+	return inForceAtEnd(cf, t) * c.NAREnd
 }
 
 func yrtAnnualUnit(mp *projection.ModelPoint, pb *usStatPolicyBasis, last int, value func() (*lifeValues, *stream, error)) ([]float64, error) {
@@ -135,8 +144,11 @@ func yrtTermValues(n int, cost func(year int) float64) *lifeValues {
 // ulsgYRTTerm uses one annual premium for the one-year treaty reserve.
 // At an anniversary the new year's entire net premium is unearned. In
 // between, use the unearned portion of the current year's net premium.
+// The net premium values the year's deaths as the ULSG NPR does: paid
+// immediately, × i/δ at the rate (VM-20 3.C.4, 8.B.1).
 func ulsgYRTTerm(mp *projection.ModelPoint, q []float64, rate float64) func(int) float64 {
-	one := yrtTermValues(len(q), func(y int) float64 { return q[y-1] / (1 + rate) })
+	claims := usStatTiming{claims: claimsIOverDelta}.claimsFactor(rate)
+	one := yrtTermValues(len(q), func(y int) float64 { return q[y-1] / (1 + rate) * claims })
 	annual := *mp
 	annual.PremiumMode, annual.PayYears = projection.Annual, len(q)
 	annual.Premium, annual.PremiumByPolicyYear = nil, nil
@@ -166,40 +178,69 @@ func cedesOnYRT(ceded []projection.CededFlows) bool {
 	return false
 }
 
-// cedesYRT reports whether a policy cedes some net amount at risk to a YRT
-// treaty at the valuation date.
+// cedesYRT reports whether any treaty cedes risk in the projection, even
+// if the cession does not start until after the valuation date.
 func cedesYRT(cf *projection.CashFlows) bool {
 	for k := range cf.Ceded {
-		if c := &cf.Ceded[k]; c.IsYRT() && len(c.NAR) > 0 && c.NAR[0] != 0 {
+		if hasYRTExposure(&cf.Ceded[k]) {
 			return true
 		}
 	}
 	return false
 }
 
-// legacyYRTCredit writes each YRT treaty's credit against a legacy formula
-// reserve at the valuation date (CededFlows.OpeningYRTCredit; SSAP 61R
-// paragraph 37, D5 of the OT series): the one year term reserve on the
-// ceded net amount at risk, on the band's own table, valuation rate and
-// timing convention (yrtCreditPerUnit on value's annual valuation; under
-// the mean reserve half the year's cost of insurance). A coinsurance
-// treaty's credit is its ceded reserve (Aggregate.OpeningReserveCredit), a
-// modco treaty's none.
+func hasYRTExposure(c *projection.CededFlows) bool {
+	if c.IsYRT() {
+		for _, nar := range c.NAR {
+			if nar > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// legacyYRTUnits is SSAP No. 61 paragraph 37's one-year term mean on
+// one unit of ceded net amount at risk. At each anniversary a new year
+// of coverage starts. The one-year beginning post-premium reserve is
+// the tabular insurance cost and its terminal reserve is zero.
+func legacyYRTUnits(lv *lifeValues, st *stream, last int) []float64 {
+	cost := tabularCosts(lv)
+	unit := make([]float64, min(max(last+1, 0), st.K))
+	for m := range unit {
+		y := m/12 + 1
+		if db := lv.dbStart[y]; db > 0 {
+			unit[m] = cost[y] / db / 2
+		}
+	}
+	return unit
+}
+
+// legacyYRTCredit values each YRT treaty at the close and at each projected
+// month-end, without reading the direct reserve's timing convention.
 func legacyYRTCredit(mp *projection.ModelPoint, pb *usStatPolicyBasis, cf *projection.CashFlows, value func() (*lifeValues, *stream, error)) error {
-	if pb.band.life == nil || len(cf.InForce) == 0 || !(cf.InForce[0] > 0) {
+	if pb.band.life == nil || len(cf.InForce) == 0 {
 		return nil
 	}
-	y := &yrtCredit{mp: mp, cf: cf, units: func() ([]float64, error) { return yrtAnnualUnit(mp, pb, max(mp.DurationMonths, 0), value) }}
+	last := mp.DurationMonths + len(cf.InForce)
+	y := &yrtCredit{mp: mp, cf: cf, units: func() ([]float64, error) {
+		lv, st, err := value()
+		if err != nil {
+			return nil, err
+		}
+		return legacyYRTUnits(lv, st, last), nil
+	}}
 	for k := range cf.Ceded {
 		c := &cf.Ceded[k]
-		if !c.IsYRT() || len(c.NAR) == 0 || c.NAR[0] == 0 {
+		if !hasYRTExposure(c) {
 			continue
 		}
-		opening, _, err := y.treaty(c, nil)
+		opening, _, err := y.treaty(c, c.YRTReserveCreditEOM)
 		if err != nil {
 			return err
 		}
 		c.OpeningYRTCredit = opening
+		c.LegacyYRTValued = true
 	}
 	return nil
 }

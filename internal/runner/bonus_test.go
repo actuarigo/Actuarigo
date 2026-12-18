@@ -37,7 +37,7 @@ func writeBonusProjection(t *testing.T, extra string) string {
 		line("wl_bonus_cash", "whole_life", "modelpoints_bonus_wl_cash.csv", "bonus_wl_cash.yaml", "")+extra), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The with-profits test lines run with reserves, statements, reinsurance and
@@ -47,7 +47,7 @@ func writeBonusProjection(t *testing.T, extra string) string {
 func TestRunBonusLines(t *testing.T) {
 	out := t.TempDir()
 	sens, _ := filepath.Abs("../../testdata/sensitivities_bonus.yaml")
-	o := Options{Projection: writeBonusProjection(t, ""), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, writeBonusProjection(t, "")), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Sensitivities: sens, Out: out, Detail: "WP25_M45_Y22", PolicySummary: true}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestRunBonusAndScaleLines(t *testing.T) {
 	extra := "  - name: endowment_par\n    product: endowment\n    inforce: " + filepath.Join(td, "modelpoints_endowment_par.csv") +
 		"\n    inforce_layout: " + filepath.Join(td, "inforce/actuarigo_par.yaml") + "\n    assumptions: " + filepath.Join(td, "endowment_par.yaml") + "\n"
 	out := t.TempDir()
-	o := Options{Projection: writeBonusProjection(t, extra), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, writeBonusProjection(t, extra)), Nonforfeiture: "none",
 		Financials: "none", Out: out}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

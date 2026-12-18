@@ -446,9 +446,9 @@ func TestValuationRunLogWords(t *testing.T) {
 	// A brand-new valuation's first Run (New valuation on the fixture,
 	// with the open projection's statements): every line in words.
 	s, _ = valuationServer(t, false)
-	os.WriteFile(s.prefs.RunFile, []byte("projection: testdata/reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: testdata/reporting/ebs/financials.yaml\nout: out\n"), 0o644)
+	os.WriteFile(s.prefs.RunFile, []byte("projection: testdata/reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: testdata/reporting/ebs/financials.yaml\nout: out\n"), 0o644)
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "remove", "name": "ebs"})
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "fresh"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "fresh", "date": "2026-01-31"})
 	end = runValuationOf(t, s, "fresh")
 	if end.Error != "" || end.DoneNote != "with 5 things not calculated" {
 		t.Fatalf("a new valuation's first run: %+v", end)
@@ -501,7 +501,7 @@ func TestValuationRunTwoAtOnce(t *testing.T) {
 	defer release()
 	reportingOK(t, s, "POST", "/api/valuation/run?name=life", map[string]any{})
 	rec := s.call("POST", "/api/valuation/run?name=re", map[string]any{})
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a run is in progress: Life") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a run is in progress: life") {
 		t.Fatalf("a second valuation's run: %d %s", rec.Code, rec.Body)
 	}
 	if rec = s.call("POST", "/api/run", map[string]any{"path": s.prefs.RunFile, "no_save": true}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a run is in progress") {

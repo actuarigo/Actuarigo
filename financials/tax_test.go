@@ -14,7 +14,7 @@ import (
 // reserve at 92.81% of the reserve.
 func taxedConfig(t *testing.T, path string) *Config {
 	t.Helper()
-	cfg, err := LoadConfig(path)
+	cfg, err := loadAssets(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestIncomeTaxAssetPortfolio(t *testing.T) {
 			a.DeathBenefits[k] += 60000
 		}
 		s := mustBuild(t, projection.TotalGroup, a, starts, cfg, cfg.InitialSurplus)
-		u := mustBuild(t, projection.TotalGroup, a, starts, must(LoadConfig(path)), cfg.InitialSurplus)
+		u := mustBuild(t, projection.TotalGroup, a, starts, must(loadAssets(path)), cfg.InitialSurplus)
 		p := s.Portfolio
 		before, surplus, moved := s.OpeningReserves, s.OpeningSurplus, false
 		for k := 0; k < s.Len(); k++ {

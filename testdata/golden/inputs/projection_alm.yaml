@@ -14,12 +14,29 @@ scenarios:
 
 lines_of_business:
   - name: spia
+    reserve_method: pv_cash_flows
     product: spia
     inforce: modelpoints_spia.csv
     inforce_layout: inforce/actuarigo_spia.yaml
     assumptions: liability_assumptions_spia.yaml
   - name: fda
+    reserve_method: pv_cash_flows
     product: fda
     inforce: modelpoints_fda.csv
     inforce_layout: inforce/actuarigo_fda.yaml
     assumptions: liability_assumptions_fda.yaml
+
+asset_portfolios:
+  - name: asset_inforce_external
+    assumptions: assets/asset_inforce_external_assumptions.yaml
+    classes:
+      - name: asset_inforce_external
+        file: assets/asset_inforce_external.csv
+        layout: builtin:legacy_holdings
+        assumptions: assets/asset_inforce_external_class_assumptions.yaml
+        cashflows:
+          - {file: assets/external_cashflows.csv, layout: builtin:legacy_external_cashflows}
+
+asset_strategies:
+  - name: assets_external
+    file: strategies/assets_external.yaml

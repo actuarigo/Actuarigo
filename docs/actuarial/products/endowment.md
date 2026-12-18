@@ -23,7 +23,7 @@ Amounts are in one currency. Rates are decimals: 0.05 is 5%.
 | Policy loans | The balance at the valuation date, grown at the loan rate and settled against what each policy is paid when it leaves. Survival benefits repay it. |
 | Riders | Accidental death, term on the insured or a second life, a claim cost rider such as a waiver of premium, and accelerated critical illness |
 | Lapses | By policy year, with a shock at an anniversary, before or after the premium in a premium month |
-| Expenses and commissions | Acquisition, per policy, share of premium and premium tax; upfront and trail commissions on premium; chargebacks on death and lapse |
+| Expenses and commissions | Two lists of named items. An expense counts as acquisition or maintenance. Each item is charged per policy, per 1,000 of face, on premium or on premiums paid to date, for the policy years given. Premium tax. Commission chargebacks on death and lapse. |
 | Reinsurance | Coinsurance, modified coinsurance and yearly renewable term. Funds withheld is projected as modified coinsurance. |
 | New business | From a sales plan, each policy issued on the first day of a projected month |
 
@@ -42,15 +42,15 @@ One record per policy, or per group of identical policies. The file is the posit
 | Face | Per policy, at the valuation date |
 | Face growth | An annual rate. Blank: no growth. |
 | Term in years, and term to age | The term ends at the earlier. Both blank: age 121. |
-| Premium mode and premium-paying years | Single, or the payments a year and the years they are paid for |
+| Premium mode and premium-paying years | Single, or the payments a year and the years they are paid for. Blank mode with one year of cover: a single premium at issue. A periodic mode with one premium-paying year is refused. |
 | Premium | Per policy per payment. Single premium: the premium paid at issue. |
 | Premium by policy year | Optional. The amount per payment in each policy year, the last repeating. |
 | Premiums paid to date | Optional. Per policy, from issue to the valuation date. Blank: rebuilt from the premium and the payments due since issue. |
-| Return of premium | Optional. Whether it applies, its years and its interest rate |
-| Graded death benefit | Optional. Whether it applies, and the shares of the face by policy year |
+| Return of premium | Optional. Whether it applies, its years and its interest rate. Blank switch: off. |
+| Graded death benefit | Optional. Whether it applies, and the shares of the face by policy year. Blank switch: off. |
 | Dividend option, paid-up additions, dividend accumulations, premium credit | With profits only. Each policy's at the valuation date. A dividend option named on the Dividends page applies to every record, whatever the record gives. Only when the page names none does the record's option apply, and a blank record option is then paid-up additions. |
-| Loan balance and loan rate | Optional. Per policy at the valuation date. Blank rate: the line's. |
-| Riders and their amounts, second life | Optional. The riders the record attaches |
+| Loan balance and loan rate | Optional. Per policy at the valuation date. Blank rate: the line's. A loan with no rate on the record or the line is refused, and so is a balance above the opening cash value: the policy is overloaned at the valuation date. |
+| Riders and their amounts, second life | Optional. The riders the record attaches. Riders given the same for every record, with no amounts, are held with no amount. An accidental death or term rider then stops the run, as it needs an amount. |
 
 The valuation date is the last day of a month. A valuation date on any other day is refused. The projection starts the day after it, and each projected month is a calendar month. Policy months and policy years count from the issue date as moved. A record dated after the valuation date is refused.
 
@@ -64,14 +64,15 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Mortality | Table, scale, addition, improvement; deaths within the year at a constant rate or spread evenly |
 | Lapse | Rates by policy year or from a table, scale and addition; the share of a year's lapses in its first month; lapses within the year at a constant rate or spread evenly; lapses in a premium month before or after the premium |
 | Loans | The loan rate; whether a policy whose loan reaches its cash value lapses; whether survival benefits repay the loan |
-| Commissions | Upfront and trail, each a share of premium; chargebacks on lapse and on death, by policy year |
-| Expenses | Acquisition per policy, per 1,000 of face and as a share of first-year premium; per policy per year and a share of each premium; inflation on the per-policy amounts |
+| Commissions | A list of commissions (3.5), each with its name, what it is charged on, a rate or a rate by policy year, From and To policy years, heaped or renewal, and whether it is charged back; chargebacks on lapse and on death, by policy year |
+| Expenses | A list of expenses (3.5), each with its name, whether it counts as acquisition or maintenance, what it is charged on, a rate or a rate by policy year, inflation, and From and To policy years; a scale on every expense |
 | Riders | Each rider's terms |
+| Valuation settings | The reserve method a projection holds (4); the legacy US statutory settings file |
 | Modeling | Discount rate; lapse everything at the horizon |
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code. A schedule by policy year repeats its last value, except the share of lapses in a year's first month, which is zero after its last year.
 
-No input is required. A blank maturity share is 1, the full face. A blank survival benefits schedule is none. If the choice after a survival benefit is blank, the death benefit stays the full face. A blank lapse rate, expense or commission is zero. A blank cash value is zero, so a lapse is paid nothing. With the reduced death benefit, survival benefits adding up to more than the face are refused. A survival benefit in a policy year at or after the end of the term is refused.
+No input is required. A blank maturity share is 1, the full face. A blank survival benefits schedule is none. If the choice after a survival benefit is blank, the death benefit stays the full face. A blank lapse rate, expense or commission is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank cash value is zero, so a lapse is paid nothing. With the reduced death benefit, survival benefits adding up to more than the face are refused. A survival benefit in a policy year at or after the end of the term is refused.
 
 ## 3. The month, in order
 
@@ -87,7 +88,7 @@ The projection runs month by month from the day after the valuation date. Policy
 
 The attained age is the issue age plus the policy year less 1. Generational improvement runs from the improvement's base year to the calendar year of the month.
 
-Every cash flow in a month is paid at one point, the cash flow timing. It is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month. Each cash flow is discounted from that point at the discount rate.
+Regular liability cash flows are paid and discounted at the cash flow timing. A forced lapse at the horizon is paid and discounted at the end of the last month. Cash flow timing is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
 
 | Point in the month | What happens |
 |---|---|
@@ -97,21 +98,19 @@ Every cash flow in a month is paid at one point, the cash flow timing. It is a f
 
 For one group of policies, each month:
 
-1. A premium falls due at the start of each premium month within the premium-paying years: every 12, 6, 3 or 1 policy months from issue for annual, semiannual, quarterly or monthly. A single premium falls due only at issue. The policies in force at the start of the month pay it.
+1. A premium falls due at the start of each premium month within the premium-paying years: every 12, 6, 3 or 1 policy months from issue for annual, semiannual, quarterly or monthly. A single premium falls due only at issue. The policies in force at the start of the month pay it, except those that lapse before the premium when that option is selected.
 2. Deaths are the policies in force times the monthly rate of death. Lapses are the monthly lapse rate times the policies that did not die. In the last month of the term no policy lapses.
 3. A death is paid the death benefit: the face at the start of the month, or nothing on a pure endowment. A graded death benefit or a return of premium replaces the face in its years.
 4. A lapse is paid the cash value at the cash flow timing: `(1 − cash flow timing) × cash value at the start of the month + cash flow timing × cash value at the end of the month`. In a premium month the value at the start is the one just after the premium, which differs from the one before it only for the nonforfeiture minimum. With lapses before the premium, the policies lapsing in a premium month do not pay it and are paid the value before it.
 5. If this month ends a policy year with a survival benefit, every policy still in force after the month's deaths and lapses is paid its share times the face at the start of the month. A survival benefit due on or before the valuation date is taken as paid.
 6. If this month is the last of the term, every policy still in force after the month's deaths is paid the maturity share times the face at the start of the month, and leaves.
-7. Expenses and commissions are calculated on the policies at the start of the month and on the month's premium:
-    - maintenance: the annual amount per policy times the inflation index, divided by 12, times the policies in force. The index is 1 in the first projected month and grows monthly at the inflation rate;
-    - premium expense and premium tax: their shares of the month's premium;
-    - acquisition: per policy and per 1,000 of face in the issue month, and the share of premium on first-year premiums;
-    - commissions: the upfront share of premium in policy year 1, and the trail share for the policy year in later years. The trail's first value is for policy year 2.
-8. The net cash flow is premiums, less death benefits, lapse payments, survival benefits, maturity benefits, expenses and commissions. It is discounted from the cash flow timing at the discount rate.
+7. Expenses and commissions are calculated item by item on the policies in force at the start of the month and on the month's premium (3.5).
+8. Net cash flow is premiums plus loan recoveries, less benefits, lapse payments, expenses and commissions net of chargebacks.
 9. With lapse everything at the horizon, the policies still in force at the end of the last month leave then. Each is paid its month-end cash value, discounted from the month-end.
 
 Survival benefits and maturity benefits are reported as maturities, inside surrenders. A separate column holds the survival benefits alone.
+
+For a yearly renewable term treaty based on the death benefit, retention and the ceded share are applied to the gross benefit before the month's premium. Recoveries use the resulting ceded amount per policy and the death count. Risk premium uses one twelfth of the annual rate per 1,000 of opening ceded exposure.
 
 ### 3.1 The cash value
 
@@ -122,7 +121,7 @@ Survival benefits and maturity benefits are reported as maturities, inside surre
 | Nonforfeiture minimum | The US standard nonforfeiture basis' minimum cash value, when the line names that basis |
 | Greatest of, least of | Of the cash values listed |
 
-The cash value is zero from the end of the term. At the end of a policy year with a survival benefit, the cash value is the schedule's share at that year-end, with the survival benefit just paid still in it. The nonforfeiture minimum values the death benefit and the maturity benefit. A record with survival benefits on a line with that basis is refused.
+A cash value set as a share of face uses the face at the duration being valued, including any increase that takes effect then. The cash value is zero from the end of the term. At the end of a policy year with a survival benefit, the cash value is the schedule's share at that year-end, with the survival benefit just paid still in it. The nonforfeiture minimum values the death benefit and the maturity benefit. A record with survival benefits on a line with that basis is refused.
 
 ### 3.2 The death benefit
 
@@ -130,8 +129,8 @@ The cash value is zero from the end of the term. At the end of a policy year wit
 |---|---|
 | Level | The face at the start of the month |
 | Reduced after survival benefits | `face × (1 − shares of face paid as survival benefits so far)`, from the month after each |
-| Graded | `face × the record's share for the policy year`, the full face after the graded years |
-| Return of premium | In its years, the premiums paid accumulated at its interest rate to mid-month, less the survival benefits paid per policy, and at least zero. With a graded death benefit, the greater of the two. |
+| Graded | `applicable face × the record's share for the policy year`, the applicable face after the graded years. The applicable face is reduced if the death benefit falls after survival benefits. |
+| Return of premium | In its years, the premiums paid accumulated at its interest rate to mid-month, less the gross survival benefits already paid per policy, and at least zero. With a graded death benefit, the greater of the two. |
 | Pure endowment | Nothing. A return of premium or a graded death benefit is refused. |
 
 Face growth and a face schedule change the face before any of these.
@@ -147,24 +146,48 @@ At maturity the policies maturing are paid, on top of the maturity benefit:
 - the terminal dividend, if it is chosen for maturity, or the terminal bonus, if it is paid on maturity;
 - the dividend declared at maturity, in cash whatever the option, and every premium credit held, in cash.
 
-Nothing follows maturity.
+After maturity there are no covered lives or policy cash flows. Monthly detail can still show ages and mortality rates.
 
 ### 3.4 Policy loans
 
-The balance on each policy grows at the loan rate. It is settled when the policy leaves: on death, lapse or maturity the payment is made net of the balance, up to what the policy is paid, and the rest is written off. A survival benefit repays the balance of the policies that stay, up to the benefit, and they are paid what is left, unless that is switched off. If the balance reaches the cash value, the policies that do not die lapse that month, unless that is switched off. No policy lapses for its loan in the last month of the term: it matures. No new loans are projected.
+On death, lapse or maturity, the loan balance accrued to the cash flow timing is recovered up to the gross benefit. At a forced lapse at the horizon, it is settled at month-end. Gross benefits and loan recoveries are reported separately. A balance beyond the benefit is reported as a write-off and adds no cash flow. For policies that stay, interest accrues to month-end before a survival benefit repays the balance, unless repayment is switched off. After an accelerated critical illness claim, the cover left to the claimants takes its share of the survival benefit, which repays the claimants' own balance in the same way. If the balance reaches the cash value, the policies that do not die lapse that month, unless that is switched off. No policy lapses for its loan in the last month of the term: it matures. No new loans are projected.
+
+### 3.5 Expenses and commissions
+
+Each item's amount in a month, in total:
+
+| Charged on | Maintenance expense or commission | Acquisition expense |
+|---|---|---|
+| Per policy | `annual amount × policies / 12` | `amount × policies`, in the issue month |
+| Per 1,000 of face | `annual amount × face / 1,000 × policies / 12` | `amount × face / 1,000 × policies`, in the issue month |
+| Premium | `share × the month's premiums` | The same, on premiums in policy year 1 |
+| Premiums paid to date | `annual share × premiums paid to date per policy × policies / 12` | The same, in policy year 1 |
+
+The policies are those in force at the start of the month. The rate is the one for the policy year: a single rate, or a rate for each policy year from the item's From policy year, the last repeating. An item is charged from its From to its To policy year and not outside them. An acquisition item is charged in the issue month or in policy year 1, whatever its From and To. A policy issued before the projection start has no issue month in the projection, so it takes no acquisition expense per policy or per 1,000 of face.
+
+Premiums paid to date per policy are the record's, or rebuilt from the premium schedule since issue, plus each premium paid in the projection. Each amount is multiplied by the item's inflation index, `(1 + inflation rate)^(months since the start of the first projected month / 12)`, which is 1 in the first projected month. Each expense item is also multiplied by the expense scale. Premium tax is its share of the month's premiums, with no scale.
+
+A commission is heaped in policy year 1 and renewal after, unless it is set to heaped or to renewal in every year. Heaped amounts are reported as upfront commissions and renewal amounts as trail commissions. A chargeback is the commission paid per policy since issue on the items charged back, the upfront commissions only or all, times the deaths and the lapses, times their shares for the policy year, 0 after the last year given. A commission set not to be charged back is paid but stays out of that base.
+
+Each item has its own column, named from its name, in each policy's monthly detail and in the aggregate cash flows. The item columns add up to the expense and commission totals, except for premium tax and a rider's own commission and expense rates.
 
 ## 4. Reserves and valuation
 
 | Basis | Method | Status |
 |---|---|---|
-| Projection | One of two: the present value of future benefits, expenses and commissions less premiums, at the discount rate, with no floor; the cash value | Projection items, not statutory reserves |
+| Projection | Present value of future direct cash flows, including loan recoveries and excluding reinsurance, without a floor. The cash value method needs a cash value schedule or a nonforfeiture basis that supplies cash values. | Projection items, not statutory reserves |
 | US statutory, legacy | The Commissioners' Reserve Valuation Method or net level, valued at each anniversary from issue, with the maturity benefit as a pure endowment at the end of the term. Month-ends interpolate between anniversaries plus the unearned net premium, or take the mean reserve with a deferred premium asset. Band options add a deficiency reserve, the 1985 endowment test, immediate payment of claims and a floor at the cash value. Paid-up additions and attached bonuses are valued on the base policy's basis. Applies to issues before 2020, and to issues of 2017 to 2019 unless the entity elects VM-20. | Unvetted |
 | US statutory, VM-20 | The All Other category: the Commissioners' Reserve Valuation Method on the 2017 CSO loaded table, age nearest birthday, at the Standard Valuation Law rate, with no deficiency reserve. Reported as the mean reserve with a due and deferred premium asset, and held at least at the cost of insurance to the next paid-to date and at the cash surrender value. The deterministic and stochastic reserves are added where the exclusion tests require them. | Unvetted |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the policy's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender or a maturity pays, survival benefits not included. The cash value of a policy that dies stays in claims. | Unvetted |
 
-Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. The amounts are for projection and analysis, not for a statutory filing. The US standard nonforfeiture basis, which can set the cash value, is unvetted in the same sense.
+Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting. The US standard nonforfeiture basis, which can set the cash value, is unvetted in the same sense.
 
-Neither US statutory basis values survival benefits or the death benefit reduced by them. A record with either is refused on both. The [US statutory](../us_statutory.md) and [EBS](../ebs.md) documents describe each basis.
+Neither US statutory basis values survival benefits or the death benefit reduced by them. A record with either is refused on both.
+
+The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's policies as not valued.
+
+The [US statutory](../us_statutory.md), [EBS](../ebs.md) and [IFRS 17](../ifrs17.md) documents describe each basis.
 
 ## 5. A worked example
 
@@ -194,13 +217,13 @@ The in-force file is the position at the last moment of the valuation date, so e
 | Monthly rate of death | 1 − (1 − 0.00419)^(1/12) | 0.000349839013 |
 | Deaths | 100 × 0.000349839013 | 0.0349839013 <!-- check: deaths month=1 --> |
 | Monthly lapse rate | 1 − 0.95^(1/12) | 0.0042653188 <!-- check: wx_monthly month=1 --> |
-| Lapses | (100 − 0.0349839013) × 0.0042653188 | 0.4263826603 <!-- check: lapses month=1 --> |
+| Lapses | (100 − 0.0349839013) × (1 − 0.95^(1/12)) | 0.4263826603 <!-- check: lapses month=1 --> |
 | Death benefit per policy | The face | 10,000.00 <!-- check: death_benefit_per_policy month=1 --> |
 | Death benefits | 0.0349839013 × 10,000 | 349.8390 <!-- check: death_benefits month=1 --> |
 | Cash value per policy at month-end | 10,000 × 0.22 | 2,200.00 <!-- check: cash_value_per_policy_eom month=1 --> |
 | Lapse value per policy | 0.5 × 2,141.66667 + 0.5 × 2,200.00 | 2,170.8333 |
 | Lapses paid | 0.4263826603 × 2,170.8333 | 925.6057 |
-| Policies staying | 100 − 0.0349839013 − 0.4263826603 | 99.5386334385 <!-- check: inforce_bom month=2 --> |
+| Policies staying | 100 × (1 − 0.00419)^(1/12) × 0.95^(1/12) | 99.5386334385 <!-- check: inforce_bom month=2 --> |
 | Survival benefits | 99.5386334385 × 0.20 × 10,000 | 199,077.2669 <!-- check: survival_benefits month=1 --> |
 | Surrenders: lapses paid and survival benefits | 925.6057 + 199,077.2669 | 200,002.8726 <!-- check: surrenders month=1 --> |
 | Maintenance expenses | 100 × 60 / 12 | 500.00 <!-- check: maintenance_expenses month=1 --> |
@@ -212,7 +235,7 @@ The in-force file is the position at the last moment of the valuation date, so e
 
 The month-end cash value is the year 5 share of 0.22, with the survival benefit just paid still in it. Through policy year 6 it moves toward the year 6 share of 0.05: at the end of March 2026 it is 10,000 × (0.22 + 1/12 × (0.05 − 0.22)), which is 2,058.3333 <!-- check: cash_value_per_policy_eom month=2 --> per policy. The next survival benefit is at the end of policy year 10, and the maturity benefit of 4,000 per policy at the end of policy year 20.
 
-Each figure in this section that is one of the engine's outputs is compared with a fresh run of the example by the documentation tests.
+The documentation tests compare the tagged figures in this section with a fresh run of the example.
 
 ## 6. What it does not do
 
@@ -244,14 +267,16 @@ An independent calculation recomputes the projection month by month from the in-
 
 A separate independent check covers reversionary bonuses on a with-profits endowment and a money-back plan: the bonus declared at each anniversary, its cash value, the interim and terminal bonuses, and maturity. A further check recomputes the policy loans of an endowment line. Independent checks of the US statutory reserves recompute the legacy reserve and the VM-20 net premium reserve on the test endowment records without survival benefits. A check of the financial statements includes a with-profits endowment line.
 
-No independent calculation covers these, among the features no check runs:
+A separate single-policy recalculation compares two endowments over 36 months. It covers face growth, a graded and reduced death benefit, return of premium, loan recovery, and yearly renewable term reinsurance above a retention. It also compares the present-value and cash-value projection reserves.
 
-- face growth, a face schedule, return of premium and graded death benefits on an endowment;
+The independent checks do not cover the following.
+
+- a face schedule;
 - the premium as a share of face or from a rate table;
 - deaths or lapses spread evenly within the year, and lapses before the premium;
 - the nonforfeiture minimum as an endowment's cash value;
 - riders on an endowment;
-- reinsurance of an endowment line;
-- the VM-20 deterministic and stochastic reserves, and the EBS valuation, of this product.
+- coinsurance and modified coinsurance of an endowment line;
+- the VM-20 deterministic and stochastic reserves, the EBS valuation and the IFRS 17 measurement of this product.
 
-Last reviewed: 2026-11-23, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

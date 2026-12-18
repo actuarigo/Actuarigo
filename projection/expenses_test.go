@@ -51,18 +51,18 @@ func avExpenseBasis(t *testing.T) *assumptions.Basis {
 	b := basisWith(flatTable(t, 0.01))
 	b.DiscountRate = 0.05
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0.05})
-	b.ExpenseInflation = assumptions.Flat(0.03)
-	b.ExpensePerPolicyPA = assumptions.Flat(120.0)
-	b.ExpensePctPremium = assumptions.Flat(0.02)
-	b.ExpensePctAV = assumptions.Flat(0.003)
+	setCost(b, maintPerPolicy, 120.0)
+	setCost(b, maintPremium, 0.02)
+	setCost(b, maintAV, 0.003)
 	b.PremiumTax = assumptions.Flat(0.0235)
-	b.AcqPerPolicy = assumptions.Flat(100.0)
-	b.AcqPer1000Face = assumptions.Flat(1.0)
-	b.AcqPctFirstYear = assumptions.Flat(0.10)
-	b.CommissionUpfront = assumptions.Flat(0.50)
-	b.CommissionUpfrontPctAV = assumptions.Flat(0.01)
-	b.CommissionTrail = assumptions.Flat([]float64{0.03})
-	b.CommissionTrailPctAV = assumptions.Flat([]float64{0.0025, 0.005})
+	setCost(b, acqPerPolicy, 100.0)
+	setCost(b, acqPer1000Face, 1.0)
+	setCost(b, acqPremium, 0.10)
+	setCost(b, commFirstYear, 0.50)
+	setCost(b, commFirstYearAV, 0.01)
+	setCost(b, commRenewal, []float64{0.03})
+	setCost(b, commRenewalAV, []float64{0.0025, 0.005})
+	setInflation(b, assumptions.Flat(0.03))
 	return b
 }
 
@@ -159,7 +159,8 @@ func TestAccountValueExpenses(t *testing.T) {
 func TestTargetSplitOnPayers(t *testing.T) {
 	b := loadSplit(ulTestBasis(t, 0, 0), []float64{0.075}, []float64{0.035})
 	u := b.UniversalLife
-	u.CommissionUpToTarget, u.CommissionExcess = assumptions.Flat([]float64{0.80}), assumptions.Flat([]float64{0.03})
+	setCost(b, commUpToTarget, []float64{0.80})
+	setCost(b, commExcessTarget, []float64{0.03})
 	u.PremiumPersistency = assumptions.Flat([]float64{0.5})
 	mp := ulPoint(0, 0)
 	mp.PremiumMode, mp.ModalPremium, mp.UniversalLife.TargetPremium = Monthly, 8000.0/12, 4000

@@ -8,6 +8,8 @@ package scenarios
 // the curve builder generates them (VB01_2d).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -140,7 +142,7 @@ type Snapshot struct {
 	Parameters    []Parameter
 	Shocks        []ShockDef
 	ShockSets     []ShockSet // by name
-	SHA256        string     // of the merged file (the chain it extends)
+	SHA256        string     // of the merged file (the chain it extends), with each linked curve file's bytes
 	Files         []string   // the YAML files read, then the curve CSVs
 }
 
@@ -193,6 +195,27 @@ type snapshotParam struct {
 	Value  *float64 `yaml:"value" blank:"0" blankclass:"feature"`
 	Unit   *string  `yaml:"unit"`
 	Source *string  `yaml:"source"`
+}
+
+// linkedSHA256 is the snapshot's identity: the merged file's hash, folded
+// with the bytes of each curve file it links, in key order, so a curve
+// file revised under the same name is a different snapshot. A snapshot
+// that links no file keeps the merged file's hash.
+func linkedSHA256(merged string, paths []yamlx.PathValue) (string, error) {
+	if len(paths) == 0 {
+		return merged, nil
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "snapshot %s\n", merged)
+	for _, p := range paths {
+		body, err := yamlx.ReadFile(p.Path)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", p.Key, err)
+		}
+		sum := sha256.Sum256(body)
+		fmt.Fprintf(h, "%s %s\n", p.Key, hex.EncodeToString(sum[:]))
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // MarketFileShape is the snapshot file's struct, for the GUI's schema.
@@ -260,6 +283,13 @@ func LoadSnapshot(path string) (*Snapshot, error) {
 	for _, p := range l.Paths {
 		if !slices.Contains(s.Files, p.Path) {
 			s.Files = append(s.Files, p.Path)
+		}
+	}
+	if len(errs) == 0 { // a curve file that cannot be read is already said
+		if sum, err := linkedSHA256(l.SHA256, l.Paths); err != nil {
+			errs = append(errs, err)
+		} else {
+			s.SHA256 = sum
 		}
 	}
 

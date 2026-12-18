@@ -4,6 +4,3 @@
 format_version: 2
 extends: ../../liability_assumptions_ul_guaranteed.yaml
 basis_name: uc3_ul
-universal_life:
-  interest_scenarios: ~
-  scenario: ~

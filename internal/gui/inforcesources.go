@@ -7,7 +7,7 @@ package gui
 // product's inputs by header and writes its format at once.
 //
 // Which inputs a product's page lists is the page's to decide (the
-// feature table as the catalogue serves it, wizardFields, narrowed by the
+// feature table as the catalog serves it, wizardFields, narrowed by the
 // features on and the setup answers, which the form knows): the attach
 // request names them.
 
@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"math"
 	"net/http"
@@ -39,10 +40,15 @@ const firstRows = 3
 // and blank.
 type fieldSource struct {
 	Columns []string `json:"columns,omitempty"`
-	Value   *string  `json:"value,omitempty"`
-	List    []string `json:"list,omitempty"`
-	Scale   float64  `json:"scale,omitempty"`
-	Blank   *string  `json:"blank,omitempty"`
+	// Absent is set when the file lacks the column (AbsentColumns: those
+	// of a list's columns it lacks) and every record reads the format's
+	// value for a blank (Blank) in its place.
+	Absent        bool     `json:"absent,omitempty"`
+	AbsentColumns []string `json:"absent_columns,omitempty"`
+	Value         *string  `json:"value,omitempty"`
+	List          []string `json:"list,omitempty"`
+	Scale         float64  `json:"scale,omitempty"`
+	Blank         *string  `json:"blank,omitempty"`
 	// Rules, or Table and TableColumns, give a field from other in-force
 	// fields in place of a column (UI03): its rule list as the file writes
 	// it, or its table (the path as written) and the table's headers
@@ -114,7 +120,7 @@ func (c *fileChecks) observe(get func(string) string) {
 					sum += x
 				}
 			}
-			if math.Abs(av-sum) > 0.005 {
+			if !projection.StrategyValuesAccepted(av, sum) {
 				c.avDiffers++
 			}
 		}
@@ -127,7 +133,9 @@ func (c *fileChecks) observe(get func(string) string) {
 	if !c.maps("glwb_withdrawals_started") {
 		return
 	}
-	started := strings.TrimSpace(get("glwb_withdrawals_started")) == "Y"
+	// The engine's reader: Y, yes, true or 1 in any case (fieldReader.yesNo);
+	// blank or a spelling it refuses counts as not started here.
+	started, _ := yamlx.ParseYesNo(strings.TrimSpace(get("glwb_withdrawals_started")))
 	if c.maps("glwb_start_age") {
 		blank := strings.TrimSpace(get("glwb_start_age")) == ""
 		switch {
@@ -195,48 +203,35 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// termHistory counts the records holding index strategies by what decides
-// whether they are part-way through a term: the strategies held, and the
-// months into the term (term_months_elapsed, "e<n>") or the issue date
-// ("d<YYYY-MM-DD>"); MidTerm reads it against the basis' terms and the
-// valuation date.
-type termHistory map[string]map[string]int
+// termHistory counts the records holding index strategies whose file gives
+// the months into the term (term_months_elapsed) by the strategies held
+// and those months; MidTerm reads it against the basis' terms. A record
+// the file gives no months for is not counted: where it is in its term
+// depends on the valuation date, which the run has (a page outside a
+// projection uses none).
+type termHistory map[string]map[int]int
 
 func (h termHistory) add(mp *projection.ModelPoint) {
-	if len(mp.FIA.Strategies) == 0 {
+	p := mp.FIA.TermMonthsElapsed
+	if len(mp.FIA.Strategies) == 0 || p == nil {
 		return
 	}
 	key := strings.Join(mp.FIA.Strategies, "|")
-	when := "d" + mp.IssueDate.Format(time.DateOnly)
-	if p := mp.FIA.TermMonthsElapsed; p != nil {
-		when = "e" + strconv.Itoa(*p)
-	}
 	if h[key] == nil {
-		h[key] = map[string]int{}
+		h[key] = map[int]int{}
 	}
-	h[key][when]++
+	h[key][*p]++
 }
 
 // midTerm is the records part-way through the term of an index strategy
-// they hold at the valuation date: months into the term not a whole number
+// they hold, as the file gives it: months into the term not a whole number
 // of the strategy's terms (terms: by strategy name, months; a strategy not
-// in it is taken as 12 months, a fixed strategy as none). A record issued
-// after the valuation date has not started.
-func (h termHistory) midTerm(valuation time.Time, terms map[string]int) int {
+// in it is taken as 12 months, a fixed strategy as none).
+func (h termHistory) midTerm(terms map[string]int) int {
 	n := 0
 	for key, whens := range h {
 		names := strings.Split(key, "|")
-		for when, count := range whens {
-			var elapsed int
-			if strings.HasPrefix(when, "e") {
-				elapsed, _ = strconv.Atoi(when[1:])
-			} else {
-				issue, err := time.Parse(time.DateOnly, when[1:])
-				if err != nil || issue.After(valuation) {
-					continue
-				}
-				elapsed = projection.ValuationDuration(issue, valuation)
-			}
+		for elapsed, count := range whens {
 			if slices.ContainsFunc(names, func(s string) bool {
 				t, ok := terms[s]
 				if !ok {
@@ -338,10 +333,8 @@ func lineSummary(c *parseCache, proj string, l lineForm, lay *projection.Inforce
 	if !projection.ProductTakesStrategies(l.Product) || out.terms == nil {
 		return
 	}
-	if set, _, err := c.settings(proj); err == nil && !set.ValuationDate.IsZero() {
-		n := out.terms.midTerm(set.ValuationDate, strategyTerms(b))
-		out.MidTerm = &n
-	}
+	n := out.terms.midTerm(strategyTerms(b))
+	out.MidTerm = &n
 }
 
 // variesOf is the built-in characteristics a basis varies by: those its
@@ -360,7 +353,7 @@ func variesOf(rules []string, tables []assumptions.KeyedTable) []string {
 // ---- attaching a file ---------------------------------------------------------
 
 // attachReq is POST /api/inforce/attach's body: the line, the in-force
-// file (absolute), the product's inputs the page lists (catalogue field
+// file (absolute), the product's inputs the page lists (catalog field
 // names) and the basis' strategy names (for one column per strategy).
 type attachReq struct {
 	Line       string   `json:"line"`
@@ -369,9 +362,11 @@ type attachReq struct {
 	Strategies []string `json:"strategies"`
 }
 
-// attachResp is where the format was written and what it reads.
+// attachResp is where the format was written and what it reads; with
+// Kept, the line's format, unchanged (it had one), and nothing matched.
 type attachResp struct {
-	Layout  string              `json:"layout"`  // absolute
+	Layout  string              `json:"layout"` // absolute
+	Kept    bool                `json:"kept,omitempty"`
 	Matched map[string][]string `json:"matched"` // field → the columns read
 	Unused  []string            `json:"unused"`  // the file's columns nothing reads
 	// FloorAttribute is the attribute the guaranteed minimum is read from
@@ -386,7 +381,7 @@ type attachResp struct {
 // floorAttribute is the number attribute an attach declares on a product
 // with a crediting block from a column not otherwise matched whose header
 // (normHeader) is one of floorHeaders: the page then reads the crediting's
-// guaranteed minimum (floor) from it per policy. Not a catalogue field.
+// guaranteed minimum (floor) from it per policy. Not a catalog field.
 const floorAttribute = "guaranteed_min_rate"
 
 var floorHeaders = []string{"GUARRATE", "GUARANTEEDRATE", "GUARMINRATE", "MINGUARRATE", "GMIR", "MINRATE", "MINIMUMRATE", "GUARANTEEDMINIMUMRATE"}
@@ -420,13 +415,14 @@ func matchFloor(st *layoutState, unused []string, product string) (string, []str
 	return col, slices.Delete(slices.Clone(unused), i, i+1)
 }
 
-// attachInforce is POST /api/inforce/attach: the file's columns matched to
-// the inputs by header (the field's name or a catalogue alias, as the
+// attachInforce is POST /api/inforce/attach: for a line that has a format,
+// the file chosen, read through that format, unchanged (keptFormat);
+// otherwise the file's columns matched to the inputs by header (the field's name or a catalog alias, as the
 // layout wizard suggests them; a column per strategy by a header ending in
 // "value" that names no field), written as a new format for the line. The
-// projection file is the page's to save. A format another line reads is
-// never written over: the line's own format, read by no other line, is
-// rewritten; otherwise a new file in the model's inforce/ folder. On a
+// projection file is the page's to save. A format another line or a sales
+// mix reads is never written over: only the line's own format can be
+// rewritten. Otherwise, write a new file in the model's inforce/ folder. On a
 // product with a crediting block, a column naming the guaranteed minimum
 // is declared as an attribute (matchFloor), for the page to read the
 // floor from.
@@ -445,17 +441,40 @@ func (s *Server) attachInforce(r *http.Request) (any, error) {
 		return nil, fmt.Errorf("the model has no product %s", req.Line)
 	}
 	line, files := lines[i], s.files()
+	// A line that has a format keeps it: only which file is read changes
+	// (owner's decision). Building a format from the headings again is the
+	// format wizard's, never a file choice's.
+	if cur := keptFormat(files, proj, line); cur != "" {
+		return attachResp{Layout: cur, Kept: true, Matched: map[string][]string{}, Unused: []string{}}, nil
+	}
 	st, matched, unused, err := matchColumns(files, req, line.Name, priorCodes(files, proj, line))
 	if err != nil {
 		return nil, err
 	}
 	floorCol, unused := matchFloor(st, unused, line.Product)
-	path := attachPath(files, proj, line)
 	raw := renderLayout(st, req.Inforce, unused, time.Now())
+	path, owned, err := s.attachPath(proj, lines, line)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := projection.ParseInforceLayout(raw, path); err != nil {
 		return nil, fmt.Errorf("the columns matched do not make a format (%v): set up its format", err)
 	}
-	if err := files.Write(path, raw); err != nil {
+	if owned {
+		err = files.Write(path, raw)
+	} else {
+		for {
+			err = files.WriteNew(path, raw)
+			if !errors.Is(err, fs.ErrExist) {
+				break
+			}
+			path, err = newFormatPath(files, proj, line.Name)
+			if err != nil {
+				break
+			}
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	resp := attachResp{Layout: path, Matched: matched, Unused: unused}
@@ -465,33 +484,57 @@ func (s *Server) attachInforce(r *http.Request) (any, error) {
 	return resp, nil
 }
 
+// keptFormat is the format a line keeps when another in-force file is
+// chosen for it: the one it reads now (absolute), its own or shared, or a
+// built-in one by its name (builtin:standard); "" when it has none yet (no
+// inforce_layout, or a file not on disk), so the file chosen builds one by
+// its headings.
+func keptFormat(files Files, proj string, line lineForm) string {
+	switch lay := strings.TrimSpace(line.InforceLayout); {
+	case lay == "":
+		return ""
+	case strings.HasPrefix(lay, projection.BuiltinPrefix):
+		return lay
+	}
+	cur := filepath.Clean(resolve(filepath.Dir(proj), line.InforceLayout))
+	if !files.Exists(cur) {
+		return ""
+	}
+	return cur
+}
+
 // attachPath is the file an attach writes for a line: its own format when
-// no other line reads it and it is in the model's inforce/ folder, else
+// no other input uses it and it is in the model's inforce/ folder, else
 // inforce/<line>_format.yaml, or the first of <line>_format_2.yaml ... not
 // there yet.
-func attachPath(files Files, proj string, line lineForm) string {
+func (s *Server) attachPath(proj string, lines []lineForm, line lineForm) (path string, owned bool, err error) {
 	dir := filepath.Join(filepath.Dir(proj), "inforce")
 	if line.InforceLayout != "" {
 		cur := filepath.Clean(resolve(filepath.Dir(proj), line.InforceLayout))
-		if users := layoutUsers(nil, proj, cur); filepath.Dir(cur) == dir && slices.Equal(users, []string{line.Name}) {
-			return cur
+		if filepath.Dir(cur) == dir && slices.Equal(s.inforceFormatUsers(proj, lines, cur), []removeUser{{Name: line.Name, Kind: "line"}}) {
+			return cur, true, nil
 		}
 	}
-	return newFormatPath(files, proj, line.Name)
+	path, err = newFormatPath(s.files(), proj, line.Name)
+	return path, false, err
 }
 
 // newFormatPath is a new format file for the line named line, in the
 // model's inforce/ folder: <line>_format.yaml, or the first of
 // <line>_format_2.yaml ... not there yet.
-func newFormatPath(files Files, proj, line string) string {
+func newFormatPath(files Files, proj, line string) (string, error) {
 	dir := filepath.Join(filepath.Dir(proj), "inforce")
 	for n := 1; ; n++ {
 		name := line + "_format.yaml"
 		if n > 1 {
 			name = fmt.Sprintf("%s_format_%d.yaml", line, n)
 		}
-		if p := filepath.Join(dir, name); !files.Exists(p) {
-			return p
+		p, err := fileDirectlyIn(dir, name, fmt.Sprintf("The product name %q", line))
+		if err != nil {
+			return "", err
+		}
+		if err := checkDestination(files, p); !errors.Is(err, fs.ErrExist) {
+			return p, err
 		}
 	}
 }
@@ -510,7 +553,7 @@ func matchColumns(files Files, req attachReq, line string, prior *specState) (*l
 	for _, f := range req.Fields {
 		want[f] = !slices.Contains(guaranteeBalanceFields, f) // a guarantee's own input (guarantees.go)
 	}
-	cat := projection.InforceCatalogue()
+	cat := projection.InforceCatalog()
 	st, sn, taken, matched, err := headerMatch(files, req.Inforce, line+" in-force file", cat, want)
 	if err != nil {
 		return nil, nil, nil, err
@@ -574,12 +617,12 @@ func matchColumns(files Files, req attachReq, line string, prior *specState) (*l
 // headerMatch is the start of the format an attach writes for the file at
 // path, named name: the file block as sniffed, and each field of cat that
 // want names read from the first column not taken whose header names it
-// (the field's name or an alias), its date format and codes preset
-// (presetSpec). The sniff, the columns taken, and the fields matched with
+// (the field's name or an alias, else a fallback: headerColumn), its date
+// format and codes preset (presetSpec). The sniff, the columns taken, and the fields matched with
 // their columns. A file with no header row is an error: its columns have
 // nothing to be matched by. The product page's attach (matchColumns) and
 // an asset class's (assetclasses.go) both start here.
-func headerMatch(files Files, path, name string, cat *layout.Catalogue, want map[string]bool) (*layoutState, *sniffResp, map[int]bool, map[string][]string, error) {
+func headerMatch(files Files, path, name string, cat *layout.Catalog, want map[string]bool) (*layoutState, *sniffResp, map[int]bool, map[string][]string, error) {
 	sn := sniff(files, sniffReq{Path: path})
 	switch {
 	case sn.Error != "":
@@ -596,19 +639,17 @@ func headerMatch(files Files, path, name string, cat *layout.Catalogue, want map
 		if !want[c.Name] {
 			continue
 		}
-		names := append([]string{normHeader(c.Name)}, c.Aliases...)
-		for _, col := range sn.Columns {
-			if taken[col.Index] || !slices.Contains(names, normHeader(col.Name)) {
-				continue
-			}
-			taken[col.Index] = true
-			name := col.Name
-			sp := &specState{Column: &name}
-			presetSpec(sp, c, col)
-			st.Fields[c.Name] = sp
-			matched[c.Name] = []string{col.Name}
-			break
+		i := headerColumn(c, sn.Columns, taken)
+		if i < 0 {
+			continue
 		}
+		col := sn.Columns[i]
+		taken[col.Index] = true
+		name := col.Name
+		sp := &specState{Column: &name}
+		presetSpec(sp, c, col)
+		st.Fields[c.Name] = sp
+		matched[c.Name] = []string{col.Name}
 	}
 	return st, sn, taken, matched, nil
 }
@@ -640,15 +681,15 @@ func presetSpec(sp *specState, c layout.Field, col sniffColumn) {
 }
 
 // strategyColumns are a file's columns per strategy: those not taken whose
-// header ends in "value" after a name and names no catalogue field, each
+// header ends in "value" after a name and names no catalog field, each
 // strategy named as the basis names it (strategies, compared as headers
 // are) or, when the basis has none by that name, as the header's name in
 // upper case (fixed_value: FIXED). Marked taken.
-func strategyColumns(cat *layout.Catalogue, cols []sniffColumn, taken map[int]bool, strategies []string) (names, headers []string) {
+func strategyColumns(cat *layout.Catalog, cols []sniffColumn, taken map[int]bool, strategies []string) (names, headers []string) {
 	known := map[string]bool{}
 	for _, c := range cat.Fields {
 		known[normHeader(c.Name)] = true
-		for _, a := range c.Aliases {
+		for _, a := range slices.Concat(c.Aliases, c.Fallbacks) {
 			known[a] = true
 		}
 	}

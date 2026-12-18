@@ -25,7 +25,7 @@ import (
 
 // usWalkRun is the run file of the walk's models.
 func usWalkRun(fixture string) string {
-	return "projection: reporting/" + fixture + "/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"
+	return "projection: reporting/" + fixture + "/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"
 }
 
 // usModelSensitivities is model A's sensitivities file (the run's, beside
@@ -119,7 +119,7 @@ func usWalkCheck(e *env, where string) {
 	// out.
 	var text string
 	e.js(`(() => { const out = [];
-		const open = [...document.querySelectorAll("dialog[open], [role=dialog], [role=menu], aside.kdrawer, .kmenu, [data-menu]")].filter((x) => x.checkVisibility());
+		const open = [...document.querySelectorAll("dialog[open], [role=dialog], [role=menu], .kbrowser[data-browser=sheet], .kmenu, [data-menu]")].filter((x) => x.checkVisibility());
 		for (const o of open) out.push(o.innerText);
 		for (const root of [document.getElementById("main"), ...open]) {
 			if (!root) continue;
@@ -167,9 +167,10 @@ func (e *env) usNewValuation(name string, entities []string, date string, shot s
 	if name != "" {
 		e.typeIn("#new-valuation-name", name)
 	}
-	if date != "" {
-		e.typeIn("#new-valuation-date", date)
+	if date == "" {
+		date = "2026-01-31" // PJ1a: New valuation offers no date
 	}
+	e.typeIn("#new-valuation-date", date)
 	usWalkCheck(e, "New valuation")
 	if shot != "" {
 		e.upShot(shot)
@@ -192,7 +193,22 @@ func jsList(xs []string) string {
 func (e *env) usAt(v, path, title string) {
 	e.t.Helper()
 	e.open("/valuation/" + v + "/" + path)
-	e.wait(`location.hash === ` + jsString("#/valuation/"+v+"/"+path) + ` && document.getElementById("page-title").textContent === ` + jsString(title) + ` && !!document.querySelector("#valuation-page > .note")`)
+	e.wait(usAtDrawn(v, path, title))
+}
+
+// usAtAfterRun is usAt for a page opened after the valuation's run: the
+// page reads the close's results, so it waits on that request's answer
+// (openAnswered, waitAnswered), not for a fixed time.
+func (e *env) usAtAfterRun(v, path, title string) {
+	e.t.Helper()
+	e.openAnswered("/valuation/" + v + "/" + path)
+	e.waitAnswered(usAtDrawn(v, path, title))
+}
+
+// usAtDrawn is true once valuation v's section or subpage path is drawn
+// with its title.
+func usAtDrawn(v, path, title string) string {
+	return `location.hash === ` + jsString("#/valuation/"+v+"/"+path) + ` && document.getElementById("page-title").textContent === ` + jsString(title) + ` && !!document.querySelector("#valuation-page > .note")`
 }
 
 // usDrawerTable sets a table row of the open page (its source menu's
@@ -203,19 +219,23 @@ func (e *env) usDrawerTable(input, path string) {
 	e.openMenu(`[data-row="` + input + `"]`)
 	usWalkCheck(e, input+": its source menu")
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-browse]") && document.querySelector(".kdrawer [data-drawer-heading]")?.textContent === "Tables of this kind in the model"`)
+	// The browser's first place: the model's tables of the row's shape
+	// (it opens on This model when that place has none).
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]") && !!document.querySelector(".kbrowser [data-place=shaped]")`)
+	e.clickSel(".kbrowser [data-place=shaped]")
+	e.wait(`!!document.querySelector(".kbrowser [data-place=shaped].on") && !!document.querySelector(".kbrowser [data-col=table] button, .kbrowser [data-browser-empty]")`)
 	usWalkCheck(e, input+": the table drawer")
 	rel := filepath.ToSlash(filepath.Join(filepath.Base(filepath.Dir(filepath.Dir(path))), filepath.Base(filepath.Dir(path)), filepath.Base(path)))
-	sel := `.kdrawer .kdlist button[data-value$="` + rel + `"]`
+	sel := `.kbrowser [data-col=table] button[data-table$="` + rel + `"]`
 	var listed bool
-	e.js(`!!document.querySelector('`+sel+`')`, &listed)
+	e.js(`(async () => { for (const g of document.querySelectorAll(".kbrowser [data-col=group] button[data-group]")) { g.click(); await new Promise((r) => setTimeout(r, 30)); if (document.querySelector('`+sel+`')) return true; } return false; })()`, &listed)
 	if listed {
 		e.clickSel(sel)
-		e.wait(`!!document.querySelector(".kdrawer [data-drawer-use]:not(:disabled)")`)
-		e.clickSel(".kdrawer [data-drawer-use]")
-		e.wait(`!document.querySelector(".kdrawer")`)
+		e.wait(`!!document.querySelector(".kbrowser [data-browser-use]:not(:disabled)")`)
+		e.clickSel(".kbrowser [data-browser-use]")
+		e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]")`)
 	} else {
-		e.clickSel(".kdrawer [data-drawer-browse]")
+		e.clickSel(".kbrowser [data-browser-browse]")
 		e.pickPath(path)
 	}
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -567,17 +587,19 @@ func TestUSStatSweep(t *testing.T) {
 	}
 	e.js(`(() => { const d = document.querySelector('dialog[aria-label="New valuation"]');
 		return {A: !!d.querySelector('input[data-entity="a"]'), B: d.querySelector('input[data-entity="b"]').checked, Held: d.querySelector('[data-held="a"]').textContent}; })()`, &held)
-	if held.A || !held.B || held.Held != "In A Walk" {
+	if held.A || !held.B || held.Held != "In a_walk" {
 		t.Errorf("the second valuation's dialog: %+v", held)
 	}
 	usWalkCheck(e, "New valuation, the second")
 	e.upShot("us_new_valuation_second")
 	e.typeIn("#new-valuation-name", "b_walk")
+	// PJ1a: New valuation offers no date; the dialog's date is typed.
+	e.typeIn("#new-valuation-date", "2026-01-31")
 	e.click("dialog", "Create")
 	e.wait(`!document.querySelector("dialog[open]") && location.hash === "#/valuation/b_walk/covered" && !!document.querySelector("#valuation-page")`)
 	var cov string
 	e.js(`document.getElementById("valuation-page").innerText`, &cov)
-	if !strings.Contains(cov, "In A Walk") || strings.Contains(cov, "Company A · ") || !strings.Contains(cov, "Company B · elections") {
+	if !strings.Contains(cov, "In a_walk") || strings.Contains(cov, "Company A · ") || !strings.Contains(cov, "Company B · elections") {
 		t.Errorf("b_walk's Covered business with entity a held elsewhere:\n%s", cov)
 	}
 	usWalkCheck(e, "b_walk: Covered business, entity a held by a_walk")
@@ -1013,7 +1035,7 @@ func TestUSStatSweepAllProducts(t *testing.T) {
 	// Covered business, opened again after the run: every block's records
 	// counted.
 	e.open("/home")
-	e.usAt(v, "covered", "Covered business")
+	e.usAtAfterRun(v, "covered", "Covered business")
 	e.wait(`!!document.querySelector('[data-counts="co"]')`)
 	c := e.counts("co")
 	if c.Why != "" || len(c.Lines) != len(blocks)+1 {

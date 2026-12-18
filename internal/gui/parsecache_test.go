@@ -91,7 +91,7 @@ func TestParseCacheHitIsAFreshLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := assumptions.LoadBasisWith(basis, assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true})
+		b, err := assumptions.LoadBasisWith(basis, assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestParseCacheSeesChangedContents(t *testing.T) {
 			got, _ = c.runBasis(proj, basis)
 		}
 		set, _ := projection.LoadSettings(proj)
-		want, err := assumptions.LoadBasisWith(basis, assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true})
+		want, err := assumptions.LoadBasisWith(basis, assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +355,7 @@ func TestParseCacheValuesNotChanged(t *testing.T) {
 			set, _ := projection.LoadSettings(proj)
 			opts := assumptions.LoadOptions{}
 			if k.extra != "" {
-				opts = assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true}
+				opts = assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels}
 			}
 			fresh, _ = assumptions.LoadBasisWith(k.path, opts)
 		case "settings":
@@ -616,7 +616,7 @@ func TestParseCacheFilesAreTheFilesOpened(t *testing.T) {
 			for _, l := range set.Lines {
 				path := yamlx.Resolve(filepath.Dir(p), l.Assumptions)
 				watch(p+" "+l.Name, func() []string {
-					b, err := assumptions.LoadBasisWith(path, assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true})
+					b, err := assumptions.LoadBasisWith(path, assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels})
 					if err != nil {
 						return nil
 					}

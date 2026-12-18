@@ -2,8 +2,7 @@
 # reserves, nonforfeiture or financials basis. lines: [] runs every line.
 # Run it with:  actuarigo -run all_blocks.yaml
 
-projection: ../projection.yaml
-reserves: none
+projection: all_blocks.projection.yaml
 nonforfeiture: none
 financials: ../financials.yaml
 out: ../../output

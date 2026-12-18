@@ -20,6 +20,7 @@ scenarios:
 
 lines_of_business:
   - name: whole_life
+    reserve_method: pv_cash_flows
     product: whole_life
     inforce: ../modelpoints_wl.csv
     inforce_layout: ../../inforce/actuarigo_standard.yaml

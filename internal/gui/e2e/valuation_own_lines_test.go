@@ -15,7 +15,7 @@ import (
 // earned rate, cannot be prepared for it. Company B's Results page still
 // runs its valuation and shows its technical provisions.
 func TestValuationRunsBesideAnotherEntitysBrokenLine(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir := filepath.Join(td, "reporting/ebs")
 		repo, _ := filepath.Abs("../../..")
 		two := filepath.Join(repo, "testdata/reporting/ebs_two")

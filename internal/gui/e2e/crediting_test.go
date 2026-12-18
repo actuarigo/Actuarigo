@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // Crediting rates on the kit (UI01_3a): an FDA's, a UL's and an ISWL's
@@ -205,7 +203,7 @@ func TestCreditingBlock(t *testing.T) {
 	if !strings.HasPrefix(words, "Policies keep their current rate, 4.25%, for the whole projection") {
 		t.Errorf("maintain current's read-back: %q", words)
 	}
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +337,7 @@ func TestCreditingUL(t *testing.T) {
 	if got := e.saveCrediting("liability_assumptions_ul_off.yaml"); !strings.Contains(got, "issue: {rate: 0.045}") {
 		t.Errorf("the at-issue rate: %s", got)
 	}
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_ul_off.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_ul_off.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

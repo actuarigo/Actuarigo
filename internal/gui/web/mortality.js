@@ -14,13 +14,13 @@ import { h, field, register, fill, segmented, rateBox, num, decimalText, tableFi
 import { registerEditor, editor, one, flat, same } from "./form.js";
 import { sourceField, sourceMenu } from "./kit.js";
 import { kitRow } from "./premiums.js";
-import { varyBy } from "./varies.js";
+import { varyBy, openRules } from "./varies.js";
 import { alsoSet } from "./alsoset.js";
 import { inforceColumns, attrColumn, readColumn, leafSource } from "./widgets.js";
 
 const given = (x) => x !== undefined && x !== null && x !== "";
 
-// part is one labelled input, data-part its inner key.
+// part is one labeled input, data-part its inner key.
 const part = (key, label, ...body) => h("div", { class: "field", "data-part": key }, h("span", { class: "label", text: label }), ...body);
 
 // improvement: Improve at A flat rate (rate, per year) or A scale by age
@@ -157,11 +157,18 @@ function kitImprovement(f, value, onChange, ctx) {
     if (!on) { box.replaceChildren(...rows); return; }
     if (!single) {
       const head = h("div", { class: "vary" });
-      const ed = editor("varies")({ ...f, widget: undefined }, rules, (x) => {
+      // Opened from Varies by… (start): nothing changes until a rule does
+      // (varies.js openRules).
+      const ed = start !== null ? openRules({ ...f, widget: undefined }, v, (x, r) => {
+        rules = x;
+        start = null;
+        onChange(x);
+        if (one(r) !== undefined) setTimeout(() => box.isConnected && draw(), 0);
+      }, { ...ctx, field: f, headHost: head, inheritKey: f.key }, start, rules) : editor("varies")({ ...f, widget: undefined }, rules, (x) => {
         rules = x;
         onChange(x);
-        if (one(x) !== undefined) { start = null; setTimeout(() => box.isConnected && draw(), 0); }
-      }, { ...ctx, field: f, legacy: true, headHost: head, ...(start !== null ? { startVary: start } : {}) });
+        if (one(x) !== undefined) setTimeout(() => box.isConnected && draw(), 0);
+      }, { ...ctx, field: f, legacy: true, headHost: head });
       rows.push(h("div", { class: "row wide", "data-improvement-rules": "" }, h("div", { class: "lbl" }, h("span", { text: "Varies by policy" }), head), ed));
       box.replaceChildren(...rows);
       return;
@@ -171,9 +178,8 @@ function kitImprovement(f, value, onChange, ctx) {
     // Varies by… (the source menus' last entry): the whole improvement
     // varies, a branch per value of the field picked, or the rules editor.
     const more = [{ label: "Varies by…", run: (at) => varyBy(at, ctx, { ...v }, (next, d) => {
-      rules = next || flat({ ...v });
+      if (next) { rules = next; onChange(rules); }
       start = next ? null : d;
-      onChange(rules);
       draw();
     }) }];
 
@@ -205,7 +211,9 @@ function kitImprovement(f, value, onChange, ctx) {
           if (p.startsWith("inforce:")) { const a = await readColumn(ctx, p.slice(8)); if (a) { keep.scale = v.scale; delete v.scale; v.rate = { from_inforce: a }; write(); draw(); } return true; }
           return false;
         } };
-      by = tableField({ key: "scale", name: "Improves by", kind: "v_path", unit_tab: "scale" }, v.scale, (p) => { v.scale = p ?? ""; write(); },
+      // Its key is the standard input's: the table check reads it as the
+      // run does, by attained age, never as a number read once per policy.
+      by = tableField({ key: "mortality.improvement.scale", name: "Improves by", kind: "v_path", unit_tab: "scale" }, v.scale, (p) => { v.scale = p ?? ""; write(); },
         { ...ctx, tableHref: null, named: true, toValue: toRate, more, extra });
     } else {
       // UI03: Default (blank: 0), Value, In-force (the rate per policy from

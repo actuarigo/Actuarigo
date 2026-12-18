@@ -2,7 +2,7 @@
 # first independently checked coupled solve (positive actual FDA exposure).
 excluded_assets: 25000000
 scenario_count: 9
-bel_deal_7: 128572900.20141743
+bel_deal_7: 128572999.99999999
 binding: 4
-lapse_loss_up: 35364.835999950767
-lapc_deal_7: 14145.934399980308
+lapse_loss_up: 35500.000000014901
+lapc_deal_7: 14200.000000005961

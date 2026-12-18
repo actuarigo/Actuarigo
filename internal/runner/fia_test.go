@@ -11,9 +11,9 @@ import (
 )
 
 // writeFIAProjection writes a projection YAML with the two FIA test lines
-// (single premium and flexible premium), and the reserve basis given for
+// (single premium and flexible premium), and the reserve method given for
 // both ("" for none).
-func writeFIAProjection(t *testing.T, reserves string) string {
+func writeFIAProjection(t *testing.T, method string) string {
 	t.Helper()
 	td, err := filepath.Abs("../../testdata")
 	if err != nil {
@@ -22,8 +22,8 @@ func writeFIAProjection(t *testing.T, reserves string) string {
 	line := func(name, inforce, basis string) string {
 		s := "  - name: " + name + "\n    product: fia\n    inforce: " + filepath.Join(td, inforce) +
 			"\n    inforce_layout: " + filepath.Join(td, "inforce/actuarigo_fia.yaml") + "\n    assumptions: " + filepath.Join(td, basis) + "\n"
-		if reserves != "" {
-			s += "    reserves: " + reserves + "\n"
+		if method != "" {
+			s += "    reserve_method: " + method + "\n"
 		}
 		return s
 	}
@@ -33,7 +33,7 @@ func writeFIAProjection(t *testing.T, reserves string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 func colOf(t *testing.T, head []string, name string) int {
@@ -59,10 +59,8 @@ func fnum(t *testing.T, s string) float64 {
 // every other: the strategy totals add up to the account value.
 func TestRunFIALines(t *testing.T) {
 	dir := t.TempDir()
-	res := filepath.Join(dir, "av.yaml")
-	os.WriteFile(res, []byte("method: account_value\n"), 0o644)
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: writeFIAProjection(t, res), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out,
+	o := Options{Projection: withFixtureScenarios(t, writeFIAProjection(t, "account_value")), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out,
 		Detail: "NINE_M65,FLEX_BONUS_M50", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -71,7 +69,7 @@ func TestRunFIALines(t *testing.T) {
 		t.Fatal(err)
 	}
 	agg := readCSV(t, filepath.Join(out, "fia", "aggregate_cashflows.csv"))
-	head := agg[0]
+	head := withoutItems(agg[0]) // the expense and commission items' columns come last
 	strategies := []string{"FIXED", "FIXED_MKT", "NDX_CAP", "NDX_PAR_2Y", "SP500_AVG", "SP500_CAP", "SP500_PAR", "SP500_PAR_SPREAD", "SP500_SPREAD", "SP500_SUM", "SP500_TRIGGER", "SPEC_3Y", "STATIC_CAP"}
 	if colOf(t, head, "index_credits") != len(head)-2-3*len(strategies) {
 		t.Fatalf("FIA columns should follow every other: %v", head)
@@ -111,7 +109,7 @@ func TestRunFIALines(t *testing.T) {
 // the FIA lines read them.
 func TestRunFIAScenarios(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeFIAProjection(t, ""), Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, Scenarios: "all"}
+	o := Options{Projection: withFixtureScenarios(t, writeFIAProjection(t, "")), Nonforfeiture: "none", Financials: "none", Out: out, Scenarios: "all"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +147,7 @@ func abs(x float64) float64 {
 // falls with the specified strategy's.
 func TestRunFIASensitivity(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeFIAProjection(t, ""), Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	o := Options{Projection: withFixtureScenarios(t, writeFIAProjection(t, "")), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Out: out, Sensitivities: "../../testdata/sensitivities_fia.yaml"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -206,7 +204,7 @@ func TestFIARejectRows(t *testing.T) {
 			"  - {name: fia, product: fia, inforce: "+inforce+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_fia.yaml")+
 			", assumptions: "+filepath.Join(td, c.basis)+"}\n"), 0o644)
 		out := filepath.Join(dir, "out_"+c.inforce)
-		o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, PolicySummary: true}
+		o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: out, PolicySummary: true}
 		if err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s without reject_rows: %v", c.inforce, err)
 		}
@@ -233,14 +231,12 @@ func TestFIAAnchoredToLedger(t *testing.T) {
 	dir := t.TempDir()
 	ledger := filepath.Join(dir, "ledger.csv")
 	os.WriteFile(ledger, []byte("group,reserve\nFIA7,30000000\n"), 0o644)
-	res := filepath.Join(dir, "pv_anchored.yaml")
-	os.WriteFile(res, []byte("method: pv_cash_flows\nanchor: ledger\n"), 0o644)
 	proj := filepath.Join(dir, "projection.yaml")
 	os.WriteFile(proj, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+
 		"  - {name: fia, product: fia, inforce: "+filepath.Join(td, "modelpoints_fia.csv")+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_fia.yaml")+
-		", assumptions: "+filepath.Join(td, "liability_assumptions_fia.yaml")+", ledger: "+ledger+", reserves: "+res+"}\n"), 0o644)
+		", assumptions: "+filepath.Join(td, "liability_assumptions_fia.yaml")+", ledger: "+ledger+", reserve_method: pv_cash_flows, reserve_anchor: ledger}\n"), 0o644)
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
 	}
@@ -281,14 +277,12 @@ func TestFIAReinsured(t *testing.T) {
   - {name: coins_50, form: coinsurance, quota_share: 0.50, allowance_pct_of_premium_by_policy_year: [0.03]}
   - {name: modco_30, form: modco, quota_share: 0.30, allowance_pct_of_premium_by_policy_year: [0.02], modco_rate: {tenor: 10y, scalar: 1.0, spread: -0.005}}
 `), 0o644)
-	res := filepath.Join(dir, "av.yaml")
-	os.WriteFile(res, []byte("method: account_value\n"), 0o644)
 	proj := filepath.Join(dir, "projection.yaml")
 	os.WriteFile(proj, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+
 		"  - {name: fia, product: fia, inforce: "+filepath.Join(td, "modelpoints_fia.csv")+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_fia.yaml")+
-		", assumptions: "+filepath.Join(td, "liability_assumptions_fia.yaml")+", reserves: "+res+", reinsurance: "+treaties+"}\n"), 0o644)
+		", assumptions: "+filepath.Join(td, "liability_assumptions_fia.yaml")+", reserve_method: account_value, reinsurance: "+treaties+"}\n"), 0o644)
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Out: out}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +290,7 @@ func TestFIAReinsured(t *testing.T) {
 		t.Fatal(err)
 	}
 	agg := readCSV(t, filepath.Join(out, "fia", "aggregate_cashflows.csv"))
-	head := agg[0]
+	head := withoutItems(agg[0]) // the expense and commission items' columns come last
 	if head[len(head)-1] != "option_budget_STATIC_CAP" {
 		t.Fatalf("FIA columns should be last: %v", head)
 	}

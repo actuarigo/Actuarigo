@@ -1,0 +1,31 @@
+# Written one-holding fixtures; same bond terms used for the separate new-money run.
+valuation_date: 2025-12-31
+months: 48
+holdings:
+  bond: {rating: BBB, scale: sp, par: 1000000, coupon: 0.048, frequency: 2, term_months: 60, historical_purchase: 2023-06-30, own_default: 0.012, oas: 0.025}
+  loan: {rating: CM2, scale: cm, par: 750000, coupon: 0.048, frequency: 12, term_months: 60, historical_purchase: 2022-12-31, own_default: null, oas: 0.027, interest_only_months: 60}
+projection_defaults:
+  class_rates: {bond: 0.009, loan: 0.018}
+  multipliers: [1, 1, 1, 1]
+new_money:
+  strategy: invest_new_money
+  bond_weight: 1
+  trading_cost_bps: 0
+  cash_floor: 0
+  # Cash arrives at month end. All other net flow is zero or swept out.
+  cash_date: 2027-02-28
+  spare_cash: 1000000
+  pricing: {flat_annual_effective_spot: 0.048576, spread: 0}
+sba:
+  alternative_rates: {BBB: 0.005}
+  other_rating_rate: 0.008
+  phase_ins: [0, 0.375, 1]
+  # Synthetic data keyed directly to fixture ratings, not actual BMA table rows.
+  # Each list has years 1 through 4, in whole basis points.
+  synthetic_tables:
+    BBB: {expected_loss: [13, 17, 21, 25], downgrade: [20, 24, 28, 32]}
+    CM2: {expected_loss: [21, 26, 31, 36], downgrade: [12, 16, 20, 24]}
+vm20:
+  # Explicit illustrative maximum-net-spread inputs for the separate initial
+  # one-holding segments. They are NOT NAIC threshold-derived rates.
+  synthetic_maximum_net_spread: {bond: 0.002, loan: 0.003}

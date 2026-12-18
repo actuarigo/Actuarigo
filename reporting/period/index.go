@@ -78,6 +78,25 @@ func (x *Index) Successors(date string) []Entry {
 	return out
 }
 
+// Later are the periods measured from date, directly or through others
+// (its successors, theirs, and so on), by date, that have been run: what
+// re-opening date leaves needing a re-run (a draft has nothing to re-run).
+// Read only (CL1a: the valuation page's Re-open… names them).
+func (x *Index) Later(date string) []Entry {
+	from := map[string]bool{date: true}
+	var out []Entry
+	for _, e := range x.Periods {
+		if e.Date <= date || !from[e.Prior] {
+			continue
+		}
+		from[e.Date] = true
+		if e.State != StateDraft {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // Scan reads the chain of periods in periodsDir: each period's date, label,
 // bases, entities, state, prior and requirement count, the computed
 // needs_rerun, and the chain's findings. A missing folder is an empty

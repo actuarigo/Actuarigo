@@ -189,22 +189,22 @@ func TestSearchLapse(t *testing.T) {
 	e.noErrors("search lapse")
 }
 
-// A field whose feature is off on its lines (dynamic lapse) is greyed with
+// A field whose feature is off on its lines (dynamic lapse) is grayed with
 // "Turn on …"; choosing it lands on the feature's switch, as the rail
 // search shows it.
 func TestSearchFeatureOff(t *testing.T) {
 	e := newEnv(t)
 	e.open("/liabilities/products")
 	e.searchFor("dynamic lapse")
-	e.wait(`(` + rowSel("liabilities", "Dynamic lapse") + `) && (` + rowSel("liabilities", "Dynamic lapse") + `).classList.contains("greyed")`)
+	e.wait(`(` + rowSel("liabilities", "Dynamic lapse") + `) && (` + rowSel("liabilities", "Dynamic lapse") + `).classList.contains("grayed")`)
 	var title, line string
 	e.js(`(`+rowSel("liabilities", "Dynamic lapse")+`).title`, &title)
 	if title != "Turn on Dynamic lapse to use this" {
-		t.Errorf("the greyed row's title %q", title)
+		t.Errorf("the grayed row's title %q", title)
 	}
 	e.js(`(() => { const r = `+rowSel("liabilities", "Dynamic lapse")+`; const c = r.querySelector(".gschip"); if (c && !c.classList.contains("off")) return "on"; if (c) { c.click(); return c.dataset.line; } r.click(); return "row"; })()`, &line)
 	if line == "on" {
-		t.Fatal("a chip of a greyed row is not greyed")
+		t.Fatal("a chip of a grayed row is not grayed")
 	}
 	e.wait(`location.hash.startsWith("#/product/") && /s=field-lapse.dynamic/.test(location.hash)`)
 	e.wait(`!!document.querySelector("#main [data-owns~='lapse.dynamic']")`)

@@ -54,7 +54,10 @@ async function results(folder) {
   const wanted = want ? out.files.find((f) => f.path === want) || out.files.find((f) => f.path.endsWith("/" + want)) : null;
   if (deal && !wanted) { noDeal(); return; }
   const preview = h("div");
-  const show = async (rel, filter) => {
+  const earlierTime = (f) => f.earlier ? h("time", { class: "muted small", dateTime: f.written,
+    text: "Earlier run · " + whenText(f.written, true) }) : null;
+  const show = async (f, filter) => {
+    const rel = f.path;
     if (/\.xlsx$/i.test(rel)) {
       // A workbook never shows as text: it opens in the spreadsheet app.
       const path = dir + "/" + rel;
@@ -64,23 +67,23 @@ async function results(folder) {
         fill(msg, (e && e.message) || "The file could not be opened: use Show in folder.");
       });
       fill(preview, h("div", { class: "card workbook" }, h("header", { class: "row" }, h("h2", { class: "grow", text: rel }),
-        button("Open", open, "small primary"), button("Show in folder", () => api.reveal(path), "small")), msg));
+        earlierTime(f), button("Open", open, "small primary"), button("Show in folder", () => api.reveal(path), "small")), msg));
       preview.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     fill(preview, h("p", { class: "muted", text: "Reading " + rel + "…" }));
     if (!/\.csv$/i.test(rel)) {
       const r = await api.file(dir + "/" + rel).catch(() => null);
-      fill(preview, h("div", { class: "card" }, h("h2", { text: rel }), h("pre", { class: "preview", text: r ? r.content : "cannot be read" })));
+      fill(preview, h("div", { class: "card" }, h("h2", { text: rel }), earlierTime(f), h("pre", { class: "preview", text: r ? r.content : "cannot be read" })));
       return;
     }
     const r = await api.csv(dir + "/" + rel, 200, filter ? "deal" : "", filter || "").catch(() => null);
     fill(preview, h("div", { class: "card", "data-file": rel, "data-filter": filter || "" }, h("header", { class: "row" }, h("h2", { class: "grow", text: rel }),
-      filter ? h("span", { class: "tag", id: "file-filter", text: "deal: " + filter }) : null, button("Show in folder", () => api.reveal(dir + "/" + rel), "small")),
+      earlierTime(f), filter ? h("span", { class: "tag", id: "file-filter", text: "deal: " + filter }) : null, button("Show in folder", () => api.reveal(dir + "/" + rel), "small")),
       r && r.rows.length > (filter ? 1 : 0) ? csvTable(r.rows) : h("p", { class: "muted", text: filter ? "No rows for " + filter + "." : "Empty." }), r && r.note ? h("p", { class: "muted small", text: r.note }) : r && r.more ? h("p", { class: "muted small", text: "The first 200 rows." }) : null));
     preview.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  const link = (f, label) => h("a", { href: "#", onclick: (e) => { e.preventDefault(); show(f.path); } }, label || f.path, h("span", { class: "faint", text: `  ${(f.size / 1024).toFixed(1)} KB` }));
+  const link = (f, label) => h("a", { href: "#", onclick: (e) => { e.preventDefault(); show(f); } }, label || f.path, h("span", { class: "faint", text: `  ${(f.size / 1024).toFixed(1)} KB` }), f.earlier ? [" · ", earlierTime(f)] : null);
   const top = out.files.filter((f) => !f.path.includes("/"));
   const workbook = top.find((f) => f.path === WORKBOOK);
   const summaries = SUMMARIES.flatMap((n) => out.files.filter((f) => f.path === n || f.path.endsWith("/" + n) && n !== "aggregate_summary.csv"));
@@ -108,6 +111,14 @@ async function results(folder) {
   sensitivities.sort((a, b) => a.name.localeCompare(b.name));
   other.sort((a, b) => a.key.localeCompare(b.key));
 
+  // In scenario mode, the company summaries live in the scenario folders
+  // rather than at the top. Keep their ordinary folder links too.
+  const scenarioMode = !row?.incomplete && top.some((f) => f.path === "scenario_summary.csv" && !f.earlier);
+  const scenarioAggregates = scenarioMode ? scenarios.flatMap(({ key }) =>
+    folders[key].filter((f) => f.path === key + "/aggregate_summary.csv" && !f.earlier)) : [];
+  const summaryLinks = [...scenarioAggregates, ...summaries];
+  const orderedSummaries = [...summaryLinks.filter((f) => !f.earlier), ...summaryLinks.filter((f) => f.earlier)];
+
   const block = (key, ...title) => h("details", { class: "card" }, h("summary", {}, ...title, h("span", { class: "muted small", text: ` ${folders[key].length} files` })),
     h("div", { class: "outlist" }, folders[key].map((f) => link(f))));
   const group = (name, items, draw) => items.length ? h("section", { class: "outgroup" }, h("h2", { text: name }), items.map(draw)) : null;
@@ -115,16 +126,18 @@ async function results(folder) {
   fill(main,
     h("header", { class: "row" }, h("h1", { class: "grow", text: folder ? basename(dir) : "Latest run" }), button("Open folder", () => api.reveal(dir), "small")),
     h("p", { class: "muted small" }, written ? "Written " + written + " · " : "", dir),
+    // The build that made the run and when, in the server's words (CL2a).
+    row && row.ran_with ? h("p", { class: "muted small", id: "outputs-ran-with", text: row.ran_with }) : null,
     row && row.incomplete ? h("div", { class: "banner warn", role: "status", text: `This run did not finish (${row.incomplete}): the files here are a mix of this run's and earlier ones.` }) : null,
     h("section", { class: "card section" }, h("header", {}, h("h2", { text: "Summaries" })),
-      h("div", { class: "outlist" }, workbook ? link(workbook, "Financial statements (Excel)") : null, summaries.map((f) => link(f)))),
+      h("div", { class: "outlist" }, workbook ? link(workbook, "Financial statements (Excel)") : null, orderedSummaries.map((f) => link(f)))),
     h("section", { class: "card section" }, h("header", {}, h("h2", { text: "The whole run" })),
       h("div", { class: "outlist" }, top.filter((f) => !SUMMARIES.includes(f.path) && f !== workbook).map((f) => link(f)))),
-    group("Products", lines, (l) => block(l.key, h("strong", { text: l.key }), l.line && l.line.product ? h("span", { class: "tag grey", text: m.productLabel(l.line.product) }) : null)),
+    group("Products", lines, (l) => block(l.key, h("strong", { text: l.key }), l.line && l.line.product ? h("span", { class: "tag gray", text: m.productLabel(l.line.product) }) : null)),
     group("Scenarios", scenarios, (s) => block(s.key, h("strong", { text: "Scenario " + s.n }))),
     group("Sensitivities", sensitivities, (s) => block(s.key, h("strong", { text: s.name }))),
     group("Other", other, (o) => block(o.key, h("strong", { text: o.key }))),
     preview);
-  const first = wanted || summaries[0] || top.find((f) => f !== workbook);
-  if (first) show(first.path, wanted ? deal : "");
+  const first = wanted || orderedSummaries.find((f) => !f.earlier) || top.find((f) => f !== workbook && !f.earlier);
+  if (first) show(first, wanted ? deal : "");
 }

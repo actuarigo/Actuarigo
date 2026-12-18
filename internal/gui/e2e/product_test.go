@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 var lines = map[string]string{"preneed": "liability_assumptions.yaml", "term": "liability_assumptions_term.yaml", "spia": "liability_assumptions_spia.yaml",
@@ -115,7 +113,7 @@ func (e *env) pageMenu(label string) {
 func TestFIAListEdits(t *testing.T) {
 	e := newEnv(t)
 	p := filepath.Join(e.td, "liability_assumptions_fia.yaml")
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +133,7 @@ func TestFIAListEdits(t *testing.T) {
 	want := slices.Clone(names)
 	want = slices.Insert(want, 3, want[2]+"_COPY")
 	want = slices.Delete(want, 4, 5)
-	b, err = assumptions.LoadBasis(p)
+	b, err = loadBasis(p)
 	if err != nil {
 		t.Fatalf("the saved file does not load: %v", err)
 	}
@@ -163,7 +161,7 @@ func TestFIAIndexDividendYield(t *testing.T) {
 	}
 	e.typeIn(`[data-row="index.dividend_yield"] input`, "0.03")
 	e.save()
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatalf("the saved file does not load: %v", err)
 	}
@@ -193,7 +191,7 @@ func TestFIAIndexFixedGrowth(t *testing.T) {
 	e.wait(`!!document.querySelector('[data-row="index.fixed_growth"] input')`)
 	e.typeIn(`[data-row="index.fixed_growth"] input`, "0.06")
 	e.save()
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatalf("the saved file does not load: %v", err)
 	}
@@ -234,7 +232,7 @@ func firstDiff(a, b []byte) string {
 // The Nonforfeiture options block (SPEC_V2): a preneed line electing
 // extended term in a projection with no nonforfeiture basis (the tests'
 // run has none) shows the note under the election, with a link to the
-// projection page's Basis and statements card (SPEC_E2c), and its
+// projection page's Nonforfeiture basis row on Liabilities, and its
 // read-back says extended term; the block's
 // pick-one Takes the cash value writes eti_election 0, hides the note and
 // what extended term needs,
@@ -293,7 +291,7 @@ func TestETINoNonforfeitureNote(t *testing.T) {
 	}
 	e.wait(`!!document.querySelector("#eti-no-nonforfeiture a[data-goto=projection-basis]") && document.querySelector("#eti-no-nonforfeiture a").textContent === "Choose one on the projection page"`)
 	e.js(`document.querySelector("#eti-no-nonforfeiture a").click()`, nil)
-	e.wait(`location.hash === "#/projection/e2e_run?s=basis-card" && !!document.getElementById("basis-card")`)
+	e.wait(`location.hash === "#/projection/e2e_run?s=field-nonforfeiture" && document.getElementById("page-title").textContent === "Liabilities" && !!document.querySelector("#field-nonforfeiture.landed")`)
 	e.noErrors("eti note")
 }
 
@@ -453,8 +451,8 @@ func TestTreatyErrorsStayInBanner(t *testing.T) {
 // and the list of files; its card says both; a one-file product has no
 // list to edit.
 func TestProductTreatyFileList(t *testing.T) {
-	e := newEnvWith(t, strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml}",
-		"reinsurance: [reinsurance_preneed.yaml, {file: reinsurance_bonus.yaml, allowance_overrides: {coins_wp_40: [0.05]}}]}", 1))
+	e := newEnvWith(t, strings.Replace(e2eProjection, "reinsurance: reinsurance_preneed.yaml,",
+		"reinsurance: [reinsurance_preneed.yaml, {file: reinsurance_bonus.yaml, allowance_overrides: {coins_wp_40: [0.05]}}],", 1))
 	e.open("/product/preneed_re/reinsurance")
 	e.reinsOn()
 	e.wait(`!!document.querySelector("#reins-foot")`)

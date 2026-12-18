@@ -1,0 +1,6 @@
+# TEST FIXTURE (IF1c): a test plan that reads the close's actuals and sums them. Not a basis.
+format_version: 1
+regime: act
+steps:
+  - {id: actuals, kind: snapshot, source: actuals}
+  - {id: total, kind: compose, fn: sum, level: entity, of: [actuals]}

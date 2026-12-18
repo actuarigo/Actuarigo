@@ -14,7 +14,7 @@ import (
 // history carries the blobs.
 func TestPeriodFormatVersion(t *testing.T) {
 	const body = "valuation_date: \"2026-03-31\"\nlabel: 2026 Q1\nprior: none\nbases: []\nentities: []\ninputs: {}\n" +
-		"model: {projection: p.yaml, reserves: none, nonforfeiture: none, financials: none}\nengine: e\ncreated: \"2026-04-01T00:00:00Z\"\nsigned: null\n"
+		"model: {projection: p.yaml, nonforfeiture: none, financials: none}\nengine: e\ncreated: \"2026-04-01T00:00:00Z\"\nsigned: null\n"
 	const history = "history:\n  - {reason: r, at: \"2026-04-02T00:00:00Z\", signed: abc, balances: " + testBlobHash + "}\n"
 	write := func(text string) string {
 		dir := t.TempDir()

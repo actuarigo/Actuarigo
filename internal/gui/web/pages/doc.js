@@ -3,8 +3,9 @@
 // the routes #/doc/<kind>/<path> (edit) and #/schema-preview/<kind>/<path>
 // (read-only, for development) show any file through it.
 
-import { api } from "../api.js";
+import { api, ApiError } from "../api.js";
 import { h, button, modal, toast, basename, dirname, resolvePath, pickFile, fill, editText, askText } from "../ui.js";
+import { prepareTableCopy } from "../tablepage.js";
 import { createForm } from "../form.js";
 import { pages, shell } from "../shell.js";
 import { searcher } from "../search.js";
@@ -61,6 +62,31 @@ export function errorItems(errors, fields, product, values) {
   return items;
 }
 
+// refusedNote is a value refused for its range at its field, quietly: the
+// rule ("Allowed: 0 to 1.") and that the value typed is kept on the page,
+// not saved ("Annuitization rate = 5 is outside [0, 1]", the server's).
+export function refusedNote(text) {
+  const m = /^.*? = (.+?) (is outside \[([^,\]]+), ([^\]]+)\]|must .*)$/.exec(text);
+  if (!m) return text + ". Not saved: the page keeps it until you change it.";
+  const rule = m[3] !== undefined ? `Allowed: ${m[3]} to ${m[4]}` : m[2].charAt(0).toUpperCase() + m[2].slice(1);
+  return `${rule}. ${m[1]} is not saved: the page keeps it until you change it.`;
+}
+
+// refusedNotes are a save refused only for values outside their range
+// (the server's refused): each a quiet note at its field (refusedNote),
+// by key; one the page cannot place is a quiet note at the top.
+export function refusedNotes(errors, fields, product) {
+  const at = {};
+  const loose = [];
+  for (const msg of errors || []) {
+    const f = msgField(msg, fields);
+    if (f && !at[f.key]) at[f.key] = refusedNote(msgText(msg));
+    else if (!f) loose.push(msgText(msg));
+  }
+  if (loose.length) shell.banner("warn", "Not saved:", loose);
+  return at;
+}
+
 // showErrors puts a save's errors at the top (errorItems). finish shows
 // them as what is left to do on an incomplete file ("To finish this
 // product:"), not as a failure.
@@ -80,7 +106,9 @@ export function showErrors(errors, fields, product, title, finish) {
 // still writes the whole file, so the sections not shown stay as they are.
 // above: what the page shows over the form (under its banners); below:
 // what it shows under the form; onChange(): called on every edit; check():
-// false refuses a save (the page says why); afterWrite(r): after every
+// false refuses a save (the page says why); beforeSave(): document-wide work
+// on explicit saves only, after the active section's save hooks. hasDrafts()
+// keeps the unsaved mark on later automatic writes. afterWrite(r): after every
 // save that wrote the file, loading or not (afterSave: one that loads);
 // inforce: the product page's in-force sources' link
 // (inforcesources.js), for the strategy page; holdingsLayouts: a portfolio's
@@ -127,7 +155,7 @@ export async function openDocument(opts) {
   const one = Array.isArray(product) ? "" : product; // the product a check or a name reads
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
-  const purchaseDocument = kind === "assets" || kind === "strategy";
+  const purchaseDocument = kind === "strategy";
   const [schema, doc, reportingState] = await Promise.all([api.schema(), opts.template ? api.templateDoc(path) : allLines ? api.allLinesDoc(path, false, kind) : api.doc(kind, path, one), purchaseDocument ? (opts.reportingState || api.state()) : null]);
   if (!schema.kinds[kind]) throw new Error("unknown document kind " + kind);
   pageSchema = schema;
@@ -184,7 +212,7 @@ export async function openDocument(opts) {
   const form = createForm({
     schema: sch, values, features: kind === "asset_class" || kind === "portfolio_stress" ? [...schema.features, ...(schema.class_features || [])] : schema.features, picks: schema.picks, sections: sectionsShown(sch, schema, opts.only), product, advanced: shell.advanced,
     layout, on: doc.on || [], section: opts.section || "", sub: opts.sub || "", sectionHref: opts.sectionHref, subHref: opts.subHref, tablePageHref: opts.tablePageHref,
-    overrides: doc.extends_path || allLines || template ? doc.overrides || [] : null, operators: doc.operators, baseValues: doc.base_values, sources: doc.sources, docKey: kind + ":" + path,
+    overrides: doc.extends_path || allLines || template ? doc.overrides || [] : null, operators: doc.operators, baseValues: doc.base_values, first: doc.first, sources: doc.sources, docKey: kind + ":" + path,
     // What the base has, for sensitivity mode (SN1a §3, SN2a).
     own: doc.own, ownOn: doc.own_on, baseOn: doc.base_on, results: doc.result, byClass: doc.by_class,
     // An operator applies only to a value the base sets (P8): not a
@@ -234,7 +262,12 @@ export async function openDocument(opts) {
   }
   if (!doc.exists && !sensPage) head.push(h("div", { class: "banner info", text: "A new file: Save writes it." }));
   if (doc.format_version && doc.format_version < (doc.current_version || schema.format_version) && doc.exists) {
-    head.push(h("div", { class: "banner warn", text: `This file is in an older format (version ${doc.format_version}); saving writes it in the current one.` }));
+    const older = `This file is in an older format (version ${doc.format_version}); saving writes it in the current one.`;
+    // A product's file based on another: the Based on box is the page's
+    // one note, and says this too.
+    const based = head.find((x) => x.id === "based-on");
+    if (based) based.insertBefore(h("span", { "data-older-format": "", text: older + " " }), based.querySelector("a"));
+    else head.push(h("div", { class: "banner warn", text: older }));
   }
   if (finish && opts.finishPanel) opts.finishPanel(doc.messages || doc.errors || []);
   // (A table page opened on a page of its own, openTablePage: only what
@@ -276,19 +309,64 @@ export async function openDocument(opts) {
     return req;
   };
 
-  async function save(rewrite) {
+  let left = false;
+  function save(rewrite, explicit = false) {
+    return shell.queueSave(() => write(rewrite, explicit)).catch((err) => {
+      if (err instanceof ApiError) return false; // api.js already showed the failure
+      throw err;
+    });
+  }
+
+  async function write(rewrite, explicit) {
+    if (left) return false;
+    if (!shell.canSave()) return false;
+    // A holdings-only draft belongs to its format file. A programmatic
+    // assumptions save leaves it pending for the explicit Save button.
+    if (explicit && opts.saveDraft && opts.hasDrafts()) {
+      if (!(await opts.saveDraft())) return false;
+      if (!shell.dirty) { shell.changed(); return true; }
+    }
     if (opts.check && opts.check() === false) return false;
     if (template && doc.extended_by && doc.extended_by.length && !(await confirmUsers(doc.extended_by))) return false;
     if (!(await form.beforeSave())) return false;
+    // The table hook can itself set a form value. From here on a new
+    // edit belongs to a later save, including edits during other checks.
+    const generation = shell.editGeneration;
+    const stale = () => left || generation !== shell.editGeneration || !shell.canSave();
+    if (explicit && opts.beforeSave && (await opts.beforeSave()) === false) return false;
+    if (stale()) return false;
     const req = own({ kind, path, product: one, values: form.values(), rewrite: !!rewrite });
     if (kind === "liability") req.on = form.featuresOn();
+    if (kind === "liability" && ctx.line) req.line = ctx.line; // a value per policy a record can refuse is checked on its records
+    const submitted = opts.onPersisted && structuredClone(req.values);
     const r = await api.saveDoc(req);
+    if (r.saved && opts.onPersisted) opts.onPersisted(submitted);
+    // A redraw (including a refusal's field errors) would replace a
+    // newer draft. A stale result must not authorize navigation either.
+    if (stale()) {
+      if (r.saved) shell.changed();
+      return false;
+    }
     shell.clearBanners();
     ctx.loaderErrors = r.errors || [];
+    if (!r.saved && r.refused) { errors = refusedNotes(r.messages || r.errors, sch.fields, one); form.set({ errors, quiet: errors }); return false; }
     if (!r.saved) { errors = showErrors(r.messages || r.errors, sch.fields, one, "Not saved:"); form.set({ errors: errors || {} }); return false; }
-    shell.setDirty(false);
+    // A follow-up attachment is part of this write. Do not clear
+    // dirty or report success until it is confirmed.
+    if (r.ok && opts.attach) {
+      let attached = false;
+      try {
+        attached = await opts.attach();
+      } finally {
+        if (!attached) shell.setDirty(true);
+      }
+      if (!attached) return false;
+    }
+    if (stale()) return false;
+    if (!opts.hasDrafts?.()) shell.setDirty(false);
     shell.changed();
     if (opts.afterWrite) await opts.afterWrite(r);
+    if (stale()) return false;
     if (!r.ok && finish && opts.finishPanel) {
       opts.finishPanel(r.messages || r.errors || []);
       errors = errorKeys(r.messages || r.errors, sch.fields, one);
@@ -301,9 +379,12 @@ export async function openDocument(opts) {
     if (finish && opts.finishPanel) opts.finishPanel([]);
     form.set({ errors: {} });
     doc.exists = true;
-    toast(r.mode === "patched" ? "Saved: the changed values only" : "Saved");
+    // A file several products share (by name, or through a link) is saved
+    // as that one file: the toast names the others it changes for.
+    const others = (r.shared_with || []).filter((n) => n !== opts.line);
+    toast((r.mode === "patched" ? "Saved: the changed values only" : "Saved") + (others.length ? ". Also used by " + others.join(", ") + "." : ""));
     if (opts.afterSave) await opts.afterSave(r);
-    return true;
+    return !stale();
   }
 
   async function preview() {
@@ -312,9 +393,28 @@ export async function openDocument(opts) {
       r.errors && r.errors.length ? h("div", { class: "banner bad" }, r.errors.join("\n")) : h("pre", { class: "preview", text: r.yaml })));
   }
 
-  async function editAsText() {
+  // Keep the read, dialog and write together. A structured write queued
+  // behind a successful text edit would use the old form until the reload.
+  function editAsText() {
+    return shell.queueSave(async () => {
+      if (left) return;
+      if (shell.dirty) {
+        toast("Save or discard your changes before editing the file as text.");
+        return;
+      }
+      main.inert = true;
+      try {
+        await writeText();
+      } finally {
+        main.inert = false;
+      }
+    });
+  }
+
+  async function writeText() {
     const res = await editText(path, kind === "liability" ? "assumptions" : kind);
-    if (!res) return;
+    if (!res || left) return;
+    left = true;
     if (!res.ok) shell.banner("bad", "Saved, but the file does not load:", res.errors);
     else toast("Saved");
     shell.setDirty(false);
@@ -322,12 +422,14 @@ export async function openDocument(opts) {
     route();
   }
 
-  async function saveAs() {
+  const saveAs = () => shell.queueSave(writeCopy);
+  async function writeCopy() {
     const target = await pickFile({ start: path, mode: "dir", title: "Folder for the copy" });
     if (!target) return;
     const name = await askText({ title: "Save as", label: "File name", initial: basename(path).replace(/\.yaml$/, "_copy.yaml") });
-    if (!name) return;
-    const req = own({ kind, path: target + "/" + name, product: one, values: form.values(), rewrite: true });
+    if (!name || left || !shell.canSave()) return;
+    if (!(await prepareTableCopy()) || left) return;
+    const req = own({ kind, path: target + "/" + name, product: one, values: form.values(), rewrite: true, new: true });
     const r = await api.saveDoc(req);
     shell.clearBanners();
     // A copy that would not load is not written: the loader's errors, no toast.
@@ -348,12 +450,12 @@ export async function openDocument(opts) {
   };
   const off = shell.onAdvanced(draw);
 
-  shell.setCrumbs(opts.crumbs || [{ label: sch.label }], basename(path));
+  shell.setCrumbs(opts.crumbs || [{ label: sch.label || opts.kind }], basename(path));
   shell.offerAdvanced();
-  if (!readOnly) shell.setSave(() => save(false), "Save and check", opts.name || basename(path));
+  if (!readOnly) shell.setSave(() => save(false, true), "Save and check", opts.name || basename(path));
   // Done: saves when there are changes, then goes back (it stays while the
   // save fails).
-  if (!readOnly && opts.back && !opts.frame) shell.setDone(async () => { if (shell.dirty && !(await save(false))) return; location.hash = opts.back.href; });
+  if (!readOnly && opts.back && !opts.frame) shell.setDone(async () => { if (shell.dirty && !(await save(false, true))) return; location.hash = opts.back.href; });
   shell.setActions(advancedTools());
   const back = opts.back && !opts.frame ? h("a", { class: "back", href: opts.back.href, text: "← " + opts.back.label }) : null;
   const formPart = readOnly ? h("fieldset", { class: "readonly", disabled: true }, formBox) : formBox;
@@ -385,12 +487,11 @@ export async function openDocument(opts) {
     if (box) box.value = "";
     form.set({ match: null, matchFeature: search.matchFeature, highlight: search.highlight });
   };
-  return { form, save, drawRail, clearSearch, schema, frame, search, leave: () => off() };
+  return { form, save, drawRail, clearSearch, schema, frame, search, leave: () => { left = true; off(); } };
 }
 
 // openTablePage opens the table page (tablepage.js, TB2b) of a field on a
-// page with no layout of its own (the strategy page, the old asset file's;
-// VP1b): the document through a layout of one section, drawn at the
+// page with no layout of its own (the strategy page; VP1b): the document through a layout of one section, drawn at the
 // field's table:<key> sub-page, so it is the page every field on Table
 // reaches, saved by the page's Save. o: {kind, path, key, href(sub) the
 // owning page's route to a table page of its, name, crumbs before the
@@ -481,7 +582,9 @@ pages.register("doc", async ({ args }) => {
     return openTablePage({ kind, path, key: args[2].slice(6), href, name: basename(path),
       crumbs: [{ label: basename(path), href: href() }], back: { href: href(), label: "‹ Back to " + basename(path) } });
   }
-  return openDocument({ kind, path, product: q.get("product") || "", crumbs: [{ label: kind }], tablePageHref: (key) => href("table:" + key) });
+  // The crumb is the document's own label ("Liability assumptions"), never
+  // its kind's key (12-09 #13).
+  return openDocument({ kind, path, product: q.get("product") || "", tablePageHref: (key) => href("table:" + key) });
 });
 
 // runFinancials is the run's financials file (absolute), or "".

@@ -235,7 +235,8 @@ func TestFIARejected(t *testing.T) {
 func TestGroupFIA(t *testing.T) {
 	b := fiaTestBasis(t, 0.01, 0.05, fixedStrategy("FIX", 0.04), specifiedStrategy("SPEC", 12, 0.08, 0.03))
 	b.FixedIndexedAnnuity.PartialWithdrawal = assumptions.Flat([]float64{0.02})
-	b.ExpensePerPolicyPA, b.ExpensePctAV = assumptions.Flat(40.0), assumptions.Flat(0.001)
+	setCost(b, maintPerPolicy, 40.0)
+	setCost(b, maintAV, 0.001)
 	e, err := NewEngine(b, Config{Product: ProductFIA, HorizonMonths: 120})
 	if err != nil {
 		t.Fatal(err)
@@ -641,7 +642,7 @@ func TestFIAMarketValueAdjustmentExemptsGuaranteedWithdrawals(t *testing.T) {
 	b := fiaTestBasis(t, 0, 0, fixed)
 	fia := b.FixedIndexedAnnuity
 	fia.GLWB = &assumptions.GLWB{Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
-		ByPolicyYear: true, UtilisationByPolicyYear: assumptions.Flat([]float64{0}),
+		ByPolicyYear: true, UtilizationByPolicyYear: assumptions.Flat([]float64{0}),
 		WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.05}})}
 	mp := fiaPoint("rider", 12, []string{"FIX"}, []float64{10000})
 	base := 20000.0

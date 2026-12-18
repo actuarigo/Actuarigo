@@ -102,7 +102,6 @@ def write_fixture(root, directory, cases=None, *, tau=.5, months=120, horizon=Fa
     d=Path(directory).resolve(); d.mkdir(parents=True,exist_ok=True)
     cases=fixture(root) if cases is None else cases
     (d/'mortality.csv').write_text('attained_age,rate\n'+''.join(f'{a},0.024\n' for a in range(121)))
-    (d/'reserves.yaml').write_text(f'method: {method}\n')
     fields=['id','sex','issue_age','issue_date','face','policy_count','premium_mode','pay_years','modal_premium','coverage_years']
     (d/'layout.yaml').write_text('name: audit_traditional\nfile: {type: delimited, delimiter: ",", header: true}\nfields:\n'+''.join(f'  {k}: {{column: {k}}}\n' for k in fields))
     lines=[]
@@ -120,16 +119,19 @@ lapse: {{rates_by_policy_year: [.08,.06,.04]}}
 cash_values:
   pct_of_face: {{by_policy_year: [.02,.06,.12,.2,.3], interpolate: true}}
 expenses:
-  per_policy_annual: 36
-  pct_of_premium: .025
+  items:
+    - {{name: Acquisition per policy, counts_as: acquisition, charged_on: per_policy, rate: 50, inflation: .02}}
+    - {{name: "Acquisition per 1,000 of face", counts_as: acquisition, charged_on: per_1000_face, rate: .5}}
+    - {{name: Acquisition share of first-year premium, counts_as: acquisition, charged_on: premium, rate: .1}}
+    - {{name: Maintenance per policy, counts_as: maintenance, charged_on: per_policy, rate: 36, inflation: .02}}
+    - {{name: Maintenance share of premium, counts_as: maintenance, charged_on: premium, rate: .025}}
   premium_tax: .02
-  inflation: .02
-  acquisition: {{per_policy: 50, per_1000_face: .5, pct_of_first_year_premium: .1}}
 commissions:
-  upfront_pct_of_premium: .5
-  trail_pct_of_premium_by_policy_year: [.04,.02]
+  items:
+    - {{name: First-year commission, charged_on: premium, rate: .5, to_policy_year: 1}}
+    - {{name: Renewal commission, charged_on: premium, rate_by_policy_year: [.04,.02], from_policy_year: 2}}
 ''')
-        lines.append(f'  - {{name: {name}, product: {c["product"]}, inforce: {d}/{name}.csv, inforce_layout: {d}/layout.yaml, assumptions: {d}/{name}.yaml}}\n')
+        lines.append(f'  - {{name: {name}, product: {c["product"]}, inforce: {d}/{name}.csv, inforce_layout: {d}/layout.yaml, assumptions: {d}/{name}.yaml, reserve_method: {method}}}\n')
     p=d/'projection.yaml'
     p.write_text(f'valuation_date: {VAL}\nhorizon_years: {months//12}\ntime_step: monthly\ncash_flow_timing: {tau}\nlines_of_business:\n'+''.join(lines))
     return str(p)

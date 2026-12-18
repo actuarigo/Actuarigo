@@ -18,4 +18,4 @@ lines_of_business:
     inforce: inforce.csv
     inforce_layout: inforce_layout.yaml
     assumptions: liability_assumptions.yaml
-    reserves: reserves.yaml
+    reserve_method: account_value

@@ -19,12 +19,14 @@ const CloseModelPrefix = ".close_"
 
 // CloseModel writes the close's model file (EB2a §2.1, D4) into dir: a file
 // that extends the model's projection file projectionFile with the close's
-// valuation date and the valuation's horizon, and returns its path. The
+// valuation date and the valuation's horizon, and returns its path. A
+// valuation's load of it leaves out the model's index scenarios
+// (runner.ValuationIndex). The
 // settings loader's own extends reads it: one settings reader, and the two
 // values reach every key that reads them (the LCF key, the scenario sets'
 // horizon, the curves' terms). Everything else is the model's: its lines,
 // portfolios, structure and run settings. A close's run writes it beside the
-// materialised projection; a page's preview into a scratch folder.
+// materialized projection; a page's preview into a scratch folder.
 func CloseModel(dir, projectionFile, date string, horizonYears int) (string, error) {
 	d, err := time.Parse(time.DateOnly, date)
 	if err != nil {
@@ -49,6 +51,27 @@ func CloseModel(dir, projectionFile, date string, horizonYears int) (string, err
 		return "", err
 	}
 	return path, nil
+}
+
+// ModelSettings are the model's settings as a valuation reads them: its
+// projection file at path without its index scenarios, which a valuation
+// never reads (projection.LoadSettingsWithoutIndex).
+func ModelSettings(path string) (projection.Settings, error) {
+	s, err := projection.LoadSettingsWithoutIndex(path)
+	if err != nil {
+		return projection.Settings{}, err
+	}
+	return *s, nil
+}
+
+// ValuationIndex is the index scenario set the valuation names for its
+// close on date (its Scenarios and rates page, carried from an earlier
+// close's entry), for every model a close of it loads: none is a flat
+// index. A valuation never reads the model's own index file (owner,
+// 2026-12-13; runner.ValuationIndex).
+func ValuationIndex(setup reporting.Setup, date string) *runner.ValuationIndex {
+	p, _ := setup.IndexScenarios(date)
+	return &runner.ValuationIndex{File: p}
 }
 
 // WithHeld is setup, a valuation of the model whose settings are set, with
@@ -95,11 +118,11 @@ func WithHeld(set projection.Settings, setup reporting.Setup) (reporting.Setup, 
 // PreviewSetup is setup as the close of date reads it, for a page that
 // compiles a valuation outside a close (the setup readback, a setup save's
 // check): the held-elsewhere scope (WithHeld) and the per-close settings of
-// date (ForClose), the path a close's run takes. date "" is the model's own
-// valuation date.
+// date (ForClose), the path a close's run takes. date "" is the
+// valuation's own first date (OwnDate): never the model's.
 func PreviewSetup(set projection.Settings, setup reporting.Setup, plans []*plan.Plan, date string) (reporting.Setup, error) {
 	if date == "" {
-		date = set.ValuationDate.Format(time.DateOnly)
+		date = OwnDate(setup)
 	}
 	setup, err := WithHeld(set, setup)
 	if err != nil {
@@ -125,4 +148,14 @@ func PreviewModel(o runner.Options, date string, horizonYears int) (*runner.Mode
 		return nil, err
 	}
 	return runner.LoadModel(o)
+}
+
+// OwnDate is a valuation's own date before its closes are read: its first
+// valuation date (first_valuation_date), else the zero date. A valuation's
+// dates are its own: no model's or projection's date is read (PJ1a).
+func OwnDate(setup reporting.Setup) string {
+	if setup.FirstDate != "" {
+		return setup.FirstDate
+	}
+	return time.Time{}.Format(time.DateOnly)
 }

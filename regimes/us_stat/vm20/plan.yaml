@@ -40,9 +40,9 @@ steps:
   # 6.B: the deterministic exclusion test (never for Term, 6.B.1.b).
   # A group certified through the SET (6.A.1.a.iii), or a valuation not running it, needs no runs.
   - {id: set_skipped, label: Stochastic exclusion test elected, kind: derived, per: "unit:groups", fn: exclusion_skipped, of: [groups], args: {test: set}}
-  - {id: sert, label: Stochastic exclusion test runs, kind: run, per: "unit:groups", scenarios: market.vm20_exclusion, assumption_cells: [base], assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
+  - {id: sert, label: Stochastic exclusion test runs (after reinsurance), kind: run, per: "unit:groups", scenarios: market.vm20_exclusion, assumption_cells: [base], assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate}, when: "not set_skipped"}
-  - {id: set_ok, label: Stochastic exclusion test, kind: derived, per: "unit:groups", fn: exclusion_ratio, of: [sert]}
+  - {id: set_ok, label: Stochastic exclusion test (after reinsurance), kind: derived, per: "unit:groups", fn: exclusion_ratio, of: [sert]}
   - {id: det_ok, label: Deterministic exclusion test, kind: derived, per: "unit:groups", fn: det_net_premium_test, of: [npr]}
   # 4, 7.G.1, 7.H.3: the deterministic reserve on scenario 12, the collar 98% / 102% (7.D.3),
   # its upper end the largest of 102% of the reserve, the group's NPR net of its due and deferred
@@ -68,50 +68,66 @@ steps:
      when: "setting.alt_strategy == both and not set_ok"}
   - {id: sr_max, label: Stochastic reserve, kind: compose, per: "unit:groups", fn: max_of_solves, of: [sr, sr_alt], when: "not set_ok"}
   # 4.C, 5.G: each category of a multi-category group has its own end-of-projection DR (the group's DR is
-  # allocated to them in proportion) and each category's SR on a stand-alone basis,
-  # taking the larger strategy under 7.E.1.g just as the group does.
+  # allocated to them in proportion to these) and each category's SR on a stand-alone basis, each
+  # under the company's strategy and the alternative (7.E.1.g), the larger, just as the group's.
   # Not run for a group whose results are the valuation's elections (certified, or not tested).
   - {id: category_set_skipped, label: Stochastic exclusion test elected (by category), kind: derived, per: "unit:group_categories", fn: exclusion_skipped, of: [group_categories], args: {test: set}}
   - {id: category_dr_skipped, label: Both exclusion tests elected (by category), kind: derived, per: "unit:group_categories", fn: exclusion_skipped, of: [group_categories], args: {test: both}}
   - {id: npr_category, label: Net premium reserve by category, kind: derived, per: "unit:group_categories", fn: formula_reserve, of: [group_categories], args: {method: vm20_npr, records: true}}
   - {id: dr_category, label: Deterministic reserve by category, kind: run, per: "unit:group_categories", scenarios: market.vm20_deterministic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate}, when: "not category_dr_skipped"}
+  - {id: dr_category_alt, label: Deterministic reserve by category (alternative strategy), kind: run, per: "unit:group_categories", scenarios: market.vm20_deterministic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
+     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate, strategy: alternative.yaml}, when: "setting.alt_strategy == both and not category_dr_skipped"}
+  - {id: dr_category_max, label: Deterministic reserve by category, kind: compose, per: "unit:group_categories", fn: max_of_solves, of: [dr_category, dr_category_alt], when: "not category_dr_skipped"}
   - {id: sr_category, label: Stochastic reserve by category, kind: run, per: "unit:group_categories", scenarios: market.vm20_stochastic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, statistic: {cte: 0.70}}, when: "not category_set_skipped"}
   - {id: sr_category_alt, label: Stochastic reserve by category (alternative strategy), kind: run, per: "unit:group_categories", scenarios: market.vm20_stochastic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, statistic: {cte: 0.70}, strategy: alternative.yaml}, when: "setting.alt_strategy == both and not category_set_skipped"}
   - {id: sr_category_max, label: Stochastic reserve by category, kind: compose, per: "unit:group_categories", fn: max_of_solves, of: [sr_category, sr_category_alt], when: "not category_set_skipped"}
-  # 2.A: each group's minimum reserve by category, as its gates select the formula (one step over
-  # every group: it reads the steps per the groups' categories).
-  - {id: minimum, label: VM-20 minimum reserve, kind: derived, fn: vm20_minimum_reserve, of: [groups, categories, npr, dr_max, sr_max, dr_category, sr_category_max]}
   # 8.D: the pre-reinsurance-ceded minimum reserve: the same before reinsurance ceded, with its own
   # exclusion tests and gates (8.D.2.a) and the same end-of-projection DR collar (8.D.2.c).
+  # A conservative reading: what the after-reinsurance side must
+  # calculate for a group, this side calculates too, so each gate below also reads set_ok.
   - {id: sert_gross, label: Stochastic exclusion test runs (pre-reinsurance), kind: run, per: "unit:groups", reinsurance: gross, scenarios: market.vm20_exclusion, assumption_cells: [base], assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate}, when: "not set_skipped"}
   - {id: set_ok_gross, label: Stochastic exclusion test (pre-reinsurance), kind: derived, per: "unit:groups", fn: exclusion_ratio, of: [sert_gross]}
   - {id: dr_gross, label: Deterministic reserve (pre-reinsurance), kind: run, per: "unit:groups", reinsurance: gross, scenarios: market.vm20_deterministic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
-     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate}, when: "not set_ok_gross or not det_ok"}
+     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate}, when: "not set_ok_gross or not set_ok or not det_ok"}
   - {id: dr_alt_gross, label: "Deterministic reserve (pre-reinsurance, alternative strategy)", kind: run, per: "unit:groups", reinsurance: gross, scenarios: market.vm20_deterministic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
-     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate, strategy: alternative.yaml}, when: "setting.alt_strategy == both and (not set_ok_gross or not det_ok)"}
-  - {id: dr_max_gross, label: Deterministic reserve (pre-reinsurance), kind: compose, per: "unit:groups", fn: max_of_solves, of: [dr_gross, dr_alt_gross], when: "not set_ok_gross or not det_ok"}
+     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate, strategy: alternative.yaml}, when: "setting.alt_strategy == both and (not set_ok_gross or not set_ok or not det_ok)"}
+  - {id: dr_max_gross, label: Deterministic reserve (pre-reinsurance), kind: compose, per: "unit:groups", fn: max_of_solves, of: [dr_gross, dr_alt_gross], when: "not set_ok_gross or not set_ok or not det_ok"}
   - {id: sr_gross, label: Stochastic reserve (pre-reinsurance), kind: run, per: "unit:groups", reinsurance: gross, scenarios: market.vm20_stochastic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
-     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, aggregate: subgroups, statistic: {cte: 0.70}}, when: "not set_ok_gross"}
+     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, aggregate: subgroups, statistic: {cte: 0.70}}, when: "not set_ok_gross or not set_ok"}
   - {id: sr_alt_gross, label: "Stochastic reserve (pre-reinsurance, alternative strategy)", kind: run, per: "unit:groups", reinsurance: gross, scenarios: market.vm20_stochastic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, aggregate: subgroups, statistic: {cte: 0.70}, strategy: alternative.yaml},
-     when: "setting.alt_strategy == both and not set_ok_gross"}
-  - {id: sr_max_gross, label: Stochastic reserve (pre-reinsurance), kind: compose, per: "unit:groups", fn: max_of_solves, of: [sr_gross, sr_alt_gross], when: "not set_ok_gross"}
+     when: "setting.alt_strategy == both and (not set_ok_gross or not set_ok)"}
+  - {id: sr_max_gross, label: Stochastic reserve (pre-reinsurance), kind: compose, per: "unit:groups", fn: max_of_solves, of: [sr_gross, sr_alt_gross], when: "not set_ok_gross or not set_ok"}
   - {id: dr_category_gross, label: Deterministic reserve by category (pre-reinsurance), kind: run, per: "unit:group_categories", reinsurance: gross, scenarios: market.vm20_deterministic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate}, when: "not category_dr_skipped"}
+  - {id: dr_category_alt_gross, label: Deterministic reserve by category (alternative strategy) (pre-reinsurance), kind: run, per: "unit:group_categories", reinsurance: gross, scenarios: market.vm20_deterministic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
+     solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: earned_rate, observation: end, no_earned_base: borrowing_rate, strategy: alternative.yaml}, when: "setting.alt_strategy == both and not category_dr_skipped"}
+  - {id: dr_category_max_gross, label: Deterministic reserve by category (pre-reinsurance), kind: compose, per: "unit:group_categories", fn: max_of_solves, of: [dr_category_gross, dr_category_alt_gross], when: "not category_dr_skipped"}
   - {id: sr_category_gross, label: Stochastic reserve by category (pre-reinsurance), kind: run, per: "unit:group_categories", reinsurance: gross, scenarios: market.vm20_stochastic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, statistic: {cte: 0.70}}, when: "not category_set_skipped"}
   - {id: sr_category_alt_gross, label: Stochastic reserve by category (alternative strategy) (pre-reinsurance), kind: run, per: "unit:group_categories", reinsurance: gross, scenarios: market.vm20_stochastic, assumptions: pe, assets: holdings, asset_overlay: setting.asset_rules,
      solve: {target: collar, starting_assets: {collar: {low: 0.98, high: 1.02, upper_at_least: npr_category}}, discount: {scenario_column: {tenor: 1y, factor: 1.05}}, keep: scenarios, statistic: {cte: 0.70}, strategy: alternative.yaml}, when: "setting.alt_strategy == both and not category_set_skipped"}
   - {id: sr_category_max_gross, label: Stochastic reserve by category, kind: compose, per: "unit:group_categories", fn: max_of_solves, of: [sr_category_gross, sr_category_alt_gross], when: "not category_set_skipped"}
-  - {id: minimum_gross, label: VM-20 minimum reserve (pre-reinsurance), kind: derived, fn: vm20_minimum_reserve, of: [groups, categories, npr, dr_max_gross, sr_max_gross, dr_category_gross, sr_category_max_gross], args: {basis: pre}}
+  # 3.B.5 (2026): an indexed universal life policy with a secondary guarantee takes the ULSG NPR for
+  # the exclusion tests and while its group calculates a modeled reserve; once both are excluded, its
+  # NPR is the All Other route's (3.B.6), a second run of those records only. npr_held is the NPR the
+  # minimum reserve and its allocation hold (owner, 2026-12-09).
+  - {id: npr_basic, label: Net premium reserve (both modeled reserves excluded), kind: derived, per: "unit:groups", fn: formula_reserve, of: [groups], args: {method: vm20_npr, records: true, indexed_guarantee: basic}, when: "set_ok and det_ok"}
+  - {id: npr_held, label: Net premium reserve held, kind: derived, per: "unit:groups", fn: vm20_npr_held, of: [npr, npr_basic]}
+  - {id: minimum_gross, label: VM-20 minimum reserve (pre-reinsurance), kind: derived, fn: vm20_minimum_reserve, of: [groups, categories, npr_held, dr_max_gross, sr_max_gross, dr_category_max_gross, sr_category_max_gross, set_ok_gross], args: {basis: pre}}
+  # 2.A: each group's minimum reserve by category, as its gates select the formula (one step over
+  # every group: it reads the steps per the groups' categories). A group ceding only to yearly
+  # renewable term treaties whose rates are not guaranteed takes its DR and SR before reinsurance
+  # (the last four) less the treaties' credit (8.C.18).
+  - {id: minimum, label: VM-20 minimum reserve, kind: derived, fn: vm20_minimum_reserve, of: [groups, categories, npr_held, dr_max, sr_max, dr_category_max, sr_category_max, dr_max_gross, sr_max_gross, dr_category_max_gross, sr_category_max_gross]}
   # 2.C: each category's reserve to its policies by minimum NPR, the excess only within the group
   # that produced it; written per policy (vm20_reserves.csv) and summed by block and entity, with
   # the credit for reinsurance, pre less post (8.D.1; may be negative).
-  - {id: allocation, label: VM-20 reserve by policy, kind: derived, fn: vm20_allocation, of: [groups, minimum, minimum_gross, categories, npr], args: {npr: npr}}
+  - {id: allocation, label: VM-20 reserve by policy, kind: derived, fn: vm20_allocation, of: [groups, minimum, minimum_gross, categories, npr_held], args: {npr: npr_held}}
   # Each block's VM-20 reserve before reinsurance (the US stat basis's reserve_pre, OT2a).
   - {id: reserve_pre, label: VM-20 reserve before reinsurance, kind: derived, per: block, fn: vm20_block_reserve, of: [allocation], args: {basis: pre}}
   # The chapter's result: each block's VM-20 reserve (the US stat basis sums it with legacy).

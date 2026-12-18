@@ -1,5 +1,5 @@
 # TEST FIXTURE (UC2e): fixture_basis.yaml's fda band D with the market value adjustment read as
-# the adjustment at its bound most favourable to the owner (the 5% cap), Plan Type A, for fixture_fda_mva.yaml.
+# the adjustment at its bound most favorable to the owner (the 5% cap), Plan Type A, for fixture_fda_mva.yaml.
 # These calculations have not been vetted. Do not rely on them for valuation reporting.
 # What the adjustment is worth in a future stream is an open question.
 label: {valuation_basis: "US statutory, legacy formulaic (UC2e market value adjustment fixture, bound)", regulatory_regime: "US statutory (NAIC), unvetted"}

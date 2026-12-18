@@ -588,9 +588,8 @@ func TestUSStatInForceCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.045", "crvm", "")+"\n"), 0o644)
-	rb, err := Load(cfg)
+	cfg := lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.045", "crvm", "")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

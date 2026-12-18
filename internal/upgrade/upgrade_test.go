@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/internal/runner"
@@ -29,11 +28,12 @@ func copyTestdata(t *testing.T) string {
 	return filepath.Join(dir, "testdata")
 }
 
-// load reads a file with its kind's loader.
-func load(kind, path string) (any, error) {
+// load reads a file with its kind's loader (an old single asset file has
+// none now: TD1c).
+func load(t testing.TB, kind, path string) (any, error) {
 	switch kind {
 	case KindLiability:
-		b, err := assumptions.LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err == nil {
 			b.SourceSHA256, b.FormatVersion, b.Warnings = "", 0, nil
 		}
@@ -42,8 +42,6 @@ func load(kind, path string) (any, error) {
 		return reinsurance.Load(path)
 	case KindFinancials:
 		return financials.LoadConfig(path)
-	case KindAssets:
-		return assets.LoadConfig(path)
 	case KindSensitivities:
 		return runner.LoadSensitivities(path)
 	}
@@ -127,27 +125,33 @@ func TestV1FixturesLoadLikeUpgraded(t *testing.T) {
 	for _, old := range v1 {
 		rel, _ := filepath.Rel(filepath.Join(td, "v1"), old)
 		twin := filepath.Join(td, rel)
+		oldText, _ := os.ReadFile(old)
+		if kind, _ := KindOfFile(old); kind == KindAssets || kind == KindFinancials && HasLegacyAssets(oldText) {
+			// An old single asset file, and financials naming one: only the
+			// model's cross-file step moves them (assets_test.go), and their
+			// twins were converted by it into the model's portfolio files
+			// (TD1c), so the v1 copy is checked for its text only: upgrading
+			// it alone leaves it as it is.
+			if text, _, err := Text(oldText, kind); err != nil || string(text) != string(oldText) {
+				t.Errorf("%s: upgrading the v1 copy alone changes it (%v)", rel, err)
+			}
+			continue
+		}
 		upgraded, err := os.ReadFile(twin)
 		if err != nil {
 			t.Errorf("%s: no upgraded twin: %v", rel, err)
 			continue
 		}
 		kind, _ := KindOfFile(twin)
-		want, errNew := load(kind, twin)
-		oldText, _ := os.ReadFile(old)
-		wantText := upgraded
-		if kind == KindAssets || kind == KindFinancials && HasLegacyAssets(oldText) {
-			// Only the model's cross-file step moves them (assets_test.go).
-			wantText = oldText
-		}
-		if text, _, err := Text(oldText, kind); err != nil || string(text) != string(wantText) {
+		want, errNew := load(t, kind, twin)
+		if text, _, err := Text(oldText, kind); err != nil || string(text) != string(upgraded) {
 			t.Errorf("%s: upgrading the v1 copy does not give the fixture (%v)", rel, err)
 		}
 		// The v1 text in the twin's place, so its paths resolve the same.
 		if err := os.WriteFile(twin, oldText, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		got, errOld := load(kind, twin)
+		got, errOld := load(t, kind, twin)
 		os.WriteFile(twin, upgraded, 0o644)
 		switch {
 		case errOld != nil && errNew != nil:
@@ -157,7 +161,7 @@ func TestV1FixturesLoadLikeUpgraded(t *testing.T) {
 			continue
 		}
 		if kind == KindLiability {
-			b, _ := assumptions.LoadBasis(filepathJoinOld(twin, oldText, upgraded))
+			b, _ := loadFixture(t, filepathJoinOld(twin, oldText, upgraded))
 			os.WriteFile(twin, upgraded, 0o644)
 			if b != nil {
 				nMoves := strings.Count(movesMade(oldText), "->")

@@ -2,9 +2,9 @@
 
 An audit workbook is an Excel file that follows one record of a starter line (`examples/starter/model/`)
 through the projection, month by month, in live formulas, and shows that it agrees with the engine. There is
-one for each of six lines: `us_fda`, `bm_myga` (deferred annuities), `us_preneed`, `us_wl`, `us_term`
-(traditional life) and `bm_spia` (payout annuity). The indexed annuity (`bm_fia`) and the universal life
-line (`us_ulsg`) have none yet.
+one for each of the eight starter lines: `us_fda`, `bm_myga` (deferred annuities), `us_preneed`, `us_wl`,
+`us_term` (traditional life), `bm_spia` (payout annuity), `us_ulsg` (universal life with a secondary
+guarantee), and `bm_fia` (fixed indexed annuity).
 
 | Sheet | Holds |
 |---|---|
@@ -13,15 +13,16 @@ line (`us_ulsg`) have none yet.
 | Projection | One row a month, every step a column, all formulas |
 | Check | Workbook less the engine for each compared column and month; one result cell |
 | Inforce | About ten sample records of the line, and what each was chosen to cover |
-| Assumptions, Scenario, Mortality | The inputs, in blue, read from the starter's own files (Scenario on the deferred annuities only) |
+| Assumptions, Scenario, Mortality | The inputs, in blue, read from the starter's own files (Scenario on the deferred annuities, universal life, and fixed indexed annuity) |
 | From the engine | Whole life only: the nonforfeiture cash values and adjusted premium, which the workbook takes as inputs |
 | Reference | The engine's own monthly figures for each sample record, as numbers |
 
 The Reference sheet is the engine's per-policy detail (`-detail ID`) from a run of the engine on the starter
-line: a scratch copy of the model beside it (`examples/starter/.audit.*`, gitignored), the line's reserves set
-to the present value of future cash flows (so the month-end reserve is the projection's own), its in-force file
-cut to the sample records, every record projected on its own. A workbook is therefore only as current as the
-engine and starter it was built from: rebuild it after changing either.
+line: a scratch copy of the model beside it (`examples/starter/.audit.*`, gitignored), with the in-force file
+cut to the sample records and every record projected on its own. Where a workbook compares a reserve,
+it compares the projection's present value of future cash flows, not a statutory or scenario-based reserve.
+The fixed indexed annuity workbook does not compare reserves. Rebuild a workbook after changing the engine
+or starter model.
 
 ## Commands
 
@@ -63,6 +64,8 @@ package's `audit/` folder.
 | `deferred_annuity.py` | The deferred annuity's inputs (`read_inputs`) and Projection columns |
 | `traditional_life.py` | Preneed, whole life and term: one module, each product a set of options |
 | `payout_annuity.py` | The payout annuity |
+| `universal_life.py` | Universal life with a secondary guarantee |
+| `indexed_annuity.py` | The fixed indexed annuity |
 | `starter_tables.py` | Reads the shipped tables under `tables/` |
 | `engine_ref.py` | Runs the engine on a scratch copy of the starter and reads its detail and policy summary |
 | `check_workbook.py` | Checks one workbook with LibreOffice; `--recalculated DIR` writes it recalculated |

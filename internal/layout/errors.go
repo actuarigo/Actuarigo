@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// FieldError is an error about a record's fields: the catalogue's names
+// FieldError is an error about a record's fields: the catalog's names
 // (graded, graded_pcts) or declared attributes' names, in the order the
 // message names them. Its message is Err's: naming the fields changes no
 // text. The reader passes them to Reject (Rejection.Fields).

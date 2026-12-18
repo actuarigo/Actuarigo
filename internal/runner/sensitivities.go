@@ -38,6 +38,15 @@ package runner
 // "projected (why)". With scenarios, each sensitivity runs the run's
 // scenario set.
 //
+// Every sensitivity loads before base runs (prepareSensitivities): one
+// that does not load stops the run before anything is projected. One
+// that fails while it runs fails alone: its files from this run are
+// dropped (outputWatch), it has no rows in sensitivity_summary.csv, and
+// the sensitivities after it run as usual. The run then ends as failed,
+// its error (and the run log's last line) naming each failed sensitivity
+// with the first line of its error (sensitivitiesFailed). A run the user
+// stops ends at once, as any run does.
+//
 // Output, under the output folder:
 //
 //	sensitivity_summary.csv         one row per sensitivity, scenario and line, and ALL, with deltas against the base
@@ -421,7 +430,11 @@ func prepareSensitivities(o Options, sh shared, lines []projection.Line) ([]*sen
 			}
 		}
 		finPath, shF := s.Financials, sh
-		if s.changesAssets() {
+		switch {
+		case s.changesAssets() && finPath == "" && o.Financials == "none":
+			// Only the financial statements read the asset portfolios.
+			errs = append(errs, fmt.Errorf("sensitivity %s: portfolios, all_portfolios and strategy change the asset portfolios, which only the financial statements read, and this run has no financials: give the sensitivity its own financials, or run with financials", s.Name))
+		case s.changesAssets():
 			pool, notes, err := sr.assetPool(o, sh)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("sensitivity %s: %w", s.Name, err))
@@ -435,8 +448,8 @@ func prepareSensitivities(o Options, sh shared, lines []projection.Line) ([]*sen
 		}
 		if finPath != "" {
 			cfg, err := shF.loadFinancials(finPath)
-			if err == nil && s.changesAssets() && (cfg.Assets == nil || cfg.Assets.Pool == nil) {
-				err = fmt.Errorf("%s does not read the projection's asset portfolios (it needs investment_income: asset_portfolio and no legacy assets:), so portfolios, all_portfolios and strategy change nothing", finPath)
+			if err == nil && s.changesAssets() && cfg.Assets == nil {
+				err = fmt.Errorf("%s does not read the projection's asset portfolios (it needs investment_income: asset_portfolio), so portfolios, all_portfolios and strategy change nothing", finPath)
 			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("sensitivity %s, financials: %w", s.Name, err))
@@ -596,7 +609,8 @@ func inChain(files []string, path string) bool {
 }
 
 // runSensitivities runs each sensitivity after the base run (base) and
-// writes sensitivity_summary.csv.
+// writes sensitivity_summary.csv. A sensitivity that fails while it runs
+// fails alone (see the top of this file).
 func runSensitivities(ctx context.Context, o Options, sh shared, lines []projection.Line, base *scenarioResults, sens []*sensitivityRun, began time.Time) error {
 	w := o.Log
 	var summary *sensitivitySummary
@@ -611,6 +625,7 @@ func runSensitivities(ctx context.Context, o Options, sh shared, lines []project
 			return err
 		}
 	}
+	var failed []sensitivityFailure
 	for _, s := range sens {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -653,6 +668,7 @@ func runSensitivities(ctx context.Context, o Options, sh shared, lines []project
 			fmt.Fprintf(w, "financials  %s  (%s, sha256 %.12s)\n", s.finCfg.IncomeBasis(), strings.Join(s.finCfg.SourceFiles, " extends "), s.finCfg.SourceSHA256)
 			if s.changesAssets() {
 				printPool(w, s.finCfg.Assets, nil)
+				sh.inputs.noteAbsent(poolAbsent(s.finCfg.Assets)...)
 			}
 		}
 		for _, l := range lines {
@@ -663,8 +679,13 @@ func runSensitivities(ctx context.Context, o Options, sh shared, lines []project
 			}
 		}
 		so := o
+		var watch *outputWatch
+		stopWatch := func() {}
+		var before map[string]bool // the sensitivity's folders that existed before it ran
 		if o.Out != "" {
 			so.Out = filepath.Join(o.Out, "sensitivities", s.Name)
+			before = existing(append(foldersUnder(so.Out), filepath.Dir(so.Out))...)
+			watch, stopWatch = watchOutputs(so.Out)
 		}
 		shS := sh
 		if s.finCfg != nil {
@@ -691,8 +712,23 @@ func runSensitivities(ctx context.Context, o Options, sh shared, lines []project
 		} else {
 			res, err = runSingle(ctx, so, shS, lines, written, base, began)
 		}
+		stopWatch()
 		if err != nil {
-			return fmt.Errorf("sensitivity %s: %w", s.Name, err)
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil { // stopped by the user: at once
+				return fmt.Errorf("sensitivity %s: %w", s.Name, err)
+			}
+			fmt.Fprintf(w, "sensitivity %s failed: %v\nno results are written for it, and sensitivity_summary.csv leaves it out\n", s.Name, err)
+			failed = append(failed, sensitivityFailure{name: s.Name, err: err})
+			if watch != nil { // what this run wrote into its folder, and nothing else there
+				existed := maps.Clone(before)
+				for _, d := range foldersUnder(so.Out) {
+					existed[d] = before[d]
+				}
+				if err := watch.remove(existed); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		if summary != nil {
 			if err := summary.write(s.Name, res, base, lines, s); err != nil {
@@ -707,7 +743,58 @@ func runSensitivities(ctx context.Context, o Options, sh shared, lines []project
 		}
 		fmt.Fprintln(w, "\nwrote each sensitivity's results to", filepath.Join(o.Out, "sensitivities", "<name>"), "and a summary to", filepath.Join(o.Out, "sensitivity_summary.csv"))
 	}
+	if len(failed) > 0 {
+		err := &sensitivitiesFailed{of: len(sens), failed: failed}
+		fmt.Fprintf(w, "\n%v\n", err)
+		return err
+	}
 	return nil
+}
+
+// sensitivityFailure is a sensitivity that failed while it ran, and why.
+type sensitivityFailure struct {
+	name string
+	err  error
+}
+
+// sensitivitiesFailed is the error of a run whose sensitivities failed
+// while they ran (of them, in run order): "2 of 6 sensitivities failed:
+// lapse_up_10: ...; mort_up_10: ...", each with its error's first line
+// (an internal error's stack stays in the run log). It unwraps to each
+// failure's error.
+type sensitivitiesFailed struct {
+	of     int
+	failed []sensitivityFailure
+}
+
+func (e *sensitivitiesFailed) Error() string {
+	parts := make([]string, len(e.failed))
+	for i, f := range e.failed {
+		first, _, _ := strings.Cut(f.err.Error(), "\n")
+		parts[i] = f.name + ": " + first
+	}
+	return fmt.Sprintf("%d of %d sensitivities failed: %s", len(e.failed), e.of, strings.Join(parts, "; "))
+}
+
+func (e *sensitivitiesFailed) Unwrap() []error {
+	out := make([]error, len(e.failed))
+	for i, f := range e.failed {
+		out[i] = f.err
+	}
+	return out
+}
+
+// foldersUnder is dir and every folder under it that exists now (none
+// when dir does not exist).
+func foldersUnder(dir string) []string {
+	var out []string
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			out = append(out, filepath.Clean(p))
+		}
+		return nil
+	})
+	return out
 }
 
 // runSensitivityScenarios runs a sensitivity on the run's scenarios,
@@ -748,22 +835,35 @@ const deltaFrom = 2
 // sensitivitySummary writes sensitivity_summary.csv: for each sensitivity
 // (the base first), scenario and line, and ALL, the PVs, opening reserve
 // and end surplus, and their changes from the base row of the same scenario
-// and line.
+// and line. The rows are held until close, which writes the header and
+// them: the optional columns are there when any run written needs them.
 type sensitivitySummary struct {
 	csvOut
-	base     map[string][]string // the base row's values, by scenario/line
-	rejected bool                // the run rejected in-force rows: a rejected_records column
+	base map[string][]string // the base row's values, by scenario/line
+	// rejected adds a rejected_records column, for a run (the base or a
+	// sensitivity) that rejected in-force rows.
+	rejected bool
 	// chargebacks adds pv_commission_chargebacks, pv_commissions_net and
-	// their _delta, last, for a run with commission chargebacks
-	// (chargeback_output.go); cbBase is the base rows' values, by
-	// scenario/line.
+	// their _delta, last, for a run (the base or a sensitivity) with
+	// commission chargebacks (chargeback_output.go); cbBase is the base
+	// rows' values, by scenario/line.
 	chargebacks bool
 	cbBase      map[string][]string
+	rows        []summaryLine
 }
 
-// newSensitivitySummary starts the file; rejected adds a rejected_records
-// column (rows rejected by line, the same in the base run and every
-// sensitivity, which read the same files).
+// summaryLine is one row of sensitivity_summary.csv before the optional
+// columns are chosen: its fixed columns, its rejected rows, and its
+// chargeback values with their deltas, side by side.
+type summaryLine struct {
+	fixed    []string
+	rejected int
+	cb       []string
+}
+
+// newSensitivitySummary starts the file; rejected and chargebacks add their
+// columns from the start (the base run's), and a sensitivity that needs one
+// adds it as it is written.
 func newSensitivitySummary(path string, rejected, chargebacks bool) (*sensitivitySummary, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -772,24 +872,7 @@ func newSensitivitySummary(path string, rejected, chargebacks bool) (*sensitivit
 	if err != nil {
 		return nil, err
 	}
-	s := &sensitivitySummary{csvOut: out, base: map[string][]string{}, rejected: rejected, chargebacks: chargebacks, cbBase: map[string][]string{}}
-	head := append([]string{"sensitivity", "scenario", "line", "reprojected", "extends_line_base", "basis_name"}, sensitivityCols...)
-	for _, c := range sensitivityCols[deltaFrom:] {
-		head = append(head, c+"_delta")
-	}
-	for _, c := range sensitivityCols[deltaFrom:] {
-		head = append(head, c+"_delta_pct")
-	}
-	if rejected {
-		head = append(head, "rejected_records")
-	}
-	if chargebacks {
-		for _, c := range measureNames(chargebackMeasures) {
-			head = append(head, c, c+"_delta")
-		}
-	}
-	s.w.Write(head)
-	return s, nil
+	return &sensitivitySummary{csvOut: out, base: map[string][]string{}, rejected: rejected, chargebacks: chargebacks, cbBase: map[string][]string{}}, nil
 }
 
 // write adds a run's rows: res is the sensitivity's results (the base's for
@@ -810,6 +893,9 @@ func (s *sensitivitySummary) write(name string, res, base *scenarioResults, line
 			groups = append(groups, l.Name)
 		}
 		groups = append(groups, projection.TotalGroup)
+		count := rejectedByLine(res.info[sc])
+		s.rejected = s.rejected || count != nil
+		s.chargebacks = s.chargebacks || anyChargebacks(res.company[sc])
 		for _, k := range groups {
 			g := res.company[sc].Groups[k]
 			vals := summaryRow(sensitivityCols, g, func(name string) string {
@@ -846,31 +932,61 @@ func (s *sensitivitySummary) write(name string, res, base *scenarioResults, line
 				}
 				row = append(append(row, deltas...), pcts...)
 			}
-			if s.rejected {
-				n := 0
-				if count := rejectedByLine(res.info[sc]); count != nil {
-					n = count(k)
-				}
-				row = append(row, strconv.Itoa(n))
+			line := summaryLine{fixed: row}
+			if count != nil {
+				line.rejected = count(k)
 			}
-			if s.chargebacks {
-				vs := measureValues(chargebackMeasures, g)
-				if sr == nil {
-					s.cbBase[key] = vs
-				}
-				for i, v := range vs {
-					d := ""
-					if sr != nil {
-						d, _ = delta(v, s.cbBase[key][i])
-					}
-					row = append(row, v, d)
-				}
+			vs := measureValues(chargebackMeasures, g)
+			if sr == nil {
+				s.cbBase[key] = vs
 			}
-			s.w.Write(row)
+			for i, v := range vs {
+				d := ""
+				if sr != nil {
+					d, _ = delta(v, s.cbBase[key][i])
+				}
+				line.cb = append(line.cb, v, d)
+			}
+			s.rows = append(s.rows, line)
 		}
 	}
-	s.w.Flush()
-	return s.w.Error()
+	return nil
+}
+
+// close writes the header, with the optional columns any run needed, and
+// the rows, and finishes the file.
+func (s *sensitivitySummary) close() error {
+	if s.closed {
+		return nil
+	}
+	head := append([]string{"sensitivity", "scenario", "line", "reprojected", "extends_line_base", "basis_name"}, sensitivityCols...)
+	for _, c := range sensitivityCols[deltaFrom:] {
+		head = append(head, c+"_delta")
+	}
+	for _, c := range sensitivityCols[deltaFrom:] {
+		head = append(head, c+"_delta_pct")
+	}
+	if s.rejected {
+		head = append(head, "rejected_records")
+	}
+	if s.chargebacks {
+		for _, c := range measureNames(chargebackMeasures) {
+			head = append(head, c, c+"_delta")
+		}
+	}
+	s.w.Write(head)
+	for _, r := range s.rows {
+		row := r.fixed
+		if s.rejected {
+			row = append(row, strconv.Itoa(r.rejected))
+		}
+		if s.chargebacks {
+			row = append(row, r.cb...)
+		}
+		s.w.Write(row)
+	}
+	s.rows = nil
+	return s.csvOut.close()
 }
 
 // delta is a value's change from the base, and that as a share of the base

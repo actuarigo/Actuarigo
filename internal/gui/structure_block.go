@@ -181,7 +181,8 @@ func (s *Server) portfolioItem(st *projection.Structure, portfolio, block string
 	}
 	var mv, par float64
 	var n int
-	for _, h := range read.Rows {
+	for i := range read.Config.Bonds {
+		h := &read.Config.Bonds[i]
 		if !slices.Contains(holdingBlocks(st, portfolio, h.Segment), block) {
 			continue
 		}
@@ -237,9 +238,6 @@ func (s *Server) structureBlock(r *http.Request) (any, error) {
 		parts = append(parts, "standalone")
 	} else {
 		parts = append(parts, "pooled")
-	}
-	if set != nil && !set.ValuationDate.IsZero() {
-		parts = append(parts, "valuation date "+set.ValuationDate.Format("2 Jan 2006"))
 	}
 	parts = append(parts, "from the in-force and holdings files")
 	out.Header = strings.Join(parts, " · ")

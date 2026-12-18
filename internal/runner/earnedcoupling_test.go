@@ -215,7 +215,7 @@ var beforeSPEC2 = map[string]string{
 	"scenario_2/fia/policy_summary.csv":      "1dbd7d31587a99aeb692957fe1bf3cd806040ec94262a01bccf35c729129a713",
 	// -seriatim -load_report: no streamed file, so written from the kept results.
 	"seriatim/fda/aggregate_cashflows.csv": "10ab7103cc82c5cf98475ba7577e16688d2cb8bdfd189ecf5b4f58b1774c43b3",
-	"seriatim/fda/load_report.csv":         "4baa91df5b79b82ef42c7b880070a8d0c3bec97fa051b27dec3667957064bd78",
+	"seriatim/fda/load_report.csv":         "398072ef372d9e0b5c0a44b9c9cdfb4c5828db3efcc3b5a3bc3b4aff0ed04db9",
 	"seriatim/fia/aggregate_cashflows.csv": "bb5fb8d248bb56742c985d82cf190fca099ef5d63017a4996a0ade1cf9596603",
 }
 
@@ -249,6 +249,7 @@ func TestEarnedOutputsOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		raw = withoutItemColumns(raw) // the file before the items had columns
 		raw = regexp.MustCompile(`(?m)^about,inforce,.*\n`).ReplaceAll(bytes.ReplaceAll(raw, []byte(tables), []byte("TABLES")), nil)
 		return fmt.Sprintf("%x", sha256.Sum256(raw))
 	}
@@ -376,7 +377,7 @@ func TestEarnedSensitivityEachScenario(t *testing.T) {
 func TestEarnedStrongFeedbackSettles(t *testing.T) {
 	dir, _ := filepath.Abs("../../testdata/earned_strong_feedback")
 	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Strategy: "starter_fixed",
-		Reserves: "none", Nonforfeiture: "none", Workers: 1, Scenarios: "1,25", Out: t.TempDir()}
+		Nonforfeiture: "none", Workers: 1, Scenarios: "1,25", Out: t.TempDir()}
 	log := runLogged(t, o)
 	passes := regexp.MustCompile(`earned rate scenario (\d+): settled in (\d+) passes`).FindAllStringSubmatch(log, -1)
 	if len(passes) != 2 {

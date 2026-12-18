@@ -26,6 +26,7 @@ func (e *env) useFinancials(name string) {
 const formSections = `new Promise(r => setTimeout(() => r([...document.querySelectorAll(".form section.card h2")].map((x) => x.textContent).join("|")), 800))`
 
 // almProjection is a model of two tagged lines on the asset test curve,
+// each on present value reserves (reserve_method),
 // with one portfolio, treaty_b (the testdata bonds through the legacy
 // holdings format), for the Assets pages' tests.
 const almProjection = `valuation_date: 2026-01-31
@@ -35,8 +36,8 @@ scenarios:
   interest: assets/interest_scenarios.yaml
   run: 1
 lines_of_business:
-  - {name: preneed, product: preneed, tags: [treaty_a], inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml}
-  - {name: term, product: term, tags: [treaty_b], inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}
+  - {name: preneed, product: preneed, tags: [treaty_a], inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, reserve_method: pv_cash_flows, assumptions: liability_assumptions.yaml}
+  - {name: term, product: term, tags: [treaty_b], inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml, reserve_method: pv_cash_flows, assumptions: liability_assumptions_term.yaml}
 asset_portfolios:
   - name: treaty_b
     tags: [treaty_b]
@@ -152,7 +153,7 @@ func TestAssetsOwnerReview(t *testing.T) {
 		await click("#w-save");
 		return true; })()`, nil)
 	e.wait(`location.hash === "#/assets/holdings?portfolio=treaty_a" && !!document.querySelector('#holdings-treaty_a [data-record="bond_holdings"]')`)
-	if l, err := assets.LoadLayout(filepath.Join(e.td, "formats", "assets", "custodian_bonds.yaml")); err != nil || l.Catalogue().Record != assets.RecordBondHoldings {
+	if l, err := assets.LoadLayout(filepath.Join(e.td, "formats", "assets", "custodian_bonds.yaml")); err != nil || l.Catalog().Record != assets.RecordBondHoldings {
 		t.Errorf("the saved layout: %v", err)
 	}
 
@@ -262,7 +263,7 @@ func TestAssetsOwnerReview(t *testing.T) {
 
 	// 6. The projection page: Portfolio, treaty_b unticked by its tag, the
 	// strategy.
-	e.open("/projection")
+	e.open("/projection?s=assets")
 	e.wait(`!!document.querySelector('[data-income="asset_portfolio"]')`)
 	e.clickSel(`[data-income="asset_portfolio"]`)
 	e.wait(`!!document.querySelector('#portfolio-tags [data-tag="treaty_b"]') && !!document.getElementById("strategy-select")`)
@@ -353,7 +354,7 @@ func TestAssetsRemoval(t *testing.T) {
 	}
 	e.js(`document.querySelector("dialog .dfoot .primary").click()`, nil)
 	e.wait(`!document.querySelector('.pcard[data-portfolio="ext"]')`)
-	e.open("/projection")
+	e.open("/projection?s=assets")
 	e.wait(`!!document.querySelector('input:checked + [data-income="asset_portfolio"]') && !!document.querySelector('#field-portfolios [data-portfolio="treaty_b"]')`)
 	var gone bool
 	e.js(`!document.querySelector('#field-portfolios [data-portfolio="ext"]')`, &gone)
@@ -502,7 +503,7 @@ func TestAssetsInertBanner(t *testing.T) {
 	banners("banner warn: This projection has no financial statements, so a run does not read the asset portfolios or strategies.")
 	os.WriteFile(run, raw, 0o644)
 
-	e.open("/projections/settings")
+	e.open("/projections/settings?s=assets")
 	e.wait(`!!document.querySelector('[data-income="asset_portfolio"]')`)
 	e.clickSel(`[data-income="asset_portfolio"]`)
 	e.wait(`!!document.querySelector('[id="field-opening_assets.scale_to"] .seg')`)

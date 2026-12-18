@@ -22,8 +22,8 @@ func repairISWLFixture(t *testing.T, guaranteed, account, premium, increase stri
 	}
 	dir := t.TempDir()
 	basis := fmt.Sprintf(`discount_rate: 0.04
-expenses: {per_policy_annual: 0, pct_of_premium: 0, pct_of_av: 0, inflation: 0, acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}}
-commissions: {upfront_pct_of_premium: 0, trail_pct_of_premium_by_policy_year: []}
+expenses: {items: []}
+commissions: {items: []}
 mortality: {table: %s/USA_Mortality/2015_preneed_basic_alb.csv, scalar: 0}
 lapse: {rates_by_policy_year: [0]}
 interest_sensitive_whole_life:
@@ -55,7 +55,7 @@ interest_sensitive_whole_life:
 	if err := os.WriteFile(pp, []byte(proj), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sh, lines, err := load(Options{Projection: pp, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
+	sh, lines, err := load(Options{Projection: withFixtureScenarios(t, pp), Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -121,6 +121,24 @@ func TestTableWriterMetadata(t *testing.T) {
 	}
 }
 
+// XL1a: a prescribed table's line is one of the header lines the writer
+// replaces, so an edit of the table's settings writes it once.
+func TestTableWriterKeepsPrescribedOnce(t *testing.T) {
+	orig := []byte("# note\n# actuarigo table: 1\n# name: Table K\n# source: NAIC\n# prescribed: yes\nscale,rating,pbr_rating\nmoodys,Aaa,1\n")
+	m, err := yamlx.ReadTableMetadata(bytes.NewReader(orig))
+	if err != nil || !m.Prescribed {
+		t.Fatalf("%+v, %v", m, err)
+	}
+	m.Kind = yamlx.TableKindAsset
+	out, err := writeTableCSV(orig, []string{"scale", "rating", "pbr_rating"}, [][]string{{"moodys", "Aaa", "1"}}, &m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(out, []byte("# prescribed: yes\n")); n != 1 || !bytes.Contains(out, []byte("# kind: asset\n")) || !bytes.HasPrefix(out, []byte("# note\n")) {
+		t.Errorf("written (%d prescribed lines):\n%s", n, out)
+	}
+}
+
 // TestTableInput: what each kind of input's table may be.
 func TestTableInput(t *testing.T) {
 	cases := []struct {
@@ -189,11 +207,11 @@ func TestTableInput(t *testing.T) {
 	}
 	// The dedicated list forms: inline in their own form, their shape fixed.
 	for key, want := range map[string][2]string{
-		"post_level_term.art_premium_per_1000":                   {"attained_age", "art"},
-		"universal_life.secondary_guarantee.coi_by_attained_age": {"attained_age", "art"},
-		"dividends.scale_scalar_by_calendar_year":                {"calendar_year", "map"},
-		"account_value.contract.glwb.withdrawal_pct_by_age":      {"attained_age", "steps"},
-		"lapse.rates_by_policy_year":                             {"policy_year", "years"},
+		"post_level_term.art_premium_per_1000":                      {"attained_age", "art"},
+		"universal_life.secondary_guarantees[].coi_by_attained_age": {"attained_age", "art"},
+		"dividends.scale_scalar_by_calendar_year":                   {"calendar_year", "map"},
+		"account_value.contract.glwb.withdrawal_pct_by_age":         {"attained_age", "steps"},
+		"lapse.rates_by_policy_year":                                {"policy_year", "years"},
 	} {
 		in := inputOf(key, false, "")
 		if in.Format != "list" || in.ListIndex != want[0] || in.ListForm != want[1] || in.Generic != (want[1] == "years") {
@@ -212,11 +230,11 @@ func TestTableInput(t *testing.T) {
 	// TB3: a list by policy year from year 2 opens at year 2; a list a
 	// widget draws inside a block or an item, and one by post-level year,
 	// open inline, their shape their own.
-	if in := inputOf("commissions.trail_pct_of_premium_by_policy_year", false, ""); in.ListForm != "years" || in.ListStart != 2 {
-		t.Errorf("trail commission: %+v", in)
+	if in := inputOf("commissions.items[1].rate_by_policy_year", false, ""); in.ListForm != "years" || in.ListIndex != assumptions.IndexPolicyYear {
+		t.Errorf("a commission item's rates by policy year: %+v", in)
 	}
 	for key, want := range map[string]string{
-		"account_value.contract.glwb[1].utilisation_by_policy_year":          "policy_year",
+		"account_value.contract.glwb[1].utilization_by_policy_year":          "policy_year",
 		"fixed_indexed_annuity.index_strategies[0].cap_by_policy_year":       "policy_year",
 		"nonforfeiture.cash_value.greatest_of[1].pct_of_face.by_policy_year": "policy_year",
 		"post_level_term.flat_multiple":                                      "post_level_year",
@@ -250,6 +268,42 @@ func TestShapeWords(t *testing.T) {
 		}
 		if got := shapeWords(readTableGrid(p), ""); got != want {
 			t.Errorf("%q: got %q, want %q", body, got, want)
+		}
+	}
+}
+
+// XL2b (P2): the provenance lines are header lines the writer replaces, so
+// a save of the table page keeps them, once each.
+func TestTableWriterKeepsProvenance(t *testing.T) {
+	sum := strings.Repeat("0f", 32)
+	orig := []byte("# actuarigo table: 1\n# name: Lapse\n# source: Q3\n# workbook: Q3 assumptions.xlsx\n# imported: 2026-11-30\n# imported values: " + sum + "\npolicy_year,rate\n1,0.05\n")
+	m, err := yamlx.ReadTableMetadata(bytes.NewReader(orig))
+	if err != nil || m.Workbook == "" {
+		t.Fatalf("%+v, %v", m, err)
+	}
+	m.Kind = yamlx.TableKindLapse
+	out, err := writeTableCSV(orig, []string{"policy_year", "rate"}, [][]string{{"1", "0.06"}}, &m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"# workbook: Q3 assumptions.xlsx\n", "# imported: 2026-11-30\n", "# imported values: " + sum + "\n"} {
+		if n := bytes.Count(out, []byte(line)); n != 1 {
+			t.Errorf("%q written %d times:\n%s", line, n, out)
+		}
+	}
+}
+
+func TestStrategyTableUnits(t *testing.T) {
+	for _, product := range []string{"fixed_indexed_annuity", "indexed_universal_life"} {
+		for _, field := range []string{"cap", "participation", "trigger_rate", "credit", "monthly_cap", "credit_multiplier"} {
+			key := product + ".strategies[1]." + field + "_by_policy_year"
+			want := yamlx.TableUnitRate
+			if field == "participation" || field == "credit_multiplier" {
+				want = yamlx.TableUnitMultiple
+			}
+			if got := inputOf(key, false, "").Units; got != want {
+				t.Errorf("%s units %q, want %q", key, got, want)
+			}
 		}
 	}
 }

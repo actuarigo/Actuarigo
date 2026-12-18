@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -20,7 +19,7 @@ func highCashEndowmentEngine(t *testing.T, method string) *projection.Engine {
 	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(file)
+	b, err := loadFixture(t, file)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,7 +77,7 @@ func TestFDANewProductLayout(t *testing.T) {
 
 // The switches drive the page: MVA on (Product features › Market value
 // adjustment, its own row, UI02_3e) adds its inputs, GLWB on (Riders) the GLWB's, its
-// utilisation on its page, under Policyholder behavior; the premium type
+// utilization on its page, under Policyholder behavior; the premium type
 // is a pick on Premiums, and with flexible premiums the premium's source
 // replaces the single premium's line.
 func TestFDAFeatureSwitches(t *testing.T) {
@@ -100,13 +100,13 @@ func TestFDAFeatureSwitches(t *testing.T) {
 	e.toSection("riders")
 	e.clickSel("#feature-glwb .switch")
 	e.wait(`!!document.querySelector("#feature-glwb.on") && !!document.querySelector("[data-income-riders] a.row")`)
-	// The rider's page: its utilisation under Policyholder behavior.
+	// The rider's page: its utilization under Policyholder behavior.
 	e.toSection("riders/0")
-	e.wait(`!!document.querySelector(".kincome [data-row='utilisation_by_age']")`)
+	e.wait(`!!document.querySelector(".kincome [data-row='utilization_by_age']")`)
 	var tag string
-	e.js(`document.querySelector(".kincome [data-row='utilisation_by_age']").closest(".kgroup").dataset.group`, &tag)
+	e.js(`document.querySelector(".kincome [data-row='utilization_by_age']").closest(".kgroup").dataset.group`, &tag)
 	if tag != "Policyholder behavior" {
-		t.Errorf("the GLWB's utilisation is under %q", tag)
+		t.Errorf("the GLWB's utilization is under %q", tag)
 	}
 	e.toSection("premiums")
 	e.wait(`!!document.querySelector("[id='field-account_value.premium_type'] [role=radiogroup]")`)

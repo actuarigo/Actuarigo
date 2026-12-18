@@ -36,13 +36,13 @@ func writeChargebackProjection(t *testing.T, only string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 func runChargebacks(t *testing.T, projection string) string {
 	t.Helper()
 	out := t.TempDir()
-	o := Options{Projection: projection, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, projection)), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,8 @@ func TestRunChargebackLines(t *testing.T) {
 		{"income_statement_monthly.csv", []string{"commission_chargebacks"}},
 		{"income_statement_annual.csv", []string{"commission_chargebacks"}},
 	} {
-		head := readCSV(t, filepath.Join(with, c.file))[0]
+		// The items' columns come last.
+		head := withoutItems(readCSV(t, filepath.Join(with, c.file))[0])
 		if strings.HasSuffix(c.file, "aggregate_summary.csv") { // the scenario files' and format version columns come last
 			head = head[:len(head)-3]
 		}
@@ -118,7 +119,7 @@ func TestSPIAChargebackLapseRefused(t *testing.T) {
 	os.WriteFile(p, []byte("valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n"+
 		"  - {name: spia, product: spia, inforce: "+filepath.Join(td, "modelpoints_spia.csv")+", inforce_layout: "+
 		filepath.Join(td, "inforce/actuarigo_spia.yaml")+", assumptions: "+basis+"}\n"), 0o644)
-	o := Options{Projection: p, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, p)), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: "../../testdata/financials.yaml", Out: t.TempDir()}
 	err = Check(o)
 	if err == nil {

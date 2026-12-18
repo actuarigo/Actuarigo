@@ -16,7 +16,7 @@ import (
 // getOverrides opens a file in overrides mode through /api/doc.
 func getOverrides(t *testing.T, path, product string) docResp {
 	t.Helper()
-	d := apiGetDoc(t, &Server{}, docLiability, path, product)
+	d := apiGetDoc(t, fixtureRun(t, path), docLiability, path, product)
 	if errs := onlyStillNeeded(d.Errors); len(errs) > 0 {
 		t.Fatal(errs)
 	}
@@ -27,7 +27,7 @@ func getOverrides(t *testing.T, path, product string) docResp {
 // values.
 func saveOverrides(t *testing.T, path, product, extends string, values map[string]any, overrides []string) map[string]any {
 	t.Helper()
-	return apiSaveDoc(t, &Server{}, docReq{Kind: docLiability, Path: path, Product: product, Values: viaJSON(t, values), Extends: extends, Overrides: overrides})
+	return apiSaveDoc(t, fixtureRun(t, path), docReq{Kind: docLiability, Path: path, Product: product, Values: viaJSON(t, values), Extends: extends, Overrides: overrides})
 }
 
 func topKeys(t *testing.T, path string) []string {
@@ -96,17 +96,26 @@ func TestOverridesMode(t *testing.T) {
 	if got := r.Overrides; !slices.Equal(got, []string{"basis_name", "lapse.scalar"}) {
 		t.Fatalf("overrides after save %v", got)
 	}
-	full, err := emitAssumptions(viaJSON(t, r.Values), filepath.Dir(child))
+	sch, err := schemaFor(docLiability)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := liabilityToOld(sch, viaJSON(t, r.Values)) // the page's values as the emitter reads them, as a save does
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := emitAssumptions(old, filepath.Dir(child))
 	if err != nil {
 		t.Fatal(err)
 	}
 	fullPath := filepath.Join(filepath.Dir(child), "merged.yaml")
 	os.WriteFile(fullPath, full, 0o644)
-	want, err := assumptions.LoadBasis(fullPath)
+	opts := fixtureOptions(t, child) // the same scenario files for both
+	want, err := assumptions.LoadBasisWith(fullPath, opts)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, full)
 	}
-	got, err := assumptions.LoadBasis(child)
+	got, err := assumptions.LoadBasisWith(child, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +139,7 @@ func TestOverridesMode(t *testing.T) {
 	if !strings.Contains(string(raw), "\nlapse:\n  dynamic: ~\n") {
 		t.Fatalf("expected lapse.dynamic: ~ in\n%s", raw)
 	}
-	b, err := assumptions.LoadBasis(child)
+	b, err := loadFixture(t, child)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +158,7 @@ func TestOverridesMode(t *testing.T) {
 	if out := saveOverrides(t, child, "fda", ext, values, []string{"basis_name", "account_value.crediting"}); out["saved"] != true {
 		t.Fatalf("save: %v", out)
 	}
-	if b, err := assumptions.LoadBasis(child); err != nil {
+	if b, err := loadFixture(t, child); err != nil {
 		t.Fatalf("crediting override: %v", err)
 	} else if c := b.CreditingRules(); len(c) != 1 || !c[0].Issue.Portfolio || !c[0].Renewal.Portfolio || c[0].Stub.Rate != 0.04 {
 		t.Errorf("crediting should be the stub and the earned rate alone: %+v", c)

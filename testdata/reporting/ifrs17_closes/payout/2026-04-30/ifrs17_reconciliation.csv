@@ -1,0 +1,115 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Opening,1515484.800000,136960.385905,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,-27472.741328,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,26947.162137,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,650.567455,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,2625.297625,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-2237.943876,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-7380.367646,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-26677.141076,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-270.021061,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,remaining coverage and incurred claims,Closing,1481282.258481,137347.739654,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Opening,,,,1586574.247533,65870.938372,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,-120.731890,120.731890,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,2625.297625,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,253.456573,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-2059.028642,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Experience adjustments,,,,-307.383542,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,-7380.367646,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Cash flows,,,,-26947.162137,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Onerous,issued,measurement components,Closing,,,,1554443.899943,64186.098192,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Opening,1515484.800000,77104.635449,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance revenue,-28521.081475,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,26942.837863,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,677.297097,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,3239.571624,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-1311.937957,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-6304.062302,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-26672.858924,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-269.978939,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Closing,1481336.953320,79032.269116,0.000000,,,
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Opening,,,,1523093.210996,69496.224454,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-161.254812,161.254812,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,3239.571624,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,152.209440,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-2057.759711,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Experience adjustments,,,,-307.334200,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Insurance finance income or expenses,,,,-6304.062302,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Cash flows,,,,-26942.837863,0.000000,0.000000
+cohort,payout_co,payout,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Closing,,,,1492617.293442,67751.928994,0.000000
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Opening,3030969.600000,214065.021354,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Insurance revenue,-55993.822803,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,53890.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,1327.864552,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,5864.869249,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-3549.881832,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-13684.429948,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-53350.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-540.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+block,payout_co,payout,,,,issued,remaining coverage and incurred claims,Closing,2962619.211801,216380.008770,0.000000,,,
+block,payout_co,payout,,,,issued,measurement components,Opening,,,,3109667.458529,135367.162825,0.000000
+block,payout_co,payout,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+block,payout_co,payout,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-281.986702,281.986702,0.000000
+block,payout_co,payout,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,5864.869249,0.000000,0.000000
+block,payout_co,payout,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+block,payout_co,payout,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,405.666012,0.000000
+block,payout_co,payout,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-4116.788353,0.000000
+block,payout_co,payout,,,,issued,measurement components,Experience adjustments,,,,-614.717742,0.000000,0.000000
+block,payout_co,payout,,,,issued,measurement components,Insurance finance income or expenses,,,,-13684.429948,0.000000,0.000000
+block,payout_co,payout,,,,issued,measurement components,Cash flows,,,,-53890.000000,0.000000,0.000000
+block,payout_co,payout,,,,issued,measurement components,Closing,,,,3047061.193385,131938.027186,0.000000
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Opening,3030969.600000,214065.021354,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Insurance revenue,-55993.822803,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,53890.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,1327.864552,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,5864.869249,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-3549.881832,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-13684.429948,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-53350.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-540.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+entity,payout_co,,,,,issued,remaining coverage and incurred claims,Closing,2962619.211801,216380.008770,0.000000,,,
+entity,payout_co,,,,,issued,measurement components,Opening,,,,3109667.458529,135367.162825,0.000000
+entity,payout_co,,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+entity,payout_co,,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-281.986702,281.986702,0.000000
+entity,payout_co,,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,5864.869249,0.000000,0.000000
+entity,payout_co,,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+entity,payout_co,,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,405.666012,0.000000
+entity,payout_co,,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-4116.788353,0.000000
+entity,payout_co,,,,,issued,measurement components,Experience adjustments,,,,-614.717742,0.000000,0.000000
+entity,payout_co,,,,,issued,measurement components,Insurance finance income or expenses,,,,-13684.429948,0.000000,0.000000
+entity,payout_co,,,,,issued,measurement components,Cash flows,,,,-53890.000000,0.000000,0.000000
+entity,payout_co,,,,,issued,measurement components,Closing,,,,3047061.193385,131938.027186,0.000000

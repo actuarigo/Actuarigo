@@ -33,7 +33,7 @@ func classRun(t *testing.T) Options {
 			t.Fatal(err)
 		}
 	}
-	return Options{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	return Options{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none", Financials: "none",
 		Out: filepath.Join(dir, "out"), Workers: 1}
 }
 

@@ -171,7 +171,7 @@ func loadLedgers(lines []projection.Line, sh shared) (map[string]*Ledger, error)
 		anchors := sh.anchorsLine(l.Name)
 		if l.Ledger == "" {
 			if anchors {
-				errs = append(errs, fmt.Errorf("line %s: its reserve basis %s anchors to the ledger (anchor: ledger), but the line has no ledger: give it one in the projection YAML (ledger:)", l.Name, sh.resBasis[l.Name].SourceFile))
+				errs = append(errs, fmt.Errorf("line %s: its reserve is scaled to the ledger (reserve_anchor: ledger), but the line has no ledger: give it one in the projection YAML (ledger:)", l.Name))
 			}
 			continue
 		}

@@ -8,7 +8,8 @@ import (
 )
 
 // ag36IndexPricingSpec overrides the band's pricing for one named index.
-// A blank override uses the band's inputs, where supplied.
+// A blank override uses the band's inputs, where supplied. The dividend
+// yield is annual effective, as the band's.
 type ag36IndexPricingSpec struct {
 	Volatility    *float64 `yaml:"volatility" blank:"The band volatility, or no option cost" blankclass:"rate"`
 	DividendYield *float64 `yaml:"dividend_yield" blank:"The band dividend yield, or 0" blankclass:"rate"`

@@ -131,7 +131,7 @@ export function mvaSummary(v, months) {
 // The MVAs opened for editing, by field key, across the page's redraws.
 const opened = new Set();
 
-// part is one labelled input of the MVA's terms, data-part its inner key
+// part is one labeled input of the MVA's terms, data-part its inner key
 // (a loader error goes on it); label is text, or text and its tag.
 const part = (key, label, ...body) => h("div", { class: "field", "data-part": key }, h("span", { class: "label" }, ...[].concat(label)), ...body);
 

@@ -26,7 +26,7 @@ import (
 // A never holding is unsellable exactly as an external asset is
 // (State.Sellable): never sold for a shortfall, and in a target mix
 // counted in T but in no bucket. Absent everywhere, every holding is in
-// tier 1: one tier, today's behaviour.
+// tier 1: one tier, today's behavior.
 //
 // When one portfolio of a pool gives sale_priority every portfolio must
 // (tiers are compared across the pool), its rules must resolve for every
@@ -141,7 +141,7 @@ func byTier(s *State, live []int) [][]int {
 	return out
 }
 
-// SaleTiers summarises a portfolio's sale_priority as loaded, for the load
+// SaleTiers summarizes a portfolio's sale_priority as loaded, for the load
 // report: the tiers its holdings are in, lowest first, and how many are
 // never sold. Nil when the portfolio gives no sale_priority.
 type SaleTiers struct {
@@ -189,7 +189,7 @@ func checkSaleCoverage(ps []PortfolioSpec, as []*PortfolioAssumptions) error {
 	return errs.joined("")
 }
 
-// saleTiersOf summarises bonds' sale tiers (SaleTiers).
+// saleTiersOf summarizes bonds' sale tiers (SaleTiers).
 func saleTiersOf(bonds []Bond) *SaleTiers {
 	out := &SaleTiers{}
 	for i := range bonds {

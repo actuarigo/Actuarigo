@@ -120,10 +120,12 @@ func (c *compiler) assetSplitNode(fs *fstep, m, id string, deps []string, emit e
 			if err != nil {
 				return "", err
 			}
+			seen := map[string]bool{}
 			for _, lr := range runs {
-				if lr.r.Scenario != runs[0].r.Scenario {
-					continue // one scenario: the reserve and a deterministic PV
+				if seen[lr.r.Line] {
+					continue // one scenario a line: the reserve and a deterministic PV
 				}
+				seen[lr.r.Line] = true
 				lid, err := c.emitLCF(&cp, lr, emit)
 				if err != nil {
 					return "", err

@@ -90,7 +90,7 @@ func TestBlockChapters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := PreviewModel(runner.Options{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none"}, "2026-01-31", 3)
+	model, err := PreviewModel(runner.Options{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none", Financials: "none"}, "2026-01-31", 3)
 	if err != nil {
 		t.Fatal(err)
 	}

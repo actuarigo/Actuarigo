@@ -29,6 +29,9 @@ type Bracket struct{ Lo, Hi float64 }
 type Tolerance struct {
 	AbsX, AbsF float64
 	MaxIter    int
+	// FromAbove accepts only nonnegative values. When adjacent scales
+	// straddle a jump through zero, it accepts the nonnegative endpoint.
+	FromAbove bool
 }
 
 // RootResult is what FindRoot found. When Settled is false, X is the best
@@ -106,6 +109,11 @@ func FindRoot(f func(float64) (float64, error), b Bracket, tol Tolerance) (RootR
 		width := c - a
 		var x float64
 		useBisect := width <= 0 || (it > 2 && width > w0/2)
+		// A near-zero value on the forbidden side may mean the objective
+		// jumps at the boundary. Avoid tiny secant steps along that side.
+		if tol.FromAbove && min(fa, fc) >= -tol.AbsF && it > 2 && width > w1/2 {
+			useBisect = true
+		}
 		if !useBisect {
 			x = c - fc*(c-a)/(fc-fa)
 			if !(x > a && x < c) {
@@ -116,6 +124,12 @@ func FindRoot(f func(float64) (float64, error), b Bracket, tol Tolerance) (RootR
 		if useBisect {
 			x = a + (c-a)/2
 			if !(x > a && x < c) { // adjacent floats: nothing between
+				if tol.FromAbove {
+					if fa >= 0 {
+						return RootResult{X: a, Iterations: it - 1, Settled: true}, nil
+					}
+					return RootResult{X: c, Iterations: it - 1, Settled: true}, nil
+				}
 				x = best()
 				return finish(f, x, it-1, tol, fa, fc, a, c), nil
 			}
@@ -125,7 +139,7 @@ func FindRoot(f func(float64) (float64, error), b Bracket, tol Tolerance) (RootR
 			return RootResult{X: x, Iterations: it, Reason: why}, err
 		}
 		w0, w1 = w1, width
-		if fx == 0 || (tol.AbsF > 0 && math.Abs(fx) <= tol.AbsF) {
+		if fx == 0 || (tol.AbsF > 0 && math.Abs(fx) <= tol.AbsF && (!tol.FromAbove || fx >= 0)) {
 			return RootResult{X: x, Iterations: it, Settled: true}, nil
 		}
 		if (fx < 0) == (fa < 0) { // root in [x, c]
@@ -165,7 +179,7 @@ func finish(f func(float64) (float64, error), x float64, it int, tol Tolerance, 
 	if tol.AbsF == 0 {
 		return RootResult{X: x, Iterations: it, Settled: true}
 	}
-	if v, err := f(x); err == nil && !math.IsNaN(v) && math.Abs(v) <= tol.AbsF {
+	if v, err := f(x); err == nil && !math.IsNaN(v) && math.Abs(v) <= tol.AbsF && (!tol.FromAbove || v >= 0) {
 		return RootResult{X: x, Iterations: it, Settled: true}
 	}
 	return RootResult{X: x, Iterations: it, Reason: fmt.Sprintf("did not settle: the bracket narrowed to [%g, %g] but |f| stayed above %g (a jump, not a root)", a, c, tol.AbsF)}
@@ -200,10 +214,10 @@ func Bisect(f func(float64) float64, target, lo, hi float64, steps int, width fl
 	return (lo + hi) / 2, true
 }
 
-// ExpandBracket widens start geometrically about its centre until f changes
+// ExpandBracket widens start geometrically about its center until f changes
 // sign (or is zero) at the ends, for a caller that only knows a starting
 // guess. The width is multiplied by grow (> 1) each time, up to max times; a
-// zero-width start grows from max(|centre|, 1). It errors when f errors, f
+// zero-width start grows from max(|center|, 1). It errors when f errors, f
 // is not finite at an end, or no sign change appears.
 func ExpandBracket(f func(float64) (float64, error), start Bracket, grow float64, max int) (Bracket, error) {
 	if !(grow > 1) || max <= 0 || math.IsInf(grow, 0) {
@@ -235,14 +249,14 @@ func ExpandBracket(f func(float64) (float64, error), start Bracket, grow float64
 	if ok, err := ends(lo, hi); err != nil || ok {
 		return Bracket{lo, hi}, err
 	}
-	centre := lo + (hi-lo)/2
+	center := lo + (hi-lo)/2
 	w := hi - lo
 	if w <= 0 {
-		w = math.Max(math.Abs(centre), 1)
+		w = math.Max(math.Abs(center), 1)
 	}
 	for range max {
 		w *= grow
-		lo, hi = centre-w/2, centre+w/2
+		lo, hi = center-w/2, center+w/2
 		if math.IsInf(lo, 0) || math.IsInf(hi, 0) {
 			break
 		}
@@ -251,4 +265,72 @@ func ExpandBracket(f func(float64) (float64, error), start Bracket, grow float64
 		}
 	}
 	return Bracket{}, fmt.Errorf("numeric: no sign change found widening [%g, %g] %d times by %g", start.Lo, start.Hi, max, grow)
+}
+
+// FirstBracket finds the leftmost sign change of f on [lo, hi], for a
+// caller whose f is piecewise linear (or near enough) and may cross zero
+// more than once, so that ExpandBracket's ends need not straddle the root
+// wanted. It splits [lo, hi] into pieces equal parts and takes them in
+// order from lo; a part on which f is not linear (f at its midpoint off the
+// chord by more than lin × max(1, |f| at its ends)) is halved, left half
+// first, until it is no wider than minWidth. The first part, linear or that
+// narrow, whose ends change sign (or where f is zero) is returned, for
+// FindRoot. It errors when f errors or is not finite, or no sign change is
+// found.
+func FirstBracket(f func(float64) (float64, error), lo, hi float64, pieces int, minWidth, lin float64) (Bracket, error) {
+	if !(hi > lo) || pieces <= 0 || !(minWidth > 0) || !(lin >= 0) || math.IsInf(lo, 0) || math.IsInf(hi, 0) {
+		return Bracket{}, errors.New("numeric: FirstBracket needs lo < hi, both finite, pieces > 0, minWidth > 0 and lin >= 0")
+	}
+	eval := func(x float64) (float64, error) {
+		y, err := f(x)
+		if err != nil {
+			return 0, wrapF(x, err)
+		}
+		if math.IsNaN(y) || math.IsInf(y, 0) {
+			return 0, fmt.Errorf("numeric: f returned %g at %g while scanning for a sign change", y, x)
+		}
+		return y, nil
+	}
+	var search func(a, fa, b, fb float64) (Bracket, bool, error)
+	search = func(a, fa, b, fb float64) (Bracket, bool, error) {
+		if fa == 0 {
+			return Bracket{a, a}, true, nil
+		}
+		m := a + (b-a)/2
+		if b-a > minWidth && m > a && m < b {
+			fm, err := eval(m)
+			if err != nil {
+				return Bracket{}, false, err
+			}
+			chord := fa + (fb-fa)/2
+			if math.Abs(fm-chord) > lin*math.Max(1, math.Max(math.Abs(fa), math.Abs(fb))) {
+				if br, ok, err := search(a, fa, m, fm); err != nil || ok {
+					return br, ok, err
+				}
+				return search(m, fm, b, fb)
+			}
+		}
+		if fb == 0 || (fa < 0) != (fb < 0) {
+			return Bracket{a, b}, true, nil
+		}
+		return Bracket{}, false, nil
+	}
+	a := lo
+	fa, err := eval(a)
+	if err != nil {
+		return Bracket{}, err
+	}
+	for k := 1; k <= pieces; k++ {
+		b := lo + (hi-lo)*float64(k)/float64(pieces)
+		fb, err := eval(b)
+		if err != nil {
+			return Bracket{}, err
+		}
+		br, ok, err := search(a, fa, b, fb)
+		if err != nil || ok {
+			return br, err
+		}
+		a, fa = b, fb
+	}
+	return Bracket{}, fmt.Errorf("numeric: no sign change of f on [%g, %g]", lo, hi)
 }

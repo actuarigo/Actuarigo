@@ -1,0 +1,29 @@
+# TEST FIXTURE (holdings mappings, walk finding 97): the bonds' holdings format; grp is the group the rules vary by.
+name: Mapped bonds
+record: bond_holdings
+file: {type: delimited, delimiter: ",", header: true}
+attributes:
+  grp: {column: grp}
+fields:
+  asset_id: {column: asset_id}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  maturity_date: {column: maturity_date}
+  index: {column: index}
+  spread: {column: spread}
+  cap: {column: cap}
+  floor: {column: floor}
+  rating: {column: rating}
+  asset_class: {column: asset_class}
+  segment: {column: segment}
+  sink_start_date: {column: sink_start_date}
+  sink_amount: {column: sink_amount}
+  sink_frequency: {column: sink_frequency}
+  sink_basis: {column: sink_basis}
+  original_par: {column: original_par}
+  call_date: {column: call_date}
+  call_price: {column: call_price}

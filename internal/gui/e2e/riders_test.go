@@ -305,3 +305,42 @@ func TestRiderPages(t *testing.T) {
 	}
 	e.noErrors("add rider")
 }
+
+// TestRidersConstantListNoAmounts: a layout giving the riders as a
+// constant list with no rider amounts mapped attaches them to every
+// record with no amount, as the projection reads it (finding group 96):
+// the Riders page counts every policy as holding ADB.
+func TestRidersConstantListNoAmounts(t *testing.T) {
+	e := newEnvWith(t, `valuation_date: 2026-01-31
+horizon_years: 50
+time_step: monthly
+lines_of_business:
+  - {name: rconst, product: term, inforce: modelpoints_riders_term.csv, inforce_layout: inforce/e2e_riders_const.yaml, assumptions: riders_term.yaml}
+`)
+	lay, err := os.ReadFile(filepath.Join(e.td, "inforce/actuarigo_riders.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, l := range strings.Split(string(lay), "\n") {
+		if strings.Contains(l, "rider_life_") {
+			continue
+		}
+		kept = append(kept, l)
+	}
+	constant := strings.Replace(strings.Join(kept, "\n"), `  riders:               {column: riders, separator: "|"}`, "  riders: {value: [ADB]}", 1)
+	if !strings.Contains(constant, "riders: {value: [ADB]}") {
+		t.Fatal("the riders layout fixture changed")
+	}
+	if err := os.WriteFile(filepath.Join(e.td, "inforce/e2e_riders_const.yaml"), []byte(constant), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.open("/product/rconst/riders")
+	e.wait(`(() => { const r = document.querySelector("[data-list='riders'] a.row[data-item='ADB'] .val"); return r && r.textContent !== ""; })()`)
+	var state string
+	e.js(`document.querySelector("[data-list='riders'] a.row[data-item='ADB'] .val").textContent`, &state)
+	if state != "4 policies" {
+		t.Errorf("ADB's policies with riders as a constant list and no amounts: %q, want 4 policies", state)
+	}
+	e.noErrors("riders as a constant list")
+}

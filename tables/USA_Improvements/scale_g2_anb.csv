@@ -1,3 +1,8 @@
+# actuarigo table: 1
+# name: Scale G2, age nearest birthday
+# kind: mortality improvement
+# for: annuity
+# source: Society of Actuaries mortality table collection
 sex,attained_age,rate
 male,0,0.01
 male,1,0.01

@@ -181,7 +181,6 @@ products:
         valuation_rate: {{fixed: {RATE}}}
         options: {{method: net_level, deficiency: svl, table_age_basis: alb, policy_age_basis: alb, timing: terminal_interpolated, ag38_method: method_i_design_{1 if shadow else 2}{options}}}
 """)
-    (d / "reserves.yaml").write_text("method: us_stat\nvaluation_basis: basis.yaml\n")
     if shadow:
         terms = """      kind: shadow_account
       credited_rate_by_policy_year: [.05]
@@ -236,8 +235,9 @@ universal_life:
     (d / "projection.yaml").write_text(f"""valuation_date: 2026-01-31
 horizon_years: 3
 time_step: monthly
+scenarios: {{interest: {model}/interest_scenarios.yaml, run: 1}}
 lines_of_business:
-  - {{name: oracle, product: ul, inforce: inforce.csv, inforce_layout: {model}/inforce/actuarigo_ulsg.yaml, assumptions: assumptions.yaml, reserves: reserves.yaml}}
+  - {{name: oracle, product: ul, inforce: inforce.csv, inforce_layout: {model}/inforce/actuarigo_ulsg.yaml, assumptions: assumptions.yaml, reserve_method: us_stat, statutory_basis: basis.yaml}}
 """)
     cmd = engine(str(model), ["go", "run", "./cmd/actuarigo", "-projection", str(d / "projection.yaml"),
                               "-financials", "none", "-nonforfeiture", "none", "-detail", "all", "-out", str(d / "out")])

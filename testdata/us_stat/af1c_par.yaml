@@ -9,4 +9,5 @@ lines_of_business:
     inforce: af1c_par.csv
     inforce_layout: ../inforce/actuarigo_par.yaml
     assumptions: ../liability_assumptions_wl_par.yaml
-    reserves: af1c_par_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: af1c_par_basis.yaml

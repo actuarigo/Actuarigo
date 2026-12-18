@@ -146,9 +146,9 @@ func TestIndexStrategyAddSolve(t *testing.T) {
 	e.open("/product/fia/strategies")
 	e.wait(`!!document.querySelector("[data-add-strategy]")`)
 	e.clickSel("[data-add-strategy]")
-	e.wait(`!!document.querySelector("[data-strategy=STRATEGY]")`)
-	var start struct{ Method, Index, First, Term, Title string }
-	e.js(`({ Method: document.querySelector("select[aria-label=Method]").value, Index: document.querySelector("select[aria-label=Index]").value,
+	e.wait(`!!document.querySelector(".kstrat[data-strategy='']")`)
+	var start struct{ Method, Index, First, Term, Title, Name string }
+	e.js(`({ Name: document.querySelector("[data-field=Name] input").value, Method: document.querySelector("select[aria-label=Method]").value, Index: document.querySelector("select[aria-label=Index]").value,
 		First: [...document.querySelector("select[aria-label=Index]").options].filter(o => !o.disabled && o.value !== "__fixed_growth").map(o => o.value)[0] || "",
 		Term: document.querySelector("[data-field='Crediting term'] input").value, Title: document.getElementById("page-title").textContent })`, &start)
 	// Nothing filled in but the kind: the term on its Default (12 months),
@@ -158,7 +158,7 @@ func TestIndexStrategyAddSolve(t *testing.T) {
 	}
 	e.js(`({ Source: document.querySelector("[data-field='Crediting term']").dataset.source, Default: document.querySelector("[data-field='Crediting term'] input").placeholder,
 		IndexNote: (document.querySelector('[data-row="index"] .lbl small') || {}).textContent || "" })`, &blank)
-	if start.Method != "cap" || start.Index != "" || start.First == "" || start.Term != "" || start.Title != "STRATEGY" ||
+	if start.Method != "cap" || start.Index != "" || start.First == "" || start.Term != "" || !strings.HasPrefix(start.Title, "Strategy ") || start.Name != "" ||
 		blank.Source != "default" || !strings.Contains(blank.Default, "12") || blank.IndexNote != "Blank: an index that never moves" {
 		t.Errorf("a new strategy: %+v, %+v", start, blank)
 	}
@@ -322,9 +322,31 @@ func strategyText(t *testing.T, path, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?s)\n    - name: ` + name + `\n(.*?)\n(    - |  [a-z#])`).FindStringSubmatch(string(raw))
+	// The item's own note after its name stays (a save keeps the file's text).
+	m := regexp.MustCompile(`(?s)\n    - name: ` + name + `( +#[^\n]*)?\n(.*?)\n(    - |  [a-z#])`).FindStringSubmatch(string(raw))
 	if m == nil {
 		t.Fatalf("%s has no strategy %s:\n%s", path, name, raw)
 	}
-	return "    - name: " + name + "\n" + m[1]
+	return "    - name: " + name + "\n" + m[2]
+}
+
+func TestSpreadOrderChoice(t *testing.T) {
+	e := newEnv(t)
+	for _, line := range kitStrategyLines {
+		p := isPage{"index strategy", line.line, "strategies/2", "[data-strategy=SP500_SPREAD]", line.basis}
+		e.isOpen(p, false)
+		if got := e.segChosen(p.scope, "Spread applies"); got != "" {
+			t.Fatalf("%s shows %q without a saved order", line.line, got)
+		}
+		for _, label := range []string{"After participation", "Before participation"} {
+			e.segIn(p.scope, "Spread applies", label)
+			if msg := e.saveDocument(filepath.Join(e.td, p.file)); msg != "" {
+				t.Fatal(msg)
+			}
+			e.isOpen(p, false)
+			if got := e.segChosen(p.scope, "Spread applies"); got != label {
+				t.Fatalf("%s reopened with %q, want %q", line.line, got, label)
+			}
+		}
+	}
 }

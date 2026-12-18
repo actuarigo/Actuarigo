@@ -9,4 +9,5 @@ lines_of_business:
     inforce: ag41_record.csv
     inforce_layout: ../inforce/actuarigo_fda.yaml
     assumptions: ag41_contract.yaml
-    reserves: ag41_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ag41_basis.yaml

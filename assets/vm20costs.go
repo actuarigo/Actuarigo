@@ -285,6 +285,10 @@ func (c *Config) setPBR(bonds bool) errList {
 	}
 	for i := range c.Templates {
 		tp := &c.Templates[i]
+		if n, ok := pbrOfKey(tp.Rating); ok { // rated by its PBR credit rating
+			tp.pbr = uint8(n)
+			continue
+		}
 		n, err := tk.ofRating(c.RatingScheme, tp.Rating)
 		if err != nil {
 			errs.addf("template %s: rating: %w", tp.Name, err)

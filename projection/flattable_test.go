@@ -7,8 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // A flat rate in place of a table file (UI03: mortality.table: 0.003)
@@ -62,11 +60,11 @@ func TestFlatRateTableProjectsAsItsCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := func(path string) *Engine {
-		b, err := assumptions.LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: ProductUL}))
+		e, err := NewEngine(b, s.Config(&Line{Product: ProductUL}))
 		if err != nil {
 			t.Fatal(err)
 		}

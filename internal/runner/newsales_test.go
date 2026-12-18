@@ -80,7 +80,7 @@ func salesRun(t *testing.T, proj string, extra func(*Options)) (string, string) 
 	td, _ := filepath.Abs("../../testdata")
 	out := t.TempDir()
 	var log strings.Builder
-	o := Options{Projection: filepath.Join(td, proj), Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: filepath.Join(td, proj), Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: td + "/financials.yaml", Scenarios: "all", Sensitivities: td + "/sensitivities_nb.yaml", Detail: "3_202703",
 		Workers: 1, Out: out, Log: &log}
 	if extra != nil {
@@ -121,7 +121,7 @@ func writeSalesProjection(t *testing.T, dir, name, lines string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // fdaLine is the shipped FDA in-force line's keys, named name, on
@@ -136,10 +136,9 @@ func fdaLine(td, name, a, plan string) string {
 
 func runQuiet(t *testing.T, proj, lines string) (string, string) {
 	t.Helper()
-	td, _ := filepath.Abs("../../testdata")
 	out := t.TempDir()
 	var log strings.Builder
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Lines: lines, Workers: 1, Out: out, Log: &log}
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: "none", Lines: lines, Workers: 1, Out: out, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
@@ -250,7 +249,7 @@ func TestSensitivitiesReachLinkedLines(t *testing.T) {
 		"  - name: spda\n    product: fda\n    new_business: "+plan+"\n    assumptions: "+base+"\n    inforce_layout: "+td+"/inforce/actuarigo_fda.yaml\n")
 	out := t.TempDir()
 	var log strings.Builder
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Sensitivities: sens, Workers: 1, Out: out, Log: &log}
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: "none", Financials: "none", Sensitivities: sens, Workers: 1, Out: out, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
@@ -289,10 +288,9 @@ func TestSensitivitiesReachLinkedLines(t *testing.T) {
 // runFin runs proj with the financials fin, every line.
 func runFin(t *testing.T, proj, fin string) string {
 	t.Helper()
-	td, _ := filepath.Abs("../../testdata")
 	out := t.TempDir()
 	var log strings.Builder
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: fin, Workers: 1, Out: out, Log: &log}
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: fin, Workers: 1, Out: out, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
@@ -348,7 +346,7 @@ func TestNIERByLine(t *testing.T) {
 
 	bad := filepath.Join(dir, "bad.yaml")
 	os.WriteFile(bad, []byte("extends: "+td+"/financials.yaml\nnier_by_line:\n  nope: 0.05\n"), 0o644)
-	if err := Check(Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: bad}); err == nil || !strings.Contains(err.Error(), "nier_by_line names nope, not a line of the projection") {
+	if err := Check(Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: bad}); err == nil || !strings.Contains(err.Error(), "nier_by_line names nope, not a line of the projection") {
 		t.Errorf("unknown line: err = %v", err)
 	}
 	pool := filepath.Join(dir, "pool.yaml")

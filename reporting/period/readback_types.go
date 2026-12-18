@@ -1,9 +1,13 @@
 package period
 
 import (
+	"io"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/store"
-	"io"
 )
 
 // ReadbackOptions permits read-only injected files, including the GUI's Files
@@ -15,6 +19,52 @@ type ReadbackOptions struct {
 	// Nodes, when set, are the only nodes ReadNodes reads (the period
 	// page's provenance drawer asks for one); the rest are not opened.
 	Nodes []string
+	// Cache, when set, keeps each close's results as ReadNodes read them
+	// (NewReadCache): a page built from several parts, each reading the
+	// close, reads it once.
+	Cache *ReadCache
+	// keep, when set, is the only result files ReadNodes reads, by name
+	// (ReadStepRows); a close read whole in the Cache is filtered instead.
+	keep func(name string) bool
+}
+
+// ReadCache is the closes' results already read, by results folder, for
+// one request's reads (ReadbackOptions.Cache). A folder that has changed
+// since (its modification time) is read again. Its methods are safe for
+// concurrent use.
+type ReadCache struct {
+	mu    sync.Mutex
+	reads map[string]cachedRead
+}
+
+// cachedRead is one results folder's nodes, with the folder's
+// modification time when they were read.
+type cachedRead struct {
+	mod   time.Time
+	nodes []NodeReadback
+}
+
+// NewReadCache is an empty ReadCache.
+func NewReadCache() *ReadCache {
+	return &ReadCache{reads: map[string]cachedRead{}}
+}
+
+// get is dir's nodes when they were read at modification time mod.
+func (c *ReadCache) get(dir string, mod time.Time) ([]NodeReadback, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.reads[dir]
+	if !ok || !r.mod.Equal(mod) {
+		return nil, false
+	}
+	return slices.Clone(r.nodes), true
+}
+
+// put keeps dir's nodes, read at modification time mod.
+func (c *ReadCache) put(dir string, mod time.Time, nodes []NodeReadback) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads[dir] = cachedRead{mod: mod, nodes: slices.Clone(nodes)}
 }
 
 type NodeReadback struct {

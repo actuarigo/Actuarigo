@@ -22,11 +22,13 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/financials"
+	"github.com/actuarigo/actuarigo/internal/modeltables"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting"
+	"github.com/actuarigo/actuarigo/reporting/plan"
 	"github.com/actuarigo/actuarigo/reserves"
 	"github.com/goccy/go-yaml"
 )
@@ -37,6 +39,7 @@ func (s *Server) routes() {
 	s.valuationRoutes()
 	s.valuationsRoutes()
 	s.structureRoutes()
+	s.productReserveRoutes()
 	m.HandleFunc("POST /api/ping", handle(s.ping))
 	m.HandleFunc("POST /api/unsaved", handle(s.postUnsaved))    // the page's unsaved mark, for the window (window.go)
 	m.HandleFunc("POST /api/open-link", handle(s.postOpenLink)) // an outside link, in the system browser (window.go)
@@ -51,6 +54,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/models/open", handle(s.postOpenModel))      // open a model folder (models.go)
 	m.HandleFunc("GET /api/models/recent", handle(s.getRecentModels))   // Recent models (models.go)
 	m.HandleFunc("POST /api/models/recent", handle(s.postRecentModels)) // one taken off the list
+	m.HandleFunc("GET /api/models/start", handle(s.getStartScreen))     // the start screen (startscreen.go)
 	m.HandleFunc("POST /api/models/new", handle(s.postNewModel))        // New model (makemodel.go)
 	m.HandleFunc("POST /api/models/copy", handle(s.postCopyModel))      // Save model as
 	m.HandleFunc("POST /api/check", handle(s.check))
@@ -87,14 +91,16 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/new-sales", handle(s.newSales))
 	m.HandleFunc("GET /api/newsales/recent", handle(s.recentIssues))
 	m.HandleFunc("GET /api/newsales/plan", handle(s.salesPlan))
+	m.HandleFunc("POST /api/newsales/plan", handle(s.saveSalesPlan))
 	m.HandleFunc("POST /api/newsales/check", handle(s.salesCheck))
 	m.HandleFunc("GET /api/newsales/fields", handle(s.salesFields))
 	m.HandleFunc("POST /api/inforce/keep-preview", handle(s.keepPreview))
 	m.HandleFunc("POST /api/inforce/attach", handle(s.attachInforce))
 	m.HandleFunc("GET /api/layouts", handle(s.layouts))
 	m.HandleFunc("GET /api/layouts/open", handle(s.layoutOpen))
-	m.HandleFunc("GET /api/layouts/catalogues", handle(s.layoutCatalogues))
+	m.HandleFunc("GET /api/layouts/catalogs", handle(s.layoutCatalogs))
 	m.HandleFunc("GET /api/layouts/assets", handle(s.assetLayouts))
+	m.HandleFunc("POST /api/layouts/duplicate", handle(s.duplicateAssetLayout))
 	m.HandleFunc("POST /api/layouts/sniff", handle(s.layoutSniff))
 	m.HandleFunc("POST /api/layouts/preview", handle(s.layoutPreview))
 	m.HandleFunc("POST /api/layouts/save", handle(s.layoutSave))
@@ -126,9 +132,16 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/table/describe", handle(s.tableDescribe))
 	m.HandleFunc("GET /api/table/grid", handle(s.tableGridAt))
 	m.HandleFunc("GET /api/table/input", handle(s.tableInputAt))
+	m.HandleFunc("GET /api/library", handle(s.libraryList))
+	m.HandleFunc("POST /api/library/use", handle(s.libraryUse))
 	m.HandleFunc("POST /api/table/write", handle(s.tableWrite))
 	m.HandleFunc("POST /api/table/check", handle(s.tableCheck))
-	m.HandleFunc("GET /api/table/shaped", handle(s.tableShaped))
+	m.HandleFunc("GET /api/tables", handle(s.tablesBrowse))
+	m.HandleFunc("POST /api/tables/add", handle(s.tablesAdd))
+	m.HandleFunc("GET /api/tables/export", handle(s.tablesExportStart))
+	m.HandleFunc("POST /api/tables/export", handle(s.tablesExport))
+	m.HandleFunc("POST /api/tables/import", handle(s.tablesImport))
+	m.HandleFunc("POST /api/tables/import/apply", handle(s.tablesImportApply))
 	m.HandleFunc("GET /api/strategies/universe", handle(s.strategyUniverse))
 	m.HandleFunc("GET /api/deals", handle(s.getDeals))
 	m.HandleFunc("POST /api/deals", handle(s.postDeals))
@@ -165,7 +178,7 @@ func relInside(base, p string) string {
 func (s *Server) getState(r *http.Request) (any, error) {
 	wd, _ := os.Getwd()
 	on := s.reportingOn()
-	return map[string]any{"run_file": s.prefs.RunFile, "cwd": wd, "product_types": productTypeList(), "projection": s.modelPath(), "model_open": s.openModelPath() != "", "run_projection": s.runProjectionPath(), "menus": shownMenus(), "hidden_routes": hiddenRoutes(), "reporting_on": on, "about": s.about(), "window": s.inWindow()}, nil
+	return map[string]any{"run_file": s.prefs.RunFile, "cwd": wd, "product_types": productTypeList(), "projection": s.modelPath(), "model_open": s.openModelPath() != "", "run_projection": s.runProjectionPath(), "menus": shownMenus(), "hidden_routes": hiddenRoutes(), "reporting_on": on, "about": s.about(), "window": s.inWindow(), "title": s.title()}, nil
 }
 
 // projectionForm is the projection YAML as the page edits it: paths as
@@ -184,12 +197,17 @@ type lineForm struct {
 	AllowDuplicateIDs bool   `yaml:"allow_duplicate_ids,omitempty" json:"allow_duplicate_ids,omitempty"`
 	Name              string `yaml:"name" json:"name"`
 	Product           string `yaml:"product,omitempty" json:"product"`
-	Inforce           string `yaml:"inforce,omitempty" json:"inforce"`                       // "" on a new-sales line
-	InforceLayout     string `yaml:"inforce_layout,omitempty" json:"inforce_layout"`         // a linked line's is its parent's
-	Assumptions       string `yaml:"assumptions,omitempty" json:"assumptions"`               // a linked line's default is its parent's
-	Reserves          string `yaml:"reserves,omitempty" json:"reserves,omitempty"`           // blank uses the run's
-	Nonforfeiture     string `yaml:"nonforfeiture,omitempty" json:"nonforfeiture,omitempty"` // blank uses the run's
-	Ledger            string `yaml:"ledger,omitempty" json:"ledger,omitempty"`               // optional: the line's ledger CSV
+	Inforce           string `yaml:"inforce,omitempty" json:"inforce"`               // "" on a new-sales line
+	InforceLayout     string `yaml:"inforce_layout,omitempty" json:"inforce_layout"` // a linked line's is its parent's
+	Assumptions       string `yaml:"assumptions,omitempty" json:"assumptions"`       // a linked line's default is its parent's
+	// The product's reserve method and the keys that go with it
+	// (projection.ReserveSetting); blank is no reserve.
+	ReserveMethod              string `yaml:"reserve_method,omitempty" json:"reserve_method,omitempty"`
+	ReserveAnchor              string `yaml:"reserve_anchor,omitempty" json:"reserve_anchor,omitempty"`
+	ReserveAnchorMissingGroups string `yaml:"reserve_anchor_missing_groups,omitempty" json:"reserve_anchor_missing_groups,omitempty"`
+	StatutoryBasis             string `yaml:"statutory_basis,omitempty" json:"statutory_basis,omitempty"`
+	Nonforfeiture              string `yaml:"nonforfeiture,omitempty" json:"nonforfeiture,omitempty"` // blank uses the run's
+	Ledger                     string `yaml:"ledger,omitempty" json:"ledger,omitempty"`               // optional: the line's ledger CSV
 	// Reinsurance is the key as written: a treaty file (a string; blank or
 	// none is none), or a list of them, each a path or {file,
 	// allowance_overrides} (treatyPaths reads the files).
@@ -206,26 +224,7 @@ type lineForm struct {
 // treatyPaths are the treaty files a line's reinsurance key names, as
 // written: none for a blank key or none, one for a file, the list's files
 // for a list.
-func treatyPaths(v any) []string {
-	switch x := v.(type) {
-	case string:
-		if p := strings.TrimSpace(x); p != "" && p != "none" {
-			return []string{p}
-		}
-	case []any:
-		var out []string
-		for _, it := range x {
-			if m, ok := it.(map[string]any); ok {
-				it = m["file"]
-			}
-			if p, ok := it.(string); ok && strings.TrimSpace(p) != "" {
-				out = append(out, strings.TrimSpace(p))
-			}
-		}
-		return out
-	}
-	return nil
-}
+func treatyPaths(v any) []string { return modeltables.TreatyPaths(v) }
 
 func readProjection(path string) (projectionForm, error) {
 	var p projectionForm
@@ -272,10 +271,6 @@ type runFileResp struct {
 	// Layouts are the in-force layouts in the inforce/ folder next to the
 	// projection YAML, relative to it, for the lines' layout choices.
 	Layouts []string `json:"layouts"`
-	// BasisFiles are the reserve, nonforfeiture and reinsurance configs in
-	// the reserves/, nonforfeiture/ and reinsurance/ folders next to the
-	// projection YAML, relative to it, for each line's own bases.
-	BasisFiles map[string][]string `json:"basis_files"`
 }
 
 // loadRunFileOrDefault reads a run file, or gives the defaults when it does
@@ -338,21 +333,12 @@ func (s *Server) runFileFor(path, projection string) (runFileResp, error) {
 	}
 	resp.ProjectionPath = resolve(filepath.Dir(path), projRel)
 	resp.Layouts = []string{}
-	// The layouts and basis files are the model's: those next to the
+	// The layouts are the model's: those next to the
 	// projection holding the lines (a projection's own file, in
 	// projections/, holds none).
 	pdir := filepath.Dir(modelOf(&s.parsed, s.files(), resp.ProjectionPath))
 	for _, l := range layoutsIn(pdir) {
 		resp.Layouts = append(resp.Layouts, relTo(pdir, l))
-	}
-	resp.BasisFiles = map[string][]string{}
-	for _, kind := range []string{"reserves", "nonforfeiture", "reinsurance"} {
-		paths, _ := filepath.Glob(filepath.Join(pdir, kind, "*.yaml"))
-		sort.Strings(paths)
-		resp.BasisFiles[kind] = []string{}
-		for _, p := range paths {
-			resp.BasisFiles[kind] = append(resp.BasisFiles[kind], relTo(pdir, p))
-		}
 	}
 	if p, err := readProjection(modelOf(&s.parsed, s.files(), resp.ProjectionPath)); err == nil {
 		resp.Projection = &p
@@ -481,10 +467,17 @@ func (s *Server) ping(r *http.Request) (any, error) {
 type runState struct {
 	job
 	reportingProgress map[string]rungraph.ProgressEvent
-	kind              string // projection or period, on the one shared job slot
+	reportingPlans    []*plan.Plan // the job's plans, for its step in words (progressStep)
+	kind              string       // projection or period, on the one shared job slot
 	name              string
 	// valuation is the valuation a period run or verify runs (VP2a: Home's row says Running).
 	valuation string
+	// closeDate is the close a period run or verify (a valuation's Check,
+	// CL1a) acts on.
+	closeDate string
+	// closeSigned is the signature a Check compared the close against:
+	// its line shows only while the close is still signed with it.
+	closeSigned string
 	// holding names a short write holding the slot (holdJob), "" for none:
 	// the status does not show it as a run, a refused run names it.
 	holding       string
@@ -504,6 +497,12 @@ type runState struct {
 	// (its close is signed off), said quietly with the way forward
 	// (quietLink, quietHref).
 	quietNote, quietLink, quietHref string
+	// ranWith is the run line of the last run that finished: the build
+	// that made it and when (CL2a, ranWith), "" for none.
+	ranWith string
+	// afterFirst is a line the log takes after the run's first line (the
+	// runner's stamp line, CL2a): the run file a projection runs.
+	afterFirst string
 	// runFile is the run file of the run going on, or of the last one
 	// (absolute), so a page names its projection.
 	runFile string
@@ -526,6 +525,7 @@ func (rs *runState) claim(cancel context.CancelFunc, start func()) bool {
 		rs.resultSummary, rs.resultSigned = "", ""
 		rs.doneNote, rs.fileError = "", false
 		rs.quietNote, rs.quietLink, rs.quietHref = "", "", ""
+		rs.ranWith, rs.afterFirst = "", ""
 		if start != nil {
 			start()
 		}
@@ -550,11 +550,18 @@ type queueFailed struct {
 	Error   string `json:"error"`
 }
 
-// Write appends to the run log; the runner writes its progress here.
+// Write appends to the run log; the runner writes its progress here. The
+// runner's first write is its stamp line (CL2a), the log's first line:
+// the line kept for after it (afterFirst) follows it.
 func (rs *runState) Write(p []byte) (int, error) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	return rs.log.Write(p)
+	n, err := rs.log.Write(p)
+	if rs.afterFirst != "" {
+		rs.log.WriteString(rs.afterFirst)
+		rs.afterFirst = ""
+	}
+	return n, err
 }
 
 func (s *Server) startRun(r *http.Request) (any, error) {
@@ -593,14 +600,16 @@ func (s *Server) beginRun(opt *runner.Options, path string) {
 	rs.resultSummary, rs.resultSigned = "", ""
 	rs.doneNote, rs.fileError = "", false
 	rs.quietNote, rs.quietLink, rs.quietHref = "", "", ""
+	rs.ranWith = ""
 	rs.err, rs.stopped, rs.out, rs.began, rs.ended = "", "", opt.Out, time.Now(), time.Time{}
 	rs.runFile = absPath(path)
 	rs.progress = &runner.Progress{}
 	rs.log.Reset()
+	// The run file follows the runner's first line, its stamp (CL2a).
+	rs.afterFirst = fmt.Sprintf("run file    %s\n", path)
 	rs.seq++
 	rs.mu.Unlock()
 	opt.Log, opt.Progress = rs, rs.progress
-	fmt.Fprintf(rs, "run file    %s\n", path)
 }
 
 // absPath is p made absolute, or p as given when it cannot be.
@@ -768,7 +777,14 @@ func (s *Server) endRun(err error, out string) {
 // folder.
 func (s *Server) recordEnd(err error, out string) {
 	rs := &s.run
+	ranWith := ""
+	if err == nil {
+		ranWith = runFolderRanWith(disk, out, time.Time{})
+	}
 	rs.mu.Lock()
+	// A run that wrote nothing to its log still names its run file.
+	rs.log.WriteString(rs.afterFirst)
+	rs.afterFirst, rs.ranWith = "", ranWith
 	if errors.Is(err, context.Canceled) {
 		rs.stopped = fmt.Sprintf("stopped by the user after %d of %d records", rs.progress.Done.Load(), rs.progress.Total.Load())
 		fmt.Fprintf(&rs.log, "\nSTOPPED: %s\n", rs.stopped)
@@ -781,10 +797,10 @@ func (s *Server) recordEnd(err error, out string) {
 	if rs.progress != nil {
 		done = rs.progress.Done.Load()
 	}
-	took := rs.elapsed()
+	took, began := rs.elapsed(), rs.began
 	rs.mu.Unlock()
 	if err == nil {
-		s.recordSpeed(out, done, took)
+		s.recordSpeed(out, done, took, began)
 	}
 	disk.Write(filepath.Join(out, "run_log.txt"), []byte(logText))
 }
@@ -831,11 +847,19 @@ func (s *Server) runStatus(r *http.Request) (any, error) {
 	if !rs.running && rs.err == "" && rs.stopped == "" && rs.doneNote != "" {
 		resp["done_note"] = rs.doneNote
 	}
+	if !rs.running && rs.err == "" && rs.stopped == "" && rs.ranWith != "" {
+		resp["ran_with"] = rs.ranWith
+	}
 	if !rs.running && rs.err == "" && rs.stopped == "" && rs.quietNote != "" {
 		resp["quiet_note"], resp["quiet_link"], resp["quiet_href"] = rs.quietNote, rs.quietLink, rs.quietHref
 	}
 	if rs.err != "" && rs.fileError {
 		resp["file_error"] = true
+	}
+	if rs.running && reportingJobKind(rs.kind) {
+		if step := progressStep(rs.reportingPlans, rs.reportingProgress); step != "" {
+			resp["step"] = step
+		}
 	}
 	if rs.queue != nil {
 		q := *rs.queue
@@ -1026,10 +1050,10 @@ func validate(kind, path string) error {
 		_, err = assumptions.LoadBasis(path)
 	case "inforce_layout":
 		_, err = projection.LoadInforceLayout(path)
-	case "reserves":
-		_, err = reserves.Load(path)
 	case "nonforfeiture":
 		_, err = reserves.LoadUSSNFL(path)
+	case "statutory_basis": // a product's legacy US statutory settings file (Edit as text, PJ2b)
+		_, err = reserves.NewStatutory(path, false)
 	case "financials":
 		_, err = financials.LoadConfig(path)
 	case "projection":
@@ -1043,8 +1067,10 @@ func validate(kind, path string) error {
 }
 
 type outFile struct {
-	Path string `json:"path"` // relative to the output folder, with /
-	Size int64  `json:"size"`
+	Path    string    `json:"path"` // relative to the output folder, with /
+	Size    int64     `json:"size"`
+	Written time.Time `json:"written"`
+	Earlier bool      `json:"earlier,omitempty"`
 }
 
 func (s *Server) outputs(r *http.Request) (any, error) {
@@ -1062,7 +1088,7 @@ func (s *Server) outputs(r *http.Request) (any, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, p)
-		files = append(files, outFile{Path: filepath.ToSlash(rel), Size: fi.Size()})
+		files = append(files, outFile{Path: filepath.ToSlash(rel), Size: fi.Size(), Written: fi.ModTime()})
 		if len(files) >= 5000 {
 			return filepath.SkipAll
 		}
@@ -1071,6 +1097,7 @@ func (s *Server) outputs(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.markEarlierOutputs(dir, files)
 	return map[string]any{"dir": dir, "files": files}, nil
 }
 
@@ -1205,7 +1232,33 @@ func (s *Server) outputFile(path string) (string, error) {
 			return real, nil
 		}
 	}
+	if s.inCloses(real) {
+		return real, nil
+	}
 	return "", fmt.Errorf("%s is not in an output folder of this app", path)
+}
+
+// inCloses is whether real (resolved) is inside the closes folder of one of
+// the open model's valuations: a close's results workbook (VX3).
+func (s *Server) inCloses(real string) bool {
+	model := s.modelPath()
+	if model == "" {
+		return false
+	}
+	st, err := valuationModelSettings(model) // the valuations' closes: read as a valuation reads the model
+	if err != nil {
+		return false
+	}
+	for _, v := range st.Reporting {
+		setup, err := reporting.LoadSetup(v.File, v.Name)
+		if err != nil || setup.Periods == "" {
+			continue
+		}
+		if rr, err := resolvedPath(setup.Periods); err == nil && inside(rr, real) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvedPath is path made absolute, cleaned and with its symbolic links

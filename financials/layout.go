@@ -99,7 +99,7 @@ func IncomeStatementRows() []Row {
 		{Key: "net_premiums", Label: "Net premiums", Kind: Subtotal, Indent: 1, Sum: []string{"gross_premiums", "ceded_premiums", "yrt_premiums"}, Present: reinsured},
 		{Key: "nii", Label: "Net investment income", Kind: Item, Indent: 1, KeepNil: true,
 			Value: func(y Year) float64 { return y.InvestmentIncome }},
-		item("realised_gains", "Realised capital gains (losses)", func(y Year) float64 { return y.RealisedGains },
+		item("realized_gains", "Realized capital gains (losses)", func(y Year) float64 { return y.RealizedGains },
 			func(s *Statement) bool { return s.Portfolio != nil && len(s.Portfolio.Trades) > 0 }),
 		item("hedge_payoffs", "Hedge payoffs on index options", func(y Year) float64 { return y.HedgePayoffs }, func(s *Statement) bool { return s.Hedged }),
 		item("hedge_costs", "Index options bought for the hedge", func(y Year) float64 { return -y.HedgeCosts }, func(s *Statement) bool { return s.Hedged }),
@@ -113,7 +113,7 @@ func IncomeStatementRows() []Row {
 			func(s *Statement) bool { return s.Chargebacks }),
 		item("loan_interest", "Policy loan interest", func(y Year) float64 { return y.PolicyLoanInterest }, loansAsset),
 		{Key: "total_rev", Label: "Total revenues", Kind: Subtotal, Sum: []string{"net_premiums", "gross_premiums", "ceded_premiums", "yrt_premiums",
-			"nii", "realised_gains", "hedge_payoffs", "hedge_costs", "allowances", "modco", "ceding_comm", "recapture", "chargebacks", "loan_interest"}},
+			"nii", "realized_gains", "hedge_payoffs", "hedge_costs", "allowances", "modco", "ceding_comm", "recapture", "chargebacks", "loan_interest"}},
 		{Key: "h_ben", Label: "Benefits and expenses", Kind: Heading},
 		item("death", "Death benefits", func(y Year) float64 { return y.DeathBenefits }, nil),
 		item("surr", "Surrender and maturity benefits", func(y Year) float64 { return y.Surrenders }, nil),
@@ -159,7 +159,7 @@ func BalanceSheetRows() []Row {
 	}
 	return []Row{
 		{Key: "h_assets", Label: "Assets", Kind: Heading},
-		item("bonds", "Bonds, at amortised cost", func(y Year) float64 { return y.BondsBook }, portfolio),
+		item("bonds", "Bonds, at amortized cost", func(y Year) float64 { return y.BondsBook }, portfolio),
 		item("accrued", "Investment income due and accrued", func(y Year) float64 { return y.AccruedInterest }, portfolio),
 		item("cash", "Cash and short-term investments", func(y Year) float64 { return y.Cash }, portfolio),
 		{Key: "invested", Label: "Cash and invested assets", Kind: Item, Indent: 1, KeepNil: true,

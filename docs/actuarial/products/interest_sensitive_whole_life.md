@@ -9,7 +9,7 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Feature | Covered |
 |---|---|
 | Premiums | A fixed premium by mode (annual, semiannual, quarterly or monthly) for a number of years, or a single premium. The premium is each record's, or a share of the base sum assured by policy year. |
-| Accumulation rate | A declared rate held for a guarantee period, then reset. The rate is a fixed number, a point on the interest rate scenario, or the earned rate of the asset portfolio; the last two take a multiplier and a spread. A guaranteed minimum and a ceiling apply. |
+| Accumulation rate | A declared rate held for a guarantee period, then reset. The current rate can be fixed or linked to an interest rate scenario. The new business and renewal rates can also use the rate earned by the asset portfolio. A scenario or earned rate can use a multiplier and a spread. A guaranteed minimum and a ceiling apply. |
 | Guaranteed fund | A notional fund at the guaranteed rate, with the same premiums, load and charges as the fund. It is not paid out. |
 | Excess interest | The fund less the guaranteed fund. It buys increased sum assured as paid-up additions at each policy anniversary or at each month-end, or it stays in the fund. |
 | Death benefit | Level (option A) or the fund plus the base sum assured (option B), at least the fund times a factor, plus the increased sum assured |
@@ -18,7 +18,7 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Market value adjustment | On the fund's surrender value, over the guarantee period, which may renew |
 | Policy loans | Balances at the valuation date, accruing at a loan rate, with the collateral held in the fund |
 | Riders | Accidental death, term on the insured or a second life, and claim cost riders |
-| Expenses and commissions | Per policy, share of premium and share of the fund; acquisition per policy, per 1,000 of face and on first-year premium; commissions on premium and on the fund, with chargebacks on death and lapse |
+| Expenses and commissions | Two lists of named items. An expense counts as acquisition or maintenance. Each item is charged per policy, per 1,000 of face, on premium, on premiums paid to date or on the fund, for the policy years given. Commission chargebacks on death and lapse. |
 | Reinsurance | Yearly renewable term, coinsurance and modified coinsurance, by share. Funds withheld is projected as modified coinsurance. |
 | New business | From a sales plan, each policy issued on the first day of a projected month |
 
@@ -41,7 +41,7 @@ One record per policy, or per group of identical policies. The file is the posit
 | Increased sum assured | Per policy, bought with excess interest before the valuation date. Blank: 0. |
 | Credited rate | Optional. The accumulation rate declared for the rest of the guarantee period in progress. Blank: set from the crediting assumptions. |
 | Death benefit option | A, level, or B, the fund plus the base sum assured. Blank: A. |
-| Loan balance and loan rate | Optional. Per policy at the valuation date, and the annual rate charged on it |
+| Loan balance and loan rate | Optional. Per policy at the valuation date, and the annual rate charged on it. A balance above the fund is refused. A participating loan may be up to the fund plus the increased sum assured's cash value. |
 | Riders and rider amounts | Optional. The riders attached, by name, and each one's amount |
 
 The valuation date is the last day of a month. A valuation date on any other day is refused. The projection starts the day after it, and each projected month is a calendar month. Policy months and policy years count from the issue date as moved. A record dated after the valuation date is refused.
@@ -57,14 +57,15 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Mortality | Table, scale, addition, improvement; deaths within the year at a constant rate or spread evenly |
 | Lapse | Rates by policy year, or a table, with a scale and an addition; a shock at an anniversary; lapses within the year at a constant rate or spread evenly |
 | Loans | The loan rate charged, the rate the collateral earns, and whether a policy lapses when its loan reaches its cash value |
-| Commissions | Upfront and trail as shares of premium; upfront and trail as annual shares of the fund; chargebacks on lapse and on death by policy year |
-| Expenses | Acquisition per policy, per 1,000 of face and as a share of first-year premium; per policy per year, share of each premium, share of the fund; inflation on the per-policy amounts |
+| Commissions | A list of commissions (3.4), each with its name, what it is charged on, a rate or a rate by policy year, From and To policy years, heaped or renewal, and whether it is charged back; chargebacks on lapse and on death by policy year |
+| Expenses | A list of expenses (3.4), each with its name, whether it counts as acquisition or maintenance, what it is charged on, a rate or a rate by policy year, inflation, and From and To policy years; a scale on every expense |
 | Riders | Each rider's kind, rates, premium and term |
+| Valuation settings | The reserve method a projection holds (4); the legacy US statutory settings file |
 | Modeling | Discount rate; lapse everything at the horizon; excess interest converted at each anniversary or at each month-end |
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code.
 
-No input is required. A blank premium load, policy fee, charge on the fund or surrender charge is zero. A blank cost of insurance table charges nothing. A blank fund factor is 1, and so is a blank factor while paying. A blank guaranteed fund rate is the guaranteed minimum accumulation rate when every policy has the same minimum, and 0 when the minimum varies by policy. A blank excess interest choice buys paid-up additions at each anniversary. A blank purchase rate is 1 per 1 of increased sum assured, and a blank cash value rate is the purchase rate. A blank market rate means no market value adjustment. While excess interest buys paid-up additions, the guaranteed fund rate must equal the guaranteed minimum accumulation rate, and a different one is refused.
+No input is required. A blank premium load, policy fee, charge on the fund, surrender charge, expense, commission or premium tax is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank new business rate is the renewal rate. A blank cost of insurance table charges nothing. A blank fund factor is 1, and so is a blank factor while paying. If the guaranteed fund rate is blank, it takes the common accumulation rate floor. If floors differ or are read per policy, it is 0. A blank excess interest choice buys paid-up additions at each anniversary. A blank purchase rate is 1 per 1 of increased sum assured, and a blank cash value rate is the purchase rate. A blank market rate means no market value adjustment. While excess interest buys paid-up additions, the guaranteed fund rate must equal the guaranteed minimum accumulation rate, and a different one is refused.
 
 ## 3. The month, in order
 
@@ -75,37 +76,32 @@ The projection runs month by month from the day after the valuation date.
 | Monthly rate of death or lapse, at a constant rate | `1 − (1 − annual rate)^(1/12)` |
 | Monthly rate, spread evenly | `annual rate / (12 − months into the policy year × annual rate)`, with 0 months into the policy year in its first month |
 | Monthly interest factor, fund or guaranteed fund | `(1 + annual rate)^(1/12)` |
-| Expense inflation index | `(1 + inflation rate)^(months since the projection start / 12)`, 1 in the first projected month |
+| Inflation index of an expense or commission item | `(1 + inflation rate)^(months since the projection start / 12)`, 1 in the first projected month |
 | Annual cost of insurance rate per 1,000 | `table rate × scale + addition × 1,000`, at least 0. The addition is per 1 of net amount at risk. |
 | Monthly cost of insurance | `net amount at risk × annual rate per 1,000 / 1,000 / 12` |
 
-Deaths, lapses, expenses and commissions are paid at one point in the month, the cash flow timing. Every cash flow of the month, premiums included, is discounted from that point. It is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
+Regular liability cash flows are paid and discounted at the cash flow timing. A forced lapse at the horizon is paid and discounted at the end of the last month. The cash flow timing is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
 
 | Point in the month | What happens |
 |---|---|
 | Start (the monthiversary) | The accumulation rate for the month is set. A premium due is added less its load. The cost of insurance, the policy fee and the charge on the fund are deducted, from the fund and from the guaranteed fund. |
-| Cash flow timing | The fund is credited from the start to this point. Deaths and lapses leave and are paid on that fund. Expenses and commissions are paid. Every cash flow is discounted from this point. |
+| Cash flow timing | The fund is credited from the start to this point. Deaths and lapses leave and are paid on that fund. Expenses and commissions are paid. |
 | End | The fund of the policies that stay is credited for the whole month from the start, and the guaranteed fund at the guaranteed rate. The excess interest is measured, and at a conversion point it buys increased sum assured. |
 
 For one group of policies, each month:
 
-1. The accumulation rate is set. At the start of the projection it is the in-force credited rate, held between the guaranteed minimum and the ceiling, to the end of the guarantee period in progress. If that field is blank, it is the current rate for a policy part-way through a guarantee period, and the renewal rate for one whose period starts on the first projected day. At the start of each later guarantee period the rate is reset: to the new business rate in a policy's first month, and to the renewal rate otherwise. With the current rate kept, it is never reset.
+1. The accumulation rate is set. At the start of the projection it is the in-force credited rate, held between the guaranteed minimum and the ceiling, to the end of the guarantee period in progress. If the in-force rate is blank, the current assumption applies partway through a period or when the current rate is kept. Otherwise an existing policy whose period starts on the first projected day uses the renewal rate. At the start of each later guarantee period the rate is reset: to the new business rate in a policy's first month, and to the renewal rate otherwise. With the current rate kept, it is never reset.
 2. A premium due this month is added to the fund, less the premium load for the policy year. A single premium is due only in the issue month, and takes the load too. A fixed premium is due on each scheduled date within its paying years.
 3. The cost of insurance is on the net amount at risk, at the rate for the issue age and policy year. The net amount at risk is the death benefit on the fund at the start of the month, before the premium, less that fund, and at least zero. The increased sum assured is not in it.
 4. The cost of insurance, the policy fee and one twelfth of the annual charge on the fund are deducted. If those deductions would take the fund to zero or below, they are cut back to what is there and the fund is zero. Every policy in the group then leaves this month. The deaths are paid as usual, the rest lapse with nothing paid from the fund, and the increased sum assured pays its cash value.
-5. The guaranteed fund takes the same premium, load, fee and charge. Its cost of insurance is on its own net amount at risk, by the same formula with the guaranteed fund in place of the fund.
+5. The guaranteed fund takes the same premium, load and fee. The same fund charge rate is applied to each fund's own opening balance. Its cost of insurance is on its own net amount at risk, by the same formula with the guaranteed fund in place of the fund.
 6. Deaths are the policies in force times the monthly rate of death. Lapses are the monthly lapse rate times the policies that did not die.
 7. A death is paid the death benefit on the fund at the cash flow timing, plus the increased sum assured.
 8. A lapse is paid the fund's surrender value at the cash flow timing, plus the cash value of the increased sum assured.
 9. For the policies that stay, the fund is credited from the start of the month to its end. The guaranteed fund is credited for the month at the guaranteed rate.
-10. The excess interest per policy is the fund less the guaranteed fund at the month-end, and zero unless that is above zero. At a conversion point, with paid-up additions, it leaves the fund and buys `excess interest / purchase rate` of increased sum assured, at the attained age of the policy year starting then. The conversion points are the month-end of each policy anniversary month, or every month-end. With excess interest credited to the fund, it stays there and nothing is bought.
-11. Expenses and commissions are calculated on the policies and fund at the start of the month and on the month's premium:
-    - maintenance per policy: the annual amount times the inflation index, divided by 12, times the policies in force;
-    - maintenance on the fund: the annual share, divided by 12, times the fund;
-    - premium expense and premium tax: their shares of the month's premium;
-    - acquisition: the per-policy amount, inflated, and the amount per 1,000 of face, in the issue month, and the share of premium on first-year premiums;
-    - commissions: the upfront share of premiums in policy year 1, and the trail shares from policy year 2, the first trail rate applying in policy year 2. Commissions on the fund follow the same pattern, as annual shares divided by 12.
-12. The net cash flow is premiums, less death benefits, lapse payments, expenses and commissions. It is discounted from the cash flow timing at the discount rate.
+10. The excess interest per policy is the fund less the guaranteed fund at the month-end, and zero unless that is above zero. At a conversion point, paid-up additions are bought with the lesser of the excess and the fund outside loan collateral. The amount used is divided by the purchase rate for the attained age at conversion. The conversion points are the month-end of each policy anniversary month, or every month-end. With excess interest credited to the fund, it stays there and nothing is bought.
+11. Expenses and commissions are calculated item by item on the policies and fund at the start of the month and on the month's premium (3.4).
+12. The net cash flow is premiums, less death benefits, lapse payments, expenses and commissions net of chargebacks, plus loan recoveries. It is discounted from the cash flow timing at the discount rate.
 13. With lapse everything at the horizon, the policies still in force at the end of the last month lapse then. Each is paid its month-end fund and the cash value of its increased sum assured, with no surrender charge, market value adjustment or factor while paying, discounted from the month-end.
 
 The cash value at a month-end is the fund's surrender value then, with the surrender charge, market value adjustment and factor of the policy month that follows, plus the increased sum assured's cash value. The account value in the outputs is the fund plus the increased sum assured's cash value.
@@ -128,6 +124,10 @@ The increased sum assured is added to either.
 
 In policy months within the premium-paying period, the fund's surrender value is multiplied by the factor while paying. A single premium policy has no such months. The cash value of the increased sum assured is `increased sum assured × cash value rate`. At the cash flow timing the cash value rate is interpolated linearly between the rates at the attained ages at the start and the end of the month.
 
+With a market value adjustment, account value is used as the basis for a standard loan. At the monthiversary, the unloaned fund tops up collateral to the current debt as far as the fund allows. Collateral takes the surrender charge and the factor while paying, without the market value adjustment.
+
+The balance for a policy that dies or surrenders accrues interest to the cash flow timing. For a policy that stays, it accrues to month-end. Reported interest includes the interest charged before exit. Cash values and benefits are shown before recovery. Loan recovery is shown separately and discounted from the cash flow timing.
+
 ### 3.3 The market value adjustment
 
 The adjustment uses the accumulation rate declared for the guarantee period in progress, the market rate in the month, and the years left in the guarantee period at the cash flow timing.
@@ -136,7 +136,27 @@ The adjustment uses the accumulation rate declared for the guarantee period in p
 |---|---|
 | Standard, the only one | `((1 + accumulation rate) / (1 + market rate))^(years left) − 1` |
 
-The result is held between the floor and the cap. The market rate is a fixed rate, or a point on the interest rate scenario with a multiplier and a spread. The adjustment's period is the accumulation rate's guarantee period. After a period that does not renew, the adjustment is zero.
+The result is held between the floor and the cap. The market rate is a fixed rate, or a point on the interest rate scenario with a multiplier and a spread. The adjustment's period is the accumulation rate's guarantee period. If the renewal choice is blank, the adjustment renews with that period. If it does not renew, the adjustment is zero after the initial period.
+
+### 3.4 Expenses and commissions
+
+Each item's amount in a month, in total:
+
+| Charged on | Maintenance expense or commission | Acquisition expense |
+|---|---|---|
+| Per policy | `annual amount × policies / 12` | `amount × policies`, in the issue month |
+| Per 1,000 of face | `annual amount × face / 1,000 × policies / 12` | `amount × face / 1,000 × policies`, in the issue month |
+| Premium | `share × the month's premiums` | The same, on premiums in policy year 1 |
+| Premiums paid to date | `annual share × premiums paid to date per policy × policies / 12` | The same, in policy year 1 |
+| Account value | `annual share × fund / 12` | The same, in policy year 1 |
+
+The policies and the fund are those at the start of the month. The rate is the one for the policy year: a single rate, or a rate for each policy year from the item's From policy year, the last repeating. An item is charged from its From to its To policy year and not outside them. An acquisition item is charged in the issue month or in policy year 1, whatever its From and To. A policy issued before the projection start has no issue month in the projection, so it takes no acquisition expense per policy or per 1,000 of face.
+
+Premiums paid to date per policy are the record's, or rebuilt from the premium schedule since issue, plus each premium paid in the projection. Each amount is multiplied by the item's inflation index, `(1 + inflation rate)^(months since the start of the first projected month / 12)`, which is 1 in the first projected month. Each expense item is also multiplied by the expense scale. Premium tax is its share of the month's premiums, with no scale.
+
+A commission is heaped in policy year 1 and renewal after, unless it is set to heaped or to renewal in every year. Heaped amounts are reported as upfront commissions and renewal amounts as trail commissions. A chargeback is the commission paid per policy since issue on the items charged back, the upfront commissions only or all, times the deaths and the lapses, times their shares for the policy year, 0 after the last year given. A commission set not to be charged back is paid but stays out of that base.
+
+Each item has its own column, named from its name, in each policy's monthly detail and in the aggregate cash flows. The item columns add up to the expense and commission totals, except for premium tax and a rider's own commission and expense rates.
 
 ## 4. Reserves and valuation
 
@@ -146,10 +166,13 @@ The result is held between the floor and the cap. The market rate is a fixed rat
 | US statutory, legacy | Model 585 as fixed premium universal life. The funding ratio is 1 and the guaranteed maturity premium is the scheduled premium. The guaranteed maturity fund is rolled annually from issue on the contract's guarantees. The reserve is the prorated net level reserve less the prorated CRVM allowance, and not less than the Section 5B alternative minimum. The increased sum assured held at each valuation date is valued as paid-up whole life. Month-ends between anniversaries are interpolated. The record's current sum assured and premium are taken as those at issue. | Unvetted |
 | US statutory, VM-20 | All Other: the net premium reserve is the legacy method on the VM-20 band's mortality table and rate, with each death benefit valued as paid immediately | Unvetted |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the policy's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender pays, the increased sum assured's cash value included. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid. | Unvetted |
 
-Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. The amounts are for projection and analysis, not for a statutory filing.
+Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
-The [US statutory](../us_statutory.md) and [EBS](../ebs.md) documents describe each basis.
+The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's policies as not valued.
+
+The [US statutory](../us_statutory.md), [EBS](../ebs.md) and [IFRS 17](../ifrs17.md) documents describe each basis.
 
 ## 5. A worked example
 
@@ -217,7 +240,7 @@ Amounts are per policy unless the step says in total.
 
 The conversion leaves the fund equal to the guaranteed fund. The second month starts from 99.53480092 policies, each with a death benefit of 100,000 + 692.104514 = 100,692.1045 <!-- check: death_benefit_per_policy month=2 -->. The increased sum assured in force is then 99.53480092 × 692.104514 = 68,888.485 <!-- check: increased_face_bom month=2 --> in total.
 
-Each figure in this section that is one of the engine's outputs is compared with a fresh run of the example by the documentation tests.
+The documentation tests compare the tagged figures in this section with a fresh run of the example.
 
 ## 6. What it does not do
 
@@ -228,7 +251,7 @@ Each figure in this section that is one of the engine's outputs is compared with
 - A market value adjustment cannot be combined with a surrender charge per 1,000 of sum assured.
 - The market value adjustment has one formula, and its period is the accumulation rate's guarantee period.
 - There are no partial withdrawals and no maturity. A policy stays in force until it dies or lapses.
-- The base sum assured is level. Changes to the sum assured or the premium that a policyholder asks for are not projected. The premium changes only by the multiple by policy year.
+- The base sum assured is level. Changes to the sum assured or the premium that a policyholder asks for are not projected. The premium per payment can change by the policy-year share of face or by a policy-year multiple of the record's premium.
 - A policy has one accumulation rate. Premiums paid at different times do not carry separate rate guarantees.
 - Policy loans are the balances at the valuation date. No new loans are taken and none is repaid.
 - Inputs are checked for form and range, not for plausibility.
@@ -243,7 +266,7 @@ An independent calculation recomputes the projection month by month from the in-
 - the death benefit per policy and the death benefits paid;
 - the lapse payments, surrender charges and market value adjustments, and the cash value per policy and in force at the month-end;
 - the account value at the start and end of the month, and the interest credited;
-- the fund and the guaranteed fund at the month-end, the excess interest for the month, the excess carried at the month-end, in total and converted, and the increased sum assured bought, in force, paid on death and paid on lapse, with its cash value and the change in that cash value over the month;
+- the fund and the guaranteed fund at the month-end, the excess interest for the month, the cumulative excess at month-end before conversion and the amount converted, and the increased sum assured bought, in force, paid on death and paid on lapse, with its cash value and the change in that cash value over the month;
 - maintenance, premium and acquisition expenses, and upfront and trail commissions;
 - the discount factor to the cash flow timing.
 
@@ -272,6 +295,7 @@ Among the features no independent calculation covers:
 - premium tax, upfront commission on the fund, and commission chargebacks;
 - term and claim cost riders;
 - reinsurance and new business on this product;
-- the EBS valuation of this product.
+- the EBS valuation of this product;
+- the IFRS 17 measurement of this product.
 
-Last reviewed: 2026-11-23, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

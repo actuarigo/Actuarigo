@@ -1,0 +1,83 @@
+# British spellings the American English check (tools/spelling/check.py) refuses.
+# Lower case; the check lower-cases each word (camelCase and snake_case split first).
+
+[ise]
+# Stems taking -ise, -ises, -ised, -ising, -iser, -isable, -isation(s). American: -ize, -ization.
+# Words that are -ise in American English too (advise, exercise, premise, revise, surprise,
+# comprise, compromise, enterprise, expertise, merchandise, otherwise, raise, ...) are not stems here.
+realis recognis amortis utilis annualis capitalis normalis optimis initialis summaris prioritis
+minimis maximis authoris organis serialis deserialis finalis categoris customis standardis
+visualis materialis specialis generalis emphasis characteris itemis memoris synchronis
+parameteris parametris tokenis sanitis centralis decentralis localis internationalis
+neutralis equalis penalis stabilis rationalis criticis apologis legalis monetis securitis
+personalis harmonis modernis familiaris jeopardis subsidis economis digitis vectoris
+hospitalis industrialis theoris symbolis polaris randomis canonicalis normalis
+annualis capitalis decapitalis recapitalis conceptualis contextualis operationalis
+proceduralis formalis informalis universalis nationalis globalis terroris mobilis
+sympathis scrutinis mesmeris patronis fertilis colonis civilis crystallis
+fossilis immunis motoris pasteuris plagiaris popularis privatis publicis regularis
+revolutionis romanticis satiris scandalis sensitis sterilis summaris tantalis tranquillis
+trivialis utilis vaporis vandalis verbalis victimis vitalis vocalis winteris womanis
+amortis recognis realis unrealis derecognis reorganis disorganis unorganis
+prioritis reprioritis initialis reinitialis uninitialis optimis deoptimis
+minimis maximis authoris unauthoris reauthoris
+energis atomis maximis homogenis hypothesis idealis immobilis individualis
+initialis italicis jargonis legitimis liberalis lionis marginalis mechanis
+metabolis militaris miniaturis moralis naturalis normalis notaris organis
+ostracis penalis pressuris prioritis professionalis proselytis quantis radicalis
+recognis reconceptualis regionalis rhapsodis sectoris sexualis signalis
+socialis solemnis specialis spiritualis standardis stigmatis subsidis
+summaris systematis temporis tenderis terroris textualis theoris totalis
+traumatis unionis urbanis utilis vaporis verbalis visualis westernis
+apologis agonis antagonis baptis botanis brutalis cannibalis caramelis
+catechis cauteris colonis computeris containeris criticis demonis dramatis
+eulogis evangelis exorcis extemporis fantasis feminis fraternis galvanis
+hybridis hypnotis iconis idolis improvis jeopardis lobotomis magnetis
+maximis mesmeris metastasis modernis monopolis moralis organis oxidis
+patronis plagiaris polaris pulveris recognis satiris scandalis scrutinis
+sermonis sodomis stabilis subsidis summaris symbolis sympathis synchronis
+synthesis tantalis terroris theoris tyrannis vandalis vaporis victimis
+ellipsis annuitis memois parenthesis collateralis anonymis pseudonymis binaris rasteris rasteris tessellis triangulis
+discretis linearis nonlinearis regularis vectoris tensoris matrices
+# not stems, kept out: matrices, synthesis, hypothesis, metastasis, emphasis are nouns
+# ending -is that never take -ise here; the check needs the stem plus an -ise suffix,
+# so "emphasis" alone does not hit (no suffix), but "emphasise" does.
+
+[yse]
+# -yse, -ysed, -ysing, -yser. American: -yze.
+anal paral catal dial hydrol electrol psychoanal reanal
+
+[words]
+# -our. American: -or.
+behaviour behaviours behavioural behaviourally behaviourist misbehaviour
+colour colours coloured colouring colourful colourless colourway discolour discoloured
+favour favours favoured favouring favourable favourably favourite favourites unfavourable disfavour
+honour honours honoured honouring honourable dishonour
+flavour flavours flavoured flavouring
+labour labours laboured labouring labourer
+neighbour neighbours neighbouring neighbourhood neighbourhoods
+rumour rumours humour humours humoured harbour harbours harboured vapour vapours armour armoured
+endeavour endeavours endeavoured endeavouring savour savoury odour odours vigour rigour rigours
+parlour splendour tumour valour clamour candour saviour fervour ardour demeanour
+# doubled l. American: single l.
+modelled modelling modeller modellers labelled labelling labeller cancelled cancelling
+travelled travelling traveller travellers fulfil fulfils fulfilment enrol enrols enrolment enrolments
+levelled levelling leveller signalled signalling totalled totalling fuelled fuelling
+channelled channelling tunnelled tunnelling marshalled marshalling counselled counselling counsellor
+equalled equalling dialled dialling panelled panelling jewellery skilful skilfully wilful wilfully
+instalment instalments distil distils instil instils funnelled funnelling rivalled rivalling
+quarrelled quarrelling pencilled initialled unravelled unravelling grovelling swivelled swivelling
+unlabelled relabelled relabelling unmodelled recoloured recolour spiralled spiralling parcelled barrelled cancellable labellable modellable
+# -re. American: -er.
+centre centres centred centring metre metres litre litres fibre fibres theatre theatres
+calibre spectre sombre lustre meagre
+# -ence. American: -ense.
+licence licences defence defences offence offences pretence
+# -ogue, -mme and the rest.
+catalogue catalogues catalogued cataloguing analogue analogues
+programme programmes grey greys greyed greying greyish ageing judgement judgements
+practise practises practised practising cheque cheques tyre tyres aluminium manoeuvre manoeuvres
+plough mould moulds mouldy draught draughts sceptical sceptic storey storeys artefact artefacts
+oestrogen paediatric encyclopaedia anaesthetic foetus enquiry enquiries enquire enquired
+focussed focussing benefitted benefitting speciality specialities acknowledgement acknowledgements
+annexe cosy sulphur tonne tonnes kerb pyjamas gaol orientated

@@ -386,6 +386,7 @@ type coverage struct {
 // modification times, the key and the columns map.
 type coverageKey struct {
 	table, inforce, layout, product, key, columns string
+	keep                                          string // the line's keep_records, as JSON
 	tt, it, lt                                    time.Time
 	allowDuplicateIDs                             bool
 }
@@ -416,20 +417,62 @@ func (s *Server) tableCoverage(t *assumptions.RateTable, req rateTableCheckReq, 
 	for _, k := range slices.Sorted(maps.Keys(req.Columns)) {
 		cols = append(cols, k+"\x00"+req.Columns[k])
 	}
-	key := coverageKey{tablePath, inforce, layoutPath, line.Product, req.Key, strings.Join(cols, "\x01"), ts.ModTime(), is.ModTime(), ls.ModTime(), line.AllowDuplicateIDs}
+	// The rows the line uses: the run reads only the records its
+	// keep_records keep, so the check counts only those.
+	keepRaw, err := json.Marshal(line.KeepRecords)
+	if err != nil {
+		return coverage{}, err
+	}
+	var keep []projection.KeepRule
+	if len(line.KeepRecords) > 0 {
+		if keep, err = projection.ParseKeepRecords(keepRaw); err != nil {
+			return coverage{}, err
+		}
+	}
+	key := coverageKey{tablePath, inforce, layoutPath, line.Product, req.Key, strings.Join(cols, "\x01"), string(keepRaw), ts.ModTime(), is.ModTime(), ls.ModTime(), line.AllowDuplicateIDs}
 	coverageCache.Lock()
 	c, ok := coverageCache.m[key]
 	coverageCache.Unlock()
 	if ok {
 		return c, nil
 	}
-	lay, err := projection.LoadInforceLayout(layoutPath)
+	misses := t.Misses()
+	truncated, err := eachRecord(files, line, inforce, layoutPath, keep, func(mp *projection.ModelPoint) bool {
+		p := mp.Policy()
+		if !t.Applies(p) {
+			return false // a rule's table: a record the rule does not match
+		}
+		c.records++
+		misses.Add(p, mp.ID)
+		return c.records >= summaryMaxRecords
+	})
 	if err != nil {
 		return coverage{}, err
 	}
+	c.truncated = truncated
+	c.missing, c.combos = misses.Summary()
+	coverageCache.Lock()
+	if len(coverageCache.m) >= coverageCacheMax {
+		clear(coverageCache.m)
+	}
+	coverageCache.m[key] = c
+	coverageCache.Unlock()
+	return c, nil
+}
+
+// eachRecord reads a line's in-force records (the file inforce, read
+// with the layout at layoutPath) as the run's reader does, its product's
+// checks and the keep_records rules keep given, and hands each to each,
+// until each says stop or summaryMaxRecords have been read: truncated
+// then.
+func eachRecord(files Files, line lineForm, inforce, layoutPath string, keep []projection.KeepRule, each func(*projection.ModelPoint) (stop bool)) (truncated bool, err error) {
+	lay, err := projection.LoadInforceLayout(layoutPath)
+	if err != nil {
+		return false, err
+	}
 	f, err := files.Open(inforce)
 	if err != nil {
-		return coverage{}, err
+		return false, err
 	}
 	defer f.Close()
 	rd, err := projection.NewInforceReader(bufio.NewReaderSize(f, 1<<20), lay)
@@ -439,38 +482,28 @@ func (s *Server) tableCoverage(t *assumptions.RateTable, req rateTableCheckReq, 
 			err = rd.SetAllowDuplicateIDs(line.AllowDuplicateIDs)
 		}
 	}
+	if err == nil {
+		err = rd.SetKeep(line.Name, keep)
+	}
 	if err != nil {
-		return coverage{}, err
+		return false, err
 	}
 	rd.Reject = func(projection.Rejection) {} // the summary says what the file rejects
-	misses := t.Misses()
 	for {
-		if c.records >= summaryMaxRecords || rd.Stats().Read >= summaryMaxRecords {
-			c.truncated = true
-			break
+		if rd.Stats().Read >= summaryMaxRecords {
+			return true, nil
 		}
 		mp, err := rd.Next()
 		if err == io.EOF {
-			break
+			return false, nil
 		}
 		if err != nil {
-			return coverage{}, err
+			return false, err
 		}
-		p := mp.Policy()
-		if !t.Applies(p) {
-			continue // a rule's table: a record the rule does not match
+		if each(&mp) {
+			return true, nil
 		}
-		c.records++
-		misses.Add(p, mp.ID)
 	}
-	c.missing, c.combos = misses.Summary()
-	coverageCache.Lock()
-	if len(coverageCache.m) >= coverageCacheMax {
-		clear(coverageCache.m)
-	}
-	coverageCache.m[key] = c
-	coverageCache.Unlock()
-	return c, nil
 }
 
 // tableValue reads a rate table key's value as the page holds it: the

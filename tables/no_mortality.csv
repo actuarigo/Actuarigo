@@ -1,5 +1,6 @@
 # actuarigo table: 1
-# name: no mortality
+# name: No mortality
+# kind: mortality
 # source: Actuarigo zero-mortality table
 # units: rate
 # between rows: step

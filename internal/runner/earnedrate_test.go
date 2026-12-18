@@ -48,7 +48,7 @@ func earnedModel(t *testing.T, edits map[string]string) string {
 }
 
 func earnedOptions(dir, out string) Options {
-	return Options{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none",
+	return Options{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none",
 		Financials: filepath.Join(dir, "financials.yaml"), Strategy: "starter_fixed", Workers: 1, Out: out}
 }
 

@@ -50,6 +50,10 @@ type methodTable struct {
 	model      *runner.Model         // reads a line's records (chapters)
 	mu         sync.Mutex
 	present    map[string][]string // line → the chapters its records fall in, sorted
+	// indices is line → chapter → the named scenario indices its records
+	// in that chapter use, sorted (runner.Model.RecordIndexNames), read in
+	// the same pass as present.
+	indices map[string]map[string][]string
 }
 
 // loadMethods reads a plan's rule table, bound to the model and the
@@ -114,7 +118,7 @@ func loadMethods(d *plan.MethodsDecl, settings map[string]any, st *projection.St
 		dates = append(dates, t)
 	}
 	sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
-	// The rule set: the line's product and its issue-date band, labelled
+	// The rule set: the line's product and its issue-date band, labeled
 	// b0 (before the first edge) to bN (from the last).
 	var doc strings.Builder
 	doc.WriteString("units:\n  name: us_stat_methods\n  key:\n    - {line: product}\n")
@@ -131,7 +135,7 @@ func loadMethods(d *plan.MethodsDecl, settings map[string]any, st *projection.St
 	if err != nil {
 		return nil, err
 	}
-	t := &methodTable{path: d.Table, sha: string(hashText(string(raw))), decl: *d, rules: rules, rows: map[string]*methodRow{}, structure: st, model: model, present: map[string][]string{}}
+	t := &methodTable{path: d.Table, sha: string(hashText(string(raw))), decl: *d, rules: rules, rows: map[string]*methodRow{}, structure: st, model: model, present: map[string][]string{}, indices: map[string]map[string][]string{}}
 	for _, row := range rows {
 		bands := []string{""}
 		if len(dates) > 0 {
@@ -239,20 +243,46 @@ func (t *methodTable) chapters(l projection.Line) []string {
 		return got
 	}
 	var out []string
+	var used map[string][]string
 	if l.Inforce != "" {
+		indexNames, _ := t.model.RecordIndexNames(l.Name) // an error: the line's records do not read either
 		_, err := t.model.Records(l.Name, func(mp *projection.ModelPoint) error {
-			if ch := t.chapter(&l, mp); ch != "" && !slices.Contains(out, ch) {
+			ch := t.chapter(&l, mp)
+			if ch != "" && !slices.Contains(out, ch) {
 				out = append(out, ch)
+			}
+			if indexNames != nil {
+				for _, index := range indexNames(mp) {
+					if used == nil {
+						used = map[string][]string{}
+					}
+					if !slices.Contains(used[ch], index) {
+						used[ch] = append(used[ch], index)
+					}
+				}
 			}
 			return nil
 		})
 		if err != nil {
-			out = nil // unreadable: the not-valued hole says so (records.go)
+			out, used = nil, nil // unreadable: the not-valued hole says so (records.go)
 		}
 	}
 	sort.Strings(out)
+	for _, names := range used {
+		sort.Strings(names)
+	}
 	t.present[l.Name] = out
+	t.indices[l.Name] = used
 	return out
+}
+
+// indexNames are the named scenario indices line l's records in chapter
+// ch use (read with chapters).
+func (t *methodTable) indexNames(l projection.Line, ch string) []string {
+	t.chapters(l)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.indices[l.Name][ch]
 }
 
 // methods is the basis's rule table, loaded once; nil when its top plan

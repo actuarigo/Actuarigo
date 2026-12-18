@@ -10,7 +10,7 @@ func creditingResult(cash0, cash1 float64) *Result {
 		BookValue: []float64{1000, 1000}, AccruedInterest: []float64{0, 0}, Cash: []float64{cash1, cash1},
 		InterestIncome: []float64{5, 5}, Amortization: []float64{0, 0}, InvestmentExpenses: []float64{0.1, 0.1},
 		DefaultLosses: []float64{0.2, 0.2}, CashInterest: []float64{0, 0}, BorrowingCost: []float64{0, 0},
-		TransactionCosts: []float64{0, 0}, RecognisedGains: []float64{0, 0}, NetInvestmentIncome: []float64{4.7, 4.7},
+		TransactionCosts: []float64{0, 0}, RecognizedGains: []float64{0, 0}, NetInvestmentIncome: []float64{4.7, 4.7},
 	}
 }
 
@@ -28,7 +28,7 @@ func TestCreditingRateDefinition(t *testing.T) {
 	}
 
 	sold := creditingResult(0, 0)
-	sold.RecognisedGains[1] = -3 // a sale at a loss of 3 in month 2
+	sold.RecognizedGains[1] = -3 // a sale at a loss of 3 in month 2
 	sold.TransactionCosts[1] = 0
 	n0, _ := r.CreditingRate(1, false)
 	n1, _ := sold.CreditingRate(1, false)
@@ -60,7 +60,7 @@ func TestCreditingRateDefinition(t *testing.T) {
 	}
 
 	empty := &Result{OpeningCash: -5, Cash: []float64{0}, BookValue: []float64{0}, AccruedInterest: []float64{0},
-		NetInvestmentIncome: []float64{0}, RecognisedGains: []float64{0}}
+		NetInvestmentIncome: []float64{0}, RecognizedGains: []float64{0}}
 	if _, ok := empty.CreditingRate(0, false); ok {
 		t.Error("a base ≤ 0 reports a rate")
 	}

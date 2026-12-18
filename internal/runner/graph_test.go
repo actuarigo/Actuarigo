@@ -231,8 +231,10 @@ func TestStressSharesSensitivityKey(t *testing.T) {
 // (reserve_override, listed only when set) and the line projects on it.
 func TestReserveBasisOverride(t *testing.T) {
 	m := graphModel(t)
-	dir := t.TempDir()
-	cv := graphFile(t, dir, "cash_value.yaml", "method: cash_value\n")
+	cv, err := filepath.Abs("../../testdata/us_stat/fixture_basis.yaml") // legacy US statutory settings
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, plain, err := m.LineKey(LineRun{Line: "preneed"})
 	if err != nil {
 		t.Fatal(err)
@@ -290,7 +292,7 @@ func TestFilterBeforeChecks(t *testing.T) {
 	proj := graphFile(t, dir, "projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\nlines_of_business:\n"+
 		"  - name: term\n    product: term\n    inforce: "+inforce+"\n    inforce_layout: "+filepath.Join(td, "inforce", "actuarigo_standard.yaml")+
 		"\n    assumptions: "+filepath.Join(td, "liability_assumptions_term.yaml")+"\n")
-	o := Options{Projection: proj, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: "none", Financials: "none", Workers: 1, RejectRows: true, LoadReport: true}
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: "none", Workers: 1, RejectRows: true, LoadReport: true}
 	m, err := LoadModel(o)
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +350,7 @@ func TestStressNIERCreditingLine(t *testing.T) {
 	stress := graphFile(t, tmp, "stress.yaml", "format_version: 2\nsensitivities:\n  - name: nier_down\n    financials: nier_down.yaml\n")
 	lcfStoreAnyBuild = true
 	t.Cleanup(func() { lcfStoreAnyBuild = false })
-	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: fin, Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: fin, Nonforfeiture: "none",
 		Store: t.TempDir(), Workers: 1, Batch: 100}
 	cli := o
 	cli.Sensitivities, cli.Out = stress, t.TempDir()
@@ -417,7 +419,7 @@ func TestStressAnchoredLineTakesBaseFactors(t *testing.T) {
 	sens := graphFile(t, dir, "sens.yaml", "sensitivities:\n  - name: mort_up_10\n    lines:\n      preneed: "+mortUp+"\n")
 	lcfStoreAnyBuild = true
 	t.Cleanup(func() { lcfStoreAnyBuild = false })
-	o := Options{Projection: ledgerProjectionOn(t, filepath.Join(td(t), "ledger_preneed.csv"), basis), Reserves: "../../testdata/reserves/pv_anchored.yaml",
+	o := Options{Projection: withAnchoredReserves(t, ledgerProjectionOn(t, filepath.Join(td(t), "ledger_preneed.csv"), basis)),
 		Nonforfeiture: "none", Financials: "../../testdata/financials.yaml", Workers: 1, Store: t.TempDir()}
 	cli := o
 	cli.Sensitivities, cli.Out = sens, t.TempDir()

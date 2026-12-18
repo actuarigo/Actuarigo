@@ -42,7 +42,7 @@ python3 check/independent_spia.py ."""
 import csv, sys, os, subprocess, datetime as dt, math
 from _lib.scratch import mkdtemp  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib.payout_raw import prospective, compare, unique_rows, checked_ids, id_mutation_probes, complete_months, mutation_probes, fail_hook
 sys.excepthook = fail_hook
 root, MODEL = model_paths()
@@ -65,8 +65,8 @@ def run(name, horizon, mps=f"{td}/modelpoints_spia.csv", layout=f"{td}/inforce/a
         f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\ncash_flow_timing: {TAU}\nlines_of_business:\n"
         f"  - {{name: spia, product: spia, inforce: {mps}, inforce_layout: {layout}, "
         f"assumptions: {basis}}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{td}/reserves/reserves.yaml", "-seriatim", "-detail", "all", "-workers", "1", "-out", f"{tmp}/out"]), cwd=root, capture_output=True, text=True)
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{tmp}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                        "-seriatim", "-detail", "all", "-workers", "1", "-out", f"{tmp}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"the engine failed:\n{p.stderr}")
     out = f"{tmp}/out/spia"

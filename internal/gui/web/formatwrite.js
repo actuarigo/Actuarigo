@@ -25,10 +25,12 @@ export async function openFormat(path, edit) {
 export const sniffColumns = (sniffed) => (sniffed ? sniffed.columns.map((c) => ({ name: c.name, start: c.start, length: c.length })) : []);
 
 // saveFormat saves a format's state L at path (edit: over the file there;
-// sample: the data file it is checked against, "" for none): false, said
-// in a banner, when it is not saved.
-export async function saveFormat({ path, edit, sample, columns, layout }) {
-  const r = await api.layoutSave({ path, edit, sample, product: "", columns, layout }).catch((e) => ({ error: e.message }));
+// sample: the data file it is checked against, "" for none; restore: an
+// asset class page's save, where a field put back plainly to the column it
+// had takes back its code table, scale and blank, columnmemory.go): false,
+// said in a banner, when it is not saved.
+export async function saveFormat({ path, edit, sample, columns, layout, restore }) {
+  const r = await api.layoutSave({ path, edit, sample, product: "", columns, layout, restore_columns: !!restore }).catch((e) => ({ error: e.message }));
   if (!r || r.error) { shell.banner("bad", "Not saved:", [r ? r.error : "the format could not be saved"]); return false; }
   return true;
 }

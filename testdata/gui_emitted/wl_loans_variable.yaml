@@ -11,5 +11,3 @@ basis_name: whole_life_loans_variable
 
 policy_loans:
   charged_rate: {tenor: 5y, scalar: 1, spread: 0.02}
-  interest_scenarios: interest_scenarios_3.yaml
-  scenario: 3

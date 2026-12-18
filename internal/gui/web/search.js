@@ -1,6 +1,6 @@
 // search.js: as-you-type search over a form's fields: each word of the
 // query must appear in the field's name, help, section, feature or key.
-// The form shows the matches (a match inside an off feature greyed, with a
+// The form shows the matches (a match inside an off feature grayed, with a
 // way to turn it on), the rail their counts, and highlight() marks the
 // words. An empty query (Escape, ✕) shows everything again. The magnifier
 // on the bar (globalsearch.js) matches with the same rule (words,

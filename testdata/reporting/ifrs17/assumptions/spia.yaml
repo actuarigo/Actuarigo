@@ -1,0 +1,31 @@
+# TEST FIXTURE (IF1a): made-up payout annuity assumptions, not an insurer's
+# basis. Plain fixed life annuities: no lapse, a small maintenance expense.
+format_version: 2
+basis_name: ifrs17_fixture_spia
+discount_rate: 0.05
+lapse:
+  rates_by_policy_year: []
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.00
+expenses:
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 400.00
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+commissions:
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.02
+      to_policy_year: 1
+mortality:
+  table: ../../../../tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.00
+  additive: 0.00
+  improvement: {scale: ../../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}

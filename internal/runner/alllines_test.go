@@ -19,7 +19,7 @@ func absProjection(t *testing.T, swap map[string]string) string {
 	t.Helper()
 	td, _ := filepath.Abs("../../testdata")
 	body := mustReadFile(t, td+"/projection.yaml")
-	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_"} {
+	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "interest_scenarios"} {
 		body = strings.ReplaceAll(body, ": "+k, ": "+td+"/"+k)
 	}
 	for line, file := range swap {
@@ -30,7 +30,7 @@ func absProjection(t *testing.T, swap map[string]string) string {
 	}
 	p := filepath.Join(t.TempDir(), "projection.yaml")
 	os.WriteFile(p, []byte(body), 0o644)
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // rowsWithout is a CSV's rows with the named columns blanked.
@@ -83,7 +83,7 @@ func TestAllLinesSensitivity(t *testing.T) {
 		"  - name: own\n    all_lines: sens/all_lapse_up_10.yaml\n    lines:\n      whole_life: sens/wl_own.yaml\n"+
 		"  - name: alone\n    lines:\n      whole_life: sens/wl_alone.yaml\n")
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities, o.LoadReport = absProjection(t, nil), sens, true
+	o.Projection, o.Sensitivities, o.LoadReport = withFixtureScenarios(t, absProjection(t, nil)), sens, true
 	var log bytes.Buffer
 	o.Log = &log
 	if err := Run(context.Background(), o); err != nil {
@@ -162,7 +162,7 @@ func TestAllLinesReplaced(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "sens/table.yaml"), []byte("mortality:\n  table: "+rel+"\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "sens.yaml"), []byte("sensitivities:\n  - name: lapse_up_10\n    all_lines: sens/all.yaml\n  - name: table\n    all_lines: sens/table.yaml\n"), 0o644)
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities = absProjection(t, map[string]string{"term": term}), filepath.Join(dir, "sens.yaml")
+	o.Projection, o.Sensitivities = withFixtureScenarios(t, absProjection(t, map[string]string{"term": term})), filepath.Join(dir, "sens.yaml")
 	var log bytes.Buffer
 	o.Log = &log
 	if err := Run(context.Background(), o); err != nil {
@@ -249,7 +249,7 @@ func TestAllLinesOperator(t *testing.T) {
 	}
 	sens := write("sensitivities.yaml", "sensitivities:\n  - name: ops\n    all_lines: sens/all_lapse_x.yaml\n"+each)
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities = absProjection(t, map[string]string{"term": term}), sens
+	o.Projection, o.Sensitivities = withFixtureScenarios(t, absProjection(t, map[string]string{"term": term})), sens
 	var log bytes.Buffer
 	o.Log = &log
 	if err := Run(context.Background(), o); err != nil {

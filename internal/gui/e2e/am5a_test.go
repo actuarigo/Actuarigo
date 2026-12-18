@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -408,18 +409,19 @@ func TestHoldingsYellowLineBanner(t *testing.T) {
 }
 
 // The holdings table: one holding of each record with its shape (a
-// schedule from the file, "schedule · file"), WAL, final principal and
-// extended; the Show filter.
+// schedule from the file, "schedule · file") and its maturity as the file
+// gives it (WAL, final principal and extensions are a run's: PJ1a §5); the
+// Show filter.
 func TestHoldingsTable(t *testing.T) {
 	e := newCoverageEnv(t)
 	e.open("/assets/holdings?portfolio=coverage")
 	rows := e.tableRows("coverage")
-	// Asset, Record, Shape, Rating, Par, WAL, Final principal, Extended, Block
-	// (the Block column is always shown, ST3a).
-	for id, want := range map[string][3]string{"S1": {"Bond", "schedule", "—"}, "S3": {"Bond", "schedule · file", "—"}, "M1": {"Mortgage loan", "level payment", "no"},
-		"W1": {"Structured · CMBS", "window", "no"}, "W3": {"Structured · CLO", "window", "—"}} {
+	// Asset, Record, Shape, Rating, Par, Maturity, Block (the Block column is
+	// always shown, ST3a).
+	for id, want := range map[string][2]string{"S1": {"Bond", "schedule"}, "S3": {"Bond", "schedule · file"}, "M1": {"Mortgage loan", "level payment"},
+		"W1": {"Structured · CMBS", "window"}, "W3": {"Structured · CLO", "window"}} {
 		r := rows[id]
-		if len(r) != 9 || r[8] != "general" || r[1] != want[0] || r[2] != want[1] || r[7] != want[2] || r[5] == "—" || r[6] == "—" {
+		if len(r) != 7 || r[6] != "general" || r[1] != want[0] || r[2] != want[1] || !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`).MatchString(r[5]) {
 			t.Errorf("%s: %v, want %v", id, r, want)
 		}
 	}

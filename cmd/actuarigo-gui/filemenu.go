@@ -30,6 +30,9 @@ const (
 	actionSave       = "save"
 	actionSaveAs     = "save-model-as"
 	actionShow       = "show-model"
+	// actionRecentChanged tells the page Recent models changed outside it
+	// (Clear Menu): it draws the model button and the start screen again.
+	actionRecentChanged = "recent-changed"
 )
 
 // menuEntry is one row of a menu as the window draws it: a separator, a
@@ -49,8 +52,9 @@ type menuEntry struct {
 // open model is the row marked Current; Open Recent lists the others, as
 // the model menu does. Save Model As… and Show in Finder are disabled with
 // no model open; Save is always enabled (with nothing to save the page
-// does nothing). Clear Menu takes each listed model off the list, one by
-// one, as the model menu's × does (gui.ForgetRecent).
+// does nothing). Clear Menu empties the stored list (gui.ClearRecent, CL3
+// item 6), the open model's place in it too, and tells the page, which
+// draws the start screen and the model button again.
 func (l *launcher) fileMenu(rows []gui.RecentModel) []menuEntry {
 	open := false
 	var recent []menuEntry
@@ -67,9 +71,8 @@ func (l *launcher) fileMenu(rows []gui.RecentModel) []menuEntry {
 		recent = append(recent, menuEntry{separator: true})
 	}
 	recent = append(recent, menuEntry{label: "Clear Menu", disabled: len(others) == 0, run: func() {
-		for _, p := range others {
-			l.srv.ForgetRecent(p)
-		}
+		l.srv.ClearRecent()
+		l.win.pageScript(menuActionJS(actionRecentChanged, ""))
 	}})
 	return []menuEntry{
 		{label: "New Model…", key: "Cmd+N", run: l.action(actionNew, "")},

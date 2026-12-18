@@ -1,4 +1,10 @@
 # VM-20 Section 9.C.6.b.iii, the prescribed margins on company experience mortality rates for the 2015 VBT with credibility by the Limited Fluctuation Method (its two printed tables as one); NAIC Valuation Manual, January 1, 2026 edition. Percentages transcribed as decimals; each row holds from its attained age and credibility (rounded to the nearest whole percent) up to the next row's.
+# actuarigo table: 1
+# name: VM-20 mortality margins, company experience, limited fluctuation
+# kind: margin
+# for: VM-20
+# source: NAIC Valuation Manual, January 1, 2026 edition, VM-20 Section 9.C.6.b.iii
+# prescribed: yes
 attained_age,credibility,margin
 0,20,0.159
 0,23,0.145

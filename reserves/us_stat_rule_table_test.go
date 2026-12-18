@@ -62,7 +62,7 @@ func TestRuleTableHasAMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	basisText := strings.NewReplacer("{{seed}}", "{year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}", "{{series_sha256}}", "test", "{{option_pricing}}", "").Replace(string(tmpl))
+	basisText := strings.NewReplacer("{{seed}}", "{year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}", "{{series_sha256}}", "test", "{{indexed_guarantee}}", "", "{{option_pricing}}", "").Replace(string(tmpl))
 	for name, from := range map[string]string{
 		"moodys.csv":              "../testdata/us_stat/moodys_june30.csv",
 		"2017_cso_loaded_anb.csv": "../tables/USA_Mortality/2017_cso_loaded_anb.csv",

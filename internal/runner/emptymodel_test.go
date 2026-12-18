@@ -20,7 +20,7 @@ func TestRunEmptyModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "output")
-	log, err := runCapture(t, Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out})
+	log, err := runCapture(t, Options{Projection: p, Nonforfeiture: "none", Financials: "none", Out: out})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
 	}

@@ -37,20 +37,18 @@ products:
          valuation_rate: {fixed: 0.0375}, nonforfeiture_rate: {fixed: 0.0475},
          options: {method: net_level, table_age_basis: alb, policy_age_basis: alb}}
 `
-	for name, body := range map[string]string{"basis.yaml": basis, "reserves.yaml": "method: us_stat\nvaluation_basis: basis.yaml\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, "basis.yaml"), []byte(basis), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	proj := filepath.Join(dir, "projection.yaml")
 	if err := os.WriteFile(proj, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+
-		"  - {name: wl, product: whole_life, inforce: "+td+"/modelpoints_wl.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+td+"/liability_assumptions_wl.yaml}\n"+
-		"  - {name: term, product: term, inforce: "+td+"/modelpoints_term.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+td+"/liability_assumptions_term.yaml}\n"), 0o644); err != nil {
+		"  - {name: wl, product: whole_life, inforce: "+td+"/modelpoints_wl.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+td+"/liability_assumptions_wl.yaml, reserve_method: us_stat, statutory_basis: basis.yaml}\n"+
+		"  - {name: term, product: term, inforce: "+td+"/modelpoints_term.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+td+"/liability_assumptions_term.yaml, reserve_method: us_stat, statutory_basis: basis.yaml}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Out: out, Reserves: filepath.Join(dir, "reserves.yaml"), Nonforfeiture: "none", Financials: "none", PolicySummary: true, Log: &log}
+	o := Options{Projection: proj, Out: out, Nonforfeiture: "none", Financials: "none", PolicySummary: true, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,305 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,14830797.302130,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,remaining coverage and incurred claims,Closing,14830797.302130,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,measurement components,Cohorts started fresh at the first close,,,,14739573.086068,91224.216062,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2019,Other,issued,measurement components,Closing,,,,14739573.086068,91224.216062,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,18136349.703634,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,remaining coverage and incurred claims,Closing,18136349.703634,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,measurement components,Cohorts started fresh at the first close,,,,18038464.723716,97884.979919,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2020,Other,issued,measurement components,Closing,,,,18038464.723716,97884.979919,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,14534323.212428,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,remaining coverage and incurred claims,Closing,14534323.212428,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,measurement components,Cohorts started fresh at the first close,,,,14459807.406169,74515.806258,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2021,Other,issued,measurement components,Closing,,,,14459807.406169,74515.806258,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,12884814.689281,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,remaining coverage and incurred claims,Closing,12884814.689281,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,12827372.430447,57442.258834,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2022,Other,issued,measurement components,Closing,,,,12827372.430447,57442.258834,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,12020874.527519,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,remaining coverage and incurred claims,Closing,12020874.527519,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11970412.069469,50462.458050,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2023,Other,issued,measurement components,Closing,,,,11970412.069469,50462.458050,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,11844606.425670,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,remaining coverage and incurred claims,Closing,11844606.425670,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11798130.230134,46476.195536,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2024,Other,issued,measurement components,Closing,,,,11798130.230134,46476.195536,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,6715.131288,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Premiums received,781977.730000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,remaining coverage and incurred claims,Closing,781977.730000,6715.131288,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,5322.187949,1392.943339,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,measurement components,Cash flows,,,,781977.730000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Onerous,issued,measurement components,Closing,,,,787299.917949,1392.943339,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Premiums received,12907069.090000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,remaining coverage and incurred claims,Closing,12907069.090000,0.000000,0.000000,,,
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,-336256.617344,43149.942391,293106.674953
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,measurement components,Cash flows,,,,12907069.090000,0.000000,0.000000
+cohort,bermuda,bm_fia,Fixed indexed annuity (FIA),2025,Other,issued,measurement components,Closing,,,,12570812.472656,43149.942391,293106.674953
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,84251765.860662,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,6715.131288,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Premiums received,13689046.820000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_fia,,,,issued,remaining coverage and incurred claims,Closing,97940812.680662,6715.131288,0.000000,,,
+block,bermuda,bm_fia,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+block,bermuda,bm_fia,,,,issued,measurement components,Cohorts started fresh at the first close,,,,83833759.946003,418005.914659,0.000000
+block,bermuda,bm_fia,,,,issued,measurement components,Contracts initially recognized in the period,,,,-330934.429395,44542.885730,293106.674953
+block,bermuda,bm_fia,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+block,bermuda,bm_fia,,,,issued,measurement components,Cash flows,,,,13689046.820000,0.000000,0.000000
+block,bermuda,bm_fia,,,,issued,measurement components,Closing,,,,97191872.336608,462548.800389,293106.674953
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,10047420.029522,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,remaining coverage and incurred claims,Closing,10047420.029522,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9973429.776217,73990.253305,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2016,Other,issued,measurement components,Closing,,,,9973429.776217,73990.253305,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,10773341.629976,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,remaining coverage and incurred claims,Closing,10773341.629976,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,measurement components,Cohorts started fresh at the first close,,,,10695682.714071,77658.915906,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2017,Other,issued,measurement components,Closing,,,,10695682.714071,77658.915906,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,9654840.431595,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,remaining coverage and incurred claims,Closing,9654840.431595,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9583851.355928,70989.075667,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2018,Other,issued,measurement components,Closing,,,,9583851.355928,70989.075667,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,11264319.859074,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,remaining coverage and incurred claims,Closing,11264319.859074,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11168583.822464,95736.036610,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2019,Other,issued,measurement components,Closing,,,,11168583.822464,95736.036610,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,8788020.947887,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,remaining coverage and incurred claims,Closing,8788020.947887,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,measurement components,Cohorts started fresh at the first close,,,,8714510.475136,73510.472751,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2020,Other,issued,measurement components,Closing,,,,8714510.475136,73510.472751,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,8872103.701656,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,remaining coverage and incurred claims,Closing,8872103.701656,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,measurement components,Cohorts started fresh at the first close,,,,8791720.137893,80383.563764,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2021,Other,issued,measurement components,Closing,,,,8791720.137893,80383.563764,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,9616756.777870,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,remaining coverage and incurred claims,Closing,9616756.777870,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9537366.362526,79390.415343,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,measurement components,Closing,,,,9537366.362526,79390.415343,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,11706401.922933,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Closing,11706401.922933,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11614200.770958,92201.151976,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Closing,,,,11614200.770958,92201.151976,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,10873773.805919,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Closing,10873773.805919,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,10802958.536336,70815.269584,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,measurement components,Closing,,,,10802958.536336,70815.269584,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,363792.623189,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Premiums received,7525841.890000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Closing,7525841.890000,363792.623189,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,318813.568472,44979.054717,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Cash flows,,,,7525841.890000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Closing,,,,7844655.458472,44979.054717,0.000000
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,91596979.106433,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,363792.623189,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Premiums received,7525841.890000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Closing,99122820.996433,363792.623189,0.000000,,,
+block,bermuda,bm_myga,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+block,bermuda,bm_myga,,,,issued,measurement components,Cohorts started fresh at the first close,,,,90882303.951529,714675.154904,0.000000
+block,bermuda,bm_myga,,,,issued,measurement components,Contracts initially recognized in the period,,,,318813.568472,44979.054717,0.000000
+block,bermuda,bm_myga,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+block,bermuda,bm_myga,,,,issued,measurement components,Cash flows,,,,7525841.890000,0.000000,0.000000
+block,bermuda,bm_myga,,,,issued,measurement components,Closing,,,,98726959.410001,759654.209621,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,10187618.442976,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,remaining coverage and incurred claims,Closing,10187618.442976,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9854954.495872,332663.947104,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2016,Other,issued,measurement components,Closing,,,,9854954.495872,332663.947104,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,9604093.949632,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,remaining coverage and incurred claims,Closing,9604093.949632,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9302644.937948,301449.011684,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2017,Other,issued,measurement components,Closing,,,,9302644.937948,301449.011684,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,8493217.954175,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,remaining coverage and incurred claims,Closing,8493217.954175,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,measurement components,Cohorts started fresh at the first close,,,,8250814.358738,242403.595436,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2018,Other,issued,measurement components,Closing,,,,8250814.358738,242403.595436,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,9447893.035518,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,remaining coverage and incurred claims,Closing,9447893.035518,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9203576.312529,244316.722989,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2019,Other,issued,measurement components,Closing,,,,9203576.312529,244316.722989,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,12015123.876605,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,remaining coverage and incurred claims,Closing,12015123.876605,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11694030.018640,321093.857965,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2020,Other,issued,measurement components,Closing,,,,11694030.018640,321093.857965,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,11772342.991909,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,remaining coverage and incurred claims,Closing,11772342.991909,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11485150.686103,287192.305806,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2021,Other,issued,measurement components,Closing,,,,11485150.686103,287192.305806,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,9515642.640500,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Closing,9515642.640500,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,9287691.419790,227951.220710,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Closing,,,,9287691.419790,227951.220710,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,14648439.839678,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Closing,14648439.839678,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,14312169.786006,336270.053672,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Closing,,,,14312169.786006,336270.053672,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,11746629.730878,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Closing,11746629.730878,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,11514264.079186,232365.651692,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Closing,,,,11514264.079186,232365.651692,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,442662.190882,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Premiums received,6714293.710000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,remaining coverage and incurred claims,Closing,6714293.710000,442662.190882,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,276185.351371,166476.839511,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,measurement components,Cash flows,,,,6714293.710000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Onerous,issued,measurement components,Closing,,,,6990479.061371,166476.839511,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Premiums received,5409591.100000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Closing,5409591.100000,0.000000,0.000000,,,
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,-191727.414633,85584.068656,106143.345976
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Cash flows,,,,5409591.100000,0.000000,0.000000
+cohort,bermuda,bm_spia,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Closing,,,,5217863.685367,85584.068656,106143.345976
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,97431002.461871,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,442662.190882,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Premiums received,12123884.810000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+block,bermuda,bm_spia,,,,issued,remaining coverage and incurred claims,Closing,109554887.271871,442662.190882,0.000000,,,
+block,bermuda,bm_spia,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+block,bermuda,bm_spia,,,,issued,measurement components,Cohorts started fresh at the first close,,,,94905296.094812,2525706.367059,0.000000
+block,bermuda,bm_spia,,,,issued,measurement components,Contracts initially recognized in the period,,,,84457.936738,252060.908167,106143.345976
+block,bermuda,bm_spia,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+block,bermuda,bm_spia,,,,issued,measurement components,Cash flows,,,,12123884.810000,0.000000,0.000000
+block,bermuda,bm_spia,,,,issued,measurement components,Closing,,,,107113638.841551,2777767.275226,106143.345976
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,273279747.428966,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,813169.945359,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Premiums received,33338773.520000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Closing,306618520.948966,813169.945359,0.000000,,,
+entity,bermuda,,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+entity,bermuda,,,,,issued,measurement components,Cohorts started fresh at the first close,,,,269621359.992344,3658387.436622,0.000000
+entity,bermuda,,,,,issued,measurement components,Contracts initially recognized in the period,,,,72337.075815,341582.848614,399250.020930
+entity,bermuda,,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+entity,bermuda,,,,,issued,measurement components,Cash flows,,,,33338773.520000,0.000000,0.000000
+entity,bermuda,,,,,issued,measurement components,Closing,,,,303032470.588160,3999970.285236,399250.020930

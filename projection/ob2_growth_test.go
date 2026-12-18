@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/scenarios"
 )
 
 // OB2 Part 1: a strategy crediting its option budget credits the budget
@@ -61,10 +62,7 @@ func ob2Basis(t *testing.T, product string, n int, rates, strategies string) *as
 	}
 	td, _ := filepath.Abs("../testdata")
 	tables, _ := filepath.Abs("../tables")
-	r := []string{"../tables/", tables + "/", "  scenario: 1\n", fmt.Sprintf("  scenario: %d\n", n), "  strategies:\n", "  strategies:\n" + strategies}
-	if rates != "" {
-		r = append(r, " interest_scenarios_3.yaml", " "+rates)
-	}
+	r := []string{"../tables/", tables + "/", "  strategies:\n", "  strategies:\n" + strategies}
 	for _, f := range []string{"interest_scenarios_3.yaml", "index_scenarios.yaml", "ul_coi_select_ultimate.csv", "ul_sc_per_1000.csv", "ulsg_coi.csv"} {
 		r = append(r, " "+f, " "+filepath.Join(td, f))
 	}
@@ -72,10 +70,19 @@ func ob2Basis(t *testing.T, product string, n int, rates, strategies string) *as
 	if err := os.WriteFile(path, []byte(strings.NewReplacer(r...).Replace(string(raw))), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(path)
+	opts := fixtureOptions(t, path)
+	if rates != "" { // the projection's file in place of the fixture's
+		r, err := scenarios.LoadInterestRates(rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.InterestRates = &r
+	}
+	b, err := assumptions.LoadBasisWith(path, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	onScenario(b, n)
 	return b
 }
 

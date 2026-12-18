@@ -66,16 +66,17 @@ project = raw.project
 reserve_values = raw.reserve_values
 clear_gone = raw.clear_gone
 
-def run_method(name, basis_src, mps, layout, b, tmp, horizon=False, method="pv_cash_flows", require_negative=False):
+def run_method(name, basis_src, mps, layout, b, tmp, horizon=False, method="pv_cash_flows", require_negative=False,
+               scenarios=("interest_scenarios.yaml", 1)):
+    """scenarios: the projection's interest rate scenario file (in the model folder) and run."""
     d = f"{tmp}/{name}_{method}"; os.makedirs(d)
-    open(f"{d}/basis.yaml", "w").write(basis_src.replace("../tables/", f"{root}/tables/")
-                                       .replace("interest_scenarios: interest_scenarios", f"interest_scenarios: {td}/interest_scenarios"))
+    open(f"{d}/basis.yaml", "w").write(basis_src.replace("../tables/", f"{root}/tables/"))
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\ncash_flow_timing: {b['tau']}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n"
-        f"  - {{name: fda, product: fda, inforce: {mps}, inforce_layout: {layout}, assumptions: {d}/basis.yaml}}\n")
-    open(f"{d}/reserves.yaml", "w").write(f"method: {method}\n")
+        f"valuation_date: {VAL}\ncash_flow_timing: {b['tau']}\nhorizon_years: {N // 12}\ntime_step: monthly\n"
+        f"scenarios: {{interest: {td}/{scenarios[0]}, run: {scenarios[1]}}}\nlines_of_business:\n"
+        f"  - {{name: fda, product: fda, inforce: {mps}, inforce_layout: {layout}, assumptions: {d}/basis.yaml, reserve_method: {method}}}\n")
     p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{d}/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+                        "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{name}: the engine failed:\n{p.stderr}")
     worst, n = {}, 0
@@ -129,11 +130,10 @@ ok = run("spda", spda_src, f"{td}/modelpoints_fda.csv", layout, spda_basis(), tm
 ok &= run("spda_horizon", spda_src + "\nlapse_at_horizon: true\n", f"{td}/modelpoints_fda.csv", layout, spda_basis(), tmp, horizon=True)
 ok &= run("fpda", open(f"{td}/liability_assumptions_fda_flex.yaml").read(), f"{td}/modelpoints_fda_flex.csv", layout, fpda_basis(), tmp)
 
-# stress: the single premium basis with every optional feature on
+# stress: the single premium basis with every optional feature on, on the rising rate scenario
+# (2 of interest_scenarios_3, the projection's)
 src = spda_src
 for old, new in [
-        ("interest_scenarios: interest_scenarios.yaml", "interest_scenarios: interest_scenarios_3.yaml"),
-        ("  scenario: 1\n", "  scenario: 2\n"),
         ("    guarantee_months: 12 ", "    guarantee_months: 60 "),
         ("    free_withdrawal: 0.10\n", "    free_withdrawal: 0.05\n"),
         ("    policy_fee: 0.00\n", "    policy_fee: 30.00\n    annuitization_rate: 0.01\n"
@@ -155,7 +155,8 @@ with open(f"{d}/modelpoints.csv", "w", newline="") as f:
 lay = open(layout).read()
 assert lay.count("  cohort:") == 1
 open(f"{d}/layout.yaml", "w").write(lay.replace("  cohort:", "  credited_rate:      {column: credited_rate}\n  cohort:"))
-ok &= run("stress", src, f"{d}/modelpoints.csv", f"{d}/layout.yaml", stress_basis(), tmp)
+ok &= run("stress", src, f"{d}/modelpoints.csv", f"{d}/layout.yaml", stress_basis(), tmp,
+          scenarios=("interest_scenarios_3.yaml", 2))
 
 # minimum: credited at 1% against a minimum cash value of 87.5% at 3%, which overtakes the account value
 # within the projection, with annuitization and a contract whose account value is 0 at the valuation date

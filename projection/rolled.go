@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // rolledField is one piece of a projection's per-policy state across months
@@ -393,6 +394,69 @@ func rolledRefusal(mp *ModelPoint, f *CashFlows, t int) error {
 	return nil
 }
 
+// The suffixes rollAnnuity puts on a payout annuity record's id, one per
+// state: a joint annuity's both alive, primary only and secondary only, and
+// the deceased states still paying (the certain period, the refund). A
+// single life's living state keeps the id.
+const (
+	rolledBoth      = ".b"
+	rolledPrimary   = ".p"
+	rolledSecondary = ".s"
+	rolledCertain   = ".c"
+	rolledRefund    = ".r"
+)
+
+// rolledStatus is each payout roll suffix's annuitant status.
+var rolledStatus = map[string]AnnuitantStatus{
+	rolledBoth: StatusAllAlive, rolledPrimary: StatusPrimaryOnly, rolledSecondary: StatusSecondaryOnly,
+	rolledCertain: StatusDeceased, rolledRefund: StatusDeceased,
+}
+
+// rolledGives reports whether rollAnnuity can give a record of status (on
+// a joint annuity or not) the state of suffix: a joint annuity's living
+// states only on a joint annuity, both alive only from both alive, one
+// survivor from both alive or that survivor, the deceased states from any.
+func rolledGives(status AnnuitantStatus, joint bool, suffix string) bool {
+	switch suffix {
+	case rolledCertain, rolledRefund:
+		return true
+	case rolledBoth:
+		return joint && status == StatusAllAlive
+	case rolledPrimary, rolledSecondary:
+		return joint && (status == StatusAllAlive || status == rolledStatus[suffix])
+	}
+	return false
+}
+
+// RolledAnnuityOrigins are the ids a payout annuity record may have been
+// rolled from (rollAnnuity), nearest first: its id with one roll suffix
+// taken off at a time while each is a state the roll gives. The last
+// suffix must give the record's status (a joint annuity's living states
+// only on a joint record), and each earlier one a status the roll can
+// give the next state from; the first that cannot ends the list. None
+// for a record whose id ends in no such suffix.
+func RolledAnnuityOrigins(mp *ModelPoint) []string {
+	id, joint := mp.ID, mp.Annuity.Joint
+	var out []string
+	next := ""
+	for {
+		i := strings.LastIndexByte(id, '.')
+		if i <= 0 {
+			return out
+		}
+		suffix := id[i:]
+		status, ok := rolledStatus[suffix]
+		if !ok || (suffix == rolledBoth || suffix == rolledPrimary || suffix == rolledSecondary) && !joint {
+			return out
+		}
+		if next == "" && status != mp.Annuity.Status || next != "" && !rolledGives(status, joint, next) {
+			return out
+		}
+		id, next = id[:i], suffix
+		out = append(out, id)
+	}
+}
+
 // rollAnnuity rolls a payout annuity record: one record per state with
 // contracts at the start of month t.
 func (e *Engine) rollAnnuity(mp *ModelPoint, res *Result, t int) ([]ModelPoint, error) {
@@ -431,11 +495,11 @@ func (e *Engine) rollAnnuity(mp *ModelPoint, res *Result, t int) ([]ModelPoint, 
 	}
 	var states []state
 	if mp.Annuity.Joint {
-		states = []state{{".b", a.BothAlive[t], StatusAllAlive}, {".p", a.PrimaryOnly[t], StatusPrimaryOnly}, {".s", a.SecondaryOnly[t], StatusSecondaryOnly}}
+		states = []state{{rolledBoth, a.BothAlive[t], StatusAllAlive}, {rolledPrimary, a.PrimaryOnly[t], StatusPrimaryOnly}, {rolledSecondary, a.SecondaryOnly[t], StatusSecondaryOnly}}
 	} else {
 		states = []state{{"", a.PrimaryOnly[t], StatusAllAlive}}
 	}
-	states = append(states, state{".c", f.CertainInForce[t], StatusDeceased}, state{".r", a.RefundInForce[t], StatusDeceased})
+	states = append(states, state{rolledCertain, f.CertainInForce[t], StatusDeceased}, state{rolledRefund, a.RefundInForce[t], StatusDeceased})
 	var out []ModelPoint
 	for _, s := range states {
 		if !(s.count > 0) {

@@ -3,6 +3,7 @@
     "title": "Assets",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -17,6 +18,7 @@
     "title": "Default and downgrade costs",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -31,6 +33,7 @@
     "title": "Capital",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -45,6 +48,7 @@
     "title": "Covered business",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -64,6 +68,7 @@
     "title": "Liabilities",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -78,6 +83,7 @@
     "title": "Lapse cost",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -92,6 +98,7 @@
     "title": "Methodology",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -106,6 +113,7 @@
     "title": "Reinvestment",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -120,6 +128,7 @@
     "title": "Reinvestment strategy",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -134,6 +143,7 @@
     "title": "Results",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -148,6 +158,7 @@
     "title": "Scenarios and rates",
     "rail": [
       "Results",
+      "Analysis of change",
       "Covered business",
       "Methodology",
       "Liabilities",
@@ -156,6 +167,6 @@
       "Scenarios and rates",
       "Capital"
     ],
-    "text": "The scenarios and curves for the current close, 2026-01-31. A new close gets its own. These calculations have not been vetted. Do not rely on them for valuation reporting. Scenario-based approach scenarios The nine scenarios Built from the risk-free curve From a scenario file The program rolls the risk-free curve forward for the base scenario and applies the BMA's eight shifts to it. Nothing else is entered. Curves at 2026-01-31 Risk-free curve Spot rates · the base scenario follows its forward rates Table ▾ table Standard approach discount curve Spot rates Table ▾ table Risk margin curve Risk-free, with no illiquidity premium · Spot rates Table ▾ table The standard approach projects cash flows on the risk-free curve's forward rates and discounts them at the standard approach discount curve, so it is expected to differ from the scenario-based approach's base scenario."
+    "text": "The scenarios and curves for the current close, 2026-01-31. A new close gets its own. These calculations have not been vetted. Do not rely on them for valuation reporting. Scenario-based approach scenarios The nine scenarios Built from the risk-free curve From a scenario file The program rolls the risk-free curve forward for the base scenario and applies the BMA's eight shifts to it. Nothing else is entered. Index scenarios The index paths this valuation's indexed products credit from. Blank: a flat index, 0% returns. Flat index, 0% returns Curves at 2026-01-31 Risk-free curve Spot rates · the base scenario follows its forward rates Table ▾ table Standard approach discount curve Spot rates Table ▾ table Risk margin curve Risk-free, with no illiquidity premium · Spot rates Table ▾ table The standard approach projects cash flows on the risk-free curve's forward rates and discounts them at the standard approach discount curve, so it is expected to differ from the scenario-based approach's base scenario."
   }
 }

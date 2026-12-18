@@ -18,7 +18,8 @@ var columnSetCases = []struct {
 	problems func() []string
 }{
 	{"CashFlows", func() []string {
-		return setProblems(cashFlowCols, map[string]string{"nf": "working space for the nonforfeiture basis"})
+		return setProblems(cashFlowCols, map[string]string{"nf": "working space for the nonforfeiture basis",
+			"deathCash": "the cash value at death, made only when the engine totals it (setDeathCash, addDeathCash)"})
 	}},
 	{"ExpenseFlows", func() []string { return setProblems(expenseCols, nil) }},
 	{"CededFlows", func() []string { return setProblems(cededCols, nil) }},
@@ -69,6 +70,9 @@ var columnSetCases = []struct {
 	{"NPRAggregate", func() []string { return setProblems(nprAggCols, nil) }},
 	{"UL statutory pairs", func() []string { return pairsProblems(ulStatPairs, nil) }},
 	{"LoanAggregate", func() []string { return setProblems(loanAggCols, nil) }},
+	{"Year1Aggregate", func() []string { return setProblems(year1AggCols, nil) }},
+	{"DeathCashAggregate", func() []string { return setProblems(deathCashAggCols, nil) }},
+	{"DeathBenefitInForceAggregate", func() []string { return setProblems(dbInForceAggCols, nil) }},
 	{"loan pairs", func() []string {
 		return pairsProblems(loanPairs, map[string]string{"BalanceInReserve": "by hand in addLoans: only a line whose reserve values the loans",
 			"WriteOffInReserve": "by hand in addLoans: only a line whose reserve values the loans"})

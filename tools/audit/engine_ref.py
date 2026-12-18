@@ -19,7 +19,23 @@ import tempfile
 
 import yaml
 
-PV_RESERVES = "reserves/audit_pv_cash_flows.yaml"
+
+# The starter's one projection, as its run file (relative to the model's config folder).
+RUN_FILE = "projections/all_blocks.yaml"
+
+
+def own_projection(cfg):
+    """The path of the starter projection's own file under the config folder cfg: the file its run file's
+    projection: names, which holds the projection's dates (a projection's dates are its own, never the
+    model's) and extends the model's file."""
+    run = os.path.join(cfg, RUN_FILE)
+    return os.path.normpath(os.path.join(os.path.dirname(run), yaml.safe_load(open(run))["projection"]))
+
+
+def own_dates(cfg):
+    """The starter projection's dates, read from its own file alone (never from a file it extends)."""
+    own = yaml.safe_load(open(own_projection(cfg)))
+    return {k: own[k] for k in ("valuation_date", "horizon_years", "time_step", "cash_flow_timing") if k in own}
 
 
 def build_engine(root, out_dir):
@@ -52,7 +68,8 @@ def engine_detail(root, binary, line, ids, keep=None):
         proj = yaml.safe_load(open(ppath))
         lob = next((x for x in proj["lines_of_business"] if x["name"] == line), None)
         assert lob, f"no line {line} in the starter's projection file"
-        lob["reserves"] = PV_RESERVES
+        lob.pop("statutory_basis", None)
+        lob["reserve_method"] = "pv_cash_flows"
         ipath = os.path.join(cfg, lob["inforce"])
         with open(ipath, newline="") as f:
             rows = list(csv.reader(f))
@@ -63,11 +80,9 @@ def engine_detail(root, binary, line, ids, keep=None):
             csv.writer(f, lineterminator="\n").writerows([rows[0]] + keep_rows)
         with open(ppath, "w") as f:
             yaml.safe_dump(proj, f, sort_keys=False)
-        with open(os.path.join(cfg, PV_RESERVES), "w") as f:
-            f.write("method: pv_cash_flows\n")
         out = keep or os.path.join(work, "output")
-        cmd = [binary, "-projection", ppath, "-lines", line, "-detail", ",".join(ids), "-seriatim", "-out", out,
-               "-financials", "none", "-reserves", "none", "-nonforfeiture", "none"]
+        cmd = [binary, "-projection", own_projection(cfg), "-lines", line, "-detail", ",".join(ids), "-seriatim", "-out", out,
+               "-financials", "none", "-nonforfeiture", "none"]
         r = subprocess.run(cmd, cwd=model, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"the engine failed on line {line}:\n{r.stdout}\n{r.stderr}")

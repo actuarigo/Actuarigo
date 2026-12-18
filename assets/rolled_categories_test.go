@@ -89,7 +89,7 @@ func TestRolledCategoriesAllRecordsAndAbsentBytes(t *testing.T) {
 	}
 	categories := map[string][]SBACategory{}
 	for _, pair := range pairs {
-		categories[pair[0]] = []SBACategory{SBAApproval, SBAUncategorised}
+		categories[pair[0]] = []SBACategory{SBAApproval, SBAUncategorized}
 	}
 	tagged, err := withRolledCategories(files, categories, 12)
 	if err != nil {

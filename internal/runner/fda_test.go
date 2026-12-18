@@ -35,7 +35,7 @@ lines_of_business:
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // basisPath is basis as an absolute path: itself if it is one, else the
@@ -70,7 +70,7 @@ func writeFDABasis(t *testing.T, raw []byte, start, end int, block string) strin
 // its account value.
 func TestRunFDALine(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeProjection(t, "fda", "liability_assumptions_fda.yaml"), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeProjection(t, "fda", "liability_assumptions_fda.yaml")), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "SP7_M60_A", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestFDAProductMismatch(t *testing.T) {
 		// at its blank meaning); the life blocks it has are the mismatch.
 		{"fda", "liability_assumptions_wl.yaml", "an fda product does not use the"},
 	} {
-		o := Options{Projection: writeProjection(t, c.product, c.basis), Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+		o := Options{Projection: withFixtureScenarios(t, writeProjection(t, c.product, c.basis)), Nonforfeiture: "none", Financials: "none"}
 		if err := Check(o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s on %s: got %v", c.product, c.basis, err)
 		}
@@ -131,7 +131,7 @@ func fdaAccountValues(t *testing.T, crediting, financials string) []float64 {
 	}
 	path := writeFDABasis(t, raw, start, end, crediting)
 	out := t.TempDir()
-	o := Options{Projection: writeProjection(t, "fda", path), Reserves: "none", Nonforfeiture: "none", Financials: financials, Out: out}
+	o := Options{Projection: writeProjection(t, "fda", path), Nonforfeiture: "none", Financials: financials, Out: out}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestFDACreditingEarnedRateNeedsFinancials(t *testing.T) {
 	raw, _ := os.ReadFile("../../testdata/liability_assumptions_fda.yaml")
 	start, end := strings.Index(string(raw), "  crediting:"), strings.Index(string(raw), "  policy_fee:")
 	path := writeFDABasis(t, raw, start, end, "  crediting: {guarantee_months: 12, stub: {rate: 0.04}, renewal: {earned_rate: portfolio}, floor: 0.01}\n")
-	o := Options{Projection: writeProjection(t, "fda", path), Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	o := Options{Projection: writeProjection(t, "fda", path), Nonforfeiture: "none", Financials: "none"}
 	if err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "earned") {
 		t.Errorf("err = %v", err)
 	}
@@ -211,7 +211,7 @@ func TestRateClampedWarning(t *testing.T) {
 	const stub, ceiling = "    stub:    {rate: 0.0425}", "\n    ceiling: 0.20"
 	run := func(basis string) string {
 		var log bytes.Buffer
-		o := Options{Projection: writeProjection(t, "fda", basis), Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Log: &log}
+		o := Options{Projection: withFixtureScenarios(t, writeProjection(t, "fda", basis)), Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Log: &log}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +264,7 @@ func TestFDARenewalOnEarnedRate(t *testing.T) {
 		"    inforce: "+inforce+"\n    inforce_layout: "+filepath.Join(td, "inforce/actuarigo_fda.yaml")+"\n    assumptions: "+basis+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(td, "financials.yaml"), Out: t.TempDir(), Detail: "ONE"}
+	o := Options{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(td, "financials.yaml"), Out: t.TempDir(), Detail: "ONE"}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

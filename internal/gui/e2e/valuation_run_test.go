@@ -3,10 +3,16 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
 
 	"github.com/actuarigo/actuarigo/internal/gui"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -24,6 +30,8 @@ import (
 // Results with an unsaved edit asks first (Save), then runs on the saved
 // value. A blank curve ends done "with <n> things not calculated", not
 // red; a scenario file that cannot be found is the red stop naming it.
+// A close signed outside the app while its page is open: the page's Run
+// says so quietly; read again, Results and Home offer no Run on it.
 func TestValuationRun(t *testing.T) {
 	serial(t) // HoldRunsForTest holds every server's runs in the process
 	release, restore := gui.HoldRunsForTest()
@@ -136,6 +144,13 @@ func TestValuationRun(t *testing.T) {
 	// Open results: Results says the status, with Run.
 	e.clickSel("#runpanel-results")
 	e.wait(`location.hash === "#/valuation/ebs/results" && /^Valuation date 2026-01-31 · ran 20.* · up to date$/.test(document.querySelector("#valuation-status")?.textContent || "")`)
+	// The build the close recorded, after the time it ran (CL2a).
+	var subtitle string
+	e.js(`document.querySelector("#valuation-status").textContent`, &subtitle)
+	if !regexp.MustCompile(`^Valuation date 2026-01-31 · ran \d{4}-\d\d-\d\d \d\d:\d\d with Actuarigo \S+ · up to date$`).MatchString(subtitle) {
+		t.Errorf("Results' subtitle: %q", subtitle)
+	}
+	e.vpShot("cl2a_results_subtitle")
 	e.ruleCheck("Results after a run")
 
 	// A saved edit: out of date, naming the input.
@@ -219,12 +234,19 @@ func TestValuationRun(t *testing.T) {
 	e.wait(`/^Valuation date 2026-01-31 · ran 20.* · out of date · reporting\/market.yaml changed$/.test(document.querySelector("#valuation-status")?.textContent || "")`)
 	e.vpShot("run_panel_missing_file")
 
-	// A signed close (signed outside the app: sign-off is not on the
-	// pages): Run says so quietly, with the way to a new close; not red.
+	// A close signed outside the app (from the command line) while its
+	// page is open: the page's Run, as drawn before the sign-off, says so
+	// quietly, with the way to a new close; not red. The page's own read
+	// after the run ends is waited for first (its status line up to date),
+	// so that the sign-off comes after it: a read landing after the
+	// sign-off draws the signed close, which has no Run (release item 3:
+	// the wait for Run timed out in the full tier when it did).
 	os.WriteFile(market, raw, 0o644)
 	os.WriteFile(setupFile, withCurve, 0o644)
 	e.clickSel("#valuation-run")
 	e.wait(`!!document.querySelector('#runpanel [data-state="done"]') && !document.querySelector('#runpanel [data-done-note]')`)
+	e.waitCapturing(`/^Valuation date 2026-01-31 · ran 20.* · up to date$/.test(document.querySelector("#valuation-status")?.textContent || "") && !!document.getElementById("valuation-run") && !document.getElementById("valuation-run").disabled`,
+		"valuation_run_before_sign_off", runCapture("ebs"))
 	st, err = projection.LoadSettings(model)
 	if err != nil {
 		t.Fatal(err)
@@ -242,8 +264,6 @@ func TestValuationRun(t *testing.T) {
 	if err := p.Sign("tester"); err != nil {
 		t.Fatal(err)
 	}
-	e.open("/valuation/ebs/results")
-	e.wait(`!!document.getElementById("valuation-run") && !document.getElementById("valuation-run").disabled`)
 	e.clickSel("#valuation-run")
 	e.wait(`!!document.querySelector('#runpanel [data-state="quiet"]')`)
 	var quiet struct {
@@ -256,6 +276,13 @@ func TestValuationRun(t *testing.T) {
 	}
 	e.ruleCheck("Run on a signed close")
 	e.vpShot("run_panel_signed_close")
+	// Read again, the page draws the signed close: no Run, the sentence in
+	// its place and New close…; Home's row offers New close… where Run was.
+	e.reload()
+	e.waitCapturing(`document.getElementById("results-foot-sentence")?.textContent === "The 2026-01-31 close is signed off, so its results stay as they are." && !document.querySelector("[data-run-valuation]") && !!document.getElementById("results-new-close")`,
+		"valuation_run_signed_close", runCapture("ebs"))
+	e.open("/home")
+	e.wait(`!!document.querySelector('[data-valuation="ebs"] [data-new-close]') && !document.querySelector('[data-valuation="ebs"] [data-run-valuation]')`)
 	e.noErrors("a valuation's run")
 }
 
@@ -303,4 +330,129 @@ func TestValuationRunModelFileMissing(t *testing.T) {
 	if !strings.Contains(page, "The file assets/interest_scenarios.csv cannot be found") || strings.Contains(page, "projection") || strings.Contains(page, "/tmp") {
 		t.Fatalf("the valuation's page with the model's file missing: %q", page)
 	}
+}
+
+// runCapture is what a wait on a valuation's Run button captures when it
+// times out: where the page is, its status line and foot sentence, every
+// Run button (disabled, its title), the run panel, and what the server
+// reports for the run and for the valuation (GET /api/run/status, GET
+// /api/valuation), read through the page's own api.js.
+func runCapture(name string) string {
+	return `(async () => {
+	const {api} = await import('/api.js');
+	const text = (sel) => document.querySelector(sel)?.textContent ?? null;
+	const run = await api.runStatus(0).catch((e) => ({error: String(e)}));
+	if (run && run.log) run.log = run.log.slice(-600);
+	const val = await api.valuation(` + "`" + name + "`" + `).catch((e) => ({error: String(e)}));
+	return JSON.stringify({
+		hash: location.hash,
+		status: text("#valuation-status"),
+		foot_sentence: text("#results-foot-sentence"),
+		buttons: [...document.querySelectorAll("[data-run-valuation]")].map((b) => ({id: b.id, in_foot: !!b.closest("#page-foot"), disabled: b.disabled, title: b.title})),
+		panel: {running: document.getElementById("runpanel-bar")?.dataset.running ?? null, state: document.querySelector("#runpanel [data-state]")?.dataset.state ?? null, text: text("#runpanel")},
+		api_run: run,
+		api_valuation: val && {status: val.status, foot: val.closes && val.closes.foot, current: val.closes && val.closes.current, error: val.error},
+	}, null, 1);
+})()`
+}
+
+// waitCapturing is e.wait (20 s), and on a timeout first captures the
+// page: a screenshot (in E2E_SHOTS, else a folder of its own under the
+// system's temporary folder, kept after the test) and capture's text (a
+// JavaScript expression giving a string), both in the failure.
+func (e *env) waitCapturing(expr, shot, capture string) {
+	e.t.Helper()
+	guarded := `(async () => { try { return !!(await (` + expr + `)); } catch (err) { return false; } })()`
+	start := time.Now()
+	err := chromedp.Run(e.ctx, chromedp.Poll(guarded, nil, chromedp.WithPollingTimeout(20*time.Second)))
+	if err == nil {
+		return
+	}
+	waited := time.Since(start).Round(time.Millisecond)
+	var page string
+	e.js(capture, &page)
+	dir := os.Getenv("E2E_SHOTS")
+	if dir == "" {
+		dir, _ = os.MkdirTemp("", "e2e-capture-")
+	}
+	var png []byte
+	where := "no screenshot"
+	if chromedp.Run(e.ctx, chromedp.CaptureScreenshot(&png)) == nil && dir != "" {
+		f := filepath.Join(dir, shot+"_timeout.png")
+		if os.MkdirAll(dir, 0o755) == nil && os.WriteFile(f, png, 0o644) == nil {
+			where = "screenshot " + f
+		}
+	}
+	// A second look 10 s later: does the page come right on its own?
+	later := "not enabled 10 s later either"
+	if chromedp.Run(e.ctx, chromedp.Poll(guarded, nil, chromedp.WithPollingTimeout(10*time.Second))) == nil {
+		later = "enabled within 10 s more (slow, not stuck)"
+	}
+	var pretty map[string]any
+	if json.Unmarshal([]byte(page), &pretty) == nil {
+		if b, err := json.MarshalIndent(pretty, "", "  "); err == nil {
+			page = string(b)
+		}
+	}
+	e.t.Fatalf("waiting for %s: %v after %s; %s; %s; the page and the server:\n%s", expr, err, waited, later, where, page)
+}
+
+// ACT-5, ACT-7 E2 in the browser, on the mixed IFRS 17 fixture with no
+// curves file for its first close and its coinsured term product (the
+// block the one treaty is on) marked out of scope: the run panel's count
+// of things not calculated is the count of the notes Results shows, and
+// no note or line of This run speaks of reinsurance held or a rule's
+// engine words.
+func TestIFRS17RunCountMatchesNotes(t *testing.T) {
+	e := newModelEnvWithTimeout(t, valuationSweepBrowserLifetime, "e2e_run.yaml", usWalkRun("ifrs17"), func(td string) {
+		file := filepath.Join(td, "reporting", "ifrs17", "valuations", "ifrs17.yaml")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The coinsured term product (the one treaty's block) out of scope.
+		next := strings.Replace(strings.Replace(string(raw), "  2026-01-31: {market: ../market/2026-01-31.yaml}\n", "", 1),
+			"  lines:\n", "  lines:\n    term_coins: {in_scope: false}\n", 1)
+		if strings.Contains(next, "2026-01-31: {market") || !strings.Contains(next, "term_coins: {in_scope: false}") {
+			t.Fatal("the fixture's valuation file changed")
+		}
+		if err := os.WriteFile(file, []byte(next), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	e.open("/home")
+	e.wait(`!!document.getElementById("home-new-valuation")`)
+	e.ifrs17Close("2026-01-31")
+	e.open("/valuation/ifrs17/results")
+	e.wait(`!!document.getElementById("valuation-run") && !document.getElementById("valuation-run").disabled`)
+	e.clickSel("#valuation-run")
+	e.waitRun(`!!document.querySelector('#runpanel [data-done-note]') && !!document.querySelector("[data-requirement]")`)
+	e.wait(`!!document.getElementById("valuation-run")`)
+	var got struct {
+		Note  string
+		Notes []string
+		Run   string
+		Main  string
+	}
+	e.js(`(() => ({Note: document.querySelector('#runpanel [data-done-note]').textContent,
+		Notes: [...document.querySelectorAll("[data-requirement]")].map((x) => x.textContent),
+		Run: document.getElementById("results-this-run")?.textContent || "",
+		Main: document.getElementById("main")?.textContent || ""}))()`, &got)
+	m := regexp.MustCompile(`with (\d+) things? not calculated`).FindStringSubmatch(got.Note)
+	if m == nil || m[1] != strconv.Itoa(len(got.Notes)) {
+		t.Fatalf("the run ends %q with %d notes: %q", got.Note, len(got.Notes), got.Notes)
+	}
+	// No second line on what was not calculated (the foot's) beside the
+	// one note.
+	if strings.Contains(got.Main, "not calculated:") || strings.Contains(got.Main, "Some results were not calculated") {
+		t.Errorf("a second line on what was not calculated: %q", got.Main)
+	}
+	for _, l := range append(got.Notes, got.Run) {
+		for _, bad := range []string{"reinsurance held", "ifrs17_groups", "{result"} {
+			if strings.Contains(l, bad) {
+				t.Errorf("%q says %q", l, bad)
+			}
+		}
+	}
+	valuationRuleCheck(e, "IFRS 17 Results, a run with no curves")
 }

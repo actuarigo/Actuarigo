@@ -117,7 +117,8 @@ func excModel(t *testing.T, ceded bool) *runner.Model {
 			inforce = filepath.Join(td, inforce)
 		}
 		return "  - name: " + name + "\n    product: " + product + "\n    inforce: " + inforce +
-			"\n    inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_standard.yaml") + "\n    assumptions: " + filepath.Join(td, basis) + "\n" + extra
+			"\n    inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_standard.yaml") + "\n    assumptions: " + filepath.Join(td, basis) +
+			"\n    reserve_method: pv_cash_flows\n" + extra
 	}
 	re := ""
 	if ceded {
@@ -133,7 +134,7 @@ func excModel(t *testing.T, ceded bool) *runner.Model {
 		"  - {name: tb, entity: co, fungibility: pooled, lines: [term]}\n"+
 		"  - {name: mix, entity: co, fungibility: pooled, lines: [term_m, whole_life]}\n")
 	p := write(t, dir, "projection.yaml", body)
-	m, err := runner.LoadModel(runner.Options{Projection: p, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: p, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +476,7 @@ func TestGatesPerGroup(t *testing.T) {
 		t.Errorf("certified group: %v %q", ok.Bool, ok.Notes)
 	}
 	if state(rep, "s/sr/unit=mix/term/block=mix") != rungraph.NotNeeded || state(rep, "s/sr/unit=tb/term/block=tb") != rungraph.Done {
-		t.Error("the certified group runs its SR, or its neighbour does not")
+		t.Error("the certified group runs its SR, or its neighbor does not")
 	}
 	off := reporting.Setup{USStat: reporting.USStat{Chapters: map[string]reporting.ChapterChoices{"vm20": {Tests: map[string]bool{"run_set": false}}}}}
 	_, _, rep = excRun(t, off, groupsPlan(), m, excInputs(t))
@@ -611,13 +612,13 @@ func detModelWith(t *testing.T, ulsg string) *runner.Model {
 		}
 	}
 	ulsgInforce := write(t, dir, "ulsg.csv", strings.Join(keep, "\n")+"\n")
-	body := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n" +
+	body := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nscenarios: {interest: " + filepath.Join(td, "interest_scenarios.yaml") + ", run: 1}\nlines_of_business:\n" +
 		"  - {name: us_vm20_term, product: term, inforce: " + filepath.Join(us, "fixture_vm20_term.csv") + ", inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_term_plt.yaml") +
-		", assumptions: " + filepath.Join(us, "fixture_vm20_assumptions.yaml") + ", reserves: " + filepath.Join(us, "fixture_vm20_reserves.yaml") + "}\n" +
+		", assumptions: " + filepath.Join(us, "fixture_vm20_assumptions.yaml") + ", reserve_method: us_stat, statutory_basis: " + filepath.Join(us, "fixture_vm20_basis.yaml") + "}\n" +
 		"  - {name: us_vm20_ulsg, product: ul, inforce: " + ulsgInforce + ", inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_ul.yaml") +
-		", assumptions: " + ulsg + ", reserves: " + filepath.Join(us, "fixture_vm20_other_reserves.yaml") + "}\n" +
+		", assumptions: " + ulsg + ", reserve_method: us_stat, statutory_basis: " + filepath.Join(us, "fixture_vm20_other_basis.yaml") + "}\n" +
 		"  - {name: us_vm20_wl, product: whole_life, inforce: " + filepath.Join(us, "fixture_vm20_wl.csv") + ", inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_standard.yaml") +
-		", assumptions: " + filepath.Join(td, "liability_assumptions_wl.yaml") + ", reserves: " + filepath.Join(us, "fixture_vm20_other_reserves.yaml") + "}\n" +
+		", assumptions: " + filepath.Join(td, "liability_assumptions_wl.yaml") + ", reserve_method: us_stat, statutory_basis: " + filepath.Join(us, "fixture_vm20_other_basis.yaml") + "}\n" +
 		"structure: {entities: entities.yaml, blocks: blocks.yaml}\n"
 	write(t, dir, "entities.yaml", "format_version: 1\nentities:\n  - {name: co}\n")
 	write(t, dir, "blocks.yaml", "format_version: 1\nblocks:\n"+
@@ -625,7 +626,7 @@ func detModelWith(t *testing.T, ulsg string) *runner.Model {
 		"  - {name: ub, entity: co, fungibility: pooled, lines: [us_vm20_ulsg]}\n"+
 		"  - {name: wb, entity: co, fungibility: pooled, lines: [us_vm20_wl]}\n")
 	p := write(t, dir, "projection.yaml", body)
-	m, err := runner.LoadModel(runner.Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: p, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +658,7 @@ steps:
 		t.Fatalf("requirements %v", req.Sentences())
 	}
 	sums := func(line string) (net, gross float64) {
-		r := excResult(t, rep, "lcf/"+line+"/scenario=0/unit="+map[string]string{"us_vm20_ulsg": "ub/ulsg", "us_vm20_wl": "wb/all_other"}[line])
+		r := excResult(t, rep, "lcf/"+line+"/scenario="+map[string]string{"us_vm20_ulsg": "1/unit=ub/ulsg", "us_vm20_wl": "0/unit=wb/all_other"}[line])
 		a := r.Line.Total().NPR
 		for m := range a.DETNetPremiums {
 			net, gross = net+a.DETNetPremiums[m], gross+a.DETGrossPremiums[m]
@@ -786,7 +787,7 @@ steps:
 		if !req.Empty() {
 			t.Fatalf("requirements %v", req.Sentences())
 		}
-		return excResult(t, rep, "s/det_ok/unit=ub/ulsg"), excResult(t, rep, "lcf/us_vm20_ulsg/scenario=0/unit=ub/ulsg").Line.Total().NPR
+		return excResult(t, rep, "s/det_ok/unit=ub/ulsg"), excResult(t, rep, "lcf/us_vm20_ulsg/scenario=1/unit=ub/ulsg").Line.Total().NPR
 	}
 	base, baseNPR := run(detModel(t))
 	if base.Bool == nil || !*base.Bool || len(base.Information) != 0 || baseNPR.DETDeathsPE != 0 || baseNPR.DETDeathsCSO != 0 {
@@ -1024,7 +1025,7 @@ func TestMixedMaterialGuaranteeCertification(t *testing.T) {
 
 func TestIndexedLifeCertificationUsesNetPremiumTest(t *testing.T) {
 	us, _ := filepath.Abs("../../testdata/us_stat")
-	m, err := runner.LoadModel(runner.Options{Projection: filepath.Join(us, "fixture_iul_reserve.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: filepath.Join(us, "fixture_iul_reserve.yaml"), Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

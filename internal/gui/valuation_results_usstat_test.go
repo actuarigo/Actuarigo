@@ -377,7 +377,7 @@ func TestUSStatResultsNotValued(t *testing.T) {
 	dir := filepath.Join(root, "testdata/reporting/us_stat_two_entities")
 	refusedBlock(t, dir, "ul_db_b")
 	run := filepath.Join(root, "run.yaml")
-	if err := os.WriteFile(run, []byte("projection: testdata/reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644); err != nil {
+	if err := os.WriteFile(run, []byte("projection: testdata/reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

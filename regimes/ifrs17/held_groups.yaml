@@ -1,0 +1,18 @@
+# The IFRS 17 cohorts of reinsurance held (IFRS 17 61): one cohort
+# per treaty, issue year and entity, over the records the treaty cedes (a
+# record ceded to two treaties is a member of a cohort of each, carried as
+# <record>@<treaty>). The issue year is the fiscal year of the treaty's
+# effective date; a treaty with none keeps the issue year its cohort was
+# first given (the fiscal year of the close it was first recognized at).
+# The label is held/<treaty>/<issue year>/<entity>. A record keeps its
+# cohort at every later close.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+units:
+  name: ifrs17_held_groups
+  sticky: true
+  key:
+    - {line: block}
+    - {line: treaty}
+    - {line: treaty_cohort}
+    - {line: entity}

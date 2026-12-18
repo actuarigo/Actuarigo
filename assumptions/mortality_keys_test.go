@@ -327,7 +327,13 @@ func TestSexDistinctImprovementScale(t *testing.T) {
 	mb.WriteString("attained_age,rate\n")
 	fb.WriteString("attained_age,rate\n")
 	long.WriteString("sex,attained_age,calendar_year,rate\n")
-	for _, l := range strings.Split(strings.TrimSpace(string(body)), "\n")[1:] {
+	var lines []string // the CSV, its header lines (CL4a's name and tags) left out
+	for _, l := range strings.Split(strings.TrimSpace(string(body)), "\n") {
+		if !strings.HasPrefix(l, "#") {
+			lines = append(lines, l)
+		}
+	}
+	for _, l := range lines[1:] {
 		c := strings.Split(strings.TrimSpace(l), ",") // sex, attained_age, rate
 		b := &mb
 		if c[0] == "female" {

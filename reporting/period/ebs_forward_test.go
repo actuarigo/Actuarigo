@@ -99,7 +99,7 @@ func TestEBSStandardOnForwards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := runner.LoadModel(runner.Options{Projection: model.Projection, Reserves: "none", Nonforfeiture: "none", Financials: model.Financials, Workers: 1})
+	m, err := runner.LoadModel(runner.Options{Projection: model.Projection, Nonforfeiture: "none", Financials: model.Financials, Workers: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

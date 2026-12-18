@@ -170,6 +170,9 @@ func (issueYearRates) partDiscount(p *carvmPolicy, g *grid, part *carvmStreamPar
 	for j := 0; j < g.n; j++ {
 		part.d[j] = math.Pow(1+rate, -g.yrs[j])
 	}
+	if part.tail != nil {
+		part.d[g.n-1] *= annuityDueOn(part.tail, rate) - 1
+	}
 	return nil
 }
 

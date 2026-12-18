@@ -1,7 +1,7 @@
 package gui
 
 // The asset class page's placement table (AC2a): where every asset input
-// lives. Each holdings field of each asset catalogue (assets/catalogue.go,
+// lives. Each holdings field of each asset catalog (assets/catalog.go,
 // mortgage.go, structured.go: the holdings records and their companions)
 // and each class file key (AC1, assets.ClassFileShape) has one home here: a
 // section of the class page (D6's order), a group on it and, where a record
@@ -71,7 +71,7 @@ var classTypes = []classTypeInfo{
 	{assets.ClassBonds, "Bonds", "Corporate and government bonds, fixed or floating", assets.RecordBondHoldings, true},
 	{assets.ClassCML, "Commercial mortgage loans", "Loans with balloons, prepayments and penalties", assets.RecordMortgageHoldings, true},
 	{assets.ClassCMBS, "CMBS", "Commercial mortgage-backed securities", assets.RecordStructuredHoldings, true},
-	{assets.ClassCLO, "CLO", "Collateralised loan obligations", assets.RecordStructuredHoldings, true},
+	{assets.ClassCLO, "CLO", "Collateralized loan obligations", assets.RecordStructuredHoldings, true},
 	{assets.ClassABS, "ABS", "Asset-backed securities", assets.RecordStructuredHoldings, true},
 	{assets.ClassScheduleBA, "Schedule BA debt", "Bonds reported on Schedule BA", assets.RecordBondHoldings, true},
 	{assets.ClassExternal, "External cash flows", "Holdings whose cash flows are projected outside the engine", assets.RecordExternalHoldings, true},
@@ -88,11 +88,11 @@ func classTypeLabel(typ string) string {
 	return typ
 }
 
-// assetHome is one input's home: a holdings field (Records, the catalogues'
+// assetHome is one input's home: a holdings field (Records, the catalogs'
 // records it is homed for) or a class file key (no Records), its section and
 // group, and the class types it is for (none: every type taking the
 // record, or every type for a key). Label and Unit name it on the page
-// where the catalogue's label or kind does not say it; ReadOnly is a field
+// where the catalog's label or kind does not say it; ReadOnly is a field
 // a rolled snapshot writes, shown, not set; Grid a schedule's grid word;
 // Small the line under the row's label (AC2b).
 type assetHome struct {
@@ -115,7 +115,7 @@ type assetHome struct {
 	Feature string
 	// Options are a choice's labels on the page (Fixed, Floating).
 	Options []choiceItem
-	// Hint is the grey example an empty field shows (layoutItem.Hint).
+	// Hint is the gray example an empty field shows (layoutItem.Hint).
 	Hint string
 	// OnlyMapped: a read-only row drawn only while the format reads it.
 	OnlyMapped bool
@@ -457,7 +457,7 @@ var assetExtras = []assetExtra{
 // infoOnly is the small line of a loan's labels no calculation reads.
 const infoOnly = "Information only: does not change defaults"
 
-// assetHomeless are the catalogue fields with no home, by record.field,
+// assetHomeless are the catalog fields with no home, by record.field,
 // and why.
 var assetHomeless = map[string]string{
 	assets.RecordStructuredHoldings + ".structure":   "fixed by the class type (a CMBS, CLO or ABS class's format gives it as a constant)",
@@ -543,9 +543,9 @@ func (h assetHome) holdingsField(typ string) bool {
 	return slices.Contains(h.Records, assets.ClassRecord(typ))
 }
 
-// assetCatalogue is a record's catalogue (nil for none).
-func assetCatalogue(record string) *layout.Catalogue {
-	for _, c := range assets.Catalogues() {
+// assetCatalog is a record's catalog (nil for none).
+func assetCatalog(record string) *layout.Catalog {
+	for _, c := range assets.Catalogs() {
 		if c.RecordName() == record {
 			return c
 		}
@@ -553,9 +553,9 @@ func assetCatalogue(record string) *layout.Catalogue {
 	return nil
 }
 
-// assetFieldOf is a record's catalogue field by name.
+// assetFieldOf is a record's catalog field by name.
 func assetFieldOf(record, name string) (layout.Field, bool) {
-	if c := assetCatalogue(record); c != nil {
+	if c := assetCatalog(record); c != nil {
 		if i := c.Field(name); i >= 0 {
 			return c.Fields[i], true
 		}

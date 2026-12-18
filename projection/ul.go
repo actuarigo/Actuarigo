@@ -158,7 +158,7 @@ func ulBases(ul *assumptions.PolicyUniversalLife, mp *ModelPoint, tau float64) (
 		Per1000On:              ul.Per1000On,
 		InitialFace:            mp.Face,
 		MaturityAge:            ul.MaturityAge(),
-		TargetCommissions:      &TargetCommissions{Target: mp.UniversalLife.TargetPremium, UpToTarget: ul.CommissionUpToTarget, Excess: ul.CommissionExcess},
+		TargetCommissions:      &TargetCommissions{Target: mp.UniversalLife.TargetPremium}, // the rates: the commission items' (splitAtTarget)
 		Timing:                 tau,
 		// The contract credits the premium and takes the deductions at the
 		// monthiversary (USL02_1 Phase 2); the exits stay at τ.
@@ -332,7 +332,7 @@ func ULCorridor(c assumptions.Corridor) RatesByAge { return ulCorridor(c) }
 // premium), the charge per premium, and the premium persistency and stop
 // age; the load and the charge per premium capped at any guaranteed
 // maximums (cappedLoads, ulcaps.go).
-func ulPremium(ul *assumptions.PolicyUniversalLife, mp *ModelPoint) (*PremiumPattern, error) {
+func ulPremium(ul *assumptions.PolicyUniversalLife, mp *ModelPoint) *PremiumPattern {
 	var out PremiumPattern
 	if mp.Premium != nil {
 		out = *mp.Premium
@@ -340,16 +340,13 @@ func ulPremium(ul *assumptions.PolicyUniversalLife, mp *ModelPoint) (*PremiumPat
 	out.FrontEndLoad, out.Persistency, out.StopAge = ul.PremiumLoad, ul.PremiumPersistency, ul.PremiumStopAge
 	out.FrontEndLoadIndex, out.PersistencyIndex = assumptions.ListIndex{}, ul.PremiumPersistencyIndex // the UL load reads by policy year
 	if ul.HasLoadSplit {
-		if mp.UniversalLife.TargetPremium <= 0 {
-			return nil, fmt.Errorf("%s: the premium load is split at the target premium (charges.premium_load_up_to_target_by_policy_year), so the record needs a target_premium", mp.ID)
-		}
 		out.LoadSplit = &TargetCommissions{Target: mp.UniversalLife.TargetPremium, UpToTarget: ul.PremiumLoadUpToTarget, Excess: ul.PremiumLoadExcess}
 	}
 	out.PerPremiumCharge = ul.PerPremiumCharge
 	if ul.Guaranteed.Set&(assumptions.MaxPremiumLoad|assumptions.MaxPerPremiumCharge) != 0 {
 		out.FrontEndLoad, out.LoadSplit, out.PerPremiumCharge = cappedLoads(ul, &out)
 	}
-	return &out, nil
+	return &out
 }
 
 // ulChecks checks a UL or IUL record against its basis' UL half, ul, as
@@ -416,10 +413,7 @@ func (mp *ModelPoint) checkULBasis(b *assumptions.Basis) error {
 // ulPremium's, or the guarantee's minimum premium for a record that pays it
 // (premium_pattern minimum).
 func ulSetPremium(ul *assumptions.PolicyUniversalLife, mp *ModelPoint) error {
-	var err error
-	if mp.Premium, err = ulPremium(ul, mp); err != nil {
-		return err
-	}
+	mp.Premium = ulPremium(ul, mp)
 	if mp.UniversalLife.PremiumPattern == PayMinimum {
 		if err := minimumPremiumPattern(ul, mp, mp.Premium); err != nil {
 			return err
@@ -436,7 +430,7 @@ func (e *Engine) ulAccounts(mp *ModelPoint, ul *assumptions.PolicyUniversalLife,
 	var shadow map[string]float64
 	if len(ul.SecondaryGuarantees) > 0 {
 		var err error
-		if shadow, err = ulGuarantees(ul, mp, pb.Lapse, avb, lastAttainableAge(pb, mp.IssueAge)); err != nil {
+		if shadow, err = ulGuarantees(ul, mp, pb.Lapse, avb, contractTableLastAge(pb, mp.IssueAge)); err != nil {
 			return nil, err
 		}
 		if mg, ok := avb.Guarantee.(*MultiGuarantee); ok && e.rollAt > 0 { // a rolled snapshot's state at the start of month rollAt
@@ -446,7 +440,7 @@ func (e *Engine) ulAccounts(mp *ModelPoint, ul *assumptions.PolicyUniversalLife,
 			values[k] = v
 		}
 	}
-	if err := e.setAVLoans(mp, pb.PolicyLoans, avb, cvb, values); err != nil { // policy loans (loans.go)
+	if err := e.setAVLoans(mp, pb.PolicyLoans, avb, cvb, values, 0); err != nil { // policy loans (loans.go)
 		return nil, err
 	}
 	return shadow, nil

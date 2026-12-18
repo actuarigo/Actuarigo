@@ -35,7 +35,7 @@ async function entitiesPage() {
   structureRail(saved, "entities");
 
   const view = () => data.entities_view;
-  const change = async (ch) => {
+  const change = (ch) => shell.queueSave(async () => {
     let r;
     try {
       r = await api.structureEntities({ documents: data.documents, change: ch });
@@ -48,7 +48,7 @@ async function entitiesPage() {
     data = r;
     shell.setDirty(changed.size > 0);
     draw();
-  };
+  });
   // badName says why a typed name cannot be used (own: its present name).
   const badName = (n, own) => nameProblem(n, { taken: view().taken.filter((x) => x !== own) });
   const entityLabel = (name) => (view().entities.find((e) => e.name === name) || {}).label || name;
@@ -159,10 +159,10 @@ async function entitiesPage() {
         { label: "Products", align: "right" }, { label: "Portfolios", align: "right" }],
       rows: view().blocks.map(blockRow), add: { label: "Add a block", run: addBlock, id: "add-block" } })));
   };
-  shell.setActions([button("Revert", () => {
+  shell.setActions([button("Revert", () => shell.queueSave(() => {
     data = saved; edits = []; changed.clear(); shell.setDirty(false); draw();
-  }, "", { id: "entities-revert" })]);
-  shell.setSave(async () => {
+  }), "", { id: "entities-revert" })]);
+  shell.setSave(() => shell.queueSave(async () => {
     const documents = Object.fromEntries([...changed].map((kind) => [kind, data.documents[kind]]));
     const dry = await api.saveStructure({ documents, edits, dry: true });
     if (!(await confirmStructureSave(dry.plan))) return false;
@@ -170,7 +170,7 @@ async function entitiesPage() {
     edits = []; changed.clear();
     shell.setDirty(false); shell.changed(); structureRail(saved, "entities"); draw(); toast("Structure saved");
     return true;
-  }, "Save", "Structure");
+  }), "Save", "Structure");
   draw();
 }
 

@@ -16,7 +16,7 @@ import (
 // cost of insurance on the ceded amount, by hand; and it is the VM-20
 // NPR's calculation (8.B) on the same inputs, an All Other band of the
 // same table and rate. A coinsured or unceded policy takes no YRT credit,
-// and the legacy line writes no NPR columns (its outputs are unchanged).
+// and the legacy line writes no NPR columns.
 func TestLegacyYRTReserveCredit(t *testing.T) {
 	const i = 0.04
 	tbl := cso17Rates(t)
@@ -62,5 +62,24 @@ func TestLegacyYRTReserveCredit(t *testing.T) {
 	}
 	if rn := statEngine(t, projection.ProductWholeLife, fmt.Sprint(i), methodCRVM, opts, "", mp); rn.Flows.NPR != nil || len(rn.Flows.Ceded) != 0 {
 		t.Errorf("no treaty: NPR %v, ceded %d", rn.Flows.NPR, len(rn.Flows.Ceded))
+	}
+}
+
+// VM-20 3.C.4 and 8.B.1: a ULSG policy ceded on YRT takes its credit on the
+// NPR's immediate-claims basis. At an anniversary the credit per unit of
+// ceded net amount at risk is the year's death probability discounted a
+// year, times i / ln(1 + i), as the ULSG NPR values its deaths.
+func TestULSGYRTCreditImmediateClaims(t *testing.T) {
+	const i, q = 0.035, 0.002
+	mp := projection.ModelPoint{ID: "ulsg", IssueAge: 45, Face: 1, PolicyCount: 1, PremiumMode: projection.Annual, PayYears: 2}
+	term := ulsgYRTTerm(&mp, []float64{q, q}, i)
+	want := q / (1 + i) * i / math.Log(1+i)
+	for _, m := range []int{0, 12} {
+		if got := term(m); math.Abs(got-want) > 1e-15 {
+			t.Errorf("credit per unit at policy month %d = %.12g, want %.12g (curtate %.12g)", m, got, want, q/(1+i))
+		}
+	}
+	if got := term(24); got != 0 {
+		t.Errorf("credit past the last year = %g, want 0", got)
 	}
 }

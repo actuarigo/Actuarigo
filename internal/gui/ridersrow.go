@@ -13,7 +13,7 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 )
 
-// ridersGroup is the catalogue's aligned riders and their amounts.
+// ridersGroup is the catalog's aligned riders and their amounts.
 var ridersGroup = &listGroup{
 	Names: "riders",
 	Values: []listValue{

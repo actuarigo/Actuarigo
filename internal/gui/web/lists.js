@@ -21,7 +21,7 @@ import { api } from "./api.js";
 // itemForm draws an item's fields (keys relative to the item) and calls
 // onChange with the item's values when one changes. A block's layout item
 // may tag its keys (ctx.tags: a word under a key's name, a GLWB's
-// Policyholder behaviour); the lists and blocks inside do not get them.
+// Policyholder behavior); the lists and blocks inside do not get them.
 //
 // A list item's open row (listEditor) also passes ctx.itemGroups (the
 // sub-headings, each with its inner keys: the keys no group names follow
@@ -257,7 +257,7 @@ export function listEditor(f, value, onChange, ctx) {
         it[kf.key] = k;
       }
       if (ctx.startItem) ctx.startItem(it, items);
-      for (const g of f.item) if (g.prefill && it[g.key] === undefined) it[g.key] = isVarying(g) ? [{ when: {}, value: clone(g.default) ?? 0 }] : g.options ? g.options[0] : g.kind === "text" ? "" : clone(g.default) ?? null;
+      for (const g of f.item) if (g.prefill && it[g.key] === undefined) it[g.key] = isVarying(g) ? [{ when: {}, value: clone(g.default) ?? 0 }] : g.options ? ((g.prefill_with || []).find((v) => g.options.includes(v)) ?? g.options[0]) : g.kind === "text" ? "" : clone(g.default) ?? null;
       items.push(it);
       open.clear();
       open.add(items.length - 1);
@@ -302,7 +302,7 @@ function kindFieldOf(f) {
 
 // askKind asks which kind a new item is: each kind's plain name and its
 // one line (the kind field's choices); resolves to the kind, or undefined
-// when cancelled.
+// when canceled.
 export async function askKind(kf, title) {
   const opts = kf.choices && kf.choices.length ? kf.choices.map((c) => ({ value: c.id, label: c.label, description: c.description || "" }))
     : choiceOptions(kf).map((o) => ({ ...o, description: "" }));
@@ -338,10 +338,10 @@ registerEditor("list", listEditor);
 import { register } from "./ui.js";
 register("v_items", (def, value, onChange, ctx) => listEditor({ ...ctx.listOf, shape: "list" }, value, onChange, ctx));
 
-// A name -> share map that can vary (an IUL's default premium allocation):
-// one map for every policy.
+// A name -> value map that can vary (an IUL's default premium allocation,
+// a bonus declared from a date): one map for every policy. Its help is the
+// field's own (def.help, on its row), never a note written here.
 register("v_item_list", (def, value, onChange, ctx) => {
   const m = one(value);
-  const w = field({ ...def, kind: "map" }, m || {}, (x) => onChange(Object.keys(x).length ? [{ when: {}, value: x }] : null), ctx);
-  return h("div", {}, w, h("div", { class: "help", text: "Records holding no strategy yet are allocated this way." }));
+  return field({ ...def, kind: "map" }, m || {}, (x) => onChange(Object.keys(x).length ? [{ when: {}, value: x }] : null), ctx);
 });

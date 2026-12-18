@@ -38,8 +38,8 @@ package assumptions
 // improvement's base year (com and ind above are those), so the one
 // factor the projection applies from the base year completes each: the
 // product is the improvement from the table's own date. A blank date is
-// the table's own where it is a shipped table that has one
-// (shippedTableDates), else the improvement's base year (no change to the
+// the table's own where its file gives one (its "# table date:" header
+// line, yearOf), else the improvement's base year (no change to the
 // rate). Improvement works in whole calendar years, so a date is read as
 // its calendar year. Where one improvement cannot be told for a table
 // (it varies by policy, or its scale is by sex and the tables are not),
@@ -57,7 +57,6 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -347,6 +346,9 @@ type mortalityToward struct {
 	// industry rates are improved from (0: the improvement's base year);
 	// a blank experience date is each company table's own (yearOf).
 	comYear, indYear int
+	// base is the assumptions file the block is read from: a company
+	// table's path is relative to it, as its loader reads it (cached).
+	base string
 	// improvement is the basis's one mortality improvement (nil: none
 	// set, or one that cannot be told for a table); varying are its
 	// values where it differs by policy.
@@ -356,25 +358,26 @@ type mortalityToward struct {
 	said        []string // run-log lines on dates not used, once each
 }
 
-// shippedTableDates are the shipped mortality tables with a date of their
-// own, by file name: the date a blank experience or table date reads for
-// them. The 2015 VBT's is VM-20 9.C.3.g's. A shipped table not listed has
-// none here: its blank date is the improvement's base year.
-var shippedTableDates = map[string]string{
-	"2015_vbt_anb.csv": "2015-07-01",
-}
-
 // yearOf is the calendar year a table's rates are improved from: typed
-// (the year of the date given), else the table's own where its file is a
-// shipped table with a date, else 0 (the improvement's base year).
+// (the year of the date given), else the table's own date where its file
+// gives one (its "# table date:" header line, CL4a: the shipped 2015
+// VBT's, VM-20 9.C.3.g's 2015-07-01), else 0 (the improvement's base
+// year).
 func yearOf(typed int, file string) int {
 	if typed != 0 {
 		return typed
 	}
-	if d, ok := shippedTableDates[filepath.Base(filepath.ToSlash(strings.TrimSpace(TableRef(file).Filename())))]; ok {
-		if t, err := yamlx.ParseDate(d); err == nil {
-			return t.Year()
-		}
+	f, err := yamlx.Open(strings.TrimSpace(TableRef(file).Filename()))
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	m, err := yamlx.ReadTableMetadata(f)
+	if err != nil || m.TableDate == "" {
+		return 0
+	}
+	if t, err := yamlx.ParseDate(m.TableDate); err == nil {
+		return t.Year()
 	}
 	return 0
 }
@@ -437,6 +440,64 @@ func (t *mortalityToward) historical(year int) func(sex Sex, bySex bool) func(at
 	}
 }
 
+// choices are what decide which of VM-20's prescribed tables the toward
+// block reads: its weights (vm20, or a file; blank: vm20), its margins
+// (vm20 or none; blank: vm20 with vm20 weights, else none) and its
+// credibility in whole percent (the tables read it rounded to the nearest
+// whole percent). build and prescribedReads read them here, once.
+func (f *towardFile) choices() (weights, margins string, pct int, err error) {
+	margins, err = optionalChoice(f.Margins, towardKey+".margins", towardNone, towardVM20, towardNone)
+	weights = towardVM20
+	if f.Weights != nil && strings.TrimSpace(*f.Weights) != "" {
+		weights = strings.TrimSpace(*f.Weights)
+	}
+	if f.Margins == nil && weights == towardVM20 {
+		margins = towardVM20
+	}
+	pct = int(math.Round(yamlx.DeclaredValue(f, "Credibility", f.Credibility) * 100))
+	return weights, margins, pct, err
+}
+
+// prescribedReads are the prescribed tables (their paths in
+// tables.Prescribed) a run reads for the toward block (build): VM-20's
+// Grading Table when it weighs by VM-20 at a credibility of 20% or more
+// (newVM20Grading), and the three margin tables when its margins are
+// VM-20's (vm20Margins reads the three at once); none when the block gives
+// no industry table.
+func (f *towardFile) prescribedReads() []string {
+	if f == nil || f.Table == nil || strings.TrimSpace(string(*f.Table)) == "" {
+		return nil
+	}
+	weights, margins, pct, _ := f.choices()
+	var out []string
+	if weights == towardVM20 && pct >= vm20CredibilityThreshold {
+		out = append(out, vm20GradingFile)
+	}
+	if margins == towardVM20 {
+		out = append(out, vm20BuhlmannFile, vm20LimitedFluct, vm20IndustryMargin)
+	}
+	return out
+}
+
+// PrescribedTablesRead are the prescribed tables (their paths in
+// tables.Prescribed, the read in prescribedRows) a run reads for the
+// liability assumptions file at path, loaded as a run loads it (its
+// extends chain merged): its mortality's toward block's (prescribedReads).
+// None for a file with no toward block, or one that does not load. XL2a's
+// export lists them for a model whose lines or sensitivities name the
+// file.
+func PrescribedTablesRead(path string) []string {
+	var f liabilityFile
+	_, err := yamlx.LoadWith(path, Options(nil), &f)
+	if decoded := (*yamlx.DecodeErrors)(nil); err != nil && (!errors.As(err, &decoded) || !decoded.Complete) {
+		return nil
+	}
+	if f.Mortality == nil {
+		return nil
+	}
+	return f.Mortality.Toward.prescribedReads()
+}
+
 // build reads the toward block of the file at path (nil when the block
 // gives no industry table: the company table as given).
 func (f *towardFile) build(path string) (*mortalityToward, error) {
@@ -445,14 +506,14 @@ func (f *towardFile) build(path string) (*mortalityToward, error) {
 	}
 	var errs []error
 	at := func(k string) string { return towardKey + "." + k }
-	margins, err := optionalChoice(f.Margins, at("margins"), towardNone, towardVM20, towardNone)
+	weights, margins, pct, err := f.choices()
 	errs = append(errs, err)
 	method, err := optionalChoice(f.CredibilityMethod, at("credibility_method"), credibilityBuhlmann, credibilityBuhlmann, credibilityLimitedFluct)
 	errs = append(errs, err)
 	if f.Table == nil || strings.TrimSpace(string(*f.Table)) == "" { // no industry table: the company table as given
 		return nil, errors.Join(errs...)
 	}
-	t := &mortalityToward{}
+	t := &mortalityToward{base: path}
 	if t.industry, err = LoadSelectUltimateCSV(TablePath(path, strings.TrimSpace(string(*f.Table)))); err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", at("table"), err))
 	}
@@ -485,18 +546,10 @@ func (f *towardFile) build(path string) (*mortalityToward, error) {
 		return d.Year()
 	}
 	t.comYear = date("experience_date", f.ExperienceDate)
-	t.indYear = yearOf(date("table_date", f.TableDate), f.Table.Filename())
+	t.indYear = yearOf(date("table_date", f.TableDate), TablePath(path, strings.TrimSpace(string(*f.Table))))
 	d := whole("claims_duration", f.ClaimsDuration)
 	whole("company_to", f.CompanyTo)
 	whole("grade_to", f.GradeTo)
-	weights := towardVM20
-	if f.Weights != nil && strings.TrimSpace(*f.Weights) != "" {
-		weights = strings.TrimSpace(*f.Weights)
-	}
-	if f.Margins == nil && weights == towardVM20 {
-		margins = towardVM20
-	}
-	pct := int(math.Round(cred * 100)) // the tables read the credibility rounded to the nearest whole percent
 	if weights == towardVM20 {
 		g, err := newVM20Grading(pct, d, f.CompanyTo, f.GradeTo)
 		errs = append(errs, err)
@@ -542,7 +595,7 @@ func (t *mortalityToward) blend(com *SelectUltimateTable, file string) (*SelectU
 	b := MortalityBlend{Company: com, Industry: t.industry, Weights: t.weights, CompanyMargin: t.cm, IndustryMargin: t.im,
 		IndustryImprovement: t.historical(t.indYear)}
 	if com != nil && t.weights != nil {
-		b.CompanyImprovement = t.historical(yearOf(t.comYear, file))
+		b.CompanyImprovement = t.historical(yearOf(t.comYear, TablePath(t.base, file)))
 	}
 	name := t.industry.Name
 	if com != nil {

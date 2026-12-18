@@ -8,7 +8,7 @@ import { h, segmented, choiceOptions, num, decimalText, tableChoices, browseTabl
 import { registerEditor, editor, one, flat } from "./form.js";
 import { sourceField, blankShort, sourceMenu, listShape, tablePages } from "./kit.js";
 import { mappedColumn, mappedRow, readerOf, unmappedBlank } from "./inforcemap.js";
-import { variedInput, varyBy } from "./varies.js";
+import { variedInput, varyWhole } from "./varies.js";
 import { formulaBlock } from "./widgets.js";
 
 // PREMIUM_FIELD is the in-force field of each policy's premium.
@@ -20,7 +20,9 @@ const optionsOf = (f) => (Array.isArray(f.options) && f.options.length && typeof
 
 // held are the keys a change of premium type cleared, by document, kept
 // until the page is left, so going back to a type restores them (the
-// modal factors the page does not draw among them).
+// modal factors the page does not draw among them): each its value and
+// whether the file took it from its base then (restored as inherited, so
+// a later change to the base still reaches the file).
 const held = new Map();
 
 // ---- UL › Premiums on the kit (UI01_2) ---------------------------------
@@ -29,8 +31,10 @@ const held = new Map();
 // belong to: a share's list (fixed_pct only) and the change by policy year
 // (not with fixed_pct).
 // TYPE_KEYS are the keys a premium type holds; KEPT_BY the types each is
-// kept under (the multiple by policy year: every type but a share).
-const TYPE_KEYS = { fixed_pct: ["premium.pct_by_policy_year"], fixed_amount: ["premium.scale_by_policy_year"],
+// kept under (the multiple by policy year: every type but a share). A
+// share's base (pct_of) goes with the share: another type naming it does
+// not load.
+const TYPE_KEYS = { fixed_pct: ["premium.pct_by_policy_year", "premium.pct_of"], fixed_amount: ["premium.scale_by_policy_year"],
   rate_per_1000: ["premium.rate_table", "premium.policy_fee_annual", "premium.modal_factors"] };
 const KEPT_BY = { "premium.scale_by_policy_year": ["fixed_amount", "rate_per_1000"] };
 
@@ -42,6 +46,19 @@ const KEPT_BY = { "premium.scale_by_policy_year": ["fixed_amount", "rate_per_100
 function choosePremiumType(v, ctx) {
   const form = ctx.form;
   if (!form) return;
+  // What the file set itself as this session first found it on disk (the
+  // server's; undefined when not known: then as before, every key
+  // written as the choice leaves it). A file that did not set the type
+  // then: back to the type it had (its base's, or the loader's
+  // fixed_amount with no base), the type and the keys this choice clears
+  // are left to the base, or out, as the file was; a file that set it
+  // keeps it (a pin), as does every key it set itself.
+  const tf = form.fields.find((g) => g.key === "premium.type");
+  const dflt = String((tf && tf.default) ?? "fixed_amount");
+  const baseType = form.baseValue ? form.baseValue("premium.type") : undefined;
+  const over = baseType !== undefined;
+  const own = (k) => (form.ownAtFirst ? form.ownAtFirst(k) : undefined);
+  const back = own("premium.type") === false && (over ? String(baseType ?? dflt) : dflt) === v;
   const vals = form.values();
   const keep = held.get(ctx.docPath) || {};
   held.set(ctx.docPath, keep);
@@ -49,17 +66,29 @@ function choosePremiumType(v, ctx) {
     for (const k of keys) {
       if (!form.fields.some((g) => g.key === k)) continue;
       const cur = vals[k];
+      const none = cur === null || cur === undefined;
       if ((KEPT_BY[k] || [type]).includes(v)) {
-        if ((cur === null || cur === undefined) && keep[k] !== undefined) form.setValue(k, keep[k], false);
-      } else if (cur !== null && cur !== undefined) {
-        keep[k] = cur;
-        form.setValue(k, null, false);
-      }
+        if (none && keep[k] !== undefined) {
+          if (keep[k].inherited) form.inherit(k);
+          else form.setValue(k, keep[k].v, false);
+        }
+      } else if (!none) {
+        keep[k] = { v: cur, inherited: !!form.isOwn && form.isOwn(k) === false };
+        if (back && over && own(k) === false) form.inherit(k);
+        else form.setValue(k, null, false);
+      } else if (back && keep[k] !== undefined && keep[k].inherited) form.inherit(k);
     }
   }
   const of = form.fields.find((g) => g.key === "premium.pct_of");
   const bases = of && v === "fixed_pct" ? optionsOf(of) : [];
   if (bases.length && !bases.some((b) => b.value === String(vals["premium.pct_of"]))) form.setValue("premium.pct_of", bases[0].value, false);
+  if (back) {
+    if (over) {
+      form.inherit("premium.type");
+      form.redraw();
+    } else form.setValue("premium.type", null);
+    return;
+  }
   form.setValue("premium.type", v);
 }
 
@@ -133,7 +162,9 @@ function scheduledPremium(f, value, onChange, ctx) {
       if (v === "value") return mode === "value" ? undefined : toPct(flat(mode === "table" && Array.isArray(one(value)) && one(value).length ? [one(value)[0]] : []));
       if (v === "browse") { const p = await browseTable(ctx.dir || "", "", f.name); if (p) toPct([{ when: {}, raw: { from_table: rel(p) } }]); return; }
       if (v.startsWith("table:")) return toPct([{ when: {}, raw: { from_table: rel(v.slice(6)) } }]);
-      if (v === "more:Varies by…") return varyBy(box.querySelector(".src"), ctx, Array.isArray(one(value)) ? one(value) : [], (next) => { if (next) toPct(next); });
+      // Varies by…: the share's rules (the premium a share once one is set).
+      if (v === "more:Varies by…") return varyWhole(box.querySelector(".src"), ctx, Array.isArray(one(value)) ? one(value) : [], { f, was: value,
+        set: (r) => (typeOf(ctx) === "fixed_pct" ? onChange(r) : toPct(r)), draw: () => ctx.form && ctx.form.redraw() });
     } };
   };
   if (type !== "fixed_pct") {

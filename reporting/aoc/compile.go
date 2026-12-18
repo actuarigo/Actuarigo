@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ type Options struct {
 	// blobs the inputs are read from and the rungs' files are put in, and
 	// the LCF store the rungs' runs read and write.
 	StoreDir string
-	// Work is a scratch folder each valuation's inputs are materialised in
+	// Work is a scratch folder each valuation's inputs are materialized in
 	// (one folder per rung); the caller removes it after the graph ran.
 	Work    string
 	Workers int
@@ -71,7 +72,7 @@ type valuation struct {
 
 // CompileBase compiles the period p's own valuation (every basis's plan, no
 // prefix: the node IDs a period's run gives them) into a new graph, from
-// p's inputs materialised under o.Work/closing.
+// p's inputs materialized under o.Work/closing.
 func CompileBase(p *period.Period, o Options) (*Compiled, error) {
 	st, err := store.Open(o.StoreDir)
 	if err != nil {
@@ -86,12 +87,12 @@ func CompileBase(p *period.Period, o Options) (*Compiled, error) {
 		return nil, err
 	}
 	c := &Compiled{Graph: &rungraph.Graph{}, Period: p, o: o, st: st, inputs: set, root: root}
-	c.val, err = c.load(set, filepath.Join(o.Work, Closing), modelFiles(p.Meta.Model, root), p.Meta.Valuation, p.Date)
+	c.val, err = c.load(set, filepath.Join(o.Work, Closing), modelFiles(p.Meta.Model, root), p.Meta.Valuation, p.Date, nil)
 	if err != nil {
 		return nil, err
 	}
 	c.Requirements, err = compile.CompileInto(c.Graph, "", c.val.setup, c.val.plans, c.val.model, compile.Inputs{Files: c.val.files, Balances: o.Balances,
-		ScenarioSets: filepath.Join(o.Work, period.ScenarioSetsFolder), Blobs: st})
+		ScenarioSets: filepath.Join(o.Work, period.ScenarioSetsFolder), Blobs: st, Prior: p.Meta.Prior, PriorResults: p.PriorResults()})
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +100,7 @@ func CompileBase(p *period.Period, o Options) (*Compiled, error) {
 }
 
 // files are a valuation's model files relative to its inputs' folder.
-type files struct{ projection, reserves, nonforfeiture, financials string }
+type files struct{ projection, nonforfeiture, financials string }
 
 func modelFiles(m period.ModelFiles, root string) files {
 	rel := func(p string) string {
@@ -112,7 +113,15 @@ func modelFiles(m period.ModelFiles, root string) files {
 		}
 		return r
 	}
-	return files{rel(m.Projection), rel(m.Reserves), rel(m.Nonforfeiture), rel(m.Financials)}
+	return files{rel(m.Projection), rel(m.Nonforfeiture), rel(m.Financials)}
+}
+
+// modelFolderDepth counts the parents a snapshot has above its model folder.
+func modelFolderDepth(dir string) int {
+	if dir == "." {
+		return 0
+	}
+	return strings.Count(dir, string(filepath.Separator)) + 1
 }
 
 func (f files) at(dir string) runner.Options {
@@ -122,18 +131,18 @@ func (f files) at(dir string) runner.Options {
 		}
 		return filepath.Join(dir, p)
 	}
-	return runner.Options{ReportingProjectionKeys: true, Projection: abs(f.projection), Reserves: abs(f.reserves), Nonforfeiture: abs(f.nonforfeiture), Financials: abs(f.financials)}
+	return runner.Options{ReportingProjectionKeys: true, Valuation: true, Projection: abs(f.projection), Nonforfeiture: abs(f.nonforfeiture), Financials: abs(f.financials)}
 }
 
-// load materialises set into dir and loads the model, the valuation named
+// load materializes set into dir and loads the model, the valuation named
 // name and its basis's plan from there, the model as the close of date reads
 // it (period.OpenClose: that date and the valuation's horizon).
-func (c *Compiled) load(set InputSet, dir string, mf files, name, date string) (*valuation, error) {
-	if err := set.materialise(c.st, dir); err != nil {
+func (c *Compiled) load(set InputSet, dir string, mf files, name, date string, emptyHoldings map[string]bool) (*valuation, error) {
+	if err := set.materialize(c.st, dir); err != nil {
 		return nil, err
 	}
 	o := mf.at(dir)
-	for _, p := range []string{o.Reserves, o.Nonforfeiture, o.Financials} {
+	for _, p := range []string{o.Nonforfeiture, o.Financials} {
 		if p != "none" {
 			if _, err := os.Stat(p); err != nil {
 				return nil, fmt.Errorf("the valuation's model file %s is not in its inputs", p)
@@ -147,16 +156,18 @@ func (c *Compiled) load(set InputSet, dir string, mf files, name, date string) (
 	}
 	o.Projection = closeModel
 	o.StatutoryValuation = setup.Regime == "us_stat"
-	o.Select = period.OwnLines(own, setup) // the valuation's own lines, as its close (PF1d)
-	model, err := runner.LoadModel(o)
-	if err != nil {
-		return nil, err
-	}
+	o.CommissionYear1 = setup.Regime == reporting.IFRS17Regime
 	held := []string{}
 	for _, rel := range set.paths() {
 		held = append(held, filepath.Join(dir, rel))
 	}
 	plans, err := compile.LoadPlans(setup, compile.SnapshotBuiltins(held))
+	if err != nil {
+		return nil, err
+	}
+	o.Select = period.Selection(own, setup, plans) // the valuation's own lines and assets, as its close (PF1d)
+	o.ValuationIndex = compile.ValuationIndex(setup, date)
+	model, err := runner.LoadRolledModel(o, emptyHoldings)
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +258,14 @@ func (r RungGraph) Scalars(rep *rungraph.Report, base string) ([]rungraph.Scalar
 // writes no rows (the period's own valuation writes the balances).
 type noWrites struct{ compile.BalancesRuntime }
 
+// OpeningRows are the period's opening rows (compile.OpeningRows).
+func (n noWrites) OpeningRows() []compile.BalanceRow {
+	if r, ok := n.BalancesRuntime.(compile.OpeningRows); ok {
+		return r.OpeningRows()
+	}
+	return nil
+}
+
 func (noWrites) Write(w compile.BalancesWrite) compile.RunFunc {
 	return func(context.Context, rungraph.Inputs) (rungraph.Output, error) {
 		return &compile.Result{Notes: []string{"a rung of the analysis of change writes no balances"}}, nil
@@ -257,7 +276,7 @@ func (noWrites) Write(w compile.BalancesWrite) compile.RunFunc {
 // ladder basis's plan compiled on inputs_i = inputs_(i-1) with the rung's
 // roles replaced, under the prefix "aoc/<basis>/<rung>/"; inputs_0 is the
 // prior's (opening, which reads the prior's results and adds no node).
-// Each rung's set is materialised under the base's work folder and its
+// Each rung's set is materialized under the base's work folder and its
 // rolled files are put in the store as blobs. A node a rung shares by key
 // with the base or an earlier rung is that node (an alias). closing is the
 // base itself: its RungGraph has no prefix, so its nodes are the base's and
@@ -306,6 +325,30 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 		return nil, err
 	}
 	pmf, cmf := modelFiles(prior.Meta.Model, proot), modelFiles(base.Period.Meta.Model, base.root)
+	cset, current := base.inputs, base.val
+	pdir, cdir := filepath.Dir(pmf.projection), filepath.Dir(cmf.projection)
+	if pdir != cdir {
+		// A copy can change the layout relative to shared inputs, or
+		// give an already-open close its carried groups at a new path.
+		// Align the snapshots at their recorded model folders and keep
+		// enough parent folders for both layouts' relative paths.
+		dir := cdir
+		if modelFolderDepth(pdir) > modelFolderDepth(cdir) {
+			dir = pdir
+		}
+		if pset, pmf, err = alignInputs(pset, pmf, dir); err != nil {
+			return nil, err
+		}
+		if dir != cdir {
+			if cset, cmf, err = alignInputs(cset, cmf, dir); err != nil {
+				return nil, err
+			}
+			current, err = base.load(cset, filepath.Join(base.o.Work, "current"), cmf, base.Period.Meta.Valuation, base.Period.Date, nil)
+			if err != nil {
+				return nil, fmt.Errorf("the analysis of change's current inputs: %w", err)
+			}
+		}
+	}
 	t, err := months(prior.Date, base.Period.Date)
 	if err != nil {
 		return nil, err
@@ -321,7 +364,7 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 			return rl, nil
 		}
 		dir := filepath.Join(base.o.Work, "prior")
-		if err := pset.materialise(base.st, dir); err != nil {
+		if err := pset.materialize(base.st, dir); err != nil {
 			return nil, err
 		}
 		o := pmf.at(dir)
@@ -332,17 +375,27 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 		}
 		o.Projection = closeModel
 		o.StatutoryValuation = setup.Regime == "us_stat"
-		o.Select = period.OwnLines(own, setup)
+		o.CommissionYear1 = setup.Regime == reporting.IFRS17Regime
+		held := []string{}
+		for _, rel := range pset.paths() {
+			held = append(held, filepath.Join(dir, rel))
+		}
+		plans, err := compile.LoadPlans(setup, compile.SnapshotBuiltins(held))
+		if err != nil {
+			return nil, err
+		}
+		o.Select = period.Selection(own, setup, plans)
+		o.ValuationIndex = compile.ValuationIndex(setup, prior.Date)
 		m, err := runner.LoadModel(o)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkDeferredAssetDeclarations(rollIn{prior: m, current: base.val.model, dir: dir, curDir: base.val.dir}); err != nil {
+		if err := checkDeferredAssetDeclarations(rollIn{prior: m, current: current.model, dir: dir, curDir: current.dir}); err != nil {
 			return nil, err
 		}
-		priorOwners = financialOwnerIDs(m.Structure())
+		priorOwners = financialOwnerIDs(m.AssetStructure())
 		cdate, _ := time.Parse(time.DateOnly, base.Period.Date)
-		in := rollIn{prior: m, current: base.val.model, set: pset, dir: dir, curDir: base.val.dir, t: t, date: cdate}
+		in := rollIn{prior: m, current: current.model, set: pset, curSet: cset, dir: dir, curDir: current.dir, t: t, date: cdate}
 		if rl, err = roll(base.st, in, filepath.Join(base.o.Work, "roll")); err != nil {
 			return nil, err
 		}
@@ -350,7 +403,7 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 	}
 	// The sets the rungs take roles from: the period's, its holdings
 	// layouts moving with the holdings once the roll replaced them.
-	from, err := preserveAssetDeclarations(base.st, pset, base.inputs)
+	from, err := preserveAssetDeclarations(base.st, pset, cset)
 	if err != nil {
 		return nil, fmt.Errorf("preserving prior asset destinations: %w", err)
 	}
@@ -363,20 +416,27 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 	out := make([]RungGraph, 0, len(ladder.Rungs))
 	cur := pset
 	usingCurrentModel := false
+	actualAssets := false
+	var through []string
 	for _, r := range ladder.Rungs {
 		rg := RungGraph{Rung: r}
+		through = append(through, r.Name)
 		switch r.Name {
 		case Opening:
 			rg.Inputs, rg.Results = cur, filepath.Join(prior.Dir, period.ResultsFolder)
 			out = append(out, rg)
+			// The prior's actuals are its own period's: no rung reads them;
+			// the period's come in on experience_liability (IF1c).
+			cur = cur.with([]InputRole{ActualsRole}, InputSet{})
 			continue
 		case Closing:
-			rg.financialOwners = financialOwnerIDs(base.val.model.Structure())
-			rg.Inputs = base.inputs
+			rg.financialOwners = financialOwnerIDs(base.val.model.AssetStructure())
+			rg.Inputs = cset
 			out = append(out, rg)
 			continue
 		case Expected, NewBusiness:
 			usingCurrentModel = true
+			actualAssets = false
 			ro, err := rolledSet()
 			if err != nil {
 				return nil, err
@@ -389,7 +449,7 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 			}
 			cur = cur.with([]InputRole{"model"}, from).over(ro.files)
 			if r.Name == Expected {
-				if roles := Differs(from, base.inputs); len(roles) > 0 {
+				if roles := Differs(from, cset); len(roles) > 0 {
 					rg.Notes = append(rg.Notes, "Asset account references in model and deal declarations retain the prior topology until closing; other declared financial inputs retain their normal transitions")
 				}
 				rg.Notes = append(rg.Notes, ro.notes...) // what the rolled snapshot does not carry
@@ -397,7 +457,7 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 			if r.Name == NewBusiness {
 				// The period's model gives the new issues: its in-force
 				// files, loaded from the base's folder.
-				nb, notes, n, err := newIssues(base.st, ro, base.val.model, base.val.dir, pdate)
+				nb, notes, n, err := newIssues(base.st, ro, current.model, current.dir, pdate, base.val.setup.Regime == reporting.IFRS17Regime)
 				if err != nil {
 					return nil, err
 				}
@@ -405,17 +465,29 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 				rg.Notes = append(rg.Notes, notes...)
 				rg.Notes = append(rg.Notes, fmt.Sprintf("%d records issued after %s added to the rolled in-force", n, prior.Date))
 			}
+		case EconomicRiskFree:
+			// The risk-free curves, and what is built from or read with
+			// them, from the period's; the rest of the market snapshot
+			// moves on the spread update (economic.go, CL1c).
+			curves := riskFreeCurveNames(base.val.setup.Settings[ladder.Basis], plans, ladder.RiskFree)
+			var notes []string
+			cur, notes, err = economicMarket(base.st, cur, from, curves, filepath.Join(base.o.Work, r.Name+".market"))
+			if err != nil {
+				return nil, fmt.Errorf("the %s rung: %w", r.Name, err)
+			}
+			rg.Notes = append(rg.Notes, notes...)
 		default:
 			if r.Name != ExperienceAsset || rl == nil {
 				cur = cur.with(r.Changes, from)
 			}
-			if r.Name == Economic {
+			if r.Name == Economic || r.Name == EconomicSpreads {
 				// The period's market snapshot may name files the prior's
 				// did not (US5: each close's GOES files): they come with it.
 				cur = cur.withNew(period.RoleNamed, from)
 			}
 		}
 		if r.Name == ExperienceAsset && rl != nil {
+			actualAssets = true
 			var cashNotes []string
 			cur, cashNotes = rl.restoreActualHoldings(cur, from)
 			rg.Notes = append(rg.Notes, cashNotes...)
@@ -427,23 +499,35 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 		}
 		rg.Inputs = cur
 		rg.Prefix = "aoc/" + ladder.Basis + "/" + r.Name + "/"
-		// A rung on the prior's model values at the prior close's date; once
-		// the model is the period's, at the period's (EB2a §2).
+		// A rung before expected run-off is on the prior's model and values
+		// at the prior close's date; from expected run-off on, on the
+		// period's model at the period's (EB2a §2). Never by the projection
+		// file's identity: a close's date is the period's, so the two closes
+		// often share one projection file, and a rung before expected at the
+		// period's date would carry the passage of time (CL6).
 		mf, date := pmf, prior.Date
-		if usingCurrentModel || hasModel(cur, base.inputs, cmf) {
+		if usingCurrentModel {
 			mf, date = cmf, base.Period.Date
 		}
-		v, err := base.load(cur, filepath.Join(base.o.Work, r.Name), mf, base.Period.Meta.Valuation, date)
+		if usingCurrentModel {
+			rg.Inputs, err = rl.bindRolledAssets(base.st, cur, mf.projection, actualAssets)
+			if err != nil {
+				return nil, fmt.Errorf("the %s rung: %w", r.Name, err)
+			}
+			rg.Inputs, err = rl.bindRolledLayouts(base.st, rg.Inputs, mf.projection)
+			if err != nil {
+				return nil, fmt.Errorf("the %s rung: %w", r.Name, err)
+			}
+		}
+		dir := filepath.Join(base.o.Work, r.Name)
+		v, err := base.load(rg.Inputs, dir, mf, base.Period.Meta.Valuation, date, rl.emptyHoldingsIn(dir, actualAssets))
 		if err != nil {
 			return nil, fmt.Errorf("the %s rung: %w", r.Name, err)
 		}
 		var rplans []*plan.Plan
 		for _, p := range v.plans {
 			if p.Regime == ladder.Basis {
-				drop := map[string]bool{}
-				if !full {
-					drop = endpointSteps(p)
-				}
+				drop := endpointSteps(p, r.Name, full)
 				rplans = append(rplans, withoutSteps(p, drop, ""))
 				for id := range drop {
 					rg.Omitted = append(rg.Omitted, id)
@@ -455,7 +539,7 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 			return nil, fmt.Errorf("the %s rung: basis %s is not on in its reporting setup", r.Name, ladder.Basis)
 		}
 		rg.Requirements, err = compile.CompileInto(base.Graph, rg.Prefix, v.setup, rplans, v.model, compile.Inputs{Files: carriedGroups(v.files, base.val.files), Balances: bal,
-			ScenarioSets: filepath.Join(base.o.Work, period.ScenarioSetsFolder), Blobs: base.st})
+			ScenarioSets: filepath.Join(base.o.Work, period.ScenarioSetsFolder), Blobs: base.st, Prior: base.Period.Meta.Prior, PriorResults: base.Period.PriorResults(), Rung: r.Name, RungsThrough: slices.Clone(through)})
 		if err != nil {
 			return nil, fmt.Errorf("the %s rung: %w", r.Name, err)
 		}
@@ -483,14 +567,6 @@ func carriedGroups(rung, period map[string][]string) map[string][]string {
 	return out
 }
 
-// hasModel reports whether the set's projection file is the period's (the
-// rungs from expected on), so its model files are named as the period's.
-func hasModel(set, current InputSet, mf files) bool {
-	e, ok := set.files[mf.projection]
-	c, ok2 := current.files[mf.projection]
-	return ok && ok2 && e.hash == c.hash
-}
-
 // Unassigned are the roles that differ between the prior's inputs and the
 // period's that no rung of the ladder changes: they move at closing.
 func Unassigned(rungs []RungGraph) []InputRole {
@@ -501,18 +577,21 @@ func Unassigned(rungs []RungGraph) []InputRole {
 	return Differs(last, rungs[len(rungs)-1].Inputs)
 }
 
-// endpointSteps are the plan's steps (flattened ids) a rung leaves out:
-// those endpointOnly marks. endpointOnly follows every read kind
+// endpointSteps are the plan's steps (flattened ids) the rung named rung
+// leaves out: those endpointOnly marks (a step reading the ladder always;
+// a stress fan-out and its readers unless full), but those some step reads
+// on this rung and what they read (readOn, IF1b). endpointOnly follows every read kind
 // (plan.Step.Reads, a when's refs among them, and a nested plan step's
 // result), so the set is closed under reads: the rung's plan reads no step
 // it lacks, and BuildMovements treats each left-out step's components as
 // valued at the ends. A nested plan step is left out only when all its
 // steps are (its other steps are still valued on the rung).
-func endpointSteps(p *plan.Plan) map[string]bool {
+func endpointSteps(p *plan.Plan, rung string, full bool) map[string]bool {
 	steps := flatSteps(p, "")
+	keep := readOn(steps, rung)
 	drop := map[string]bool{}
 	for id := range steps {
-		if endpointOnly(steps, id, false) {
+		if endpointOnly(steps, id, full) && !keep[id] {
 			drop[id] = true
 		}
 	}

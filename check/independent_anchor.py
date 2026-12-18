@@ -1,9 +1,9 @@
 """Independent check of reserve anchoring (internal/runner/anchor.go).
 
 Runs the preneed line with its ledger (testdata/projection_ledger.yaml,
-testdata/ledger_preneed.csv) three ways: unanchored (testdata/reserves/
-reserves.yaml), anchored (testdata/reserves/pv_anchored.yaml), and anchored
-on a ledger without MP5 with anchor_missing_groups: unscaled. From the
+testdata/ledger_preneed.csv) three ways: unanchored (reserve_method:
+pv_cash_flows), anchored (reserve_anchor: ledger, as the fixture has it), and
+anchored on a ledger without MP5 with reserve_anchor_missing_groups: unscaled. From the
 unanchored run's per-group outputs and the ledger it recomputes, by the
 written method:
   - each group's factor = ledger reserve / projected opening reserve (1 for a
@@ -24,15 +24,23 @@ import csv, os, sys, subprocess
 from _lib.scratch import mkdtemp  # noqa: E402
 from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, with_reserve_method  # noqa: E402
 root, MODEL = model_paths()
 td = MODEL
 
 def rows(path):
     return list(csv.DictReader(open(path)))
 
-def run(tmp, name, reserves, ledger=None, horizon=False):
+UNANCHORED = ("pv_cash_flows",)
+ANCHORED = ("pv_cash_flows", "reserve_anchor: ledger")
+UNSCALED = (*ANCHORED, "reserve_anchor_missing_groups: unscaled")
+
+
+def run(tmp, name, reserve, ledger=None, horizon=False):
+    """reserve: the line's reserve keys (with_reserve_method's method and extra keys), in place of
+    the fixture's."""
     proj = open(f"{td}/projection_ledger.yaml").read()
+    proj = "\n".join(l for l in proj.split("\n") if not l.strip().startswith(("reserve_method:", "reserve_anchor")))
     for f in ("modelpoints.csv", "inforce/actuarigo_standard.yaml", "liability_assumptions_ledger.yaml"):
         proj = proj.replace(f": {f}", f": {td}/{f}")
     if horizon:  # 10 years, every policy left lapsing at the end (the basis extended)
@@ -40,23 +48,22 @@ def run(tmp, name, reserves, ledger=None, horizon=False):
         assert proj.count("horizon_years: 50") == 1 and proj.count(f": {td}/liability_assumptions_ledger.yaml") == 1
         proj = proj.replace("horizon_years: 50", "horizon_years: 10").replace(f": {td}/liability_assumptions_ledger.yaml", f": {tmp}/horizon_basis.yaml")
     proj = proj.replace("ledger: ledger_preneed.csv", f"ledger: {ledger or td + '/ledger_preneed.csv'}")
-    open(f"{tmp}/{name}.yaml", "w").write(proj)
+    open(f"{tmp}/{name}.yaml", "w").write(with_reserve_method(proj, *reserve))
     out = f"{tmp}/{name}"
-    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/{name}.yaml", "-reserves", reserves,
+    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/{name}.yaml",
                     "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", f"{td}/financials.yaml",
                     "-workers", "1", "-out", out]), cwd=root, check=True, capture_output=True)
     return out
 
 tmp = mkdtemp()
-base = run(tmp, "unanchored", f"{td}/reserves/reserves.yaml")
+base = run(tmp, "unanchored", UNANCHORED)
 ledger_full = {r["group"]: float(r["reserve"]) for r in rows(f"{td}/ledger_preneed.csv")}
 open(f"{tmp}/ledger_no_mp5.csv", "w").write("".join(l for l in open(f"{td}/ledger_preneed.csv") if not l.startswith("MP5,")))
-open(f"{tmp}/pv_unscaled.yaml", "w").write(open(f"{td}/reserves/pv_anchored.yaml").read() + "anchor_missing_groups: unscaled\n")
-base_h = run(tmp, "unanchored_horizon", f"{td}/reserves/reserves.yaml", horizon=True)
-cases = [("anchored", run(tmp, "anchored", f"{td}/reserves/pv_anchored.yaml"), ledger_full, base),
-         ("unscaled", run(tmp, "unscaled", f"{tmp}/pv_unscaled.yaml", f"{tmp}/ledger_no_mp5.csv"),
+base_h = run(tmp, "unanchored_horizon", UNANCHORED, horizon=True)
+cases = [("anchored", run(tmp, "anchored", ANCHORED), ledger_full, base),
+         ("unscaled", run(tmp, "unscaled", UNSCALED, f"{tmp}/ledger_no_mp5.csv"),
           {g: v for g, v in ledger_full.items() if g != "MP5"}, base),
-         ("horizon", run(tmp, "anchored_horizon", f"{td}/reserves/pv_anchored.yaml", horizon=True), ledger_full, base_h)]
+         ("horizon", run(tmp, "anchored_horizon", ANCHORED, horizon=True), ledger_full, base_h)]
 worst, n, fails = 0.0, 0, []
 
 def comp(what, want, got, tol):

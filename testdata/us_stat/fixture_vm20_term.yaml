@@ -16,5 +16,6 @@ lines_of_business:
     inforce: fixture_vm20_term.csv
     inforce_layout: ../inforce/actuarigo_term_plt.yaml
     assumptions: fixture_vm20_assumptions.yaml
-    reserves: fixture_vm20_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_vm20_basis.yaml
     reinsurance: fixture_vm20_reinsurance.yaml

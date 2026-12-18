@@ -16,30 +16,35 @@ lines_of_business:
     inforce: fia_glwb.csv
     inforce_layout: fia_glwb_layout.yaml
     assumptions: fia_glwb.yaml
-    reserves: ../fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../fixture_basis.yaml
   - name: us_fia_glwb_income
     product: fia
     inforce: fia_glwb_income.csv
     inforce_layout: fia_glwb_layout.yaml
     assumptions: fia_glwb_income.yaml
-    reserves: ../fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../fixture_basis.yaml
   - name: us_fda_mva_glwb
     product: fda
     inforce: fda_mva_glwb.csv
     inforce_layout: ../glwb/glwb_layout.yaml
     assumptions: fda_mva_glwb.yaml
-    reserves: ../fixture_fda_mva_reserves_held.yaml
+    reserve_method: us_stat
+    statutory_basis: ../fixture_fda_mva_basis_held.yaml
   - name: us_fda_cif
     product: fda
     inforce: cif_flex.csv
     inforce_layout: ../../inforce/actuarigo_fda.yaml
     assumptions: cif_flex.yaml
-    reserves: cif_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: cif_basis.yaml
     fund_by_deposit_year: cif_fund.csv
   - name: us_fda_cif_mva
     product: fda
     inforce: cif_mva.csv
     inforce_layout: ../../inforce/actuarigo_fda.yaml
     assumptions: cif_mva.yaml
-    reserves: cif_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: cif_basis.yaml
     fund_by_deposit_year: cif_fund.csv

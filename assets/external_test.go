@@ -27,8 +27,13 @@ func loadExternalFixture(holdings, flows, extra string) (*Config, error) {
 	td, _ := filepath.Abs("../testdata/assets")
 	os.WriteFile(filepath.Join(dir, "holdings.csv"), []byte(holdings), 0o644)
 	os.WriteFile(filepath.Join(dir, "flows.csv"), []byte(flows), 0o644)
-	body := "inforce: holdings.csv\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0.001\n" +
-		"defaults: {rate: 0.002, method: " + methodFor(extra) + "}\ninterest_scenarios: " + filepath.Join(td, "interest_scenarios_trading.yaml") + "\n"
+	body := "inforce: holdings.csv\nvaluation_date: \"2026-01-31\"\ninterest_scenarios: " + filepath.Join(td, "interest_scenarios_trading.yaml") + "\n"
+	if !strings.Contains(extra, "investment_expense:") {
+		body += "investment_expense: 0.001\n"
+	}
+	if !strings.Contains(extra, "defaults:") {
+		body += "defaults: {rate: 0.002, method: " + methodFor(extra) + "}\n"
+	}
 	if !strings.Contains(extra, "external_cashflows:") {
 		body += "external_cashflows: {file: flows.csv}\n"
 	}
@@ -37,7 +42,7 @@ func loadExternalFixture(holdings, flows, extra string) (*Config, error) {
 	}
 	p := filepath.Join(dir, "assets.yaml")
 	os.WriteFile(p, []byte(body+extra), 0o644)
-	return LoadConfig(p)
+	return legacyPool(p, LoadOptions{})
 }
 
 func externalFixture(t *testing.T, holdings, flows, extra string) *Config {
@@ -66,7 +71,14 @@ func bondFlows(b *Bond, id string, scenario string) string {
 // b1 is bond B1 of the asset fixture, alone, on the trading curves.
 func b1(t *testing.T) *Config {
 	t.Helper()
-	return externalFixture(t, holdingsHead+b1Row, "", "external_cashflows: null\n")
+	return b1With(t, "")
+}
+
+// b1With is b1 with extra appended (its own investment_expense or defaults
+// in place of the fixture's).
+func b1With(t *testing.T, extra string) *Config {
+	t.Helper()
+	return externalFixture(t, holdingsHead+b1Row, "", "external_cashflows: null\n"+extra)
 }
 
 // mirror holds B1 and X1, an external asset whose cash flows are B1's.
@@ -133,14 +145,16 @@ func TestExternalDateAndMonthForms(t *testing.T) {
 }
 
 func TestExternalHorizonOverflow(t *testing.T) {
+	// A pool's cash flows of no holding are an error (the old single asset
+	// file's were a note), so the fixture has none.
 	c := externalFixture(t, holdingsHead+"X1,external,,300,300,300,,,,,,,,,,\nX2,external,,100,100,100,,,,,,,,,,\n",
-		"cashflow_id,month,principal,interest\nX1,10,100,5\nX1,20,100,5\nX1,30,100,5\nX2,12,100,1\nX9,1,1,1\n", "")
+		"cashflow_id,month,principal,interest\nX1,10,100,5\nX1,20,100,5\nX1,30,100,5\nX2,12,100,1\n", "")
 	notes := c.ExternalNotes(15)
-	if len(notes) != 3 || !strings.Contains(notes[1], "X9 match no holding") ||
-		!strings.Contains(notes[2], "after the 15-month horizon are not projected (book yields and market values still count them): X1 (15 months)") {
+	if len(notes) != 2 ||
+		!strings.Contains(notes[1], "after the 15-month horizon are not projected (book yields and market values still count them): X1 (15 months)") {
 		t.Fatalf("notes %q", notes)
 	}
-	if n := c.ExternalNotes(30); len(n) != 2 {
+	if n := c.ExternalNotes(30); len(n) != 1 {
 		t.Fatalf("a 30-month horizon: %q", n)
 	}
 }
@@ -168,7 +182,7 @@ func TestExternalScenarioAlignment(t *testing.T) {
 		"too few":       {head + "X1,12,100,5,1\nX1,12,100,6,2\n", "", "has 2 scenarios, but"},
 		"too many":      {three + "X1,12,100,5,4\n", "", "has scenario 4, but"},
 		"mixed":         {three + "X1,12,1,0,\n", "", "mixes rows with and without a scenario"},
-		"no scenarios":  {three, "interest_scenarios: none\n", "has a path per scenario, so give projection.scenarios.interest (or the deprecated interest_scenarios)"},
+		"no scenarios":  {three, "interest_scenarios: none\n", "has a path per scenario, so give projection.scenarios.interest"},
 		"zero scenario": {head + "X1,12,100,5,0\n", "", `scenario "0" must be`},
 	} {
 		_, err := loadExternalFixtureWith(row, tc.flows, tc.extra)
@@ -195,7 +209,7 @@ func loadExternalFixtureWith(holdings, flows, extra string) (*Config, error) {
 		"defaults: {rate: 0.002, method: haircut}\nexternal_cashflows: {file: flows.csv}\nstrategy: none\n"
 	p := filepath.Join(dir, "assets.yaml")
 	os.WriteFile(p, []byte(body), 0o644)
-	return LoadConfig(p)
+	return legacyPool(p, LoadOptions{})
 }
 
 func TestExternalStraightLineFallback(t *testing.T) {
@@ -209,7 +223,7 @@ func TestExternalStraightLineFallback(t *testing.T) {
 		if x := c.Bonds[0]; !x.ext.straight || x.BookYield() != 0 {
 			t.Fatalf("%s: straight %v, book yield %v", name, x.ext.straight, x.BookYield())
 		}
-		if notes := c.ExternalNotes(600); len(notes) != 2 || !strings.Contains(notes[1], "amortises straight-line") {
+		if notes := append(c.ExternalNotes(600), c.Warnings...); len(notes) != 2 || !strings.Contains(notes[1], "amortizes straight-line") {
 			t.Fatalf("%s: notes %q", name, notes)
 		}
 	}
@@ -223,9 +237,6 @@ func TestExternalLoadErrors(t *testing.T) {
 		"external column on bond": {holdingsHead + strings.Replace(b1Row, ",,,,,\n", ",,,,true,\n", 1), flows, "", "apply_defaults is for external rows"},
 		"bad source":              {holdingsHead + "X1,vendor,,100,100,100,,,,,,,,,,\n", flows, "", `source "vendor"`},
 		"bad apply_defaults":      {holdingsHead + "X1,external,,100,100,100,,,,,,,,,yes,\n", flows, "", `apply_defaults "yes"`},
-		"no externals":            {holdingsHead + b1Row, flows, "", "no holding in"},
-		"no file key":             {holdingsHead + ext, flows, "external_cashflows: null\n", "source external, so give external_cashflows"},
-		"unknown id":              {holdingsHead + "X1,external,,100,100,100,,,,,,,,,,X7\n", flows, "", "cashflow_id X7 has no cash flows"},
 		"shared id":               {holdingsHead + ext + "X2,external,,100,100,100,,,,,,,,,,X1\n", flows, "", "both use cashflow_id X1"},
 		"defaults twice":          {holdingsHead + "X1,external,,100,100,100,,,,,,,,,true,\n", "cashflow_id,month,principal,interest,default_loss\nX1,12,90,5,10\n", "", "model defaults one way"},
 		"accrued too big":         {holdingsHead + "X1,external,,100,100,100,,,,,,,,9,,\n", flows, "", "more than the first interest payment"},
@@ -256,7 +267,7 @@ func TestExternalLoadErrors(t *testing.T) {
 	}
 	// A par that is not the file's principal is a warning; the file's is used.
 	c := externalFixture(t, holdingsHead+"X1,external,,120,100,100,,,,,,,,,,\n", flows, "")
-	if notes := c.ExternalNotes(600); len(notes) != 2 || !strings.Contains(notes[1], "par 120 is not the 100") || c.Bonds[0].Par != 100 {
+	if notes := append(c.ExternalNotes(600), c.Warnings...); len(notes) != 2 || !strings.Contains(notes[1], "par 120 is not the 100") || c.Bonds[0].Par != 100 {
 		t.Errorf("par warning: %q, par %v", notes, c.Bonds[0].Par)
 	}
 	if math.IsNaN(c.Bonds[0].BookYield()) {
@@ -276,7 +287,7 @@ func compareResults(t *testing.T, what string, a, b *Result, tol float64) {
 	t.Helper()
 	cols := map[string][2][]float64{"par": {a.Par, b.Par}, "book": {a.BookValue, b.BookValue}, "accrued": {a.AccruedInterest, b.AccruedInterest},
 		"market": {a.MarketValue, b.MarketValue}, "cash": {a.Cash, b.Cash}, "coupons": {a.Coupons, b.Coupons}, "principal": {a.Principal, b.Principal},
-		"interest income": {a.InterestIncome, b.InterestIncome}, "amortisation": {a.Amortization, b.Amortization},
+		"interest income": {a.InterestIncome, b.InterestIncome}, "amortization": {a.Amortization, b.Amortization},
 		"expenses": {a.InvestmentExpenses, b.InvestmentExpenses}, "default losses": {a.DefaultLosses, b.DefaultLosses},
 		"income": {a.NetInvestmentIncome, b.NetInvestmentIncome}}
 	for name, v := range cols {
@@ -294,11 +305,10 @@ func compareResults(t *testing.T, what string, a, b *Result, tol float64) {
 // scenario, with and without defaults.
 func TestExternalReproducesTheBond(t *testing.T) {
 	for _, defaults := range []bool{false, true} {
-		c := mirror(t, "")
+		c := mirror(t, "defaults: {rate: 0, method: haircut}\n")
 		if defaults {
+			c = mirror(t, "")
 			c.Bonds[1].ext.ApplyDefaults = true // X1 cut by the haircut, as B1
-		} else {
-			c.DefaultRate = 0
 		}
 		for sc := 1; sc <= 3; sc++ {
 			cs, err := c.ForScenario(sc)
@@ -343,8 +353,7 @@ func sum(xs []float64) float64 {
 func TestExternalDefaultLoss(t *testing.T) {
 	head := "cashflow_id,month,principal,interest,default_loss\n"
 	flows := head + "X1,6,0,3,\nX1,12,40,3,\nX1,18,0,1.8,\nX1,24,50,1.8,10\n"
-	c := externalFixture(t, holdingsHead+"X1,external,,100,98,97,,,,,,,,,,\n", flows, "")
-	c.InvestmentExpense = 0
+	c := externalFixture(t, holdingsHead+"X1,external,,100,98,97,,,,,,,,,,\n", flows, "investment_expense: 0\n")
 	r, err := Project(c, Options{ValuationDate: c.ValuationDate, Months: 30})
 	if err != nil {
 		t.Fatal(err)

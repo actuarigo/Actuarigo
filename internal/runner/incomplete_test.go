@@ -24,7 +24,7 @@ func tmpFiles(t *testing.T, dir string) []string {
 }
 
 func incompleteRun(out, lines string) Options {
-	return Options{Projection: "../../testdata/projection.yaml", Lines: lines, Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	return Options{Projection: "../../testdata/projection.yaml", Lines: lines, Nonforfeiture: "none", Financials: "none",
 		Out: out, PolicySummary: true, Detail: "all", LoadReport: true, RejectRows: true, Seriatim: true, Workers: 2, Batch: 3}
 }
 

@@ -24,7 +24,7 @@ func gradedFixture(spreads string) (*Config, error) {
 		"templates:\n  - {name: a10, term_years: 10, frequency: 2, rating: A}\n  - {name: own, term_years: 10, frequency: 2, rating: A, spread: 0.005}\nstrategy: none\n"
 	p := filepath.Join(dir, "assets.yaml")
 	os.WriteFile(p, []byte(body), 0o644)
-	return LoadConfig(p)
+	return legacyPool(p, LoadOptions{})
 }
 
 func TestGradedSpreads(t *testing.T) {
@@ -60,9 +60,17 @@ func TestGradedSpreads(t *testing.T) {
 	if s := c.Templates[0].spread(c.Spreads, 50); s != 0.020 {
 		t.Fatalf("no long-term table: %v", s)
 	}
+	// grade_months with no long-term table grades nothing: the current table
+	// at every month.
+	c, err = gradedFixture("spreads: {table: now.csv, grade_months: 36}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Templates[0].spread(c.Spreads, 50); s != 0.020 {
+		t.Fatalf("grade_months with no long-term table: %v", s)
+	}
 	for spreads, want := range map[string]string{
 		"spreads: {table: now.csv, long_term_table: long.csv}\n":                  `"spreads.grade_months"`,
-		"spreads: {table: now.csv, grade_months: 36}\n":                           "grade_months is for spreads.long_term_table",
 		"spreads: {table: now.csv, long_term_table: long.csv, grade_months: 0}\n": "spreads.grade_months = 0 must be at least 1",
 	} {
 		if _, err := gradedFixture(spreads); err == nil || !strings.Contains(err.Error(), want) {

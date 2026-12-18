@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -176,7 +175,7 @@ func TestNewProductBasedOn(t *testing.T) {
 	if got, want := strings.Join(ownKeys(t, file), "|"), "format_version: 2|extends: liability_assumptions_term.yaml|basis_name: wl_on_term"; got != want {
 		t.Errorf("the new file holds %q, want %q", got, want)
 	}
-	b, err := assumptions.LoadBasis(file)
+	b, err := loadBasis(file)
 	if err != nil {
 		t.Fatalf("the file does not load: %v", err)
 	}
@@ -213,7 +212,7 @@ account_value:
       renews: false
       market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}
 `), 0o644)
-	if b, err := assumptions.LoadBasis(base); err != nil || b.AccountValue == nil || !b.AccountValue.MVA.IsSet() {
+	if b, err := loadBasis(base); err != nil || b.AccountValue == nil || !b.AccountValue.MVA.IsSet() {
 		t.Fatalf("the base does not load with an MVA: %v", err)
 	}
 	before, _ := os.ReadFile(base)
@@ -248,7 +247,7 @@ account_value:
 	if !strings.Contains(own, "extends: fda_mva_base.yaml") || !strings.Contains(own, "market_value_adjustment") {
 		t.Errorf("the new file does not override the MVA:\n%s", own)
 	}
-	b, err := assumptions.LoadBasis(child)
+	b, err := loadBasis(child)
 	if err != nil {
 		t.Fatalf("the new file does not load: %v", err)
 	}

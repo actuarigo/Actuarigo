@@ -36,7 +36,7 @@ const (
 	loanRepayKey       = loansKey + ".repay_from_survival_benefits"
 	loanTypeKey        = loansKey + ".type"
 	loanBasisKey       = loansKey + ".loan_basis"
-	loanUtilisationKey = loansKey + ".utilisation_by_policy_year"
+	loanUtilizationKey = loansKey + ".utilization_by_policy_year"
 )
 
 // widgetPolicyLoans draws the Rates group's first two rows: the loan
@@ -72,7 +72,7 @@ var loanBlockKeys = []string{loanChargedKey, loanCreditedKey, loanOverloanKey, l
 var loanFileOnly = []string{loanTypeKey, loanBasisKey}
 
 // loanSingleValue are the loan keys with a single value the engine
-// supports (interest capitalised, no repayment, no automatic premium loan,
+// supports (interest capitalized, no repayment, no automatic premium loan,
 // no direct recognition): not drawn (UI01_decisions Rule 7). They stay in
 // the file at their one value, under Also set in the file while it sets
 // them; any other value is the loader's error.

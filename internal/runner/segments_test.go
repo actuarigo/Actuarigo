@@ -691,7 +691,7 @@ func TestInitialSurplusDefaultEntityDerived(t *testing.T) {
       - {name: tr07, file: assets/tr07.csv, layout: formats/assets/starter_bonds.yaml, assumptions: assets/bonds_assumptions.yaml}
 
 asset_strategies:`, 1)
-	body = strings.ReplaceAll(body, "    reserves: reserves.yaml\n", "    reserves: reserves.yaml\n    reinsurance: deal7.yaml\n")
+	body = strings.ReplaceAll(body, "    reserve_method: account_value\n", "    reserve_method: account_value\n    reinsurance: deal7.yaml\n")
 	if err := os.WriteFile(filepath.Join(dir, "projection.yaml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

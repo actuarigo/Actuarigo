@@ -1,0 +1,22 @@
+# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
+# Only the keys below differ from the base; every other assumption is the base's. A list or a
+# varies-by rule list replaces the base's whole, a map is merged into it key by key, and ~
+# removes a key or block. A number written {times: x} or {plus: x} scales or adds to the
+# base's. Paths are relative to this file.
+
+format_version: 2
+extends: fia_flex.yaml
+
+basis_name: ec_expenses_fia_v1
+
+expenses:
+  items: [{"charged_on":"per_policy","counts_as":"acquisition","inflation":0.02,"name":"Acquisition per policy","rate":150},{"charged_on":"premium","counts_as":"acquisition","name":"Acquisition on premium","rate":0.01},{"charged_on":"account_value","counts_as":"acquisition","name":"Acquisition on account value","rate":0.002},{"charged_on":"per_policy","from_policy_year":2,"inflation":0.02,"name":"Administration","rate":75,"to_policy_year":6},{"charged_on":"premium","inflation":0.03,"name":"Premium processing","rate":0.015},{"charged_on":"premiums_paid_to_date","from_policy_year":3,"name":"Paid to date fee","rate":0.0008},{"charged_on":"account_value","counts_as":"maintenance","from_policy_year":2,"name":"Account value fee","rate_by_policy_year":[0.001,0.0012],"to_policy_year":8},{"charged_on":"indexed_account_value","inflation":0.01,"name":"Home office (indexed)","rate":0.0005},{"charged_on":"fixed_account_value","name":"Home office (fixed)","rate":0.0003}]
+  premium_tax: 0.01
+  scale: 1.1
+
+commissions:
+  items: [{"charged_on":"premium","name":"First-year commission","rate":0.06,"to_policy_year":1},{"charged_on":"premium","from_policy_year":2,"name":"Renewal commission","rate_by_policy_year":[0.02,0.015]},{"charged_back":"no","charged_on":"indexed_account_value","from_policy_year":2,"name":"Indexed trail","rate":0.0025},{"charged_on":"fixed_account_value","from_policy_year":2,"heaped":"yes","name":"Fixed trail heaped","rate":0.001},{"charged_on":"per_policy","heaped":"no","name":"Service fee","rate":12},{"charged_on":"premiums_paid_to_date","inflation":0.01,"name":"Paid to date allowance","rate":0.0005,"to_policy_year":5},{"charged_on":"account_value","from_policy_year":3,"name":"Account value trail","rate_by_policy_year":[0.0004,0.0006],"to_policy_year":7}]
+  chargebacks:
+    base: upfront
+    death_by_policy_year: [1, 0.5]
+    lapse_by_policy_year: [1, 0.5, 0.25]

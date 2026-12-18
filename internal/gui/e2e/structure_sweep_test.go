@@ -414,7 +414,7 @@ func (e *env) sweepBelongs(route, sel, where string) string {
 // items (but its dividers).
 func (e *env) sweepRunsOptions(where string) []string {
 	e.t.Helper()
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.wait(`!!document.querySelector("#scope-menu") && /^Runs /.test(document.getElementById("scope-readback")?.textContent || "")`)
 	var opts []string
 	for _, it := range e.openRuns() {
@@ -460,7 +460,7 @@ func TestStructureSweepStarter(t *testing.T) {
 // Model 2, the EBS fixture: one entity, a standalone deal block and a
 // pooled block, a reporting: key.
 func TestStructureSweepEBS(t *testing.T) {
-	e := newModelEnv(t, filepath.Join("reporting", "ebs", "run.yaml"), "projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: financials.yaml\nout: out\n", nil)
+	e := newModelEnv(t, filepath.Join("reporting", "ebs", "run.yaml"), "projection: projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: out\n", nil)
 	sweepDetails(t, e)
 	dir := filepath.Join(e.td, "reporting", "ebs")
 	products, portfolios := itemsOf(t, filepath.Join(dir, "projection.yaml"))
@@ -662,11 +662,12 @@ func TestStructureSweepGroupRuns(t *testing.T) {
 	out := filepath.Join(e.td, "structure", "group", "out")
 	entityLines := []string{"term", "term_nb", "us_annuity"}
 
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.waitScope("Runs every product in the model: 5 products.")
 	e.pickRuns("entity:us_sub")
 	e.waitScope(usSubSentence)
 	e.sweepRule("projection page on US Sub, model 3")
+	e.projGo("summary")
 	e.pressRun()
 	byEntity := map[string]map[string][]byte{}
 	for _, l := range entityLines {
@@ -679,10 +680,11 @@ func TestStructureSweepGroupRuns(t *testing.T) {
 	}
 	os.RemoveAll(out)
 
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.waitScope(usSubSentence)
 	e.pickRuns("custom")
 	e.waitScope("Runs 2 products. A product added to the model later is not included until it is ticked here.")
+	e.projGo("summary")
 	e.pressRun()
 	for _, l := range entityLines {
 		got := lineFiles(t, filepath.Join(out, l))
@@ -697,10 +699,11 @@ func TestStructureSweepGroupRuns(t *testing.T) {
 	}
 	os.RemoveAll(out)
 
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.waitScope("Runs 2 products. A product added to the model later is not included until it is ticked here.")
 	e.pickRuns("all")
 	e.waitScope("Runs every product in the model: 5 products.")
+	e.projGo("summary")
 	e.pressRun()
 	if _, err := os.Stat(filepath.Join(out, "wl", "aggregate_cashflows.csv")); err != nil {
 		t.Errorf("the run of everything did not write the product in no entity: %v", err)
@@ -727,10 +730,18 @@ func TestStructureSweepGroupRuns(t *testing.T) {
 	if _, err := folder.New(period.Model{Projection: model, Files: map[string][]string{"market": {market}}}, "2026-01-31", "none"); err != nil {
 		t.Fatal(err)
 	}
+	// The close's open requirements, as its run wrote them (the period
+	// page's route went with it, CL1b).
 	requirements := func() []string {
-		var open []string
-		e.js(`(async()=>{const {api}=await import('/api.js');return (await api.reportingRequirements("2026-01-31")).open})()`, &open)
-		return open
+		p, err := folder.Get("2026-01-31")
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := p.ReadRequirements(period.ReadbackOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req.Open
 	}
 	// runClose presses Run on the valuation's row on Home and waits for
 	// that run to finish.
@@ -749,11 +760,25 @@ func TestStructureSweepGroupRuns(t *testing.T) {
 		}
 	}
 	runClose()
-	if got, want := requirements(), []string{"ebs: wl is in no entity, so Bermuda EBS does not value it"}; !slices.Equal(got, want) {
-		t.Errorf("the close's requirements: %q, want %q", got, want)
+	// ACT-53: a product in no entity is not in the valuation's covered
+	// business, so it does not stop Sign off: nothing is open, and This
+	// run says once, quietly, that the valuation does not value it.
+	if got := requirements(); len(got) != 0 {
+		t.Errorf("the close's requirements with wl in no entity: %q, want none", got)
 	}
 	e.open("/valuation/ebs/results")
 	e.wait(`location.hash === "#/valuation/ebs/results" && !!document.querySelector("#valuation-page") && document.getElementById("page-title").textContent === "Results"`)
+	e.wait(`!!document.querySelector("#results-sign")`)
+	var shown struct {
+		Foot, ThisRun string
+	}
+	e.js(`({Foot: document.querySelector("#results-foot-sentence")?.textContent || "", ThisRun: document.querySelector("#results-this-run")?.textContent || ""})`, &shown)
+	if shown.Foot != "" {
+		t.Errorf("the foot says %q with wl in no entity, want Sign off alone", shown.Foot)
+	}
+	if !strings.Contains(shown.ThisRun, "wl: in no entity, so Bermuda EBS does not value it") {
+		t.Errorf("This run does not say wl is not valued: %q", shown.ThisRun)
+	}
 	e.ruleCheck("valuation Results with wl in no entity")
 	e.screenshot("ST4_period_in_no_entity")
 

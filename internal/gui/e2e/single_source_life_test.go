@@ -74,8 +74,8 @@ func TestLifeKeysFullSourceField(t *testing.T) {
 			e.clickSel("[data-master=policy_loans] .switch input")
 		}
 		e.fullSource("[id='field-policy_loans.credited_rate_on_collateral'] [data-varied]")
-		e.open("/product/ul/expenses")
-		e.fullSource("[id='field-expenses.inflation'] [data-varied]")
+		e.open("/product/ul/premiums")
+		e.fullSource("[id='field-expenses.premium_tax'] [data-varied]")
 		e.noErrors("loans' and expenses' source fields")
 	})
 }

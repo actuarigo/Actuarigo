@@ -81,6 +81,8 @@ h3 { font-size: 14px; }
 @media (max-width: 719px) {
   .menubar .menu.full { display: none; }
   .menubar .menu.compact { display: flex; }
+  /* The one Menu lists every item: it scrolls when they run past the window. */
+  .menubar .menu.compact > .menupanel { max-height: calc(100vh - 64px); overflow-y: auto; }
 }
 /* The Help (?) button at the bar's right: a 44 px round target. */
 .helpbar { display: flex; align-self: stretch; align-items: center; }
@@ -165,12 +167,13 @@ progress.genprogress { width: 100%; }
 
 .field.error > .label { color: var(--err); }
 .field .errtext { color: var(--err); font-size: 12.5px; }
+.field .errtext.quiet { color: var(--muted); }
 dialog .errtext { color: var(--err); font-size: 12.5px; }
 input.invalid { border-color: var(--err); outline-color: var(--err); }
 .num-input .errtext:empty, .rowtable .errtext:empty { display: none; }
 .rowtable .errtext { display: block; color: var(--err); font-size: 12px; }
 .field.overridden > .label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); align-self: center; }
-.field.greyed { opacity: 0.55; }
+.field.grayed { opacity: 0.55; }
 
 /* ---- inputs ---- */
 input, select, textarea, button { font: inherit; color: inherit; }
@@ -390,7 +393,7 @@ table.rules .overlap { display: block; margin-top: 2px; white-space: nowrap; }
 .pcard .title { display: flex; align-items: baseline; gap: 8px; }
 .pcard .title a { font-size: 17px; font-weight: 600; text-decoration: none; color: var(--ink); }
 .tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 10px; background: var(--tint); color: var(--accent); }
-.tag.grey { background: var(--canvas); color: var(--muted); border: 1px solid var(--line); }
+.tag.gray { background: var(--canvas); color: var(--muted); border: 1px solid var(--line); }
 .tag.warn { background: var(--warnbg); color: var(--warn); border: 1px solid #ead9a8; }
 .held { display: inline-flex; gap: 4px; align-items: center; }
 .below { margin-top: 16px; }
@@ -406,7 +409,6 @@ table.rules .overlap { display: block; margin-top: 2px; white-space: nowrap; }
 .lines { width: 100%; border-collapse: collapse; }
 .lines td, .lines th { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; }
 .lines th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
-.lines tr.ro td { color: var(--muted); } /* the Runs menu's products, read only (ST3b) */
 .outgroup { margin-top: 24px; }
 .outgroup > h2 { margin-bottom: 10px; }
 .outgroup summary .tag { margin-left: 8px; }
@@ -428,6 +430,7 @@ dialog .dfoot { display: flex; gap: 8px; justify-content: flex-end; padding: 12p
 dialog .newclose > .field.krows { display: block; padding: 0; margin: 0; }
 dialog .newclose > .field.krows .row { padding: 0; }
 dialog .newclose input[data-close-input] { width: 22ch; text-align: right; }
+dialog .newclose input[data-sign-name], dialog .newclose input[data-reopen-reason] { width: 36ch; max-width: 100%; }
 dialog .newclose [data-close-sentence] { border-top: 1px solid var(--hair); padding-top: 12px; margin-top: 4px; }
 dialog .newclose [data-close-problem]:empty { display: none; }
 .toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
@@ -441,6 +444,8 @@ mark { background: var(--warnbg); color: inherit; padding: 0 1px; border-radius:
 .browser .entry.up::before { content: none; }
 .browser .entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 dialog .places { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+dialog .pick-name { margin-top: 10px; }
+dialog .pick-name > span { color: var(--muted); font-size: 12.5px; }
 dialog .pick-error { color: var(--err); margin: 6px 0; }
 
 @media (max-width: 900px) {
@@ -529,7 +534,7 @@ dialog.gsearch { max-width: min(640px, calc(100vw - 32px)); margin-top: 72px; }
 .gsrow .gstitle { font-weight: 500; }
 .gsrow .gsdetail { color: var(--muted); font-size: 12.5px; }
 .gsrow .gschips { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; }
-.gsrow.greyed .gstitle, .gsrow.greyed .gsdetail { color: var(--faint); }
+.gsrow.grayed .gstitle, .gsrow.grayed .gsdetail { color: var(--faint); }
 .gschip { font-size: 11.5px; padding: 1px 8px; border-radius: 10px; background: var(--surface); color: var(--accent); border: 1px solid var(--border); }
 .gschip:hover, .gschip.active { border-color: var(--accent); background: var(--accent); color: #fff; }
 .gschip.off { color: var(--faint); border-style: dashed; }
@@ -565,6 +570,28 @@ dialog.gsearch { max-width: min(640px, calc(100vw - 32px)); margin-top: 72px; }
 .wizard .fwgrid { padding: 6px 8px; width: max-content; font-family: var(--mono); font-size: 12.5px; cursor: crosshair; user-select: none; }
 .wizard .fwgrid.dragging { cursor: ew-resize; }
 .wizard .fwline { white-space: pre; line-height: 1.5; width: max-content; }
+.wizard .fwcol { display: inline-block; min-height: 1em; vertical-align: top; font-variant-ligatures: none; }
+.wizard .fwchar { display: inline-block; width: 1ch; overflow: hidden; vertical-align: top; tab-size: 1; }
+.wizard .fwink { display: inline-block; transform: scaleX(var(--fw-fit, 1)); transform-origin: left; }
+.wizard .fwfit-1 { --fw-fit: 0.05; }
+.wizard .fwfit-2 { --fw-fit: 0.1; }
+.wizard .fwfit-3 { --fw-fit: 0.15; }
+.wizard .fwfit-4 { --fw-fit: 0.2; }
+.wizard .fwfit-5 { --fw-fit: 0.25; }
+.wizard .fwfit-6 { --fw-fit: 0.3; }
+.wizard .fwfit-7 { --fw-fit: 0.35; }
+.wizard .fwfit-8 { --fw-fit: 0.4; }
+.wizard .fwfit-9 { --fw-fit: 0.45; }
+.wizard .fwfit-10 { --fw-fit: 0.5; }
+.wizard .fwfit-11 { --fw-fit: 0.55; }
+.wizard .fwfit-12 { --fw-fit: 0.6; }
+.wizard .fwfit-13 { --fw-fit: 0.65; }
+.wizard .fwfit-14 { --fw-fit: 0.7; }
+.wizard .fwfit-15 { --fw-fit: 0.75; }
+.wizard .fwfit-16 { --fw-fit: 0.8; }
+.wizard .fwfit-17 { --fw-fit: 0.85; }
+.wizard .fwfit-18 { --fw-fit: 0.9; }
+.wizard .fwfit-19 { --fw-fit: 0.95; }
 .wizard .fwcol.brk { box-shadow: inset 2px 0 0 var(--accent); }
 .wizard .fwline.ruler { color: var(--faint); border-bottom: 1px solid var(--line); }
 .wizard .fwline.skipped { text-decoration: line-through; color: var(--faint); }
@@ -778,7 +805,7 @@ dialog.presets .fields { margin-bottom: 10px; }
 dialog.presets .rules input { width: 100%; min-width: 70px; }
 
 /* ---- Home: a row per projection, five columns (SPEC_H1b). Liabilities,
-   assets and scenarios each have a colour, of different lightness, on
+   assets and scenarios each have a color, of different lightness, on
    their cards' top edge and their column's icon only. Two touches each
    behind one class on .home: chevrons (between the cards) and also-used
    (the "Also used by" lines). ---- */
@@ -956,26 +983,25 @@ dialog.srcpicker .dnote { padding: 0 18px; }
 .sg-charges .cpanel.hidden { display: none; }
 .sg-split { margin-top: 8px; gap: 8px; align-items: center; }
 
-/* ---- The projection page (SPEC_P1): Home's column colours on the cards'
-   top edge; the chosen asset option's inputs indented under a rule. ---- */
-.projpage { --liab: #1f4e79; --asset: #c27c2c; --scen: #7cc4a4; display: flex; flex-direction: column; gap: 16px; }
-.projpage .readbackcard p { margin: 0; line-height: 1.55; }
-.projpage .readbackcard code { font-family: var(--mono); font-size: 13px; }
-.projpage .pcard { border-top: 3px solid var(--border); }
-.projpage .pcard.liabilities { border-top-color: var(--liab); }
-.projpage .pcard.assets { border-top-color: var(--asset); }
-.projpage .pcard.scenarios { border-top-color: var(--scen); }
-.projpage .optbox { border-left: 2px solid var(--border); padding-left: 16px; margin: 8px 0; }
-.projpage .inherited, .projpage .inherit { margin-left: 4px; }
-.projpage .pchips { flex-wrap: wrap; gap: 6px; }
-.projpage .pchip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; cursor: pointer; }
-.projpage .pchip input { margin: 0; }
-.projpage .pchip.incomplete { border-style: dashed; color: var(--faint); cursor: not-allowed; }
+/* ---- The projection page: its open section, drawn in kit groups. ---- */
+.projpage { display: flex; flex-direction: column; gap: 16px; }
 .projpage .tagticks button.on { font-weight: 600; }
-.projpage .runsize { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--canvas); }
-.projpage .runsize.warn { background: var(--warnbg); color: var(--warn); }
 .tag.ok { background: var(--ok-soft); color: var(--ok); border: 1px solid #c6dfcb; }
-.projpage #field-scenarios input { max-width: 180px; }
+/* A projection section drawn in kit groups (PJ3a): no card around them;
+   a product row's end (its dropdown, count, link and switch or chevron);
+   a group's muted line under it (Tick by tag, Also used by). */
+.projpage .ksection { display: block; }
+.projpage .rowend { display: inline-flex; align-items: center; gap: 12px; flex: none; }
+.projpage .rowend .why:empty { display: none; }
+.projpage a.pname { color: var(--ink); text-decoration: none; }
+.projpage a.pname:hover { text-decoration: underline; }
+.kgroup > .group + .gnote, .kgroup > .group + * > .gnote { margin-top: 8px; }
+.kgroup .gnote button.link, .kgroup .gnote a { margin-left: 8px; }
+/* Summary's run size: the sentence wraps on the right of its row. */
+.group .val.runsizeval { white-space: normal; text-align: right; }
+/* Summary's read-back: each part a quiet link to the section that sets it. */
+.readback a[data-readback-link] { color: inherit; text-decoration: none; }
+.readback a[data-readback-link]:hover { text-decoration: underline; }
 
 /* ---- the run panel (shell.js): the foot of every page ---- */
 .runpanel { position: sticky; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -6px 18px rgba(0, 0, 0, .06); font-size: 13px; }
@@ -1042,6 +1068,24 @@ dialog.srcpicker .dnote { padding: 0 18px; }
 
 /* ---- page frame ---- */
 body.framed #strip { display: none; }
+
+/* ---- the start screen (CL3): no model open ---- */
+/* The top bar shows the name, the model button and Help only. */
+body.nomodel #menubar, body.nomodel #homelink, body.nomodel #searchbtn, body.nomodel #strip { display: none; }
+.start { max-width: 1080px; margin: 26px auto 0; }
+.start > h1 { font-size: 26px; margin: 0 2px 2px; }
+.startcols { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 28px; align-items: start; }
+.startcols .row .lbl > span { font-weight: 500; }
+.startcols .row.dim .lbl > span { font-weight: 400; }
+.startcols .row.startrow { cursor: pointer; }
+.startcols .row.startrow:hover { background: var(--canvas); }
+.startcols .row.startrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.startcols .row .lbl small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.startcols .startctl { margin-left: auto; display: inline-flex; align-items: center; gap: 14px; }
+.startcols .startctl .val { color: var(--muted); }
+.startcols .kmx { padding: 0 6px; color: var(--faint); font-size: 14px; line-height: 16px; cursor: pointer; border-radius: 4px; }
+.startcols .kmx:hover { color: var(--ink); background: var(--canvas); }
+@media (max-width: 800px) { .startcols { grid-template-columns: minmax(0, 1fr); } }
 .pframe .top { height: 30px; display: flex; align-items: center; gap: 14px; margin: 0 0 10px; }
 .nav { display: inline-flex; background: #dcdce1; border-radius: 7px; padding: 2px; gap: 2px; box-shadow: inset 0 1px 1px rgba(0,0,0,.08); }
 .nav .navh { width: 30px; height: 24px; border-radius: 5px; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; background: transparent; color: var(--ink); }
@@ -1156,6 +1200,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 /* A blank shows its meaning, muted (UI02_2d); a typed value, 0 included, is ink. */
 .num[data-source] .src { width: 96px; justify-content: space-between; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
 .num[data-source] .unit { width: 88px; justify-content: safe center; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+/* A unit in full words (sourceField o.wideUnit): one wider tab (+32px), and the value's box
+   40px wider so a blank's words in full ("Blank: the reserve itself") fit. */
+.num[data-source].wideunit { width: calc(var(--field-w) + 72px); }
+.num[data-source].wideunit .unit { width: 120px; }
 .num[data-source] .txt[data-varied-summary] { font: 400 12px/26px var(--font); }
 /* A varied input's chevron sits in the row's right padding, outside the
    box, so the box lines up with every other row's (UI04 §3, AC4). */
@@ -1185,10 +1233,20 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 button.dd.ddmenu { height: var(--ctl-h); border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: 0 28px 0 10px; font-size: 12.5px; color: var(--ink); font-weight: 400;
   text-align: left; min-width: 240px; max-width: var(--field-w); background-image: linear-gradient(45deg, transparent 50%, #b0b0b5 50%), linear-gradient(135deg, #b0b0b5 50%, transparent 50%);
   background-position: calc(100% - 14px) 12px, calc(100% - 10px) 12px; background-size: 4px 4px; background-repeat: no-repeat; }
+/* A valuation row's choice menu (pages/valuation_choicemenu.js): blank in the placeholder's look, a choice purple as a field off its blank. */
+button.dd.ddmenu.blank { color: var(--muted); }
+button.dd.ddmenu.set { background-color: var(--tint); border-color: var(--tintb); color: var(--accent); }
 .kmenu[data-menu="runs"] { min-width: 300px; }
 .kmenu[data-menu="runs"] button { display: flex; align-items: center; white-space: pre; }
 .kmenu[data-menu="runs"] button .kml::before { content: ""; display: inline-block; width: 18px; }
 .kmenu[data-menu="runs"] button.on .kml::before { content: "✓"; }
+
+/* The kit's file row (kit.js fileRow): the file's name in a box not typed in, then Browse. */
+.kfilectl { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.kfile { display: inline-flex; align-items: center; height: var(--ctl-h); width: var(--field-w); box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: #fff;
+  padding: 0 10px; font-size: 12.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: calc(var(--ctl-h) - 2px); }
+.kfile.none { color: var(--faint); }
+.kfilectl > button { height: var(--ctl-h); padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; font-size: 12.5px; font-weight: 500; }
 
 /* ---- controls: segmented, switch, dropdown ---- */
 .seg { display: inline-flex; background: #ececef; border-radius: 6px; padding: 2px; border: 0; gap: 0; overflow: visible; }
@@ -1240,6 +1298,7 @@ select.dd { height: var(--ctl-h); border: 1px solid var(--border); border-radius
 .group .readback { background: none; border-radius: 0; }
 .formula { border-top: 1px solid var(--hair); }
 .formula b, .readback b, .readback strong { color: var(--ink); font-weight: 500; }
+.formula [data-saved-file] { overflow-wrap: anywhere; }
 /* UL's and IUL's Premium paid lines (premiumpaid.go): a line each, the factors' values then the exceptions. */
 .readback[data-readback-for="premium_paid"] { white-space: pre-line; }
 .note { font-size: 12.5px; padding: 8px 12px; border-radius: 7px; margin: 0 0 12px; line-height: 18px; }
@@ -1251,7 +1310,7 @@ select.dd { height: var(--ctl-h); border: 1px solid var(--border); border-radius
 .note.muted { background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
 .tag { display: inline-flex; align-items: center; min-height: 18px; line-height: 14px; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; background: var(--well); color: var(--muted); border: 1px solid var(--hair); vertical-align: middle; }
 .tag.warn, .tag.kwarn { background: var(--warnbg); color: var(--warn); border-color: transparent; }
-.tag.grey { background: var(--well); color: var(--muted); border: 1px solid var(--hair); }
+.tag.gray { background: var(--well); color: var(--muted); border: 1px solid var(--hair); }
 
 /* ---- toast, dialog ---- */
 .toasts { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); right: auto; top: auto; z-index: 100; display: flex; flex-direction: column; gap: 6px; align-items: center; }
@@ -1321,6 +1380,7 @@ dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; }
 .field.krows .row .lbl .errtext { font-size: 11.5px; line-height: 14px; margin-top: 2px; }
 .field.krows .row .lbl button.link { padding: 0; font-size: 12.5px; }
 .field.krows .row .lbl .tag { margin-left: 8px; }
+.field.krows .row .lbl .key { margin-left: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--faint); font-weight: 400; }
 .field.krows .row.readonly-line .val, .group > .row.readonly-line .val { color: var(--muted); white-space: nowrap; }
 .field.krows .row > .num, .field.krows .row > .seg, .field.krows .row > .segwrap { flex: none; align-self: center; }
 .field.krows .row, .field.krows .krowset { position: relative; }
@@ -1539,6 +1599,10 @@ dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; }
 .kr-table .kr-number { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kr-table .kr-operator { width: 20px; padding-right: 0; color: var(--muted); font-family: var(--mono); }
 .kr-table .kr-total > * { border-top: 2px solid var(--border); background: var(--well); font-weight: 600; }
+.kr-amounts tr.kr-linked { cursor: pointer; }
+.kr-amounts tr.kr-linked:hover td { background: var(--tint); }
+.kr-amounts a[data-line-link] { color: inherit; text-decoration: none; }
+.kr-amounts a[data-line-link]:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 .kr-note { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
 .kr-lanes { min-width: 760px; table-layout: fixed; }
 .kr-lanes th:first-child { width: 110px; }
@@ -1551,19 +1615,43 @@ dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; }
 .kr-node-label { display: block; margin-top: 3px; }
 .kr-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; }
 .kr-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: 0 0 auto; }
-.kr-node[data-state=done] > button .kr-dot, .kr-node[data-state=cached] > button .kr-dot, .kr-period.signed .kr-dot { background: var(--ok); }
-.kr-node[data-state=running] > button .kr-dot, .kr-period.open .kr-dot { background: var(--active); }
+.kr-node[data-state=done] > button .kr-dot, .kr-node[data-state=cached] > button .kr-dot { background: var(--ok); }
+.kr-node[data-state=running] > button .kr-dot { background: var(--active); }
 .kr-node[data-state="not computed"] > button .kr-dot { background: var(--warn); }
 .kr-members { margin-top: 8px; }
 .kr-members[hidden] { display: none; }
 .kr-fanout::after { content: " ▸"; color: var(--muted); }
 .kr-fanout[aria-expanded=true]::after { content: " ▾"; }
-.kr-timeline { display: flex; margin: 12px 0; gap: 8px; flex-wrap: wrap; }
-.kr-period { display: flex; flex: 1 1 140px; flex-direction: column; gap: 6px; color: var(--ink); text-decoration: none; padding: 12px 14px; border: 1px solid var(--border); border-top: 3px solid var(--border); border-radius: 6px; background: var(--surface); }
-.kr-period strong { font-size: 13px; font-weight: 500; }
-.kr-period.open { border-top-color: var(--active); }
-.kr-period.draft { border-style: dashed; color: var(--muted); }
-.kr-older { color: var(--muted); }
+/* A valuation's closes on Results (CL1a, kit.js timeline): plain text on
+   the kit's surface, the chosen close tinted as a chosen item is. */
+.kr-timeline { display: flex; align-items: stretch; gap: 8px; margin: 0 0 14px; }
+.kr-timeline .kr-step { flex: none; align-self: center; color: var(--muted); font-size: 12.5px; }
+.kr-cells { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--hair); border-radius: 9px; overflow: hidden; }
+.kr-period { display: flex; flex-direction: column; align-items: flex-start; height: auto; white-space: normal; margin: 0; padding: 10px 14px; border: 0; border-left: 1px solid var(--hair); border-radius: 0; background: transparent; color: var(--ink); font-family: var(--font); text-align: left; cursor: pointer; }
+.kr-period:first-child { border-left: 0; }
+.kr-period strong { font-size: 14px; font-weight: 600; }
+.kr-period small { color: var(--muted); font-size: 11.5px; line-height: 15px; margin-top: 2px; }
+.kr-period .kr-total { font-family: var(--mono); font-size: 13px; margin-top: 8px; }
+.kr-period.on { background: var(--tint); box-shadow: inset 0 -2px 0 var(--accent); }
+.kr-period.on strong { color: var(--accent); }
+.vcheck { margin: -6px 2px 12px; color: var(--muted); font-size: 12.5px; }
+/* CL1b: the line under the Analysis of change's table (whether it adds up, the file). */
+.vchange-foot { margin: 12px 2px 0; color: var(--muted); font-size: 12.5px; }
+/* CL1d: the inputs that differ between two closes. */
+.vchanged { margin: 0 2px 14px; }
+.vchanged h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 10px 0 6px; }
+.vin-toggle-line { margin-top: 2px; }
+.vin-toggle { font-size: 12px; padding: 0; }
+.vin-row > td { padding: 4px 8px 10px 18px; background: var(--well); }
+.vinputs { list-style: none; margin: 0; padding: 0; }
+.vinputs > li { padding: 4px 0; }
+.vin-head { display: flex; gap: 10px; align-items: baseline; cursor: default; }
+summary.vin-head { cursor: pointer; }
+.vin-file { color: var(--muted); font-size: 12px; }
+.vin-change { color: var(--muted); font-size: 12px; margin-left: auto; }
+.vin-body { padding: 6px 0 4px 16px; }
+.vfoot-sentence { color: var(--muted); font-size: 12.5px; align-self: center; }
+@media (max-width: 700px) { .kr-cells { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); } .kr-period { border-top: 1px solid var(--hair); } }
 .kr-binding > * { background: var(--tint); }
 /* A valuation's Results (VP3b): amounts and named scenarios. */
 .kr-table .kr-index { width: 28px; color: var(--muted); font-weight: 400; text-align: right; }
@@ -1575,6 +1663,8 @@ dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; }
 .kr-amounts.kr-aligned thead th.kr-num { text-align: right; }
 .kr-amounts.kr-aligned thead th.kr-text { text-align: left; }
 .kr-amounts .kr-quiet > * { color: var(--muted); font-weight: 400; }
+/* An "of which" line: a sub-line of the line above, indented as the kit's sub-rows are (.row.sub). */
+.kr-amounts .kr-sub > .kr-label { padding-left: 34px; }
 .kr-table .kr-number.kr-reason { color: var(--muted); font-family: var(--font); }
 .kr-table .kr-sets { background: var(--tint); color: var(--accent); }
 .kr-named .kr-binding > *, .kr-named .kr-binding .kr-number { color: var(--accent); }
@@ -1585,9 +1675,19 @@ dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; }
 .vresults .chooser { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .vresults .chooser .grow { flex: 1; }
 .vresults .vline { margin: 10px 0 0; color: var(--muted); }
+/* Cohorts' ten columns fit the page's width (walk 21): narrower cell padding, the figures a size smaller. */
+#valuation-cohorts .kr-table th, #valuation-cohorts .kr-table td { padding-left: 5px; padding-right: 5px; }
+#valuation-cohorts .kr-table .kr-number { font-size: 12px; }
 .vresults .thisrun { margin-top: 22px; }
+/* A roll-forward's Results (IP2a): the line "For" with its dropdowns, the result of the period's amounts at the right. */
+.vresults .vfor { margin: 4px 0 14px; }
+.vresults .vfor-label { color: var(--muted); min-width: 60px; }
+.vresults .vfor .ddmenu { min-width: 300px; }
+.vresults .row > .vamount { margin-left: auto; text-align: right; color: var(--ink); }
 .vresults .thisrun h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 0 0 6px; }
 .vresults .thisrun ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
+.vresults .thisrun details { margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+.vresults .thisrun details ul { margin-top: 4px; }
 .note.ok { color: var(--ok); background: var(--ok-soft); }
 .note > p:first-child { margin-top: 0; }
 .note > p:last-child { margin-bottom: 0; }
@@ -1598,7 +1698,6 @@ dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; }
 .reporting-home .rhead { color: var(--muted); font-size: 11.5px; padding: 8px 14px; }
 .reporting-home .rrow { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; padding: 14px; }
 .reporting-home .rcell { min-width: 0; }
-.reporting-home .kr-period.signed .kr-dot { background: var(--ok); }
 @media (max-width: 800px) { .reporting-home { overflow-x: auto; } .reporting-home .rgrid { min-width: 800px; } }
 
 .reporting-home .kr-status.signed .kr-dot { background: var(--ok); }
@@ -1629,13 +1728,14 @@ input.invalid, .num[data-source].err, .reins .band.over { border-color: var(--bo
 .chip.src-missing { background: var(--well); border-color: var(--hair); color: var(--muted); }
 /* Amber too: a warning under a row (a floor binding, a table's columns),
    a cell above its guaranteed maximum, a column not in the file, the
-   source chips, the run size, unsaved changes, a menu's dot. Home's run
+   source chips, the run size (Summary's too), unsaved changes, a menu's dot. Home's run
    state and a finished run's own state (the run panel's bar and log) keep
-   their colours: they are run state, not a message about an input. */
+   their colors: they are run state, not a message about an input. */
 .wtext, .field.krows .row .lbl .wtext, .ktablepage .overnote, .ktablepage .sheet td.over input.cell, .rate-hint,
-.varies th.notinfile, .item > .ihead .held.none, .unsaved, .chip.src-default, .chip.src-row, .row.overmax .tag.kwarn, .projpage .runsize.warn { color: var(--muted); }
+.varies th.notinfile, .item > .ihead .held.none, .unsaved, .chip.src-default, .chip.src-row, .row.overmax .tag.kwarn,
+.group .val.runsizeval.warn { color: var(--muted); }
 .ktablepage .sheet td.over { background: var(--well); }
-.row.overmax .tag.kwarn, .projpage .runsize.warn, .chip.src-default, .chip.src-row { background: var(--well); border-color: var(--hair); }
+.row.overmax .tag.kwarn, .chip.src-default, .chip.src-row { background: var(--well); border-color: var(--hair); }
 .menubtn .mdot { background: var(--faint); }
 /* A sub-row whose row above is not drawn (a rate per 1,000's premiums
    paid to date, its scheduled premium hidden) opens its group as a row. */
@@ -1663,32 +1763,78 @@ input.invalid, .num[data-source].err, .reins .band.over { border-color: var(--bo
 .kr-node[data-state="not computed"] > button .kr-dot,
 .kr-node[data-state="skipped"] > button .kr-dot { background: var(--muted); }
 
-/* TB2b: the table drawer (kit.js tableDrawer), beside the page: it
-   selects and previews; the full width on a narrow window. */
-.kdrawer { position: fixed; top: 0; right: 0; bottom: 0; width: 440px; max-width: 100vw; z-index: 60; background: var(--surface); border-left: 1px solid var(--line);
-  box-shadow: -8px 0 24px rgba(0,0,0,.12); display: flex; flex-direction: column; }
-@media (max-width: 720px) { .kdrawer { width: 100vw; border-left: 0; } }
-.kdrawer .kdhead { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); }
-.kdrawer .kdtitle { font-weight: 600; font-size: 14px; }
-.kdrawer .kdclose { border: 0; background: transparent; font-size: 14px; color: var(--muted); }
-.kdrawer .kdbody { flex: 1; overflow: auto; padding: 8px 16px 16px; }
-.kdrawer .kdh { font-size: 11px; color: var(--muted); padding: 8px 0 4px; }
-.kdrawer .kdlist { display: flex; flex-direction: column; gap: 1px; outline: none; max-height: 36vh; overflow: auto; }
-.kdrawer .kdtail { display: flex; gap: 4px; padding-top: 4px; }
-.kdrawer .kdtail button { border: 0; background: transparent; color: var(--accent); height: 28px; padding: 0 8px; border-radius: 5px; }
-.kdrawer .kdtail button:hover, .kdrawer .kdtail button:focus { background: var(--well); outline: none; }
-.kdrawer .kdlist button { display: block; width: 100%; text-align: left; border: 0; height: 28px; padding: 0 8px; border-radius: 5px; background: transparent; font-family: var(--mono, monospace); font-size: 12px; }
-.kdrawer .kdlist button.kdnew { font-family: inherit; color: var(--accent); }
-.kdrawer .kdlist button:hover, .kdrawer .kdlist button:focus { background: var(--well); outline: none; }
-.kdrawer .kdlist button.on { background: var(--tint); color: var(--accent); }
-.kdrawer .kdpreview { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-.kdrawer .kdname { font-weight: 600; }
-.kdrawer .kdshape, .kdrawer .kdused { color: var(--muted); font-size: 12px; }
-.kdrawer .kdused b { color: var(--ink); font-weight: 500; }
-.kdrawer .kdgrid { overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
-.kdrawer .kdgrid .sheet td { padding: 3px 8px; font-size: 12px; text-align: right; }
-.kdrawer .kdwhy { color: var(--muted); font-size: 12px; margin: 0; }
-.kdrawer .kdfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+/* The table page's Used by line under its title (CL4b item 5). */
+.ktablepage .kusedline { margin: 0 2px 10px; }
+.ktablepage .kusedline:empty { display: none; }
+.ktablepage .kusedline a { color: var(--accent); }
+
+/* The table browser (CL4b): where, group, table, details; a sheet over the
+   page from an input, the Tables view's page. */
+.kbscrim { position: fixed; inset: 0; z-index: 59; background: rgba(29, 29, 31, 0.28); }
+.kbhost { margin-top: 12px; }
+.kbrowser { background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+.kbrowser.kbsheet { position: fixed; z-index: 60; left: 50%; top: 56px; transform: translateX(-50%); width: min(1120px, calc(100vw - 32px)); height: min(640px, calc(100vh - 80px));
+  border-radius: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); }
+.kbrowser.kbpage { border: 1px solid var(--hair); border-radius: 9px; height: calc(100vh - 190px); min-height: 420px; }
+.kbrowser .kbhead { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--hair); }
+.kbrowser .kbtitle { font-size: 15px; font-weight: 600; }
+.kbrowser .kbfor, .kbrowser .kbcounts { color: var(--muted); font-size: 12.5px; }
+.kbrowser .kbsearch { margin-left: auto; width: 260px; height: 30px; border: 1px solid var(--border); border-radius: 7px; padding: 0 10px; font-size: 12.5px; }
+.kbrowser .kbclose { border: 0; background: transparent; font-size: 14px; color: var(--muted); }
+.kbrowser .kbcols { flex: 1; display: grid; grid-template-columns: 150px 200px minmax(220px, 300px) 1fr; min-height: 0; }
+.kbrowser .kbcols.searching { grid-template-columns: 150px minmax(300px, 500px) 1fr; }
+.kbrowser .kbcolwrap { display: flex; flex-direction: column; border-right: 1px solid var(--hair); min-height: 0; }
+.kbrowser .kbcolwrap .kbcol { border-right: 0; flex: 1; }
+.kbrowser .kbcol { border-right: 1px solid var(--hair); padding: 8px 6px; font-size: 13px; display: flex; flex-direction: column; gap: 1px; overflow: auto; min-height: 0; }
+.kbrowser .kbcol[hidden] { display: none; }
+.kbrowser .kbi { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; width: 100%; font: inherit; color: inherit; }
+.kbrowser .kbi:hover, .kbrowser .kbi:focus { background: var(--well); outline: none; }
+.kbrowser .kbi > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbrowser .kbi em { margin-left: auto; font-style: normal; color: var(--faint); }
+.kbrowser .kbi.on { background: #e7e6ec; }
+.kbrowser .kbi.sel { background: var(--accent); color: #fff; }
+.kbrowser .kbi.sel small { color: rgba(255, 255, 255, 0.75); }
+.kbrowser .kbi small { color: var(--muted); margin-left: auto; font-size: 11.5px; white-space: nowrap; }
+.kbrowser .kbi.sub { padding-left: 22px; }
+.kbrowser .kbi small.kbsmall { margin-left: 0; }
+.kbrowser .mono, .kbrowser .kbi.mono span { font-family: var(--mono); font-size: 12px; }
+.kbrowser .kbh { font-size: 11px; color: var(--muted); padding: 10px 10px 3px; }
+.kbrowser .kbempty { padding: 8px 10px; font-size: 12.5px; margin: 0; }
+.kbrowser .kbft { border-top: 1px solid var(--hair); padding: 6px 4px; display: flex; flex-direction: column; }
+.kbrowser .kbft:empty { display: none; }
+/* XL2b: an import's report on a sheet over the page (kit.js importReport); the edits that would be lost first, in the kit's amber note. */
+.kimreport { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 220px); overflow: auto; }
+.kimreport h3 { font-size: 13.5px; font-weight: 600; margin: 0 0 6px; }
+.kimreport .note.kimloud { margin: 0; padding: 12px 14px; border: 1px solid #ead9a8; }
+.kimreport .note.kimloud h3 { color: var(--warn); }
+.kimreport .kimlines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 18px; }
+.kimreport .kimsub { color: var(--muted); padding-left: 14px; }
+.kimreport .kimloud .kimsub { color: var(--warn); }
+.kimreport .kimmore summary { cursor: pointer; color: var(--accent); font-size: 12.5px; margin-top: 4px; }
+.kimpicks { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.kimpick { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.kimpick small { margin-left: auto; }
+.kbrowser .kblink { border: 0; background: transparent; color: var(--accent); text-align: left; height: 26px; padding: 0 8px; border-radius: 5px; font-size: 12.5px; }
+.kbrowser .kblink:hover, .kbrowser .kblink:focus { background: var(--well); outline: none; }
+/* XL2b: the Where column's foot holds Import from Excel… and Re-import from a workbook… too: a long label wraps in the column. */
+.kbrowser .kbft .kblink { height: auto; min-height: 26px; line-height: 17px; padding: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
+.kbrowser .kbdet { padding: 18px 22px; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+.kbrowser .kbdet h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.kbrowser .kbdet > p { margin: 0 0 4px; color: var(--muted); font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; }
+.kbrowser .kbkv { display: grid; grid-template-columns: 86px 1fr; gap: 7px 10px; font-size: 12.5px; margin: 12px 0; }
+.kbrowser .kbkv > span { color: var(--muted); }
+.kbrowser .kbkv a { color: var(--accent); display: block; }
+.kbrowser .kbgrid { overflow: auto; border: 1px solid var(--line); border-radius: 6px; align-self: flex-start; max-width: 100%; }
+.kbrowser .kbgrid table.sheet { border-collapse: collapse; border-style: hidden; }
+.kbrowser .kbgrid .sheet td { padding: 3px 9px; font-size: 12px; text-align: right; font-family: var(--mono); }
+.kbrowser .kbgrid .sheet tr.tail td { color: var(--faint); }
+.kbrowser .kbwhy { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+.kbrowser .kbacts { margin-top: auto; padding-top: 12px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.kbrowser .kbnote { margin-right: auto; color: var(--muted); font-size: 11.5px; line-height: 15px; max-width: 260px; }
+@media (max-width: 720px) {
+  .kbrowser .kbcols, .kbrowser .kbcols.searching { grid-template-columns: 1fr; overflow: auto; }
+  .kbrowser .kbsearch { width: 140px; }
+}
 /* TB2b: the table page's index cells, typed in, and its switch. */
 .ktablepage .sheet td.k input.cell, .ktablepage .sheet th.kc input.cell { font-weight: 500; background: var(--well); }
 .ktablepage .sheet th.kc { padding: 0; white-space: nowrap; }
@@ -1699,7 +1845,7 @@ input.invalid, .num[data-source].err, .reins .band.over { border-color: var(--bo
 .num[data-source] a.txt[data-table-open] { color: inherit; text-decoration: none; cursor: pointer; }
 .num[data-source] a.txt[data-table-open]:hover { text-decoration: underline; }
 /* Sensitivity mode (SN2a): a field on Base shows the base's value read
-   only, greyed (4.5:1 on white), clicked for the menu; an operand on
+   only, grayed (4.5:1 on white), clicked for the menu; an operand on
    Scale or Add sits right, in the mono face; the result line is muted
    while asked again. The segmented Base · On · Off and a choice's Base
    are tinted once the sensitivity changes them (P5). */
@@ -1764,3 +1910,18 @@ small.sresult.pending { opacity: .7; }
 .tbl td > a[data-block-name] { color: var(--ink); text-decoration: none; }
 .tbl td > a[data-block-name]:hover { color: var(--accent); text-decoration: underline; }
 #portfolio-belongs-to { margin-bottom: 12px; }
+.kbrowser .kbaddnote { margin: 0; padding: 8px 18px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 12.5px; }
+.kbrowser .kbaddnote[hidden] { display: none; }
+.kbrowser .kbaddnote .kblink { height: auto; padding: 0 4px; }
+.kfromfolder { margin-left: 8px; align-self: center; }
+/* The projection page's Assets and Statements (PJ3b): a group's muted line
+   inside its box (no rule beside it); a row's pick and its number side by
+   side (a new-sales product's own rate); a group's line under it
+   (Tick by tag, the refusal, the portfolios' count and links). */
+.projpage .krowset > .formula { border-left: 0; }
+.projpage .kpair { display: inline-flex; align-items: center; gap: 18px; flex: none; }
+.projpage .kpair > .num.hidden { display: none; }
+.projpage .kgroup > .gnote { margin: 8px 2px 0; }
+.projpage .kgroup > .gnote:empty { display: none; }
+.projpage .gnote button.link, .projpage .gnote a { margin-left: 8px; }
+.projpage p.gnote.pnote { margin: 14px 2px 0; font-size: 12.5px; color: var(--muted); }

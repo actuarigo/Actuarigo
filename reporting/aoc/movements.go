@@ -39,7 +39,9 @@ const (
 )
 
 // Rows are the canonical rows, in the table's order.
-var Rows = []string{Opening, ModelSetup, Expected, NewBusiness, ExperienceLiability, ExperienceAsset, NonEconomic, Economic, RowUnwind, RowOtherEndpoint, Closing}
+// A basis values the economic change as economic or, in its place, as
+// economic_risk_free then economic_spreads (CL1c).
+var Rows = []string{Opening, ModelSetup, Expected, NewBusiness, ExperienceLiability, ExperienceAsset, NonEconomic, Economic, EconomicRiskFree, EconomicSpreads, RowUnwind, RowOtherEndpoint, Closing}
 
 // MovementsFile is the movements table's file name (the period's).
 const MovementsFile = period.MovementsFile
@@ -181,6 +183,7 @@ type component struct {
 	closingLiveChange                  *float64
 	residual                           *float64
 	recompositionNote                  string
+	closingOff                         string // a step the closing's gate turns off: why it closes at 0
 	drv                                string // its unwind driver's step id ("" for none)
 	fn                                 string // the compose function of an entity's sum or sum_no_offset of blocks
 	vals                               []float64
@@ -287,7 +290,7 @@ func BuildMovements(base *Compiled, ladder Ladder, rungs []RungGraph, rep *rungr
 			}
 			c.own = owner{basis: ladder.Basis}
 			switch {
-			case compile.MemberOf(id) == "unit="+sc.Owner && sc.Owner != "":
+			case sc.Owner != "" && compile.NodeOfMember(id, "unit="+sc.Owner):
 				c.own.unit = sc.Owner
 				if sc.Level == runner.LevelEntity {
 					c.own.entity = sc.Owner
@@ -316,8 +319,98 @@ func BuildMovements(base *Compiled, ladder Ladder, rungs []RungGraph, rep *rungr
 			lv.comps = append(lv.comps, c)
 		}
 	}
+	if err := lv.addSwitchedOff(base.Requirements.Inactive, steps, settings, rungs); err != nil {
+		return nil, err
+	}
 	lv.resolveDeficits = func() { lv.resolveStandaloneDeficits(steps, rungs) }
 	return lv.table(), nil
+}
+
+// addSwitchedOff adds a component for each scalar the prior close signed on
+// a step the closing's own gate turns off (its when is false under the
+// closing's settings: the lapse cost after a block moves from the
+// scenario-based to the standard approach). The closing does not value it,
+// so it is 0 there; its opening is the signed amount, carried through the
+// rungs as an endpoint component, so the opening sums still reproduce and
+// its release is a movement.
+func (lv *ladderValues) addSwitchedOff(inactive []compile.InactiveStep, steps map[string]*plan.Step, settings map[string]any, rungs []RungGraph) error {
+	n := len(rungs)
+	if n < 2 {
+		return nil
+	}
+	have := map[string]bool{}
+	for _, c := range lv.comps {
+		have[c.scal.ID()] = true
+	}
+	for _, in := range inactive {
+		if in.Basis != lv.basis {
+			continue
+		}
+		s := steps[in.Step]
+		if s == nil || !(s.Kind == "derived" || s.Kind == "compose" || (s.Kind == "run" && s.Run != nil && s.Run.Solve != nil)) {
+			continue
+		}
+		if s.Derived != nil && slices.Contains(compile.InformationFunctions, s.Derived.Fn) {
+			continue
+		}
+		o, err := rungraph.ReadScalars(rungs[0].Results, in.Node)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("opening: %w", err)
+		}
+		for _, os := range o.Scalars {
+			sc := runner.Scalar{Name: os.Name, Level: levelOf(os.Level), Owner: os.Owner, Value: 0, Scenario: os.Scenario}
+			if sc.Level == runner.LevelLine || have[sc.ID()] {
+				continue
+			}
+			c := &component{node: in.Node, scal: sc, step: in.Step, name: sc.Name, own: owner{basis: lv.basis}}
+			if sc.Scenario != 0 {
+				c.name += "#" + strconv.Itoa(sc.Scenario)
+			}
+			if sc.Level == runner.LevelBlock {
+				c.own.block = sc.Owner
+				for _, other := range lv.comps {
+					if other.own.block == sc.Owner && other.own.entity != "" {
+						c.own.entity = other.own.entity
+					}
+				}
+			} else {
+				c.own.entity = sc.Owner
+			}
+			c.end, c.drv = true, driverOf(s, settings)
+			c.sum = s.Compose != nil && s.Compose.Fn == "sum"
+			c.vals, c.has, c.bind, c.prov, c.emptySumProof = make([]float64, n), make([]bool, n), make([]int, n), make([][]string, n), make([]bool, n)
+			for i := range c.bind {
+				c.bind[i] = -1
+			}
+			c.vals[0], c.has[0], c.prov[0] = os.Value, true, os.Provenance
+			c.has[n-1] = true // not valued at the closing: 0
+			c.closingOff = "not valued at the closing (" + in.Reason + "): its signed opening is released"
+			have[sc.ID()] = true
+			lv.comps = append(lv.comps, c)
+		}
+	}
+	return nil
+}
+
+// levelOf is a scalar's level from its word (runner.Level.String).
+func levelOf(word string) runner.Level {
+	for _, l := range []runner.Level{runner.LevelRecord, runner.LevelLine, runner.LevelBlock, runner.LevelEntity, runner.LevelConsolidation} {
+		if l.String() == word {
+			return l
+		}
+	}
+	return runner.LevelEntity
+}
+
+// emptySumNote reports whether a note says its sum is empty: no member uses
+// what it sums (EmptySumNotePrefix), or no group is in its member
+// (NoUnitNotePrefix: a block, line or portfolio whose groups have all
+// gone).
+func emptySumNote(note string) bool {
+	return strings.HasPrefix(note, compile.EmptySumNotePrefix) || strings.HasPrefix(note, compile.NoUnitNotePrefix)
 }
 
 // read reads the component's value at every rung.
@@ -328,6 +421,7 @@ func (c *component) read(rungs []RungGraph, rep *rungraph.Report) error {
 	match := func(s rungraph.Scalar) bool {
 		return s.Name == c.scal.Name && s.Level == c.scal.Level.String() && s.Owner == c.scal.Owner && s.Scenario == c.scal.Scenario
 	}
+	valued := false // a rung so far has the component
 	for i, r := range rungs {
 		c.bind[i] = -1
 		if slices.Contains(r.Omitted, c.step) {
@@ -344,13 +438,20 @@ func (c *component) read(rungs []RungGraph, rep *rungraph.Report) error {
 				return fmt.Errorf("opening: %w", err)
 			}
 			scs = o.Scalars
-			emptyProof = slices.ContainsFunc(o.Notes, func(note string) bool { return strings.HasPrefix(note, compile.EmptySumNotePrefix) })
+			emptyProof = slices.ContainsFunc(o.Notes, emptySumNote)
 			if b, ok := bindingNote(o.Notes); ok {
 				c.bind[i], c.solve = b, true
 			}
 		} else {
 			out, ok := rep.Output(r.ID(c.node))
 			if !ok {
+				if !valued {
+					// Not in the prior's results nor on a rung yet: a member
+					// first there at a later rung (a group recognized in the
+					// period, such as a treaty's held group from the rung
+					// its treaty reaches) is 0 until then.
+					continue
+				}
 				c.notes = append(c.notes, fmt.Sprintf("%s: node %s has no output", r.Rung.Name, r.ID(c.node)))
 				continue
 			}
@@ -362,7 +463,7 @@ func (c *component) read(rungs []RungGraph, rep *rungraph.Report) error {
 				c.notes = append(c.notes, fmt.Sprintf("%s: %s", r.Rung.Name, res.NotComputed))
 				continue
 			}
-			emptyProof = slices.ContainsFunc(res.Notes, func(note string) bool { return strings.HasPrefix(note, compile.EmptySumNotePrefix) })
+			emptyProof = slices.ContainsFunc(res.Notes, emptySumNote)
 			if res.Solve != nil {
 				c.solve = true
 				if b := res.Solve.Binding.Scenario; b >= 0 && b < len(res.Solve.Scenarios) {
@@ -375,6 +476,7 @@ func (c *component) read(rungs []RungGraph, rep *rungraph.Report) error {
 		}
 		for _, s := range scs {
 			if match(s) {
+				valued = true
 				c.vals[i], c.has[i], c.prov[i] = s.Value, true, s.Provenance
 				c.emptySumProof[i] = c.sum && emptyProof && s.Value == 0 && len(s.Provenance) == 0
 				if levelHook != nil {
@@ -427,9 +529,79 @@ func flatSteps(p *plan.Plan, ns string) map[string]*plan.Step {
 }
 
 // endpointOnly reports whether a step's components are valued at the
-// period's ends only: it reads a stress fan-out and the full ladder is off.
+// period's ends only: it reads a stress fan-out and the full ladder is off,
+// or it reads the analysis of change (<step>@<rung>, IF1b), which no rung
+// values (whatever aoc_full_components says).
 func endpointOnly(steps map[string]*plan.Step, id string, full bool) bool {
-	return !full && readsStress(steps, id, map[string]bool{})
+	return readsLadder(steps, id, map[string]bool{}) || !full && readsStress(steps, id, map[string]bool{})
+}
+
+// readsLadder reports whether the step reads a rung of the analysis of
+// change (plan.ReadRung), or reads a step that does, directly or through
+// the steps it reads (every other read kind; a nested plan's step reads
+// what its result reads).
+func readsLadder(steps map[string]*plan.Step, id string, seen map[string]bool) bool {
+	s := steps[id]
+	if s == nil || seen[id] {
+		return false
+	}
+	seen[id] = true
+	if len(s.RungReads()) > 0 {
+		return true
+	}
+	if r := nestedResult(id, s); r != "" && readsLadder(steps, r, seen) {
+		return true
+	}
+	ns := ""
+	if i := strings.LastIndex(id, "."); i >= 0 {
+		ns = id[:i+1]
+	}
+	for _, r := range s.Reads() {
+		if r.Kind != plan.ReadRung && readsLadder(steps, refID(steps, ns, r.Ref), seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// readOn are the steps (flattened ids) a rung values although endpointOnly
+// marks them: each step some step reads on that rung (<step>@<rung>), and
+// what it reads, directly or through the steps it reads (IF1b).
+func readOn(steps map[string]*plan.Step, rung string) map[string]bool {
+	keep := map[string]bool{}
+	var add func(id string)
+	add = func(id string) {
+		s := steps[id]
+		if s == nil || keep[id] {
+			return
+		}
+		keep[id] = true
+		if r := nestedResult(id, s); r != "" {
+			add(r)
+		}
+		ns := ""
+		if i := strings.LastIndex(id, "."); i >= 0 {
+			ns = id[:i+1]
+		}
+		for _, r := range s.Reads() {
+			if r.Kind != plan.ReadRung {
+				add(refID(steps, ns, r.Ref))
+			}
+		}
+	}
+	for id, s := range steps {
+		ns := ""
+		if i := strings.LastIndex(id, "."); i >= 0 {
+			ns = id[:i+1]
+		}
+		for _, ref := range s.RungReads() {
+			step, on, _ := plan.SplitRungRef(ref)
+			if on == rung {
+				add(refID(steps, ns, step))
+			}
+		}
+	}
+	return keep
 }
 
 // readsStress reports whether the step is a stress fan-out (per: stress)
@@ -618,7 +790,7 @@ func (lv *ladderValues) table() *Movements {
 				addMove(RowOtherEndpoint, []float64{c.vals[n-1], -c.vals[n-2]}, n-2, n-1, -1, joinNotes("changes no rung makes: "+strings.Join(roles, ", "), switched(n-2, n-1)))
 			}
 		}
-		add(Closing, close, c.bind[n-1], zero(n-1))
+		add(Closing, close, c.bind[n-1], joinNotes(zero(n-1), c.closingOff))
 		lv.name(c, rows)
 		m.Rows = append(m.Rows, rows...)
 
@@ -777,21 +949,11 @@ type move struct {
 	inner    float64
 }
 
-const exactPrec = 2200 // every sum of a few float64s is exact
-
-func exactSum(xs ...float64) *big.Float {
-	s := new(big.Float).SetPrec(exactPrec)
-	for _, x := range xs {
-		s.Add(s, new(big.Float).SetPrec(exactPrec).SetFloat64(x))
-	}
-	return s
-}
-
 // rounding is the movement's own rounding error, exactly: its value less
 // the exact quantity it rounds.
 func (m move) rounding() *big.Float {
-	e := exactSum(m.value)
-	return e.Sub(e, exactSum(m.terms...))
+	e := compile.ExactSum(m.value)
+	return e.Sub(e, compile.ExactSum(m.terms...))
 }
 
 // rounded reports whether the value is the quantity rounded as computed:
@@ -837,9 +999,9 @@ func (lv *ladderValues) uncovered(moves []move) []string {
 // exactly: zero when the rows are the rungs' differences, each rounded
 // once (twice for other_endpoint), and chain to closing.
 func residual(open float64, moves []move, close float64) float64 {
-	sum := exactSum(open, -close)
+	sum := compile.ExactSum(open, -close)
 	for _, m := range moves {
-		sum.Add(sum, exactSum(m.value))
+		sum.Add(sum, compile.ExactSum(m.value))
 		sum.Sub(sum, m.rounding())
 	}
 	res, _ := sum.Float64()

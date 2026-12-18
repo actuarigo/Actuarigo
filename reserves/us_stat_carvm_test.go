@@ -42,9 +42,6 @@ func carvmBasisFile(t *testing.T, surrender, planA, basis, options string, extra
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "reserves.yaml"), []byte("method: us_stat\nvaluation_basis: basis.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	return p
 }
 
@@ -61,6 +58,13 @@ func d1Options(t *testing.T, more string) string {
 // made, the table paths absolute, and loads them.
 func assumptionsWith(t *testing.T, edits ...string) *assumptions.Basis {
 	t.Helper()
+	return assumptionsOn(t, assumptions.LoadOptions{}, edits...)
+}
+
+// assumptionsOn is assumptionsWith on the scenario files of opts (the
+// projection's).
+func assumptionsOn(t *testing.T, opts assumptions.LoadOptions, edits ...string) *assumptions.Basis {
+	t.Helper()
 	b, err := os.ReadFile(d1Assumptions)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +80,7 @@ func assumptionsWith(t *testing.T, edits ...string) *assumptions.Basis {
 	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	exp, err := assumptions.LoadBasis(p)
+	exp, err := assumptions.LoadBasisWith(p, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +112,7 @@ func d1MP() projection.ModelPoint {
 // reserves, valued at the issue date, τ = 0.
 func carvmRun(t *testing.T, basis string, exp *assumptions.Basis, mp projection.ModelPoint, months int) (projection.Result, error) {
 	t.Helper()
-	rb, err := Load(filepath.Join(filepath.Dir(basis), "reserves.yaml"))
+	rb, err := NewStatutory(basis, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,8 +363,11 @@ func TestUSStatCARVMFlexiblePremium(t *testing.T) {
 const twoDepositReserve = 128530.328474
 
 // The annuity formula's add-on for no interest guarantee on future
-// premiums: a 2025 issue, Plan A, guarantee duration 5 years or less (NY
-// Tables D and E, Appendix A R6).
+// premiums: a 2025 issue, guarantee duration 5 years or less (NY Tables D
+// and E, Appendix A R6). The add-on is for contracts with cash settlement
+// only: the Plan A rate of a death or annuitization stream has none, so it
+// is 5.00% either way (it was 5.25% with the add-on); the Plan C surrender
+// rate takes it.
 func TestUSStatCARVMRateAddOn(t *testing.T) {
 	series := "rate_tables:\n  moodys: " + mustAbs(t, "../testdata/us_stat/moodys_june30.csv") + "\n"
 	basis := carvmBasisFile(t, "{formula: annuity, series: moodys, plan: C}", "{formula: annuity, series: moodys}", "issue_year", "", series)
@@ -373,7 +380,7 @@ func TestUSStatCARVMRateAddOn(t *testing.T) {
 	for _, x := range []struct {
 		guarantee bool
 		want      float64
-	}{{true, 0.05}, {false, 0.0525}} {
+	}{{true, 0.05}, {false, 0.05}} {
 		got, err := carvmRate(c.planA, 2025, 0, x.guarantee)
 		if err != nil {
 			t.Fatal(err)
@@ -381,6 +388,11 @@ func TestUSStatCARVMRateAddOn(t *testing.T) {
 		if got != x.want {
 			t.Errorf("2025 Plan A ≤5, future_premium_rate_guarantee %v: %v, want %v", x.guarantee, got, x.want)
 		}
+	}
+	with, _ := carvmRate(c.surrender, 2025, 0, true)
+	without, _ := carvmRate(c.surrender, 2025, 0, false)
+	if !(without > with) {
+		t.Errorf("2025 Plan C ≤5: %v without the future guarantee, %v with it: the add-on should raise it", without, with)
 	}
 	// The annuitization rate varies by the election date: the guarantee
 	// duration is the years from issue to the election.

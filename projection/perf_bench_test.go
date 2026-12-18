@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
@@ -76,7 +75,7 @@ func genPreneedBlock(n int) []byte {
 // layout, and builds the preneed engine on testdata/perf/<basis>.yaml.
 func perfBlock(tb testing.TB, basis string, n int) ([]ModelPoint, *Engine) {
 	tb.Helper()
-	b, err := assumptions.LoadBasis("../testdata/perf/" + basis + ".yaml")
+	b, err := loadFixture(tb, "../testdata/perf/"+basis+".yaml")
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -88,7 +87,7 @@ func perfBlock(tb testing.TB, basis string, n int) ([]ModelPoint, *Engine) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: ProductPreneed}))
+	e, err := NewEngine(b, s.Config(&Line{Product: ProductPreneed}))
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -144,13 +143,18 @@ func BenchmarkPreneedBlock(b *testing.B) {
 // The in-force first read's change builds Validate's check keys only on
 // failure (keyed): preneed 22.00 to 3.00, UL 228.58 to 209.50, IUL 548.17 to
 // 529.17.
+// Counted with the collector paused (allocsGCOff), the count no longer moves
+// from run to run: IUL 529.17 (529.08 to 529.25 under load) to 529.00; UL and
+// preneed unchanged. The expense and commission items, resolved once per basis
+// when flat (the target commissions no longer resolved per policy): UL 209.50
+// to 191.50, IUL 529.00 to 512.00.
 var allocsCeilings = []struct {
 	line    string
 	ceiling float64
 }{
 	{"preneed", 3.00},
-	{"ul", 209.50},
-	{"iul", 529.17},
+	{"ul", 191.50},
+	{"iul", 512.00},
 }
 
 // TestAllocsPerPolicy counts the allocations of projecting and adding up
@@ -158,9 +162,9 @@ var allocsCeilings = []struct {
 // (allocsCeilings): 200 generated preneed policies on the profile basis,
 // and the testdata UL and IUL lines, where most of the account value steps
 // run. Allocation counts are the same on every machine, but not under the
-// race detector or with optimisations off.
+// race detector or with optimizations off.
 func TestAllocsPerPolicy(t *testing.T) {
-	if raceEnabled || optimisationsOff() {
+	if raceEnabled || optimizationsOff() {
 		t.Skip("allocation counts differ under -race and -gcflags=-N -l")
 	}
 	defer SetVerifyWrittenSets(verifyWritten.Load())
@@ -188,7 +192,7 @@ func TestAllocsPerPolicy(t *testing.T) {
 			}
 		}
 		project() // warm-up: the buffer's sub-structs, the aggregate's
-		per := testing.AllocsPerRun(10, project) / float64(len(mps))
+		per := allocsGCOff(project) / float64(len(mps))
 		t.Logf("%s: %.2f allocations per policy (ceiling %.2f)", c.line, per, c.ceiling)
 		// AllocsPerRun rounds the run's count down, so one allocation the
 		// runtime skips in any of the 10 runs reads as one fewer per run:
@@ -204,9 +208,20 @@ func TestAllocsPerPolicy(t *testing.T) {
 	}
 }
 
-// optimisationsOff reports whether the test binary was built with
+// allocsGCOff is testing.AllocsPerRun(10, f) with the garbage collector
+// paused: a collection during the runs adds runtime allocations of its own
+// (on the IUL line two a run), and how many collections fall in the 10 runs
+// depends on the heap and the machine's load, so the count moved by one
+// allocation a run from one run of the test to the next.
+func allocsGCOff(f func()) float64 {
+	runtime.GC()
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	return testing.AllocsPerRun(10, f)
+}
+
+// optimizationsOff reports whether the test binary was built with
 // -gcflags containing -N or -l.
-func optimisationsOff() bool {
+func optimizationsOff() bool {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return false

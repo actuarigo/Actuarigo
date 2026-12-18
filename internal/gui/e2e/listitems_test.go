@@ -68,7 +68,7 @@ func TestListItemEditor(t *testing.T) {
 	if wp.Kind != "term" {
 		t.Errorf("WP's kind %q", wp.Kind)
 	}
-	if wp.Also != "benefit_basis" || !strings.Contains(wp.AlsoText, "Also set in the file") || !strings.Contains(wp.AlsoText, "annual_premium") {
+	if wp.Also != "benefit_basis" || !strings.Contains(wp.AlsoText, "Also set in the file") || !strings.Contains(wp.AlsoText, "Annual premium") || strings.Contains(wp.AlsoText, "benefit_basis") {
 		t.Errorf("Also set in the file: %+v", wp)
 	}
 	// Duplicate, from the ⋯ menu: the copy after it, opened.

@@ -109,7 +109,7 @@ func TestAllLinesKeyNotTakenReuses(t *testing.T) {
 	os.WriteFile(all, []byte("format_version: 2\npaid_up_lapse:\n  scalar: 1.10\n"), 0o644)
 	os.WriteFile(sens, []byte("sensitivities:\n  - name: pul\n    all_lines: all_pul.yaml\n"), 0o644)
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities, o.Log = absProjection(t, nil), sens, io.Discard
+	o.Projection, o.Sensitivities, o.Log = withFixtureScenarios(t, absProjection(t, nil)), sens, io.Discard
 	sh, lines, err := load(o, newRunInputs())
 	if err != nil {
 		t.Fatal(err)
@@ -228,10 +228,12 @@ func keptFixture(t *testing.T) (Options, int) {
 	}
 	os.WriteFile(filepath.Join(dir, "rates.csv"), []byte(csv), 0o644)
 	os.WriteFile(filepath.Join(dir, "rates.yaml"), []byte(strings.Replace(mustReadFile(t, td+"/interest_scenarios_3.yaml"), "interest_scenarios_3.csv", filepath.Join(dir, "rates.csv"), 1)), 0o644)
-	os.WriteFile(filepath.Join(dir, "fda.yaml"), []byte("extends: "+td+"/fda_three_scenarios.yaml\naccount_value:\n  interest_scenarios: "+filepath.Join(dir, "rates.yaml")+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "fda.yaml"), []byte("extends: "+td+"/fda_three_scenarios.yaml\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "fda_lapse.yaml"), []byte("extends: "+filepath.Join(dir, "fda.yaml")+"\nbasis_name: fda lapse_down\nlapse_scalar: 0.8\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "sens.yaml"), []byte("sensitivities:\n  - name: fda_lapse\n    lines: {fda1: fda_lapse.yaml}\n  - name: wl_only\n    lines: {whole_life: "+td+"/sens/whole_life_lapse_down_20.yaml}\n"), 0o644)
-	return Options{Projection: writeScenarioProjection(t, filepath.Join(dir, "fda.yaml")), Reserves: "none", Nonforfeiture: "none",
+	// The projection names the twelve scenarios.
+	proj := withScenarios(t, writeScenarioProjection(t, filepath.Join(dir, "fda.yaml")), "scenarios: {interest: "+filepath.Join(dir, "rates.yaml")+", run: 1}\n")
+	return Options{Projection: proj, Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Scenarios: "all", Sensitivities: filepath.Join(dir, "sens.yaml"), Workers: 1}, n
 }
 
@@ -325,7 +327,7 @@ func TestAllLinesSharedNotAppliedRows(t *testing.T) {
 	sens := filepath.Join(dir, "sensitivities.yaml")
 	os.WriteFile(sens, []byte("sensitivities:\n  - name: s1\n    all_lines: all_a.yaml\n  - name: s2\n    all_lines: all_b.yaml\n"), 0o644)
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities, o.LoadReport, o.Workers = absProjection(t, nil), sens, true, 1
+	o.Projection, o.Sensitivities, o.LoadReport, o.Workers = withFixtureScenarios(t, absProjection(t, nil)), sens, true, 1
 	root := t.TempDir()
 	storeRun(t, o, filepath.Join(root, "off"), "", true)
 	projected, _ := storeRun(t, o, filepath.Join(root, "on"), filepath.Join(root, "store"), true)
@@ -368,7 +370,7 @@ func TestAllLinesKeyNotTakenEveryLineHits(t *testing.T) {
 	os.WriteFile(all, []byte("format_version: 2\npaid_up_lapse:\n  scalar: 1.10\n"), 0o644)
 	os.WriteFile(sens, []byte("sensitivities:\n  - name: pul\n    all_lines: all_pul.yaml\n"), 0o644)
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities, o.Workers = absProjection(t, nil), sens, 1
+	o.Projection, o.Sensitivities, o.Workers = withFixtureScenarios(t, absProjection(t, nil)), sens, 1
 	a, err := readAllLines(all, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -487,7 +489,7 @@ func TestNoStoreSharedOverlayProjectsOnce(t *testing.T) {
 	sens := filepath.Join(dir, "sensitivities.yaml")
 	os.WriteFile(sens, []byte("sensitivities:\n  - name: s1\n    all_lines: all_a.yaml\n  - name: s2\n    all_lines: all_b.yaml\n"), 0o644)
 	o := sensOptions(t)
-	o.Projection, o.Sensitivities, o.LoadReport, o.Workers = absProjection(t, nil), sens, true, 1
+	o.Projection, o.Sensitivities, o.LoadReport, o.Workers = withFixtureScenarios(t, absProjection(t, nil)), sens, true, 1
 	root := t.TempDir()
 	projected, log := storeRun(t, o, filepath.Join(root, "off"), "", false)
 	count := map[string]int{}

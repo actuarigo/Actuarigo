@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // UP1b (UP1b_sensitivity_mortality_grading): a
@@ -69,23 +70,40 @@ func TestUP1bSensitivityMortalityGrading(t *testing.T) {
 	}
 	e.wait(`/No grading/.test((document.querySelector("[data-readback-for='mortality.toward']") || {}).textContent || "")`)
 
-	// The industry table picked by its name: the shipped tables, never a
-	// path, Base first; then the credibility, by value.
-	vbt := filepath.Join(filepath.Dir(e.td), "tables", "USA_Mortality", "2015_vbt_anb.csv")
-	var pick struct {
-		Labels []string
-		Path   bool
+	// The industry table chosen in the table browser (CL4b, which replaced
+	// CL4a's pick by name): Table… opens it, its Library's mortality tables
+	// listed first; using one copies it into the model's tables folder;
+	// then the credibility, by value.
+	const vbtName = "2015 VBT, age nearest birthday"
+	vbt := filepath.Join(e.td, "tables", "USA_Mortality", "2015_vbt_anb.csv")
+	os.Remove(vbt)
+	if m := strings.Join(e.sensMenu(table), " · "); !strings.HasPrefix(m, "Base✓") || !strings.Contains(m, "Table…") {
+		t.Errorf("the industry table's menu: %s", m)
 	}
-	e.js(`(() => { const r = document.querySelector("`+table+`");
-		return { Labels: [...r.querySelectorAll("[role=radiogroup] label")].map((x) => x.textContent), Path: /[\\/]|\.csv/.test(r.textContent) || !!r.querySelector("input[type=text]") }; })()`, &pick)
-	if strings.Join(pick.Labels, "|") != "Base · the company rates as given, with no grading|2015 VBT" || pick.Path {
-		t.Errorf("the industry table's pick: %v (a path shown or asked for: %v)", pick.Labels, pick.Path)
+	e.sensPick(table, "drawer")
+	e.wait(`!!document.querySelector(".kbrowser [data-place=library]")`)
+	e.clickSel(".kbrowser [data-place=library]")
+	var first string
+	e.js(`(document.querySelector(".kbrowser [data-col=group] [data-group]") || {}).dataset?.group || ""`, &first)
+	if !strings.HasPrefix(first, "kind:mortality") {
+		t.Errorf("the library's first group for the industry table: %q", first)
 	}
-	e.segIn(table, "Industry table", "2015 VBT")
+	e.browserShow("library", "USA_Mortality/2015_vbt_anb.csv")
+	e.wait(`document.querySelector(".kbrowser [data-browser-name]").textContent === "` + vbtName + `" && !document.querySelector(".kbrowser [data-browser-use]").disabled`)
+	e.clickSel(".kbrowser [data-browser-use]")
+	e.wait(`!document.querySelector(".kbrowser[data-browser=sheet]")`)
+	for i := 0; ; i++ { // the copy is made by the pick's call, after the drop-down shows it
+		if _, err := os.Stat(vbt); err == nil {
+			break
+		} else if i == 200 {
+			t.Fatalf("the pick did not copy the table into the model: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	e.sensPick(cred, "value")
 	e.wait(`document.querySelector("` + cred + ` .num").dataset.source === "value"`)
 	e.typeIn(cred+" .num input", "0.96")
-	e.wait(`(document.querySelector("[data-readback-for='mortality.toward']") || {}).textContent.includes("Mortality graded toward 2015 VBT, credibility 0.96.")`)
+	e.wait(`(document.querySelector("[data-readback-for='mortality.toward']") || {}).textContent.includes("Mortality graded toward 2015 VBT, age nearest birthday, credibility 0.96.")`)
 	var saved bool
 	e.js(saveClick, &saved)
 	if !saved {
@@ -100,8 +118,10 @@ func TestUP1bSensitivityMortalityGrading(t *testing.T) {
 	e.open("/sensitivities/all")
 	e.open(sensRoute("pe", "term", "mortality"))
 	e.wait(`!!document.querySelector("` + cred + ` .num")`)
-	if got := e.segChosen(table, "Industry table"); got != "2015 VBT" {
-		t.Errorf("reloaded: the industry table %q", got)
+	var shown string
+	e.js(`(() => { const r = document.querySelector("`+table+`"); const i = r.querySelector("input"); return (i && (i.title || i.value)) || r.textContent; })()`, &shown)
+	if !strings.Contains(shown, "2015_vbt_anb") {
+		t.Errorf("reloaded: the industry table %q", shown)
 	}
 	var st struct{ Cred, Value, Date string }
 	e.js(`({ Cred: document.querySelector("`+cred+` .num").dataset.source,
@@ -111,7 +131,7 @@ func TestUP1bSensitivityMortalityGrading(t *testing.T) {
 		t.Errorf("reloaded: %+v", st)
 	}
 	// The screenshot as reloaded: the industry table by its name.
-	e.wait(`(document.querySelector("[data-readback-for='mortality.toward']") || {}).textContent.includes("Mortality graded toward 2015 VBT, credibility 0.96.")`)
+	e.wait(`(document.querySelector("[data-readback-for='mortality.toward']") || {}).textContent.includes("Mortality graded toward 2015 VBT, age nearest birthday, credibility 0.96.")`)
 	e.vpShot("us_pe_mortality")
 	// Behind Advanced: the weights, on Base.
 	e.advanced(true)
@@ -129,8 +149,10 @@ func TestUP1bSensitivityMortalityGrading(t *testing.T) {
 	e.wait(`!!document.querySelector("` + cred + ` .num") && !!document.getElementById("reset-base")`)
 	e.clickSel("#reset-base")
 	e.wait(`document.querySelector("` + cred + ` .num").dataset.source === "base"`)
-	if got := e.segChosen(table, "Industry table"); !strings.HasPrefix(got, "Base") {
-		t.Errorf("after Reset to Base: the industry table %q", got)
+	var src string
+	e.js(`(document.querySelector("`+table+` .num") || {}).dataset?.source || ""`, &src)
+	if src != "base" {
+		t.Errorf("after Reset to Base: the industry table's source %q", src)
 	}
 	e.js(saveClick, &saved)
 	if after, _ := os.ReadFile(file); string(after) != string(before) {

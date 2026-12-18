@@ -1,0 +1,4 @@
+format_version: 3
+investment_expense: 0
+defaults: {rate: 0.015}
+prepayment: 0.08

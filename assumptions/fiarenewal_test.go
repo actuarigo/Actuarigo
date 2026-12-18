@@ -33,7 +33,7 @@ func loadWithStrategy(t *testing.T, text, strategy string) (*Basis, error) {
 	}
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(strings.Replace(text, "  strategies:\n", "  strategies:\n"+strategy, 1)), 0o644)
-	return LoadBasis(path)
+	return loadFixture(t, path)
 }
 
 const renewalCap = `    - name: RENEW

@@ -18,15 +18,14 @@ func writeISWLProjection(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "projection.yaml")
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 	body := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n" +
 		"  - name: iswl\n    product: iswl\n    inforce: " + filepath.Join(td, "modelpoints_iswl.csv") +
 		"\n    inforce_layout: " + filepath.Join(td, "inforce/actuarigo_iswl.yaml") + "\n    assumptions: " + filepath.Join(td, "liability_assumptions_iswl.yaml") +
-		"\n    reserves: reserves_av.yaml\n"
+		"\n    reserve_method: account_value\n"
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The ISWL line runs end to end with account value reserves and
@@ -35,7 +34,7 @@ func writeISWLProjection(t *testing.T) string {
 // increased SA's cash value.
 func TestRunISWLLine(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeISWLProjection(t), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeISWLProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "all", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -96,7 +95,7 @@ func TestRunISWLLine(t *testing.T) {
 // The ISWL line reads the interest rate scenarios (its accumulation rate is
 // tenor-linked), so its results move by scenario, and a sensitivity runs.
 func TestRunISWLScenariosAndSensitivity(t *testing.T) {
-	base := Options{Projection: writeISWLProjection(t), Reserves: "none", Nonforfeiture: "none",
+	base := Options{Projection: withFixtureScenarios(t, writeISWLProjection(t)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Detail: "ISWL_LEVEL_F35", PolicySummary: true}
 	multi := base
 	multi.Out, multi.Scenarios = t.TempDir(), "all"

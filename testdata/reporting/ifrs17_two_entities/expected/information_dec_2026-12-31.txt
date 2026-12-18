@@ -1,0 +1,17 @@
+dec_co: no mortality increase shock is given, so the mortality increase stress is not run and adds nothing to the risk adjustment.
+dec_co: no longevity shock is given, so the longevity stress is not run and adds nothing to the risk adjustment.
+dec_co: no lapse increase shock is given, so the lapse increase stress is not run and adds nothing to the risk adjustment.
+dec_co: no lapse decrease shock is given, so the lapse decrease stress is not run and adds nothing to the risk adjustment.
+dec_co: no expense increase shock is given, so the expense increase stress is not run and adds nothing to the risk adjustment.
+Not covered by IFRS 17 in this version, for every product: Whether a contract transfers significant insurance risk is the user's call. The contract boundary is the projection's own terms. The cash flows are one forward path unless the close gives scenarios, so there is no time value of options and guarantees. Distinct components are not separated under other standards. Incurred claims are only the outstanding claims the user gives, with no risk adjustment on them. Contracts are recognized at the first close whose in-force holds them. No transition approach is calculated: opening balances are imported or start fresh. There is no asset for acquisition cash flows paid before recognition. The risk adjustment's change is not split between service and finance. The discount rates used and the link between finance results and asset returns are not disclosed. There is no premium allocation approach or variable fee approach.
+term (term): not covered by IFRS 17 in this version beyond the list for every product: Nothing more.
+wl (whole life): not covered by IFRS 17 in this version beyond the list for every product: The investment component is the cash value as projected, not a minimum repayable in every outcome. Continuation elections, new loans and loan repayments are not projected. Dividends are not separated from financial changes.
+term_coins (term): not covered by IFRS 17 in this version beyond the list for every product: Nothing more.
+term: contracts initially recognized at this close are tested for a loss without a risk adjustment: the product gives no onerous test load, and the prior close gives it no ratio of risk adjustment to the present value of outflows.
+wl: contracts initially recognized at this close are tested for a loss without a risk adjustment: the product gives no onerous test load, and the prior close gives it no ratio of risk adjustment to the present value of outflows.
+term_coins: contracts initially recognized at this close are tested for a loss without a risk adjustment: the product gives no onerous test load, and the prior close gives it no ratio of risk adjustment to the present value of outflows.
+No actuals are given; expected amounts are used.
+term: 34.9% of policies are still in force at the horizon, 31 Dec 2041. The final year accounts for 4745.62 in net cash outflow (5.462% of the projected total). What they would be paid after that date is not in this valuation.
+term_coins: 33.8% of policies are still in force at the horizon, 31 Dec 2041. The final year accounts for 1689.96 in net cash outflow (5.436% of the projected total). What they would be paid after that date is not in this valuation.
+wl: 55.8% of policies are still in force at the horizon, 31 Dec 2041. What they would be paid after that date is not in this valuation.
+These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.

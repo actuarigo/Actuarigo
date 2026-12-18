@@ -33,11 +33,11 @@ func auditWL(t *testing.T, valuation time.Time) (*assumptions.Basis, projection.
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis("../testdata/golden/inputs/liability_assumptions_wl.yaml") // the base of wl.yaml, without extended term
+	b, err := loadFixture(t, "../testdata/golden/inputs/liability_assumptions_wl.yaml") // the base of wl.yaml, without extended term
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := s.Config(l)
+	cfg := s.Config(&l)
 	cfg.ValuationDate = valuation
 	return b, cfg, mps[0]
 }

@@ -22,7 +22,7 @@ import { kindPick } from "../lists.js";
 // o.rule the name's rule when not NAME ({re, why}: an asset class's),
 // o.from the first one chosen, o.start the start first chosen ("blank"
 // when not given), o.startHelp the help under them. Returns
-// {name, type, start, from}, or null when cancelled.
+// {name, type, start, from}, or null when canceled.
 export async function newDialog(o) {
   const types = o.types;
   let type = types[0].id, start = o.start || "blank", from = o.from || "";

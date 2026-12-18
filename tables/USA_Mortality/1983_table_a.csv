@@ -1,5 +1,7 @@
 # actuarigo table: 1
-# name: 1983 table a
+# name: 1983 Table a
+# kind: mortality
+# for: annuity
 # source: Society of Actuaries mortality table collection
 # units: rate
 # between rows: step

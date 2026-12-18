@@ -4,7 +4,7 @@
 // read from a column shows, on its Policy details row, whether every code
 // the file holds is matched, and its source picker opens to the code
 // table: each distinct code with its policies and a dropdown of the
-// field's values in plain words (the catalogue's choice_words), a
+// field's values in plain words (the catalog's choice_words), a
 // suggestion where the code reads as a value (marked "suggested"), the
 // codes not matched in red, and a row for what a blank cell means. Saving
 // writes the layout's values: (and blank:) for the field, the content step
@@ -16,7 +16,7 @@ import { h } from "../ui.js";
 const nf = (n) => Number(n).toLocaleString("en-US");
 const policies = (n) => `${nf(n)} ${n === 1 ? "policy" : "policies"}`;
 
-// isCoded reports whether a catalogue field is a coded field.
+// isCoded reports whether a catalog field is a coded field.
 export const isCoded = (f) => f.kind === "text" && (f.choices || []).length > 0;
 
 // wordsOf is a value of the field in plain words.

@@ -50,7 +50,7 @@ func splitLabel(field string) string {
 	case "face":
 		return "face amount"
 	}
-	for _, c := range projection.Catalogue() {
+	for _, c := range projection.Catalog() {
 		if c.Name == field && c.Label != "" {
 			return strings.ToLower(c.Label[:1]) + c.Label[1:]
 		}

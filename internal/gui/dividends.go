@@ -303,7 +303,7 @@ func readDividendsBlock(values map[string]any, path string) (*assumptions.Divide
 	for _, f := range dividendFields {
 		// The other method's keys (a page's read-back holds them all) are
 		// left out, as a save leaves them out.
-		if v, ok := values[f.Key]; !ok || v == nil || legacyScenario(f.Key) || !depOK(withDepends(f), values) {
+		if v, ok := values[f.Key]; !ok || v == nil || !depOK(withDepends(f), values) {
 			continue
 		}
 		if item, shape := listShape(f.Key); item != nil {
@@ -392,8 +392,9 @@ var optionVerbs = map[string]string{
 	"premium_reduction": "reduce their premiums",
 }
 
-// timesWords is a multiple in words: "1.00 times", "0.80 times".
-func timesWords(x float64) string { return fmt.Sprintf("%.2f times", x) }
+// timesWords is a multiple in words, at full precision: "1 times",
+// "0.875 times" (the projection uses the multiple unrounded).
+func timesWords(x float64) string { return timesWord(x) + " times" }
 
 // dividendScaleWords is a dividend scale's read-back: how much is declared, what
 // policyholders do with it (inUse: the options the in-force file holds,

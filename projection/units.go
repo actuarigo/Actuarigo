@@ -1,14 +1,14 @@
 package projection
 
 // Reporting units: the rule set that assigns each in-force record to a
-// reporting unit (IFRS 17 portfolio × cohort, VM-20 reserving category, LDTI
+// reporting unit (IFRS 17 cohort, VM-20 reserving category, LDTI
 // issue-year cohort, J-GAAP risk category) by rules over its fields. A
 // rule set is a file (format_version 1, extends allowed):
 //
 //	units:
 //	  name: ldti_cohort
 //	  key:                                # the label is the parts joined by "/"
-//	    - {line: name}                    # name | product
+//	    - {line: name}                    # name | product | entity | block | cohort_product | treaty | treaty_cohort (a reporting basis's: SetEntities, SetLineValues)
 //	    - {issue_year: calendar}          # calendar | fiscal (the entity's year end)
 //	    - {field: plan_code}
 //	    - {attribute: portfolio}          # a layout attribute
@@ -43,7 +43,15 @@ package projection
 //
 // A value on an edge is in the band below it (labels[i] holds the values
 // above edges[i-1] up to and including edges[i]), so the line above reads
-// "onerous when the PV of net cash flow at issue is above 0".
+// "onerous when the PV of net cash flow at issue is above 0". A value that
+// is one of the labels the file declares is that band whole: the step that
+// read the record put it in the band itself (IFRS 17's fresh start). An edge may
+// name a setting the reader supplies (setting.<name>, LoadUnitRulesWith):
+// the rule set is then read with that number in, and its SHA256 covers the
+// number. A blank setting is allowed for the lowest edge only: that edge is
+// minus infinity, so its band below holds no record and is dropped. A
+// setting's edge equal to the edge next to it leaves the band between them
+// empty: that band is dropped, and the two are one edge.
 //
 // and the rule set may say sticky: true (a record keeps the unit it was first
 // given: groups.csv, unitsfile.go; the line then needs a policy number column).
@@ -97,6 +105,7 @@ type unitPart struct {
 	hasDef   bool
 	edges    []float64 // bands: dates as Unix days when the field is issue_date; result: the value's bands (nil: the value is the label)
 	labels   []string
+	declared []string // result: the labels as the file declares them, before a band is dropped
 	dateEdge bool
 	of       []unitPart // map: the parts whose joined values are looked up (nil: arg is the field)
 }
@@ -111,7 +120,55 @@ type UnitRules struct {
 	sticky bool // sticky: true
 	// labels are the units' values in words (labels:, US4), by value.
 	labels map[string]string
+	// entities are each line's entity, by line name (SetEntities): what a
+	// line: entity part reads.
+	entities map[string]string
+	// lineValues are a reporting basis's values of each line for the line
+	// parts of UnitLineValues (SetLineValues), by part then line name.
+	lineValues map[string]map[string]string
 }
+
+// UnitLineValues are the line parts a reporting basis gives each line's
+// value of (SetLineValues): IFRS 17's cohort block and product parts (a
+// line's block, or (no block) where it is in none; its product type, or
+// whole_block) and the treaty of a line's reinsurance held and that
+// treaty's cohort.
+var UnitLineValues = []string{"block", "cohort_product", "treaty", "treaty_cohort"}
+
+// SetLineValues gives the rule set each line's value of the line part
+// part (one of UnitLineValues), by line name; a line given none has no
+// value (its records have no unit). Never read from a file: the reporting
+// compiler sets it on the rules it loaded.
+func (u *UnitRules) SetLineValues(part string, m map[string]string) {
+	if u.lineValues == nil {
+		u.lineValues = map[string]map[string]string{}
+	}
+	u.lineValues[part] = maps.Clone(m)
+}
+
+// WithLineValues is a copy of the rule set whose line parts of
+// UnitLineValues read values (by part) for line, the other lines' values
+// as the rule set's: a view a reporting basis assigns one membership of a
+// record with (IFRS 17's reinsurance held: one view per treaty of a line).
+func (u *UnitRules) WithLineValues(line string, values map[string]string) *UnitRules {
+	c := *u
+	c.lineValues = map[string]map[string]string{}
+	for part, m := range u.lineValues {
+		c.lineValues[part] = maps.Clone(m)
+	}
+	for part, v := range values {
+		if c.lineValues[part] == nil {
+			c.lineValues[part] = map[string]string{}
+		}
+		c.lineValues[part][line] = v
+	}
+	return &c
+}
+
+// SetEntities gives the rule set each line's entity, by line name, for its
+// line: entity parts (a line of no entity reads DefaultEntity). Never read
+// from a file: the reporting compiler sets it on the rules it loaded.
+func (u *UnitRules) SetEntities(m map[string]string) { u.entities = maps.Clone(m) }
 
 // Words is a unit value in words: the rule set's labels: entry for it, else
 // the value with its underscores as spaces.
@@ -178,17 +235,41 @@ type unitBandsDoc struct {
 
 // LoadUnitRules reads and checks the rule set at path.
 func LoadUnitRules(path string) (*UnitRules, error) {
+	return LoadUnitRulesWith(path, nil)
+}
+
+// UnitEdgeSetting is a setting a result part's edge names
+// (setting.<name>): its number, or blank.
+type UnitEdgeSetting func(name string) (x float64, blank bool, err error)
+
+// LoadUnitRulesWith reads the rule set at path as LoadUnitRules does, with
+// setting gives the settings its result parts' edges name (nil: an edge
+// naming a setting is an error). The rule set's SHA256 is the file's, and
+// the settings' numbers when it names any.
+func LoadUnitRulesWith(path string, setting UnitEdgeSetting) (*UnitRules, error) {
 	var d unitsDoc
 	ld, err := yamlx.LoadWith(path, yamlx.Options{}, &d)
 	if err != nil {
 		return nil, err
 	}
-	u, err := buildUnitRules(d)
+	b := &unitBuild{setting: setting}
+	u, err := b.rules(d)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	u.Path, u.SHA256 = path, ld.SHA256
+	if len(b.read) > 0 {
+		sum := sha256.Sum256([]byte(ld.SHA256 + "\n" + strings.Join(b.read, "\n")))
+		u.SHA256 = hex.EncodeToString(sum[:])
+	}
 	return u, nil
+}
+
+// unitBuild reads a rule set: the settings its edges name and what each
+// read (name=value, or name blank), in order.
+type unitBuild struct {
+	setting UnitEdgeSetting
+	read    []string
 }
 
 // ParseUnitRules reads a rule set from its text (a rule set the program
@@ -199,7 +280,7 @@ func ParseUnitRules(raw []byte, path string) (*UnitRules, error) {
 	if err := yamlx.Decode(raw, &d); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	u, err := buildUnitRules(d)
+	u, err := (&unitBuild{}).rules(d)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -208,7 +289,7 @@ func ParseUnitRules(raw []byte, path string) (*UnitRules, error) {
 	return u, nil
 }
 
-func buildUnitRules(d unitsDoc) (*UnitRules, error) {
+func (ub *unitBuild) rules(d unitsDoc) (*UnitRules, error) {
 	if d.Units == nil {
 		return nil, fmt.Errorf("units is required")
 	}
@@ -221,7 +302,7 @@ func buildUnitRules(d unitsDoc) (*UnitRules, error) {
 	}
 	u := &UnitRules{Name: strings.TrimSpace(*b.Name), sticky: b.Sticky != nil && *b.Sticky, labels: maps.Clone(b.Labels)}
 	for i, pd := range b.Key {
-		p, err := buildUnitPart(pd)
+		p, err := ub.part(pd)
 		if err != nil {
 			return nil, fmt.Errorf("units.key[%d]: %w", i, err)
 		}
@@ -249,7 +330,7 @@ func checkUnitField(name *string, where string) (string, error) {
 	return f, nil
 }
 
-func buildUnitPart(d unitPartDoc) (unitPart, error) {
+func (ub *unitBuild) part(d unitPartDoc) (unitPart, error) {
 	if d.From != nil && d.Result == nil {
 		return unitPart{}, fmt.Errorf("from goes with result")
 	}
@@ -305,21 +386,70 @@ func buildUnitPart(d unitPartDoc) (unitPart, error) {
 			}
 		}
 		p.labels = d.Labels
-		for _, e := range d.Edges {
-			x, err := yamlx.ParseFinite(strings.TrimSpace(e))
+		p.declared = slices.Clone(d.Labels)
+		lastSetting := false // the edge before came from a setting
+		// equal drops the band between an edge equal to the one before
+		// and that edge (it holds no value) when either edge is a
+		// setting's; true when it did.
+		equal := func(x float64, fromSetting bool) bool {
+			n := len(p.edges)
+			if n == 0 || x != p.edges[n-1] || !fromSetting && !lastSetting {
+				return false
+			}
+			p.labels = slices.Delete(slices.Clone(p.labels), n, n+1)
+			lastSetting = lastSetting || fromSetting
+			return true
+		}
+		for i, e := range d.Edges {
+			e = strings.TrimSpace(e)
+			if setting, ok := strings.CutPrefix(e, "setting."); ok {
+				if ub.setting == nil {
+					return unitPart{}, fmt.Errorf("result %q: edges %q names a setting, which only a basis's rule set reads", name, e)
+				}
+				x, blank, err := ub.setting(setting)
+				switch {
+				case err != nil:
+					return unitPart{}, fmt.Errorf("result %q: edges %q: %w", name, e, err)
+				case blank && i > 0:
+					return unitPart{}, fmt.Errorf("result %q: edges %q is blank: only the lowest edge may be", name, e)
+				case blank:
+					// Minus infinity: no record is in the band below it.
+					ub.read = append(ub.read, setting+" blank")
+					p.labels = p.labels[1:]
+					continue
+				}
+				ub.read = append(ub.read, setting+"="+strconv.FormatFloat(x, 'g', -1, 64))
+				if equal(x, true) {
+					continue
+				}
+				if n := len(p.edges); n > 0 && x <= p.edges[n-1] {
+					return unitPart{}, fmt.Errorf("result %q: edges must be increasing: %q (%v) is not above the one before", name, e, x)
+				}
+				p.edges = append(p.edges, x)
+				lastSetting = true
+				continue
+			}
+			x, err := yamlx.ParseFinite(e)
 			if err != nil {
 				return unitPart{}, fmt.Errorf("result %q: edges %q is not a number", name, e)
+			}
+			if equal(x, false) {
+				continue
 			}
 			if n := len(p.edges); n > 0 && x <= p.edges[n-1] {
 				return unitPart{}, fmt.Errorf("result %q: edges must be increasing: %q is not above the one before", name, e)
 			}
 			p.edges = append(p.edges, x)
+			lastSetting = false
+		}
+		if len(p.edges) == 0 {
+			return unitPart{}, fmt.Errorf("result %q: every edge is blank", name)
 		}
 		return p, nil
 	case d.Line != nil:
 		v := strings.TrimSpace(*d.Line)
-		if v != "name" && v != "product" {
-			return unitPart{}, fmt.Errorf("line %q must be name or product", v)
+		if v != "name" && v != "product" && v != "entity" && !slices.Contains(UnitLineValues, v) {
+			return unitPart{}, fmt.Errorf("line %q must be name, product, entity, %s", v, strings.Join(UnitLineValues, " or "))
 		}
 		return unitPart{kind: unitLine, arg: v}, nil
 	case d.IssueYear != nil:
@@ -352,7 +482,7 @@ func buildUnitPart(d unitPartDoc) (unitPart, error) {
 			}
 			p = unitPart{kind: unitMap}
 			for i, od := range m.Of {
-				sp, err := buildUnitPart(od)
+				sp, err := ub.part(od)
 				if err != nil {
 					return unitPart{}, fmt.Errorf("map.of[%d]: %w", i, err)
 				}
@@ -430,6 +560,12 @@ func buildUnitPart(d unitPartDoc) (unitPart, error) {
 // Fiscal reports whether a part reads the entity's fiscal year, so the
 // caller knows a year end is needed.
 func (u *UnitRules) Fiscal() bool { return u.fiscal }
+
+// ReadsLine reports whether a top-level line part reads the line's value
+// arg (name, product, entity or one of UnitLineValues).
+func (u *UnitRules) ReadsLine(arg string) bool {
+	return slices.ContainsFunc(u.parts, func(p unitPart) bool { return p.kind == unitLine && p.arg == arg })
+}
 
 // fieldText is a record's field as text; "" when it has no value.
 func fieldText(mp *ModelPoint, name string) string {
@@ -519,7 +655,7 @@ func (u *UnitRules) Basis() string {
 
 // CheckStickyLine refuses a sticky rule set on a line whose in-force layout
 // maps no policy number: the records have no stable id to be remembered by.
-func (u *UnitRules) CheckStickyLine(line Line, l *InforceLayout) error {
+func (u *UnitRules) CheckStickyLine(line *Line, l *InforceLayout) error {
 	if u.sticky && (l == nil || l.Layout == nil || !l.Maps("id")) {
 		return fmt.Errorf("line %s has no policy number column: sticky groups need one", line.Name)
 	}
@@ -541,13 +677,7 @@ func (u *UnitRules) Label(mp *ModelPoint, line *Line, yearEnd MonthDay, results 
 		start := len(b)
 		switch p.kind {
 		case unitLine:
-			v := ""
-			if line != nil {
-				v = line.Name
-				if p.arg == "product" {
-					v = line.Product
-				}
-			}
+			v := u.lineText(line, p.arg)
 			if v == "" {
 				return "", fmt.Errorf("no unit: the line's %s is blank", p.arg)
 			}
@@ -579,7 +709,7 @@ func (u *UnitRules) Label(mp *ModelPoint, line *Line, yearEnd MonthDay, results 
 			v := ""
 			if p.of != nil {
 				var err error
-				if v, err = ofText(p.of, mp, line, yearEnd); err != nil {
+				if v, err = u.ofText(p.of, mp, line, yearEnd); err != nil {
 					return "", err
 				}
 			} else if v = fieldText(mp, p.arg); v == "" {
@@ -601,7 +731,7 @@ func (u *UnitRules) Label(mp *ModelPoint, line *Line, yearEnd MonthDay, results 
 			if v == "" {
 				return "", fmt.Errorf("no %s for record %s from %s", p.arg, mp.ID, p.from)
 			}
-			if p.edges != nil {
+			if p.edges != nil && !slices.Contains(p.declared, v) {
 				x, err := yamlx.ParseFinite(v)
 				if err != nil {
 					return "", fmt.Errorf("no unit: %s %q of record %s from %s is not a finite number", p.arg, v, mp.ID, p.from)
@@ -635,6 +765,26 @@ func (u *UnitRules) Label(mp *ModelPoint, line *Line, yearEnd MonthDay, results 
 	return string(b), nil
 }
 
+// lineText is a line part's value for line: its name, product, entity
+// (SetEntities, DefaultEntity when it has none)
+// or a value a reporting basis gave it (SetLineValues); "" without a line.
+func (u *UnitRules) lineText(line *Line, arg string) string {
+	switch {
+	case line == nil:
+		return ""
+	case arg == "product":
+		return line.Product
+	case arg == "entity":
+		if e := u.entities[line.Name]; e != "" {
+			return e
+		}
+		return DefaultEntity
+	case slices.Contains(UnitLineValues, arg):
+		return u.lineValues[arg][line.Name]
+	}
+	return line.Name
+}
+
 // basisText is a basis part's value for line: yes or no.
 func basisText(line *Line, attr string) string {
 	if line != nil && attr == "secondary_guarantees" && line.SecondaryGuarantees {
@@ -644,19 +794,14 @@ func basisText(line *Line, attr string) string {
 }
 
 // ofText is a map's looked-up text: the values of its parts joined by "/".
-func ofText(parts []unitPart, mp *ModelPoint, line *Line, yearEnd MonthDay) (string, error) {
+func (u *UnitRules) ofText(parts []unitPart, mp *ModelPoint, line *Line, yearEnd MonthDay) (string, error) {
 	vals := make([]string, 0, len(parts))
 	for i := range parts {
 		sp := &parts[i]
 		v := ""
 		switch sp.kind {
 		case unitLine:
-			if line != nil {
-				v = line.Name
-				if sp.arg == "product" {
-					v = line.Product
-				}
-			}
+			v = u.lineText(line, sp.arg)
 		case unitIssueYear:
 			if !mp.IssueDate.IsZero() {
 				y := mp.IssueDate.Year()
@@ -739,12 +884,12 @@ func (b *unitBinding) label(mp *ModelPoint) (string, error) {
 // turns them off. results, when given, are the per-record run results the
 // rule set's result parts read (a record with none has no unit). Call it
 // before the run, not during.
-func (e *Engine) SetUnitRules(u *UnitRules, line Line, yearEnd MonthDay, results ...UnitResults) {
+func (e *Engine) SetUnitRules(u *UnitRules, line *Line, yearEnd MonthDay, results ...UnitResults) {
 	if u == nil {
 		e.units = nil
 		return
 	}
-	e.units = &unitBinding{rules: u, line: line, yearEnd: yearEnd}
+	e.units = &unitBinding{rules: u, line: *line, yearEnd: yearEnd}
 	if len(results) > 0 {
 		e.units.results = results[0]
 	}

@@ -56,7 +56,7 @@ func strategyOf(t *testing.T, b *Basis, p Policy, name string) *PolicyFIAStrateg
 // strategy the same number gives flat.
 func TestStrategyNumbersPerPolicy(t *testing.T) {
 	const old = "      term_months: 12\n      index: {name: NDX, dividend_yield: 0.02}"
-	flat, err := LoadBasis(fiaWith(t, old, "      term_months: 24\n      index: {name: NDX, dividend_yield: 0.03}", nil))
+	flat, err := loadFixture(t, fiaWith(t, old, "      term_months: 24\n      index: {name: NDX, dividend_yield: 0.03}", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestStrategyNumbersPerPolicy(t *testing.T) {
 		"table":    {"      term_months: {from_table: terms.csv}\n      index: {name: NDX, dividend_yield: 0.03}", map[string]string{"terms.csv": "plan_code,value\nA,24\nB,12\n"}},
 		"rules":    {"      term_months:\n        - {plan: A, value: 24}\n        - {value: 12}\n      index: {name: NDX, dividend_yield: [{sex: female, value: 0.03}, {value: 0}]}", nil},
 	} {
-		b, err := LoadBasis(fiaWith(t, old, c.text, c.extra))
+		b, err := loadFixture(t, fiaWith(t, old, c.text, c.extra))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -102,7 +102,7 @@ func TestStrategyNumbersPerPolicy(t *testing.T) {
 // are the policy's error.
 func TestAllocationPerPolicy(t *testing.T) {
 	const old = "  premium_type: single\n"
-	flat, err := LoadBasis(fiaWith(t, old, old+"  default_premium_allocation: {FIXED: 0.3, SP500_CAP: 0.7}\n", nil))
+	flat, err := loadFixture(t, fiaWith(t, old, old+"  default_premium_allocation: {FIXED: 0.3, SP500_CAP: 0.7}\n", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestAllocationPerPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := LoadBasis(fiaWith(t, old, old+"  default_premium_allocation: {FIXED: {from_inforce: fixed_share}, SP500_CAP: [{sex: female, value: 0.7}, {value: 0.5}]}\n", nil))
+	b, err := loadFixture(t, fiaWith(t, old, old+"  default_premium_allocation: {FIXED: {from_inforce: fixed_share}, SP500_CAP: [{sex: female, value: 0.7}, {value: 0.5}]}\n", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +136,13 @@ func TestAllocationPerPolicy(t *testing.T) {
 func TestFixedStrategyNumbersPerPolicy(t *testing.T) {
 	const old = "      declared_rate_by_policy_year: [0.030, 0.0275, 0.025]\n      floor: 0.01\n"
 	const mkt = "      declared_rate_by_policy_year: {tenor: 5y, scalar: 1.0, spread: -0.02}\n"
-	flat, err := LoadBasis(fiaWith(t, old, "      declared_rate_by_policy_year: [0.04]\n      floor: 0.015\n      ceiling: 0.05\n", nil))
+	flat, err := loadFixture(t, fiaWith(t, old, "      declared_rate_by_policy_year: [0.04]\n      floor: 0.015\n      ceiling: 0.05\n", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := Policy{Sex: Female, IssueAge: 60, PlanCode: "A", Attrs: map[string]string{"fl": "0.015", "ce": "0.05", "dr": "0.04"}}
 	want := strategyOf(t, flat, p, "FIXED")
-	b, err := LoadBasis(fiaWith(t, old, "      declared_rate_by_policy_year: {from_inforce: dr, default: 0.03}\n      floor: {from_inforce: fl}\n      ceiling: {from_inforce: ce, default: 0.2}\n", nil))
+	b, err := loadFixture(t, fiaWith(t, old, "      declared_rate_by_policy_year: {from_inforce: dr, default: 0.03}\n      floor: {from_inforce: fl}\n      ceiling: {from_inforce: ce, default: 0.2}\n", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestFixedStrategyNumbersPerPolicy(t *testing.T) {
 		t.Errorf("floor %v ceiling %v declared %+v, want %v %v %+v", got.Floor, *got.Ceiling, got.DeclaredRate, want.Floor, *want.Ceiling, want.DeclaredRate)
 	}
 	// The scenario rate's spread varies by sex (a rule list on the leaf).
-	b, err = LoadBasis(fiaWith(t, mkt, "      declared_rate_by_policy_year: {tenor: 5y, scalar: 1.0, spread: [{sex: female, value: -0.01}, {value: -0.02}]}\n", nil))
+	b, err = loadFixture(t, fiaWith(t, mkt, "      declared_rate_by_policy_year: {tenor: 5y, scalar: 1.0, spread: [{sex: female, value: -0.01}, {value: -0.02}]}\n", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

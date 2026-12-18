@@ -15,7 +15,7 @@
 import { api } from "./api.js";
 import { h, fill, button, modal, pickFile, toast } from "./ui.js";
 import { shell, reroute } from "./shell.js";
-import { menuAt } from "./kit.js";
+import { menuAt, kgroup, row, removeX } from "./kit.js";
 import { nameProblem } from "./model.js";
 
 // MODEL_NAME is the rule for a new model's name (its folder's): any text
@@ -75,7 +75,7 @@ const currentModel = async () => (await api.recentModels().catch(() => [])).find
 // leaveFirst runs the unsaved-changes guard before a dialog that makes a
 // model (P10): false when the user stayed. done(made) is called once the
 // dialog closes: edits the user discarded and then did not leave for (the
-// dialog cancelled) are drawn away, so the page shows its file again.
+// dialog canceled) are drawn away, so the page shows its file again.
 async function leaveFirst() {
   const wasDirty = shell.dirty;
   if (!(await shell.mayLeave())) return null;
@@ -88,7 +88,7 @@ async function leaveFirst() {
 // window's Open dialog, else the page's browser). Create calls make(name,
 // where), the server's New model or Save model as; a refusal (a folder
 // of that name there already, a run going) is said in a toast and the
-// dialog stays. Resolves to make's answer, or null when cancelled.
+// dialog stays. Resolves to make's answer, or null when canceled.
 async function askModel({ title, name, where, make }) {
   const nameIn = h("input", { type: "text", value: name || "", "aria-label": "Name", id: "model-name", spellcheck: false });
   const whereIn = h("input", { type: "text", value: where || "", "aria-label": "Where", id: "model-where", class: "mono grow", spellcheck: false });
@@ -230,21 +230,55 @@ export function initModelMenu() {
   shell.registerMenuAction("save-model-as", () => saveModelAs());
   shell.registerMenuAction("show-model", () => showModel());
   shell.registerMenuAction("open-recent", (path) => openRecentPath(path));
+  // recent-changed: the list changed outside the page (the Mac's Clear
+  // Menu, CL3 item 6): the model button and the start screen drawn again.
+  shell.registerMenuAction("recent-changed", async () => {
+    await drawButton();
+    if (document.getElementById("home-start")) await startScreen(shell.main());
+    return true;
+  });
   drawButton();
   shell.onModel(drawButton);
 }
 
-// startScreen is Home with no model open (P7): one card, "Open a model",
-// with New model… and Open model folder…, the recent models under
-// them as links. Nothing else.
+// startScreen is Home with no model open (CL3 item 0, the mockup
+// cl3_start_screen): the heading, then two lists side by side on the
+// kit's group and rows. Start: New model…, Open model folder… and the
+// model in the program's own folder (the starter, or "Open <name>"), each
+// row the action shell.menuAction runs. Recent: the recent models, newest
+// first, each with its folder under its name and the ×; the whole row
+// opens the model; a gone one grayed, "Folder not found" where it would
+// open, opening nothing. Every word is the server's (GET
+// /api/models/start); -model's "no model there" is its note, said in the
+// banner as opening a recent model that is not one says it.
 export async function startScreen(main) {
-  const list = (await api.recentModels().catch(() => [])).filter((m) => !m.current);
-  fill(main, h("div", { class: "home" }, h("h1", { text: "Home" }),
-    h("div", { class: "card", id: "home-start" }, h("h2", { text: "Open a model" }),
-      h("div", { class: "row" },
-        button("New model…", () => shell.menuAction("new-model"), "", { id: "home-start-new" }),
-        button("Open model folder…", () => shell.menuAction("open-model"), "primary", { id: "home-start-open" })),
-      list.length ? h("div", { class: "recent" }, list.map((m) => h("div", { class: "rrow" },
-        h("a", { href: "#/home", "data-recent": m.name, title: m.folder, onclick: (e) => { e.preventDefault(); shell.menuAction("open-recent", m.projection); } }, m.name),
-        h("small", { text: m.folder })))) : null)));
+  const st = await api.startScreen();
+  if (st.note) shell.banner("warn", st.note);
+  const redraw = () => { if (document.getElementById("home-start")) startScreen(main); };
+  // opens makes a kit row the button it is: a click or Enter runs it.
+  const opens = (el, run) => {
+    Object.assign(el, { tabIndex: 0, onclick: run, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } } });
+    el.setAttribute("role", "button");
+    el.classList.add("startrow");
+    return el;
+  };
+  const startRows = st.start.map((r) => {
+    const el = opens(row(r.label, null, { note: r.small }), () => shell.menuAction(r.action, r.projection || null));
+    el.dataset.start = r.starter ? "starter" : r.action;
+    return el;
+  });
+  const recentRows = st.recent.length ? st.recent.map((r) => {
+    const ctl = h("span", { class: "startctl" }, r.gone ? h("span", { class: "val", text: r.state }) : null,
+      removeX({ title: r.remove, run: () => forget(r, () => { redraw(); drawButton(); }) }, r.projection));
+    const el = row(r.name, ctl, { note: r.folder, dim: r.gone });
+    el.dataset.recent = r.name;
+    if (r.gone) el.dataset.gone = "";
+    else opens(el, () => shell.menuAction("open-recent", r.projection));
+    el.title = r.folder;
+    return el;
+  }) : [row(st.empty, null, { dim: true, key: "no-recent" })];
+  fill(main, h("div", { class: "start", id: "home-start" }, h("h1", { text: st.heading }),
+    h("div", { class: "startcols" },
+      h("div", { class: "startcol", "data-col": "start" }, kgroup(st.start_column, ...startRows)),
+      h("div", { class: "startcol", "data-col": "recent" }, kgroup(st.recent_column, ...recentRows)))));
 }

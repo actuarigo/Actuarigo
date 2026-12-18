@@ -59,7 +59,7 @@ package projection
 //     (parPolicy.bonusBase), and maturity pays every bonus attached, the
 //     one declared then included, and the terminal bonus (dividends.go).
 //
-// Not modelled: survival benefits on the SNFL nonforfeiture basis.
+// Not modeled: survival benefits on the SNFL nonforfeiture basis.
 
 import (
 	"fmt"

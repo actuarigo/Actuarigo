@@ -25,7 +25,7 @@ func SnapshotFiles(model *runner.Model, role string, provided map[string][]strin
 		}
 	}
 	if role == "holdings" {
-		for _, portfolio := range model.Settings().Portfolios {
+		for _, portfolio := range model.HoldingsPortfolios() {
 			for _, class := range portfolio.Classes {
 				// A class's holdings file and its companions: the
 				// portfolio's holdings list before classes.

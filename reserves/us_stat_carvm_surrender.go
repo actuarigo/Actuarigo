@@ -27,7 +27,7 @@ package reserves
 //     as a share of the fund, applied at every grid point inside the
 //     adjustment period in progress then); or bound (the contract's cap, or
 //     with the limit to the surrender charge the charge, whichever is less:
-//     the bound most favourable to the owner, at every grid point inside an
+//     the bound most favorable to the owner, at every grid point inside an
 //     adjustment period; with no upper bound stated, as none, said in the
 //     label). The adjustment is the projection's composition on the
 //     chargeable amount: the fund × (1 − charge × (1 − free) + (1 − free) ×
@@ -35,8 +35,14 @@ package reserves
 //     after it. The held share is read from the projection's opening cash
 //     value with the adjustment, less the same value with none, over the
 //     fund, the charge read as the projection reads it there (the policy
-//     year starting at the valuation date). The current cash value (the
-//     grid's first point) takes the same reading as every later point.
+//     year starting at the valuation date). The reading applies to the
+//     future streams; the valuation point's own surrender stream (the
+//     grid's first point) takes the same reading, and the reserve at the
+//     valuation point is then floored at the cash value actually payable
+//     there: the projection's cash value with that point's own adjustment
+//     (at the valuation date and at each month-end), at least the minimum
+//     cash value (carvmCashPayable, usStatCARVM.fillReserves). The floor
+//     only raises a reserve: a negative adjustment today never lowers one.
 
 import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -144,6 +150,17 @@ type carvmSurrenderObserver interface {
 	// it, and its words for the method's label ("" for none, else with
 	// their separator).
 	observe(p *carvmPolicy, cf *projection.CashFlows) (carvmSurrender, string)
+}
+
+// carvmCashPayable is a surrender value hook that knows, from the
+// policy's projection, the cash value a full surrender pays at each
+// valuation point with that point's own market value adjustment (the
+// reserve's floor, usStatCARVM.fillReserves).
+type carvmCashPayable interface {
+	// payable is the cash value per policy a full surrender pays at
+	// valuation point t (−1 the valuation date, else the end of projection
+	// month t), before the minimum cash value, and whether it is known.
+	payable(t int) (float64, bool)
 }
 
 // observeProjection hands the policy's projection to its surrender value

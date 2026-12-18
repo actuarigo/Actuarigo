@@ -23,9 +23,7 @@ func TestEngineMessageInPlainWords(t *testing.T) {
 	}
 	s := string(src)
 	for old, repl := range map[string]string{
-		"  interest_scenarios: interest_scenarios.yaml\n": "",
-		"  scenario: 1\n":               "",
-		"    issue:   {rate: 0.0400}\n": "    issue:   {tenor: 5y}\n",
+		"    issue:   {rate: 0.0400}\n":                            "    issue:   {tenor: 5y}\n",
 		"    renewal: {tenor: 5y, scalar: 1.0, spread: -0.0125}\n": "    renewal: {rate: 0.0350}\n",
 	} {
 		if !strings.Contains(s, old) {
@@ -35,11 +33,11 @@ func TestEngineMessageInPlainWords(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(e.td, "ul_tenor.yaml"), []byte(s), 0o644)
 
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.wait(`!!document.querySelector("[data-why='ul_tenor']")`)
 	var got struct{ Title, Href, Text string }
 	e.js(`(() => { const a = document.querySelector("[data-why='ul_tenor']");
-		const box = document.querySelector("input[aria-label='Include ul_tenor']") || a.closest("tr");
+		const box = document.querySelector("input[aria-label='Include ul_tenor']") || a.closest("[data-row]");
 		return { Title: box.title, Href: a.getAttribute("href"), Text: a.textContent }; })()`, &got)
 	const want = "New business credited rate reads a scenario rate: choose interest rate scenarios on the projection's Scenarios card"
 	if got.Title != want {
@@ -66,7 +64,7 @@ func TestScenarioFileErrorOnce(t *testing.T) {
 	e := newEnvWith(t, "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nscenarios:\n  interest: scenario_rates.yaml\nlines_of_business:\n"+
 		"  - {name: preneed, product: preneed, inforce: modelpoints.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions.yaml}\n")
 	os.WriteFile(filepath.Join(e.td, "scenario_rates.yaml"), []byte("name: broken\nfile: [unclosed\nscenario: 1\n"), 0o644)
-	e.open("/projection")
+	e.open("/projection?s=scenarios")
 	e.wait(`!!document.querySelector("[data-field-note='scenarios.interest']")`)
 	var got struct {
 		Note, Title string

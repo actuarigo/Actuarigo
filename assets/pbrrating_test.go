@@ -92,7 +92,7 @@ func containsInt(v []int, n int) bool {
 
 // TestPBRRating is 9.F.3: the average of the agency ratings rounded
 // (halves up), the letters rating as one of them; a designation not from
-// agency ratings (or with none given) its second least favourable; a
+// agency ratings (or with none given) its second least favorable; a
 // mortgage its CM category's; below the table 21; none without any.
 func TestPBRRating(t *testing.T) {
 	k, err := loadTableK(tableKPath)

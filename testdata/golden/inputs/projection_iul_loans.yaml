@@ -20,4 +20,4 @@ lines_of_business:
     inforce: modelpoints_iul_av.csv
     inforce_layout: inforce/actuarigo_iul.yaml
     assumptions: iul_loans.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value

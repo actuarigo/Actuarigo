@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
@@ -51,7 +52,7 @@ func runOffTolerance(fs *fstep, sv *plan.Solve) (tol float64, given bool, err er
 			return 0, true, nil
 		}
 	}
-	x, ok := toFloat(v)
+	x, ok := yamlx.YAMLNumber(v)
 	if !ok {
 		return 0, true, fmt.Errorf("%s: %v is not a finite number", what, v)
 	}

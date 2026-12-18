@@ -16,7 +16,7 @@ import (
 // takeBuiltins is an open close's update to the program's built-in bases
 // before a run (EB1a, P1): a close snapshots a built-in's files from the
 // run store like any input, so a signed close keeps the steps it was signed
-// on (Verify materialises them from its blobs). An open close whose
+// on (Verify materializes them from its blobs). An open close whose
 // snapshot holds a built-in's files that differ from the program's takes
 // the program's files instead (as Refresh does for a changed input, for
 // the built-in's files only), and says so in one information line each. It

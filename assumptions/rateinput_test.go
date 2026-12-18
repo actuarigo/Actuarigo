@@ -32,7 +32,7 @@ func TestRateInputs(t *testing.T) {
 		}
 		text = strings.Replace(text, credited, "      credited_rate_by_policy_year: "+sg+"\n", 1)
 		text = strings.Replace(text, declared, "      declared_rate_by_policy_year: "+fixed+"\n", 1)
-		return LoadBasis(writeIULBasis(t, text))
+		return loadFixture(t, writeIULBasis(t, text))
 	}
 	for name, c := range map[string]struct{ value, sg, fixed string }{
 		"empty":    {"[]", sgKey + ": give at least one rate", fixedKey + ": give at least one rate"},
@@ -71,11 +71,11 @@ func TestRateInputs(t *testing.T) {
 	}
 
 	// A loan's charged rate takes no floor; a dividend rate does (its tests).
-	if _, err := LoadBasis(writeEndowmentBasis(t, "policy_loans:\n  charged_rate: {rate: 0.06, floor: 0}\n")); err == nil ||
+	if _, err := loadFixture(t, writeEndowmentBasis(t, "policy_loans:\n  charged_rate: {rate: 0.06, floor: 0}\n")); err == nil ||
 		!strings.Contains(err.Error(), "policy_loans.charged_rate.floor: this rate takes no floor") {
 		t.Errorf("loan floor: err = %v", err)
 	}
-	if _, err := LoadBasis(writeEndowmentBasis(t, "policy_loans:\n  charged_rate: {rate: 0.06, spread: 0.01}\n")); err == nil ||
+	if _, err := loadFixture(t, writeEndowmentBasis(t, "policy_loans:\n  charged_rate: {rate: 0.06, spread: 0.01}\n")); err == nil ||
 		!strings.Contains(err.Error(), "policy_loans.charged_rate: scalar and spread apply to a scenario tenor") {
 		t.Errorf("loan source: err = %v", err)
 	}

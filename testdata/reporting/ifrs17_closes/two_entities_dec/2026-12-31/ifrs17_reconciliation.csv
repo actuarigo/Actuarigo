@@ -1,0 +1,594 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Opening,2692.354016,57.908965,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-199.237729,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,201.170025,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,27.610883,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-1.932296,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,77.670304,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-141.282037,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-59.887988,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,remaining coverage and incurred claims,Closing,2570.786590,83.587552,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Opening,,,,2750.262980,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,27.610883,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,77.670304,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Cash flows,,,,-201.170025,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2022,Other,issued,measurement components,Closing,,,,2654.374142,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Opening,6408.482452,153.524623,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-467.604984,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,472.498644,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,67.617689,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4.893660,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,202.836303,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-412.613910,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-59.884735,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,remaining coverage and incurred claims,Closing,6143.713771,216.248652,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Opening,,,,6562.007074,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,67.617689,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,202.836303,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Cash flows,,,,-472.498644,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2023,Other,issued,measurement components,Closing,,,,6359.962422,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Opening,5095.113952,157.914689,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-749.582368,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,755.408202,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,75.318153,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-5.825834,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,20.332808,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Premiums received,877.313232,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-647.346273,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-108.061929,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,remaining coverage and incurred claims,Closing,5243.177624,227.407008,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Opening,,,,5253.028641,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,75.318153,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,20.332808,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Cash flows,,,,121.905030,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2024,Other,issued,measurement components,Closing,,,,5470.584632,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Opening,8647.388677,316.564475,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-1084.812260,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1098.536090,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,132.675262,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-13.723830,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,284.548338,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1038.758818,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-59.777272,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,remaining coverage and incurred claims,Closing,7847.124756,435.515906,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Opening,,,,8963.953152,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,132.675262,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,284.548338,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Cash flows,,,,-1098.536090,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2025,Other,issued,measurement components,Closing,,,,8282.640662,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Opening,-876.796497,20325.386073,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,-2728.022256,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,4777.996647,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,348.125180,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-2049.974391,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,568.852843,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-4673.610830,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-104.385816,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Closing,-3035.965910,18623.536862,0.000000,,,
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Opening,,,,19448.589576,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,348.125180,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,568.852843,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Cash flows,,,,-4777.996647,0.000000,0.000000
+cohort,dec_co,dec_deal,Term life,2026,Onerous,issued,measurement components,Closing,,,,15587.570953,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Opening,21966.542599,21011.298825,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Insurance revenue,-5229.259597,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,7305.609609,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,651.347167,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-2076.350012,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,1154.240597,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Premiums received,877.313232,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-6913.611868,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-391.997740,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+block,dec_co,dec_deal,,,,issued,remaining coverage and incurred claims,Closing,18768.836831,19586.295981,0.000000,,,
+block,dec_co,dec_deal,,,,issued,measurement components,Opening,,,,42977.841424,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,651.347167,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Insurance finance income or expenses,,,,1154.240597,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Cash flows,,,,-6428.296376,0.000000,0.000000
+block,dec_co,dec_deal,,,,issued,measurement components,Closing,,,,38355.132812,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Opening,4408.439215,471.859765,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-303.126777,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,316.929982,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,49.776130,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-13.803205,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,159.710965,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-227.098759,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-89.831223,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,remaining coverage and incurred claims,Closing,4265.023403,507.832690,0.000000,,,
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Opening,,,,4880.298980,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,49.776130,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,159.710965,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Cash flows,,,,-316.929982,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2022,Other,issued,measurement components,Closing,,,,4772.856093,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Opening,8213.664636,347.803222,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-650.329652,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,661.983738,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,92.949391,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-11.654086,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,221.780756,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Premiums received,429.296476,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-548.552349,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-113.431389,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,remaining coverage and incurred claims,Closing,8214.412216,429.098528,0.000000,,,
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Opening,,,,8561.467858,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,92.949391,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,221.780756,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Cash flows,,,,-232.687262,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2023,Other,issued,measurement components,Closing,,,,8643.510744,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Opening,8852.421192,481.058778,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-1069.704069,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1087.170601,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,127.165017,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-17.466532,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,144.518324,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Premiums received,877.313232,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-949.192257,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-137.978343,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,remaining coverage and incurred claims,Closing,8804.548680,590.757263,0.000000,,,
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Opening,,,,9333.479970,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,127.165017,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,144.518324,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Cash flows,,,,-209.857368,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2024,Other,issued,measurement components,Closing,,,,9395.305943,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Opening,11184.656670,1853.982931,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-1521.333537,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1598.619268,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,192.949252,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-77.285732,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,468.224714,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1508.952746,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-89.666523,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,remaining coverage and incurred claims,Closing,10131.547848,1969.646451,0.000000,,,
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Opening,,,,13038.639601,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,192.949252,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,468.224714,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Cash flows,,,,-1598.619268,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2025,Other,issued,measurement components,Closing,,,,12101.194298,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Opening,-2262.881184,43603.549884,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,-5326.224624,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,9779.142115,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,28.045006,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,756.414133,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4480.962496,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,1070.691624,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-9585.294947,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-193.847168,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Closing,-6490.369179,39879.001521,0.000000,,,
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Opening,,,,41340.668700,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,756.414133,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,1070.691624,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Cash flows,,,,-9779.142115,0.000000,0.000000
+cohort,dec_co,dec_life,Term life,2026,Onerous,issued,measurement components,Closing,,,,33388.632342,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Opening,-5125.851849,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-2373.587364,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,976.064695,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,116.965097,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-863.711584,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-112.353111,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,remaining coverage and incurred claims,Closing,-7382.474117,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Opening,,,,-55769.937748,0.000000,50644.085898
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-513.048081,0.000000,513.048081
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1397.522669
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,-302.524724,0.000000,419.489821
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Cash flows,,,,-976.064695,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2022,Other,issued,measurement components,Closing,,,,-57561.575249,0.000000,50179.101132
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Opening,-749.639832,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-3103.735182,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1403.426896,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-1253.542398,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Premiums received,4299.438842,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-968.723557,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-434.703339,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,remaining coverage and incurred claims,Closing,-807.478570,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Opening,,,,-62284.275595,0.000000,61534.635763
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-710.631423,0.000000,710.631423
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1700.308285
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,-1763.239688,0.000000,509.697290
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Cash flows,,,,2896.011946,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2023,Other,issued,measurement components,Closing,,,,-61862.134760,0.000000,61054.656190
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Opening,-7047.805206,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-4101.780289,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1993.320660,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-1930.647004,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Premiums received,6811.750492,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1370.323483,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-622.997178,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,remaining coverage and incurred claims,Closing,-6268.482006,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Opening,,,,-81919.537309,0.000000,74871.732102
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-1202.641535,0.000000,1202.641535
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-2108.459628
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,-2550.816743,0.000000,620.169739
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Cash flows,,,,4818.429832,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2024,Other,issued,measurement components,Closing,,,,-80854.565754,0.000000,74586.083748
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Opening,-3457.885238,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-3267.148795,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1452.265638,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-74.634143,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1340.226272,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-112.039366,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,remaining coverage and incurred claims,Closing,-6799.668176,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Opening,,,,-66513.989251,0.000000,63056.104013
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-1185.590173,0.000000,1185.590173
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1814.883157
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,-596.933901,0.000000,522.299758
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Cash flows,,,,-1452.265638,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2025,Other,issued,measurement components,Closing,,,,-69748.778963,0.000000,62949.110787
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Opening,4488.942496,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance revenue,-11446.777500,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,8033.254692,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,34.100506,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-65.352668,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-7791.192238,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-242.062454,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,remaining coverage and incurred claims,Closing,-6989.087166,0.000000,0.000000,,,
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Opening,,,,-110197.021671,0.000000,114685.964167
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-3126.610131,0.000000,3126.610131
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-3379.422301
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Insurance finance income or expenses,,,,-1015.307510,0.000000,949.954842
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Cash flows,,,,-8033.254692,0.000000,0.000000
+cohort,dec_co,dec_life,Whole life,2026,Other,issued,measurement components,Closing,,,,-122372.194004,0.000000,115383.106838
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Opening,18504.060900,46758.254580,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Insurance revenue,-33163.747788,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,27302.178286,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,62.145512,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,1219.253924,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4601.172052,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-1142.284734,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Premiums received,12417.799043,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-25153.268192,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-2148.910094,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+block,dec_co,dec_life,,,,issued,remaining coverage and incurred claims,Closing,-3322.027067,43376.336452,0.000000,,,
+block,dec_co,dec_life,,,,issued,measurement components,Opening,,,,-299530.206464,0.000000,364792.521943
+block,dec_co,dec_life,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-6738.521343,0.000000,6738.521343
+block,dec_co,dec_life,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,1219.253924,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-10400.596041
+block,dec_co,dec_life,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Insurance finance income or expenses,,,,-4163.896184,0.000000,3021.611450
+block,dec_co,dec_life,,,,issued,measurement components,Cash flows,,,,-14884.379243,0.000000,0.000000
+block,dec_co,dec_life,,,,issued,measurement components,Closing,,,,-324097.749310,0.000000,364152.058695
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Opening,40470.603499,67769.553405,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Insurance revenue,-38393.007385,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,34607.787894,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,62.145512,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,1870.601091,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-6677.522063,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,11.955863,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Premiums received,13295.112275,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-32066.880060,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-2540.907834,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,issued,remaining coverage and incurred claims,Closing,15446.809764,62962.632433,0.000000,,,
+entity,dec_co,,,,,issued,measurement components,Opening,,,,-256552.365040,0.000000,364792.521943
+entity,dec_co,,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-6738.521343,0.000000,6738.521343
+entity,dec_co,,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,1870.601091,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-10400.596041
+entity,dec_co,,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Insurance finance income or expenses,,,,-3009.655587,0.000000,3021.611450
+entity,dec_co,,,,,issued,measurement components,Cash flows,,,,-21312.675619,0.000000,0.000000
+entity,dec_co,,,,,issued,measurement components,Closing,,,,-285742.616498,0.000000,364152.058695
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Opening,-2503.708081,10505.649412,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Allocation of the premiums paid to the reinsurer,-2177.982971,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amounts recovered for incurred claims and other expenses,0.000000,0.000000,3478.738765,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,325.673584,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Loss-recovery component allocated to the release of the asset,0.000000,-1038.175006,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,419.334079,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,438.656616,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,-3456.805934,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,-21.932831,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Closing,-3823.700357,9793.147990,0.000000,,,
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Opening,,,,16295.061228,0.000000,-8293.119896
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Changes in estimates that adjust the CSM,,,,-81.428522,0.000000,81.428522
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Changes in estimates that do not adjust the CSM (recoveries of underlying losses and their reversals),,,,325.673584,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,CSM recognized for the services received,,,,0.000000,0.000000,262.580788
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted (the risk transferred)",,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,488.026786,0.000000,-68.692708
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Cash flows,,,,-3040.082149,0.000000,0.000000
+cohort,dec_co,coins_term_50,,2026,,held,measurement components,Closing,,,,13987.250927,0.000000,-8017.803294
+cohort,dec_co,coins_term_50,,2026,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Opening,-2503.708081,10505.649412,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Allocation of the premiums paid to the reinsurer,-2177.982971,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amounts recovered for incurred claims and other expenses,0.000000,0.000000,3478.738765,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,325.673584,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Loss-recovery component allocated to the release of the asset,0.000000,-1038.175006,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,419.334079,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,438.656616,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,-3456.805934,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,-21.932831,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,remaining coverage and incurred claims,Closing,-3823.700357,9793.147990,0.000000,,,
+treaty,dec_co,coins_term_50,,,,held,measurement components,Opening,,,,16295.061228,0.000000,-8293.119896
+treaty,dec_co,coins_term_50,,,,held,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Changes in estimates that adjust the CSM,,,,-81.428522,0.000000,81.428522
+treaty,dec_co,coins_term_50,,,,held,measurement components,Changes in estimates that do not adjust the CSM (recoveries of underlying losses and their reversals),,,,325.673584,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,CSM recognized for the services received,,,,0.000000,0.000000,262.580788
+treaty,dec_co,coins_term_50,,,,held,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted (the risk transferred)",,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,488.026786,0.000000,-68.692708
+treaty,dec_co,coins_term_50,,,,held,measurement components,Cash flows,,,,-3040.082149,0.000000,0.000000
+treaty,dec_co,coins_term_50,,,,held,measurement components,Closing,,,,13987.250927,0.000000,-8017.803294
+treaty,dec_co,coins_term_50,,,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Opening,-2503.708081,10505.649412,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Allocation of the premiums paid to the reinsurer,-2177.982971,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Amounts recovered for incurred claims and other expenses,0.000000,0.000000,3478.738765,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,325.673584,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Loss-recovery component allocated to the release of the asset,0.000000,-1038.175006,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,419.334079,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,438.656616,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,-3456.805934,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,-21.932831,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+entity,dec_co,,,,,held,remaining coverage and incurred claims,Closing,-3823.700357,9793.147990,0.000000,,,
+entity,dec_co,,,,,held,measurement components,Opening,,,,16295.061228,0.000000,-8293.119896
+entity,dec_co,,,,,held,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Changes in estimates that adjust the CSM,,,,-81.428522,0.000000,81.428522
+entity,dec_co,,,,,held,measurement components,Changes in estimates that do not adjust the CSM (recoveries of underlying losses and their reversals),,,,325.673584,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,CSM recognized for the services received,,,,0.000000,0.000000,262.580788
+entity,dec_co,,,,,held,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted (the risk transferred)",,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,488.026786,0.000000,-68.692708
+entity,dec_co,,,,,held,measurement components,Cash flows,,,,-3040.082149,0.000000,0.000000
+entity,dec_co,,,,,held,measurement components,Closing,,,,13987.250927,0.000000,-8017.803294
+entity,dec_co,,,,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,

@@ -1,0 +1,29 @@
+# TEST FIXTURE (holdings mappings, walk finding 97): the ABS tranches' holdings format; grp is the group the rules vary by.
+name: Mapped ABS
+record: structured_holdings
+file: {type: delimited, delimiter: ",", header: true}
+attributes:
+  grp: {column: grp}
+fields:
+  asset_id: {column: asset_id}
+  structure: {column: structure}
+  coupon_type: {column: coupon_type}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  coupon_rate: {column: coupon_rate}
+  frequency: {column: frequency}
+  index: {column: index}
+  spread: {column: spread}
+  cap: {column: cap}
+  floor: {column: floor}
+  window_start_date: {column: window_start_date}
+  window_end_date: {column: window_end_date}
+  legal_final_date: {column: legal_final_date}
+  accrued_interest: {column: accrued_interest}
+  rating: {column: rating}
+  default_rate: {column: default_rate}
+  asset_class: {column: asset_class}
+  statement_schedule: {column: statement_schedule}
+  segment: {column: segment}
+  collateral: {column: collateral}

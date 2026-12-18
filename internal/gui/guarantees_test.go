@@ -69,7 +69,7 @@ func TestDescribeGuarantees(t *testing.T) {
 	}
 	want := "1 guarantee: s (Specified premium · for life · 4,200 per year). When the account value runs out, the policy stays in force while the guarantee is still running and passes its test. " +
 		"They are tested at each policy anniversary, the result holding for the policy year. While the account value is zero, the charges build up as a deficit, growing at 3% per year, repaid from later premiums. " +
-		"While a guarantee holds, policies lapse at 0.8 × the base lapse rate; at zero account value, at 1% in year 1, then 0.5% per year."
+		"While a guarantee holds and the account value is above zero, policies lapse at 0.8 × the base lapse rate; at zero account value, at 1% in year 1, then 0.5% per year."
 	if d.Text != want || len(d.Errors) > 0 {
 		t.Errorf("the block:\n%s\nwant\n%s\n%v", d.Text, want, d.Errors)
 	}

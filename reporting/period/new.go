@@ -24,9 +24,9 @@ import (
 
 // Model is what a period runs: the model's projection, the runner's
 // defaults for lines that name no basis of their own (as the command
-// line's -reserves, -nonforfeiture, -financials; "none" for none, "" for
-// the reporting setup's reserves:, nonforfeiture:, financials:, none when
-// it names none, VB01_13b),
+// line's -nonforfeiture, -financials; "none" for none, "" for the
+// reporting setup's nonforfeiture:, financials:, none when it names none,
+// VB01_13b),
 // and the snapshot sources the model does not name, by role
 // (compile.Inputs.Files: market, holdings, assumptions, actuals, tables).
 // Opening is an opening balances import (VB01_7b: a balances.csv for a
@@ -34,7 +34,6 @@ import (
 // none.
 type Model struct {
 	Projection    string
-	Reserves      string
 	Nonforfeiture string
 	Financials    string
 	Files         map[string][]string
@@ -113,7 +112,7 @@ func overlayNamed(path, name string) []string {
 			add(f)
 		}
 		for _, k := range slices.Sorted(maps.Keys(s.Lines)) {
-			if b, err := assumptions.LoadBasisWith(s.Lines[k], assumptions.LoadOptions{ScenarioFromProjection: true}); err == nil {
+			if b, err := assumptions.LoadBasisWith(s.Lines[k], assumptions.LoadOptions{}); err == nil {
 				for _, f := range b.SourceFiles {
 					add(f)
 				}
@@ -218,20 +217,19 @@ func valuesFrom(path string, into func(string)) error {
 // own lines (own, OwnLines; nil every line). Of what the runner says, only
 // its sentence that this build saves no results (StoreOff) is written to
 // o's log (PF1e); the runner itself is given no log.
-func loadModel(m Model, storeDir string, o Options, regime string, own *runner.StructureSelection) (*runner.Model, error) {
-	model, err := runner.LoadModel(runner.Options{StatutoryValuation: regime == "us_stat", ReportingProjectionKeys: true, Projection: m.Projection, Reserves: orNone(m.Reserves), Nonforfeiture: orNone(m.Nonforfeiture),
-		Financials: orNone(m.Financials), Store: storeDir, Workers: o.Workers, Version: o.Version, Select: own})
+func loadModel(m Model, storeDir string, o Options, regime string, own *runner.StructureSelection, index *runner.ValuationIndex) (*runner.Model, error) {
+	model, err := runner.LoadModel(runner.Options{Valuation: true, StatutoryValuation: regime == "us_stat", CommissionYear1: regime == reporting.IFRS17Regime, ReportingProjectionKeys: true, Projection: m.Projection, Nonforfeiture: orNone(m.Nonforfeiture),
+		Financials: orNone(m.Financials), Store: storeDir, Workers: o.Workers, Version: o.Version, Select: own, ValuationIndex: index})
 	if err == nil && model.StoreOff() != "" {
 		fmt.Fprintln(o.log(), model.StoreOff())
 	}
 	return model, err
 }
 
-// OwnLines is the runner's selection of a valuation's own lines (PF1d): the
-// lines of the entities it values (its entities, less those an earlier
-// valuation on its basis holds), so another entity's line is never read and
-// never stops it. nil, every line as before, for a model with no entities,
-// a valuation of every entity, and one of none.
+// OwnLines is the runner's selection of a valuation's entities: its own,
+// less those an earlier valuation on its basis holds. The valuation reads
+// only those entities' lines and assets. A model with no entities, or a
+// valuation of the model's sole entity, reads the whole model as before.
 func OwnLines(set projection.Settings, setup reporting.Setup) *runner.StructureSelection {
 	if set.Structure == nil || len(set.Structure.Entities) == 0 {
 		return nil
@@ -243,10 +241,27 @@ func OwnLines(set projection.Settings, setup reporting.Setup) *runner.StructureS
 			own = append(own, e.Name)
 		}
 	}
-	if len(own) == 0 || len(own) == len(set.Structure.Entities) {
+	if len(own) == 1 && len(set.Structure.Entities) == 1 {
 		return nil
 	}
 	return &runner.StructureSelection{Entities: strings.Join(own, ","), Own: true}
+}
+
+// Selection is the runner's selection of a close: the valuation's own
+// lines (OwnLines) and, when no step of its plans reads holdings
+// (plan.ReadsHoldings), none of the model's assets, so a holding the
+// valuation does not read never stops its close. A valuation reading
+// holdings is selected as OwnLines selects it.
+func Selection(set projection.Settings, setup reporting.Setup, plans []*plan.Plan) *runner.StructureSelection {
+	sel := OwnLines(set, setup)
+	if plan.ReadsHoldings(plans) {
+		return sel
+	}
+	if sel == nil {
+		return &runner.StructureSelection{NoAssets: true}
+	}
+	sel.NoAssets = true
+	return sel
 }
 
 func orNone(p string) string {
@@ -267,14 +282,18 @@ type snapshot struct {
 	bases    []string
 	entities []string
 	labels   map[string]string
+	// actuals are the close's actuals file's rows (IF1c), kept as
+	// actuals.csv; hasActuals: the close has one.
+	actuals    []compile.ActualsRow
+	hasActuals bool
 	// label is the period's label when the model declares no entities:
 	// the quarter on a calendar year (12-31).
 	label string
 }
 
 // snapshot takes the inputs of the close of date: the model's files as
-// they are now (P9), whatever valuation date the model's own file says,
-// and the valuation's file (EB2a).
+// they are now (P9), loaded at the close's own date, and the valuation's
+// file (EB2a).
 func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 	closeDate, err := parseDate("period", date)
 	if err != nil {
@@ -284,19 +303,15 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 	if mf.Projection, err = abs(m.Projection); err != nil || none(m.Projection) {
 		return nil, errors.New("a period needs the model's projection file")
 	}
-	m.Reserves = orSetup(m.Reserves, f.setup.Reserves)
 	m.Nonforfeiture = orSetup(m.Nonforfeiture, f.setup.Nonforfeiture)
 	m.Financials = orSetup(m.Financials, f.setup.Financials)
-	if mf.Reserves, err = abs(m.Reserves); err != nil {
-		return nil, err
-	}
 	if mf.Nonforfeiture, err = abs(m.Nonforfeiture); err != nil {
 		return nil, err
 	}
 	if mf.Financials, err = abs(m.Financials); err != nil {
 		return nil, err
 	}
-	set, err := projection.LoadSettings(mf.Projection)
+	set, err := compile.ModelSettings(mf.Projection)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +319,23 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	model, err := loadModel(Model{Projection: mf.Projection, Reserves: mf.Reserves, Nonforfeiture: mf.Nonforfeiture, Financials: mf.Financials}, "", f.o, f.setup.Regime, OwnLines(set, setup))
+	// The model as the close of date reads it (compile.CloseModel, in a
+	// scratch folder): the close's own date and the valuation's horizon,
+	// never a date of the model's file (PJ1a: a model has none).
+	scratch, err := os.MkdirTemp("", "actuarigo-close-model-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(scratch)
+	closeModel, err := compile.CloseModel(scratch, mf.Projection, date, setup.HorizonYears)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := compile.LoadPlans(setup, compile.StoreBuiltins(f.StoreDir))
+	if err != nil {
+		return nil, err
+	}
+	model, err := loadModel(Model{Projection: closeModel, Nonforfeiture: mf.Nonforfeiture, Financials: mf.Financials}, "", f.o, f.setup.Regime, Selection(set, setup, plans), compile.ValuationIndex(setup, date))
 	if err != nil {
 		return nil, err
 	}
@@ -314,9 +345,16 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 	// The close's curves file is the valuation's at_close entry for its
 	// date, or the latest earlier one (EB2a §3): one place records it.
 	m.Files = withMarket(m.Files, setup, date)
-	plans, err := compile.LoadPlans(setup, compile.StoreBuiltins(f.StoreDir))
-	if err != nil {
-		return nil, err
+	// The close's actuals file is its own date's entry only (IF1c), checked
+	// against the valuation's lines and kept as actuals.csv.
+	m.Files = withActuals(m.Files, setup, date)
+	var actuals []compile.ActualsRow
+	hasActuals := false
+	if a := m.Files[reporting.ActualsKey]; len(a) > 0 {
+		if actuals, err = readActualsFile(a[0], model.Lines(), model.Structure()); err != nil {
+			return nil, err
+		}
+		hasActuals = true
 	}
 	files, err := model.InputFiles()
 	if err != nil {
@@ -325,8 +363,12 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 
 	var list []runner.InputFile
 	list = append(list, runner.InputFile{Role: RoleModel, Path: mf.Projection})
-	list = append(list, files...)
-	for _, d := range []struct{ role, path string }{{"reserves", mf.Reserves}, {"nonforfeiture", mf.Nonforfeiture}, {"financials", mf.Financials}} {
+	for _, in := range files {
+		if in.Path != closeModel { // the scratch close model is written again by each run
+			list = append(list, in)
+		}
+	}
+	for _, d := range []struct{ role, path string }{{"nonforfeiture", mf.Nonforfeiture}, {"financials", mf.Financials}} {
 		if !none(d.path) {
 			list = append(list, runner.InputFile{Role: d.role, Path: d.path})
 		}
@@ -405,7 +447,7 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 		list = append(list, runner.InputFile{Role: RoleOpening, Path: m.Opening})
 	}
 
-	snap := &snapshot{model: mf, labels: map[string]string{}}
+	snap := &snapshot{model: mf, labels: map[string]string{}, actuals: actuals, hasActuals: hasActuals}
 	seen := map[string]bool{}
 	for _, in := range list {
 		p, err := filepath.Abs(in.Path)
@@ -430,7 +472,7 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 			snap.bases = append(snap.bases, p.Regime)
 		}
 	}
-	if st := model.Structure(); st != nil {
+	if st := model.AssetStructure(); st != nil {
 		for _, e := range st.Entities {
 			snap.entities = append(snap.entities, e.Name)
 			l, err := Label(closeDate, e.YearEnd)
@@ -503,7 +545,9 @@ func (f *Folder) put(path string) (store.Hash, int64, error) {
 // whatever the model's own file says. prior is the prior close's date, ""
 // or "none" for a first close or a one-off valuation. A curves file given
 // as m.Files["market"] is written into the valuation's at_close entry for
-// date (§3.7), the one place a close's curves are recorded.
+// date (§3.7), the one place a close's curves are recorded; an actuals file
+// given as m.Files["actuals"] the same way (IF1c), and kept in the close as
+// actuals.csv.
 func (f *Folder) New(m Model, date, prior string) (*Period, error) {
 	d, err := parseDate("period", date)
 	if err != nil {
@@ -555,6 +599,11 @@ func (f *Folder) New(m Model, date, prior string) (*Period, error) {
 	if m.Files, err = f.recordMarket(m.Projection, m.Files, date); err != nil {
 		return nil, err
 	}
+	// An actuals file given is recorded in the valuation's at_close entry
+	// for date (IF1c), as the curves file is.
+	if m.Files, err = f.recordCloseFile(reporting.ActualsKey, "actuals file", m.Projection, m.Files, date); err != nil {
+		return nil, err
+	}
 	snap, err := f.snapshot(m, date)
 	if err != nil {
 		return nil, err
@@ -581,6 +630,9 @@ func (f *Folder) New(m Model, date, prior string) (*Period, error) {
 		if err := writeGroups(filepath.Join(dir, GroupsFile), carried); err != nil {
 			return nil, err
 		}
+	}
+	if err := writeActuals(dir, snap.actuals, snap.hasActuals); err != nil {
+		return nil, err
 	}
 	if err := p.writeMeta(); err != nil {
 		return nil, err
@@ -625,6 +677,11 @@ type Change struct {
 // InputsChanged compares each snapshot file with the file now at its
 // path: the changes are "inputs changed since the snapshot", taken only by
 // Refresh. It reads the model folder; Run never does.
+//
+// A successor's carried groups.csv is compared with what its next run
+// would carry (takeOpening): while its prior is re-opened that is the
+// prior's last signed close's groups.csv, kept in the store and named
+// where it was signed, so its file being gone from there is no change.
 func (p *Period) InputsChanged() ([]Change, error) {
 	in, err := p.Inputs()
 	if err != nil {
@@ -632,6 +689,18 @@ func (p *Period) InputsChanged() ([]Change, error) {
 	}
 	var out []Change
 	for _, r := range in {
+		if r.Role == groupsRole && p.f != nil && !none(p.Meta.Prior) {
+			c, err := p.f.closeOf(p.Meta.Prior, true)
+			if err != nil {
+				return nil, err
+			}
+			if c.dir == "" && c.groups != "" {
+				if c.groups != r.Hash {
+					out = append(out, Change{Role: r.Role, File: r.File, Was: r.Hash, Now: c.groups})
+				}
+				continue
+			}
+		}
 		sum, err := fileSum(r.File)
 		if errors.Is(err, os.ErrNotExist) {
 			out = append(out, Change{Role: r.Role, File: r.File, Was: r.Hash})
@@ -674,7 +743,10 @@ func (p *Period) Refresh(files map[string][]string) error {
 	if files, err = p.f.recordMarket(mf.Projection, files, p.Date, was[reporting.MarketKey]...); err != nil {
 		return err
 	}
-	snap, err := p.f.snapshot(Model{Projection: mf.Projection, Reserves: mf.Reserves, Nonforfeiture: mf.Nonforfeiture, Financials: mf.Financials, Files: files, Opening: opening}, p.Date)
+	if files, err = p.f.recordCloseFile(reporting.ActualsKey, "actuals file", mf.Projection, files, p.Date, was[reporting.ActualsKey]...); err != nil {
+		return err
+	}
+	snap, err := p.f.snapshot(Model{Projection: mf.Projection, Nonforfeiture: mf.Nonforfeiture, Financials: mf.Financials, Files: files, Opening: opening}, p.Date)
 	if err != nil {
 		return err
 	}
@@ -689,8 +761,25 @@ func (p *Period) Refresh(files map[string][]string) error {
 	if err := writeInputs(p.Dir, snap.inputs); err != nil {
 		return err
 	}
+	if err := writeActuals(p.Dir, snap.actuals, snap.hasActuals); err != nil {
+		return err
+	}
 	p.Meta.apply(snap)
 	return p.writeMeta()
+}
+
+// RefreshFromModel takes the model's current files into the open period:
+// its files as snapshotted (Files), then Refresh. A close made before a
+// rename of the valuation records the old name; it is this valuation's
+// close (it is in its closes folder), so it takes the name the model lists
+// now. What the GUI's Run and the command line's period refresh both do.
+func (p *Period) RefreshFromModel(valuation string) error {
+	files, err := p.Files()
+	if err != nil {
+		return err
+	}
+	p.Meta.Valuation = valuation
+	return p.Refresh(files)
 }
 
 // Files are the snapshot sources the model does not name, as New was

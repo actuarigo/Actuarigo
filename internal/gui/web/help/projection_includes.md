@@ -1,15 +1,20 @@
 # Choosing what a projection includes
 
 A projection is one pool: the products it runs, the asset portfolios backing them, and one reinvestment
-strategy. Choose them on **Projections › Settings**, under **What this projection includes**.
+strategy. Choose them on the projection's page (open it from Home): the products under **Liabilities**,
+the assets under **Assets**.
 
-- **Products:** tick the products to run. A tag chip ticks or unticks every product carrying the tag.
-- **Asset portfolios:** tick the portfolios to pool, the same way. They are used when the investment
-  income is **From the asset portfolios**; with a **Fixed rate on reserves** no portfolio is used.
+- **Products:** under **Liabilities**, **Runs** picks every product, an entity or block of the structure,
+  or **Custom**, where each product has its own switch. Under Custom, **Tick by tag** ticks or unticks
+  every product carrying a tag.
+- **Investment income:** under **Assets**, the **Asset selection** is **A fixed rate**, earned on the
+  reserves with no assets projected, or **Portfolio**, the asset portfolios' projected income. Choosing
+  one adds financial statements to the projection.
+- **Asset portfolios:** with **Portfolio**, include the portfolios to pool, each with its own switch, or
+  by tag the same way.
 - **Reinvestment strategy:** one of the model's strategies, or **None** (hold to maturity, keep cash in
-  cash), the default.
-- **Investment income:** a fixed rate on the reserves, or the asset portfolios' projected income, with the
-  opening assets scaled to the opening liabilities if you choose.
+  cash). **Scale opening assets** scales the opening assets to the reserves, or to the reserves plus
+  surplus, if you choose.
 
 ## Tags
 
@@ -22,4 +27,4 @@ treaty ticks the products and portfolios tagged with it.
 There is no segmentation inside a projection: the selected portfolios are one pool backing every selected
 product, with one cash account and one strategy, and one set of statements. To look at a segment (a treaty,
 a legal entity), make a projection for it (**New projection** on
-Home) and tick only its products and portfolios.
+Home) and include only its products and portfolios.

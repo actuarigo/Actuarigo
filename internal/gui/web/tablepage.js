@@ -1,4 +1,4 @@
-// tablepage.js: the table page (UI01_3c, generalised by TB2b, D4): the
+// tablepage.js: the table page (UI01_3c, generalized by TB2b, D4): the
 // one full-width page of a table for every field on Table, liability and
 // asset. Drawn by form.js for a block with table_of (the COI, mortality,
 // premium rate, dividend scale and lapse table pages) and for any field's
@@ -6,7 +6,7 @@
 // Varies by row's own; ?new=1 a new table).
 //
 // Its groups, in order: Table (the file, its row opening the drawer to
-// pick another, kit.js tableDrawer; Used by: every product, class and key
+// pick another, kit.js tableBrowser; Used by: every product, class and key
 // naming it, GET /api/table/grid), the block's own items (a COI basis),
 // Shape (Rows and Columns: the indexes offered on the product or
 // holdings side; Varies by: key-column chips with + Add; Between rows;
@@ -30,7 +30,7 @@
 
 import { h, button, fill, basename, dirname, resolvePath, pickFile, num, isVarying, modal, segmented } from "./ui.js";
 import { registerEditor, flat, one } from "./form.js";
-import { menuAt, tableDrawer, coverageOf, blankShort, firstValueWords, tableMetadata, note } from "./kit.js";
+import { menuAt, tableBrowser, coverageOf, blankShort, firstValueWords, tableMetadata, note, usedLinks } from "./kit.js";
 import { api } from "./api.js";
 import { shell, reroute } from "./shell.js";
 
@@ -81,6 +81,13 @@ const firstIndex0 = (x) => (x === "policy_year" || x === "projection_year" || x 
 
 // The open page's unsaved table (leaveTablePage).
 let pending = null;
+
+// Save As may commit an inline grid to the form, but must never run the
+// original document's side effects or modify its referenced files.
+export async function prepareTableCopy() {
+  if (!pending?.el.isConnected || !pending.dirty()) return true;
+  return pending.prepare();
+}
 
 // leaveTablePage asks before a table page's unsaved changes are left
 // (the product and class pages' route change): true to leave, the changes
@@ -142,6 +149,9 @@ const listOfValue = (v) => {
   if (p) return p;
   const x = Array.isArray(v) && v.length && v.every((e) => e && typeof e === "object" && "when" in e) ? (v.length === 1 && Object.keys(v[0].when || {}).length === 0 ? v[0].value ?? v[0].raw : undefined) : v;
   if (Array.isArray(x) && x.length && x.every(isNum)) return { form: "years", list: x };
+  // A list by year chosen with no year yet (an item's Rate › By policy
+  // year: its one rule's empty list) opens as that list, its first row blank.
+  if (Array.isArray(x) && !x.length && x !== v) return { form: "years", list: x };
   if (Array.isArray(x) && x.length && x.every((e) => e && typeof e === "object" && "age" in e && "value" in e)) return { form: "steps", list: x };
   if (x && typeof x === "object" && !Array.isArray(x)) {
     if (Array.isArray(x.rates) && x.rates.every(isNum) && Object.keys(x).every((k) => k === "start_age" || k === "rates")) return { form: "art", list: x.rates, start: Number(x.start_age ?? 0) };
@@ -153,7 +163,7 @@ const listOfValue = (v) => {
 
 // keyPlace is where a table's key lives in the form's values: its own
 // field, or (a key inside a block or a list's item: a GLWB's withdrawal
-// steps, glwb[1].utilisation_by_age) its field and the path under it;
+// steps, glwb[1].utilization_by_age) its field and the path under it;
 // get() its value, set(v) a new one, in the value's own form (a rule list
 // stays one).
 function keyPlace(f, ctx) {
@@ -172,7 +182,12 @@ function keyPlace(f, ctx) {
   const rulesFirst = typeof sub[0] === "number" && isRules(ctx.values[parent.key]);
   const start = (v) => (rulesFirst ? v : root(v));
   const ruleAt = (o, k) => (typeof k === "number" && isRules(o) && o[k] && typeof o[k] === "object" ? o[k] : null);
+  // An item's varied key (an expense's rate by policy year) names a table
+  // file as its loader reads one: {from_table: file} (fileRule).
+  const leaf = sub[sub.length - 1];
+  const leafDef = typeof leaf === "string" ? (parent.item || []).find((g) => g.key === leaf) : null;
   return {
+    fileRule: !!leafDef && /^v_/.test(leafDef.kind || "") && leafDef.kind !== "v_path",
     get: () => sub.reduce((o, k) => { const rl = ruleAt(o, k); return rl ? rl.value ?? rl.raw : o && typeof o === "object" ? o[k] : undefined; }, start(ctx.values[parent.key])),
     set: (x) => {
       const whole = JSON.parse(JSON.stringify(ctx.values[parent.key] ?? {}));
@@ -198,6 +213,20 @@ function keyPlace(f, ctx) {
 // csvCell quotes a cell when it needs it.
 const csvCell = (c) => (/[",\n\r]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c);
 
+// itemFromYear is the first policy year of the list item a key is in
+// (expenses.items[2].rate_by_policy_year: item 2's from_policy_year, as
+// the open page holds it), when one value for every policy above 1; else
+// 0.
+function itemFromYear(key, values) {
+  const m = /^(.+)\[(\d+)\]\.(\w+_)?by_policy_year$/.exec(key);
+  if (!m) return 0;
+  const list = one(values[m[1]]) ?? values[m[1]];
+  const item = Array.isArray(list) ? list[Number(m[2])] : null;
+  const v = item ? item.from_policy_year : undefined;
+  const x = Array.isArray(v) ? one(v) : v;
+  return Number.isInteger(x) && x > 1 ? x : 0;
+}
+
 function tablePage(block, f, itemParts, ctx) {
   const dir = ctx.dir || "";
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -205,7 +234,8 @@ function tablePage(block, f, itemParts, ctx) {
   const isNew = !!block.generic && q.get("new") === "1";
   const place = keyPlace(f, ctx);
   const value = place.get();
-  const rel = isNew ? "" : fileParam || fileOfValue(value);
+  const ref = fileOfValue(value);
+  const rel = isNew ? "" : fileParam || ref;
   const list = !isNew && !fileParam ? listOfValue(value) : null;
   const path = rel ? resolvePath(dir, rel) : "";
   const cls = ((/^#\/asset\/([^/?]+)/.exec(location.hash) || [])[1] || "") ? decodeURIComponent(/^#\/asset\/([^/?]+)/.exec(location.hash)[1]) : "";
@@ -213,16 +243,27 @@ function tablePage(block, f, itemParts, ctx) {
   const p = f.key.replace(/coi\.(guaranteed_)?table$/, "");
   const current = /(^|\.)coi\.table$/.test(f.key) && /^(universal_life|indexed_universal_life)\.$/.test(p);
 
-  // setFile sets the field to another table file, in the field's own form.
-  const setFile = (v) => {
+  // fileRule is the key's value naming table file r ({from_table}, as a
+  // varied key names one), with rule's settings; keep: the reading rule's
+  // own settings (columns, between) kept too, for a copy of the same
+  // table. A named item's varied key is set through its item (keyPlace),
+  // never as a key of its own.
+  const fileRaw = Array.isArray(value) && value.length === 1 && value[0] && value[0].raw && typeof value[0].raw === "object" && !Array.isArray(value[0].raw) ? value[0].raw : {};
+  const fileRule = (r, rule, keep) => [{ when: {}, raw: { ...(keep ? fileRaw : {}), from_table: r, ...(rule || {}) } }];
+  // setFile sets the field to another table file, in the field's own form
+  // (keep: the same table copied, its reading rule kept).
+  let replaced = false;
+  const setFile = (v, keep) => {
+    replaced = true;
     const r = /^([\\/]|[A-Za-z]:)/.test(v) && dir && v.startsWith(dir.replace(/[\\/]$/, "") + "/") ? v.slice(dir.replace(/[\\/]$/, "").length + 1) : v;
-    if (f.kind === "v_path" || f.kind === "path" || f.kind === "corridor") ctx.set(f, isVarying(f) ? flat(r) : r);
-    else if (f.kind === "rate_table") ctx.set(f, value && typeof value === "object" && !Array.isArray(value) && value.columns ? { file: r, columns: value.columns } : r);
-    else ctx.set(f, [{ when: {}, raw: { from_table: r } }]);
+    if (place.fileRule) place.set(fileRule(r, null, keep));
+    else if (f.kind === "v_path" || f.kind === "path" || f.kind === "corridor") place.set(isVarying(f) ? flat(r) : r);
+    else if (f.kind === "rate_table") place.set(value && typeof value === "object" && !Array.isArray(value) && value.columns ? { file: r, columns: value.columns } : r);
+    else place.set(fileRule(r));
   };
-  // pickTable opens the drawer to set the field to another table.
+  // pickTable opens the table browser to set the field to another table.
   const pickTable = async (anchor) => {
-    const r = await tableDrawer({ anchor, dir, cur: rel, noNew: true, shape: f.table_shape || "" });
+    const r = await tableBrowser({ anchor, dir, cur: rel, noNew: true, shape: f.table_shape || "" });
     if (!r || !r.value) return;
     let v = r.value;
     if (v === "browse") v = await pickFile({ start: path || dir, title: f.name });
@@ -231,12 +272,17 @@ function tablePage(block, f, itemParts, ctx) {
     if (block.generic && (fileParam || isNew)) location.hash = location.hash.split("?")[0];
     ctx.form.redraw();
   };
-  const used = h("small", { "data-used-by": "" });
+  // Where the table is used (CL4b item 5): one line under the page's
+  // title, each place a link (the browser's Used by), so a change to a
+  // shared table shows what follows it.
+  const used = h("p", { class: "kusedline muted small", "data-used-by": "" });
   const fileRow = h("div", { class: "row", "data-table-file": "" },
-    h("div", { class: "lbl" }, h("span", { text: "Table" }), used),
+    h("div", { class: "lbl" }, h("span", { text: "Table" })),
     h("span", { class: "val mono", "data-table-name": "", text: rel ? basename(rel) : list ? "In this file, by " + lower(indexWords(listIndexWord(f.key))) : isNew ? "New table" : "No table yet" }),
     h("button", { type: "button", class: "chev", "aria-label": "Pick another table", "data-table-pick": "", onclick: (e) => pickTable(e.currentTarget), text: "›" }));
-  const head = h("section", { class: "kgroup", "data-group": "Table" }, h("div", { class: "group" }, fileRow, itemParts));
+  // Where the table's tags go (CL4a), after its header's lines.
+  const tagsAt = document.createComment("tags");
+  const head = h("section", { class: "kgroup", "data-group": "Table" }, h("div", { class: "group" }, fileRow, tagsAt, itemParts));
   const shapeBox = h("div", { class: "group", "data-table-shape": "" });
   const shapeGroup = h("section", { class: "kgroup", "data-group": "Shape" }, h("div", { class: "gh", text: "Shape" }), shapeBox);
   const gridHead = h("div", { class: "gh" }, h("span", { "data-grid-title": "", text: "Values" }));
@@ -244,7 +290,7 @@ function tablePage(block, f, itemParts, ctx) {
   const readBack = h("div", { class: "readback", "data-table-readback": "" });
   const quiet = h("p", { class: "muted small", "data-table-coverage": "", hidden: true });
   const valuesBox = h("section", { class: "kgroup", "data-group": "Values" }, gridHead, gridBox);
-  page.append(head, shapeGroup, valuesBox,
+  page.append(used, head, shapeGroup, valuesBox,
     h("section", { class: "kgroup", "data-group": "Read-back" }, h("div", { class: "gh", text: "Read-back" }), h("div", { class: "group" }, readBack, quiet)));
   // A sensitivity's page (P9, SN2b §5): a table file the base reads is
   // shown read only until "Change it in this sensitivity" copies it into
@@ -260,7 +306,7 @@ function tablePage(block, f, itemParts, ctx) {
       const r = g && !g.error ? await api.tableWrite(path, f.key, g.header, g.rows, sensFile).catch(() => null) : null;
       copy.disabled = false;
       if (!r || !r.rel) return;
-      setFile(r.rel);
+      setFile(r.rel, true);
       ctx.form.redraw();
     }, "", { "data-sens-copy": "" });
     page.dataset.readOnly = "";
@@ -276,6 +322,8 @@ function tablePage(block, f, itemParts, ctx) {
   // none of it, the base's, read only, until "Change it in this
   // sensitivity" opens it here (nothing written until a cell is typed).
   const sensTable = ctx.sensTable && !path && !isNew ? ctx.sensTable(f) : null;
+  // A named item's table on a sensitivity: edited here as on the product.
+  if (sensTable && sensTable.item) page.dataset.sensItem = "";
   if (sensTable && sensTable.base) {
     const change = button("Change it in this sensitivity", () => sensTable.change(), "", { "data-sens-copy": "" });
     page.dataset.readOnly = "";
@@ -290,14 +338,21 @@ function tablePage(block, f, itemParts, ctx) {
 
   (async () => {
     const [input, g] = await Promise.all([api.tableInput(f.key, cls).catch(() => null),
-      path ? api.tableGrid(path, f.key, cls).catch((e) => ({ error: String(e.message || e) })) : Promise.resolve(null)]);
+      path ? api.tableGrid(path, f.key, cls, fileParam && ref ? { reference: ref, reference_dir: dir } : undefined).catch((e) => ({ error: String(e.message || e) })) : Promise.resolve(null)]);
     if (!page.isConnected) return;
     const inp = input || { format: "generic", writable: true, indexes: [], interpolate: [], default: "", value: "rate" };
+    // A list by policy year inside a list's item that sets its first year
+    // (an expense's or commission's rate by policy year, from its From):
+    // its rows start at that year.
+    const from = itemFromYear(f.key, ctx.values || {});
+    if (from && inp.list_index === "policy_year" && inp.list_form === "years") inp.list_start = from;
     ownIndexWords = inp.index_words || {};
     checkedShape = !!inp.checked;
     if (g && !g.error) {
       const uses = g.used_by || [];
-      used.textContent = ctx.sourceOnly ? ctx.sourceWords || "" : uses.length ? "Used by " + uses.map((u) => u.label + (u.line ? " · " + u.line : u.class ? " · " + u.class : u.strategy ? " · " + u.strategy : "")).join(", ") : "Not used by any product yet";
+      if (ctx.sourceOnly) used.textContent = ctx.sourceWords || "";
+      else if (uses.length) fill(used, "Used by ", ...usedLinks(uses).flatMap((a, i) => (i ? [", ", a] : [a])));
+      else used.textContent = "Used by: nothing in this model yet";
       // A table shipped with the program is named in words (VP2c), never
       // by the program's own file.
       if (g.label) { const n = fileRow.querySelector("[data-table-name]"); n.textContent = g.label; n.classList.remove("mono"); n.dataset.tableShipped = ""; used.textContent = g.used_words || used.textContent; }
@@ -364,7 +419,8 @@ function tablePage(block, f, itemParts, ctx) {
     let valueCol = inp.value || "rate";
     const fields = pickOfValue(value);
     const declared = g?.metadata || {};
-    const rules = isNew || (fileParam && resolvePath(dir, fileOfValue(value)) !== path) ? {} : fields;
+    const sameReference = !!g?.same_reference;
+    const rules = isNew || (fileParam && !sameReference) ? {} : fields;
     const changedRules = new Set();
     const pastWords = () => {
       if (inp.ending && storeAs().kind === "inline") return "0 after the last row";
@@ -374,6 +430,31 @@ function tablePage(block, f, itemParts, ctx) {
     };
     const M = { rowIdx: "", colIdx: "", keys: [], between: rules.between || declared.between || inp.between || "step",
       pastColumn: rules.past_last_column || declared.past_last_column || "hold", slices: [] };
+    // The table's tags (CL4a): Kind (the server's list, Other while
+    // blank) and For (text), saved as its two header lines by the table's
+    // own write. Nothing asks for them: a table saved with none has none.
+    // A list written inline in its key has no header lines, so no tags.
+    // A tag the header leaves blank and the table's folder under tables/
+    // gives (D15, the server's folder_tags) is shown with "from its
+    // folder" beside it, in the quiet text; choosing a kind or typing a
+    // For writes it into the header, and it then wins.
+    const tags = { kind: declared.kind || "", for: declared.for || "" };
+    const ft = g?.folder_tags || {};
+    const changedTags = new Set();
+    // A new table of an input that says what its tables are for (a
+    // valuation's curve: its basis) opens with that For, written on save.
+    if (isNew && inp.new_for && !tags.for) { tags.for = inp.new_for; changedTags.add("for"); }
+    if (!list) {
+      const kinds = (inp.tag_kinds || []).map((k) => [k.kind, k.label]);
+      const fromFolder = (which) => h("span", { class: "muted small kfromfolder", "data-tag-from-folder": which, text: ft.from_folder || "" });
+      const kindFrom = !tags.kind && ft.kind ? fromFolder("kind") : null;
+      const forFrom = !tags.for && ft.for ? fromFolder("for") : null;
+      const kindPick = select("Kind", kinds, tags.kind || (kindFrom ? ft.kind : "") || "other", (v) => { tags.kind = v; changedTags.add("kind"); if (kindFrom) kindFrom.remove(); touch(); }, "data-table-kind");
+      const forBox = h("input", { type: "text", class: "dd", "aria-label": "For", value: tags.for || (forFrom ? ft.for : ""), placeholder: "life, annuity, VM-20…", "data-table-for": "",
+        oninput: (e) => { tags.for = e.target.value; changedTags.add("for"); if (forFrom) forFrom.remove(); touch(); } });
+      const tagRow = (label, control, from) => h("div", { class: "row", "data-table-tag": label }, h("div", { class: "lbl" }, h("span", { text: label })), control, from);
+      tagsAt.after(tagRow("Kind", kindPick, kindFrom), tagRow("For", forBox, forFrom));
+    }
     const once = () => !M.rowIdx && !M.colIdx;
     const axes = [...(inp.indexes || [])];
     const axisOption = (x) => [x, axes.includes(x) ? INDEX_WORDS[x] : x === "table_columns" && inp.columns ? inp.columns : indexWords(x)];
@@ -384,6 +465,10 @@ function tablePage(block, f, itemParts, ctx) {
       : axis === "tenor" ? tenorKey(String(r ?? "")) : isNumber(r) ? Number(r) : null;
     const firstIndex = (x) => x === inp.list_index && inp.list_form === "years" ? String(inp.list_start)
       : x === "tenor" ? inp.index_first : x === "rating" ? "" : firstIndex0(x);
+    const fixedInterpolation = inp.between === "interpolate";
+    const canInterpolate = () => (inp.interpolate || []).some((axis) => axis === M.rowIdx || axis === M.colIdx);
+    const betweenChoices = () => canInterpolate() ? [["step", "Step"], ["interpolate", "Interpolate"]]
+      : fixedInterpolation ? [["interpolate", "Interpolate"]] : [["step", "Step"]];
     const continueChoice = () => M.rowIdx === "issue_age" && M.colIdx === "policy_year";
     const ultimate = () => continueChoice() && M.pastColumn === CONTINUE;
     const legacyTenors = new Map();
@@ -391,6 +476,10 @@ function tablePage(block, f, itemParts, ctx) {
     const long = !g || longReadable(g, inp);
     const readOnly = !inp.writable || !!g?.too_large || (!!g && !long && !inp.add_rows);
     if (readOnly) page.dataset.readOnly = "";
+    // A table shown read only, and the base's table on a sensitivity (P9:
+    // a sensitivity never writes a file the base reads): its tags are
+    // shown, not edited.
+    if (readOnly || "sensBase" in page.dataset) head.querySelectorAll("[data-table-tag] select, [data-table-tag] input").forEach((el) => { el.disabled = true; });
     page.dataset.tableFormat = inp.add_rows ? "generic" : inp.format;
     if (list && inp.list_index) fileRow.querySelector("[data-table-name]").textContent = "In this file, by " + lower(indexWords(inp.list_index));
     let header0 = null;
@@ -419,6 +508,7 @@ function tablePage(block, f, itemParts, ctx) {
         // A list by year or age: each change of value is a row; the last is
         // kept as a row of its own, so the list comes back exactly.
         yearRows(list.list, list.form === "art" ? list.start : inp.list_start ?? 1, rs, vs);
+        if (!rs.length) { rs.push(String(inp.list_start ?? 1)); vs.push([""]); }
       }
       if (!list.by) M.slices.push({ k: {}, rows: rs, cols: [""], v: vs });
     } else if (g) {
@@ -469,6 +559,9 @@ function tablePage(block, f, itemParts, ctx) {
         if (ri < 0) { slice.rows.push(rv); slice.v.push(slice.cols.map(() => "")); ri = slice.rows.length - 1; }
         slice.v[ri][ci] = String(r[vi] ?? "");
       }
+    } else if (isNew && inp.shape === "curve") {
+      // A new curve opens with its rows by tenor, the one index it takes.
+      M.rowIdx = inp.default || "tenor";
     }
     for (const slice of M.slices) {
       if (M.rowIdx && M.rowIdx !== "rating") {
@@ -489,8 +582,9 @@ function tablePage(block, f, itemParts, ctx) {
     }
     let dirty = false, at = 0, all = false, above = new Set(), overCount = 0, checkedWords = g?.words || "";
     let coiNote = "";
-    pending = { el: page, dirty: () => dirty };
-    const touch = () => { dirty = true; ctx.dirty(); words(); scheduleCheck(); };
+    pending = { el: page, dirty: () => dirty, prepare: () => saveTable({ copy: true }) };
+    let revision = 0, allocated = null;
+    const touch = () => { revision++; dirty = true; ctx.dirty(); words(); scheduleCheck(); };
     const S = () => M.slices[Math.min(at, M.slices.length - 1)];
 
     // ---- Shape ----
@@ -532,6 +626,7 @@ function tablePage(block, f, itemParts, ctx) {
       drawAll();
     };
     const useAxes = () => {
+      if (!canInterpolate() && !fixedInterpolation && M.between === "interpolate") { M.between = "step"; changedRules.add("between"); }
       if (!continueChoice() && M.pastColumn !== "hold") { M.pastColumn = "hold"; changedRules.add("past_last_column"); }
       touch();
       drawAll();
@@ -574,8 +669,10 @@ function tablePage(block, f, itemParts, ctx) {
       };
       fill(shapeBox,
         row("Rows", axis("Rows", M.rowIdx, setRowIdx, "data-shape-rows"), g ? inp.rows_note || null : null),
-        row("Columns", axis("Columns", M.colIdx, setColIdx, "data-shape-cols")),
-        row("Varies by", h("span", { class: "chips", "data-shape-keys": "" },
+        // A table of its declared indexes only (inp.indexes_only): no
+        // Columns or Varies by while it has none to show.
+        inp.indexes_only && !M.colIdx ? null : row("Columns", axis("Columns", M.colIdx, setColIdx, "data-shape-cols")),
+        inp.indexes_only && !M.keys.length ? null : row("Varies by", h("span", { class: "chips", "data-shape-keys": "" },
           M.keys.map((d) => h("span", { class: "chip kchip", "data-varies-key": d }, d.replace(/_/g, " "), " ",
             h("button", { type: "button", class: "link", "aria-label": "Stop varying by " + d.replace(/_/g, " "), "data-varies-drop": d, disabled: lock, text: "×", onclick: () => dropKey(d) }))),
           h("button", { type: "button", class: "link", "data-varies-add": "", disabled: lock, text: "+ Add", onclick: (e) => {
@@ -592,8 +689,11 @@ function tablePage(block, f, itemParts, ctx) {
               if (d && !M.keys.includes(d)) addKey(d);
             }, { name: "varies-add" });
           } }))),
-        row("Between rows", select("Between rows", [["step", "Step"], ["interpolate", "Interpolate"]],
-          M.between === "nearest" ? "step" : M.between, (v) => { M.between = v; changedRules.add("between"); touch(); }, "data-shape-between")),
+        row("Between rows", select("Between rows", betweenChoices(),
+          M.between === "nearest" ? "step" : M.between, (v) => {
+            if (v !== "step" && !(v === "interpolate" && (canInterpolate() || fixedInterpolation))) return;
+            M.between = v; changedRules.add("between"); touch();
+          }, "data-shape-between")),
         row("Past the last row", h("span", { class: "val", "data-shape-past": "", text: pastWords() })),
         continueChoice() ? row("Past the last column", select("Past the last column",
           [["hold", "Holds the last column"], [CONTINUE, "Continue by attained age"]], M.pastColumn,
@@ -660,7 +760,7 @@ function tablePage(block, f, itemParts, ctx) {
       return xs.map((x, i) => (i === xs.length - 1 ? `${x} on` : xs[i + 1] - 1 > x ? `${x} covers ${x}–${xs[i + 1] - 1}` : `${x}`));
     };
     const range = (xs, axis) => axis === "tenor" || axis === "rating" ? rangeOfLabels(xs) : range0(xs);
-    // rangeOfLabels is a labelled index's first and last row as typed.
+    // rangeOfLabels is a labeled index's first and last row as typed.
     const rangeOfLabels = (xs) => { const t = xs.filter((x) => x !== ""); return !t.length ? "" : t.length === 1 ? t[0] : `${t[0]}–${t[t.length - 1]}`; };
     const range0 = (xs) => { const n =xs.filter((x) => x !== "").map(Number).filter(Number.isFinite); return !n.length ? "" : Math.min(...n) === Math.max(...n) ? String(n[0]) : `${Math.min(...n)}–${Math.max(...n)}`; };
     // clean is the table Save writes (nothing is refused, UI02): the grid
@@ -707,7 +807,7 @@ function tablePage(block, f, itemParts, ctx) {
     const listShaped = () => inp.format === "list" && M.rowIdx === inp.list_index && !M.colIdx && !M.keys.length && M.between !== "interpolate";
     const storeAs = () => {
       if (M.fixed) return { kind: "inline", words: `Saved in this assumptions file, as its list by ${lower(indexWords(M.rowIdx))} per ${M.keys[0].replace(/_/g, " ")}.` };
-      if (!path && listShaped()) return { kind: "inline", words: `Saved in this assumptions file, as its list by ${lower(indexWords(M.rowIdx))}.` };
+      if (!path && !allocated && listShaped()) return { kind: "inline", words: `Saved in this assumptions file, as its list by ${lower(indexWords(M.rowIdx))}.` };
       // (A table read from where it cannot be written, ctx.sourceOnly: Save
       // writes it as a new table.)
       if (path && !ctx.sourceOnly && g && g.label) return { kind: "file", words: g.used_words || "" }; // a shipped table: never its file
@@ -814,10 +914,18 @@ function tablePage(block, f, itemParts, ctx) {
       for (const [k, v] of Object.entries(reading())) {
         if (rules[k]) continue;
         // A standard field can supply an outside rule. A blank metadata
-        // rule preserves that field's existing behaviour.
+        // rule preserves that field's existing behavior.
         const axis = k === "past_last_column" ? M.colIdx : M.rowIdx;
         if (k !== "between" && inp.outside?.[axis] && !changedRules.has(k) && !declared[k]) continue;
         if (changedRules.has(k) || legacy) result[k] = v;
+      }
+      // The tags as changed (CL4a): Other picked on a table with no kind
+      // writes none (unless its folder gives one: then Other is written,
+      // and wins).
+      for (const k of changedTags) {
+        const v = String(tags[k] || "").trim();
+        if (k === "kind" && v === "other" && !declared.kind && !ft.kind) delete result.kind;
+        else result[k] = v;
       }
       return result;
     };
@@ -877,13 +985,21 @@ function tablePage(block, f, itemParts, ctx) {
       }
       return form === "art" ? { start_age: from, rates: out } : out;
     };
-    ctx.beforeSave(async () => {
-      if (!dirty || readOnly) return true;
+    async function saveTable({ copy = false } = {}) {
+      if (copy && f.key.startsWith("treaty.")) {
+        toast("Save the treaty before copying the product.");
+        return false;
+      }
+      if (!dirty || readOnly || replaced) return true;
       const { m } = clean();
       const store = storeAs();
       // Nothing valid to write: the field stays as it was (the page's line
       // says what was left out).
-      if (!m.slices.length) { dirty = false; return true; }
+      if (!m.slices.length) {
+        if (copy) { toast("Enter a table value before making a copy."); return false; }
+        dirty = false;
+        return true;
+      }
       if (store.kind === "inline" && M.fixed) {
         // Each rule as it was, its list the slice's (a slice left with no
         // row keeps its own).
@@ -904,25 +1020,47 @@ function tablePage(block, f, itemParts, ctx) {
       const indexed = [M.rowIdx, M.colIdx];
       const spreadAxis = indexed.some((x) => x === "tenor" || x === "years_to_maturity");
       const spreadRating = indexed.includes("rating") || M.keys.includes("rating");
-      if ((inp.format === "list" && !inp.generic) || (fileRequiredAxis && !indexed.includes(fileRequiredAxis)) ||
+      // A list's own table file (the key reads it: {from_table}) is
+      // written back as that file; any other table of a list key would be
+      // a new file the key does not read.
+      if ((inp.format === "list" && !inp.generic && store.kind !== "file") || (fileRequiredAxis && !indexed.includes(fileRequiredAxis)) ||
           (inp.shape === "spread" && (!spreadAxis || !spreadRating))) {
         quiet.hidden = false;
         quiet.textContent = inp.format === "list" ? `This input saves a list by ${lower(indexWords(inp.list_index))}.`
           : inp.shape === "spread" ? "A spread table needs ratings and tenors." : `This table needs an index by ${lower(indexWords(fileRequiredAxis))}.`;
         return false;
       }
+      if (copy) {
+        shell.banner("bad", "Save the edited table before making a copy of the document.", []);
+        return false;
+      }
+      const writing = revision, generation = shell.editGeneration;
       const t = csvTable(m);
-      const target = store.kind === "file" ? { abs: path, rel } : await newName();
+      const target = allocated || (store.kind === "file" ? { abs: path, rel } : await newName());
       if (await refused(target.abs, t.header, t.rows)) return false;
       const r = store.kind === "file" ? await writeOwn(target.abs, t.header, t.rows, metadata(target.abs)) : await api.tableWrite(target.abs, f.key, t.header, t.rows, "", metadata(target.abs)).catch(() => null);
       if (!r) return false;
-      // A sensitivity's own copy: the field reads it now.
-      const copied = store.kind === "file" && !!r.rel && r.path !== target.abs;
-      if (copied) target.rel = r.rel;
+      // Retain the allocated file (including a sensitivity copy) until
+      // the latest grid has been written and can be attached to the form.
+      const copied = store.kind === "file" && !!r.rel && r.path !== path;
+      if (copied) { target.abs = r.path; target.rel = r.rel; }
+      allocated = target;
+      if (writing !== revision || generation !== shell.editGeneration || replaced || !page.isConnected) return false;
       dirty = false;
-      // The field reads the table: a new file, or the opened one with its
-      // between; a Varies by row's own (?file=) keeps the row's.
-      if (!fileParam || store.kind === "new") {
+      // A rule on the reference outranks the CSV. When the Tables browser
+      // opened that same referenced file, patch only its existing
+      // overrides and preserve the file path, match, and other settings.
+      if (fileParam && sameReference && store.kind === "file" && !copied) {
+        const edits = [...changedRules].filter((k) => rules[k]);
+        if (edits.length) {
+          const next = reading();
+          const pick = { ...fields, ...Object.fromEntries(edits.map((k) => [k, next[k]])) };
+          if (Array.isArray(value)) {
+            const v = value[0];
+            place.set([{ ...v, [v.raw ? "raw" : "value"]: pick }]);
+          } else place.set(pick);
+        }
+      } else if (!fileParam || store.kind === "new") {
         const m = reading();
         const rule = {};
         for (const k of ["between", "past_last_row", "past_last_column"]) {
@@ -930,7 +1068,10 @@ function tablePage(block, f, itemParts, ctx) {
         }
         // These fields name a path; their reader takes the rule from the file.
         const pathOnly = !!inp.shape || f.key.startsWith("treaty.");
-        if (pathOnly) {
+        // (A named item's table written back to the file it reads, its
+        // reading rule as it was: the item is left as it is.)
+        if (place.fileRule) { if (store.kind !== "file" || copied || changedRules.size) place.set(fileRule(target.rel, rule, true)); }
+        else if (pathOnly) {
           if (store.kind !== "file" || copied) place.set(isVarying(f) ? flat(target.rel) : target.rel);
         } else if (f.kind === "rate_table") {
           const pick = { ...(fields.columns ? { columns: fields.columns } : {}), ...rule };
@@ -938,12 +1079,13 @@ function tablePage(block, f, itemParts, ctx) {
         } else if (f.kind === "v_path" || f.kind === "path" || f.kind === "corridor") {
           const ref = Object.keys(rule).length ? { file: target.rel, ...rule } : target.rel;
           place.set(isVarying(f) ? flat(ref) : ref);
-        } else place.set([{ when: {}, raw: { from_table: target.rel, ...rule } }]);
+        } else place.set(fileRule(target.rel, rule));
       }
       // A new table's page now shows the file it wrote.
       if (store.kind === "new") toSavedTable();
       return true;
-    });
+    }
+    ctx.beforeSave(saveTable);
   }
   return page;
 }

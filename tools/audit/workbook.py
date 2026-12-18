@@ -18,8 +18,13 @@ from openpyxl.utils import get_column_letter as L
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
-import engine_ref
-from starter_tables import attained_age_table
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "check"))
+from _lib import costitems as cost  # noqa: E402,F401  (the expense and commission items, check/_lib/costitems.py)
+
+import engine_ref  # noqa: E402
+from starter_tables import attained_age_table, select_ultimate_table  # noqa: E402
 
 # ---------------------------------------------------------------- styles
 FONT = "Arial"
@@ -63,6 +68,13 @@ def choose(spec, plan):
     raise AssertionError(f"no rule for plan {plan}")
 
 
+def select_mortality_formula(issue_age, policy_year):
+    """Read the selected rate, continuing along attained ages past the select period."""
+    rate = "INDEX(MortSel,MIN(MAX({x},MortMinAge),MortMaxAge)-MortMinAge+1,MIN({py},SelN)+IF(Sex=\"M\",0,SelN))"
+    return ("IF(" + policy_year + "<=SelN," + rate.format(x=issue_age, py=policy_year) + ","
+            + rate.format(x=f"({issue_age})+({policy_year})-SelN", py="SelN") + ")")
+
+
 def load_assumptions(path):
     """An assumption file with its extends chain resolved: the file's own keys over its base's, map by map."""
     y = yaml.safe_load(open(path))
@@ -90,10 +102,12 @@ class Book:
         self.line = next(x for x in self.proj["lines_of_business"] if x["name"] == line)
         assert self.line["product"] in (product if isinstance(product, tuple) else (product,)), \
             f"line {line} is a {self.line['product']} line"
-        v = self.proj["valuation_date"]
+        dates = engine_ref.own_dates(self.MODEL)  # the projection's own dates, never the model's
+        self.dates_path = engine_ref.own_projection(self.MODEL)  # the file those dates are read from
+        v = dates["valuation_date"]
         self.VAL = v if isinstance(v, dt.date) else dt.date.fromisoformat(v)
-        self.N = int(self.proj["horizon_years"]) * 12
-        self.TAU = float(self.proj["cash_flow_timing"])
+        self.N = int(dates["horizon_years"]) * 12
+        self.TAU = float(dates["cash_flow_timing"])
         self.start = self.VAL + dt.timedelta(days=1)
         self.samples, self.engine = samples, engine
         self.apath = self.MODEL + "/" + self.line["assumptions"]
@@ -154,9 +168,12 @@ class Book:
         return sorted(out, key=lambda m: m["id"])
 
     # ------------------------------------------------------------ Read me
-    def read_me(self, title, how_inforce, covers, not_covered, conventions, inputs, notes, input_sheets="Assumptions, Scenario and Mortality"):
+    def read_me(self, title, how_inforce, covers, not_covered, conventions, inputs, notes,
+                input_sheets="Assumptions, Scenario and Mortality", reference_reserves=True):
         """how_inforce: what the sample covers; covers, not_covered, conventions: the product's text;
         inputs: the starter files read; notes: what the engine reports that a reader might not expect."""
+        reserve_note = ("The month-end reserve is the engine's present value of later cash flows at the assumption "
+                        "file's discount rate. " if reference_reserves else "")
         ws = self.wb.active
         ws.title = "Read me"
         ws.column_dimensions["A"].width = 112
@@ -173,7 +190,7 @@ class Book:
              "Check sheet then shows a difference, since the engine's figures are for the inputs as shipped.", f_norm),
             (f"Projection sheet: one row a month for {self.N} months. The first row of the table is the first projected month.", f_norm),
             ("", f_norm),
-            ("Colours", f_bold),
+            ("Colors", f_bold),
             ("Blue: an input. Black: a formula. Green: a value read from another sheet. Yellow: the cell to change.", f_norm), ("", f_norm),
             ("What it covers", f_bold), (covers, f_norm), ("", f_norm),
             ("What it does not cover", f_bold), (not_covered, f_norm), ("", f_norm),
@@ -181,8 +198,8 @@ class Book:
             ("Source of the inputs", f_bold), (inputs, f_norm), ("", f_norm),
             ("Source of the reference values", f_bold),
             ("The engine's own monthly detail for each sample record (its per-policy detail file), from a run of the engine on the "
-             "starter line with every record projected on its own. The month-end reserve is the engine's present value of later "
-             "cash flows at the assumption file's discount rate. The Check sheet is therefore the comparison of this workbook "
+             "starter line with every record projected on its own. " + reserve_note +
+             "The Check sheet is therefore the comparison of this workbook "
              "with the engine. The workbook was built from this build of the engine; rebuild it after changing the engine or "
              "the starter's files.", f_norm),
             (notes, f_norm),
@@ -259,6 +276,20 @@ class Book:
         wm.freeze_panes = "A4" if len(heads) <= 8 else "B4"
         return wm
 
+    def select_mortality_sheet(self, table, smoker=None):
+        """Write the select and ultimate table and return the length of its select period."""
+        sel = select_ultimate_table(table, smoker)
+        sel_n = len(next(iter(sel["M"].values())))
+        ages = sorted(sel["M"])
+        heads = ["Issue age"] + [f"{s}, year {k}" for s in ("Male", "Female") for k in range(1, sel_n + 1)]
+        self.mortality_sheet(f"Mortality: {os.path.basename(table)}" + (f" ({smoker} rows)" if smoker else ""), heads,
+                             [[a] + sel["M"][a] + sel["F"][a] for a in ages], {"MortSel": (2, 1 + 2 * sel_n)},
+                             [f"Annual rates by issue age (rows) and policy year (columns), {sel_n} policy years, male then female.",
+                              f"Source: {self.rel(table)}, as shipped.",
+                              "Rate in a calendar year = table rate x scalar x (1 - improvement rate)^(year - base year), at most 1."],
+                             key_name="MortAges")
+        return sel_n
+
     def iam_g2_sheet(self, improve):
         """The Mortality sheet of the annuity lines: the 2012 IAM period table by attained age and sex, with Scale G2
         (applied when improve). ATTAINED_Q reads it."""
@@ -274,6 +305,25 @@ class Book:
             [("Rate in a calendar year = table rate x (1 - improvement)^(calendar year - base year), at most 1. " if improve else
               "The table's rates are used as they are, with no improvement. ") + "Past the oldest age, or where the table rate is 1, the rate is 1.",
              f"Source: {IAM} and {G2}, as shipped."])
+
+    # ------------------------------------------------------------ Assumptions
+    def assumptions_sheet(self, source, title="Assumptions", widths=(58, 14, 64)):
+        """Start an Assumptions sheet with its source and the named-input table header."""
+        ws = self.wb.create_sheet("Assumptions")
+        for col, width in zip("ABC", widths):
+            ws.column_dimensions[col].width = width
+        put(ws, "A1", title, f_title)
+        put(ws, "A2", source)
+        header(ws, 4, ["Assumption", "Value", "Note"])
+        return ws
+
+    def assumption_scalars(self, ws, rows):
+        """Write (label, name, value, format, note) inputs in blue with their defined names."""
+        for r, (label, name, value, fmt, note) in enumerate(rows, start=5):
+            put(ws, f"A{r}", label)
+            put(ws, f"B{r}", value, f_in, fmt)
+            put(ws, f"C{r}", note)
+            self.name(name, f"Assumptions!$B${r}")
 
     # ------------------------------------------------------------ Policy
     def policy_sheet(self, mps):
@@ -367,8 +417,12 @@ class Book:
         return o0
 
     # ------------------------------------------------------------ Check
-    def check_sheet(self, mps, compare, letter, R0, opening_rows):
-        """opening_rows: (label of a Policy result, Reference column letter) compared at the valuation date."""
+    def check_sheet(self, mps, compare, letter, R0, opening_rows, compact_reference=False):
+        """opening_rows: (label of a Policy result, Reference column letter) compared at the valuation date.
+
+        For wide tables, use a one-cell reference that moves to the selected record, not a repeated range
+        over every cell in the same column. The latter is costly for Calc to track across all months.
+        """
         N = self.N
         wc = self.wb.create_sheet("Check", 3)
         put(wc, "A1", "Check against the engine", f_title)
@@ -388,7 +442,11 @@ class Book:
             wc.column_dimensions[cl].width = 16
             for t in range(N):
                 mine = expr.format(r=R0 + t, **letter)
-                ref = f"INDEX(Reference!${L(k + 1)}$2:${L(k + 1)}${1 + N * len(mps)},(PolicyRow-1)*{N}+{t + 1})"
+                rc = L(k + 1)
+                if compact_reference:
+                    ref = f"OFFSET(Reference!${rc}${2 + t},(PolicyRow-1)*{N},0)"
+                else:
+                    ref = f"INDEX(Reference!${rc}$2:${rc}${1 + N * len(mps)},(PolicyRow-1)*{N}+{t + 1})"
                 c = wc.cell(row=CR0 + t, column=k, value=f"={mine}-{ref}")
                 c.font, c.number_format = f_norm, DIFF
             put(wc, f"{cl}6", f"=MAX(MAX({cl}{CR0}:{cl}{CRN}),-MIN({cl}{CR0}:{cl}{CRN}))", f_norm, "0.000000")
@@ -441,6 +499,15 @@ class Projection:
 
     def col(self, key, head, first, rest=None, fmt=MONEY):
         self.cols.append((key, head, first, rest if rest is not None else first, fmt))
+
+    def calendar(self):
+        """The shared calendar and duration columns, from StartDate, Dur0 and IssueAge."""
+        self.col("month", "Projection month", "=1", "={month}{p}+1", INT)
+        self.col("date", "Month starts", "=StartDate", "=EDATE(StartDate,{month}{r}-1)", DATE)
+        self.col("dur", "Policy months completed at the start", "=Dur0+{month}{r}-1", fmt=INT)
+        self.col("py", "Policy year", "=INT({dur}{r}/12)+1", fmt=INT)
+        self.col("year", "Calendar year", "=YEAR({date}{r})", fmt=INT)
+        self.col("age", "Attained age", "=IssueAge+{py}{r}-1", fmt=INT)
 
     def write(self, index=2):
         wj = self.book.wb.create_sheet("Projection", index)

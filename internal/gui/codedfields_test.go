@@ -82,7 +82,7 @@ func TestCodedFields(t *testing.T) {
 // Every coded field's choices have words, and the words given by hand are
 // for its choices.
 func TestChoiceWords(t *testing.T) {
-	cat := projection.InforceCatalogue()
+	cat := projection.InforceCatalog()
 	for field, words := range choiceWordsOver {
 		i := cat.Field(field)
 		if i < 0 {

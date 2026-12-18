@@ -60,7 +60,7 @@ func TestValuationScenariosCapital(t *testing.T) {
 	if strings.Join(page.Groups, "|") != "Scenario-based approach scenarios|Curves at 2026-01-31" {
 		t.Errorf("the groups %v", page.Groups)
 	}
-	if strings.Join(page.Rows, "|") != "close:scenarios|setting:sba_curve|setting:sa_curve|setting:rm_curve" || page.Notes != 2 {
+	if strings.Join(page.Rows, "|") != "close:scenarios|close:index_scenarios|setting:sba_curve|setting:sa_curve|setting:rm_curve" || page.Notes != 2 {
 		t.Errorf("the rows %v, lines %d", page.Rows, page.Notes)
 	}
 	valuationRuleCheck(e, "Scenarios and rates")
@@ -105,8 +105,8 @@ func TestValuationScenariosCapital(t *testing.T) {
 	// A curve: Table… › New table…, typed in, saved.
 	e.openMenu(`[data-row="setting:sba_curve"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-new]")`)
-	e.clickSel(".kdrawer [data-drawer-new]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-new]")`)
+	e.clickSel(".kbrowser [data-browser-new]")
 	e.wait(`location.hash === "#/valuation/ebs/scenarios/table:sba_curve?new=1" && !!document.querySelector("[data-table-page-of] [data-shape-rows]")`)
 	e.typeIn("select[data-shape-rows]", "tenor")
 	e.clickSel("[data-row-add]")
@@ -184,7 +184,7 @@ func TestValuationScenariosCapital(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
+	model := period.Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
 	if _, err := f.New(model, "2026-01-31", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestValuationScenariosCapital(t *testing.T) {
 // in plain words naming the row, the rest of the save written; the UI02
 // rule and D28's words on each page. The mockups' screenshots.
 func TestValuationScenariosCapitalFilled(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		setup := filepath.Join(td, "reporting", "ebs", "reporting", "setup.yaml")
 		raw, _ := os.ReadFile(setup)
 		os.WriteFile(setup, []byte(strings.Replace(string(raw), "    ecr: {entities: {reinsurer_a: 5000}}\n", "    ecr: {entities: {reinsurer_a: 5000}}\n    market: market.yaml\n", 1)), 0o644)
@@ -258,8 +258,8 @@ func TestValuationScenariosCapitalFilled(t *testing.T) {
 	e.wait(`!!document.querySelector('[data-row="setting:sba_curve"] input')`)
 	e.openMenu(`[data-row="setting:sba_curve"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-browse]")`)
-	e.clickSel(".kdrawer [data-drawer-browse]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]")`)
+	e.clickSel(".kbrowser [data-browser-browse]")
 	e.pickPath(filepath.Join(dir, "percent.csv"))
 	e.wait(`document.querySelector('[data-row="setting:sba_curve"] input').value === "#percent"`)
 	e.clickSel(`label[for="vp-scenarios-file"]`)
@@ -280,8 +280,8 @@ func TestValuationScenariosCapitalFilled(t *testing.T) {
 	// A table that cannot be found: the page's one red.
 	e.openMenu(`[data-row="setting:sba_curve"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-browse]")`)
-	e.clickSel(".kdrawer [data-drawer-browse]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]")`)
+	e.clickSel(".kbrowser [data-browser-browse]")
 	e.pickPath(filepath.Join(dir, "gone.csv"))
 	e.wait(`document.querySelector('[data-row="setting:sba_curve"] input').value === "#gone"`)
 	os.Remove(filepath.Join(dir, "gone.csv"))
@@ -298,8 +298,8 @@ func TestValuationScenariosCapitalFilled(t *testing.T) {
 	e.wait(`!document.querySelector("[data-red-line]") && !document.getElementById("valuation-refused")`)
 	e.openMenu(`[data-row="setting:sba_curve"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-browse]")`)
-	e.clickSel(".kdrawer [data-drawer-browse]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]")`)
+	e.clickSel(".kbrowser [data-browser-browse]")
 	e.pickPath(filepath.Join(dir, "percent.csv"))
 	e.wait(`document.querySelector('[data-row="setting:sba_curve"] input').value === "#percent"`)
 	e.save()
@@ -354,7 +354,7 @@ func TestValuationScenariosCapitalFilled(t *testing.T) {
 // Capital on a valuation of two legal entities lists each with its
 // modified ECR.
 func TestValuationCapitalTwoEntities(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir := filepath.Join(td, "reporting", "ebs")
 		os.WriteFile(filepath.Join(dir, "entities.yaml"), []byte("format_version: 1\nentities:\n  - {name: reinsurer_a, label: Reinsurer A}\n  - {name: reinsurer_b, label: Reinsurer B}\n"), 0o644)
 		raw, _ := os.ReadFile(filepath.Join(dir, "blocks.yaml"))
@@ -411,7 +411,7 @@ func e2eCloseRun(t *testing.T, dir, date string) string {
 }
 
 // ebsRunFile is the run file over the EBS fixture's model.
-const ebsRunFile = "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"
+const ebsRunFile = "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"
 
 // rfTableFixture names the fixture's curves file at its first close and
 // gives the risk-free curve (rf) as a table of the user's, rf_first.csv.
@@ -482,7 +482,7 @@ func TestValuationCarriedTableEdited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
+	model := period.Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
 	if _, err := f.New(model, "2026-01-31", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestValuationCarriedTableEdited(t *testing.T) {
 // scenario file" stays chosen and the file's row stays, with the one red
 // line about the file; nothing is saved for it.
 func TestValuationScenarioFileUnreadable(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		os.WriteFile(filepath.Join(td, "reporting", "ebs", "assets", "broken_scenarios.yaml"), []byte("format_version: 1\nlayout: interest\npath: missing.csv\n"), 0o644)
 	})
 	dir := filepath.Join(e.td, "reporting", "ebs")

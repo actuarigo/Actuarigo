@@ -1,7 +1,7 @@
 // Package layout reads record files through a layout: a YAML file saying
 // whether the file is delimited or fixed width, which column holds which
 // field, code tables, scaling, date formats, blank values, constants and
-// declared attributes. The fields a layout can map are a Catalogue's; each
+// declared attributes. The fields a layout can map are a Catalog's; each
 // kind of record file (the in-force file's model points, projection) has
 // its own. The package depends only on internal/yamlx, so that every
 // package reading record files shares one reader.
@@ -35,8 +35,8 @@ var kindNames = map[Kind]string{Text: "text", Integer: "integer", Number: "numbe
 // or list.
 func (k Kind) String() string { return kindNames[k] }
 
-// Field is one field of a catalogue. Its number is its position in the
-// catalogue's Fields.
+// Field is one field of a catalog. Its number is its position in the
+// catalog's Fields.
 type Field struct {
 	Name     string
 	Kind     Kind
@@ -51,18 +51,21 @@ type Field struct {
 	// for a free field.
 	Choices []string
 	// Aliases are the headers, beyond the field's own name, that suggest a
-	// column holds the field (normalised: upper case, letters and digits).
+	// column holds the field (normalized: upper case, letters and digits).
 	Aliases []string
+	// Fallbacks are headers, normalized as Aliases, that suggest the field
+	// only when no column is headed with its name or an alias.
+	Fallbacks []string
 }
 
 // InForce is the record of the in-force file's layouts, and of a layout
 // file with no record: key.
 const InForce = "in_force"
 
-// Catalogue is the fields a kind of record file can map, in order.
-type Catalogue struct {
+// Catalog is the fields a kind of record file can map, in order.
+type Catalog struct {
 	// Record is the record a layout file names (its record: key) to be read
-	// against this catalogue: bond_holdings, external_cashflows ... ("" is
+	// against this catalog: bond_holdings, external_cashflows ... ("" is
 	// InForce).
 	Record string
 	// Name is what a field is called in messages ("in-force field").
@@ -88,8 +91,8 @@ type Catalogue struct {
 	Aligned [][]string
 }
 
-// RecordName is the catalogue's record: Record, or InForce when blank.
-func (c *Catalogue) RecordName() string {
+// RecordName is the catalog's record: Record, or InForce when blank.
+func (c *Catalog) RecordName() string {
 	if c.Record == "" {
 		return InForce
 	}
@@ -97,7 +100,7 @@ func (c *Catalogue) RecordName() string {
 }
 
 // FieldNames returns the names a layout can map, in order.
-func (c *Catalogue) FieldNames() []string {
+func (c *Catalog) FieldNames() []string {
 	out := make([]string, len(c.Fields))
 	for i, f := range c.Fields {
 		out[i] = f.Name
@@ -106,7 +109,7 @@ func (c *Catalogue) FieldNames() []string {
 }
 
 // Field returns the number of the named field, or -1.
-func (c *Catalogue) Field(name string) int {
+func (c *Catalog) Field(name string) int {
 	for i, f := range c.Fields {
 		if f.Name == name {
 			return i
@@ -116,7 +119,7 @@ func (c *Catalogue) Field(name string) int {
 }
 
 // examples is " (fields)" for the kind's examples, or "".
-func (c *Catalogue) examples(k Kind) string {
+func (c *Catalog) examples(k Kind) string {
 	if e := c.KindExamples[k]; e != "" {
 		return " (" + e + ")"
 	}
@@ -125,16 +128,16 @@ func (c *Catalogue) examples(k Kind) string {
 
 // FieldSpec is the YAML for one field.
 type FieldSpec struct {
-	Column     *string        `yaml:"column"`                                  // header name (delimited files with a header)
-	Position   *int           `yaml:"position" blank:"0" blankclass:"feature"` // 1-based column number (delimited files)
-	Start      *int           `yaml:"start" blank:"0" blankclass:"feature"`    // 1-based first character (fixed width)
-	Length     *int           `yaml:"length" blank:"0" blankclass:"feature"`   // number of characters (fixed width)
-	Value      any            `yaml:"value"`                                   // constant for every record
-	Values     map[string]any `yaml:"values"`                                  // code table: file value -> engine value
-	Scale      *float64       `yaml:"scale" blank:"0" blankclass:"feature"`    // multiply numbers (e.g. 1000 for face in thousands)
-	Blank      any            `yaml:"blank"`                                   // engine value to use when the file is blank (not looked up in values)
-	DateFormat *string        `yaml:"date_format"`
-	Separator  *string        `yaml:"separator"` // list separator (graded_pcts)
+	Column     *string            `yaml:"column"`                                  // header name (delimited files with a header)
+	Position   *int               `yaml:"position" blank:"0" blankclass:"feature"` // 1-based column number (delimited files)
+	Start      *int               `yaml:"start" blank:"0" blankclass:"feature"`    // 1-based first character (fixed width)
+	Length     *int               `yaml:"length" blank:"0" blankclass:"feature"`   // number of characters (fixed width)
+	Value      any                `yaml:"value"`                                   // constant for every record
+	Values     map[yamlx.Code]any `yaml:"values"`                                  // code table: file value -> engine value
+	Scale      *float64           `yaml:"scale" blank:"0" blankclass:"feature"`    // multiply numbers (e.g. 1000 for face in thousands)
+	Blank      any                `yaml:"blank"`                                   // engine value to use when the file is blank (not looked up in values)
+	DateFormat *string            `yaml:"date_format"`
+	Separator  *string            `yaml:"separator"` // list separator (graded_pcts)
 	// Columns are a list field's columns, one entry each, in order: header
 	// names, or {start, length} in a fixed width file. Positions are the
 	// same by 1-based column number. Value may also be a list: a constant
@@ -151,7 +154,7 @@ type FieldSpec struct {
 	// Ignore are a list field's file values (before the code table) whose
 	// entries are dropped from the list, the row kept: the entry, and the
 	// entry at its position in each field aligned with it
-	// (Catalogue.Aligned: its amount), are not read. A value is in at most
+	// (Catalog.Aligned: its amount), are not read. A value is in at most
 	// one of values, leave_out and ignore.
 	Ignore []any `yaml:"ignore"`
 	// FromTable is a table (CSV) keyed by other in-force fields giving
@@ -192,7 +195,7 @@ func (s *FieldSpec) UnmarshalYAML(unmarshal func(any) error) error {
 type File struct {
 	Name *string `yaml:"name"`
 	// Record is the kind of record file the layout reads, which says the
-	// catalogue its fields are checked against (absent: in_force).
+	// catalog its fields are checked against (absent: in_force).
 	Record *string `yaml:"record"`
 	File   *struct {
 		Type      *string `yaml:"type"`                                     // delimited | fixed_width
@@ -206,7 +209,7 @@ type File struct {
 	// attribute's cells are checked to be numbers, and rules can match it
 	// on ranges.
 	Attributes map[string]AttributeSpec `yaml:"attributes"`
-	// DefaultsConfirmed are the catalogue fields the user saw taken as
+	// DefaultsConfirmed are the catalog fields the user saw taken as
 	// their defaults and accepted: a record of that, which the projection
 	// does not read.
 	DefaultsConfirmed []string `yaml:"defaults_confirmed"`
@@ -222,6 +225,10 @@ type AttributeSpec struct {
 	Value    any     `yaml:"value"`
 	Default  any     `yaml:"default"` // the value of a blank cell (none: blank, which matches only rules that do not name the attribute)
 	Kind     *string `yaml:"kind"`    // text (absent) or number
+	// Values are the attribute's allowed values (text attributes, not with
+	// value:). A record whose cell, trimmed, is not one of them is rejected;
+	// a blank cell is not checked. None: any cell is read.
+	Values []string `yaml:"values"`
 }
 
 // Attribute kinds (AttributeSpec.Kind).
@@ -244,7 +251,8 @@ type field struct {
 	values   map[string]string
 	scale    float64
 	blank    *string
-	layout   string // Go time layout for dates
+	allowed  []string // an attribute's allowed values (none: any)
+	layout   string   // Go time layout for dates
 	// anyDate: no date_format given, so the date reads by the engine's rule
 	// (yamlx.ParseDate: YYYY-MM-DD or YYYY/MM/DD)
 	anyDate   bool
@@ -287,19 +295,31 @@ type Layout struct {
 	Delimiter    rune
 	Header       bool
 	SkipRows     int
-	cat          *Catalogue
+	cat          *Catalog
 	fields       []*field
 	attrs        []*field // the declared attributes, by name
 	numberAttrs  []string // the number attributes, by name
+	hasAllowed   bool     // some attribute lists its allowed values
 	confirmed    []string // defaults_confirmed, in the file's order
 	SourceFile   string
 	SourceSHA256 string
+	// whole is the layout as parsed, for one restricted from it (Copy,
+	// Only, Without): the columns its fields own (Reader's ownName).
+	whole *Layout
 }
 
-// Catalogue is the catalogue the layout was read against.
-func (l *Layout) Catalogue() *Catalogue { return l.cat }
+// complete is the layout as parsed that l is restricted from, or l.
+func (l *Layout) complete() *Layout {
+	if l.whole != nil {
+		return l.whole
+	}
+	return l
+}
 
-// FieldNames lists the catalogue fields the layout maps, in catalogue order.
+// Catalog is the catalog the layout was read against.
+func (l *Layout) Catalog() *Catalog { return l.cat }
+
+// FieldNames lists the catalog fields the layout maps, in catalog order.
 func (l *Layout) FieldNames() []string {
 	out := make([]string, 0, len(l.fields))
 	for _, f := range l.fields {
@@ -347,7 +367,7 @@ func (l *Layout) AttributeSource(name string) string {
 	return ""
 }
 
-// Maps reports whether the layout maps a catalogue field, from the file or
+// Maps reports whether the layout maps a catalog field, from the file or
 // as a constant.
 func (l *Layout) Maps(field string) bool {
 	for _, f := range l.fields {
@@ -398,7 +418,7 @@ type Derived struct {
 }
 
 // Derived lists the fields the layout gives by rules or a table, in
-// catalogue order; nil for none.
+// catalog order; nil for none.
 func (l *Layout) Derived() []Derived {
 	var out []Derived
 	for _, f := range l.fields {
@@ -415,7 +435,7 @@ func (m FieldMapping) Multi() bool {
 	return len(m.Columns) > 0 || len(m.Positions) > 0 || len(m.Spans) > 0 || m.List != nil
 }
 
-// Mappings lists the catalogue fields the layout maps, in catalogue order.
+// Mappings lists the catalog fields the layout maps, in catalog order.
 func (l *Layout) Mappings() []FieldMapping {
 	out := make([]FieldMapping, 0, len(l.fields))
 	for _, f := range l.fields {
@@ -499,6 +519,7 @@ func (l *Layout) UsesDefaultDateFormat(name string) bool {
 // SetBlank) without changing l.
 func (l *Layout) Copy() *Layout {
 	c := *l
+	c.whole = l.complete()
 	c.fields = make([]*field, len(l.fields))
 	for k, f := range l.fields {
 		nf := *f
@@ -510,6 +531,22 @@ func (l *Layout) Copy() *Layout {
 		c.attrs[k] = &na
 	}
 	return &c
+}
+
+// ReadingFrom is a copy of the layout whose named fields and attributes
+// each read the column given (by heading) in place of the one the layout
+// names: a page
+// scanning a file's columns by heading reads, for a field whose column
+// the file lacks, the column its reader takes in its place (Reader.Absent,
+// ReadFrom), so every pass over the file reads what the projection reads.
+func (l *Layout) ReadingFrom(columns map[string]string) *Layout {
+	c := l.Copy()
+	for _, f := range slices.Concat(c.fields, c.attrs) { // an attribute is never named as a field
+		if h, ok := columns[f.name]; ok && f.column != "" {
+			f.heading, f.column = h, HeaderKey(h)
+		}
+	}
+	return c
 }
 
 // Without is a copy of the layout that does not map the named fields,
@@ -566,10 +603,10 @@ func (l *Layout) SetBlank(name, v string) {
 	}
 }
 
-// Load reads and checks a layout YAML against a catalogue. Unknown keys,
+// Load reads and checks a layout YAML against a catalog. Unknown keys,
 // unknown fields, missing required fields and inconsistent settings are
 // errors.
-func Load(path string, cat *Catalogue) (*Layout, error) {
+func Load(path string, cat *Catalog) (*Layout, error) {
 	raw, err := yamlx.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -579,7 +616,7 @@ func Load(path string, cat *Catalogue) (*Layout, error) {
 
 // Parse is Load on a layout's bytes: source names the layout in errors and
 // is its SourceFile.
-func Parse(raw []byte, source string, cat *Catalogue) (*Layout, error) {
+func Parse(raw []byte, source string, cat *Catalog) (*Layout, error) {
 	var f File
 	yf, err := yamlx.Parse(raw, source, &f)
 	if err != nil {
@@ -593,10 +630,10 @@ func Parse(raw []byte, source string, cat *Catalogue) (*Layout, error) {
 	return l, nil
 }
 
-// ParseFor is Parse against the catalogue, among cats, whose record the
+// ParseFor is Parse against the catalog, among cats, whose record the
 // layout file names (its record: key; absent is in_force). A record no
-// catalogue reads is an error naming the ones that are.
-func ParseFor(raw []byte, source string, cats ...*Catalogue) (*Layout, error) {
+// catalog reads is an error naming the ones that are.
+func ParseFor(raw []byte, source string, cats ...*Catalog) (*Layout, error) {
 	var f File
 	if _, err := yamlx.Parse(raw, source, &f); err != nil {
 		return nil, err
@@ -616,7 +653,7 @@ func ParseFor(raw []byte, source string, cats ...*Catalogue) (*Layout, error) {
 }
 
 // LoadFor is ParseFor on a layout file.
-func LoadFor(path string, cats ...*Catalogue) (*Layout, error) {
+func LoadFor(path string, cats ...*Catalog) (*Layout, error) {
 	raw, err := yamlx.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -627,7 +664,7 @@ func LoadFor(path string, cats ...*Catalogue) (*Layout, error) {
 // FileShape is a layout file's YAML shape, as the other loaders' FileShape.
 func FileShape() any { return File{} }
 
-func build(f *File, cat *Catalogue) (*Layout, error) {
+func build(f *File, cat *Catalog) (*Layout, error) {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	l := &Layout{Delimiter: ',', cat: cat}
@@ -641,7 +678,7 @@ func build(f *File, cat *Catalogue) (*Layout, error) {
 		rec = strings.TrimSpace(*f.Record)
 	}
 	if rec != cat.RecordName() {
-		// The fields would be checked against another record's catalogue.
+		// The fields would be checked against another record's catalog.
 		add("record is %s, but the layout is read here for %s records", rec, cat.RecordName())
 	}
 	if f.File == nil || f.File.Type == nil {
@@ -745,6 +782,29 @@ func build(f *File, cat *Catalogue) (*Layout, error) {
 			add("attributes.%s: %v", name, err)
 			continue
 		}
+		if a.Values != nil {
+			switch {
+			case kind == Number:
+				add("attributes.%s: values lists a text attribute's allowed values; the attribute is kind: number", name)
+			case a.Value != nil:
+				add("attributes.%s: values has no use with value: (the attribute is the same for every record)", name)
+			case len(a.Values) == 0:
+				add("attributes.%s: values is empty; list the allowed values or leave it out", name)
+			default:
+				for _, v := range a.Values {
+					v = strings.TrimSpace(v)
+					switch {
+					case v == "":
+						add("attributes.%s: values has a blank entry", name)
+					case slices.Contains(fd.allowed, v):
+						add("attributes.%s: values lists %q twice", name, v)
+					default:
+						fd.allowed = append(fd.allowed, v)
+					}
+				}
+				l.hasAllowed = true
+			}
+		}
 		if kind == Number {
 			for _, v := range []*string{fd.constant, fd.blank} {
 				if v == nil || strings.TrimSpace(*v) == "" {
@@ -804,7 +864,7 @@ func (l *Layout) ignores() bool {
 	return slices.ContainsFunc(l.fields, func(f *field) bool { return len(f.ignore) > 0 })
 }
 
-// checkAligned checks the catalogue's aligned groups (Catalogue.Aligned):
+// checkAligned checks the catalog's aligned groups (Catalog.Aligned):
 // the fields of a group read from several columns or as constant lists
 // have as many entries each.
 func (l *Layout) checkAligned() []error {
@@ -951,7 +1011,7 @@ func buildField(fd *field, s FieldSpec, l *Layout) (*field, error) {
 	if len(s.Values) > 0 {
 		fd.values = map[string]string{}
 		for k, v := range s.Values {
-			fd.values[strings.TrimSpace(k)] = toString(v)
+			fd.values[string(k)] = toString(v)
 		}
 	}
 	if s.Blank != nil {

@@ -48,6 +48,7 @@ func (p *poolStep) joinsAfter(t int) bool {
 func (e *Engine) endAccountValue(cf *AccountValueFlows, out *CashFlows, st *avSteps, mp *ModelPoint, from int, vTau float64) {
 	avBaseCols.clearFrom(cf, from) // the float columns (monthlyCols' but the accounts'), with no allocation
 	expenseCols.clearFrom(&cf.ExpenseFlows, from)
+	st.store.expense.clearFrom(from)
 	for i := range avGroupCols {
 		if g := &avGroupCols[i]; cf.written&g.group != 0 {
 			g.cols.clearFrom(cf, from)

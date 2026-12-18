@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -8,8 +9,12 @@ import (
 
 func TestDefaultScalarByProjectionYear(t *testing.T) {
 	run := func(method string, scalars []float64) *Result {
-		c := load(t)
-		c.InvestmentExpense, c.DefaultRate, c.DefaultMethod, c.DefaultScalars = 0, 0.02, method, scalars
+		layer := "investment_expense: 0\ndefaults: {rate: 0.02}\n"
+		if scalars != nil {
+			layer = fmt.Sprintf("investment_expense: 0\ndefaults: {rate: 0.02, scalar_by_projection_year: %v}\n", strings.ReplaceAll(fmt.Sprint(scalars), " ", ", "))
+		}
+		c := load(t, layer)
+		c.DefaultMethod = method
 		c.Bonds = c.Bonds[1:2] // B2, maturing in 2036
 		return project(t, c, nil)
 	}
@@ -39,12 +44,12 @@ func TestDefaultScalarByProjectionYear(t *testing.T) {
 	}
 	// Loading [1] (every value 1) is no scalar at all.
 	c := loadWith(t, "defaults: {rate: 0.002, method: haircut, scalar_by_projection_year: [1, 1]}\n")
-	if c.DefaultScalars != nil {
-		t.Fatalf("scalars %v", c.DefaultScalars)
+	if sc := c.defaultScalars(&c.Bonds[0]); sc != nil {
+		t.Fatalf("scalars %v", sc)
 	}
 	c = loadWith(t, "defaults: {rate: 0.002, method: haircut, scalar_by_projection_year: [1, 2.5]}\n")
-	if len(c.DefaultScalars) != 2 {
-		t.Fatalf("scalars %v", c.DefaultScalars)
+	if sc := c.defaultScalars(&c.Bonds[0]); len(sc) != 2 {
+		t.Fatalf("scalars %v", sc)
 	}
 	for _, bad := range []string{"[-1]", "[]"} {
 		if _, err := loadWithErr(t, "defaults: {rate: 0.002, method: haircut, scalar_by_projection_year: "+bad+"}\n"); err == nil || !strings.Contains(err.Error(), "scalar_by_projection_year") {
@@ -54,7 +59,7 @@ func TestDefaultScalarByProjectionYear(t *testing.T) {
 }
 
 func TestDefaultScalarOnExternals(t *testing.T) {
-	c, err := LoadConfig("../testdata/assets/assets_external.yaml")
+	c, err := fixturePool("trading", "asset_inforce_external", "assets_external", "investment_expense: 0\ndefaults: {scalar_by_projection_year: [3]}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +73,6 @@ func TestDefaultScalarOnExternals(t *testing.T) {
 		t.Fatal("no PP1 with apply_defaults")
 	}
 	c.Bonds = []Bond{*pp}
-	c.InvestmentExpense, c.DefaultScalars = 0, []float64{3}
 	r, err := Project(c, Options{ValuationDate: c.ValuationDate, Months: 60, Strategy: NoTrades{}})
 	if err != nil {
 		t.Fatal(err)

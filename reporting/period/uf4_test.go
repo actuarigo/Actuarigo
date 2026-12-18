@@ -98,7 +98,7 @@ func TestUF4ValuesAllProductsTogether(t *testing.T) {
 					fields[key] = value
 				}
 				if npr {
-					fields["reserves"] = "npr_basis/reserves.yaml"
+					fields["reserve_method"], fields["statutory_basis"] = "us_stat", "npr_basis/basis.yaml"
 				}
 				body, err := yaml.MarshalWithOptions(fields, yaml.Flow(true))
 				if err != nil {

@@ -2,7 +2,7 @@
 // PRODUCT:            Every product (traditional life, SPIA, FDA)
 // VALUATION BASIS:    PV of future net cash flows at the line's discount rate
 // REGULATORY REGIME:  None. A calculation method, not a regulatory basis.
-// CONFIG:             config/reserves/reserves.yaml, method: pv_cash_flows
+// CONFIG:             the product's reserve_method: pv_cash_flows (the model's file)
 // =============================================================================
 //
 // The reserve at the end of month t is the PV at that date of the policy's
@@ -13,7 +13,7 @@
 // assumptions, in force from the projection) at its own point in the month,
 // the run's cash_flow_timing τ (CashFlows.ValueNetOutgo: v^τ from the start
 // of the month), discounted at the line's discount_rate (its liability
-// assumptions, a flat annual effective rate): the reserve file takes no
+// assumptions, a flat annual effective rate): the method takes no
 // rate of its own, so the opening reserve is the basis' own
 // pv_outgo_less_premiums. The runner binds each line's rate (Basis.ForLine).
 //
@@ -54,28 +54,24 @@ type PVCashFlows struct {
 // ValuesLoans reports that the reserve values the policy loan flows.
 func (PVCashFlows) ValuesLoans() bool { return true }
 
-func newPVCashFlows(f *file) (projection.ReserveBasis, []error) {
+func newPVCashFlows(f *settings) (projection.ReserveBasis, []error) {
 	var errs []error
-	if f.DiscountRate != nil {
-		errs = append(errs, errors.New("discount_rate is no longer a reserve setting: pv_cash_flows uses each line's discount_rate (the product's assumptions). Remove it from this file"))
-	}
 	if f.Anchor != nil {
-		if _, err := yamlx.Choice("anchor", *f.Anchor, "ledger"); err != nil {
+		if _, err := yamlx.Choice(keyAnchor, *f.Anchor, "ledger"); err != nil {
 			errs = append(errs, yamlx.Hint(err, "or leave it out"))
 		}
 	}
 	if m := f.AnchorMissingGroups; m != nil {
-		v, err := yamlx.Choice("anchor_missing_groups", *m, "error", "unscaled")
+		v, err := yamlx.Choice(keyAnchorMissingGroups, *m, "error", "unscaled")
 		switch {
 		case f.Anchor == nil:
-			errs = append(errs, fmt.Errorf("%q is for anchor: ledger", "anchor_missing_groups"))
+			errs = append(errs, fmt.Errorf("%s is for %s: ledger", keyAnchorMissingGroups, keyAnchor))
 		case err != nil:
 			errs = append(errs, err)
 		default:
-			*m = v // canonical, as Load reads it
+			*m = v // canonical, as New reads it
 		}
 	}
-	errs = append(errs, noKeys("pv_cash_flows", map[string]bool{"valuation_basis": f.ValuationBasis != nil})...)
 	if len(errs) > 0 {
 		return nil, errs
 	}

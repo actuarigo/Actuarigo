@@ -15,6 +15,12 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 )
 
+// testRunClock is the runner tests' clock for a run's record (runClock);
+// testRunTime is it as the run files write it.
+var testRunClock = time.Date(2026, 11, 26, 9, 30, 0, 0, time.UTC)
+
+const testRunTime = "2026-11-26T09:30:00Z"
+
 // TestMain fails the package if its tests created or removed anything under
 // testdata/, even a file removed again in t.Cleanup: other packages (the GUI's
 // copyTree) read that tree in parallel, so temporary files belong in
@@ -28,6 +34,9 @@ func TestMain(m *testing.M) {
 	}
 	projection.SetVerifyWrittenSets(true)
 	verifyInputs = true
+	// A run's record of when it ran reads the tests' clock: the files a
+	// run writes do not depend on the time (CL2a).
+	runClock = func() time.Time { return testRunClock }
 	before, err := testdataDirTimes()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

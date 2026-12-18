@@ -66,8 +66,9 @@
 // exceeds the second-year G_2: excess = G_1 − G_2; the assumed ending date
 // T is the first anniversary whose cash value (the line's cash values from
 // issue, projection.IssueCashValues: the contract's cash_values or the
-// nonforfeiture minimum) exceeds the excess, or at maturity the endowment.
-// Up to T the reserve is the greater of the normal CRVM reserve and a CRVM
+// nonforfeiture minimum), plus at maturity the endowment benefit (§5B: the
+// sum of any endowment benefit and any cash surrender value then
+// available), exceeds the excess. Up to T the reserve is the greater of the normal CRVM reserve and a CRVM
 // reserve recomputed on the benefits to T only (deaths in years 1..T and a
 // pure endowment of the cash value at T), with (A) for that endowment (AG
 // XXI ¶2's uniform percentage of the gross premiums from the first
@@ -104,7 +105,7 @@
 //   - Model 820 §5B (read in full 2026-11-02): for policies issued from a
 //     state's date (a fill-in, "January 1, 19[ ]"; Texas: 1985-01-01) whose
 //     first-year premium exceeds the second-year premium with no comparable
-//     extra first-year benefit, and whose cash value or endowment exceeds
+//     extra first-year benefit, and whose cash value plus endowment exceeds
 //     the excess, the reserve to the assumed ending date is the greater of
 //     the normal CRVM reserve and the CRVM reserve with (A) reduced by 15%
 //     of the excess first-year premium, benefits and premiums after that
@@ -352,7 +353,7 @@ func (lv *lifeValues) test1985(mp *projection.ModelPoint, st *stream, o *usStatL
 	for t := 1; t <= lv.n; t++ {
 		c := at(t)
 		if t == lv.n {
-			c = math.Max(c, st.endow) // at maturity, the endowment
+			c += st.endow // at maturity, the endowment benefit and the cash value then available
 		}
 		if c > excess {
 			T, cvT = t, c

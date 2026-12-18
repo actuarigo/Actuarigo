@@ -12,7 +12,7 @@ import (
 
 // scenarioProjection is e2eProjection reading interest_scenarios_3.yaml
 // (three scenarios), running 1-3.
-const scenarioProjection = e2eProjection + "scenarios:\n  interest: interest_scenarios_3.yaml\n  run: 1-3\n"
+var scenarioProjection = e2eProjectionNoScenarios + "scenarios:\n  interest: interest_scenarios_3.yaml\n  run: 1-3\n"
 
 // scenarioSetsEnv starts on scenarioProjection with two more projections
 // on the model, plan and sba, and two more sets: scenarios/out/sba_2026q3
@@ -23,8 +23,8 @@ func scenarioSetsEnv(t *testing.T) (e *env, sba, plan string) {
 	e = newEnvWith(t, scenarioProjection)
 	out := filepath.Join(filepath.Dir(e.td), "out")
 	for name, text := range map[string]string{
-		"plan.yaml": "projection: ../e2e_projection.yaml\nreserves: ../reserves/reserves.yaml\nnonforfeiture: none\nout: " + filepath.Join(out, "plan") + "\n",
-		"sba.yaml":  "projection: ../e2e_projection.yaml\nreserves: ../reserves/reserves.yaml\nnonforfeiture: none\nout: " + filepath.Join(out, "sba") + "\n",
+		"plan.yaml": "projection: ../e2e_projection.yaml\nnonforfeiture: none\nout: " + filepath.Join(out, "plan") + "\n",
+		"sba.yaml":  "projection: ../e2e_projection.yaml\nnonforfeiture: none\nout: " + filepath.Join(out, "sba") + "\n",
 	} {
 		p := filepath.Join(e.td, "projections", name)
 		os.MkdirAll(filepath.Dir(p), 0o755)
@@ -47,8 +47,8 @@ func scenarioSetsEnv(t *testing.T) (e *env, sba, plan string) {
 func (e *env) onSettings(name string) {
 	e.t.Helper()
 	e.open("/home")
-	e.open("/projection/" + name)
-	e.wait(`location.hash === "#/projection/` + name + `" && document.getElementById("crumbs").textContent.includes("` + name + `") && !!document.getElementById("field-scenarios.interest") && !/^Opening/.test(document.getElementById("main").textContent)`)
+	e.open("/projection/" + name + "/scenarios")
+	e.wait(`location.hash === "#/projection/` + name + `/scenarios" && document.getElementById("crumbs").textContent.includes("` + name + `") && !!document.getElementById("field-scenarios.interest") && !/^Opening/.test(document.getElementById("main").textContent)`)
 }
 
 // setRow is the text of a scenario set's row on the projection page.
@@ -59,11 +59,11 @@ func (e *env) setRow(key string) string {
 }
 
 // Each projection picks its interest rate scenario set on its own page:
-// sba's own file sets it, the model and plan unchanged, plan's card says
-// it inherits the base's; on the model's own projection a change says
-// which projections inherit it (plan, not sba) and writes the model once
-// confirmed; sba's scenarios to run are its run file's, which Run's summary
-// names; Use the base's removes sba's own set.
+// sba's own file sets it, the model and plan unchanged, plan's row says
+// "the model's" (no set row names another projection); on the model's own
+// projection a change says which projections follow it (plan, not sba) and
+// writes the model once confirmed; sba's scenarios to run are its run
+// file's, which Run's summary names; Use the model's removes sba's own set.
 func TestProjectionScenarioSets(t *testing.T) {
 	e, sbaSet, planSet := scenarioSetsEnv(t)
 	model := filepath.Join(e.td, "e2e_projection.yaml")
@@ -73,7 +73,7 @@ func TestProjectionScenarioSets(t *testing.T) {
 
 	// 1. sba browses to another set and saves: its own.
 	e.onSettings("sba")
-	if text := e.setRow("scenarios.interest"); !strings.Contains(text, "interest_scenarios_3") || !strings.Contains(text, "3 scenarios on tenors 3m, 5y, 10y") || !strings.Contains(text, "Inherited from e2e_run") {
+	if text := e.setRow("scenarios.interest"); !strings.Contains(text, "interest_scenarios_3") || !strings.Contains(text, "3 scenarios on tenors 3m, 5y, 10y") || !strings.Contains(text, "· the model's") || strings.Contains(text, "e2e_run") {
 		t.Errorf("sba's interest row before: %q", text)
 	}
 	e.screenshot("settings_scenarios_inherited")
@@ -83,7 +83,7 @@ func TestProjectionScenarioSets(t *testing.T) {
 	var saved bool
 	e.js(saveClick, &saved)
 	own := filepath.Join(e.td, "projections", "sba.projection.yaml")
-	e.wait(`!!document.querySelector("[id='field-scenarios.interest'].own .tag")`)
+	e.wait(`!!document.querySelector("[id='field-scenarios.interest'].own [data-revert]")`)
 	if raw, err := os.ReadFile(own); err != nil || !regexp.MustCompile(`(?m)^  interest: "?\.\./scenarios/out/sba_2026q3\.yaml"?$`).Match(raw) {
 		t.Fatalf("sba's own projection file: %s %v", raw, err)
 	}
@@ -93,17 +93,17 @@ func TestProjectionScenarioSets(t *testing.T) {
 	if after, _ := os.ReadFile(planRun); string(after) != string(planBefore) {
 		t.Error("sba's scenario set changed plan")
 	}
-	if text := e.setRow("scenarios.interest"); !strings.Contains(text, "only this projection") || !strings.Contains(text, "Use e2e_run's (interest_scenarios_3)") {
+	if text := e.setRow("scenarios.interest"); !strings.Contains(text, "only this projection") || !strings.Contains(text, "Use the model's (interest_scenarios_3)") || strings.Contains(text, "e2e_run") {
 		t.Errorf("sba's interest row after: %q", text)
 	}
 	e.screenshot("settings_scenarios_own")
 	e.onSettings("plan")
-	if text := e.setRow("scenarios.interest"); !strings.Contains(text, "Inherited from e2e_run") || !strings.Contains(text, "interest_scenarios_3") {
+	if text := e.setRow("scenarios.interest"); !strings.Contains(text, "· the model's") || strings.Contains(text, "e2e_run") || !strings.Contains(text, "interest_scenarios_3") {
 		t.Errorf("plan's interest row: %q", text)
 	}
 	var also string
 	e.js(`document.getElementById("scenarios-also").textContent`, &also)
-	if !strings.HasPrefix(also, "Also used by: e2e_run · ") {
+	if !strings.HasPrefix(also, "Also used by: e2e_run. ") {
 		t.Errorf("plan's also used by: %q", also)
 	}
 
@@ -161,13 +161,15 @@ func TestProjectionScenarioSets(t *testing.T) {
 		t.Errorf("Home's scenarios: sba %q, plan %q", sbaCell, planCell)
 	}
 
-	// 2. Use the base's: the own file goes; the model's set shows.
+	// 2. Use the base's: the scenario keys leave the own file; the model's set shows.
 	e.onSettings("sba")
 	e.clickSel("[id='field-scenarios.interest'] [data-revert]")
 	e.js(saveClick, &saved)
 	e.wait(`!!document.getElementById("field-scenarios.interest") && !document.querySelector("[id='field-scenarios.interest'].own") && /plan_2026/.test(document.getElementById("field-scenarios.interest").textContent)`)
-	if _, err := os.Stat(own); !os.IsNotExist(err) {
-		t.Errorf("sba's own projection file is still there: %v", err)
+	// The own file stays (it holds sba's dates, PJ1a) and holds no scenario
+	// set; what the page shows is unchanged.
+	if raw, err := os.ReadFile(own); err != nil || strings.Contains(string(raw), "scenarios") {
+		t.Errorf("sba's own projection file after Use the base's: %v\n%s", err, raw)
 	}
 	e.noErrors("projection scenario sets")
 }
@@ -216,7 +218,7 @@ func TestScenarioSetsPage(t *testing.T) {
 		t.Errorf("the search row: %q", detail)
 	}
 	e.js(`(`+rowSel("pages", "interest_scenarios_3")+`).click(), true`, nil)
-	e.wait(`location.hash === "#/projection?s=field-scenarios.interest"`)
+	e.wait(`location.hash.startsWith("#/projection") && location.hash.endsWith("?s=field-scenarios.interest")`)
 	e.wait(`!!document.getElementById("field-scenarios.interest")`)
 	e.noErrors("scenario sets page")
 }

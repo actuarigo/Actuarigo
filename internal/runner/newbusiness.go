@@ -92,7 +92,10 @@ type Plan struct {
 	// not give from ("" for none: inherit.go); Notes say once what blank
 	// cells did, for the run log.
 	Inherited string
-	Notes     []string
+	// InheritedAbsent are the columns the parent's format names that its
+	// in-force file lacks, as the cells' inherited values read them.
+	InheritedAbsent []projection.AbsentColumn
+	Notes           []string
 	// premiums are the cells' annual premiums, in Cells order, on a basis
 	// whose premium is a rate_per_1000 (projection.RateAnnualPremium);
 	// nil otherwise, each cell's then being its modal premium's.
@@ -295,7 +298,7 @@ func loadPlan(path string, text *planText, layout *projection.InforceLayout, pro
 	fill := cellFill{premiums: premiumFromCells(basis)}
 	if inh != nil && (p.Mix || layout != nil && layout.Standard()) {
 		fill.fields, fill.parent = inheritFields(inh.Layout, basis), inh.Parent
-		if fill.values, err = inh.values(fill.fields); err != nil {
+		if fill.values, p.InheritedAbsent, err = inh.values(fill.fields); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		p.Inherited = inh.Inforce

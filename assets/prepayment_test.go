@@ -202,7 +202,7 @@ func TestMortgageCPRByLoanYear(t *testing.T) {
 			t.Fatalf("quarterly month %d: share %v, want %v", k+1, p, want)
 		}
 	}
-	// An amortising loan: the scheduled share first, the prepaid share of
+	// An amortizing loan: the scheduled share first, the prepaid share of
 	// what is left; the level payment's shares carry (D4).
 	b = prepaying(t, mortgageRow(nil), assumptions.YearList{0.1}, flat)
 	r := projectOne(t, b, 120)

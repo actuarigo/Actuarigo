@@ -3,6 +3,7 @@
 # cost is given: the program supplies them.
 format_version: 1
 basis: ebs
+first_valuation_date: 2026-01-31
 entities: [reinsurer_a]
 horizon_years: 30
 closes: re_closes

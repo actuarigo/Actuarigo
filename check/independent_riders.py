@@ -110,7 +110,9 @@ def add_months(d, n):
 
 def run_engine(d, lines):
     os.makedirs(d)
-    body = f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"
+    # the UL rider line's rates: the projection's (a product file names none)
+    body = (f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\ncash_flow_timing: 0.5\n"
+            f"scenarios: {{interest: {td}/interest_scenarios.yaml, run: 1}}\nlines_of_business:\n")
     for name, product, inforce, layout, basis in lines:
         if product == "whole_life":  # elects no reduced paid-up: the run has no nonforfeiture basis to buy it
             wrapped = f"{d}/no_rpu_{os.path.basename(basis)}"
@@ -118,8 +120,7 @@ def run_engine(d, lines):
             basis = wrapped
         body += f"  - {{name: {name}, product: {product}, inforce: {inforce}, inforce_layout: {td}/inforce/{layout}, assumptions: {os.path.join(td, basis)}}}\n"
     open(f"{d}/projection.yaml", "w").write(body)
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-reserves", "none",
-                        "-nonforfeiture", "none", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{d}: the engine failed:\n{p.stderr}")
     return f"{d}/out"

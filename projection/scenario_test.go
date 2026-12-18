@@ -12,7 +12,7 @@ import (
 // renews at the 5-year rate less 1%, and from month 12 scenario 1 is 5%, 2
 // is 7% and 3 is 3%. SP7_M60_A renews in months 2 and 14.
 func TestSetScenario(t *testing.T) {
-	b, err := assumptions.LoadBasis("../testdata/fda_three_scenarios.yaml")
+	b, err := loadFixture(t, "../testdata/fda_three_scenarios.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestSetScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: ProductFDA}))
+	e, err := NewEngine(b, s.Config(&Line{Product: ProductFDA}))
 	if err != nil {
 		t.Fatal(err)
 	}

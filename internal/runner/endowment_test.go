@@ -31,7 +31,7 @@ func writeEndowmentProjection(t *testing.T, par bool, extra string) string {
 		body += line("endowment_par", "endowment", "modelpoints_endowment_par.csv", "actuarigo_par.yaml", "endowment_par.yaml", extra)
 	} else {
 		body += line("endowment", "endowment", "modelpoints_endowment.csv", "actuarigo_standard.yaml", "liability_assumptions_endowment.yaml",
-			"    reserves: "+filepath.Join(td, "reserves/cash_value.yaml")+"\n"+extra) +
+			"    reserve_method: cash_value\n"+extra) +
 			line("endowment_reduced", "endowment", "modelpoints_endowment.csv", "actuarigo_standard.yaml", "endowment_reduced.yaml", "") +
 			line("endowment_pure", "endowment", "modelpoints_endowment.csv", "actuarigo_standard.yaml", "endowment_pure.yaml", "") +
 			line("term", "term", "modelpoints_term.csv", "actuarigo_standard.yaml", "liability_assumptions_term.yaml", "")
@@ -40,7 +40,7 @@ func writeEndowmentProjection(t *testing.T, par bool, extra string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The endowment lines run with reserves (cash value and PV of cash flows),
@@ -49,7 +49,7 @@ func writeEndowmentProjection(t *testing.T, par bool, extra string) string {
 // which add up, and the term line's do not.
 func TestRunEndowmentLines(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeEndowmentProjection(t, false, ""), Reserves: "../../testdata/reserves/reserves.yaml",
+	o := Options{Projection: withPVReserves(t, writeEndowmentProjection(t, false, "")),
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials.yaml",
 		Sensitivities: "../../testdata/sensitivities_endowment.yaml", Out: out, Detail: "all", Workers: 1}
 	if err := Check(o); err != nil {
@@ -153,7 +153,7 @@ func TestRunEndowmentLines(t *testing.T) {
 // accumulations through maturities.
 func TestRunParEndowmentLine(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeEndowmentProjection(t, true, ""), Reserves: "../../testdata/reserves/reserves.yaml",
+	o := Options{Projection: withPVReserves(t, writeEndowmentProjection(t, true, "")),
 		Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", Workers: 1}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -209,7 +209,7 @@ func TestRunParEndowmentLine(t *testing.T) {
 // a lower dividend scale pays less at maturity and on surrender.
 func TestRunParEndowmentSensitivity(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeEndowmentProjection(t, true, ""), Reserves: "../../testdata/reserves/reserves.yaml",
+	o := Options{Projection: withPVReserves(t, writeEndowmentProjection(t, true, "")),
 		Nonforfeiture: "none", Financials: "none", Sensitivities: "../../testdata/sensitivities_endowment_par.yaml", Out: out, Workers: 1}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestEndowmentNonforfeiture(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	snfl := filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml")
 	o := Options{Projection: writeEndowmentProjection(t, false, "    nonforfeiture: "+snfl+"\n"),
-		Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+		Nonforfeiture: "none", Financials: "none"}
 	if err := Check(o); err != nil {
 		t.Fatalf("an endowment line naming a nonforfeiture basis: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestEndowmentNonforfeiture(t *testing.T) {
 	}
 
 	outputs := func(extra, runNF string) map[string][]byte {
-		o := Options{Projection: writeEndowmentProjection(t, false, extra), Reserves: "none", Nonforfeiture: runNF, Financials: "none", Out: t.TempDir()}
+		o := Options{Projection: writeEndowmentProjection(t, false, extra), Nonforfeiture: runNF, Financials: "none", Out: t.TempDir()}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatal(err)
 		}
@@ -329,7 +329,7 @@ func TestRejectMaturedEndowment(t *testing.T) {
 	if err := os.WriteFile(proj, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Workers: 2, Batch: 2}
+	o := Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Workers: 2, Batch: 2}
 	if err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "E20_MATURED") {
 		t.Fatalf("without reject_rows: %v, want the matured record's error", err)
 	}

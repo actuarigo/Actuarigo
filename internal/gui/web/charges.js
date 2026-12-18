@@ -64,6 +64,9 @@ function pairedInput(f, value, onChange, ctx) {
   const maxValue = () => (g ? form.values()[g.key] : null);
   const setMax = (v) => form.setValue(g.key, v, false);
   const a = single(value), b = g ? single(maxValue()) : { ok: true, v: null };
+  // The maximum's context: its own field and, in a sensitivity, its own
+  // state (Base words, preview, picks, restore), never the charge's.
+  const maxCtx = g ? { ...ctx, field: g, ...(form.sensCtx ? form.sensCtx(g.key) : {}) } : null;
 
   // UI03: the charge and its guaranteed maximum are each the standard
   // source field (Default · Value · In-force · Table · Varies by…), the
@@ -72,7 +75,7 @@ function pairedInput(f, value, onChange, ctx) {
   if (std) {
     box.append(std(f, value, onChange, { ...ctx, name }));
     if (g) {
-      const mx = std({ ...g, name: "Guaranteed maximum", blank: g.blank || "none" }, maxValue(), setMax, { ...ctx, field: g, name: "Guaranteed maximum", sub: true });
+      const mx = std({ ...g, name: "Guaranteed maximum", blank: g.blank || "none" }, maxValue(), setMax, { ...maxCtx, name: "Guaranteed maximum", sub: true });
       mx.dataset.pair = "max";
       box.append(mx);
     }
@@ -84,7 +87,7 @@ function pairedInput(f, value, onChange, ctx) {
   const rules = () => {
     const ed = editor("varies");
     const one_ = (def, v, set, label) => h("div", { class: "row wide", "data-pair-rules": def.key },
-      h("div", { class: "lbl" }, h("span", { text: label })), ed(def, v, set, { ...ctx, field: def, legacy: true }));
+      h("div", { class: "lbl" }, h("span", { text: label })), ed(def, v, set, { ...(def === g ? maxCtx : ctx), field: def, legacy: true }));
     box.append(one_(f, value, onChange, name),
       g ? one_(g, maxValue(), setMax, "Guaranteed max") : null);
     box.dataset.view = "rules";

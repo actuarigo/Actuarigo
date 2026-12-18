@@ -1,0 +1,253 @@
+//go:build audit
+
+package assets
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/actuarigo/actuarigo/scenarios"
+)
+
+type strategyAuditRow = map[string]any
+
+type strategyAuditSpy struct {
+	Strategy
+	result []strategyAuditRow
+	spec   StrategySpec
+}
+
+func (a *strategyAuditSpy) Sales(m int, s *State, x *Context) []Sale {
+	row := a.result[m-1]
+	total := s.Cash
+	for _, h := range s.Holdings {
+		if !h.Matured {
+			total += h.BookValue + h.AccruedInterest
+		}
+	}
+	// The State and Context expose cash and the floor, but not the
+	// pretrade total. Read it from the engine's live holding balances.
+	row["pretrade_cash"], row["pretrade_total_assets"], row["cash_floor"] = s.Cash, total, x.CashMinimum
+	row["scenario_spot"] = x.Curve.Rate(m, 1)
+	return a.Strategy.Sales(m, s, x)
+}
+
+func (a *strategyAuditSpy) Reinvest(m int, s *State, x *Context) []Purchase {
+	orders := a.Strategy.Reinvest(m, s, x)
+	// The engine logs executed trades only. Ask the same planner for
+	// its counterfactual candidates without filtering for min_trade.
+	unfiltered := a.spec
+	unfiltered.MinTrade = 0
+	noMinimum := NewMoney{Spec: &unfiltered}
+	skipped := map[string]float64{}
+	for _, p := range noMinimum.Reinvest(m, s, x) {
+		if p.Bond.Par > 1e-12 && p.Bond.Par < a.spec.MinTrade {
+			skipped[strategyAuditID(p.Bond.Template, m)] = p.Bond.Par
+		}
+	}
+	a.result[m-1]["skipped_orders_json"] = skipped
+	return orders
+}
+
+func strategyAuditID(template string, month int) string {
+	return fmt.Sprintf("%s@%02d", template, month)
+}
+
+// The documented minimum is not an absolute bar on a sale. A fallback
+// below it is allowed to cover a shortfall, beginning with the shortest bond.
+func TestStarterStrategyAuditMinimumSale(t *testing.T) {
+	val := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)
+	c := &Config{
+		ValuationDate: val,
+		DefaultMethod: DefaultParDecrement,
+		Cash:          Cash{Minimum: 5},
+		Strategy:      StrategySpec{Kind: StrategyNewMoney, Shortfall: ShortfallSellProRata, MinTrade: 10},
+		Bonds: []Bond{
+			{ID: "short", Par: 100, BookValue: 100, MarketValue: 100, Maturity: monthEnd(val, 12), Frequency: 1},
+			{ID: "long", Par: 100, BookValue: 100, MarketValue: 100, Maturity: monthEnd(val, 24), Frequency: 1},
+		},
+	}
+	if err := c.calibrate(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Project(c, Options{ValuationDate: val, Months: 1, SnapshotMonths: []int{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pro rata would sell 2.50 of each, both less than 10. If the
+	// minimum always applied, both sales would be skipped and cash
+	// would be zero. The engine instead sells 5 of the shorter bond.
+	near := func(got, want float64) bool { return math.Abs(got-want) < 1e-9 }
+	if len(r.Trades) != 1 || r.Trades[0].Kind != KindSell || r.Trades[0].Holding != "short" ||
+		!near(r.Trades[0].Par, 5) || !near(r.SalesProceeds[0], 5) || !near(r.Cash[0], 5) {
+		t.Fatalf("trades %+v, proceeds %.9f, cash %.9f; want a $5 sale of short at par to meet the $5 floor",
+			r.Trades, r.SalesProceeds[0], r.Cash[0])
+	}
+	t.Logf("month 1: documented minimum implies $0 sales/$0 cash; engine sold $%.2f short par, ending cash $%.2f",
+		r.Trades[0].Par, r.Cash[0])
+}
+
+func TestExportStarterStrategyAudit(t *testing.T) {
+	var f struct {
+		Valuation string    `json:"valuation_date"`
+		Opening   float64   `json:"opening_cash"`
+		Spots     []float64 `json:"annual_spot_by_month"`
+		Holdings  []struct {
+			ID        string  `json:"id"`
+			Par       float64 `json:"par"`
+			Maturity  int     `json:"maturity"`
+			Coupon    float64 `json:"coupon"`
+			Frequency int     `json:"frequency"`
+		} `json:"holdings"`
+		Strategies []string `json:"strategies"`
+		Expense    float64  `json:"expense"`
+		Default    float64  `json:"default"`
+	}
+	dir := "../check/replication/assets/strategies"
+	input, err := os.ReadFile(os.Getenv("STRATEGY_AUDIT_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(input, &f); err != nil {
+		t.Fatal(err)
+	}
+	val, err := time.Parse("2006-01-02", f.Valuation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := os.Open(filepath.Join(dir, "liabilities.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lf.Close()
+	lines, err := csv.NewReader(lf).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var liabilities []float64
+	for _, l := range lines[1:] {
+		cf, err := strconv.ParseFloat(l[1], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		liabilities = append(liabilities, cf)
+	}
+	var path [][]float64
+	for _, spot := range f.Spots {
+		path = append(path, []float64{spot})
+	}
+	rates := &scenarios.InterestRates{
+		Tenors:    []scenarios.Tenor{{Label: "1m", Months: 1}},
+		Scenarios: []scenarios.Scenario{{Number: 1, Rates: path}},
+	}
+	var all []strategyAuditRow
+	for _, name := range f.Strategies {
+		c := &Config{ValuationDate: val, Scenario: 1, InterestRates: rates, RatingScheme: RatingsLetters,
+			ScaleTo: ScaleNone, RealizedGains: GainsImmediate, Pool: &PoolInfo{},
+			DefaultMethod: DefaultParDecrement, InvestmentExpense: f.Expense, DefaultRate: f.Default}
+		for _, h := range f.Holdings {
+			c.Bonds = append(c.Bonds, Bond{ID: h.ID, Par: h.Par, BookValue: h.Par, MarketValue: h.Par,
+				Maturity: monthEnd(val, h.Maturity), CouponRate: h.Coupon, Frequency: h.Frequency})
+		}
+		sp := filepath.Join("../examples/starter/model/config/strategies", name+".yaml")
+		if _, err := c.loadStrategy(name, sp, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.calibrate(); err != nil {
+			t.Fatal(err)
+		}
+		n := len(liabilities)
+		result := make([]strategyAuditRow, n)
+		months := make([]int, n)
+		for i := range result {
+			result[i] = strategyAuditRow{}
+			months[i] = i + 1
+		}
+		tap := &strategyAuditSpy{Strategy: c.NewStrategy(), result: result, spec: c.Strategy}
+		r, err := Project(c, Options{ValuationDate: val, Months: n, LiabilityCashFlow: liabilities,
+			OpeningCash: f.Opening, SnapshotMonths: months, Strategy: tap})
+		if err != nil {
+			t.Fatal(err)
+		}
+		original := map[string]*Bond{}
+		for i := range c.Bonds {
+			original[c.Bonds[i].ID] = &c.Bonds[i]
+		}
+		opening := f.Opening
+		for i, row := range result {
+			m := i + 1
+			row["strategy"], row["month"], row["year_month"] = name, m, monthEnd(val, m).Format("2006-01")
+			row["opening_cash"], row["cash_interest"], row["borrowing_cost"] = opening, r.CashInterest[i], r.BorrowingCost[i]
+			row["coupon_received"], row["principal_received"], row["net_liability_cash_flow"] = r.Coupons[i], r.Principal[i], r.LiabilityCashFlow[i]
+			row["sale_proceeds"], row["realized_gain"], row["purchase_par"] = r.SalesProceeds[i], r.RealizedGains[i], r.Purchases[i]
+			row["ending_cash"], row["ending_borrowing"] = r.Cash[i], math.Max(-r.Cash[i], 0)
+			row["ending_par"], row["ending_book_value"], row["ending_accrued"], row["ending_market_value"] = r.Par[i], r.BookValue[i], r.AccruedInterest[i], r.MarketValue[i]
+			opening = r.Cash[i]
+			positions, sales, buys := map[string]strategyAuditRow{}, map[string]strategyAuditRow{}, map[string]strategyAuditRow{}
+			purchaseSpends := map[string]float64{}
+			salePar, buySpend := 0.0, 0.0
+			for _, tr := range r.Trades {
+				if tr.Month != m {
+					continue
+				}
+				if tr.Kind == KindSell {
+					salePar += tr.Par
+					id := tr.Holding
+					if tr.Template != "" {
+						bought, err := strconv.Atoi(tr.Holding[len(tr.Template)+1:])
+						if err != nil {
+							t.Fatal(err)
+						}
+						id = strategyAuditID(tr.Template, bought)
+					}
+					sales[id] = strategyAuditRow{"par": tr.Par, "proceeds": tr.Proceeds, "realized_gain": tr.RealizedGain}
+				} else {
+					buySpend -= tr.Proceeds
+					purchaseSpends[tr.Holding] = -tr.Proceeds
+				}
+			}
+			for _, h := range r.Snapshots[i].Holdings {
+				maturity := monthOf(val, h.Maturity)
+				var rating any
+				spread := 0.0
+				id := h.ID
+				if b, ok := original[h.ID]; ok {
+					spread = b.MarketSpread()
+				} else {
+					rating = h.Rating
+					for _, template := range c.Templates {
+						if template.Name == h.Template {
+							purchaseMonth := maturity - template.TermMonths
+							spread = template.spread(c.Spreads, purchaseMonth)
+							id = strategyAuditID(h.Template, purchaseMonth)
+							break
+						}
+					}
+				}
+				if spent, ok := purchaseSpends[h.ID]; ok {
+					buys[id] = strategyAuditRow{"par": h.Par, "cash_spent": spent, "coupon": h.CouponRate, "spread": spread}
+				}
+				positions[id] = strategyAuditRow{"id": id, "par": h.Par, "accrued": h.AccruedInterest, "coupon": h.CouponRate,
+					"frequency": h.Frequency, "maturity": maturity, "spread": spread, "rating": rating, "book_value": h.BookValue, "market_value": h.MarketValue}
+			}
+			row["sale_par"], row["purchase_cash_spent"] = salePar, buySpend
+			row["sales_json"], row["purchases_json"], row["positions_json"] = sales, buys, positions
+		}
+		all = append(all, result...)
+	}
+	out, err := os.Create(os.Getenv("STRATEGY_AUDIT_OUTPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := json.NewEncoder(out).Encode(all); err != nil {
+		t.Fatal(err)
+	}
+}

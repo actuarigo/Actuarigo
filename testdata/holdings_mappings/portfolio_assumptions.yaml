@@ -1,0 +1,5 @@
+# TEST FIXTURE (holdings mappings, walk finding 97): the portfolio's assumptions. EVERY VALUE IS MADE UP.
+format_version: 3
+ratings: {scheme: letters}
+defaults:
+  method: haircut

@@ -180,18 +180,23 @@ func TestLoadSetupHistoryFrom(t *testing.T) {
 	}
 }
 
-// reserves, nonforfeiture and financials (VB01_13b, Q76): a close's runner
-// defaults, paths relative to the file (rewritten through extends), none
-// when absent or none.
+// nonforfeiture and financials (VB01_13b, Q76): a close's runner defaults,
+// paths relative to the file (rewritten through extends), none when absent
+// or none. reserves is no longer a setting here (PJ1b): the reserve method
+// is set on each product.
 func TestLoadSetupRunnerDefaults(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "base/setup.yaml", "reserves: res/reserves.yaml\nnonforfeiture: none\n")
+	write(t, dir, "base/setup.yaml", "nonforfeiture: none\n")
 	s, err := LoadSetup(write(t, dir, "child/setup.yaml", "extends: ../base/setup.yaml\n"), "v")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Reserves != filepath.Join(dir, "base", "res", "reserves.yaml") || s.Nonforfeiture != "none" || s.Financials != "none" {
-		t.Errorf("got reserves %q, nonforfeiture %q, financials %q", s.Reserves, s.Nonforfeiture, s.Financials)
+	if s.Nonforfeiture != "none" || s.Financials != "none" {
+		t.Errorf("got nonforfeiture %q, financials %q", s.Nonforfeiture, s.Financials)
+	}
+	old := write(t, dir, "old/setup.yaml", "reserves: res/reserves.yaml\n")
+	if _, err := LoadSetup(old, "v"); err == nil || !strings.Contains(err.Error(), "reserves is no longer a setting here: the reserve method is set on each product (reserve_method)") {
+		t.Errorf("a setup naming reserves: %v", err)
 	}
 }
 

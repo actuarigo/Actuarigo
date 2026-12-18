@@ -1,0 +1,16 @@
+format_version: 2
+valuation_date: 2025-12-31
+horizon_years: 60
+time_step: monthly
+cash_flow_timing: 0.5
+scenarios:
+  interest: @REPO@/examples/starter/model/config/scenarios/interest_scenarios.yaml
+  run: 1
+lines_of_business:
+- name: typical
+  product: fda
+  inforce_layout: @REPO@/examples/starter/model/config/inforce/deferred_annuity_layout.yaml
+  assumptions: @REPO@/examples/starter/model/config/assumptions/deferred_annuity.yaml
+  inforce: typical_input.csv
+  reserve_method: us_stat
+  statutory_basis: @REPO@/examples/starter/model/config/reserves/legacy_basis.yaml

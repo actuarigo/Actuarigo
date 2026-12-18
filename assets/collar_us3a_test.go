@@ -54,7 +54,9 @@ func TestCollarAcrossTwoBlocks(t *testing.T) {
 	}
 
 	segs := []Segment{{Configs: []*Config{c}, Options: setOpts(c, la)}, {Configs: []*Config{c}, Options: setOpts(c, lb)}}
-	res, err := SolveSegments(segs, collar())
+	keep := collar()
+	keep.KeepResults = true // each segment's projection is read below
+	res, err := SolveSegments(segs, keep)
 	if err != nil {
 		t.Fatal(err)
 	}

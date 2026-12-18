@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-// testCatalogue is a small catalogue of every kind: the package's tests
-// read files through it, independent of any engine catalogue.
-func testCatalogue() *Catalogue {
-	return &Catalogue{
+// testCatalog is a small catalog of every kind: the package's tests
+// read files through it, independent of any engine catalog.
+func testCatalog() *Catalog {
+	return &Catalog{
 		Name:    "test field",
 		Records: "test",
 		Fields: []Field{
@@ -44,7 +44,7 @@ const (
 
 func parse(t *testing.T, body string) *Layout {
 	t.Helper()
-	l, err := Parse([]byte(body), "l.yaml", testCatalogue())
+	l, err := Parse([]byte(body), "l.yaml", testCatalog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestParseErrors(t *testing.T) {
 	head := "name: t\nfile: {type: delimited, header: true}\n"
 	fields := "fields:\n  code: {column: code}\n  amount: {column: amount}\n"
 	cases := map[string]struct{ body, want string }{
-		"unknown field":       {head + fields + "  colour: {column: c}\n", `unknown field "colour" (fields are code, amount, when, flag, items, count)`},
+		"unknown field":       {head + fields + "  color: {column: c}\n", `unknown field "color" (fields are code, amount, when, flag, items, count)`},
 		"missing required":    {head + "fields:\n  code: {column: code}\n", `required field "amount" is not mapped`},
 		"two sources":         {head + fields + "  when: {column: w, position: 3}\n", "fields.when: give exactly one of"},
 		"column no header":    {"name: t\nfile: {type: delimited, header: false}\n" + fields, "header: true"},
@@ -98,15 +98,15 @@ func TestParseErrors(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := Parse([]byte(c.body), "l.yaml", testCatalogue())
+			_, err := Parse([]byte(c.body), "l.yaml", testCatalog())
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err %v, want mention of %q", err, c.want)
 			}
 		})
 	}
-	// An attribute check is the catalogue's: none checks only the layout's
+	// An attribute check is the catalog's: none checks only the layout's
 	// own rules.
-	cat := testCatalogue()
+	cat := testCatalog()
 	cat.CheckAttribute = nil
 	if _, err := Parse([]byte(head+fields+"attributes:\n  Region: {column: r}\n"), "l.yaml", cat); err != nil {
 		t.Fatal(err)
@@ -197,6 +197,153 @@ func TestMissingHeaderColumn(t *testing.T) {
 	_, err := NewReader(strings.NewReader("code,x\n"), l)
 	if err == nil || err.Error() != `test file header has no column "amount" (for amount), "reg" (for attribute region)` {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// With AbsentColumns, a column the format names that the header lacks does
+// not refuse the file: a field reads the column headed with its own name
+// when there is one and nothing else the format reads takes it, else blank;
+// an attribute reads blank. Absent says which, fields first.
+func TestAbsentColumns(t *testing.T) {
+	l := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: code}\n  amount: {column: amt}\n  when: {column: dt}\n  flag: {column: flag_q4}\nattributes:\n  region: {column: reg}\n")
+	// amount's column amt is gone and a column headed Amount is there:
+	// read. when's dt is gone and no column is headed when: blank. flag's
+	// flag_q4 is gone and a free column headed flag is there: read. The
+	// attribute region's reg is gone: blank.
+	data := "code,Amount,flag,other\nA,12,Y,x\n"
+	r, err := NewReaderWithOptions(strings.NewReader(data), l, ReaderOptions{AbsentColumns: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	r.Accept = func(row *Row) error {
+		got = append(got, fmt.Sprint(row.Fields, row.Attributes()))
+		return nil
+	}
+	for r.Next() == nil {
+	}
+	if want := []string{"[A 12  Y  1] map[region:]"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("rows %q, want %q", got, want)
+	}
+	want := []AbsentColumn{{Name: "amount", Heading: "amt", ReadFrom: "Amount"}, {Name: "when", Heading: "dt"},
+		{Name: "flag", Heading: "flag_q4", ReadFrom: "flag"}, {Name: "region", Attribute: true, Heading: "reg"}}
+	if !reflect.DeepEqual(r.Absent(), want) {
+		t.Errorf("absent %+v, want %+v", r.Absent(), want)
+	}
+	// A column headed with the field's name that another field reads is
+	// not taken: amount reads blank.
+	l2 := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: amount}\n  amount: {column: amt}\n")
+	r, err = NewReaderWithOptions(strings.NewReader("amount\nA\n"), l2, ReaderOptions{AbsentColumns: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	r.Accept = func(row *Row) error { got = append(got, fmt.Sprint(row.Fields)); return nil }
+	for r.Next() == nil {
+	}
+	if want := []string{"[A   N  1]"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("rows %q, want %q", got, want)
+	}
+	if want := []AbsentColumn{{Name: "amount", Heading: "amt"}}; !reflect.DeepEqual(r.Absent(), want) {
+		t.Errorf("absent %+v, want %+v", r.Absent(), want)
+	}
+	// Without the option the header's lack still refuses the file.
+	if _, err := NewReader(strings.NewReader(data), l); err == nil || !strings.Contains(err.Error(), `no column "amt" (for amount)`) {
+		t.Errorf("without AbsentColumns: %v", err)
+	}
+}
+
+// A layout restricted from the whole format (Only) judges which column an
+// absent field reads on the whole format: a column another field of the
+// format reads is never taken, though the restricted layout leaves that
+// field out. A field whose column is absent with nothing read in its place
+// reads the format's value for a blank, which Absent gives.
+func TestAbsentColumnsWholeLayout(t *testing.T) {
+	l := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: amount}\n  amount: {column: amt}\n  count: {column: n, blank: 7}\n")
+	data := "amount\nA\n"
+	r, err := NewReaderWithOptions(strings.NewReader(data), l.Only("amount", "count"), ReaderOptions{AbsentColumns: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	r.Accept = func(row *Row) error { got = append(got, fmt.Sprint(row.Fields)); return nil }
+	for r.Next() == nil {
+	}
+	if want := []string{"[   N  7]"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("rows %q, want %q", got, want)
+	}
+	want := []AbsentColumn{{Name: "amount", Heading: "amt"}, {Name: "count", Heading: "n", Blank: "7"}}
+	if !reflect.DeepEqual(r.Absent(), want) {
+		t.Errorf("absent %+v, want %+v", r.Absent(), want)
+	}
+	// ReadingFrom: the copy reads the column given, by heading, and its
+	// mapping says so; the layout itself is unchanged.
+	rf := l.ReadingFrom(map[string]string{"amount": "Amount"})
+	if m := rf.Mappings(); m[1].Field != "amount" || m[1].Column != "Amount" || l.Mappings()[1].Column != "amt" {
+		t.Errorf("reading from: %+v, the layout's %+v", m[1], l.Mappings()[1])
+	}
+	// An attribute too.
+	la := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: code}\n  amount: {value: 1}\nattributes:\n  region: {column: REG_Q4}\n")
+	if a := la.ReadingFrom(map[string]string{"region": "region"}).AttributeMappings(); len(a) != 1 || a[0].Column != "region" {
+		t.Errorf("an attribute reading from: %+v", a)
+	}
+}
+
+// An attribute whose column is absent reads the column headed with its own
+// name, as a field does, when nothing the whole format reads takes it;
+// else blank. A list field's entries have no own name: an absent entry
+// reads blank.
+func TestAbsentAttributeOwnName(t *testing.T) {
+	l := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: code}\n  amount: {value: 1}\n  items: {columns: [i1, i2]}\nattributes:\n  region: {column: REG_Q4}\n  zone: {column: ZONE_Q4}\n")
+	data := "code,region,zone,i1,items\nA,north,z,x,y\n"
+	// zone's own-name column is free too; i2 is absent and items is the
+	// list's name, not the entry's.
+	l2 := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: zone}\n  amount: {value: 1}\n  items: {columns: [i1, i2]}\nattributes:\n  region: {column: REG_Q4}\n  zone: {column: ZONE_Q4}\n")
+	for _, c := range []struct {
+		l      *Layout
+		attrs  string
+		absent []AbsentColumn
+	}{
+		{l, "map[region:north zone:z]", []AbsentColumn{{Name: "items", Heading: "i2"},
+			{Name: "region", Attribute: true, Heading: "REG_Q4", ReadFrom: "region"}, {Name: "zone", Attribute: true, Heading: "ZONE_Q4", ReadFrom: "zone"}}},
+		// The field code reads the zone column: the attribute zone reads blank.
+		{l2, "map[region:north zone:]", []AbsentColumn{{Name: "items", Heading: "i2"},
+			{Name: "region", Attribute: true, Heading: "REG_Q4", ReadFrom: "region"}, {Name: "zone", Attribute: true, Heading: "ZONE_Q4"}}},
+	} {
+		r, err := NewReaderWithOptions(strings.NewReader(data), c.l, ReaderOptions{AbsentColumns: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		r.Accept = func(row *Row) error { got = fmt.Sprint(row.Attributes()); return nil }
+		for r.Next() == nil {
+		}
+		if got != c.attrs {
+			t.Errorf("attributes %s, want %s", got, c.attrs)
+		}
+		if !reflect.DeepEqual(r.Absent(), c.absent) {
+			t.Errorf("absent %+v, want %+v", r.Absent(), c.absent)
+		}
+	}
+}
+
+// A list field's entry whose column the file lacks reads the list's
+// blank: value, and Absent says so.
+func TestAbsentListEntryBlank(t *testing.T) {
+	l := parse(t, "name: t\nfile: {type: delimited, header: true}\nfields:\n  code: {column: code}\n  amount: {value: 1}\n  items: {columns: [i1, i2], blank: \"7\"}\n")
+	r, err := NewReaderWithOptions(strings.NewReader("code,i1\nA,5\n"), l, ReaderOptions{AbsentColumns: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	r.Accept = func(row *Row) error { got = row.Fields[itemsF]; return nil }
+	for r.Next() == nil {
+	}
+	if got != "5|7" {
+		t.Errorf("items %q, want 5|7", got)
+	}
+	if want := []AbsentColumn{{Name: "items", Heading: "i2", Blank: "7"}}; !reflect.DeepEqual(r.Absent(), want) {
+		t.Errorf("absent %+v, want %+v", r.Absent(), want)
 	}
 }
 
@@ -301,24 +448,24 @@ func TestKindNames(t *testing.T) {
 }
 
 // A layout file names its record; absent is in_force. ParseFor reads it
-// against the catalogue of that record.
+// against the catalog of that record.
 func TestLayoutRecord(t *testing.T) {
 	body := "name: x\nfile: {type: delimited, header: true}\nfields: {code: {column: c}, amount: {column: a}}\n"
 	for _, rec := range []string{"", "record: in_force\n"} {
-		if _, err := Parse([]byte(rec+body), "l.yaml", testCatalogue()); err != nil {
+		if _, err := Parse([]byte(rec+body), "l.yaml", testCatalog()); err != nil {
 			t.Errorf("%q: %v", rec, err)
 		}
 	}
-	other := testCatalogue()
+	other := testCatalog()
 	other.Record = "holdings"
 	if _, err := Parse([]byte(body), "l.yaml", other); err == nil || !strings.Contains(err.Error(), "record is in_force, but the layout is read here for holdings records") {
 		t.Errorf("an in-force layout read as holdings: %v", err)
 	}
-	l, err := ParseFor([]byte("record: holdings\n"+body), "l.yaml", testCatalogue(), other)
-	if err != nil || l.Catalogue() != other {
+	l, err := ParseFor([]byte("record: holdings\n"+body), "l.yaml", testCatalog(), other)
+	if err != nil || l.Catalog() != other {
 		t.Fatalf("ParseFor: %v", err)
 	}
-	if _, err := ParseFor([]byte("record: flows\n"+body), "l.yaml", testCatalogue(), other); err == nil || !strings.Contains(err.Error(), `record "flows" must be in_force or holdings`) {
+	if _, err := ParseFor([]byte("record: flows\n"+body), "l.yaml", testCatalog(), other); err == nil || !strings.Contains(err.Error(), `record "flows" must be in_force or holdings`) {
 		t.Errorf("an unknown record: %v", err)
 	}
 }

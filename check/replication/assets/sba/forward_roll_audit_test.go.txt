@@ -1,0 +1,48 @@
+//go:build audit
+
+package compile
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/actuarigo/actuarigo/scenarios"
+)
+
+func TestAuditSBAStarterForwardRollSurvivesScenarioSerialization(t *testing.T) {
+	dir := t.TempDir()
+	market := filepath.Join(dir, "market.yaml")
+	// Same relevant short end as the starter. This assertion uses only
+	// months 1 and 2 of the origin curve: no BMA shift or extrapolation.
+	if err := os.WriteFile(market, []byte("valuation_date: 2025-12-31\ncurves:\n  - {name: rf, values: {3m: 0.035, 1y: 0.036, 5y: 0.038, 10y: 0.042, 30y: 0.047}}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := scenarios.LoadSnapshot(market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, why := gradedSet(snap, &scenarios.ShockSet{Name: "bma_sba", Curve: "rf", Deterministic: "bma_sba"}, "market.shocks", 12)
+	if why != "" {
+		t.Fatal(why)
+	}
+	set, _, err := g.write(dir, "market_shocks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := scenarios.LoadInterestRates(set.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spots, err := scenarios.AnnualSpots(loaded.Tenors, loaded.Scenarios[0].Rates[1], loaded.Rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// D(0,1) = 1.035^(-1/12), D(0,2) = 1.035^(-2/12).
+	// D(1,2) is their ratio, so the annualized one-month spot is 3.5%.
+	const want = 0.035
+	if got := spots[1]; math.Abs(got-want) > 1e-9 {
+		t.Errorf("base m=1, tenor=1m: engine %.10f, direct forward roll %.10f, residual %.6f bp", got, want, (got-want)*1e4)
+	}
+}

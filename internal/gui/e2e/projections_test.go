@@ -64,8 +64,8 @@ func (e *env) rowActs(name string) []string {
 
 // Projections: Home's New projection "p2" with fda and spia becomes current
 // and opens its page, which ticks only those two and Run projects only them into out/p2. Its
-// valuation date changed is its own ("run" keeps the model's); Use the
-// base's removes its own file. Opening another projection's page with
+// own file starts with e2e_run's dates; its valuation date changed is its
+// own (e2e_run keeps its own; the model's file is untouched). Opening another projection's page with
 // unsaved changes asks to save. A line's reserves set on its product page are in
 // the model, seen from both projections. All runs names the projection of
 // each folder and Latest run follows the projection last opened. Remove
@@ -74,7 +74,7 @@ func TestProjections(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	out := filepath.Join(filepath.Dir(e.td), "out")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [preneed, term]\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [preneed, term]\n"), 0o644)
 	modelBefore, _ := os.ReadFile(filepath.Join(e.td, "e2e_projection.yaml"))
 
 	// Home: the one there is.
@@ -92,21 +92,27 @@ func TestProjections(t *testing.T) {
 	e.typeIn(`dialog input[aria-label='Name']`, "p2")
 	e.js(`(() => { for (const b of document.querySelectorAll("dialog #new-lines input")) if (b.checked !== ["fda", "spia"].includes(b.getAttribute("aria-label"))) b.click(); return true; })()`, nil)
 	e.click("dialog .dfoot", "Create")
-	e.wait(`location.hash === "#/projection/p2" && !!document.querySelector("input[aria-label='Include fda']")`)
+	e.wait(`location.hash === "#/projection/p2" && !!document.getElementById("proj-readback")`)
+	e.projGo("liabilities")
+	e.wait(`!!document.querySelector("input[aria-label='Include fda']")`)
 	var crumbs string
 	e.js(`document.getElementById("crumbs").textContent`, &crumbs)
 	if !strings.HasPrefix(crumbs, "Home›p2") {
 		t.Errorf("the crumbs show %q after creating p2", crumbs)
 	}
 	var ticked []string
-	e.js(`[...document.querySelectorAll(".lines input[aria-label^='Include ']")].filter((b) => b.checked).map((b) => b.getAttribute("aria-label").slice(8))`, &ticked)
+	e.js(`[...document.querySelectorAll("#scope-lines input[aria-label^='Include ']")].filter((b) => b.checked).map((b) => b.getAttribute("aria-label").slice(8))`, &ticked)
 	if strings.Join(ticked, " ") != "spia fda" {
 		t.Errorf("the page ticks %v, want fda and spia", ticked)
 	}
 	p2 := filepath.Join(e.td, "projections", "p2.yaml")
 	rf, err := runner.LoadRunFile(p2)
-	if err != nil || rf.Projection != "../e2e_projection.yaml" || strings.Join(rf.Lines, ",") != "spia,fda" {
+	if err != nil || rf.Projection != "p2.projection.yaml" || strings.Join(rf.Lines, ",") != "spia,fda" {
 		t.Fatalf("p2's run file: %+v %v", rf, err)
+	}
+	// p2's own file starts with the dates of e2e_run, which it was made from.
+	if raw, _ := os.ReadFile(filepath.Join(e.td, "projections", "p2.projection.yaml")); string(raw) != "extends: ../e2e_projection.yaml\nvaluation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\n" {
+		t.Errorf("p2's own file after New projection:\n%s", raw)
 	}
 	if after, _ := os.ReadFile(filepath.Join(e.td, "e2e_projection.yaml")); string(after) != string(modelBefore) {
 		t.Error("creating a projection changed the model")
@@ -126,30 +132,31 @@ func TestProjections(t *testing.T) {
 		t.Errorf("p2's run wrote %v", dirs)
 	}
 
-	// p2's own valuation date: marked; "run" keeps the model's.
-	e.open("/projections/settings")
+	// p2's own valuation date: a plain field; "run" keeps its own.
+	e.open("/projections/settings?s=dates")
 	e.typeIn(`#field-valuation_date input`, "2026-06-30")
 	var saved bool
 	e.js(saveClick, &saved)
 	own := filepath.Join(e.td, "projections", "p2.projection.yaml")
-	if raw, err := os.ReadFile(own); err != nil || !regexp.MustCompile(`(?m)^valuation_date: 2026-06-30$`).Match(raw) {
+	if raw, err := os.ReadFile(own); err != nil || !regexp.MustCompile(`(?m)^valuation_date: "?2026-06-30"?$`).Match(raw) {
 		t.Fatalf("p2's own projection file: %s %v", raw, err)
 	}
 	if after, _ := os.ReadFile(filepath.Join(e.td, "e2e_projection.yaml")); string(after) != string(modelBefore) {
 		t.Error("p2's valuation date changed the model")
 	}
-	e.open("/projections/settings")
-	var mark bool
-	e.js(`!!document.querySelector("#field-valuation_date.own .tag")`, &mark)
-	if !mark {
-		t.Error("p2's valuation date is not marked as its own")
+	e.open("/projections/settings?s=dates")
+	e.wait(`!!document.querySelector("#dates-card #field-valuation_date input")`)
+	var dates string
+	e.js(`document.getElementById("dates-card").textContent`, &dates)
+	if regexp.MustCompile(`(?i)inherit|only this projection|Use [^ ]+'s`).MatchString(dates) || strings.Contains(dates, "e2e_run") {
+		t.Errorf("the Dates card names another projection: %q", dates)
 	}
-	e.open("/projection/e2e_run")
+	e.open("/projection/e2e_run/dates")
 	e.wait(`document.getElementById("crumbs").textContent.startsWith("Home›e2e_run") && !!document.querySelector("#field-valuation_date input")`)
 	var date string
 	e.js(`document.querySelector("#field-valuation_date input").value`, &date)
 	if date != "2026-01-31" {
-		t.Errorf("e2e_run's valuation date %q, want the model's", date)
+		t.Errorf("e2e_run's valuation date %q, want its own", date)
 	}
 	e.open("/home")
 	e.wait(`!!document.querySelector("article[data-projection='p2']")`)
@@ -160,78 +167,73 @@ func TestProjections(t *testing.T) {
 
 	// Opening another projection with unsaved changes asks to save;
 	// Cancel stays.
-	e.open("/projections/settings")
-	e.wait(`!!document.querySelector("#main input[aria-label='Projection years']")`)
-	e.typeIn(`#main input[aria-label='Projection years']`, "45")
+	e.open("/projections/settings?s=dates")
+	e.wait(`!!document.querySelector("#main input[aria-label='Projection horizon']")`)
+	e.typeIn(`#main input[aria-label='Projection horizon']`, "45")
 	e.js(`location.hash = "#/projection/p2"`, nil)
 	e.wait(`!!document.querySelector("dialog") && /Save changes to e2e_run\?/.test(document.querySelector("dialog").textContent)`)
 	e.click("dialog .dfoot", "Cancel")
 	e.wait(`!document.querySelector("dialog")`)
 	e.js(`location.hash + " " + document.getElementById("crumbs").textContent`, &crumbs)
-	if crumbs != "#/projection Home›e2e_run" && !strings.HasPrefix(crumbs, "#/projection Home›e2e_run") {
+	if !strings.HasPrefix(crumbs, "#/projection") || !strings.Contains(crumbs, " Home›e2e_run") {
 		t.Errorf("after Cancel: %q", crumbs)
 	}
 	e.noErrors("new projection")
 }
 
 // The rest of TestProjections, on a projection made through the endpoint:
-// Use the base's, a line's own reserves on its product page, All
+// its own date as a plain field, a line's own reserves on its product page, All
 // runs' Projection column, Latest run following the projection last
 // opened, Remove from Home's ⋯ menu.
 func TestProjectionsRevertProductRemove(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	out := filepath.Join(filepath.Dir(e.td), "out")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [preneed, term]\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [preneed, term]\n"), 0o644)
 	os.MkdirAll(filepath.Join(e.td, "projections"), 0o755)
 	p2 := filepath.Join(e.td, "projections", "p2.yaml")
 	own := filepath.Join(e.td, "projections", "p2.projection.yaml")
-	os.WriteFile(p2, []byte("projection: p2.projection.yaml\nreserves: ../reserves/reserves.yaml\nnonforfeiture: none\nfinancials: ../financials.yaml\nout: "+filepath.Join(out, "p2")+"\nlines: [term]\n"), 0o644)
+	os.WriteFile(p2, []byte("projection: p2.projection.yaml\nnonforfeiture: none\nfinancials: ../financials.yaml\nout: "+filepath.Join(out, "p2")+"\nlines: [term]\n"), 0o644)
 	os.WriteFile(own, []byte("extends: ../e2e_projection.yaml\nvaluation_date: 2026-06-30\n"), 0o644)
 
-	// Use e2e_run's: the own file goes, p2 is on the model again.
-	e.open("/projection/p2")
-	e.wait(`!!document.querySelector("#field-valuation_date.own")`)
-	e.clickSel("#field-valuation_date [data-revert]")
+	// p2's date is its own, a plain field: nothing to take from e2e_run.
+	e.open("/projection/p2/dates")
+	e.wait(`!!document.querySelector("#field-valuation_date input")`)
 	var date string
+	var revert bool
 	e.js(`document.querySelector("#field-valuation_date input").value`, &date)
-	if date != "2026-01-31" {
-		t.Errorf("after Revert the date shows %q", date)
+	e.js(`!!document.querySelector("#dates-card [data-revert]")`, &revert)
+	if date != "2026-06-30" || revert {
+		t.Errorf("p2's date shows %q, a revert control %v", date, revert)
 	}
-	var saved bool
-	e.js(saveClick, &saved)
-	if _, err := os.Stat(own); !os.IsNotExist(err) {
-		t.Errorf("p2's own file kept after reverting its only key: %v", err)
-	}
-	if rf, _ := runner.LoadRunFile(p2); rf.Projection != "../e2e_projection.yaml" {
-		t.Errorf("p2's projection after revert: %q", rf.Projection)
+	if rf, _ := runner.LoadRunFile(p2); rf.Projection != "p2.projection.yaml" {
+		t.Errorf("p2's projection: %q", rf.Projection)
 	}
 
-	// Term's own reserves: a key of the model's line, edited as text
-	// (SPEC_E2c: no Valuation and run on the product page), seen from both
-	// projections.
+	// Term's own reserve method: a key of the model's line, edited as text
+	// (SPEC_E2c: no Valuation and run on the product page, and the
+	// own-basis note does not name it); neither projection has a reserves
+	// row (PJ1b: the method is the product's).
 	model := filepath.Join(e.td, "e2e_projection.yaml")
 	raw, _ := os.ReadFile(model)
-	termLine := "assumptions: liability_assumptions_term.yaml}"
-	if !strings.Contains(string(raw), termLine) {
-		t.Fatal("the term line not found in the model")
+	if !strings.Contains(string(raw), "assumptions: liability_assumptions_term.yaml, reserve_method: pv_cash_flows}") {
+		t.Fatal("the term line with its reserve method not found in the model")
 	}
-	os.WriteFile(model, []byte(strings.Replace(string(raw), termLine, "assumptions: liability_assumptions_term.yaml, reserves: reserves/reserves.yaml}", 1)), 0o644)
 	e.open("/product/term?s=field-line")
-	e.wait(`!!document.getElementById("own-basis")`)
+	e.wait(`!!document.querySelector("#policies-page .readback")`)
 	var gone bool
-	e.js(`!document.getElementById("section-Valuation-and-run") && !document.getElementById("field-line-reserves")`, &gone)
+	e.js(`!document.getElementById("section-Valuation-and-run") && !document.getElementById("field-line-reserves") && !document.getElementById("own-basis")`, &gone)
 	if !gone {
-		t.Error("the product page still has Valuation and run")
+		t.Error("the product page still has Valuation and run, or names the reserve method")
 	}
 	for _, name := range []string{"p2", "e2e_run"} {
 		e.open("/home")
-		e.open("/projection/" + name)
-		e.wait(`!!document.querySelector("#field-reserves .own")`)
-		var ownText string
-		e.js(`document.querySelector("#field-reserves .own").textContent`, &ownText)
-		if !strings.Contains(ownText, "term") {
-			t.Errorf("%s's reserves: %q, want term among the lines with their own", name, ownText)
+		e.open("/projection/" + name + "/statements")
+		e.wait(`!!document.getElementById("statement-settings")`)
+		var reserves bool
+		e.js(`!!document.getElementById("field-reserves")`, &reserves)
+		if reserves {
+			t.Errorf("%s has a reserves row", name)
 		}
 	}
 
@@ -342,7 +344,7 @@ func TestProjectionRemoveToNone(t *testing.T) {
 	e.noErrors("remove to none")
 }
 
-// Home's ⋯ menu: its button is labelled for its row; it opens on a click
+// Home's ⋯ menu: its button is labeled for its row; it opens on a click
 // and closes on a click outside; Enter opens it on its first item, ↑ ↓
 // move (wrapping), Esc closes it back to its button. Duplicate adds a row
 // (a run file in projections/), which Rename renames; Open opens the

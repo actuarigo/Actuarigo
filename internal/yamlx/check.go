@@ -1,6 +1,7 @@
 package yamlx
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -14,6 +15,79 @@ import (
 // number check rejects NaN and ±Inf (YAML .nan and .inf). A vector form
 // (NonNegatives, Units, ...) names the first bad index as key[i]; the
 // loaders join the errors of several keys with errors.Join.
+//
+// Every check's error is a *ValueError (the key, the value, the rule), found
+// with errors.As through the loaders' wrapping and joins (ValueMessages).
+
+// ValueError is a value a check refused: the key the check names, the
+// value (a float64, an int, or a string for Choice) and the rule it breaks
+// ("must not be negative", "is outside [0, 1]", "must be a, b or c"). Its
+// text is the check's message: "<key> = <value> <rule>", or Choice's
+// "<key> "<value>" <rule>".
+type ValueError struct {
+	Key   string
+	Value any
+	Rule  string
+}
+
+func (e *ValueError) Error() string {
+	if s, ok := e.Value.(string); ok {
+		return fmt.Sprintf("%s %q %s", e.Key, s, e.Rule)
+	}
+	return fmt.Sprintf("%s = %v %s", e.Key, e.Value, e.Rule)
+}
+
+// ValueErrors are the ValueErrors in err (an errors.Join, a LayeredError, a
+// tree of them, a wrap around one), each once, in order.
+func ValueErrors(err error) []*ValueError {
+	if err == nil {
+		return nil
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []*ValueError
+		for _, e := range j.Unwrap() {
+			out = append(out, ValueErrors(e)...)
+		}
+		return out
+	}
+	for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+		if _, ok := e.(interface{ Unwrap() []error }); ok {
+			return ValueErrors(e)
+		}
+	}
+	var ve *ValueError
+	if errors.As(err, &ve) {
+		return []*ValueError{ve}
+	}
+	return nil
+}
+
+// ValueMessages are the messages in err (an errors.Join, a LayeredError, a
+// tree of them) that a ValueError is behind, each as the error that holds
+// it gives it (the loader's own words around the check's). A wrap around a
+// join gives the join's messages, each without the wrap's words.
+func ValueMessages(err error) []string {
+	if err == nil {
+		return nil
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []string
+		for _, e := range j.Unwrap() {
+			out = append(out, ValueMessages(e)...)
+		}
+		return out
+	}
+	for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+		if _, ok := e.(interface{ Unwrap() []error }); ok {
+			return ValueMessages(e)
+		}
+	}
+	var ve *ValueError
+	if errors.As(err, &ve) {
+		return []string{err.Error()}
+	}
+	return nil
+}
 
 // Choice checks an enum value (a fixed vocabulary Actuarigo defines) against
 // the allowed ones, trimmed and in any case, and returns it in lower case.
@@ -47,7 +121,7 @@ func choose(key, value string, canon func(string) string, allowed []string) (str
 // ChoiceError is Choice's error, for a check that can't call Choice (a value
 // mapped to a typed constant, an enum read from an in-force file).
 func ChoiceError(key, value string, allowed ...string) error {
-	return fmt.Errorf("%s %q must be %s", key, value, OrList(allowed))
+	return &ValueError{Key: key, Value: value, Rule: "must be " + OrList(allowed)}
 }
 
 // OrList joins values as "a", "a or b", "a, b or c".
@@ -72,8 +146,8 @@ func Hint(err error, hint string) error {
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-func bad(key string, v float64, tail string) error {
-	return fmt.Errorf("%s = %v %s", key, v, tail)
+func bad(key string, v any, tail string) error {
+	return &ValueError{Key: key, Value: v, Rule: tail}
 }
 
 // NonNegative checks v >= 0: "<key> = <v> must not be negative".
@@ -128,7 +202,7 @@ func Within(key string, v, lo, hi float64) error {
 // NonNegativeInt checks n >= 0: "<key> = <n> must not be negative".
 func NonNegativeInt(key string, n int) error {
 	if n < 0 {
-		return fmt.Errorf("%s = %d must not be negative", key, n)
+		return bad(key, n, "must not be negative")
 	}
 	return nil
 }
@@ -136,7 +210,7 @@ func NonNegativeInt(key string, n int) error {
 // PositiveInt checks n > 0: "<key> = <n> must be positive".
 func PositiveInt(key string, n int) error {
 	if n <= 0 {
-		return fmt.Errorf("%s = %d must be positive", key, n)
+		return bad(key, n, "must be positive")
 	}
 	return nil
 }
@@ -144,7 +218,7 @@ func PositiveInt(key string, n int) error {
 // AtLeastInt checks n >= min: "<key> = <n> must be at least <min>".
 func AtLeastInt(key string, n, min int) error {
 	if n < min {
-		return fmt.Errorf("%s = %d must be at least %d", key, n, min)
+		return bad(key, n, fmt.Sprintf("must be at least %d", min))
 	}
 	return nil
 }

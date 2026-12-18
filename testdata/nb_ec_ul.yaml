@@ -1,0 +1,7 @@
+# TEST FIXTURE (EC3): a sales plan for the ec_ul line of check/independent_expenses.py: ten
+# policies a month in February and March 2026, so the acquisition items charged at issue (per
+# policy, per 1,000 of face) and the policy year 1 premiums are projected. Made up.
+cells: nb_cells_ec_ul.csv
+issues:
+  - {from: 2026-02, to: 2026-03, policies_per_month: 10}
+size: policies

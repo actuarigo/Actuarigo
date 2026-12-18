@@ -141,9 +141,9 @@ func TestValuationRunPageCurves(t *testing.T) {
 // rate's blank written as 0 (the same value) not counted (QA 3, 8c).
 func TestValuationThreeCurvesCounted(t *testing.T) {
 	s, dir := valuationServer(t, false)
-	os.WriteFile(s.prefs.RunFile, []byte("projection: testdata/reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: testdata/reporting/ebs/financials.yaml\nout: out\n"), 0o644)
+	os.WriteFile(s.prefs.RunFile, []byte("projection: testdata/reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: testdata/reporting/ebs/financials.yaml\nout: out\n"), 0o644)
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "remove", "name": "ebs"})
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "fresh"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "fresh", "date": "2026-01-31"})
 	if end := runValuationOf(t, s, "fresh"); end.Error != "" {
 		t.Fatalf("the first run: %+v", end)
 	}

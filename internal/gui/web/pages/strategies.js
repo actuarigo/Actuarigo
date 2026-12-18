@@ -42,7 +42,7 @@
 
 import { api } from "../api.js";
 import { askName } from "../model.js";
-import { h, button, modal, toast, basename, dirname, field, fill, pickFile, clone, pctText, rateBox, sumsTo, checkNumber, TOLERANCE, tenorWords } from "../ui.js";
+import { h, button, modal, toast, basename, dirname, field, fill, pickFile, clone, pctText, rateBox, sumsTo, checkNumber, TOLERANCE, tenorWords, wholeNumber, integerDigits, integerPageValue } from "../ui.js";
 import { pages, shell, reroute } from "../shell.js";
 import { openDocument, openTablePage } from "./doc.js";
 import { TABLE_SUB } from "../kit.js";
@@ -103,7 +103,7 @@ async function duplicate(list, st) {
 function card(list, st) {
   const used = st.used_by.length;
   return h("article", { class: "pcard", "data-strategy": st.name },
-    h("div", { class: "title" }, h("a", { href: "#/strategy/" + encodeURIComponent(st.name), text: st.name }), st.based_on ? h("span", { class: "tag grey", title: st.based_on, text: "based on " + basename(st.based_on) }) : null),
+    h("div", { class: "title" }, h("a", { href: "#/strategy/" + encodeURIComponent(st.name), text: st.name }), st.based_on ? h("span", { class: "tag gray", title: st.based_on, text: "based on " + basename(st.based_on) }) : null),
     h("div", { class: "feats" }, h("span", { class: "small kindtext", text: st.text }), st.errors.length ? h("span", { class: "tag warn", title: st.errors.join("\n"), text: "does not load" }) : null),
     h("div", { class: "meta" }, h("div", { class: "small muted used" }, used ? "Used by " + st.used_by.join(", ") : "Used by no projection")),
     h("div", { class: "acts" }, button("Open", () => (location.hash = "#/strategy/" + encodeURIComponent(st.name)), "primary small"),
@@ -118,7 +118,7 @@ pages.register("assets/strategies", async () => {
   const list = await api.portfolios();
   shell.setActions([button("New strategy…", () => newStrategy(list), "primary", { id: "new-strategy" })]);
   fill(main, h("h1", { text: "Reinvestment strategies" }), incomeNote(list),
-    h("p", { class: "muted small" }, "What a projection does with its cash: each projection runs one strategy, or none (hold to maturity, keep cash in cash), chosen on Projections › Settings. ",
+    h("p", { class: "muted small" }, "What a projection does with its cash: each projection runs one strategy, or none (hold to maturity, keep cash in cash), chosen under Assets on the projection's page. ",
       h("a", { href: "#/help/strategies", text: "Reinvestment strategies" })),
     list.strategies.length ? h("div", { class: "cards" }, list.strategies.map((st) => card(list, st)))
       : h("p", { class: "muted", id: "no-strategies", text: "No strategies yet: New strategy… sets one up. Until then, projections hold to maturity." }));
@@ -304,9 +304,9 @@ function drawPage(top, page, st, opts, path, advancedForm, draw, readUniverse) {
   fill(top, parts);
 }
 
-function numInput(label, value, onChange, attrs) {
+function numInput(label, value, onChange, attrs, read) {
   const inp = h("input", { type: "text", inputMode: "decimal", class: "narrow", value: value ?? "", "aria-label": label, ...(attrs || {}),
-    oninput: () => { const x = checkNumber(inp); if (!Number.isNaN(x)) onChange(x); } });
+    oninput: () => { const x = checkNumber(inp, read); if (!Number.isNaN(x)) onChange(x); } });
   return inp;
 }
 // shareInput is a share typed as a decimal (0.2 is 20%), with its percent
@@ -319,11 +319,28 @@ function spreadInput(label, value, onChange, attrs) {
   return rateBox(label, value, onChange, { class: "narrow", placeholder: (attrs && attrs.placeholder) || "" });
 }
 
+// patchItem changes item i of the list key, as the form holds it now: an
+// edit to a row reads the row after the edits made since the page was
+// drawn, so two edits to one row, saved once, are both kept.
+// patch is the keys to set (null drops one), or a function of the item
+// giving them.
+function patchItem(form, key, i, patch) {
+  const next = clone(form.values()[key] || []);
+  if (!next[i]) return;
+  const p = typeof patch === "function" ? patch(next[i]) : patch;
+  Object.assign(next[i], p);
+  for (const [k, x] of Object.entries(p)) if (x === null || x === undefined || x === "") delete next[i][k];
+  form.setValue(key, next, false);
+}
+
 // The rows What it buys lists: the file's templates, or the universe file's
 // rows (read-only) when it reads one.
 const fromFile = (v, st) => !!v["universe.file"] && !!(st.universe && st.universe.file);
 
 function buysCard(page, st, card, err, draw, kind) {
+  // quiet is a refusal said at its input in a muted line, not red: a bond's
+  // term the program cannot buy (checkPage, ACT-56).
+  const quiet = (id) => (st.errors[id] ? h("div", { class: "help", "data-error": id, text: st.errors[id] }) : null);
   const form = page.form, v = form.values();
   const set = (k, x) => form.setValue(k, x, false);
   const file = fromFile(v, st);
@@ -360,16 +377,14 @@ function buysCard(page, st, card, err, draw, kind) {
       if (st.drawMixNote) st.drawMixNote();
     }));
   };
-  const setT = (i, patch) => {
-    const next = clone(templates);
-    Object.assign(next[i], patch);
-    for (const [k, x] of Object.entries(patch)) if (x === null || x === undefined || x === "") delete next[i][k];
-    set("templates", next);
-  };
+  const setT = (i, patch) => patchItem(form, "templates", i, patch);
+  // The bonds as the form holds them now: an event reads these, never the
+  // list the card was drawn from (an edit since would be missed).
+  const liveT = () => form.values().templates || [];
   // rename moves a bond's name everywhere it is used: the shares, the later
   // shares and the buckets that buy it.
   const rename = (i, to) => {
-    const from = templates[i].name;
+    const from = liveT()[i].name;
     if (!to || to === from) return;
     const ren = (m) => { if (m && from in m) { m[to] = m[from]; delete m[from]; } };
     ren(mix.first);
@@ -380,18 +395,19 @@ function buysCard(page, st, card, err, draw, kind) {
     draw();
   };
   const removeRow = (i) => {
-    const name = templates[i].name;
+    const name = liveT()[i].name;
     delete mix.first[name];
     mix.later.forEach((r) => delete r.weights[name]);
-    set("templates", templates.filter((_, j) => j !== i));
+    set("templates", liveT().filter((_, j) => j !== i));
     writeMix();
     if (Array.isArray(v.buckets)) set("buckets", v.buckets.map((b) => ({ ...b, templates: (b.templates || []).filter((t) => t !== name) })));
     draw();
   };
   const addRow = () => {
-    let n = templates.length + 1;
-    while (names.includes("bond_" + n)) n++;
-    set("templates", [...clone(templates), { name: "bond_" + n, term_years: 10, frequency: 2, rating: "A" }]);
+    const now = liveT();
+    let n = now.length + 1;
+    while (names.includes("bond_" + n) || now.some((t) => t.name === "bond_" + n)) n++;
+    set("templates", [...clone(now), { name: "bond_" + n, term_years: 10, frequency: 2, rating: "A" }]);
     draw();
   };
   const sch = page.schema.kinds.strategy;
@@ -419,18 +435,18 @@ function buysCard(page, st, card, err, draw, kind) {
     floating ? sel("Tenor of " + t.name, (tenors.includes(t["floating.index"]) ? tenors : [...tenors, t["floating.index"]]).map((x) => ({ id: x, label: tenorWords(x) })), t["floating.index"], (x) => setT(i, { "floating.index": x })) : null);
     return h("tr", { "data-row": t.name },
       h("td", {}, name, err("row-" + i)),
-      h("td", {}, numInput("Term of " + t.name, t.term_years, (x) => setT(i, { term_years: x }))),
+      h("td", {}, numInput("Term of " + t.name, t.term_years, (x) => setT(i, { term_years: x })), quiet("term-" + i)),
       h("td", {}, h("input", { type: "text", class: "narrow", value: t.rating || "", "aria-label": "Rating of " + t.name, oninput: (e) => setT(i, { rating: e.target.value.trim() || null }) })),
       h("td", {}, sel("Coupons a year of " + t.name, ["1", "2", "4", "12"], t.frequency, (x) => setT(i, { frequency: Number(x) }))),
       h("td", {}, coupon),
       h("td", {}, spreadInput("Spread of " + t.name, t.spread, (x) => setT(i, { spread: x }), { placeholder: "table" })),
       h("td", {}, sel("Sector of " + t.name, sectors, t.asset_class, (x) => setT(i, { asset_class: x || null }), "—")),
-      st.reportingOn ? h("td", {}, sel("SBA category of " + t.name, sbaCategories, t.sba_category, (x) => setT(i, { sba_category: x || null }), "Not categorised")) : null,
+      st.reportingOn ? h("td", {}, sel("SBA category of " + t.name, sbaCategories, t.sba_category, (x) => setT(i, { sba_category: x || null }), "Not categorized")) : null,
       share(t.name),
       h("td", {}, button("✕", () => removeRow(i), "link small", { "aria-label": "Remove " + t.name, title: "Remove this bond" })));
   };
   const uRow = (r) => h("tr", { "data-row": r.name }, h("td", { text: r.name }), h("td", { text: r.term_years }), h("td", { text: r.rating || "" }), h("td", { text: r.frequency || "" }),
-    h("td", { text: r.coupon_type || "fixed" }), h("td", { text: r.spread == null ? "table" : pct(r.spread) }), h("td", { text: r.asset_class || "" }), st.reportingOn ? h("td", { text: r.sba_category ? sbaWord(r.sba_category) : "Not categorised" }) : null, share(r.name), h("td"));
+    h("td", { text: r.coupon_type || "fixed" }), h("td", { text: r.spread == null ? "table" : pct(r.spread) }), h("td", { text: r.asset_class || "" }), st.reportingOn ? h("td", { text: r.sba_category ? sbaWord(r.sba_category) : "Not categorized" }) : null, share(r.name), h("td"));
   const cashRow = h("tr", { "data-row": "cash", class: "cashrow" }, h("td", { text: "Cash" }), h("td", { colSpan: st.reportingOn ? 7 : 6, class: "muted small", text: "kept in cash" }), share("cash"), h("td"));
   const head = ["Name", "Term (years)", "Rating", "Coupons a year", "Coupon", "Spread", "Sector", ...(st.reportingOn ? ["SBA category"] : []), kind === "target_mix" ? "New money" : "Share", ""];
   const table = h("div", { class: "tablewrap" }, h("table", { class: "data edit buys", id: "buys-table" },
@@ -468,7 +484,7 @@ function laterBox(page, st, err, draw, key, names, steps_, write, word) {
   const cols = key === "weights" ? [...names, "cash"] : names;
   const add = () => {
     const last = steps_.later[steps_.later.length - 1];
-    steps_.later.push({ from_year: (Number(last.from_year) || 1) + 1, [key]: clone(last[key]) || {} });
+    steps_.later.push({ from_year: integerPageValue((integerDigits(last.from_year) || 1n) + 1n), [key]: clone(last[key]) || {} });
     write(); draw();
   };
   const id = key === "weights" ? "later-mix" : "later-targets";
@@ -478,7 +494,7 @@ function laterBox(page, st, err, draw, key, names, steps_, write, word) {
       const tot = h("td", { class: "num", text: pct(sumOf(r[key])) });
       return h("tr", { "data-from": r.from_year },
         h("td", {}, h("input", { type: "text", inputMode: "numeric", class: "narrow", value: r.from_year ?? "", "aria-label": "From year of change " + (i + 1),
-          oninput: (e) => { const x = Number(e.target.value.trim()); r.from_year = e.target.value.trim() === "" || !Number.isInteger(x) ? null : x; write(); } }), err(id + "-" + i)),
+          oninput: (e) => { r.from_year = integerPageValue(integerDigits(e.target.value)); write(); } }), err(id + "-" + i)),
         cols.map((c) => h("td", {}, shareInput(`${c} from change ${i + 1}`, r[key][c], (x) => {
           if (x === null) delete r[key][c]; else r[key][c] = x;
           write(); tot.textContent = pct(sumOf(r[key]));
@@ -510,14 +526,13 @@ function bucketsCard(page, st, card, err, draw) {
       set("targets", first);
     }
   };
-  const setB = (i, patch) => {
-    const next = clone(buckets);
-    Object.assign(next[i], patch);
-    for (const [k, x] of Object.entries(patch)) if (x === null || x === undefined) delete next[i][k];
-    set("buckets", next);
-  };
+  const setB = (i, patch) => patchItem(form, "buckets", i, patch);
+  // The buckets and bonds as the form holds them now, for events (as
+  // liveT in buysCard).
+  const liveB = () => form.values().buckets || [];
+  const liveT = () => (form.values().templates || []).filter((t) => t.name);
   const rename = (i, to) => {
-    const from = buckets[i].name;
+    const from = liveB()[i].name;
     if (!to || to === from) return;
     const ren = (m) => { if (m && from in m) { m[to] = m[from]; delete m[from]; } };
     ren(tg.first);
@@ -540,9 +555,9 @@ function bucketsCard(page, st, card, err, draw) {
     const buysCell = h("div", { class: "buyslist" }, rowNames.map((n) => {
       const on = (b.templates || []).includes(n) || fromUni.includes(n);
       return h("label", { class: "row tight small" }, h("input", { type: "checkbox", checked: on, disabled: fromUni.includes(n), "aria-label": `${b.name} buys ${n}`,
-        onchange: (e) => { const ts = (b.templates || []).filter((t) => t !== n); if (e.target.checked) ts.push(n); setB(i, { templates: ts }); drawNote(); } }), n);
+        onchange: (e) => { setB(i, (cur) => { const ts = (cur.templates || []).filter((t) => t !== n); if (e.target.checked) ts.push(n); return { templates: ts }; }); drawNote(); } }), n);
     }));
-    const setBand = (k, x) => { const nb = [band[0] ?? 0, band[1] ?? 100]; nb[k] = x ?? (k === 0 ? 0 : 100); setB(i, { term_band: nb }); };
+    const setBand = (k, x) => setB(i, (cur) => { const was = cur.term_band || [], nb = [was[0] ?? 0, was[1] ?? 100]; nb[k] = x ?? (k === 0 ? 0 : 100); return { term_band: nb }; });
     return h("tr", { "data-bucket": b.name },
       h("td", {}, name),
       h("td", {}, h("input", { type: "text", class: "narrow", value: (b.ratings || []).join(", "), placeholder: "any", "aria-label": "Ratings of " + b.name,
@@ -554,14 +569,15 @@ function bucketsCard(page, st, card, err, draw) {
       h("td", {}, button("✕", () => {
         delete tg.first[b.name];
         tg.later.forEach((r) => delete r.targets[b.name]);
-        set("buckets", buckets.filter((_, j) => j !== i));
+        set("buckets", liveB().filter((_, j) => j !== i));
         writeTargets(); draw();
       }, "link small", { "aria-label": "Remove bucket " + b.name })));
   };
   const add = () => {
-    let n = buckets.length + 1;
-    while (buckets.some((b) => b.name === "bucket_" + n)) n++;
-    set("buckets", [...clone(buckets), { name: "bucket_" + n, term_band: [0, 100], templates: [] }]);
+    const now = liveB();
+    let n = now.length + 1;
+    while (now.some((b) => b.name === "bucket_" + n)) n++;
+    set("buckets", [...clone(now), { name: "bucket_" + n, term_band: [0, 100], templates: [] }]);
     draw();
   };
   // perBond makes the Target mix one bucket per bond of the table: its
@@ -570,11 +586,12 @@ function bucketsCard(page, st, card, err, draw) {
   // (scaled up to make 100% when What it buys keeps a share in cash).
   const templates = (v.templates || []).filter((t) => t.name);
   const perBond = async () => {
-    if (buckets.length && !(await modal({ title: "Replace the buckets?", body: h("p", { text: `The ${buckets.length === 1 ? "bucket" : buckets.length + " buckets"} of the Target mix give way to one per bond of What it buys.` }),
+    const was = liveB().length;
+    if (was && !(await modal({ title: "Replace the buckets?", body: h("p", { text: `The ${was === 1 ? "bucket" : was + " buckets"} of the Target mix give way to one per bond of What it buys.` }),
       actions: [{ label: "Cancel" }, { label: "Replace", primary: true, value: true }] }))) return;
     const shares = steps(form.values(), "weights", "weights_by_projection_year", "weights").first;
     const bonds = 1 - (Number(shares.cash) || 0);
-    const order = templates.map((t, i) => ({ t, i })).sort((a, b) => (Number(a.t.term_years) || 0) - (Number(b.t.term_years) || 0) || a.i - b.i).map((x) => x.t);
+    const order = liveT().map((t, i) => ({ t, i })).sort((a, b) => (Number(a.t.term_years) || 0) - (Number(b.t.term_years) || 0) || a.i - b.i).map((x) => x.t);
     set("buckets", order.map((t) => ({ name: t.name, ...(t.rating ? { ratings: [t.rating] } : {}), term_band: [0, Number(t.term_years) || 100], templates: [t.name] })));
     tg.first = Object.fromEntries(order.map((t) => [t.name, bonds > 0 ? +((Number(shares[t.name]) || 0) / bonds).toPrecision(15) : 0]));
     writeTargets();
@@ -588,7 +605,8 @@ function bucketsCard(page, st, card, err, draw) {
     const cur = form.values(), bs = cur.buckets || [];
     const shares = steps(cur, "weights", "weights_by_projection_year", "weights").first;
     const buyers = (n) => bs.filter((b) => (b.templates || []).includes(n)).length;
-    const one = !file && templates.length > 0 && templates.every((t) => buyers(t.name) === 1);
+    const bonds = liveT();
+    const one = !file && bonds.length > 0 && bonds.every((t) => buyers(t.name) === 1);
     const apart = one && bs.some((b) => (b.templates || []).length && Math.abs((Number(tg.first[b.name]) || 0) - (b.templates || []).reduce((t, n) => t + (Number(shares[n]) || 0), 0)) > 0.05 + 1e-9);
     noteBox.classList.toggle("hidden", !apart);
   };
@@ -611,7 +629,7 @@ function rebalanceCard(page, st, card, row) {
   const measure = h("select", { "aria-label": "Measured at", onchange: () => set("measure", measure.value) },
     [["market", "market value"], ["book", "book value"]].map(([id, label]) => h("option", { value: id, text: label, selected: (v.measure || "market") === id })));
   return card("Rebalancing", h("div", { class: "row rebalance", id: "field-tolerance" },
-    h("span", { text: "Every" }), h("span", { id: "field-rebalance_months" }, numInput("Rebalance every (months)", v.rebalance_months, (x) => set("rebalance_months", x), { placeholder: "12" })),
+    h("span", { text: "Every" }), h("span", { id: "field-rebalance_months" }, numInput("Rebalance every (months)", v.rebalance_months, (x) => set("rebalance_months", x), { placeholder: "12" }, wholeNumber)),
     h("span", { text: "months, when a bucket is more than" }), shareInput("Tolerance", v.tolerance, (x) => set("tolerance", x)),
     h("span", { text: "off target, measured at" }), h("span", { id: "field-measure" }, measure)),
   st.errors.tolerance ? h("div", { class: "errtext", text: st.errors.tolerance }) : null,
@@ -688,8 +706,8 @@ function advancedCard(page, st, card, advancedForm, path, opts, draw, readUniver
 }
 
 // checkPage checks the page before a save: shares and targets make 100%,
-// later rows are from year 2 on in increasing order, Borrow has a rate,
-// every bond a rating or a spread. Each message sits beside its input.
+// later rows are from year 2 on in increasing order and every bond has
+// a rating or a spread. Each message sits beside its input.
 function checkPage(page, st, draw) {
   const v = page.form.values();
   const e = {};
@@ -705,8 +723,8 @@ function checkPage(page, st, draw) {
     if (!file) (v.templates || []).forEach((t, i) => {
       if (!t.name) e["row-" + i] = "Give the bond a name.";
       else if (!t.rating && t.spread == null) e["row-" + i] = "Give it a rating or a spread.";
+      if (!wholeTerm(t)) e["term-" + i] = "Term must be a whole number of coupon periods";
     });
-    if (v.shortfall === "borrow" && v["cash.borrowing_rate"] == null) e["cash.borrowing_rate"] = "Give a borrowing rate.";
     if (v.kind === "target_mix") {
       const tg = steps(v, "targets", "targets_by_projection_year", "targets");
       if (!near1(sumOf(tg.first))) e["targets-total"] = "The targets must add up to 100%.";
@@ -722,13 +740,26 @@ function checkPage(page, st, draw) {
   return false;
 }
 
+// wholeTerm reports whether a bond's term is a whole number of months and
+// of its coupon periods, as the program reads a template (assets
+// templates.go); a term or frequency not given or not a number is not this
+// check's.
+function wholeTerm(t) {
+  const years = t.term_years, freq = Number(t.frequency);
+  if (typeof years !== "number" || !(years > 0)) return true;
+  const months = years * 12, whole = Math.round(months);
+  if (Math.abs(months - whole) > 1e-9 || whole < 1) return false;
+  return ![1, 2, 4, 12].includes(freq) || whole % (12 / freq) === 0;
+}
+
 function laterChecks(later, key, id, e) {
-  let prev = 1;
+  let prev = 1n;
   later.forEach((r, i) => {
-    if (!Number.isInteger(r.from_year) || r.from_year < 2) e[id + "-" + i] = "From year 2 or later: the table is year 1.";
-    else if (r.from_year <= prev) e[id + "-" + i] = `After year ${prev}: the rows go in order.`;
+    const year = integerDigits(r.from_year);
+    if (year === null || year < 2n) e[id + "-" + i] = "From year 2 or later: the table is year 1.";
+    else if (year <= prev) e[id + "-" + i] = `After year ${prev}: the rows go in order.`;
     else if (!near1(sumOf(r[key]))) e[id + "-" + i] = `This row adds up to ${pct(sumOf(r[key]))}, not 100%.`;
-    if (Number.isInteger(r.from_year)) prev = Math.max(prev, r.from_year);
+    if (year !== null && year > prev) prev = year;
   });
 }
 

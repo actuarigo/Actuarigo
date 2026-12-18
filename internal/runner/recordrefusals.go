@@ -6,15 +6,9 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reserves"
 )
-
-func reserveLoader(o Options) func(string) (*reserves.Basis, error) {
-	if o.StatutoryValuation {
-		return reserves.LoadForValuation
-	}
-	return reserves.Load
-}
 
 // recordRefusalScope identifies the basis a prepared line uses so a
 // refusal can be applied to the same scope when the close is rebuilt.
@@ -85,7 +79,8 @@ func StatutoryRecordRefused(err error) bool {
 }
 
 // RecordBlockFailure retains an independently attributed statutory run error.
-// A reserve refusal is handled record by record instead.
+// A reserve refusal is handled record by record instead, and a result that
+// is not a finite number (projection.NonFiniteError) fails its calculation.
 func (m *Model) RecordBlockFailure(block string, err error) {
 	r := m.recordRefusals
 	if r == nil || block == "" || err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -93,6 +88,10 @@ func (m *Model) RecordBlockFailure(block string, err error) {
 	}
 	if StatutoryRecordRefused(err) {
 		return
+	}
+	var nonFinite *projection.NonFiniteError
+	if errors.As(err, &nonFinite) {
+		return // a result that is not a finite number (IV1d) is a failed calculation, never a block left open
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

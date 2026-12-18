@@ -22,7 +22,7 @@ func modeBasis(t *testing.T, base, mode string) (*assumptions.Basis, error) {
 	if err := os.WriteFile(p, []byte("format_version: 2\nextends: "+abs+"\npremium:\n  mode: "+mode+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return assumptions.LoadBasis(p)
+	return loadFixture(t, p)
 }
 
 // A premium.mode equal to each record's in-force premium_mode gives the

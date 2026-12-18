@@ -57,7 +57,7 @@ func stressedModel(t *testing.T, dir, stressBody string) (*Model, string) {
 func stressedModelOn(t *testing.T, dir, stressBody, strategy string) (*Model, string) {
 	t.Helper()
 	m, err := LoadModel(Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"),
-		Strategy: strategy, Reserves: "none", Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
+		Strategy: strategy, Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,11 +244,10 @@ func TestSolveBlockAssetStress(t *testing.T) {
 // are the base held solve's.
 func TestSolveBlockAnchoredUnderStress(t *testing.T) {
 	edits := lapseEdits()
-	edits["pv_anchored.yaml"] = "method: pv_cash_flows\nanchor: ledger\n"
 	edits["ledger_fda.csv"] = "group,policies,face,reserve,cash_value\nSPDA5,1,0,1200000.00,0\nSPDA7,1,0,900000.00,0\n"
 	dir := strongFeedback(t, edits)
 	proj := readFile(t, filepath.Join(dir, "projection.yaml"))
-	proj = strings.Replace(proj, "    reserves: reserves.yaml\n", "    reserves: pv_anchored.yaml\n    ledger: ledger_fda.csv\n", 1)
+	proj = strings.Replace(proj, "    reserve_method: account_value\n", "    reserve_method: pv_cash_flows\n    reserve_anchor: ledger\n    ledger: ledger_fda.csv\n", 1)
 	if err := os.WriteFile(filepath.Join(dir, "projection.yaml"), []byte(proj), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -336,11 +335,10 @@ func TestSolveBlockAnchoredFresh(t *testing.T) {
 func anchoredFeedback(t *testing.T) string {
 	t.Helper()
 	edits := lapseEdits()
-	edits["pv_anchored.yaml"] = "method: pv_cash_flows\nanchor: ledger\n"
 	edits["ledger_fda.csv"] = "group,policies,face,reserve,cash_value\nSPDA5,1,0,1200000.00,0\nSPDA7,1,0,900000.00,0\n"
 	dir := strongFeedback(t, edits)
 	proj := readFile(t, filepath.Join(dir, "projection.yaml"))
-	proj = strings.Replace(proj, "    reserves: reserves.yaml\n", "    reserves: pv_anchored.yaml\n    ledger: ledger_fda.csv\n", 1)
+	proj = strings.Replace(proj, "    reserve_method: account_value\n", "    reserve_method: pv_cash_flows\n    reserve_anchor: ledger\n    ledger: ledger_fda.csv\n", 1)
 	if err := os.WriteFile(filepath.Join(dir, "projection.yaml"), []byte(proj), 0o644); err != nil {
 		t.Fatal(err)
 	}

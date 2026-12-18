@@ -33,7 +33,7 @@ func TestStandaloneDeficitNodesDoNotAliasEqualHeldAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := runner.LoadModel(runner.Options{Projection: filepath.Join(root, "projection.yaml"), Financials: filepath.Join(root, "financials.yaml"), Reserves: "none", Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
+	model, err := runner.LoadModel(runner.Options{Projection: filepath.Join(root, "projection.yaml"), Financials: filepath.Join(root, "financials.yaml"), Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

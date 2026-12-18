@@ -63,11 +63,11 @@ type scenarioSet struct {
 func (c *compiler) snapshot(what string) (*scenarios.Snapshot, string, string) {
 	files := c.in.Files["market"]
 	if len(files) == 0 {
-		return nil, "", fmt.Sprintf("%s: no market snapshot is named", what)
+		return nil, "", fmt.Sprintf("%s: %s", what, NoMarketText)
 	}
 	snap, err := c.loadSnapshot(files[0])
 	if err != nil {
-		return nil, files[0], fmt.Sprintf("%s: market snapshot %s does not load: %v", what, filepath.Base(files[0]), err)
+		return nil, files[0], fmt.Sprintf("%s: %s", what, c.refuse(fmt.Sprintf("market snapshot %s does not load: %v", filepath.Base(files[0]), err), files[0], err))
 	}
 	return snap, files[0], ""
 }
@@ -101,7 +101,9 @@ func (c *compiler) loadSnapshot(file string) (*scenarios.Snapshot, error) {
 // market step's curves:, else each shock's base in the snapshot's order)
 // held level followed by its shocks; "<step>.<curve>" the curve held level;
 // "<step>.<shock>" the shocked curve. A curve or shock named "shocks" is
-// itself. why is the requirement when the snapshot cannot build it.
+// itself, unless the market step names its shocks: set: the plan's named
+// set wins over a snapshot curve or shock that happens to be called
+// "shocks". why is the requirement when the snapshot cannot build it.
 //
 // own are the market step's own sets (EB1a, stepShockSets), read before the
 // snapshot's: a set of the same name in the snapshot file is not used.
@@ -127,7 +129,7 @@ func setNames(snap *scenarios.Snapshot, file string, step *plan.SnapshotStep, ow
 	if set, ok := shockSet(part); ok {
 		return named(set)
 	}
-	if part == ShocksSet && !isCurve(part) && !isShock(part) && len(snap.ShockSets)+len(own) > 0 && step.Shocks != "" {
+	if part == ShocksSet && len(snap.ShockSets)+len(own) > 0 && step.Shocks != "" {
 		set, ok := shockSet(step.Shocks)
 		if !ok {
 			return nil, nil, fmt.Sprintf("scenario set %s: the market step's shocks: %s is not a shock set of the market snapshot %s (shock sets: %s)", name, step.Shocks, filepath.Base(file), strings.Join(snap.ShockSetNames(), ", "))
@@ -250,7 +252,7 @@ func (c *compiler) scenarioSet(fs *fstep, name string) (*scenarioSet, string, er
 		}
 		key, names = given.key, given.names
 	case det != nil && det.GOES:
-		if graded, why = goesSet(snap, det, name, horizon); why != "" {
+		if graded, why = c.goesSet(snap, det, name, horizon); why != "" {
 			if det.GOESFile == "" {
 				c.noteCloseInput(fs, why, CloseInput{Reason: ReserveNoScenarioFile, Ref: part})
 			}
@@ -302,7 +304,12 @@ func (c *compiler) scenarioSet(fs *fstep, name string) (*scenarioSet, string, er
 		ws, err = scenarios.WriteScenarioSet(snap, names, horizon, dir, scenarios.SetOptions{Name: base})
 	}
 	if err != nil {
-		return nil, fmt.Sprintf("scenario set %s is not built: %v", name, err), nil
+		// The set's file or its values refused (a GOES file's rate, IV1a).
+		refusedFile := ""
+		if graded != nil {
+			refusedFile = graded.cfg.GOES.File
+		}
+		return nil, c.refuse(fmt.Sprintf("scenario set %s is not built: %v", name, err), refusedFile, err), nil
 	}
 	s := &scenarioSet{name: name, key: key, layout: ws.Layout, data: ws.Data, names: names, index: vm20ScenarioIndex(useSetIndex, index != ""), indexFunds: indexFunds}
 	if graded != nil {
@@ -366,7 +373,9 @@ func (c *compiler) stepShockSets(fs, t *fstep, snap *scenarios.Snapshot) ([]scen
 		if why != "" {
 			return nil, why
 		}
-		if !slices.Contains(scenarios.DeterministicAliases, d.Deterministic) {
+		// forward: the curve on its own forwards, one scenario (EB2b §2),
+		// the blank of a set a close may give as a file.
+		if d.Deterministic != ForwardSet && !slices.Contains(scenarios.DeterministicAliases, d.Deterministic) {
 			return nil, fmt.Sprintf("scenario set %s.%s is not built: deterministic %q is not one of the generators' definitions (%s)", t.s.ID, name, d.Deterministic, strings.Join(scenarios.DeterministicAliases, ", "))
 		}
 		out = append(out, scenarios.ShockSet{Name: name, Curve: curve, Deterministic: d.Deterministic})
@@ -499,6 +508,15 @@ func gradedSet(snap *scenarios.Snapshot, set *scenarios.ShockSet, name string, h
 	}
 	cfg := &generate.Config{Path: snap.Files[0], Generator: gen, Months: horizon, ValuationDate: snap.ValuationDate, Curve: nc.StartingCurve,
 		Deterministic: generate.DeterministicSettings{Definition: def}}
+	if nc.Extrapolation != nil {
+		// The curve the discounting reads (NamedCurve.SpotsTo) is the one
+		// the scenarios start from: an extrapolated curve's long end is the
+		// extrapolation's, not flat beyond the last quoted tenor.
+		last := nc.Tenors[len(nc.Tenors)-1].Months
+		if cfg.Spots, err = nc.SpotsTo(min(horizon+(last+5)/6*6, yamlx.MaxMonths)); err != nil {
+			return nil, notBuilt(err)
+		}
+	}
 	if set.Deterministic == ForwardSet {
 		// The curve rolled forward on its own forwards, no shift (EB2b §2):
 		// the generators' forward generator, one scenario.
@@ -549,8 +567,13 @@ func gradedSet(snap *scenarios.Snapshot, set *scenarios.ShockSet, name string, h
 // content hash and its start date; the scenarios start on the file's own
 // curve and on the date in its name, the set's typed start_date overriding
 // it (OT1e); with neither date the set is not built, and the reason says so.
-func goesSet(snap *scenarios.Snapshot, set *scenarios.ShockSet, name string, horizon int) (*graded, string) {
-	notBuilt := func(err error) string { return fmt.Sprintf("scenario set %s is not built: %v", name, err) }
+//
+// A GOES file named that does not import (a rate it refuses) is a present
+// input refused: its readers fail (IV1a, refuse).
+func (c *compiler) goesSet(snap *scenarios.Snapshot, set *scenarios.ShockSet, name string, horizon int) (*graded, string) {
+	notBuilt := func(err error) string {
+		return c.refuse(fmt.Sprintf("scenario set %s is not built: %v", name, err), set.GOESFile, err)
+	}
 	if set.GOESFile == "" {
 		return nil, fmt.Sprintf("scenario set %s is not built: the market snapshot names no GOES file for it", name)
 	}

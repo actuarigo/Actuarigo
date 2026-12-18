@@ -104,7 +104,7 @@ func TestGuaranteeBalanceFreshProduct(t *testing.T) {
 		e.wait(`location.hash.split("?")[0] === "#/product/g5/features" && !!document.querySelector("#sg-balance-note") && !document.querySelector("[data-sg-balance]")`)
 	}()
 
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_g5.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_g5.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestGuaranteeBalanceTwoPremiumGuarantees(t *testing.T) {
 	}
 	e.noErrors("two premium guarantees")
 
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_g2.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_g2.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,7 @@ func TestKitReportingComponents(t *testing.T) {
 					{id:'block1',label:'Trust 1',stage:'Runs',state:'cached',notes:'asset side · 5 iterations · binding 4'},
 					{id:'block2',label:'Trust 2',stage:'Runs',state:'not computed'}]}]},
 				{label:'Block 2',sublane:true,nodes:[{id:'gated',label:'SBA',stage:'Derived',state:'skipped',gated:true,notes:'standard approach'}]}]})),
-			card('gallery-timeline','Periods',k.timeline({archiveHref:'#/periods',periods:Array.from({length:12},(_,i)=>({date:String(i),label:'Period '+(i+1),state:i<10?'signed':i===10?'open':'draft',href:'#/period/'+i}))})),
+			card('gallery-timeline','Closes',k.timeline({first:8,show:4,cells:Array.from({length:12},(_,i)=>({date:'Close '+(i+1),state:i<11?'Signed off on 2026-01-01':'Not run',total:i<11?'1.00':'—',chosen:i===11}))})),
 			card('gallery-ok','Results',k.requirementsNote({})),
 			card('gallery-warn','Unavailable results',k.requirementsNote({sentence:'Risk margin is unavailable with the current inputs.'})),
 			card('gallery-scenarios','Scenarios',k.scenarioTable({summary:'binding: 4 · down then up',rows:Array.from({length:9},(_,i)=>({number:i+1,name:i===3?'Down then up':'Scenario '+(i+1),value:100+i,binding:i===3}))})),
@@ -58,7 +58,7 @@ func TestKitReportingComponents(t *testing.T) {
 	if got.Rows != 4 || got.Links != 12 || got.Operators != "|+|+|=" || got.Total != "TP" {
 		t.Errorf("waterfall: %+v", got)
 	}
-	if got.Timeline != 5 || got.ScenarioRows != 9 || got.Binding != "4" || got.Residual != "residual 0.0" || !got.OK || !got.Warn || !got.Hidden || !got.Shared || !got.Gated {
+	if got.Timeline != 4 || got.ScenarioRows != 9 || got.Binding != "4" || got.Residual != "residual 0.0" || !got.OK || !got.Warn || !got.Hidden || !got.Shared || !got.Gated {
 		t.Errorf("reporting components: %+v", got)
 	}
 	var fidelity bool

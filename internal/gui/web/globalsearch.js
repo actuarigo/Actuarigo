@@ -4,7 +4,7 @@
 // every document, sections, files, sensitivities, scenarios), matched as
 // you type with the rail search's rule (search.js). Results are grouped by
 // menu in the bar's order, labels that match first; a field on several
-// lines is one row with the lines as chips, a line's chip greyed where the
+// lines is one row with the lines as chips, a line's chip grayed where the
 // field's feature is off there. Choosing a result routes to it with ?s=
 // (the element the shell lands on) and, for a field, ?q= (the words, which
 // fill the page's rail search). The index is read on the first open and
@@ -145,11 +145,12 @@ function highlight(text, ws) {
 
 // go routes to an entry: its route, and for a field the words, so the
 // page's rail search narrows to it (not a treaty's field: its page is the
-// treaty's, which the rail search does not draw). The page open already
+// treaty's, which the rail search does not draw; nor an exact one, a key
+// the rail search does not list, landed on itself). The page open already
 // routes again.
 function go(e) {
   let to = e.route;
-  if (e.kind === "field" && query.trim() && !/[?&]treaty=/.test(to)) to += (to.includes("?") ? "&" : "?") + "q=" + encodeURIComponent(query.trim());
+  if (e.kind === "field" && !e.exact && query.trim() && !/[?&]treaty=/.test(to)) to += (to.includes("?") ? "&" : "?") + "q=" + encodeURIComponent(query.trim());
   returnTo = null;
   close();
   if (location.hash === to) window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -161,7 +162,7 @@ function rowNode(r, id, ws) {
   const chips = lines.length > 1 ? r.entries.filter((e, i) => e.line && r.entries.findIndex((x) => x.line === e.line) === i) : [];
   const allOff = r.entries.every(off);
   const detail = r.detail + (lines.length === 1 ? (r.detail ? " · " : "") + lines[0] : "");
-  const node = h("div", { class: "gsrow" + (allOff ? " greyed" : ""), role: "option", id, "aria-selected": "false", title: allOff ? turnOn(r.entries[0]) : null,
+  const node = h("div", { class: "gsrow" + (allOff ? " grayed" : ""), role: "option", id, "aria-selected": "false", title: allOff ? turnOn(r.entries[0]) : null,
     onclick: () => go(r.entries[0]) },
   h("span", { class: "gstitle" }, highlight(r.title, ws)),
   detail ? h("span", { class: "gsdetail", text: detail }) : null,

@@ -54,6 +54,7 @@ var keyUses = map[string]keyUse{
 	"top.extends":        {acts: "TestExtends"},
 	"top.remove":         {acts: "TestExtends"},
 	"top.methods":        {acts: "TestUSStatRuleTable"},
+	"top.ladder":         {acts: "TestPlanKeyEffects"},
 
 	"setting.per":         {acts: "TestPlanKeyEffects"},
 	"setting.name":        {acts: "TestPlanKeyEffects"},
@@ -64,13 +65,16 @@ var keyUses = map[string]keyUse{
 	"setting.default":     {acts: "TestPlanSettingDefault"},
 	"setting.per_close":   {acts: "TestForClose"},
 	"setting.blank":       {display: "the setup page's words for the setting left blank"},
+	"setting.min":         {acts: "TestEBSSettingRanges"},
+	"setting.max":         {acts: "TestEBSSettingRanges"},
 	"movement.name":       {acts: "TestMovementsMapping"},
 	"movement.row":        {acts: "TestMovementsMapping"},
+	"movement.curves":     {acts: "TestEconomicStepZero"},
 
 	"solve.target":    {acts: "TestPlanKeyEffects"},
 	"solve.statistic": {acts: "TestPlanKeyEffects"},
 	"solve.args":      {acts: "TestPlanKeyEffects"},
-	// The modelled reserve's choices (US3a), folded into the solve's args.
+	// The modeled reserve's choices (US3a), folded into the solve's args.
 	"solve.starting_assets": {acts: "TestPlanKeyEffects"},
 	"solve.discount":        {acts: "TestPlanKeyEffects"},
 	"solve.observation":     {acts: "TestPlanKeyEffects"},
@@ -100,7 +104,8 @@ var keyUses = map[string]keyUse{
 	"snapshot.month":      {acts: "TestRolledSnapshot"},
 
 	"run.scenarios":         {acts: "TestPlanKeyEffects"},
-	"run.flavour":           {named: "  - {id: b, kind: run, flavour: risk_neutral}\n", want: "flavour: risk_neutral (risk-neutral runs are not built yet: b)"},
+	"run.discount":          {acts: "TestIFRS17GroupsPayout"},
+	"run.flavor":            {named: "  - {id: b, kind: run, flavor: risk_neutral}\n", want: "flavor: risk_neutral (risk-neutral runs are not built yet: b)"},
 	"run.liability_overlay": {acts: "TestPlanKeyEffects"},
 	"run.assumptions":       {acts: "TestPlanKeyEffects", named: "  - {id: h, kind: snapshot, source: holdings}\n  - {id: b, kind: run, assumptions: h}\n", want: "assumptions: h (not an assumptions snapshot step)"},
 	"run.assets":            {acts: "TestHoldingsSnapshotFilter", named: "  - {id: h, kind: snapshot, source: inforce}\n  - {id: b, kind: run, per: block, assets: h, solve: {target: run_off}}\n", want: "assets: h"},
@@ -321,6 +326,9 @@ var keyEffects = map[string]keyEffect{
 	"compose.by": {
 		base:    "regime: k\nsteps:\n  - {id: b, kind: run}\n  - {id: pv, kind: derived, per: block, fn: pv_at_curve, of: [b], args: {curve: flat}}\n  - {id: tot, kind: compose, level: entity, fn: sum, of: [pv]}\n  - {id: c, kind: compose, level: entity, fn: allocate, of: [tot]}\n",
 		variant: "regime: k\nsteps:\n  - {id: b, kind: run}\n  - {id: pv, kind: derived, per: block, fn: pv_at_curve, of: [b], args: {curve: flat}}\n  - {id: tot, kind: compose, level: entity, fn: sum, of: [pv]}\n  - {id: c, kind: compose, level: entity, fn: allocate, of: [tot], by: pv}\n"},
+	"top.ladder": {
+		base:    "regime: k\nladder: in_close\nsteps:\n  - {id: b, kind: run}\n  - {id: x, kind: derived, per: block, fn: pv_at_curve, of: [b], args: {curve: flat}}\n  - {id: y, kind: compose, per: block, level: block, fn: sum, of: [x@expected]}\n",
+		variant: "regime: k\nsteps:\n  - {id: b, kind: run}\n  - {id: x, kind: derived, per: block, fn: pv_at_curve, of: [b], args: {curve: flat}}\n  - {id: y, kind: compose, per: block, level: block, fn: sum, of: [x@expected]}\n"},
 	"plan.overrides": {
 		base:    "regime: k\nsteps:\n  - {id: in, kind: plan, plan: inner.yaml, overrides: {on: y}}\n",
 		variant: "regime: k\nsteps:\n  - {id: in, kind: plan, plan: inner.yaml, overrides: {on: n}}\n"},
@@ -510,18 +518,18 @@ steps:
 	}
 }
 
-// TestRiskNeutralFlavour: flavour: risk_neutral is a requirement naming the
+// TestRiskNeutralFlavor: flavor: risk_neutral is a requirement naming the
 // step, and the run's own node is not computed (never a real-world run);
 // its LCF nodes still run.
-func TestRiskNeutralFlavour(t *testing.T) {
+func TestRiskNeutralFlavor(t *testing.T) {
 	m := fixture(t)
 	reg := registry(t)
-	p := load(t, reg, write(t, t.TempDir(), "plan.yaml", "format_version: 1\nregime: k\nsteps:\n  - {id: rn, kind: run, flavour: risk_neutral}\n  - {id: rw, kind: run, flavour: real_world}\n"))
+	p := load(t, reg, write(t, t.TempDir(), "plan.yaml", "format_version: 1\nregime: k\nsteps:\n  - {id: rn, kind: run, flavor: risk_neutral}\n  - {id: rw, kind: run, flavor: real_world}\n"))
 	g, req, err := Compile(reporting.Setup{}, []*plan.Plan{p}, m, Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(req.Missing) != 1 || req.Missing[0].Name != "flavour: risk_neutral (risk-neutral runs are not built yet: rn)" || !slices.Equal(req.Missing[0].Nodes, []string{"k/rn"}) {
+	if len(req.Missing) != 1 || req.Missing[0].Name != "flavor: risk_neutral (risk-neutral runs are not built yet: rn)" || !slices.Equal(req.Missing[0].Nodes, []string{"k/rn"}) {
 		t.Fatalf("requirements %+v", req.Missing)
 	}
 	rep, err := g.Execute(context.Background(), rungraph.Budget{Workers: 1}, nil)
@@ -620,8 +628,8 @@ func TestFiscalYearEnd(t *testing.T) {
 
 	// No structure declared: a requirement naming the line.
 	proj := write(t, t.TempDir(), "projection.yaml", "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n"+
-		"  - name: term\n    product: term\n    inforce: "+inforce+"\n    inforce_layout: "+filepath.Join(td, "inforce", "actuarigo_standard.yaml")+"\n    assumptions: "+filepath.Join(td, "liability_assumptions_term.yaml")+"\n")
-	plain, err := runner.LoadModel(runner.Options{Projection: proj, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+		"  - name: term\n    product: term\n    inforce: "+inforce+"\n    inforce_layout: "+filepath.Join(td, "inforce", "actuarigo_standard.yaml")+"\n    assumptions: "+filepath.Join(td, "liability_assumptions_term.yaml")+"\n    reserve_method: pv_cash_flows\n")
+	plain, err := runner.LoadModel(runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

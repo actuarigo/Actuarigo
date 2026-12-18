@@ -27,7 +27,7 @@ func Sum(rs ...*Result) *Result {
 	cols := func(r *Result) []*[]float64 {
 		return []*[]float64{&r.Par, &r.BookValue, &r.AccruedInterest, &r.MarketValue, &r.Cash, &r.Coupons, &r.Principal,
 			&r.InterestIncome, &r.Amortization, &r.InvestmentExpenses, &r.DefaultLosses, &r.CashInterest, &r.BorrowingCost,
-			&r.NetInvestmentIncome, &r.LiabilityCashFlow, &r.Purchases, &r.SalesProceeds, &r.RealisedGains, &r.RecognisedGains,
+			&r.NetInvestmentIncome, &r.LiabilityCashFlow, &r.Purchases, &r.SalesProceeds, &r.RealizedGains, &r.RecognizedGains,
 			&r.TransactionCosts}
 	}
 	dst := cols(out)
@@ -40,6 +40,9 @@ func Sum(rs ...*Result) *Result {
 		}
 		if r.Recovery != nil && out.Recovery == nil {
 			out.Recovery = make([]float64, n)
+		}
+		if r.PrincipalRounding != nil && out.PrincipalRounding == nil {
+			out.PrincipalRounding = make([]float64, n)
 		}
 		if r.PrepaymentPenalties != nil && out.PrepaymentPenalties == nil {
 			out.PrepaymentPenalties = make([]float64, n)
@@ -60,6 +63,7 @@ func Sum(rs ...*Result) *Result {
 		}
 		addInto(out.Prepayment, r.Prepayment)
 		addInto(out.Recovery, r.Recovery)
+		addInto(out.PrincipalRounding, r.PrincipalRounding)
 		addInto(out.PrepaymentPenalties, r.PrepaymentPenalties)
 		addInto(out.BeyondLimit, r.BeyondLimit)
 		addInto(out.CalledPrincipal, r.CalledPrincipal)

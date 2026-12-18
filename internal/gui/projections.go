@@ -6,10 +6,11 @@ package gui
 // lines. A projection is a run file in the model's folder or its
 // projections/ subfolder whose projection is the model or a file extending
 // it: it picks the lines (the run file's lines:), its bases, financials,
-// output folder and sensitivities, and may change the model's dates,
-// horizon and scenarios in a projection file of its own
-// (projections/<name>.projection.yaml, extends: the model). The current
-// projection is prefs.RunFile.
+// output folder and sensitivities. Its dates (projection.DateKeys) are its
+// own, in a projection file of its own (<name>.projection.yaml beside the
+// run file, extends: the model), never the model's: the app writes no date
+// to the model's file. A projection in projections/ may also pick its own
+// scenario sets there. The current projection is prefs.RunFile.
 
 import (
 	"errors"
@@ -20,11 +21,13 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/modeltables"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/scenarios"
 	"github.com/goccy/go-yaml"
 )
 
@@ -33,19 +36,20 @@ import (
 var errNoModel = errors.New("No model is open. Open a model folder from Home.")
 
 // projectionsDir is the model folder's subfolder new projections go in.
-const projectionsDir = "projections"
+const projectionsDir = modeltables.ProjectionsDir
 
 // ownProjectionSuffix ends a projection's own projection file's name.
-const ownProjectionSuffix = ".projection.yaml"
+const ownProjectionSuffix = modeltables.OwnProjectionSuffix
 
 // projectionName is what a projection's name may hold (it names files).
 var projectionName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// overrideKeys are the projection file's keys Settings sets for a
-// projection in its own projection file (own_keys lists every key a
-// hand-written one sets). The scenarios to run are not one: they are the
-// run file's scenarios.
-var overrideKeys = []string{"valuation_date", "horizon_years", "time_step", "cash_flow_timing", "scenarios.interest", "scenarios.index"}
+// overrideKeys are the model's keys a projection in projections/ may set
+// for itself in its own projection file (the override action; own_keys
+// lists every key an own file sets). The scenarios to run are not one:
+// they are the run file's scenarios. The dates are not one either: they
+// are every projection's own, saved with its own file's document.
+var overrideKeys = []string{"scenarios.interest", "scenarios.index"}
 
 // overridePathKeys are the override keys whose value is a file: the page
 // sends it relative to the model's folder, the own file holds it relative
@@ -159,6 +163,9 @@ func (s *Server) currentName() string {
 // modelPath is the model: the projection file holding the lines every
 // Liabilities page reads and writes, whichever projection is current; "".
 func (s *Server) modelPath() string {
+	if s.model != "" {
+		return s.model
+	}
 	p := s.runProjectionPath()
 	if p == "" {
 		return ""
@@ -174,10 +181,16 @@ type projectionRow struct {
 	ProjectionFile string `json:"projection_file"` // the run file's projection, absolute
 	// OwnKeys are the keys the projection's own projection file sets
 	// (empty when its projection is the model).
-	OwnKeys       []string `json:"own_keys"`
-	Lines         []string `json:"lines"` // the run file's lines: empty runs every line
-	ValuationDate string   `json:"valuation_date"`
-	Scenarios     string   `json:"scenarios"` // the scenarios to run
+	OwnKeys []string `json:"own_keys"`
+	// OwnFile is the projection's own projection file, where its dates
+	// are: its projection file when that is its own, else where the own
+	// action writes it (<name>.projection.yaml beside the run file).
+	OwnFile string   `json:"own_file"`
+	Lines   []string `json:"lines"` // the run file's lines: empty runs every line
+	// ValuationDate is its own valuation date, read from its projection
+	// file alone (projection.DateKeys), never through the files it extends.
+	ValuationDate string `json:"valuation_date"`
+	Scenarios     string `json:"scenarios"` // the scenarios to run
 	// The scenario sets it reads, through its chain: absolute, "" for none;
 	// their names (setName); OwnScenarios when a file of its own, not the
 	// model, sets either.
@@ -212,20 +225,12 @@ type projectionsResp struct {
 
 // runFileMark is the key every run file has, for a quick look before the
 // strict read.
-var runFileMark = regexp.MustCompile(`(?m)^projection:`)
+var runFileMark = modeltables.RunFileMark
 
 // readRunFileWith reads a run file through files; ok is false when it is
 // not one (strict: a projection or assumptions file is not).
 func readRunFileWith(files Files, path string) (runner.RunFile, bool) {
-	var rf runner.RunFile
-	raw, err := files.Read(path)
-	if err != nil || !runFileMark.Match(raw) {
-		return rf, false
-	}
-	if _, err := yamlx.Parse(raw, path, &rf); err != nil {
-		return rf, false
-	}
-	return rf, true
+	return modeltables.ReadRunFile(files, path)
 }
 
 // chainValue is a top-level key's value as the chain gives it: the first
@@ -269,20 +274,16 @@ func chainFile(files Files, chain []string, model, key, sub string) (path string
 // and without the _interest or _index the generators add
 // (scenarios/out/bma_sba_2026q3_interest.yaml is bma_sba_2026q3); "" for
 // none.
-func setName(path string) string {
-	if path == "" {
-		return ""
-	}
-	n := strings.TrimSuffix(filepath.Base(filepath.FromSlash(path)), ".yaml")
-	for _, suf := range []string{"_interest", "_index"} {
-		if t := strings.TrimSuffix(n, suf); t != n && t != "" {
-			return t
-		}
-	}
-	return n
-}
+func setName(path string) string { return scenarios.SetName(path) }
 
 // projections lists the current model's projections, the current first.
+// runFileCandidates are the YAML files where a model's run files are: its
+// projection file's folder and its projections/ folder, own projection
+// files left out.
+func runFileCandidates(files Files, model string) []string {
+	return modeltables.RunFileCandidates(files, model)
+}
+
 func (s *Server) projections() projectionsResp {
 	files := s.files()
 	cur, _ := filepath.Abs(s.prefs.RunFile)
@@ -292,20 +293,7 @@ func (s *Server) projections() projectionsResp {
 		return resp
 	}
 	mdir := filepath.Dir(model)
-	var cands []string
-	for _, dir := range []string{mdir, filepath.Join(mdir, projectionsDir)} {
-		des, err := files.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, de := range des {
-			n := de.Name()
-			if de.IsDir() || strings.HasPrefix(n, ".") || !strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ownProjectionSuffix) {
-				continue
-			}
-			cands = append(cands, filepath.Join(dir, n))
-		}
-	}
+	cands := runFileCandidates(files, model)
 	// Only run files that exist are projections: a current run file not
 	// saved yet (a new model's, or the place-holder kept when the last
 	// projection is removed) is not listed.
@@ -336,7 +324,11 @@ func (s *Server) projections() projectionsResp {
 			}
 			sort.Strings(row.OwnKeys)
 		}
-		row.ValuationDate = chainValue(files, chain, "valuation_date", "")
+		row.OwnFile = filepath.Join(filepath.Dir(path), row.Name+ownProjectionSuffix)
+		if s.ownFile(&row, model) {
+			row.OwnFile = proj
+		}
+		row.ValuationDate = ownDate(files, proj, "valuation_date")
 		var ownI, ownX bool
 		row.InterestFile, ownI = chainFile(files, chain, model, "scenarios", "interest")
 		row.IndexFile, ownX = chainFile(files, chain, model, "scenarios", "index")
@@ -387,9 +379,11 @@ func (s *Server) getProjections(r *http.Request) (any, error) {
 
 // projectionsReq is a change to the projections: create (Name, Lines; a
 // copy of the current), duplicate (RunFile, Name), rename (RunFile, Name),
-// remove (RunFile), detach (RunFile: its empty own projection file deleted)
-// or override (RunFile, Set and Unset: the model's keys the projection sets
-// for itself, in its own projection file).
+// remove (RunFile), detach (RunFile: its empty own projection file deleted),
+// own (RunFile: its own projection file written when it has none, with the
+// dates it reads, so its dates can be saved there) or override (RunFile,
+// Set and Unset: the model's scenario sets the projection picks for
+// itself, in its own projection file).
 type projectionsReq struct {
 	Action  string         `json:"action"`
 	RunFile string         `json:"run_file"`
@@ -458,7 +452,7 @@ func (s *Server) changeProjections(req projectionsReq) error {
 				// file beside the model.
 				rf := runner.DefaultRunFile()
 				// A default basis file the model does not have is none.
-				for _, f := range []*string{&rf.Reserves, &rf.Nonforfeiture, &rf.Financials} {
+				for _, f := range []*string{&rf.Nonforfeiture, &rf.Financials} {
 					if !s.files().Exists(filepath.Join(mdir, *f)) {
 						*f = "none"
 					}
@@ -477,7 +471,9 @@ func (s *Server) changeProjections(req projectionsReq) error {
 		}
 		run := filepath.Join(pdir, name+".yaml")
 		rf := movedRunFile(src.rf, filepath.Dir(src.RunFile), pdir)
-		rf.Projection = relTo(pdir, list.Model)
+		// Its own projection file, with the dates of the projection it is
+		// made from (D4; none in a model with no projection).
+		own := filepath.Join(pdir, name+ownProjectionSuffix)
 		if req.Action == "create" {
 			// A new projection runs the products ticked, never the
 			// current one's entity or block (ST3b: it starts on
@@ -486,13 +482,21 @@ func (s *Server) changeProjections(req projectionsReq) error {
 			if len(req.Lines) == 0 {
 				rf.Portfolios = nil // every product ticked: Everything in the model
 			}
-		} else if src.ProjectionFile != list.Model {
-			own := filepath.Join(pdir, name+ownProjectionSuffix)
-			if err := s.copyOwnProjection(src.ProjectionFile, own, list.Model); err != nil {
-				return err
-			}
-			rf.Projection = relTo(pdir, own)
 		}
+		var err2 error
+		if req.Action == "duplicate" && src.ProjectionFile != list.Model {
+			err2 = s.copyOwnProjection(src.ProjectionFile, own, list.Model)
+		} else {
+			from := src.ProjectionFile
+			if src.Name == "" {
+				from = "" // no projection yet: blank
+			}
+			err2 = s.files().WriteNew(own, ownProjectionText(s.files(), list.Model, own, from))
+		}
+		if err2 != nil {
+			return err2
+		}
+		rf.Projection = relTo(pdir, own)
 		base := src.Out
 		if src.Editable && filepath.Base(base) == src.Name {
 			base = filepath.Dir(base) // a projection's own folder: its sibling
@@ -501,7 +505,8 @@ func (s *Server) changeProjections(req projectionsReq) error {
 			base = filepath.Join(mdir, "..", "output")
 		}
 		rf.Out = relTo(pdir, filepath.Join(base, name))
-		if err := s.createRunFile(run, rf); err != nil {
+		if err := s.createRunFile(run, rf, false); err != nil {
+			s.files().Remove(own)
 			return err
 		}
 		if req.Action == "create" {
@@ -519,17 +524,40 @@ func (s *Server) changeProjections(req projectionsReq) error {
 			return err
 		}
 		if !p.Editable {
-			// Beside the model (the base): renamed where it is, so it
-			// still edits the model's own dates.
+			// Beside the model: renamed where it is, its own projection
+			// file with it.
 			run := filepath.Join(mdir, name+".yaml")
-			if s.files().Exists(run) {
-				return fmt.Errorf("name %q is already used: %s exists", name, run)
-			}
-			if err := s.createRunFile(run, p.rf); err != nil {
+			files := s.files()
+			if err := checkDestination(files, run); err != nil {
 				return err
 			}
-			if err := s.files().Remove(p.RunFile); err != nil {
+			rf := p.rf
+			var copied string
+			if s.ownFile(p, list.Model) && p.ProjectionFile == filepath.Join(mdir, p.Name+ownProjectionSuffix) {
+				own := filepath.Join(mdir, name+ownProjectionSuffix)
+				if err := checkDestination(files, own, run); err != nil {
+					return err
+				}
+				raw, err := files.Read(p.ProjectionFile)
+				if err != nil {
+					return err
+				}
+				if err := files.WriteNew(own, raw); err != nil {
+					return err
+				}
+				copied, rf.Projection = own, relTo(mdir, own)
+			}
+			if err := s.createRunFile(run, rf, true); err != nil {
+				if copied != "" {
+					files.Remove(copied)
+				}
 				return err
+			}
+			if err := files.Remove(p.RunFile); err != nil {
+				return err
+			}
+			if copied != "" && !s.projectionSettingsShared(list, p) {
+				files.Remove(p.ProjectionFile)
 			}
 			if p.Current {
 				s.prefs.RunFile = run
@@ -538,29 +566,37 @@ func (s *Server) changeProjections(req projectionsReq) error {
 			return nil
 		}
 		run := filepath.Join(pdir, name+".yaml")
+		files := s.files()
+		if err := checkDestination(files, run); err != nil {
+			return err
+		}
 		rf := p.rf
-		var oldOwn string
-		if s.ownFile(p, list.Model) {
-			if filepath.Base(p.ProjectionFile) == p.Name+ownProjectionSuffix && filepath.Dir(p.ProjectionFile) == pdir {
-				own := filepath.Join(pdir, name+ownProjectionSuffix)
-				raw, err := s.files().Read(p.ProjectionFile)
-				if err != nil {
-					return err
-				}
-				if err := s.files().Write(own, raw); err != nil {
-					return err
-				}
-				oldOwn, rf.Projection = p.ProjectionFile, relTo(pdir, own)
+		var copiedSettings string
+		if s.ownFile(p, list.Model) && p.ProjectionFile == filepath.Join(pdir, p.Name+ownProjectionSuffix) {
+			own := filepath.Join(pdir, name+ownProjectionSuffix)
+			if err := checkDestination(files, own, run); err != nil {
+				return err
 			}
+			raw, err := files.Read(p.ProjectionFile)
+			if err != nil {
+				return err
+			}
+			if err := files.WriteNew(own, raw); err != nil {
+				return err
+			}
+			copiedSettings, rf.Projection = own, relTo(pdir, own)
 		}
-		if err := s.createRunFile(run, rf); err != nil {
+		if err := s.createRunFile(run, rf, true); err != nil {
+			if copiedSettings != "" {
+				files.Remove(copiedSettings)
+			}
 			return err
 		}
-		if err := s.files().Remove(p.RunFile); err != nil {
+		if err := files.Remove(p.RunFile); err != nil {
 			return err
 		}
-		if oldOwn != "" {
-			s.files().Remove(oldOwn)
+		if copiedSettings != "" && !s.projectionSettingsShared(list, p) {
+			files.Remove(p.ProjectionFile)
 		}
 		if p.Current {
 			s.prefs.RunFile = run
@@ -577,7 +613,7 @@ func (s *Server) changeProjections(req projectionsReq) error {
 		}
 		// Its own projection file goes with it, unless another reads it
 		// or it is a hand-written one holding products (read-only).
-		if s.ownFile(p, list.Model) && !sharedOwn(list, p) && p.Warning == "" {
+		if p.Warning == "" && s.ownFile(p, list.Model) && !s.projectionSettingsShared(list, p) {
 			s.files().Remove(p.ProjectionFile)
 		}
 		if p.Current {
@@ -610,6 +646,13 @@ func (s *Server) changeProjections(req projectionsReq) error {
 			return fmt.Errorf("%s still changes %s: revert them first", filepath.Base(p.ProjectionFile), strings.Join(p.OwnKeys, ", "))
 		}
 		return s.detach(p, list)
+	case "own":
+		p, err := find()
+		if err != nil {
+			return err
+		}
+		_, err = s.ensureOwn(p, list)
+		return err
 	case "override":
 		p, err := find()
 		if err != nil {
@@ -630,37 +673,97 @@ func (s *Server) ownFile(p *projectionRow, model string) bool {
 		(dir == mdir || dir == filepath.Join(mdir, projectionsDir))
 }
 
-// sharedOwn reports whether another projection reads p's projection file.
-func sharedOwn(list projectionsResp, p *projectionRow) bool {
-	for _, q := range list.Projections {
-		if q.RunFile != p.RunFile && q.ProjectionFile == p.ProjectionFile {
-			return true
-		}
-	}
-	return false
-}
-
 // detach deletes a projection's own projection file and points its run
-// file back at the model.
+// file back at the model. Files another projection uses stay as they were.
 func (s *Server) detach(p *projectionRow, list projectionsResp) error {
 	rf := p.rf
 	rf.Projection = relTo(filepath.Dir(p.RunFile), list.Model)
 	if err := s.writeRunFile(p.RunFile, rf); err != nil {
 		return err
 	}
-	if !sharedOwn(list, p) {
+	if !s.projectionSettingsShared(list, p) {
 		return s.files().Remove(p.ProjectionFile)
 	}
 	return nil
 }
 
-// override sets (set) and reverts (unset) the model's keys a projection in
-// projections/ changes for itself, in its own projection file: written,
-// with the run file pointed at it, when the first is set; deleted, with the
-// run file pointed back at the model, when the last is reverted.
+// ensureOwn is a projection's own projection file, written when it has
+// none (own: <name>.projection.yaml beside its run file, extends: the
+// model, holding the dates the projection reads, so nothing it runs on
+// changes), its run file pointed at it. A projection reading a file the
+// GUI does not write is refused.
+func (s *Server) ensureOwn(p *projectionRow, list projectionsResp) (string, error) {
+	if p.Warning != "" {
+		return "", errors.New(p.Warning)
+	}
+	if s.ownFile(p, list.Model) {
+		return p.ProjectionFile, nil
+	}
+	if p.ProjectionFile != list.Model {
+		return "", fmt.Errorf("%s reads %s, which the GUI does not write: edit it as text", p.Name, p.ProjectionFile)
+	}
+	own := p.OwnFile
+	if s.files().Exists(own) {
+		return "", fmt.Errorf("%s already exists", own)
+	}
+	if err := s.files().WriteNew(own, ownProjectionText(s.files(), list.Model, own, p.ProjectionFile)); err != nil {
+		return "", err
+	}
+	rf := p.rf
+	rf.Projection = relTo(filepath.Dir(p.RunFile), own)
+	if err := s.writeRunFile(p.RunFile, rf); err != nil {
+		s.files().Remove(own)
+		return "", err
+	}
+	p.ProjectionFile = own
+	return own, nil
+}
+
+// ownProjectionText is a new own projection file at own: extends the
+// model, and the dates the projection file from sets itself (none for "").
+func ownProjectionText(files Files, model, own, from string) []byte {
+	text := yamlx.ExtendsKey + ": " + yamlString(relTo(filepath.Dir(own), model)) + "\n"
+	if from == "" {
+		return []byte(text)
+	}
+	doc, _, err := yamlx.ParseFile(from)
+	if err != nil {
+		return []byte(text)
+	}
+	for _, k := range projection.DateKeys {
+		v := doc.Get(k)
+		if v == nil || v.Kind != yamlx.ScalarNode {
+			continue
+		}
+		val := v.Raw
+		if v.IsStr {
+			val = v.Str
+			if !isoDate.MatchString(val) {
+				val = yamlString(val)
+			}
+		}
+		text += k + ": " + val + "\n"
+	}
+	return []byte(text)
+}
+
+// ownDate is a top-level key's value as a projection file sets it
+// itself ("" when it does not): a projection's dates are read from its
+// own file alone.
+func ownDate(files Files, proj, key string) string {
+	v, ok := yamlTop(files, proj)[key]
+	if !ok || v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// override sets (set) and reverts (unset) the model's scenario sets a
+// projection in projections/ picks for itself, in its own projection file
+// (written, with the run file pointed at it, when it has none).
 func (s *Server) override(p *projectionRow, list projectionsResp, set map[string]any, unset []string) error {
 	if !p.Editable {
-		return fmt.Errorf("%s edits the model's dates itself: only a projection in the %s folder has its own", p.Name, projectionsDir)
+		return fmt.Errorf("%s picks the model's scenario sets itself: only a projection in the %s folder picks its own", p.Name, projectionsDir)
 	}
 	if p.Warning != "" {
 		return errors.New(p.Warning)
@@ -670,25 +773,26 @@ func (s *Server) override(p *projectionRow, list projectionsResp, set map[string
 			return fmt.Errorf("%s is not a key a projection sets for itself", k)
 		}
 	}
+	if len(set) == 0 && !s.ownFile(p, list.Model) && p.ProjectionFile == list.Model {
+		return nil // nothing of its own, and none to write
+	}
 	pdir := filepath.Dir(p.RunFile)
-	own, write := p.ProjectionFile, false
-	var raw []byte
-	if s.ownFile(p, list.Model) {
-		var err error
-		if raw, err = s.files().Read(own); err != nil {
+	was := p.ProjectionFile
+	own, err := s.ensureOwn(p, list)
+	if err != nil {
+		return err
+	}
+	// A revert on an own file another projection reads (extends or runs)
+	// leaves that file, and what the others read, as it was: this
+	// projection moves to a copy of it, which the revert changes.
+	if len(unset) > 0 && s.projectionSettingsShared(list, p) {
+		if own, err = s.copyShared(p, own); err != nil {
 			return err
 		}
-	} else if p.ProjectionFile == list.Model {
-		if len(set) == 0 {
-			return nil // nothing of its own, and none to write
-		}
-		own, write = filepath.Join(pdir, p.Name+ownProjectionSuffix), true
-		if s.files().Exists(own) {
-			return fmt.Errorf("%s already exists", own)
-		}
-		raw = []byte("extends: " + yamlString(relTo(pdir, list.Model)) + "\n")
-	} else {
-		return fmt.Errorf("%s reads %s, which the GUI does not write: edit it as text", p.Name, p.ProjectionFile)
+	}
+	raw, err := s.files().Read(own)
+	if err != nil {
+		return err
 	}
 	patch, err := yamlx.NewPatch(raw)
 	if err != nil {
@@ -699,13 +803,7 @@ func (s *Server) override(p *projectionRow, list projectionsResp, set map[string
 		if _, ok := set[k]; !ok {
 			continue
 		}
-		var text string
-		var err error
-		if slices.Contains(overridePathKeys, k) {
-			text, err = overridePath(set[k], mdir, pdir)
-		} else {
-			text, err = overrideValue(set[k])
-		}
+		text, err := overridePath(set[k], mdir, pdir)
 		if err != nil {
 			return fmt.Errorf("%s: %w", k, err)
 		}
@@ -724,49 +822,49 @@ func (s *Server) override(p *projectionRow, list projectionsResp, set map[string
 	if len(text) > 0 && text[len(text)-1] != '\n' {
 		text = append(text, '\n')
 	}
-	var left map[string]any
-	yaml.Unmarshal(text, &left)
-	delete(left, yamlx.ExtendsKey)
-	delete(left, "format_version")
-	if len(left) == 0 {
-		if write {
-			return nil
-		}
-		p.OwnKeys = nil
-		return s.detach(p, list)
-	}
+	// The file as it was, checked: a value set here that breaks its range
+	// is not written (refusedValues).
+	_, wasErr := projection.LoadSettings(was)
 	if err := s.files().Write(own, text); err != nil {
 		return err
 	}
-	if write {
-		rf := p.rf
-		rf.Projection = relTo(pdir, own)
-		return s.writeRunFile(p.RunFile, rf)
+	if _, err := projection.LoadSettings(own); err != nil {
+		if refused := refusedValues(wasErr, err); refused != nil {
+			return errors.Join(refused, s.files().Write(own, raw))
+		}
 	}
 	return nil
 }
 
+// copyShared copies a projection's shared own file (from) to a free
+// <name>_N.projection.yaml beside it, and points the projection's run file
+// at the copy; the copy is its own file from then on.
+func (s *Server) copyShared(p *projectionRow, from string) (string, error) {
+	files := s.files()
+	dir := filepath.Dir(from)
+	to := ""
+	for i := 2; to == "" || files.Exists(to); i++ {
+		to = filepath.Join(dir, fmt.Sprintf("%s_%d%s", p.Name, i, ownProjectionSuffix))
+	}
+	raw, err := files.Read(from)
+	if err != nil {
+		return "", err
+	}
+	if err := files.WriteNew(to, raw); err != nil {
+		return "", err
+	}
+	rf := p.rf
+	rf.Projection = relTo(filepath.Dir(p.RunFile), to)
+	if err := s.writeRunFile(p.RunFile, rf); err != nil {
+		files.Remove(to)
+		return "", err
+	}
+	p.ProjectionFile = to
+	return to, nil
+}
+
 // isoDate is a YYYY-MM-DD date.
 var isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-
-// overrideValue writes a value from the page as YAML.
-func overrideValue(v any) (string, error) {
-	switch x := v.(type) {
-	case string:
-		if strings.TrimSpace(x) == "" {
-			return "", errors.New("blank")
-		}
-		if isoDate.MatchString(x) {
-			return x, nil // as the model writes a date
-		}
-		return yamlString(x), nil
-	case float64:
-		return strconv.FormatFloat(x, 'f', -1, 64), nil
-	case bool:
-		return strconv.FormatBool(x), nil
-	}
-	return "", fmt.Errorf("cannot write %v", v)
-}
 
 // overridePath writes a file from the page (relative to the model's
 // folder, from) as YAML, relative to the own file's folder (to).
@@ -802,7 +900,6 @@ func movedRunFile(rf runner.RunFile, from, to string) runner.RunFile {
 		return relTo(to, resolve(from, p))
 	}
 	rf.Projection = move(rf.Projection)
-	rf.Reserves = move(rf.Reserves)
 	rf.Nonforfeiture = move(rf.Nonforfeiture)
 	rf.Financials = move(rf.Financials)
 	rf.Sensitivities = move(rf.Sensitivities)
@@ -848,23 +945,27 @@ func (s *Server) mayWriteRunFile(path string, creating bool) error {
 // (atomic on disk); a run file that does not exist is refused
 // (errNoRunFile).
 func (s *Server) writeRunFile(path string, rf runner.RunFile) error {
-	return s.putRunFile(path, rf, false)
+	return s.putRunFile(path, rf, false, false)
 }
 
 // createRunFile writes a new run file: a projection added, duplicated or
-// renamed (changeProjections only).
-func (s *Server) createRunFile(path string, rf runner.RunFile) error {
-	return s.putRunFile(path, rf, true)
+// renamed (changeProjections only). Rename publishes it exclusively, with
+// its matching settings copy rolled back if the run name was taken.
+func (s *Server) createRunFile(path string, rf runner.RunFile, exclusive bool) error {
+	return s.putRunFile(path, rf, exclusive, true)
 }
 
 // putRunFile writes a run file's text when mayWriteRunFile lets it.
-func (s *Server) putRunFile(path string, rf runner.RunFile, creating bool) error {
+func (s *Server) putRunFile(path string, rf runner.RunFile, exclusive, creating bool) error {
 	if err := s.mayWriteRunFile(path, creating); err != nil {
 		return err
 	}
 	text, err := runner.RunFileText(path, rf)
 	if err != nil {
 		return err
+	}
+	if exclusive {
+		return s.files().WriteNew(path, text)
 	}
 	return s.files().Write(path, text)
 }

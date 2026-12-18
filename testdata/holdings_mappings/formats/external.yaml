@@ -1,0 +1,14 @@
+# TEST FIXTURE (holdings mappings, walk finding 97): the external assets' holdings format; grp is the group the rules vary by.
+name: Mapped external assets
+record: external_holdings
+file: {type: delimited, delimiter: ",", header: true}
+attributes:
+  grp: {column: grp}
+fields:
+  asset_id: {column: asset_id}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  rating: {column: rating}
+  apply_defaults: {column: apply_defaults}
+  vendor_duration: {column: vendor_duration}

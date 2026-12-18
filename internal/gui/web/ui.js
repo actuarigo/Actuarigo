@@ -69,12 +69,21 @@ export function mount(el, render) {
 
 export const button = (label, onclick, cls, attrs) => h("button", { type: "button", class: cls, onclick, ...attrs }, label);
 
+// openModals are the questions modal() is asking now, each its close.
+const openModals = new Set();
+
+// closeModals closes every question still open, as Cancel: the page
+// that asked it is gone (shell.js route), so its answer has nothing left
+// to change (walk finding 148: Base answered on a page drawn again).
+export const closeModals = () => { for (const close of [...openModals]) close(undefined); };
+
 // modal({title, body, actions, wide}): a dialog; resolves to the value of
 // the action chosen (undefined when closed).
 export function modal({ title, body, actions, wide }) {
   return new Promise((resolve) => {
     const dlg = h("dialog", { class: wide ? "wide" : "", "aria-label": title });
-    const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    const close = (v) => { openModals.delete(close); dlg.close(); dlg.remove(); resolve(v); };
+    openModals.add(close);
     dlg.append(
       h("div", { class: "dhead" }, h("h2", { text: title }), button("✕", () => close(undefined), "x", { "aria-label": "Close" })),
       h("div", { class: "dbody" }, body),
@@ -89,7 +98,7 @@ export function modal({ title, body, actions, wide }) {
 
 // askText({title, label, initial}): one line of text asked in the dialog
 // (modal): a text box holding initial, Cancel and OK; Enter is OK, Escape
-// Cancel. Resolves to the text as typed, or null when cancelled. The
+// Cancel. Resolves to the text as typed, or null when canceled. The
 // page's own question in place of the browser's prompt box, which a
 // desktop window does not show.
 export async function askText({ title, label, initial = "" }) {
@@ -104,9 +113,10 @@ export async function askText({ title, label, initial = "" }) {
 
 // editText(path, kind): the file's text in a dialog; Save text writes it
 // and loads it as kind (POST /api/file). Resolves to the save's answer
-// ({ok, errors}), or undefined when cancelled.
+// ({ok, errors}), or undefined when canceled.
 export async function editText(path, kind) {
-  const r = await api.file(path).catch(() => ({ content: "" }));
+  const r = await api.file(path).catch(() => null);
+  if (!r || typeof r.content !== "string") return undefined;
   const ta = h("textarea", { value: r.content, spellcheck: false, rows: 30, "aria-label": "File text" });
   const ok = await modal({ title: basename(path), wide: true, body: ta, actions: [{ label: "Cancel" }, { label: "Save text", primary: true, value: true }] });
   if (!ok) return undefined;
@@ -123,7 +133,7 @@ export const snake = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g
 // (api.summary: layout, line, unused, used_by); the dialog offers the
 // columns no field or attribute reads, column first when given, named in
 // snake case. Resolves to the new attribute's name, or undefined when
-// cancelled; the layout's summaries are then read afresh (api.summary).
+// canceled; the layout's summaries are then read afresh (api.summary).
 // opts: the attribute's kind ("number"), copy (the layout copied for the
 // line first, askSharedFormat's answer) and error, why the name the page
 // chose was refused (shown at once). With opts.copy the dialog does not say
@@ -154,7 +164,9 @@ export async function declareAttribute(ctx, column, opts = {}) {
     ],
     actions: [{ label: "Cancel" }, { label: "Use it", primary: true, value: true, run: async () => {
       try {
-        out = await api.declareAttribute({ layout: ctx.layout, column: pick.value, name: name.value.trim(), line: ctx.line, kind: opts.kind || "", copy: !!opts.copy });
+        const { shell } = await import("./shell.js");
+        const request = { layout: ctx.layout, column: pick.value, name: name.value.trim(), line: ctx.line, kind: opts.kind || "", copy: !!opts.copy };
+        out = await shell.queueSave(() => api.declareAttribute(request));
         return true;
       } catch (e) {
         err.textContent = e.message;
@@ -167,7 +179,7 @@ export async function declareAttribute(ctx, column, opts = {}) {
 
 // askSharedFormat asks, before a change to a file format other lines
 // (others) read, whether to change it for every product or copy it for
-// this one: "all", "copy", or undefined when cancelled. With no other line
+// this one: "all", "copy", or undefined when canceled. With no other line
 // it answers "all" without asking.
 export async function askSharedFormat(others) {
   if (!others.length) return "all";
@@ -200,9 +212,10 @@ export const money = (x) => Math.round(x || 0).toLocaleString();
 
 // whenText is a moment (an ISO time, UTC or not) in the reader's locale and
 // time zone, in words ("7 Nov 2026, 14:05"); "" when it is not a time.
-export const whenText = (iso) => {
+// Include seconds when distinguishing times within a minute.
+export const whenText = (iso, seconds = false) => {
   const d = new Date(iso);
-  return !iso || isNaN(d) || d.getFullYear() < 1900 ? "" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return !iso || isNaN(d) || d.getFullYear() < 1900 ? "" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: seconds ? "medium" : "short" });
 };
 // bigMoney is an amount in short: $124.6M, $57.6K, $950.
 export function bigMoney(x) {
@@ -223,6 +236,43 @@ export function num(text) {
   const x = Number(s);
   return Number.isFinite(x) ? x : NaN;
 }
+
+// wholeNumber keeps long decimal integers as text. Ordinary whole-number
+// fields keep their existing numeric values when the digits fit safely.
+export function wholeNumber(text, exact) {
+  const s = text.trim();
+  if (s === "") return null;
+  if (/^[+-]?\d+$/.test(s) && (exact || !Number.isSafeInteger(Number(s)))) return s;
+  const x = num(s);
+  return !Number.isNaN(x) && (exact || Number.isInteger(x) && !Number.isSafeInteger(x)) ? s : x;
+}
+
+// integerDigits returns a BigInt for an integer used in browser arithmetic.
+export function integerDigits(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  try { return BigInt(text); } catch { /* try decimal or scientific notation */ }
+  const m = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(text);
+  if (!m) return null;
+  const digits = m[2] + (m[3] || "");
+  if (!digits) return null;
+  const exponent = Number(m[4] || 0) - (m[3] || "").length;
+  if (/^0+$/.test(digits)) return 0n;
+  if (exponent > 19 || exponent < -digits.length) return null;
+  const end = digits.length + exponent;
+  if (exponent < 0 && !/^0*$/.test(digits.slice(end))) return null;
+  return BigInt((m[1] || "") + (exponent < 0 ? digits.slice(0, end) : digits + "0".repeat(exponent)));
+}
+
+// integerPageValue uses an ordinary number while a browser can hold it
+// exactly, and decimal text otherwise. BigInt itself cannot go through JSON.
+export function integerPageValue(n) {
+  if (n === null) return null;
+  const x = Number(n);
+  return Number.isSafeInteger(x) ? x : n.toString();
+}
+
+const wholeNumberField = (def) => def.kind === "integer" || def.exact_integer;
 
 // pctText shows a share as a percentage, to at most 4 decimal places with
 // trailing zeros dropped: 0.0833333 is "8.3333%", 0.07 "7%" (sign false:
@@ -365,8 +415,13 @@ let lastDir = "";
 // desktop window the system's own Open dialog answers instead, opened at
 // the same place (DW4: api.pick); the page's browser is for a browser tab
 // and for a window whose dialog fails.
-export async function pickFile({ start, mode, title }) {
-  mode = mode || "file";
+//
+// With name (a file to write, XL2a's Export to Excel…): a folder is picked
+// (mode dir) with a File name box under the list filled with name, the
+// primary button labeled action; it resolves to {dir, name}, or undefined.
+// The desktop window's own folder dialog is followed by the name, asked.
+export async function pickFile({ start, mode, title, name, action }) {
+  mode = name !== undefined ? "dir" : mode || "file";
   // A field's file opens its folder with it picked; else the last folder.
   const hasFile = mode !== "dir" && start && !/[\\/]$/.test(start) && /\.[^.\\/]+$/.test(basename(start));
   const first = hasFile || !lastDir ? start || "" : lastDir;
@@ -375,7 +430,9 @@ export async function pickFile({ start, mode, title }) {
     if (r && r.native) {
       if (!r.path) return undefined;
       lastDir = mode === "dir" ? r.path : dirname(r.path);
-      return r.path;
+      if (name === undefined) return r.path;
+      const n = await askText({ title: title || "File name", label: "File name", initial: name });
+      return n === null ? undefined : { dir: r.path, name: n };
     }
   } catch (e) { /* the page's own browser, below */ }
   let chosen, cur = null;
@@ -442,22 +499,31 @@ export async function pickFile({ start, mode, title }) {
     else if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); all[i - 1].focus(); }
   });
   let dlgDone = () => {};
-  const p = modal({ title: title || "Choose a file", wide: true, body: [places, h("div", { class: "row" }, goBox, button("Go", goTo, "small")), where, err, list],
-    actions: [{ label: "Cancel" }, { label: "Choose", primary: true, value: "ok" }] });
+  const nameBox = name === undefined ? null : h("input", { type: "text", class: "mono grow", value: name, "aria-label": "File name", "data-pick-name": "", spellcheck: false,
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); dlgDone(); } } });
+  const p = modal({ title: title || "Choose a file", wide: true, body: [places, h("div", { class: "row" }, goBox, button("Go", goTo, "small")), where, err, list,
+    nameBox ? h("label", { class: "row pick-name" }, h("span", { text: "File name" }), nameBox) : null],
+    actions: [{ label: "Cancel" }, { label: action || "Choose", primary: true, value: "ok" }] });
   dlgDone = () => document.querySelector("dialog .dfoot .primary")?.click();
   if (!(await load(first, { focus: true })) && first) await load("", { focus: true });
-  return (await p) === "ok" ? chosen : undefined;
+  if (nameBox) { nameBox.focus(); nameBox.setSelectionRange(0, Math.max(0, name.lastIndexOf(".")) || name.length); }
+  if ((await p) !== "ok") return undefined;
+  return nameBox ? { dir: chosen, name: nameBox.value } : chosen;
 }
 
 // numberInput is a number box. A rate or share (def.rate, from its unit
 // in schema.go) is typed as a decimal, with its percent echo beside it
 // and, for a share (def.share), the hint above 1 (rateEcho).
-// Its grey text is def.placeholder, else the field's default.
+// Its gray text is def.placeholder, else the field's default.
 function numberInput(def, value, onChange) {
   const muted = def.role === "scale" || def.role === "additive";
   const inp = h("input", { type: "text", inputMode: "decimal", value: value ?? "", "aria-label": def.name, placeholder: def.placeholder ?? (def.default != null && typeof def.default !== "object" ? String(def.default) : ""),
     "data-rate": def.rate ? "" : null,
-    oninput: () => { wrap.classList.remove("muted-value"); const x = checkNumber(inp, num, msg); if (!Number.isNaN(x)) onChange(x); } });
+    oninput: () => {
+      wrap.classList.remove("muted-value");
+      const x = checkNumber(inp, wholeNumberField(def) ? (t) => wholeNumber(t, def.exact_integer) : num, msg);
+      if (!Number.isNaN(x)) onChange(x);
+    } });
   const neutral = (def.role === "scale" && Number(value) === 1) || (def.role === "additive" && Number(value) === 0);
   const msg = h("span", { class: "errtext" });
   const r = def.rate || def.per_1000 ? rateEcho(inp, { share: def.share, per1000: def.per_1000 }) : null;
@@ -477,8 +543,10 @@ function numberField(def, value, onChange, ctx) {
   let el;
   const say = (msg) => {
     el.classList.toggle("err", !!msg);
-    const row = el.closest(".field");
-    const host = row ? row.querySelector(".lbl") || row : el.parentNode;
+    // The nearest row: a kit row (.row) or a form field (.field), never a
+    // group around several rows (12-09 #23), and its own label.
+    const row = el.closest(".row, .field");
+    const host = row ? row.querySelector(":scope > .lbl") || row : el.parentNode;
     if (!host) return;
     let m = host.querySelector(":scope > .errtext[data-num-err]");
     if (!msg) { if (m) m.remove(); return; }
@@ -486,12 +554,13 @@ function numberField(def, value, onChange, ctx) {
     m.textContent = msg;
   };
   const opts = ctx.source || {};
-  el = sourceField({ name: def.name, value: value === null || value === undefined ? "" : decimalText(value) || String(value), unit: shortUnit(def),
+  const shown = wholeNumberField(def) ? String(value) : decimalText(value) || String(value);
+  el = sourceField({ name: def.name, value: value === null || value === undefined ? "" : shown, unit: shortUnit(def),
     blankMeaning: def.blank, placeholder: def.placeholder ?? (def.default != null && typeof def.default !== "object" ? String(def.default) : ""),
     sources: opts.sources, columns: opts.columns, more: opts.more, inherited: !!ctx.inherited, disabled: !!def.disabled,
     onSource: opts.onSource, sensitivity: ctx.sensitivity || null,
     onValue: (t) => {
-      const x = num(t);
+      const x = wholeNumberField(def) ? wholeNumber(t, def.exact_integer) : num(t);
       if (Number.isNaN(x)) return say(`Must be a number — you typed ${t.trim()}`);
       if (x !== null && def.share && (x < 0 || x > 1)) say(`Must be between 0 and 1 — you typed ${t.trim()}`);
       else say("");
@@ -511,10 +580,10 @@ function numberField(def, value, onChange, ctx) {
 export const tableName = (p) => (p ? "#" + basename(String(p)).replace(/\.csv$/i, "") : "");
 
 // tableChoices are a table source's menu items: Table… (TB2b, D3), the
-// table drawer (kit.js tableDrawer) listing the tables beside cur (in dir,
-// the file's folder), New table… and Browse… ("browse"; picked with
-// browseTable); its pick reads as a table entry's ("table:<file>", or the
-// file itself with tablesAsIs). o.noNew: no New table… (a rule's own
+// table browser (kit.js tableBrowser, CL4b: this folder, the model and
+// the library, from cur's folder, dir the file's), New table… and Choose
+// a file… ("browse"; picked with browseTable); its pick reads as a table
+// entry's ("table:<file>", or the file itself with tablesAsIs). o.noNew: no New table… (a rule's own
 // table, whose page cannot write the rule); o.own: the input keeps its
 // table in its own key (a file listed cannot be used, no Browse…).
 export async function tableChoices(dir, cur, o = {}) {
@@ -639,7 +708,7 @@ export const isFlatRate = (v) => (typeof v === "number" ? Number.isFinite(v) : t
 // columns(ctx) the in-force file's columns as source menu entries;
 // codes(ctx, header, raw) resolving to the {from_inforce, codes,
 // default} read (the column picked, its codes mapped to tables or flat
-// rates), undefined when cancelled; codesWords(ctx, raw) the column's
+// rates), undefined when canceled; codesWords(ctx, raw) the column's
 // header and the line under the label; varyBy(anchor, ctx, def, value,
 // box) the field picker; atRest(rules) form.js' tableAtRest.
 export const tableHooks = {};
@@ -675,10 +744,14 @@ export function tableField(def, value, onChange, ctx) {
   const codes = varying && raw && raw.from_inforce && raw.codes ? raw : null;
   const blank = (v) => v === null || v === undefined || String(v).trim() === "";
   let cur = value;
-  let mode = codes ? "inforce" : blank(cur) ? (whole ? "default" : "table") : isFlatRate(cur) ? "value" : "table";
+  // ctx.blankAs: what a blank shows as where the key has no Default
+  // ("value": an empty Value box, the statements' earned rate), else Table.
+  let mode = codes ? "inforce" : blank(cur) ? (whole ? "default" : ctx.blankAs || "table") : isFlatRate(cur) ? "value" : "table";
   const box = h("div", { class: "tstd", "data-table-std": def.key || "", "data-table-mode": mode });
   const per1000 = /per 1,?000/i.test(`${def.name || ""} ${def.label || ""} ${def.help || ""}`);
-  const valueUnit = per1000 ? "per 1,000" : "rate";
+  // def.value_unit: the unit a typed Value is in, where the input names
+  // its own ("per year": the statements' earned rate).
+  const valueUnit = def.value_unit || (per1000 ? "per 1,000" : "rate");
   const items = async (path) => {
     const cols = varying && tableHooks.columns ? tableHooks.columns(ctx) : [];
     // The standard menu (kit.js sourceMenu); the tables' values are the
@@ -1105,7 +1178,7 @@ export function rangeEditor(o) {
 }
 
 function pathInput(def, value, onChange, ctx) {
-  const inp = h("input", { type: "text", value: value ?? "", "aria-label": def.name, placeholder: "file, relative to this file", spellcheck: false, oninput: () => onChange(inp.value) });
+  const inp = h("input", { type: "text", value: value ?? "", "aria-label": def.name, placeholder: def.placeholder || "file, relative to this file", spellcheck: false, oninput: () => onChange(inp.value) });
   const preview = h("div");
   const browse = button("Browse", async () => {
     const p = await pickFile({ start: resolvePath(ctx.dir, inp.value) || ctx.dir, title: def.name });
@@ -1136,42 +1209,6 @@ export function yamlInput(def, value, onChange) {
 // choiceOptions are a choice field's options as {value, label, group}: the
 // schema's choices (the product types: {id, label, group}), or its options,
 // each a string (shown with spaces for _) or already {value, label, group}.
-// shippedPick is a table file field drawn as a pick of the tables shipped
-// with the program (def.shipped: [{label, file}], each file where this
-// install has it): the choice field over them, by name, a sensitivity's
-// Base first. The value stays the file the loader reads (a pick writes
-// the file; the save writes it relative to the document). A file the
-// value names that is none of them is named by its file name, never its
-// path.
-function shippedPick(def, value, onChange, ctx) {
-  const clean = (p) => String(p).replace(/\\/g, "/").split("/").reduce((out, x) =>
-    (x === ".." && out.length > 1 && out[out.length - 1] !== ".." ? out.slice(0, -1) : x === "." || (x === "" && out.length) ? out : [...out, x]), []).join("/");
-  const which = (p) => {
-    if (p === null || p === undefined || String(p).trim() === "") return null;
-    const at = clean(resolvePath(ctx.dir || "", String(p).trim()));
-    const t = def.shipped.find((x) => clean(x.file) === at);
-    return t ? t.file : String(p);
-  };
-  const options = def.shipped.map((t) => ({ value: t.file, label: t.label }));
-  const own = (f) => { if (f !== null && !options.some((o) => o.value === f)) options.push({ value: f, label: basename(f).replace(/\.csv$/i, "") }); };
-  const cur = which(value);
-  own(cur);
-  let c = ctx;
-  if (ctx.sensitivity) {
-    const s = ctx.sensitivity;
-    // The sensitivity's state as it is, the base's file (and every
-    // product's own) read as the pick's.
-    const sens = Object.create(s);
-    const b = which(s.baseValue);
-    own(b);
-    Object.defineProperty(sens, "baseValue", { value: b });
-    if (typeof s.ownValue === "string") { const w = which(s.ownValue); own(w); Object.defineProperty(sens, "ownValue", { value: w }); }
-    c = { ...ctx, sensitivity: sens };
-  }
-  const { shipped, table_file, ...rest } = def;
-  return field({ ...rest, kind: "choice", options, default: null }, cur, onChange, c);
-}
-
 export function choiceOptions(def) {
   if (def.choices) return def.choices.map((c) => ({ value: c.id, label: c.label, group: c.group }));
   return (def.options || []).map((o) => (typeof o === "string" ? { value: o, label: o.replace(/_/g, " ") } : { label: o.value, ...o }));
@@ -1263,9 +1300,6 @@ export function field(def, value, onChange, ctx) {
     case "date":
       return h("input", { type: "date", value: value ?? "", "aria-label": def.name, onchange: (e) => onChange(e.target.value) });
     case "path": case "v_path":
-      // A table shipped with the program, picked by its name (def.shipped,
-      // the server's): never a path.
-      if (def.shipped && def.shipped.length) return shippedPick(def, value, onChange, ctx || {});
       // A table of a declared shape (def.table_shape: a spread table) is
       // the standard field on any page, a kit page or not (VP1b).
       if (ctx && ctx.kit && (def.kind === "v_path" || def.table_file)) return tableField(def, value, onChange, ctx);

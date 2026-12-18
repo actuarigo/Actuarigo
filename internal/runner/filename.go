@@ -3,8 +3,38 @@ package runner
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"strings"
 )
+
+const (
+	cashFlowsSuffix          = "_cashflows.csv"
+	aggregateCashFlowsFile   = "aggregate" + cashFlowsSuffix
+	reinsuranceCashFlowsFile = "reinsurance" + cashFlowsSuffix
+	assetCashFlowsFile       = "asset" + cashFlowsSuffix
+)
+
+// detailFileNames owns one line's detail file names, keyed without ASCII case.
+type detailFileNames map[string]bool
+
+func newDetailFileNames() detailFileNames {
+	// Reserve the other writers' cash flow names even if those writers are off.
+	return detailFileNames{
+		aggregateCashFlowsFile:   true,
+		reinsuranceCashFlowsFile: true,
+		assetCashFlowsFile:       true,
+	}
+}
+
+func (used detailFileNames) next(id string) string {
+	base := fileNameOf(id)
+	name := base + cashFlowsSuffix
+	for n := 2; used[strings.ToLower(name)]; n++ {
+		name = fmt.Sprintf("%s__record_%d%s", base, n, cashFlowsSuffix)
+	}
+	used[strings.ToLower(name)] = true
+	return name
+}
 
 // maxFileNameID is the longest policy ID kept whole in a file name.
 const maxFileNameID = 100
@@ -14,7 +44,7 @@ const maxFileNameID = 100
 // else, and cuts it to maxFileNameID characters. When that changed the ID,
 // or the ID is a name Windows reserves (CON, PRN, AUX, NUL, COM1-COM9,
 // LPT1-LPT9, in any case, with or without an extension), it appends "-" and
-// the first 8 hex digits of the ID's SHA-256, so two IDs never share a file.
+// the first 8 hex digits of the ID's SHA-256 to distinguish IDs that sanitize alike.
 // An ID such as "../x" therefore never leaves the output folder.
 func fileNameOf(id string) string {
 	b := []byte(id)

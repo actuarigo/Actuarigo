@@ -8,7 +8,7 @@
 //
 // VALUATION BASIS:    Book value by the effective interest (constant yield)
 //
-//	method for fixed bonds and straight-line amortisation
+//	method for fixed bonds and straight-line amortization
 //	for floaters; market value by discounting remaining
 //	cash flows at the scenario curve + a spread calibrated
 //	to the input market value
@@ -17,7 +17,7 @@
 //
 //	use it carry their own regime)
 //
-// CONFIG:             config/assets.yaml, in-force in a CSV it names
+// CONFIG:             the model's asset portfolios and strategies (pool.go)
 // STATUS:             First draft for review — see "Simplifications".
 // =============================================================================
 //
@@ -38,7 +38,7 @@
 // then over the month:
 //
 //	accrual (interest)    = par × coupon rate / 12
-//	amortisation          = fixed: book value × j − accrual, j the monthly
+//	amortization          = fixed: book value × j − accrual, j the monthly
 //	                        book yield; floater: (par − book value) / months
 //	                        to maturity, including this one
 //	coupon paid           = par × coupon rate / frequency, in the month that
@@ -47,14 +47,14 @@
 //	haircut default:      cash received = (coupon + principal) × (1 − q)^(t − p),
 //	                        p the purchase month (0 for a holding), loss = the rest
 //
-//	net investment income = accrual + amortisation − investment expense
+//	net investment income = accrual + amortization − investment expense
 //	                        − default loss + cash interest − borrowing cost
 //	                        − transaction costs
 //
 // with q = 1 − (1 − default rate)^(1/12). Both default methods give the same
-// expected cash: par decrement recognises the loss as the holding shrinks,
+// expected cash: par decrement recognizes the loss as the holding shrinks,
 // haircut keeps the holding at its contractual par and book value and
-// recognises the loss when each payment arrives short (so most of it at
+// recognizes the loss when each payment arrives short (so most of it at
 // maturity).
 //
 // Cash is the opening cash plus asset and liability cash flows. It earns
@@ -83,25 +83,21 @@
 //   - Trades (trade.go) buy at par (a template's par-yield coupon on the
 //     curve + its spread; repriced from the spread table at the remaining
 //     term) and sell pro rata at market value;
-//     realised gains are recognised at once (realised_gains: immediate; a
-//     deferring treatment, RealisedGainsTreatment, is a Go hook only, and
-//     realised_gains: hook is an error: no IMR built). No AVR, no taxes. One
+//     realized gains are recognized at once (realized_gains: immediate; a
+//     deferring treatment, RealizedGainsTreatment, is a Go hook only, and
+//     realized_gains: hook is an error: no IMR built). No AVR, no taxes. One
 //     strategy for the whole portfolio (no segmentation by line).
 package assets
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
@@ -137,7 +133,12 @@ var ScaleTargets = []string{ScaleNone, ScaleLiabilities, ScaleLiabilitiesPlusSur
 
 // Config holds the asset assumptions and the in-force portfolio.
 type Config struct {
-	ValuationDate     time.Time
+	ValuationDate time.Time
+	// undated: loaded with LoadOptions.Undated, for a page's check only.
+	undated bool
+	// holdingsDate is an undated load's date for reading holdings files
+	// (LoadOptions.HoldingsDate).
+	holdingsDate      time.Time
 	InvestmentExpense float64 // annual rate on book value
 	DefaultRate       float64 // annual default rate, net of recoveries, for an asset with no rate of its own or by rating
 	DefaultsByRating  map[string]float64
@@ -155,7 +156,7 @@ type Config struct {
 	Strategy            StrategySpec // reinvestment, purchases and sales
 	Cash                Cash         // interest on cash, borrowing cost, the balance kept
 	TransactionCostsBps float64      // on par bought and sold, in basis points
-	RealisedGains       string       // GainsImmediate from YAML; GainsHook only when set in Go
+	RealizedGains       string       // GainsImmediate from YAML; GainsHook only when set in Go
 	// ScaleTo is opening_assets.scale_to: what the statements scale the
 	// holdings to at the valuation date (Scale), or ScaleNone.
 	ScaleTo string
@@ -182,10 +183,10 @@ type Config struct {
 	HasStatementSchedule bool
 
 	// Portfolios are the names of the portfolios the holdings belong to,
-	// in order: a pool's (pool.go), or the legacy file's one implicit
-	// portfolio. With more than one, the outputs report by portfolio.
+	// in order (pool.go). With more than one, the outputs report by
+	// portfolio.
 	Portfolios []string
-	// Pool is what a pool was built from (LoadPool); nil for a legacy file.
+	// Pool is what a pool was built from (LoadPool).
 	Pool *PoolInfo
 
 	SourceFile, SourceSHA256   string
@@ -201,49 +202,49 @@ type Config struct {
 	// source is what the strategy was built from, for an asset overlay
 	// (overlay.go); nil for a pool with no strategy file.
 	source *configSource
+	// forbidBorrowing marks an asset overlay's forbid: borrowing for
+	// liability-backed projections that continue beyond cash-flow run-off.
+	forbidBorrowing bool
 	// forbidExternalSales is an asset overlay's forbid: external_sales
 	// (overlay.go): a sale of an external asset is refused by its name.
 	forbidExternalSales bool
+	// forbidNotEligible is an asset overlay's forbid: not_eligible_purchases
+	// (overlay.go): a purchase of a template marked not eligible is not
+	// made, its amount stays in cash (executor.buy).
+	forbidNotEligible bool
 	// salePriority is set when the pool's portfolios give sale_priority
 	// (every one does, or none: checkSaleCoverage); what the strategy buys
 	// then needs bought_assets.sale_priority (applyBought).
 	salePriority bool
 }
 
-// LoadOptions are what a run hands the asset loader beside the file: the
-// projection's interest rate scenario file (projection.scenarios.interest),
-// which the portfolio reads when ScenarioFromProjection is set, in place of
-// its own deprecated interest_scenarios and scenario keys. InterestRates
-// may be nil (the projection names no interest file).
+// LoadOptions are what a run hands the asset loader (LoadPool) beside the
+// pool: the projection's interest rate scenario file
+// (projection.scenarios.interest), which every portfolio reads; nil when
+// the projection names none.
 type LoadOptions struct {
-	InterestRates          *scenarios.InterestRates
-	ScenarioFromProjection bool
-	// Files, when set, reads the holdings and the external cash flows
-	// through the layouts it names, in place of the file's inforce: and
-	// external_cashflows.file, which the built-in layouts read (then
-	// absent from the file). Set in Go; a model's portfolios name them
-	// (LoadPool).
-	Files *Files
+	InterestRates *scenarios.InterestRates
 	// Pool, when set, is the pool a projection selects (LoadPool): the
-	// statements' assets when their file names no legacy asset file.
+	// statements' assets.
 	Pool *PoolSpec
-}
-
-// Files are a portfolio's holdings and cash flow files, each read through
-// its layout (LoadLayout): bonds, external assets, or both. With external
-// assets, Cashflows is their cash flow file, keyed by their asset_id, and
-// each one's par is its opening par, which its flows must add up to.
-type Files struct {
-	Bonds          string // the bond holdings file, or "" for none
-	BondLayout     *layout.Layout
-	External       string // the external holdings file, or "" for none
-	ExternalLayout *layout.Layout
-	Cashflows      string // the external assets' cash flow file
-	CashflowLayout *layout.Layout
-	// Reject, when set, receives each bad row of a file (its path, and the
-	// row) and the load goes on without it, as reject_rows does for in-force
-	// rows; nil fails the load on bad rows.
-	Reject func(file string, r layout.Rejection)
+	// EmptyRolledHoldings lists generated reporting inputs that may be
+	// header-only when every holding in the class ran off.
+	EmptyRolledHoldings map[string]bool
+	// TrackHoldingInputs lets an expected roll map a holding to its class.
+	TrackHoldingInputs bool
+	// Undated loads the pool for a page's check of its files and rules,
+	// with no valuation date (PJ1a §5): nothing is placed in time. The
+	// holdings are not calibrated or checked against a date (matured,
+	// bought after it), sinks are not built, and a dated cash flow file is
+	// read against its own first date (FlowsStart). Such a Config holds the
+	// load's counts, warnings and table coverage only: Project refuses it.
+	Undated bool
+	// HoldingsDate, with Undated, is the valuation date the holdings files
+	// are read at all the same (a page shows the values a run uses): a
+	// field read from a table along a holding index takes the holding's
+	// row on it. Nothing else is placed in time. Zero: none known, the
+	// table's first row.
+	HoldingsDate time.Time
 }
 
 // projectionInterestKey is the key the deprecated interest_scenarios moved
@@ -252,29 +253,7 @@ const projectionInterestKey = "projection.scenarios.interest"
 
 // needScenarios is the end of an error saying something reads the interest
 // rate scenarios and none are given.
-const needScenarios = "so give " + projectionInterestKey + " (or the deprecated interest_scenarios)"
-
-type configFile struct {
-	Inforce           *string       `yaml:"inforce"`
-	ValuationDate     *string       `yaml:"valuation_date"`
-	InvestmentExpense *float64      `yaml:"investment_expense" blank:"0" blankclass:"additive"`
-	Defaults          *defaultsFile `yaml:"defaults"`
-	Ratings           *struct {
-		Scheme *string `yaml:"scheme"`
-	} `yaml:"ratings"` // optional
-	Spreads           *spreadsFile   `yaml:"spreads"`                                 // optional
-	Templates         []templateFile `yaml:"templates"`                               // optional
-	InterestScenarios *string        `yaml:"interest_scenarios"`                      // optional
-	Scenario          *int           `yaml:"scenario" blank:"1" blankclass:"feature"` // optional; default 1
-	Strategy          *strategyFile  `yaml:"strategy"`
-	Cash              *cashFile      `yaml:"cash"`                                                 // optional
-	TransactionCosts  *float64       `yaml:"transaction_costs_bps" blank:"0" blankclass:"feature"` // optional; default 0
-	RealisedGains     *string        `yaml:"realised_gains"`                                       // optional; default immediate
-	External          *externalFile  `yaml:"external_cashflows"`                                   // optional; external.go
-	OpeningAssets     *struct {
-		ScaleTo *string `yaml:"scale_to"`
-	} `yaml:"opening_assets"` // optional; default scale_to: none
-}
+const needScenarios = "so give " + projectionInterestKey
 
 // defaultsFile is defaults: the default rates and how they are taken.
 type defaultsFile struct {
@@ -287,10 +266,10 @@ type defaultsFile struct {
 	// read under it.
 	ExpectedLossTable *string `yaml:"expected_loss_table"` // optional; blank: no expected loss
 	DowngradeTable    *string `yaml:"downgrade_table"`     // optional; blank: no downgrade cost
-	// ExpectedLossAnnualised and DowngradeAnnualised say whether each table
-	// holds annualised rates (the BMA's) or plain annual rates.
-	ExpectedLossAnnualised *bool    `yaml:"expected_loss_annualised"`                              // optional; blank: yes (a table by wal_at_valuation: no)
-	DowngradeAnnualised    *bool    `yaml:"downgrade_annualised"`                                  // optional; blank: yes (a table by wal_at_valuation: no)
+	// ExpectedLossAnnualized and DowngradeAnnualized say whether each table
+	// holds annualized rates (the BMA's) or plain annual rates.
+	ExpectedLossAnnualized *bool    `yaml:"expected_loss_annualized"`                              // optional; blank: yes (a table by wal_at_valuation: no)
+	DowngradeAnnualized    *bool    `yaml:"downgrade_annualized"`                                  // optional; blank: yes (a table by wal_at_valuation: no)
 	DowngradeShare         *float64 `yaml:"downgrade_share" blank:"1" blankclass:"multiplicative"` // optional; default 1
 	RatingColumns          *string  `yaml:"rating_columns"`                                        // optional; blank: each rating reads its own row
 	ReplacesHoldingRates   *bool    `yaml:"replaces_holding_rates"`                                // optional; default no
@@ -317,197 +296,18 @@ type spreadsFile struct {
 	RatingColumns  *string `yaml:"rating_columns"`   // optional; blank: each PBR rating reads its own row
 }
 
-// strategyParts are what a strategy is made of, as a file gives them: the
-// legacy asset file's keys, or a strategy file's (strategyfile.go).
+// strategyParts are what a strategy is made of, as a strategy file gives
+// them (strategyfile.go), or an overlay replaces them (overlay.go).
 type strategyParts struct {
 	spreads          *spreadsFile
 	templates        []templateFile
 	strategy         *strategyFile
 	cash             *cashFile
 	transactionCosts *float64
-	realisedGains    *string
+	realizedGains    *string
 	// universe are templates read from a purchase universe file (with
 	// their weights and buckets), in place of templates; nil without one.
 	universe *universe
-}
-
-// LoadConfig reads the asset assumptions and the in-force file they name,
-// checks every holding and calibrates book yields and market value spreads.
-// Unknown or missing keys are errors. The portfolio reads its own
-// (deprecated) interest_scenarios: LoadConfigWith with no options.
-func LoadConfig(path string) (*Config, error) {
-	return LoadConfigWith(path, LoadOptions{})
-}
-
-// LoadConfigWith reads the asset assumptions as LoadConfig does, with the
-// run's options: in projection mode the portfolio reads the projection's
-// interest rate scenarios, on scenario 1 (ForScenario moves it).
-func LoadConfigWith(path string, opts LoadOptions) (*Config, error) {
-	var f configFile
-	yf, err := yamlx.Load(path, &f)
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{SourceFile: path, SourceSHA256: yf.SHA256, Scenario: 1}
-	resolve := func(p string) string { return yamlx.Rel(path, p) }
-
-	var errs errList
-	if f.ValuationDate == nil {
-		errs = append(errs, yamlx.Missing("valuation_date", "the as-of date of the in-force file, YYYY-MM-DD"))
-	} else if c.ValuationDate, err = yamlx.ParseDate(*f.ValuationDate); err != nil {
-		errs.addf("valuation_date %q must be YYYY-MM-DD", *f.ValuationDate)
-	} else if err := yamlx.MonthEnd("valuation_date", c.ValuationDate); err != nil {
-		errs = append(errs, err)
-	}
-	errs = append(errs, c.applyExpense(f.InvestmentExpense)...)
-	if f.Ratings != nil {
-		if f.Ratings.Scheme == nil {
-			errs = append(errs, yamlx.Missing("ratings.scheme", RatingsLetters+" or "+RatingsNAIC))
-		} else if s, err := yamlx.Choice("ratings.scheme", *f.Ratings.Scheme, RatingsLetters, RatingsNAIC); err != nil {
-			errs = append(errs, err)
-		} else {
-			c.RatingScheme = s
-		}
-	}
-	errs = append(errs, c.applyDefaults(f.Defaults, resolve)...)
-	var own *scenarios.InterestRates
-	if p := f.InterestScenarios; p != nil && strings.TrimSpace(*p) != "none" && strings.TrimSpace(*p) != "" {
-		r, err := scenarios.LoadInterestRates(resolve(strings.TrimSpace(*p)))
-		if err != nil {
-			errs.addf("interest_scenarios: %w", err)
-		} else {
-			own = &r
-		}
-	}
-	if !opts.ScenarioFromProjection {
-		c.InterestRates = own
-		if own != nil {
-			c.Warnings = append(c.Warnings, "interest_scenarios is deprecated: name the interest rate scenario file once, as "+projectionInterestKey+", for every line and the asset portfolio")
-		}
-		if f.Scenario != nil {
-			c.Scenario = *f.Scenario
-			c.Warnings = append(c.Warnings, "scenario is deprecated: give the scenarios to run as projection.scenarios.run")
-			if c.InterestRates == nil {
-				errs.addf("scenario is set but interest_scenarios is not")
-			}
-		}
-		if c.InterestRates != nil && (c.Scenario < 1 || c.Scenario > len(c.InterestRates.Scenarios)) {
-			errs.addf("scenario %d is not in %s (it has %d)", c.Scenario, c.InterestRates.LayoutFile, len(c.InterestRates.Scenarios))
-		}
-	} else {
-		// The projection's file, on scenario 1; the run moves it to each
-		// scenario (ForScenario). A key naming another file never
-		// silently changes the world.
-		shared := opts.InterestRates
-		switch {
-		case own == nil:
-		case shared == nil:
-			errs.addf("interest_scenarios is %s but the projection names no interest rate scenario file (%s); remove the key, or name the file there", own.LayoutFile, projectionInterestKey)
-		case own.LayoutSHA256 != shared.LayoutSHA256 || own.DataSHA256 != shared.DataSHA256:
-			errs.addf("interest_scenarios is %s but the projection reads %s (%s); remove the key", own.LayoutFile, shared.LayoutFile, projectionInterestKey)
-		default:
-			c.Warnings = append(c.Warnings, "interest_scenarios is deprecated and ignored: the asset portfolio reads the projection's file ("+projectionInterestKey+"); remove the key")
-		}
-		if f.Scenario != nil {
-			c.Warnings = append(c.Warnings, "scenario is deprecated and ignored: the projection's projection.scenarios.run picks the scenarios; remove the key")
-		}
-		c.InterestRates = shared
-	}
-	c.ScaleTo = ScaleNone
-	if f.OpeningAssets != nil && f.OpeningAssets.ScaleTo != nil {
-		s, err := yamlx.Choice("opening_assets.scale_to", *f.OpeningAssets.ScaleTo, ScaleTargets...)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		c.ScaleTo = s
-	}
-	errs = append(errs, c.applyStrategy(&strategyParts{spreads: f.Spreads, templates: f.Templates, strategy: f.Strategy, cash: f.Cash,
-		transactionCosts: f.TransactionCosts, realisedGains: f.RealisedGains}, resolve)...)
-	c.source.path = path
-	files := opts.Files
-	switch {
-	case files != nil && f.Inforce != nil:
-		errs.addf("inforce is read through the run's holdings layouts here, so remove it")
-	case files != nil && f.External != nil && f.External.File != nil:
-		errs.addf("external_cashflows.file is read through the run's cash flow layout here, so remove it")
-	case files == nil && (f.Inforce == nil || strings.TrimSpace(*f.Inforce) == ""):
-		errs = append(errs, yamlx.Missing("inforce", "the holdings CSV, relative to this file"))
-	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-
-	var ext *externalFile
-	if files != nil {
-		if ext, err = c.readFiles(files, f.External); err != nil {
-			return nil, err
-		}
-	} else {
-		c.InforceFile = resolve(strings.TrimSpace(*f.Inforce))
-		body, err := yamlx.ReadFile(c.InforceFile)
-		if err != nil {
-			return nil, err
-		}
-		isum := sha256.Sum256(body)
-		c.InforceSHA256 = hex.EncodeToString(isum[:])
-		var warnings []string
-		if c.Bonds, warnings, err = readLegacyHoldings(body); err != nil {
-			return nil, fmt.Errorf("%s: %w", c.InforceFile, err)
-		}
-		c.Warnings = append(c.Warnings, warnings...)
-		if ext, err = c.readLegacyExternal(f.External, resolve); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-	}
-	var rerrs []error
-	for i, b := range c.Bonds {
-		if b.Rating == "" {
-			continue
-		}
-		if c.RatingScheme == "" {
-			rerrs = append(rerrs, fmt.Errorf("asset %s has a rating, so give ratings.scheme in %s", b.ID, path))
-		} else if r, err := checkRating(c.RatingScheme, b.Rating); err != nil {
-			rerrs = append(rerrs, fmt.Errorf("asset %s: %w", b.ID, err))
-		} else {
-			c.Bonds[i].Rating = r
-		}
-	}
-	if err := errors.Join(rerrs...); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.InforceFile, err)
-	}
-	name := LegacyPortfolioName(c.InforceFile)
-	c.Portfolios = []string{name}
-	for i := range c.Bonds {
-		c.Bonds[i].Portfolio = name
-	}
-	c.setLabels()
-	var reject func(*Bond, string)
-	rejected := map[string]bool{}
-	if files != nil && files.Reject != nil {
-		reject = func(b *Bond, why string) {
-			rejected[b.ID] = true
-			files.Reject(files.External, layout.Rejection{Line: b.line, Reason: fmt.Sprintf("asset %s: %s", b.ID, why), Fields: []string{"par"}})
-		}
-	}
-	if err := c.loadExternal(ext, reject); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if len(rejected) > 0 {
-		c.Bonds = slices.DeleteFunc(c.Bonds, func(b Bond) bool { return rejected[b.ID] })
-		if len(c.Bonds) == 0 {
-			return nil, fmt.Errorf("%s: every holding was rejected", path)
-		}
-	}
-	if note := ratingConflictNote(c.Bonds, c.RatingScheme); note != "" {
-		c.Warnings = append(c.Warnings, note)
-	}
-	if err := c.calibrate(); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.InforceFile, err)
-	}
-	if err := errors.Join(c.checkDefaultCosts()...); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return c, nil
 }
 
 // applyExpense reads investment_expense onto c.
@@ -580,7 +380,7 @@ func (c *Config) applyDefaults(d *defaultsFile, resolve func(string) string) err
 // applyStrategy builds what the pool does with cash from a file's parts
 // (strategyParts) onto c, whose rating scheme, default method, interest
 // rate scenarios and valuation date are set: the spread tables, cash,
-// trading costs, realised gains, templates and the strategy, with the
+// trading costs, realized gains, templates and the strategy, with the
 // checks between them. resolve resolves a path in the file.
 func (c *Config) applyStrategy(p *strategyParts, resolve func(string) string) []error {
 	c.source = &configSource{parts: p.clone()}
@@ -620,9 +420,10 @@ func (c *Config) applyStrategy(p *strategyParts, resolve func(string) string) []
 			}
 			c.Spreads = read("table", *p.spreads.Table)
 			sp := p.spreads
+			// grade_months with no long-term table grades nothing: the table
+			// is read at every month (owner, 2026-12-09: a blank never stops
+			// a run).
 			switch {
-			case sp.LongTermTable == nil && sp.GradeMonths != nil:
-				errs.addf("spreads.grade_months is for spreads.long_term_table: give the long-term table, or remove grade_months")
 			case sp.LongTermTable != nil && sp.GradeMonths == nil:
 				errs = append(errs, yamlx.Missing("spreads.grade_months", "the projection months over which spreads.table grades to spreads.long_term_table, e.g. 36"))
 			case sp.LongTermTable != nil:
@@ -643,12 +444,12 @@ func (c *Config) applyStrategy(p *strategyParts, resolve func(string) string) []
 			errs.addf("transaction_costs_bps = %v looks wrong (basis points on par traded, e.g. 10)", c.TransactionCostsBps)
 		}
 	}
-	c.RealisedGains = GainsImmediate
-	if p.realisedGains != nil {
+	c.RealizedGains = GainsImmediate
+	if p.realizedGains != nil {
 		// hook is a Go hook only: named apart, never listed as a value.
-		if strings.EqualFold(strings.TrimSpace(*p.realisedGains), GainsHook) {
-			errs.addf("realised_gains: hook is not implemented; use immediate (or omit the key)")
-		} else if _, err := yamlx.Choice("realised_gains", *p.realisedGains, GainsImmediate); err != nil {
+		if strings.EqualFold(strings.TrimSpace(*p.realizedGains), GainsHook) {
+			errs.addf("realized_gains: hook is not implemented; use immediate (or omit the key)")
+		} else if _, err := yamlx.Choice("realized_gains", *p.realizedGains, GainsImmediate); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -697,23 +498,6 @@ func (c *Config) applyStrategy(p *strategyParts, resolve func(string) string) []
 		}
 	}
 	return errs
-}
-
-// LegacyPortfolioName is the name of the one implicit portfolio a legacy
-// asset file holds, from its holdings file (inforce:): the file's name
-// without its extension, each character other than a letter, digit, _ or -
-// replaced by _, so that two asset files on the same holdings (a
-// sensitivity's) hold the same portfolio. actuarigo upgrade names the
-// portfolio it writes the same, and the strategy after the asset file.
-func LegacyPortfolioName(path string) string {
-	base := filepath.Base(path)
-	base = strings.TrimSuffix(base, filepath.Ext(base))
-	return strings.Map(func(r rune) rune {
-		if r == '_' || r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return '_'
-	}, base)
 }
 
 // Scale returns a copy of c with every holding scaled by f: par, book
@@ -871,14 +655,9 @@ func (c *Config) scaledDefault(h *Holding, month int) float64 {
 // monthlyDefault is q, a bond's monthly default rate.
 func (c *Config) monthlyDefault(b *Bond) float64 { return 1 - math.Pow(1-c.annualDefault(b), 1.0/12) }
 
-// FileShape is a zero value of the struct an asset portfolio file decodes
-// into, for the GUI's document schema (which reads its yaml tags).
-func FileShape() any { return configFile{} }
-
-// TableFiles are the files the config read beside its own, its holdings
-// and a pool's portfolio and strategy files: the spread tables, and a
-// legacy file's external cash flows. A run records them
-// (internal/runner run_inputs.csv).
+// TableFiles are the files the config read beside its pool's holdings,
+// portfolio and strategy files: the spread tables and the default cost
+// tables. A run records them (internal/runner run_inputs.csv).
 func (c *Config) TableFiles() []string {
 	var out []string
 	if s := c.Spreads; s != nil {
@@ -887,9 +666,6 @@ func (c *Config) TableFiles() []string {
 			out = append(out, s.Long.File)
 		}
 		out = append(out, s.Sources...)
-	}
-	if c.Pool == nil && c.External != nil {
-		out = append(out, c.External.path)
 	}
 	if c.DefaultCosts != nil {
 		out = append(out, c.DefaultCosts.Files()...)

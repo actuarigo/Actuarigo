@@ -77,7 +77,7 @@ func twoEntitiesIn(t *testing.T, root string) (Model, string) {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join(repo, "testdata/reporting/us_stat_two_entities"))); err != nil {
 		t.Fatal(err)
 	}
-	return Model{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none"}, dir
+	return Model{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none", Financials: "none"}, dir
 }
 
 // shortened names each entity's shortened valuation file in the model's
@@ -151,7 +151,8 @@ var gatedSteps = []string{"dr", "dr_alt", "dr_max", "sr", "sr_alt", "sr_max", "d
 // gateDecisions checks §2.4: for every group and every gated step, the
 // close's results hold the gate's decision: the step ran (it has a value),
 // was not needed (requirements.yaml's not_needed names it with its gate's
-// reason) or is undecided (an open requirement names it with the reason);
+// reason; a block's part, or a subgroup pool's share, counts for its
+// group) or is undecided (an open requirement names it with the reason);
 // and each group's exclusion tests hold their result or a reason.
 func gateDecisions(t *testing.T, p *Period, name string) {
 	t.Helper()
@@ -162,6 +163,7 @@ func gateDecisions(t *testing.T, p *Period, name string) {
 			o, err := readNode(p.Dir, node)
 			ran := err == nil && o.NotComputed == "" && len(o.Scalars) > 0
 			listed := strings.Contains(req, node+": gate: ") || strings.Contains(req, node+"/block=") && strings.Contains(req, "gate: ") ||
+				strings.Contains(req, node+"/pool=") && strings.Contains(req, "gate: ") ||
 				strings.Contains(req, node+",") || strings.Contains(req, node+")")
 			if !ran && !listed {
 				t.Errorf("%s: %s neither ran nor is listed with its gate's decision", name, node)
@@ -270,18 +272,7 @@ func TestUSStatTwoEntities(t *testing.T) {
 	t.Run("as built", func(t *testing.T) {
 		m, dir := twoEntities(t)
 		fa, pa, resA := firstClose(t, m, "a_stat")
-		partitionNote := "Blocks a_ulsg and a_wl are in different exclusion test groups, so their stochastic reserves were calculated separately, not together."
-		for _, file := range []string{RequirementsFile, RunLogFile} {
-			if count := strings.Count(readText(t, filepath.Join(pa.Dir, file)), partitionNote); count != 1 {
-				t.Errorf("%s: subgroup partition note occurs %d times", file, count)
-			}
-		}
 		fb, pb, resB := firstClose(t, m, "b_stat")
-		for _, file := range []string{RequirementsFile, RunLogFile} {
-			if strings.Contains(readText(t, filepath.Join(pb.Dir, file)), "stochastic reserves were calculated separately, not together") {
-				t.Errorf("%s: no subgroup configured, but a partition note appeared", file)
-			}
-		}
 		// §2.1.
 		userFiles(t, dir)
 		// §2.2: the mixed term block's legacy records are reserved by
@@ -312,11 +303,32 @@ func TestUSStatTwoEntities(t *testing.T) {
 		if npr <= 0 {
 			t.Errorf("a_term VM-20 NPR %v", npr)
 		}
-		// UA2: a_term fails the stochastic exclusion test on both bases.
-		for _, step := range []string{"sr", "sr_gross"} {
-			if got := scalar(t, pa.Dir, "us_stat/vm20."+step+"/unit=a_term/term"); got <= 0 {
-				t.Errorf("a_term VM-20 %s %v, want a positive stochastic reserve", step, got)
-			}
+		// UA2: a_term fails the stochastic exclusion test after
+		// reinsurance, so its stochastic reserve runs. Before reinsurance
+		// it passes (VF1a: the earned-rate discount includes realized
+		// gains and the idle cash, ratio about 0.043 against 0.06), but
+		// what the after-reinsurance side must calculate the
+		// before-reinsurance side calculates too: the gross stochastic reserve runs, and the
+		// pre-reinsurance minimum says why.
+		if got := scalar(t, pa.Dir, "us_stat/vm20.sr/unit=a_term/term"); got <= 0 {
+			t.Errorf("a_term VM-20 sr %v, want a positive stochastic reserve", got)
+		}
+		if got := scalar(t, pa.Dir, "us_stat/vm20.sr_gross/unit=a_term/term"); got <= 0 {
+			t.Errorf("a_term VM-20 sr_gross %v, want a positive stochastic reserve: required after reinsurance", got)
+		}
+		passes := false // the pre-reinsurance test still runs and is reported as it is
+		for _, n := range nodeOut(t, pa.Dir, "us_stat/vm20.set_ok_gross/unit=a_term/term").Notes {
+			passes = passes || strings.HasPrefix(n, "stochastic exclusion ratio") && strings.Contains(n, " passes against ")
+		}
+		if !passes {
+			t.Errorf("a_term's stochastic exclusion test before reinsurance does not pass")
+		}
+		said := false
+		for _, n := range nodeOut(t, pa.Dir, "us_stat/vm20.minimum_gross").Notes {
+			said = said || strings.Contains(n, "passes the stochastic exclusion test before reinsurance; its reserves before reinsurance are calculated because they are required after reinsurance")
+		}
+		if !said {
+			t.Errorf("the pre-reinsurance minimum does not say a_term's reserves are required after reinsurance: %q", nodeOut(t, pa.Dir, "us_stat/vm20.minimum_gross").Notes)
 		}
 		// §2.2: the block's assets split between its chapters by the blank
 		// driver (said once: checkInformation).
@@ -355,25 +367,21 @@ func TestUSStatTwoEntities(t *testing.T) {
 		}
 	})
 
-	// §2.3 on the smallest change that lets the subgroup's SR solve as one:
-	// today a subgroup (5.A) solves together only where an exclusion test
-	// group spans its blocks (US4 question 7), so the variant also elects
-	// that group; and the stochastic exclusion test is not run, so that the
-	// SR runs (run, the group passes it). Horizon 60 as built.
+	// §2.3: the subgroup (5.A) over a_ulsg and a_wl, here also their one
+	// exclusion test group, with the stochastic exclusion test not run so
+	// that the SR runs. Its blocks are in different reserving categories,
+	// and each category's records are one pool (5.G, ACT-17): each
+	// category's SR is its stand-alone SR, the group's the two summed.
+	// Horizon 60 as built.
 	t.Run("subgroup", func(t *testing.T) {
 		m, dir := twoEntities(t)
 		path := filepath.Join(dir, "a/valuation.yaml")
 		write(t, path, strings.Replace(readText(t, path), "      - {name: ulsg_and_wl, blocks: [a_ulsg, a_wl]}\n",
 			"      - {name: ulsg_and_wl, blocks: [a_ulsg, a_wl]}\n    exclusion_groups:\n      - {name: ulsg_and_wl, blocks: [a_ulsg, a_wl]}\n    elections: {run_set: false}\n", 1))
 		_, p, _ := firstClose(t, m, "a_stat")
-		for _, file := range []string{RequirementsFile, RunLogFile} {
-			if strings.Contains(readText(t, filepath.Join(p.Dir, file)), "stochastic reserves were calculated separately, not together") {
-				t.Errorf("%s: compatible subgroup has a partition note", file)
-			}
-		}
-		group := nodeOut(t, p.Dir, "us_stat/vm20.sr/subgroup=ulsg_and_wl")
-		if group.NotComputed != "" || len(group.Scalars) != 1 {
-			t.Fatalf("the subgroup's SR: %+v", group)
+		note := "Subgroup ulsg_and_wl holds more than one reserving category: its stochastic reserve is calculated for each category on its own, across the subgroup's blocks (VM-20 5.G)."
+		if count := slices.Index(informationLines(t, p), note); count < 0 {
+			t.Errorf("the information does not say %q", note)
 		}
 		alone := 0.0
 		for _, cat := range []string{"ulsg", "all_other"} {
@@ -383,33 +391,24 @@ func TestUSStatTwoEntities(t *testing.T) {
 			}
 			alone += o.Scalars[0].Value
 		}
-		sr := group.Scalars[0].Value
-		if !(sr < alone) {
-			t.Errorf("the subgroup's SR %v is not below its categories' stand-alone SRs summed %v: no offset", sr, alone)
+		group := nodeOut(t, p.Dir, "us_stat/vm20.sr/unit=ulsg_and_wl")
+		sr := 0.0
+		for _, sc := range group.Scalars {
+			sr += sc.Value
 		}
-		// Solved as one: the group's blocks read the one solve, and neither
-		// is solved on its own.
-		for _, b := range []string{"a_ulsg", "a_wl"} {
-			o := nodeOut(t, p.Dir, "us_stat/vm20.sr/unit=ulsg_and_wl/block="+b)
-			if o.Key != "" || len(o.Scalars) != 1 {
-				t.Errorf("block %s of the subgroup has a solve of its own: %+v", b, o)
+		if group.NotComputed != "" || len(group.Scalars) != 2 || !near(sr, alone) {
+			t.Errorf("the group's SR %v (%+v), want its categories' stand-alone SRs summed %v", sr, group, alone)
+		}
+		// Each block is its category's pool, not solved with the group.
+		for _, x := range []struct{ cat, block string }{{"ulsg", "a_ulsg"}, {"all_other", "a_wl"}} {
+			o := nodeOut(t, p.Dir, "us_stat/vm20.sr/pool=ulsg_and_wl/"+x.cat)
+			if o.NotComputed != "" || len(o.Scalars) != 1 || o.Scalars[0].Owner != x.block {
+				t.Errorf("the %s pool: %+v", x.cat, o)
 			}
 		}
-		for _, u := range []string{"a_ulsg/ulsg", "a_wl/all_other"} {
-			if _, err := readNode(p.Dir, "us_stat/vm20.sr/unit="+u); err == nil {
-				t.Errorf("%s is solved on its own too", u)
-			}
+		if _, err := readNode(p.Dir, "us_stat/vm20.sr/subgroup=ulsg_and_wl"); err == nil {
+			t.Errorf("the group is solved across its categories too")
 		}
-		// The group's SR per unit (sr_max) is each block's own reserve at
-		// the subgroup's answer (US3a's ownOfSubgroup), summed; 2.A takes
-		// each category's stand-alone SR here (5.G, two categories). Logged
-		// for review (US5's report: for a group of one category that sum
-		// would be its SR), not asserted.
-		carried := 0.0
-		for _, sc := range nodeOut(t, p.Dir, "us_stat/vm20.sr_max/unit=ulsg_and_wl").Scalars {
-			carried += sc.Value
-		}
-		t.Logf("subgroup SR %.2f, stand-alone SRs summed %.2f (offset %.2f); the group's SR the chapter carries %.2f", sr, alone, alone-sr, carried)
 	})
 }
 
@@ -552,7 +551,6 @@ func checkInformation(t *testing.T, name string, info []string, a bool) {
 		want = append(want,
 			"Prudent-estimate assumptions: pe.yaml gives nothing for a_ulsg, so those projections use the product's own assumptions.",
 			"Block a_term has no opening statutory reserve of legacy formula reserves, VM-20 from a prior close: its contracts' legacy reserve stands in for the starting asset split.",
-			"Blocks a_ulsg and a_wl are in different exclusion test groups, so their stochastic reserves were calculated separately, not together.",
 			"The VM-20 stochastic reserves have no additional amount for risks the models do not capture (VM-20 5.E): none is given, so it is 0.")
 	}
 	for _, w := range want {

@@ -28,7 +28,7 @@ func ModelSources(set projection.Settings) (file string, files []string) {
 }
 
 // closeInputs are a close's valuation and model as its run reads them from
-// its materialised snapshot.
+// its materialized snapshot.
 type closeInputs struct {
 	setup reporting.Setup
 	// projection is the close's model file (compile.CloseModel); own the model's
@@ -56,12 +56,12 @@ func (f *Folder) openClose(w work, meta *File) (*closeInputs, error) {
 }
 
 // OpenClose reads the valuation named valuation of the model whose
-// projection file (a close's materialised copy) is projectionFile, and
+// projection file (a close's materialized copy) is projectionFile, and
 // writes the close of date's model file beside it (compile.CloseModel): the one
 // way a close's run, its analysis of change's rungs and its verify load a
 // close's model. own are the model's own file's settings.
 func OpenClose(projectionFile, valuation, date string) (closeModel string, setup reporting.Setup, own projection.Settings, err error) {
-	if own, err = projection.LoadSettings(projectionFile); err != nil {
+	if own, err = compile.ModelSettings(projectionFile); err != nil { // never the model's index scenarios (compile.CloseModel)
 		return "", setup, own, err
 	}
 	if setup, err = LoadValuation(own, valuation); err != nil {
@@ -72,14 +72,11 @@ func OpenClose(projectionFile, valuation, date string) (closeModel string, setup
 }
 
 // information are the close's own information lines (EB2a), each said
-// once: the model's own valuation date when the close's differs (§2.3),
-// each per-close value carried from an earlier close (§3.3), and the
-// curves file's own date when it is not the close's (§3.5).
+// once: each per-close value carried from an earlier close (§3.3), and the
+// curves file's own date when it is not the close's (§3.5). No line names
+// a model's valuation date: a model has none (PJ1a).
 func (c *closeInputs) information(plans []*plan.Plan, carried []compile.Carried, files map[string][]string) []string {
 	var out []string
-	if own := c.own.ValuationDate.Format(time.DateOnly); own != c.date {
-		out = append(out, fmt.Sprintf("The model's own valuation date is %s; this close values its in-force and holdings files at %s.", compile.DayText(own), compile.DayText(c.date)))
-	}
 	if _, from := c.setup.Market(c.date); from != "" {
 		fileDate := ""
 		var given []string

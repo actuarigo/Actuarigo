@@ -109,7 +109,7 @@ func (s *Server) inspectStructure() (*projection.Settings, *runner.StructureInsp
 	for _, p := range set.Portfolios {
 		portfolios = append(portfolios, p.Name)
 	}
-	v, err := runner.InspectStructure(runner.Options{Projection: s.modelPath(), Reserves: "none", Nonforfeiture: "none", Financials: "none", Portfolios: strings.Join(portfolios, ",")})
+	v, err := runner.InspectStructure(runner.Options{Projection: s.modelPath(), Nonforfeiture: "none", Financials: "none", Portfolios: strings.Join(portfolios, ",")})
 	if v.Structure == nil {
 		// A structure-only transaction can leave the projection's bytes unchanged.
 		// Its settings cache does not track the owned structure files. When full
@@ -658,7 +658,7 @@ var structurePoolCache struct {
 // lineReadsPool is whether line credits off its segment's earned rate
 // (runner.Model.ReadsPool), false when the model does not load.
 func (s *Server) lineReadsPool(line string) bool {
-	options := runner.Options{Projection: s.modelPath(), Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	options := runner.Options{Projection: s.modelPath(), Nonforfeiture: "none", Financials: "none"}
 	if run, err := loadRunFileOrDefault(s.prefs.RunFile); err == nil {
 		options = run.Options(s.prefs.RunFile)
 		options.Projection = s.modelPath()

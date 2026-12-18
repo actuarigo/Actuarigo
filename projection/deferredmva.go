@@ -22,3 +22,16 @@ func (c *CashFlows) DeferredMVAOpening() (value, av float64, ok bool) {
 	}
 	return v[0], total[0], true
 }
+
+// DeferredMVAEOM is a fixed deferred annuity's surrender value with its
+// market value adjustment per policy at the end of each projection month
+// (the month-end cash value's adjusted component, before the minimum cash
+// value, with that month-end's adjustment), or nil when the contract has
+// none. It shares the cash value scratch's array: read it right after the
+// policy's projection, before the next contract, and do not change it.
+func (c *CashFlows) DeferredMVAEOM() []float64 {
+	if c.cvs == nil {
+		return nil
+	}
+	return c.cvs.end.ctx.values[fdaMVAValue]
+}

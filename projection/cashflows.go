@@ -259,6 +259,13 @@ type CashFlows struct {
 	// PV of each part is added up on its own.
 	fullSurrenders []float64
 
+	// deathCash is the cash value at death of an account value contract's
+	// deaths in each month (setDeathCash, deathcash.go), an amount: written
+	// in full with its surrender charges (grpUL) and only when the engine
+	// totals it (SetDeathCashValue). Not a column: made only then, so no
+	// other run allocates it; read by addDeathCash, added by mergePool.
+	deathCash []float64
+
 	// written is the column groups written since the last reset: the
 	// written-set flags (cashFlowGroups); full those reset named, written
 	// in every month.
@@ -279,6 +286,7 @@ type CashFlows struct {
 	pools *CashFlows            // working space for a GLWB cell's withdrawing pool (glwbpools.go); nil until one is projected
 	ann   *annuityScratch       // working space for payout annuities; nil until one is projected
 	steps *tradSteps            // working space: the traditional loop's steps; nil until one is projected
+	items []itemStep            // working space: an account value pass's expense and commission items' steps (expenseitems.go)
 
 	// PUAReserve is the paid-up additions reserve inside Reserves; nil without additions.
 	PUAReserve *PUAReserveFlows

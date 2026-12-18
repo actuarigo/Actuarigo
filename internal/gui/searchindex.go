@@ -11,14 +11,14 @@ package gui
 // parts the rail search reads (web/search.js).
 
 import (
+	"crypto/sha256"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/goccy/go-yaml"
 )
@@ -26,7 +26,8 @@ import (
 // searchEntry is one thing the magnifier finds.
 type searchEntry struct {
 	// Kind is what it is: item (a menu item), line, field, section, file,
-	// sensitivity or index. Choosing a field also hands the page the
+	// list_item (an expense or commission by its name), sensitivity or
+	// index. Choosing a field also hands the page the
 	// words, so its rail search narrows to it (a field's haystack is the
 	// rail search's).
 	Kind     string `json:"kind"`
@@ -39,6 +40,11 @@ type searchEntry struct {
 	Line     string `json:"line,omitempty"`     // the line it belongs to, for the row's chips
 	Feature  string `json:"feature,omitempty"`
 	Advanced bool   `json:"advanced,omitempty"` // listed only while the Advanced switch is on
+	// Exact is a field the page's rail search does not list (a line's key
+	// in the model's file: a Valuation settings reserve row, a key homed on
+	// the projection page): choosing it lands on its element, the words not
+	// handed on.
+	Exact bool `json:"exact,omitempty"`
 	// Group joins one thing's entries on several lines (a field, a section,
 	// a table file) into one row with the lines as chips. Its entries
 	// match the same words, so only the first carries the haystack (the
@@ -166,45 +172,42 @@ func sectionID(sec string) string {
 	return "section-" + b.String()
 }
 
-// readCache keeps what a file was read as, by its path and modification
-// time, so the index reads a file again only once it changes.
-var readCache = struct {
-	sync.Mutex
-	m map[string]readCached
-}{m: map[string]readCached{}}
+// readCache keeps what a file was read as, by what read it and its path,
+// with the hash of the contents it was read from (as the parse cache
+// compares files; never the modification time), so the index parses a
+// file again only once it changes. Shared by the process's servers and
+// bounded (readCacheEntries, the least recently used dropped).
+var readCache = newLRU[string, readCached](readCacheEntries)
+
+// readCacheEntries bounds readCache: a browser test's model reads about
+// fifty files, and the browser suite starts hundreds of models in one
+// process.
+const readCacheEntries = 1024
 
 type readCached struct {
-	mtime time.Time
-	v     any
+	sum [sha256.Size]byte
+	v   any
 }
 
-// cachedRead is read(path) as of the file's modification time; nil when
-// the file cannot be read.
+// cachedRead is read(path) as of the file's contents; nil when the file
+// cannot be read.
 func cachedRead[T any](files Files, what, path string, read func([]byte) (T, error)) (T, bool) {
 	var zero T
-	fi, err := files.Stat(path)
-	if err != nil {
-		return zero, false
-	}
-	key := what + "|" + path
-	readCache.Lock()
-	c, ok := readCache.m[key]
-	readCache.Unlock()
-	if ok && c.mtime.Equal(fi.ModTime()) {
-		v, ok := c.v.(T)
-		return v, ok
-	}
 	raw, err := files.Read(path)
 	if err != nil {
 		return zero, false
+	}
+	sum := sha256.Sum256(raw)
+	key := what + "|" + path
+	if c, ok := readCache.get(key); ok && c.sum == sum {
+		v, ok := c.v.(T)
+		return v, ok
 	}
 	v, err := read(raw)
 	if err != nil {
 		return zero, false
 	}
-	readCache.Lock()
-	readCache.m[key] = readCached{fi.ModTime(), v}
-	readCache.Unlock()
+	readCache.put(key, readCached{sum, v})
 	return v, true
 }
 
@@ -237,42 +240,62 @@ func fileValues(v any) []string {
 // fileKinds are the liability field kinds whose values name files.
 var fileKinds = []string{kindPath, kindVPath, kindCorridor, kindRateTable}
 
-// lineKeyHome is where a key of a line's entry in the model is set.
-type lineKeyHome struct{ route, id string }
+// lineKeyHome is where a key of a line's entry in the model is set; a
+// home with a section is a row of that section of the line's product
+// page, indexed per line (settingsRow).
+type lineKeyHome struct{ route, id, section string }
 
-// basisCard is the current projection's Basis and statements card
-// (projection.js).
+// settingsRow is a row of the product page's Valuation settings, the
+// element id landed on (the reserve rows, web/pages/reserverows.js).
+func settingsRow(id string) lineKeyHome { return lineKeyHome{id: id, section: secValuation} }
+
+// basisCard is the current projection's Statements section
+// (projection_statements.js).
 var basisCard = lineKeyHome{route: "#/projection", id: "basis-card"}
+
+// nonforfeitureRow is the current projection's Nonforfeiture basis row,
+// on Liabilities' Cash values (projection_liabilities.js).
+var nonforfeitureRow = lineKeyHome{route: "#/projection", id: "field-nonforfeiture"}
+
+// projectionHomes are the line keys homed on the projection page, with
+// the words for where (a search entry's detail).
+var projectionHomes = map[lineKeyHome]string{basisCard: "Statements", nonforfeitureRow: "Liabilities › Cash values"}
 
 // lineKeyHomes say where each key of a line's entry in the model is set:
 // on the line's product page (id: the element landed on; "" is the page
-// itself) or on another page (route). A line's own reserve basis,
-// nonforfeiture basis and ledger are projection-file keys with no field
-// on the product page: they are indexed per line, with the files they
-// name, landing on the projection page's Basis and statements card
-// (basisCard; TestLineKeysHaveHomes).
+// itself) or on another page (route). The reserve method's keys and the
+// legacy US statutory settings file are Valuation settings rows
+// (settingsRow); a line's own nonforfeiture basis and ledger are keys with
+// no field on the product page, landing on the projection page: its
+// Statements section (basisCard) or, for the nonforfeiture basis,
+// Liabilities' Nonforfeiture basis row (nonforfeitureRow). Both kinds are
+// indexed per line, with the files they name (TestLineKeysHaveHomes).
 var lineKeyHomes = map[string]lineKeyHome{
-	"allow_duplicate_ids": {id: "allow-duplicate-ids"}, // Policies › In-force file
-	"name":                {},
-	"product":             {},
-	"assumptions":         {}, // the page's header; Save as… under Advanced
-	"inforce":             {route: "#/liabilities/inforce"},
-	"inforce_layout":      {route: "#/liabilities/inforce"},
-	"reinsurance":         {id: sectionID("Reinsurance")},
-	"reserves":            basisCard,
-	"nonforfeiture":       basisCard,
-	"ledger":              basisCard,
-	"new_business":        {},                         // a new-sales line's plan; on an in-force line the old form, noted on its page (product.js)
-	"new_sales_of":        {},                         // drawn on the products page (a linked card under its parent) and the chooser
-	"tags":                {},                         // labels for selection (spec 18a; drawn by spec 19)
-	"keep_records":        {id: "load-filter-switch"}, // Policies › In-force file › Load filter (policies.js, keeprows.js)
+	"allow_duplicate_ids":           {id: "allow-duplicate-ids"}, // Policies › In-force file
+	"name":                          {},
+	"product":                       {},
+	"assumptions":                   {}, // the page's header; Save as… under Advanced
+	"inforce":                       {route: "#/liabilities/inforce"},
+	"inforce_layout":                {route: "#/liabilities/inforce"},
+	"reinsurance":                   {id: sectionID("Reinsurance")},
+	"reserve_method":                settingsRow("reserve-method"),
+	"reserve_anchor":                settingsRow("reserve-method"),
+	"reserve_anchor_missing_groups": settingsRow("reserve-method"),
+	"statutory_basis":               settingsRow("statutory-basis"),
+	"nonforfeiture":                 nonforfeitureRow,
+	"ledger":                        basisCard,
+	"new_business":                  {},                         // a new-sales line's plan; on an in-force line the old form, noted on its page (product.js)
+	"new_sales_of":                  {},                         // drawn on the products page (a linked card under its parent) and the chooser
+	"tags":                          {},                         // labels for selection (spec 18a; drawn by spec 19)
+	"keep_records":                  {id: "load-filter-switch"}, // Policies › In-force file › Load filter (policies.js, keeprows.js)
 
 	"fund_by_deposit_year": basisCard,
 }
 
 // lineIndex is a line's part of the index: the line, its fields and
-// sections, the files its assumptions name, its treaties, and its own
-// reserve basis, nonforfeiture basis and ledger (on the projection page).
+// sections, the files its assumptions name, its treaties, its reserve
+// method and legacy settings file (Valuation settings), and its own
+// nonforfeiture basis and ledger (on the projection page).
 func (s *Server) lineIndex(liab documentSchema, dir string, l lineForm) []searchEntry {
 	var out []searchEntry
 	page := "#/product/" + url.PathEscape(l.Name)
@@ -293,15 +316,23 @@ func (s *Server) lineIndex(liab documentSchema, dir string, l lineForm) []search
 				continue
 			}
 			for _, f := range lf.Item {
-				if lineKeyHomes[f.Key] != basisCard {
+				home := lineKeyHomes[f.Key]
+				menu, item := "pages", "projection"
+				where, ok := projectionHomes[home]
+				route := fieldRoute(home.route, home.id)
+				if home.section != "" {
+					menu, item, where, ok, route = "liabilities", "liabilities/products", "Valuation settings", true, fieldRoute(page+"/"+home.section, home.id)
+				}
+				// A line's own nonforfeiture basis: traditional life lines
+				// only (the Nonforfeiture basis row's products).
+				if !ok || f.Key == "nonforfeiture" && !slices.Contains(traditionalLifeProducts(), l.Product) {
 					continue
 				}
-				route := fieldRoute(basisCard.route, basisCard.id)
-				out = append(out, searchEntry{Kind: "field", Menu: "pages", Item: "projection", Title: f.Name, Detail: "Basis and statements",
-					Haystack: fieldHaystack(f), Route: route, Line: l.Name, Group: "line:" + f.Key})
+				out = append(out, searchEntry{Kind: "field", Menu: menu, Item: item, Title: f.Name, Detail: where,
+					Haystack: fieldHaystack(f), Route: route, Line: l.Name, Group: "line:" + f.Key, Exact: true})
 				if p := lineValue(l, f.Key); p != "" && p != "none" {
 					name := filepath.Base(p)
-					out = append(out, searchEntry{Kind: "file", Menu: "pages", Item: "projection", Title: name, Detail: f.Name + " · " + l.Name,
+					out = append(out, searchEntry{Kind: "file", Menu: menu, Item: item, Title: name, Detail: f.Name + " · " + l.Name,
 						Haystack: haystack(name, f.Name), Route: route, Line: l.Name, Group: "file:" + name + ":" + f.Key})
 				}
 			}
@@ -337,6 +368,7 @@ func (s *Server) lineIndex(liab documentSchema, dir string, l lineForm) []search
 				Haystack: haystack(sec.Title), Route: page + "/" + sec.ID, Line: l.Name, Group: "section:" + sec.Title})
 		}
 	}
+	out = append(out, costItemEntries(values, page, l)...)
 	// Each treaty file, on the Reinsurance section; each treaty's fields,
 	// the ones its form takes, in its drawer there (reinsurance.js).
 	section := page + "/" + secReinsurance
@@ -374,11 +406,43 @@ func (s *Server) lineIndex(liab documentSchema, dir string, l lineForm) []search
 	return out
 }
 
+// costItemEntries are a line's expense and commission items, each by its
+// name, landing on its sub-page (expenses/<n>, commissions/<n>); an item
+// of the same name on several lines is one row with the lines as chips.
+func costItemEntries(values map[string]any, page string, l lineForm) []searchEntry {
+	var out []searchEntry
+	for _, c := range []struct{ key, section, detail string }{
+		{expenseItemsKey, secExpenses, "Expenses"}, {commissionItemsKey, secCommissions, "Commissions"}} {
+		f, ok := fieldByKey(c.key)
+		if !ok || !takenBy(f, l.Product) {
+			continue
+		}
+		var list []any
+		switch v := values[c.key].(type) {
+		case []rule: // varied lists have no single sub-page per item
+			if len(v) == 1 && len(v[0].When) == 0 && v[0].Raw == nil {
+				list, _ = v[0].Value.([]any)
+			}
+		default:
+			x, _ := pageSingle(v)
+			list, _ = x.([]any)
+		}
+		for i, x := range list {
+			m, _ := x.(map[string]any)
+			name, _ := m["name"].(string)
+			if name == "" {
+				continue
+			}
+			out = append(out, searchEntry{Kind: "list_item", Menu: "liabilities", Item: "liabilities/products", Title: name, Detail: c.detail,
+				Haystack: haystack(name, c.detail), Route: page + "/" + c.section + "/" + strconv.Itoa(i), Line: l.Name, Group: "costitem:" + c.section + ":" + name})
+		}
+	}
+	return out
+}
+
 // lineValue is a line's file for a key of its entry in the model.
 func lineValue(l lineForm, key string) string {
 	switch key {
-	case "reserves":
-		return l.Reserves
 	case "nonforfeiture":
 		return l.Nonforfeiture
 	case "ledger":

@@ -8,7 +8,7 @@ def isolated_line(model, scratch, case):
     fixture = Path(model) / "reporting/us_stat_all_products"
     lines = yaml.safe_load((fixture / "uf4/additions.yaml").read_text())["lines"]
     line = dict(next(entry["line"] for entry in lines if entry["case"] == case))
-    for key in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance", "fund_by_deposit_year"):
+    for key in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance", "fund_by_deposit_year"):
         if key in line:
             line[key] = str((fixture / line[key]).resolve())
     stock = yaml.safe_load((fixture / "projection.yaml").read_text())

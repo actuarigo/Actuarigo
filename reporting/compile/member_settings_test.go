@@ -101,7 +101,7 @@ func TestMemberSettings(t *testing.T) {
 	t.Run("invalid declaration", func(t *testing.T) {
 		text := strings.Replace(memberPlan, "kind: number, per: block", "kind: number, per: stress", 1)
 		_, err := plan.LoadWith(write(t, t.TempDir(), "plan.yaml", text), registry(t))
-		if err == nil || !strings.Contains(err.Error(), "not block or entity") {
+		if err == nil || !strings.Contains(err.Error(), "not block, entity or line") {
 			t.Fatalf("%v", err)
 		}
 	})

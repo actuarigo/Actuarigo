@@ -6,7 +6,7 @@
 //
 // VALUATION BASIS:    Cash surrender value
 // REGULATORY REGIME:  None. A calculation method, not a regulatory basis.
-// CONFIG:             config/reserves/reserves.yaml, method: cash_value
+// CONFIG:             the product's reserve_method: cash_value (the model's file)
 // =============================================================================
 //
 // The reserve at the end of month t is the cash value of the policies in
@@ -30,8 +30,8 @@ import "github.com/actuarigo/actuarigo/projection"
 // statutory reserve.
 type CashValue struct{ notStatutory bool }
 
-func newCashValue(f *file) (projection.ReserveBasis, []error) {
-	return CashValue{}, noKeys("cash_value", map[string]bool{"discount_rate": f.DiscountRate != nil, "anchor": f.Anchor != nil, "anchor_missing_groups": f.AnchorMissingGroups != nil, "valuation_basis": f.ValuationBasis != nil})
+func newCashValue(f *settings) (projection.ReserveBasis, []error) {
+	return CashValue{}, noKeys("cash_value", map[string]bool{keyAnchor: f.Anchor != nil, keyAnchorMissingGroups: f.AnchorMissingGroups != nil})
 }
 
 // Name describes the method.

@@ -1,0 +1,734 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Opening,3375.209835,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-240.475866,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,225.483174,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,37.722121,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-32.108965,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Premiums received,428.416373,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-142.032355,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-83.450820,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,remaining coverage and incurred claims,Closing,3531.041377,37.722121,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Opening,,,,2730.787124,644.422711,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-6.735545,6.735545,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,37.722121,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-10.106021,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-4.886671,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,-32.108965,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Cash flows,,,,202.933198,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2022,Other,issued,measurement components,Closing,,,,2932.597933,636.165565,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Opening,8372.277641,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-572.119612,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,520.450812,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,108.014664,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,108.075220,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-460.619438,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-59.831374,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,remaining coverage and incurred claims,Closing,7908.233249,108.014664,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Opening,,,,6465.422325,1906.855316,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-25.361215,25.361215,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,108.014664,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-36.579689,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-15.089111,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,108.075220,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Cash flows,,,,-520.450812,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2023,Other,issued,measurement components,Closing,,,,6135.700182,1880.547731,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Opening,8796.127174,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-855.070242,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,780.637660,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,128.410993,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,7.428834,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Premiums received,615.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-687.007537,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-93.630123,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,remaining coverage and incurred claims,Closing,8563.485766,128.410993,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Opening,,,,6065.203409,2730.923766,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-39.799060,39.799060,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,128.410993,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-51.998565,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-22.434017,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,7.428834,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Cash flows,,,,-165.637660,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2024,Other,issued,measurement components,Closing,,,,5995.606515,2696.290244,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Opening,15241.696721,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-3399.264808,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,2995.178293,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,290.375681,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,173.437432,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Premiums received,492.611198,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-2908.439085,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-86.739207,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,remaining coverage and incurred claims,Closing,12508.480544,290.375681,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Opening,,,,11380.694754,3861.001967,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-80.141815,80.141815,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,290.375681,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-378.182579,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-25.903935,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,173.437432,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Cash flows,,,,-2502.567095,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2025,Other,issued,measurement components,Closing,,,,9261.798957,3537.057268,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Opening,2450.000000,26241.932256,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,-1797.758309,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,3519.413999,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,12501.486519,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-2205.714214,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,283.233108,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,1500.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-3459.765042,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-59.648957,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Closing,2435.474798,36537.704561,0.000000,,,
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Opening,,,,22956.643827,5735.288429,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,9031.071591,2890.752080,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,-12044.103145,122.279475,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,12501.486519,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-429.557983,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-54.500541,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,283.233108,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Cash flows,,,,-2019.413999,0.000000,0.000000
+cohort,ifrs_co,deal_t,Term life,2026,Onerous,issued,measurement components,Closing,,,,30708.917900,8264.261459,0.000000
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Opening,38235.311372,26241.932256,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Insurance revenue,-6864.688837,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,8041.163939,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,13066.009978,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-2205.714214,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,540.065628,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Premiums received,3036.027571,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-7657.863457,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-383.300482,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,remaining coverage and incurred claims,Closing,34946.715734,37102.228021,0.000000,,,
+block,ifrs_co,deal_t,,,,issued,measurement components,Opening,,,,49598.751439,14878.492189,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Contracts initially recognized in the period,,,,9031.071591,2890.752080,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-12196.140781,274.317111,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,13066.009978,0.000000,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-906.424837,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-122.814274,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Insurance finance income or expenses,,,,540.065628,0.000000,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Cash flows,,,,-5005.136368,0.000000,0.000000
+block,ifrs_co,deal_t,,,,issued,measurement components,Closing,,,,55034.621486,17014.322268,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Opening,249848.950860,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-6057.815479,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,712.945384,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,2390.500696,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,remaining coverage and incurred claims,Closing,246181.636077,712.945384,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Opening,,,,243892.768180,5956.182680,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-23.314470,23.314470,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,712.945384,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,96.174192,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-84.957588,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Experience adjustments,,,,-6069.032082,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Insurance finance income or expenses,,,,2390.500696,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2022,Other,issued,measurement components,Closing,,,,240903.867707,5990.713753,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Opening,313574.028071,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-7551.158812,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,830.951656,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,3046.335693,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,remaining coverage and incurred claims,Closing,309069.204952,830.951656,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Opening,,,,306555.088870,7018.939202,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-27.159292,27.159292,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,830.951656,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,117.182476,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-100.383689,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Experience adjustments,,,,-7567.957599,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Insurance finance income or expenses,,,,3046.335693,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2023,Other,issued,measurement components,Closing,,,,302837.259327,7062.897281,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Opening,374272.562792,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-9059.674576,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,1072.217647,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,3618.417452,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,remaining coverage and incurred claims,Closing,368831.305667,1072.217647,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Opening,,,,365641.515120,8631.047672,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-36.577770,36.577770,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,1072.217647,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,129.000100,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-122.818571,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Experience adjustments,,,,-9065.856105,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Insurance finance income or expenses,,,,3618.417452,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2024,Other,issued,measurement components,Closing,,,,361229.716344,8673.806971,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Opening,438312.556942,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-10544.224770,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,1135.861259,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,4284.977667,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,remaining coverage and incurred claims,Closing,432053.309839,1135.861259,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Opening,,,,428685.968078,9626.588864,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-37.410518,37.410518,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,1135.861259,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,158.517084,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-137.317615,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Experience adjustments,,,,-10565.424239,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Insurance finance income or expenses,,,,4284.977667,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Cash flows,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2025,Other,issued,measurement components,Closing,,,,423503.972247,9685.198851,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Opening,515040.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance revenue,-11174.577215,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,124.075791,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,2462.370174,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Premiums received,410000.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-9800.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",-43000.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,-380.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,remaining coverage and incurred claims,Closing,863271.868749,0.000000,0.000000,,,
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Opening,,,,392200.375965,8568.920121,114270.703914
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Contracts initially recognized in the period,,,,5101.648892,9296.623650,-14398.272542
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,1055.325234,39.192835,-1094.518069
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1261.466240
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,113.204205,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-251.693418,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Experience adjustments,,,,-9650.545972,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Insurance finance income or expenses,,,,1604.657024,0.000000,857.713150
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Cash flows,,,,356820.000000,0.000000,0.000000
+cohort,ifrs_co,general,Payout annuity (SPIA / DIA),2026,Other,issued,measurement components,Closing,,,,747131.461143,17766.247393,98374.160214
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Opening,5918.537558,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-392.829642,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,103.488937,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,115.086602,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,15.687504,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,10.484934,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Premiums received,1335.968497,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-115.086602,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-16.878002,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-86.610935,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,remaining coverage and incurred claims,Closing,6872.161348,0.000000,15.687504,,,
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Opening,,,,4747.930732,1170.606826,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-855.598337,12.343334,843.255003
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-27.535869
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-12.305577,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-9.902371,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Experience adjustments,,,,-124.510285,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,10.484934,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Cash flows,,,,1117.392958,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2022,Other,issued,measurement components,Closing,,,,4895.700002,1160.742212,815.719134
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Opening,11282.555673,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-773.984804,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,113.714469,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,229.963092,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,144.685484,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,41.978065,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,137.789005,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-229.963092,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-45.163710,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-68.550759,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,remaining coverage and incurred claims,Closing,10646.359875,144.685484,41.978065,,,
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Opening,,,,8772.364427,2510.191246,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-33.206830,33.206830,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,144.685484,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-50.039046,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-19.566174,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Experience adjustments,,,,-360.702022,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,137.789005,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Cash flows,,,,-343.677561,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2023,Other,issued,measurement components,Closing,,,,8317.252503,2473.792856,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Opening,14107.362424,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-1374.766177,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,199.671481,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,344.752128,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,69.407516,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-48.438195,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Premiums received,4192.878629,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-344.752128,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-74.674736,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-124.996745,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,remaining coverage and incurred claims,Closing,16877.036681,0.000000,69.407516,,,
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Opening,,,,10099.497367,4007.865057,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-2696.205491,58.115120,2638.090370
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-82.921627
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-79.544078,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-32.405852,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Experience adjustments,,,,-635.471010,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,-48.438195,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Cash flows,,,,3648.455020,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2024,Other,issued,measurement components,Closing,,,,10367.837692,3954.030247,2555.168743
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Opening,23255.116501,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-5009.328058,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,403.856312,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,458.499025,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,292.617961,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,305.586274,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Premiums received,1536.152874,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-458.499025,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-314.824248,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-89.032064,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,remaining coverage and incurred claims,Closing,20087.527591,0.000000,292.617961,,,
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Opening,,,,17364.104782,5891.011719,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-725.357850,122.594616,602.763235
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-18.808201
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-548.914921,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-40.614111,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Experience adjustments,,,,-3538.635487,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,305.586274,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Cash flows,,,,673.797537,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2025,Other,issued,measurement components,Closing,,,,14079.495256,5424.077301,583.955034
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Opening,3975.000000,39653.194076,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,-2961.605867,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,477.507379,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,14.120631,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,573.120473,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,26671.859910,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-3505.303352,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,380.308954,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,354.930283,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Premiums received,2785.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-1251.699153,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",-339.289340,0.000000,-409.169964,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,-172.472081,0.000000,-68.337415,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,remaining coverage and incurred claims,Closing,2977.104946,62819.750634,380.308954,,,
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Opening,,,,34818.778104,8809.415972,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,20125.725763,5669.531039,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,-25982.902735,187.645934,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,26671.859910,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-708.784340,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-86.161541,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Experience adjustments,,,,-4607.214855,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Insurance finance income or expenses,,,,354.930283,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Cash flows,,,,544.032047,0.000000,0.000000
+cohort,ifrs_co,general,Term life,2026,Onerous,issued,measurement components,Closing,,,,51925.208516,13871.647064,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance revenue,-2657.034452,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,23.463189,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,86.302996,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-1779.501238,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Premiums received,1067.646331,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-86.302996,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-23.463189,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,remaining coverage and incurred claims,Closing,-3368.889358,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Opening,,,,-59603.606136,6002.818895,53600.787241
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,7404.181471,63.436122,-7467.617593
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1247.109179
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,33.887323,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-61.119945,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Experience adjustments,,,,-1272.926464,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Insurance finance income or expenses,,,,-2181.827455,0.000000,402.326217
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Cash flows,,,,957.880146,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2022,Other,issued,measurement components,Closing,,,,-54696.298439,6039.022395,45288.386686
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-2850.195266,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,5.068460,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,99.464022,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,768.866592,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-99.464022,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-5.068460,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,remaining coverage and incurred claims,Closing,-2081.328673,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Opening,,,,-62008.456116,5853.840819,56154.615297
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-910.224042,84.301627,825.922415
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1552.536014
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-59.234770,0.000000
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-56.019082,0.000000
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Experience adjustments,,,,-1077.872917,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Insurance finance income or expenses,,,,347.371403,0.000000,421.495189
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Cash flows,,,,-104.532482,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2023,Other,issued,measurement components,Closing,,,,-63753.714154,5822.888593,55849.496888
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-4175.021643,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,32.316882,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,112.636172,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-1256.796056,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Premiums received,949.357697,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-112.636172,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-32.316882,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,remaining coverage and incurred claims,Closing,-4482.460003,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Opening,,,,-79715.225396,7426.147997,72289.077399
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,5831.771173,122.066886,-5953.838059
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1845.719410
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-59.362337,0.000000
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-71.619147,0.000000
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Experience adjustments,,,,-2053.367694,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Insurance finance income or expenses,,,,-1799.396129,0.000000,542.600073
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Cash flows,,,,804.404642,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2024,Other,issued,measurement components,Closing,,,,-76931.813405,7417.233398,65032.120004
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance revenue,-5902.651656,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,15.181764,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,99.085238,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,-59.587716,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Premiums received,352.995972,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-99.085238,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-15.181764,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,remaining coverage and incurred claims,Closing,-5609.243400,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Opening,,,,-64156.197431,6613.442223,57542.755208
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,964.997564,159.063779,-1124.061342
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1607.862489
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-440.341031,0.000000
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-56.235790,0.000000
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Experience adjustments,,,,-3683.945344,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Insurance finance income or expenses,,,,-491.502250,0.000000,431.914534
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Cash flows,,,,238.728970,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2025,Other,issued,measurement components,Closing,,,,-67127.918492,6275.929181,55242.745910
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Opening,11380.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance revenue,-5231.702245,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,5.048652,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,33.699976,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,85.866835,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,1093.410258,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Premiums received,12830.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-2702.511572,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,-438.921053,0.000000,-5.048652,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,remaining coverage and incurred claims,Closing,17049.842199,0.000000,0.000000,,,
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Opening,,,,-41570.428943,6122.843060,46827.585883
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Contracts initially recognized in the period,,,,-54801.875815,7388.483324,47413.392491
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Changes in estimates that adjust the CSM,,,,-1189.095008,152.812615,1036.282393
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-1231.610254
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-436.478949,0.000000
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-98.095758,0.000000
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Experience adjustments,,,,-3340.901822,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Insurance finance income or expenses,,,,741.923527,0.000000,351.486731
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Cash flows,,,,9683.518724,0.000000,0.000000
+cohort,ifrs_co,general,Whole life,2026,Other,issued,measurement components,Closing,,,,-90476.859337,13129.564293,94397.137243
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Opening,1960966.670822,39653.194076,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Insurance revenue,-75716.570661,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,1379.317526,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,171.896398,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,2204.776583,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,30568.521339,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-3505.303352,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,800.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,15329.345822,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Premiums received,435050.000000,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-15300.000000,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",-43339.289340,0.000000,-860.710660,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,-991.393134,0.000000,-518.606866,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+block,ifrs_co,general,,,,issued,remaining coverage and incurred claims,Closing,2278375.436490,66716.412064,800.000000,,,
+block,ifrs_co,general,,,,issued,measurement components,Opening,,,,1505724.477603,94209.862353,400685.524943
+block,ifrs_co,general,,,,issued,measurement components,Contracts initially recognized in the period,,,,-29574.501160,22354.638013,33015.119949
+block,ifrs_co,general,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-17260.776903,1159.241749,-9693.721647
+block,ifrs_co,general,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,30568.521339,0.000000,0.000000
+block,ifrs_co,general,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-8875.569284
+block,ifrs_co,general,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-1747.039670,0.000000
+block,ifrs_co,general,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-1228.910655,0.000000
+block,ifrs_co,general,,,,issued,measurement components,Experience adjustments,,,,-63614.363897,0.000000,0.000000
+block,ifrs_co,general,,,,issued,measurement components,Insurance finance income or expenses,,,,12321.809928,0.000000,3007.535894
+block,ifrs_co,general,,,,issued,measurement components,Cash flows,,,,374040.000000,0.000000,0.000000
+block,ifrs_co,general,,,,issued,measurement components,Closing,,,,1812205.166910,114747.791789,418138.889855
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Opening,1999201.982194,65895.126332,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Insurance revenue,-82581.259497,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,9420.481465,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,171.896398,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,2204.776583,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,43634.531318,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-5711.017566,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,800.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,15869.411450,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Premiums received,438086.027571,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,-15300.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",-43339.289340,0.000000,-8518.574117,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,-991.393134,0.000000,-901.907348,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,issued,remaining coverage and incurred claims,Closing,2313322.152224,103818.640084,800.000000,,,
+entity,ifrs_co,,,,,issued,measurement components,Opening,,,,1555323.229042,109088.354541,400685.524943
+entity,ifrs_co,,,,,issued,measurement components,Contracts initially recognized in the period,,,,-20543.429570,25245.390092,33015.119949
+entity,ifrs_co,,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,-29456.917684,1433.558860,-9693.721647
+entity,ifrs_co,,,,,issued,measurement components,Changes in estimates that do not adjust the CSM (losses on onerous cohorts and reversals),,,,43634.531318,0.000000,0.000000
+entity,ifrs_co,,,,,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,-8875.569284
+entity,ifrs_co,,,,,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,-2653.464507,0.000000
+entity,ifrs_co,,,,,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-1351.724930,0.000000
+entity,ifrs_co,,,,,issued,measurement components,Experience adjustments,,,,-63614.363897,0.000000,0.000000
+entity,ifrs_co,,,,,issued,measurement components,Insurance finance income or expenses,,,,12861.875555,0.000000,3007.535894
+entity,ifrs_co,,,,,issued,measurement components,Cash flows,,,,369034.863632,0.000000,0.000000
+entity,ifrs_co,,,,,issued,measurement components,Closing,,,,1867239.788396,131762.114057,418138.889855
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Opening,0.000000,13120.966128,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Allocation of the premiums paid to the reinsurer,-2891.646840,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amounts recovered for incurred claims and other expenses,0.000000,0.000000,3867.332418,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,6533.004989,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Loss-recovery component allocated to the release of the asset,0.000000,-1102.857107,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,148.970063,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,768.013785,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,-3828.931728,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,-38.400689,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,remaining coverage and incurred claims,Closing,-1974.662991,18551.114010,0.000000,,,
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Opening,,,,20208.200117,7446.935137,-14534.169126
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Contracts initially recognized in the period,,,,4296.372248,1447.575201,269.214873
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Changes in estimates that adjust the CSM,,,,-6173.721924,137.285762,23.273840
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Changes in estimates that do not adjust the CSM (recoveries of underlying losses and their reversals),,,,6533.004989,0.000000,0.000000
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,CSM recognized for the services received,,,,0.000000,0.000000,388.060093
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted (the risk transferred)",,,,0.000000,-453.713472,0.000000
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-61.518150,0.000000
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,258.063187,0.000000,-109.093123
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Cash flows,,,,-3099.318632,0.000000,0.000000
+cohort,ifrs_co,coins_term_50,,2026,,held,measurement components,Closing,,,,22022.599985,8516.564477,-13962.713443
+cohort,ifrs_co,coins_term_50,,2026,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Opening,0.000000,13120.966128,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Allocation of the premiums paid to the reinsurer,-2891.646840,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amounts recovered for incurred claims and other expenses,0.000000,0.000000,3867.332418,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,6533.004989,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Loss-recovery component allocated to the release of the asset,0.000000,-1102.857107,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,148.970063,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,768.013785,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,-3828.931728,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,-38.400689,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,remaining coverage and incurred claims,Closing,-1974.662991,18551.114010,0.000000,,,
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Opening,,,,20208.200117,7446.935137,-14534.169126
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Contracts initially recognized in the period,,,,4296.372248,1447.575201,269.214873
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Changes in estimates that adjust the CSM,,,,-6173.721924,137.285762,23.273840
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Changes in estimates that do not adjust the CSM (recoveries of underlying losses and their reversals),,,,6533.004989,0.000000,0.000000
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,CSM recognized for the services received,,,,0.000000,0.000000,388.060093
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted (the risk transferred)",,,,0.000000,-453.713472,0.000000
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-61.518150,0.000000
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,258.063187,0.000000,-109.093123
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Cash flows,,,,-3099.318632,0.000000,0.000000
+treaty,ifrs_co,coins_term_50,,,,held,measurement components,Closing,,,,22022.599985,8516.564477,-13962.713443
+treaty,ifrs_co,coins_term_50,,,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Opening,0.000000,13120.966128,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Allocation of the premiums paid to the reinsurer,-2891.646840,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Amounts recovered for incurred claims and other expenses,0.000000,0.000000,3867.332418,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Recoveries of losses on onerous underlying contracts and their reversals,0.000000,6533.004989,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Loss-recovery component allocated to the release of the asset,0.000000,-1102.857107,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Finance income or expenses from reinsurance contracts held,148.970063,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Investment components,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Premiums paid to the reinsurer,768.013785,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Amounts received from the reinsurer for claims,0.000000,0.000000,-3828.931728,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Other amounts received from the reinsurer,0.000000,0.000000,-38.400689,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
+entity,ifrs_co,,,,,held,remaining coverage and incurred claims,Closing,-1974.662991,18551.114010,0.000000,,,
+entity,ifrs_co,,,,,held,measurement components,Opening,,,,20208.200117,7446.935137,-14534.169126
+entity,ifrs_co,,,,,held,measurement components,Contracts initially recognized in the period,,,,4296.372248,1447.575201,269.214873
+entity,ifrs_co,,,,,held,measurement components,Changes in estimates that adjust the CSM,,,,-6173.721924,137.285762,23.273840
+entity,ifrs_co,,,,,held,measurement components,Changes in estimates that do not adjust the CSM (recoveries of underlying losses and their reversals),,,,6533.004989,0.000000,0.000000
+entity,ifrs_co,,,,,held,measurement components,CSM recognized for the services received,,,,0.000000,0.000000,388.060093
+entity,ifrs_co,,,,,held,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted (the risk transferred)",,,,0.000000,-453.713472,0.000000
+entity,ifrs_co,,,,,held,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,-61.518150,0.000000
+entity,ifrs_co,,,,,held,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+entity,ifrs_co,,,,,held,measurement components,Finance income or expenses from reinsurance contracts held,,,,258.063187,0.000000,-109.093123
+entity,ifrs_co,,,,,held,measurement components,Cash flows,,,,-3099.318632,0.000000,0.000000
+entity,ifrs_co,,,,,held,measurement components,Closing,,,,22022.599985,8516.564477,-13962.713443
+entity,ifrs_co,,,,,held,,"Reinsurance contracts held: the amounts are an asset's (positive is an asset): the remaining coverage column excludes the loss-recovery component, which the loss-recovery component column holds.",,,,,,

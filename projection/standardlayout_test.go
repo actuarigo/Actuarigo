@@ -2,9 +2,9 @@ package projection
 
 import "testing"
 
-// Every catalogue field is a column of the built-in standard layout, named
+// Every catalog field is a column of the built-in standard layout, named
 // as the field, so a new field is in it.
-func TestStandardLayoutCoversCatalogue(t *testing.T) {
+func TestStandardLayoutCoversCatalog(t *testing.T) {
 	l, err := LoadInforceLayout(BuiltinStandardLayout)
 	if err != nil {
 		t.Fatal(err)

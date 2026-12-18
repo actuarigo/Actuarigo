@@ -147,8 +147,8 @@ package projection
 // where one applies, even when a secondary guarantee would keep it in force
 // at a zero account value (whatever the guarantee's loans setting: the
 // guarantee then keeps none in force that month). Otherwise the
-// policy takes the new loan (LoanModel.Utilisation, at most what the earning
-// accounts hold), less any repayment (none is modelled: NoRepaymentLoans).
+// policy takes the new loan (LoanModel.Utilization, at most what the earning
+// accounts hold), less any repayment (none is modeled: NoRepaymentLoans).
 // The new loan moves from the fixed, indexed and separate accounts, in
 // proportion to their values at τ, into the collateral account (an Account
 // of kind CollateralAccount, if the basis has one), which takes no premium,
@@ -161,11 +161,11 @@ package projection
 // benefit, the net amount at risk and the cash value, all gross of the
 // loan). Without a collateral account (a participating loan) the new loan
 // moves nothing: the loaned value stays in the earning accounts, credited
-// at their rates, and the loan is a balance only. Every policy leaving at τ (death, surrender, maturity,
-// annuitization, an exhausted account value) settles the balance at τ
-// against what it is paid: the module reports the balance as LoanNetting,
-// and the benefit columns stay gross; the product
-// then floors the netting at each exit's benefit (writeAVLoans, loans.go).
+// at their rates, and the loan is a balance only. Each death, surrender,
+// maturity, annuitization or lapse from exhaustion settles the balance
+// accrued from the contract step to the exit timing. The module reports
+// that balance as LoanNetting, and the benefit columns stay gross. The
+// product caps netting at each exit's benefit (writeAVLoans, loans.go).
 // A policy whose earning accounts are
 // exhausted with a balance outstanding, and that no guarantee keeps in
 // force, surrenders (at its gross cash value, less the balance) rather than
@@ -186,7 +186,7 @@ package projection
 // with its own start date): a premium paid during a term earns the whole
 // term's credit. Exact for a single premium contract; an approximation for
 // flexible premium FIAs and IUL (the old manual, FIA). The segment base and hedging
-// are not modelled.
+// are not modeled.
 //
 // Account value bonus. AccountValueBasis.AVBonus (UL's and IUL's
 // account_value_bonus_pct_by_policy_year; empty for none) is an annual rate
@@ -442,7 +442,7 @@ type AccountValueBasis struct {
 	// LivingBenefit is a guaranteed living benefit rider (a GLWB); nil means
 	// none (a hook: see livingbenefit.go).
 	LivingBenefit LivingBenefit
-	// glwbPool is which account value pool of a partially utilised GLWB cell
+	// glwbPool is which account value pool of a partially utilized GLWB cell
 	// this projection is (glwbpools.go); nil for a contract projected as one.
 	glwbPool *glwbPool
 	// withdrawalCap is the cap on the partial withdrawals by month, at the
@@ -462,8 +462,8 @@ type AccountValueBasis struct {
 	// the whole month; the exits (deaths, surrenders, annuitizations,
 	// maturities) stay at Timing, paid on the account value grown from the
 	// monthiversary to Timing, and every flow is still discounted at
-	// Timing. UL and IUL set it (ulBases); false keeps every step at Timing
-	// (FDA, FIA, ISWL).
+	// Timing. UL, IUL and ISWL set it. False keeps every step at Timing
+	// (FDA, FIA).
 	ContractAtMonthiversary bool
 	// InterestRates and Scenario (numbered from 1) are the interest rate
 	// scenario a CreditingRate reads; nil when none does.
@@ -524,9 +524,9 @@ type LoanModel interface {
 	// guarantee deficit, an MVA or a low cash value factor, so that a
 	// balance under it never lapses the policy for those alone.
 	Gross(policyMonth int, av float64) float64
-	// Utilisation is the new loan taken, given the available value at τ and
+	// Utilization is the new loan taken, given the available value at τ and
 	// the loan balance then (accrued, before this month's loan).
-	Utilisation(policyMonth int, available, balance float64) float64
+	Utilization(policyMonth int, available, balance float64) float64
 	// ChargedRate is the loan interest rate charged on the balance.
 	ChargedRate(policyMonth int) float64
 	// CreditedRate is the rate credited on the loaned (collateral) part of
@@ -626,8 +626,9 @@ func (c *COITable) capped(nar float64, issueAge, policyYear int) (charged, guara
 type Rebalancer interface {
 	// Rebalance may change the per-policy month-end values of the fixed,
 	// indexed and separate accounts (in basis order, shadow accounts left
-	// out), keeping their sum. month is how the module ran each of them
-	// this month, in the same order.
+	// out), keeping their sum but for the credits it reports in month's
+	// Credit. month is how the module ran each of them this month, in the
+	// same order.
 	Rebalance(policyMonth int, values []float64, month []RebalanceAccount)
 }
 
@@ -639,9 +640,14 @@ type Rebalancer interface {
 // 1 and 1 for an account credited on anniversaries without one); and Loan,
 // what policy loans moved from it to the collateral account at τ (the new
 // loan and the interest swept, in proportion to its value then; 0 without
-// standard loans).
+// standard loans). Rate is the term's credited rate when the account is
+// credited at this month-end (an index term ending), else 0. Credit is the
+// rebalancer's answer: the credit it added to the account on value it moved
+// to it (Rate on that value), on top of the moved value; the module adds it
+// to the account's credit.
 type RebalanceAccount struct {
 	Start, In, GrowTo, GrowAfter, Loan float64
+	Rate, Credit                       float64
 }
 
 // GuaranteeState is what a guarantee sees when a contract's account value
@@ -661,7 +667,7 @@ type GuaranteeState struct {
 	// Exhausted is whether the month's deductions exhaust the account value.
 	Exhausted bool
 	// Debt is the policy loan balance per policy at τ, after the month's new
-	// loan and the interest capitalised to τ; 0 without policy loans.
+	// loan and the interest capitalized to τ; 0 without policy loans.
 	Debt float64
 }
 
@@ -1120,9 +1126,9 @@ type avSteps struct {
 		conversion conversionStep
 		caps       capStep
 		pwCap      withdrawalCapStep
-		// inflation is the expense inflation index of a policy whose
-		// expenses.inflation is not the line's (Engine.inflationIndex).
-		inflation []float64
+		// expense holds the items' inflation indexes not the line's, their
+		// steps and their columns (expenseBasis.start).
+		expense expenseStore
 	}
 }
 
@@ -1216,6 +1222,9 @@ func coiAt(id string, scale RatesByAge, nar float64, attained int) (float64, err
 	if nar <= 0 {
 		return 0, nil
 	}
+	if notFinite(nar) {
+		return 0, notFiniteOperand("net_amount_at_risk", nar, -1, 0) // an overflow, not the table: the month loop names the month (atMonth)
+	}
 	r, ok := scale.Rate(attained)
 	if !ok {
 		return 0, fmt.Errorf("%s: no COI rate at attained age %d", id, attained)
@@ -1223,15 +1232,15 @@ func coiAt(id string, scale RatesByAge, nar float64, attained int) (float64, err
 	return nar * r / 1000 / 12, nil
 }
 
-// lastAttainableAge is the last attained age a policy issued at issueAge
-// can reach in force on its basis' mortality (A8,
-// ExperienceMortality.LastAttainableAge): a table read by attained age
-// need not go past it. No table: no limit.
-func lastAttainableAge(pb *assumptions.PolicyBasis, issueAge int) int {
+// contractTableLastAge bounds the attained ages that contract value and
+// charge tables must cover. It preserves their tabulated-age coverage
+// when a held mortality column keeps the policy alive beyond that age.
+// No mortality table means no limit.
+func contractTableLastAge(pb *assumptions.PolicyBasis, issueAge int) int {
 	if pb.Mortality.Table == nil {
 		return math.MaxInt
 	}
-	return pb.Mortality.LastAttainableAge(issueAge)
+	return min(pb.Mortality.LastAttainableAge(issueAge), pb.Mortality.Table.LastAge())
 }
 
 // accountEnd is an account's value at the month-end: as credited, or, for
@@ -1255,7 +1264,7 @@ func (st *avSteps) set(b *AccountValueBasis, pb *assumptions.PolicyBasis, mp *Mo
 	st.ul = &st.store.ul
 	st.loans = nil
 	if b.Loans != nil {
-		st.store.loans.start(b.Loans, accts, collIdx, b.contractTiming(), mp.Loans.Balance)
+		st.store.loans.start(b.Loans, accts, collIdx, b.contractTiming(), b.Timing, mp.Loans.Balance)
 		st.loans = &st.store.loans
 	}
 	st.glwb = nil
@@ -1271,7 +1280,7 @@ func (st *avSteps) set(b *AccountValueBasis, pb *assumptions.PolicyBasis, mp *Mo
 	st.shadow = nil
 	for k := range accts {
 		if accts[k].shadow {
-			st.store.shadow.start(lastAttainableAge(pb, mp.IssueAge))
+			st.store.shadow.start(contractTableLastAge(pb, mp.IssueAge))
 			st.shadow = &st.store.shadow
 			break
 		}
@@ -1691,7 +1700,13 @@ func (e *Engine) projectAccountValue(c AccountValueContract, b AccountValueBasis
 	ends := make([]float64, len(realIdx)) // for the rebalancer
 	steps := cf.steps
 	steps.set(&b, pb, mp, accts, collIdx, matureAt)
-	inflation := e.inflationIndex(pb.ExpenseInflation, &steps.store.inflation)
+	var itemCols *ExpenseFlows // the item columns, written straight into out's, and their steps in out's working space
+	var itemBuf *[]itemStep
+	if out != nil {
+		itemCols, itemBuf = &out.ExpenseFlows, &out.items
+	}
+	exp.start(e, mp, &steps.store.expense, itemCols, itemBuf, false)
+	exp.items.strategies(accts, realIdx)
 	steps.grace.rollFrom(mp.DurationMonths, e.rollAt) // a rolled snapshot's default state (rolled_av.go)
 	// The feature groups this policy writes are its steps': clear those
 	// the last policy wrote and this one does not.
@@ -1839,7 +1854,7 @@ func (e *Engine) projectAccountValue(c AccountValueContract, b AccountValueBasis
 		charged := loadRate != 0 || bonusRate != 0
 		withdrawal := steps.pwCap.cap(t, avStart*pwRate, steps.loans.startBalance()) // at most the net cash value at the start of the month; before a rider's own
 		// A living benefit rider is told the month first, then adds its
-		// withdrawal and its lapse and annuitization behaviour.
+		// withdrawal and its lapse and annuitization behavior.
 		withdrawal, wm, am = steps.glwb.observe(dur, avStart, premium, premium*(1-loadRate+bonusRate), withdrawal, wm, am)
 		perPolicyFee, per1000 := b.PolicyFee/12, steps.ul.per1000(face, policyYear)
 		living := steps.glwb.fee(dur) // after observe
@@ -1872,7 +1887,7 @@ func (e *Engine) projectAccountValue(c AccountValueContract, b AccountValueBasis
 		// values NAROn and PctOfAVOn name.
 		meFee, nar, coi, err := steps.ul.charges(dbs, corridor, avStart, afterPremium, perPolicyFee, per1000, withdrawal, living, attained, policyYear)
 		if err != nil {
-			return AccountValueResult{}, err
+			return AccountValueResult{}, atMonth(err, t)
 		}
 		policyFees := meFee + perPolicyFee + per1000 + living
 		policyFees, coi = steps.grace.charges(policyFees, coi) // a grace period's arrears, deducted with the month's charges
@@ -1957,7 +1972,7 @@ func (e *Engine) projectAccountValue(c AccountValueContract, b AccountValueBasis
 		db = steps.grace.deathBenefit(db) // a death in grace pays the death benefit less the arrears
 		var x expenseMonth
 		exp.month(&expenseBase{policyMonth: dur, newSale: mp.PaidMonths == 0, policyYear: policyYear, inForce: lives, maintained: lives,
-			premiums: lives * premium, planned: lives * planned, share: share, face: face, av: lives * avStart, inflation: inflation[t],
+			premiums: lives * premium, planned: lives * planned, share: share, face: face, av: lives * avStart, month: t,
 			deaths: deaths, lapses: surrenders + zeroLapses}, &x)
 		if out != nil && exp.chargeback != nil {
 			out.Riders.chargebackExits(t, lives, &x) // rider commissions are charged back on them (riders.go)

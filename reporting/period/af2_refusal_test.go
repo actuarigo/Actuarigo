@@ -19,7 +19,6 @@ func TestAF2ValuationLeavesOutTermReserveRefusals(t *testing.T) {
 		root := filepath.Join(dir, "../../..")
 		table := "tables/USA_Mortality/2017_cso_loaded_anb.csv"
 		copyFile(t, filepath.Join("../..", table), filepath.Join(root, table))
-		write(t, filepath.Join(dir, "term_reserve.yaml"), "method: us_stat\nvaluation_basis: term_reserve_basis.yaml\n")
 		write(t, filepath.Join(dir, "term_reserve_basis.yaml"), `label: {valuation_basis: "Term NPR, unvetted", regulatory_regime: "US statutory"}
 products:
   term:
@@ -39,7 +38,11 @@ riders:
 `)
 		projectionPath := filepath.Join(dir, "projection.yaml")
 		raw := readText(t, projectionPath)
-		raw = strings.Replace(raw, "asset_portfolios:\n", "  - {name: af_term, product: term, inforce: inforce/af_term.csv, inforce_layout: inforce/af_term_layout.yaml, assumptions: af_term.yaml, reserves: term_reserve.yaml}\nasset_portfolios:\n", 1)
+		// The line is reinsured (modco, which reads the reserve), so the EBS
+		// valuation projects it on its own reserve_method and that method's
+		// refusals apply; an EBS valuation holds no reserve for a line
+		// without such a treaty.
+		raw = strings.Replace(raw, "asset_portfolios:\n", "  - {name: af_term, product: term, inforce: inforce/af_term.csv, inforce_layout: inforce/af_term_layout.yaml, assumptions: af_term.yaml, reinsurance: deal_7.yaml, reserve_method: us_stat, statutory_basis: term_reserve_basis.yaml}\nasset_portfolios:\n", 1)
 		write(t, projectionPath, raw)
 		blocks := filepath.Join(dir, "blocks.yaml")
 		write(t, blocks, strings.Replace(readText(t, blocks), "lines: [term, wl]}", "lines: [term, wl, af_term]}", 1))

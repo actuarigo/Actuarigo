@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // ulSections are UL's index (UI01_1 §3).
@@ -78,7 +76,7 @@ func TestULNewProductLayout(t *testing.T) {
 
 // Secondary guarantees (Product features' sub-page, its master switch):
 // on, the guarantees list and the two lapse inputs, under Policyholder
-// behaviour; the sub-page's row says On. Loans (a switchable section): on,
+// behavior; the sub-page's row says On. Loans (a switchable section): on,
 // the loans' inputs, as whole life's; off takes them away again.
 func TestULFeatureSwitches(t *testing.T) {
 	e := newEnvWith(t, emptyProjection)
@@ -136,7 +134,7 @@ func TestULClearGuaranteedMaximums(t *testing.T) {
 	if !strings.Contains(string(saved), "policy_fee_monthly: 12") {
 		t.Errorf("the guaranteed policy fee went with the cleared rows:\n%s", saved)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatalf("the saved file does not load: %v", err)
 	}

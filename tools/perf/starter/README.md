@@ -17,7 +17,7 @@ product or person.
   templates in `tools/starter/model/`. Valuation date 2025-12-31.
 - `measure.py LABEL OUT.jsonl -- CMD...`: runs one command and appends its wall time, CPU time,
   cores used (CPU / wall), peak resident memory and bytes written (`wchar`) to `OUT.jsonl`.
-- `summarise.py CLOSE_DIR [OUT.json]`: a close's node times (`_runtime.yaml`) grouped into the
+- `summarize.py CLOSE_DIR [OUT.json]`: a close's node times (`_runtime.yaml`) grouped into the
   brief's steps, per block, and each solve's iterations, passes and coupled re-projections.
 - `run_bench.sh SIZE [PARTS]`: every measurement of one size, into `results/SIZE/`.
 - `report.py`: the report's tables from `results/`.

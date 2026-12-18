@@ -2,13 +2,14 @@ package generate
 
 // The output files: an interest rate layout YAML and its CSV
 // (scenarios/interest.go), and an index levels layout and CSV
-// (scenarios/index.go), each CSV written as <name>.tmp and renamed when
-// complete. The layouts carry a header comment naming the generator, the
+// (scenarios/index.go), and optional statistics. All files are staged
+// before publication. The layouts carry a header comment naming the generator, the
 // config, the seed, Actuarigo's version and the generation date.
 
 import (
 	"bufio"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,27 +25,113 @@ import (
 // relative at most) almost never shows.
 const decimals = 10
 
-type csvOut struct {
-	final, tmp string
-	f          *os.File
-	w          *bufio.Writer
-	line       []byte
+// CheckDestinations checks the names a new generation will use without
+// opening any output. Publishing checks them again as each new file is made.
+func CheckDestinations(c *Config, p Plan) error {
+	return checkDestinations(c, p, true)
 }
 
-func openCSV(final string, header []string) (*csvOut, error) {
+func checkDestinations(c *Config, p Plan, createOnly bool) error {
+	if p.Scenarios == 0 {
+		return nil
+	}
+	outputs := []string{c.Output.Interest, csvBeside(c.Output.Interest)}
+	if len(p.Indices) > 0 {
+		outputs = append(outputs, c.Output.Index, csvBeside(c.Output.Index))
+	}
+	if c.Output.Stats != "" {
+		outputs = append(outputs, c.Output.Stats)
+	}
+	reserved := append([]string{c.Path}, c.inputFiles...)
+	switch c.Generator {
+	case "airg":
+		reserved = append(reserved, c.AIRG.History)
+		if c.AIRG.Parameters != "default" {
+			reserved = append(reserved, c.AIRG.Parameters)
+		}
+	case "deterministic", "ny7", "bma_sba":
+		if c.Deterministic.Definition != "default" {
+			reserved = append(reserved, c.Deterministic.Definition)
+		}
+	case "goes_import":
+		reserved = append(reserved, c.GOES.File)
+	}
+	// An output cannot also be a folder needed by any of the outputs.
+	// Reserve the folders before creating even the first one.
+	for _, path := range outputs {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		for dir := filepath.Dir(abs); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			reserved = append(reserved, dir)
+		}
+	}
+	readDir := os.ReadDir
+	if !createOnly {
+		// An internal caller may rematerialize its own output. It still
+		// cannot write to any of its input names or overlap its outputs.
+		readDir = func(string) ([]fs.DirEntry, error) { return nil, nil }
+	}
+	for _, path := range outputs {
+		if err := yamlx.CheckDestination(readDir, os.Stat, path, reserved...); err != nil {
+			return err
+		}
+		for _, r := range reserved {
+			if yamlx.SamePath(os.Stat, path, r) {
+				return yamlx.DestinationInUse(path)
+			}
+		}
+		reserved = append(reserved, path)
+	}
+	return nil
+}
+
+type stagedOutput struct {
+	final, tmp string
+	f          *os.File
+	info       fs.FileInfo
+	published  bool
+}
+
+func stageOutput(final string) (*stagedOutput, error) {
 	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
 		return nil, err
 	}
-	o := &csvOut{final: final, tmp: final + ".tmp"}
-	f, err := os.OpenFile(o.tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.CreateTemp(filepath.Dir(final), ".actuarigo-generate-*.tmp")
 	if err != nil {
 		return nil, err
 	}
-	o.f, o.w = f, bufio.NewWriterSize(f, 1<<20)
-	if _, err := o.w.WriteString(strings.Join(header, ",") + "\n"); err != nil {
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		os.Remove(f.Name())
 		return nil, err
 	}
-	return o, nil
+	return &stagedOutput{final: final, tmp: f.Name(), f: f, info: info}, nil
+}
+
+func (o *stagedOutput) close() error {
+	if err := o.f.Chmod(0o644); err != nil {
+		return err
+	}
+	if err := o.f.Sync(); err != nil {
+		return err
+	}
+	return o.f.Close()
+}
+
+// removeOwned leaves a file another process may have put in our file's place.
+func (o *stagedOutput) removeOwned(path string) {
+	if info, err := os.Lstat(path); err == nil && os.SameFile(info, o.info) {
+		os.Remove(path)
+	}
+}
+
+type csvOut struct {
+	*stagedOutput
+	w    *bufio.Writer
+	line []byte
 }
 
 // rows writes a scenario's rows: scenario,time,values.
@@ -69,39 +156,54 @@ func (o *csvOut) rows(k int, vals [][]float64) error {
 
 func (o *csvOut) close() error {
 	if err := o.w.Flush(); err != nil {
-		o.f.Close()
 		return err
 	}
-	if err := o.f.Sync(); err != nil {
-		o.f.Close()
-		return err
-	}
-	return o.f.Close()
+	return o.stagedOutput.close()
 }
 
 type writers struct {
 	c        *Config
 	p        Plan
-	version  string
-	fixed    string // Options.Header, or "" for the default header
+	opt      Options
 	interest *csvOut
 	index    *csvOut
-	written  []string // files in place, removed if the run fails after
+	staged   []*stagedOutput
 }
 
-func newWriters(c *Config, p Plan, version string) (*writers, error) {
-	w := &writers{c: c, p: p, version: version}
+func (w *writers) open(final string) (*stagedOutput, error) {
+	o, err := stageOutput(final)
+	if err == nil {
+		w.staged = append(w.staged, o)
+	}
+	return o, err
+}
+
+func (w *writers) openCSV(final string, header []string) (*csvOut, error) {
+	f, err := w.open(final)
+	if err != nil {
+		return nil, err
+	}
+	o := &csvOut{stagedOutput: f, w: bufio.NewWriterSize(f.f, 1<<20)}
+	if _, err := o.w.WriteString(strings.Join(header, ",") + "\n"); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
+func newWriters(c *Config, p Plan, opt Options) (*writers, error) {
+	w := &writers{c: c, p: p, opt: opt}
 	head := []string{"scenario", "time"}
 	cols := append([]string(nil), head...)
 	for _, t := range p.Tenors {
 		cols = append(cols, t.Label)
 	}
 	var err error
-	if w.interest, err = openCSV(csvBeside(c.Output.Interest), cols); err != nil {
+	if w.interest, err = w.openCSV(csvBeside(c.Output.Interest), cols); err != nil {
+		w.abort()
 		return nil, err
 	}
 	if len(p.Indices) > 0 {
-		if w.index, err = openCSV(csvBeside(c.Output.Index), append(append([]string(nil), head...), p.Indices...)); err != nil {
+		if w.index, err = w.openCSV(csvBeside(c.Output.Index), append(append([]string(nil), head...), p.Indices...)); err != nil {
 			w.abort()
 			return nil, err
 		}
@@ -121,17 +223,29 @@ func (w *writers) write(k int, b *ScenarioBuf) error {
 
 // abort removes everything the run wrote.
 func (w *writers) abort() {
-	for _, o := range []*csvOut{w.interest, w.index} {
-		if o != nil {
-			o.f.Close()
-			removeAll(o.tmp)
+	for _, o := range w.staged {
+		o.f.Close()
+		o.removeOwned(o.tmp)
+		if o.published {
+			o.removeOwned(o.final)
 		}
 	}
-	removeAll(w.written...)
 }
 
-// finish closes the CSVs, renames them into place and writes the layouts.
-func (w *writers) finish() error {
+func (w *writers) stageBytes(path string, data []byte) error {
+	o, err := w.open(path)
+	if err != nil {
+		return err
+	}
+	if _, err := o.f.Write(data); err != nil {
+		return err
+	}
+	return o.close()
+}
+
+// finish stages the layouts and statistics alongside the CSVs, then
+// publishes each complete file. The run rolls back on any failure.
+func (w *writers) finish(st *stats) error {
 	for _, o := range []*csvOut{w.interest, w.index} {
 		if o == nil {
 			continue
@@ -139,28 +253,37 @@ func (w *writers) finish() error {
 		if err := o.close(); err != nil {
 			return err
 		}
-		if err := os.Rename(o.tmp, o.final); err != nil {
-			return err
-		}
-		w.written = append(w.written, o.final)
 	}
-	if err := yamlx.WriteFileAtomic(w.c.Output.Interest, []byte(w.interestLayout()), 0o644); err != nil {
+	if err := w.stageBytes(w.c.Output.Interest, []byte(w.interestLayout())); err != nil {
 		return err
 	}
-	w.written = append(w.written, w.c.Output.Interest)
 	if w.index != nil {
-		if err := yamlx.WriteFileAtomic(w.c.Output.Index, []byte(w.indexLayout()), 0o644); err != nil {
+		if err := w.stageBytes(w.c.Output.Index, []byte(w.indexLayout())); err != nil {
 			return err
 		}
-		w.written = append(w.written, w.c.Output.Index)
+	}
+	if st != nil {
+		if err := w.stageBytes(w.c.Output.Stats, st.csv()); err != nil {
+			return err
+		}
+	}
+	publish := os.Rename
+	if w.opt.CreateOnly {
+		publish = yamlx.PublishNewFile
+	}
+	for _, o := range w.staged {
+		if err := publish(o.tmp, o.final); err != nil {
+			return err
+		}
+		o.published = true
 	}
 	return nil
 }
 
 // header is the comment a layout starts with.
 func (w *writers) header(what string) string {
-	if w.fixed != "" {
-		return w.fixed
+	if w.opt.Header != "" {
+		return w.opt.Header
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s written by actuarigo generate: do not edit; regenerate from the config.\n", what)
@@ -179,7 +302,7 @@ func (w *writers) header(what string) string {
 	if line := w.p.PublishedLine(w.c.GOES.Set); line != "" {
 		fmt.Fprintf(&b, "# %s\n", line)
 	}
-	v := w.version
+	v := w.opt.Version
 	if v == "" {
 		v = "dev"
 	}
@@ -196,13 +319,13 @@ func (w *writers) header(what string) string {
 func (w *writers) interestLayout() string {
 	var b strings.Builder
 	b.WriteString(w.header("Interest rate scenarios"))
-	fmt.Fprintf(&b, "name: %q\n", w.p.Generator+" interest rate scenarios")
-	fmt.Fprintf(&b, "file:\n  path: %s\n", filepath.Base(csvBeside(w.c.Output.Interest)))
+	fmt.Fprintf(&b, "name: %s\n", yamlx.QuoteTextScalar(w.p.Generator+" interest rate scenarios"))
+	fmt.Fprintf(&b, "file:\n  path: %s\n", yamlx.TextScalar(filepath.Base(csvBeside(w.c.Output.Interest))))
 	b.WriteString("scenario: {column: scenario}\ntime: {column: time}\n")
-	fmt.Fprintf(&b, "rates: {type: %s, compounding: %s}\n", w.p.Rates.Type, w.p.Rates.Compounding)
+	fmt.Fprintf(&b, "rates: {type: %s, compounding: %s}\n", yamlx.TextScalar(w.p.Rates.Type), yamlx.TextScalar(w.p.Rates.Compounding))
 	b.WriteString("tenors:\n")
 	for _, t := range w.p.Tenors {
-		fmt.Fprintf(&b, "  - {tenor: %s, column: %s}\n", t.Label, t.Label)
+		fmt.Fprintf(&b, "  - {tenor: %s, column: %s}\n", yamlx.TextScalar(t.Label), yamlx.TextScalar(t.Label))
 	}
 	return b.String()
 }
@@ -210,12 +333,12 @@ func (w *writers) interestLayout() string {
 func (w *writers) indexLayout() string {
 	var b strings.Builder
 	b.WriteString(w.header("Index levels"))
-	fmt.Fprintf(&b, "name: %q\n", w.p.Generator+" index levels")
-	fmt.Fprintf(&b, "file:\n  path: %s\n", filepath.Base(csvBeside(w.c.Output.Index)))
+	fmt.Fprintf(&b, "name: %s\n", yamlx.QuoteTextScalar(w.p.Generator+" index levels"))
+	fmt.Fprintf(&b, "file:\n  path: %s\n", yamlx.TextScalar(filepath.Base(csvBeside(w.c.Output.Index))))
 	b.WriteString("scenario: {column: scenario}\ntime: {column: time}\n")
 	b.WriteString("indices:\n")
 	for _, n := range w.p.Indices {
-		fmt.Fprintf(&b, "  - {index: %s, column: %s}\n", n, n)
+		fmt.Fprintf(&b, "  - {index: %s, column: %s}\n", yamlx.TextScalar(n), yamlx.TextScalar(n))
 	}
 	return b.String()
 }

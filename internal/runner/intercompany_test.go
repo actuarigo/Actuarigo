@@ -32,10 +32,10 @@ func reinsuranceOf(dir string, files map[string]string) string {
 
 // icRun writes and runs the intercompany fixture: whole_life (entity
 // cedant) cedes deal7 to wl_assumed (entity assumedEntity; its expenses
-// per policy assumedExpense), on the reserve method file reserves. files
+// per policy assumedExpense), both lines on the reserve method method. files
 // override or add the model's files by name. It returns the output folder
 // and the run log, or the run's error.
-func icRun(t *testing.T, files map[string]string, assumedExpense, reserves string) (string, string, error) {
+func icRun(t *testing.T, files map[string]string, assumedExpense, method string) (string, string, error) {
 	t.Helper()
 	td, err := filepath.Abs("../../testdata")
 	if err != nil {
@@ -50,7 +50,7 @@ func icRun(t *testing.T, files map[string]string, assumedExpense, reserves strin
 	half = strings.Replace(half, "  modal_premium: {column: modal_premium}", "  modal_premium: {column: modal_premium, scale: 0.5}", 1)
 	model := map[string]string{
 		"half.yaml":     half,
-		"assumed.yaml":  "format_version: 2\nextends: " + filepath.Join(td, "liability_assumptions_wl.yaml") + "\nexpenses:\n  per_policy_annual: " + assumedExpense + "\n",
+		"assumed.yaml":  "format_version: 2\nextends: " + filepath.Join(td, "liability_assumptions_wl.yaml") + "\n" + wlExpenses(assumedExpense),
 		"deal7.yaml":    icDeal,
 		"entities.yaml": "format_version: 1\nentities:\n  - {name: cedant}\n  - {name: re_bm}\n",
 		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: cedant, fungibility: pooled, lines: [whole_life]}\n" +
@@ -77,11 +77,11 @@ func icRun(t *testing.T, files map[string]string, assumedExpense, reserves strin
 	defer func() { verifyInputs = true }()
 	var log bytes.Buffer
 	nf := "none"
-	if reserves == "cash_value.yaml" {
+	if method == "cash_value" {
 		nf = "../../testdata/nonforfeiture/preneed_us_snfl.yaml"
 	}
-	err = Run(context.Background(), Options{Projection: filepath.Join(dir, "projection.yaml"), Out: out,
-		Reserves: "../../testdata/reserves/" + reserves, Nonforfeiture: nf, Financials: "none", Workers: 1, Log: &log})
+	err = Run(context.Background(), Options{Projection: withReserveKeys(t, filepath.Join(dir, "projection.yaml"), "reserve_method: "+method), Out: out,
+		Nonforfeiture: nf, Financials: "none", Workers: 1, Log: &log})
 	return out, log.String(), err
 }
 
@@ -89,7 +89,7 @@ func icRun(t *testing.T, files map[string]string, assumedExpense, reserves strin
 // reserves and cash flows are the whole life line's gross ones, and the
 // structure summary's consolidation row says what it eliminates.
 func TestConsolidationIsCedingGross(t *testing.T) {
-	out, _, err := icRun(t, nil, "75.00", "reserves.yaml")
+	out, _, err := icRun(t, nil, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,11 +172,11 @@ func TestConsolidationIsCedingGross(t *testing.T) {
 func TestIntercompanyReconciliation(t *testing.T) {
 	// Cash value reserves: the assumed line's reserve does not read its
 	// expenses (under pv_cash_flows it would, and move with them).
-	base, log, err := icRun(t, nil, "75.00", "cash_value.yaml")
+	base, log, err := icRun(t, nil, "75.00", "cash_value")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := icRun(t, nil, "90.00", "cash_value.yaml")
+	other, _, err := icRun(t, nil, "90.00", "cash_value")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,18 +229,18 @@ func TestIntercompanyRefused(t *testing.T) {
 		"entities.yaml": "format_version: 1\nentities:\n  - {name: re_bm}\n",
 		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: re_bm, fungibility: pooled, lines: [whole_life]}\n" +
 			"  - {name: assumed, entity: re_bm, fungibility: pooled, lines: [wl_assumed]}\n",
-	}, "75.00", "reserves.yaml")
+	}, "75.00", "pv_cash_flows")
 	if err == nil || !strings.Contains(err.Error(), "deal deal7 has intercompany: but the model has one entity") {
 		t.Errorf("one entity: %v", err)
 	}
 	_, _, err = icRun(t, map[string]string{
 		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: re_bm, fungibility: pooled, lines: [whole_life]}\n" +
 			"  - {name: assumed, entity: re_bm, fungibility: pooled, lines: [wl_assumed]}\n",
-	}, "75.00", "reserves.yaml")
+	}, "75.00", "pv_cash_flows")
 	if err == nil || !strings.Contains(err.Error(), "deal7 is ceded and assumed inside entity re_bm: an intercompany deal crosses entities") {
 		t.Errorf("same entity: %v", err)
 	}
-	_, _, err = icRun(t, map[string]string{"deal7.yaml": strings.Replace(icDeal, "[wl_assumed]", "[wl_assumed, nope]", 1)}, "75.00", "reserves.yaml")
+	_, _, err = icRun(t, map[string]string{"deal7.yaml": strings.Replace(icDeal, "[wl_assumed]", "[wl_assumed, nope]", 1)}, "75.00", "pv_cash_flows")
 	if err == nil || !strings.Contains(err.Error(), "assumed_by names nope, which is not a line of this model") {
 		t.Errorf("unknown line: %v", err)
 	}
@@ -357,7 +357,7 @@ var icPlainDeal = strings.Replace(icDeal, "intercompany:\n  assumed_by: [wl_assu
 
 // Without an intercompany deal there is no reconciliation file.
 func TestNoIntercompanyNoReconciliation(t *testing.T) {
-	out, log, err := icRun(t, map[string]string{"deal7.yaml": icPlainDeal}, "75.00", "reserves.yaml")
+	out, log, err := icRun(t, map[string]string{"deal7.yaml": icPlainDeal}, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestStructureSummaryOneEntity(t *testing.T) {
 		"entities.yaml": "format_version: 1\nentities:\n  - {name: cedant}\n",
 		"blocks.yaml": "format_version: 1\nblocks:\n  - {name: direct, entity: cedant, fungibility: pooled, lines: [whole_life]}\n" +
 			"  - {name: assumed, entity: cedant, fungibility: pooled, lines: [wl_assumed]}\n",
-	}, "75.00", "reserves.yaml")
+	}, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestConsolidationStreamsRun(t *testing.T) {
 		return nil
 	}
 	defer func() { lineWritten = nil }()
-	if _, _, err := icRun(t, nil, "75.00", "reserves.yaml"); err != nil {
+	if _, _, err := icRun(t, nil, "75.00", "pv_cash_flows"); err != nil {
 		t.Fatal(err)
 	}
 	wl := groups["whole_life"]
@@ -507,7 +507,7 @@ func TestIntercompanyModco(t *testing.T) {
 	// with a modco rate the sides still agree; a coinsurance deal's file
 	// has none of them.
 	for _, deal := range []string{icModcoDeal, icModcoRateDeal} {
-		out, _, err := icRun(t, map[string]string{"deal7.yaml": deal}, "75.00", "cash_value.yaml")
+		out, _, err := icRun(t, map[string]string{"deal7.yaml": deal}, "75.00", "cash_value")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -532,7 +532,7 @@ func TestIntercompanyModco(t *testing.T) {
 			t.Errorf("modco interest credited: %v", credited)
 		}
 	}
-	coins, _, err := icRun(t, nil, "75.00", "cash_value.yaml")
+	coins, _, err := icRun(t, nil, "75.00", "cash_value")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,7 +560,7 @@ func TestConsolidationPVWithOutsideTreaty(t *testing.T) {
 		t.Fatalf("no %s row %s", level, name)
 		return ""
 	}
-	out, log, err := icRun(t, map[string]string{"outside.yaml": icOutside}, "75.00", "reserves.yaml")
+	out, log, err := icRun(t, map[string]string{"outside.yaml": icOutside}, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func TestConsolidationPVWithOutsideTreaty(t *testing.T) {
 		t.Fatal("the consolidation row's pv_net_after_reinsurance is blank")
 	}
 	// The same line ceding the outside treaty only, no intercompany deal.
-	alone, _, err := icRun(t, map[string]string{"deal7.yaml": strings.Replace(icOutside, "Outside", "Deal 7", 1)}, "75.00", "reserves.yaml")
+	alone, _, err := icRun(t, map[string]string{"deal7.yaml": strings.Replace(icOutside, "Outside", "Deal 7", 1)}, "75.00", "pv_cash_flows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,4 +586,15 @@ func TestConsolidationPVWithOutsideTreaty(t *testing.T) {
 	if gross := pvNet(mixed, "entity", "cedant"); gross == got {
 		t.Errorf("the consolidation equals the cedant ceding both treaties: %s", got)
 	}
+}
+
+// wlExpenses is liability_assumptions_wl.yaml's expense items with the
+// maintenance per policy at perPolicy (a list replaces its base's whole).
+func wlExpenses(perPolicy string) string {
+	return "expenses:\n  items:\n" +
+		"    - {name: Acquisition per policy, counts_as: acquisition, charged_on: per_policy, rate: 200.00, inflation: 0.02}\n" +
+		"    - {name: \"Acquisition per 1,000 of face\", counts_as: acquisition, charged_on: per_1000_face, rate: 1.50}\n" +
+		"    - {name: Acquisition share of first-year premium, counts_as: acquisition, charged_on: premium, rate: 0.10}\n" +
+		"    - {name: Maintenance per policy, charged_on: per_policy, rate: " + perPolicy + ", inflation: 0.02}\n" +
+		"    - {name: Maintenance share of premium, charged_on: premium, rate: 0.025}\n"
 }

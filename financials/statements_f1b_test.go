@@ -14,7 +14,7 @@ import (
 // note and no opening-asset scaling: only the company's ALL projects the
 // portfolio.
 func TestLineFolderTotalF1b(t *testing.T) {
-	cfg, err := LoadConfig("../testdata/financials_assets.yaml")
+	cfg, err := loadAssets("../testdata/financials_assets.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

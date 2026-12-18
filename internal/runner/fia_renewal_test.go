@@ -25,7 +25,7 @@ func TestRunFIARenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, Scenarios: "2", Detail: "NINE_M65"}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: out, Scenarios: "2", Detail: "NINE_M65"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestRunFIARenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	agg := readCSV(t, filepath.Join(out, "scenario_2", "fia", "aggregate_cashflows.csv"))
-	head := agg[0]
+	head := withoutItems(agg[0]) // the expense and commission items' columns come last
 	solved := []string{"SP500_AVG", "SP500_CAP", "SP500_PAR", "SP500_SPREAD"}
 	for i, s := range solved {
 		if colOf(t, head, "solved_rate_"+s) != len(head)-2*(len(solved)-i) || colOf(t, head, "option_cost_"+s) != len(head)-2*(len(solved)-i)+1 {

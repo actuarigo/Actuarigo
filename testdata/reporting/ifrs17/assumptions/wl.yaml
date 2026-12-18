@@ -1,0 +1,47 @@
+# TEST FIXTURE (IF1a): made-up whole life assumptions, not an insurer's basis.
+format_version: 2
+basis_name: ifrs17_fixture_wl
+discount_rate: 0.05
+maturity_age: 0
+lapse:
+  rates_by_policy_year: [0.08, 0.06, 0.05, 0.04, 0.03]
+paid_up_lapse:
+  rates_by_policy_year: [0.02]
+expenses:
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 200.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.10
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 75.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.025
+commissions:
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.90
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.05, 0.05, 0.05, 0.02]
+      from_policy_year: 2
+mortality:
+  table: ../../../../tables/USA_Mortality/2015_preneed_basic_alb.csv
+  scalar: 0.35
+  improvement: {rate: 0.01, type: generational, base_year: 2015}

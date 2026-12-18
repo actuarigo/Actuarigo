@@ -1,6 +1,6 @@
 # TEST FIXTURE (UC3 §4): UC2d's GLWB layout (../../../us_stat/glwb/glwb_layout.yaml) with the cell's
-# utilisation reached, for glwb_part.csv.
-name: "Actuarigo FDA model point CSV with a GLWB rider and its utilisation (UC3)"
+# utilization reached, for glwb_part.csv.
+name: "Actuarigo FDA model point CSV with a GLWB rider and its utilization (UC3)"
 file: {type: delimited, delimiter: ",", header: true}
 fields:
   id:                 {column: id}
@@ -19,4 +19,4 @@ fields:
   glwb_benefit_base:        {column: glwb_benefit_base}
   glwb_withdrawals_started: {column: glwb_withdrawals_started}
   glwb_guaranteed_amount:   {column: glwb_guaranteed_amount}
-  glwb_utilisation_reached: {column: glwb_utilisation_reached}
+  glwb_utilization_reached: {column: glwb_utilization_reached}

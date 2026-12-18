@@ -60,6 +60,7 @@ type heldRecords struct {
 	ignored     []projection.IgnoredEntry
 	blanks      []projection.BlankField
 	tableMisses []string
+	absent      []projection.AbsentColumn
 
 	bytes int64 // what they take of the in-flight limit
 }
@@ -167,8 +168,8 @@ func (pl *preparedLine) readerKey(o Options, sh shared, observed bool) string {
 	fmt.Fprintf(&b, "inforce=%s\nlayout=%s %p\nbasis=%p\nproduct=%s\nduplicates=%t\nkeep=%+v\nvaluation=%s\ntreaties=%p\n",
 		l.Inforce, l.InforceLayout, pl.layout, pl.basis, l.Product, l.AllowDuplicateIDs, l.KeepRecords,
 		sh.settings.ValuationDate.Format("2006-01-02"), pl.engine.Treaties())
-	fmt.Fprintf(&b, "block=%s\nignore_sg=%t\nreject_rows=%t\nscope=%t %s\nunits=%p %v %p\nseriatim=%t\ndetail=%q\nobserved=%t\n",
-		pl.readerBlock(sh), pl.ignoresSG(sh), o.RejectRows, o.RecordFilter != nil, o.RecordFilterHash,
+	fmt.Fprintf(&b, "block=%s\nignore_sg=%t\nignore_plt=%t\nreject_rows=%t\nscope=%t %s\nunits=%p %v %p\nseriatim=%t\ndetail=%q\nobserved=%t\n",
+		pl.readerBlock(sh), pl.ignoresSG(sh), pl.ignoresPLT(sh), o.RejectRows, o.RecordFilter != nil, o.RecordFilterHash,
 		o.unitRules, o.unitYearEnd, o.unitResults, o.Seriatim, strings.TrimSpace(o.Detail), observed)
 	return b.String()
 }
@@ -331,6 +332,7 @@ func (c *capture) finish(pl *preparedLine, src *projection.InforceReader) {
 	h := c.h
 	h.stats, h.keep, h.ignoredSG, h.oldTimings = src.Stats(), src.KeepTally(), src.IgnoredSecondaryGuarantees(), src.OldPaymentTimings()
 	h.ignored, h.blanks, h.tableMisses = src.Ignored(), src.BlankFields(), src.TableMissNotes()
+	h.absent = src.Absent()
 	h.faceChanges = src.FaceChanges()
 	h.fundCounts[0], h.fundCounts[1] = src.FundByDepositYearCounts()
 	h.bytes = c.taken

@@ -1,6 +1,5 @@
 # TEST FIXTURE (internal/upgrade, spec 18a): a run of the model on its legacy asset file, with sensitivities.
 projection: projection.yaml
-reserves: ../shared/reserves.yaml
 nonforfeiture: none
 financials: financials.yaml
 out: output

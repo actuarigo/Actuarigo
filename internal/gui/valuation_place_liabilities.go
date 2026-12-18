@@ -10,10 +10,9 @@ package gui
 //   - one line of cells (vinBlock, Kind vkRateLine: the starting year and
 //     three rates), each cell a key under the row's, saved per cell (the
 //     frame's members), a rate of 1 or more refused as a percent;
-//   - one of the model's sensitivities by name (vinBlock, Kind
-//     vkSensitivity: the prudent estimate), saved as {sensitivity: <name>,
-//     file: <the model's sensitivities file>} (the engine reads that one
-//     sensitivity of the file, runner.SensitivityIn); a name the model no
+//   - a sensitivity by name (vinBlock, Kind vkSensitivity: the prudent
+//     estimate), saved as a reference to one of the model's sensitivities
+//     or a standalone file beside the valuation; a name the model no
 //     longer has shows None with one line beneath;
 //   - the valuation's products, read only (vinComputed, Kind vkProducts),
 //     each with its own reserve basis in words and a link to its Valuation
@@ -36,7 +35,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting"
-	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reserves"
 )
 
@@ -211,55 +209,131 @@ func sensitivityChoice(dir string, raw any) (file, name string) {
 	return "", ""
 }
 
-// sensitivityPickPlace is one of the model's sensitivities by name.
-var sensitivityPickPlace = valuationPlace{
-	Read: func(p *plainReader, h valuationHome, _ string) any {
-		_, name := sensitivityChoice(filepath.Dir(p.vc.setup.File), lookupEntries(p.fileDoc(), h.Key))
-		if name == "" {
-			return nil
+// valuationSensitivity links a picker option to the file it will actually
+// use. Standalone files are selected by path, not added to projection runs.
+type valuationSensitivity struct {
+	choiceItem
+	file, name string
+	standalone bool
+}
+
+// valuationSensitivities lists the model's sensitivities and single-sensitivity
+// files beside the valuation. The latter are also available when no margins
+// are selected, so clearing the valuation's reference does not hide them.
+func (s *Server) valuationSensitivities(dir string) []valuationSensitivity {
+	model, names := s.modelSensitivities()
+	out := make([]valuationSensitivity, 0, len(names))
+	seen := map[string]bool{}
+	for _, name := range names {
+		seen[name] = true
+		out = append(out, valuationSensitivity{choiceItem: choiceItem{Value: name, Label: name}, file: model, name: name})
+	}
+	entries, _ := s.files().ReadDir(dir)
+	for _, entry := range entries {
+		base := entry.Name()
+		ext := filepath.Ext(base)
+		if !entry.Type().IsRegular() || (ext != ".yaml" && ext != ".yml") {
+			continue
 		}
-		return name
-	},
+		file := filepath.Join(dir, base)
+		if filepath.Clean(model) == file {
+			continue
+		}
+		list, err := runner.LoadSensitivities(file)
+		if err != nil || len(list) != 1 {
+			continue
+		}
+		name := list[0].Name
+		choice := choiceItem{Value: name + "@" + base, Label: name}
+		if seen[name] {
+			// A model sensitivity with the same name may change different
+			// assumptions. Keep the two sources separately selectable.
+			choice.Label += " · " + strings.TrimSuffix(base, ext)
+		}
+		seen[name] = true
+		out = append(out, valuationSensitivity{choiceItem: choice, file: file, name: name, standalone: true})
+	}
+	return out
+}
+
+func valuationSensitivityLink(name, file string) string {
+	link := textSensitivityRoute + url.PathEscape(name)
+	if file != "" {
+		link += "?" + url.Values{"in": {file}}.Encode()
+	}
+	return link
+}
+
+// sensitivityPickPlace is one of the model's or valuation's sensitivities.
+var sensitivityPickPlace = valuationPlace{
 	Row: func(p *plainReader, h valuationHome, _ string, _ any, r *valuationRow) {
-		file, name := sensitivityChoice(filepath.Dir(p.vc.setup.File), lookupEntries(p.fileDoc(), h.Key))
-		_, names := p.s.modelSensitivities()
+		dir := filepath.Dir(p.vc.setup.File)
+		file, name := sensitivityChoice(dir, lookupEntries(p.fileDoc(), h.Key))
 		r.Options = []choiceItem{{Value: "", Label: h.Blank}}
 		r.Links = map[string]string{}
-		for _, n := range names {
-			r.Options = append(r.Options, choiceItem{Value: n, Label: n})
-			r.Links[n] = textSensitivityRoute + url.PathEscape(n)
-		}
 		r.Value = ""
+		var selected string
+		for _, opt := range p.s.valuationSensitivities(dir) {
+			r.Options = append(r.Options, opt.choiceItem)
+			linkFile := ""
+			if opt.standalone {
+				linkFile = opt.file
+			}
+			r.Links[opt.Value] = valuationSensitivityLink(opt.name, linkFile)
+			if opt.file == file && opt.name == name {
+				selected = opt.Value
+			}
+		}
 		switch {
 		case name == "":
+		case selected != "":
+			r.Value = selected
 		case !runner.HasSensitivity(file, name):
 			// Renamed or removed since it was picked: None, said beneath;
 			// the run takes it as none.
 			r.Note = fmt.Sprintf(textSensitivityGone, name)
 		default:
-			r.Value = name
+			// An existing reference may be outside both configured sources.
+			// Keep showing it without conflating it with a same-named choice.
+			id := runner.SensitivityIn(file, name)
+			r.Options = append(r.Options, choiceItem{Value: id, Label: name})
+			r.Links[id] = valuationSensitivityLink(name, file)
+			r.Value = id
 		}
 	},
 	Save: func(sv *valuationSaving, h valuationHome, in string, v any) error {
-		name, _ := v.(string)
-		if name = strings.TrimSpace(name); name == "" {
+		value, _ := v.(string)
+		if value = strings.TrimSpace(value); value == "" {
 			putPath(sv.file, h.Key, nil)
 			return nil
 		}
-		path, names := sv.s.modelSensitivities()
-		if !slices.Contains(names, name) {
-			sv.Refuse(in, fmt.Sprintf(textSensitivityNotIn, name), false)
+		dir := filepath.Dir(sv.vc.setup.File)
+		for _, opt := range sv.s.valuationSensitivities(dir) {
+			if opt.Value != value {
+				continue
+			}
+			path := yamlx.RelTo(dir, opt.file)
+			if opt.standalone {
+				putPath(sv.file, h.Key, path)
+			} else {
+				putPath(sv.file, h.Key, wholeValue{map[string]any{"sensitivity": opt.name, "file": path}})
+			}
 			return nil
 		}
-		putPath(sv.file, h.Key, wholeValue{map[string]any{"sensitivity": name, "file": yamlx.RelTo(filepath.Dir(sv.vc.setup.File), path)}})
+		file, name := sensitivityChoice(dir, lookupEntries(sv.file, h.Key))
+		if name != "" && runner.SensitivityIn(file, name) == value && runner.HasSensitivity(file, name) {
+			return nil // the original external reference was left unchanged
+		}
+		sv.Refuse(in, fmt.Sprintf(textSensitivityNotIn, value), false)
 		return nil
 	},
 }
 
 // productsPlace is the valuation's products, read only: each covered
 // legal entity's products (a linked new-sales line is its parent's), each
-// with its own reserve basis in words (the line's reserves file, else the
-// valuation's) and the way to its Valuation settings.
+// with its legacy US statutory reserve in words (the product's legacy
+// settings file, whatever its reserve method) and the way to its Valuation
+// settings.
 var productsPlace = valuationPlace{
 	Row: func(p *plainReader, _ valuationHome, _ string, _ any, r *valuationRow) {
 		vc := p.vc
@@ -275,7 +349,7 @@ var productsPlace = valuationPlace{
 		for _, m := range members {
 			covered[m.Name] = m.Covered
 		}
-		words := map[string]string{} // a reserves file's words, read once
+		words := map[string]string{} // a settings file's words, read once
 		for _, b := range st.Blocks {
 			if !covered[b.Entity] {
 				continue
@@ -286,10 +360,7 @@ var productsPlace = valuationPlace{
 					continue
 				}
 				l := vc.set.Lines[i]
-				basis := l.Reserves
-				if basis == "" {
-					basis = vc.setup.Reserves
-				}
+				basis := l.Reserve.StatutoryBasis
 				if _, ok := words[basis]; !ok {
 					words[basis] = reserveBasisWords(basis)
 				}
@@ -300,13 +371,14 @@ var productsPlace = valuationPlace{
 	},
 }
 
-// reserveBasisWords is a reserves file's method in words (its own
-// description, the "unvetted" of a basis not signed off included).
+// reserveBasisWords is the legacy US statutory method on a settings file,
+// in words (its own description, the "unvetted" of a basis not signed off
+// included).
 func reserveBasisWords(path string) string {
-	if path == "" || path == "none" {
+	if path == "" {
 		return textNoReserveBasis
 	}
-	b, err := reserves.Load(path)
+	b, err := reserves.NewStatutory(path, true)
 	if err != nil {
 		return fmt.Sprintf(textCannotRead, filepath.Base(path))
 	}
@@ -374,7 +446,7 @@ func amountsSummary(_ *Server, vc *valuationCtx) string {
 // Sensitivities page's read-back of that sensitivity).
 func (s *Server) prudentEstimateUsers(path, name string) []map[string]string {
 	out := []map[string]string{}
-	st, err := projection.LoadSettings(s.modelPath())
+	st, err := valuationModelSettings(s.modelPath())
 	if err != nil {
 		return out
 	}
@@ -394,7 +466,7 @@ func (s *Server) prudentEstimateUsers(path, name string) []map[string]string {
 			if sens != name || filepath.Clean(file) != filepath.Clean(path) {
 				continue
 			}
-			out = append(out, map[string]string{"text": fmt.Sprintf(textPEUsedBy, period.ValuationLabel(v.Name, setup.Regime)),
+			out = append(out, map[string]string{"text": fmt.Sprintf(textPEUsedBy, valuationLabel(v.Name, setup.Regime)),
 				"href": "#/valuation/" + url.PathEscape(v.Name) + "/" + vsecLiabilities})
 		}
 	}

@@ -78,7 +78,7 @@ package projection
 //     are never adjusted.
 //   - Decrements: deaths at the basis' mortality, then surrenders at
 //     lapse_by_policy_year, at τ. The increased SA dies and lapses with its
-//     policy. Premium persistency is not modelled: a fixed-premium contract
+//     policy. Premium persistency is not modeled: a fixed-premium contract
 //     whose premium is missed lapses.
 //   - Premiums: the record's modal premium by its mode over pay_years, or a
 //     single premium. The premium load applies to every premium, a single
@@ -99,7 +99,7 @@ package projection
 // PUADeathBenefits inside DeathBenefits, PUACashValue, PUASurrenders inside
 // Surrenders), so the par outputs and aggregation apply; and CashFlows.ISWL.
 //
-// Not modelled: dividends (an ISWL basis with a dividends block is an
+// Not modeled: dividends (an ISWL basis with a dividends block is an
 // error), reduced paid-up on lapse (rpu_on_lapse true is an error),
 // foreign exchange (one currency per run), and account-type UL variants
 // (those are product ul). Policy loans are loans.go's, with the collateral
@@ -521,7 +521,7 @@ func (e *Engine) projectISWL(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cas
 	if mp.UniversalLife.DBOption == "" {
 		mp.UniversalLife.DBOption = DBLevel
 	}
-	lastAge := lastAttainableAge(pb, mp.IssueAge) // the PUA tables are read at most at it
+	lastAge := contractTableLastAge(pb, mp.IssueAge) // the PUA tables are read at most at it
 	if err := e.checkISWLTables(&mp, w, lastAge); err != nil {
 		return Summary{}, err
 	}
@@ -538,10 +538,16 @@ func (e *Engine) projectISWL(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cas
 	}
 	conv.carry = excessOver(mp.AccountValue.Value, guaranteed) // the excess at the valuation date is not the first month's
 	values := map[string]float64{iswlFund: mp.AccountValue.Value, iswlGuaranteed: guaranteed}
-	if err := e.setAVLoans(&mp, pb.PolicyLoans, &avb, cvb, values); err != nil { // policy loans (loans.go)
+	cv := func(age int) float64 { return rateUpTo(w.PUACashValueRate, age, lastAge) } // checked in checkISWLTables
+	// A participating loan's opening balance may be against the increased
+	// SA's cash value at the valuation date as well as the fund.
+	pua := 0.0
+	if conv.face > 0 {
+		pua = conv.face * cv(mp.IssueAge+mp.DurationMonths/12)
+	}
+	if err := e.setAVLoans(&mp, pb.PolicyLoans, &avb, cvb, values, pua); err != nil { // policy loans (loans.go)
 		return Summary{}, err
 	}
-	cv := func(age int) float64 { return rateUpTo(w.PUACashValueRate, age, lastAge) } // checked in checkISWLTables
 	tau := avb.Timing
 	if l, ok := avb.Loans.(*NoRepaymentLoans); ok {
 		// The increased SA's cash value at τ is loanable with the fund's.

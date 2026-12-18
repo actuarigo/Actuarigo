@@ -15,7 +15,7 @@ func TestRebaseIndexCreditOptionSpotAndErrors(t *testing.T) {
 	for _, spot := range []float64{.8, 1.2, 1.5} {
 		for _, cap := range []*float64{nil, &capRate} {
 			o := IndexCreditOption{Years: 2, Spot: spot, RiskFree: .04, DividendYield: .02, Participation: 1, Multiplier: 1, Cap: cap}
-			credit := math.Max(spot*math.Pow(1.04*.98, 2)-1, 0)
+			credit := math.Max(spot*math.Pow(1.04/1.02, 2)-1, 0)
 			if cap != nil {
 				credit = math.Min(credit, *cap)
 			}

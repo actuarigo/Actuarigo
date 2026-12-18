@@ -28,7 +28,7 @@ func fiaBasisWith(t *testing.T, old, new string) *assumptions.Basis {
 	if err := os.WriteFile(path, []byte(strings.Replace(text, old, new, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestStrategyNumbersPerPolicyProject(t *testing.T) {
 	mps := readFile(t, ProductFIA, "../testdata/inforce/actuarigo_fia.yaml", "../testdata/modelpoints_fia.csv")
 	floor := "-0.01"
 	project := func(b *assumptions.Basis) []Result {
-		e, err := NewEngine(b, s.Config(Line{Product: ProductFIA}))
+		e, err := NewEngine(b, s.Config(&Line{Product: ProductFIA}))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -27,7 +27,7 @@ func checkRecord(mp ModelPoint, product string) error {
 func TestCheckBasis(t *testing.T) {
 	load := func(path string) *assumptions.Basis {
 		t.Helper()
-		b, err := assumptions.LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +68,7 @@ func TestCheckBasis(t *testing.T) {
 		want          []string
 	}{
 		{"fda on a life basis", ProductFDA, wl, []string{"an fda product does not use the paid_up_lapse block"}},
-		{"life on an fda basis", ProductWholeLife, fda, []string{"a whole_life product does not use the account_value block", "does not use the expenses.pct_of_av block"}},
+		{"life on an fda basis", ProductWholeLife, fda, []string{"a whole_life product does not use the account_value block", "a whole_life product has no account value: the expense item Maintenance share of account value cannot be charged on account value"}},
 		{"fda paid-up", ProductFDA, with(fda, func(b *assumptions.Basis) { b.PaidUpLapseByPolicyYear = assumptions.Flat([]float64{0.02}) }), []string{"does not use the paid_up_lapse block"}},
 		{"fda eti", ProductFDA, with(fda, func(b *assumptions.Basis) { b.ETIElection = assumptions.Flat(1.0) }), []string{"an fda product does not use the eti_election block"}},
 		{"fda cash values", ProductFDA, with(fda, func(b *assumptions.Basis) {
@@ -86,9 +86,9 @@ func TestCheckBasis(t *testing.T) {
 		{"spia death benefit", ProductSPIA, with(spia, func(b *assumptions.Basis) {
 			b.DeathBenefit = assumptions.Flat(&assumptions.DeathBenefitSpec{Simple: true})
 		}), []string{"a spia product does not use the death_benefit block"}},
-		{"life % of AV maintenance", ProductWholeLife, with(wl, func(b *assumptions.Basis) { b.ExpensePctAV = assumptions.Flat(0.001) }), []string{"a whole_life product does not use the expenses.pct_of_av block"}},
-		{"spia % of AV upfront", ProductSPIA, with(spia, func(b *assumptions.Basis) { b.CommissionUpfrontPctAV = assumptions.Flat(0.01) }), []string{"a spia product does not use the commissions.upfront_pct_of_av block"}},
-		{"term % of AV trail", ProductTerm, with(term, func(b *assumptions.Basis) { b.CommissionTrailPctAV = assumptions.Flat([]float64{0, 0.0025}) }), []string{"a term product does not use the commissions.trail_pct_of_av_by_policy_year block"}},
+		{"life % of AV maintenance", ProductWholeLife, with(wl, func(b *assumptions.Basis) { setCost(b, maintAV, 0.001) }), []string{"a whole_life product has no account value: the expense item Maintenance share of account value cannot be charged on account value"}},
+		{"spia % of AV upfront", ProductSPIA, with(spia, func(b *assumptions.Basis) { setCost(b, commFirstYearAV, 0.01) }), []string{"a spia product has no account value: the commission item First-year commission on account value cannot be charged on account value"}},
+		{"term % of AV trail", ProductTerm, with(term, func(b *assumptions.Basis) { setCost(b, commRenewalAV, []float64{0, 0.0025}) }), []string{"a term product has no account value: the commission item Renewal commission on account value cannot be charged on account value"}},
 		{"life dynamic lapse", ProductWholeLife, with(wl, func(b *assumptions.Basis) {
 			b.DynamicLapse = assumptions.Flat(&assumptions.DynamicLapse{Sensitivity: 1, Floor: 0.5, Cap: 2})
 		}), []string{"a whole_life product does not use the lapse.dynamic block"}},
@@ -173,15 +173,17 @@ func TestInforceReaderChecksProduct(t *testing.T) {
 // dynamic lapse and the % of AV keys, but not commissions on premium (its
 // own are split at the target premium) or another product's blocks.
 func TestCheckBasisUL(t *testing.T) {
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_fda.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_fda.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ul := *b
 	ul.AccountValue, ul.UniversalLife = nil, &assumptions.UniversalLife{}
-	ul.CommissionUpfront, ul.CommissionTrail = assumptions.Flat(0.0), assumptions.Flat([]float64{})
+	setCost(&ul, commFirstYear, 0.0)
+	setCost(&ul, commRenewal, []float64{})
 	ul.LapseByPolicyYear = assumptions.Flat([]float64{0.05})
-	ul.ExpensePctAV, ul.CommissionTrailPctAV = assumptions.Flat(0.001), assumptions.Flat([]float64{0, 0.0025})
+	setCost(&ul, maintAV, 0.001)
+	setCost(&ul, commRenewalAV, []float64{0, 0.0025})
 	ul.DynamicLapse = assumptions.Flat(&assumptions.DynamicLapse{Sensitivity: 1, Floor: 0.5, Cap: 2})
 	ul.Premium = &assumptions.Premium{Type: assumptions.FixedAmount}
 	if err := CheckBasis(ProductUL, &ul); err != nil {
@@ -197,8 +199,8 @@ func TestCheckBasisUL(t *testing.T) {
 		b             *assumptions.Basis
 		want          string
 	}{
-		{"upfront commission", ProductUL, with(func(b *assumptions.Basis) { b.CommissionUpfront = assumptions.Flat(0.9) }), "a ul product does not use the commissions.upfront_pct_of_premium block"},
-		{"trail commission", ProductUL, with(func(b *assumptions.Basis) { b.CommissionTrail = assumptions.Flat([]float64{0.02}) }), "a ul product does not use the commissions.trail_pct_of_premium_by_policy_year block"},
+		{"upfront commission", ProductUL, with(func(b *assumptions.Basis) { setCost(b, commFirstYear, 0.9) }), "a ul product splits its commissions on premium at the target premium: charge the commission item First-year commission on premium up to target or in excess of target"},
+		{"trail commission", ProductUL, with(func(b *assumptions.Basis) { setCost(b, commRenewal, []float64{0.02}) }), "a ul product splits its commissions on premium at the target premium: charge the commission item Renewal commission on premium up to target or in excess of target"},
 		{"account value", ProductUL, with(func(b *assumptions.Basis) { b.AccountValue = &assumptions.AccountValue{} }), "a ul product does not use the account_value block"},
 		{"eti", ProductUL, with(func(b *assumptions.Basis) { b.ETIElection = assumptions.Flat(1.0) }), "a ul product does not use the eti_election block"},
 		{"cash values", ProductUL, with(func(b *assumptions.Basis) {
@@ -284,7 +286,10 @@ func TestProductsTaking(t *testing.T) {
 	for block, want := range map[string]string{
 		blockLapse:          "preneed whole_life term fda ul fia endowment iswl iul",
 		blockPostLevelTerm:  "term",
-		blockCommTrailPrem:  "preneed whole_life term spia fda fia endowment iswl",
+		blockCommOnPremium:  "preneed whole_life term spia fda fia endowment iswl",
+		blockCommOnTarget:   "ul iul",
+		blockExpenseOnFace:  "preneed whole_life term ul endowment iswl iul",
+		blockExpenseOnAV:    "fda ul fia iswl iul",
 		blockETIElection:    "preneed whole_life term",
 		blockPaidUpLapse:    "preneed whole_life term",
 		blockDividends:      "preneed whole_life endowment",
@@ -308,11 +313,11 @@ func TestProductsTaking(t *testing.T) {
 // A premium load or bonus is an account value contract's: a life basis with
 // one is an error, and UL takes its load from universal_life.
 func TestCheckBasisPremiumCharges(t *testing.T) {
-	wl, err := assumptions.LoadBasis("../testdata/liability_assumptions_wl.yaml")
+	wl, err := loadFixture(t, "../testdata/liability_assumptions_wl.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ul, err := assumptions.LoadBasis("../testdata/liability_assumptions_ul.yaml")
+	ul, err := loadFixture(t, "../testdata/liability_assumptions_ul.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +429,7 @@ func TestChargebacksFeatureTable(t *testing.T) {
 	}
 }
 
-// The feature table's behaviour flags, by the products that set them: a new
+// The feature table's behavior flags, by the products that set them: a new
 // product has to decide each.
 func TestFeatureFlags(t *testing.T) {
 	for _, c := range []struct {
@@ -501,7 +506,7 @@ func TestPaidUpKeysNotRequired(t *testing.T) {
 		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		b, err := assumptions.LoadBasis(p)
+		b, err := loadFixture(t, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -516,7 +521,7 @@ func TestPaidUpKeysNotRequired(t *testing.T) {
 		if err := CheckBasis(product, without(base)); err != nil {
 			t.Errorf("%s without the paid-up keys: %v", product, err)
 		}
-		given, err := assumptions.LoadBasis(filepath.Join("../testdata", base))
+		given, err := loadFixture(t, filepath.Join("../testdata", base))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -540,8 +545,8 @@ discount_rate: -3
 eti_election: 1
 typo_key: 1
 expenses:
-  inflation: ~
-  pct_of_av: [0.1]
+  items:
+    - {charged_on: account_value, rate: [0.1]}
 mortality:
   scalar: -1
 account_value:
@@ -556,8 +561,10 @@ cash_values: {kind: nope}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = assumptions.LoadBasisWith(p, assumptions.LoadOptions{Check: func(b *assumptions.Basis) error { return CheckBasis(ProductFDA, b) }})
-	for _, want := range []string{"10 errors", "\n  keys:\n", "expenses.pct_of_av takes one value", `cash_values.kind: unknown field "kind"`, `typo_key: unknown field`,
+	opts := fixtureOptions(t, p)
+	opts.Check = func(b *assumptions.Basis) error { return CheckBasis(ProductFDA, b) }
+	_, err = assumptions.LoadBasisWith(p, opts)
+	for _, want := range []string{"10 errors", "\n  keys:\n", "expenses.items.rate takes one value", `cash_values.kind: unknown field "kind"`, `typo_key: unknown field`,
 		"\n  assumption blocks:\n", "cash_values: give one of", "ceiling = 0.1 must not be below the floor 0.5",
 		"surrender_charge_by_policy_year[0] = 2", `premium.type "level"`, "\n  checks:\n", "discount_rate = -3", "mortality.scalar = -1", "\n  product:\n    an fda product does not use the eti_election block"} {
 		if err == nil || !strings.Contains(err.Error(), want) {

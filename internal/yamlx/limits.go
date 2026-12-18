@@ -77,6 +77,40 @@ const (
 	// and the line is projected again. The decoded result is held in
 	// flight, so the in-flight limit bounds it too.
 	MaxLCFBytes int64 = MaxInFlightBytes
+	// MaxWorkbookBytes bounds an Excel workbook's file size (internal/xlsx's
+	// reader, XL1a), checked before it is opened: a workbook of the
+	// largest shipped table (2001 CSO, 40,000 rows) is about a megabyte.
+	MaxWorkbookBytes int64 = 100 << 20
+	// MaxWorkbookPartBytes bounds each part of a workbook inflated (a sheet,
+	// the shared strings), checked against the size the zip states and
+	// again as it inflates, so a zip bomb stops before it grows.
+	MaxWorkbookPartBytes int64 = 256 << 20
+	// MaxWorkbookSheets bounds a workbook's sheets, checked before any is
+	// read: a workbook of a model's tables has one per table.
+	MaxWorkbookSheets = 1_000
+	// MaxSheetCells bounds the cells (other than blanks) one sheet holds,
+	// checked as each is read (each held is about 100 bytes): the largest
+	// shipped table as long columns is 240,000 cells.
+	MaxSheetCells = 1_000_000
+	// MaxSharedStrings bounds a workbook's shared strings (each text a
+	// sheet holds once), counted as each is read: one per text cell at most,
+	// so a sheet's cell limit.
+	MaxSharedStrings = MaxSheetCells
+	// MaxWorkbookNames bounds a workbook's defined names, counted as each is
+	// read: a workbook of tables carries two a tab (XL2a's record).
+	MaxWorkbookNames = 10 * MaxWorkbookSheets
+	// MaxWorkbookStyles bounds a workbook's cell formats and its number
+	// formats, each counted as read: Excel itself holds at most 64,000.
+	MaxWorkbookStyles = 64_000
+	// MaxPartRelationships bounds one part's relationships (the workbook's
+	// to its sheets, styles and strings), counted as each is read.
+	MaxPartRelationships = 10 * MaxWorkbookSheets
+	// MaxExhibitCells bounds the cells a valuation's results workbook holds
+	// (VX, internal/gui's valuation_workbook.go), counted before it is
+	// written: it is built in memory, about 100 bytes a cell. Only the
+	// Cohorts tab grows with the business (a row per cohort); over the
+	// limit it holds one line saying so, and the cover names it.
+	MaxExhibitCells = 2_000_000
 )
 
 // OverLimit is the error for an input over a limit: it names the input,

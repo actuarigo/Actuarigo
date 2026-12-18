@@ -1,7 +1,6 @@
 package assumptions
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,12 +13,9 @@ import (
 // accumulation_rate takes an optional floor, on a tenor or a specified
 // rate; a bare rate and a rate without one have none.
 func TestDividendsAccumulationFloor(t *testing.T) {
-	scen, err := filepath.Abs("../testdata/interest_scenarios_3.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := scenarioOptions(t, "interest_scenarios_3.yaml", "")
 	load := func(rate string) (*Dividends, error) {
-		b, err := LoadBasis(writeParBasis(t, strings.Replace(dividendsYAML, "accumulation_rate: 0.03", "accumulation_rate: "+rate+"\n  interest_scenarios: "+scen, 1)))
+		b, err := LoadBasisWith(writeParBasis(t, strings.Replace(dividendsYAML, "accumulation_rate: 0.03", "accumulation_rate: "+rate, 1)), file)
 		if err != nil {
 			return nil, err
 		}
@@ -58,12 +54,13 @@ func TestDividendsAccumulationFloor(t *testing.T) {
 // interest_adjustment: its defaults, the reserve tables, a tenor that makes
 // the line read the scenarios, and the errors.
 func TestDividendsInterestAdjustment(t *testing.T) {
-	scen, err := filepath.Abs("../testdata/interest_scenarios_3.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	const withFile = "  # the projection's interest_scenarios_3.yaml\n"
 	load := func(block string) (*Basis, error) {
-		return LoadBasis(writeParBasis(t, dividendsYAML+"  interest_adjustment:\n"+block))
+		var opts LoadOptions
+		if strings.HasSuffix(block, withFile) {
+			opts = scenarioOptions(t, "interest_scenarios_3.yaml", "")
+		}
+		return LoadBasisWith(writeParBasis(t, dividendsYAML+"  interest_adjustment:\n"+block), opts)
 	}
 	b, err := load("    dividend_rate: 0.05\n    scale_rate: 0.0525\n")
 	if err != nil {
@@ -74,7 +71,7 @@ func TestDividendsInterestAdjustment(t *testing.T) {
 		t.Fatalf("adjustment %+v", a)
 	}
 	b, err = load("    dividend_rate: {tenor: 10y, spread: -0.01, floor: 0.02}\n    scale_rate: 0.06\n    pua_base: pua_cash_value\n" +
-		"    base: {kind: reserve_table, table: scale.csv, net_premium: {table: np.csv}}\n  interest_scenarios: " + scen + "\n")
+		"    base: {kind: reserve_table, table: scale.csv, net_premium: {table: np.csv}}\n" + withFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +91,7 @@ func TestDividendsInterestAdjustment(t *testing.T) {
 	}
 	for block, want := range map[string]string{
 		"    dividend_rate: 0.05\n    scale_rate: -1\n":                                                       "scale_rate = -1 must be greater than -1",
-		"    dividend_rate: {tenor: 7y}\n    scale_rate: 0.05\n  interest_scenarios: " + scen + "\n":          "tenor 7y is not in",
+		"    dividend_rate: {tenor: 7y}\n    scale_rate: 0.05\n" + withFile:                                   "tenor 7y is not in",
 		"    dividend_rate: {tenor: 10y}\n    scale_rate: 0.05\n":                                             "reads a tenor",
 		"    dividend_rate: 0.05\n    scale_rate: 0.05\n    base: {table: scale.csv}\n":                       "are for kind reserve_table (this is cash_value)",
 		"    dividend_rate: 0.05\n    scale_rate: 0.05\n    base: {kind: asset_share}\n":                      `base.kind "asset_share" must be cash_value or reserve_table`,

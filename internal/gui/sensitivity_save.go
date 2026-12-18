@@ -7,7 +7,7 @@ package gui
 // an every-product file), leaveOut drops from the request's overrides:
 //
 //   - on one product, a key whose value equals the base's, compared after
-//     the loader's normalisation (the value as the file would write it);
+//     the loader's normalization (the value as the file would write it);
 //     a blank is kept (key: ~ where the base has none still writes the
 //     block it sits in);
 //   - an operator equal to its identity ({times: 1}, {plus: 0}).
@@ -236,7 +236,7 @@ func (s *Server) baseForSave(req docReq) map[string]any {
 }
 
 // equalToBase reports whether a page value is the base's, compared after
-// the loader's normalisation: the same value, or the same text as the
+// the loader's normalization: the same value, or the same text as the
 // file would write it.
 func equalToBase(f assumptionField, v, base any, dir string) bool {
 	if sameValue(jsonRound(v), jsonRound(base)) {
@@ -249,7 +249,28 @@ func equalToBase(f assumptionField, v, base any, dir string) bool {
 	if err != nil {
 		return false
 	}
+	// The schema's field: a list's items (the form's field table does not
+	// carry them).
+	sf := f
+	for _, g := range sch.Fields {
+		if g.Key == f.Key {
+			sf = g
+		}
+	}
 	text := func(x any) (string, bool) {
+		if f := sf; f.Item != nil {
+			// A list's items as the save writes them (docapi's render): a
+			// number of an item read from a table or a column kept, not
+			// lost as the emitter's {} for every read alike.
+			r, err := rawOf(f, x)
+			if err != nil {
+				return "", false
+			}
+			lf := f
+			lf.Kind = f.Shape
+			t, err := renderLeaf(lf, r, dir, "  ")
+			return t, err == nil
+		}
 		old, err := liabilityToOld(sch, map[string]any{f.Key: x})
 		if err != nil {
 			return "", false

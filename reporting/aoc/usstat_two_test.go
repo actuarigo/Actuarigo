@@ -89,7 +89,7 @@ func TestUSStatTwoEntitiesMovements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	model := period.Model{Projection: proj, Nonforfeiture: "none", Financials: "none"}
 	ctx := context.Background()
 	first, err := f.New(model, "2026-01-31", "")
 	if err != nil {

@@ -68,15 +68,15 @@ func TestLayoutSniff(t *testing.T) {
 // synonyms is suggested for it.
 func TestLayoutSuggestions(t *testing.T) {
 	cols := []sniffColumn{{Index: 0, Name: "POLICY_NO"}, {Index: 1, Name: "Cur Face Amt"}, {Index: 2, Name: "ISS_DT"}, {Index: 3, Name: "issue_age"}, {Index: 4, Name: "INSD_SEX"}, {Index: 5, Name: "NOTES"}}
-	got := suggestColumns(projection.InforceCatalogue(), cols)
+	got := suggestColumns(projection.InforceCatalog(), cols)
 	want := map[string]int{"id": 0, "face": 1, "issue_date": 2, "issue_age": 3, "sex": 4}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("suggestions %v, want %v", got, want)
 	}
-	for _, c := range projection.InforceCatalogue().Fields {
+	for _, c := range projection.InforceCatalog().Fields {
 		for _, s := range c.Aliases {
 			if s != normHeader(s) {
-				t.Errorf("%s: alias %q is not normalised", c.Name, s)
+				t.Errorf("%s: alias %q is not normalized", c.Name, s)
 			}
 		}
 	}
@@ -237,7 +237,7 @@ func lineDiff(a, b []byte) []string {
 func TestLayoutPreview(t *testing.T) {
 	const sample = "../../testdata/inforce/sunset_preneed.txt"
 	st := sunsetState()
-	ok := previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
+	ok := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
 	if len(ok.Errors) != 0 || ok.Read != 1000 || ok.Accepted != 1000 || ok.Rejected != 0 || len(ok.Rows) != 20 || ok.Totals["policies"] != 1000 {
 		t.Fatalf("sunset preview: %+v read %d accepted %d rejected %d rows %d totals %v", ok.Errors, ok.Read, ok.Accepted, ok.Rejected, len(ok.Rows), ok.Totals)
 	}
@@ -245,7 +245,7 @@ func TestLayoutPreview(t *testing.T) {
 		t.Errorf("first record as read: %v", r)
 	}
 	delete(st.Fields["sex"].Values, "2")
-	bad := previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
+	bad := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
 	if bad.Rejected == 0 || bad.Rejected != bad.ByField["sex"] || len(bad.Rejects) != 20 {
 		t.Fatalf("unknown code: %d rejected, by field %v", bad.Rejected, bad.ByField)
 	}
@@ -265,7 +265,7 @@ func TestLayoutPreview(t *testing.T) {
 	st.Fields["graded"], st.Fields["graded_pcts"] = graded, &specState{Column: ptr("GRADED_SCHED"), Separator: ptr("/")}
 	st.Fields["coverage_years"] = &specState{Value: &ten}
 	delete(st.Attributes, "graded_schedule")
-	cross := previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductTerm, st)
+	cross := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductTerm, st)
 	if want := map[string]int{"graded": 154, "graded_pcts": 154}; cross.Rejected != 154 || !reflect.DeepEqual(cross.ByField, want) {
 		t.Errorf("graded 0.50 as N: %d rejected, by field %v, want %v", cross.Rejected, cross.ByField, want)
 	}
@@ -278,7 +278,7 @@ func TestLayoutPreview(t *testing.T) {
 	// A wrong date format: its rejections are the date field's.
 	st = sunsetState()
 	st.Fields["issue_date"].DateFormat = ptr("DD/MM/YYYY")
-	dates := previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
+	dates := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
 	if dates.ByField["issue_date"] == 0 {
 		t.Errorf("a wrong date format: rejections by field %v", dates.ByField)
 	}
@@ -287,7 +287,7 @@ func TestLayoutPreview(t *testing.T) {
 	st.Fields["face_growth"].DateFormat = ptr("MM/DD/YYYY")
 	delete(st.Fields, "policy_count")
 	st.Attributes["face"] = &specState{Column: ptr("STATE")}
-	errs := previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st).Errors
+	errs := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st).Errors
 	want := map[string]int{"face_growth": 4, "policy_count": 3, "face": 5}
 	for _, e := range errs {
 		if want[e.Field] != e.Step {
@@ -298,12 +298,13 @@ func TestLayoutPreview(t *testing.T) {
 	if len(want) > 0 {
 		t.Errorf("errors %+v miss %v", errs, want)
 	}
-	// A column the header lacks.
+	// A column the header lacks: not an error (the run reads the format,
+	// the input blank); the preview says what it reads.
 	st = sunsetState()
 	st.Fields["face"].Column = ptr("FACE_AMT")
-	errs = previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st).Errors
-	if len(errs) != 1 || errs[0].Step != 3 || errs[0].Field != "face" || !strings.Contains(errs[0].Message, "face_amt") {
-		t.Errorf("a missing column: %+v", errs)
+	p := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), sample, projection.ProductPreneed, st)
+	if len(p.Errors) != 0 || len(p.Absent) != 1 || p.Absent[0] != (wizardAbsent{Name: "face", Heading: "FACE_AMT"}) {
+		t.Errorf("a missing column: errors %+v, absent %+v", p.Errors, p.Absent)
 	}
 }
 
@@ -331,8 +332,8 @@ func TestLayoutSave(t *testing.T) {
 	if err != nil || string(again) != string(raw) {
 		t.Errorf("editing it unchanged: %v\n%q", err, lineDiff(raw, again))
 	}
-	a := previewLayout(disk, projection.InforceCatalogue(), raw, sample, req.Product, req.Layout)
-	b := previewLayout(disk, projection.InforceCatalogue(), renderLayout(req.Layout, sample, nil, time.Now()), sample, req.Product, req.Layout)
+	a := previewLayout(disk, projection.InforceCatalog(), raw, sample, req.Product, req.Layout)
+	b := previewLayout(disk, projection.InforceCatalog(), renderLayout(req.Layout, sample, nil, time.Now()), sample, req.Product, req.Layout)
 	if d := sameRead(a, b); d != "" {
 		t.Error(d)
 	}
@@ -490,7 +491,7 @@ func sampleColumns(t *testing.T, path string) []layoutColumn {
 // accepts, and FDA (whose face is a constant) is not asked for face. Each
 // product's needed fields are logged (go test -v).
 func TestWizardNeededFields(t *testing.T) {
-	fields := wizardFields(projection.InforceCatalogue())
+	fields := wizardFields(projection.InforceCatalog())
 	for _, p := range projection.ProductTypes {
 		var needed []string
 		for _, f := range fields {
@@ -520,7 +521,7 @@ func TestWizardNeededFields(t *testing.T) {
 // assumptions may vary by that no product needs or owns, and nothing else.
 func TestWizardOtherFields(t *testing.T) {
 	var other []string
-	for _, f := range wizardFields(projection.InforceCatalogue()) {
+	for _, f := range wizardFields(projection.InforceCatalog()) {
 		if f.Other {
 			other = append(other, f.Name)
 		}
@@ -539,7 +540,7 @@ func TestWizardOtherFields(t *testing.T) {
 func TestWizardFieldsByProduct(t *testing.T) {
 	lists := func(product string) (needed, offered []string, by map[string]wizardField) {
 		by = map[string]wizardField{}
-		for _, f := range wizardFields(projection.InforceCatalogue()) {
+		for _, f := range wizardFields(projection.InforceCatalog()) {
 			by[f.Name] = f
 			if slices.Contains(f.Needed, product) {
 				needed = append(needed, f.Name)
@@ -597,11 +598,11 @@ func TestLayoutPreviewNeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	stripped := strings.Replace(string(raw), "  account_value:      {column: account_value}\n", "", 1)
-	out := previewLayout(disk, projection.InforceCatalogue(), []byte(stripped), filepath.Join(td, "inforce", "fda_e2e.csv"), projection.ProductFDA, nil)
+	out := previewLayout(disk, projection.InforceCatalog(), []byte(stripped), filepath.Join(td, "inforce", "fda_e2e.csv"), projection.ProductFDA, nil)
 	if len(out.Errors) != 0 || out.Read == 0 {
 		t.Errorf("errors %+v, %d read", out.Errors, out.Read)
 	}
-	full := previewLayout(disk, projection.InforceCatalogue(), raw, filepath.Join(td, "inforce", "fda_e2e.csv"), projection.ProductFDA, nil)
+	full := previewLayout(disk, projection.InforceCatalog(), raw, filepath.Join(td, "inforce", "fda_e2e.csv"), projection.ProductFDA, nil)
 	if len(full.Errors) != 0 || full.Accepted == 0 || full.Rejected != 0 {
 		t.Errorf("full layout: errors %+v, %d accepted, %d rejected", full.Errors, full.Accepted, full.Rejected)
 	}
@@ -615,14 +616,14 @@ func TestWizardTermNeedsCoverEnd(t *testing.T) {
 	st := sunsetState()
 	delete(st.Fields, "coverage_years")
 	delete(st.Fields, "coverage_to_age")
-	errs := previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), "", projection.ProductTerm, st).Errors
+	errs := previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), "", projection.ProductTerm, st).Errors
 	for _, e := range errs {
 		if strings.Contains(e.Message, "cover end") || strings.Contains(e.Message, "whole life") {
 			t.Errorf("cover end error %+v", e)
 		}
 	}
 	st.Fields["coverage_to_age"] = &specState{Value: ptr("65")}
-	for _, e := range previewLayout(disk, projection.InforceCatalogue(), renderLayout(st, sample, nil, time.Now()), "", projection.ProductTerm, st).Errors {
+	for _, e := range previewLayout(disk, projection.InforceCatalog(), renderLayout(st, sample, nil, time.Now()), "", projection.ProductTerm, st).Errors {
 		if strings.Contains(e.Message, "run as whole life") {
 			t.Errorf("coverage_to_age mapped: %+v", e)
 		}

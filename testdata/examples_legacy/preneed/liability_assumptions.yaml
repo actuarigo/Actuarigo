@@ -32,26 +32,37 @@ maturity_age: 0                # no maturity: a policy runs to the end of the mo
 lapse_at_horizon: true         # the policies still in force after 30 years lapse then, paid their cash value
 
 expenses:
-  per_policy_annual: 18.00     # per policy in force, paid monthly
-  pct_of_premium: 0.00
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 60.00
+      inflation: 0.02              # annual expense inflation, compounded monthly from the projection start
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 18.00     # per policy in force, paid monthly
+      inflation: 0.02              # annual expense inflation, compounded monthly from the projection start
   premium_tax:                 # a share of each premium, by the policy's state
     - {state: CA, value: 0.0235}
     - {state: FL, value: 0.0175}
     - {state: TX, value: 0.0175}
     - {value: 0.0200}
-  inflation: 0.02              # annual expense inflation, compounded monthly from the projection start
-  acquisition:                 # the per-policy and per-1000 amounts apply in the issue month only
-    per_policy: 60.00
-    per_1000_face: 0.00
-    pct_of_first_year_premium: 0.00
 
 commissions:
-  upfront_pct_of_premium:      # share of each premium received in policy year 1, by plan
-    - {plan: SP,   value: 0.04}
-    - {plan: MP3,  value: 0.08}
-    - {plan: MP5,  value: 0.10}
-    - {value: 0.12}            # MP10
-  trail_pct_of_premium_by_policy_year: [0.02]   # share of each premium in policy years 2, 3, ...
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate:      # share of each premium received in policy year 1, by plan
+        - {plan: SP,   value: 0.04}
+        - {plan: MP3,  value: 0.08}
+        - {plan: MP5,  value: 0.10}
+        - {value: 0.12}            # MP10
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02]   # share of each premium in policy years 2, 3, ...
+      from_policy_year: 2
 
 cash_values:                   # the cash surrender value, a share of the face by policy year (interpolated)
   pct_of_face: {by_policy_year: [0, 0.10, 0.20, 0.30, 0.38, 0.46, 0.53, 0.60, 0.66, 0.72, 0.77, 0.82, 0.86, 0.90, 0.93, 0.96, 0.98, 1.0], interpolate: true}

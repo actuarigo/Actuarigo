@@ -13,13 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
 // UI01_6c: every In-force list on a number input is every column of the
 // line's in-force file, in file order, by its header; a column with no
-// numbers greyed; a column picked declared as an attribute with no dialog
+// numbers grayed; a column picked declared as an attribute with no dialog
 // (alongside a standard field reading it), its warnings under the row.
 
 // fdaQualified writes an FDA line's in-force file (the rates fixture with
@@ -92,8 +91,8 @@ const (
 
 // The guaranteed minimum's In-force list is the current credited rate's:
 // every column of the file in file order; the columns of text (sex,
-// plan_code, issue_date, qualified) greyed with their type (text, date), the column blank
-// in every record greyed with that.
+// plan_code, issue_date, qualified) grayed with their type (text, date), the column blank
+// in every record grayed with that.
 func TestInforceListEveryColumn(t *testing.T) {
 	e := fdaQualified(t, nil, nil, "fda_q")
 	e.open("/product/fda_q/crediting")
@@ -128,15 +127,15 @@ func TestInforceListEveryColumn(t *testing.T) {
 				want = "date"
 			}
 			if !c.Disabled || c.Small != want {
-				t.Errorf("%s: %+v, want greyed %s", c.Label, c, want)
+				t.Errorf("%s: %+v, want grayed %s", c.Label, c, want)
 			}
 		case "minimum_cash_value":
 			if !c.Disabled || c.Small != "blank in every record" {
-				t.Errorf("%s: %+v, want greyed blank in every record", c.Label, c)
+				t.Errorf("%s: %+v, want grayed blank in every record", c.Label, c)
 			}
 		default:
 			if c.Disabled {
-				t.Errorf("%s greyed: %+v", c.Label, c)
+				t.Errorf("%s grayed: %+v", c.Label, c)
 			}
 		}
 	}
@@ -200,7 +199,7 @@ func TestInforcePickDeclares(t *testing.T) {
 	if !strings.Contains(got, "floor: {from_inforce: guaranteed_min_rate}") {
 		t.Errorf("saved crediting: %s", got)
 	}
-	if _, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml")); err != nil {
+	if _, err := loadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	for _, mp := range readRecords(t, filepath.Join(e.td, "inforce", "fda_q.yaml"), filepath.Join(e.td, "modelpoints_fda_q.csv")) {
@@ -235,7 +234,7 @@ func TestInforcePickAlongside(t *testing.T) {
 	if !strings.Contains(string(body), "scalar: {from_inforce: account_value_col}") {
 		t.Errorf("saved:\n%s", body)
 	}
-	if _, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml")); err != nil {
+	if _, err := loadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	mps := readRecords(t, filepath.Join(e.td, "inforce", "fda_q.yaml"), filepath.Join(e.td, "modelpoints_fda_q.csv"))

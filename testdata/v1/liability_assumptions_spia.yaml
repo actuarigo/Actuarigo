@@ -26,17 +26,10 @@ rpu_election: 0.00
 
 # PLACEHOLDER: no SPIA expense or commission assumptions have been set yet.
 expenses:
-  per_policy_annual: 0.00      # maintenance per contract in force
-  pct_of_premium: 0.00         # share of the single premium (e.g. premium tax)
-  inflation: 0.00
-  acquisition:                 # per-policy amount: issue month only
-    per_policy: 0.00
-    per_1000_face: 0.00        # SPIA has no face; leave 0
-    pct_of_first_year_premium: 0.00
+  items: []
 
 commissions:
-  upfront_pct_of_premium: 0.00                 # share of the single premium
-  trail_pct_of_premium_by_policy_year: []      # single premium: no trail
+  items: []
 
 mortality:
   # 2012 IAR: the 2012 IAM Period table (SOA tables 2585 male, 2586 female; the 2012 IAM Basic

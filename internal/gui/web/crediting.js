@@ -21,11 +21,13 @@ import { h, button, fill, field, register, rateBox, decimalText, pctText, segmen
 import { registerEditor, editor, one, flat } from "./form.js";
 import { noFileYet, perPolicyHint, inforceColumns, attrColumn, readColumn, columnWarningEls, leafSource } from "./widgets.js";
 import { sourceField, formula, blankShort, sourceMenu, dropdown } from "./kit.js";
-import { varyBy } from "./varies.js";
+import { varyBy, openRules } from "./varies.js";
 
 const CURRENT = "credited_rate";
 const given = (x) => x !== undefined && x !== null && x !== "";
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+// empty is a value of the rules that says nothing: none, or no key.
+const empty = (v) => v == null || (isObj(v) && !Object.keys(v).length);
 
 // kindOf is a rate source's choice: declared, scenario or earned.
 const kindOf = (s) => (!isObj(s) ? "declared" : given(s.earned_rate) ? "earned" : given(s.tenor) ? "scenario" : "declared");
@@ -54,7 +56,7 @@ function current(ctx, floor) {
 }
 
 // contractual is the small tag on a contract term's row.
-const contractual = () => h("span", { class: "tag grey contractual", text: "Contractual" });
+const contractual = () => h("span", { class: "tag gray contractual", text: "Contractual" });
 
 // row is one row of the block: its label (with tags), its control and the
 // lines under it, its inner key in data-part (where the read-back puts
@@ -62,7 +64,7 @@ const contractual = () => h("span", { class: "tag grey contractual", text: "Cont
 const row = (key, label, tags, control, ...under) => h("div", { class: "field", "data-part": key },
   h("span", { class: "label" }, h("span", { text: label }), ...tags.filter(Boolean)), control, ...under.filter(Boolean));
 
-// warning is a line under a rate in the warning colour.
+// warning is a line under a rate in the warning color.
 const warning = (text) => h("div", { class: "help warn crediting-warn", "data-crediting-warn": "", text });
 
 // floorWarning is a source's warning against the guaranteed minimum:
@@ -83,6 +85,12 @@ function floorWarning(src, floor) {
 // The remembered inputs of each choice of a rate (renewal, issue), kept
 // across redraws and the choices, by field key, rate and choice.
 const remembered = {};
+
+// memOf is the remembered inputs a value's rows read and write: the field
+// key's while the value is drawn once; while it is one rule's among
+// several (ctx.ruleIndex, varies.js) the rows' own, so nothing typed in
+// one rule's rows reaches another's.
+const memOf = (key, ctx) => (ctx.ruleIndex !== undefined ? { renewal: {}, issue: {} } : (remembered[key] ||= { renewal: {}, issue: {} }));
 
 // freshSource is a choice's inputs (mem: a key's remembered, which:
 // renewal or issue, k the choice): the remembered ones, else its defaults.
@@ -120,6 +128,12 @@ function currentWarning(cur, floor) {
     : `Some policies' current rate (the lowest ${pctText(cur.min)}) is below the minimum; they are credited ${pctText(floor)}`;
 }
 
+// segIds is the id prefix of a rate's choice (renewal, issue): the
+// field's key, and the rule's index while the rows are one rule's among
+// several (ctx.ruleIndex, varies.js), so each row's radios have ids of
+// their own.
+const segIds = (which, key, ctx) => which + "-" + key.replace(/\W/g, "_") + (ctx.ruleIndex !== undefined ? "-rule" + ctx.ruleIndex : "");
+
 // creditingRows draws one value's rows: value the crediting rules (a
 // plain object), onChange(rules) with a copy; ctx the widget's context
 // (years: the period in years; warn(id, n): the block's warnings on the
@@ -130,7 +144,7 @@ function creditingRows(def, value, onChange, ctx) {
   const key = (ctx.field && ctx.field.key) || def.key || "crediting";
   const tenors = (ctx.choices && ctx.choices.tenors) || [];
   const box = h("div", { class: "crediting fields", "data-crediting": key });
-  const mem = (remembered[key] ||= { renewal: {}, issue: {} });
+  const mem = memOf(key, ctx);
   let stubShown = false;
   let issueShown = !!ctx.newBusiness || v.issue !== undefined;
   // slots are the warning lines under the rates, filled by warnAll after
@@ -199,16 +213,33 @@ function creditingRows(def, value, onChange, ctx) {
     // 1. Rate declared every n months (a MYGA: guaranteed for n years,
     // shown and typed as years, written × 12).
     const years = !!ctx.years;
+    // A number of months is whole: a fraction is said under the box and
+    // not written, the value before the edit kept (as a number box's text
+    // that is not a number).
+    const gmErr = h("div", { class: "errtext", "data-num-err": "" });
+    let gmBefore = v.guarantee_months;
     const gmInput = h("input", { type: "text", class: "inp narrow", inputMode: "numeric", "aria-label": years ? "Rate guaranteed for (years)" : "Rate declared every (months)",
       value: !given(v.guarantee_months) ? "" : String(years ? v.guarantee_months / 12 : v.guarantee_months),
+      onfocus: () => { gmBefore = v.guarantee_months; },
       oninput: () => {
-        const n = Number(gmInput.value);
-        if (gmInput.value.trim() === "") delete v.guarantee_months;
-        else if (Number.isFinite(n)) v.guarantee_months = years ? Math.round(n * 12) : n;
+        const t = gmInput.value.trim();
+        const n = Number(t);
+        const msg = t !== "" && !Number.isFinite(n) ? `Must be a number — you typed ${t}` : t !== "" && !years && !Number.isInteger(n) ? `Must be a whole number of months — you typed ${t}` : "";
+        gmErr.textContent = msg;
+        gmInput.classList.toggle("invalid", !!msg);
+        if (msg) {
+          if (v.guarantee_months !== gmBefore) {
+            if (given(gmBefore)) v.guarantee_months = gmBefore; else delete v.guarantee_months;
+            emit();
+          }
+          return;
+        }
+        if (t === "") delete v.guarantee_months;
+        else v.guarantee_months = years ? Math.round(n * 12) : n;
         emit();
       } });
     const gm = row("guarantee_months", years ? "Rate guaranteed for" : "Rate declared every", [contractual()],
-      h("span", { class: "row" }, gmInput, h("span", { class: "muted", text: years ? " years" : " months, from issue" })));
+      h("span", { class: "row" }, gmInput, h("span", { class: "muted", text: years ? " years" : " months, from issue" })), gmErr);
 
     // 2. Guaranteed minimum: a decimal rate, or read per record from an
     // in-force attribute (leaf_number, widgets.js).
@@ -258,7 +289,7 @@ function creditingRows(def, value, onChange, ctx) {
     const renSeg = segmented("Renewal rate", renChoices, renKind, (k) => {
       if (k === "hold") { v.hold_stub = true; delete v.renewal; } else { delete v.hold_stub; v.renewal = clean(k, fresh("renewal", k)); }
       emit(); draw();
-    }, { idPrefix: "renewal-" + key.replace(/\W/g, "_") });
+    }, { idPrefix: segIds("renewal", key, ctx) });
     const renRow = row("renewal", "Renewal rate", [], renSeg,
       hold ? h("div", { class: "help", text: "Each policy keeps its current rate (from the in-force file, else the current (stub) rate) for the whole projection." })
         : source("Renewal rate", renKind, renewal, () => { v.renewal = clean(renKind, renewal); emit(); }),
@@ -275,7 +306,7 @@ function creditingRows(def, value, onChange, ctx) {
       const issChoices = [["declared", "Declared"], ["scenario", "Scenario"], ["earned", "Earned rate"]];
       const issue = (mem.issue[issKind] = isObj(v.issue) ? { ...v.issue } : fresh("issue", issKind));
       const issSeg = segmented("At issue rate for new business", issChoices, issKind, (k) => { v.issue = clean(k, fresh("issue", k)); emit(); draw(); },
-        { idPrefix: "issue-" + key.replace(/\W/g, "_") });
+        { idPrefix: segIds("issue", key, ctx) });
       issueRow = row("issue", "At issue rate for new business", [], issSeg,
         source("At issue rate for new business", issKind, issue, () => { v.issue = clean(issKind, issue); emit(); }),
         others("issue", issKind, issChoices), scaleNote(v.issue), slot("issue"),
@@ -385,7 +416,7 @@ function formulaParts(k, s) {
   return [w, sp < 0 ? ` − ${pctText(-sp)}` : sp > 0 ? ` + ${pctText(sp)}` : ""];
 }
 
-// kitWarning is a row validation in the warning colour (SPEC_UI_v2 §5).
+// kitWarning is a row validation in the warning color (SPEC_UI_v2 §5).
 const kitWarning = (text) => h("div", { class: "wtext", "data-crediting-warn": "", text });
 
 // kitCurrentWarning is the in-force file's current rates below the
@@ -416,7 +447,7 @@ function kitGroups(def, value, onChange, ctx, vary) {
   const bpart = (which) => (isObj(bv[which]) ? bv[which] : {});
   const key = (ctx.field && ctx.field.key) || def.key || "crediting";
   const tenors = (ctx.choices && ctx.choices.tenors) || [];
-  const mem = (remembered[key] ||= { renewal: {}, issue: {} });
+  const mem = memOf(key, ctx);
   const box = h("div", { class: "kcredrows" });
   const inherited = !!ctx.inherited;
   let slots = {};
@@ -575,7 +606,7 @@ function kitGroups(def, value, onChange, ctx, vary) {
     const renSeg = segmented("Renewal rate is", RENEWAL_CHOICES, renKind, (k) => {
       if (k === "hold") { v.hold_stub = true; delete v.renewal; } else { delete v.hold_stub; v.renewal = cleanSource(k, freshSource(mem, "renewal", k, tenors), tenors); }
       emit(); draw();
-    }, { idPrefix: "krenewal-" + key.replace(/\W/g, "_"),
+    }, { idPrefix: segIds("krenewal", key, ctx),
       sensitivity: (() => {
         const bk = bv.hold_stub === true ? "hold" : kindOf(bv.renewal);
         const st = ctx.sensPart && ctx.sensPart("renewal.kind", bk, renKind, () => { if (bv.hold_stub === true) { v.hold_stub = true; delete v.renewal; } else { delete v.hold_stub; if (bv.renewal !== undefined) v.renewal = JSON.parse(JSON.stringify(bv.renewal)); else delete v.renewal; } emit(); },
@@ -643,7 +674,7 @@ function kitGroups(def, value, onChange, ctx, vary) {
       const issSens = ctx.sensPart ? ctx.sensPart("issue.kind", bIss ?? null, issKind ?? null, () => { if (bv.issue === undefined) delete v.issue; else v.issue = JSON.parse(JSON.stringify(bv.issue)); emit(); },
         bIss ? (ISSUE_CHOICES.find(([k]) => k === bIss) || [])[1] : "Same as renewal") : null;
       const issSeg = segmented("At-issue rate for new sales", ISSUE_CHOICES, issKind, (k) => { v.issue = cleanSource(k, freshSource(mem, "issue", k, tenors), tenors); emit(); draw(); },
-        { idPrefix: "kissue-" + key.replace(/\W/g, "_"), sensitivity: issSens });
+        { idPrefix: segIds("kissue", key, ctx), sensitivity: issSens });
       issueRows = [krow("issue", "At-issue rate for new sales", issSeg, { under: [slot("issue")], note: issueOn ? "" : hold ? "Not set: give one for policies issued in the projection" : "Same as renewal" })];
       if (issueOn) {
         issueRows.push(...sourceRows("issue", "At-issue rate", issKind, issue, () => { v.issue = cleanSource(issKind, issue, tenors); emit(); }));
@@ -675,18 +706,28 @@ function kitCrediting(f, value, onChange, ctx) {
   let start = null; // the field the rules editor starts varying by
   const draw = () => {
     if (start === null && (rules == null || one(rules) !== undefined)) {
-      const groups = kitGroups(f, one(rules), (x) => { rules = flat(x); onChange(rules); }, { ...ctx, field: f },
-        (next, d) => { rules = next || flat(one(rules) ?? {}); start = next ? null : d; onChange(rules); draw(); });
+      // Rules that say nothing, from rules that said nothing (a
+      // sensitivity's Value with nothing typed), are no change: written,
+      // they would read as rules with every rate blank.
+      const groups = kitGroups(f, one(rules), (x) => { if (empty(x) && empty(one(rules))) return; rules = flat(x); onChange(rules); }, { ...ctx, field: f },
+        (next, d) => { if (next) { rules = next; onChange(rules); } start = next ? null : d; draw(); });
       fill(box, groups);
       box.dataset.view = "one";
       return;
     }
     const head = h("div", { class: "vary" });
-    const ed = editor("varies")({ ...f, widget: undefined }, rules, (x) => {
+    // Opened from Varies by… (start): nothing changes until a rule does
+    // (varies.js openRules).
+    const ed = start !== null ? openRules({ ...f, widget: undefined }, one(rules) ?? {}, (x, r) => {
+      rules = x;
+      start = null;
+      onChange(x);
+      if (one(r) !== undefined) setTimeout(() => box.isConnected && draw(), 0);
+    }, { ...ctx, field: f, headHost: head, inheritKey: f.key }, start, rules) : editor("varies")({ ...f, widget: undefined }, rules, (x) => {
       rules = x;
       onChange(x);
-      if (one(x) !== undefined) { start = null; setTimeout(() => box.isConnected && draw(), 0); }
-    }, { ...ctx, field: f, legacy: true, headHost: head, ...(start !== null ? { startVary: start } : {}) });
+      if (one(x) !== undefined) setTimeout(() => box.isConnected && draw(), 0);
+    }, { ...ctx, field: f, legacy: true, headHost: head });
     const fundKey = (f.draws || [])[0];
     const fund = fundKey && ctx.form ? fundKit(fundKey, ctx, !!ctx.inherited) : null;
     fill(box, fund ? kgroup("guarantee", "Guarantee", fund) : null,

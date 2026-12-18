@@ -77,9 +77,7 @@ func TestSGOneShadowReproducesHook(t *testing.T) {
 	}
 	pb, _ := b.For(mp.Policy())
 	m := mp
-	if m.Premium, err = ulPremium(pb.UniversalLife, &m); err != nil {
-		t.Fatal(err)
-	}
+	m.Premium = ulPremium(pb.UniversalLife, &m)
 	avb, _ := ulBases(pb.UniversalLife, &m, e.tau)
 	avb.Accounts = append(avb.Accounts, Account{Name: "sg", Kind: ShadowAccount, PremiumAllocation: 1, Crediting: FixedRate{ByPolicyYear: []float64{0.03}},
 		Shadow: &ShadowCharges{PolicyFee: 60, COIPer1000: RatesByAge{Rates: coi}}})

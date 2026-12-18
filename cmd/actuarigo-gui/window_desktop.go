@@ -79,7 +79,7 @@ func (d *desktop) run(url string, l *launcher) error {
 		d.menuMu.Unlock()
 	}
 	d.win = d.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     windowTitle(false),
+		Title:     windowTitle("", false),
 		URL:       url,
 		Width:     windowWidth,
 		Height:    windowHeight,
@@ -97,6 +97,12 @@ func (d *desktop) run(url string, l *launcher) error {
 			e.Cancel()
 		}
 	})
+	if runtime.GOOS == "darwin" {
+		// Open Recent read again when Actuarigo becomes the active app
+		// (CL3 item 6): Wails v3.1.0 tells nothing when the File menu opens.
+		// (A panic here is Wails' PanicHandler's, logged.)
+		d.app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) { l.activated() })
+	}
 	d.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		d.startMenu()
 		if s := d.app.Screen.GetPrimary(); s != nil {

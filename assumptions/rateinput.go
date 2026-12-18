@@ -151,7 +151,7 @@ func buildYearRates(v Varying[yearRatesFile], name string, earned bool) (Varying
 func checkYearRates(v *Varying[YearRates], key, name string, rates *scenarios.InterestRates) []error {
 	return v.Validate(func(r YearRates) error {
 		if r.Source != nil {
-			return checkTenor(key, rates, name, *r.Source)
+			return checkTenor(rates, name, *r.Source)
 		}
 		if len(r.ByPolicyYear) == 0 {
 			return fmt.Errorf("%s: give at least one rate", name)

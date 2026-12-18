@@ -14,7 +14,9 @@ A bug report is an issue opened with the bug report form. It has:
 
 A small model that shows the problem makes it much quicker to find. It holds made-up records and
 assumptions only. A real company's data, or anything else confidential, is never attached to an
-issue: issues are public.
+issue: issues are public. Never attach a raw run_log.txt. Share only the relevant lines from
+a run with made-up data. Remove names, paths, identifiers and confidential details from any
+excerpts, error messages and screenshots.
 
 ## Questions and requests
 

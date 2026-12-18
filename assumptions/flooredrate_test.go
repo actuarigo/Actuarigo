@@ -154,7 +154,7 @@ func TestChargedRatePerPolicy(t *testing.T) {
 func TestRatedAgeGradeOffPerPolicy(t *testing.T) {
 	load := func(block string) (*Basis, error) {
 		p := filepath.Join(t.TempDir(), "basis.yaml")
-		body := "discount_rate: 0.05\nexpenses: {per_policy_annual: 0, pct_of_premium: 0, inflation: 0, acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}}\ncommissions: {upfront_pct_of_premium: 0, trail_pct_of_premium_by_policy_year: []}\nmortality:\n  rated_age_grade_off: " + block + "\n"
+		body := "discount_rate: 0.05\nexpenses: {items: []}\ncommissions: {items: []}\nmortality:\n  rated_age_grade_off: " + block + "\n"
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}

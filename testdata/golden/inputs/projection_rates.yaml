@@ -15,6 +15,7 @@ cash_flow_timing: 0.5
 
 lines_of_business:
   - name: term_rates           # the term records on the rate book, four with no modal_premium; a sales plan
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_rates.csv
     inforce_layout: inforce/actuarigo_standard.yaml

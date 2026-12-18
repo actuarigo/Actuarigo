@@ -194,6 +194,10 @@ func ratePath(src scenarios.RateSource, ctx CreditingContext) ([]float64, error)
 		if out[t], err = rateAt(src, ctx, t); err != nil {
 			return nil, err
 		}
+		if r := out[t]; r <= -1 || math.IsNaN(r) || math.IsInf(r, 0) { // yamlx.AboveMinusOne's test, before building its key: this runs every month
+			p := ctx.EarnedPath.of(src.Gross)
+			return nil, earnedRateError(src, ctx, t, p[min(t, len(p)-1)], r)
+		}
 	}
 	return out, nil
 }

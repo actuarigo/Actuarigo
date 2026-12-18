@@ -316,6 +316,12 @@ func describePremium(_ assumptionField, product string, value any, key string) d
 		vals = map[string]any{key: value}
 	}
 	p, msgs := readPremiumBlock(vals, product)
+	if p == nil && len(msgs) == 1 && premiumShareNeeds.MatchString(msgs[0]) {
+		// A share with no share given: said in the words, in the page's
+		// labels, not as an error under them.
+		out.Text = premiumShareWords(msgs[0]) + "."
+		return out
+	}
 	if p != nil {
 		out.Text = premiumWords(p, vals, product)
 		if t := taxWords(vals, product); t != "" {
@@ -324,6 +330,32 @@ func describePremium(_ assumptionField, product string, value any, key string) d
 	}
 	out.Errors = errorsAt("premium", msgs)
 	return out
+}
+
+// premiumFromFile is the read-back's words for each policy's premium from
+// the in-force file; premiumNoColumn replaces them while the line's file
+// gives no premium column (premiumColumnWords).
+const (
+	premiumFromFile = "Each policy pays its own premium from the in-force file"
+	premiumNoColumn = "No in-force column gives each policy's premium yet, so each policy's premium is 0"
+)
+
+// premiumColumnWords is a premium read-back for the line's in-force file:
+// while the file maps neither the premium nor the premium by policy year,
+// the words say no column gives it (its blank, 0) instead of a premium
+// from the file. Text unchanged without a line or a readable summary.
+func (s *Server) premiumColumnWords(req describeRequest, text string) string {
+	if req.Line == "" || !strings.Contains(text, premiumFromFile) {
+		return text
+	}
+	sum, err := s.summaryFor("", "", req.Line)
+	if err != nil || sum == nil || sum.Error != "" {
+		return text
+	}
+	if sum.Mapped["modal_premium"] != nil || sum.Mapped["modal_premium_by_policy_year"] != nil {
+		return text
+	}
+	return strings.Replace(text, premiumFromFile, premiumNoColumn, 1)
 }
 
 // readPremiumBlock reads the page's premium keys (premiumBlockKeys, by
@@ -407,7 +439,7 @@ func premiumWords(p *assumptions.Premium, vals map[string]any, product string) s
 		}
 		parts = append(parts, "Each policy's annual premium is "+byYearWords(p.PctByPolicyYear, "of its "+base)+", split evenly over its due dates.")
 	default:
-		parts = append(parts, "Each policy pays its own premium from the in-force file"+scaleWords(p.ScaleByPolicyYear)+".")
+		parts = append(parts, premiumFromFile+scaleWords(p.ScaleByPolicyYear)+".")
 	}
 	if p.Type == assumptions.RatePer1000 && !single {
 		if slices.ContainsFunc(p.ModalFactors.Values(), func(m assumptions.ModalFactors) bool { return m != assumptions.ModalFactors{} }) {

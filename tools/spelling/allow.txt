@@ -1,0 +1,19 @@
+# British spellings the American English check (tools/spelling/check.py) allows. One entry a line:
+#
+#   FILE-GLOB | WORD | LINE-REGEX | REASON
+#
+# FILE-GLOB is the path (fnmatch: * crosses folders); WORD the British form as found (lower case)
+# or *; LINE-REGEX a Python regular expression the line must contain, or *. Every entry needs its
+# reason: a proper name, a regulator's quoted text, a third-party license text, or history.
+
+# ---- The check's own word list and examples.
+tools/spelling/* | * | * | the British forms the check looks for
+
+# ---- Third-party text the code must match exactly.
+cmd/actuarigo-gui/window_desktop.go | cancelled | cancelled by user | Wails' own error text for a canceled dialog, matched as Wails spells it
+cmd/actuarigo-gui/window_desktop.go | minimise | application\.Minimise | Wails' own identifier (application.Minimise), spelled as Wails spells it
+cmd/actuarigo-gui/window_desktop.go | cancelled | cfd\.ErrorCancelled | Wails' own identifier (cfd.ErrorCancelled), spelled as Wails spells it
+cmd/actuarigo-gui/launch_test.go | initialise | unable to initialise WebView2 | Wails' own error text (webview_window_windows.go), faked as Wails writes it
+
+# ---- Proper names in quoted machine output.
+*/test_runtime_triage/machine.txt | spectre | Vulnerability Spectre v[12]: | the Linux kernel's CPU vulnerability report, quoted as the machine printed it: Spectre is the vulnerability's proper name

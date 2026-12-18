@@ -138,10 +138,12 @@ func ulChargesSection(p string) []layoutBlock {
 	}
 	// The parts' maximums are not the switch's keys: placed beside it,
 	// drawn by the parts' pairs.
+	// Each part stands in place of the single load, each part's maximum
+	// in place of the single maximum (the loader takes one or the other).
 	split := pageSwitch("premium_load_at_target",
-		paired(blankStart(up).label("Up to target, by policy year"), upMax),
-		paired(blankStart(ex).label("Above target, by policy year"), exMax)).label("Load up to target and above target separately").quiet()
-	loads := []layoutItem{split, field(upMax).when(switchOn("premium_load_at_target")), field(exMax).when(switchOn("premium_load_at_target"))}
+		paired(blankStart(up).label("Up to target, by policy year"), upMax).replaces(load),
+		paired(blankStart(ex).label("Above target, by policy year"), exMax).replaces(load)).label("Load up to target and above target separately").quiet()
+	loads := []layoutItem{split, field(upMax).when(switchOn("premium_load_at_target")).replaces(loadMax), field(exMax).when(switchOn("premium_load_at_target")).replaces(loadMax)}
 	loads = append(loads, pairedItems(blankStart(load).label("Premium load, by policy year").when(switchOff("premium_load_at_target")), loadMax)...)
 	loads = append(loads, pairedItems(field(perPrem).label("Charge per premium paid").unitAs("$"), perPremMax)...)
 	return []layoutBlock{

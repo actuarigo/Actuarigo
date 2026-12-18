@@ -10,7 +10,7 @@ ratings: {scheme: letters}
 defaults: {method: par_decrement, rate: 0.0030, by_rating: {AAA: 0.0002, AA: 0.0004, A: 0.0010, BBB: 0.0030, BB: 0.0120}}
 spreads: {table: ../../shared/spreads_by_rating_term.csv}
 transaction_costs_bps: 10
-realised_gains: immediate
+realized_gains: immediate
 cash: {rate: {tenor: 3m, scalar: 1.0, spread: -0.0025}, minimum: 50000, minimum_pct: 0.005, maximum_pct: 0.02}
 templates:
   - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}

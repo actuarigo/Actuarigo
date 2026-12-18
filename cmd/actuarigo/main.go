@@ -12,24 +12,34 @@
 //	actuarigo -run config/run.yaml             # a run saved from the GUI (flags given override it)
 //	actuarigo -out output -scenarios 1-3       # interest rate scenarios 1 to 3, with results by scenario
 //	actuarigo -out output -sensitivities config/sensitivities.yaml   # the base run, then each sensitivity
+//	actuarigo -version                         # print the build's stamp: actuarigo <version> (rev <commit>)
 //	actuarigo upgrade config/run.yaml          # rewrite the run's input files to the current format version
 //	actuarigo generate -config generator.yaml  # generate a scenario set (AIRG, NY7, BMA SBA, forward curve)
-//	actuarigo period new|run|sign|verify|list -model projection.yaml [-valuation NAME]   # a valuation's close (behind valuations:)
+//	actuarigo period new|run|refresh|sign|verify|list -model projection.yaml [-valuation NAME]   # a valuation's close (behind valuations:)
+//	actuarigo period run -refresh -model projection.yaml -date YYYY-MM-DD   # take the model's current files into the open close, then run (the GUI's Run)
+//	actuarigo table add -model projection.yaml [-folder SUBFOLDER] FILE.csv ...   # copy CSV files into the model's tables folder
+//	actuarigo library list [-model projection.yaml]           # the shipped tables (and whether the model has each)
+//	actuarigo library use -model projection.yaml PATH         # copy a shipped table into the model's tables folder
+//	actuarigo workbook export -model projection.yaml -out FILE.xlsx [-force]   # every table the model uses, one tab each
+//	actuarigo workbook import -model projection.yaml [-v] [--apply [--overwrite-edits]] NEW.xlsx         # a workbook's tables into the model: the report, then --apply
+//	actuarigo workbook reimport -model projection.yaml [-v] [--apply [--overwrite-edits]] OLD.xlsx [NEW.xlsx]   # the next version of a workbook imported before
 package main
 
 import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
 // version is the build's version, set with -ldflags "-X main.version=…":
-// the statements workbook's footnote names it.
+// the build's stamp (buildstamp, -version) names it.
 var version = "dev"
 
 func main() {
@@ -41,6 +51,24 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "period" {
 		if err := periodCommand(os.Args[2:], os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "table" {
+		if err := tableCommand(os.Args[2:], os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "workbook" {
+		if err := workbookCommand(os.Args[2:], os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "library" {
+		if err := libraryCommand(os.Args[2:], os.Stdout); err != nil {
 			fail(err)
 		}
 		return
@@ -70,7 +98,6 @@ func main() {
 	flag.StringVar(&o.Strategy, "strategy", "", `the pool's reinvestment strategy, a name in the model's asset_strategies, or "none" (default: none)`)
 	flag.StringVar(&o.Scenarios, "scenarios", "", `interest rate scenarios to run, such as 1-3,7 or "all", with results by scenario (default: the projection's scenarios.run)`)
 	flag.StringVar(&o.Sensitivities, "sensitivities", "", "sensitivities YAML: after the base run, run each sensitivity, with a summary in sensitivity_summary.csv")
-	flag.StringVar(&o.Reserves, "reserves", "config/reserves/reserves.yaml", `reserve method YAML, or "none", for lines that set no reserves of their own`)
 	flag.StringVar(&o.Nonforfeiture, "nonforfeiture", "config/nonforfeiture/preneed_us_snfl.yaml", `nonforfeiture basis YAML (cash values, RPU), or "none"`)
 	flag.StringVar(&o.Financials, "financials", "config/financials.yaml", `financial statement assumptions YAML, or "none"`)
 	flag.StringVar(&o.Out, "out", "", "output directory (default: print totals only)")
@@ -86,7 +113,12 @@ func main() {
 	// month N under -out's rolled/ and nothing else (VB01_3e).
 	rollMonths := 0
 	flag.IntVar(&rollMonths, "roll-months", 0, "hidden: write the expected position at month N as input files under OUT/rolled/, and nothing else")
+	showVersion := flag.Bool("version", false, "print the build's stamp (version and commit) and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(buildstamp.Stamp(version))
+		return
+	}
 
 	if runPath != "" {
 		rf, err := runner.LoadRunFile(runPath)
@@ -115,7 +147,6 @@ func main() {
 		if !set["sensitivities"] {
 			o.SensitivitiesRun = fromFile.SensitivitiesRun
 		}
-		pick("reserves", &o.Reserves, fromFile.Reserves)
 		pick("nonforfeiture", &o.Nonforfeiture, fromFile.Nonforfeiture)
 		pick("financials", &o.Financials, fromFile.Financials)
 		pick("out", &o.Out, fromFile.Out)
@@ -144,14 +175,16 @@ func main() {
 	o.Log, o.Version = os.Stdout, version
 	// A model with valuations: runs as without it; say the key was read.
 	// A projection that does not load is the run's to report.
+	note := ""
 	if st, err := projection.LoadSettings(o.Projection); err == nil && st.ReportingOn() {
 		names := make([]string, len(st.Reporting))
 		for i, v := range st.Reporting {
 			names[i] = v.Name
 		}
-		fmt.Fprintf(o.Log, "Reporting is on for this model (valuations %s); projections ignore it.\n", strings.Join(names, ", "))
+		note = fmt.Sprintf("Reporting is on for this model (valuations %s); projections ignore it.\n", strings.Join(names, ", "))
 	}
 	if rollMonths != 0 {
+		fmt.Fprint(o.Log, note)
 		if o.Out == "" {
 			fail(fmt.Errorf("-roll-months needs -out"))
 		}
@@ -160,9 +193,28 @@ func main() {
 		}
 		return
 	}
+	// The run's first line is the build's stamp (CL2a): the note follows it.
+	o.Log = &afterFirst{w: o.Log, line: note}
 	if err := runner.Run(context.Background(), o); err != nil {
 		fail(err)
 	}
+}
+
+// afterFirst writes to w, and line after the first write: the runner's
+// first write is its stamp line, so a note the command has for the run
+// prints second (CL2a).
+type afterFirst struct {
+	w    io.Writer
+	line string
+}
+
+func (a *afterFirst) Write(p []byte) (int, error) {
+	n, err := a.w.Write(p)
+	if a.line != "" {
+		io.WriteString(a.w, a.line)
+		a.line = ""
+	}
+	return n, err
 }
 
 func fail(err error) {

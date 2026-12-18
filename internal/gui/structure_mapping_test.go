@@ -106,7 +106,7 @@ func mappingDoc(t *testing.T, dir, name string) string {
 // A one-entity model with no structure files: every row is Company's
 // General block; moving a product makes a block and writes blocks.yaml
 // only; a new-sales line follows, then is set on its own, then follows
-// again; Company is labelled so.
+// again; Company is labeled so.
 func TestMappingOneEntityProducts(t *testing.T) {
 	s, dir := mappingServer(t, nil)
 	v := readStructure(t, s)

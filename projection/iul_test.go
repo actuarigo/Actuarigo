@@ -140,7 +140,7 @@ func TestIULOneFixedStrategyIsUL(t *testing.T) {
 // its exits at τ, while an FIA keeps every step at τ (USL02_1 Phase 2), so
 // the two conventions coincide only at τ = 0.
 func TestIULWithoutChargesIsFIA(t *testing.T) {
-	fb, err := assumptions.LoadBasis("../testdata/liability_assumptions_fia.yaml")
+	fb, err := loadFixture(t, "../testdata/liability_assumptions_fia.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

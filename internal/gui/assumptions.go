@@ -61,7 +61,7 @@ const (
 	// allocation; or a block shown as one field (a GLWB rider).
 	kindVItemList = "v_item_list"
 	// kindAgeSteps is a step table by age, [{age, value}, ...]: each value
-	// from its age (a GLWB's withdrawal share and utilisation, web/
+	// from its age (a GLWB's withdrawal share and utilization, web/
 	// incomeriders.js).
 	kindAgeSteps = "age_steps"
 	kindChoice   = "choice"   // one of Options, for every policy
@@ -117,7 +117,11 @@ type assumptionField struct {
 	// button: one sentence (a treaty's keys).
 	Example string `json:"example,omitempty"`
 	Kind    string `json:"kind"`
-	Unit    string `json:"unit,omitempty"` // shown beside number inputs
+	// WholeScalar marks an integer that can also be read per policy.
+	WholeScalar bool `json:"whole_scalar,omitempty"`
+	// ExactInteger carries a signed 64-bit integer as text on the page.
+	ExactInteger bool   `json:"exact_integer,omitempty"`
+	Unit         string `json:"unit,omitempty"` // shown beside number inputs
 	// Rate marks a rate or share, typed as a decimal with its percent
 	// echo; Share a share of something (a value above 1 gets a hint).
 	// Both are read from Unit (rateUnit, schema.go), never set by hand.
@@ -143,7 +147,7 @@ type assumptionField struct {
 	// choice source field's In-force.
 	Inforce string `json:"inforce,omitempty"`
 	Default any    `json:"default"` // value for a new or re-enabled key
-	// Placeholder is an empty input's grey text, in place of the default.
+	// Placeholder is an empty input's gray text, in place of the default.
 	Placeholder string `json:"placeholder,omitempty"`
 	// Products are the product types (projection.ProductTypes) the
 	// assumption applies to; empty means every product. Filled from the
@@ -153,7 +157,7 @@ type assumptionField struct {
 	Products []string `json:"products,omitempty"`
 	// Blank is the key's blank meaning, in words: what the run does when
 	// the file leaves it out (the project rules, "Nothing is required"). Declared
-	// once, here, as the loader honours it; the page shows it (form.js) and
+	// once, here, as the loader honors it; the page shows it (form.js) and
 	// pending note UI02_blank_values lists it. "" for a key whose blank
 	// is its Default (Defaulted) or plainly none.
 	Blank        string              `json:"blank,omitempty"`
@@ -166,9 +170,13 @@ type assumptionField struct {
 	// key in another file kind's schema, meta.Prefill): a starting value,
 	// never a required input.
 	Prefill bool `json:"prefill,omitempty"`
+	// PrefillWith are the options a Prefill choice starts on, the first
+	// the page offers (none offered: its first option): an expense
+	// item's base per policy; a commission item's premium, else premium
+	// up to target (a UL or IUL, which has no commission on premium).
+	PrefillWith []string `json:"prefill_with,omitempty"`
 	// Legacy marks a key the form draws only while the file sets it to
-	// something other than its default: an older key (a block's own
-	// scenario file, now named in the projection), a key the loader
+	// something other than its default: an older key, a key the loader
 	// refuses, or a choice with one option. The loader still reads it,
 	// and the page shows one banner when a file sets one.
 	Legacy bool `json:"legacy,omitempty"`
@@ -262,6 +270,11 @@ type assumptionField struct {
 	// field on Table on any page, and its table page reads and writes the
 	// table in that shape (spreadtable.go).
 	TableShape string `json:"table_shape,omitempty"`
+	// TableKind is the kind of table (yamlx.TableKinds) the field's table
+	// input takes, where it declares one (CL4a): the table browser lists
+	// that kind first. It never hides a table or refuses one, and a run
+	// never reads it.
+	TableKind string `json:"table_kind,omitempty"`
 	// ValueOnly: a number a sensitivity sets by value, never scaled or
 	// added to (the prudent-estimate mortality's credibility and policy
 	// years, UP1b): its row offers Base and Value, no Scale or Add, though
@@ -383,16 +396,16 @@ var calendarYear = regexp.MustCompile(`^[0-9]{4}$`)
 // line saying what it is, in the order the picker shows them. The engine's
 // ids are what the files hold (product: fda).
 var products = []productTypeInfo{
-	{projection.ProductTerm, "Term life", "Life insurance", "Level or decreasing cover for a fixed term, with optional post-level-term lapses and premiums."},
-	{projection.ProductWholeLife, "Whole life", "Life insurance", "Permanent cover on level premiums, with cash values, extended term and dividends on participating business."},
-	{projection.ProductPreneed, "Preneed (funeral) whole life", "Life insurance", "Small whole life sold to fund a funeral, single or limited pay, with graded death benefits and a growing face."},
-	{projection.ProductEndowment, "Endowment", "Life insurance", "Cover for a term with a benefit paid on survival to maturity, money-back and pure endowments included."},
-	{projection.ProductUL, "Universal life (UL)", "Interest-sensitive life", "Flexible premium life on an account value, with monthly cost of insurance and charges, crediting, surrender charges and secondary guarantees."},
-	{projection.ProductIUL, "Indexed universal life (IUL)", "Interest-sensitive life", "Universal life whose account value is credited through index strategies, with caps, floors and participation rates."},
-	{projection.ProductISWL, "Interest-sensitive whole life (ISWL)", "Interest-sensitive life", "Whole life on an account value credited at a declared rate, with excess interest converted to an increased sum assured."},
-	{projection.ProductFDA, "Fixed deferred annuity (FDA / MYGA)", "Annuities", "Single or flexible premium deferred annuity crediting a declared rate, with surrender charges, market value adjustments and free withdrawals."},
-	{projection.ProductFIA, "Fixed indexed annuity (FIA)", "Annuities", "Deferred annuity credited through index strategies, with caps, participation rates and spreads, and an optional lifetime withdrawal benefit."},
-	{projection.ProductSPIA, "Payout annuity (SPIA / DIA)", "Annuities", "Immediate or deferred income annuity paying for life or a period certain, with joint lives, refunds and cost-of-living increases."},
+	{projection.ProductTerm, projection.ProductLabel(projection.ProductTerm), "Life insurance", "Level or decreasing cover for a fixed term, with optional post-level-term lapses and premiums."},
+	{projection.ProductWholeLife, projection.ProductLabel(projection.ProductWholeLife), "Life insurance", "Permanent cover on level premiums, with cash values, extended term and dividends on participating business."},
+	{projection.ProductPreneed, projection.ProductLabel(projection.ProductPreneed), "Life insurance", "Small whole life sold to fund a funeral, single or limited pay, with graded death benefits and a growing face."},
+	{projection.ProductEndowment, projection.ProductLabel(projection.ProductEndowment), "Life insurance", "Cover for a term with a benefit paid on survival to maturity, money-back and pure endowments included."},
+	{projection.ProductUL, projection.ProductLabel(projection.ProductUL), "Interest-sensitive life", "Flexible premium life on an account value, with monthly cost of insurance and charges, crediting, surrender charges and secondary guarantees."},
+	{projection.ProductIUL, projection.ProductLabel(projection.ProductIUL), "Interest-sensitive life", "Universal life whose account value is credited through index strategies, with caps, floors and participation rates."},
+	{projection.ProductISWL, projection.ProductLabel(projection.ProductISWL), "Interest-sensitive life", "Whole life on an account value credited at a declared rate, with excess interest converted to an increased sum assured."},
+	{projection.ProductFDA, projection.ProductLabel(projection.ProductFDA), "Annuities", "Single or flexible premium deferred annuity crediting a declared rate, with surrender charges, market value adjustments and free withdrawals."},
+	{projection.ProductFIA, projection.ProductLabel(projection.ProductFIA), "Annuities", "Deferred annuity credited through index strategies, with caps, participation rates and spreads, and an optional lifetime withdrawal benefit."},
+	{projection.ProductSPIA, projection.ProductLabel(projection.ProductSPIA), "Annuities", "Immediate or deferred income annuity paying for life or a period certain, with joint lives, refunds and cost-of-living increases."},
 }
 
 type productTypeInfo struct {
@@ -434,7 +447,7 @@ var loanStandard = &dependsOn{Key: "policy_loans.type", Values: []string{assumpt
 // life, preneed and endowment refuse it, a participating loan takes none,
 // or the rate is given by policy year) is saved without it.
 var loanFields = []assumptionField{
-	{Key: "policy_loans.utilisation_by_policy_year", Section: "Policy loans", Label: "Loan utilisation by policy year", Legacy: true, OmitDefault: true, Kind: kindVVector, Group: optionalLoanKeys, VecStart: 1, Defaulted: true, Default: []any{},
+	{Key: "policy_loans.utilization_by_policy_year", Section: "Policy loans", Label: "Loan utilization by policy year", Legacy: true, OmitDefault: true, Kind: kindVVector, Group: optionalLoanKeys, VecStart: 1, Defaulted: true, Default: []any{},
 		Help: "New loans are not modeled: the loader accepts this only left out or all zeros. Only each policy's balance at the valuation date is projected."},
 	{Key: "policy_loans.max_loan_pct_of_available", Section: "Policy loans", Label: "Maximum loan", Legacy: true, OmitDefault: true, Kind: kindVNumber, Group: optionalLoanKeys, Defaulted: true, Default: assumptions.DefaultMaxLoanPct, Unit: "share of available value",
 		Help: "New loans are not modeled, so the loader refuses this key: remove it."},
@@ -453,7 +466,7 @@ var loanFields = []assumptionField{
 		Help:      "Loan rates are constant: the loader reads this only when every value is equal, as the one rate. Give the rate the collateral earns instead."},
 	{Key: "policy_loans.interest", Section: "Policy loans", Label: "Loan interest", Legacy: true, Kind: kindChoice, Group: optionalLoanKeys,
 		Options: assumptions.LoanInterestValues, Defaulted: true, Default: assumptions.LoanInterestValues[0],
-		Help: "'capitalised': interest is added to the loan balance."},
+		Help: "'capitalized': interest is added to the loan balance."},
 	{Key: "policy_loans.loan_basis", Section: "Policy loans", Label: "Loan basis", Kind: kindChoice, Group: optionalLoanKeys,
 		Options: assumptions.LoanBasisValues, Defaulted: true, Default: assumptions.LoanBasisValues[0],
 		Help: "The value loans are a share of and are capped by. 'cash value': on account value products, the account value less the surrender charge. 'account value': account value products only. Paid-up additions, accumulations and an increased sum assured add their cash value."},
@@ -475,10 +488,6 @@ var loanFields = []assumptionField{
 	{Key: "policy_loans.direct_recognition", Section: "Policy loans", Label: "Direct recognition", Legacy: true, Kind: kindChoice, Group: optionalLoanKeys,
 		Options: assumptions.LoanDirectRecognitionValues, Defaulted: true, Default: assumptions.LoanDirectRecognitionValues[0],
 		Help: "'none': loans do not change dividends."},
-	{Key: "policy_loans.interest_scenarios", Section: "Policy loans", Label: "Interest rate scenarios", Legacy: true, Kind: kindPath, Group: optionalLoanKeys, Defaulted: true, Default: "",
-		Help: "An older file names its own scenario file here; Projections › Settings names them for every product now."},
-	{Key: "policy_loans.scenario", Section: "Policy loans", Label: "Scenario", Legacy: true, Kind: kindNumber, Group: optionalLoanKeys, Defaulted: true, Default: 1,
-		Help: "An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now."},
 }
 
 // riderFields is the riders list (preneed, whole life, term, endowment, UL,
@@ -498,7 +507,7 @@ var baseFields = []assumptionField{
 	{Key: "lapse_at_horizon", Section: "General", Label: "Lapse at the horizon", Kind: kindBool, Defaulted: true, Default: false,
 		Help: "Yes: every policy still in force at the end of the projection lapses then, paid its account value before surrender charges and MVA, or its cash surrender value, net of any loan. No: they stay in force; the run warns if 1% or more does."},
 
-	{Key: "mortality.table", Blank: "no deaths", Section: "Mortality", Label: "Mortality table", Kind: kindVPath, Default: "",
+	{Key: "mortality.table", TableKind: yamlx.TableKindMortality, Blank: "no deaths", Section: "Mortality", Label: "Mortality table", Kind: kindVPath, Default: "",
 		Help: "A CSV of annual rates by attained age, or by issue age and policy year. A select table can continue by attained age after its last column. A table that varies by sex reads each policy's own sex."},
 	{Key: "mortality.scalar", Section: "Mortality", Label: "Mortality scalar", Kind: kindVNumber, Unit: "× table", Default: 1.0,
 		Help: "Multiplies every table rate (1.00 = table as published)."},
@@ -510,13 +519,13 @@ var baseFields = []assumptionField{
 		Help: "True attained age at which the experience mortality age rating starts grading down. Set both grade-off ages, or leave both blank to retain the full rating."},
 	{Key: "mortality.rated_age_grade_off.end_age", Blank: "full rating when both ages are blank", Section: "Mortality", Label: "Rating grade-off end age", Kind: kindVNumber,
 		Help: "True attained age at which the experience age rating reaches zero. The effective mortality age is rounded down to a whole year, without interpolation. Valuation mortality does not grade off."},
-	{Key: "mortality.improvement", Blank: "none (a rate of 0)", Section: "Mortality", Label: "Mortality improvement", Kind: kindVImprove,
+	{Key: "mortality.improvement", TableKind: yamlx.TableKindImprovement, Blank: "none (a rate of 0)", Section: "Mortality", Label: "Mortality improvement", Kind: kindVImprove,
 		Default: map[string]any{"rate": 0.0, "type": "generational", "base_year": 2015},
 		Help:    "A flat annual rate, or a scale of rates by attained age and calendar year. Generational improves each calendar year; static holds the valuation-year factor. A scale with a sex column reads each policy's own sex; no sex rule is needed."},
 	// Prudent-estimate mortality (US1d): set in a sensitivity only (UP1b,
 	// the group on a sensitivity's Mortality, layout_sensitivity.go), by
 	// value: none takes Scale or Add (ValueOnly).
-	{Key: "mortality.toward.table", Blank: "the company rates as given, with no grading", Section: "Mortality", Label: "Industry table", Kind: kindPath, Group: optionalToward, Default: "",
+	{Key: "mortality.toward.table", TableKind: yamlx.TableKindMortality, Blank: "the company rates as given, with no grading", Section: "Mortality", Label: "Industry table", Kind: kindPath, Group: optionalToward, Default: "",
 		Help: "Prudent-estimate mortality: the mortality table, the company's experience, weighted toward this industry table (such as the 2015 VBT) by policy year, each rate with its margin. Built once when the assumptions load. With no mortality table, this table alone."},
 	{Key: "mortality.toward.weights", Blank: "VM-20's grading", Section: "Mortality", Label: "Weights", Kind: kindText, Group: optionalToward, Default: "vm20",
 		Help: "vm20: VM-20 9.C.7's grading, from the credibility, the claims duration and the years below. Or a CSV file (policy_year,rate) of the weight on the company rate by policy year, the last holding after."},
@@ -529,17 +538,19 @@ var baseFields = []assumptionField{
 	{Key: "mortality.toward.grade_to", Blank: "the latest VM-20 permits", Section: "Mortality", Label: "Grading ends at", Kind: kindNumber, Unit: "policy year", Group: optionalToward, Default: 0, ValueOnly: true,
 		Help: "G: the last policy year with any weight on the company rates; the industry table alone after it. Capped at the most VM-20 9.C.7.b.iv permits, the run log saying so."},
 	{Key: "mortality.toward.margins", Blank: "prescribed", Section: "Mortality", Label: "Margins", Kind: kindChoice, Options: []string{"vm20", "none"}, Group: optionalToward, Default: "vm20",
-		Help: "vm20: VM-20 9.C.6's prescribed margins on both rates, by attained age (the company rate's by credibility too). Margin changes under 9.C.6.d–e are not built. none: the rates as they are. Blank: vm20 with VM-20's weights, else none."},
+		Choices: []productTypeInfo{{ID: "vm20", Label: "VM-20 margins"}, {ID: "none", Label: "No margins"}},
+		Help:    "VM-20 margins: VM-20 9.C.6's prescribed margins on both rates, by attained age (the company rate's by credibility too). Margin changes under 9.C.6.d–e are not built. No margins: the rates as they are. Blank: VM-20 margins with VM-20's weights, else no margins."},
 	{Key: "mortality.toward.credibility_method", Blank: "Bühlmann", Section: "Mortality", Label: "Credibility method", Kind: kindChoice, Options: []string{"buhlmann", "limited_fluctuation"}, Group: optionalToward, Default: "buhlmann",
-		Help: "How the credibility was found, which picks VM-20 9.C.6.b's margin table for the company rates: Bühlmann or Limited Fluctuation."},
+		Choices: []productTypeInfo{{ID: "buhlmann", Label: "Bühlmann"}, {ID: "limited_fluctuation", Label: "Limited Fluctuation"}},
+		Help:    "How the credibility was found, which picks VM-20 9.C.6.b's margin table for the company rates: Bühlmann or Limited Fluctuation."},
 	{Key: "mortality.toward.experience_date", Blank: "the table's own, else the improvement's base year", Section: "Mortality", Label: "Central date of the company experience", Kind: kindText, Group: optionalToward, Default: "",
-		Help: "The central point of the experience behind the mortality table, YYYY-MM-DD: the company rates are improved from its calendar year, before their margin and the weighting (VM-20 9.C.2.h). Mortality improvement works in whole calendar years, so only the year is read. Blank: the mortality table's own date where it is a shipped table that has one, else the improvement's base year."},
+		Help: "The central point of the experience behind the mortality table, YYYY-MM-DD: the company rates are improved from its calendar year, before their margin and the weighting (VM-20 9.C.2.h). Mortality improvement works in whole calendar years, so only the year is read. Blank: the date the mortality table's own header gives (its table date line), else the improvement's base year."},
 	{Key: "mortality.toward.table_date", Blank: "the table's own", Section: "Mortality", Label: "Date of the industry table", Kind: kindText, Group: optionalToward, Default: "",
-		Help: "The date the industry table's rates apply at, YYYY-MM-DD: the industry rates are improved from its calendar year, before their margin and the weighting (VM-20 9.C.3.g). Mortality improvement works in whole calendar years, so only the year is read. Blank: the industry table's own date where it is a shipped table that has one (2015-07-01 for the 2015 VBT), else the improvement's base year."},
+		Help: "The date the industry table's rates apply at, YYYY-MM-DD: the industry rates are improved from its calendar year, before their margin and the weighting (VM-20 9.C.3.g). Mortality improvement works in whole calendar years, so only the year is read. Blank: the date the industry table's own header gives (its table date line: 2015-07-01 for the shipped 2015 VBT), else the improvement's base year."},
 
-	{Key: "lapse.rates_by_policy_year", Blank: "no lapses", Section: "Lapse and paid-up", Label: "Lapse rates by policy year", Kind: kindVVector, VecStart: 1, Default: []any{},
+	{Key: "lapse.rates_by_policy_year", TableKind: yamlx.TableKindLapse, Blank: "no lapses", Section: "Lapse and paid-up", Label: "Lapse rates by policy year", Kind: kindVVector, VecStart: 1, Default: []any{},
 		Help: "Annual lapse rates for policy years 1, 2, …: full lapses on life products, full surrenders on annuities."},
-	{Key: "lapse.rates_table", Section: "Lapse and paid-up", Label: "Lapse rates from a table", Kind: kindRateTable,
+	{Key: "lapse.rates_table", TableKind: yamlx.TableKindLapse, Section: "Lapse and paid-up", Label: "Lapse rates from a table", Kind: kindRateTable,
 		Help: "A CSV in long format, in place of the rates by policy year: key columns (in-force fields or attributes), policy_year and rate, one row per combination per policy year. A key column of numbers applies from its value up to the next one; a record with no row runs as if the rates were left blank, and the run goes ahead (the run log counts it)."},
 	{Key: "lapse.scalar", Blank: "1, the rates as given", Section: "Lapse and paid-up", Label: "Lapse scalar", Kind: kindVNumber, Unit: "× rates", Defaulted: true, Default: 1.0,
 		Help: "Multiplies every lapse rate (1.00 = rates as given)."},
@@ -554,11 +565,11 @@ var baseFields = []assumptionField{
 	{Key: "lapse.dynamic", Blank: "no dynamic effect (sensitivity 0, no floor or cap)", Section: "Dynamic lapse", Label: "Dynamic lapse", Kind: kindVDynamicLapse, Group: optionalDynKeys,
 		Default: map[string]any{"market_rate": map[string]any{"tenor": "5y", "scalar": 1.0, "spread": 0.0}, "sensitivity": 10.0, "floor": 0.5, "cap": 3.0},
 		Help:    "Surrenders rise when the credited rate falls below a market rate, by the dynamic multiple of the formula below."},
-	{Key: "lapse.when_guaranteed_zero_av_by_policy_year", Section: "Lapse", Label: "Lapse rate while guaranteed at zero account value", Kind: kindVVector, Group: "lapse.when_guaranteed_zero_av_by_policy_year", VecStart: 1, Defaulted: true, Default: []any{},
+	{Key: "lapse.when_guaranteed_zero_av_by_policy_year", TableKind: yamlx.TableKindLapse, Section: "Lapse", Label: "Lapse rate while guaranteed at zero account value", Kind: kindVVector, Group: "lapse.when_guaranteed_zero_av_by_policy_year", VecStart: 1, Defaulted: true, Default: []any{},
 		Help: "Universal life with secondary guarantees: the lapse rate in policy years 1, 2, … in months a policy is in force only because a guarantee passed, its account value run out. Blank: the base rate."},
 	{Key: "lapse.scalar_while_guaranteed", Blank: "1, no change", Section: "Lapse", Label: "Lapse scalar while guaranteed", Kind: kindVNumber, Group: "lapse.scalar_while_guaranteed", Defaulted: true, Default: 1.0, Unit: "× base rate",
 		Help: "Universal life with secondary guarantees: multiplies the base lapse rate while any guarantee passes and the account value is above 0 (1 = no change)."},
-	{Key: "paid_up_lapse.rates_by_policy_year", Section: "Lapse and paid-up", Label: "Lapse on extended term, by policy year", Kind: kindVVector, VecStart: 1, Default: []any{},
+	{Key: "paid_up_lapse.rates_by_policy_year", TableKind: yamlx.TableKindLapse, Section: "Lapse and paid-up", Label: "Lapse on extended term, by policy year", Kind: kindVVector, VecStart: 1, Default: []any{},
 		Help: "Annual surrender rates for policies on extended term insurance."},
 	{Key: "paid_up_lapse.scalar", Blank: "1", Section: "Lapse and paid-up", Label: "Lapse on extended term scalar", Kind: kindVNumber, Unit: "× rates", Defaulted: true, Default: 1.0,
 		Help: "Multiplies every extended term lapse rate (1.00 = rates as given)."},
@@ -577,31 +588,15 @@ var baseFields = []assumptionField{
 	{Key: "eti_mortality_scalar", Blank: "1, the same as premium-paying policies", Section: "Lapse and paid-up", Label: "Mortality on extended term", Kind: kindVNumber, Unit: "× experience mortality", Defaulted: true, Default: 1.0,
 		Help: "Multiplies the experience mortality of policies on extended term insurance (1.00 = the same as premium-paying policies)."},
 
-	{Key: "expenses.per_policy_annual", Blank: "0", Section: "Expenses", Label: "Maintenance per policy", Kind: kindVNumber, Unit: "per year", Default: 0.0,
-		Help: "Per policy in force, per year, paid monthly."},
-	{Key: "expenses.pct_of_premium", Blank: "0", Section: "Expenses", Label: "Maintenance % of premium", Kind: kindVNumber, Unit: "share of premium", Default: 0.0,
-		Help: "Share of each premium."},
-	{Key: "expenses.pct_of_av", Blank: "0", Section: "Expenses", Label: "Maintenance % of account value", Kind: kindVNumber, Unit: "share of account value per year", Defaulted: true, Default: 0.0,
-		Help: "Annual share of the account value, charged monthly. FDA and UL."},
+	{Key: "expenses.items", Blank: "no expenses", Section: "Expenses", Label: "Expenses", Kind: kindVItemList, Defaulted: true, Default: []any{}, EmptyList: true,
+		Help: "The expenses, each a named item with its own output column: what it counts as (acquisition or maintenance), what it is charged on and its rate (one rate, or a rate by policy year from its first year), its inflation, and for a maintenance item the policy years it is charged in. Per policy and per 1,000 of face: an amount a year, paid monthly (an acquisition item: once, at issue); premium: a share of each premium (an acquisition item: of policy year 1 premiums); premium up to or in excess of target: a share of the premium up to, or above, the target premium; premiums paid to date, account value, indexed and fixed account value: an annual share, charged monthly. Inflation grows the item's amount on any base, compounded monthly from the projection start. The expense scale multiplies every item."},
 	{Key: "expenses.premium_tax", Blank: "0", Section: "Expenses", Label: "Premium tax", Kind: kindVNumber, Unit: "share of premium", Defaulted: true, Default: 0.0,
 		Help: "Share of each premium, paid with the premium."},
-	{Key: "expenses.inflation", Blank: "0", Section: "Expenses", Label: "Expense inflation", Kind: kindVNumber, Unit: "annual", Default: 0.0,
-		Help: "Applies to per-policy amounts, compounded monthly from the projection start."},
-	{Key: "expenses.acquisition.per_policy", Blank: "0", Section: "Expenses", Label: "Acquisition per policy", Kind: kindVNumber, Unit: "per policy", Default: 0.0,
-		Help: "Incurred in the issue month only."},
-	{Key: "expenses.acquisition.per_1000_face", Blank: "0", Section: "Expenses", Label: "Acquisition per 1,000 face", Kind: kindVNumber, Unit: "per 1,000", Default: 0.0,
-		Help: "Incurred in the issue month only."},
-	{Key: "expenses.acquisition.pct_of_first_year_premium", Blank: "0", Section: "Expenses", Label: "Acquisition % of first-year premium", Kind: kindVNumber, Unit: "share of first-year premium", Default: 0.0,
-		Help: "Share of each premium received in policy year 1."},
+	{Key: "expenses.scale", Blank: "1", Section: "Expenses", Label: "Expense scale", Kind: kindVNumber, Unit: "× every expense item", Defaulted: true, Default: 1.0,
+		Help: "Multiplies every expense item's amount (1.00 = as given): acquisition and maintenance, on every base. Premium tax and commissions are not scaled."},
 
-	{Key: "commissions.upfront_pct_of_premium", Blank: "0", Section: "Commissions", Label: "Upfront commission", Kind: kindVNumber, Unit: "share of first-year premium", Default: 0.0,
-		Help: "Share of each premium received in policy year 1."},
-	{Key: "commissions.trail_pct_of_premium_by_policy_year", Blank: "none", Section: "Commissions", Label: "Trail commission by policy year", Kind: kindVVector, Unit: "share of premium", VecStart: 2, Default: []any{},
-		Help: "Share of each premium, by policy year, from year 2."},
-	{Key: "commissions.upfront_pct_of_av", Blank: "0", Section: "Commissions", Label: "Upfront commission % of account value", Kind: kindVNumber, Unit: "share of account value per year", Defaulted: true, Default: 0.0,
-		Help: "Annual share of the account value in policy year 1, paid monthly. FDA and UL."},
-	{Key: "commissions.trail_pct_of_av_by_policy_year", Section: "Commissions", Label: "Trail commission % of account value by policy year", Kind: kindVVector, Unit: "share of account value per year", VecStart: 2, Defaulted: true, Default: []any{},
-		Help: "Annual share of the account value by policy year, from year 2, paid monthly. FDA and UL."},
+	{Key: "commissions.items", Blank: "no commissions", Section: "Commissions", Label: "Commissions", Kind: kindVItemList, Defaulted: true, Default: []any{}, EmptyList: true,
+		Help: "The commissions, each a named item with its own output column: what it is charged on, its rate (one rate, or a rate by policy year from its first year), its inflation, the policy years it is paid in, whether it is heaped or renewal (blank: heaped in policy year 1, renewal after) and whether it is charged back (blank: yes). Premium: a share of each premium; premium up to or in excess of target: a share of the premium up to, or above, the target premium; per policy and per 1,000 of face: an amount a year, paid monthly; premiums paid to date, account value, indexed and fixed account value: an annual share, paid monthly."},
 	{Key: "commissions.chargebacks.base", Section: "Commissions", Label: "Chargeback base", Kind: kindChoice, Group: optionalCBKeys,
 		Options: assumptions.ChargebackBaseValues, Defaulted: true, Default: assumptions.ChargebackBaseValues[0],
 		Help: "The commission a chargeback is a share of: upfront (every policy year 1 commission, on premium or account value) or all (every commission since issue)."},
@@ -624,13 +619,13 @@ var baseFields = []assumptionField{
 	{Key: "post_level_term.jump_ratio_lapse", Section: "Post-level term", Label: "Which premium jumps shock-lapse", Kind: kindChoice, Group: optionalPLTKeys,
 		Options: names(assumptions.FirstJump, assumptions.EveryJump, assumptions.NoJumpLapse), Defaulted: true, Default: "first_jump",
 		Help: "'first jump': only the jump from the level premium to the renewable term premium. 'every jump': also each later anniversary, at this year's renewable term rate divided by last year's. 'none': no shock lapse."},
-	{Key: "post_level_term.art_policy_fee_annual", Blank: "0", Section: "Post-level term", Label: "ART policy fee", Kind: kindVNumber, Group: optionalPLTKeys, Unit: "per year",
+	{Key: "post_level_term.art_policy_fee_annual", Blank: "0", Section: "Post-level term", Label: "ART policy fee", Kind: kindVNumber, Group: optionalPLTKeys, Unit: "$ / year",
 		Defaulted: true, Default: 0.0,
 		Help: "Added to each year's renewable term premium, on top of the rate per 1,000 of face. 0: none."},
 	{Key: "post_level_term.guaranteed_art_premium_per_1000", Blank: "no guaranteed scale", Section: "Post-level term", Label: "Guaranteed ART premium per 1,000", Kind: kindVART, Group: optionalPLTKeys,
 		OmitDefault: true, Defaulted: true, Default: map[string]any{"start_age": 18, "rates": []any{}},
 		Help: "The contract's guaranteed (maximum) renewable term premium per 1,000 face, by attained age. Read only by the US statutory reserve (Model 830), which needs it for a term line with post-level term records; the projection charges the current scale above."},
-	{Key: "post_level_term.guaranteed_art_policy_fee_annual", Blank: "0", Section: "Post-level term", Label: "Guaranteed ART policy fee", Kind: kindVNumber, Group: optionalPLTKeys, Unit: "per year",
+	{Key: "post_level_term.guaranteed_art_policy_fee_annual", Blank: "0", Section: "Post-level term", Label: "Guaranteed ART policy fee", Kind: kindVNumber, Group: optionalPLTKeys, Unit: "$ / year",
 		OmitDefault: true, Defaulted: true, Default: 0.0,
 		Help: "The guaranteed policy fee added to each year's guaranteed renewable term premium. Read only by the US statutory reserve."},
 	{Key: "post_level_term.art_modal_factors", Section: "Post-level term", Label: "ART mode factors", Kind: kindVModalFactors, Group: optionalPLTKeys,
@@ -641,10 +636,10 @@ var baseFields = []assumptionField{
 		Choices: []productTypeInfo{{ID: string(assumptions.GrossAnnual), Label: "Gross annual premiums as paid (ART ÷ level, after mode factors, with fees)"},
 			{ID: string(assumptions.PerThousandExFee), Label: "SOA study definition: per 1,000, excluding the policy fee"}},
 		Help: "Use the study definition when the shock lapse rates come from the SOA post-level term studies."},
-	{Key: "post_level_term.level_policy_fee_annual", Section: "Post-level term", Label: "Level premium policy fee", Kind: kindVNumber, Group: optionalPLTKeys, Unit: "per year",
+	{Key: "post_level_term.level_policy_fee_annual", Section: "Post-level term", Label: "Level premium policy fee", Kind: kindVNumber, Group: optionalPLTKeys, Unit: "$ / year",
 		Defaulted: true, DependsOn: &dependsOn{Key: "post_level_term.jump_ratio_basis", Values: []string{string(assumptions.PerThousandExFee)}},
 		Help: "The policy fee inside the level premium, taken out of it for the study jump ratio. Blank: the ART policy fee."},
-	{Key: "post_level_term.shock_lapse_by_jump_ratio", Section: "Post-level term", Label: "Jump ratio → shock lapse", Kind: kindVJumpTable, Group: optionalPLTKeys,
+	{Key: "post_level_term.shock_lapse_by_jump_ratio", TableKind: yamlx.TableKindLapse, Section: "Post-level term", Label: "Jump ratio → shock lapse", Kind: kindVJumpTable, Group: optionalPLTKeys,
 		Defaulted: true, Default: []any{},
 		Help: "Shock lapse by premium jump ratio, linear between the points and flat above the last, rising from none at a ratio of 1; a ratio of 1 or below gives none. Replaces the shock lapse per jump ratio and its cap. Blank: those apply."},
 	{Key: "post_level_term.shock_lapse_basis", Section: "Post-level term", Label: "Shock lapse rates are", Kind: kindChoice, Group: optionalPLTKeys,
@@ -680,7 +675,7 @@ var baseFields = []assumptionField{
 		Help: "The death benefit in the first policy months, by policy month: in each period a share of the face (the current face or the face at issue), a multiple of the premiums paid to date (the month's premium included, no interest), or the greater or the lesser of the two. After the last period, the full face. Accidental deaths may be paid the full face. Blank: the full face from issue."},
 	{Key: "accidental_death_share", Blank: "no death is accidental", Section: "Mortality", Label: "Share of deaths that are accidental", Kind: kindVAgeBands, Group: "accidental_death_share",
 		Default: []any{map[string]any{"share": 0.0}}, Terms: "limited death benefit accidental",
-		Help: "The share of deaths that are accidental, by attained age band (to_age, inclusive; the last band is open). Read only when the limited death benefit pays accidental deaths the full face."},
+		Help: "The share of deaths that are accidental, by attained age band (each band runs through the age it ends at; the last band runs on for every older age). Read only when the limited death benefit pays accidental deaths the full face."},
 
 	{Key: "premium.type", Section: "Premium", Label: "Premium type", Kind: kindChoice, Group: optionalPremKeys,
 		Options: names(assumptions.FixedAmount, assumptions.FixedPct, assumptions.RatePer1000), Default: "fixed_amount",
@@ -691,15 +686,15 @@ var baseFields = []assumptionField{
 	{Key: "premium.rate_table", Blank: "a premium of 0", Section: "Premium", Label: "Premium rates per 1,000 of face", Kind: kindVPath, Group: optionalPremKeys, Default: "",
 		DependsOn: &dependsOn{Key: "premium.type", Values: []string{string(assumptions.RatePer1000)}},
 		Help:      "Annual premium per 1,000 of the face at issue, by issue age and policy year (the last policy year repeats; an issue age outside the table stops the run). Can vary by sex, smoker, class or plan. A face that grows later does not change the premium."},
-	{Key: "premium.policy_fee_annual", Blank: "0", Section: "Premium", Label: "Annual policy fee", Kind: kindVNumber, Group: optionalPremKeys, Unit: "per year",
+	{Key: "premium.policy_fee_annual", Blank: "0", Section: "Premium", Label: "Annual policy fee", Kind: kindVNumber, Group: optionalPremKeys, Unit: "$ / year",
 		Defaulted: true, Default: 0.0, DependsOn: &dependsOn{Key: "premium.type", Values: []string{string(assumptions.RatePer1000)}},
 		Help: "Added to the annual premium from the rate table, before the mode factor. 0: none."},
 	{Key: "premium.modal_factors", Section: "Premium", Label: "Mode factors", Kind: kindVModalFactors, Group: optionalPremKeys,
 		Defaulted: true, Default: map[string]any{}, DependsOn: &dependsOn{Key: "premium.type", Values: []string{string(assumptions.RatePer1000)}},
 		Help: "The share of the annual premium paid on each due date. Blank: the annual premium split evenly."},
 	{Key: "premium.pct_of", Section: "Premium", Label: "Premium % of", Kind: kindChoice, Group: optionalPremKeys,
-		Options: names(assumptions.PctOfFace, assumptions.PctOfAccountValue),
-		Help:    "With 'fixed pct' only, and needed then: the face (life products) or the account value at the start of the month (FDA)."},
+		Options: names(assumptions.PctOfFace, assumptions.PctOfAccountValue), DependsOn: &dependsOn{Key: "premium.type", Values: []string{string(assumptions.FixedPct)}},
+		Help: "With 'fixed pct' only, and needed then: the face (life products) or the account value at the start of the month (FDA)."},
 	{Key: "premium.pct_by_policy_year", Section: "Premium", Label: "Premium % by policy year", Kind: kindVVector, Group: optionalPremKeys, Unit: "share of face or account value", VecStart: 1, Defaulted: true, Default: []any{},
 		Help: "With 'fixed pct' only: the annual premium as a share of the face or account value in policy years 1, 2, …, split evenly over the premium mode."},
 	{Key: "premium.front_end_load_by_policy_year", Section: "Premium", Label: "Front-end load by policy year", Kind: kindVVector, Group: optionalPremKeys, Unit: "share of premium", VecStart: 1, Defaulted: true, Default: []any{},
@@ -717,10 +712,6 @@ var baseFields = []assumptionField{
 // UL's universal_life block share, without the block prefix: one list,
 // emitted under both by accountValueCore.
 var accountValueCoreFields = []assumptionField{
-	{Key: "interest_scenarios", Label: "Interest rate scenarios", Legacy: true, Kind: kindPath, Fill: true, Defaulted: true, Default: "",
-		Help: "An older file names its own scenario file here; Projections › Settings names them for every product now."},
-	{Key: "scenario", Label: "Scenario", Legacy: true, Kind: kindNumber, Fill: true, Defaulted: true, Default: 1,
-		Help: "An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now."},
 	{Key: "crediting", Blank: "a rate of 0, re-declared every month, with a floor of 0", Label: "Crediting", Kind: kindVCrediting, Fill: true,
 		Default: map[string]any{"guarantee_months": 12, "stub": map[string]any{"rate": 0.03}, "renewal": map[string]any{"rate": 0.03}, "floor": 0.01},
 		Help:    "The credited rate, declared each guarantee period from issue. Current (stub) rate: the period in progress at the valuation date. Renewal rate: every later period. New business (issue) rate: a policy issued in the projection's first period; blank: the renewal rate. Each rate is declared, a tenor of the interest rate scenarios, or (renewal and new business) the portfolio's earned rate, scaled, plus a spread."},
@@ -740,7 +731,7 @@ var fdaFields = []assumptionField{
 	{Key: "account_value.premium_type", Fill: true, Section: "Fixed deferred annuity", Label: "Premium type", Kind: kindChoice, Group: fdaKeys,
 		Options: names(assumptions.SinglePremium, assumptions.FlexiblePremium), Defaulted: true, Default: "single",
 		Help: "'single': one premium at issue (every record single premium, paying 1 year). 'flexible': premiums by a mode over the premium-paying years. One choice for the whole product."},
-	{Key: "account_value.contract.policy_fee", Blank: "0", Fill: true, Section: "Fixed deferred annuity", Label: "Policy fee", Kind: kindVNumber, Group: fdaKeys, Defaulted: true, Default: 0.0, Unit: "per year",
+	{Key: "account_value.contract.policy_fee", Blank: "0", Fill: true, Section: "Fixed deferred annuity", Label: "Policy fee", Kind: kindVNumber, Group: fdaKeys, Defaulted: true, Default: 0.0, Unit: "$ / year",
 		Help: "Per contract per year, deducted monthly from the account value."},
 	{Key: "account_value.contract.free_withdrawal", Blank: "0", Fill: true, Section: "Fixed deferred annuity", Label: "Free withdrawal", Kind: kindVNumber, Group: fdaKeys, Defaulted: true, Default: 0.0, Unit: "share of account value",
 		Help: "Share of the account value that can be taken out each year without a surrender charge: a full surrender is charged only on the rest. 0 charges the whole account value."},
@@ -760,7 +751,7 @@ var fdaFields = []assumptionField{
 		Help: "Guaranteed minimum cash value: this share of premiums, less withdrawals and the fee, accumulated at the rate below (0.875 under the standard nonforfeiture law). 0: none."},
 	{Key: "account_value.contract.minimum_cash_value.rate", Blank: "0", Fill: true, Section: "Fixed deferred annuity", Label: "Minimum cash value rate", Kind: kindVNumber, Group: fdaKeys, Defaulted: true, Default: 0.0, Unit: "annual",
 		Help: "Rate the minimum cash value accumulates at (1% to 3% under the standard nonforfeiture law)."},
-	{Key: "account_value.contract.minimum_cash_value.annual_fee", Blank: "0", Fill: true, Section: "Fixed deferred annuity", Label: "Minimum cash value fee", Kind: kindVNumber, Group: fdaKeys, Defaulted: true, Default: 0.0, Unit: "per year",
+	{Key: "account_value.contract.minimum_cash_value.annual_fee", Blank: "0", Fill: true, Section: "Fixed deferred annuity", Label: "Minimum cash value fee", Kind: kindVNumber, Group: fdaKeys, Defaulted: true, Default: 0.0, Unit: "$ / year",
 		Help: "Per contract per year, taken off the minimum cash value."},
 	{Key: "account_value.contract.minimum_cash_value.fee_timing", Section: "Fixed deferred annuity", Label: "Minimum cash value fee timing", Kind: kindChoice, Group: fdaKeys,
 		Options: assumptions.MinimumFeeTimingValues,
@@ -775,13 +766,13 @@ var fdaFields = []assumptionField{
 		Help: "Model 805 Section 6, single premium only: the contract's maturity, in years from issue. The guaranteed cash value at each anniversary is checked against the present value of the guaranteed maturity value; one below is a run-log warning (a check, not a change)."},
 	{Key: "account_value.contract.minimum_cash_value.present_value_test.max_rate_over_contract", Blank: "0.01", Section: "Fixed deferred annuity", Label: "Present value test margin", Kind: kindVNumber, Group: fdaKeys, Unit: "annual",
 		Help: "The present value test discounts at the crediting floor plus at most this: Model 805's not more than 1% higher, so 0 to 0.01. Default 0.01."},
-	{Key: "account_value.contract.minimum_cash_value.maturity_income.mortality", Blank: "an annuity certain (no mortality)", Section: "Fixed deferred annuity", Label: "Maturity income mortality", Kind: kindVPath, Group: fdaKeys,
+	{Key: "account_value.contract.minimum_cash_value.maturity_income.mortality", TableKind: yamlx.TableKindMortality, Blank: "an annuity certain (no mortality)", Section: "Fixed deferred annuity", Label: "Maturity income mortality", Kind: kindVPath, Group: fdaKeys,
 		Help: "Model 805 Sections 5 and 8: the table (CSV) of the contract's annuity purchase basis. The policy summary then has maturity_paid_up_income, the minimum annual income at the deemed maturity."},
 	{Key: "account_value.contract.minimum_cash_value.maturity_income.rate", Blank: "0", Section: "Fixed deferred annuity", Label: "Maturity income rate", Kind: kindVNumber, Group: fdaKeys, Unit: "annual",
 		Help: "The interest rate of the contract's annuity purchase basis."},
 	{Key: "account_value.contract.minimum_cash_value.maturity_income.maturity_years", Blank: "the deemed maturity", Section: "Fixed deferred annuity", Label: "Maturity income maturity", Kind: kindVNumber, Group: fdaKeys, Unit: "years",
 		Help: "The contract's maturity, in years from issue. Left out: the deemed maturity, the later of the anniversary after age 70 and the 10th anniversary."},
-	{Key: "account_value.contract.annuitization_purchase.mortality", Blank: "an annuity certain (no mortality)", Section: "Fixed deferred annuity", Label: "Annuitization purchase mortality", Kind: kindVPath, Group: fdaKeys,
+	{Key: "account_value.contract.annuitization_purchase.mortality", TableKind: yamlx.TableKindMortality, Blank: "an annuity certain (no mortality)", Section: "Fixed deferred annuity", Label: "Annuitization purchase mortality", Kind: kindVPath, Group: fdaKeys,
 		Help: "The table (CSV) of the contract's guaranteed annuity purchase basis: what the account value buys on annuitization. Read only by the US statutory reserve (CARVM), which needs it; the projection does not read it."},
 	{Key: "account_value.contract.annuitization_purchase.current_rates_if_better", Blank: "no", Section: "Fixed deferred annuity", Label: "Current purchase rates if better", Kind: kindBool, Group: fdaKeys,
 		Help: "Contract guarantees future current annuity purchase rates if better than the table. US statutory AG33 then holds at least 93% of the accumulation fund (or a smaller expense allowance specified in the valuation band)."},
@@ -794,7 +785,7 @@ var fdaFields = []assumptionField{
 		Default: map[string]any{"formula": "standard", "limit_to_surrender_charge": false, "period_months": 12, "renews": true, "market_rate": map[string]any{"tenor": "5y", "scalar": 1.0, "spread": 0.0}},
 		Help:    "On surrender, the account value above the free withdrawal is paid times 1 plus the MVA less the surrender charge. The MVA compares the crediting rate declared for the guarantee period with the market rate today (the spread is on the market rate only), over the years left in the period; none after the period unless it renews, nor on withdrawals. Its period must be the crediting's guarantee period."},
 	{Key: "account_value.contract.glwb", Blank: "no withdrawals and no use (0 at every age)", Section: "GLWB rider", Label: "Lifetime income riders", Kind: kindVItemList, Group: "account_value.contract.glwb", ListPaths: []string{"withdrawal_pct_table"},
-		Default: map[string]any{"withdrawal_pct_by_age": []any{map[string]any{"age": 65, "value": 0.05}}, "utilisation_by_age": []any{map[string]any{"age": 65, "value": 1.0}}},
+		Default: map[string]any{"withdrawal_pct_by_age": []any{map[string]any{"age": 65, "value": 0.05}}, "utilization_by_age": []any{map[string]any{"age": 65, "value": 1.0}}},
 		Help:    "Guaranteed lifetime withdrawal benefit: a benefit base that rolls up and steps up, and guaranteed withdrawals from it, paid by the company for life once the account value runs out. One rider every policy holds, or several designs, each policy holding the one its in-force glwb_rider names."},
 }
 
@@ -827,34 +818,34 @@ var ulFields = []assumptionField{
 		Help: "The value the % of account value charge is taken on. 'start of month': before the month's premium. 'after premium': after it. 'after premium and coi': after the premium, policy fee, charge per 1,000 and COI."},
 	{Key: "universal_life.charges.premium_load_by_policy_year", Blank: "none", Fill: true, Section: "Universal life", Label: "Premium load by policy year", Kind: kindVVector, Group: ulKeys, VecStart: 1, Unit: "share of premium", Default: []any{},
 		Help: "Share of each premium kept by the company before it reaches the account value, by policy year."},
-	{Key: "universal_life.charges.guaranteed.premium_load_by_policy_year", Section: "Universal life", Label: "Guaranteed maximum premium load by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, Unit: "share of premium", OmitEmpty: true,
+	{Key: "universal_life.charges.guaranteed.premium_load_by_policy_year", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum premium load by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, Unit: "share of premium", OmitEmpty: true,
 		Help: "The contract's maximum. The charge taken is never above it; with a load split at target, it caps each part. Blank: no maximum."},
 	{Key: "universal_life.charges.premium_load_up_to_target_by_policy_year", Blank: "none", Fill: true, Section: "Universal life", Label: "Premium load up to target by policy year", Kind: kindVVector, Group: ulKeys, VecStart: 1, Unit: "share of premium", Default: []any{}, OmitEmpty: true,
 		Help: "In place of the single load: the share of the premiums paid in the policy year up to the record's target premium kept as the load, by policy year. Records need a target premium."},
-	{Key: "universal_life.charges.guaranteed.premium_load_up_to_target_by_policy_year", Section: "Universal life", Label: "Guaranteed maximum premium load up to target by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, Unit: "share of premium", OmitEmpty: true,
+	{Key: "universal_life.charges.guaranteed.premium_load_up_to_target_by_policy_year", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum premium load up to target by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, Unit: "share of premium", OmitEmpty: true,
 		Help: "The contract's maximum. The charge taken is never above it. Blank: no maximum."},
 	{Key: "universal_life.charges.premium_load_excess_by_policy_year", Blank: "none", Fill: true, Section: "Universal life", Label: "Premium load above target by policy year", Kind: kindVVector, Group: ulKeys, VecStart: 1, Unit: "share of premium", Default: []any{}, OmitEmpty: true,
 		Help: "With the load up to target: the share of the premiums paid in the policy year above the record's target premium kept as the load, by policy year."},
-	{Key: "universal_life.charges.guaranteed.premium_load_excess_by_policy_year", Section: "Universal life", Label: "Guaranteed maximum premium load above target by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, Unit: "share of premium", OmitEmpty: true,
+	{Key: "universal_life.charges.guaranteed.premium_load_excess_by_policy_year", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum premium load above target by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, Unit: "share of premium", OmitEmpty: true,
 		Help: "The contract's maximum. The charge taken is never above it. Blank: no maximum."},
 	{Key: "universal_life.charges.per_premium_charge", Blank: "0", Fill: true, Section: "Universal life", Label: "Charge per premium paid", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Default: 0.0, Unit: "per premium",
 		Help: "A flat amount kept from each premium paid, with the premium load (a collection fee); never credited to the account value."},
-	{Key: "universal_life.charges.guaranteed.per_premium_charge", Section: "Universal life", Label: "Guaranteed maximum charge per premium paid", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Unit: "per premium",
+	{Key: "universal_life.charges.guaranteed.per_premium_charge", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum charge per premium paid", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Unit: "per premium",
 		Help: "The contract's maximum. The charge taken is never above it. Blank: no maximum."},
 	{Key: "universal_life.charges.policy_fee_monthly", Blank: "0", Fill: true, Section: "Universal life", Label: "Policy fee", Kind: kindVNumber, Group: ulKeys, Default: 0.0, Unit: "per month",
 		Help: "Per policy per month, deducted from the account value."},
-	{Key: "universal_life.charges.guaranteed.policy_fee_monthly", Section: "Universal life", Label: "Guaranteed maximum policy fee", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Unit: "per month",
+	{Key: "universal_life.charges.guaranteed.policy_fee_monthly", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum policy fee", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Unit: "per month",
 		Help: "The contract's maximum. The charge taken is never above it. Blank: no maximum."},
 	{Key: "universal_life.charges.per_1000_face_monthly_by_policy_year", Blank: "none", Fill: true, Section: "Universal life", Label: "Charge per 1,000 of face by policy year", Kind: kindVVector, Group: ulKeys, VecStart: 1, Default: []any{},
 		Help: "Monthly charge per 1,000 of face, deducted from the account value, by policy year."},
-	{Key: "universal_life.charges.guaranteed.per_1000_face_monthly_by_policy_year", Section: "Universal life", Label: "Guaranteed maximum charge per 1,000 of face by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, OmitEmpty: true,
+	{Key: "universal_life.charges.guaranteed.per_1000_face_monthly_by_policy_year", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum charge per 1,000 of face by policy year", Kind: kindVVector, Group: ulKeys, Defaulted: true, VecStart: 1, OmitEmpty: true,
 		Help: "The contract's maximum. The charge taken is never above it. Blank: no maximum."},
 	{Key: "universal_life.charges.per_1000_on", Fill: true, Section: "Universal life", Label: "Per 1,000 charge on", Kind: kindChoice, Group: ulKeys, Defaulted: true,
 		Options: names(assumptions.Per1000OnCurrentFace, assumptions.Per1000OnInitialFace, assumptions.Per1000OnGreaterOf), Default: "current_face",
 		Help: "The face the charge per 1,000 is on. 'current face': the face now. 'initial face': the face at issue (the record's, or its face at the valuation date), not reduced by later withdrawals. 'greater of': the greater of the two."},
 	{Key: "universal_life.charges.pct_of_av_annual", Blank: "0", Fill: true, Section: "Universal life", Label: "Charge % of account value", Kind: kindVNumber, Group: ulKeys, Default: 0.0, Unit: "share of account value per year",
 		Help: "Annual share of the account value, deducted monthly (an asset charge such as M&E)."},
-	{Key: "universal_life.charges.guaranteed.pct_of_av_annual", Section: "Universal life", Label: "Guaranteed maximum charge % of account value", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Unit: "share of account value per year",
+	{Key: "universal_life.charges.guaranteed.pct_of_av_annual", Blank: "none", Section: "Universal life", Label: "Guaranteed maximum charge % of account value", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Unit: "share of account value per year",
 		Help: "The contract's maximum. The charge taken is never above it. Blank: no maximum."},
 	{Key: "universal_life.surrender_charge_per_1000.table", Blank: "no surrender charge", Fill: true, Section: "Universal life", Label: "Surrender charge per 1,000 table", Kind: kindVPath, Group: ulKeys, Default: "",
 		Help: "Surrender charge per 1,000 of the surrender charge face, by issue age and policy year. No charge after the last year; an issue age outside the table stops the run."},
@@ -873,8 +864,8 @@ var ulFields = []assumptionField{
 		Help: "Planned premiums stop at the policy anniversary at this attained age. 0: they do not stop."},
 	{Key: "universal_life.corridor", Blank: "no corridor", Fill: true, Section: "Universal life", Label: "Corridor", Kind: kindCorridor, Group: ulKeys, Default: "gpt",
 		Help: "Least death benefit as a multiple of the account value, by attained age. GPT: the guideline premium test corridor. None: at least the account value. Table: factors by attained age (the nearest age outside the table)."},
-	{Key: "universal_life.maturity_age", Blank: "the COI table's last age", Fill: true, Section: "Universal life", Label: "Maturity age", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Default: 0.0, Unit: "attained age",
-		Help: "Attained age at which the contract matures and pays its account value. 0 (the default) is the COI table's last age."},
+	{Key: "universal_life.maturity_age", Blank: "one year past the last age of the COI table", Fill: true, Section: "Universal life", Label: "Maturity age", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Default: 0.0, Unit: "attained age",
+		Help: "Attained age at which the contract matures and pays its account value. 0 (the default) is one year past the last age of the COI table (121 for a table that ends at 120)."},
 	{Key: "universal_life.lapse_trigger", Fill: true, Section: "Universal life", Label: "Lapse when this runs out", Kind: kindChoice, Group: ulKeys, Defaulted: true,
 		Options: names(assumptions.LapseOnAccountValue, assumptions.LapseOnNetCashValue), Default: "account_value",
 		Help: "What running out puts a policy in default. 'account value': the account value. 'net cash value': the account value less the surrender charge and loans. Most contracts lapse when the net cash value runs out, after a 61-day grace period (2 months)."},
@@ -882,10 +873,6 @@ var ulFields = []assumptionField{
 		Help: "Whole months a policy in default stays in force before it lapses: its charges accrue as arrears, a death pays the death benefit less them, and a premium covering them cures it. 0 lapses it at once. A 61-day grace period is 2."},
 	{Key: "universal_life.net_cash_value_trigger_from_policy_year", Blank: "from issue (policy year 1)", Fill: true, Section: "Universal life", Label: "Net cash value trigger from policy year", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Default: 1.0, Unit: "policy year",
 		Help: "With lapse on 'net cash value': the first policy year tested on it; before it, only an empty account value is a default. 1 tests from issue, defaulting a new sale whose surrender charge exceeds its account value; 11, for example, gives a no-lapse period."},
-	{Key: "universal_life.commissions_on_premium.up_to_target_by_policy_year", Blank: "none", Section: "Commissions", Label: "Commission up to target by policy year", Kind: kindVVector, Unit: "share of premium", Group: ulKeys, Fill: true, VecStart: 1, Default: []any{},
-		Help: "Share of each policy year's premium up to the record's target premium, by policy year. For universal life these replace the commission % of premium."},
-	{Key: "universal_life.commissions_on_premium.excess_by_policy_year", Blank: "none", Section: "Commissions", Label: "Commission on excess premium by policy year", Kind: kindVVector, Unit: "share of premium", Group: ulKeys, Fill: true, VecStart: 1, Default: []any{},
-		Help: "Share of each policy year's premium above the record's target premium, by policy year."},
 
 	{Key: "universal_life.secondary_guarantees", Blank: "none; a guarantee with no kind or duration holds nothing", Section: "Secondary guarantees", Label: "Secondary guarantees", Kind: kindVItemList, Group: optionalSGKeys,
 		Default:   []any{map[string]any{"name": "sg_specified", "kind": "specified_premium", "lifetime": true, "specified_premium_annual": 1200.0}},
@@ -910,12 +897,6 @@ var fiaFields = []assumptionField{
 	{Key: "fixed_indexed_annuity.premium_type", Fill: true, Section: "Fixed indexed annuity", Label: "Premium type", Kind: kindChoice, Group: fiaKeys,
 		Options: names(assumptions.SinglePremium, assumptions.FlexiblePremium), Defaulted: true, Default: "single",
 		Help: "'single': one premium at issue (every record single premium, paying 1 year). 'flexible': premiums by a mode over the premium-paying years, split over a policy's strategies in proportion to their values. One choice for the whole product."},
-	{Key: "fixed_indexed_annuity.interest_scenarios", Fill: true, Section: "Fixed indexed annuity", Label: "Interest rate scenarios", Legacy: true, Kind: kindPath, Group: fiaKeys, Defaulted: true, Default: "",
-		Help: "An older file names its own scenario file here; Projections › Settings names them for every product now."},
-	{Key: "fixed_indexed_annuity.index_scenarios", Fill: true, Section: "Fixed indexed annuity", Label: "Index scenarios", Legacy: true, Kind: kindPath, Group: fiaKeys, Defaulted: true, Default: "",
-		Help: "An older file names its own scenario file here; Projections › Settings names them for every product now."},
-	{Key: "fixed_indexed_annuity.scenario", Fill: true, Section: "Fixed indexed annuity", Label: "Scenario", Legacy: true, Kind: kindNumber, Group: fiaKeys, Defaulted: true, Default: 1,
-		Help: "An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now."},
 	{Key: "fixed_indexed_annuity.strategies", Blank: "no strategies", Fill: true, Section: "Fixed indexed annuity", Label: "Index strategies", Kind: kindVItemList, Group: fiaKeys,
 		Default: []any{map[string]any{"name": "FIXED", "method": "fixed", "declared_rate_by_policy_year": []any{0.03}}},
 		Help:    "The strategies a policy's account value can be held in. Add each one below: its name (as the in-force strategies field names it), its crediting method, its term and its rates by policy year."},
@@ -928,7 +909,7 @@ var fiaFields = []assumptionField{
 		Help: "On: each index strategy buys its term's options at the term's start, at its option budget on its account value then, and receives their payoff at the term's end, the credited rate less the floor on the same value. Both are in the net cash flow. Fixed strategies are not hedged, and the hedge is not ceded."},
 	{Key: "fixed_indexed_annuity.hedge.term_in_progress_payoff", Blank: "not included", Section: "Fixed indexed annuity", Label: "Payoff of options held at the valuation date", Kind: kindBool, Group: fiaKeys,
 		Help: "Included: the options bought before the valuation date for the term in progress pay off at its end, on each strategy's account value at the valuation date. Read only with the hedge's cash flows on."},
-	{Key: "fixed_indexed_annuity.contract.annuitization_purchase.mortality", Blank: "an annuity certain (no mortality)", Section: "Fixed indexed annuity", Label: "Annuitization purchase mortality", Kind: kindVPath, Group: fiaKeys,
+	{Key: "fixed_indexed_annuity.contract.annuitization_purchase.mortality", TableKind: yamlx.TableKindMortality, Blank: "an annuity certain (no mortality)", Section: "Fixed indexed annuity", Label: "Annuitization purchase mortality", Kind: kindVPath, Group: fiaKeys,
 		Help: "The table (CSV) of the contract's guaranteed annuity purchase basis: what the account value buys on annuitization. Read only by the US statutory reserve (CARVM), which needs it; the projection does not read it."},
 	{Key: "fixed_indexed_annuity.contract.annuitization_purchase.current_rates_if_better", Blank: "no", Section: "Fixed indexed annuity", Label: "Current purchase rates if better", Kind: kindBool, Group: fiaKeys,
 		Help: "Contract guarantees future current annuity purchase rates if better than the table. US statutory AG33 then holds at least 93% of the accumulation fund (or a smaller expense allowance specified in the valuation band)."},
@@ -948,7 +929,7 @@ var fiaFields = []assumptionField{
 		Help: "Guaranteed minimum cash value: this share of premiums, less withdrawals and the fee, accumulated at the rate below (0.875 under the standard nonforfeiture law). 0: none."},
 	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.rate", Blank: "0", Fill: true, Section: "Fixed indexed annuity", Label: "Minimum cash value rate", Kind: kindVNumber, Group: fiaKeys, Defaulted: true, Default: 0.0, Unit: "annual",
 		Help: "Rate the minimum cash value accumulates at (1% to 3% under the standard nonforfeiture law)."},
-	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.annual_fee", Blank: "0", Fill: true, Section: "Fixed indexed annuity", Label: "Minimum cash value fee", Kind: kindVNumber, Group: fiaKeys, Defaulted: true, Default: 0.0, Unit: "per year",
+	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.annual_fee", Blank: "0", Fill: true, Section: "Fixed indexed annuity", Label: "Minimum cash value fee", Kind: kindVNumber, Group: fiaKeys, Defaulted: true, Default: 0.0, Unit: "$ / year",
 		Help: "Per contract per year, taken off the minimum cash value."},
 	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.fee_timing", Section: "Fixed indexed annuity", Label: "Minimum cash value fee timing", Kind: kindChoice, Group: fiaKeys,
 		Options: assumptions.MinimumFeeTimingValues,
@@ -959,7 +940,7 @@ var fiaFields = []assumptionField{
 		Help: "With a Model 805 rate: the rate is redetermined this many policy years from issue, from the series below, and the minimum carried forward at the new rate."},
 	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.redetermination.cmt_series", Section: "Fixed indexed annuity", Label: "Redetermination CMT series", Kind: kindPath, Group: fiaKeys,
 		Help: "A CSV year,<5-year CMT> the redetermined rates are read from. A year the series does not list keeps the rate in force."},
-	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.maturity_income.mortality", Blank: "an annuity certain (no mortality)", Section: "Fixed indexed annuity", Label: "Maturity income mortality", Kind: kindVPath, Group: fiaKeys,
+	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.maturity_income.mortality", TableKind: yamlx.TableKindMortality, Blank: "an annuity certain (no mortality)", Section: "Fixed indexed annuity", Label: "Maturity income mortality", Kind: kindVPath, Group: fiaKeys,
 		Help: "Model 805 Sections 5 and 8: the table (CSV) of the contract's annuity purchase basis. The policy summary then has maturity_paid_up_income, the minimum annual income at the deemed maturity."},
 	{Key: "fixed_indexed_annuity.contract.minimum_cash_value.maturity_income.rate", Blank: "0", Section: "Fixed indexed annuity", Label: "Maturity income rate", Kind: kindVNumber, Group: fiaKeys, Unit: "annual",
 		Help: "The interest rate of the contract's annuity purchase basis."},
@@ -971,10 +952,10 @@ var fiaFields = []assumptionField{
 		Help: "Annual share of the account value withdrawn in policy years 1, 2, …, pro rata from every strategy. Withdrawals take no surrender charge."},
 	{Key: "fixed_indexed_annuity.contract.partial_withdrawal_table", Section: "Fixed indexed annuity", Label: "Partial withdrawals from a table", Kind: kindRateTable, Group: fiaKeys,
 		Help: "A CSV in long format, in place of the shares by policy year: key columns (in-force fields or attributes), policy_year and rate, one row per combination per policy year. A key column of numbers applies from its value up to the next one; a record with no row runs as if the rates were left blank, and the run goes ahead (the run log counts it)."},
-	{Key: "fixed_indexed_annuity.contract.policy_fee", Blank: "0", Fill: true, Section: "Fixed indexed annuity", Label: "Policy fee", Kind: kindVNumber, Group: fiaKeys, Defaulted: true, Default: 0.0, Unit: "per year",
+	{Key: "fixed_indexed_annuity.contract.policy_fee", Blank: "0", Fill: true, Section: "Fixed indexed annuity", Label: "Policy fee", Kind: kindVNumber, Group: fiaKeys, Defaulted: true, Default: 0.0, Unit: "$ / year",
 		Help: "Per contract per year, deducted monthly from the account value, pro rata from every strategy."},
 	{Key: "fixed_indexed_annuity.contract.glwb", Blank: "no withdrawals and no use (0 at every age)", Section: "GLWB rider", Label: "Lifetime income riders", Kind: kindVItemList, Group: "fixed_indexed_annuity.contract.glwb", ListPaths: []string{"withdrawal_pct_table"},
-		Default: map[string]any{"withdrawal_pct_by_age": []any{map[string]any{"age": 65, "value": 0.05}}, "utilisation_by_age": []any{map[string]any{"age": 65, "value": 1.0}}},
+		Default: map[string]any{"withdrawal_pct_by_age": []any{map[string]any{"age": 65, "value": 0.05}}, "utilization_by_age": []any{map[string]any{"age": 65, "value": 1.0}}},
 		Help:    "Guaranteed lifetime withdrawal benefit: a benefit base that rolls up and steps up, and guaranteed withdrawals from it, paid by the company for life once the account value runs out. One rider every policy holds, or several designs, each policy holding the one its in-force glwb_rider names."},
 }
 
@@ -1014,10 +995,6 @@ var dividendFields = []assumptionField{
 		Floor: &fieldPart{Name: "Guaranteed minimum accumulation rate", Help: "Dividends left on deposit never earn less than this, whatever the scenario."}},
 	{Key: "dividends.scale_scalar_by_calendar_year", Section: "Dividends", Label: "Scale changes from a calendar year", Kind: kindMap, Group: optionalDivKeys, Method: assumptions.DividendMethodScale, Defaulted: true, Unit: "× scale",
 		Help: "Scales by calendar year of declaration: 2027 with 0.90 cuts every dividend declared from 2027 by 10%, whatever the policy's duration. Each holds until the next, on top of the dividend scale scalar, terminal dividends too unless they have a scalar of their own."},
-	{Key: "dividends.interest_scenarios", Section: "Dividends", Label: "Interest rate scenarios", Legacy: true, Kind: kindPath, Group: optionalDivKeys, Method: assumptions.DividendMethodScale, Defaulted: true, Default: "",
-		Help: "An older file names its own scenario file here; Projections › Settings names them for every product now."},
-	{Key: "dividends.scenario", Section: "Dividends", Label: "Scenario", Legacy: true, Kind: kindNumber, Group: optionalDivKeys, Method: assumptions.DividendMethodScale, Defaulted: true, Default: 1,
-		Help: "An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now."},
 	{Key: "dividends.accumulation_withdrawal_by_policy_year", Section: "Dividends", Label: "Accumulation withdrawals by policy year", Kind: kindVVector, Group: optionalDivKeys, Method: assumptions.DividendMethodScale, VecStart: 1, Defaulted: true, Default: []any{},
 		Help: "Annual share of the accumulation balance withdrawn, by policy year, taken monthly."},
 	{Key: "dividends.terminal_dividend_per_1000_by_policy_year", Section: "Dividends", Label: "Terminal dividend per 1,000 by policy year", Kind: kindVVector, Group: optionalDivKeys, Method: assumptions.DividendMethodScale, VecStart: 1, Defaulted: true, Default: []any{},
@@ -1118,10 +1095,6 @@ var endowmentFields = []assumptionField{
 
 // iswlFields are the interest_sensitive_whole_life block's keys.
 var iswlFields = []assumptionField{
-	{Key: "interest_sensitive_whole_life.interest_scenarios", Fill: true, Section: "Interest-sensitive whole life", Label: "Interest rate scenarios", Legacy: true, Kind: kindPath, Group: iswlKeys, Defaulted: true, Default: "",
-		Help: "An older file names its own scenario file here; Projections › Settings names them for every product now."},
-	{Key: "interest_sensitive_whole_life.scenario", Fill: true, Section: "Interest-sensitive whole life", Label: "Scenario", Legacy: true, Kind: kindNumber, Group: iswlKeys, Defaulted: true, Default: 1,
-		Help: "An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now."},
 	{Key: "interest_sensitive_whole_life.accumulation_rate", Blank: "a rate of 0, re-declared every month, with a floor of 0", Fill: true, Section: "Interest-sensitive whole life", Label: "Accumulation rate", Kind: kindVCrediting, Group: iswlKeys,
 		Default: map[string]any{"guarantee_months": 12, "stub": map[string]any{"rate": 0.02}, "renewal": map[string]any{"rate": 0.02}, "floor": 0.015},
 		Help:    "The rate the policy fund is credited at, declared each guarantee period from issue: 12 months for an annual reset, 60 or 120 for a 5- or 10-year guarantee. Held between the guaranteed minimum and the ceiling."},
@@ -1291,7 +1264,7 @@ func lookup(doc map[string]any, key string) (any, bool) {
 	return cur, true
 }
 
-// toRules turns a Varying node into rules, normalising the conditions (one
+// toRules turns a Varying node into rules, normalizing the conditions (one
 // plan or a list → a list; M/F → male/female).
 func toRules(node any) ([]rule, error) {
 	if rules, ok := rawRules(node); ok {
@@ -1537,9 +1510,9 @@ var mapKinds = map[string]bool{kindVImprove: true, kindVART: true, kindVCashValu
 	kindVCrediting: true, kindVMVA: true, kindVDynamicLapse: true, kindVModalFactors: true}
 
 // emitOverrides writes a file that extends base (an absolute path, written
-// relative to dir) with only the keys in overrides, and basis_name. A key
-// whose value is nil is an optional block switched off: the block is
-// written as ~, which removes it from the base.
+// relative to dir) with only the keys in overrides. A key whose value is
+// nil is an optional block switched off: the block is written as ~, which
+// removes it from the base, where the base sets it (else left out).
 func emitOverrides(values map[string]any, overrides map[string]bool, ops map[string]fieldOp, base, dir string) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(`# Liability assumptions that extend another file, saved by the Actuarigo GUI assumption manager.
@@ -1549,7 +1522,8 @@ func emitOverrides(values map[string]any, overrides map[string]bool, ops map[str
 # base's. Paths are relative to this file.
 `)
 	fmt.Fprintf(&b, "\n%s: %d\n%s: %s\n", yamlx.FormatVersionKey, upgrade.Current(upgrade.KindLiability), yamlx.ExtendsKey, yamlString(relTo(dir, base)))
-	return emitOwnKeys(&b, values, overrides, ops, dir, true)
+	baseDoc, _, _, _ := yamlx.LoadMergedWith(base, assumptions.Options(nil))
+	return emitOwnKeys(&b, values, overrides, ops, dir, baseDoc)
 }
 
 // emitAllLines writes a sensitivity's all-lines file (internal/runner
@@ -1564,21 +1538,33 @@ func emitAllLines(values map[string]any, overrides map[string]bool, ops map[stri
 # merged into it key by key. Paths are relative to this file.
 `)
 	fmt.Fprintf(&b, "\n%s: %d\n", yamlx.FormatVersionKey, upgrade.Current(upgrade.KindLiability))
-	return emitOwnKeys(&b, values, overrides, ops, dir, false)
+	return emitOwnKeys(&b, values, overrides, ops, dir, nil)
 }
 
-// emitOwnKeys writes the keys in overrides (and basis_name, when
-// basisName is set) after a file's header; a key with an operator (ops) as
-// the operator.
-func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bool, ops map[string]fieldOp, dir string, basisName bool) ([]byte, error) {
+// emitOwnKeys writes the keys in overrides after a file's header, and a
+// key with an operator (ops) as the operator.
+func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bool, ops map[string]fieldOp, dir string, base *yamlx.Node) ([]byte, error) {
 	if err := checkOps(ops); err != nil {
 		return nil, err
 	}
 	nw := nestWriter{b: b}
 	var errs []error
 	removed := map[string]bool{}
-	for _, f := range assumptionFields {
-		if (f.Key != "basis_name" || !basisName) && !overrides[f.Key] {
+	// gone are the blocks written as ~: a key inside one is not written
+	// again (a second block of the same key would not load).
+	var gone []string
+	inGone := func(key string) bool {
+		return slices.ContainsFunc(gone, func(g string) bool { return strings.HasPrefix(key, g+".") })
+	}
+	var written []int
+	for i, f := range assumptionFields {
+		if overrides[f.Key] {
+			written = append(written, i)
+		}
+	}
+	for _, i := range emitOrder(written) {
+		f := assumptionFields[i]
+		if inGone(f.Key) {
 			continue
 		}
 		if op, ok := ops[f.Key]; ok {
@@ -1601,23 +1587,34 @@ func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bo
 		if v == nil {
 			switch {
 			case f.Group != "" && groupOff(f.Group, values):
-				// The block is off: written once, as group: ~.
-				if !removed[f.Group] {
+				// The block is off: written once, as group: ~, where the
+				// base sets it (inherited); a block the base does not set
+				// is left out whole. With no base (an all-lines file, a
+				// template) it is written.
+				if !removed[f.Group] && !inGone(f.Group) {
 					removed[f.Group] = true
-					ind, leaf := nw.open(f.Group)
-					fmt.Fprintf(b, "%s%s: ~\n", ind, leaf)
+					gone = append(gone, f.Group)
+					if inherited(base, f.Group) {
+						ind, leaf := nw.open(f.Group)
+						fmt.Fprintf(b, "%s%s: ~\n", ind, leaf)
+					}
 				}
 			default:
 				// Only this key is removed from the base (the rate given
 				// by policy year in place of the base's one rate; the lapse
 				// rates cleared for a rates table, TB1a's fixtures). Nothing
 				// is required (UI02): a key removed is written as ~.
+				gone = append(gone, f.Key)
 				ind, leaf := nw.open(f.Key)
 				fmt.Fprintf(b, "%s%s: ~\n", ind, leaf)
 			}
 			continue
 		}
 		if omitted(f, v, dir) {
+			if base.At(f.Key) != nil {
+				ind, leaf := nw.open(f.Key)
+				fmt.Fprintf(b, "%s%s: ~\n", ind, leaf)
+			}
 			continue
 		}
 		ind, leaf := nw.open(f.Key)
@@ -1629,6 +1626,9 @@ func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bo
 			text = fmt.Sprintf("\n%s  - {value: %s}", ind, s)
 		} else {
 			text, err = emitField(f, v, dir, ind)
+			if err == nil && liabilityMapRemoval(f) {
+				text = withMapRemovals(text, base.At(f.Key))
+			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", f.Key, err))
@@ -1640,6 +1640,36 @@ func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bo
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// emitOrder orders the fields a file writes (indexes into
+// assumptionFields, in its order): the fields under one map kept together,
+// each map where its first field written is, so the nest writer opens a
+// map once (a charge and its guaranteed maximum alternate in the list:
+// charges.x, charges.guaranteed.x, charges.y, charges.guaranteed.y). Where
+// the fields written keep their maps together already it is their order.
+func emitOrder(idx []int) []int {
+	first := map[string]int{} // a map path or key: its first field written
+	ranks := map[int][]int{}
+	for n, i := range idx {
+		parts := strings.Split(assumptionFields[i].Key, ".")
+		for j := 1; j <= len(parts); j++ {
+			if _, ok := first[strings.Join(parts[:j], ".")]; !ok {
+				first[strings.Join(parts[:j], ".")] = n
+			}
+		}
+	}
+	for _, i := range idx {
+		parts := strings.Split(assumptionFields[i].Key, ".")
+		r := make([]int, len(parts))
+		for j := range parts {
+			r[j] = first[strings.Join(parts[:j+1], ".")]
+		}
+		ranks[i] = r
+	}
+	out := slices.Clone(idx)
+	slices.SortStableFunc(out, func(a, b int) int { return slices.Compare(ranks[a], ranks[b]) })
+	return out
 }
 
 // groupOff reports whether an optional block is off: none of its fields
@@ -1736,9 +1766,9 @@ func emitField(f assumptionField, v any, dir, ind string) (string, error) {
 	if len(rules) == 1 && rules[0].Raw != nil {
 		return " " + flow(rules[0].Raw), nil
 	}
-	if len(rules) == 1 && len(rules[0].When) == 0 && rules[0].Value == nil && (f.Defaulted || f.Kind == kindVNumber && f.Default == nil) {
-		// A defaulted key with no default, or a number with none (blank:
-		// the loader's own), is left out.
+	if len(rules) == 1 && len(rules[0].When) == 0 && rules[0].Value == nil && (f.Defaulted || f.Kind == kindVNumber) {
+		// A blank number takes the loader's declared blank meaning. Do
+		// not send nil to the numeric renderer, or write a synthetic 0.
 		return "", errOmit
 	}
 	if len(f.ListPaths) > 0 && len(rules) == 1 {
@@ -2602,11 +2632,7 @@ func flatRateOf(v any) (string, bool) {
 
 // yamlString writes a string as a YAML scalar, quoting it only when needed.
 func yamlString(s string) string {
-	out, err := yaml.Marshal(s)
-	if err != nil {
-		return strconv.Quote(s)
-	}
-	return strings.TrimSpace(string(out))
+	return yamlx.TextScalar(s)
 }
 
 // ---- HTTP ------------------------------------------------------------------
@@ -2750,6 +2776,11 @@ func readOverrides(path string, raw []byte, prod string) (*overrideView, error) 
 		if childSets(own, f.Key) {
 			overrides = append(overrides, f.Key)
 		}
+		// A key the file sets to ~, or under a block set to ~
+		// (switchedoff.go): none, not the default the reader fills in.
+		if offAt(own, f.Key) {
+			values[f.Key] = nil
+		}
 	}
 	return &overrideView{values: values, baseValues: baseValues, overrides: overrides, operators: ownOperators(own), extends: ext, extendsPath: basePath, chain: chain,
 		sources: chainSources(chain[1:])}, nil
@@ -2763,7 +2794,10 @@ func readBaseValues(basePath, dir, prod string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	yamlx.RewritePaths(bdoc, assumptions.PathKeys, filepath.Dir(basePath), dir)
+	// Every path the merged file rewrites (a table read by a rule or an
+	// item's number, from_table, too): the base is then compared with the
+	// file's own values as the file sees them.
+	yamlx.RewritePaths(bdoc, assumptions.Options(nil).PathKeys, filepath.Dir(basePath), dir)
 	btext, _ := bdoc.Canonical()
 	baseValues, err := parseAssumptions(btext)
 	if err != nil {
@@ -2845,10 +2879,7 @@ var iulFields = func() []assumptionField {
 	var out []assumptionField
 	for _, f := range fiaFields {
 		switch f.Key {
-		case "fixed_indexed_annuity.interest_scenarios":
-			out = append(out, under(f, fiaKeys))
-		case "fixed_indexed_annuity.index_scenarios", "fixed_indexed_annuity.scenario",
-			"fixed_indexed_annuity.hedge.cash_flows", "fixed_indexed_annuity.hedge.term_in_progress_payoff":
+		case "fixed_indexed_annuity.hedge.cash_flows", "fixed_indexed_annuity.hedge.term_in_progress_payoff":
 			out = append(out, under(f, fiaKeys))
 		}
 	}

@@ -114,7 +114,7 @@ func consoleRows(s *financials.Statement) []consoleRow {
 		}
 	}
 	if s.Portfolio != nil && len(s.Portfolio.Trades) > 0 {
-		rows = append(rows, in("Realised gains", func(y financials.Year) float64 { return y.RealisedGains }))
+		rows = append(rows, in("Realized gains", func(y financials.Year) float64 { return y.RealizedGains }))
 	}
 	rows = append(rows, out("Death benefits", func(y financials.Year) float64 { return y.DeathBenefits }),
 		out("Surrenders", func(y financials.Year) float64 { return y.Surrenders }),
@@ -307,7 +307,7 @@ func writeStatements(dir string, sts []*financials.Statement, set projection.Set
 type statementCols struct {
 	// par: policyholder dividends, terminal dividends (a memo) and the
 	// dividend accumulation liability. portfolio (an asset portfolio):
-	// realised gains, and the balance sheet's asset lines (the company
+	// realized gains, and the balance sheet's asset lines (the company
 	// total's; blank for the other groups). riders: the living rider claims
 	// and the part ceded (in net_benefits and pretax_income). loans: their
 	// income lines and balances, after the rest (financials/statements.go);
@@ -348,7 +348,7 @@ func (c statementCols) incomeHead() []string {
 		h = append(h, "policyholder_dividends", "terminal_dividends")
 	}
 	if c.portfolio {
-		h = append(h, "realised_gains")
+		h = append(h, "realized_gains")
 	}
 	if c.riders {
 		h = append(h, "rider_claims", "ceded_rider_claims")
@@ -385,7 +385,7 @@ func (c statementCols) incomeRow(row []string, y financials.Year) []string {
 		row = append(row, ff(y.PolicyholderDividends), ff(y.TerminalDividends))
 	}
 	if c.portfolio {
-		row = append(row, ff(y.RealisedGains))
+		row = append(row, ff(y.RealizedGains))
 	}
 	if c.riders {
 		row = append(row, ff(y.RiderClaims), ff(y.CededRiderClaims))

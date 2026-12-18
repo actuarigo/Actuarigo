@@ -23,7 +23,7 @@ func TestBlankProductsSaveAndRun(t *testing.T) {
 			dir := filepath.Dir(e.td)
 			run, proj := filepath.Join(e.td, "e2e_run.yaml"), filepath.Join(e.td, "e2e_projection.yaml")
 			out := filepath.Join(dir, "out")
-			os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: "+out+"\n"), 0o644)
+			os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nout: "+out+"\n"), 0o644)
 			os.Remove(filepath.Join(e.td, "sensitivities.yaml"))
 			os.Remove(filepath.Join(e.td, "liability_assumptions_"+c.typ+".yaml")) // a fixture of that name would be opened as the new one's
 			if c.rows != "" {

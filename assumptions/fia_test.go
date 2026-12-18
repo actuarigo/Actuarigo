@@ -8,7 +8,7 @@ import (
 )
 
 func TestLoadFIA(t *testing.T) {
-	b, err := LoadBasis("../testdata/liability_assumptions_fia.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_fia.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,14 +67,14 @@ func TestLoadFIADefaultAllocation(t *testing.T) {
 		"  premium_type: single\n", "  premium_type: single\n  default_premium_allocation: {FIXED: 0.1, SP500_CAP: 0.9}\n").Replace(string(raw))
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(text), 0o644)
-	b, err := LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := b.FixedIndexedAnnuity.DefaultPremiumAllocation; len(got) != 2 || got[0] != (StrategyShare{"SP500_CAP", 0.9}) || got[1] != (StrategyShare{"FIXED", 0.1}) {
 		t.Fatalf("default allocation %+v", got)
 	}
-	if b, err = LoadBasis("../testdata/liability_assumptions_fia.yaml"); err != nil || b.FixedIndexedAnnuity.DefaultPremiumAllocation != nil {
+	if b, err = loadFixture(t, "../testdata/liability_assumptions_fia.yaml"); err != nil || b.FixedIndexedAnnuity.DefaultPremiumAllocation != nil {
 		t.Fatalf("absent: %v, %+v", err, b)
 	}
 }
@@ -82,7 +82,7 @@ func TestLoadFIADefaultAllocation(t *testing.T) {
 // The flexible premium variant extends the single premium one, removing
 // the MVA and adding dynamic lapse.
 func TestLoadFIAExtends(t *testing.T) {
-	b, err := LoadBasis("../testdata/fia_flex.yaml")
+	b, err := loadFixture(t, "../testdata/fia_flex.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +150,8 @@ func TestLoadFIARejected(t *testing.T) {
 		{replace("      participation: 1.0\n", "      participation: 1.0\n      participation_by_policy_year: [1.0]\n"), "give participation or participation_by_policy_year, not both"},
 		{replace("cap_by_policy_year: [0.06]\n", "cap_by_policy_year: [0.06]\n      floor: 0.07\n"), "cap_by_policy_year[0] = 0.06 is below the floor 0.07"},
 		{replace("option_budget_pct_by_policy_year: [0.035]", "option_budget_pct_by_policy_year: [1.5]"), "option_budget_pct_by_policy_year[0] = 1.5 is outside [0, 1]"},
-		{replace("  rider_fee_pct_of_av: 0.0\n", "  rider_fee_pct_of_av: 0.0\n  glwb: {withdrawal_pct_by_age: [{age: 60, value: 0.05}], utilisation_by_age: [{age: 60, value: 1}], lives: joint}\n"), "fixed_indexed_annuity.contract.glwb.lives: joint is not yet supported"},
+		{replace("  rider_fee_pct_of_av: 0.0\n", "  rider_fee_pct_of_av: 0.0\n  glwb: {withdrawal_pct_by_age: [{age: 60, value: 0.05}], utilization_by_age: [{age: 60, value: 1}], lives: joint}\n"), "fixed_indexed_annuity.contract.glwb.lives: joint is not yet supported"},
 		{replace("  rider_fee_pct_of_av: 0.0\n", "  rider_fee_pct_of_av: 0.0\n  crediting: {}\n"), `unknown field "crediting"`},
-		{replace("index_scenarios: "+filepath.Join(td, "index_scenarios.yaml"), "index_scenarios: "+filepath.Join(td, "interest_scenarios.yaml")), `unknown field "tenors"`},
-		{replace("  index_scenarios: "+filepath.Join(td, "index_scenarios.yaml"), "#"), "reads index SP500 from the index scenarios, so give projection.scenarios.index (or the deprecated fixed_indexed_annuity.index_scenarios"},
-		{replace("interest_scenarios: "+filepath.Join(td, "interest_scenarios_3.yaml"), "interest_scenarios: "+filepath.Join(td, "interest_scenarios.yaml")), "have 1 scenarios and the index scenarios"},
-		{replace("  scenario: 1\n  strategies:", "  scenario: 4\n  strategies:"), "fixed_indexed_annuity.scenario 4 is not in"},
 		{replace(fixed, "") + "\ndynamic_lapse: {market_rate: {rate: 0.04}, sensitivity: 10, floor: 0.5, cap: 3}\n", "has no strategy with method fixed: add one"},
 		{replace("{tenor: 5y, scalar: 1.0, spread: -0.02}", "{tenor: 7y}"), "tenor 7y is not in"},
 		{replace("  premium_type: single\n", "  premium_type: single\n  strategies_x: 1\n"), `unknown field "strategies_x"`},
@@ -171,19 +167,31 @@ func TestLoadFIARejected(t *testing.T) {
 	} {
 		path := filepath.Join(t.TempDir(), "fia.yaml")
 		os.WriteFile(path, []byte(c.text), 0o644)
-		if _, err := LoadBasis(path); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := loadFixture(t, path); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("err %v\nwant mention of %q", err, c.want)
 		}
+	}
+	// No index scenario file: a strategy reading an index says so.
+	noIndex := filepath.Join(t.TempDir(), "fia.yaml")
+	os.WriteFile(noIndex, []byte(base), 0o644)
+	if _, err := LoadBasisWith(noIndex, scenarioOptions(t, "interest_scenarios_3.yaml", "")); err == nil ||
+		!strings.Contains(err.Error(), "reads index SP500 from the index scenarios, so give projection.scenarios.index") {
+		t.Errorf("no index file: %v", err)
+	}
+	// Interest and index files with different numbers of scenarios.
+	if _, err := LoadBasisWith(noIndex, scenarioOptions(t, "interest_scenarios.yaml", "index_scenarios.yaml")); err == nil ||
+		!strings.Contains(err.Error(), "have 1 scenarios and the index scenarios") {
+		t.Errorf("mismatched scenario files: %v", err)
 	}
 	// A single premium FIA takes the premium block's load and bonus only:
 	// a premium scale is an error naming the fix.
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(base+"\npremium: {scale_by_policy_year: [1, 0.5]}\n"), 0o644)
-	if _, err := LoadBasis(path); err == nil || !strings.Contains(err.Error(), "set fixed_indexed_annuity.premium_type: flexible") {
+	if _, err := loadFixture(t, path); err == nil || !strings.Contains(err.Error(), "set fixed_indexed_annuity.premium_type: flexible") {
 		t.Errorf("premium block: %v", err)
 	}
 	os.WriteFile(path, []byte(base+"\npremium: {front_end_load_by_policy_year: [0.02], bonus_by_policy_year: [0.08, 0]}\n"), 0o644)
-	if _, err := LoadBasis(path); err != nil {
+	if _, err := loadFixture(t, path); err != nil {
 		t.Errorf("load and bonus on a single premium FIA: %v", err)
 	}
 }
@@ -203,7 +211,7 @@ func TestLoadFIAScalarOwnRate(t *testing.T) {
 		"participation_by_policy_year: [0.60]", "participation: 0.6").Replace(string(raw))
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(text), 0o644)
-	b, err := LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +239,7 @@ func TestLoadFIAMVA(t *testing.T) {
 		if err := os.WriteFile(p, []byte("extends: "+abs+"\n"+block), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		b, err := LoadBasis(p)
+		b, err := loadFixture(t, p)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -257,7 +265,7 @@ func TestFIAMVABlankMarketRate(t *testing.T) {
 		if err := os.WriteFile(p, []byte("extends: "+abs+"\n"+block), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		b, err := LoadBasis(p)
+		b, err := loadFixture(t, p)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

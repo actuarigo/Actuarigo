@@ -38,7 +38,7 @@ var seePlace = valuationPlace{
 			t := homes[i]
 			r.Href = t.Section
 			// Read the row as its page reads it. The interface breaks the
-			// initialisation cycle through the places table.
+			// initialization cycle through the places table.
 			var rows rowReader = p
 			if w := plainValueWords(t, rows.row(t, "").Value); w != "" {
 				values = append(values, w)

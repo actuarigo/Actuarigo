@@ -13,7 +13,7 @@ package projection
 // return already earned in the term before it when the in-force record
 // gives one (strategy_term_returns_to_date: ScenarioIndexReturns.ToDate,
 // MonthlySumReturns.ToDate); else the part of the term before the
-// projection start is not modelled. A term with from = 0 is that first
+// projection start is not modeled. A term with from = 0 is that first
 // term.
 //
 // Index return. A term's index return r comes from an IndexReturnSource:
@@ -246,9 +246,6 @@ func (s MonthlySumReturns) TermReturn(ctx CreditingContext, from, to, startPolic
 	if s.Levels == nil {
 		return 0, errors.New("no index scenarios")
 	}
-	if len(s.MonthlyCap) == 0 {
-		return 0, errors.New("no monthly cap")
-	}
 	cp, sum := s.MonthlyCap.At(startPolicyYear), 0.0
 	if from == 0 { // the first term ending in the projection
 		if s.Current != nil {
@@ -343,9 +340,6 @@ type FixedGrowthMonthlySum struct {
 }
 
 func (s FixedGrowthMonthlySum) TermReturn(_ CreditingContext, from, to, startPolicyYear int) (float64, error) {
-	if len(s.MonthlyCap) == 0 {
-		return 0, errors.New("no monthly cap")
-	}
 	cp, sum := s.MonthlyCap.At(startPolicyYear), 0.0
 	if from == 0 { // the first term ending in the projection
 		if s.Current != nil {

@@ -233,7 +233,7 @@ const fixtureFloor = "floor: 0.01                                  # guaranteed 
 // blank without one is the record's error, and the loader's checks run on
 // each record's rules.
 func TestCreditingFloorFromInforce(t *testing.T) {
-	b, err := LoadBasis(fdaWithLeaves(t, fixtureFloor, "floor: {from_inforce: guaranteed_min_rate, default: 0.01}"))
+	b, err := loadFixture(t, fdaWithLeaves(t, fixtureFloor, "floor: {from_inforce: guaranteed_min_rate, default: 0.01}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestCreditingFloorFromInforce(t *testing.T) {
 		}
 	}
 
-	nodef, err := LoadBasis(fdaWithLeaves(t, fixtureFloor, "floor: {from_inforce: guaranteed_min_rate}"))
+	nodef, err := loadFixture(t, fdaWithLeaves(t, fixtureFloor, "floor: {from_inforce: guaranteed_min_rate}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestCreditingFloorFromInforce(t *testing.T) {
 // A number in a rate source and a whole number (the guarantee period)
 // read the in-force file too; in a rule list, each rule reads its own.
 func TestBlockLeavesInRules(t *testing.T) {
-	b, err := LoadBasis(fdaWithLeaves(t,
+	b, err := loadFixture(t, fdaWithLeaves(t,
 		"guarantee_months: 12 ", "guarantee_months: {from_inforce: term, default: 12} ",
 		"renewal: {tenor: 5y, scalar: 1.0, spread: -0.0100}", "renewal: {tenor: 5y, scalar: 1.0, spread: {from_inforce: renewal_spread, default: -0.01}}"))
 	if err != nil {
@@ -322,7 +322,7 @@ func TestBlockLeavesInRules(t *testing.T) {
 	src, _ := os.ReadFile("../testdata/liability_assumptions_fda.yaml")
 	s := string(src)
 	start, end := strings.Index(s, "  crediting:"), strings.Index(s, "  contract:")
-	b, err = LoadBasis(fdaWithLeaves(t, s[start:end+len("  contract:")], rules))
+	b, err = loadFixture(t, fdaWithLeaves(t, s[start:end+len("  contract:")], rules))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,11 +358,11 @@ func TestBlockLeafStrict(t *testing.T) {
 // Metamorphic: a leaf read from an attribute that is the same for every
 // record resolves to the block with that number written in.
 func TestBlockLeafConstantEqualsValue(t *testing.T) {
-	read, err := LoadBasis(fdaWithLeaves(t, fixtureFloor, "floor: {from_inforce: gmr}"))
+	read, err := loadFixture(t, fdaWithLeaves(t, fixtureFloor, "floor: {from_inforce: gmr}"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := LoadBasis(fdaWithLeaves(t, fixtureFloor, "floor: 0.0175"))
+	plain, err := loadFixture(t, fdaWithLeaves(t, fixtureFloor, "floor: 0.0175"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,10 +405,10 @@ func TestMaturityAgeWithGLWB(t *testing.T) {
 	if err := os.WriteFile(p, []byte("extends: "+glwb+"\nmaturity_age: 100\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadBasis(p); err == nil || !strings.Contains(err.Error(), "maturity_age with a glwb rider is not supported") {
+	if _, err := loadFixture(t, p); err == nil || !strings.Contains(err.Error(), "maturity_age with a glwb rider is not supported") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := LoadBasis(fdaWithLeaves(t, "discount_rate: 0.045", "discount_rate: 0.045\nmaturity_age: 100")); err != nil {
+	if _, err := loadFixture(t, fdaWithLeaves(t, "discount_rate: 0.045", "discount_rate: 0.045\nmaturity_age: 100")); err != nil {
 		t.Errorf("an FDA without a GLWB: %v", err)
 	}
 }

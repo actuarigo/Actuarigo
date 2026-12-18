@@ -5,18 +5,17 @@ import (
 	"math"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
 func endowmentParFloorEngine(t *testing.T, method string, loans bool) *projection.Engine {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/endowment_par.yaml")
+	b, err := loadFixture(t, "../testdata/endowment_par.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if loans {
-		loanBasis, err := assumptions.LoadBasis("../testdata/endowment_loans.yaml")
+		loanBasis, err := loadFixture(t, "../testdata/endowment_loans.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}

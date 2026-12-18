@@ -5,7 +5,7 @@ Usage: python3 check/independent_external.py ROOT [MODEL]
 The source inputs are frozen in ROOT/testdata/audit_external/hagstrom.csv.
 This checks the interest adjustment using the author's printed reserve/scale,
 not the derivation of that reserve, mortality, or the entire participating policy.
-Unprinted 5% dividends are independently derived, never labelled published.
+Unprinted 5% dividends are independently derived, never labeled published.
 """
 import csv
 import json
@@ -83,7 +83,7 @@ lines_of_business:
     assumptions: {scratch}/basis.yaml
 ''')
 cmd = engine(model, ['go', 'run', './cmd/actuarigo', '-projection', str(scratch / 'projection.yaml'),
-                    '-nonforfeiture', 'none', '-reserves', 'none', '-financials', 'none',
+                    '-nonforfeiture', 'none', '-financials', 'none',
                     '-detail', 'all', '-out', str(scratch / 'out')])
 p = subprocess.run(cmd, cwd=root, text=True, capture_output=True)
 if p.returncode:

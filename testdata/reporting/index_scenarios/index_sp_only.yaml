@@ -1,0 +1,11 @@
+# TEST FIXTURE (valuation index scenarios): one rising path of SP500 only. EVERY VALUE IS MADE UP FOR TESTING.
+name: "one rising path of SP500 only"
+
+file:
+  path: index_sp_only.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}

@@ -6,14 +6,13 @@
 // sensitivity is its own page (newsensitivity.js); a line's file opens on
 // the product page in sensitivity mode (sensproduct.js); an asset
 // stress's file in the asset form (#/sensitivities/portfolio/…,
-// #/sensitivities/strategy/…, #/sensitivities/assets/…, below).
+// #/sensitivities/strategy/…, below).
 
 import { api } from "../api.js";
-import { h, button, basename, dirname, resolvePath, segmented } from "../ui.js";
+import { h, button, dirname, resolvePath, segmented } from "../ui.js";
 import { pages, shell, addRedirect, reroute } from "../shell.js";
 import { model } from "../model.js";
-import { listRows, TABLE_SUB } from "../kit.js";
-import { openDocument, openTablePage } from "./doc.js";
+import { listRows } from "../kit.js";
 import { attrReading } from "../widgets.js";
 import { requiredStressGroups } from "./reporting_stresses.js";
 import { sensActions, sensPageHref, unreadNote } from "./senspage.js";
@@ -117,7 +116,7 @@ export async function sensInforce(m, all, product, named) {
 
 // readOnlyInforce is a sensitivity page's link to the files' columns
 // (P9): a column is read through an attribute the format already
-// declares; one no attribute reads yet is offered greyed, saying so
+// declares; one no attribute reads yet is offered grayed, saying so
 // (inforceColumns: unread), never offered and refused. (An asset stress's
 // too, over its classes' holdings files: sensasset.js.)
 export function readOnlyInforce(summary) {
@@ -158,21 +157,6 @@ export function everySummary(ls, ss) {
     unmapped: (ok[0][1].unmapped || []).filter((d) => ok.every(([, s]) => (s.unmapped || []).includes(d))),
     attr_numbers: [...new Set(ok.flatMap(([, s]) => s.attr_numbers || []))], dims, records: ok.reduce((t, [, s]) => t + (s.records || 0), 0), lines: ok.map(([n]) => n) };
 }
-
-// #/sensitivities/assets/<path>: an asset stress's copy of the asset file,
-// in the asset form; Done and Back lead to the list.
-// A field's table page (a spread table's, VP1b): <path>/table:<key>, read
-// only while the table is the base's (a sensitivity's file).
-pages.register("sensitivities/assets", async ({ args }) => {
-  const href = (sub) => "#/sensitivities/assets/" + encodeURIComponent(args[0]) + (sub ? "/" + sub : "");
-  if (args[1] && TABLE_SUB.test(args[1])) {
-    return openTablePage({ kind: "assets", path: args[0], key: args[1].slice(6), href, name: basename(args[0]), sensitivity: true,
-      crumbs: [{ label: basename(args[0]), href: href() }], back: { href: href(), label: "‹ Back to " + basename(args[0]) } });
-  }
-  return openDocument({ kind: "assets", path: args[0], name: basename(args[0]),
-    crumbs: [{ label: basename(args[0]) }], tablePageHref: (key) => href("table:" + key),
-    back: { href: "#/sensitivities/all", label: "Back to sensitivities" } });
-});
 
 // A portfolio stress (#/sensitivities/portfolio/…) and a strategy variant
 // (#/sensitivities/strategy/…) open on the sensitivity's pages

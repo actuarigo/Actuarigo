@@ -1,0 +1,10 @@
+# TEST FIXTURE: an IFRS 17 valuation of the index scenarios model. Made up.
+format_version: 1
+basis: ifrs17
+first_valuation_date: 2026-01-31
+horizon_years: 15
+closes: closes/ifrs17
+settings:
+  current_curve: ifrs_rf
+at_close:
+  2026-01-31: {market: ../../ifrs17/market/2026-01-31.yaml}

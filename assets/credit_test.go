@@ -9,21 +9,43 @@ import (
 	"testing"
 )
 
+// loadRated is the bond fixture (load) with the holdings rated and given
+// their own default rates (ratings and rates by holding, "" for none),
+// defaults written as given, as an old single asset file the test writes
+// (legacyPool).
+func loadRated(t *testing.T, ratings, rates [4]string, defaults string) *Config {
+	t.Helper()
+	td, _ := filepath.Abs("../testdata/assets")
+	raw, err := os.ReadFile(filepath.Join(td, "asset_inforce.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	rows[0] += ",rating,default_rate"
+	for i := range 4 {
+		rows[i+1] += "," + ratings[i] + "," + rates[i]
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "asset_inforce.csv"), []byte(strings.Join(rows, "\n")+"\n"), 0o644)
+	p := filepath.Join(dir, "assets.yaml")
+	os.WriteFile(p, []byte("inforce: asset_inforce.csv\nvaluation_date: \"2026-01-31\"\nratings: {scheme: letters}\n"+defaults+
+		"interest_scenarios: "+filepath.Join(td, "interest_scenarios.yaml")+"\nstrategy: none\n"), 0o644)
+	c, err := legacyPool(p, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func TestPerAssetDefaultsMatchThePortfolioRate(t *testing.T) {
 	for _, method := range []string{DefaultHaircut, DefaultParDecrement} {
 		c := load(t)
 		c.DefaultMethod = method
 		base := project(t, c, nil)
 		// Every asset at the portfolio rate, by three routes: its own column,
-		// its rating, and the fallback.
-		c = load(t)
-		c.DefaultMethod = method
-		c.RatingScheme = RatingsLetters
-		c.DefaultsByRating = map[string]float64{"A": c.DefaultRate}
-		c.DefaultRate = 0.3 // used by nobody
-		c.Bonds[0].DefaultRate, c.Bonds[0].HasDefault = 0.002, true
-		c.Bonds[1].Rating = "A"
-		c.Bonds[2].Rating, c.Bonds[3].Rating = "A", "A"
+		// its rating, and the fallback (0.3, used by nobody).
+		c = loadRated(t, [4]string{"", "A", "A", "A"}, [4]string{"0.002", "", "", ""},
+			"investment_expense: 0.0010\ndefaults: {rate: 0.3, method: "+method+", by_rating: {A: 0.002}}\n")
 		r := project(t, c, nil)
 		if !same(r.DefaultLosses, base.DefaultLosses) || !same(r.Cash, base.Cash) || !same(r.Par, base.Par) {
 			t.Fatalf("%s: per-asset defaults at the portfolio rate moved the projection", method)
@@ -32,13 +54,8 @@ func TestPerAssetDefaultsMatchThePortfolioRate(t *testing.T) {
 }
 
 func TestPerAssetDefaultRates(t *testing.T) {
-	c := load(t)
-	c.DefaultMethod = DefaultParDecrement
-	c.InvestmentExpense = 0
-	c.RatingScheme = RatingsLetters
-	c.DefaultsByRating = map[string]float64{"BBB": 0.01}
-	c.Bonds[1].Rating = "BBB"
-	c.Bonds[2].DefaultRate, c.Bonds[2].HasDefault = 0.05, true
+	c := loadRated(t, [4]string{"", "BBB", "", ""}, [4]string{"", "", "0.05", ""},
+		"investment_expense: 0\ndefaults: {rate: 0.002, method: par_decrement, by_rating: {BBB: 0.01}}\n")
 	r := project(t, c, nil)
 	q := func(a float64) float64 { return 1 - math.Pow(1-a, 1.0/12) }
 	b := c.Bonds
@@ -78,16 +95,16 @@ func TestSpreadTable(t *testing.T) {
 	}
 	const head = "rating,years_to_maturity,value\n"
 	for body, want := range map[string]string{
-		head + "A+,5,0.01\n":                                    `rating "A+": it is in none of the letters scheme`,
-		head + "A,5,1.5\n":                                      "looks wrong",
-		head + "A,5,0.01\nA,5,0.02\n":                           "twice",
-		head + "a,5,0.01\nA,10,0.02\n":                          "rating A is given twice (as a and as A)",
-		head + "A,-1,0.01\n":                                    "below 0",
-		head + "A,5,x\n":                                        "x",
-		head + "A,5\n":                                          "want 3 cells",
-		"term,value\nA,0.01\n":                                  "a spread table has one row for each rating and years to maturity",
-		"rating,value\nA,0.01\n":                                "a spread table has one row for each rating and years to maturity",
-		"years_to_maturity,value\n5,0.01\n":                     "a spread table has one row for each rating and years to maturity",
+		head + "A+,5,0.01\n":                `rating "A+": it is in none of the letters scheme`,
+		head + "A,5,1.5\n":                  "looks wrong",
+		head + "A,5,0.01\nA,5,0.02\n":       "twice",
+		head + "a,5,0.01\nA,10,0.02\n":      "rating A is given twice (as a and as A)",
+		head + "A,-1,0.01\n":                "below 0",
+		head + "A,5,x\n":                    "x",
+		head + "A,5\n":                      "want 3 cells",
+		"term,value\nA,0.01\n":              "a spread table has one row for each rating and years to maturity",
+		"rating,value\nA,0.01\n":            "a spread table has one row for each rating and years to maturity",
+		"years_to_maturity,value\n5,0.01\n": "a spread table has one row for each rating and years to maturity",
 		"rating,sector,years_to_maturity,value\nA,FIN,5,0.01\n": "a spread table has one row for each rating and years to maturity",
 		"rating,time_held,value\nA,5,0.01\n":                    "years to maturity",
 		"":                                                      "header",
@@ -182,6 +199,17 @@ func tradingFixture(t *testing.T, extra string) *Config {
 	return c
 }
 
+// tradingFixtureRaw is tradingFixture with extra giving the defaults block
+// (loadTradingRaw).
+func tradingFixtureRaw(t *testing.T, extra string) *Config {
+	t.Helper()
+	c, err := loadTradingRaw(extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 // methodFor is the default method of a test fixture: haircut, unless extra
 // gives a strategy that may sell (anything but none and invest_new_money
 // with shortfall: borrow), which needs par_decrement.
@@ -206,7 +234,11 @@ func loadTradingRaw(extra string) (*Config, error) {
 	defer os.RemoveAll(dir)
 	os.WriteFile(filepath.Join(dir, "spreads.csv"), []byte("rating,years_to_maturity,value\nAAA,1,0.004\nAAA,5,0.005\nAAA,10,0.006\nA,1,0.010\nA,5,0.012\nA,10,0.016\nBBB,1,0.015\nBBB,5,0.020\nBBB,10,0.025\n"), 0o644)
 	td, _ := filepath.Abs("../testdata/assets")
-	body := "inforce: " + filepath.Join(td, "asset_inforce.csv") + "\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0.001\n" +
+	expense := "investment_expense: 0.001\n"
+	if strings.Contains(extra, "investment_expense:") {
+		expense = ""
+	}
+	body := "inforce: " + filepath.Join(td, "asset_inforce.csv") + "\nvaluation_date: \"2026-01-31\"\n" + expense +
 		"interest_scenarios: " + filepath.Join(td, "interest_scenarios.yaml") + "\n" +
 		"ratings: {scheme: letters}\nspreads: {table: spreads.csv}\n" +
 		"templates:\n  - {name: corp_a_10y, term_years: 10, frequency: 2, rating: A}\n  - {name: corp_bbb_5y, term_years: 5, frequency: 2, rating: BBB}\n" +
@@ -218,7 +250,7 @@ func loadTradingRaw(extra string) (*Config, error) {
 	}
 	p := filepath.Join(dir, "assets.yaml")
 	os.WriteFile(p, []byte(body), 0o644)
-	return LoadConfig(p)
+	return legacyPool(p, LoadOptions{})
 }
 
 func TestTemplateBondAtPar(t *testing.T) {
@@ -256,7 +288,7 @@ func TestTemplateBondAtPar(t *testing.T) {
 			if tp.Floating && !near(b.CouponRate, cv.Rate(month, tp.IndexMonths)+b.Spread, 1e-15) {
 				t.Fatalf("%s at %d: coupon %v, margin %v", tp.Name, month, b.CouponRate, b.Spread)
 			}
-			// At par, a fixed bond's book yield is its coupon: no amortisation.
+			// At par, a fixed bond's book yield is its coupon: no amortization.
 			if !tp.Floating && !near(b.bookYield, b.CouponRate/12, 1e-12) {
 				t.Fatalf("%s: book yield %v, coupon %v", tp.Name, b.bookYield*12, b.CouponRate)
 			}

@@ -11,25 +11,35 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
 	"github.com/actuarigo/actuarigo/reserves"
+	"github.com/actuarigo/actuarigo/scenarios"
 )
 
 // shared holds what every line of business in a run uses, and each line's
 // reserve and nonforfeiture bases.
 type shared struct {
-	replaceIndex bool
+	// valuationIndex is a valuation's own index (valuationindex.go): the
+	// set it names, or a flat index; nil for a model not loaded as a
+	// valuation's.
+	valuationIndex *scenarios.IndexLevels
+	replaceIndex   bool
+	assetState     assetLoadState
 	// recordValues, when set, receives every record's values (its summary
 	// and the numbers a per-record reserve reads, never its monthly flows,
 	// projection.RecordValues) in memory as the projection goes
 	// (Model.RecordValues, US4); set only on the copy one seriatim
 	// projection reads.
 	recordValues func(projection.RecordValues) error
-	settings     projection.Settings
-	resBasis     map[string]*reserves.Basis  // by line name; nil when the line holds no reserves
-	nfBasis      map[string]*reserves.USSNFL // by line name; nil when the line has no nonforfeiture basis
-	finCfg       *financials.Config
-	treaties     map[string]*reinsurance.Treaties // by line name; nil when the line has no reinsurance
-	labels       basisLabels                      // for ALL: the reserve, nonforfeiture and reinsurance bases every line uses, or "(by line)"
-	ledgers      map[string]*Ledger               // by line name; nil when the line has no ledger
+	// recordMeasure, with recordValues, measures each record's own cash
+	// flows in the worker (projection.RunOptions.RecordMeasure,
+	// Model.RecordMeasures); nil for none.
+	recordMeasure func(*projection.Aggregate, *projection.ModelPoint) ([]float64, error)
+	settings      projection.Settings
+	resBasis      map[string]*reserves.Basis  // by line name; nil when the line holds no reserves
+	nfBasis       map[string]*reserves.USSNFL // by line name; nil when the line has no nonforfeiture basis
+	finCfg        *financials.Config
+	treaties      map[string]*reinsurance.Treaties // by line name; nil when the line has no reinsurance
+	labels        basisLabels                      // for ALL: the reserve, nonforfeiture and reinsurance bases every line uses, or "(by line)"
+	ledgers       map[string]*Ledger               // by line name; nil when the line has no ledger
 	// anchors reports whether some line anchors its reserves to its
 	// ledger: aggregate summaries then carry the anchoring columns.
 	anchors bool
@@ -42,7 +52,7 @@ type shared struct {
 	// scenario is the one scenario a single run projects every line and the
 	// asset portfolio on, when the projection names the scenarios
 	// (scenarios:) and its run is one number with no -scenarios override;
-	// 0 otherwise (each line on its own deprecated scenario key, or a
+	// 0 otherwise (a projection that names no scenarios, or a
 	// multi-scenario run).
 	scenario int
 	// selected is the run log's opening sentence on a selection by
@@ -54,10 +64,12 @@ type shared struct {
 	// derived with them, so a deal's block is a block whatever the run
 	// selects. nil otherwise (structureTreaties: the run's own).
 	scopeTreaties map[string]*reinsurance.Treaties
-	// ownBlocks are, in a run selecting a valuation's own lines
-	// (StructureSelection.Own, PF1d), the selected blocks: a dry load
-	// records only their segments' pool files. nil otherwise.
-	ownBlocks map[string]bool
+	// ownAssets limits a valuation's asset reads to its legal entities.
+	// A projection uses its usual portfolio selection instead.
+	ownAssets *valuationAssets
+	// noAssets: a valuation reading no holdings (StructureSelection.
+	// NoAssets, readsNoAssets): the structure checks load none.
+	noAssets bool
 	// overlays are, in a sensitivity with all_lines, what each line merges
 	// over its assumptions (alllines.go); nil otherwise.
 	overlays map[string]lineOverlay
@@ -72,6 +84,9 @@ type shared struct {
 	// stressPool is a stress's asset pool a block solve's segments take
 	// (VB01_12a; set on a run graph's stress variant only), nil otherwise.
 	stressPool *stressPool
+	// prepared keeps each segment's holdings loaded and calibrated once a
+	// run (preparedholdings.go); nil loads them each time.
+	prepared *preparedHoldings
 	// structure is the model's structure as derived (structure.go, VB01_2c)
 	// and structureFindings the partition checks' sentences; the structure
 	// is the settings' when the model declares none and no deal has assets.
@@ -139,6 +154,16 @@ var (
 // graph projected. Never read outside tests.
 func EngineRuns() int64 { return engineRuns.Load() }
 
+// recordsProjected counts the records the package's line projections have
+// accepted and projected (each record once per projection, grouped or
+// seriatim), so a test sees how often a close projects each record
+// (IF2a: a record recognized in the period twice, a carried one once).
+var recordsProjected atomic.Int64
+
+// RecordsProjected is the records the package's line projections have
+// projected (recordsProjected). Never read outside tests.
+func RecordsProjected() int64 { return recordsProjected.Load() }
+
 // readsAny reports whether some line's results depend on the scenario.
 func readsAny(reads map[string]bool) bool {
 	for _, r := range reads {
@@ -156,17 +181,13 @@ func assetsReadScenarios(fin *financials.Config) bool {
 }
 
 // assetOptions are the asset loader's options for the run: the
-// projection's interest rate scenarios, when it names the scenarios.
+// projection's interest rate scenarios, and the pool it selects.
 func (sh shared) assetOptions() assets.LoadOptions {
-	s := sh.settings
 	pool := sh.pool
 	if pool == nil {
 		pool = &assets.PoolSpec{} // a run's: no portfolio selected
 	}
-	if !s.HasScenarios() {
-		return assets.LoadOptions{InterestRates: s.InterestRates, Pool: pool}
-	}
-	return assets.LoadOptions{InterestRates: s.InterestRates, ScenarioFromProjection: true, Pool: pool}
+	return assets.LoadOptions{InterestRates: sh.settings.InterestRates, Pool: pool, EmptyRolledHoldings: sh.assetState.emptyFiles, TrackHoldingInputs: sh.assetState.trackFiles}
 }
 
 // loadFinancials loads a statements config for the run: its asset
@@ -174,7 +195,15 @@ func (sh shared) assetOptions() assets.LoadOptions {
 // scenario in a single run on the projection's scenarios; checked against
 // the valuation date.
 func (sh shared) loadFinancials(path string) (*financials.Config, error) {
-	cfg, err := financials.LoadConfigWith(path, sh.assetOptions())
+	opts := sh.assetOptions()
+	noOwnedAssets := sh.ownAssets != nil && len(sh.ownAssets.portfolios) == 0
+	if noOwnedAssets {
+		// A shared financials file may name an asset pool even for an
+		// entity without a single portfolio. Read its settings without
+		// loading the other entities' portfolios.
+		opts.Pool = nil
+	}
+	cfg, err := financials.LoadConfigWith(path, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +217,10 @@ func (sh shared) loadFinancials(path string) (*financials.Config, error) {
 	if err := cfg.CheckLines(names); err != nil {
 		return nil, err
 	}
+	if noOwnedAssets && cfg.InvestmentIncome == financials.IncomeAssetPortfolio {
+		sh.companyIn().addAll("financials", cfg.SourceFiles)
+		return nil, nil // no asset statements for this valuation
+	}
 	if sh.scenario > 0 {
 		return cfg.ForScenario(sh.scenario)
 	}
@@ -195,13 +228,12 @@ func (sh shared) loadFinancials(path string) (*financials.Config, error) {
 }
 
 // loadOptions are the liability assumption loader's options for the run:
-// the projection's scenario files, when it names them.
+// the projection's scenario files (none when it names none). A scenario
+// set's own index paths (replaceIndex) carry only the indices its
+// valuation's records use (UA1e).
 func (sh shared) loadOptions() assumptions.LoadOptions {
 	s := sh.settings
-	if !s.HasScenarios() {
-		return assumptions.LoadOptions{}
-	}
-	return assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels, ScenarioFromProjection: true, ReplaceIndex: sh.replaceIndex}
+	return assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels, IndexSubset: sh.replaceIndex}
 }
 
 // effectiveScenarios is the scenario list the run projects as a

@@ -31,7 +31,7 @@ func (pl *preparedLine) writeLine(o Options, sh shared, dir string, lr *lineResu
 	}
 	res, info := lr.res, lr.info
 	if o.LoadReport {
-		groups, limit := len(res.Groups)-1, engine.MaxGroups()
+		groups, limit := len(res.Groups)-1, engine.MaxGroupsOf(res)
 		if groupsLimitForTest != nil {
 			limit = groupsLimitForTest(groups)
 		}

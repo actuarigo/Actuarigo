@@ -28,6 +28,7 @@ func TestRuns(t *testing.T) {
 	write("outs/a/aggregate_summary.csv", now.Add(-3*time.Hour))
 	write("outs/a/preneed/aggregate_summary.csv", now)
 	write("outs/a/term/aggregate_summary.csv", now)
+	write("outs/a/assets/s_main/asset_cashflows.csv", now) // the portfolios' files: not a product
 	write("outs/b/scenario_summary.csv", now.Add(-time.Hour))
 	write("outs/b/scenario_10/aggregate_summary.csv", now)
 	write("outs/b/scenario_2/preneed/aggregate_summary.csv", now)
@@ -62,13 +63,13 @@ func TestRuns(t *testing.T) {
 	if want := []string{c, b, a}; !reflect.DeepEqual(dirs, want) {
 		t.Fatalf("runs %v, want %v", dirs, want)
 	}
-	if r := got.Runs[1]; !reflect.DeepEqual(r.Lines, []string{"preneed"}) || !reflect.DeepEqual(r.Scenarios, []int{2, 10}) || len(r.Sensitivities) != 0 {
+	if r := got.Runs[1]; !reflect.DeepEqual(r.Lines, []string{"preneed"}) || !reflect.DeepEqual(r.Scenarios, []int{2, 10}) || r.ScenarioCount != 2 || len(r.Sensitivities) != 0 {
 		t.Errorf("b: %+v", r)
 	}
 	if r := got.Runs[0]; !reflect.DeepEqual(r.Sensitivities, []string{"mort_up"}) || len(r.Lines) != 0 || !r.Written.Equal(now.Add(-30*time.Minute)) {
 		t.Errorf("c: %+v", r)
 	}
-	if r := got.Runs[2]; !reflect.DeepEqual(r.Lines, []string{"preneed", "term"}) || len(r.Scenarios) != 0 || !r.Written.Equal(now.Add(-3*time.Hour)) {
+	if r := got.Runs[2]; !reflect.DeepEqual(r.Lines, []string{"preneed", "term"}) || len(r.Scenarios) != 0 || r.ScenarioCount != 1 || !r.Written.Equal(now.Add(-3*time.Hour)) {
 		t.Errorf("a: %+v", r)
 	}
 	if !reflect.DeepEqual(s.prefs.Outputs, []string{c}) {

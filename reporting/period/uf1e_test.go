@@ -44,11 +44,10 @@ func TestStatutoryCloseRefusesAG38MethodII(t *testing.T) {
 	basis := "label: {valuation_basis: \"US statutory UL, AG 38 Method II (UF1e fixture)\", regulatory_regime: \"US statutory (NAIC), unvetted\"}\n" +
 		"products:\n  ul:\n    bands:\n      - {name: A, issued_from: 2000-01-01, issued_to: 2099-12-31, mortality: ../../../../tables/USA_Mortality/2017_cso_loaded_anb.csv,\n" +
 		"         valuation_rate: {fixed: 0.0375}, nonforfeiture_rate: {fixed: 0.05}, options: {method: crvm, table_age_basis: anb, policy_age_basis: anb, ag38_method: method_ii}}\n"
-	basisFile := filepath.Join(dir, "refused/ul_method_ii_reserves.yaml")
-	write(t, filepath.Join(dir, "refused/ul_method_ii_basis.yaml"), basis)
-	write(t, basisFile, "method: us_stat\nvaluation_basis: ul_method_ii_basis.yaml\n")
+	basisFile := filepath.Join(dir, "refused/ul_method_ii_basis.yaml")
+	write(t, basisFile, basis)
 	addRefused(t, dir, "ag38_method_ii")
-	if _, err := runner.LoadModel(runner.Options{Projection: m.Projection, Reserves: "none", Nonforfeiture: "none", Financials: "none"}); err == nil || !strings.Contains(err.Error(), "AG 38 method_ii is not implemented") {
+	if _, err := runner.LoadModel(runner.Options{Projection: m.Projection, Nonforfeiture: "none", Financials: "none"}); err == nil || !strings.Contains(err.Error(), "AG 38 method_ii is not implemented") {
 		t.Fatalf("ordinary projection basis load: %v", err)
 	}
 	// The second folder must not share the first close's date and folder.
@@ -134,7 +133,7 @@ func TestStatutoryCloseRefusesOneCoupledRecord(t *testing.T) {
 		proj := filepath.Join(dir, "projection.yaml")
 		p := readText(t, proj)
 		p = strings.Replace(p, "inforce: ../../us_stat/fixture_vm20_ulsg.csv", "inforce: inforce/coupled.csv", 1)
-		p = strings.Replace(p, "assumptions: ../vm20/ulsg.yaml", "assumptions: ul_coupled.yaml\n    reserves: ../../us_stat/fixture_reserves.yaml", 1)
+		p = strings.Replace(p, "assumptions: ../vm20/ulsg.yaml", "assumptions: ul_coupled.yaml\n    reserve_method: us_stat\n    statutory_basis: ../../us_stat/fixture_basis.yaml", 1)
 		write(t, proj, p)
 		_, close, res := firstClose(t, m, "a_stat")
 		if len(res.Open) > 0 {

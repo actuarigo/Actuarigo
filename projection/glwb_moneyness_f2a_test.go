@@ -13,7 +13,7 @@ func TestAuditGLWBMoneynessPremiumMonth(t *testing.T) {
 			Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
 			LapseFactor: []assumptions.Step{{At: 0, Value: 1}, {At: 1.5, Value: 0.5}}},
 			WithdrawalPct:    []assumptions.Step{{At: 0, Value: 0.05}},
-			UtilisationByAge: []assumptions.Step{{At: 0, Value: 0}}}
+			UtilizationByAge: []assumptions.Step{{At: 0, Value: 0}}}
 		lb, err := newGLWB(&mp, g, &assumptions.ContractTerms{}, "account_value", &AccountValueBasis{}, 24)
 		if err != nil {
 			t.Fatal(err)
@@ -44,7 +44,7 @@ func f2aRider(t *testing.T, dur int, base float64, ratchet assumptions.GLWBRatch
 	g := &assumptions.PolicyGLWB{GLWB: &assumptions.GLWB{RollUp: assumptions.GLWBRollUp{Type: assumptions.RollUpCompound, From: assumptions.RollUpFromIssue},
 		Ratchet: ratchet, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata, BaseBonus: bonus, BaseBonusMonths: 12, LapseFactor: steps},
 		WithdrawalPct:    []assumptions.Step{{At: 0, Value: 0.05}},
-		UtilisationByAge: []assumptions.Step{{At: 0, Value: 0}}}
+		UtilizationByAge: []assumptions.Step{{At: 0, Value: 0}}}
 	lb, err := newGLWB(&mp, g, &assumptions.ContractTerms{}, "account_value", &AccountValueBasis{}, 24)
 	if err != nil {
 		t.Fatal(err)

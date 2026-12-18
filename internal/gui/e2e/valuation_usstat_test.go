@@ -38,7 +38,7 @@ var usStatSections = []struct{ id, title string }{
 
 // UP1a: a US statutory valuation's page on the two-entity fixture. A new
 // valuation made on Home with basis US statutory has the rail Results,
-// Covered business, Methodology, Liabilities, Assets, Reinvestment,
+// the Analysis of change (CL1b), Covered business, Methodology, Liabilities, Assets, Reinvestment,
 // Scenarios and rates, and no Capital. On the fixture's valuation a_stat
 // every row the server places is on its page or subpage with its label
 // and small print (a row drawn only while another input holds a value
@@ -47,7 +47,7 @@ var usStatSections = []struct{ id, title string }{
 // overview's additions).
 func TestUSStatValuationPlaced(t *testing.T) {
 	e := newReportingFixtureEnv(t, "us_stat_two_entities")
-	want := []string{"Results"}
+	want := []string{"Results", "Analysis of change"}
 	for _, s := range usStatSections {
 		want = append(want, s.title)
 	}
@@ -133,6 +133,8 @@ func TestUSStatValuationPlaced(t *testing.T) {
 	e.pick(`dialog[aria-label="New valuation"]`, "US statutory")
 	e.wait(`document.getElementById("new-valuation-name").placeholder === "US statutory"`)
 	e.typeIn("#new-valuation-name", "us_new")
+	// PJ1a: New valuation offers no date; the dialog's date is typed.
+	e.typeIn("#new-valuation-date", "2026-01-31")
 	e.click("dialog", "Create")
 	e.wait(`location.hash === "#/valuation/us_new/covered" && !!document.querySelector("#valuation-page")`)
 	e.js(`[...document.querySelectorAll("#rail nav.list a")].map((a) => a.textContent.trim())`, &rail)

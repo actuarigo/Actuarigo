@@ -7,13 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // The survival benefits' payment table (SPEC_V12): empty reads None; + Add
 // a payment adds a row; a share typed as a decimal shows its percent; the
-// Every N years… helper fills a regular pattern, totalled under the rows;
+// Every N years… helper fills a regular pattern, totaled under the rows;
 // ✕ removes a row; a year typed out of order is put in its place.
 func TestSurvivalBenefitsTable(t *testing.T) {
 	e := newEnv(t)
@@ -154,7 +152,7 @@ func TestEndowmentBenefitsBlock(t *testing.T) {
 			t.Errorf("the saved file has no %q:\n%s", w, raw)
 		}
 	}
-	if _, err := assumptions.LoadBasis(path); err != nil {
+	if _, err := loadBasis(path); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	e.noErrors("endowment benefits")

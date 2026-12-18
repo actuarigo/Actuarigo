@@ -138,23 +138,41 @@ func TestUL585LevelAndIncreasingReserves(t *testing.T) {
 	}
 }
 
+// At a guaranteed COI rate of 1, Option B's year-end fund is still the
+// fund after interest less q × face (the limit of the recursion as q tends
+// to 1), with or without a corridor at the start fund; the level benefit's
+// fund (Option A) keeps its own guard.
 func TestUL585GuaranteedFundAtCappedCOI(t *testing.T) {
-	g := &ul585Guaranteed{f: 100000}
-	const available, rate = 20000, 0.04
+	const face, available, rate = 100000.0, 30000.0, 0.03
+	g := &ul585Guaranteed{f: face, increasing: true}
+	want := available*(1+rate) - 1*face
 	for _, corridor := range []float64{0, 160000} {
-		if got, want := g.increasingChargeBenefit(available, corridor, 1, rate), available*(1+rate); got != want {
-			t.Errorf("corridor %g: fund %g at capped COI, want %g", corridor, got, want)
+		if got := g.increasingChargeBenefit(available, corridor, 1, rate); math.Abs(got-want) > 1e-9 {
+			t.Errorf("corridor %g: Option B fund %.9f at a COI rate of 1, want %.9f", corridor, got, want)
 		}
+	}
+	// Without a corridor, q = 1 is the limit of the formula while the
+	// year-end fund is not negative. (A binding corridor's charge, and a
+	// negative year-end fund's, which pays the face alone (LIM-UL-007),
+	// divide by 1 - q and are guarded at q = 1 on their own.)
+	const funded = 100000.0 // 103,000 after interest, above q × face
+	near, at := g.increasingChargeBenefit(funded, 0, 0.999999, rate), g.increasingChargeBenefit(funded, 0, 1, rate)
+	if math.Abs(near-at) > 1 {
+		t.Errorf("Option B fund %.9f at q = 0.999999, %.9f at q = 1", near, at)
+	}
+	level := &ul585Guaranteed{f: face}
+	if got, want := level.levelChargeBenefit(available, 0, 1, rate), available*(1+rate); got != want {
+		t.Errorf("level benefit fund %g at a COI rate of 1, want %g", got, want)
 	}
 }
 
 func TestUL585IncreasingLegacyGuaranteeRefusal(t *testing.T) {
 	const assumptionsPath = "../testdata/us_stat/fixture_ulsg.yaml"
-	exp, err := assumptions.LoadBasis(assumptionsPath)
+	exp, err := loadFixture(t, assumptionsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rb, err := Load("../testdata/us_stat/fixture_reserves.yaml")
+	rb, err := NewStatutory("../testdata/us_stat/fixture_basis.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}

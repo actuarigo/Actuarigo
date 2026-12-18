@@ -50,7 +50,7 @@
 //     (us_stat_basis.go, VM20NPRRate in us_stat_rates.go) is 3.C.2.a's
 //     calendar-year rate plus 1.5%, capped at 125% of it. The guarantee
 //     duration that sets 3.C.2.a's weight runs to the end of the
-//     guaranteed post-level term (vm20GuaranteeYears).
+//     guaranteed post-level term (termGuaranteeYears).
 //   - Lapse (3.C.3.b, lapseRates3C3b): by level premium period (a run of
 //     equal guaranteed gross premiums): 10% in a period under five years,
 //     6% in one of five or more, 10% in every paying year after an initial
@@ -87,7 +87,7 @@
 //     year term valuation of the ceded net amount at risk at the NPR's
 //     mortality and interest (the year's cost of insurance as its net
 //     premium; half of it under the mean reserve); modco, none (funds
-//     withheld coinsurance is modelled as modco, reinsurance/treaty.go, so
+//     withheld coinsurance is modeled as modco, reinsurance/treaty.go, so
 //     it takes none either). The policy
 //     minimum NPR (minimum_npr_eom) is the NPR (reserve_eom, the gross NPR
 //     8.D reads) less the credit (npr_reinsurance_credit_eom).
@@ -108,7 +108,7 @@
 //
 // Simplifications to review:
 //   - Annual valuation: premiums on the anniversaries; a modal payer's year of
-//     premiums is the sum of its instalments (the legacy method's reading of
+//     premiums is the sum of its installments (the legacy method's reading of
 //     the annual mode gross premium, 3.B.2).
 //   - Deaths are uniform within the policy year on the table's annual rate
 //     (UDD), valued × i/δ.
@@ -123,7 +123,7 @@
 //     final year takes the ordinary rate, unless a shock lapse or 0% applies.
 //   - Substandard ratings (3.C.1.f), the 3.C.1.g adjustment to anticipated
 //     mortality, the preferred structure tables (3.C.1.d–e) and non-US tables
-//     (3.C.1.h) are not modelled: the band's table is the mortality.
+//     (3.C.1.h) are not modeled: the band's table is the mortality.
 //   - Term with cash surrender values from issue is refused because future
 //     surrender payments are omitted from the present value of benefits.
 //   - Conversion options do not lengthen the guarantee duration.
@@ -191,6 +191,19 @@ const (
 	nprULSG     = "ulsg"
 )
 
+// indexedGuaranteeKey is a vm20_npr band's option for an indexed product
+// whose secondary guarantee takes 3.B.5 (projection.ProductVM20IndexedSG):
+// section_3b5 (the default) keeps it there; basic sends the record to the
+// All Other route for universal-life-type products (3.B.6,
+// us_stat_vm20_fund.go), the NPR the minimum reserve takes once both
+// modeled reserves of its group are excluded (owner, 2026-12-09).
+const (
+	indexedGuaranteeKey   = "indexed_guarantee"
+	indexedGuarantee3B5   = "section_3b5"
+	indexedGuaranteeBasic = "basic"
+	nprAllOtherBasic      = nprAllOther + ":" + indexedGuaranteeBasic
+)
+
 // parseVM20NPR sets a vm20_npr band's prescribed options (the others read
 // as every life band's): continuous deaths paid immediately (3.C.4), the
 // cash value floor (3.D.1.b), no Model 830 or SVL adjustment; timing mean
@@ -215,6 +228,19 @@ func (o *usStatLifeOptions) parseVM20NPR(key, product string, opts map[string]an
 	case projection.VM20ULSG:
 		o.npr = nprULSG
 	}
+	if v, ok := opts[indexedGuaranteeKey]; ok {
+		str, _ := v.(string)
+		switch {
+		case !projection.ProductVM20IndexedSG(product):
+			errs = append(errs, fmt.Errorf("%s.%s: for an indexed universal life band (its secondary guarantee valued by 3.B.5); product %s", key, indexedGuaranteeKey, product))
+		default:
+			c, err := yamlx.Choice(key+"."+indexedGuaranteeKey, str, indexedGuarantee3B5, indexedGuaranteeBasic)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			o.indexedBasic = c == indexedGuaranteeBasic
+		}
+	}
 	o.timing = deathEndOfYear
 	o.tm.claims = claimsIOverDelta
 	o.adjust = lifeAdjust{floor: true}
@@ -237,22 +263,12 @@ func (o *usStatLifeOptions) parseVM20NPR(key, product string, opts map[string]an
 // for a vm20_npr band other than term its reserving category.
 func (o *usStatLifeOptions) bandKey() string {
 	if o.method == methodVM20NPR && o.npr != "" {
+		if o.indexedBasic {
+			return o.method + ":" + o.npr + ":" + indexedGuaranteeBasic
+		}
 		return o.method + ":" + o.npr
 	}
 	return o.method
-}
-
-// vm20GuaranteeYears is a vm20_npr policy's guarantee duration (3.C.2.a.iii's
-// weight): the whole years the cover can stay in force on its guaranteed
-// basis, to the end of a guaranteed post-level term; the other products'
-// rule otherwise (guaranteeYears).
-func vm20GuaranteeYears(mp *projection.ModelPoint, table *assumptions.SelectUltimateTable, input string) (int, error) {
-	if mp.Traditional.PLTToAge <= 0 {
-		return guaranteeYears(mp, table, input)
-	}
-	mpX := *mp
-	mpX.Traditional.CoverageYears, mpX.Traditional.CoverageToAge, mpX.Traditional.PLTToAge = 0, mp.Traditional.PLTToAge, 0
-	return guaranteeYears(&mpX, table, input)
 }
 
 // usStatVM20NPR is the VM-20 net premium reserve of the Term category, a
@@ -288,7 +304,7 @@ func (usStatVM20NPR) monthEndValues(mp *projection.ModelPoint, pb *usStatPolicyB
 	}
 	tm := pb.band.life.tm
 	me := tm.monthEnd(mp, v.lv, v.st, last, pb.valuationRate)
-	floorCostOfInsurance3D1a(mp, tm, v.st, v.lv, me.reserve)
+	floorCostOfInsurance3D1a(mp, v.st, v.lv, me.reserve)
 	return me, nil
 }
 
@@ -304,7 +320,7 @@ func termCashRecordRefusal(mp *projection.ModelPoint, policy *assumptions.Policy
 	if err != nil {
 		return err
 	}
-	years, err := vm20GuaranteeYears(&term, tbl, "")
+	years, err := termGuaranteeYears(&term, tbl, "")
 	if err != nil {
 		return err
 	}
@@ -579,16 +595,16 @@ func vm20ShockLapse(before, after int, inc float64) (float64, bool) {
 // year's death benefits on the 3.C basis, by the share of the year to the
 // next premium due date (half the year under the mean reserve), Model 830
 // §6C's floor (xxxValues.floor), and at least 0.
-func floorCostOfInsurance3D1a(mp *projection.ModelPoint, tm usStatTiming, st *stream, lv *lifeValues, reserve []float64) {
+func floorCostOfInsurance3D1a(mp *projection.ModelPoint, st *stream, lv *lifeValues, reserve []float64) {
 	f := &xxxValues{st: st, cost: tabularCosts(lv)}
-	f.floor(mp, tm, reserve)
+	f.floorPeriod(mp, reserve, coiPaidTo)
 }
 
 // ReserveCredit writes a vm20_npr policy's credit for reinsurance ceded and
 // its policy minimum NPR (VM-20 3.E, 8.B; projection.ReserveCreditBasis),
 // once the overlay has written the ceded flows; for a policy on a legacy
 // formula reserve that values its annual stream (the net premium methods),
-// each YRT treaty's credit at the valuation date (legacyYRTCredit, OT2a);
+// each YRT treaty's credit at the valuation date and monthly (legacyYRTCredit);
 // nothing for a policy on any other method.
 func (u *USStat) ReserveCredit(s *projection.Summary, cf *projection.CashFlows) error {
 	if u.product == "" || !u.basis.hasBandMethod(u.product, methodVM20NPR) && !cedesYRT(cf) {
@@ -712,7 +728,9 @@ func monthlyUDD(annual []float64) []float64 {
 // policies in force at the valuation date (no decrement: the test sums the
 // premiums of all future years, 6.B.2.a), each future policy year's
 // premiums in the month that year starts. A future year is one starting at
-// or after the valuation date; years past the projection are not in it.
+// or after the valuation date; the years starting after the projection's
+// last month are added into that month, so the columns' sums are those of
+// all future years (their readers only sum them).
 func vm20DETPremiums(s *projection.Summary, pb *usStatPolicyBasis, cf *projection.CashFlows, d vm20DETValued) error {
 	out := cf.NPR
 	if out == nil || len(cf.InForce) == 0 || !(cf.InForce[0] > 0) {
@@ -725,9 +743,10 @@ func vm20DETPremiums(s *projection.Summary, pb *usStatPolicyBasis, cf *projectio
 	start, count := s.ModelPoint.DurationMonths, cf.InForce[0]
 	for y := 1; y < len(net) && y < len(gross); y++ {
 		t := 12*(y-1) - start
-		if t < 0 || t >= len(out.DETNetPremiums) {
+		if t < 0 {
 			continue
 		}
+		t = min(t, len(out.DETNetPremiums)-1)
 		out.DETNetPremiums[t] += count * net[y]
 		out.DETGrossPremiums[t] += count * gross[y]
 	}

@@ -19,8 +19,9 @@
 //	  SIGNED                    written last: the hash of the rest
 //
 // The chain of periods is read by Scan (index.go); a signed period is
-// re-opened by Reopen (reopen.go). actuals.csv (roadmap 1.7) is written by
-// the spec that builds it; movements.csv by the ladder hook (ladder.go).
+// re-opened by Reopen (reopen.go). actuals.csv is the close's actuals file
+// as New and Refresh keep it (compile.ActualsBytes); movements.csv is
+// written by the ladder hook (ladder.go).
 // Nothing here is reached with the model's valuations: list absent.
 package period
 
@@ -32,13 +33,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -67,12 +68,16 @@ const (
 	GroupsFile       = "groups.csv" // the reporting units, carried (VB01_7a)
 	SignedFile       = "SIGNED"
 	ResultsFolder    = "results"
-	WorkFolder       = "work" // the inputs materialised for a run; deleted after
+	WorkFolder       = "work" // the inputs materialized for a run; deleted after
 	// ScenarioSetsFolder is where, inside a run's work folder, the compile
 	// writes the named scenario sets (compile.Inputs.ScenarioSets, VB01_11c);
 	// their files are kept as blobs.
 	ScenarioSetsFolder = "scenario_sets"
-	openSuffix         = ".tmp"
+	// SignedResultsFolder is, in a re-opened period, the scalars of its
+	// results as last signed (Reopen): what a successor reads of them
+	// while the period is open (priorResults); removed at its sign-off.
+	SignedResultsFolder = "results_signed"
+	openSuffix          = ".tmp"
 )
 
 // The roles inputs.csv gives the files a period adds to the model's own
@@ -86,7 +91,7 @@ const (
 	RoleInput = "input:"
 	// RoleNamed is a file a snapshot source names (VB01_12a): a market
 	// snapshot's extends chain and curve files, every path its
-	// scenarios.Snapshot.Files lists. Materialised beside the source,
+	// scenarios.Snapshot.Files lists. Materialized beside the source,
 	// never handed to the compiler as a source of its own.
 	RoleNamed = "named"
 )
@@ -107,6 +112,10 @@ type Options struct {
 	// aoc.Runner{}, passed in by the command that opens the periods. Nil:
 	// no period writes movements.csv.
 	Ladder LadderRunner
+	// Exhibits builds a close's results workbook (VX, exhibits.go): filled
+	// by the front end that opens the periods (internal/gui's builder, on
+	// the command line and in the GUI). Nil: no workbook is written.
+	Exhibits ExhibitWriter
 	// Projections are projection output folders sharing the run store:
 	// sign-off's retention keeps every hash their run_manifest.yaml names
 	// (rungraph.RetainPolicy.Protect, VB01_13b); a folder without one is
@@ -131,31 +140,12 @@ func (o Options) log() io.Writer {
 }
 
 // Engine is the engine a period records: "actuarigo <version> (rev <vcs
-// revision>)", the revision from the running binary ("+modified" for a
-// build with local changes, "unknown" when the build records none).
+// revision>)", the revision from the running binary, whole ("+modified"
+// for a build with local changes, "unknown" when the build records none):
+// buildstamp.Engine, the stamp with the whole commit, as every close has
+// recorded it.
 func Engine(version string) string {
-	if version == "" {
-		version = "dev"
-	}
-	rev := ""
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		modified := false
-		for _, s := range bi.Settings {
-			switch s.Key {
-			case "vcs.revision":
-				rev = s.Value
-			case "vcs.modified":
-				modified = s.Value == "true"
-			}
-		}
-		if modified && rev != "" {
-			rev += "+modified"
-		}
-	}
-	if rev == "" {
-		rev = "unknown"
-	}
-	return "actuarigo " + version + " (rev " + rev + ")"
+	return buildstamp.Engine(version, buildstamp.Read())
 }
 
 // File is period.yaml: the period in one sentence.
@@ -209,7 +199,6 @@ type Reopening struct {
 // ModelFiles are the files a period's run is given.
 type ModelFiles struct {
 	Projection    string `yaml:"projection"`
-	Reserves      string `yaml:"reserves"`
 	Nonforfeiture string `yaml:"nonforfeiture"`
 	Financials    string `yaml:"financials"`
 }

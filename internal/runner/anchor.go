@@ -29,7 +29,6 @@ package runner
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/projection"
@@ -216,7 +215,7 @@ func (li *lineInfo) lineAnchorCells(group string) []string {
 			anchor = "ledger"
 		} else if li.ledger.HasGroup(group) {
 			if _, ok := li.ledger.Value(group, ledgerReserve); ok {
-				anchor, factor = "ledger", fmtFactor(li.factors[group])
+				anchor, factor = "ledger", g(li.factors[group])
 			}
 		}
 	}
@@ -284,9 +283,7 @@ func factorList(factors map[string]float64) string {
 	sort.Strings(keys)
 	parts := make([]string, len(keys))
 	for i, k := range keys {
-		parts[i] = k + " " + fmtFactor(factors[k])
+		parts[i] = k + " " + g(factors[k])
 	}
 	return strings.Join(parts, ", ")
 }
-
-func fmtFactor(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) } // exact: it round-trips

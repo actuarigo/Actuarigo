@@ -136,7 +136,7 @@ func TestNoRecordFields(t *testing.T) {
 				if err := os.WriteFile(p, out, 0o644); err != nil {
 					t.Fatal(err)
 				}
-				b, err := assumptions.LoadBasis(p)
+				b, err := loadFixture(t, p)
 				if err != nil {
 					return err, nil
 				}

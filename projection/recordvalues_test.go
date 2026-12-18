@@ -17,7 +17,7 @@ func TestRecordValuesInFlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := s.Config(Line{Product: reuseLines[0].product})
+	cfg := s.Config(&Line{Product: reuseLines[0].product})
 	cfg.HorizonMonths = 720
 	e, err = NewEngine(e.basis, cfg)
 	if err != nil {

@@ -86,7 +86,7 @@ func TestSN3bSensitivityPage(t *testing.T) {
 	if p.Title != "mort_up_10" || p.Head != "mort_up_10" {
 		t.Errorf("title %q, index head %q", p.Title, p.Head)
 	}
-	if len(p.Changes) != 1 || p.Changes[0][0] != "Mortality scalar" || p.Changes[0][1] != "preneed · Mortality" || !strings.Contains(p.Changes[0][2], "1.1") ||
+	if len(p.Changes) != 1 || p.Changes[0][0] != "Scale" || p.Changes[0][1] != "preneed · Mortality" || !strings.Contains(p.Changes[0][2], "1.1") ||
 		!strings.HasPrefix(p.Changes[0][3], "#/sensitivity/mort_up_10/product/preneed/mortality?field=") {
 		t.Errorf("changes: %v", p.Changes)
 	}
@@ -157,7 +157,7 @@ func TestSN3bEveryProductEffects(t *testing.T) {
 	raw, _ := os.ReadFile(file)
 	os.WriteFile(file, append(raw, []byte("lapse:\n  scalar: {times: 1.1}\n")...), 0o644)
 	p := e.sensPage("lapse_all")
-	if len(p.Changes) != 1 || p.Changes[0][0] != "Lapse scalar" || p.Changes[0][2] != "× 1.1" || !strings.HasPrefix(p.Changes[0][1], "Every product") {
+	if len(p.Changes) != 1 || p.Changes[0][0] != "Scale" || p.Changes[0][2] != "× 1.1" || !strings.HasPrefix(p.Changes[0][1], "Every product") {
 		t.Errorf("changes: %v", p.Changes)
 	}
 	if !strings.Contains(strings.Join(p.Effects, "\n"), "spia (Payout annuity (SPIA / DIA)) does not take Lapse inputs") {
@@ -196,7 +196,7 @@ func TestSN3bList(t *testing.T) {
 	if strings.Join(names, ",") != "mort_up_10,lapse_down_20,nier_down_100bp" {
 		t.Errorf("order: %v", names)
 	}
-	if r := e.sensRow("mort_up_10"); r.Summary != "Mortality scalar 1 → 1.1 on preneed" || r.Kind != "Liability" || r.Href != "#/sensitivity/mort_up_10" {
+	if r := e.sensRow("mort_up_10"); r.Summary != "Mortality › Scale 1 → 1.1 on preneed" || r.Kind != "Liability" || r.Href != "#/sensitivity/mort_up_10" {
 		t.Errorf("mort_up_10: %+v", r)
 	}
 	if r := e.sensRow("nier_down_100bp"); !strings.Contains(r.Summary, "on the financials") || r.Kind != "Asset" {

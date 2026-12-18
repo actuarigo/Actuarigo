@@ -6,7 +6,7 @@
 # reserve before reinsurance, the credit for reinsurance ceded at the
 # valuation date (coinsurance: the ceded reserve; YRT: a one year term
 # reserve on the ceded amount at risk on the line's own legacy basis; modco
-# and funds withheld, modelled as modco: none) and the reserve after it, the
+# and funds withheld, modeled as modco: none) and the reserve after it, the
 # chapter's result.
 # These calculations have not been vetted. Do not rely on them for valuation reporting.
 format_version: 1

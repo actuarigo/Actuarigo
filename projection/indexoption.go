@@ -5,7 +5,8 @@ import "math"
 // IndexCreditOption prices a credit on a normalized index,
 // using the same call-spread pricer as the option-budget renewal solver.
 // Spot is the current index divided by the term-start index. Rates are
-// annual effective. Floor and Cap are credits for the whole term.
+// annual effective, the dividend yield too (its continuous yield is
+// ln(1 + DividendYield), as in the renewal pricer). Floor and Cap are credits for the whole term.
 type IndexCreditOption struct {
 	Years, Spot, RiskFree, DividendYield, Volatility float64
 	Floor, Participation, Spread, Multiplier         float64
@@ -21,7 +22,7 @@ type IndexCreditOption struct {
 // Value is the present market value per unit of account value of the
 // entire term's credit, including its guaranteed floor.
 func (o IndexCreditOption) Value() float64 {
-	p := optionPricer{flatSigma: o.Volatility, spot: o.Spot, years: o.Years, r: math.Log1p(o.RiskFree), q: -math.Log1p(-o.DividendYield)}
+	p := optionPricer{flatSigma: o.Volatility, spot: o.Spot, years: o.Years, r: math.Log1p(o.RiskFree), q: math.Log1p(o.DividendYield)}
 	if o.Aggregate != nil {
 		law := o.aggregateIndex()
 		p.aggregate = &law
@@ -122,7 +123,7 @@ type aggregateIndex struct {
 
 func (o IndexCreditOption) aggregateIndex() aggregateIndex {
 	a := o.Aggregate
-	drift := math.Log1p(o.RiskFree) + math.Log1p(-o.DividendYield)
+	drift := math.Log1p(o.RiskFree) - math.Log1p(o.DividendYield)
 	if !a.MonthlySum {
 		mean, second := averageIndexMoments(a.Months, drift, o.Volatility)
 		m2 := math.Max(second/(mean*mean), 1)

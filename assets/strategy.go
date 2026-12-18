@@ -25,7 +25,7 @@ const (
 	ShortfallSellShortest = "sell_shortest" // sell holdings by remaining term, shortest first, until covered
 	ShortfallSellLongest  = "sell_longest"  // the same, longest first
 	ShortfallBorrow       = "borrow"        // leave cash negative (cash.borrowing_rate)
-	// sell holdings by unrealised gain per unit of par (market − book
+	// sell holdings by unrealized gain per unit of par (market − book
 	// value), the largest loss (or gain) first, ties pro rata
 	ShortfallSellLossesFirst = "sell_losses_first"
 	ShortfallSellGainsFirst  = "sell_gains_first"

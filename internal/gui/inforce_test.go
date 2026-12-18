@@ -160,7 +160,7 @@ func TestDescribeLayouts(t *testing.T) {
 	// A line naming a layout outside the folder adds it; one that does not
 	// load is listed with its error.
 	bad := filepath.Join(td, "bad_layout.yaml")
-	os.WriteFile(bad, []byte("name: broken\nfile: {type: delimited, header: true}\nfields: {id: {column: id}, colour: {column: c}}\n"), 0o644)
+	os.WriteFile(bad, []byte("name: broken\nfile: {type: delimited, header: true}\nfields: {id: {column: id}, color: {column: c}}\n"), 0o644)
 	got = describeLayouts(nil, td, append(lines, lineForm{Name: "x", InforceLayout: "bad_layout.yaml"}))
 	last := got[len(got)-1]
 	if last.Path != bad || last.Error == "" || strings.Join(last.Lines, ",") != "x" {

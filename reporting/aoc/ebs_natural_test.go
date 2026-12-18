@@ -304,7 +304,8 @@ func TestEBSFundsWithheldPortfolioRenameDefersDealReference(t *testing.T) {
 				actualDeal = "format_version: 2\nextends: inherited_deal.yaml\n"
 			case "inherited_model":
 				write(t, filepath.Join(dir, "inherited_projection.yaml"), actualModel)
-				actualModel = "extends: inherited_projection.yaml\n"
+				// The leaf carries its own dates (PJ1a: none is read from a base).
+				actualModel = "extends: inherited_projection.yaml\nvaluation_date: 2026-01-31\nhorizon_years: 15\ntime_step: monthly\ncash_flow_timing: 0.5\n"
 			}
 			write(t, dealPath, actualDeal)
 			write(t, model.Projection, actualModel)

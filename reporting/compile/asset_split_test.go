@@ -53,7 +53,7 @@ func TestAssetSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := runner.LoadModel(runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestAssetSplit(t *testing.T) {
 	if !strings.Contains(strings.Join(r.Notes, "\n"), "curve is blank") {
 		t.Errorf("notes %q", r.Notes)
 	}
-	// specified: the shares given, normalised.
+	// specified: the shares given, normalized.
 	r, _ = split(reporting.AssetSplit{Driver: reporting.SplitSpecified, Shares: map[string]float64{"legacy": 3, "vm20": 1}}, nil)
 	check("specified", r, 0.75, 0.25)
 }

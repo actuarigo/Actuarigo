@@ -89,10 +89,10 @@ func inheritable(f string, kinds map[string]string) bool {
 
 // inheritFields are the fields a linked line's cells inherit: those the
 // parent's layout maps that a cell can hold, less those the basis gives
-// (a rate_per_1000 premium's, premium.mode's), in catalogue order.
+// (a rate_per_1000 premium's, premium.mode's), in catalog order.
 func inheritFields(l *projection.InforceLayout, basis *assumptions.Basis) []string {
 	kinds := map[string]string{}
-	for _, c := range projection.Catalogue() {
+	for _, c := range projection.Catalog() {
 		kinds[c.Name] = c.Kind
 	}
 	var out []string
@@ -262,19 +262,22 @@ func (t *inheritTally) values() map[string]string {
 }
 
 // values reads the parent's in-force file for the fields' inherited values
-// (inheritTally). A row the layout cannot read is passed over: the parent's
-// own line reports it.
-func (in *Inherit) values(fields []string) (map[string]string, error) {
+// (inheritTally), and the columns its format names that it lacks
+// (projection.InforceReader.Absent), read as the parent's line reads them.
+// A row the layout cannot read is passed over: the parent's own line
+// reports it.
+func (in *Inherit) values(fields []string) (map[string]string, []projection.AbsentColumn, error) {
 	f, err := yamlx.Open(in.Inforce)
 	if err != nil {
-		return nil, fmt.Errorf("%s's in-force file, which its new sales take what they do not give from: %w", in.Parent, err)
+		return nil, nil, fmt.Errorf("%s's in-force file, which its new sales take what they do not give from: %w", in.Parent, err)
 	}
 	defer f.Close()
 	ir, err := projection.NewInforceReader(f, in.Layout)
 	if err != nil {
-		return nil, fmt.Errorf("%s's in-force file: %w", in.Parent, err)
+		return nil, nil, fmt.Errorf("%s's in-force file: %w", in.Parent, err)
 	}
 	ir.Reject = func(projection.Rejection) {}
+	absent := ir.Absent() // the parent's own read takes the same columns (and records them)
 	pending := make([]string, len(fields))
 	ir.OnRecord(func(get func(string) string) {
 		for i, name := range fields {
@@ -288,11 +291,11 @@ func (in *Inherit) values(fields []string) (map[string]string, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s's in-force file: %w", in.Parent, err)
+			return nil, nil, fmt.Errorf("%s's in-force file: %w", in.Parent, err)
 		}
 		t.add(mp.IssueDate, mp.PolicyCount, pending)
 	}
-	return t.values(), nil
+	return t.values(), absent, nil
 }
 
 // cellFill is how a plan's cells are completed (fillCells): the values
@@ -300,7 +303,7 @@ func (in *Inherit) values(fields []string) (map[string]string, error) {
 // whether the cells set the premium.
 type cellFill struct {
 	values   map[string]string
-	fields   []string // the inherited fields, in catalogue order
+	fields   []string // the inherited fields, in catalog order
 	parent   string
 	premiums bool
 }

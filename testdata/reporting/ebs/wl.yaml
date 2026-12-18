@@ -25,24 +25,47 @@ paid_up_lapse:                   # the extended term policies' surrenders
   rates_by_policy_year: [0.02]
 
 expenses:
-  per_policy_annual:
-    - {plan: WLGD, value: 40.00}                      # small-face graded business
-    - {value: 75.00}
-  pct_of_premium: 0.025                       # maintenance as a share of each premium (premium tax)
-  inflation: 0.02
-  acquisition:                                        # per-policy and per-1000 amounts: issue month only
-    per_policy: 200.00
-    per_1000_face: 1.50
-    pct_of_first_year_premium: 0.10                   # share of each premium received in policy year 1
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 200.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.10                   # share of each premium received in policy year 1
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate:
+        - {plan: WLGD, value: 40.00}                      # small-face graded business
+        - {value: 75.00}
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.025                       # maintenance as a share of each premium (premium tax)
 
 commissions:
-  upfront_pct_of_premium:                             # share of each premium received in policy year 1
-    - {plan: WLSP, value: 0.06}
-    - {plan: WLGD, value: 0.50}
-    - {value: 0.90}
-  trail_pct_of_premium_by_policy_year:                # policy years 2, 3, ... (last repeats); [] = none
-    - {plan: WLSP, value: []}
-    - {value: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]}   # 5% years 2-10, then 2%
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate:                             # share of each premium received in policy year 1
+        - {plan: WLSP, value: 0.06}
+        - {plan: WLGD, value: 0.50}
+        - {value: 0.90}
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year:                # policy years 2, 3, ... (last repeats); [] = none
+        - {plan: WLSP, value: []}
+        - {value: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]}   # 5% years 2-10, then 2%
+      from_policy_year: 2
 
 mortality:
   # PLACEHOLDER: no ordinary-business table is in tables/ yet, so this uses the 2015 Preneed

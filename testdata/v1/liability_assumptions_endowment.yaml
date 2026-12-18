@@ -25,21 +25,44 @@ paid_up_lapse_by_policy_year: []
 rpu_election: 0                # an endowment has no reduced paid-up
 
 expenses:
-  per_policy_annual: 60.00
-  pct_of_premium: 0.025
-  inflation: 0.02
-  acquisition:
-    per_policy: 150.00
-    per_1000_face: 1.00
-    pct_of_first_year_premium: 0.10
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 150.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.00
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.10
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.025
 
 commissions:
-  upfront_pct_of_premium:
-    - {plan: ESP10, value: 0.04}
-    - {value: 0.40}
-  trail_pct_of_premium_by_policy_year:
-    - {plan: ESP10, value: []}
-    - {value: [0.05, 0.05, 0.05, 0.05, 0.02]}
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate:
+        - {plan: ESP10, value: 0.04}
+        - {value: 0.40}
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year:
+        - {plan: ESP10, value: []}
+        - {value: [0.05, 0.05, 0.05, 0.05, 0.02]}
+      from_policy_year: 2
 
 mortality:
   # PLACEHOLDER: the 2015 Preneed Basic tables scaled down, as in the term fixture.

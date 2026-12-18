@@ -85,10 +85,10 @@ func TestMixCMBucketBenchmark(t *testing.T) {
 		t.Fatalf("buckets %v of %v, T %v", v, of, total)
 	}
 	sales := m.Sales(12, s, x)
-	if len(sales) != 1 || sales[0].Holding != 0 || sales[0].Fraction != (0.40-0.30)/0.40 || sales[0].Reason != ReasonRebalance {
+	if len(sales) != 1 || sales[0].Holding != 0 || !near(sales[0].Fraction, (0.40-0.30)/0.40, 1e-15) || sales[0].Reason != ReasonRebalance {
 		t.Fatalf("sales %+v, want 0.25 of M", sales)
 	}
-	if got := SaleProceeds(&s.Holdings[0], sales[0].Fraction, 0); got != 0.25*400 {
+	if got := SaleProceeds(&s.Holdings[0], sales[0].Fraction, 0); !near(got, 0.25*400, 1e-15) {
 		t.Fatalf("proceeds %v, want %v", got, 0.25*400)
 	}
 	// Not a rebalance month: nothing.
@@ -352,8 +352,36 @@ func TestSolveSinkerAndMortgage(t *testing.T) {
 	if !res.Settled || !(res.Scale > 0 && res.Scale < 2) {
 		t.Fatalf("s = %v (settled %v: %s)", res.Scale, res.Settled, res.Reason)
 	}
-	if v, _ := (RunOff{}).Value(res.Result, liab); math.Abs(v) > runOffTolerance {
-		t.Errorf("least monthly value %v at the answer", v)
+	// The hold-only portfolio produces cumulative cash at unit scale of
+	// 285, 819, 1,568 and 1,780 in months 12, 36, 48 and 60. Cumulative
+	// liability outgo is 300, 700, 1,200 and 1,500 at those dates. There
+	// are no liability withdrawals between them. Month 12 needs the
+	// largest scale: (300 - 0.01)/285. At this scale, month 60 necessarily
+	// leaves 1,780 × scale - 1,500 in cash, rather than exhausting assets.
+	const wantScale = (300 - 0.01) / 285
+	const wantSurplus = 1780*wantScale - 1500
+	if math.Abs(res.Scale-wantScale) > 1e-10 || !strings.Contains(res.Reason, "month 12") {
+		t.Errorf("scale %.15g, reason %q, want %.15g and month 12", res.Scale, res.Reason, wantScale)
+	}
+	for month, cash := range res.Result.Cash {
+		if cash < -0.01 {
+			t.Errorf("month %d has unfunded cash %.15g", month+1, cash)
+		}
+	}
+	if got := res.Result.Cash[59]; math.Abs(got-wantSurplus) > 1e-8 || res.Result.MarketValue[59] != 0 || res.Result.AccruedInterest[59] != 0 {
+		t.Errorf("terminal cash %.15g, market %.15g and accrued %.15g, want %.15g in cash only",
+			got, res.Result.MarketValue[59], res.Result.AccruedInterest[59], wantSurplus)
+	}
+	if _, _, _, ok := RunOffTerminal(res); ok {
+		t.Error("liquidity-bound surplus was certified as terminal exhaustion")
+	}
+	// At scale 1.0525, month 12 instead closes at 285 × 1.0525 - 300
+	// = -0.0375, which is beyond the one-cent funding allowance.
+	lower, err := Project(c.Scale(1.0525), Options{
+		ValuationDate: poolVal, Months: 60, LiabilityCashFlow: liab, Unscaled: true, MarketValues: true,
+	})
+	if err != nil || math.Abs(lower.Cash[11]-(-0.0375)) > 1e-9 {
+		t.Fatalf("control at lower scale: result %v, error %v", lower, err)
 	}
 	one, err := Project(c, Options{ValuationDate: poolVal, Months: 60, Unscaled: true, MarketValues: true})
 	if err != nil {

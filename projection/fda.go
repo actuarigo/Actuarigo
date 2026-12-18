@@ -167,6 +167,7 @@ func (e *Engine) projectFDA(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cash
 	d := deferredTerms{terms: &pb.AccountValue.Terms, key: key, db: DBLevel}
 	var sum Summary
 	err = e.projectGLWBCell(&mp, pb, d, &avb, cvb, map[string]float64{fdaAccount: mp.AccountValue.Value}, cf, nil, &sum)
+	noteIgnoredRollUpYears(avb.LivingBenefit, &mp, &sum)
 	sum.Deferred = DeferredValuation{Terms: pb.AccountValue, Timing: e.tau, MaturityAge: pb.MaturityAge, GLWB: sum.Deferred.GLWB}
 	return sum, err
 }
@@ -177,7 +178,7 @@ func (e *Engine) projectFDA(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cash
 // contract with no modal_premium would have no value.
 func checkPremiumType(mp ModelPoint, pt assumptions.PremiumType, key string) error {
 	switch {
-	case pt == assumptions.FlexiblePremium && (mp.PremiumMode == "" || mp.PremiumMode == Single):
+	case pt == assumptions.FlexiblePremium && (mp.PremiumMode == "" || mp.PremiumMode == Single && !mp.defaultSingle):
 		return fieldErr(fmt.Errorf("%s: the product is flexible premium, so premium_mode must be annual, semiannual, quarterly or monthly, not %q", mp.ID, mp.PremiumMode), "premium_mode")
 	case pt != assumptions.FlexiblePremium && (mp.PremiumMode != Single || mp.PayYears != 1):
 		return fieldErr(fmt.Errorf("%s: the product is single premium, so premium_mode must be single and pay_years 1 (set %s.premium_type: flexible for a flexible premium product)", mp.ID, key), "premium_mode", "pay_years")
@@ -223,6 +224,7 @@ func (e *Engine) writeSurrenders(cf *CashFlows, res *CashValueResult) {
 		}
 		cf.CashValueInForce[t] = f.staying(t) * res.PaidEnd[t]
 	}
+	e.setDeathCash(cf, res)
 }
 
 // writeMaturities writes the contracts maturing (MaturityCount) and their
@@ -362,6 +364,7 @@ func (e *Engine) projectDeferred(mp ModelPoint, pb *assumptions.PolicyBasis, d d
 	}
 	if productPaysMinimumAtExits(e.cfg.Product) {
 		writeMinimumAtExits(cf, &res)
+		e.setDeathCash(cf, &res) // on the death benefits the minimum tops up
 	}
 	writeGLWB(avb.LivingBenefit, cf, &res.AccountValue) // the rider's payments after exhaustion, and results
 	if e.rollAt > 0 {

@@ -29,7 +29,7 @@ func TestStatutoryCloseLeavesOutUnsupportedULOptionC(t *testing.T) {
 				proj := filepath.Join(dir, "projection.yaml")
 				write(t, proj, strings.Replace(readText(t, proj), "../../us_stat/fixture_vm20_ulsg.csv", "inforce/ul_with_option_c.csv", 1))
 
-				o := runner.Options{Projection: proj, Lines: "a_ulsg", Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1}
+				o := runner.Options{Projection: proj, Lines: "a_ulsg", Nonforfeiture: "none", Financials: "none", Workers: 1}
 				if err := runner.Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "UF4_OPTION_C: death benefit option C is not yet supported for product ul") {
 					t.Fatalf("ordinary projection accepted option C: %v", err)
 				}

@@ -47,6 +47,9 @@ type runInputs struct {
 	// sensitivity × scenario) solved, for earned_rate_solve.csv
 	// (earnedrate.go).
 	solves []earnedSolve
+	// absent are the columns formats name that the run's files lack, as
+	// read (absentcolumns.go; root only).
+	absent []absentRecord
 
 	// parent and scope make a view (scoped): what the view records goes to
 	// the parent's record, and is also attributed to the scope, for the
@@ -69,9 +72,18 @@ type runInputs struct {
 }
 
 // inputFile is one row of run_inputs.csv; sha is "" until known (a hash
-// the run already computed, or the one write computes).
+// the run already computed, or the one write computes). read is set when
+// the file was hashed as the run read it (addRead): its size and time then,
+// which write records whatever the file has become since.
 type inputFile struct {
 	role, path, sha string
+	read            *fileRead
+}
+
+// fileRead is a file's size, modification time and SHA-256 when read.
+type fileRead struct {
+	size int64
+	mod  time.Time
 }
 
 func newRunInputs() *runInputs {
@@ -159,6 +171,43 @@ func (r *runInputs) add(role, path string) {
 // addHashed records a file as add does, with its SHA-256 when the run
 // already has it ("" for none).
 func (r *runInputs) addHashed(role, path, sha string) {
+	r.addFile(role, path, sha, nil)
+}
+
+// addRead records a file as add does, with its size, time and SHA-256 as
+// they are now, when the run has just read it: a file edited later in the
+// run is recorded as the run read it, so Home calls the run out of date.
+func (r *runInputs) addRead(role, path string) {
+	path = strings.TrimSpace(path)
+	if r == nil || path == "" || path == "none" || strings.HasPrefix(path, "builtin:") {
+		return
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	root := r.root()
+	root.mu.Lock()
+	i, ok := root.at[path]
+	done := ok && root.files[i].read != nil
+	root.mu.Unlock()
+	if done {
+		r.addFile(role, path, "", nil)
+		return
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		r.addFile(role, path, "", nil)
+		return
+	}
+	sha, err := fileSHA256(path)
+	if err != nil {
+		r.addFile(role, path, "", nil)
+		return
+	}
+	r.addFile(role, path, sha, &fileRead{size: st.Size(), mod: st.ModTime()})
+}
+
+func (r *runInputs) addFile(role, path, sha string, read *fileRead) {
 	path = strings.TrimSpace(path)
 	if r == nil || path == "" || path == "none" || strings.HasPrefix(path, "builtin:") {
 		return
@@ -177,13 +226,15 @@ func (r *runInputs) addHashed(role, path, sha string) {
 		r.reads[scope][path] = true
 	}
 	if i, ok := r.at[path]; ok {
-		if r.files[i].sha == "" {
+		if read != nil && r.files[i].read == nil {
+			r.files[i].sha, r.files[i].read = sha, read
+		} else if r.files[i].sha == "" {
 			r.files[i].sha = sha
 		}
 		return
 	}
 	r.at[path] = len(r.files)
-	r.files = append(r.files, inputFile{role: role, path: path, sha: sha})
+	r.files = append(r.files, inputFile{role: role, path: path, sha: sha, read: read})
 }
 
 // notOpened marks a recorded file the run did not open, as recorded: the
@@ -234,25 +285,28 @@ func (r *runInputs) basis(b *assumptions.Basis) {
 	if b == nil {
 		return
 	}
-	r.addAll("assumptions", b.SourceFiles)
+	for _, p := range b.SourceFiles {
+		r.addRead("assumptions", p)
+	}
 	for _, f := range b.InputFiles {
 		role := "table"
 		if strings.Contains(f.Key, "_scenarios") {
 			role = "scenarios"
 		}
-		r.add(role, f.Path)
+		r.addRead(role, f.Path)
 	}
 }
 
-// write writes run_inputs.csv into dir: the program, the notes on how the
-// run went (note), then each file with its size, modification time (RFC
-// 3339, UTC) and SHA-256, in the order recorded. A file's hash is the one the run computed, or its contents'.
-func (r *runInputs) write(dir, version string) error {
+// write writes run_inputs.csv into dir: the program (the build's stamp,
+// buildstamp), when the run started and finished (RFC 3339, UTC, in the
+// file column), the notes on how the run went (note), then each file with
+// its size, modification time (RFC 3339, UTC) and SHA-256, in the order
+// recorded. A file hashed as the run read it
+// (addRead) is recorded as it was then; another's hash is the one the run
+// computed, or its contents'.
+func (r *runInputs) write(dir string, rec runRecord) error {
 	if r == nil || dir == "" {
 		return nil
-	}
-	if version == "" {
-		version = "dev"
 	}
 	r.mu.Lock()
 	files, notes := slices.Clone(r.files), slices.Clone(r.notes)
@@ -264,7 +318,9 @@ func (r *runInputs) write(dir, version string) error {
 	}
 	w := csv.NewWriter(f)
 	w.Write([]string{"role", "file", "size_bytes", "modified", "sha256"})
-	w.Write([]string{"program", "actuarigo " + version, "", "", ""})
+	w.Write([]string{"program", rec.program, "", "", ""})
+	w.Write([]string{"started", rec.startedText(), "", "", ""})
+	w.Write([]string{"finished", rec.finishedText(), "", "", ""})
 	for _, n := range notes {
 		w.Write([]string{n[0], n[1], "", "", n[2]})
 	}
@@ -277,7 +333,11 @@ func (r *runInputs) write(dir, version string) error {
 			f.Abort()
 			return fmt.Errorf("run_inputs.csv: %w", err)
 		}
-		w.Write([]string{in.role, in.path, strconv.FormatInt(st.Size(), 10), st.ModTime().UTC().Format(time.RFC3339), in.sha})
+		size, mod := st.Size(), st.ModTime()
+		if in.read != nil {
+			size, mod = in.read.size, in.read.mod
+		}
+		w.Write([]string{in.role, in.path, strconv.FormatInt(size, 10), mod.UTC().Format(time.RFC3339), in.sha})
 		final = append(final, in)
 	}
 	r.mu.Lock()
@@ -373,14 +433,14 @@ type lineFile struct {
 }
 
 // lineFiles are the files load read for the line, in the order
-// run_inputs.csv records them (recordLines): its reserve basis, its
+// run_inputs.csv records them (recordLines): the files its reserve method
+// reads (us_stat: the legacy settings file and its tables), its
 // nonforfeiture basis and the tables it reads, each treaty file (every
 // joined file and the files each extends) and the tables it reads, and
 // its ledger. The line's LCF key holds each (lcfKey).
 func (sh shared) lineFiles(line string) []lineFile {
 	var out []lineFile
 	if rb := sh.resBasis[line]; rb != nil {
-		out = append(out, lineFile{role: "reserves", path: rb.SourceFile, sha: rb.SourceSHA256})
 		files := rb.InputFiles()
 		for _, role := range []string{"valuation_basis", "rate_table", "table"} {
 			for _, p := range files[role] {
@@ -422,51 +482,56 @@ func (sh shared) recordFinancials() {
 		return
 	}
 	r.addAll("financials", cfg.SourceFiles)
+	r.addAll("table", cfg.TableFiles) // nier's table by projection year
 	r.recordAssets(cfg.Assets)
 }
 
 // recordAssets records an asset config's files: its interest rate
 // scenarios, then its pool's (portfolio assumptions, holdings and cash
 // flow files with their layouts, the strategy and its universe, the
-// tables), or a legacy asset file's. Nothing for nil.
-func (r *runInputs) recordAssets(a *assets.Config) {
+// tables). Nothing for nil.
+func (r *runInputs) recordAssets(a *assets.Config) { poolFiles(a, r.addHashed) }
+
+// poolFiles calls each with every file the pool a read: its role in
+// run_inputs.csv, its path and its SHA-256 when the pool hashed it ("" when
+// not).
+func poolFiles(a *assets.Config, each func(role, path, sha string)) {
 	if a == nil {
 		return
 	}
-	if ir := a.InterestRates; ir != nil {
-		r.addHashed("scenarios", ir.LayoutFile, ir.LayoutSHA256)
-		r.addHashed("scenarios", ir.DataFile, ir.DataSHA256)
+	all := func(role string, paths []string) {
+		for _, p := range paths {
+			each(role, p, "")
+		}
 	}
-	if a.Pool == nil { // a legacy asset file (assets:) and what it read
-		r.addHashed("portfolio", a.SourceFile, a.SourceSHA256)
-		r.addHashed("holdings", a.InforceFile, a.InforceSHA256)
-		r.addAll("table", a.TableFiles())
-		return
+	if ir := a.InterestRates; ir != nil {
+		each("scenarios", ir.LayoutFile, ir.LayoutSHA256)
+		each("scenarios", ir.DataFile, ir.DataSHA256)
 	}
 	file := func(f assets.FileInfo) {
 		role := "holdings"
 		if f.Role == "universe" {
 			role = "universe"
 		}
-		r.addHashed(role, f.File, f.SHA256)
-		r.add("layout", f.Layout)
+		each(role, f.File, f.SHA256)
+		each("layout", f.Layout, "")
 	}
 	for _, p := range a.Pool.Portfolios {
-		r.addAll("portfolio", p.Assumptions.SourceFiles)
+		all("portfolio", p.Assumptions.SourceFiles)
 		for _, c := range p.Classes { // the classes' files are the portfolio's assumptions too (the AoC's non_economic rung, its scalar shift)
-			r.addAll("portfolio", c.Assumptions.SourceFiles)
+			all("portfolio", c.Assumptions.SourceFiles)
 		}
 		for _, f := range p.Files {
 			file(f)
 		}
 	}
 	if s := a.Pool.Strategy; s != nil {
-		r.addAll("strategy", s.SourceFiles)
+		all("strategy", s.SourceFiles)
 		if s.Universe != nil {
 			file(*s.Universe)
 		}
 	}
-	r.addAll("table", a.TableFiles())
+	all("table", a.TableFiles())
 }
 
 // recordRecords records where a line's records come from (recordFiles).

@@ -113,7 +113,7 @@ func closedBlockDiff(t *testing.T, m *model, tp *template, records []record, v t
 	basis := stem + "_basis.yaml"
 	m.write(t, basis, basisText)
 	m.write(t, "inv_closed_financials.yaml", closedFinancials)
-	m.writeProjection(t, projectionSpec{file: stem + ".yaml", valuation: v, lines: []genLine{{tp: tp, records: records, basis: basis, reinsurance: treaty, reserves: "reserves/reserves.yaml"}}})
+	m.writeProjection(t, projectionSpec{file: stem + ".yaml", valuation: v, lines: []genLine{{tp: tp, records: records, basis: basis, reinsurance: treaty, reserveMethod: "pv_cash_flows"}}})
 	out := m.run(t, stem+".yaml", runOpts{financials: "inv_closed_financials.yaml"})
 	d, err := closedDiff(out, tp.name)
 	if err != nil {
@@ -198,8 +198,8 @@ func closedBasis(t *testing.T, doc *yamlx.Node, loans bool) string {
 // counting reports whether a key holds a count, an age or a year, not an
 // amount or a rate: kept when a closed block zeroes its subtree. A key
 // naming a percentage, a rate or an amount per something is an amount,
-// whatever else it names (trail_pct_of_premium_by_policy_year), and so
-// is a list by policy year (excess_by_policy_year).
+// whatever else it names (allowance_pct_of_premium_by_policy_year), and
+// so is a list by policy year (rate_by_policy_year).
 func counting(key string) bool {
 	if strings.Contains(key, "pct") || strings.Contains(key, "rate") || strings.Contains(key, "per_") || strings.Contains(key, "amount") || strings.Contains(key, "_by_") {
 		return false

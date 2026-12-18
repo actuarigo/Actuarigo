@@ -31,7 +31,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.tables import decrement_dicts, decrement_rows
 from _lib.scratch import mkdtemp  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, statutory_basis  # noqa: E402
 from _lib.paid import duration_months  # noqa: E402
 
 root, MODEL = model_paths()
@@ -46,7 +46,7 @@ def rel(base, p):
 
 
 def us_stat_lines():
-    """(projection file, line, reserve config) for every line on method us_stat."""
+    """(projection file, line, statutory basis file) for every line on reserve_method us_stat."""
     out = []
     files = sorted(glob.glob(f"{MODEL}/projection*.yaml") + glob.glob(f"{MODEL}/us_stat/*.yaml"))
     for p in files:
@@ -57,19 +57,14 @@ def us_stat_lines():
         if not isinstance(doc, dict) or "lines_of_business" not in doc:
             continue
         for line in doc.get("lines_of_business") or []:
-            res = line.get("reserves")
-            if not res or res == "none":
+            bp = statutory_basis(p, line)
+            if bp is None or not os.path.exists(bp):
                 continue
-            rp = rel(p, res)
-            if not os.path.exists(rp):
-                continue
-            cfg = yaml.safe_load(open(rp)) or {}
-            if cfg.get("method") == "us_stat" and line.get("product") in LIFE:
-                bp = rel(rp, cfg["valuation_basis"])
+            if line.get("product") in LIFE:
                 bands = (((yaml.safe_load(open(bp)) or {}).get("products") or {}).get(line["product"]) or {}).get("bands") or []
                 if bands and all((b.get("options") or {}).get("method") == "vm20_npr" for b in bands):
                     continue  # the VM-20 NPR: check/independent_vm20_npr.py
-                out.append((p, line, rp, bp))
+                out.append((p, line, bp))
     return out
 
 
@@ -210,7 +205,7 @@ MODES = {"annual": 1, "semiannual": 2, "quarterly": 4, "monthly": 12, "single": 
 
 def reported(timing, x, net, k, n, per_year=1):
     """The timing convention at month-end k on the terminal values x and the net premiums net,
-    for per_year instalments a year."""
+    for per_year installments a year."""
     y = max(1, -(-k // 12))
     if k == 12 * n and timing == "terminal_interpolated":
         return x[n]
@@ -393,7 +388,7 @@ def paid_up_control(proj, line):
         w.writeheader()
         w.writerow(record)
     control = {**line, "name": "us_par_after_pay", "inforce": inforce}
-    for key in ("inforce_layout", "assumptions", "reserves"):
+    for key in ("inforce_layout", "assumptions", "statutory_basis"):
         control[key] = rel(proj, control[key])
     doc["lines_of_business"] = [control]
     control_projection = f"{tmp}/paid_up.yaml"
@@ -541,9 +536,26 @@ def check_line(proj, line, basis_path, require_pua_tail=False):
         per_year = MODES[mode]
         asset_on = opts.get("deferred_premium_asset") is True
 
+        model830 = product == "term" and issue.year >= 2000 and opts.get("model_830", True) is not False
+        ultimate = block[1]
+        first_ultimate = min(ultimate)
+
         def expected(k):
             r = reported(timing, V, net, k, n, per_year)
-            return r + ag32 * reported(timing, death, dnet, k, n, per_year) if ag32 else r
+            if ag32:
+                r += ag32 * reported(timing, death, dnet, k, n, per_year)
+            if not model830 or single or k > 12 * n:
+                return r
+            # A-830 ¶23: one year of tabular cost, prorated to the
+            # next paid-to date, using ultimate mortality from 2004.
+            y = max(1, (k + 11) // 12)
+            months = k - 12 * (y - 1)
+            step = 12 // per_year
+            remaining = 12 - months if y > m else (step if months == 0 else (-months) % step)
+            q = (ultimate[max(first_ultimate, x+y-1)] if issue.year >= 2004
+                 else q_at(block, x, y))
+            tabular = db(y) * q * fd / (1 + i_rate)
+            return max(r, tabular * remaining / 12)
 
         def asset(k):
             y = max(1, -(-k // 12))
@@ -644,7 +656,7 @@ def check_line(proj, line, basis_path, require_pua_tail=False):
     return worst, checked, skipped, comparisons
 
 
-lines = [(proj, line, basis, False) for proj, line, _, basis in us_stat_lines()]
+lines = [(proj, line, basis, False) for proj, line, basis in us_stat_lines()]
 for proj, line, basis, _ in list(lines):
     if os.path.basename(proj) == "af1c_par.yaml" and line["name"] == "us_par":
         control_proj, control = paid_up_control(proj, line)

@@ -31,8 +31,8 @@ import openpyxl
 SHEETS = ["Read me", "Policy", "Projection", "Check", "Inforce", "Assumptions", "Reference"]
 ERRORS = ("#VALUE!", "#REF!", "#NAME?", "#DIV/0!", "#N/A", "#NUM!", "#NULL!", "Err:")
 MATCH = "Matches the engine"
-COMMON = ["Policies in force at the start", "Deaths", "Net cash flow", "Present value of the net cash flow",
-          "Reserve at month-end: present value of later cash flows"]
+RESERVE = "Reserve at month-end: present value of later cash flows"
+COMMON = ["Policies in force at the start", "Deaths", "Net cash flow", "Present value of the net cash flow", RESERVE]
 _DA = ["Surrenders", "Credited rate", "Death benefits", "Surrender payments, partial withdrawals and maturity payments",
        "Account value in force at month-end", "Cash value in force at month-end", "Maturity payments"]
 REQUIRED = {
@@ -41,13 +41,25 @@ REQUIRED = {
     "us_wl": ["Premiums", "Death benefits", "Lapses", "Surrender payments", "Cash value in force at month-end"],
     "us_term": ["Premiums", "Death benefits", "Expiries", "Shock lapses", "Premium jump ratio", "Mortality deterioration factor"],
     "bm_spia": ["Annuity payments", "Certain group at the start", "Certain group ending"],
+    "us_ulsg": ["Gross premiums", "Death benefits", "Surrender payments", "Maturity payments", "Closing policy count",
+                "Opening account value", "Closing account value", "Closing cash value", "COI charges",
+                "Specified-premium test passes", "Total waived deductions", "Forced lapses"],
+    "bm_fia": ["Policies in force at month-end", "Death benefits", "Full surrender payments", "Maturity payments",
+               "Account value in force at the start", "Account value in force at month-end", "Cash value in force at month-end",
+               "Indexed credit for survivors and maturities", "Option budget", "Hedge cost", "Hedge payoff"],
 }
 # the payout annuity's in-force count is of living annuitants
-REQUIRED_COMMON = {"bm_spia": [c for c in COMMON if c != "Policies in force at the start"] + ["Annuitants alive at the start"]}
+REQUIRED_COMMON = {
+    "bm_spia": [c for c in COMMON if c != "Policies in force at the start"] + ["Annuitants alive at the start"],
+    "bm_fia": [c for c in COMMON if c != RESERVE],
+}
+# Forced recalculation can give incorrect prior-row links in long roll-forwards
+# when Calc vectorizes formula groups. Use the sequential evaluator in this private profile.
 PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop></item>
 <item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="ODFRecalcMode" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Formula/Calculation"><prop oor:name="UseThreadedCalculationForFormulaGroups" oor:op="fuse"><value>false</value></prop></item>
 </oor:items>
 """
 

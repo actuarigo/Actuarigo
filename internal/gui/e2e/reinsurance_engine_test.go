@@ -181,11 +181,11 @@ func TestReinsuranceEngineMessages(t *testing.T) {
 	if strings.Contains(ready, "Fix the reinsurance treaties") || strings.Contains(ready, "Before this product can run") {
 		t.Errorf("the product page still lists the treaties' problem")
 	}
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	// Under Everything the row is read only, the reason its title (ST3b).
-	e.wait(`document.querySelector("tr[data-scope-line='preneed_re']")?.title > ""`)
+	e.wait(`document.querySelector("[data-scope-line='preneed_re']")?.title > ""`)
 	var banner string
-	e.js(`document.querySelector("tr[data-scope-line='preneed_re']").textContent + " | " + document.querySelector("tr[data-scope-line='preneed_re']").title`, &banner)
+	e.js(`document.querySelector("[data-scope-line='preneed_re']").textContent + " | " + document.querySelector("[data-scope-line='preneed_re']").title`, &banner)
 	if strings.Contains(banner, "Not run until finished") || !strings.Contains(banner, "from 6,000,000 up") {
 		t.Errorf("the projection page's preneed_re row: %q", banner)
 	}
@@ -223,7 +223,7 @@ func TestReinsuranceNARPicker(t *testing.T) {
 	e.pickPreset("yrt_excess")
 	e.typeIn(`dialog.presets input[aria-label='Retention']`, "1000000")
 	e.typeIn(`dialog.presets input[aria-label='YRT rates table']`, "yrt_rates_made_up.csv")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	e.openTreaty("yrt_excess_1")
@@ -252,7 +252,7 @@ func TestReinsuranceNARPicker(t *testing.T) {
 		e.typeIn(`dialog.presets input[aria-label='Reinsurer `+n+` share']`, s)
 		e.typeIn(`dialog.presets input[aria-label='Reinsurer `+n+` rates table']`, "yrt_rates_made_up.csv")
 	}
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	e.openTreaty("pool_reinsurer_a_1")
@@ -284,7 +284,7 @@ func TestReinsuranceNARPicker(t *testing.T) {
 	e.reinsOn()
 	e.pickPreset("coins_qs")
 	e.typeIn(`dialog.presets input[aria-label='Share ceded']`, "0.5")
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("coinsurance not added: %s", msg)
 	}
 	e.wait(`document.querySelectorAll("#reinsurance [data-list='treaties'] a.row").length === 4`)

@@ -195,7 +195,7 @@ func TestAssetSensitivity(t *testing.T) {
 	}
 	rf, _ := runner.LoadRunFile(s.prefs.RunFile)
 	opt := rf.Options(s.prefs.RunFile)
-	opt.Reserves, opt.Nonforfeiture = "none", "none"
+	opt.Nonforfeiture = "none"
 	if err := runner.Check(opt); err != nil {
 		t.Fatalf("the run with the sensitivities: %v", err)
 	}

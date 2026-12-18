@@ -9,7 +9,11 @@ lapse:
   rates_by_policy_year:
     - {value: [0.05]}
 expenses:
-  per_policy_annual: 60.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
 interest_sensitive_whole_life:
   accumulation_rate:
     guarantee_months: 12

@@ -18,7 +18,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
@@ -181,6 +183,9 @@ func normalize(f assumptionField, node any) (any, error) {
 		return parseItem(f.Item, node)
 	case isVarying(f.Kind):
 		v := plain(node)
+		if f.WholeScalar {
+			v = wideIntegerPageValue(v)
+		}
 		if f.Rules == holdingRules {
 			v = renameRead(v, "from_holdings", "from_inforce")
 		}
@@ -190,7 +195,57 @@ func normalize(f assumptionField, node any) (any, error) {
 		}
 		return rulesJSON(rules), nil
 	}
+	if f.Kind == kindInteger && node != nil {
+		text, err := exactIntegerText(node)
+		if f.ExactInteger && err == nil {
+			return text, nil
+		}
+		return wideIntegerPageValue(plain(node)), nil
+	}
 	return canonicalChoice(f, plain(node)), nil
+}
+
+// wideIntegerPageValue keeps numbers their old page type in the safe
+// range, and uses decimal text where JSON and the browser would round.
+func wideIntegerPageValue(v any) any {
+	switch v.(type) {
+	case int, int32, int64, uint64, float64, string:
+		text, err := exactIntegerText(v)
+		if err == nil {
+			n, _ := strconv.ParseInt(text, 10, 64)
+			if !safePageInteger(n) {
+				return text
+			}
+		}
+	}
+	return v
+}
+
+// safePageInteger reports whether a browser Number can hold this integer
+// without being able to confuse it with an adjacent integer.
+func safePageInteger(n int64) bool {
+	const max = (1 << 53) - 1
+	return -max <= n && n <= max
+}
+
+// exactIntegerText keeps decimal digits without a conversion through float64.
+func exactIntegerText(v any) (string, error) {
+	text := fmt.Sprint(v)
+	if f, ok := v.(float64); ok {
+		text = strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	text = strings.TrimSpace(text)
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return strconv.FormatInt(n, 10), nil
+	}
+	// Retain whole-number forms the number input already accepted, such
+	// as 1.0, 1e3 and 0x10. Fractions written as ratios are not input syntax.
+	if !strings.ContainsRune(text, '/') {
+		if n, ok := new(big.Rat).SetString(text); ok && n.IsInt() && n.Num().IsInt64() {
+			return n.Num().String(), nil
+		}
+	}
+	return "", fmt.Errorf("%v is not a whole number in the signed 64-bit range", v)
 }
 
 // canonicalChoice is a choice's value as its option: the loaders read enums
@@ -265,7 +320,7 @@ func parseItem(fields []assumptionField, m any) (map[string]any, error) {
 // parseGeneric reads a document's text into values by its schema.
 func parseGeneric(fields []assumptionField, raw []byte) (map[string]any, error) {
 	var doc any
-	if err := yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()); err != nil {
+	if err := yamlx.Decode(raw, &doc, yaml.UseOrderedMap()); err != nil {
 		return nil, err
 	}
 	out := map[string]any{}
@@ -295,7 +350,7 @@ func fromYAMLText(v any) (any, error) {
 		return v, nil
 	}
 	var out any
-	if err := yaml.Unmarshal([]byte(text), &out); err != nil {
+	if err := yamlx.Decode([]byte(text), &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -317,7 +372,7 @@ func asYAMLText(v any) (yamlText, bool, error) {
 		return "", false, nil
 	}
 	var probe any
-	if err := yaml.Unmarshal([]byte(text), &probe); err != nil {
+	if err := yamlx.Decode([]byte(text), &probe); err != nil {
 		return "", true, err
 	}
 	return yamlText(strings.TrimRight(text, "\n")), true, nil
@@ -325,6 +380,9 @@ func asYAMLText(v any) (yamlText, bool, error) {
 
 // rawOf turns a page value back into the YAML value it stands for.
 func rawOf(f assumptionField, v any) (any, error) {
+	if r, ok := v.(rawYAML); ok {
+		return r, nil
+	}
 	if t, ok, err := asYAMLText(v); ok {
 		return t, err
 	}
@@ -382,6 +440,11 @@ func rawOf(f assumptionField, v any) (any, error) {
 		m, _ := v.(map[string]any)
 		return rawItem(f.Item, m)
 	case isVarying(f.Kind):
+		if text, ok := v.(string); ok && f.WholeScalar {
+			if _, err := exactIntegerText(text); err == nil {
+				return text, nil
+			}
+		}
 		if _, plainNumber := v.(float64); plainNumber && f.Kind == kindVNumber {
 			return v, nil // a number as it is (a list item's number, UI03: one value for every policy)
 		}
@@ -462,6 +525,8 @@ func flow(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "~"
+	case rawYAML: // a value the page holds as written (a read per policy: {from_inforce}, {from_table})
+		return flow(x.v)
 	case string:
 		return yamlString(x)
 	case bool:
@@ -559,8 +624,12 @@ func renderLeaf(f assumptionField, raw any, dir, ind string) (string, error) {
 	}
 	if isVarying(f.Kind) {
 		if list, ok := raw.([]any); ok && len(list) > 0 {
-			if m, ok := list[0].(map[string]any); ok && m["value"] != nil && !isVectorKind(f.Kind) {
-				return renderRules(f, list, dir, ind)
+			// A rule list, its first rule perhaps with no value (a row
+			// left blank: the number's blank for its policies).
+			if m, ok := list[0].(map[string]any); ok && !isVectorKind(f.Kind) {
+				if _, rule := m["value"]; rule {
+					return renderRules(f, list, dir, ind)
+				}
 			}
 			if _, ok := list[0].(map[string]any); ok && isVectorKind(f.Kind) {
 				return renderRules(f, list, dir, ind)
@@ -571,6 +640,9 @@ func renderLeaf(f assumptionField, raw any, dir, ind string) (string, error) {
 		switch inner.Kind {
 		case "number":
 			inner.Kind = kindNumber
+			if f.WholeScalar {
+				inner.Kind = kindInteger
+			}
 		case "vector":
 			inner.Kind = kindVector
 		case "path", "text":
@@ -605,6 +677,23 @@ func renderLeaf(f assumptionField, raw any, dir, ind string) (string, error) {
 		}
 		return " " + yamlString(relTo(dir, p)), nil
 	case kindNumber, kindInteger:
+		if file, ok := numberTableOf(f, raw); ok {
+			return " {" + yamlx.FromTableKey + ": " + yamlString(relTo(dir, file)) + "}", nil
+		}
+		if f.Kind == kindInteger {
+			text, err := exactIntegerText(raw)
+			if err == nil {
+				return " " + text, nil
+			}
+			if f.ExactInteger {
+				// The loader's treatment of fractional numbers is unchanged.
+				// Only whole numbers take the new exact path.
+				if n, numeric := num(raw); numeric == nil && math.Trunc(n) != n {
+					return " " + fmtNum(n), nil
+				}
+				return "", err
+			}
+		}
 		n, err := num(raw)
 		if err != nil {
 			return "", err
@@ -745,6 +834,12 @@ func renderRules(f assumptionField, list []any, dir, ind string) (string, error)
 		if err != nil {
 			return "", fmt.Errorf("rule %d: %w", i+1, err)
 		}
+		if m["value"] == nil {
+			// A rule with no value: the number's own blank for its
+			// policies, written as such (the loader reads it so).
+			fmt.Fprintf(&b, "\n%s  - {%s}", ind, strings.TrimSuffix(cond, ", "))
+			continue
+		}
 		val, err := renderLeaf(inner, m["value"], dir, ind)
 		if err != nil {
 			return "", fmt.Errorf("rule %d: %w", i+1, err)
@@ -851,7 +946,7 @@ func emitGeneric(s documentSchema, values map[string]any, dir string) ([]byte, e
 var writeFormatVersion = true
 
 // versionedKinds carry format_version.
-var versionedKinds = []docKind{docLiability, docReinsurance, docAssets, docSensitivities, docFinancials, docGenerator, docPortfolio, docAssetClass, docPortfolioStress, docStrategy, docAssetOverlay, docEntities, docBlocks, docSegments}
+var versionedKinds = []docKind{docLiability, docReinsurance, docSensitivities, docFinancials, docGenerator, docPortfolio, docAssetClass, docPortfolioStress, docStrategy, docAssetOverlay, docEntities, docBlocks, docSegments}
 
 func setRaw(m map[string]any, key string, v any) {
 	parts := strings.Split(key, ".")
@@ -971,4 +1066,47 @@ func docDir(path string) string { return filepath.Dir(path) }
 func withShape(f assumptionField, shape string) assumptionField {
 	f.Shape = shape
 	return f
+}
+
+// numberTableOf is the table a number field reads in place of its number
+// ({from_table: file}: the statements' earned rate by projection year,
+// PJ1c), for a field whose loader declares the index it reads a table
+// along (f.Indexes): the value as the page holds it, a map, or the one
+// rule a table page writes ([{when: {}, raw: {from_table: file}}]).
+func numberTableOf(f assumptionField, raw any) (string, bool) {
+	if len(f.Indexes) == 0 || isVarying(f.Kind) {
+		return "", false
+	}
+	if list, ok := raw.([]any); ok && len(list) == 1 {
+		if r, ok := list[0].(map[string]any); ok {
+			raw = r["raw"]
+		}
+	}
+	m, ok := raw.(map[string]any)
+	if !ok || len(m) != 1 {
+		return "", false
+	}
+	file, ok := m[yamlx.FromTableKey].(string)
+	if !ok || strings.TrimSpace(file) == "" {
+		return "", false
+	}
+	return strings.TrimSpace(file), true
+}
+
+// numberTableIndexes are the indexes a number field of a document (not a
+// liability assumption) reads its table along, as its loader declares
+// them: the statements' earned rate, by projection year (PJ1c). Nil for
+// a key with none.
+func numberTableIndexes(key string) []string {
+	if _, ok := fieldByKey(key); ok {
+		return nil
+	}
+	for _, sch := range documentSchemas {
+		for _, f := range sch.Fields {
+			if f.Key == key && f.Kind == kindNumber && len(f.Indexes) > 0 {
+				return f.Indexes
+			}
+		}
+	}
+	return nil
 }

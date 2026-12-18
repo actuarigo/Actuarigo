@@ -323,10 +323,7 @@ func (s *Server) financialsPage(_ *http.Request) (any, error) {
 			lines = append(lines, choiceItem{Value: l.Name, Label: l.Name})
 		}
 	}
-	// The legacy asset file (assets:) is not a row: a sensitivity that
-	// points it at another file reaches that file from a row of its own
-	// (SN3a §4.2).
-	secs := sectionsLayout(sch, financialsSectionsAs, "assets")
+	secs := sectionsLayout(sch, financialsSectionsAs)
 	for si := range secs {
 		var blocks []layoutBlock
 		for _, b := range secs[si].Blocks {
@@ -427,7 +424,7 @@ func (s *Server) sensStrategy(r *http.Request) (any, error) {
 			return failed(err), nil
 		}
 		if q := freePath(disk, files[0][0], nil); q != files[0][0] {
-			x.repath(files[0][0], filepath.Dir(req.Path), q)
+			x.Strategy, x.StrategyFile = relTo(filepath.Dir(req.Path), q), q
 			files[0][0] = q
 		}
 		if err := disk.MkdirAll(sensDir); err != nil {

@@ -17,12 +17,12 @@ import (
 	"github.com/actuarigo/actuarigo/assumptions"
 )
 
-// designRider is a rider with no roll-up, ratchet or utilisation: its base
+// designRider is a rider with no roll-up, ratchet or utilization: its base
 // is the premium, × (1 + bonus) in the first year, and its fee the rate on
 // the base.
 func designRider(name string, bonus, fee float64) *assumptions.GLWB {
 	return &assumptions.GLWB{Name: name, Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
-		ByPolicyYear: true, UtilisationByPolicyYear: assumptions.Flat([]float64{0}), WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.05}}),
+		ByPolicyYear: true, UtilizationByPolicyYear: assumptions.Flat([]float64{0}), WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.05}}),
 		BaseBonus: bonus, BaseBonusMonths: 12, IncomeIncrease: assumptions.IncomeIncreaseNone, FeePct: fee}
 }
 
@@ -180,14 +180,14 @@ func TestGLWBWithdrawalTable(t *testing.T) {
 	r, err := designFIA(t, 62, 120, "", func(c *assumptions.ContractTerms) {
 		c.GLWB = designRider("", 0, 0)
 		c.GLWB.WithdrawalTable = table
-		c.GLWB.UtilisationByPolicyYear = assumptions.Flat([]float64{0, 0, 0, 0, 0, 0, 0, 0, 1})
+		c.GLWB.UtilizationByPolicyYear = assumptions.Flat([]float64{0, 0, 0, 0, 0, 0, 0, 0, 1})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := r.Flows.GLWB
-	nearV10(t, "utilisation in month 96", f.Utilisation[95], 0)
-	nearV10(t, "utilisation in month 97", f.Utilisation[96], 1)
+	nearV10(t, "utilization in month 96", f.Utilization[95], 0)
+	nearV10(t, "utilization in month 97", f.Utilization[96], 1)
 	nearV10(t, "guaranteed amount at 70 after 8 years", f.GuaranteedAmount[96], 0.0508*100000)
 	nearV10(t, "locked a year on", f.GuaranteedAmount[108], 0.0508*100000)
 

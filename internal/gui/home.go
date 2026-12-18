@@ -12,6 +12,7 @@ package gui
 // (error), never as a failed answer. Nothing is written.
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -42,8 +43,11 @@ type homeProduct struct {
 // homeAssets is what backs a projection: its financials' investment
 // income, and under asset_portfolio its portfolios and strategy.
 type homeAssets struct {
-	Income         string   `json:"income"` // nier, asset_portfolio or none
-	NIERRate       *float64 `json:"nier_rate,omitempty"`
+	Income   string   `json:"income"` // nier, asset_portfolio or none
+	NIERRate *float64 `json:"nier_rate,omitempty"`
+	// NIERTable is the table the rate is read from by projection year
+	// (nier: {from_table: file}), its name without the folder or .csv.
+	NIERTable      string   `json:"nier_table,omitempty"`
 	Portfolios     []string `json:"portfolios"`
 	EveryPortfolio bool     `json:"every_portfolio"`
 	Strategy       string   `json:"strategy"` // "" for none
@@ -64,6 +68,9 @@ type homeScenarios struct {
 	Total       int      `json:"total"`
 	AlsoIn      []string `json:"also_in"` // shared_with
 	Error       string   `json:"error,omitempty"`
+	// PastEnd: the set reads, but the scenarios chosen go past its end,
+	// so the run would stop; Error says so in plain words.
+	PastEnd bool `json:"past_end,omitempty"`
 }
 
 type homeProjection struct {
@@ -243,12 +250,11 @@ func (s *Server) home() (resp homeResp) {
 	}
 	scopes := map[string]*runner.ScopeModel{} // by projection file, read once
 	for _, row := range list.Projections {
-		chain := projectionChain(files, row.ProjectionFile)
 		hp := homeProjection{Name: row.Name, RunFile: row.RunFile, Current: row.Current, ValuationDate: row.ValuationDate,
 			Products: homeProducts(lines, row.Lines), EveryLine: len(row.Lines) == 0, Sensitivities: []string{},
 			Out: row.Out, LastRun: row.LastRun, Warning: row.Warning,
 			Editable: row.Editable, Removable: row.Removable, RemoveWhy: row.RemoveWhy}
-		hp.HorizonYears, _ = strconv.Atoi(chainValue(files, chain, "horizon_years", ""))
+		hp.HorizonYears, _ = strconv.Atoi(ownDate(files, row.ProjectionFile, "horizon_years"))
 		hp.Assets = homeAssetsOf(row, complete)
 		hp.Scenarios = homeScenariosOf(files, row)
 		hp.Scenarios.AlsoIn = orEmpty(list.SharedWith[row.RunFile])
@@ -280,48 +286,59 @@ func (s *Server) home() (resp homeResp) {
 
 // incomeOf is a run file's financials' investment income (nier,
 // asset_portfolio, or none when it names no financials), the nier rate
-// under nier, and the financials file (absolute; "" for none).
-func incomeOf(runFile string, rf runner.RunFile) (income string, rate *float64, fin string, err error) {
+// under nier (a number) or the table it is read from ({from_table: file},
+// the file as written), and the financials file (absolute; "" for none).
+func incomeOf(runFile string, rf runner.RunFile) (income string, rate *float64, table, fin string, err error) {
 	if rf.Financials == "" || rf.Financials == "none" {
-		return "none", nil, "", nil
+		return "none", nil, "", "", nil
 	}
 	fin, _ = filepath.Abs(resolve(filepath.Dir(runFile), rf.Financials))
 	doc, _, _, err := yamlx.LoadMerged(fin, nil)
 	if err != nil {
-		return "", nil, fin, err
+		return "", nil, "", fin, err
 	}
 	income = financials.IncomeNIER
 	if n := doc.Get("investment_income"); n != nil && n.IsStr {
+		// Read as the statements loader reads it: trimmed, any case.
 		income = strings.TrimSpace(n.Str)
+		if v, err := yamlx.Choice("investment_income", n.Str, financials.IncomeNIER, financials.IncomeAssetPortfolio); err == nil {
+			income = v
+		}
 	}
 	if n := doc.Get("nier"); income == financials.IncomeNIER && n != nil && n.Kind == yamlx.ScalarNode {
 		if v, err := yamlx.ParseFinite(n.Raw); err == nil {
 			rate = &v
 		}
 	}
-	return income, rate, fin, nil
+	if n := doc.Get("nier").Get(yamlx.FromTableKey); income == financials.IncomeNIER && n != nil && n.IsStr {
+		table = strings.TrimSpace(n.Str)
+	}
+	return income, rate, table, fin, nil
 }
 
 // homeAssetsOf is what backs a projection; complete are the model's
 // portfolios a run selects when its run file lists none.
 func homeAssetsOf(row projectionRow, complete []string) homeAssets {
 	a := homeAssets{Portfolios: []string{}, AlsoIn: []string{}}
-	income, rate, fin, err := incomeOf(row.RunFile, row.rf)
+	income, rate, table, fin, err := incomeOf(row.RunFile, row.rf)
 	if err != nil {
 		a.Error = uiErr(err)
 		return a
 	}
 	a.Income, a.NIERRate = income, rate
+	if table != "" {
+		a.NIERTable = strings.TrimSuffix(filepath.Base(table), filepath.Ext(table))
+	}
 	switch income {
 	case financials.IncomeNIER:
 		a.share = "nier " + fin
 	case financials.IncomeAssetPortfolio:
 		a.EveryPortfolio = len(row.rf.Portfolios) == 0
-		a.Portfolios = slices.Clone(row.rf.Portfolios)
+		a.Portfolios = append([]string{}, row.rf.Portfolios...) // never null on the page
 		if a.EveryPortfolio {
 			a.Portfolios = append(a.Portfolios, complete...)
 		}
-		if st := strings.TrimSpace(row.rf.Strategy); st != projection.StrategyNone {
+		if st := strings.TrimSpace(row.rf.Strategy); !projection.ReservedStrategyName(st) {
 			a.Strategy = st
 		}
 		sorted := slices.Clone(a.Portfolios)
@@ -359,6 +376,12 @@ func homeScenariosOf(files Files, row projectionRow) homeScenarios {
 			if n >= 1 && n <= sc.Total {
 				sc.Count++
 			}
+		}
+		// The run refuses a number past the set's end (scenarios.ResolveList).
+		if _, err := scenarios.ResolveList(row.Scenarios, sc.Total, path); err != nil {
+			first := slices.IndexFunc(nums, func(n int) bool { return n > sc.Total })
+			sc.PastEnd = true
+			sc.Error = fmt.Sprintf("The set has %d %s; scenario %d is past its end, so the run would stop.", sc.Total, plural(sc.Total, "scenario", "scenarios"), nums[first])
 		}
 	}
 	return sc

@@ -13,12 +13,13 @@
 // are the Go describer's (loans.go), given what the page knows of the
 // in-force file and the statements (the $ context keys).
 
+import { shell } from "./shell.js";
 import { api } from "./api.js";
 import { h, fill, clone, decimalText, num, toast, basename, dirname, resolvePath, segmented, tableChoices, browseTable } from "./ui.js";
 import { registerEditor, one, flat } from "./form.js";
 import { sourceField, blankShort, sourceMenu } from "./kit.js";
 import { inforceColumns, leafSource } from "./widgets.js";
-import { varyBy } from "./varies.js";
+import { varyWhole } from "./varies.js";
 import { rateRows } from "./rates.js";
 import { kitRow } from "./premiums.js";
 import { inforcePick } from "./inforcemap.js";
@@ -61,8 +62,10 @@ registerEditor("policy_loans", (f, value, onChange, ctx) => {
   // one is the rate for every policy (null: left out; undefined: it varies).
   const single = () => (rules === null ? null : one(rules));
   const setHeld = (v) => { rules = v === null || v === undefined || v === "" ? null : flat(v); onChange(rules); };
-  const setRules = (r) => { rules = r; onChange(rules); draw(); };
-  const vary = (at) => varyBy(at, ctx, single() ?? f.default ?? 0.06, (next) => setRules(next || flat(single() ?? f.default ?? 0.06)));
+  // Varies by…: the rate's rules (a rule per value of a field, or the rules
+  // editor in the rate's row: nothing changes until a rule does).
+  const vary = (at) => varyWhole(at, ctx, single() ?? f.default ?? 0.06, { f: { ...f, name: "Loan rate charged" }, was: rules, inheritKey: ctx.form && ctx.form.fields.some((g) => g.key === f.key) ? f.key : undefined, 
+    set: (r) => { rules = r; onChange(rules); }, draw: () => draw() });
   // mapRate maps a column to loan_rate (or, with "", stops reading it).
   const mapRate = async (col) => {
     if (!link) return;
@@ -161,13 +164,13 @@ registerEditor("extra:policy_loans", (ctx) => {
       return;
     }
     const cur = fin.doc.values.policy_loans || "liability_offset";
-    const save = async (v) => {
-      fin.doc.values.policy_loans = v;
-      const r = await api.saveDoc({ kind: "financials", path: fin.path, values: fin.doc.values }).catch((e) => ({ saved: false, errors: [e.message] }));
+    const save = (v) => shell.queueSave(async () => {
+      const r = await api.saveDoc({ kind: "financials", path: fin.path, values: { ...fin.doc.values, policy_loans: v } }).catch((e) => ({ saved: false, errors: [e.message] }));
       if (!r.saved) { toast(basename(fin.path) + " not saved: " + (r.errors || []).join("; "), "bad"); return; }
+      fin.doc.values.policy_loans = v;
       toast("Saved to " + basename(fin.path));
       ctx.again();
-    };
+    });
     // A sensitivity's page never writes a file the base reads (P9): what
     // the base's statements show, in words, read only.
     if (ctx.sensitivity) {

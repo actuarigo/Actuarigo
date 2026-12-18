@@ -8,14 +8,14 @@ import { shell } from "../shell.js";
 import { askName } from "../model.js";
 
 // askProjectionName asks for a projection's name (a new one, unique;
-// askName); null when cancelled. after: more of the dialog's body.
+// askName); null when canceled. after: more of the dialog's body.
 export const askProjectionName = (title, initial, taken, action, after) => askName({ title, initial, taken, action, after, placeholder: "p2",
   help: "Letters, digits, _ and -; not already used. Its settings are saved under this name, and a new projection's output folder takes it too." });
 
 // newProjection asks for a new projection's name and products (m: the
 // model; rows: the projections) and creates it, a copy of the current one
 // on those products, made current (with no projection yet, the defaults);
-// its name, or null when cancelled or not created. The caller goes on from there.
+// its name, or null when canceled or not created. The caller goes on from there.
 export async function newProjection(m, rows) {
   let picked = m.lines.map((l) => l.name);
   const boxes = h("div", { class: "stack", id: "new-lines" }, m.lines.map((l) => h("label", { class: "row small" },

@@ -42,7 +42,7 @@ func TestPolicyLoansBlock(t *testing.T) {
 		}
 		av := p == projection.ProductUL || p == projection.ProductIUL || p == projection.ProductISWL
 		want := map[string]bool{loanCreditedKey: av, loanFromKey: p == projection.ProductIUL, loanRepayKey: p == projection.ProductEndowment, loanOverloanKey: true,
-			loanUtilisationKey: false, loansKey + ".max_loan_pct_of_available": false, loansKey + ".charged_rate_by_policy_year": false}
+			loanUtilizationKey: false, loansKey + ".max_loan_pct_of_available": false, loansKey + ".charged_rate_by_policy_year": false}
 		for _, k := range loanSingleValue {
 			want[k] = false
 		}

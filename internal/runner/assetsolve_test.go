@@ -118,7 +118,7 @@ func TestSolveBlockRunOffRefusesBorrowing(t *testing.T) {
 func TestSolveBlockCoupled(t *testing.T) {
 	dir, _ := filepath.Abs("../../testdata/earned_strong_feedback")
 	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Strategy: "starter_fixed",
-		Reserves: "none", Nonforfeiture: "none", Workers: 1, Out: filepath.Join(t.TempDir(), "out"), Store: t.TempDir()}
+		Nonforfeiture: "none", Workers: 1, Out: filepath.Join(t.TempDir(), "out"), Store: t.TempDir()}
 	results := map[string]*lineResult{}
 	var sh shared
 	var coupled []*preparedLine

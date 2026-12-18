@@ -79,8 +79,9 @@
 //     (vm20ReserveCredit). The credit for yearly renewable term ceded is
 //     a one-year term reserve on the ceded amount at risk. It uses the
 //     guarantee leg's 3.C.1 mortality and 3.C.2.b valuation rate at
-//     every duration. Deaths are discounted to the start of the year and the
-//     year's cost is held in proportion to the part of the year left.
+//     every duration. Deaths are discounted to the start of the year and
+//     paid immediately (× i/δ, 3.C.4, as the NPR's), and the year's cost
+//     is held in proportion to the part of the year left.
 //   - No due and deferred premium asset (2.A.2.d): a flexible premium
 //     universal life policy has no premium due.
 //
@@ -120,7 +121,7 @@
 //   - The 3.D.2.a floor is q / 12 of the policy year's rate × (face − account
 //     value), not discounted.
 //   - The 3.C.1.f–h adjustments, preferred structure tables and non-US
-//     tables are not modelled; the band's table is the mortality.
+//     tables are not modeled; the band's table is the mortality.
 package reserves
 
 import (

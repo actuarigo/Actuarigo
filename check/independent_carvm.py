@@ -9,11 +9,14 @@ maximum of surrender, annuitization and withdrawal streams is a separate
 forward valuation. Appendix A D1/D2 amounts remain supplementary targets, with one
 change-in-fund record of two deposit years (carvm_cif: each part along each stream, added).
 A market value adjustment (UC2e) is recomputed under each band reading (none, held,
-bound) and plan type, on the fixture lines testdata/us_stat/fixture_fda_mva.yaml.
+bound) and plan type, on the fixture lines testdata/us_stat/fixture_fda_mva.yaml, the reserve at each
+valuation point floored at the cash value payable then with that point's own adjustment (VF1i).
 Other FDA contract designs and AG 41 are covered separately or remain open.
-Gate 3 (UC2d, not vetted) enumerates a GLWB rider's income streams (start at each anniversary,
-then the guaranteed amount for life: withdrawals while the fund lasts at the surrender rate, a
-life annuity at the Plan A rate after) with the rider fee in the fund, for mixed and single-state records at the valuation date and a newly withdrawing
+Gate 3 (UC2d, not vetted) enumerates a GLWB rider's income streams (start at the valuation point or
+at each anniversary, then the guaranteed amount for life: withdrawals while the fund lasts at the
+surrender rate, a life annuity at the Plan A rate after) with the rider fee in the fund, for
+records at the valuation date (one with prior utilization and no withdrawing pool, valued as not
+yet withdrawing) and a newly withdrawing
 contract at its first month-end and an FDA roll-up on the guaranteed
 credited rate (UF2c).
 Gate 4 (UC3 §3, not vetted) recomputes the combinations no single spec tested, on
@@ -40,7 +43,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.scratch import mkdtemp  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, statutory_basis  # noqa: E402
 from _lib.tables import by_age_per_sex  # noqa: E402
 from _lib.tables import decrement_rows
 from _lib import fda_raw  # noqa: E402
@@ -294,15 +297,9 @@ def us_stat_fda_lines():
         if not isinstance(doc, dict) or "lines_of_business" not in doc:
             continue
         for line in doc.get("lines_of_business") or []:
-            res = line.get("reserves")
-            if line.get("product") != "fda" or not res or res == "none":
-                continue
-            rp = rel(p, res)
-            if not os.path.exists(rp):
-                continue
-            cfg = yaml.safe_load(open(rp)) or {}
-            if cfg.get("method") == "us_stat":
-                out.append((p, line, rel(rp, cfg["valuation_basis"])))
+            bp = statutory_basis(p, line)
+            if line.get("product") == "fda" and bp is not None and os.path.exists(bp):
+                out.append((p, line, bp))
     return out
 
 
@@ -409,6 +406,31 @@ def mva_reading(m, choice, d, guarantee, credited, charges, free_full, raw_basis
     return lambda mm, c: 0.0
 
 
+def mva_payable(m, k, t, av, credited, charges, free_full, raw_basis):
+    """VF1i: the cash value per policy a full surrender actually pays at policy month k (time index t
+    of the market rate: 0 the valuation date, i + 1 the end of output month i), with that point's own
+    market value adjustment: av × (1 + (1 − free) × (MVA − charge)), never below 0; the MVA on the
+    crediting rate of the period in progress, the market rate then and the years left in the period,
+    between its floor and cap (and within ±charge when limited to it); the charge of the policy year
+    starting at k. The reserve is floored at it."""
+    period = int(m.get("period_months"))
+    end = (k // period + 1) * period if m.get("renews", False) else period
+    c = charges[k // 12] if k // 12 < len(charges) else 0.0
+    x = 0.0
+    if end > k:
+        src = m.get("market_rate") or {}
+        j = float(src["rate"]) if "rate" in src else fda_raw.source(raw_basis, ("tenor", float(src.get("scalar", 1)), float(src.get("spread", 0))), t)
+        n = (end - k) / 12
+        x = (credited - j) * n if m.get("formula") == "linear" else ((1 + credited) / (1 + j)) ** n - 1
+        if m.get("floor") is not None:
+            x = max(x, float(m["floor"]))
+        if m.get("cap") is not None:
+            x = min(x, float(m["cap"]))
+        if m.get("limit_to_surrender_charge", False):
+            x = max(-c, min(x, c))
+    return max(av * (1 + (1 - free_full) * (x - c)), 0.0)
+
+
 def check_line(proj, line, basis_path):
     basis = load_basis(basis_path)
     bands = ((basis.get("products") or {}).get("fda") or {}).get("bands") or []
@@ -497,7 +519,11 @@ def check_line(proj, line, basis_path):
                                       projected[0]["credited_rate"], args["charges"], args["free_full"], raw_basis)
         rec_worst = 0.0
         opening_actual = float(summaries[rec["id"]]["opening_reserve"])
-        opening_want = carvm(float(rec["account_value"]), dur0, projected[0]["credited_rate"], **args)[0] * projected[0]["inforce_bom"]
+        opening_want = carvm(float(rec["account_value"]), dur0, projected[0]["credited_rate"], **args)[0]
+        if mva:
+            opening_want = max(opening_want, mva_payable(mva, dur0, 0, float(rec["account_value"]), projected[0]["credited_rate"],
+                                                         args["charges"], args["free_full"], raw_basis))
+        opening_want *= projected[0]["inforce_bom"]
         if not (math.isfinite(opening_actual) and math.isfinite(opening_want)):
             print(f"FAIL {rec['id']}: nonfinite opening reserve")
             sys.exit(1)
@@ -515,6 +541,9 @@ def check_line(proj, line, basis_path):
             res = float(r["reserve_eom"])
             want = carvm(projected[i]["account_value_eom"] / projected[i]["_stay"], k,
                          projected[i + 1]["credited_rate"], **args)[0]
+            if mva:
+                want = max(want, mva_payable(mva, k, i + 1, projected[i]["account_value_eom"] / projected[i]["_stay"],
+                                             projected[i + 1]["credited_rate"], args["charges"], args["free_full"], raw_basis))
             got = res / inforce
             if not (math.isfinite(got) and math.isfinite(want) and math.isfinite(inforce)):
                 print(f"FAIL {rec['id']} month {k}: nonfinite reserve, expectation, or raw count")
@@ -583,7 +612,11 @@ def carvm_glwb(av0, k, declared, guarantee_months, floor, charges, issue_age, is
         if m // 12 <= rider["years"]:
             credit = 0.0
             if rider["credit_multiplier"] and av > 0:
-                credit = max(0.0, math.prod(growth(mm) for mm in range(max(k, m-12), m)) - 1)
+                # The policy year's months before the valuation date are not in the record: the
+                # declared rate in the guarantee period in progress at k, the floor before it.
+                period_start = k // guarantee_months * guarantee_months if guarantee_months else k
+                earlier = math.prod((1 + (declared if mm >= period_start else floor)) ** (1 / 12) for mm in range(max(m - 12, 0), k))
+                credit = max(0.0, earlier * math.prod(growth(mm) for mm in range(max(k, m-12), m)) - 1)
             roll = 1 + rider["rate"] + rider["credit_multiplier"] * credit
             st["b"] *= roll
             if st["started"] and not rider["until_first"]:
@@ -685,8 +718,9 @@ def carvm_glwb(av0, k, declared, guarantee_months, floor, charges, issue_age, is
         x = income(0, dict(st))
         best = consider(x, "income", k / 12)
     else:
-        for j0 in range(1, n - 1):
-            anniversary(st, pts[j0], av[j0])
+        for j0 in range(0, n - 1):  # an eligible owner may start at the valuation point
+            if j0:
+                anniversary(st, pts[j0], av[j0])
             s2 = dict(st)
             s2["s"], s2["a"], s2["started"] = s2["b"], pct(issue_age + pts[j0] // 12) * s2["b"], True
             x = income(j0, s2)
@@ -711,7 +745,7 @@ def glwb_gate():
         return False
     doc = yaml.safe_load(open(proj))
     line = doc["lines_of_business"][0]
-    basis = load_basis(rel(rel(proj, line["reserves"]), yaml.safe_load(open(rel(proj, line["reserves"])))["valuation_basis"]))
+    basis = load_basis(statutory_basis(proj, line))
     band = basis["products"]["fda"]["bands"][0]
     terms = load_basis(rel(proj, line["assumptions"]))
     avb = terms["account_value"]
@@ -720,7 +754,7 @@ def glwb_gate():
     tmp = mkdtemp()
     # Run the original UC2d records with the three UF2c controls. Build the
     # check projection in scratch so the shipped fixture keeps its inputs.
-    original = {key: rel(proj, v) if key in ("inforce", "inforce_layout", "assumptions", "reserves") else v
+    original = {key: rel(proj, v) if key in ("inforce", "inforce_layout", "assumptions", "statutory_basis") else v
                 for key, v in line.items()}
     mixed, starters, credited_line = (
         dict(original, name=f"us_glwb_{case}", inforce=rel(proj, f"glwb_{case}.csv"))
@@ -741,7 +775,7 @@ def glwb_gate():
     valuation = dt.date.fromisoformat(str(doc["valuation_date"]))
     opts = band.get("options") or {}
     imp = opts.get("mortality_improvement")
-    table = read_age_table(rel(rel(proj, line["reserves"]), band["mortality"]))
+    table = read_age_table(rel(statutory_basis(proj, line), band["mortality"]))
     ptable = read_age_table(rel(rel(proj, "../d1_fda.yaml"), contract["annuitization_purchase"]["mortality"]))  # set in the file it extends
     ok, n = True, 0
     records = [r for source in (original, mixed) for r in csv.DictReader(open(source["inforce"]))]
@@ -749,7 +783,7 @@ def glwb_gate():
         issue = dt.date.fromisoformat(rec["issue_date"])
         k = duration_months(issue, valuation)
         sex = rec["sex"].strip().upper()[:1]
-        scale = read_scale(rel(rel(proj, line["reserves"]), imp["scale"])) if imp else None
+        scale = read_scale(rel(statutory_basis(proj, line), imp["scale"])) if imp else None
         qv, lastv = mortality(table, sex, scale, int(imp["base_year"]) if imp else 2012)
         qp, lastp = mortality(ptable, sex)
         gm = int(crediting["guarantee_months"])
@@ -761,10 +795,10 @@ def glwb_gate():
         av0 = float(rec["account_value"])
         base0 = float(rec["glwb_benefit_base"]) if rec["glwb_benefit_base"].strip() else av0
         amount0 = float(rec["glwb_guaranteed_amount"]) if rec["glwb_guaranteed_amount"].strip() else 0.0
-        u = float(rec.get("glwb_utilisation_reached") or 0)
-        if 0 < u < 1:
-            eligible = [pct for age, pct in rider["pct"] if age <= int(rec["issue_age"]) + k//12]
-            amount0 = (eligible[-1] if eligible else rider["pct"][0][1]) * base0
+        # glwb_utilization_reached alone (no glwb_withdrawing_* pool) is the cell's history: every
+        # policy on the record is valued not yet withdrawing (UF-2).
+        u = float(rec.get("glwb_utilization_reached") or 0)
+        assert not any(rec.get(c) for c in rec if c.startswith("glwb_withdrawing_")), "gate 3: no withdrawing pool"
 
         def value(withdraws):
             return carvm_glwb(av0, k, declared, gm, float(crediting["floor"]), [float(c) for c in contract["surrender_charge_by_policy_year"]],
@@ -772,10 +806,6 @@ def glwb_gate():
                               int(opts["stream_horizon_years"]), rider, withdraws, base0, amount0,
                               purchase=(qp, lastp, float(contract["annuitization_purchase"]["rate"])), fee=float(contract.get("policy_fee", 0) or 0))
         want = value(started)
-        if 0 < u < 1:
-            pending, taking = value(False), value(True)
-            want = ((1-u) * pending[0] + u * taking[0], f"{pending[1]} + {taking[1]}", want[2])
-            ok = ok and "income" in (pending[1], taking[1]) and pending[0] != taking[0]
         got = float(summary[rec["id"]]["opening_reserve"]) / float(rec["policy_count"])
         d = abs(got - want[0]) / max(abs(want[0]), 1)
         print(f"{'ok  ' if d <= TOL else 'FAIL'} gate 3 {rec['id']}: {got:.6f}, want {want[0]:.6f} ({want[1]} at {want[2]:.4f}) (relative {d:.1e}, tolerance {TOL:g})")
@@ -789,7 +819,7 @@ def glwb_gate():
     # from the next annual point after a short first interval.
     d = next(csv.DictReader(open(f"{tmp}/us_glwb_starters/GLWB_START_NOW_cashflows.csv")))
     sex, age, issue_year = "F", 53, 2021
-    scale = read_scale(rel(rel(proj, line["reserves"]), imp["scale"])) if imp else None
+    scale = read_scale(rel(statutory_basis(proj, line), imp["scale"])) if imp else None
     qv, lastv = mortality(table, sex, scale, int(imp["base_year"]) if imp else 2012)
     i_a = float(band["plan_a_rate"]["fixed"])
     starter_end = duration_months(dt.date(issue_year, 1, 31), valuation) + 1
@@ -872,8 +902,7 @@ def combinations_gate():
     for line in doc["lines_of_business"]:
         if line["product"] != "fda":
             continue
-        res = rel(proj, line["reserves"])
-        basis_path = rel(res, yaml.safe_load(open(res))["valuation_basis"])
+        basis_path = statutory_basis(proj, line)
         basis = yaml.safe_load(open(basis_path))
         band = basis["products"]["fda"]["bands"][0]
         opts = band.get("options") or {}
@@ -966,7 +995,7 @@ def uf4_fia_combination():
         result, = csv.DictReader(f)
     with open(line["inforce"]) as f:
         record, = csv.DictReader(f)
-    basis_path = rel(line["reserves"], yaml.safe_load(open(line["reserves"]))["valuation_basis"])
+    basis_path = line["statutory_basis"]
     band, = load_basis(basis_path)["products"]["fia"]["bands"]
     terms = load_basis(line["assumptions"])["fixed_indexed_annuity"]
     c = terms["contract"]
@@ -1069,7 +1098,8 @@ def uf4_fia_combination():
 
 
 def uf4_mixed_change_in_fund():
-    """AG 33 streams, discounted by deposit-year share before each pool elects."""
+    """AG 33 streams on each deposit year's rates (the lifetime tail too), added by share before
+    the record elects."""
     from _lib.uf4 import isolated_line
 
     tmp = mkdtemp()
@@ -1083,7 +1113,7 @@ def uf4_mixed_change_in_fund():
         result, = csv.DictReader(f)
     with open(line["inforce"]) as f:
         record, = csv.DictReader(f)
-    basis_path = rel(line["reserves"], yaml.safe_load(open(line["reserves"]))["valuation_basis"])
+    basis_path = line["statutory_basis"]
     basis = load_basis(basis_path)
     band, = basis["products"]["fda"]["bands"]
     contract = load_basis(line["assumptions"])["account_value"]
@@ -1120,17 +1150,20 @@ def uf4_mixed_change_in_fund():
         return max((sum(w * rows[i][0] for w, rows in parts), kind, years)
                    for i, (_, kind, years) in enumerate(parts[0][1]))
 
-    u = float(record["glwb_utilisation_reached"])
-    pending, withdrawing = elect(False), elect(True)
-    assert 0 < u < 1 and pending[0] != withdrawing[0] and pending[1] == withdrawing[1] == "income"
-    want = (1 - u) * pending[0] + u * withdrawing[0]
+    # The record carries prior utilization and no withdrawing pool: every policy is valued not yet
+    # withdrawing (UF-2). Each deposit year converts its lifetime tail at its own rate (group 143).
+    u = float(record["glwb_utilization_reached"])
+    assert 0 < u < 1 and not record.get("glwb_withdrawing_policies")
+    pending = elect(False, tail_by_deposit=True)
+    assert pending[1] == "income"
+    want = pending[0]
     actual = float(result["opening_reserve"]) / float(record["policy_count"])
     difference = abs(actual - want) / want
-    alternative = (1 - u) * elect(False, tail_by_deposit=True)[0] + u * elect(True, tail_by_deposit=True)[0]
-    print(f"UF4 {record['id']}: mixed GLWB change-in-fund opening reserve {actual:.8f}, "
-          f"want {want:.8f}, relative difference {difference:.3g}; "
-          f"deposit-year conversion {alternative:.8f} (difference {alternative - want:+.8f})")
-    return difference <= TOL and not math.isclose(alternative, want, rel_tol=TOL)
+    issue_year_tail = elect(False)[0]
+    print(f"{'ok  ' if difference <= TOL else 'FAIL'} UF4 {record['id']}: GLWB change-in-fund opening reserve {actual:.8f}, "
+          f"want {want:.8f} (no withdrawing pool, each deposit's own tail rate), relative difference {difference:.3g}; "
+          f"issue-year tail conversion {issue_year_tail:.8f} (difference {issue_year_tail - want:+.8f})")
+    return difference <= TOL and not math.isclose(issue_year_tail, want, rel_tol=TOL)
 
 
 if not uf4_fia_combination():

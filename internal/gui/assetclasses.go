@@ -15,13 +15,15 @@ package gui
 // until the file is there, as a product without its in-force file; a file
 // whose columns do not make a format is left out the same way, the error
 // in attach_error).
-// attach makes File the class's holdings file, its columns matched by
-// header to the record's fields (headerMatch, the product page's) and the
-// format written: the class's own when no other class reads it, else a new
-// one. set_assumptions names a class's assumptions file once its page has
+// attach makes File the class's holdings file. A class that has a format
+// (built-in, or one that reads a column: classHasFormat) keeps it, only
+// the file read changes; one with none gets its columns matched by header
+// to the record's fields (headerMatch, the product page's) and the format
+// written: the class's own when no other class reads it, else a new one.
+// set_assumptions names a class's assumptions file once its page has
 // written it. attach_companion makes File one of the class's companion
-// files of Record (an external class's cash flows), in place of At or
-// added, its format written as attach's. Each refuses while a run is in progress and never writes over
+// files of Record (an external class's cash flows), in place of At
+// (keeping At's format) or added, its format written as attach's. Each refuses while a run is in progress and never writes over
 // a file that exists.
 
 import (
@@ -35,6 +37,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
@@ -233,6 +236,16 @@ func (s *Server) changeAssetClasses(req classesReq) (map[string]any, error) {
 		}
 		c := &ps[i].Classes[j]
 		typ := classTypeOf(dir, *c)
+		// A class that has a format keeps it (its own, shared or
+		// built-in): only which file is read changes (owner's decision).
+		if classHasFormat(files, dir, *c) {
+			c.File = relInside(dir, req.File)
+			if c.Type == "" {
+				c.Type = typ
+			}
+			out["layout"], out["matched"], out["kept"] = resolveLayout(dir, c.Layout), map[string][]string{}, true
+			break
+		}
 		lay := resolve(dir, c.Layout)
 		if strings.HasPrefix(c.Layout, projection.BuiltinPrefix) || c.Layout == "" || classFormatShared(ps, dir, c.Name, lay) {
 			lay = newClassFormat(files, dir, c.Name)
@@ -263,12 +276,6 @@ func (s *Server) changeAssetClasses(req classesReq) (map[string]any, error) {
 		if !ok || !slices.Contains(classCompanionRecords(classTypeOf(dir, *c)), req.Record) {
 			return nil, fmt.Errorf("a %s class takes no %s file", classTypeLabel(classTypeOf(dir, *c)), strings.ToLower(info.Label))
 		}
-		lay := newClassFormat(files, dir, c.Name+"_"+info.ID)
-		matched, err := attachRecord(files, req.File, lay, c.Name+" "+strings.ToLower(info.Label), req.Record, nil)
-		if err != nil {
-			return nil, err
-		}
-		entry := assetFileForm{File: relInside(dir, req.File), Layout: relTo(dir, lay)}
 		list := &c.Companions
 		if req.Record == assets.RecordExternalCashflows {
 			list = &c.Cashflows
@@ -276,6 +283,18 @@ func (s *Server) changeAssetClasses(req classesReq) (map[string]any, error) {
 		at := slices.IndexFunc(*list, func(f assetFileForm) bool {
 			return req.At != "" && filepath.Clean(resolve(dir, f.File)) == filepath.Clean(resolve(dir, req.At))
 		})
+		// The file it replaces had a format: kept, only the file changes.
+		if at >= 0 && (*list)[at].Layout != "" {
+			(*list)[at].File = relInside(dir, req.File)
+			out["layout"], out["matched"], out["kept"] = resolveLayout(dir, (*list)[at].Layout), map[string][]string{}, true
+			break
+		}
+		lay := newClassFormat(files, dir, c.Name+"_"+info.ID)
+		matched, err := attachRecord(files, req.File, lay, c.Name+" "+strings.ToLower(info.Label), req.Record, nil)
+		if err != nil {
+			return nil, err
+		}
+		entry := assetFileForm{File: relInside(dir, req.File), Layout: relTo(dir, lay)}
 		if at >= 0 {
 			(*list)[at] = entry
 		} else {
@@ -355,6 +374,70 @@ func newClassFormat(files Files, dir, name string) string {
 	}
 }
 
+// absentColumns are the columns the format l names that the file at path
+// lacks, each read from the column headed with its field's name or blank
+// (layout.Reader.Absent, through assets.NewRecordReader as every asset
+// record file is read): the header alone is read. Nil when none, or the
+// file cannot be opened.
+func absentColumns(files Files, path string, l *layout.Layout) []layout.AbsentColumn {
+	f, err := files.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	rd, err := assets.NewRecordReader(f, l)
+	if err != nil {
+		return nil
+	}
+	return rd.Absent()
+}
+
+// classHasFormat reports whether class c has a format a file chosen for it
+// keeps: every format but none at all (a blank layout, or a file not on
+// disk) and the empty one a class created with no holdings file gets
+// (emptyClassFormat), which the first file replaces with one built by its
+// headings. A built-in format, one of fixed values or rules only and one
+// the page cannot read are all kept.
+func classHasFormat(files Files, dir string, c classForm) bool {
+	switch {
+	case c.Layout == "":
+		return false
+	case strings.HasPrefix(c.Layout, projection.BuiltinPrefix):
+		return true
+	}
+	raw, err := files.Read(resolve(dir, c.Layout))
+	if err != nil {
+		return false
+	}
+	return !isEmptyClassFormat(raw, classTypeOf(dir, c))
+}
+
+// isEmptyClassFormat reports whether raw is, byte for byte, the format
+// emptyClassFormat writes for a class of type typ under the name it gives,
+// but for the date in its first comment. Any edit, a comment included,
+// makes the format the user's: kept.
+func isEmptyClassFormat(raw []byte, typ string) bool {
+	st, err := fromYAML(raw, "format.yaml")
+	if err != nil || !strings.HasSuffix(st.Name, " holdings") {
+		return false
+	}
+	undated := func(b []byte) string { return setUpOn.ReplaceAllString(string(b), "set up in the GUI on") }
+	return undated(raw) == undated(emptyClassFormat(strings.TrimSuffix(st.Name, " holdings"), typ))
+}
+
+// setUpOn is the date in a generated format's first comment ("set up in
+// the GUI on 2026-12-15").
+var setUpOn = regexp.MustCompile(`set up in the GUI on \d{4}-\d{2}-\d{2}`)
+
+// resolveLayout is a format's path as the page takes it: a built-in's name
+// as written, a file's absolute.
+func resolveLayout(dir, layout string) string {
+	if strings.HasPrefix(layout, projection.BuiltinPrefix) {
+		return layout
+	}
+	return resolve(dir, layout)
+}
+
 // classFormatShared reports whether a class other than name reads the
 // format at lay.
 func classFormatShared(ps []portfolioForm, dir, name, lay string) bool {
@@ -386,7 +469,7 @@ func classConstants(typ string) map[string]string {
 // constants. The fields matched with their columns.
 func attachClass(files Files, file, lay, name, typ string) (map[string][]string, error) {
 	rec := assets.ClassRecord(typ)
-	if assetCatalogue(rec) == nil {
+	if assetCatalog(rec) == nil {
 		return nil, fmt.Errorf("no class type %q", typ)
 	}
 	return attachRecord(files, file, lay, name+" holdings", rec, classConstants(typ))
@@ -397,7 +480,7 @@ func attachClass(files Files, file, lay, name, typ string) (map[string][]string,
 // (headerMatch), the constants given. The fields matched with their
 // columns.
 func attachRecord(files Files, file, lay, name, rec string, constants map[string]string) (map[string][]string, error) {
-	cat := assetCatalogue(rec)
+	cat := assetCatalog(rec)
 	if cat == nil {
 		return nil, fmt.Errorf("no record %q", rec)
 	}
@@ -458,18 +541,24 @@ type classSummary struct {
 	Columns []string                `json:"columns"`
 	Mapped  map[string]*fieldSource `json:"mapped"`
 	Unused  []string                `json:"unused"`
-	Dims    map[string]any          `json:"dims"`
-	Error   string                  `json:"error,omitempty"`
+	// NoColumn and NoColumnAttrs are the fields and attributes the format
+	// reads from a column the file lacks, with none headed with the field's
+	// name to read in its place: each reads blank (the in-force summary's).
+	NoColumn      []string `json:"no_column,omitempty"`
+	NoColumnAttrs []string `json:"no_column_attrs,omitempty"`
+	// NoColumnEntries are, by list field, its columns the file lacks with
+	// no value for a blank (the in-force summary's).
+	NoColumnEntries map[string][]string `json:"no_column_entries,omitempty"`
+	Dims            map[string]any      `json:"dims"`
+	Error           string              `json:"error,omitempty"`
 	// AC2b: the Holdings, Current balances and Classification pages'.
-	// AsOf is the valuation date the holdings are current as of; First
-	// each mapped field's first record's value, Fields its values and
+	// First is each mapped field's first record's value, Fields its values and
 	// blanks; Totals the balances' sums (each mapped balance field's);
 	// Companions the companion files; Scale the rating scale; AttrNames
 	// and AttrMapped the format's declared attributes and where each is
 	// read; Fixed the values the class type fixes in the format; Feeds the
 	// fields read from a column that another section's page uses; Words
 	// the three pages' read-backs.
-	AsOf        string                   `json:"as_of"`
 	First       map[string][]string      `json:"first"`
 	Fields      map[string]*fieldSummary `json:"fields"`
 	Totals      map[string]float64       `json:"totals"`
@@ -497,8 +586,10 @@ type classSummary struct {
 	// conversions): the column picker's types (TB2a).
 	ColumnFacts map[string]*columnFact `json:"column_facts"`
 	counts      map[string]map[string]int
-	tallies     []*columnTally
-	flows       flowStats // an external class's cash flows files' (AC3d)
+	// val is the valuation date its holdings are read at (holdingsDate).
+	val     time.Time
+	tallies []*columnTally
+	flows   flowStats // an external class's cash flows files' (AC3d)
 	// bonds are a bond class's counts for its read-backs (describe_bonds.go).
 	bonds *bondFacts
 }
@@ -515,14 +606,10 @@ func (s *Server) assetClassSummary(r *http.Request) (any, error) {
 		return nil, err
 	}
 	dir := filepath.Dir(model)
-	var val time.Time
-	if set := s.runSettings(); set != nil {
-		val = set.ValuationDate
-	}
 	for _, p := range ps {
 		for _, c := range p.Classes {
 			if c.Name == name {
-				return summarizeClass(files, dir, c, p, val), nil
+				return summarizeClass(files, dir, c, p, s.holdingsDate()), nil
 			}
 		}
 	}
@@ -543,7 +630,8 @@ func portfolioMethod(dir string, p portfolioForm) string {
 }
 
 // summarizeClass reads class c of portfolio p's holdings file through its
-// format (val: the valuation date).
+// format. No projection's date is read (PJ1a §5): the holdings' dates are
+// as the file gives them.
 func summarizeClass(files Files, dir string, c classForm, p portfolioForm, val time.Time) *classSummary {
 	out := &classSummary{Name: c.Name, Type: classTypeOf(dir, c), Inforce: resolve(dir, c.File), Layout: layoutRef(dir, c.Layout),
 		Columns: []string{}, Mapped: map[string]*fieldSource{}, Unused: []string{}, Dims: map[string]any{},
@@ -551,13 +639,11 @@ func summarizeClass(files Files, dir string, c classForm, p portfolioForm, val t
 		Fixed: map[string]string{}, AttrColumns: map[string]string{}, Portfolio: p.Name}
 	out.Noun[0], out.Noun[1] = classNoun(out.Type)
 	out.Method = portfolioMethod(dir, p)
-	if !val.IsZero() {
-		out.AsOf = val.Format("2006-01-02")
-	}
 	for k, v := range classConstants(out.Type) {
 		out.Fixed[k] = v
 	}
 	out.Scale = classScaleOf(dir, out.Type, p)
+	out.val = val
 	out.Companions, out.flows = classCompanions(files, dir, out.Type, c, val)
 	defer func() { out.Feeds = classFeeds(out); out.Words = classWordsOf(out) }()
 	if strings.HasPrefix(c.Layout, projection.BuiltinPrefix) {
@@ -569,10 +655,65 @@ func summarizeClass(files Files, dir string, c classForm, p portfolioForm, val t
 		out.Error = uiErr(err)
 		return out
 	}
-	for _, m := range l.Mappings() {
-		out.Mapped[m.Field] = sourceOf(m)
-	}
 	out.Exists = files.Exists(out.Inforce)
+	// A column the format names that the file lacks: read from the column
+	// headed with the field's name (every pass by heading reads that one:
+	// ReadingFrom), as the format's value for a blank (its mapping stays,
+	// said absent), or blank (named in the page's one quiet note).
+	var absent []layout.AbsentColumn
+	if out.Exists {
+		absent = absentColumns(files, out.Inforce, l)
+	}
+	readFrom, valued := map[string]string{}, map[string][]string{}
+	var attrValued []string
+	for _, a := range absent {
+		multi := false
+		for _, m := range l.Mappings() {
+			if m.Field == a.Name && !a.Attribute {
+				multi = len(m.Columns) > 0 || len(m.Positions) > 0
+			}
+		}
+		switch {
+		case a.ReadFrom != "":
+			readFrom[a.Name] = a.ReadFrom
+		case a.Attribute && a.Blank != "":
+			attrValued = append(attrValued, a.Name)
+		case a.Blank != "":
+			valued[a.Name] = append(valued[a.Name], a.Heading) // a list's entries: each absent one
+		case a.Attribute:
+			out.NoColumnAttrs = appendNew(out.NoColumnAttrs, a.Name)
+		case multi:
+			if out.NoColumnEntries == nil {
+				out.NoColumnEntries = map[string][]string{}
+			}
+			out.NoColumnEntries[a.Name] = append(out.NoColumnEntries[a.Name], a.Heading)
+		default:
+			out.NoColumn = appendNew(out.NoColumn, a.Name)
+		}
+	}
+	if len(readFrom) > 0 {
+		l = l.ReadingFrom(readFrom)
+	}
+	for _, m := range l.Mappings() {
+		if slices.Contains(out.NoColumn, m.Field) && m.Column != "" {
+			continue // read blank, as a field the format does not map
+		}
+		out.Mapped[m.Field] = sourceOf(m)
+		out.Mapped[m.Field].Absent, out.Mapped[m.Field].AbsentColumns = valued[m.Field] != nil, valued[m.Field]
+	}
+	// The attributes: one reading the format's default is said absent; one
+	// reading blank reads no column (as a field the format does not map).
+	defer func() {
+		for _, a := range attrValued {
+			if mp := out.AttrMapped[a]; mp != nil {
+				mp.Absent, mp.AbsentColumns = true, slices.Clone(mp.Columns)
+			}
+		}
+		for _, a := range out.NoColumnAttrs {
+			delete(out.AttrMapped, a)
+			delete(out.AttrColumns, a)
+		}
+	}()
 	classHoldingsInfo(files, out, l)
 	if !out.Exists {
 		return out
@@ -593,7 +734,10 @@ func summarizeClass(files Files, dir string, c classForm, p portfolioForm, val t
 		out.ColumnFacts[name] = &columnFact{Filled: t.filled, Blanks: t.blanks, NotNumbers: t.bad, NotNumberValues: t.badValues, Dates: t.dates}
 	}
 	out.Unused = unusedInFile(files, out.Inforce, out.Layout, il)
-	fr := readAssetFile(files, dir, "holdings", assetFileForm{File: c.File, Layout: c.Layout}, time.Now().UTC())
+	for _, c := range readFrom {
+		out.Unused = slices.DeleteFunc(out.Unused, func(u string) bool { return u == c })
+	}
+	fr := readAssetFile(files, dir, "holdings", assetFileForm{File: c.File, Layout: c.Layout}, val)
 	out.Records = fr.Accepted
 	if structuredType(out.Type) {
 		out.YellowText = yellowNoteText(fr.bonds)

@@ -12,19 +12,46 @@ lapse_by_policy_year: [0.07, 0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.03, 0.03, 0
 paid_up_lapse_by_policy_year: []
 rpu_election: 0
 expenses:
-  per_policy_annual: 60.00
-  pct_of_premium: 0.02
-  pct_of_av: 0.0005
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 250.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition share of first-year premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.15
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+      inflation: 0.02
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.02
+    - name: Maintenance share of account value
+      counts_as: maintenance
+      charged_on: account_value
+      rate: 0.0005
   premium_tax: 0.0225
-  inflation: 0.02
-  acquisition:
-    per_policy: 250.00
-    per_1000_face: 1.50
-    pct_of_first_year_premium: 0.15
 commissions:
-  upfront_pct_of_premium: 0           # UL takes its commissions on premium from universal_life
-  trail_pct_of_premium_by_policy_year: []
-  trail_pct_of_av_by_policy_year: [0, 0.001]   # 10 bp of the account value a year from year 3
+  items:
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0, 0.001]   # 10 bp of the account value a year from year 3
+      from_policy_year: 2
+    - name: Commission up to target
+      charged_on: premium_up_to_target
+      rate_by_policy_year: [0.85, 0.05, 0.05, 0.05, 0.05, 0.02]
+    - name: Commission in excess of target
+      charged_on: premium_excess_of_target
+      rate_by_policy_year: [0.03, 0.02]
 mortality:
   table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv
   scalar:
@@ -36,8 +63,6 @@ policy_loans:
   charged_rate: 0.06
   credited_rate_on_collateral: 0.04
 universal_life:
-  interest_scenarios: interest_scenarios_3.yaml
-  scenario: 1
   crediting:
     guarantee_months: 12
     stub:    {rate: 0.0400}
@@ -70,9 +95,6 @@ universal_life:
     - {value: [1.0]}
   premium_stop_age: 95
   corridor: gpt
-  commissions_on_premium:
-    up_to_target_by_policy_year: [0.85, 0.05, 0.05, 0.05, 0.05, 0.02]
-    excess_by_policy_year: [0.03, 0.02]
   # Tier 1: a shadow account (the SG account) to age 100 and a specified premium to age 121
   # (catch-up not allowed). Tier 2: a cumulative minimum premium test with interest to age 85.
   secondary_guarantees:

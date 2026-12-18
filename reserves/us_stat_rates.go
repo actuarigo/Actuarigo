@@ -84,7 +84,9 @@
 //     with a future-premium guarantee; E without, +0.05; F no cash settlement,
 //     Plan A weights; G change in fund; H change in fund without the
 //     guarantee, +0.05). A contract with no cash settlement is passed as
-//     Plan A with CashSettlement false.
+//     Plan A with CashSettlement false. The +0.05 for no guarantee on future
+//     premiums applies only with cash settlement (the Standard Valuation
+//     Law's add-on is limited to contracts with cash settlement options).
 //   - Reference series are whole basis points: LoadRateSeries refuses a value
 //     with more than 4 decimal places as a decimal (more than 2 of percent).
 //   - The 1981 seed of a life series is the caller's (NY's pre-dynamic 4.50%
@@ -397,7 +399,7 @@ const (
 
 // annuityWeight is W by plan and band, in thousandths; cifAddOn the
 // change-in-fund add-on by plan; noFutureAddOn the add-on for no guarantee
-// on future premiums.
+// on future premiums, for a contract with cash settlement only.
 var (
 	annuityWeight = map[AnnuityPlan][4]int64{
 		PlanA: {800, 750, 650, 450},
@@ -448,7 +450,7 @@ func (in *AnnuityRateInput) weight() int64 {
 	if in.Basis == ChangeInFundBasis {
 		w += cifAddOn[in.Plan]
 	}
-	if !in.FuturePremiumGuarantee {
+	if !in.FuturePremiumGuarantee && in.CashSettlement {
 		w += noFutureAddOn
 	}
 	return w

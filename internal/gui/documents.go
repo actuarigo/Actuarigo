@@ -55,7 +55,6 @@ type docKind string
 const (
 	docLiability     docKind = "liability"
 	docReinsurance   docKind = "reinsurance"
-	docAssets        docKind = "assets"
 	docSensitivities docKind = "sensitivities"
 	docFinancials    docKind = "financials"
 	docProjection    docKind = "projection"
@@ -87,9 +86,6 @@ type documentSchema struct {
 	Sections []string `json:"sections,omitempty"`
 	// NotAvailable marks a kind this build cannot edit yet.
 	NotAvailable bool `json:"not_available,omitempty"`
-	// Retired marks a kind still read but no longer written by the page's
-	// menus (the legacy asset file): no item shows it.
-	Retired bool `json:"retired,omitempty"`
 	// Header is the comment a whole file written from the page starts
 	// with; "" writes a line naming the kind.
 	Header string `json:"-"`
@@ -99,7 +95,7 @@ type documentSchema struct {
 // shows. Kind, Options and Unit override what the loader's type gives.
 type meta struct {
 	Name, Help, Unit, Kind, Section string
-	// Placeholder is the grey text of an empty input, in place of the
+	// Placeholder is the gray text of an empty input, in place of the
 	// default (assumptionField.Placeholder).
 	Placeholder string
 	// Example is a worked example of the value, behind the help's i
@@ -111,11 +107,15 @@ type meta struct {
 	Defaulted bool
 	// Prefill: a new list item starts with this key filled (its first
 	// option, or default): a starting value, never a required input.
-	Prefill    bool
-	Legacy     bool // assumptionField.Legacy
-	AbsOutside bool // assumptionField.AbsOutside
-	VecStart   int
-	First      any // assumptionField.First
+	Prefill bool
+	// PrefillWith are the values a Prefill choice starts on, the first
+	// the page offers, when not its first option
+	// (assumptionField.PrefillWith).
+	PrefillWith []string
+	Legacy      bool // assumptionField.Legacy
+	AbsOutside  bool // assumptionField.AbsOutside
+	VecStart    int
+	First       any // assumptionField.First
 	// Blank is the key's blank meaning in words (assumptionField.Blank):
 	// declared once, here, and shown by the page.
 	Blank     string
@@ -265,6 +265,7 @@ func reflectFieldsOf(t reflect.Type, prefix string, perPolicy bool) []assumption
 		if sf.Tag.Get("form") == "map" {
 			kind = kindMap
 		}
+		wholeScalar := perPolicy && kind == kindInteger
 		if perPolicy && (kind == kindNumber || kind == kindInteger) {
 			kind = kindVNumber
 		}
@@ -275,6 +276,12 @@ func reflectFieldsOf(t reflect.Type, prefix string, perPolicy bool) []assumption
 			out = append(out, assumptionField{Key: prefix + key, Kind: kind, Item: reflectFields(sub, "")})
 		default:
 			f := assumptionField{Key: prefix + key, Kind: kind, Indexes: assumptions.FieldIndexes(sf)}
+			t := sf.Type
+			for t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			f.WholeScalar = wholeScalar
+			f.ExactInteger = kind == kindInteger && t.Kind() == reflect.Int64
 			if b := yamlx.BlankOf(sf); b.Class != "" {
 				f.BlankDefault = &b
 			}
@@ -304,6 +311,7 @@ func applyMeta(fields []assumptionField, metas map[string]meta, sections []strin
 			f.Kind = m.Kind
 		}
 		f.Options, f.Default, f.Defaulted, f.Prefill, f.VecStart, f.AbsOutside = m.Options, m.Default, m.Defaulted, m.Prefill, m.VecStart, m.AbsOutside
+		f.PrefillWith = m.PrefillWith
 		f.DependsOn, f.Feature, f.Choices, f.First = m.DependsOn, m.Feature, m.Choices, m.First
 		f.TableShape = m.Table
 		if m.Blank != "" {
@@ -355,19 +363,29 @@ var liabilityLists = func() map[string][]assumptionField {
 }()
 
 // listShape is a liability list or block field's item schema and whether
-// it is a list (or a block), by its key's last part; nil for a field that
-// is neither.
+// it is a list (or a block), by its list key (listKey); nil for a field
+// that is neither.
 func listShape(key string) ([]assumptionField, string) {
-	leaf := key[strings.LastIndex(key, ".")+1:]
-	switch leaf {
-	case "strategies", "secondary_guarantees", "riders":
-		return liabilityLists[leaf], kindList
+	switch k := listKey(key); k {
+	case "strategies", "secondary_guarantees", "riders", "expenses.items", "commissions.items":
+		return liabilityLists[k], kindList
 	case "survival_benefits":
-		return liabilityLists[leaf], kindVList
+		return liabilityLists[k], kindVList
 	case "glwb":
-		return liabilityLists[leaf], kindItems
+		return liabilityLists[k], kindItems
 	}
 	return nil, ""
+}
+
+// listKey names a liability list field's items (assumptions.FileShapes,
+// liabilityItemMeta's prefix): the expenses' and commissions' items by
+// their whole key, the rest by the key's last part (a FIA's or IUL's
+// strategies alike).
+func listKey(key string) string {
+	if key == "expenses.items" || key == "commissions.items" {
+		return key
+	}
+	return key[strings.LastIndex(key, ".")+1:]
 }
 
 // buildSchema builds a generic document kind's schema from its file
@@ -453,9 +471,6 @@ var documentSchemas, unnamedKeys = func() (map[docKind]documentSchema, map[docKi
 		missing[s.Kind] = m
 	}
 	add(buildSchema(docReinsurance, "Reinsurance treaties", reinsurance.FileShape(), treatyMeta))
-	legacy, lm := buildSchema(docAssets, "Legacy asset file", assets.FileShape(), assetMeta, assetSections...)
-	legacy.Retired = true
-	add(legacy, lm)
 	add(operatorsOf(buildSchema(docPortfolio, "Portfolio assumptions", assets.PortfolioFileShape(), portfolioMeta, portfolioSections...)))
 	add(operatorsOf(buildSchema(docAssetClass, "Class assumptions", assets.ClassFileShape(), classMeta, classSections...)))
 	add(operatorsOf(buildSchema(docPortfolioStress, "Portfolio sensitivity", assets.PortfolioLayerShape(), stressMeta(), classSections...)))
@@ -510,18 +525,33 @@ func liabilitySchema() documentSchema {
 // lists' item schemas filled in, without the read-back flag (which reads
 // the describers, some of which read these).
 func liabilityFields() []assumptionField {
-	fields := slices.Clone(assumptionFields)
+	fields := cloneSchemaFields(assumptionFields)
 	for i := range fields {
 		if item, shape := listShape(fields[i].Key); item != nil {
 			var missing []string
-			fields[i].Item = slices.Clone(item)
-			applyMeta(fields[i].Item, liabilityItemMeta, Sections, strings.TrimPrefix(fields[i].Key[strings.LastIndex(fields[i].Key, ".")+1:], ".")+"[].", &missing)
+			fields[i].Item = cloneSchemaFields(item)
+			applyMeta(fields[i].Item, liabilityItemMeta, Sections, listKey(fields[i].Key)+"[].", &missing)
 			fields[i].Shape = shape
 		}
 	}
 	vecLabels(fields)
 	markBlocks(fields)
 	return fields
+}
+
+// cloneSchemaFields copies the field tree and blank defaults so applyMeta,
+// vecLabels, and markBlocks never write into the shared schema templates.
+func cloneSchemaFields(fields []assumptionField) []assumptionField {
+	out := slices.Clone(fields)
+	for i := range out {
+		f := &out[i]
+		f.Item = cloneSchemaFields(f.Item)
+		if f.BlankDefault != nil {
+			b := *f.BlankDefault
+			f.BlankDefault = &b
+		}
+	}
+	return out
 }
 
 // schemaFor returns a kind's schema.

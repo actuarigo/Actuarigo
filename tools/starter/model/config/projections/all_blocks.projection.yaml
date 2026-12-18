@@ -1,0 +1,7 @@
+# The all_blocks projection's own dates: a projection's dates are its own, never the model's.
+# Rebuilt by tools/starter/gen_starter.py.
+extends: ../projection.yaml
+valuation_date: @DATE@
+horizon_years: 60
+time_step: monthly
+cash_flow_timing: 0.5

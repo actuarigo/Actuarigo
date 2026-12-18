@@ -1,0 +1,2 @@
+asset_id,coupon_type,par,book_value,market_value,accrued_interest,coupon_rate,payment_frequency,origination_date,maturity_date,amortization_months,io_months,rating,property_type,statement_schedule,sector
+ba_loan,fixed,100000,98500,100500,0,0.06,12,2024-12-31,2026-12-31,36,0,CM2,other,BA,private credit

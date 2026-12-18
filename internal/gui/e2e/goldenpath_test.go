@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/goccy/go-yaml"
@@ -28,8 +27,8 @@ import (
 // codes, paying years on their pages; the policies per record and the
 // growth in percent on the In-force file page); a minimum basis on the
 // assumptions form, the lapse scale varied by channel (a column not used
-// yet, declared as it is picked); the projection page (valuation date, projection years, PV
-// reserves, the financials, the line); an all-lines lapse_up_10
+// yet, declared as it is picked); the projection page (valuation date, projection years,
+// the financials, the line; no Reserves row); an all-lines lapse_up_10
 // sensitivity; Check and Run (the outputs a CLI run of the same run file
 // writes, byte for byte); the outputs and the statements; then a second
 // server on the same folder opens every page on what the first saved.
@@ -41,7 +40,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 	// The very start, the only files written by hand: a run file naming no
 	// basis, statements or sensitivities, and no sensitivities file beside
 	// it, so each is set through the pages.
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: "+out+"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nout: "+out+"\n"), 0o644)
 	os.Remove(filepath.Join(e.td, "sensitivities.yaml"))
 	step := func(name string) {
 		t.Helper()
@@ -112,7 +111,8 @@ func TestGoldenPathPreneed(t *testing.T) {
 	}
 	var readback string
 	e.js(`document.querySelector("#inforce-page .readback").textContent`, &readback)
-	if !strings.HasPrefix(readback, "1,000 policies from sunset_preneed.txt as of 2026-01-31") {
+	// No date: the product page reads no projection (PJ1a).
+	if !strings.HasPrefix(readback, "1,000 policies from sunset_preneed.txt") || strings.Contains(readback, "as of 2026") {
 		t.Errorf("the In-force file's read-back: %q", readback)
 	}
 	lay, err := projection.LoadInforceLayout(filepath.Join(e.td, l.Layout))
@@ -158,14 +158,15 @@ func TestGoldenPathPreneed(t *testing.T) {
 		t.Errorf("a table and lapse rates entered, the zero note says %q", got)
 	}
 	e.toSection("expenses")
-	e.wait(`!!document.querySelector("[id='field-expenses.per_policy_annual'] input[type=text]")`)
-	e.typeIn("[id='field-expenses.per_policy_annual'] input[type=text]", "18")
+	e.wait(`!!document.querySelector("[data-add-item='expenses.items']")`)
+	e.addCostItem("expenses.items", "Maintenance per policy", map[string]string{"charged_on": "per_policy", "rate": "18"})
 	// Premium tax is on Premiums (UI01_1).
 	e.toSection("premiums")
 	e.typeIn("[id='field-expenses.premium_tax'] input[type=text]", "0.02")
-	// The commission in policy year 1 only: the upfront (UI01_4d).
+	// The commission in policy year 1 only (UI01_4d, EC1).
 	e.toSection("commissions")
-	e.typeIn(`[id="field-commissions.upfront_pct_of_premium"] input[type=text]`, "0.08")
+	e.wait(`!!document.querySelector("[data-add-item='commissions.items']")`)
+	e.addCostItem("commissions.items", "First-year commission", map[string]string{"rate": "0.08", "to_policy_year": "1"})
 	var rows []string
 	// The lapse scale is a varied input (UI01_4a): its source menu's
 	// Varies by… picks channel, a value per channel, DIRECT's typed.
@@ -195,7 +196,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(assumptionsPath)
 	for _, want := range []string{"basis_name: golden_preneed", "discount_rate: 0.045", "maturity_age: 0", "table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv",
-		"rates_by_policy_year: [0.08, 0.05, 0.04, 0.03, 0.02]", "{channel: DIRECT, value: 1.25}", "per_policy_annual: 18", "premium_tax: 0.02", "upfront_pct_of_premium: 0.08"} {
+		"rates_by_policy_year: [0.08, 0.05, 0.04, 0.03, 0.02]", "{channel: DIRECT, value: 1.25}", "premium_tax: 0.02"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("the saved assumptions lack %q:\n%s", want, raw)
 		}
@@ -208,8 +209,10 @@ func TestGoldenPathPreneed(t *testing.T) {
 	} else if !slices.Contains(lay.Attributes(), "channel") {
 		t.Errorf("the saved layout's attributes: %v", lay.Attributes())
 	}
-	if _, err := assumptions.LoadBasis(assumptionsPath); err != nil {
+	if b, err := loadBasis(assumptionsPath); err != nil {
 		t.Errorf("the saved assumptions do not load: %v", err)
+	} else if x, y := costRate(t, b.ExpenseItems, "Maintenance per policy"), costRate(t, b.CommissionItems, "First-year commission"); x != 18 || y != 0.08 {
+		t.Errorf("the saved maintenance expense %v and first-year commission %v, want 18 and 0.08", x, y)
 	}
 	var left []string
 	e.js(`[...document.querySelectorAll("#readiness [data-item=error]")].map(li => li.textContent)`, &left)
@@ -232,8 +235,8 @@ func TestGoldenPathPreneed(t *testing.T) {
 	}
 	step("3_assumptions")
 
-	// 4. The projection page: the valuation date, 30 projection years, PV reserves, the
-	// financials, the line ticked.
+	// 4. The projection page: the valuation date, 30 projection years, the
+	// financials, the line ticked; no Reserves row.
 	e.goldenSettings(run, proj, "preneed")
 	step("4_settings")
 
@@ -261,7 +264,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 	if all, _ := os.ReadFile(sens[0].AllLines); !regexp.MustCompile(`(?m)^lapse:\n  scalar: \{times: 1\.1\}$`).Match(all) {
 		t.Errorf("the all-lines file:\n%s", all)
 	}
-	e.open("/projection/e2e_run")
+	e.projectionSection("e2e_run", "sensitivities")
 	e.wait(`!!document.querySelector("input[aria-label='lapse_up_10']")`)
 	e.js(`(() => { const b = document.querySelector("input[aria-label='lapse_up_10']"); if (!b.checked) b.click(); return true; })()`, nil)
 	e.js(saveClick, &saved)
@@ -337,10 +340,11 @@ func TestGoldenPathPreneed(t *testing.T) {
 	e2.toSection("premiums")
 	form.Tax = v("field-expenses.premium_tax")
 	e2.toSection("expenses")
-	e2.wait(`!!document.querySelector("[id='field-expenses.per_policy_annual'] input[type=text]")`)
-	form.PerPolicy = v("field-expenses.per_policy_annual")
+	e2.wait(`!!document.querySelector("[data-cost-list='expenses.items']")`)
+	form.PerPolicy = e2.itemRate("expenses.items", 0)
 	e2.toSection("commissions")
-	form.Upfront = v("field-commissions.upfront_pct_of_premium")
+	e2.wait(`!!document.querySelector("[data-cost-list='commissions.items']")`)
+	form.Upfront = e2.itemRate("commissions.items", 0)
 	if form.Basis != "golden_preneed" || form.Discount != "0.045" || form.Table != "../tables/USA_Mortality/2015_preneed_basic_alb.csv" || form.PerPolicy != "18" || form.Tax != "0.02" ||
 		form.Upfront != "0.08" || form.Scalar != "channel" {
 		t.Errorf("reopened, the product page shows %+v", form)
@@ -348,7 +352,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 	noBad("reopen product")
 	e2.reopenSettings("preneed", "lapse_up_10")
 	e2.open("/sensitivities/all")
-	if card := e2.cardText("lapse_up_10"); !strings.Contains(card, "Lapse scalar × 1.1 on every product") {
+	if card := e2.cardText("lapse_up_10"); !strings.Contains(card, "Lapse › Scale × 1.1 on every product") {
 		t.Errorf("reopened, the sensitivity's card: %s", card)
 	}
 	noBad("reopen sensitivities")
@@ -375,7 +379,7 @@ func TestGoldenPathFDA(t *testing.T) {
 	dir := filepath.Dir(e.td)
 	run, proj := filepath.Join(e.td, "e2e_run.yaml"), filepath.Join(e.td, "e2e_projection.yaml")
 	out := filepath.Join(dir, "out")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: "+out+"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nout: "+out+"\n"), 0o644)
 	os.Remove(filepath.Join(e.td, "sensitivities.yaml"))
 	// The fixture basis of that name would be opened as the new product's:
 	// the basis here is entered through the form.
@@ -476,8 +480,8 @@ func TestGoldenPathFDA(t *testing.T) {
 		t.Errorf("a table and surrender rates entered, the zero note says %q", got)
 	}
 	e.toSection("expenses")
-	e.wait(`!!document.querySelector("[id='field-expenses.per_policy_annual'] input[type=text]")`)
-	e.typeIn("[id='field-expenses.per_policy_annual'] input[type=text]", "75")
+	e.wait(`!!document.querySelector("[data-add-item='expenses.items']")`)
+	e.addCostItem("expenses.items", "Maintenance per policy", map[string]string{"charged_on": "per_policy", "rate": "75"})
 	var saved bool
 	e.js(saveClick, &saved)
 	if !saved {
@@ -489,13 +493,15 @@ func TestGoldenPathFDA(t *testing.T) {
 	for _, want := range []string{"basis_name: golden_fda", "discount_rate: 0.045", "table: ../tables/USA_Mortality/2012_iam_period_anb.csv",
 		"rates_by_policy_year: [0.02, 0.03, 0.04, 0.05, 0.06, 0.15, 0.08]", "stub: {rate: 0.035}", "renewal: {rate: 0.035}", "guarantee_months: 12", "floor: 0.01",
 		"surrender_charge_by_policy_year: [0.06, 0.05, 0.04, 0.03, 0.02]", "free_withdrawal: 0.1", `free_withdrawal_on_full_surrender: "true"`, "policy_fee: 0",
-		"maturity_age: 0", "per_policy_annual: 75"} {
+		"maturity_age: 0"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("the saved assumptions lack %q:\n%s", want, raw)
 		}
 	}
-	if _, err := assumptions.LoadBasis(assumptionsPath); err != nil {
+	if b, err := loadBasis(assumptionsPath); err != nil {
 		t.Errorf("the saved assumptions do not load: %v", err)
+	} else if x := costRate(t, b.ExpenseItems, "Maintenance per policy"); x != 75 {
+		t.Errorf("the saved maintenance expense %v, want 75", x)
 	}
 	var again struct {
 		YAML   string   `json:"yaml"`
@@ -571,8 +577,8 @@ func TestGoldenPathFDA(t *testing.T) {
 	e2.toSection("features/surrender")
 	form.Charge = e2.listOf("[id='field-account_value.contract.surrender_charge_by_policy_year']")
 	e2.toSection("expenses")
-	e2.wait(`!!document.querySelector("[id='field-expenses.per_policy_annual'] input[type=text]")`)
-	form.PerPolicy = v("field-expenses.per_policy_annual")
+	e2.wait(`!!document.querySelector("[data-cost-list='expenses.items']")`)
+	form.PerPolicy = e2.itemRate("expenses.items", 0)
 	if form.Basis != "golden_fda" || form.Discount != "0.045" || form.Table != "../tables/USA_Mortality/2012_iam_period_anb.csv" || form.PerPolicy != "75" ||
 		form.Rates != "0.035,0.035" || !strings.HasPrefix(form.Lapse, "0.02, 0.03, 0.04") || !strings.HasPrefix(form.Charge, "0.06, 0.05") {
 		t.Errorf("reopened, the product page shows %+v", form)
@@ -600,22 +606,34 @@ func (e *env) stillNeeded() (int, string) {
 
 // goldenSettings fills in the projection's page, opened from its name on
 // Home, as both golden paths do: the valuation date, 30 projection years,
-// PV reserves, a fixed earned rate (which adds the statements file) and
-// the one line ticked; then checks the run file and projection it saved.
+// a fixed earned rate (which adds the statements file) and the one line
+// ticked; then checks the run file and projection it saved. The page has
+// no Reserves row: the reserve method is set on each product
+// (reserve_method).
 func (e *env) goldenSettings(run, proj, line string) {
 	t := e.t
 	t.Helper()
 	e.open("/home")
 	e.wait(`!!document.querySelector("[data-projection='e2e_run'] a.hname")`)
 	e.clickSel("[data-projection='e2e_run'] a.hname")
-	e.wait(`location.hash === "#/projection/e2e_run" && !!document.querySelector("select[aria-label='Reserves']") && ` + runsLine(line))
+	e.wait(`location.hash === "#/projection/e2e_run" && !!document.getElementById("proj-readback")`)
+	e.projGo("dates")
 	e.typeIn("#main input[aria-label='Valuation date']", "2026-01-31")
-	e.typeIn("#main input[aria-label='Projection years']", "30")
-	e.js(`(() => { const s = document.querySelector("select[aria-label='Reserves']"); s.value = "reserves/reserves.yaml"; s.dispatchEvent(new Event("change")); return true; })()`, nil)
+	e.typeIn("#main input[aria-label='Projection horizon']", "30")
+	e.projGo("statements")
+	e.wait(`!!document.getElementById("statement-settings")`)
+	var reservesRow bool
+	e.js(`!!document.querySelector("#field-reserves, select[aria-label='Reserves']") || [...document.querySelectorAll("#main .label")].some(l => l.textContent.trim().startsWith("Reserves"))`, &reservesRow)
+	if reservesRow {
+		t.Error("the projection page has a Reserves row")
+	}
+	e.projGo("assets")
 	e.clickSel(`[data-income="nier"]`)
 	e.wait(`!!document.querySelector("#field-nier input")`)
 	// Everything in the model runs the one line (ST3b: no tick box under
 	// Everything; a tick list under Custom…).
+	e.projGo("liabilities")
+	e.wait(runsLine(line))
 	e.js(`(() => { const b = document.querySelector("input[aria-label='Include `+line+`']"); if (b && !b.checked) b.click(); return true; })()`, nil)
 	var saved bool
 	e.js(saveClick, &saved)
@@ -626,21 +644,20 @@ func (e *env) goldenSettings(run, proj, line string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rf.Reserves != "reserves/reserves.yaml" || rf.Financials != "financials.yaml" || (len(rf.Lines) > 0 && !slices.Equal(rf.Lines, []string{line})) {
-		t.Errorf("the run file after the projection page: reserves %q, financials %q, lines %v", rf.Reserves, rf.Financials, rf.Lines)
+	if rf.Reserves != nil || rf.Financials != "financials.yaml" || (len(rf.Lines) > 0 && !slices.Equal(rf.Lines, []string{line})) {
+		t.Errorf("the run file after the projection page: reserves %v, financials %q, lines %v", rf.Reserves, rf.Financials, rf.Lines)
 	}
-	if m, _ := os.ReadFile(filepath.Join(e.td, "reserves", "reserves.yaml")); !regexp.MustCompile(`(?m)^method: pv_cash_flows`).Match(m) {
-		t.Errorf("reserves/reserves.yaml is not pv_cash_flows:\n%s", m)
-	}
-	p, _ := os.ReadFile(proj)
-	if !regexp.MustCompile(`(?m)^horizon_years: 30$`).Match(p) || !regexp.MustCompile(`(?m)^valuation_date: 2026-01-31$`).Match(p) {
-		t.Errorf("the projection after the projection page:\n%s", p)
+	// The dates are the projection's own, in its own file (PJ1a), not the
+	// model's (proj).
+	p, _ := os.ReadFile(ownProjectionFile(run))
+	if !regexp.MustCompile(`(?m)^horizon_years: 30$`).Match(p) || !regexp.MustCompile(`(?m)^valuation_date: "?2026-01-31"?$`).Match(p) {
+		t.Errorf("the projection's own file after the projection page:\n%s", p)
 	}
 }
 
 // goldenRun is Run on the projection page as both golden paths do it: the
 // read-back holds each of readback, the policy summary on (Advanced, the
-// Output card), Check and Run in the strip, followed in the run panel;
+// Output section), Check and Run in the strip, followed in the run panel;
 // the outputs are a CLI run's byte for byte, and the line read its
 // records with none rejected.
 func (e *env) goldenRun(run, out, line, records string, readback ...string) {
@@ -649,8 +666,10 @@ func (e *env) goldenRun(run, out, line, records string, readback ...string) {
 	e.open("/projection")
 	e.waitReadback(readback)
 	e.js(`document.querySelector("#advSwitch input").click()`, nil)
+	e.projGo("output")
 	e.wait(`!!document.querySelector("#output-card [id='field-policy_summary']")`)
-	e.pick("[id='field-policy_summary']", "Yes")
+	e.js(`(() => { const b = document.querySelector("[id='field-policy_summary'] input[type=checkbox]"); if (!b.checked) b.click(); return true; })()`, nil)
+	e.projGo("summary")
 	e.checkRun()
 	e.pressRun()
 	e.js(`document.querySelector("#advSwitch input").click()`, nil)
@@ -708,8 +727,11 @@ func (e *env) noBad(where string) {
 func (e *env) reopenSettings(line string, sens ...string) {
 	t := e.t
 	t.Helper()
-	e.open("/projection/e2e_run")
-	e.wait(`!!document.querySelector("select[aria-label='Reserves']") && ` + runsLine(line))
+	e.projectionSection("e2e_run", "liabilities")
+	e.wait(runsLine(line))
+	var lineShown bool
+	e.js(runsLine(line), &lineShown)
+	e.projGo("sensitivities")
 	for _, s := range sens {
 		e.wait(`!!document.querySelector("input[aria-label='` + s + `']")`)
 		var on bool
@@ -719,14 +741,17 @@ func (e *env) reopenSettings(line string, sens ...string) {
 		}
 	}
 	var set struct {
-		Date, Horizon, Reserves string
-		Line, Fin               bool
+		Date, Horizon string
+		Line, Fin     bool
 	}
+	e.projGo("assets")
 	e.wait(`!!document.querySelector("#field-investment_income input:checked")`)
-	e.js(`({ Date: document.querySelector("#main input[aria-label='Valuation date']").value, Horizon: document.querySelector("#main input[aria-label='Projection years']").value,
-		Reserves: document.querySelector("select[aria-label='Reserves']").value, Line: `+runsLine(line)+`,
-		Fin: [...document.querySelectorAll("#field-investment_income .seg label")].some(b => b.textContent === "A fixed rate" && b.control.checked) })`, &set)
-	if set.Date != "2026-01-31" || set.Horizon != "30" || set.Reserves != "reserves/reserves.yaml" || !set.Line || !set.Fin {
+	e.js(`[...document.querySelectorAll("#field-investment_income .seg label")].some(b => b.textContent === "A fixed rate" && b.control.checked)`, &set.Fin)
+	e.projGo("dates")
+	e.js(`document.querySelector("#main input[aria-label='Valuation date']").value`, &set.Date)
+	e.js(`document.querySelector("#main input[aria-label='Projection horizon']").value`, &set.Horizon)
+	set.Line = lineShown
+	if set.Date != "2026-01-31" || set.Horizon != "30" || !set.Line || !set.Fin {
 		t.Errorf("reopened, the projection page shows %+v", set)
 	}
 	e.noBad("reopen settings")

@@ -3,6 +3,7 @@ package compile
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
@@ -33,12 +34,41 @@ func (c *compiler) selectMaxNode(fs *fstep, m string, u *unitCtx, emit emitter) 
 	}
 	level, owner := MemberOwner(m)
 	return emit(rungraph.Node{ID: id, Deps: c.deps(fs, m, unitName(u)), Run: func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
-		best, selected, nc := pairedLargest(in, "select_max", take, scores, values)
+		// A direction switched off (a zero shock, DirectionOffNotePrefix)
+		// is left out of the choice; with every direction off the value is 0.
+		var on []int
+		for i := range take {
+			if !directionOff(in, values[i]) {
+				on = append(on, i)
+			}
+		}
+		if len(on) == 0 {
+			return &Result{Scalars: []runner.Scalar{{Name: fs.id, Level: level, Owner: owner}}, Notes: []string{"every direction is off: " + strings.Join(take, ", ")}}, nil
+		}
+		labels, sc, vs := make([]string, len(on)), make([][]string, len(on)), make([][]string, len(on))
+		for k, i := range on {
+			labels[k], sc[k], vs[k] = take[i], scores[i], values[i]
+		}
+		best, selected, nc := pairedLargest(in, "select_max", labels, sc, vs)
 		if nc != nil {
 			return nc, nil
 		}
-		return &Result{Scalars: []runner.Scalar{{Name: fs.id, Level: level, Owner: owner, Value: selected[best]}}, Notes: []string{fmt.Sprintf("binding direction: %s (largest %s)", take[best], fs.s.Of[best])}}, nil
+		return &Result{Scalars: []runner.Scalar{{Name: fs.id, Level: level, Owner: owner, Value: selected[best]}}, Notes: []string{fmt.Sprintf("binding direction: %s (largest %s)", labels[best], fs.s.Of[on[best]])}}, nil
 	}})
+}
+
+// directionOff reports whether every computed input of ids is a direction
+// switched off (DirectionOffNotePrefix), and there is at least one.
+func directionOff(in rungraph.Inputs, ids []string) bool {
+	n := 0
+	for _, d := range resolveIDs(in, ids) {
+		r, why := result(in[d])
+		if why != "" || r == nil || !slices.ContainsFunc(r.Notes, func(s string) bool { return strings.HasPrefix(s, DirectionOffNotePrefix) }) {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // pairedLargest is the paired maximum selection (select_max, VB03_3a, and

@@ -56,11 +56,11 @@ func TestModel805RunInputs(t *testing.T) {
 	}
 	s := strings.ReplaceAll(string(raw), "../tables/", tables+"/")
 	s = strings.Replace(s, "interest_scenarios: interest_scenarios.yaml", "interest_scenarios: "+filepath.Join(td, "interest_scenarios.yaml"), 1)
-	old := "      rate: 0.01\n"
+	old := "      premium_pct: 0.875\n      rate: 0.01\n"
 	if !strings.Contains(s, old) {
 		t.Fatal("the fixture's minimum rate moved")
 	}
-	s = strings.Replace(s, old, "      rate: {model805: {cmt: {series: cmt.csv}, floor: 0.0015}}\n      redetermination: {every_years: 5, cmt_series: red.csv}\n", 1)
+	s = strings.Replace(s, old, "      premium_pct: 0.875\n      rate: {model805: {cmt: {series: cmt.csv}, floor: 0.0015}}\n      redetermination: {every_years: 5, cmt_series: red.csv}\n", 1)
 	baseDir, childDir := filepath.Join(t.TempDir(), "base"), filepath.Join(t.TempDir(), "child")
 	series := "year,cmt_5y\n2018,0.0300\n2019,0.0250\n2020,0.0100\n2021,0.0100\n2022,0.0300\n2023,0.0400\n2024,0.0420\n2025,0.0400\n2026,0.0380\n"
 	for p, body := range map[string]string{filepath.Join(baseDir, "fda.yaml"): s, filepath.Join(baseDir, "cmt.csv"): series, filepath.Join(baseDir, "red.csv"): series,
@@ -84,7 +84,7 @@ func TestModel805RunInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Out: t.TempDir(), Log: &log}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Workers: 1, Out: t.TempDir(), Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}

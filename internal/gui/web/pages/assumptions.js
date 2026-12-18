@@ -36,7 +36,7 @@ export async function saveLines(m, lines) {
 // with no entity or block selected) names the others; one that lists its lines does not list the new one.
 // Only the listed projections are read: with none (or the list not read)
 // there is nothing to update, and no run file is written (MF1a, D6).
-export async function leaveOutOfRuns(m, names) {
+export async function leaveOutOfRuns(m, names, changedRuns) {
   const list = await api.projections(true).catch(() => null);
   const runs = list ? list.projections.map((p) => p.run_file) : [];
   for (const path of runs) {
@@ -47,8 +47,9 @@ export async function leaveOutOfRuns(m, names) {
     // A selection by entity or block stays living: no lines beside it
     // (the run leaves out a product with no in-force file).
     if ((run.values.entities || []).length || (run.values.blocks || []).length) continue;
-    run.values.lines = names;
-    await api.saveDoc({ kind: "run", path, values: run.values });
+    if (changedRuns && !changedRuns.has(path)) changedRuns.set(path, run.values);
+    const result = await api.saveDoc({ kind: "run", path, values: { ...run.values, lines: names } });
+    if (changedRuns && !result.saved) throw new Error("Could not update " + path);
   }
 }
 
@@ -144,20 +145,6 @@ async function duplicate(m, line) {
   render();
 }
 
-// createAssumptions writes a new product's assumptions file
-// (liability_assumptions_<name>.yaml) and nothing else: blank (the
-// defaults, a draft), a copy of another line's, or based on a shared
-// template or another line's (a file that extends it, a draft); with
-// parent, a file that extends the parent line's (linked new sales). The
-// server writes it (changeProducts), never over a file that exists. Its
-// path as the projection writes it, null when it is not saved (said in a
-// banner).
-export async function createAssumptions(m, type, n, start, from, parent) {
-  const r = await api.changeProducts({ action: "assumptions", name: n, product: type, start: STARTS[start] || start, from, parent: parent || "" });
-  if (!r.ok) { shell.banner("bad", "Not created:", r.errors); return null; }
-  return r.assumptions;
-}
-
 // STARTS are New product's choices as the server names them.
 export const STARTS = { "blank": "blank", "copy of…": "copy", "based on…": "extend" };
 
@@ -171,7 +158,7 @@ function templateCard(m, t) {
   const names = t.keys.map(label);
   const sets = names.length > 4 ? names.slice(0, 4).join(", ") + ` and ${names.length - 4} more` : names.join(", ");
   return h("article", { class: "pcard", "data-template": t.name },
-    h("div", { class: "title" }, h("a", { href: templateHref(t.path), text: t.name }), h("span", { class: "tag grey", text: "template" })),
+    h("div", { class: "title" }, h("a", { href: templateHref(t.path), text: t.name }), h("span", { class: "tag gray", text: "template" })),
     h("div", { class: "meta" }, t.error ? h("span", { class: "tag warn", title: t.error, text: "cannot be read" }) : names.length ? "Sets " + sets : "Sets no values yet"),
     h("div", { class: "meta used-by" }, t.used_by.length ? "Used by: " + t.used_by.join(", ") : "Not used by a product yet"),
     h("div", { class: "acts" }, button("Open", () => (location.hash = templateHref(t.path)), "primary small")));

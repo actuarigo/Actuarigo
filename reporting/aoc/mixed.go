@@ -50,12 +50,24 @@ func (lv *ladderValues) resolveEndpointSums() {
 			state[c] = 2
 			return true
 		}
-		ids := c.scal.Provenance
+		// The closing's sources, and any the opening summed that the closing
+		// does not value because its gate is off (addSwitchedOff): those are
+		// 0 at the closing, their signed amount at the opening.
+		ids := slices.Clone(c.scal.Provenance)
+		if len(c.prov) > 0 {
+			for _, id := range c.prov[0] {
+				if found := byID[id]; !slices.Contains(ids, id) && len(found) == 1 && found[0].closingOff != "" {
+					ids = append(ids, id)
+				}
+			}
+		}
 		if len(ids) == 0 {
 			n := len(lv.rungs)
 			// Preserve only an aggregate the engine actually computed empty at
-			// both endpoints. Do not fill the omitted intermediate rungs.
-			if len(c.emptySumProof) == n && c.emptySumProof[0] && c.emptySumProof[n-1] && c.has[0] && c.has[n-1] && c.vals[0] == 0 && c.vals[n-1] == 0 && c.base == 0 {
+			// both endpoints, or empty at the closing and 0 at the opening (its
+			// last groups closed at 0 at the prior close). Do not fill the
+			// omitted intermediate rungs.
+			if len(c.emptySumProof) == n && (c.emptySumProof[0] || len(c.prov[0]) > 0) && c.emptySumProof[n-1] && c.has[0] && c.has[n-1] && c.vals[0] == 0 && c.vals[n-1] == 0 && c.base == 0 {
 				return true
 			}
 			c.notes = append(c.notes, "additive endpoint sum has no actual component provenance")
@@ -84,18 +96,51 @@ func (lv *ladderValues) resolveEndpointSums() {
 			}
 		}
 		n := len(lv.rungs)
+		// A source not in the prior's results is a member recognized in the
+		// period (a group of the close): with no value at a rung and none
+		// before it, it is not there yet, 0; so is a sum not in them.
+		fresh := !c.has[0]
+		notYet := func(child *component, at int) bool {
+			return at < len(child.has) && !slices.Contains(child.has[:at+1], true)
+		}
+		// The opening sums in the opening's own order, so a released source
+		// reproduces it to the bit.
+		ordered := func(i int) []*component {
+			if i != 0 || len(c.prov[0]) == 0 {
+				return children
+			}
+			out := make([]*component, 0, len(children))
+			for _, id := range c.prov[0] {
+				for _, child := range children {
+					if child.scal.ID() == id && !slices.Contains(out, child) {
+						out = append(out, child)
+					}
+				}
+			}
+			for _, child := range children {
+				if !slices.Contains(out, child) {
+					out = append(out, child)
+				}
+			}
+			return out
+		}
 		compose := func(i int, carry bool) (float64, bool) {
 			in := make([]runner.Scalar, 0, len(children))
-			for _, child := range children {
+			for _, child := range ordered(i) {
 				at := i
 				if carry && child.end {
 					at = 0
+				}
+				s := child.scal
+				if notYet(child, at) {
+					s.Value = 0
+					in = append(in, s)
+					continue
 				}
 				if at >= len(child.has) || !child.has[at] {
 					c.notes = append(c.notes, fmt.Sprintf("additive source %s has no value at %s", child.scal.ID(), lv.rungs[at]))
 					return 0, false
 				}
-				s := child.scal
 				s.Value = child.vals[at]
 				// A nested mixed sum's actual closing includes changed
 				// endpoints. Carry those recursively, not just one level.
@@ -117,6 +162,9 @@ func (lv *ladderValues) resolveEndpointSums() {
 			if !ok {
 				state[c] = 2
 				return false
+			}
+			if i == 0 && fresh && v == 0 {
+				continue // none at the opening: the sum and its sources are new
 			}
 			if !c.has[i] || math.Float64bits(v) != math.Float64bits(c.vals[i]) {
 				c.notes = append(c.notes, fmt.Sprintf("actual additive sources do not reproduce %s at %s", c.name, lv.rungs[i]))

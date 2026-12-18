@@ -172,9 +172,10 @@ async function about() {
   const a = (await api.state()).about || {};
   await modal({ title: "About Actuarigo", body: h("div", { class: "stack about" },
     h("p", {}, h("strong", { text: "Actuarigo " + (a.version || "dev") })),
+    a.build ? h("p", { class: "muted", id: "about-build", text: a.build }) : null,
 
     a.copyright ? h("p", { text: a.copyright }) : null,
-    a.licence ? h("p", { class: "muted", text: a.licence }) : null,
+    a.license ? h("p", { class: "muted", text: a.license }) : null,
     a.notices ? h("p", { class: "muted", text: a.notices }) : null) });
 }
 
@@ -197,5 +198,5 @@ menus.help([
   { id: "help/operators", label: "Replace, scale or add to the base", description: "Sensitivities that set a number, or scale or add to the base's" },
   { id: "help/docs", label: "Product documentation", description: "What the model calculates, product by product", run: productDocs },
   { id: "help/shortcuts", label: "Keyboard shortcuts" },
-  { id: "help/about", label: "About Actuarigo", description: "Version and licence", href: "#", run: about },
+  { id: "help/about", label: "About Actuarigo", description: "Version and license", href: "#", run: about },
 ]);

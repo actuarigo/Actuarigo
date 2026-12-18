@@ -23,7 +23,7 @@ import (
 //	asset_cashflows.csv     month by month: balances at the end of the month
 //	                        (month 0: the valuation date), the month's asset
 //	                        cash flows, income, trades and the liability cash
-//	                        flow; earned_rate annualised; unrealised_gains =
+//	                        flow; earned_rate annualized; unrealized_gains =
 //	                        market value − book value
 //	asset_trades.csv        one row per trade
 //	asset_holdings_eoy.csv  the holdings at the valuation date and each year-end
@@ -43,7 +43,9 @@ import (
 // With external assets whose cash flow file maps the principal split or
 // recovery, asset_cashflows.csv gains prepayment (the prepaid part of
 // principal, which stays the total) and recovery (cash received on
-// defaulted par) after principal. With balances in the cash flow file
+// defaulted par) after principal; with an external asset whose principal
+// adds up to more than its opening par (within 0.01%), principal_rounding
+// (the overage, income) after them. With balances in the cash flow file
 // (par_balance, book_value_balance, market_value_balance), the folder also
 // gets external_reconciliation.csv: one row per asset, scenario and month
 // the file gives a balance in, with the file's balance, the engine's at the
@@ -68,7 +70,7 @@ import (
 // external asset left blank blank); with none, the file is as before.
 //
 // asset_holdings_eoy.csv ends with portfolio: the portfolio holding the
-// asset (the legacy file's one, named after the file), reinvestment for a
+// asset, reinvestment for a
 // bond the strategy bought. With more than one portfolio,
 // asset_cashflows.csv ends with book_value_<portfolio> and
 // market_value_<portfolio> for each, then for reinvestment. A pool (the
@@ -216,7 +218,7 @@ func writeAssetFiles(dir string, periodStarts []time.Time, r *assets.Result, sha
 
 	cfHead := []string{"month", "as_of", "par_eom", "book_value_eom", "accrued_eom", "market_value_eom", "cash_eom",
 		"coupons", "principal"}
-	split, recovery := r.Prepayment != nil, r.Recovery != nil
+	split, recovery, rounding := r.Prepayment != nil, r.Recovery != nil, r.PrincipalRounding != nil
 	called, penalties, extended := r.CalledPrincipal != nil, r.PrepaymentPenalties != nil, r.ExtendedBalance != nil
 	// scheduled_principal (AM4a): principal less prepayment and called
 	// principal, when the split is written for some holding's feature.
@@ -244,16 +246,19 @@ func writeAssetFiles(dir string, periodStarts []time.Time, r *assets.Result, sha
 	if recovery {
 		cfHead = append(cfHead, "recovery")
 	}
+	if rounding {
+		cfHead = append(cfHead, "principal_rounding")
+	}
 	cfHead = append(cfHead, "default_losses", "interest_income", "amortization", "investment_expenses", "cash_interest", "borrowing_cost",
-		"purchases_par", "sales_proceeds", "realised_gains", "transaction_costs", "net_investment_income", "liability_cash_flow",
-		"earned_rate", "unrealised_gains")
+		"purchases_par", "sales_proceeds", "realized_gains", "transaction_costs", "net_investment_income", "liability_cash_flow",
+		"earned_rate", "unrealized_gains")
 	for _, cv := range r.ByClass {
 		cfHead = append(cfHead, "book_value_"+cv.Class, "market_value_"+cv.Class)
 	}
 	for _, cv := range r.ByPortfolio {
 		cfHead = append(cfHead, "book_value_"+cv.Class, "market_value_"+cv.Class)
 	}
-	err := write("asset_cashflows.csv", cfHead, func(w *csv.Writer) {
+	err := write(assetCashFlowsFile, cfHead, func(w *csv.Writer) {
 		row := []string{"0", asOf(0), ff(r.OpeningPar), ff(r.OpeningBookValue), ff(r.OpeningAccruedInterest), ff(r.OpeningMarketValue), ff(r.OpeningCash)}
 		for range len(cfHead) - len(row) - 1 - 2*len(r.OpeningByClass) - 2*len(r.OpeningByPortfolio) {
 			row = append(row, ff(0))
@@ -300,8 +305,11 @@ func writeAssetFiles(dir string, periodStarts []time.Time, r *assets.Result, sha
 			if recovery {
 				row = append(row, ff(r.Recovery[t]))
 			}
+			if rounding {
+				row = append(row, ff(r.PrincipalRounding[t]))
+			}
 			row = append(row, ff(r.DefaultLosses[t]), ff(r.InterestIncome[t]), ff(r.Amortization[t]), ff(r.InvestmentExpenses[t]),
-				ff(r.CashInterest[t]), ff(r.BorrowingCost[t]), ff(r.Purchases[t]), ff(r.SalesProceeds[t]), ff(r.RealisedGains[t]), ff(r.TransactionCosts[t]),
+				ff(r.CashInterest[t]), ff(r.BorrowingCost[t]), ff(r.Purchases[t]), ff(r.SalesProceeds[t]), ff(r.RealizedGains[t]), ff(r.TransactionCosts[t]),
 				ff(r.NetInvestmentIncome[t]), ff(r.LiabilityCashFlow[t]), fr(math.Pow(1+r.EarnedRate(t), 12)-1), ff(r.MarketValue[t]-r.BookValue[t]))
 			for _, cv := range r.ByClass {
 				row = append(row, ff(cv.BookValue[t]), ff(cv.MarketValue[t]))
@@ -317,10 +325,10 @@ func writeAssetFiles(dir string, periodStarts []time.Time, r *assets.Result, sha
 	}
 
 	err = write("asset_trades.csv", []string{"month", "as_of", "kind", "holding", "template", "par", "price", "book_value", "accrued_interest",
-		"proceeds", "realised_gain", "costs", "reason"}, func(w *csv.Writer) {
+		"proceeds", "realized_gain", "costs", "reason"}, func(w *csv.Writer) {
 		for _, tr := range r.Trades {
 			w.Write([]string{strconv.Itoa(tr.Month), asOf(tr.Month), tr.Kind, tr.Holding, tr.Template, ff(tr.Par), fr(tr.Price), ff(tr.BookValue),
-				ff(tr.Accrued), ff(tr.Proceeds), ff(tr.RealisedGain), ff(tr.Costs), tr.Reason})
+				ff(tr.Accrued), ff(tr.Proceeds), ff(tr.RealizedGain), ff(tr.Costs), tr.Reason})
 		}
 	})
 	if err != nil {

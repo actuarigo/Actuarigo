@@ -28,25 +28,7 @@ def configure(repo_root, model):
 
 # --- the raw tables ----------------------------------------------------------------
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from .plumbing import clear_gone, months_between
 
 def by_issue_age(p):
     return by_issue_age_and_year(p)
@@ -96,9 +78,6 @@ def stress2_basis():
              credit_on_exit="forfeit", without_premiums="pua", post_mortem="pro_rata",
              pua_scale_by="attained_age", purchase_age="last")
     return b
-
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
 
 # --- one policy's dividend layer ------------------------------------------------------
 def project(b, mp, np_rows, cv_open=0.0):
@@ -193,6 +172,7 @@ def project(b, mp, np_rows, cv_open=0.0):
         cvt = (1 - tau) * cv_at(dur) + tau * cv_at(dur + 1)
         pua_bom = pua_o + pua_r
         acc_start = acc_o + acc_r
+        acc_o_bom = acc_o  # the original policies' accumulations at the month's start
         acc_o, acc_r = acc_o * to_tau, acc_r * to_tau
         cash = 0.0
         def exit_credit(c):
@@ -221,6 +201,11 @@ def project(b, mp, np_rows, cv_open=0.0):
         td_db = deaths * td + units * rd * td_r
         pua_sv = (pua_o * share(cash_l) + pua_r * rl) * cvt
         acc_sv = acc_o * share(cash_l) + acc_r * rl
+        acc_unearned = 0.0  # interest to tau the lapses leaving before the premium do not earn
+        if before:  # they leave at the month's start: the PUA cash value and accumulations then
+            pua_sv = pua_o * share(cash_l) * cv_at(dur) + pua_r * rl * cvt
+            acc_sv = acc_o_bom * share(cash_l) + acc_r * rl
+            acc_unearned = acc_o_bom * share(cash_l) * (to_tau - 1)
         td_sv = cash_l * td + units * rl * td_r
         if before:
             exit_credit(cred_o * share(deaths) + cred_before * share(lapses) + cred_r * (rd + rl))
@@ -342,7 +327,7 @@ def project(b, mp, np_rows, cv_open=0.0):
                    premium_reductions=reductions, pua_purchased=bought, pua_face_bom=pua_bom, pua_death_benefits=pua_db,
                    pua_cash_value_per_policy_eom=pua_o * cv_end / survivors if survivors else 0.0,
                    pua_surrenders=pua_sv + expiry_pua, accumulations_eom=acc_eom,
-                   accumulation_interest=acc_start * (to_tau - 1) + acc_eom / from_tau * (from_tau - 1),
+                   accumulation_interest=acc_start * (to_tau - 1) - acc_unearned + acc_eom / from_tau * (from_tau - 1),
                    accumulation_payouts=acc_db + acc_sv + withdrawn + expiry_acc + mat_acc, terminal_dividends=td_db + td_sv + expiry_td + mat_td,
                    post_mortem_dividends=post_mortem, _acc_death=acc_db)
         if ia:

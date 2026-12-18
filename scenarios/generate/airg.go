@@ -316,10 +316,10 @@ func checkParams(f parameterFile) (*AIRGParams, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	if _, err := cholesky(p.interestCorrelation(), "the interest rate correlations (correl12, correl13, correl23)"); err != nil {
+	if _, err := Cholesky(p.interestCorrelation(), "the interest rate correlations (correl12, correl13, correl23)"); err != nil {
 		return nil, err
 	}
-	if _, err := cholesky(p.FundCorrelation, "fund_correlation.matrix"); err != nil {
+	if _, err := Cholesky(p.FundCorrelation, "fund_correlation.matrix"); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -403,8 +403,8 @@ func newAIRG(c *Config) (Generator, error) {
 	for i := range g.fit {
 		g.fit[i] = g.start[i] - ns[i]
 	}
-	g.cholInt, _ = cholesky(p.interestCorrelation(), "")
-	g.cholFun, _ = cholesky(p.FundCorrelation, "")
+	g.cholInt, _ = Cholesky(p.interestCorrelation(), "")
+	g.cholFun, _ = Cholesky(p.FundCorrelation, "")
 	for _, n := range c.AIRG.Funds {
 		for j, f := range fundNames {
 			if f == n {

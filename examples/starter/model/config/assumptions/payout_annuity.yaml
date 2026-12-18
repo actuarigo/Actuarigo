@@ -20,17 +20,15 @@ rpu_election: 0.00
 
 # Maintenance expenses only (the contracts are in payment); no commissions.
 expenses:
-  per_policy_annual: 60.00     # maintenance per contract in force
-  pct_of_premium: 0.00         # share of the single premium (e.g. premium tax)
-  inflation: 0.02
-  acquisition:                 # per-policy amount: issue month only
-    per_policy: 0.00
-    per_1000_face: 0.00        # no face; leave 0
-    pct_of_first_year_premium: 0.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00     # maintenance per contract in force
+      inflation: 0.02
 
 commissions:
-  upfront_pct_of_premium: 0.00                 # share of the single premium
-  trail_pct_of_premium_by_policy_year: []      # single premium: no trail
+  items: []
 
 mortality:
   # 2012 IAR: the 2012 IAM Period table (from the Society of Actuaries collection), age nearest

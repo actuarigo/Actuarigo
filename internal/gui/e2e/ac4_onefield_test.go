@@ -45,7 +45,7 @@ func TestAC4OneSourceField(t *testing.T) {
 		return words
 	}
 	cml := menuWords("#/asset/Loans/expenses", `[id="field-investment_expense"]`)
-	ul := menuWords("#/product/ul/expenses", `#main .kpage .num[data-source]`)
+	ul := menuWords("#/product/ul/premiums", `[id="field-expenses.premium_tax"] .num`)
 	want := []string{"Blank meaning", "Typed number", "Holdings or policy column", "Lookup…", "Split by…"}
 	if !slices.Equal(cml, want) || !slices.Equal(ul, cml) {
 		t.Errorf("the source menus after one change in kit.js: CML %q, UL %q, want both %q", cml, ul, want)

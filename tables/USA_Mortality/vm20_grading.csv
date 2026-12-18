@@ -1,4 +1,10 @@
 # VM-20 Section 9.C.7.b.i, the Grading Table (A, B and C by the credibility of company data, rounded to the nearest whole percent); NAIC Valuation Manual, January 1, 2026 edition. Transcribed; each row holds from its credibility up to the next row's.
+# actuarigo table: 1
+# name: VM-20 grading table
+# kind: margin
+# for: VM-20
+# source: NAIC Valuation Manual, January 1, 2026 edition, VM-20 Section 9.C.7.b.i
+# prescribed: yes
 credibility,a,b,c
 20,10,2,8
 31,11,3,8

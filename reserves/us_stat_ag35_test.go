@@ -2,6 +2,7 @@ package reserves
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -113,8 +114,11 @@ func fiaStatBasis(t *testing.T, pricing string) string {
 	return path
 }
 
-func TestAG35ThroughProjection(t *testing.T) {
-	basis := fiaStatBasis(t, "risk_free: 0.04, volatility: 0.20, grid_points: 64, integration_points: 32")
+// ag35ProjectionContract is TestAG35ThroughProjection's assumptions file:
+// D1's with a single-premium indexed contract, one capped 24-month
+// strategy, charges 9% and 8%, no free share.
+func ag35ProjectionContract(t *testing.T) string {
+	t.Helper()
 	raw := readText(t, d1Assumptions)
 	raw = strings.ReplaceAll(raw, "../../tables/", mustAbs(t, "../tables")+"/")
 	from := strings.Index(raw, "account_value:")
@@ -132,6 +136,12 @@ func TestAG35ThroughProjection(t *testing.T) {
     surrender_charge_by_policy_year: [0.09, 0.08]
     annuitization_purchase: {mortality: ` + mustAbs(t, iam2012) + `, rate: 0.015, current_rates_if_better: true}
 `
+	return raw
+}
+
+func TestAG35ThroughProjection(t *testing.T) {
+	basis := fiaStatBasis(t, "risk_free: 0.04, volatility: 0.20, grid_points: 64, integration_points: 32")
+	raw := ag35ProjectionContract(t)
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
 		t.Fatal(err)
@@ -140,7 +150,7 @@ func TestAG35ThroughProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rb, err := Load(filepath.Join(filepath.Dir(basis), "reserves.yaml"))
+	rb, err := NewStatutory(basis, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,9 +207,11 @@ func TestAG35ThroughProjection(t *testing.T) {
 	if adjusted.Summary.OpeningCashValue <= result.Summary.OpeningCashValue {
 		t.Fatalf("the adjusted projection should pay more at issue: %v versus %v", adjusted.Summary.OpeningCashValue, result.Summary.OpeningCashValue)
 	}
-	if adjusted.Summary.OpeningReserve != result.Summary.OpeningReserve || !slices.Equal(adjusted.Flows.Reserves, result.Flows.Reserves) {
-		t.Fatalf("none gives a different reserve: %v versus %v", adjusted.Summary.OpeningReserve, result.Summary.OpeningReserve)
-	}
+	// The streams take the adjustment as zero (none); the reserve at each
+	// valuation point is at least the cash value payable there, with that
+	// point's own adjustment (VF1i's floor, the deferred annuity's
+	// cashFloor). See TestAG35CashFloorPayable.
+	ag35FloorPayable(t, "capped at 5%", result, adjusted, 0.09, 0.035, 0.05)
 	if !strings.Contains(adjusted.Summary.ReserveMethod, "market value adjustment taken as zero, Plan Type B") {
 		t.Fatalf("adjustment reading absent from the method label: %s", adjusted.Summary.ReserveMethod)
 	}
@@ -581,5 +593,106 @@ func TestAG35AggregateIndexCredits(t *testing.T) {
 				t.Fatalf("binding duration %v, want two years", v.years)
 			}
 		})
+	}
+}
+
+// ag35FloorPayable checks VF follow-up item 2 on a projection of
+// TestAG35ThroughProjection's contract (100,000 single premium, a 24-month
+// term, charges 9% and 8%, no free share, no minimum cash value) with a
+// market value adjustment over 24 months, ((1 + ref) / (1 + market))^n − 1
+// with n the years left, at most cap: each reserve, the opening and every
+// month-end's, is the larger of the reserve with the adjustment taken as
+// zero (plain, the contract without one: before the fix) and the cash value
+// payable, fund × (1 + adjustment − charge), typed here from the contract.
+func ag35FloorPayable(t *testing.T, name string, plain, adjusted projection.Result, ref, market, cap float64) (binds int) {
+	t.Helper()
+	payable := func(av float64, month int) float64 {
+		adj := 0.0
+		if month < 24 {
+			adj = min(math.Pow((1+ref)/(1+market), float64(24-month)/12)-1, cap)
+		}
+		charge := 0.0
+		if y := month / 12; y < 2 { // the policy year starting at the point
+			charge = []float64{0.09, 0.08}[y]
+		}
+		return av * (1 + adj - charge)
+	}
+	check := func(what string, got, before, cash float64) {
+		want := max(before, cash)
+		rel(t, name+": "+what, got, want, 1e-9)
+		if cash > before*(1+1e-9) {
+			binds++
+		}
+	}
+	check("opening reserve", adjusted.Summary.OpeningReserve, plain.Summary.OpeningReserve, payable(100000, 0))
+	for m := range adjusted.Flows.Reserves {
+		staying := inForceAtEnd(&adjusted.Flows, m)
+		if staying <= 0 {
+			continue
+		}
+		check(fmt.Sprintf("month-end %d reserve", m+1), adjusted.Flows.Reserves[m]/staying, plain.Flows.Reserves[m]/inForceAtEnd(&plain.Flows, m), payable(adjusted.Flows.AccountValue[m]/staying, m+1))
+	}
+	return binds
+}
+
+// ag35ProjectWith projects TestAG35ThroughProjection's record at issue on
+// its contract plus extra (contract lines), valued on basis, 25 months.
+func ag35ProjectWith(t *testing.T, basis, extra string) projection.Result {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fia.yaml")
+	if err := os.WriteFile(path, []byte(ag35ProjectionContract(t)+extra), 0600); err != nil {
+		t.Fatal(err)
+	}
+	exp, err := assumptions.LoadBasis(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := NewStatutory(basis, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp := d1MP()
+	mp.FIA = projection.FIATerms{Strategies: []string{"CAP"}, Values: []float64{100000}}
+	tau := 0.0
+	e, err := projection.NewEngine(exp, projection.Config{Product: projection.ProductFIA, HorizonMonths: 25, ValuationDate: mp.IssueDate, CashFlowTiming: &tau})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.SetReserveBasis(rb.ForProduct(projection.ProductFIA))
+	r, err := e.Project(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// VF follow-up item 2: an indexed annuity's reserve is at least the cash
+// value payable at each valuation point, that point's own market value
+// adjustment included (the deferred annuity's floor), the streams still
+// taking the band's reading (none: zero). The adjustment is included in the floor only.
+//   - Binds: reference 9%, market 3.5%, cap 5%. At issue the adjustment is
+//     (1.09 / 1.035)² − 1 = 10.9%, capped at 5%, so the cash value payable
+//     is 100,000 × (1 + 0.05 − 0.09) = 96,000: the opening reserve, before
+//     the fix the reserve with the adjustment taken as zero (95,690.51).
+//   - Does not bind: market 12%, so the adjustment is negative everywhere
+//     and every reserve is the one with the adjustment taken as zero,
+//     unchanged.
+func TestAG35CashFloorPayable(t *testing.T) {
+	basis := fiaStatBasis(t, "risk_free: 0.04, volatility: 0.20, grid_points: 64, integration_points: 32")
+	plain := ag35ProjectWith(t, basis, "")
+	binding := ag35ProjectWith(t, basis, "    market_value_adjustment: {period_months: 24, reference_rate: 0.09, market_rate: {rate: 0.035}, cap: 0.05}\n")
+	rel(t, "binds: opening reserve, the cash value payable", binding.Summary.OpeningReserve, 100000*(1+0.05-0.09), 1e-12)
+	if plain.Summary.OpeningReserve >= 96000 {
+		t.Errorf("binds: the reserve with the adjustment taken as zero %v is not below the cash value payable", plain.Summary.OpeningReserve)
+	}
+	if n := ag35FloorPayable(t, "binds", plain, binding, 0.09, 0.035, 0.05); n == 0 {
+		t.Errorf("binds: the floor binds nowhere")
+	}
+	idle := ag35ProjectWith(t, basis, "    market_value_adjustment: {period_months: 24, reference_rate: 0.09, market_rate: {rate: 0.12}, floor: -0.10}\n")
+	if n := ag35FloorPayable(t, "does not bind", plain, idle, 0.09, 0.12, math.Inf(1)); n != 0 {
+		t.Errorf("does not bind: the floor binds at %d points", n)
+	}
+	if idle.Summary.OpeningReserve != plain.Summary.OpeningReserve || !slices.Equal(idle.Flows.Reserves, plain.Flows.Reserves) {
+		t.Errorf("does not bind: the reserve moved: %v against %v", idle.Summary.OpeningReserve, plain.Summary.OpeningReserve)
 	}
 }

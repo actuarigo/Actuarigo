@@ -359,7 +359,7 @@ func valuationTestGroups(s *Server, vc *valuationCtx, chapter string) testGroups
 	if vc.plan == nil {
 		return out
 	}
-	model, err := compile.PreviewModel(runner.Options{Projection: s.modelPath(), Reserves: vc.setup.Reserves, Nonforfeiture: vc.setup.Nonforfeiture, Financials: vc.setup.Financials}, vc.date, vc.setup.HorizonYears)
+	model, err := s.valuationPreview(vc, runner.Options{StatutoryValuation: vc.setup.Regime == "us_stat", Nonforfeiture: vc.setup.Nonforfeiture, Financials: vc.setup.Financials})
 	if err != nil {
 		return out // the close says why the model does not load: not this page's
 	}

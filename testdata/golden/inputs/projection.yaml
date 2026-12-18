@@ -19,12 +19,14 @@ scenarios:
 
 lines_of_business:
   - name: preneed              # riders, policy loans, chargebacks, face pattern, coinsurance and YRT
+    reserve_method: pv_cash_flows
     product: preneed
     inforce: modelpoints_riders_preneed.csv
     inforce_layout: inforce/actuarigo_riders.yaml
     assumptions: preneed.yaml
     reinsurance: reinsurance_preneed.yaml
   - name: term                 # post-level term, chargebacks, coinsurance, YRT on new business
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term.csv
     inforce_layout: inforce/actuarigo_term_plt.yaml
@@ -32,16 +34,19 @@ lines_of_business:
     reinsurance: reinsurance_term_nb.yaml
     new_business: nb_term.yaml
   - name: endowment
+    reserve_method: pv_cash_flows
     product: endowment
     inforce: modelpoints_endowment.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions_endowment.yaml
   - name: spia                 # joint life, refunds, COLA, a deferred income annuity
+    reserve_method: pv_cash_flows
     product: spia
     inforce: modelpoints_spia.csv
     inforce_layout: inforce/actuarigo_spia.yaml
     assumptions: liability_assumptions_spia.yaml
   - name: fda                  # GLWB, dynamic lapse, coinsured
+    reserve_method: pv_cash_flows
     product: fda
     inforce: modelpoints_fda_glwb.csv
     inforce_layout: inforce/actuarigo_fda_glwb.yaml
@@ -52,28 +57,28 @@ lines_of_business:
     inforce: modelpoints_ulsg_loans.csv
     inforce_layout: inforce/actuarigo_ulsg_ext.yaml
     assumptions: ulsg.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
   - name: fia                  # every strategy method, MVA, GLWB
     product: fia
     inforce: modelpoints_fia_glwb.csv
     inforce_layout: inforce/actuarigo_fia_glwb.yaml
     assumptions: fia_glwb.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
   - name: fia_flex             # flexible premiums: front-end load, bonus, dynamic lapse, upfront % of AV
     product: fia
     inforce: modelpoints_fia_flex.csv
     inforce_layout: inforce/actuarigo_fia.yaml
     assumptions: fia_flex_golden.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
   - name: iul
     product: iul
     inforce: modelpoints_iul.csv
     inforce_layout: inforce/actuarigo_iul.yaml
     assumptions: liability_assumptions_iul.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
   - name: iswl                 # MVA
     product: iswl
     inforce: modelpoints_iswl_mva.csv
     inforce_layout: inforce/actuarigo_iswl_mva.yaml
     assumptions: iswl_mva.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value

@@ -450,8 +450,12 @@ func specifiedReadBack(s *assumptions.FIAStrategy) string {
 // ---- the fixed account ------------------------------------------------------
 
 // sourceShort is a rate source in the collapsed row: "5-year scenario rate
-// − 1.00%", "1.2 × the 5-year scenario rate", "3.00%".
+// − 1.00%", "1.2 × the 5-year scenario rate", "3.00%", or the asset pool's
+// earned rate in creditWords' words.
 func sourceShort(r scenarios.RateSource) string {
+	if r.Portfolio {
+		return creditWords(r)
+	}
 	if !r.ReadsScenario() {
 		return shareWord(r.Rate)
 	}
@@ -469,8 +473,11 @@ func sourceShort(r scenarios.RateSource) string {
 }
 
 // sourceLong is a rate source in the read-back: "the 5-year scenario rate
-// less 1.00%".
+// less 1.00%", or the asset pool's earned rate in creditWords' words.
 func sourceLong(r scenarios.RateSource) string {
+	if r.Portfolio {
+		return creditWords(r)
+	}
 	if !r.ReadsScenario() {
 		return shareWord(r.Rate)
 	}
@@ -520,6 +527,7 @@ func fixedCredit(s *assumptions.FIAStrategy) string {
 		least = ", at least " + shareWord(s.Floor)
 	}
 	byYear, src, varies := declared(s)
+	least += fixedCap(s, byYear)
 	switch {
 	case varies:
 		return "Declared at a rate that varies by policy" + least
@@ -548,7 +556,26 @@ func fixedReadBack(s *assumptions.FIAStrategy) string {
 			takes = "the rate for its policy year (" + strings.TrimSuffix(t, " by policy year") + ")"
 		}
 	}
-	return "Credited monthly. The rate for the period in progress holds to its end; each renewal takes " + takes + ", never below " + shareWord(s.Floor) + "."
+	// The engine credits min(ceiling, max(floor, declared)) (DeclaredCredit).
+	return "Credited monthly. The rate for the period in progress holds to its end; each renewal takes " + takes + ", never below " + shareWord(s.Floor) +
+		" or above " + shareWord(assumptions.DeclaredCeiling(s.Ceiling)) + "."
+}
+
+// fixedCap is the collapsed row's ", at most 3%" when the ceiling is given
+// or a declared rate is above it; the default ceiling that binds nothing
+// is left to the read-back.
+func fixedCap(s *assumptions.FIAStrategy, byYear assumptions.Varying[[]float64]) string {
+	c := assumptions.DeclaredCeiling(s.Ceiling)
+	binds := s.Ceiling != nil
+	if xs, ok := flatOf(byYear); ok {
+		for _, x := range xs {
+			binds = binds || x > c
+		}
+	}
+	if !binds {
+		return ""
+	}
+	return ", at most " + shareWord(c)
 }
 
 // strategyMethodKeys are the keys each strategy method takes, required and

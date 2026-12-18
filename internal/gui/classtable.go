@@ -4,8 +4,8 @@ package gui
 //
 //	POST /api/rate-table/check {portfolio, class, key, file}
 //
-// loads the portfolio alone as a run reads it (loadPortfolioAlone, the
-// saved files) and answers how many of the class's holdings the key's
+// loads the portfolio alone as a run reads it, undated (loadPortfolioAlone,
+// the saved files; no projection's date is read) and answers how many of the class's holdings the key's
 // table has no row for, by combination: the records and combinations the
 // load counted (assets.ClassInfo.TableMisses), which ran at the key's
 // blank value. The answer has rateTableCheck's shape (Records the class's
@@ -44,13 +44,8 @@ func (s *Server) checkClassTable(req rateTableCheckReq) (*rateTableCheck, error)
 		return nil, fmt.Errorf("the model has no asset portfolio %q", req.Portfolio)
 	}
 	out := &rateTableCheck{File: req.File, Columns: []rateTableColumnRead{}, Options: []string{}, Errors: []string{}, Combos: []tableMissCombo{}}
-	set := s.runSettings()
-	if set == nil {
-		out.Errors = append(out.Errors, "the projection does not load, so the class is not checked as a run reads it")
-		return out, nil
-	}
 	dir, p := filepath.Dir(model), ps[i]
-	c, err := loadPortfolioAlone(dir, p, resolve(dir, p.Assumptions), set)
+	c, err := loadPortfolioAlone(dir, p, resolve(dir, p.Assumptions), s.holdingsDate())
 	if err != nil {
 		out.Errors = append(out.Errors, uiTexts(err)...)
 		return out, nil

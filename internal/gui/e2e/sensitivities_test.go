@@ -42,7 +42,7 @@ func (e *env) visibleCards() []string {
 
 // All sensitivities tags each sensitivity with what it changes: a
 // liability stress Liability, with its change in words; an asset stress
-// Asset, with its asset file's differences from the base's; one that
+// Asset, with its change in words; one that
 // changes both gets both tags and the one-thing warning. The filter shows
 // only the chosen kind, and keeps the choice.
 func TestSensitivityTagsAndFilter(t *testing.T) {
@@ -60,14 +60,10 @@ func TestSensitivityTagsAndFilter(t *testing.T) {
 	if !ok {
 		t.Fatal("create failed")
 	}
-	// A legacy asset stress (a financials override naming a copy of the
-	// asset file) still reads as its differences from the base's.
-	cp := filepath.Join(e.td, "assets", "assets_spread_up.yaml")
-	raw, _ := os.ReadFile(filepath.Join(e.td, "assets", "assets.yaml"))
-	os.WriteFile(cp, bytes.Replace(raw, []byte("investment_expense: 0.0010"), []byte("investment_expense: 0.0020"), 1), 0o644)
+	// An asset stress on the financials: the opening assets scaled.
 	sfin := filepath.Join(e.td, "sens", "financials_spread_up.yaml")
-	raw, _ = os.ReadFile(sfin)
-	os.WriteFile(sfin, append(raw, []byte("assets: ../assets/assets_spread_up.yaml\n")...), 0o644)
+	raw, _ := os.ReadFile(sfin)
+	os.WriteFile(sfin, append(raw, []byte("opening_assets: {scale_to: liabilities}\n")...), 0o644)
 	over := filepath.Join(e.td, "sens", "preneed_both.yaml")
 	raw, _ = os.ReadFile(over)
 	os.WriteFile(over, append(raw, []byte("mortality:\n  scalar: 1.2\n")...), 0o644)
@@ -82,9 +78,9 @@ func TestSensitivityTagsAndFilter(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{"mort_up_10", []string{"Liability", "Mortality scal", "1.1 on preneed"}, []string{"Asset", "should differ"}},
+		{"mort_up_10", []string{"Liability", "Mortality › Scale", "1.1 on preneed"}, []string{"Asset", "should differ"}},
 		{"nier_down_100bp", []string{"Asset", "Net investment earned rate", "on the financials"}, []string{"Liability"}},
-		{"spread_up", []string{"Asset", "Asset portfolio assets_spread_up.yaml"}, []string{"Liability", "changes nothing yet"}},
+		{"spread_up", []string{"Asset", "on the financials"}, []string{"Liability", "changes nothing yet"}},
 		{"both", []string{"Liability and asset", "1 input on preneed, 1 on the financials"}, []string{"should differ"}},
 	} {
 		text := e.cardText(c.name)
@@ -309,7 +305,7 @@ func TestNewAllLinesSensitivity(t *testing.T) {
 	e.js(`(document.querySelector("[id='field-lapse.scalar']").scrollIntoView({ block: "center" }), true)`, &shown)
 	e.screenshot("all_lines_set")
 	e.open("/sensitivities/all")
-	if card := e.cardText("lapse_up_e2e"); !strings.Contains(card, "Lapse scalar × 1.1 on every product") || !strings.Contains(card, "Liability") {
+	if card := e.cardText("lapse_up_e2e"); !strings.Contains(card, "Lapse › Scale × 1.1 on every product") || !strings.Contains(card, "Liability") {
 		t.Errorf("row: %s", card)
 	}
 	// Where it does not apply: its page, under the change (SN3b §1.2).

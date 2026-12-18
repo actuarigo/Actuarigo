@@ -58,6 +58,20 @@ func numericSyntax(x ast.Expr, definitions map[string][]ast.Expr) bool {
 			}
 		case *ast.SelectorExpr:
 			return number(x.Sel)
+		case *ast.StructType:
+			// A value that decodes itself, with a number form among its
+			// forms (a number or a table: financials' earnedRateFile),
+			// marks that form's field form:"number": an input of it is a
+			// number input, and declares its blank.
+			for _, f := range x.Fields.List {
+				if f.Tag == nil {
+					continue
+				}
+				raw, _ := strconv.Unquote(f.Tag.Value)
+				if reflect.StructTag(raw).Get("form") == "number" && number(f.Type) {
+					return true
+				}
+			}
 		}
 		return false
 	}
@@ -176,12 +190,12 @@ func TestNumericInputsDeclareBlank(t *testing.T) {
 	}
 }
 
-func numericCatalogues() []*layout.Catalogue {
-	return append(assets.Catalogues(), projection.InforceCatalogue())
+func numericCatalogs() []*layout.Catalog {
+	return append(assets.Catalogs(), projection.InforceCatalog())
 }
 
-func TestCatalogueNumericInputsDeclareBlank(t *testing.T) {
-	for _, cat := range numericCatalogues() {
+func TestCatalogNumericInputsDeclareBlank(t *testing.T) {
+	for _, cat := range numericCatalogs() {
 		for _, f := range cat.Fields {
 			if f.Kind != layout.Number && f.Kind != layout.Integer && f.Kind != layout.List {
 				continue
@@ -261,7 +275,7 @@ func TestBD1SchemaInventory(t *testing.T) {
 		clean := func(s string) string { return strings.ReplaceAll(s, "|", " or ") }
 		fmt.Fprintf(&b, "| %s | %s in %s | %s | %s | %s | %s | N |\n", area, f.Type, f.File, f.Key, clean(before), classNames[f.Class], clean(f.Readback()))
 	}
-	for _, cat := range numericCatalogues() {
+	for _, cat := range numericCatalogs() {
 		for _, f := range cat.Fields {
 			if f.Kind != layout.Number && f.Kind != layout.Integer && f.Kind != layout.List {
 				continue

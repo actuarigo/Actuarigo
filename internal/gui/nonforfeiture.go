@@ -52,6 +52,9 @@ func describeStops(f assumptionField, _ string, value any, values map[string]any
 		out.Text = "It varies by policy: where the election is extended term, a policy that stops paying during the premium period " + toETI + ". The others take the cash value. " + afterPremiums
 	case eti:
 		out.Text = "A policy that stops paying during the premium period " + toETI + ". " + afterPremiums
+	case values["cash_values"] == nil:
+		// Cash values off: a lapse is paid what cashDefaultWords says.
+		out.Text = "A policy that stops paying is paid the nonforfeiture minimum, or nothing when the run has no nonforfeiture basis, during the premium period and after it. Extended term is off."
 	default:
 		out.Text = "A policy that stops paying takes its cash value, during the premium period and after it. Extended term is off."
 	}

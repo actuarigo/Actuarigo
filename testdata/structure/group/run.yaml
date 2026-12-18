@@ -1,6 +1,5 @@
 # TEST FIXTURE (ST4): a run of the group model.
 projection: projection.yaml
-reserves: none
 nonforfeiture: none
 financials: financials.yaml
 out: out

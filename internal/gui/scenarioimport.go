@@ -19,7 +19,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -107,6 +106,9 @@ type scenarioDescription struct {
 	// Dry (a save's request only): read the description, write nothing
 	// (the sheet's summary as its choices change).
 	Dry bool `json:"dry,omitempty"`
+	// Header (a dry save's request only): the CSV's columns as the sniff
+	// read them, for the answer's not_read (none given: read again).
+	Header []string `json:"header,omitempty"`
 }
 
 type scenarioSummary struct {
@@ -356,7 +358,7 @@ func describedIn(c *parseCache, files Files, dir, csv, kind string) string {
 
 // renderDescription is the description file written at target.
 func renderDescription(d *scenarioDescription, target string) ([]byte, error) {
-	q := strconv.Quote
+	q := yamlx.QuoteTextScalar
 	csvPath := d.CSV
 	if rel, err := filepath.Rel(filepath.Dir(target), d.CSV); err == nil && filepath.IsAbs(d.CSV) {
 		csvPath = filepath.ToSlash(rel)
@@ -401,7 +403,7 @@ func renderDescription(d *scenarioDescription, target string) ([]byte, error) {
 			if cp == "" {
 				cp = scenarios.CompoundAnnual
 			}
-			fmt.Fprintf(&b, "rates: {type: %s, compounding: %s}\n", rt, cp)
+			fmt.Fprintf(&b, "rates: {type: %s, compounding: %s}\n", yamlx.TextScalar(rt), yamlx.TextScalar(cp))
 		}
 	}
 	return []byte(b.String()), nil
@@ -528,6 +530,9 @@ type scenarioSaveResp struct {
 	Name    string           `json:"name,omitempty"`
 	Summary *scenarioSummary `json:"summary,omitempty"`
 	Error   string           `json:"error,omitempty"` // in plain words, shown on the sheet
+	// NotRead (a dry save's) are the CSV's columns the description as it
+	// stands does not use (notRead), for the sheet's Not read line.
+	NotRead []string `json:"not_read"`
 }
 
 // postScenarioSave writes the sheet's description once the loader has
@@ -540,6 +545,24 @@ func (s *Server) postScenarioSave(r *http.Request) (any, error) {
 	if d.Kind != "interest" && d.Kind != "index" {
 		return nil, fmt.Errorf("kind %q must be interest or index", d.Kind)
 	}
+	out, err := s.saveScenario(d)
+	if err != nil {
+		return nil, err
+	}
+	if d.Dry {
+		headers := d.Header
+		if len(headers) == 0 {
+			for _, c := range sniff(s.files(), sniffReq{Path: d.CSV}).Columns {
+				headers = append(headers, c.Name)
+			}
+		}
+		out.NotRead = notRead(headers, &d)
+	}
+	return out, nil
+}
+
+// saveScenario is postScenarioSave's check and write of a description.
+func (s *Server) saveScenario(d scenarioDescription) (scenarioSaveResp, error) {
 	files := s.files()
 	if d.Edit != "" {
 		raw, err := files.Read(d.Edit)
@@ -563,7 +586,7 @@ func (s *Server) postScenarioSave(r *http.Request) (any, error) {
 	}
 	raw, err := renderDescription(&d, target)
 	if err != nil {
-		return nil, err
+		return scenarioSaveResp{}, err
 	}
 	sum, err := loadDescription(&d, target, raw)
 	if err != nil {
@@ -573,7 +596,7 @@ func (s *Server) postScenarioSave(r *http.Request) (any, error) {
 		return scenarioSaveResp{Summary: sum}, nil
 	}
 	if err := files.Write(target, raw); err != nil {
-		return nil, err
+		return scenarioSaveResp{}, err
 	}
 	return scenarioSaveResp{Path: target, Name: setName(target), Summary: sum}, nil
 }

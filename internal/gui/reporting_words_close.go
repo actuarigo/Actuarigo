@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
@@ -47,23 +48,18 @@ var (
 )
 
 // resultWords are the plan's short labels written out, as a sentence
-// names a result.
-var resultWords = map[string]string{
-	"BEL": "best estimate liability", "SBA BEL": "scenario-based best estimate liability",
-	"Standard approach BEL":    "standard approach best estimate liability",
-	"BEL including lapse cost": "best estimate liability including lapse cost",
-	"TP":                       "technical provisions", "Opening TP": "opening technical provisions",
-}
+// names a result (compile.ResultWords).
+var resultWords = compile.ResultWords
 
 // The sentences.
 const (
-	reqBlankWords = "%s is blank, so %s %s not calculated"
+	reqBlankWords = compile.BlankWords
 	// unreadRequirementWords is what a requirement the rule cannot read
 	// says.
 	unreadRequirementWords = "Something could not be calculated; see the close's log"
-	reqBlankForWord        = "%s is blank for %s, so %s %s not calculated"
-	reqNoCurves            = "No curves are given for this close, so %s %s not calculated"
-	reqReadsIt             = "the values that read it"
+	reqBlankForWord        = compile.BlankForWords
+	reqNoCurves            = compile.NoCurvesWords
+	reqReadsIt             = compile.ReadsItWords
 	reqNoCurvesScenarios   = "No curves are given for this close, so the scenarios are not built"
 	rulesBlankWords        = "Assets and Reinvestment: the solves used each portfolio's own %s, as left blank"
 	// priorUnsignedWords is the opening's line: the earlier close's date
@@ -119,6 +115,9 @@ func parseRequirement(msg string) (reqCause, []string, []string, bool) {
 // requirementWords is a requirement line in the basis's words, false when
 // it is not one the rule reads (plain's first step).
 func (w *reportingWords) requirementWords(msg string) (string, bool) {
+	if line, ok := w.noCohortsLine(msg); ok {
+		return line, true
+	}
 	if x := rulesBlankLine.FindStringSubmatch(msg); x != nil {
 		return fmt.Sprintf(rulesBlankWords, x[1]), true
 	}
@@ -180,6 +179,11 @@ type closeCause struct {
 	cause   reqCause
 	known   bool
 	results []string
+	// wholeClose: the line is about the whole close, every figure (an
+	// IFRS 17 close that formed no cohorts): a roll-forward's Results says
+	// it in its note when it links to an input left blank, else under This
+	// run (rollForwardResults).
+	wholeClose bool
 }
 
 // closeCauses are closeReport's lines with the cause each says (VP3b: a
@@ -204,14 +208,36 @@ func (w *reportingWords) closeCauses(entries []period.RequirementEntry) (info []
 	}
 	for _, e := range entries {
 		if e.Category == "information" {
-			add(&info, lineStart(w.plain(e.Text)))
+			add(&info, w.lineStart(w.plain(e.Text)))
+			continue
+		}
+		if e.Plain {
+			// An IFRS 17 close's one line when it formed no cohorts, already
+			// in the page's words: a blank input's, linked to where it is
+			// entered, else the close's sentence.
+			text := e.Text
+			if lead, rest, ok := strings.Cut(text, ": "); ok {
+				if _, isRegime := w.regimes[lead]; isRegime {
+					text = rest
+				}
+			}
+			c := closeCause{text: text, wholeClose: true}
+			switch e.Kind {
+			case "setting":
+				c.cause, c.known = reqCause{kind: "setting", ref: e.Ref, member: e.Member}, true
+			case compile.NoMarketKind:
+				c.cause, c.known = reqCause{kind: "curves"}, true
+			}
+			addCause(c)
 			continue
 		}
 		c, steps, words, ok := parseRequirement(e.Text)
 		if !ok {
-			// A requirement the rule cannot read is never said in the
-			// engine's own text (QA 3): one plain line for them all.
-			addCause(closeCause{text: unreadRequirementWords})
+			// A requirement the rule cannot read is said by its own words
+			// where they name no engine key or node (ACT-53: what stops
+			// sign-off is named); otherwise one plain line for them all
+			// (QA 3).
+			addCause(closeCause{text: w.unreadWords(e.Text)})
 			continue
 		}
 		if c.kind == "prior" && len(steps) == 0 && len(e.Nodes) == 0 {
@@ -239,32 +265,68 @@ func (w *reportingWords) closeCauses(entries []period.RequirementEntry) (info []
 	return info, notCalc
 }
 
+// unreadWords is a requirement line the rule cannot read, in its own words
+// without its basis or run lead and its trailing node list, when it is a
+// step's not-computed reason (a basis or run lead, and "not computed" at its
+// start or end) whose words hold no engine key or node id ("/", "=", a
+// rule's braces or a dotted key); else unreadRequirementWords.
+func (w *reportingWords) unreadWords(text string) string {
+	if line, ok := w.noCohortsLine(text); ok {
+		return line
+	}
+	body := requirementNodes.FindStringSubmatch(text)[1]
+	lead, rest, ok := strings.Cut(body, ": ")
+	if _, isRegime := w.regimes[lead]; !ok || !isRegime && lead != "run" {
+		return unreadRequirementWords
+	}
+	body = strings.TrimSpace(rest)
+	reason, isReason := strings.CutPrefix(body, "not computed: ")
+	if !isReason && !strings.HasSuffix(body, "not computed") {
+		return unreadRequirementWords
+	}
+	body = strings.TrimSpace(reason)
+	if body == "" || strings.ContainsAny(body, "/={}") || dottedKey.MatchString(body) {
+		return unreadRequirementWords
+	}
+	return lineStart(plainMessage(body))
+}
+
+// noCohortsLine is an IFRS 17 close's one line when it formed no cohorts
+// (period's requirements file: "<basis>: " and the close's one sentence,
+// compile.IFRS17NoCohortsText), which is already in the page's words.
+func (w *reportingWords) noCohortsLine(msg string) (string, bool) {
+	lead, rest, ok := strings.Cut(msg, ": ")
+	if !ok || rest != compile.IFRS17NoCohortsText {
+		return "", false
+	}
+	if _, isRegime := w.regimes[lead]; !isRegime {
+		return "", false
+	}
+	return rest, true
+}
+
+// dottedKey is an engine key written with a dot ("setting.sba_curve").
+var dottedKey = regexp.MustCompile(`\w\.\w`)
+
 // lineStart is a log line starting with a capital ("These calculations
 // have not been vetted. …"), unless it starts with a name ("fda: …", a product's
-// name as written) or a number.
+// name as written, or "wl (whole life): …", a name with its product type)
+// or a number.
 func lineStart(line string) string {
 	first, _, _ := strings.Cut(line, " ")
-	if line == "" || strings.HasSuffix(first, ":") || line[0] < 'a' || line[0] > 'z' {
+	if line == "" || strings.HasSuffix(first, ":") || line[0] < 'a' || line[0] > 'z' || namedLead.MatchString(line) {
 		return line
 	}
 	return strings.ToUpper(line[:1]) + line[1:]
 }
 
+// namedLead is a line led by a name and its product type in brackets
+// ("wl (whole life): …"), which lineStart keeps as written.
+var namedLead = regexp.MustCompile(`^[a-z0-9_]+ \([^()]*\): `)
+
 // settingWords is a setting's label as a sentence starts with it.
 func (w *reportingWords) settingWords(key string) string {
-	label, ok := w.settings[key]
-	if !ok || label == "" {
-		label = strings.ReplaceAll(key, "_", " ")
-	}
-	// The plan's short words written out ("BEL method").
-	words := strings.Fields(label)
-	for i, x := range words {
-		if full, ok := resultWords[x]; ok {
-			words[i] = full
-		}
-	}
-	label = strings.Join(words, " ")
-	return strings.ToUpper(label[:1]) + label[1:]
+	return compile.SettingWords(w.settings[key], key)
 }
 
 // stepOf is the step a node id or step id names, nil for none.
@@ -286,25 +348,9 @@ func (w *reportingWords) stepOf(id string) *plan.Step {
 }
 
 // stepLabel is a step's label, else the label of the step that composes
-// it alone (an unlabelled block step summed per entity, "Lapse cost").
+// it alone (an unlabeled block step summed per entity, "Lapse cost").
 func (w *reportingWords) stepLabel(id string) string {
-	if st := w.stepOf(id); st != nil {
-		if st.Label != "" {
-			return st.Label
-		}
-		id = st.ID
-	}
-	for _, p := range w.plans {
-		if p == nil {
-			continue
-		}
-		for _, st := range p.Steps {
-			if st.Label != "" && len(st.Of) == 1 && st.Of[0] == id {
-				return st.Label
-			}
-		}
-	}
-	return ""
+	return compile.StepLabel(w.plans, w.stepOf, id)
 }
 
 // closeResults are the results a basis's close writes, by their labels,
@@ -312,83 +358,19 @@ func (w *reportingWords) stepLabel(id string) string {
 // last ("best estimate liability, lapse cost, risk margin and technical
 // provisions").
 func (w *reportingWords) closeResults() []string {
-	var first, last []string
-	for _, p := range w.plans {
-		if p == nil {
-			continue
-		}
-		for _, st := range p.Steps {
-			if st.Balances == nil {
-				continue
-			}
-			for _, id := range st.Balances.Write {
-				label := w.stepLabel(id)
-				if label == "" || slices.Contains(first, label) || slices.Contains(last, label) {
-					continue
-				}
-				summed := false
-				if s := w.stepOf(id); s != nil {
-					for _, of := range s.Of {
-						summed = summed || slices.Contains(st.Balances.Write, of)
-					}
-				}
-				if summed {
-					last = append(last, label)
-				} else {
-					first = append(first, label)
-				}
-			}
-		}
-	}
-	return append(first, last...)
+	return compile.CloseResults(w.plans, w.stepOf)
 }
 
 // reported are the results steps leave not computed, by their labels:
 // those the close reports, in its order, when any is among them; else
-// every labelled one, once each.
+// every labeled one, once each.
 func (w *reportingWords) reported(steps []string) []string {
-	var labels []string
-	for _, id := range steps {
-		if l := w.stepLabel(id); l != "" && !slices.Contains(labels, l) {
-			labels = append(labels, l)
-		}
-	}
-	var out []string
-	for _, l := range w.closeResults() {
-		if slices.Contains(labels, l) {
-			out = append(out, l)
-		}
-	}
-	if len(out) > 0 {
-		return out
-	}
-	return labels
+	return compile.Reported(w.plans, w.stepOf, steps)
 }
 
 // resultList is results named in a sentence, "the a", "the a and b",
 // "the a, b and c", with its verb.
-func resultList(results []string) (string, string) {
-	var words []string
-	for _, r := range results {
-		if full, ok := resultWords[r]; ok {
-			r = full
-		}
-		if r = labelInSentence(r, false); !slices.Contains(words, r) {
-			words = append(words, r)
-		}
-	}
-	switch len(words) {
-	case 0:
-		return reqReadsIt, "are"
-	case 1:
-		verb := "is"
-		if strings.HasSuffix(words[0], "provisions") {
-			verb = "are"
-		}
-		return "the " + words[0], verb
-	}
-	return "the " + strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1], "are"
-}
+func resultList(results []string) (string, string) { return compile.ResultList(results) }
 
 // isoDates writes the engine's dates year-month-day (D13).
 func isoDates(msg string) string {

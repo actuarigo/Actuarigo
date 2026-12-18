@@ -76,7 +76,7 @@ cash_flow_timing: 0.5
 valuations: [{name: ebs, file: reporting/setup.yaml}]
 structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
 lines_of_business:
-  - {name: spia, product: spia, inforce: inforce/spia.csv, inforce_layout: inforce/spia.yaml, assumptions: spia.yaml, reserves: reserves.yaml}
+  - {name: spia, product: spia, inforce: inforce/spia.csv, inforce_layout: inforce/spia.yaml, assumptions: spia.yaml, reserve_method: pv_cash_flows}
 asset_portfolios:
   - {name: fw_7, assumptions: assets/assumptions.yaml, classes: [{name: fw_7, file: assets/holdings.csv, layout: assets/layout.yaml, assumptions: assets/class_assumptions.yaml}]}
 asset_strategies:
@@ -85,7 +85,7 @@ asset_strategies:
 	write(t, filepath.Join(dir, "blocks.yaml"), "format_version: 1\nblocks:\n  - {name: account, entity: reinsurer_a, fungibility: standalone, segment: fw_7, strategy: synthetic_strategy, lines: [spia]}\n")
 	write(t, filepath.Join(dir, "segments.yaml"), "format_version: 1\nsegments:\n  - {name: fw_7, entity: reinsurer_a, portfolios: [fw_7], opening_cash: 2000}\n")
 	assumptions := ebsRead(t, filepath.Join(dir, "spia.yaml"))
-	assumptions = strings.Replace(assumptions, "per_policy_annual: 0.00", "per_policy_annual: 12", 1)
+	assumptions = strings.Replace(assumptions, "expenses:\n  items: []\n", "expenses:\n  items:\n    - {name: Maintenance per policy, charged_on: per_policy, rate: 12}\n", 1)
 	assumptions = strings.Replace(assumptions, "../../../tables/USA_Mortality/2015_preneed_basic_alb.csv", "oracle_mortality.csv", 1)
 	write(t, filepath.Join(dir, "spia.yaml"), assumptions)
 	var mortality strings.Builder
@@ -206,7 +206,7 @@ func TestEBSAnalysisOfChangeProductOracle(t *testing.T) {
 	write(t, model.Projection, strings.Replace(ebsRead(t, model.Projection), "2026-01-31", "2026-04-30", 1))
 	writeOracleAnnuities(t, dir, true)
 	p := filepath.Join(dir, "spia.yaml")
-	write(t, p, strings.Replace(ebsRead(t, p), "per_policy_annual: 12", "per_policy_annual: 18", 1))
+	write(t, p, strings.Replace(ebsRead(t, p), "charged_on: per_policy, rate: 12}", "charged_on: per_policy, rate: 18}", 1))
 	writeOracleMarket(t, dir, "2026-04-30", .04)
 	p = filepath.Join(dir, "segments.yaml")
 	write(t, p, strings.Replace(ebsRead(t, p), "opening_cash: 2000", "opening_cash: 1500", 1))
@@ -232,15 +232,18 @@ func TestEBSAnalysisOfChangeProductOracle(t *testing.T) {
 		Opening: opening, ModelSetup: opening, Expected: oracleAnnuityLevels(expectedPolicies, 12, .03, expectedHeld),
 		NewBusiness: oracleAnnuityLevels(withNB, 12, .03, expectedHeld), ExperienceLiability: oracleAnnuityLevels(actual, 12, .03, expectedHeld),
 		ExperienceAsset: oracleAnnuityLevels(actual, 12, .03, 1980), NonEconomic: oracleAnnuityLevels(actual, 18, .03, 1980),
-		Economic: oracleAnnuityLevels(actual, 18, .04, 1980), Closing: oracleAnnuityLevels(actual, 18, .04, 1980),
+		// One curve is the risk-free and the discount curve: the whole
+		// economic change is the risk-free rate update's (CL1c).
+		EconomicRiskFree: oracleAnnuityLevels(actual, 18, .04, 1980), EconomicSpreads: oracleAnnuityLevels(actual, 18, .04, 1980), Closing: oracleAnnuityLevels(actual, 18, .04, 1980),
 	}
 
-	for row, policies := range map[string][]oracleAnnuity{Expected: expectedPolicies, NewBusiness: withNB, ExperienceLiability: actual, ExperienceAsset: actual, NonEconomic: actual, Economic: actual, Closing: actual} {
+	for row, policies := range map[string][]oracleAnnuity{Expected: expectedPolicies, NewBusiness: withNB, ExperienceLiability: actual, ExperienceAsset: actual, NonEconomic: actual, EconomicRiskFree: actual, EconomicSpreads: actual, Closing: actual} {
 		expense, rate := 12., .03
-		if row == NonEconomic || row == Economic || row == Closing {
+		economic := row == EconomicRiskFree || row == EconomicSpreads
+		if row == NonEconomic || economic || row == Closing {
 			expense = 18
 		}
-		if row == Economic || row == Closing {
+		if economic || row == Closing {
 			rate = .04
 		}
 		prefix := ""
@@ -285,7 +288,7 @@ func TestEBSAnalysisOfChangeProductOracle(t *testing.T) {
 			if idx < 1 {
 				continue
 			}
-			want -= levels[Canonical[idx-1].Name][row[4]]
+			want -= levels[ebsLadder[idx-1].Name][row[4]]
 		}
 		got, e := strconv.ParseFloat(row[7], 64)
 		if e != nil {
@@ -295,15 +298,15 @@ func TestEBSAnalysisOfChangeProductOracle(t *testing.T) {
 		seen[row[4]+"/"+row[5]] = true
 	}
 	for _, step := range []string{"bel_entity", "rm_entity", "tp_entity", "standalone_deficits"} {
-		for _, r := range Canonical {
+		for _, r := range ebsLadder {
 			if !seen[step+"/"+r.Name] {
 				t.Errorf("missing movement %s/%s", step, r.Name)
 			}
 		}
 	}
-	for _, row := range []string{Expected, NewBusiness, ExperienceLiability, NonEconomic, Economic} {
+	for _, row := range []string{Expected, NewBusiness, ExperienceLiability, NonEconomic, EconomicRiskFree} {
 		i := slicesIndexRung(row)
-		if levels[row]["tp_entity"] == levels[Canonical[i-1].Name]["tp_entity"] {
+		if levels[row]["tp_entity"] == levels[ebsLadder[i-1].Name]["tp_entity"] {
 			t.Fatalf("oracle degenerates to zero TP movement at %s", row)
 		}
 	}
@@ -319,8 +322,13 @@ func TestEBSAnalysisOfChangeProductOracle(t *testing.T) {
 		t.Fatalf("Verify %+v %v", v, e)
 	}
 }
+
+// ebsLadder is the EBS ladder's rungs: the economic change in two steps
+// (CL1c).
+var ebsLadder = canonicalOrder(true)
+
 func slicesIndexRung(name string) int {
-	for i, r := range Canonical {
+	for i, r := range ebsLadder {
 		if r.Name == name {
 			return i
 		}

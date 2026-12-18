@@ -179,7 +179,7 @@ func writeReconciliation(path, keyCol string, rows []reconRow, has [nLedgerMeasu
 				if m == ledgerReserve {
 					factor := ""
 					if r.factor != nil {
-						factor = fmtFactor(*r.factor)
+						factor = g(*r.factor)
 					}
 					row = append(row, factor, cell(r.anchored))
 				}

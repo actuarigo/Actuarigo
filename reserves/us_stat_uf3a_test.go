@@ -206,7 +206,8 @@ func TestIULSecondaryGuaranteesHoldGreatest(t *testing.T) {
 }
 
 // The credit on an anniversary is the year's death probability on the
-// ceded NAR discounted at the guarantee leg's rate under 3.C.2.b.
+// ceded NAR discounted at the guarantee leg's rate under 3.C.2.b, paid
+// immediately (× i/δ, 3.C.4).
 func TestVM20ULSGYRTUsesGuaranteeBasis(t *testing.T) {
 	const terms = "../testdata/us_stat/fixture_ulsg.yaml"
 	const treaty = "../testdata/us_stat/fixture_vm20_reinsurance.yaml"
@@ -260,14 +261,14 @@ func TestVM20ULSGYRTUsesGuaranteeBasis(t *testing.T) {
 			}
 			wantNAR := (mp.Face - 200000) * mp.PolicyCount
 			ag38Equal(t, "ceded NAR", ceded.Flows.Ceded[0].NAR[0], wantNAR, 1e-12)
-			want := wantNAR * q[5] / (1 + ib)
+			want := wantNAR * q[5] / (1 + ib) * ib / math.Log(1+ib)
 			ag38Equal(t, "opening YRT credit", ceded.Flows.NPR.OpeningCredit, want, 1e-12)
 			if !strings.Contains(ceded.Summary.ReserveMethod, ulsgYRTCreditNote) {
 				t.Errorf("policy reserve method %q", ceded.Summary.ReserveMethod)
 			}
 			t.Logf("opening gross %.8f, credit %.8f, minimum %.8f (q=%.8f i=%.5f)", ceded.Summary.OpeningReserve, want, ceded.Summary.OpeningReserve-want, q[5], ib)
 			if !tc.wantGuarantee {
-				alternate := wantNAR * q[5] / (1 + ia)
+				alternate := wantNAR * q[5] / (1 + ia) * ia / math.Log(1+ia)
 				t.Logf("credit on the fund rate would be %.8f (%+.8f)", alternate, alternate-want)
 			}
 		})

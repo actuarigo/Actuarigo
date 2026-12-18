@@ -72,12 +72,56 @@ func writeGroups(path string, t *projection.UnitTable) error {
 // priorGroups is the prior signed period's groups.csv, "" when the prior
 // has none.
 func (f *Folder) priorGroups(prior string) string {
-	path := filepath.Join(f.signedDir(prior), GroupsFile)
+	path := f.carriedGroupsFile(prior)
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
 	return path
 }
+
+// carriedGroupsFile is where the prior signed period's groups.csv is,
+// absolute, as the model's loader names every other input: a closes
+// folder named relative to the working folder (period new -model
+// projection.yaml) would otherwise record this input relative and the
+// others absolute, and the inputs would share no folder (CommonRoot).
+func (f *Folder) carriedGroupsFile(prior string) string {
+	path := filepath.Join(f.signedDir(prior), GroupsFile)
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+// priorResults is the results folder (its node outputs, as signed) of the
+// close a successor opens from (closeOf, last: the close its opening
+// balances and carried groups come from): the prior's current close's,
+// or while the prior is re-opened its last signed close's, kept by Reopen
+// (SignedResultsFolder); "" for a first close or a close with none: what
+// IFRS 17's onerous test reads of the prior close (compile.Inputs.PriorResults).
+func (f *Folder) priorResults(prior string) string {
+	if none(prior) {
+		return ""
+	}
+	c, err := f.closeOf(prior, true)
+	if err != nil || c.signed == "" {
+		return ""
+	}
+	dirs := []string{filepath.Join(c.dir, ResultsFolder)}
+	if c.dir == "" {
+		dirs = []string{filepath.Join(f.openDir(prior), SignedResultsFolder), filepath.Join(f.signedDir(prior), SignedResultsFolder)}
+	}
+	for _, dir := range dirs {
+		if _, err := os.Stat(dir); err == nil {
+			return dir
+		}
+	}
+	return ""
+}
+
+// PriorResults is the period's prior signed close's results folder, ""
+// for none (compile.Inputs.PriorResults: the analysis of change's rungs
+// read it as the close does).
+func (p *Period) PriorResults() string { return p.f.priorResults(p.Meta.Prior) }
 
 // priorClose is the close a successor's run opens from (VB01_11e): the
 // prior's current close (its SIGNED, read from its signed folder), or,
@@ -179,7 +223,7 @@ func (p *Period) takeOpening(in []Input) ([]Input, *priorClose, error) {
 		}
 	case c.groups != "":
 		// The last signed close's groups.csv, named where it was signed.
-		name := filepath.Join(p.f.signedDir(p.Meta.Prior), GroupsFile)
+		name := p.f.carriedGroupsFile(p.Meta.Prior)
 		if t, err = p.f.blobGroups(c.groups, name); err != nil {
 			return nil, nil, err
 		}
@@ -226,7 +270,7 @@ func (f *Folder) blobSize(h store.Hash) int64 {
 }
 
 // groupsAfter is the period's groups.csv after a run: the carried table
-// (the materialised input:groups, none for an empty table) with every
+// (the materialized input:groups, none for an empty table) with every
 // grouping node's rows put over it; nil when there is neither.
 func groupsAfter(carried string, rep *rungraph.Report, own map[string]bool) (*projection.UnitTable, error) {
 	t := projection.NewUnitTable()
@@ -269,7 +313,7 @@ type nodeCache struct {
 	engine string
 }
 
-const nodeCacheFormat = 2
+const nodeCacheFormat = 3
 
 func (c nodeCache) identity() string {
 	if c.engine != "" {
@@ -298,6 +342,14 @@ type cachedResult struct {
 	Units                 map[string]map[string][]string
 	Groups                []projection.UnitRow
 	Grouped               bool // Groups is set, though maybe empty (gob drops empty slices)
+	// A solve's (compile.SolveCarried), its scenarios' names, held amounts
+	// kept scenarios and scenario reserves; a per-record reserve's records.
+	Solve           *compile.CachedSolve
+	ScenarioNames   []string
+	Held            map[string]float64
+	ScenarioScalars []runner.Scalar
+	Records         []compile.RecordValue
+	ReserveCells    []compile.ScenarioReserve // ScenarioReserves
 }
 
 // identityDirLen is the length of the identity folder's name: a hex prefix
@@ -339,7 +391,8 @@ func (c nodeCache) Get(key store.Hash) (*compile.Result, bool) {
 		return nil, false
 	}
 	out := &compile.Result{SolverReadback: cr.SolverReadback, CostOfCapitalReadback: cr.CostOfCapitalReadback, Scalars: cr.Scalars, Scenarios: cr.Scenarios, Bool: cr.Bool, Snapshot: cr.Snapshot,
-		Units: cr.Units, Groups: cr.Groups, Path: cr.Path, PathMonths: cr.PathMonths, MonthlyPath: cr.MonthlyPath, PathNotComputed: cr.PathNotComputed, RunOffTerminals: cr.RunOffTerminals, Notes: cr.Notes, NotesPortable: cr.NotesPortable}
+		Units: cr.Units, Groups: cr.Groups, Path: cr.Path, PathMonths: cr.PathMonths, MonthlyPath: cr.MonthlyPath, PathNotComputed: cr.PathNotComputed, RunOffTerminals: cr.RunOffTerminals, Notes: cr.Notes, NotesPortable: cr.NotesPortable,
+		Solve: cr.Solve.Outcome(), ScenarioNames: cr.ScenarioNames, Held: cr.Held, ScenarioScalars: cr.ScenarioScalars, Records: cr.Records, ScenarioReserves: cr.ReserveCells}
 	if cr.Grouped && out.Groups == nil {
 		out.Groups = []projection.UnitRow{}
 	}
@@ -430,7 +483,8 @@ func (c nodeCache) put(rep *rungraph.Report) error {
 		}
 		zw := gzip.NewWriter(wr)
 		err = gob.NewEncoder(zw).Encode(cachedResult{FormatVersion: nodeCacheFormat, Engine: c.identity(), SolverReadback: r.SolverReadback, CostOfCapitalReadback: r.CostOfCapitalReadback, Scalars: r.Scalars, Scenarios: r.Scenarios, Bool: r.Bool, Snapshot: r.Snapshot,
-			Units: r.Units, Groups: r.Groups, Grouped: r.Groups != nil, Path: r.Path, PathMonths: r.PathMonths, MonthlyPath: r.MonthlyPath, PathNotComputed: r.PathNotComputed, RunOffTerminals: r.RunOffTerminals, Notes: r.Notes, NotesPortable: r.NotesPortable})
+			Units: r.Units, Groups: r.Groups, Grouped: r.Groups != nil, Path: r.Path, PathMonths: r.PathMonths, MonthlyPath: r.MonthlyPath, PathNotComputed: r.PathNotComputed, RunOffTerminals: r.RunOffTerminals, Notes: r.Notes, NotesPortable: r.NotesPortable,
+			Solve: compile.CarrySolve(r.Solve), ScenarioNames: r.ScenarioNames, Held: r.Held, ScenarioScalars: r.ScenarioScalars, Records: r.Records, ReserveCells: r.ScenarioReserves})
 		if err == nil {
 			err = zw.Close()
 		}

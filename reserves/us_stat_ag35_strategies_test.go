@@ -243,3 +243,23 @@ func TestUC2cLabelAndRunLog(t *testing.T) {
 		t.Fatal("reset keeps notes")
 	}
 }
+
+// The combined credit's integration cells and its option values read the
+// dividend yield one way (annual effective): at d = 2% the cells' mean is
+// the credit's value accumulated at the risk-free rate.
+func TestAG35CombinedCreditDividendYield(t *testing.T) {
+	cp, rf, vol := .08, .04, .2
+	options := []projection.IndexCreditOption{
+		{Years: 1, Spot: 1, RiskFree: rf, DividendYield: .02, Volatility: vol, Participation: 1, Multiplier: 1, Cap: &cp},
+		{Years: 1, Spot: 1, RiskFree: rf, DividendYield: .02, Volatility: vol, Participation: .5, Multiplier: 1},
+	}
+	tr, err := newAG35CombinedTransition(&ag35CombinedCredit{options: options, weights: []float64{.6, .4}}, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mean := 0.0
+	for _, o := range tr.outcomes {
+		mean += o.Credit * o.Probability
+	}
+	rel(t, "combined cells' mean at d = 2%", mean, tr.mean, 1e-9)
+}

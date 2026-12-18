@@ -1,0 +1,2 @@
+id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,strategies,strategy_values,strategy_current_rates,term_months_elapsed,cohort,strategy_term_returns_to_date
+FIA_STATIC,FIA7,M,60,2024-03-15,10,single,1,100000.00,,,STATIC_CAP,104500.00,,,test,

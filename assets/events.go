@@ -9,10 +9,10 @@ import "slices"
 // method, for every live bond; a nil step runs the bullet's arithmetic as
 // written (bullet), so a portfolio of bullets projects exactly as before.
 //
-// The step owns the month's amortisation, coupon and principal for its
+// The step owns the month's amortization, coupon and principal for its
 // holding, in this fixed order (later specs fill the marked slots):
 //
-//  1. amortisation: fixed, BookValue × bookYield − accrual; floating, the
+//  1. amortization: fixed, BookValue × bookYield − accrual; floating, the
 //     balance-weighted (Par − BookValue) / balSum[k]; at the final
 //     principal month exactly Par − BookValue
 //  2. coupon on coupon months
@@ -42,7 +42,7 @@ const (
 // events is one holding's event step; nil for a bullet without hooks.
 type events struct {
 	mode     principalMode
-	floating bool // vector: balance-weighted amortisation, else the book yield
+	floating bool // vector: balance-weighted amortization, else the book yield
 	// from is the month before sched[0]'s (the bond's calibration month);
 	// final is the final principal month (vector), 0 in hook mode.
 	from, final int
@@ -90,7 +90,7 @@ func newEvents(b *Bond) *events {
 		}
 		// The final principal month: the first share of 1 (a schedule that
 		// repays all of par before maturity ends there, coupons too; a
-		// fully amortising loan's last payment).
+		// fully amortizing loan's last payment).
 		end := len(e.sched)
 		if k := slices.Index(e.sched, 1); k >= 0 {
 			end = k + 1
@@ -107,7 +107,7 @@ func newEvents(b *Bond) *events {
 	return nil
 }
 
-// apply runs h's month: its amortisation, coupon and principal after the
+// apply runs h's month: its amortization, coupon and principal after the
 // month's accrual (already on Par), and a prepayment's penalty (AM2a; 0
 // but for a prepaying loan), returned for the month's totals. h's par,
 // book value and accrued interest move with them. survival is the share of
@@ -127,7 +127,7 @@ func (e *events) apply(h *Holding, month, t int, cv Curve, r *Result, accrual, s
 	return e.vector(h, month, t, cv, r, accrual, survival)
 }
 
-// bullet is a bullet bond's month: amortisation to par at maturity
+// bullet is a bullet bond's month: amortization to par at maturity
 // (fixed on the book yield, floating straight-line), the coupon on its
 // coupon months and par at maturity.
 func (h *Holding) bullet(month int, accrual float64) (amort, coupon, principal float64) {
@@ -160,7 +160,7 @@ func (h *Holding) bullet(month int, accrual float64) (amort, coupon, principal f
 func (e *events) vector(h *Holding, month, t int, cv Curve, r *Result, accrual, survival float64) (amort, coupon, principal, penalty float64) {
 	b := h.Bond
 	k := month - e.from - 1
-	// 1. Amortisation.
+	// 1. Amortization.
 	switch {
 	case month == e.final:
 		amort = h.Par - h.BookValue
@@ -235,13 +235,13 @@ func (e *events) vector(h *Holding, month, t int, cv Curve, r *Result, accrual, 
 // called retires h, called at price in month t (t is month − 1): the
 // proceeds par × price as principal and the accrued interest as a coupon,
 // returned to be added to the month's; par × price − book value is a
-// realised gain, recognised as a sale's is. The called part of Principal
+// realized gain, recognized as a sale's is. The called part of Principal
 // (× survival, as the caller pays it) and the gain go to CalledPrincipal
 // and CallGains, which the set-up allocated when some holding is callable.
 func (h *Holding) called(t int, r *Result, price, survival float64) (coupon, principal float64) {
 	proceeds := h.Par * price
 	gain := proceeds - h.BookValue
-	r.RealisedGains[t] += gain
+	r.RealizedGains[t] += gain
 	if r.CalledPrincipal != nil {
 		r.CalledPrincipal[t] += proceeds * survival
 		r.CallGains[t] += gain

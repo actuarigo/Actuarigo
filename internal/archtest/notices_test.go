@@ -41,7 +41,7 @@ func missingNotices(built, noticed []string) []string {
 	var out []string
 	for _, m := range built {
 		if !slices.Contains(noticed, m) {
-			out = append(out, "the programs are built from module "+m+", which THIRD_PARTY_NOTICES.md does not list: add its section (\"### "+m+"\"), its licence and the notice its licence asks for, and its row in the table")
+			out = append(out, "the programs are built from module "+m+", which THIRD_PARTY_NOTICES.md does not list: add its section (\"### "+m+"\"), its license and the notice its license asks for, and its row in the table")
 		}
 	}
 	for _, m := range noticed {

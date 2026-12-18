@@ -75,6 +75,16 @@ var tableIndexes = []string{IndexPolicyYear, IndexAttainedAge, IndexCalendarYear
 // PolicyTableIndexes are the indexes available on the liability side.
 func PolicyTableIndexes() []string { return append(slices.Clone(tableIndexes), IndexIssueAge) }
 
+// IsTableIndex reports whether a table's header cell names an index its
+// rows can step along: a policy's (PolicyTableIndexes) or a holding's
+// (HoldingIndexes), or one of extra (a standard table's own indexes,
+// TB5). Any case, surrounding spaces ignored. The GUI's table page and
+// the workbook tab format (internal/tablebook) both read it.
+func IsTableIndex(c string, extra ...string) bool {
+	c = strings.ToLower(strings.TrimSpace(c))
+	return slices.Contains(PolicyTableIndexes(), c) || slices.Contains(HoldingIndexes, c) || slices.Contains(extra, c)
+}
+
 // The indexes only a standard table reads (TB5, standardtable.go), each
 // where its input declares it: issue age (the policy's issue age, fixed
 // for its life), years waited (whole policy years before a GLWB's first
@@ -406,9 +416,9 @@ func (t *rateTable) buildAges(c *tableCombo, axes []tableAxis) error {
 		return nil
 	}
 	interp := t.between == betweenInterpolate
-	interpAxis := age
+	interpAxis := age // attained age when the table has it (TB1a), else issue age
 	for k, a := range axes {
-		if a.kind == IndexIssueAge {
+		if a.kind == IndexIssueAge && age < 0 {
 			interpAxis = k
 		}
 	}

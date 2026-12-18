@@ -172,7 +172,7 @@ func repairIndexedFixture(t *testing.T, product, strategy string, overrides map[
 	if err := os.WriteFile(path, []byte(proj), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sh, lines, err := load(Options{Projection: path, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
+	sh, lines, err := load(Options{Projection: withFixtureScenarios(t, path), Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
 	if err != nil {
 		t.Fatal(err)
 	}

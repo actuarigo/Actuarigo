@@ -3,7 +3,7 @@ package gui
 // The layout wizard's records and the asset files' part of it (Assets ›
 // File formats):
 //
-//	GET /api/layouts/catalogues  every record a layout can read, its fields and the rating presets
+//	GET /api/layouts/catalogs  every record a layout can read, its fields and the rating presets
 //	GET /api/layouts/assets      the asset layouts in formats/assets/, and the built-in ones
 //
 // An asset layout is previewed through the assets package's own readers
@@ -33,9 +33,9 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 )
 
-// wizardCatalogue is a record the wizard sets layouts up for: its name and
-// one line of help (step 2's choice), and its catalogue.
-type wizardCatalogue struct {
+// wizardCatalog is a record the wizard sets layouts up for: its name and
+// one line of help (step 2's choice), and its catalog.
+type wizardCatalog struct {
 	Record string `json:"record"`
 	Name   string `json:"name"`
 	Help   string `json:"help"`
@@ -43,33 +43,33 @@ type wizardCatalogue struct {
 	// Role is the part a file of this record plays in a portfolio
 	// (holdings or cashflows); "" for a record no portfolio file holds.
 	Role string `json:"role,omitempty"`
-	cat  *layout.Catalogue
+	cat  *layout.Catalog
 }
 
-// layoutCatalogues are the records, in-force first: an explicit list naming
-// each package's catalogue (no registration at init). Every record the
-// loaders accept is here (TestLayoutCataloguesListEveryRecord).
-var layoutCatalogues = []wizardCatalogue{
-	{Record: layout.InForce, Name: "In-force file", Help: "One row per policy or model point.", cat: projection.InforceCatalogue()},
-	{Record: assets.RecordBondHoldings, Name: "Bond holdings", Help: "One row per bond, fixed or floating.", Asset: true, Role: "holdings", cat: assets.BondHoldingsCatalogue()},
-	{Record: assets.RecordMortgageHoldings, Name: "Mortgage loan holdings", Help: "One row per commercial mortgage loan: fixed or floating, interest only, amortising with a balloon, or fully amortising. " + assets.MortgageRedLine, Asset: true, Role: "holdings", cat: assets.MortgageHoldingsCatalogue()},
-	{Record: assets.RecordStructuredHoldings, Name: "Structured holdings", Help: "One row per CMBS, CLO or ABS tranche: fixed or floating, principal paid in equal amounts over its expected window. " + assets.StructuredRedLine, Asset: true, Role: "holdings", cat: assets.StructuredHoldingsCatalogue()},
-	{Record: assets.RecordExternalHoldings, Name: "External asset holdings", Help: "One row per asset whose cash flows a vendor projected.", Asset: true, Role: "holdings", cat: assets.ExternalHoldingsCatalogue()},
-	{Record: assets.RecordExternalCashflows, Name: "External cash flows", Help: "One row per asset and date (a long file).", Asset: true, Role: "cashflows", cat: assets.ExternalCashflowsCatalogue()},
-	{Record: assets.RecordPrincipalSchedule, Name: "Bond principal schedules", Help: "One row per bond and date its par is repaid (irregular sinking funds).", Asset: true, Role: "holdings", cat: assets.PrincipalScheduleCatalogue()},
-	{Record: assets.RecordBondCallSchedule, Name: "Bond call schedule", Help: "One row per callable bond and date: step-down call prices (a long file).", Asset: true, Role: "holdings", cat: assets.BondCallScheduleCatalogue()},
-	{Record: assets.RecordMortgagePenalties, Name: "Mortgage prepayment penalties", Help: "One row per step_down mortgage loan and date: the penalty as a share of the prepaid balance (a long file).", Asset: true, Role: "holdings", cat: assets.MortgagePenaltiesCatalogue()},
-	{Record: assets.RecordPurchaseUniverse, Name: "Purchase universe", Help: "One row per bond a strategy can buy (a strategy file's universe).", Asset: true, cat: assets.PurchaseUniverseCatalogue()},
+// layoutCatalogs are the records, in-force first: an explicit list naming
+// each package's catalog (no registration at init). Every record the
+// loaders accept is here (TestLayoutCatalogsListEveryRecord).
+var layoutCatalogs = []wizardCatalog{
+	{Record: layout.InForce, Name: "In-force file", Help: "One row per policy or model point.", cat: projection.InforceCatalog()},
+	{Record: assets.RecordBondHoldings, Name: "Bond holdings", Help: "One row per bond, fixed or floating.", Asset: true, Role: "holdings", cat: assets.BondHoldingsCatalog()},
+	{Record: assets.RecordMortgageHoldings, Name: "Mortgage loan holdings", Help: "One row per commercial mortgage loan: fixed or floating, interest only, amortizing with a balloon, or fully amortizing. " + assets.MortgageRedLine, Asset: true, Role: "holdings", cat: assets.MortgageHoldingsCatalog()},
+	{Record: assets.RecordStructuredHoldings, Name: "Structured holdings", Help: "One row per CMBS, CLO or ABS tranche: fixed or floating, principal paid in equal amounts over its expected window. " + assets.StructuredRedLine, Asset: true, Role: "holdings", cat: assets.StructuredHoldingsCatalog()},
+	{Record: assets.RecordExternalHoldings, Name: "External asset holdings", Help: "One row per asset whose cash flows a vendor projected.", Asset: true, Role: "holdings", cat: assets.ExternalHoldingsCatalog()},
+	{Record: assets.RecordExternalCashflows, Name: "External cash flows", Help: "One row per asset and date (a long file).", Asset: true, Role: "cashflows", cat: assets.ExternalCashflowsCatalog()},
+	{Record: assets.RecordPrincipalSchedule, Name: "Bond principal schedules", Help: "One row per bond and date its par is repaid (irregular sinking funds).", Asset: true, Role: "holdings", cat: assets.PrincipalScheduleCatalog()},
+	{Record: assets.RecordBondCallSchedule, Name: "Bond call schedule", Help: "One row per callable bond and date: step-down call prices (a long file).", Asset: true, Role: "holdings", cat: assets.BondCallScheduleCatalog()},
+	{Record: assets.RecordMortgagePenalties, Name: "Mortgage prepayment penalties", Help: "One row per step_down mortgage loan and date: the penalty as a share of the prepaid balance (a long file).", Asset: true, Role: "holdings", cat: assets.MortgagePenaltiesCatalog()},
+	{Record: assets.RecordPurchaseUniverse, Name: "Purchase universe", Help: "One row per bond a strategy can buy (a strategy file's universe).", Asset: true, cat: assets.PurchaseUniverseCatalog()},
 }
 
-// wizardCatalogueOf is the record's entry ("" is in_force), or nil.
-func wizardCatalogueOf(record string) *wizardCatalogue {
+// wizardCatalogOf is the record's entry ("" is in_force), or nil.
+func wizardCatalogOf(record string) *wizardCatalog {
 	if record == "" {
 		record = layout.InForce
 	}
-	for i := range layoutCatalogues {
-		if layoutCatalogues[i].Record == record {
-			return &layoutCatalogues[i]
+	for i := range layoutCatalogs {
+		if layoutCatalogs[i].Record == record {
+			return &layoutCatalogs[i]
 		}
 	}
 	return nil
@@ -77,19 +77,19 @@ func wizardCatalogueOf(record string) *wizardCatalogue {
 
 // recordNames are the records, for messages.
 func recordNames() []string {
-	out := make([]string, len(layoutCatalogues))
-	for i, c := range layoutCatalogues {
+	out := make([]string, len(layoutCatalogs))
+	for i, c := range layoutCatalogs {
 		out[i] = c.Record
 	}
 	return out
 }
 
-// recordOrder is the record's fields in catalogue order, for writing them
+// recordOrder is the record's fields in catalog order, for writing them
 // (none for an unknown record: its fields are written as they come, and
 // the loader says why the record is wrong).
 func recordOrder(record string) []string {
-	if wc := wizardCatalogueOf(record); wc != nil {
-		return catalogueOrder(wc.cat)
+	if wc := wizardCatalogOf(record); wc != nil {
+		return catalogOrder(wc.cat)
 	}
 	return nil
 }
@@ -164,16 +164,16 @@ func (p *ratingPreset) apply(values []string) map[string]string {
 	return out
 }
 
-func (s *Server) layoutCatalogues(r *http.Request) (any, error) {
+func (s *Server) layoutCatalogs(r *http.Request) (any, error) {
 	type entry struct {
-		wizardCatalogue
+		wizardCatalog
 		Fields []wizardField `json:"fields"`
 	}
-	out := make([]entry, len(layoutCatalogues))
-	for i, c := range layoutCatalogues {
+	out := make([]entry, len(layoutCatalogs))
+	for i, c := range layoutCatalogs {
 		out[i] = entry{c, s.reportingFields(wizardFields(c.cat), nil)}
 	}
-	return map[string]any{"catalogues": out, "rating_presets": ratingPresets, "red_line": assets.StructuredRedLine, "yellow_line": assets.YellowLineMessage}, nil
+	return map[string]any{"catalogs": out, "rating_presets": ratingPresets, "red_line": assets.StructuredRedLine, "yellow_line": assets.YellowLineMessage}, nil
 }
 
 // ---- sniffing asset samples -------------------------------------------------------
@@ -182,7 +182,7 @@ func (s *Server) layoutCatalogues(r *http.Request) (any, error) {
 // not suggested for another field whose header starts or ends with the
 // field's name or an alias of four letters or more ("MOODYS RATING",
 // "CURRENT FACE AMT"): vendor headers carry words around the usual ones.
-func suggestLoosely(cat *layout.Catalogue, cols []sniffColumn, suggest map[string]int) {
+func suggestLoosely(cat *layout.Catalog, cols []sniffColumn, suggest map[string]int) {
 	taken := map[int]bool{}
 	for _, i := range suggest {
 		taken[i] = true
@@ -247,10 +247,7 @@ type assetPreview struct {
 	// Reconcile is the first asset with a balance: its file balances
 	// against the engine's par at the first three dates.
 	Reconcile *reconcilePreview `json:"reconcile,omitempty"`
-	// ValuationDate is the date the cash flows were read against: the
-	// projection's, else the month end before the first flow's date.
-	ValuationDate string   `json:"valuation_date,omitempty"`
-	Warnings      []string `json:"warnings"`
+	Warnings  []string          `json:"warnings"`
 	// YellowLine counts a structured holdings file's rows below the yellow
 	// line (assets.Bond.BelowYellowLine, AM3d), for the rating row (AM5a).
 	YellowLine int `json:"yellow_line"`
@@ -297,8 +294,8 @@ type reconcilePreview struct {
 }
 
 type reconcileRow struct {
-	Month     int      `json:"month"`
-	Date      string   `json:"date"`
+	Month     int      `json:"month,omitempty"` // a file by month's
+	Date      string   `json:"date,omitempty"`  // a dated file's
 	EnginePar float64  `json:"engine_par"`
 	Par       *float64 `json:"par"`
 	Book      *float64 `json:"book"`
@@ -331,7 +328,7 @@ func rejectInto(out *previewResp, st *layoutState, rj layout.Rejection, reason s
 		}
 	}
 	if len(out.Rejects) < 20 {
-		r := rejection{Line: rj.Line, Reason: rj.Reason, Fields: rj.Fields, Values: rj.Values}
+		r := rejection{Line: rj.Line, Reason: rj.Reason, Words: plainMessage(rj.Reason), Fields: rj.Fields, Values: rj.Values}
 		if st != nil && len(rj.Fields) > 0 {
 			r.Columns = map[string]string{}
 			for _, f := range rj.Fields {
@@ -373,7 +370,14 @@ func readHead(files Files, path string, n int) ([]byte, error) {
 // previewAssets reads the sample through an asset layout's YAML: the
 // loader's errors, or what the assets package's reader makes of the file,
 // with the load summary.
-func (s *Server) previewAssets(wc *wizardCatalogue, raw []byte, req *previewReq, st *layoutState) *previewResp {
+func (s *Server) previewAssets(wc *wizardCatalog, raw []byte, req *previewReq, st *layoutState) *previewResp {
+	return s.previewAssetsAt(wc, raw, req, st, "")
+}
+
+// previewAssetsAt is previewAssets for the layout saved at path ("" for
+// one not saved yet): a table a field reads is relative to it; with no
+// path, a field read from a table by a relative path reads blank.
+func (s *Server) previewAssetsAt(wc *wizardCatalog, raw []byte, req *previewReq, st *layoutState, path string) *previewResp {
 	files := s.files()
 	out := &previewResp{Errors: []wizardError{}, YAML: string(raw), Rejects: []rejection{}, ByField: map[string]int{}, ByValue: map[string]map[string]int{},
 		Reasons: map[string]string{}, ValueReasons: map[string]map[string]string{}, Rows: []map[string]string{}, Totals: map[string]float64{}}
@@ -384,6 +388,15 @@ func (s *Server) previewAssets(wc *wizardCatalogue, raw []byte, req *previewReq,
 	if err != nil {
 		out.Errors = layoutErrors(err, source, wc.cat)
 		return out
+	}
+	var val time.Time // the date a run reads the model's holdings at, for a format of the model
+	if path != "" {
+		parsed.SourceFile = path
+		val = s.holdingsDate()
+	} else if fs := assets.DerivedTableFields(parsed); len(fs) > 0 {
+		// A format not saved yet has no place to read its tables from:
+		// those fields read blank, as a column not mapped.
+		parsed = parsed.Without(fs...)
 	}
 	sample := req.Path
 	if sample == "" {
@@ -399,22 +412,19 @@ func (s *Server) previewAssets(wc *wizardCatalogue, raw []byte, req *previewReq,
 		return out
 	}
 
-	// The records as converted, the first 20, and the first date and the
-	// first asset with a balance; the rows read.
-	rd, err := layout.NewReader(bytes.NewReader(body), parsed)
+	// The records as converted, the first 20, and the first asset with a
+	// balance; the rows read.
+	rd, err := assets.NewRecordReader(bytes.NewReader(body), parsed, val)
 	if err != nil {
 		out.Errors = append(out.Errors, layoutErrors(err, source, wc.cat)...)
 		return out
 	}
+	out.Absent = wizardAbsentOf(rd.Absent(), multiIn(parsed))
 	rd.Reject = func(layout.Rejection) {}
 	names := parsed.FieldNames()
 	var last map[string]string
-	var first time.Time
 	firstAsset := ""
 	rd.OnRecord(func(get func(string) string) {
-		if d, err := yamlx.ParseDate(get("date")); err == nil && (first.IsZero() || d.Before(first)) {
-			first = d
-		}
 		if firstAsset == "" && wc.Record == assets.RecordExternalCashflows && get("par_balance")+get("book_value_balance")+get("market_value_balance") != "" {
 			firstAsset = get("asset_id")
 		}
@@ -472,13 +482,13 @@ func (s *Server) previewAssets(wc *wizardCatalogue, raw []byte, req *previewReq,
 		var warns []string
 		switch wc.Record {
 		case assets.RecordBondHoldings:
-			bonds, warns, err = assets.ReadBondHoldings(in, parsed, reject)
+			bonds, warns, err = assets.ReadBondHoldings(in, parsed, reject, val)
 		case assets.RecordMortgageHoldings:
-			bonds, warns, err = assets.ReadMortgageHoldings(in, parsed, reject)
+			bonds, warns, err = assets.ReadMortgageHoldings(in, parsed, reject, val)
 		case assets.RecordStructuredHoldings:
-			bonds, warns, err = assets.ReadStructuredHoldings(in, parsed, reject)
+			bonds, warns, err = assets.ReadStructuredHoldings(in, parsed, reject, val)
 		default:
-			bonds, err = assets.ReadExternalHoldings(in, parsed, reject)
+			bonds, err = assets.ReadExternalHoldings(in, parsed, reject, val)
 		}
 		if err != nil {
 			readErr(err)
@@ -502,12 +512,8 @@ func (s *Server) previewAssets(wc *wizardCatalogue, raw []byte, req *previewReq,
 		// (term, frequency, rating, spread) are its strategy's at load.
 		out.Accepted = out.Read - out.Rejected
 	case assets.RecordPrincipalSchedule:
-		val, note := s.previewValuation(first)
-		ap.ValuationDate = val.Format(yamlx.DateLayout)
-		if note != "" {
-			ap.Warnings = append(ap.Warnings, note)
-		}
-		by, err := assets.ReadPrincipalSchedule(in, parsed, val, reject)
+		// The dates as the file gives them: no date is read (PJ1a §5).
+		by, err := assets.ReadPrincipalSchedule(in, parsed, time.Time{}, reject)
 		if err != nil {
 			readErr(err)
 			return out
@@ -530,11 +536,9 @@ func (s *Server) previewAssets(wc *wizardCatalogue, raw []byte, req *previewReq,
 		}
 		out.Accepted = out.Read - out.Rejected
 	case assets.RecordExternalCashflows:
-		val, note := s.previewValuation(first)
-		ap.ValuationDate = val.Format(yamlx.DateLayout)
-		if note != "" {
-			ap.Warnings = append(ap.Warnings, note)
-		}
+		// Read against the file's own first date (PJ1a §5: no projection's
+		// date is read); the balances check is at the file's dates.
+		val := assets.FlowsStart(body, parsed)
 		flows, warns, err := assets.ReadExternalFlows(in, parsed, val, reject)
 		if err != nil {
 			readErr(err)
@@ -561,22 +565,6 @@ func firstWarnings(ws []string) []string {
 		return ws
 	}
 	return append(slices.Clone(ws[:20]), fmt.Sprintf("… and %d more", len(ws)-20))
-}
-
-// previewValuation is the date a cash flow sample is read against: the
-// projection's valuation date, else the end of the month before the first
-// date in the file (with a note), else today's month end.
-func (s *Server) previewValuation(first time.Time) (time.Time, string) {
-	if proj := s.modelPath(); proj != "" {
-		if st, err := projection.LoadSettings(proj); err == nil {
-			return st.ValuationDate, ""
-		}
-	}
-	if first.IsZero() {
-		first = time.Now().UTC()
-	}
-	v := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
-	return v, "No projection's valuation date to read the dates against: read as of " + v.Format(yamlx.DateLayout) + ", the month end before the first date."
 }
 
 // holdingsSummary is the holdings by kind and sector, as the Assets pages'
@@ -775,8 +763,14 @@ func reconcileFirst(x *assets.ExternalAsset, id string, val time.Time, pars map[
 	start := time.Date(val.Year(), val.Month(), 1, 0, 0, 0, 0, time.UTC)
 	for t := 0; t < p.Len() && len(out.Rows) < 3; t++ {
 		par -= parOut(p, t)
-		r := reconcileRow{Month: t + 1, Date: start.AddDate(0, t+2, -1).Format(yamlx.DateLayout), EnginePar: par,
-			Par: given(p.ParBalance, t), Book: given(p.BookBalance, t), Market: given(p.MarketBalance, t)}
+		// A dated file's rows show their dates (val is the file's own start,
+		// assets.FlowsStart); a file by month its months.
+		r := reconcileRow{EnginePar: par, Par: given(p.ParBalance, t), Book: given(p.BookBalance, t), Market: given(p.MarketBalance, t)}
+		if val.IsZero() {
+			r.Month = t + 1
+		} else {
+			r.Date = start.AddDate(0, t+2, -1).Format(yamlx.DateLayout)
+		}
 		if r.Par != nil || r.Book != nil || r.Market != nil {
 			out.Rows = append(out.Rows, r)
 		}
@@ -847,7 +841,7 @@ func describeAssetLayout(raw []byte, source string) assetLayoutInfo {
 	if st, err := fromYAML(raw, source); err == nil {
 		info.Name, info.Record = st.Name, st.Record
 	}
-	if wc := wizardCatalogueOf(info.Record); wc != nil {
+	if wc := wizardCatalogOf(info.Record); wc != nil {
 		info.Kind = wc.Name
 	}
 	l, err := assets.ParseLayout(raw, source)
@@ -859,7 +853,7 @@ func describeAssetLayout(raw []byte, source string) assetLayoutInfo {
 	if l.FixedWidth {
 		info.FileType = "fixed_width"
 	}
-	cat := l.Catalogue()
+	cat := l.Catalog()
 	for _, m := range l.Mappings() {
 		info.Fields = append(info.Fields, layoutField{Field: m.Field, Label: cat.Fields[cat.Field(m.Field)].Label, Help: cat.Fields[cat.Field(m.Field)].Help, Source: mappingSource(m), Extras: mappingExtras(m)})
 	}
@@ -867,6 +861,46 @@ func describeAssetLayout(raw []byte, source string) assetLayoutInfo {
 		info.Fields = append(info.Fields, layoutField{Field: a, Label: a, Help: "attribute: a value assumptions can vary by", Source: l.AttributeSource(a), Extras: []string{}})
 	}
 	return info
+}
+
+type duplicateAssetLayoutReq struct {
+	Source string `json:"source"`
+	Path   string `json:"path"`
+	Name   string `json:"name"`
+}
+
+// duplicateAssetLayout copies a format beside its source, with only its
+// display name changed by the same writer as an edit in the layout wizard.
+func (s *Server) duplicateAssetLayout(r *http.Request) (any, error) {
+	return postChange(r, func(req duplicateAssetLayoutReq) (map[string]any, error) {
+		if !filepath.IsAbs(req.Source) || !filepath.IsAbs(req.Path) || filepath.Dir(req.Source) != filepath.Dir(req.Path) || filepath.Ext(req.Path) != ".yaml" {
+			return nil, fmt.Errorf("save the copy beside its file format")
+		}
+		files := s.files()
+		if err := checkDestination(files, req.Path); err != nil {
+			return nil, err
+		}
+		raw, err := files.Read(req.Source)
+		if err != nil {
+			return nil, err
+		}
+		st, err := fromYAML(raw, req.Source)
+		if err != nil {
+			return nil, err
+		}
+		st.Name = req.Name
+		copied, err := patchLayout(raw, req.Source, st)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := assets.ParseLayout(copied, req.Path); err != nil {
+			return nil, err
+		}
+		if err := files.WriteNew(req.Path, copied); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
+	})
 }
 
 func (s *Server) assetLayouts(r *http.Request) (any, error) {

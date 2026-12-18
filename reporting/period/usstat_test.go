@@ -21,6 +21,25 @@ import (
 // tables linked beside it as the fixture's paths read them.
 func usStatFixture(t *testing.T) (Model, reporting.Setup, string) {
 	t.Helper()
+	dir := reportingFixture(t, "us_stat")
+	proj := filepath.Join(dir, "projection.yaml")
+	settings, err := projection.LoadSettings(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := LoadValuation(settings, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Model{Projection: proj, Nonforfeiture: "none", Financials: "none"}, setup, dir
+}
+
+// reportingFixture copies testdata/reporting/<name> into a temporary tree
+// laid out as the repository is (its tables and the rest of testdata linked
+// beside it, so the fixture's relative paths read), and returns the copy's
+// folder.
+func reportingFixture(t *testing.T, name string) string {
+	t.Helper()
 	repo, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -43,20 +62,11 @@ func usStatFixture(t *testing.T) (Model, reporting.Setup, string) {
 			}
 		}
 	}
-	dir := filepath.Join(root, "testdata/reporting/us_stat")
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join(repo, "testdata/reporting/us_stat"))); err != nil {
+	dir := filepath.Join(root, "testdata/reporting", name)
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(repo, "testdata/reporting", name))); err != nil {
 		t.Fatal(err)
 	}
-	proj := filepath.Join(dir, "projection.yaml")
-	settings, err := projection.LoadSettings(proj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	setup, err := LoadValuation(settings, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none"}, setup, dir
+	return dir
 }
 
 // lineReserves are a formula_reserve node's opening reserves by line.
@@ -83,7 +93,7 @@ func todays(t *testing.T, proj string, line string, keep func(*projection.ModelP
 // reporting), on the records keep keeps (nil: every record).
 func todaysTotal(t *testing.T, proj string, line string, keep func(*projection.ModelPoint) bool) *projection.Aggregate {
 	t.Helper()
-	m, err := runner.LoadModel(runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,5 +366,49 @@ steps:
 	o := nodeOut(t, next.Dir, "us_stat/asset_split/block=life")
 	if notes := strings.Join(o.Notes, "\n"); strings.Contains(notes, "stands in") || len(o.Scalars) != 2 {
 		t.Errorf("the next close's split does not read the signed openings: %+v", o)
+	}
+}
+
+// PJ1b: a US stat valuation values its legacy records on the product's
+// statutory_basis whatever the product's reserve_method says; the projection's
+// own reserve follows reserve_method. us_preneed on pv_cash_flows keeps the
+// legacy reserve of the fixture (us_stat), while the projection reserves it
+// at the present value of its cash flows.
+func TestUSStatLegacyReadsStatutoryBasis(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	ctx := context.Background()
+	legacy := func(edit bool) (map[string]float64, Model) {
+		model, setup, dir := usStatFixture(t)
+		if edit {
+			proj := filepath.Join(dir, "projection.yaml")
+			text := readText(t, proj)
+			const from = "assumptions: ../../us_stat/fixture_preneed.yaml\n    reserve_method: us_stat\n"
+			if !strings.Contains(text, from) {
+				t.Fatalf("the fixture's us_preneed line has moved:\n%s", text)
+			}
+			text = strings.Replace(text, from, "assumptions: ../../us_stat/fixture_preneed.yaml\n    reserve_method: pv_cash_flows\n", 1)
+			if err := os.WriteFile(proj, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := open(t, setup, model).New(model, "2026-01-31", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run, err := p.Run(ctx); err != nil || len(run.Failed) > 0 {
+			t.Fatalf("run %+v %v", run, err)
+		}
+		return lineReserves(t, p.Dir, "us_stat/legacy.reserve_pre/block=preneed"), model
+	}
+	base, baseModel := legacy(false)
+	got, model := legacy(true)
+	if got["us_preneed"] != base["us_preneed"] || base["us_preneed"] == 0 {
+		t.Errorf("us_preneed legacy reserve on pv_cash_flows %v, on us_stat %v", got["us_preneed"], base["us_preneed"])
+	}
+	pv, stat := todays(t, model.Projection, "us_preneed", nil), todays(t, baseModel.Projection, "us_preneed", nil)
+	if pv == stat || pv == 0 {
+		t.Errorf("us_preneed projection reserve on pv_cash_flows %v, on us_stat %v: the projection does not follow reserve_method", pv, stat)
 	}
 }

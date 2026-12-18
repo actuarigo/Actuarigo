@@ -26,17 +26,14 @@ rpu_election: 0.00             # share of lapses in the premium-paying period ta
                                # period (and single pay) always surrender for the cash value.
 
 expenses:
-  per_policy_annual: 10.00     # per policy in force, paid monthly (10/12)
-  pct_of_premium: 0.00         # maintenance as a share of each premium (e.g. premium tax)
-  inflation: 0.00              # annual expense inflation, compounded monthly from the projection start
-  acquisition:                 # the per-policy and per-1000 amounts apply in the issue month only
-    per_policy: 0.00
-    per_1000_face: 0.00
-    pct_of_first_year_premium: 0.00   # share of each premium received in policy year 1
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 10.00     # per policy in force, paid monthly (10/12)
 
 commissions:
-  upfront_pct_of_premium: 0.00              # share of each premium received in policy year 1
-  trail_pct_of_premium_by_policy_year: []   # share of each premium in policy years 2, 3, ... (last repeats); [] = none
+  items: []
 
 mortality:
   table: ../../../../../tables/USA_Mortality/2015_preneed_basic_alb.csv  # select & ultimate CSV: sex,issue_age,dur1..durN,ultimate

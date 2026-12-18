@@ -34,7 +34,7 @@ documented piecewise run-off funding target, coupling, exclusions, signed output
 provenance, Sign/Verify, tampering and the next period's opening balances.
 
 The program's blank SBA asset rules template stays blank. This fixture's setup names the built-in
-basis (`basis: ebs`) and its labelled synthetic SBA asset rules,
+basis (`basis: ebs`) and its labeled synthetic SBA asset rules,
 `reporting/sba_asset_rules.yaml`, through the `sba_asset_rules` setting. Those rules give flat
 default rates of their own (one rate per rating), so this fixture does not read the shipped default
 and downgrade cost tables: which year of the tables a purchase reads (EF1a) moves nothing here; the

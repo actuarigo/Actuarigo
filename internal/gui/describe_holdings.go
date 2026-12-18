@@ -120,16 +120,12 @@ func classWordsOf(s *classSummary) classWords {
 	}
 	var w classWords
 	// Holdings.
-	asOf := ""
-	if s.AsOf != "" {
-		asOf = " as of " + s.AsOf
-	}
 	feeds := upperFirst(countWord(s.Feeds)) + map[bool]string{true: " column feeds", false: " columns feed"}[s.Feeds == 1] + " input pages"
 	unused := "every column is read"
 	if n := len(s.Unused); n > 0 {
 		unused = countWord(n) + map[bool]string{true: " is", false: " are"}[n == 1] + " not used"
 	}
-	w.Holdings = []wordPart{{Text: records(), Bold: true}, {Text: " from " + filepath.Base(s.Inforce) + asOf + ". " + feeds + "; " + unused + makeWholeNote(s) + "." + flowsWords(s)}}
+	w.Holdings = []wordPart{{Text: records(), Bold: true}, {Text: " from " + filepath.Base(s.Inforce) + ". " + feeds + "; " + unused + makeWholeNote(s) + "." + flowsWords(s)}}
 	// Current balances.
 	parWord := map[string]string{assets.ClassCML: "outstanding", assets.ClassCMBS: "current face", assets.ClassCLO: "current face", assets.ClassABS: "current face", assets.ClassStructured: "current face"}[s.Type]
 	if parWord == "" {

@@ -205,7 +205,7 @@ func TestFormatNeeds(t *testing.T) {
 // condition), with no "null" anywhere in the field and one row to type
 // a rating in; BBB and every other holding save as one rule each. The
 // list says to choose a holdings file to see values. Default multiplier's
-// + Add a range starts at 1, labelled projection years 1 on.
+// + Add a range starts at 1, labeled projection years 1 on.
 func TestVaryByHoldingNoFile(t *testing.T) {
 	e := newALMEnv(t)
 	p := filepath.Join(e.td, "e2e_projection.yaml")
@@ -454,11 +454,11 @@ func TestReadFromInforceView(t *testing.T) {
 		e.wait(`document.querySelector('` + sel + ` [data-varied]').dataset.view === "inforce"`)
 	}
 	var st readState
-	// Channel holds text: greyed in the In-force list (UI01_6c).
+	// Channel holds text: grayed in the In-force list (UI01_6c).
 	e.openMenu(sel)
-	var greyed bool
-	e.js(`[...document.querySelectorAll(".kmenu button:disabled .kml")].some(x => x.textContent === "Channel")`, &greyed)
-	if !greyed {
+	var grayed bool
+	e.js(`[...document.querySelectorAll(".kmenu button:disabled .kml")].some(x => x.textContent === "Channel")`, &grayed)
+	if !grayed {
 		t.Error("the text column Channel is offered")
 	}
 	pick("MortAdj")
@@ -486,7 +486,7 @@ func TestReadFromInforceView(t *testing.T) {
 	if !strings.Contains(string(body), "  scalar: {from_inforce: mort_adj, default: 1}\n") {
 		t.Fatalf("saved file:\n%s", body)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,11 +542,11 @@ func TestReadFromNewColumn(t *testing.T) {
 	if now != hash {
 		t.Errorf("the page moved: %s, was %s", now, hash)
 	}
-	// Varies by: maintenance expense's list declares Region and varies by
-	// it. A varied input (UI01_4d): its source menu's Varies by…, then
-	// More than one field…, the rules editor.
-	const lapse = `#field-expenses\\.per_policy_annual`
-	e.toSection("expenses")
+	// Varies by: the premium tax's list declares Region and varies by it. A
+	// varied input (UI01_4d): its source menu's Varies by…, then More than
+	// one field…, the rules editor.
+	const lapse = `#field-expenses\\.premium_tax`
+	e.toSection("premiums")
 	e.js(`location.hash`, &hash)
 	e.wait(`!!document.querySelector('` + lapse + ` [data-varied] .num .src')`)
 	e.clickSel(lapse + " [data-varied] .num .src")
@@ -613,7 +613,7 @@ func TestReadCodesUnchanged(t *testing.T) {
 	if !strings.Contains(string(body), "  scalar: "+codes+"\n") || !strings.Contains(string(body), "renamed") {
 		t.Fatalf("saved file:\n%s", body)
 	}
-	if _, err := assumptions.LoadBasis(p); err != nil {
+	if _, err := loadBasis(p); err != nil {
 		t.Fatal(err)
 	}
 	e.noErrors("codes")

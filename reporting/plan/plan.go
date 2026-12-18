@@ -76,6 +76,37 @@ type Plan struct {
 	Methods *MethodsDecl
 	// Missing are the names the plan uses that are not registered.
 	Missing []Missing
+	// Ladder is the plan's ladder: key: LadderInClose (the analysis of
+	// change is part of the valuation: a close compiles its rungs before
+	// the steps that read them, <step>@<rung>), or "" (the ladder is a
+	// report after the valuation, written to movements.csv only).
+	Ladder string
+	// CurveBalances are the balance names some balances write of the plan
+	// declares with kind curve, set at load: a read's absent_is_new name
+	// in it takes the close's curve (OpeningAbsentIsNew), also where the
+	// writing step is left out (a rung of the analysis of change).
+	CurveBalances []string
+}
+
+// LadderInClose is the plan's ladder: value that makes the analysis of
+// change part of the close's valuation (IF1b).
+const LadderInClose = "in_close"
+
+// RungOpening is the rung a step reads the prior close's value on
+// (<step>@opening).
+const RungOpening = "opening"
+
+// RungReadNames are the rungs a step may read another step's value on
+// (<step>@<rung>): the analysis of change's canonical rungs but closing
+// (the step unmarked is the closing value), the economic rung's two halves
+// among them. reporting/aoc declares the rungs (Canonical, EconomicSplit);
+// TestRungReadNames there keeps this list in step with them.
+var RungReadNames = []string{RungOpening, "model_setup", "expected", "new_business", "experience_liability", "experience_asset", "non_economic", "economic", "economic_risk_free", "economic_spreads"}
+
+// SplitRungRef splits a read <step>@<rung> (the step may be id.part) into
+// the step read and the rung; ok is false for a read with no @.
+func SplitRungRef(ref string) (step, rung string, ok bool) {
+	return strings.Cut(ref, "@")
 }
 
 // StressDecl pairs a required sensitivity file with its optional relative
@@ -109,11 +140,22 @@ func (p *Plan) StressChange(name string) *StressDecl {
 }
 
 // StressComparisonDecl is a stress's declared change: the assumption key it
-// changes, its operator and the shock's direction.
+// changes (target:, or several keys changed together, targets:), its
+// operator and the shock's direction.
 type StressComparisonDecl struct {
-	Target    string `yaml:"target"`
-	Operator  string `yaml:"operator"`
-	Direction string `yaml:"direction"`
+	Target    string   `yaml:"target,omitempty"`
+	Targets   []string `yaml:"targets,omitempty"`
+	Operator  string   `yaml:"operator"`
+	Direction string   `yaml:"direction"`
+}
+
+// Keys are the assumption keys the change applies to: target:, or each of
+// targets:, in order.
+func (c *StressComparisonDecl) Keys() []string {
+	if c.Target != "" {
+		return []string{c.Target}
+	}
+	return c.Targets
 }
 
 // SettingDecl is a declared setting; the setup page's cards come from them.
@@ -136,6 +178,9 @@ type SettingDecl struct {
 	// Blank is the setting's blank meaning in words (blank:), for the
 	// setup page; "" when the plan declares none.
 	Blank string
+	// Min and Max are a rate, number or integer setting's inclusive range
+	// (min: and max: in a plan's settings: list); nil for no bound.
+	Min, Max *float64
 }
 
 // MethodsDecl is a plan's methods: key (US2b). Table is the rule table, a
@@ -179,6 +224,13 @@ func (p *Plan) RegisteredSetting(name string) (SettingDecl, bool) {
 type Movement struct {
 	Name string
 	Rows []string
+	// Curves are the settings naming the market snapshot's risk-free
+	// curves (curves: [setting.<name>, ...], the names without the
+	// setting. prefix), on the risk-free rate update's movement (CL1c):
+	// the analysis of change moves those curves, and the scenarios built
+	// from or read with them, on that row, and the rest of the market on
+	// the spread update's.
+	Curves []string
 }
 
 // Step is one step: the common keys and the sub-struct of its Kind.
@@ -243,7 +295,7 @@ type HoldingsFilter struct {
 // RunStep: a projection run.
 type RunStep struct {
 	Scenarios        string
-	Flavour          string // real_world, risk_neutral
+	Flavor           string // real_world, risk_neutral
 	LiabilityOverlay string // resolved path, "none" or ""
 	Assumptions      string
 	Assets           string
@@ -261,6 +313,19 @@ type RunStep struct {
 	// and base the step's own assumptions; with a solve, each scenario is
 	// solved on its own. Empty: no cells (the step as before).
 	AssumptionCells []string
+	// Discount is the curve the step's per-record values are discounted at
+	// after the projection (a unit rule's result part reading a record
+	// measure, IF2a); nil for none. It never reaches the projection: the
+	// run's cash flows, and its key, are the same with any discount.
+	Discount *RunDiscount
+}
+
+// RunDiscount is a run step's discount: a curve (setting.<name>, or
+// <market step>.<curve>) plus a spread (a number, a setting.<name>, or
+// line.illiquidity_premium: each line's own).
+type RunDiscount struct {
+	Curve  string
+	Spread any
 }
 
 // CellBase is the assumption cell of the step's own assumptions (US3b).
@@ -325,8 +390,18 @@ type BalancesStep struct {
 var BalanceKinds = []string{"amount", "rate", "curve", "count"}
 
 // OpeningZeroIfAbsent is a read's opening: zero when the prior has none
-// (a new IFRS 17 group has no CSM before inception).
+// (a group recognized at this close has no CSM before it).
 const OpeningZeroIfAbsent = "zero_if_absent"
+
+// OpeningAbsentIsNew is a read's opening for a unit that may be new (IF2a,
+// IF3a): a unit with no such balance at the prior is initially recognized
+// at this close. A name the plan writes as a curve then takes the close's
+// curve (one with it keeps it; the close writes it again, so the next
+// close reads it); any other name is left out of the read (absent).
+const OpeningAbsentIsNew = "absent_is_new"
+
+// Openings are a read's openings.
+var Openings = []string{OpeningZeroIfAbsent, OpeningAbsentIsNew}
 
 // PackStep: a report template over the rest.
 type PackStep struct {
@@ -351,12 +426,18 @@ const (
 	ReadFrom   = "from"     // a rolled snapshot's run
 	ReadAssets = "assets"   // a run's named holdings snapshot
 	ReadWrite  = "write"    // a balances write's names, when it has no of (the steps the names are)
+	// ReadRung is a read of another step's value on a rung of the analysis
+	// of change (<step>@<rung>, IF1b), written in an of:, a when or a
+	// function argument (StepRead.In): never an edge of the close's own
+	// steps, the value of a rung's node (or of the prior close's, @opening).
+	ReadRung = "rung"
 )
 
 // StepRead is one read of another step: its kind and the name read (an id
 // or id.part; a nested plan step's id reads its result, id.part one of its
-// steps).
-type StepRead struct{ Kind, Ref string }
+// steps). In is the kind a rung read (ReadRung) was written as (ReadOf,
+// ReadWhen, ReadArg); "" for the other kinds.
+type StepRead struct{ Kind, Ref, In string }
 
 // Reads are every read of another step the step makes, in the order of
 // the kinds above: the one list the loader's crossCheck, the compiler's
@@ -367,6 +448,10 @@ func (s *Step) Reads() []StepRead {
 	var out []StepRead
 	add := func(kind string, refs ...string) {
 		for _, r := range refs {
+			if _, _, rung := SplitRungRef(r); rung && (kind == ReadOf || kind == ReadWhen || kind == ReadArg) {
+				out = append(out, StepRead{Kind: ReadRung, Ref: r, In: kind})
+				continue
+			}
 			out = append(out, StepRead{Kind: kind, Ref: r})
 		}
 	}
@@ -418,6 +503,10 @@ func (s *Step) Reads() []StepRead {
 	}
 	return out
 }
+
+// RungReads are the step's reads on a rung (<step>@<rung>), in Reads'
+// order.
+func (s *Step) RungReads() []string { return s.ReadsOf(ReadRung) }
 
 // ReadsOf are the names the step reads by the given kinds, in Reads' order.
 func (s *Step) ReadsOf(kinds ...string) []string {

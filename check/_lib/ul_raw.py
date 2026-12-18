@@ -28,25 +28,8 @@ def configure(repo_root, model):
 
 # --- the basis -----------------------------------------------------------------
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from .plumbing import clear_gone, months_between
+from . import costitems as cost
 
 def base_basis():
     return dict(
@@ -128,9 +111,6 @@ def gpt(age):
 monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}
-
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
 
 def scen_rate(b, t):
     r = b["scen"][0][1]
@@ -381,8 +361,10 @@ def prospective_reserves(b, rows):
     return values
 
 
-def load_fixture_basis(path):
-    """Construct the raw UL basis from a fixture YAML chain and scenario CSV."""
+def load_fixture_basis(path, scenarios):
+    """Construct the raw UL basis from a fixture YAML chain and the scenario CSV of scenarios,
+    the projection's interest rate scenario layout and run ((path, number); a product file
+    names none)."""
     from pathlib import Path
     import yaml
     global COI, SC, MORT
@@ -395,7 +377,7 @@ def load_fixture_basis(path):
     def read(q):
         q=q.resolve(); x=yaml.safe_load(q.read_text()); parent=x.pop('extends',None)
         return merge(read((q.parent/parent).resolve()),x) if parent else x
-    y=read(p); u=y['universal_life']; e=y['expenses']; c=u['charges']; cr=u['crediting']; coi=u['coi']
+    y=read(p); u=y['universal_life']; c=u['charges']; cr=u['crediting']; coi=u['coi']
     def matched(spec,mp):
         if not isinstance(spec,list) or not spec or not isinstance(spec[0],dict): return spec
         for item in spec:
@@ -416,10 +398,10 @@ def load_fixture_basis(path):
     def fixture_file(s):
         f=Path(s)
         return f if f.is_absolute() else Path(td)/f
-    scenario_path=fixture_file(u['interest_scenarios'])
+    scenario_path, number = Path(scenarios[0]), scenarios[1]
     scenario=yaml.safe_load(scenario_path.read_text())
     csv_path=scenario_path.parent/scenario['file']['path']
-    scen=[(int(r['time']),float(r['5y'])) for r in csv.DictReader(open(csv_path)) if int(r['scenario'])==u['scenario']]
+    scen=[(int(r['time']),float(r['5y'])) for r in csv.DictReader(open(csv_path)) if int(r['scenario'])==number]
     assert scen, 'empty raw UL interest scenario'
     COI=select_ultimate(fixture_file(coi['table']))
     SC=by_issue_age_and_year(fixture_file(u['surrender_charge_per_1000']['table']))
@@ -427,10 +409,11 @@ def load_fixture_basis(path):
           for sex,name in (("M","male"),("F","female"))}
     b=base_basis()
     b.update(disc=y['discount_rate'], lapse=y['lapse']['rates_by_policy_year'],
-             maint=e['per_policy_annual'], maint_prem=e['pct_of_premium'], maint_av=e['pct_of_av'],
-             tax=e['premium_tax'], infl=e['inflation'], acq_pp=e['acquisition']['per_policy'],
-             acq_1000=e['acquisition']['per_1000_face'], acq_fy=e['acquisition']['pct_of_first_year_premium'],
-             trail_av=y['commissions']['trail_pct_of_av_by_policy_year'],
+             maint=cost.expense(y,'maintenance','per_policy'), maint_prem=cost.expense(y,'maintenance','premium'),
+             maint_av=cost.expense(y,'maintenance','account_value'),
+             tax=cost.premium_tax(y), infl=cost.expense_inflation(y), acq_pp=cost.expense(y,'acquisition','per_policy'),
+             acq_1000=cost.expense(y,'acquisition','per_1000_face'), acq_fy=cost.expense(y,'acquisition','premium'),
+             trail_av=cost.commission(y,'account_value','renewal',[]),
              mort_scalar=lambda mp: matched(y['mortality']['scalar'],mp),
              coi_scalar=lambda mp: matched(coi['scalar'],mp),
              guarantee=cr['guarantee_months'],stub=source(cr['stub']),issue=source(cr['issue']),
@@ -440,8 +423,8 @@ def load_fixture_basis(path):
              me=c['pct_of_av_annual'],pw=lambda plan: matched(u['partial_withdrawal_by_policy_year'],{'id':plan,'plan_code':plan}),
              persist=lambda plan: matched(u['premium_persistency_by_policy_year'],{'id':plan,'plan_code':plan}),
              stop_age=u['premium_stop_age'],corridor=u['corridor'],maturity=u.get('maturity_age'),
-             up_to=u['commissions_on_premium']['up_to_target_by_policy_year'],
-             excess=u['commissions_on_premium']['excess_by_policy_year'],scen=scen,
+             up_to=cost.commission(y,'premium_up_to_target','all',[]),
+             excess=cost.commission(y,'premium_excess_of_target','all',[]),scen=scen,
              nar_on=u.get('nar_on','start_of_month'),pct_on=u.get('pct_of_av_on','start_of_month'),
              per1000_on=c.get('per_1000_on','current_face'),sc_monthly=u.get('surrender_charge_grading')=='monthly',
              trigger=u.get('lapse_trigger','account_value'),grace=u.get('grace_period_months',0),

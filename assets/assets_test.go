@@ -13,9 +13,11 @@ import (
 
 func near(a, b, tol float64) bool { return math.Abs(a-b) <= tol*math.Max(1, math.Abs(b)) }
 
-func load(t *testing.T) *Config {
+// load is the bond fixture (the buy-and-hold asset model's portfolio), with
+// layers merged over its assumptions (fixturePool).
+func load(t *testing.T, layers ...string) *Config {
 	t.Helper()
-	c, err := LoadConfig("../testdata/assets/assets.yaml")
+	c, err := fixturePool("scaled", "asset_inforce", "assets", layers...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func project(t *testing.T, c *Config, liab []float64) *Result {
 
 func TestLoadFixture(t *testing.T) {
 	c := load(t)
-	if len(c.Bonds) != 4 || c.InvestmentExpense != 0.001 || c.DefaultRate != 0.002 || c.DefaultMethod != DefaultHaircut {
+	if len(c.Bonds) != 4 || c.expenseRate(&c.Bonds[0]) != 0.001 || c.annualDefault(&c.Bonds[0]) != 0.002 || c.DefaultMethod != DefaultHaircut {
 		t.Fatalf("unexpected config %+v", c)
 	}
 	b1 := c.Bonds[0]
@@ -73,14 +75,17 @@ func TestLoadFixture(t *testing.T) {
 	}
 }
 
+// noCosts is a layer setting the holdings' investment expense and default
+// rate to 0.
+const noCosts = "investment_expense: 0\ndefaults: {rate: 0}\n"
+
 func TestParBondWithoutDefaultsOrExpenses(t *testing.T) {
-	c := load(t)
-	c.InvestmentExpense, c.DefaultRate = 0, 0
+	c := load(t, noCosts)
 	c.Bonds = []Bond{c.Bonds[2]} // B3: par 250,000 at book, 4.5% annual, matures month 29
 	r := project(t, c, nil)
 	for k := 0; k < 29; k++ {
 		if !near(r.NetInvestmentIncome[k], 250000*0.045/12, 1e-9) || !near(r.Amortization[k], 0, 1e-6) {
-			t.Fatalf("month %d: NII %v amortisation %v", k+1, r.NetInvestmentIncome[k], r.Amortization[k])
+			t.Fatalf("month %d: NII %v amortization %v", k+1, r.NetInvestmentIncome[k], r.Amortization[k])
 		}
 	}
 	// Coupons on 30 June: months 5, 17, 29; principal in month 29.
@@ -99,8 +104,7 @@ func TestParBondWithoutDefaultsOrExpenses(t *testing.T) {
 }
 
 func TestBookValueReachesPar(t *testing.T) {
-	c := load(t)
-	c.InvestmentExpense, c.DefaultRate = 0, 0
+	c := load(t, noCosts)
 	r := project(t, c, nil)
 	for i := range c.Bonds {
 		b := &c.Bonds[i]
@@ -109,7 +113,7 @@ func TestBookValueReachesPar(t *testing.T) {
 		r := project(t, &one, nil)
 		m := b.MaturityMonth() - 1
 		// The month before maturity, book value is within one month's
-		// amortisation of par.
+		// amortization of par.
 		if !near(r.BookValue[m-1], b.Par, 0.002) {
 			t.Fatalf("%s: book value %v the month before maturity, par %v", b.ID, r.BookValue[m-1], b.Par)
 		}
@@ -154,9 +158,7 @@ func TestBalanceRollForward(t *testing.T) {
 }
 
 func TestDefaultMethodsGiveTheSameExpectedCash(t *testing.T) {
-	c := load(t)
-	c.InvestmentExpense = 0
-	c.DefaultRate = 0.02
+	c := load(t, "investment_expense: 0\ndefaults: {rate: 0.02}\n")
 	hc := project(t, c, nil)
 	c.DefaultMethod = DefaultParDecrement
 	pd := project(t, c, nil)
@@ -181,8 +183,7 @@ func TestDefaultMethodsGiveTheSameExpectedCash(t *testing.T) {
 }
 
 func TestInvestmentExpense(t *testing.T) {
-	c := load(t)
-	c.DefaultRate = 0
+	c := load(t, "defaults: {rate: 0}\n")
 	r := project(t, c, nil)
 	if want := 0.001 / 12 * r.OpeningBookValue; !near(r.InvestmentExpenses[0], want, 1e-12) {
 		t.Fatalf("month 1 expense %v, want %v", r.InvestmentExpenses[0], want)
@@ -193,8 +194,7 @@ func TestInvestmentExpense(t *testing.T) {
 }
 
 func TestFloaterResets(t *testing.T) {
-	c := load(t)
-	c.InvestmentExpense, c.DefaultRate = 0, 0
+	c := load(t, noCosts)
 	f := c.Bonds[3] // quarterly, matures 2029-04-30 (month 39); coupons in months 3, 6, ...
 	if f.couponMonths[0] != 3 || f.MaturityMonth() != 39 {
 		t.Fatalf("F1 schedule %v", f.couponMonths)
@@ -215,13 +215,12 @@ func TestFloaterResets(t *testing.T) {
 	}
 	// Straight-line: the discount accretes evenly over the 39 months.
 	if !near(r.Amortization[0], 1000.0/39, 1e-9) || !near(r.BookValue[37], 750000-1000.0/39, 1e-12) {
-		t.Fatalf("amortisation %v, book value %v", r.Amortization[0], r.BookValue[37])
+		t.Fatalf("amortization %v, book value %v", r.Amortization[0], r.BookValue[37])
 	}
 }
 
 func TestMarketValueMovesWithRates(t *testing.T) {
-	c := load(t)
-	c.DefaultRate = 0
+	c := load(t, "defaults: {rate: 0}\n")
 	c.Bonds = []Bond{c.Bonds[1]} // B2, long fixed
 	r := project(t, c, nil)
 	// Rates rise at month 12, so the market value drops from month 11 to 12
@@ -264,10 +263,9 @@ func TestLoadErrors(t *testing.T) {
 	}
 	cases := []struct{ body, want string }{
 		{yaml("ok.csv", "strategy: reinvest\n"), "strategy"}, // duplicate key
-		{strings.Replace(yaml("ok.csv", ""), "strategy: none", "strategy: reinvest", 1), "give strategy: {kind"},
 		{strings.Replace(yaml("ok.csv", ""), "haircut", "recovery", 1), "par_decrement"},
 		{strings.Replace(yaml("ok.csv", ""), "0.002", "20", 1), "looks wrong"},
-		{yaml("float.csv", ""), "give projection.scenarios.interest (or the deprecated interest_scenarios)"},
+		{yaml("float.csv", ""), "give projection.scenarios.interest"},
 		{yaml("matured.csv", ""), "on or before the valuation date"},
 		{yaml("badfixed.csv", ""), "frequency"},
 		{yaml("badfixed.csv", ""), "leave them blank"},
@@ -282,16 +280,14 @@ func TestLoadErrors(t *testing.T) {
 		{yaml("ok.csv", "ratings: {scheme: letters}\ntemplates: [{name: t, term_years: 5.1, frequency: 2, rating: A, spread: 0.01}]\n"), "whole number of months"},
 		{yaml("ok.csv", "ratings: {scheme: letters}\ntemplates: [{name: t, term_years: 5, frequency: 2, rating: A, spread: 0.01, floating: {index: 3m}}]\n"), "a floater needs the interest rate scenarios: give projection.scenarios.interest"},
 		{yaml("ok.csv", "ratings: {scheme: letters}\ntemplates: [{name: t, term_years: 5, frequency: 2, rating: A, spread: 0.01}, {name: t, term_years: 5, frequency: 2, rating: A, spread: 0.01}]\n"), "appears twice"},
-		{yaml("ok.csv", "scenario: 2\n"), "interest_scenarios is not"},
-		{yaml("ok.csv", "nier: 0.05\n"), "nier"},
 	}
 	for i, tc := range cases {
-		_, err := LoadConfig(write("a.yaml", tc.body))
+		_, err := legacyPool(write("a.yaml", tc.body), LoadOptions{})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("case %d: got %v, want %q", i, err, tc.want)
 		}
 	}
-	if _, err := LoadConfig(write("a.yaml", yaml("ok.csv", ""))); err != nil {
+	if _, err := legacyPool(write("a.yaml", yaml("ok.csv", "")), LoadOptions{}); err != nil {
 		t.Fatalf("valid config: %v", err)
 	}
 }
@@ -321,7 +317,7 @@ func TestSlashDates(t *testing.T) {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c, err := LoadConfig(p)
+	c, err := legacyPool(p, LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +363,7 @@ func TestValuationDateMonthEnd(t *testing.T) {
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadConfig(p)
+		_, err := legacyPool(p, LoadOptions{})
 		return err
 	}
 	const want = "valuation_date 2026-01-15 is not the last day of its month: a projection is valued at a month-end (2026-01-31)"

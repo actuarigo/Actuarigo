@@ -117,7 +117,7 @@ func TestVM20CategoryMinimumClosedForm(t *testing.T) {
 		"dr/unit=g/ulsg": scalar(100), "dr/unit=g/all_other": scalar(200),
 		"sr/unit=g/ulsg": scalar(600), "sr/unit=g/all_other": scalar(700),
 	}
-	parts, _, why := vm20Group(in, func(s string) string { return s }, func(s string) string { return s }, "g", VM20Post, map[string]string{"u": "ulsg", "w": "all_other"}, []string{"npr"}, []string{"dr"}, []string{"sr"}, []string{"dr/unit=g/ulsg", "dr/unit=g/all_other"}, []string{"sr/unit=g/ulsg", "sr/unit=g/all_other"}, reporting.GroupAmounts{})
+	parts, _, why := vm20Group(in, func(s string) string { return s }, func(s string) string { return s }, "g", VM20Post, map[string]string{"u": "ulsg", "w": "all_other"}, []string{"npr"}, []string{"dr"}, []string{"sr"}, []string{"dr/unit=g/ulsg", "dr/unit=g/all_other"}, []string{"sr/unit=g/ulsg", "sr/unit=g/all_other"}, reporting.GroupAmounts{}, nil)
 	if why != "" {
 		t.Fatal(why)
 	}

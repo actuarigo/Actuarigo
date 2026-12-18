@@ -44,7 +44,7 @@ func TestLoadModel805Minimum(t *testing.T) {
       present_value_test: {maturity_years: 10}
       maturity_income: {mortality: `+strings.TrimSuffix(mustAbs(t, "../tables/USA_Mortality/2012_iam_period_anb.csv"), string(filepath.Separator))+`, rate: 0.015}
 `)
-	b, err := LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestLoadModel805Minimum(t *testing.T) {
 		t.Errorf("Model805Rates: %d", len(b.Model805Rates()))
 	}
 
-	b, err = LoadBasis(fdaWithMinimum(t, "    minimum_cash_value: {premium_pct: 0.875, rate: 0.02, annual_fee: 0}\n"))
+	b, err = loadFixture(t, fdaWithMinimum(t, "    minimum_cash_value: {premium_pct: 0.875, rate: 0.02, annual_fee: 0}\n"))
 	if err != nil || flatOf(b.AccountValue.MinimumCashValue.Rate) != 0.02 || b.AccountValue.MinimumCashValue.Model805 != nil ||
 		b.AccountValue.MinimumCashValue.FeeTiming != "" {
 		t.Errorf("a plain rate: %v %+v", err, b.AccountValue.MinimumCashValue)
@@ -100,7 +100,7 @@ func TestLoadModel805FlexibleRefused(t *testing.T) {
 	td, _ := filepath.Abs("../testdata")
 	s := strings.ReplaceAll(string(raw), "../tables/", filepath.Join(filepath.Dir(td), "tables")+"/")
 	s = strings.Replace(s, "interest_scenarios: interest_scenarios.yaml", "interest_scenarios: "+filepath.Join(td, "interest_scenarios.yaml"), 1)
-	old := "      rate: 0.01\n"
+	old := "      premium_pct: 0.875\n      rate: 0.01\n"
 	if !strings.Contains(s, old) {
 		t.Fatal("the flexible fixture's minimum rate moved")
 	}
@@ -109,11 +109,11 @@ func TestLoadModel805FlexibleRefused(t *testing.T) {
 	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadBasis(p); err == nil || !strings.Contains(err.Error(), "account_value.contract.minimum_cash_value.present_value_test: the Section 6 test is for a single premium contract") {
+	if _, err := loadFixture(t, p); err == nil || !strings.Contains(err.Error(), "account_value.contract.minimum_cash_value.present_value_test: the Section 6 test is for a single premium contract") {
 		t.Errorf("present_value_test on a flexible premium FDA: %v", err)
 	}
 	// 0.01 is allowed, and is the default.
-	if b, err := LoadBasis(fdaWithMinimum(t, "    minimum_cash_value:\n      premium_pct: 0.875\n      rate: 0.02\n      present_value_test: {maturity_years: 10, max_rate_over_contract: 0.01}\n")); err != nil ||
+	if b, err := loadFixture(t, fdaWithMinimum(t, "    minimum_cash_value:\n      premium_pct: 0.875\n      rate: 0.02\n      present_value_test: {maturity_years: 10, max_rate_over_contract: 0.01}\n")); err != nil ||
 		flatOf(b.AccountValue.MinimumCashValue.PresentValueTest.MaxRateOverContract) != 0.01 {
 		t.Errorf("max_rate_over_contract 0.01: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestModel805SeriesThroughExtends(t *testing.T) {
 	if err := os.WriteFile(child, []byte("extends: "+base+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := LoadBasis(child)
+	b, err := loadFixture(t, child)
 	if err != nil {
 		t.Fatal(err)
 	}

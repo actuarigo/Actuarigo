@@ -10,11 +10,57 @@ from .assets import Curve, add_months, alm_metrics, date, month_of, read_curves,
 
 # ---------------------------------------------------------------- inputs
 
-def load(fin, scenario=2):
+def converted(model, portfolio, strategy, valuation_date="2026-01-31"):
+    """A model's converted asset files (testdata/asset_models/*.yaml, written by actuarigo upgrade
+    from the old single asset files, TD1c) read back into the keys this script's rebuild reads,
+    the old file's: the portfolio's one class's holdings and external cash flows, the projection's
+    interest rate scenarios, the portfolio's rating scheme and default method, the class's
+    investment expense and default rates (a rule by rating each, and the rule with no rating), and
+    the strategy file's strategy, templates, spreads, cash and trading keys. Every path absolute."""
+    m = yaml.safe_load(open(model))
+    base = os.path.dirname(os.path.abspath(model))
+    at = lambda d, p: p if os.path.isabs(p) else os.path.normpath(os.path.join(d, p))
+    port = next(p for p in m["asset_portfolios"] if p["name"] == portfolio)
+    (cls,) = port["classes"]
+    pa = yaml.safe_load(open(at(base, port["assumptions"]))) or {}
+    ca = yaml.safe_load(open(at(base, cls["assumptions"]))) or {}
+    spath = at(base, next(s for s in m["asset_strategies"] if s["name"] == strategy)["file"])
+    st = yaml.safe_load(open(spath)) or {}
+    a = {"inforce": at(base, cls["file"]), "valuation_date": valuation_date,
+         "interest_scenarios": at(base, m["scenarios"]["interest"]),
+         "investment_expense": ca.get("investment_expense", 0)}
+    if cls.get("cashflows"):
+        (cf,) = cls["cashflows"]
+        a["external_cashflows"] = {"file": at(base, cf["file"])}
+    if "ratings" in pa:
+        a["ratings"] = pa["ratings"]
+    rate = (ca.get("defaults") or {}).get("rate", 0)
+    dfl = {"method": pa["defaults"]["method"]}
+    if isinstance(rate, list):
+        dfl["by_rating"] = {r["rating"]: r["value"] for r in rate if "rating" in r}
+        dfl["rate"] = next((r["value"] for r in rate if "rating" not in r), 0)
+    else:
+        dfl["rate"] = rate
+    a["defaults"] = dfl
+    sd = os.path.dirname(spath)
+    strat = {k: v for k, v in st.items() if k not in ("format_version", "templates", "spreads", "cash", "transaction_costs_bps", "realized_gains", "bought_assets")}
+    a["strategy"] = strat
+    for k in ("templates", "cash", "transaction_costs_bps", "realized_gains"):
+        if k in st:
+            a[k] = st[k]
+    if "spreads" in st:
+        a["spreads"] = {k: (at(sd, v) if k.endswith("table") else v) for k, v in st["spreads"].items()}
+    return a
+
+
+def load(fin, scenario=2, asset=None):
+    """The financials file fin and the asset portfolio's keys (converted: the statements no longer
+    name an asset file)."""
     f = yaml.safe_load(open(fin))
-    apath = os.path.join(os.path.dirname(fin), f["assets"])
-    a = yaml.safe_load(open(apath))
-    rel = lambda p: os.path.join(os.path.dirname(apath), p)
+    if asset is None:
+        raise ValueError(f"{fin}: give the asset portfolio (asset=converted(model, portfolio, strategy))")
+    a = asset
+    rel = lambda p: p
     tenors, by_sc = read_curves(rel(a["interest_scenarios"]))
     times, rates = by_sc[scenario]
     # The spread table: a row per rating and years to maturity (rating, years_to_maturity, value).
@@ -122,9 +168,10 @@ def read_external(path):
 
 # ---------------------------------------------------------------- rebuild
 
-def rebuild(fin, out=None, *, liability_flows=None, opening_reserve=None, scenario=2, month_end_cash_flow=None, snapshot_months=(11, 59), _opening_capture=None):
-    """Rebuild monthly assets; supply raw liability flows and opening reserve for independent use."""
-    f, a, rel, tenors, times, rates, spreads, by_sc = load(fin, scenario)
+def rebuild(fin, out=None, *, asset=None, liability_flows=None, opening_reserve=None, scenario=2, month_end_cash_flow=None, snapshot_months=(11, 59), _opening_capture=None):
+    """Rebuild monthly assets; supply raw liability flows and opening reserve for independent use.
+    asset is the portfolio's keys (converted)."""
+    f, a, rel, tenors, times, rates, spreads, by_sc = load(fin, scenario, asset)
     cv = Curve(tenors, times, rates)
     cv1 = Curve(tenors, *by_sc[1])
     ext_flows = read_external(rel(a["external_cashflows"]["file"])) if "external_cashflows" in a else {}
@@ -250,7 +297,7 @@ def rebuild(fin, out=None, *, liability_flows=None, opening_reserve=None, scenar
         h.b, h.par, h.book, h.ai, h.mv, h.done, h.next, h.q = b, par, par, 0.0, par, False, 0, q_of(b.rating, None)
         hs.append(h)
         trades.append(dict(month=t, kind="buy", holding=b.id, template=name, par=par, price=100, book_value=par, accrued_interest=0,
-                           proceeds=-need, realised_gain=0, costs=par * cost, reason=reason))
+                           proceeds=-need, realized_gain=0, costs=par * cost, reason=reason))
         return par * cost
 
     def sell(t, i, frac, reason, trades):
@@ -266,7 +313,7 @@ def rebuild(fin, out=None, *, liability_flows=None, opening_reserve=None, scenar
             h.par -= par; h.book -= book; h.ai -= ai; h.mv -= mv
         cash += proceeds
         trades.append(dict(month=t, kind="sell", holding=h.b.id, template=h.b.template, par=par, price=100 * mv / par if par > 0 else 0,
-                           book_value=book, accrued_interest=ai, proceeds=proceeds, realised_gain=gain, costs=c, reason=reason))
+                           book_value=book, accrued_interest=ai, proceeds=proceeds, realized_gain=gain, costs=c, reason=reason))
         return proceeds, gain, c
 
     def full(h):
@@ -359,8 +406,8 @@ def rebuild(fin, out=None, *, liability_flows=None, opening_reserve=None, scenar
         return c
 
     F = ["par_eom", "book_value_eom", "accrued_eom", "market_value_eom", "cash_eom", "coupons", "principal", "default_losses", "interest_income",
-         "amortization", "investment_expenses", "cash_interest", "borrowing_cost", "purchases_par", "sales_proceeds", "realised_gains",
-         "transaction_costs", "net_investment_income", "liability_cash_flow", "earned_rate", "unrealised_gains"]
+         "amortization", "investment_expenses", "cash_interest", "borrowing_cost", "purchases_par", "sales_proceeds", "realized_gains",
+         "transaction_costs", "net_investment_income", "liability_cash_flow", "earned_rate", "unrealized_gains"]
     res, trades, ids, snaps, ext_rows = [], [], {}, {}, {}
     par_dec = dfl["method"] == "par_decrement"
     prev_base = sum(h.book + h.ai for h in hs) + (cash if cash_rate or borrow_rate else 0)
@@ -444,7 +491,7 @@ def rebuild(fin, out=None, *, liability_flows=None, opening_reserve=None, scenar
             sales += [(i, fr, "shortfall") for i, fr in cover(t, cmin - est, left)]
         for i, fr, why in sales:
             p, g, c = sell(t, i, fr, why, trades)
-            r["sales_proceeds"] += p; r["realised_gains"] += g; r["transaction_costs"] += c
+            r["sales_proceeds"] += p; r["realized_gains"] += g; r["transaction_costs"] += c
         if strat["kind"] == "target_mix" and t % strat.get("rebalance_months", 12) == 0:
             v, of, total = values(t)
             investable = cash - cmin
@@ -476,7 +523,7 @@ def rebuild(fin, out=None, *, liability_flows=None, opening_reserve=None, scenar
             r["par_eom"] += h.par; r["book_value_eom"] += h.book; r["accrued_eom"] += h.ai; r["market_value_eom"] += h.mv
         r["cash_eom"] = cash
         r["earned_rate"] = (1 + r["net_investment_income"] / prev_base) ** 12 - 1 if prev_base > 0 else 0.0
-        r["unrealised_gains"] = r["market_value_eom"] - r["book_value_eom"]
+        r["unrealized_gains"] = r["market_value_eom"] - r["book_value_eom"]
         prev_base = r["book_value_eom"] + r["accrued_eom"] + (cash if cash_rate or borrow_rate else 0)
         res.append(r)
         if t in snapshot_months:
@@ -519,10 +566,10 @@ def alm(t, hs, cash, liab, cv, tenors):
 
 
 
-def opening_book_yield(fin, *, scenario=2):
+def opening_book_yield(fin, *, asset=None, scenario=2):
     """Annual opening book yield from calibrated raw holdings, before defaults.
 
-    Cash is excluded. Income is the first month's accrual plus amortisation
+    Cash is excluded. Income is the first month's accrual plus amortization
     before expenses/defaults, weighted by opening book value. The one-month
     rebuild reuses the exact raw holding calibration in rebuild; it does not
     read engine output or change rebuild's four-result return value.
@@ -555,7 +602,7 @@ def opening_book_yield(fin, *, scenario=2):
             book += h.book
         assert math.isfinite(book) and math.isfinite(income)
         opening.append((1 + income / book) ** 12 - 1 if book > 0 else 0.0)
-    rebuild(fin, liability_flows=[0.0], opening_reserve=0.0, scenario=scenario,
+    rebuild(fin, asset=asset, liability_flows=[0.0], opening_reserve=0.0, scenario=scenario,
             snapshot_months=(), _opening_capture=capture)
     assert len(opening) == 1 and math.isfinite(opening[0])
     return opening[0]

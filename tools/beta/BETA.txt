@@ -2,12 +2,17 @@ ACTUARIGO @VERSION@ (@DATE@): A NOTE TO TESTERS
 
 These calculations have not been vetted. Do not rely on them for valuation reporting.
 
+UPGRADING FROM 0.2.0
+Back up your model first. Check Scenarios and rates > Index scenarios on each valuation.
+A blank means a flat index with 0% returns for strategies using those scenarios. The
+model’s choice no longer carries over. Read the migration notes in the release before running.
+
 WHAT THIS IS
 Actuarigo projects in-force life insurance and annuity contracts month by month, with
 their assets and reinsurance, and values the liabilities on the US statutory and Bermuda
-EBS bases. The starter model in this folder is made up: its records, holdings and market
-data are illustrative. Help > Quick start in the app goes through the steps below in
-more detail, with pictures.
+EBS bases and under the IFRS 17 general model. The starter model in this folder is made up.
+Its records, holdings and market data are illustrative. Help > Quick start in the app
+goes through the steps below in more detail, with pictures.
 
 OPENING IT
 Windows: double-click actuarigo.exe. It is not signed: "Windows protected your PC" ->
@@ -16,18 +21,20 @@ opens in the default browser.
 Mac: move the whole folder out of Downloads first, then double-click Actuarigo.app. The
 first open is refused (Apple could not verify it): Done, then System Settings > Privacy &
 Security > Open Anyway, and confirm. Allow it to open files in its folder if asked.
-It opens on Home with the starter model: two valuations (US statutory, Bermuda EBS) and
-one projection, all_blocks, with eight products, none run yet.
+It opens on the start screen. "Open the starter" opens the starter model: three valuations
+(US statutory, Bermuda EBS and IFRS 17) and one projection, all_blocks, with eight products, none run yet.
 
 WHAT TO DO
 1. Run on the all_blocks row. The panel at the foot says when it is done; Open results
    lists the files it wrote, in output/ in this folder.
 2. Run on the Bermuda EBS row, then on the US statutory row. Open results shows each
    valuation's Results: technical provisions by block, and the statutory reserve by block.
-3. Liabilities > Products and assumptions > bm_spia > Open > Mortality: change Scale to
+3. For the two IFRS 17 closes, follow README.txt on a fresh copy of the starter.
+   Return to the original copy for the remaining steps.
+4. Liabilities > Products and assumptions > bm_spia > Open > Mortality: change Scale to
    0.9, Save and check, and run Bermuda EBS again. bm_spia's best estimate liability
    should rise. Does everything else move the way you expect?
-4. Sensitivities > New sensitivity makes a change against the base; the projection's
+5. Sensitivities > New sensitivity makes a change against the base; the projection's
    next run projects it beside the base.
 
 WHAT TO LOOK AT
@@ -38,7 +45,8 @@ HOW TO REPORT
 One report per finding, as an issue on https://github.com/actuarigo/actuarigo (its
 CONTRIBUTING.md says what a report holds), or to the address you received this from:
 what you did, what you saw, what you expected, with the version from Help > About
-Actuarigo and run_log.txt from the run's output folder. Issues are public: attach no
-real company's data. Pull requests are not being taken during the beta.
+Actuarigo. Issues are public. Never upload a raw run_log.txt or real company data.
+If a log helps, share only a relevant excerpt from a run with made-up data. Remove
+names, file paths, identifiers and confidential information from messages and screenshots too. Pull requests are not being taken during the beta.
 
 Thank you.

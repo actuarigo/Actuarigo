@@ -133,7 +133,7 @@ func TestUSStatCoveredBusiness(t *testing.T) {
 // not valued appears once; no banned word.
 func TestUSStatCoveredCounts(t *testing.T) {
 	var info []string
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_all_products/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n",
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_all_products/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n",
 		func(td string) { addRefusedLegacyGuarantee(t, filepath.Join(td, "reporting", "us_stat_all_products")) })
 	dir := filepath.Join(e.td, "reporting", "us_stat_all_products")
 	e.open("/valuation/us_stat_all/covered")
@@ -285,14 +285,14 @@ func addRefusedLegacyGuarantee(t *testing.T, dir string) {
 		}
 	}
 	edit("projection.yaml", "asset_portfolios:\n",
-		"  - {name: r_ul_db_b, product: ul, inforce: ../../us_stat/fixture_uf1d.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ulsg.yaml, reserves: ../../us_stat/fixture_reserves.yaml}\nasset_portfolios:\n")
+		"  - {name: r_ul_db_b, product: ul, inforce: ../../us_stat/fixture_uf1d.csv, inforce_layout: ../../inforce/actuarigo_ul.yaml, assumptions: ulsg.yaml, reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml}\nasset_portfolios:\n")
 	edit("blocks.yaml", "lines: [ulsg, ul]}", "lines: [ulsg, ul, r_ul_db_b]}")
 }
 
 // A single valuation covering both entities shows each entity its own
 // record counts and sentences, and all three of its Results tables.
 func TestUSStatResultsAndCountsBothEntities(t *testing.T) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(dir string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(dir string) {
 		root := filepath.Join(dir, "reporting", "us_stat_two_entities")
 		edit := func(path string, change func(string) string) {
 			t.Helper()
@@ -362,7 +362,20 @@ func TestUSStatResultsAndCountsBothEntities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.usRunResults()
+	// The rejected record fails its calculations (IV1a, D1: a present
+	// input refused), so this close ends failed, not done.
+	e.open("/home")
+	e.wait(`!!document.getElementById("home-new-valuation")`)
+	e.open("/valuation/a_stat/results")
+	e.wait(`!!document.getElementById("valuation-run") && !document.getElementById("valuation-run").disabled`)
+	var previous int
+	e.js(`Number(document.getElementById("runpanel-bar")?.dataset.seq || "0")`, &previous)
+	e.clickSel("#valuation-run")
+	e.waitRun(`Number(document.getElementById("runpanel-bar")?.dataset.seq) > ` + strconv.Itoa(previous) +
+		` && !!document.querySelector('#runpanel [data-state="failed"]') && !!document.querySelector('[data-results-table="groups"]')`)
+	// The failed run's panel is red (IV1a, an owner question): hidden
+	// here so the rule check reads the page.
+	e.clickSel("#runpanel-close")
 
 	e.clickSel(`#rail a[href="#/valuation/a_stat/covered"]`)
 	e.wait(`!!document.querySelector('[data-counts="b"] tbody [data-value]')`)

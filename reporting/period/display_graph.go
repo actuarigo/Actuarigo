@@ -41,7 +41,7 @@ type DisplayGraph struct {
 }
 
 // DisplaySnapshotKey identifies the exact original input identities and blobs.
-// It contains no materialisation path, wall clock, or signed-folder name.
+// It contains no materialization path, wall clock, or signed-folder name.
 func DisplaySnapshotKey(inputs []Input) string {
 	rows := make([]string, 0, len(inputs))
 	for _, in := range inputs {

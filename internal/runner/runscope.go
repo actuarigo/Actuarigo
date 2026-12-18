@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
 )
@@ -23,10 +24,34 @@ import (
 type StructureSelection struct {
 	Entities string
 	Blocks   string
-	// Own: the selection is a valuation's own lines (PF1d). A line it holds
+	// Own: the selection is a valuation's own entities. A line it holds
 	// that does not load stops the run, as in a run of every line; else it
-	// is left out with a note. The model's other lines are never read.
+	// is left out with a note. Other entities' lines and asset segments
+	// are never loaded for the valuation.
 	Own bool
+	// NoAssets: the valuation reads no asset holdings (no step of its
+	// plans reads them, plan.ReadsHoldings). The structure checks then
+	// load no holdings, so a holding the valuation does not read (one
+	// matured by the valuation date) never stops it. Ignored when the
+	// run's statements earn income on the asset portfolio: its lines may
+	// then read the pool.
+	NoAssets bool
+}
+
+// readsNoAssets reports whether the run is a valuation reading no asset
+// holdings (StructureSelection.NoAssets) whose statements do not earn
+// income on the asset portfolio. Financials that do not load are left to
+// the run's own load, which says why (the holdings are then read as
+// before).
+func readsNoAssets(o Options) bool {
+	if o.Select == nil || !o.Select.NoAssets {
+		return false
+	}
+	if o.Financials == "" || o.Financials == "none" {
+		return true
+	}
+	cfg, err := financials.LoadConfig(o.Financials)
+	return err == nil && cfg.InvestmentIncome != financials.IncomeAssetPortfolio
 }
 
 // runScope is a selection by structure resolved against the model.
@@ -48,9 +73,79 @@ type runScope struct {
 	notes []string
 	// view is the model the selection was resolved against.
 	view *scopeView
-	// blocks are the selected blocks' names: a dry load records only
-	// their segments' pool files (Model.InputFiles).
-	blocks map[string]bool
+	// assets is the legal entity scope of a valuation, nil for a
+	// projection. It includes segments without liability blocks.
+	assets *valuationAssets
+}
+
+// valuationAssets is the asset scope of a valuation. A nil scope holds the
+// entire model, including portfolios without an assigned entity.
+type valuationAssets struct {
+	entities, portfolios map[string]bool
+	foreignSegments      map[string]map[string]bool // portfolio → segment-column values owned elsewhere
+}
+
+func (a *valuationAssets) keepsEntity(name string) bool {
+	return a == nil || a.entities[name]
+}
+
+func (a *valuationAssets) keepsPortfolio(name string) bool {
+	return a == nil || a.portfolios[name]
+}
+
+func (a *valuationAssets) portfoliosIn(ps []projection.AssetPortfolio) []projection.AssetPortfolio {
+	if a == nil {
+		return ps
+	}
+	return slices.DeleteFunc(slices.Clone(ps), func(p projection.AssetPortfolio) bool {
+		return !a.keepsPortfolio(p.Name)
+	})
+}
+
+// splitPortfolios records the row tags that belong elsewhere in a portfolio
+// split between this valuation and another entity. An ambiguous tag remains
+// subject to the ordinary partition check.
+func (a *valuationAssets) splitPortfolios(st *projection.Structure) {
+	a.foreignSegments = map[string]map[string]bool{}
+	for name := range a.portfolios {
+		own := map[string]bool{}
+		for _, g := range st.SegmentOf(name) {
+			if a.keepsEntity(g.Entity) {
+				own[g.Where["segment"]] = true
+			}
+		}
+		for _, g := range st.SegmentOf(name) {
+			tag := g.Where["segment"]
+			if a.keepsEntity(g.Entity) || tag == "" || own[tag] || own[""] {
+				continue
+			}
+			if a.foreignSegments[name] == nil {
+				a.foreignSegments[name] = map[string]bool{}
+			}
+			a.foreignSegments[name][tag] = true
+		}
+	}
+}
+
+func (a *valuationAssets) scopePool(spec *assets.PoolSpec) {
+	if a == nil || spec == nil {
+		return
+	}
+	for i := range spec.Portfolios {
+		p := &spec.Portfolios[i]
+		p.OmitSegments = a.foreignSegments[p.Name]
+	}
+}
+
+func (a *valuationAssets) structure(st *projection.Structure) *projection.Structure {
+	if a == nil || st == nil {
+		return st
+	}
+	out := *st
+	out.Entities = slices.DeleteFunc(slices.Clone(st.Entities), func(e projection.Entity) bool { return !a.keepsEntity(e.Name) })
+	out.Blocks = slices.DeleteFunc(slices.Clone(st.Blocks), func(b projection.Block) bool { return !a.keepsEntity(b.Entity) })
+	out.Segments = slices.DeleteFunc(slices.Clone(st.Segments), func(s projection.Segment) bool { return !a.keepsEntity(s.Entity) })
+	return &out
 }
 
 // scopeView is the model's structure as a selection resolves against it
@@ -117,7 +212,7 @@ func resolveScopeIn(o Options, set *projection.Settings, structure func() *scope
 		return nil, nil
 	}
 	entities, blocks := splitList(o.Select.Entities), splitList(o.Select.Blocks)
-	if len(entities) == 0 && len(blocks) == 0 {
+	if len(entities) == 0 && len(blocks) == 0 && !o.Select.Own {
 		return nil, nil
 	}
 	named, err := selectLines(set.Lines, o.Lines)
@@ -129,7 +224,10 @@ func resolveScopeIn(o Options, set *projection.Settings, structure func() *scope
 	}
 	view := structure()
 	st := view.st
-	sc := &runScope{from: map[string]string{}, view: view, blocks: map[string]bool{}}
+	sc := &runScope{from: map[string]string{}, view: view}
+	if o.Select.Own {
+		sc.assets = &valuationAssets{entities: map[string]bool{}, portfolios: map[string]bool{}}
+	}
 	var chosen []*projection.Block
 	var labels []string
 	for _, e := range entities {
@@ -137,6 +235,9 @@ func resolveScopeIn(o Options, set *projection.Settings, structure func() *scope
 		if i < 0 {
 			sc.notes = append(sc.notes, fmt.Sprintf("entity %s is not one of the model's entities: it selects nothing", e))
 			continue
+		}
+		if sc.assets != nil {
+			sc.assets.entities[e] = true
 		}
 		labels = append(labels, st.Entities[i].Label)
 		sc.named = append(sc.named, "entity "+st.Entities[i].Label)
@@ -189,7 +290,6 @@ func resolveScopeIn(o Options, set *projection.Settings, structure func() *scope
 	}
 	ports := map[string]bool{}
 	for _, b := range chosen {
-		sc.blocks[b.Name] = true
 		for _, l := range b.Lines {
 			in[l] = true
 		}
@@ -214,6 +314,17 @@ func resolveScopeIn(o Options, set *projection.Settings, structure func() *scope
 			// It may belong to a selected deal's block: say it was not read as such.
 			sc.notes = append(sc.notes, fmt.Sprintf("product %s is in no deal's block for this selection, because its treaty file does not load: %v", l.Name, err))
 		}
+	}
+	if sc.assets != nil {
+		for _, g := range st.Segments {
+			if sc.assets.keepsEntity(g.Entity) {
+				for _, name := range g.Portfolios {
+					sc.assets.portfolios[name] = true
+				}
+			}
+		}
+		sc.assets.splitPortfolios(st)
+		ports = sc.assets.portfolios
 	}
 	for _, p := range set.Portfolios {
 		if ports[p.Name] {
@@ -253,6 +364,7 @@ func scopeStructure(set *projection.Settings) *scopeView {
 // and the scope's (an incomplete one is left out with a note, as when a
 // run selects every portfolio), in model order; nil when none is selected.
 func selectScopedPool(o Options, set projection.Settings, sc *runScope) (*assets.PoolSpec, []string, error) {
+	set.Portfolios = sc.assets.portfoliosIn(set.Portfolios)
 	if err := checkPortfolioNames(set); err != nil {
 		return nil, nil, err
 	}
@@ -276,7 +388,9 @@ func selectScopedPool(o Options, set projection.Settings, sc *runScope) (*assets
 		}
 	}
 	sortModelOrder(set, picked)
-	return poolOf(o, set, picked, notes)
+	spec, notes, err := poolOf(o, set, picked, notes)
+	sc.assets.scopePool(spec)
+	return spec, notes, err
 }
 
 // opening is the run log's opening sentence on the selection:

@@ -18,7 +18,19 @@ lapse:
     cap: 3.0
 
 commissions:
-  trail_pct_of_premium_by_policy_year: [0.02]
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.06
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02]
+      from_policy_year: 2
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0.0025]
+      from_policy_year: 2
 
 premium:
   type: fixed_amount

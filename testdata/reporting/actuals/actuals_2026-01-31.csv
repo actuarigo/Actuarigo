@@ -1,0 +1,7 @@
+# TEST FIXTURE (IF1c): made-up actuals for the thin slice's 2026-01-31 close. Not data.
+line,cohort,item,amount
+term,,premiums,1200.5
+term,,claims,300
+wl,wl_2015,premiums,5000
+wl,wl_2015,outstanding_claims,250
+wl,gone_group,premiums,40

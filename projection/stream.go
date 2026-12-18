@@ -66,8 +66,14 @@ type Aggregate struct {
 	EndInForce float64
 	// Horizon is the group's state at the end of the projection, before
 	// any lapse at the horizon, and that lapse (horizon.go).
-	Horizon          HorizonTotals
-	OpeningCashValue float64
+	Horizon HorizonTotals
+	// Timing is when in the month the group's columns are paid
+	// (CashFlows.Timing), the first policy's: Timed says a policy has been
+	// added, MixedTiming that a policy or an aggregate added was paid at
+	// another Timing (then no one Timing values the columns).
+	Timing             Timing
+	Timed, MixedTiming bool
+	OpeningCashValue   float64
 	// HighMinimum is the deferred annuity records whose minimum cash value
 	// at the valuation date is above HighMinimumRatio × their account value
 	// (a run log warning).
@@ -161,6 +167,15 @@ type Aggregate struct {
 	// Loans holds policy loan totals (loans.go); nil when the group has no
 	// line with policy loans.
 	Loans *LoanAggregate
+	// Year1 holds the commissions of policy year 1 (commissionyear1.go);
+	// nil unless the engine is asked for them (SetCommissionYear1).
+	Year1 *Year1Aggregate
+	// DeathCash holds the cash value at death (deathcash.go); nil unless
+	// the engine is asked for it (SetDeathCashValue).
+	DeathCash *DeathCashAggregate
+	// DBInForce holds the death benefit in force (deathbenefitinforce.go);
+	// nil unless the engine is asked for it (SetDeathBenefitInForce).
+	DBInForce *DeathBenefitInForceAggregate
 	// Grace is the grace period totals of the group's UL and IUL policies
 	// on a line with a grace period (ul.go); nil when it has none.
 	Grace *GraceFlows
@@ -185,10 +200,18 @@ type Aggregate struct {
 	// crediting rate at the projection start the floor or ceiling moved
 	// (Summary.RateClamped); nil when none was.
 	RateClamped *CellTally
+	// GLWBRollUpYearsIgnored is the group's GLWB policies whose record's
+	// glwb_roll_up_years their issue-based roll-up does not read
+	// (Summary.GLWBRollUpYearsIgnored); nil when none.
+	GLWBRollUpYearsIgnored *CellTally
 	// ETIEndowmentAboveFace is the group's traditional policies electing
 	// extended term that bought a pure endowment above the face
 	// (Summary.ETIEndowmentAboveFace); nil when none did.
 	ETIEndowmentAboveFace *CellTally
+	// Items is the expense and commission items' amounts, one column per
+	// item (expenseitems.go), in the order first met; nil when no policy
+	// added had items.
+	Items []CostItemColumn
 	// ETIEndowmentCapped is the group's traditional policies electing
 	// extended term whose pure endowment the basis capped at the face, and
 	// ETIEndowmentUnused the value the cap left unused
@@ -334,6 +357,7 @@ type TreatyAggregate struct {
 	Maturities          []float64
 	RiderClaims         []float64 // living rider claims (coinsurance and modco)
 	NAR                 []float64
+	AmountAtRisk        []float64 // CededFlows.AmountAtRisk, summed
 	YRTPremiums         []float64
 	ReserveBOM          []float64
 	ReserveEOM          []float64
@@ -343,6 +367,8 @@ type TreatyAggregate struct {
 	CedingCommission    []float64
 	OpeningCededReserve float64
 	OpeningYRTCredit    float64 // CededFlows.OpeningYRTCredit, summed over the treaty's policies
+	YRTReserveCreditEOM []float64
+	LegacyYRTValued     bool
 	// SettlesRecapture and Inception are the treaty's (CededFlows).
 	SettlesRecapture, Inception bool
 	// PV is the treaty's present values, summed over its policies
@@ -350,6 +376,9 @@ type TreatyAggregate struct {
 	// (VB01_13a).
 	PV TreatyPVs
 }
+
+// IsYRT reports whether the treaty is yearly renewable term (CededFlows.IsYRT).
+func (t *TreatyAggregate) IsYRT() bool { return t.Form == reinsurance.YRT }
 
 // treatyAggCols are TreatyAggregate's monthly columns.
 var treatyAggCols = colSet[TreatyAggregate]{
@@ -363,7 +392,9 @@ var treatyAggCols = colSet[TreatyAggregate]{
 	{"Maturities", func(t *TreatyAggregate) *[]float64 { return &t.Maturities }, nil},
 	{"RiderClaims", func(t *TreatyAggregate) *[]float64 { return &t.RiderClaims }, nil},
 	{"NAR", func(t *TreatyAggregate) *[]float64 { return &t.NAR }, nil},
+	{"AmountAtRisk", func(t *TreatyAggregate) *[]float64 { return &t.AmountAtRisk }, nil},
 	{"YRTPremiums", func(t *TreatyAggregate) *[]float64 { return &t.YRTPremiums }, nil},
+	{"YRTReserveCreditEOM", func(t *TreatyAggregate) *[]float64 { return &t.YRTReserveCreditEOM }, nil},
 	{"ReserveBOM", func(t *TreatyAggregate) *[]float64 { return &t.ReserveBOM }, nil},
 	{"ReserveEOM", func(t *TreatyAggregate) *[]float64 { return &t.ReserveEOM }, nil},
 	{"ModcoAdjustment", func(t *TreatyAggregate) *[]float64 { return &t.ModcoAdjustment }, nil},
@@ -394,6 +425,7 @@ func (ta *TreatyAggregate) Add(o *TreatyAggregate) {
 	treatyAggCols.add(ta, o)
 	ta.OpeningCededReserve += o.OpeningCededReserve
 	ta.OpeningYRTCredit += o.OpeningYRTCredit
+	ta.LegacyYRTValued = ta.LegacyYRTValued || o.LegacyYRTValued
 	ta.PV.add(o.PV)
 }
 
@@ -546,6 +578,7 @@ func (a *Aggregate) addHighMinimum(s *Summary) {
 
 // AddPolicy adds one policy's projection.
 func (a *Aggregate) AddPolicy(cf *CashFlows, s Summary) {
+	a.addTiming(cf.Timing, false)
 	a.Records += max(s.ModelPoint.Records, 1)
 	a.Policies += s.ModelPoint.PolicyCount
 	a.Chargebacks = a.Chargebacks || cf.Chargebacks
@@ -579,6 +612,7 @@ func (a *Aggregate) AddPolicy(cf *CashFlows, s Summary) {
 		}
 		ta.OpeningCededReserve += opening
 		ta.OpeningYRTCredit += c.OpeningYRTCredit
+		ta.LegacyYRTValued = ta.LegacyYRTValued || c.LegacyYRTValued
 		ta.PV.add(c.PV)
 		a.OpeningCededReserve += opening
 		a.OpeningYRTCredit += c.OpeningYRTCredit
@@ -622,6 +656,9 @@ func (a *Aggregate) AddPolicy(cf *CashFlows, s Summary) {
 	a.addRiders(cf)
 	a.addNewIssue(cf, s)
 	a.addLoans(cf.Loans)
+	if len(cf.Items) > 0 {
+		a.Items = addItems(a.Items, cf.Items, a.Len())
+	}
 	a.addGrace(cf.Grace)
 	a.addBonus(cf.Bonus)
 	a.addCaps(cf.Caps)
@@ -629,6 +666,7 @@ func (a *Aggregate) AddPolicy(cf *CashFlows, s Summary) {
 	a.addEarlyNCV(s.ModelPoint.ID, s.EarlyNCVLapses)
 	addTally(&a.MinimumUnguaranteed, s.ModelPoint.ID, s.MinimumUnguaranteed)
 	addTally(&a.RateClamped, s.ModelPoint.ID, s.RateClamped)
+	addTally(&a.GLWBRollUpYearsIgnored, s.ModelPoint.ID, s.GLWBRollUpYearsIgnored)
 	addTally(&a.ETIEndowmentAboveFace, s.ModelPoint.ID, s.ETIEndowmentAboveFace)
 	addTally(&a.ETIEndowmentCapped, s.ModelPoint.ID, s.ETIEndowmentCapped)
 	a.ETIEndowmentUnused += s.ETIEndowmentUnused
@@ -639,6 +677,9 @@ func (a *Aggregate) AddPolicy(cf *CashFlows, s Summary) {
 
 // Merge adds another aggregate into this one.
 func (a *Aggregate) Merge(o *Aggregate) {
+	if o.Timed {
+		a.addTiming(o.Timing, o.MixedTiming)
+	}
 	a.Records += o.Records
 	a.Policies += o.Policies
 	a.Chargebacks = a.Chargebacks || o.Chargebacks
@@ -678,6 +719,12 @@ func (a *Aggregate) Merge(o *Aggregate) {
 	a.mergeRiders(o.Riders)
 	a.mergeNewBusiness(o.NewBusiness)
 	a.mergeLoans(o.Loans)
+	a.mergeYear1(o.Year1)
+	a.mergeDeathCash(o.DeathCash)
+	a.mergeDBInForce(o.DBInForce)
+	if len(o.Items) > 0 {
+		a.Items = addItems(a.Items, o.Items, a.Len())
+	}
 	a.addGrace(o.Grace)
 	a.addBonus(o.Bonus)
 	a.addCaps(o.Caps)
@@ -685,10 +732,22 @@ func (a *Aggregate) Merge(o *Aggregate) {
 	a.mergeEarlyNCV(o.EarlyNCV)
 	mergeTally(&a.MinimumUnguaranteed, o.MinimumUnguaranteed)
 	mergeTally(&a.RateClamped, o.RateClamped)
+	mergeTally(&a.GLWBRollUpYearsIgnored, o.GLWBRollUpYearsIgnored)
 	mergeTally(&a.ETIEndowmentAboveFace, o.ETIEndowmentAboveFace)
 	mergeTally(&a.ETIEndowmentCapped, o.ETIEndowmentCapped)
 	a.ETIEndowmentUnused += o.ETIEndowmentUnused
 	mergeTally(&a.Section6Shortfall, o.Section6Shortfall)
+}
+
+// addTiming adds the Timing of a policy or an aggregate (mixed: itself of
+// several).
+func (a *Aggregate) addTiming(tm Timing, mixed bool) {
+	if !a.Timed {
+		a.Timing, a.Timed = tm, true
+	} else if a.Timing != tm {
+		a.MixedTiming = true
+	}
+	a.MixedTiming = a.MixedTiming || mixed
 }
 
 func (a *Aggregate) addSummary(pv PresentValues, end float64) {
@@ -734,7 +793,14 @@ type RunOptions struct {
 	// no detail does, and CheckInFlight counts the small value.
 	DetailValues bool
 	OnValues     func(RecordValues) error
-	OnBatch      func(records int) // called as each batch is merged, with its in-force records (may be nil)
+	// RecordMeasure, with DetailValues, measures each such policy's own
+	// cash flows after its projection, in the worker: called with an
+	// aggregate of the one policy and its model point as projected (its
+	// durations and premiums paid months set), its numbers are the
+	// RecordValues' Measures. It must not keep the aggregate and must be
+	// safe to call from several workers at once. Nil: none.
+	RecordMeasure func(*Aggregate, *ModelPoint) ([]float64, error)
+	OnBatch       func(records int) // called as each batch is merged, with its in-force records (may be nil)
 
 	// OnProjectionError observes the model point and its projection error.
 	OnProjectionError func(ModelPoint, error)
@@ -839,8 +905,9 @@ func (e *Engine) Run(ctx context.Context, src Source, opt RunOptions) (RunResult
 	if err := e.CheckInFlight(workers, size, opt); err != nil {
 		return RunResult{}, err
 	}
-	maxGroups := e.MaxGroups()
+	groups := &groupLimit{each: e.AggregateBytes()}
 	inFlight := 2 * workers * size // the batches in flight hold up to this many groups' aggregates
+	detailHeld := e.detailHeld(workers, size, opt)
 	groupOf := opt.GroupBy
 	if groupOf == nil {
 		groupOf = func(ModelPoint) string { return TotalGroup }
@@ -865,7 +932,7 @@ func (e *Engine) Run(ctx context.Context, src Source, opt RunOptions) (RunResult
 			defer wg.Done()
 			cf := e.NewCashFlows()
 			for bt := range jobs {
-				if e.projectBatch(bt, cf, groupOf, opt, &gapAt) {
+				if e.projectBatch(bt, cf, groupOf, opt, &gapAt, detailHeld) {
 					cf = e.NewCashFlows() // a panic may have left the buffer half-written
 				}
 				done <- bt
@@ -959,7 +1026,7 @@ func (e *Engine) Run(ctx context.Context, src Source, opt RunOptions) (RunResult
 			if recordErr != nil {
 				continue
 			}
-			if runErr = safeMerge(res, cur, opt, e.n, maxGroups, inFlight); runErr != nil {
+			if runErr = safeMerge(res, cur, opt, e.n, groups, inFlight); runErr != nil {
 				cancel()
 				break
 			}
@@ -984,8 +1051,12 @@ func (e *Engine) Run(ctx context.Context, src Source, opt RunOptions) (RunResult
 }
 
 // CheckRunSizes checks a run's workers and batch size against their limits
-// (yamlx.MaxWorkers, yamlx.MaxBatch) before anything is allocated for them.
+// (yamlx.MaxWorkers, yamlx.MaxBatch) before anything is allocated for them,
+// and refuses a negative worker count (0 is every CPU).
 func CheckRunSizes(workers, batch int) error {
+	if err := yamlx.AtLeastInt("workers", workers, 0); err != nil {
+		return fmt.Errorf("%w (-workers, or workers in the run file); 0 uses every CPU", err)
+	}
 	if workers > yamlx.MaxWorkers {
 		return yamlx.OverLimit("workers", workers, yamlx.MaxWorkers, "use fewer workers (-workers, or workers in the run file); 0 uses every CPU")
 	}
@@ -1005,7 +1076,11 @@ func CheckRunSizes(workers, batch int) error {
 // block for it (gapAt) is not projected: its records are counted by table
 // key (gapKeys). In a batch, that policy and the ones after it are counted
 // so too.
-func (e *Engine) projectBatch(bt *batch, cf *CashFlows, groupOf func(ModelPoint) string, opt RunOptions, gapAt *atomic.Int64) (panicked bool) {
+//
+// A result that is not a finite number is the batch's error, naming the
+// record (nonfinite.go): its summary as each record is projected, the
+// detail kept, and once the batch is projected, its group aggregates.
+func (e *Engine) projectBatch(bt *batch, cf *CashFlows, groupOf func(ModelPoint) string, opt RunOptions, gapAt *atomic.Int64, detailHeld int) (panicked bool) {
 	var id string
 	defer func() {
 		if r := recover(); r != nil {
@@ -1019,13 +1094,16 @@ func (e *Engine) projectBatch(bt *batch, cf *CashFlows, groupOf func(ModelPoint)
 		bt.gapKeys = addGapKeys(nil, bt.mps)
 		return false
 	}
+	check := !skipFiniteCheck.Load() // SetNonFiniteCheckForTest
 	for i, mp := range bt.mps {
 		id = mp.ID
 		if p := panicOn.Load(); p != nil && *p == id {
 			panic("test panic (SetPanicForTest)")
 		}
 		cf.mayStop = opt.Detail == nil || opt.DetailValues || !opt.Detail(mp) // a policy's monthly detail has every month as projected
+		cf.lazy = true                                                        // its item columns are read by addItems and cloneItems only
 		s, err := e.ProjectInto(mp, cf)
+		cf.lazy = false
 		if err != nil {
 			if opt.OnProjectionError != nil {
 				opt.OnProjectionError(mp, err)
@@ -1045,6 +1123,10 @@ func (e *Engine) projectBatch(bt *batch, cf *CashFlows, groupOf func(ModelPoint)
 			bt.err = err
 			return false
 		}
+		if name, _ := summaryNonFinite(&s); check && name != "" { // a value no aggregate adds up (nonfinite.go)
+			bt.err = e.recordNonFinite(&mp, cf, &s)
+			return false
+		}
 		key := groupOf(s.ModelPoint)
 		g := bt.groups[key]
 		if g == nil {
@@ -1052,17 +1134,78 @@ func (e *Engine) projectBatch(bt *batch, cf *CashFlows, groupOf func(ModelPoint)
 			bt.groups[key] = g
 		}
 		g.AddPolicy(cf, s)
+		if e.commissionYear1 {
+			if err = e.addYear1(g, cf, &mp); err != nil {
+				bt.err = fmt.Errorf("%s: %w", mp.ID, err)
+				return false
+			}
+		}
+		if e.deathCashValue {
+			addDeathCash(g, cf)
+		}
+		if e.deathBenefitInForce {
+			if err = e.addDBInForce(g, cf, &mp); err != nil {
+				bt.err = fmt.Errorf("%s: %w", mp.ID, err)
+				return false
+			}
+		}
 		if opt.OnPolicy != nil {
 			bt.sums = append(bt.sums, s)
 		}
 		if opt.Detail != nil && opt.DetailValues && opt.Detail(s.ModelPoint) {
 			bt.values = append(bt.values, RecordValues{ModelPointID: mp.ID, Summary: s})
-			bt.values[len(bt.values)-1].copyFrom(cf)
+			v := &bt.values[len(bt.values)-1]
+			v.copyFrom(cf)
+			if opt.RecordMeasure != nil {
+				one := NewAggregate(e.n)
+				one.AddPolicy(cf, s)
+				if e.commissionYear1 {
+					if err = e.addYear1(one, cf, &mp); err != nil {
+						bt.err = fmt.Errorf("%s: %w", mp.ID, err)
+						return false
+					}
+				}
+				if e.deathCashValue {
+					addDeathCash(one, cf)
+				}
+				if e.deathBenefitInForce {
+					if err = e.addDBInForce(one, cf, &mp); err != nil {
+						bt.err = fmt.Errorf("%s: %w", mp.ID, err)
+						return false
+					}
+				}
+				pm := mp // as projected: its durations set (ProjectInto prepares its own copy)
+				if err = e.prepare(&pm); err == nil {
+					v.Measures, err = opt.RecordMeasure(one, &pm)
+				}
+				if err != nil {
+					bt.err = fmt.Errorf("%s: %w", mp.ID, err)
+					return false
+				}
+			}
+			if name, x := valuesNonFinite(v); check && name != "" {
+				bt.err = e.nonFiniteError(&mp, name, -1, x)
+				return false
+			}
 		} else if opt.Detail != nil && opt.Detail(s.ModelPoint) {
+			if ne := e.recordNonFinite(&mp, cf, nil); check && ne != nil { // its monthly detail is written as it is
+				bt.err = ne
+				return false
+			}
 			d := Result{ModelPointID: mp.ID, ModelPoint: s.ModelPoint, PV: s.PV, EndInForce: s.EndInForce, Summary: s}
 			d.Flows = cloneCashFlows(cf)
+			if err := e.checkDetail(&d.Flows, detailHeld); err != nil { // before it is queued
+				bt.err = fmt.Errorf("%s: %w", mp.ID, err)
+				return false
+			}
 			bt.details = append(bt.details, d)
 		}
+	}
+	if !check {
+		return false
+	}
+	if err := e.checkBatchFinite(bt, cf, opt); err != nil { // the columns added up, once a batch
+		bt.err = err
 	}
 	return false
 }
@@ -1087,22 +1230,22 @@ func SetPanicForTest(id string) (restore func()) {
 // safeMerge is mergeBatch with a panic in it (in OnPolicy, OnDetail or
 // OnValues, the caller's writers) turned into the run's error, so the run
 // stops and drains its workers instead of leaving them blocked.
-func safeMerge(res RunResult, bt *batch, opt RunOptions, n, maxGroups, inFlight int) (err error) {
+func safeMerge(res RunResult, bt *batch, opt RunOptions, n int, groups *groupLimit, inFlight int) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("internal error: %v\n%s", r, debug.Stack())
 		}
 	}()
-	return mergeBatch(res, bt, opt, n, maxGroups, inFlight)
+	return mergeBatch(res, bt, opt, n, groups, inFlight)
 }
 
-func mergeBatch(res RunResult, bt *batch, opt RunOptions, n, maxGroups, inFlight int) error {
+func mergeBatch(res RunResult, bt *batch, opt RunOptions, n int, groups *groupLimit, inFlight int) error {
 	keys := make([]string, 0, len(bt.groups))
 	for k := range bt.groups {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys) // fixed merge order
-	if err := checkGroups(res, keys, opt, maxGroups, inFlight); err != nil {
+	if err := checkGroups(res, keys, opt, groups.max(), inFlight); err != nil {
 		return err
 	}
 	for _, k := range keys {
@@ -1114,6 +1257,11 @@ func mergeBatch(res RunResult, bt *batch, opt RunOptions, n, maxGroups, inFlight
 		g.Merge(bt.groups[k])
 		if k != TotalGroup {
 			res.Groups[TotalGroup].Merge(bt.groups[k])
+		}
+	}
+	if groups.grew(res.Groups[TotalGroup]) { // a feature's storage the groups now hold: count it
+		if err := checkGroups(res, nil, opt, groups.max(), inFlight); err != nil {
+			return err
 		}
 	}
 	if opt.OnBatch != nil {
@@ -1155,6 +1303,7 @@ func cloneCashFlows(c *CashFlows) CashFlows {
 		CARVM: c.CARVM.clone()}
 	out.Chargebacks, out.written, out.horizon = c.Chargebacks, c.written, c.horizon
 	cashFlowCols.clone(&out, c)
+	out.Items, out.items = cloneItems(c.Items), nil
 	return out
 }
 

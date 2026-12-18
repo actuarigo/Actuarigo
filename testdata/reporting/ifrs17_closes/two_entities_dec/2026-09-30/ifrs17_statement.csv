@@ -1,0 +1,11 @@
+# IFRS 17 contracts issued: insurance revenue, insurance service expenses and insurance finance income or expenses of the period, and the statement of financial position, by block (and by product in a block whose cohorts are by product type) and by legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+row,entity,block,product,coverage,insurance_revenue,insurance_service_expenses,insurance_service_result,insurance_finance_expenses_profit_or_loss,insurance_finance_expenses_oci,liability_for_remaining_coverage,liability_for_incurred_claims,insurance_contract_assets,insurance_contract_liabilities
+product,dec_co,dec_deal,Term life,issued,5285.023017,6049.145847,-764.122829,600.917328,0.000000,42977.841424,0.000000,0.000000,42977.841424
+block,dec_co,dec_deal,,issued,5285.023017,6049.145847,-764.122829,600.917328,0.000000,42977.841424,0.000000,0.000000,42977.841424
+product,dec_co,dec_life,Term life,issued,9372.558833,10825.068844,-1452.510011,818.056975,0.000000,77154.555109,0.000000,0.000000,77154.555109
+product,dec_co,dec_life,Whole life,issued,25094.851912,14623.471411,10471.380501,-1333.001084,3476.740120,-11892.239630,0.000000,11892.239630,0.000000
+block,dec_co,dec_life,,issued,34467.410744,25448.540254,9018.870490,-514.944109,3476.740120,65262.315480,0.000000,0.000000,65262.315480
+total,dec_co,,,issued,,,,,,,,0.000000,108240.156903
+treaty,dec_co,coins_term_50,,held,,,653.302175,-223.007452,0.000000,-8001.941332,0.000000,8001.941332,0.000000
+total,dec_co,,,held,,,,,,,,8001.941332,0.000000

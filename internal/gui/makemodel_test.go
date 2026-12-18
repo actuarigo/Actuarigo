@@ -2,6 +2,7 @@ package gui
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -96,11 +97,19 @@ func TestNewModel(t *testing.T) {
 			t.Errorf("name %q was taken", n)
 		}
 	}
-	if r = s.call("POST", "/api/models/new", map[string]any{"name": "X", "where": filepath.Join(root, "gone")}); r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "There is no folder") {
-		t.Errorf("no such Where: %d %s", r.Code, r.Body)
+	// A Where that does not exist is made, the folders above it too (CL3
+	// item 4); a Where under a file cannot be, and says so.
+	deep := filepath.Join(root, "gone", "deeper")
+	if r = s.call("POST", "/api/models/new", map[string]any{"name": "X", "where": deep}); r.Code != http.StatusOK || strings.Join(treeOf(t, filepath.Join(root, "gone")), "|") != "deeper/|deeper/X/|deeper/X/config/|deeper/X/config/projection.yaml" {
+		t.Errorf("no such Where: %d %s, %v", r.Code, r.Body, treeOf(t, filepath.Join(root, "gone")))
 	}
-	if _, err := os.Stat(filepath.Join(root, "gone")); err == nil {
-		t.Error("a Where that did not exist was made")
+	writeTestFile(t, filepath.Join(root, "afile"), "x\n")
+	if r = s.call("POST", "/api/models/new", map[string]any{"name": "X", "where": filepath.Join(root, "afile", "below")}); r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "There is no folder") {
+		t.Errorf("a Where under a file: %d %s", r.Code, r.Body)
+	}
+	// Save model as keeps its rule: Where must be a folder that exists.
+	if r = s.call("POST", "/api/models/copy", map[string]any{"name": "C", "where": filepath.Join(root, "other")}); r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "There is no folder") {
+		t.Errorf("Save model as to no such Where: %d %s", r.Code, r.Body)
 	}
 }
 
@@ -186,6 +195,13 @@ func (f *failingWrites) Write(path string, data []byte) error {
 	return f.Files.Write(path, data)
 }
 
+func (f *failingWrites) WriteFrom(path string, r io.Reader) error {
+	if f.calls.Add(1) >= f.n.Load() {
+		return errors.New("disk full")
+	}
+	return f.Files.WriteFrom(path, r)
+}
+
 // A failure part-way through Save model as leaves no new folder, and
 // nothing else touched.
 func TestCopyModelFailure(t *testing.T) {
@@ -238,5 +254,50 @@ func TestMakeModelBusy(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "N")); err == nil {
 		t.Error("a folder was made while a job was held")
+	}
+}
+
+// wholeReads refuses a whole-file Read of the files named, so a test sees
+// they are streamed (Open and WriteFrom), never held whole.
+type wholeReads struct {
+	Files
+	refuse map[string]bool
+}
+
+func (f wholeReads) Read(path string) ([]byte, error) {
+	if f.refuse[path] {
+		return nil, errors.New("read whole: " + path)
+	}
+	return f.Files.Read(path)
+}
+
+// Save model as of a model with a file larger than the copy's buffer
+// (CL3 item 5): the file is streamed, never read whole, and the copy is
+// byte for byte the original.
+func TestCopyModelLargeFile(t *testing.T) {
+	refuse := map[string]bool{}
+	s, root, m := makeServer(t, wholeReads{Files: Disk(), refuse: refuse})
+	big := make([]byte, 3<<20+17) // over io.Copy's 32 KiB buffer, many times
+	for i := range big {
+		big[i] = byte(i*7 + i/4099)
+	}
+	src := filepath.Join(m, "config", "inforce", "big.csv")
+	os.MkdirAll(filepath.Dir(src), 0o755)
+	if err := os.WriteFile(src, big, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refuse[src] = true
+	where := filepath.Join(root, "copies")
+	os.MkdirAll(where, 0o755)
+	r := s.call("POST", "/api/models/copy", map[string]any{"name": "Big", "where": where})
+	if r.Code != http.StatusOK {
+		t.Fatalf("the copy: %d %s", r.Code, r.Body)
+	}
+	got, err := os.ReadFile(filepath.Join(where, "Big", "config", "inforce", "big.csv"))
+	if err != nil || string(got) != string(big) {
+		t.Fatalf("the copied file: %d bytes (%v), want the original's %d byte for byte", len(got), err, len(big))
+	}
+	if left := treeOf(t, filepath.Join(where, "Big", "config", "inforce")); strings.Join(left, "|") != "big.csv" {
+		t.Errorf("the copy's folder holds %v (a temporary file left?)", left)
 	}
 }

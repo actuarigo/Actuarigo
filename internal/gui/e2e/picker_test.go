@@ -118,11 +118,9 @@ func TestPicker(t *testing.T) {
 	e.noErrors("picker")
 }
 
-// Launched from a model's folder (config/run.yaml there) with the saved
-// preferences on a model that has since been removed (MF1b: a last model
-// that still exists would open instead, TestStartLastModel): the app opens
-// the launch folder's model, the preferences now name it, and "Model
-// folder" in the picker lists it.
+// Started on a model's run file (-run, CL3: the app opens no model by
+// itself) with the saved preferences on a model that has since been
+// removed: "Model folder" in the picker lists the model's folder.
 func TestPickerLaunchFolder(t *testing.T) {
 	parallel(t)
 	bin := needChrome(t)
@@ -131,7 +129,7 @@ func TestPickerLaunchFolder(t *testing.T) {
 	copyInputs(t, model, filepath.Join(dir, "tables"))
 	os.WriteFile(filepath.Join(model, "e2e_projection.yaml"), []byte(e2eProjection), 0o644)
 	run := filepath.Join(model, "run.yaml")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+filepath.Join(dir, "out")+"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+filepath.Join(dir, "out")+"\n"), 0o644)
 	other := filepath.Join(dir, "Downloads", "beta", "config", "run.yaml")
 	os.MkdirAll(filepath.Dir(other), 0o755)
 	os.WriteFile(other, []byte("projection: projection.yaml\n"), 0o644)
@@ -143,15 +141,7 @@ func TestPickerLaunchFolder(t *testing.T) {
 	os.WriteFile(prefs, raw, 0o644)
 	os.RemoveAll(filepath.Dir(filepath.Dir(other)))
 
-	e := startServer(t, bin, model, dirs, nil, func(s *gui.Server) { s.OpenAtStart("", []string{dir}) })
-	var saved struct {
-		RunFile string `json:"run_file"`
-	}
-	raw, _ = os.ReadFile(prefs)
-	json.Unmarshal(raw, &saved)
-	if saved.RunFile != run {
-		t.Errorf("the preferences name %q, want the launch folder's %s", saved.RunFile, run)
-	}
+	e := startServer(t, bin, model, dirs, nil, func(s *gui.Server) { s.OpenAtStart(run, "", []string{dir}) })
 
 	e.open("/liabilities/inforce")
 	e.wait(`!!document.querySelector('.card.ifile[data-file="modelpoints_term.csv"]')`)

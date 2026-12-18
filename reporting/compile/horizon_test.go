@@ -42,3 +42,25 @@ func withoutHorizon(lines []string) []string {
 	}
 	return out
 }
+
+// An IFRS 17 product is projected in its cohorts: its horizon facts are
+// the cohorts' added up for each projection (scenario), so the share is
+// the product's, not the largest cohort's.
+func TestHorizonSum(t *testing.T) {
+	d := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	facts := []runner.HorizonFacts{
+		{Line: "wl", Scenario: 0, InForce: 9, Policies: 10, Date: d, Value: 100, FinalYearOutflow: 1, TotalOutflow: 10},
+		{Line: "wl", Scenario: 0, InForce: 1, Policies: 10, Date: d, Value: 50, FinalYearOutflow: 2, TotalOutflow: 20},
+		{Line: "wl", Scenario: 1, InForce: 3, Policies: 4, Date: d},
+	}
+	got := horizonSum(facts, []string{"lcf/wl/scenario=0", "lcf/wl/scenario=0", "lcf/wl/scenario=1"})
+	if len(got) != 2 {
+		t.Fatalf("%d projections, want 2: %+v", len(got), got)
+	}
+	if s := got[0]; s.InForce != 10 || s.Policies != 20 || s.Value != 150 || s.FinalYearOutflow != 3 || s.TotalOutflow != 30 || s.Share() != 0.5 {
+		t.Errorf("scenario 0 summed: %+v", s)
+	}
+	if s := got[1]; s.InForce != 3 || s.Policies != 4 || s.Scenario != 1 {
+		t.Errorf("scenario 1: %+v", s)
+	}
+}

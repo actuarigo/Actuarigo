@@ -7,7 +7,7 @@ package gui
 // holding the one its glwb_rider names (a code of the in-force file,
 // matched to a design or to none in Policy details' coded field row). A
 // design's open row groups its inputs under Benefit base (switches: bonus
-// on premiums, roll-up, step-ups), Income, Fee and Policyholder behaviour,
+// on premiums, roll-up, step-ups), Income, Fee and Policyholder behavior,
 // then a worked example and its read-back: the design read through the
 // loader (assumptions.ReadGLWB) and put in words (describeIncomeRider).
 // The schema's shape for the block is items: one block, or a list.
@@ -15,6 +15,7 @@ package gui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -137,7 +138,7 @@ func feeBaseWords(g *assumptions.GLWB) string {
 }
 
 // incomeText is a design's read-back: its benefit base, its income, its
-// fee and the policyholders' behaviour.
+// fee and the policyholders' behavior.
 func incomeText(g *assumptions.GLWB) string {
 	var parts []string
 	base := "The benefit base starts at the premiums paid"
@@ -207,7 +208,7 @@ func incomeText(g *assumptions.GLWB) string {
 	} else {
 		parts = append(parts, "There is no fee.")
 	}
-	parts = append(parts, behaviourWords(g))
+	parts = append(parts, behaviorWords(g))
 	return strings.Join(parts, " ")
 }
 
@@ -251,12 +252,12 @@ func availableWords(g *assumptions.GLWB) string {
 	return strings.Join(w, " and ")
 }
 
-// behaviourWords are the policyholders' behaviour: who takes income, how
+// behaviorWords are the policyholders' behavior: who takes income, how
 // much of it, and surrenders by moneyness.
-func behaviourWords(g *assumptions.GLWB) string {
+func behaviorWords(g *assumptions.GLWB) string {
 	var take string
 	if g.ByPolicyYear {
-		xs, ok := flatOf(g.UtilisationByPolicyYear)
+		xs, ok := flatOf(g.UtilizationByPolicyYear)
 		switch {
 		case !ok:
 			take = "a share that varies by policy"
@@ -264,11 +265,11 @@ func behaviourWords(g *assumptions.GLWB) string {
 			take = "a share by policy year (" + vectorWords(xs, shareWord) + ")"
 		}
 	} else {
-		steps, ok := flatOf(g.UtilisationByAge)
+		steps, ok := flatOf(g.UtilizationByAge)
 		switch {
 		case !ok:
 			take = "a share that varies by policy"
-		case len(steps) == 0:
+		case len(steps) == 0 || (len(steps) == 1 && steps[0].Value == 0):
 			take = "none"
 		default:
 			var each []string
@@ -281,7 +282,10 @@ func behaviourWords(g *assumptions.GLWB) string {
 			take = "a share by age (" + strings.Join(each, ", ") + ")"
 		}
 	}
-	s := "Policyholders take income: " + take + ", each taking " + shareWord(g.Efficiency) + " of the guaranteed amount"
+	s := "No policyholders take income"
+	if take != "none" {
+		s = "Policyholders take income: " + take + ", each taking " + shareWord(g.Efficiency) + " of the guaranteed amount"
+	}
 	if len(g.LapseFactor) == 0 {
 		return s + "; surrenders do not change with moneyness."
 	}
@@ -333,7 +337,20 @@ func glwbDesigns(b *assumptions.Basis) []string {
 // the designs, then none.
 func resolveRiderCodes(cf *codedField, values map[string]string, designs []string) []string {
 	choices := append(append([]string(nil), designs...), assumptions.GLWBNone)
-	find := func(v string) string {
+	// match is the engine's lookup (projection/glwb.go glwbDesign): a
+	// design by its exact name, none in any case. suggest is forgiving of
+	// case, for the code table's suggestion.
+	match := func(v string) string {
+		v = strings.TrimSpace(v)
+		if strings.EqualFold(v, assumptions.GLWBNone) {
+			return assumptions.GLWBNone
+		}
+		if slices.Contains(designs, v) {
+			return v
+		}
+		return ""
+	}
+	suggest := func(v string) string {
 		for _, c := range choices {
 			if strings.EqualFold(c, strings.TrimSpace(v)) {
 				return c
@@ -354,9 +371,9 @@ func resolveRiderCodes(cf *codedField, values map[string]string, designs []strin
 				v = ""
 			}
 		}
-		c.Value, c.Unmatched, c.Suggest = find(v), false, ""
+		c.Value, c.Unmatched, c.Suggest = match(v), false, ""
 		if c.Value == "" {
-			c.Unmatched, c.Suggest = true, find(c.Code)
+			c.Unmatched, c.Suggest = true, suggest(c.Code)
 			cf.Unmatched++
 			cf.UnmatchedPolicies += c.Policies
 		}

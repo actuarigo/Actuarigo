@@ -90,7 +90,7 @@ func (m ExperienceMortality) Qx(issueAge, policyYear, calendarYear, valuationYea
 // or the first age before it where the table rate × scalar + additive
 // reaches 1. The improvement is left out, as it moves with the calendar year.
 func (m ExperienceMortality) LastAttainableAge(issueAge int) int {
-	last := m.Table.LastAge()
+	last := m.Table.mortalityHorizonAge()
 	for y := 1; issueAge+y-1 < last; y++ {
 		q := m.Table.Qx(issueAge, y)
 		if q >= 1 || q*m.Scalar+m.Additive >= 1 {

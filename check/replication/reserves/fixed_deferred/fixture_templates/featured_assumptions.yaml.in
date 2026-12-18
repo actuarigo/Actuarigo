@@ -1,0 +1,96 @@
+format_version: 2
+basis_name: deferred_annuity
+discount_rate: 0.045
+lapse:
+  rates_by_policy_year:
+  - 0.02
+  - 0.03
+  - 0.035
+  - 0.04
+  - 0.05
+  - 0.15
+  - 0.06
+  - 0.06
+  - 0.06
+  - 0.06
+  - 0.1
+  - 0.06
+  - 0.06
+  - 0.06
+  - 0.06
+  - 0.1
+  - 0.06
+  dynamic:
+    market_rate:
+      tenor: 5y
+      scalar: 1.0
+      spread: -0.005
+    sensitivity: 20
+    floor: 0.5
+    cap: 3.0
+paid_up_lapse:
+  rates_by_policy_year: []
+rpu_election: 0.0
+expenses:
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 100.0
+      inflation: 0.02
+  premium_tax: 0.0
+commissions:
+  items: []
+mortality:
+  table: @REPO@/tables/USA_Mortality/2012_iam_period_anb.csv
+  scalar: 1.0
+account_value:
+  premium_type: single
+  crediting:
+    guarantee_months: 60
+    stub:
+      rate: 0.06
+    renewal:
+      rate: 0.03
+    floor: 0.01
+    issue:
+      rate: 0.06
+  contract:
+    policy_fee: 60
+    free_withdrawal: 0.1
+    surrender_charge_by_policy_year:
+    - 0.07
+    - 0.06
+    - 0.05
+    - 0.04
+    - 0.03
+    partial_withdrawal_by_policy_year: []
+    annuitization_purchase:
+      mortality: @REPO@/tables/USA_Mortality/2012_iam_period_anb.csv
+      rate: 0.015
+    free_withdrawal_on_full_surrender: true
+    minimum_cash_value:
+      premium_pct: 0.875
+      rate: 0.01
+    market_value_adjustment:
+      period_months: 60
+      renews: true
+      market_rate:
+        rate: 0.03
+      floor: -0.1
+      cap: 0.1
+    glwb:
+      roll_up:
+        rate: 0.05
+        type: compound
+        until_first_withdrawal: true
+        from: valuation
+      ratchet: annual
+      withdrawal_pct_by_age:
+      - age: 65
+        value: 0.06
+      utilization_by_age:
+      - age: 0
+        value: 0
+      efficiency: 1
+      fee_pct: 0.01

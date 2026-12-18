@@ -1,4 +1,10 @@
 # VM-20 Section 9.C.6.c.ii, the prescribed margins on the industry basic table for the 2015 VBT; NAIC Valuation Manual, January 1, 2026 edition. Percentages transcribed as decimals; each row holds from its attained age up to the next row's.
+# actuarigo table: 1
+# name: VM-20 mortality margins, industry table
+# kind: margin
+# for: VM-20
+# source: NAIC Valuation Manual, January 1, 2026 edition, VM-20 Section 9.C.6.c.ii
+# prescribed: yes
 attained_age,margin
 0,0.204
 46,0.202

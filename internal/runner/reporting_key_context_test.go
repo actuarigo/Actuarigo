@@ -14,8 +14,8 @@ func TestReportingKeyContextFootprints(t *testing.T) {
 		t.Skip("64-bit baseline footprint")
 	}
 	t.Logf("Options=%d Bond=%d", unsafe.Sizeof(Options{}), unsafe.Sizeof(assets.Bond{}))
-	if n := unsafe.Sizeof(Options{}); n != 384 {
-		t.Errorf("Options stride %d, baseline 384", n)
+	if n := unsafe.Sizeof(Options{}); n != 376 {
+		t.Errorf("Options stride %d, baseline 376 (368 before ValuationIndex; 384 before PJ1b removed the run-wide reserve file)", n)
 	}
 	if n := unsafe.Sizeof(assets.Bond{}); n != 592 {
 		t.Errorf("Bond stride %d, baseline 592 (600 before US2a packed its bools)", n)

@@ -25,7 +25,7 @@ func renewalBasis(t *testing.T, product string, scenario int, strategies string)
 	}
 	td, _ := filepath.Abs("../testdata")
 	tables, _ := filepath.Abs("../tables")
-	r := []string{"../tables/", tables + "/", "  scenario: 1\n", "  scenario: " + string(rune('0'+scenario)) + "\n", "  strategies:\n", "  strategies:\n" + strategies}
+	r := []string{"../tables/", tables + "/", "  strategies:\n", "  strategies:\n" + strategies}
 	for _, f := range []string{"interest_scenarios_3.yaml", "index_scenarios.yaml", "ul_coi_select_ultimate.csv", "ul_sc_per_1000.csv", "ulsg_coi.csv"} {
 		r = append(r, " "+f, " "+filepath.Join(td, f))
 	}
@@ -34,10 +34,11 @@ func renewalBasis(t *testing.T, product string, scenario int, strategies string)
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	onScenario(b, scenario)
 	return b
 }
 

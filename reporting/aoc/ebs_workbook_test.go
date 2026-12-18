@@ -50,7 +50,7 @@ asset_portfolios:
 asset_strategies:
   - {name: hold, file: assets/strategy.yaml}
 `)
-	return period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
+	return period.Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
 }
 
 // EB3 §3: the workbook's example through a valuation. The binding

@@ -1,0 +1,169 @@
+package assets
+
+import (
+	"encoding/csv"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/actuarigo/actuarigo/scenarios"
+)
+
+type auditBuyOnly struct{ *NewMoney }
+
+func (b auditBuyOnly) Reinvest(m int, s *State, x *Context) []Purchase {
+	if m != 14 {
+		return nil
+	}
+	return b.NewMoney.Reinvest(m, s, x)
+}
+
+func TestAuditDefaultBasisExport(t *testing.T) {
+	close := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)
+	root, _ := filepath.Abs("..")
+	starter := filepath.Join(root, "examples/starter/model/config/us/naic")
+	rates := newPoolDir(t)
+	rates.write("rates.csv", "scenario,time,1y,30y\n1,0,0.048576,0.048576\n1,240,0.048576,0.048576\n")
+	curve, err := scenarios.LoadInterestRates(rates.write("rates.yaml", "name: flat\nfile: {path: rates.csv}\nscenario: {column: scenario}\ntime: {column: time}\ntenors:\n  - {tenor: 1y, column: 1y}\n  - {tenor: 30y, column: 30y}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.Create(os.Getenv("DEFAULT_BASIS_EXPORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	w := csv.NewWriter(out)
+	defer w.Flush()
+	w.Write([]string{"case", "instrument", "basis", "downgrade_phase", "projection_month", "monthly_loss", "end_par", "end_book", "end_accrued", "coupon_paid", "purchase_par"})
+	for _, item := range []string{"starting/bond", "starting/loan", "new_money/bond"} {
+		key := strings.Split(item, "/")
+		bought, loan := key[0] == "new_money", key[1] == "loan"
+		cases := []string{"projection_par", "projection_payments", "ebs_sba_rating", "us_vm20_no_tables", "us_vm20_baseline", "us_vm20_illustrative", "ebs_sba_tables/0", "ebs_sba_tables/0.375", "ebs_sba_tables/1", "ebs_sba_prescribed/0", "ebs_sba_prescribed/0.375", "ebs_sba_prescribed/1"}
+		if bought {
+			cases = []string{"ebs_sba_rating", "us_vm20_illustrative", "ebs_sba_tables/0", "ebs_sba_tables/0.375", "ebs_sba_tables/1", "ebs_sba_prescribed/0", "ebs_sba_prescribed/0.375", "ebs_sba_prescribed/1"}
+		}
+		for _, cs := range cases {
+			t.Run(item+"/"+cs, func(t *testing.T) {
+				d := newPoolDir(t)
+				label, phase, _ := strings.Cut(cs, "/")
+				holding := "asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,rating,default_rate,purchase_date,oas\n"
+				record, class, rate := RecordBondHoldings, ClassBonds, 0.009
+				if !loan {
+					oas := ""
+					if label == "us_vm20_illustrative" {
+						oas = "0.025"
+					}
+					holding += "B,fixed,1000000,1000000,1000000,0.048,2,2030-12-31,BBB,0.012,2023-06-30," + oas + "\n"
+				}
+				if loan {
+					oas := ""
+					if label == "us_vm20_illustrative" {
+						oas = "0.027"
+					}
+					record, class, rate = RecordMortgageHoldings, ClassCML, 0.018
+					holding = "asset_id,coupon_type,par,book_value,market_value,coupon_rate,payment_frequency,origination_date,maturity_date,amortization_months,io_months,rating,purchase_date,oas\n" +
+						"L,fixed,750000,750000,750000,0.048,12,2022-12-31,2030-12-31,0,60,CM2,2022-12-31," + oas + "\n"
+				}
+				method := "par_decrement"
+				if label == "projection_payments" {
+					method = "haircut"
+				}
+				portfolio := d.write("portfolio.yaml", fmt.Sprintf("ratings: {scheme: letters}\ndefaults: {method: %s}\n", method))
+				classFile := d.write("class.yaml", fmt.Sprintf("investment_expense: 0\ndefaults: {rate: %g, scalar_by_projection_year: [1, 1, 1, 1]}\n", rate))
+				spec := PoolSpec{ValuationDate: close, Portfolios: []PortfolioSpec{{Name: "one", Assumptions: portfolio, Classes: []ClassSpec{{Type: class, Assumptions: classFile, Holdings: d.holdings("holding", record, holding)}}}}}
+				if bought {
+					// The loader requires a nonempty class. Clear the seed bonds below before applying the overlay.
+					spec.Strategy = &StrategyRef{Name: "buy", File: d.write("buy.yaml", "kind: invest_new_money\nweights: {bbb: 1}\nshortfall: sell_pro_rata\nmin_trade: 0.000001\ncash: {rate: 0, borrowing_rate: 0, minimum: 0}\ntemplates: [{name: bbb, term_years: 5, frequency: 2, rating: BBB, spread: 0}]\n")}
+				}
+				c, err := LoadPool(spec, LoadOptions{InterestRates: &curve})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bought {
+					c.Bonds = nil
+				}
+				def, overlay := "", ""
+				switch label {
+				case "ebs_sba_rating":
+					def = "{method: par_decrement, rate: 0.008, by_rating: {BBB: 0.005}}"
+				case "ebs_sba_tables":
+					table := func(name string, bbb, cm []int) string {
+						var b strings.Builder
+						b.WriteString("rating,projection_year,rate\n")
+						for i := range bbb {
+							fmt.Fprintf(&b, "BBB,%d,%.4f\nCM2,%d,%.4f\n", i+1, float64(bbb[i])/1e4, i+1, float64(cm[i])/1e4)
+						}
+						return d.write(name, b.String())
+					}
+					el := table("el.csv", []int{13, 17, 21, 25}, []int{21, 26, 31, 36})
+					dg := table("dg.csv", []int{20, 24, 28, 32}, []int{12, 16, 20, 24})
+					def = fmt.Sprintf("{method: nominal_by_year, expected_loss_table: %s, downgrade_table: %s, downgrade_share: %s, replaces_holding_rates: true}", el, dg, phase)
+				case "ebs_sba_prescribed":
+					overlay = filepath.Join(root, "regimes/ebs/overlays/sba.base.yaml")
+				case "us_vm20_no_tables":
+					overlay = filepath.Join(root, "regimes/us_stat/vm20/assets.yaml")
+				case "us_vm20_baseline":
+					def = fmt.Sprintf("{method: vm20, baseline_table: %s}", filepath.Join(starter, "default_costs.csv"))
+				case "us_vm20_illustrative":
+					def = fmt.Sprintf("{method: vm20, baseline_table: %s, current_spread_table: %s, long_term_spread_table: %s}", filepath.Join(starter, "default_costs.csv"), filepath.Join(starter, "current_spreads.csv"), filepath.Join(starter, "long_term_spreads.csv"))
+				}
+				if def != "" {
+					overlay = d.write("overlay.yaml", "format_version: 1\nasset_overlay: audit\nreplace:\n  defaults: "+def+"\n")
+				}
+				if overlay != "" {
+					o, err := LoadOverlay(overlay)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if label == "ebs_sba_prescribed" {
+						p, _ := strconv.ParseFloat(phase, 64)
+						o = o.WithDowngradeShare(p)
+					}
+					c, err = o.Apply(c)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				opt := Options{ValuationDate: close, Months: 48}
+				first := 1
+				if bought {
+					first = 14
+					opt.LiabilityCashFlow = make([]float64, opt.Months)
+					opt.LiabilityCashFlow[13] = 1e6
+					opt.Strategy = auditBuyOnly{c.NewStrategy().(*NewMoney)}
+					pilot, err := Project(c, opt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for i, coupon := range pilot.Coupons {
+						opt.LiabilityCashFlow[i] -= coupon
+					}
+					opt.Strategy = nil // Re-run with actual configured strategy and cash withdrawals.
+				}
+				r, err := Project(c, opt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bought && (len(r.Trades) != 1 || r.Trades[0].Month != 14 || r.Trades[0].Par != 1e6) {
+					t.Fatalf("trades: %+v", r.Trades)
+				}
+				if c.DefaultCosts != nil && c.DefaultCosts.vm != nil {
+					t.Logf("VM-20 M=%.8f", c.DefaultCosts.MaxNetSpreadAdjustment())
+				}
+				for m := first; m <= 48; m++ {
+					i := m - 1
+					p := ""
+					if bought && m == 14 {
+						p = fmt.Sprint(r.Trades[0].Par)
+					}
+					w.Write([]string{key[0], key[1], label, phase, strconv.Itoa(m), fmt.Sprint(r.DefaultLosses[i]), fmt.Sprint(r.Par[i]), fmt.Sprint(r.BookValue[i]), fmt.Sprint(r.AccruedInterest[i]), fmt.Sprint(r.Coupons[i]), p})
+				}
+			})
+		}
+	}
+}

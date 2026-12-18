@@ -11,4 +11,4 @@ basis_name: fda_glwb_illustrative_v1
 
 account_value:
   contract:
-    glwb: {"efficiency":0.9,"excess_treatment":"dollar_for_dollar","fee_pct":0.01,"ratchet":"annual","ratchet_after_withdrawals":false,"roll_up":{"from":"valuation","rate":0.05,"type":"compound","until_first_withdrawal":false,"years":5},"utilisation_by_policy_year":[0,0.05,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8],"withdrawal_pct_by_age":[{"age":50,"value":0.035},{"age":60,"value":0.045},{"age":70,"value":0.055},{"age":80,"value":0.065}]}
+    glwb: {"efficiency":0.9,"excess_treatment":"dollar_for_dollar","fee_pct":0.01,"ratchet":"annual","ratchet_after_withdrawals":false,"roll_up":{"from":"valuation","rate":0.05,"type":"compound","until_first_withdrawal":false,"years":5},"utilization_by_policy_year":[0,0.05,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8],"withdrawal_pct_by_age":[{"age":50,"value":0.035},{"age":60,"value":0.045},{"age":70,"value":0.055},{"age":80,"value":0.065}]}

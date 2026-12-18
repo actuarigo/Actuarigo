@@ -51,6 +51,9 @@ type preparedLine struct {
 	plan      *Plan
 	newIssues []projection.ModelPoint
 	planWarns []string
+	// planAbsent are the columns the parent's format names that its
+	// in-force file lacks, as the plan's inherited values read them.
+	planAbsent []absentRecord
 	// unmapped warns of rules on a built-in characteristic the layout
 	// does not map (unmappedWarnings).
 	unmapped []string
@@ -96,7 +99,7 @@ func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
 	if err != nil {
 		return nil, err
 	}
-	engine, err := projection.NewEngine(basis, sh.settings.Config(line))
+	engine, err := projection.NewEngine(basis, sh.settings.Config(&line))
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +126,7 @@ func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
 	var nier []float64
 	if engine.ReadsEarnedRate() && !readsPool(basis, sh.finCfg) { // on NIER financials: the flat NIER (the pool's is solved over the run, earnedrate.go)
 		if sh.finCfg == nil {
-			return nil, errors.New("a crediting earned_rate follows the portfolio's earned rate, so give a financials config (an asset portfolio or a NIER), not -financials none")
+			return nil, errors.New("a product's crediting follows the portfolio's earned rate: choose financial statements with an asset portfolio or a fixed earned rate")
 		}
 		rates, err := sh.finCfg.ForLine(line.Name).EarnedRates(engine.Months()) // the line's own rate, nier_by_line
 		if err != nil {
@@ -158,6 +161,8 @@ func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
 			return nil, err
 		}
 		pl.newIssues, pl.planWarns = pl.plan.modelPoints(issues, engine.PeriodStarts()), append(warns, plan.Notes...)
+		pl.planAbsent = absentOf(line.Name, "in-force file of "+line.NewSalesOf+" (its new sales take what they do not give from it)", plan.Inherited, plan.InheritedAbsent)
+		sh.inputs.noteAbsent(pl.planAbsent...)
 	}
 	return pl, nil
 }
@@ -243,6 +248,9 @@ func (pl *preparedLine) inforceReader(in io.Reader, sh shared) (*projection.Info
 	if pl.ignoresSG(sh) {
 		src.IgnoreSecondaryGuaranteeFields()
 	}
+	if pl.ignoresPLT(sh) {
+		src.IgnorePostLevelTermAge()
+	}
 	if err := pl.setFundByDepositYear(src); err != nil {
 		return nil, err
 	}
@@ -267,6 +275,13 @@ func (pl *preparedLine) readerBlock(sh shared) string {
 // read the guarantees' state the base's extract carries.
 func (pl *preparedLine) ignoresSG(sh shared) bool {
 	return sh.sensitivity != "" && projection.ProductTakes(pl.line.Product, projection.SecondaryGuaranteeFields[0]) && !hasSecondaryGuarantees(pl.basis)
+}
+
+// ignoresPLT reports whether the reader blanks the records' post-level
+// term to age: a sensitivity with post-level term switched off, whose
+// policies end with their level term, as a policy without the age does.
+func (pl *preparedLine) ignoresPLT(sh shared) bool {
+	return sh.sensitivity != "" && projection.ProductTakes(pl.line.Product, "plt_to_age") && pl.basis.PostLevelTerm == nil
 }
 
 // hashingReader hashes the bytes read through it and, when its reader

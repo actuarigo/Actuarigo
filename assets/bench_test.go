@@ -3,7 +3,7 @@ package assets
 import "testing"
 
 func BenchmarkTradingProjection(b *testing.B) {
-	c, err := LoadConfig("../testdata/assets/assets_trading.yaml")
+	c, err := fixturePool("trading", "asset_inforce_rated", "assets_trading")
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -33,7 +33,7 @@
 // again after each change.
 
 import { h, button, fill, modal, clone, num, decimalText, pctText, segmented, sumsTo, tenorWords } from "./ui.js";
-import { registerEditor, editor, one, flat } from "./form.js";
+import { registerEditor, editor, one, flat, keptRules } from "./form.js";
 import { sourceField, sheet, listRows, krows, kgroup, row, mutedRow, numRow, dropdown } from "./kit.js";
 import { unmappedBlank } from "./inforcemap.js";
 import { leafRow } from "./itempage.js";
@@ -106,8 +106,28 @@ const PART_LABEL = { cap: "Cap", participation: "Participation", spread: "Spread
 const prefixOf = (product) => (product === "iul" ? "indexed_universal_life." : "fixed_indexed_annuity.");
 
 // Keys a change of method put aside, by document and strategy, kept until
-// the page is left.
+// the page is left. A strategy is known by its name, never its place in
+// the list: removing one drops what it put aside (dropStrategyStash), so
+// the strategy moving into its place never takes it; a rename carries it.
 const stash = new Map();
+
+// strategyStashKey is the stash key of the strategy named name in the
+// document at docPath.
+const strategyStashKey = (docPath, name) => (docPath || "") + "|strategy:" + (name || "");
+
+// dropStrategyStash forgets what the strategy named name put aside.
+function dropStrategyStash(docPath, name) {
+  const sk = strategyStashKey(docPath, name);
+  for (const k of [...stash.keys()]) if (k === sk || k.startsWith(sk + "|")) stash.delete(k);
+}
+
+// moveStrategyStash carries what a strategy put aside to its new name.
+function moveStrategyStash(docPath, from, to) {
+  if (from === to) return;
+  dropStrategyStash(docPath, to);
+  const sk = strategyStashKey(docPath, from), nk = strategyStashKey(docPath, to);
+  for (const k of [...stash.keys()]) if (k === sk || k.startsWith(sk + "|")) { stash.set(nk + k.slice(sk.length), stash.get(k)); stash.delete(k); }
+}
 
 // ---- reading values ------------------------------------------------------
 
@@ -253,9 +273,9 @@ function gridRow(S, ctx, it, key, label, column, opt = {}) {
 function variedRow(S, ctx, it, key, label, opt = {}) {
   const def = S.defOf(key, { name: label, unit: opt.unit || "", kind: "v_number", share: !!opt.share });
   const set = (v) => {
-    const x = one(v);
-    if (x === null || x === undefined) delete it[key];
-    else it[key] = v;
+    const k = keptRules(v);
+    if (k === null) delete it[key];
+    else it[key] = k;
     S.emit(false);
   };
   const ed = editor("varied");
@@ -368,9 +388,9 @@ function growthRow(S, ctx, it) {
 
 // changeMethod sets a strategy's method: the keys the new one does not
 // take put aside, those it takes put back (methodKeys, the schema's).
-function changeMethod(S, ctx, it, i, m) {
+function changeMethod(S, ctx, it, m) {
   const keys = ((ctx.schema && ctx.schema.strategy_method_keys) || {})[m];
-  const sk = (ctx.docPath || "") + "|" + i;
+  const sk = strategyStashKey(ctx.docPath, it.name);
   const kept = stash.get(sk) || {};
   stash.set(sk, kept);
   const from = it.method;
@@ -444,7 +464,7 @@ function methodGroups(S, ctx, it, i) {
   };
   out.push(kgroup("Crediting method",
     row("Method", dropdown("Method", METHODS, m, (v) => {
-      changeMethod(S, ctx, it, i, v);
+      changeMethod(S, ctx, it, v);
       S.emit(true);
       // A fixed strategy is the Fixed account's.
       if (v === "fixed") location.hash = S.href("fixed");
@@ -465,10 +485,10 @@ function methodGroups(S, ctx, it, i) {
     }
     out.push(kgroup("Participation", eitherRow(S, ctx, it, "participation", "participation_by_policy_year", "Participation rate", { unit: "×" })));
     if (m === "spread" || given(it, "spread") || given(it, "spread_by_policy_year")) {
-      const applies = plainOf(it.spread_applies) || "before_participation";
+      const applies = plainOf(it.spread_applies);
       out.push(kgroup("Spread", eitherRow(S, ctx, it, "spread", "spread_by_policy_year", "Spread", { unit: "rate" }),
         row("Spread applies", segmented("Spread applies", [["before_participation", "Before participation"], ["after_participation", "After participation"]], applies,
-          (v) => { if (v === "before_participation") delete it.spread_applies; else it.spread_applies = v; S.emit(false); }), { key: "spread_applies" })));
+          (v) => { it.spread_applies = v; S.emit(false); }), { key: "spread_applies" })));
     } else {
       out.push(kgroup("Spread", h("div", { class: "row" }, h("div", { class: "lbl" }, h("span", { text: "No spread" })),
         button("Add a spread", () => { it.spread = flat(0); S.emit(true); }, "link", { "data-add-spread": "" }))));
@@ -618,8 +638,10 @@ function indexStrategies(f, value, onChange, ctx) {
   if (ctx.frameMenu) ctx.frameMenu(null);
   const index = items.map((it, i) => ({ it, i })).filter((x) => !isFixed(x.it));
   const add = () => {
-    // The kind only: the term, the index and every rate at their blanks.
-    const it = { name: uniqueName(items, "STRATEGY"), method: "cap" };
+    // The kind only: the name, the term, the index and every rate at their
+    // blanks (a blank name: the list and crumb say "Strategy n", the
+    // loader names it by its place).
+    const it = { method: "cap" };
     items.push(it);
     S.emit(false);
     location.hash = S.href("strategies", items.length - 1);
@@ -731,6 +753,7 @@ function strategyPage(S, ctx, n, sec) {
     if (!ok) return;
     const m = S.alloc();
     if (m && it.name in m) { delete m[it.name]; S.setAlloc(m); }
+    dropStrategyStash(ctx.docPath, it.name);
     S.items.splice(n, 1);
     S.emit(false);
     location.hash = S.href(sec);
@@ -738,7 +761,7 @@ function strategyPage(S, ctx, n, sec) {
   // Duplicate: a copy after it, named NAME_COPY, opened.
   const duplicate = () => {
     const copy = clone(it);
-    copy.name = uniqueName(S.items, (it.name || "STRATEGY") + "_COPY");
+    if (it.name) copy.name = uniqueName(S.items, it.name + "_COPY");
     S.items.splice(n + 1, 0, copy);
     S.emit(false);
     location.hash = S.href(sec, n + 1);
@@ -749,6 +772,7 @@ function strategyPage(S, ctx, n, sec) {
     onValue: (t) => {
       const v = t.trim();
       S.rename(was, v);
+      moveStrategyStash(ctx.docPath, was, v);
       was = v;
       it.name = v;
       S.emit(false);

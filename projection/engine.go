@@ -77,7 +77,7 @@ type Engine struct {
 	// death_benefit values, built once.
 	specFace map[*assumptions.DeathBenefitSpec]*FacePattern
 	// scenario is the interest rate scenario (numbered from 1) the run
-	// reads; 0 reads the basis' own (account_value.scenario).
+	// reads; 0 reads the basis' own (its first).
 	scenario int
 	// earnedPath is the earned rate a crediting rule reads (crediting
 	// method earned, earned_rate: portfolio) at each time index
@@ -111,8 +111,8 @@ type Engine struct {
 	discBOM          []float64 // v^(t/12)
 	discEnd          float64   // v^(n/12): the end of the last month (horizon.go)
 	expenseIdx       []float64 // expense inflation index for month t (1 in month 0), at inflation
-	inflation        float64   // the line's expense inflation: expenses.inflation's first value
-	warnings         []string
+	inflation        float64   // the line's expense inflation: the first item's inflation (ExpenseInflationRate)
+	costCols         []string  // the expense and commission items' output columns (assumptions.Basis.CostColumns)
 	// renewal is the FIA and IUL renewals' volatility hook and solved
 	// terms (renewal.go); monthOffset the true projection month of this
 	// engine's month 0 (from, futureissue.go).
@@ -121,6 +121,15 @@ type Engine struct {
 	// rollAt is the month a rolled snapshot asks the steps' state at the
 	// start of (ForRoll, rolled.go); 0 without, when no step writes it.
 	rollAt int
+	// commissionYear1: each aggregate also totals the commissions of
+	// policy year 1 (SetCommissionYear1, commissionyear1.go).
+	commissionYear1 bool
+	// deathCashValue: each aggregate also totals the cash value at death
+	// (SetDeathCashValue, deathcash.go).
+	deathCashValue bool
+	// deathBenefitInForce: each aggregate also totals the death benefit
+	// in force (SetDeathBenefitInForce, deathbenefitinforce.go).
+	deathBenefitInForce bool
 }
 
 // NewEngine prepares a projection run.
@@ -138,23 +147,6 @@ func NewEngine(b *assumptions.Basis, cfg Config) (*Engine, error) {
 	}
 	e := &Engine{basis: b, cfg: cfg, n: n, tau: tau, hasDates: !cfg.ValuationDate.IsZero(), specCV: map[*assumptions.CashValueSpec]*CashValueBasis{}, renewal: newRenewalPricing(),
 		specFace: map[*assumptions.DeathBenefitSpec]*FacePattern{}}
-	// The deprecated basis-level timings: accepted for one release when
-	// they equal the run's.
-	for _, old := range []struct {
-		key    string
-		timing *float64
-	}{{"account_value.timing", avTiming(b)}, {"universal_life.timing", ulTiming(b)}} {
-		switch {
-		case old.timing == nil:
-		case *old.timing != tau:
-			return nil, fmt.Errorf("%s = %v differs from cash_flow_timing = %v; every product now pays every cash flow at cash_flow_timing (projection.yaml), so remove %s", old.key, *old.timing, tau, old.key)
-		default:
-			e.warnings = append(e.warnings, fmt.Sprintf("%s is deprecated and will be removed: cash_flow_timing in projection.yaml sets the timing of every cash flow", old.key))
-		}
-	}
-	if b.UniversalLife != nil && b.UniversalLife.DeprecatedSecondaryGuarantee {
-		e.warnings = append(e.warnings, "universal_life.secondary_guarantee is deprecated and will be removed: give the guarantee as the one item of universal_life.secondary_guarantees")
-	}
 	if !e.hasDates && b.HasImprovement() {
 		return nil, fmt.Errorf("mortality improvement needs a valuation date")
 	}
@@ -182,9 +174,9 @@ func NewEngine(b *assumptions.Basis, cfg Config) (*Engine, error) {
 	e.expenseIdx = make([]float64, n)
 	vMonth := math.Pow(1+b.DiscountRate, -1.0/12)
 	vTau := math.Pow(1+b.DiscountRate, -tau/12)
-	if xs := b.ExpenseInflation.Values(); len(xs) > 0 {
-		e.inflation = xs[0]
-	}
+	e.inflation = b.ExpenseInflationRate()
+	exp, comm := b.CostColumns()
+	e.costCols = append(exp, comm...)
 	expGrowth := math.Pow(1+e.inflation, 1.0/12)
 	start := cfg.ProjectionStart()
 	if e.hasDates {
@@ -207,7 +199,7 @@ func NewEngine(b *assumptions.Basis, cfg Config) (*Engine, error) {
 }
 
 // inflationIndex is the expense inflation index by month of this engine
-// for a policy whose expenses.inflation is rate: the engine's own at the
+// for a policy whose expense item inflation is rate: the engine's own at the
 // line's rate (expenseIdx), else written into *buf (grown once), from 1 in
 // the run's month 0 as expenseIdx is, so a new issue's index (from) is the
 // run's month's.
@@ -241,25 +233,6 @@ func (e *Engine) discEOM(t int) float64 {
 func (e *Engine) writeDiscounts(cf *CashFlows, t int) {
 	cf.DiscountBOM[t], cf.DiscountEOM[t] = e.discBOM[t], e.discEOM(t)
 }
-
-// avTiming and ulTiming are the deprecated basis-level timings, or nil.
-func avTiming(b *assumptions.Basis) *float64 {
-	if b.AccountValue == nil {
-		return nil
-	}
-	return b.AccountValue.Timing
-}
-
-func ulTiming(b *assumptions.Basis) *float64 {
-	if b.UniversalLife == nil {
-		return nil
-	}
-	return b.UniversalLife.Timing
-}
-
-// Warnings lists what the run should be told about the basis, such as a
-// deprecated key it still accepts.
-func (e *Engine) Warnings() []string { return e.warnings }
 
 // CashFlowTiming is τ, the share of the month gone when every cash flow is
 // paid.
@@ -298,8 +271,7 @@ func (e *Engine) SetCashValueBasis(b CashValueBasis) error {
 
 // UsesScenarios reports whether the projection reads the interest rate
 // scenarios, so that its results depend on which scenario runs: whether the
-// basis names a scenario file (account_value.interest_scenarios or
-// universal_life.interest_scenarios).
+// basis' blocks were handed the projection's interest rate scenario file.
 func (e *Engine) UsesScenarios() bool {
 	rates, _ := e.interestScenarios()
 	return rates != nil
@@ -344,8 +316,7 @@ func (e *Engine) Scenarios() int {
 }
 
 // SetScenario picks the interest rate scenario (numbered from 1) the run
-// reads, in place of the basis' own (account_value.scenario or
-// universal_life.scenario); 0 goes back to the
+// reads, in place of the basis' own (its first); 0 goes back to the
 // basis'. An FIA reads the same number from its index scenarios. Like the
 // other setters, call it before Run, not during one. A projection that
 // reads no scenario takes any number and is unchanged.

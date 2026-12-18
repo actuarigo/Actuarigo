@@ -26,8 +26,7 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/actuarigo/actuarigo/reporting/compile"
-	"github.com/actuarigo/actuarigo/reporting/period"
+	"github.com/goccy/go-yaml"
 )
 
 // costTableKeys are the rules keys of the shipped cost tables a block of
@@ -372,7 +371,7 @@ func (s *Server) rulesOverBlocks(vc *valuationCtx, rulesFile string, shares map[
 		return err
 	}
 	ov := assets.MergeOverlays(append(list, own)...)
-	model, err := compile.PreviewModel(runner.Options{Projection: s.modelPath(), Reserves: "none", Nonforfeiture: "none", Financials: "none"}, vc.date, vc.setup.HorizonYears)
+	model, err := s.valuationPreview(vc, runner.Options{Nonforfeiture: "none", Financials: "none"})
 	if err != nil {
 		return nil
 	}
@@ -476,6 +475,15 @@ type plainFloat float64
 func (f plainFloat) MarshalYAML() ([]byte, error) {
 	return []byte(strconv.FormatFloat(float64(f), 'f', -1, 64)), nil
 }
+
+// plainFloats writes every float a value holds as a plain decimal, in a
+// map, a list, a struct or behind a pointer alike: 30000000, never 3e+07,
+// and 0.0000001, never 1e-07 (the YAML reader takes a mantissa with no
+// decimal point as text). Every value a valuation's save writes into a
+// file's text is marshaled with it (patchLeaves, patchCurveItem).
+var plainFloats = yaml.CustomMarshaler[float64](func(f float64) ([]byte, error) {
+	return plainFloat(f).MarshalYAML()
+})
 
 // plainNumbers is v with every float written as a plain decimal.
 func plainNumbers(v any) any {
@@ -704,7 +712,7 @@ func (s *Server) subWords(vc *valuationCtx, sub string, rules, base map[string]a
 			return c
 		}
 	}
-	// A subpage a page spec summarises in a file of its own (UP2b).
+	// A subpage a page spec summarizes in a file of its own (UP2b).
 	if f, ok := valuationSubSummaries[sub]; ok {
 		return f(s, vc)
 	}
@@ -723,7 +731,7 @@ func (s *Server) valuationsOnBasis(vc *valuationCtx) []choiceItem {
 		if err != nil || other.regime != vc.regime || vc.regime == "" {
 			continue
 		}
-		out = append(out, choiceItem{Value: v.Name, Label: period.ValuationLabel(v.Name, other.regime)})
+		out = append(out, choiceItem{Value: v.Name, Label: valuationLabel(v.Name, other.regime)})
 	}
 	slices.SortFunc(out, func(a, b choiceItem) int { return strings.Compare(a.Label, b.Label) })
 	return out

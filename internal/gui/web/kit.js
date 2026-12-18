@@ -6,7 +6,7 @@
 // policy year an inline grid); the controls the kit restyles in place
 // (segmented .seg, the switch .sw, a dropdown's select) stay in ui.js.
 
-import { h, button, fill, num, decimalText, switchInput, segmented, modal } from "./ui.js";
+import { h, button, fill, num, decimalText, wholeNumber, switchInput, segmented, modal, pickFile } from "./ui.js";
 import { api } from "./api.js";
 
 // ---- source field (.num: .src, the value, .unit) ------------------------
@@ -115,7 +115,7 @@ export function sourceMenu(o) {
       : { label: SOURCE_MENU.columns, value: "", on: !!now, now: now ? now.label : "", items: [...before, ...sub], search: `Find a column (${cols.length})`, name: "columns" });
   }
   for (const t of o.tables || []) {
-    // Table… (TB2b, D3): the drawer, its pick read as a table entry's.
+    // Table… (TB2b, D3): the table browser (CL4b), its pick read as a table entry's.
     if (t.drawer) items.push({ ...t, on: o.mode === "table" && !t.drawer.rule ? true : !!t.on, drawer: { ...t.drawer, prefix: o.tablesAsIs ? "" : "table:" } });
     else items.push(o.tablesAsIs || !t.value || t.value === "browse" ? t : { ...t, value: "table:" + t.value });
   }
@@ -243,6 +243,12 @@ const FLY_OPEN = 150, FLY_CLOSE = 300;
 // closes it; Enter picks, Esc closes every menu, the focus back on the
 // field. The flyout's items are drawn (hidden) as the menu opens, so a
 // pick reads the same values as a plain item's.
+// removeX is an entry's ×: remove {title, run} takes the entry away (a
+// recent model off its list), closing any menu, its click going no further
+// (value marks it, data-remove).
+export const removeX = (remove, value) => h("span", { class: "kmx", role: "button", "data-remove": value, title: remove.title, "aria-label": remove.title, text: "×",
+  onclick: (e) => { e.stopPropagation(); closeMenus(); remove.run(); } });
+
 export function menuAt(anchor, items, pick, opt = {}) {
   closeMenus();
   const id = "kmenu-" + ++menus;
@@ -263,14 +269,13 @@ export function menuAt(anchor, items, pick, opt = {}) {
           onclick: (e) => { e.stopPropagation(); closeMenus(); location.hash = it.help; } }) : null,
         // An entry's ×: it.remove {title, run}, which takes the entry away
         // (a recent model off its list) and closes the menu, nothing picked.
-        it.remove ? h("span", { class: "kmx", role: "button", "data-remove": it.value, title: it.remove.title, "aria-label": it.remove.title, text: "×",
-          onclick: (e) => { e.stopPropagation(); closeMenus(); it.remove.run(); } }) : null);
-  // drawerPick opens the table drawer (Table…): its pick is read as the
-  // table entry's ("table:<file>", the file as it is, or "browse"); Edit
-  // and New table… then open the table's page.
+        it.remove ? removeX(it.remove, it.value) : null);
+  // drawerPick opens the table browser (Table…, CL4b): its pick is read as
+  // the table entry's ("table:<file>", the file as it is, or "browse");
+  // Open the full table and New table… then open the table's page.
   const drawerPick = async (d) => {
     closeMenus();
-    const r = await tableDrawer({ ...d, anchor });
+    const r = await tableBrowser({ ...d, anchor });
     if (!r) return;
     // (The table the field already names is no change: nothing to pick.)
     if (r.value && !r.same) pick(r.value);
@@ -344,7 +349,7 @@ export function menuAt(anchor, items, pick, opt = {}) {
   if (opt.search) m.append(searchBox(list, opt.search));
   m.append(list);
   // Another item hovered: an open flyout closes after its short delay
-  // (cancelled once the pointer reaches it). Only a pointer that moves:
+  // (canceled once the pointer reaches it). Only a pointer that moves:
   // a menu drawn under a resting pointer leaves a flyout opened from the
   // keyboard open.
   list.addEventListener("mousemove", (e) => {
@@ -384,7 +389,7 @@ export function menuAt(anchor, items, pick, opt = {}) {
   return m;
 }
 
-// ---- the table drawer (TB2b, D3) ---------------------------------------
+// ---- a field's table page (TB2b, D3) ----------------------------------
 //
 // tablePages is how a field reaches its table's page: href(key, query),
 // set by the page drawing the form (form.js: the section's table:<key>
@@ -392,7 +397,8 @@ export function menuAt(anchor, items, pick, opt = {}) {
 // document of its own, not a sub-page of the page's form (a page drawn
 // with no layout: the strategy page, a plain document), so a table picked
 // but not saved does not reach it: Edit then opens the table the field
-// names once the page's changes are saved or discarded (no ?file=).
+// names once the page's changes are saved or discarded (no ?file=):
+// the browser's Open the full table (CL4b).
 export const tablePages = { href: null, separate: false };
 
 // TABLE_SUB is a field's table page's sub-page id (TB2b, D4): table:<key>,
@@ -408,15 +414,15 @@ export function tableHrefFor(el, query) {
 
 // tableKeyOf is the key whose table page a field holding el opens: its
 // box's data-table-key (a key a widget draws inside a block or an item,
-// by its place: account_value.contract.glwb[1].utilisation_by_age; empty
+// by its place: account_value.contract.glwb[1].utilization_by_age; empty
 // for none), else its row's data-key.
 export function tableKeyOf(el) {
   const row = el && el.closest ? el.closest("[data-table-key], [data-key]") : null;
   return !row ? "" : row.dataset.tableKey !== undefined ? row.dataset.tableKey : row.dataset.key || "";
 }
 
-// DRAWER_ROWS are the rows of a picked table shown in its preview.
-const DRAWER_ROWS = 6;
+// BROWSER_ROWS are the rows of a chosen table shown in its details.
+const BROWSER_ROWS = 6;
 
 // routeOf is the product or asset class the page shows (#/product/<line>,
 // #/asset/<class>): the coverage of a picked table is checked for it.
@@ -425,163 +431,473 @@ const routeOf = () => {
   return m ? { [m[1] === "product" ? "line" : "cls"]: decodeURIComponent(m[2]) } : {};
 };
 
-// tableDrawer(o) opens the table drawer beside the page, opened by
-// Table… in a source menu: it selects and previews, it never edits. It
-// lists the CSVs in the current table's folder (o.cur, relative to o.dir),
-// else o.dir's (ui.js tableChoices' list), then New table… and Browse….
-// A picked file shows its preview: its name, its shape in words, its first
-// rows and Used by; a file the input can't read says why in one line and
-// Use is disabled. Use this table resolves {value} (o.prefix + the file);
-// Edit {value, href} (the table's page); New table… {href} (an empty
-// table page; not offered with o.noNew); Browse… {value: "browse"}; Esc,
-// ✕ or a click outside null. The focus goes to the list on open and back
-// to o.anchor on close; a narrow window gives it the full width.
+// tableMetadata are a read table's header lines (name, source, units),
+// each a muted line (the table page's Table group).
 export function tableMetadata(g) {
   const m = g.metadata || {};
-  return [m.name && ["Name", m.name], m.source && ["Source", m.source], m.units && ["Units", m.units]]
+  const lines = [m.name && ["Name", m.name], m.source && ["Source", m.source], m.units && ["Units", m.units]]
     .filter(Boolean).map(([label, text]) => h("div", { class: "muted small", ["data-table-meta-" + label.toLowerCase()]: "" }, label + " ", text));
+  // Where an import took it from, the server's one quiet line (XL2b).
+  if (g.provenance) lines.push(h("div", { class: "muted small", "data-table-provenance": "", text: g.provenance }));
+  return lines;
 }
 
-export function tableDrawer(o) {
-  document.querySelectorAll(".kdrawer").forEach((d) => d.close && d.close(null));
-  return new Promise((done) => {
-    const dir = o.dir || "";
-    const isAbs = (p) => /^([\\/]|[A-Za-z]:)/.test(p);
-    const abs = (p) => (!p || isAbs(p) || !dir ? p : dir.replace(/[\\/]$/, "") + "/" + p);
-    const cur = abs(o.cur || "");
-    const at = cur ? cur.slice(0, Math.max(cur.lastIndexOf("/"), cur.lastIndexOf("\\"))) : dir;
-    const key = tableKeyOf(o.anchor);
-    const route = routeOf();
-    const list = h("div", { class: "kdlist", role: "listbox", "aria-label": "Tables", tabIndex: -1 });
-    const preview = h("div", { class: "kdpreview", "data-drawer-preview": "" }, h("p", { class: "muted", text: "Pick a table to see it here." }));
-    const use = h("button", { type: "button", class: "primary", "data-drawer-use": "", disabled: true, text: "Use this table" });
-    const edit = h("button", { type: "button", "data-drawer-edit": "", disabled: true, text: "Edit" });
-    const close = h("button", { type: "button", class: "kdclose", "aria-label": "Close", text: "✕" });
-    const tailBox = h("div", { class: "kdtail" });
-    const panel = h("aside", { class: "kdrawer", role: "dialog", "aria-modal": "false", "aria-label": "Choose a table", "data-drawer": "table" },
-      h("div", { class: "kdhead" }, h("span", { class: "kdtitle", text: "Choose a table" }), close),
-      h("div", { class: "kdbody" }, h("div", { class: "kdh", "data-drawer-heading": "", text: "In this folder" }), list, tailBox, preview),
-      h("div", { class: "kdfoot" }, edit, use));
-    let picked = "";
-    const finish = (r) => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("mousedown", onDown, true);
-      panel.remove();
-      if (!r || !r.href) { const a = o.anchor; if (a && a.isConnected) a.focus(); }
-      done(r);
-    };
-    panel.close = finish;
-    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(null); } };
-    const onDown = (e) => { if (!panel.contains(e.target) && !e.target.closest("dialog")) finish(null); };
-    close.onclick = () => finish(null);
-    // The file the field already names (cur, however the field spells it:
-    // ../assets/spreads.csv is the listed /…/assets/spreads.csv) is kept as
-    // it is: same, its value the field's own spelling, so picking or
-    // editing it changes nothing on the page.
-    const norm = (p) => String(p || "").replace(/\\/g, "/").split("/")
-      .reduce((out, x) => (x === ".." && out.length > 1 ? out.slice(0, -1) : x === "." ? out : [...out, x]), []).join("/");
-    const same = (p) => !!cur && norm(p) === norm(cur);
-    // o.relative: another file is written relative to the field's folder
-    // (dir), as the field spells its files (../assets/spreads2.csv).
-    const relOf = (p) => {
-      if (!o.relative || !dir || !isAbs(p)) return p;
-      const a = norm(dir).replace(/\/$/, "").split("/"), b = norm(p).split("/");
-      let i = 0;
-      while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
-      return i ? [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/") : p;
-    };
-    const valueOf = (p) => (o.prefix || "") + (same(p) ? o.cur : relOf(p));
-    use.onclick = () => picked && finish({ value: valueOf(picked), same: same(picked) });
-    edit.onclick = () => {
-      if (!picked) return;
-      // The field's own table: its page as the field reads it (no ?file=).
-      const href = key && tablePages.href ? tablePages.href(key, same(picked) || tablePages.separate ? "" : "?file=" + encodeURIComponent(picked)) : "";
-      finish({ value: valueOf(picked), href, same: same(picked) });
-    };
-    const show = async (p, btn) => {
-      picked = p;
-      list.querySelectorAll("button.on").forEach((b) => b.classList.remove("on"));
-      if (btn) btn.classList.add("on");
-      use.disabled = true;
-      edit.disabled = true;
-      fill(preview, h("p", { class: "muted", text: "Reading…" }));
-      const [g, chk] = await Promise.all([api.tableGrid(p, key, route.cls).catch((e) => ({ error: String(e.message || e) })),
-        key && route.line ? api.rateTableCheck({ line: route.line, key, file: p }).catch(() => null) : Promise.resolve(null)]);
-      if (picked !== p || !panel.isConnected) return;
-      const name = p.split(/[\\/]/).pop();
-      if (!g || g.error) {
-        fill(preview, h("div", { class: "kdname mono", text: name }), h("p", { class: "kdwhy", "data-drawer-why": "", text: `${name} can't be read: ${(g && g.error) || "no answer"}.` }));
+// tablePick is how a table chosen for an input is written (o: dir, cur,
+// relative, prefix, as tableBrowser's): cur the file the input names now
+// (absolute), at its folder (else dir), same(p) whether p is that file
+// (however the input spells it: ../assets/spreads.csv is the listed
+// /…/assets/spreads.csv), valueOf(p) the value picking p writes: the
+// input's own spelling for its own file, so picking it changes nothing;
+// with o.relative another file relative to dir (../assets/spreads2.csv).
+export function tablePick(o) {
+  const dir = o.dir || "";
+  const isAbs = (p) => /^([\\/]|[A-Za-z]:)/.test(p);
+  const abs = (p) => (!p || isAbs(p) || !dir ? p : dir.replace(/[\\/]$/, "") + "/" + p);
+  const cur = abs(o.cur || "");
+  const at = cur ? cur.slice(0, Math.max(cur.lastIndexOf("/"), cur.lastIndexOf("\\"))) : dir;
+  const norm = (p) => String(p || "").replace(/\\/g, "/").split("/")
+    .reduce((out, x) => (x === ".." && out.length > 1 ? out.slice(0, -1) : x === "." ? out : [...out, x]), []).join("/");
+  const same = (p) => !!cur && norm(p) === norm(cur);
+  const relOf = (p) => {
+    if (!o.relative || !dir || !isAbs(p)) return p;
+    const a = norm(dir).replace(/\/$/, "").split("/"), b = norm(p).split("/");
+    let i = 0;
+    while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+    return i ? [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/") : p;
+  };
+  const valueOf = (p) => (o.prefix || "") + (same(p) ? o.cur : relOf(p));
+  return { cur, at, same, valueOf, norm };
+}
+
+// previewGrid is a read table's first rows (g, GET /api/table/grid), a
+// declared shape's own headings (UP1c: "Weighted average life (years)")
+// over its columns, else the file's.
+function previewGrid(g) {
+  const rows = g.rows.slice(0, BROWSER_ROWS);
+  const words = (g.input && g.input.column_words) || {};
+  const headOf = (c) => words[String(c).trim().toLowerCase()] || c;
+  return h("div", { class: "kbgrid", "data-browser-grid": "" }, h("table", { class: "sheet" }, h("tr", {}, g.header.map((c) => h("th", { text: headOf(c) }))),
+    rows.map((r) => h("tr", {}, g.header.map((_, i) => h("td", { text: r[i] ?? "" })))),
+    g.rows.length > rows.length ? h("tr", { class: "tail" }, h("td", { colSpan: g.header.length, text: `… ${g.rows.length - rows.length} more rows` })) : null));
+}
+
+// usedLinks are a table's Used by places (GET /api/table/grid's used_by,
+// each {words, href}), each a link where it has a page; none, the
+// server's words ("Nothing in this model yet").
+export function usedLinks(uses, none) {
+  if (!uses || !uses.length) return [h("span", { "data-used-none": "", text: none || "" })];
+  return uses.map((u) => (u.href ? h("a", { href: u.href, "data-use": u.words, text: u.words }) : h("span", { "data-use": u.words, text: u.words })));
+}
+
+// ---- the table browser (CL4b, P26, P27) -------------------------------
+//
+// tableBrowser(o) is the one table browser: four columns, each narrowing
+// the next (Where: This folder, This model, the Library; Group: the
+// library's and the model's tags; Table; Details: the name, where it
+// comes from, Tagged, Shape, Used by and the first rows), with one search
+// box at its head over every table of every place, whose results take the
+// place of the Group and Table columns until it is cleared. Every label,
+// count and sentence is the server's (GET /api/tables); the details are the
+// table page's own describe call (GET /api/table/grid). It never edits a
+// table and never hides one.
+//
+// Opened from an input (Table… in a source menu, the table page's pick):
+// a sheet over the page, "Choose a table" with the input's place beside
+// it, opening on the table the input names now (else This folder, This
+// model, the Library on the input's declared kind). o: dir (the folder the
+// input's file is in), cur (the file it names, as written), prefix,
+// relative, noNew (no New table…), own (the input keeps its table in its
+// own key: a table listed cannot be used, no Choose a file…), shape, anchor.
+// It resolves as the drawer did: Use this table {value, same}; Open the
+// full table {value, href, same}; New table… {href}; Choose a file…
+// {value: "browse"}; Esc, ✕ or a click outside null. A library table is
+// copied into the model first (POST /api/library/use).
+//
+// The Tables view (o.into, an element: no input behind it): the browser
+// fills it, This model and the Library, and opens on This model; a model's
+// table's foot opens its table page (the first place that uses it, ?file=
+// the table), saying first when more than one place uses it; a library
+// table's foot adds it to the model. Add CSV files…, at the foot of the
+// Where column, copies a file picked from the disk into the model's tables/
+// folder (POST /api/tables/add; the picker picks one file at a time) and
+// shows it chosen in its group, with the server's one line on what was
+// added. Export to Excel…, beside it, writes every table the model uses to
+// one workbook (XL2a): the folder browser opens on the model's folder with
+// the server's name for the file; the server's one line says how many
+// tables went where, with Show in folder, and each named file left out.
+export function tableBrowser(o) {
+  document.querySelectorAll(".kbrowser[data-browser=sheet]").forEach((d) => d.close && d.close(null));
+  const view = !!o.into;
+  const pick = tablePick(o);
+  const key = view ? "" : tableKeyOf(o.anchor);
+  const route = view ? {} : routeOf();
+  let done = () => {};
+  const promise = view ? null : new Promise((r) => { done = r; });
+
+  const col = (name, label) => h("div", { class: "kbcol", "data-col": name, role: "listbox", "aria-label": label });
+  const where = col("where", "Where"), groups = col("group", "Group"), list = col("table", "Tables"), results = col("results", "Search results");
+  const whereFoot = h("div", { class: "kbft" });
+  const whereBox = h("div", { class: "kbcolwrap" }, where, whereFoot);
+  const details = h("div", { class: "kbdet", "data-col": "details" }, h("p", { class: "muted", text: "" }));
+  const search = h("input", { type: "search", class: "kbsearch", "data-browser-search": "", "aria-label": "Search every table", placeholder: "Search every table" });
+  const close = view ? null : h("button", { type: "button", class: "kbclose", "data-browser-close": "", "aria-label": "Close", text: "✕", onclick: () => finish(null) });
+  const forWords = h("span", { class: "kbfor", "data-browser-for": "" });
+  const counts = h("span", { class: "kbcounts", "data-browser-counts": "" });
+  const head = h("div", { class: "kbhead" }, view ? counts : [h("b", { class: "kbtitle", text: "Choose a table" }), forWords], search, close);
+  const cols = h("div", { class: "kbcols" }, whereBox, groups, list, results, details);
+  const addNote = h("p", { class: "kbaddnote", "data-browser-added": "", hidden: true });
+  const exportNote = h("div", { class: "kbaddnote", "data-browser-exported": "", hidden: true });
+  results.hidden = true;
+  const panel = h("div", { class: "kbrowser" + (view ? " kbpage" : " kbsheet"), "data-browser": view ? "view" : "sheet", role: view ? "region" : "dialog",
+    "aria-modal": view ? null : "true", "aria-label": view ? "Tables" : "Choose a table" }, head, addNote, exportNote, cols);
+  const scrim = view ? null : h("div", { class: "kbscrim", "data-browser-scrim": "" });
+
+  let data = null, place = "", group = "", chosen = null, query = "";
+  let marked = new Set(); // the tables an import just wrote, shown chosen
+  const added = {}; // the server's words on a library table added to the model, by path
+  const words = (k) => (data && data.words && data.words[k]) || "";
+  const placeOf = (id) => (data ? data.places.find((p) => p.id === id) : null);
+
+  function finish(r) {
+    if (view) return;
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("mousedown", onDown, true);
+    panel.remove();
+    if (scrim) scrim.remove();
+    if (!r || !r.href) { const a = o.anchor; if (a && a.isConnected) a.focus(); }
+    done(r);
+  }
+  panel.close = finish;
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(null); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const c = document.activeElement && document.activeElement.closest(".kbcol, .kbft");
+    if (!c || !panel.contains(c)) return;
+    const box = c.closest(".kbcolwrap") || c;
+    const bs = [...box.querySelectorAll("button:not(:disabled)")];
+    const i = bs.indexOf(document.activeElement);
+    e.preventDefault();
+    const b = bs[(i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length];
+    if (b) { b.focus(); if (b.closest("[data-col=table], [data-col=results]")) b.click(); }
+  };
+  const onDown = (e) => { if (!panel.contains(e.target) && !e.target.closest("dialog")) finish(null); };
+
+  // The Where column: the places, and from an input New table… and
+  // Choose a file… at its foot.
+  const drawWhere = () => {
+    fill(where, data.places.map((p) => h("button", { type: "button", role: "option", class: "kbi" + (p.id === place && !query.trim() ? " on" : ""), "data-place": p.id,
+      onclick: () => { place = p.id; group = firstGroup(p); chosen = null; query = search.value = ""; draw(); } }, h("span", { text: p.label }), h("em", { "aria-hidden": "true", text: "›" }))));
+    if (view) {
+      fill(whereFoot, data.model ? [h("button", { type: "button", class: "kblink", "data-browser-add-csv": "", text: "Add CSV files…", onclick: addCSV }),
+        h("button", { type: "button", class: "kblink", "data-browser-export": "", text: "Export to Excel…", onclick: exportExcel }),
+        h("button", { type: "button", class: "kblink", "data-browser-import": "", text: "Import from Excel…", onclick: () => importFrom(false) }),
+        h("button", { type: "button", class: "kblink", "data-browser-reimport": "", text: "Re-import from a workbook…", onclick: () => importFrom(true) })] : null);
+      return;
+    }
+    const newHref = o.noNew || !key || !tablePages.href ? "" : tablePages.href(key, "?new=1");
+    fill(whereFoot, newHref ? h("button", { type: "button", class: "kblink", "data-browser-new": newHref, text: "New table…", onclick: () => finish({ href: newHref }) }) : null,
+      o.own ? null : h("button", { type: "button", class: "kblink", "data-browser-browse": "", "data-value": "browse", text: "Choose a file…", onclick: () => finish({ value: "browse" }) }));
+  };
+  // addCSV picks a CSV file and adds it to the model's tables folder; the
+  // server's line says what was added (and what was not, and why).
+  const addCSV = async () => {
+    const f = await pickFile({ title: "Add CSV files" });
+    if (!f) return;
+    const r = await api.tablesAdd([f]).catch(() => null);
+    if (!r) return; // the server's reason is in the banner
+    // Only the current result's notice shows (12-01 N15).
+    exportNote.hidden = true;
+    addNote.textContent = r.words || "";
+    addNote.hidden = !r.words;
+    const first = (r.files || []).find((x) => x.file);
+    await load(first ? first.file : "", "model");
+  };
+  // exportExcel asks where (the folder browser on the model's folder, the
+  // server's file name) and writes the workbook; the server's line says
+  // what went where, each named file left out on a line of its own.
+  const exportExcel = async () => {
+    const at = await api.tablesExportStart().catch(() => null);
+    if (!at) return; // the server's reason is in the banner
+    const to = await pickFile({ start: at.dir, title: "Export to Excel", name: at.name, action: "Export" });
+    if (!to) return;
+    const r = await api.tablesExport(to.dir, to.name).catch(() => null);
+    if (!r) return;
+    fill(exportNote, h("span", { "data-export-words": "", text: r.words + " " }),
+      h("button", { type: "button", class: "kblink", "data-export-show": "", text: "Show in folder", onclick: () => api.reveal(r.file) }),
+      (r.notes || []).map((n) => h("div", { "data-export-note": "", text: n })));
+    exportNote.hidden = false;
+    addNote.hidden = true;
+  };
+  // importFrom imports a workbook's tables (XL2b): a re-import first picks
+  // the workbook the model's tables came from (the server's list), then the
+  // new file; the report opens on a sheet over the page (importReport) and,
+  // applied, the browser shows the changed tables chosen, with the
+  // server's one line of what was done.
+  const importFrom = async (again) => {
+    let old = "";
+    if (again) {
+      old = await pickWorkbook(data.workbooks || [], words);
+      if (!old) return;
+    }
+    const f = await pickFile({ title: again ? "Choose the new copy of " + old : "Import from Excel" });
+    if (!f) return;
+    const done = await importReport(f, old);
+    if (!done) return;
+    exportNote.hidden = true;
+    addNote.textContent = done.words || "";
+    addNote.hidden = !done.words;
+    marked = new Set(done.written || []);
+    await load((done.written || [])[0] || "", "model");
+  };
+  const firstGroup = (p) => {
+    const t = p.tables.find((x) => x.now);
+    if (t) return t.group;
+    const g = (p.groups || []).find((x) => !x.heading && p.tables.some((t2) => t2.group === x.id));
+    return g ? g.id : "";
+  };
+  const drawGroups = () => {
+    const p = placeOf(place);
+    fill(groups, p ? p.groups.map((g) => (g.heading ? h("div", { class: "kbh", text: g.label })
+      : h("button", { type: "button", role: "option", class: "kbi" + (g.sub ? " sub" : "") + (g.id === group ? " on" : "") + (g.mono ? " mono" : ""), "data-group": g.id, title: g.mono ? g.label : null,
+        onclick: () => { group = g.id; chosen = null; draw(); } }, h("span", { text: g.label }), h("em", { "aria-hidden": "true", text: "›" })))) : null);
+  };
+  const row = (t, found) => {
+    const imported = t.place === "model" && marked.has(t.path);
+    const b = h("button", { type: "button", role: "option", class: "kbi" + ((chosen && chosen.path === t.path && chosen.place === t.place) || imported ? " sel" : ""), "data-table": t.path, "data-place-of": t.place,
+      "data-imported": imported ? "" : null, title: t.file_name },
+    h("span", { class: t.mono ? "mono" : "", text: t.name }), found ? h("small", { "data-found": "", text: t.found }) : null,
+    t.small ? h("small", { class: found ? "kbsmall" : "", "data-small": t.small, text: t.small }) : null);
+    b.onclick = () => { marked = new Set(); choose(t); };
+    b.ondblclick = () => { const u = details.querySelector("[data-browser-use]:not(:disabled)"); if (u) u.click(); };
+    return b;
+  };
+  const drawTables = () => {
+    const p = placeOf(place);
+    if (!p) { fill(list); return; }
+    const ts = p.tables.filter((t) => !group || t.group === group);
+    fill(list, ts.length ? ts.map((t) => row(t, false)) : h("p", { class: "muted kbempty", "data-browser-empty": "", text: p.empty || "" }));
+  };
+  // The search: every table of every place, by name, file name, tag and
+  // source (the server's words for each), a file This folder and This
+  // model both list said once, under This model.
+  const drawResults = () => {
+    const q = query.trim().toLowerCase();
+    const inModel = new Set((placeOf("model") || { tables: [] }).tables.map((t) => t.path));
+    const hits = [];
+    for (const p of data.places) for (const t of p.tables) {
+      if (p.id !== "model" && p.id !== "library" && inModel.has(t.path)) continue;
+      if (t.search.includes(q)) hits.push(t);
+    }
+    fill(results, hits.length ? hits.map((t) => row(t, true)) : h("p", { class: "muted kbempty", "data-browser-empty": "", text: words("no_results") }));
+  };
+  const draw = () => {
+    const searching = !!query.trim();
+    groups.hidden = list.hidden = searching;
+    results.hidden = !searching;
+    cols.classList.toggle("searching", searching);
+    drawWhere();
+    if (searching) drawResults();
+    else { drawGroups(); drawTables(); }
+    if (!chosen) fill(details, h("p", { class: "muted", "data-browser-pick": "", text: words("pick") }));
+  };
+  search.oninput = () => { query = search.value; draw(); };
+
+  // choose shows a table's details: the table page's describe call, then
+  // its foot.
+  const choose = async (t) => {
+    chosen = t;
+    panel.querySelectorAll("[data-table].sel").forEach((b) => b.classList.remove("sel"));
+    panel.querySelectorAll(`[data-table="${CSS.escape(t.path)}"][data-place-of="${t.place}"]`).forEach((b) => b.classList.add("sel"));
+    const lib = t.place === "library";
+    const kv = (label, body, attr) => [h("span", { text: label }), h("div", { [attr]: "" }, body)];
+    const shape = h("span", { text: "…" }), used = h("div", { class: "kbused" }, "…");
+    const why = h("p", { class: "kbwhy", "data-browser-why": "", hidden: true });
+    const note = h("span", { class: "kbnote", "data-browser-note": "" });
+    const acts = h("div", { class: "kbacts" }, note);
+    const gridBox = h("div", {});
+    const provenance = h("p", { class: "muted small", "data-browser-provenance": "", hidden: true });
+    fill(details, h("h3", { "data-browser-name": "", text: t.name }), h("p", { "data-browser-where": "", text: t.where }), provenance,
+      h("div", { class: "kbkv" }, ...kv("Tagged", t.tagged, "data-browser-tagged"), ...(t.folder ? kv("Folder", t.folder, "data-browser-folder") : []), h("span", { text: "Shape" }), h("div", { "data-browser-shape": "" }, shape),
+        h("span", { text: "Used by" }), h("div", { "data-browser-used": "" }, used)), gridBox, why, acts);
+    const [g, chk] = await Promise.all([(lib ? api.tableLibraryGrid(t.path) : api.tableGrid(t.path, key, route.cls)).catch((e) => ({ error: String(e.message || e) })),
+      !lib && key && route.line ? api.rateTableCheck({ line: route.line, key, file: t.path }).catch(() => null) : Promise.resolve(null)]);
+    if (chosen !== t || !panel.isConnected) return;
+    if (!g || g.error) {
+      shape.textContent = "";
+      fill(used);
+      why.hidden = false;
+      why.textContent = t.missing ? t.small : `${t.file_name} can't be read: ${(g && g.error) || "no answer"}.`;
+      foot(t, acts, note, why.textContent, null);
+      return;
+    }
+    shape.textContent = g.shape || g.summary || "";
+    provenance.textContent = g.provenance || "";
+    provenance.hidden = !g.provenance;
+    fill(used, ...usedLinks(g.used_by, words("used_none")));
+    gridBox.replaceWith(previewGrid(g));
+    const generic = !g.input || !g.input.shape;
+    const own = !!o.own || !!(g.input && g.input.own_only);
+    const reason = view ? "" : own ? words("own_only") : generic && chk && (chk.errors || []).length ? chk.errors[0] : "";
+    if (reason) { why.hidden = false; why.textContent = reason; }
+    foot(t, acts, note, reason, g);
+  };
+  // foot is the details' foot: from an input, Open the full table and Use
+  // this table (a library table's note said once); in the Tables view, Open
+  // the full table (a shared table's note first) or, for a library table,
+  // Add to this model.
+  const foot = (t, acts, note, reason, g) => {
+    const lib = t.place === "library";
+    const btn = (label, attr, primary, run) => h("button", { type: "button", class: primary ? "primary" : "", [attr]: "", text: label, onclick: run });
+    if (view) {
+      if (lib) {
+        note.textContent = added[t.path] || words("read_only");
+        acts.append(btn("Add to this model", "data-browser-add", true, async (e) => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          const r = await api.libraryUse(t.path).catch(() => null);
+          if (!r) { b.disabled = false; return; }
+          added[t.path] = r.words; // said once the details are drawn again
+          await load(t.path);
+        }));
         return;
       }
-      const generic = !g.input || !g.input.shape;
-      // An input whose table is its own list (no table file reads it: an
-      // asset class's multiplier by projection year, a list inside an
-      // item) takes a New table only.
-      const own = !!o.own || !!(g.input && g.input.own_only);
-      const why = own ? "This input keeps its table in the assumptions file: start a New table." : generic && chk && (chk.errors || []).length ? chk.errors[0] : "";
-      const rows = g.rows.slice(0, DRAWER_ROWS);
-      // A declared shape's own headings (UP1c: "Weighted average life
-      // (years)"); else the file's.
-      const words = (g.input && g.input.column_words) || {};
-      const headOf = (c) => words[String(c).trim().toLowerCase()] || c;
-      const uses = g.used_by || [];
-      fill(preview,
-        h("div", { class: "kdname mono", "data-drawer-name": "", text: name }),
-        ...tableMetadata(g),
-        h("div", { class: "kdshape", "data-drawer-shape": "", text: g.shape || g.summary || "" }),
-        h("div", { class: "kdgrid" }, h("table", { class: "sheet" }, h("tr", {}, g.header.map((c) => h("th", { text: headOf(c) }))),
-          rows.map((r) => h("tr", {}, g.header.map((_, i) => h("td", { text: r[i] ?? "" })))),
-          g.rows.length > rows.length ? h("tr", { class: "tail" }, h("td", { colSpan: g.header.length, text: `… ${g.rows.length - rows.length} more rows` })) : null)),
-        h("div", { class: "kdused", "data-drawer-used": "" }, h("b", { text: "Used by " }),
-          uses.length ? uses.map((u) => u.label + (u.line ? " · " + u.line : u.cls || u.class ? " · " + (u.class || u.cls) : u.strategy ? " · " + u.strategy : "")).join(", ") : "nothing in this model yet"),
-        why ? h("p", { class: "kdwhy", "data-drawer-why": "", text: why }) : null);
-      use.disabled = !!why;
-      edit.disabled = !!why || !key || !tablePages.href;
-    };
-    const item = (label, value, cls, small) => h("button", { type: "button", role: "option", class: cls || "", "data-value": value, title: small || null },
-      label, small ? h("small", { class: "muted", "data-drawer-folder": "", text: " " + small }) : null);
-    const tail = () => {
-      const href = o.noNew || !key || !tablePages.href ? "" : tablePages.href(key, "?new=1");
-      return [href ? h("button", { type: "button", class: "kdnew", "data-drawer-new": href, text: "New table…",
-        onclick: () => finish({ href }) }) : null,
-      o.own ? null : h("button", { type: "button", class: "kdnew", "data-drawer-browse": "", "data-value": "browse", text: "Browse…", onclick: () => finish({ value: "browse" }) })];
-    };
-    fill(list, h("p", { class: "muted", text: "Reading the folder…" }));
-    document.body.append(panel);
+      // The first place with a table page opens it; a table used only
+      // where no page shows it says so (never that nothing names it).
+      const uses = (g && g.used_by) || [];
+      const to = uses.find((u) => u.table_href);
+      note.textContent = t.missing ? "" : to ? t.shared || "" : uses.length ? [t.shared, words("elsewhere")].filter(Boolean).join(" ") : words("no_page");
+      const open = btn("Open the full table", "data-browser-open", true, () => { location.hash = to.table_href + "?file=" + encodeURIComponent(t.path); });
+      open.disabled = !to || t.missing;
+      acts.append(open);
+      return;
+    }
+    if (lib) note.textContent = (g && g.use_words) || words("use_library");
+    const usable = !reason && !!g;
+    const open = btn("Open the full table", "data-browser-open", false, () => take(t, true));
+    open.disabled = !usable || !key || !tablePages.href;
+    const use = btn("Use this table", "data-browser-use", true, () => take(t, false));
+    use.disabled = !usable;
+    acts.append(open, use);
+  };
+  // take uses the chosen table (a library table copied into the model
+  // first) and, asked, opens its page.
+  const take = async (t, page) => {
+    let p = t.path;
+    if (t.place === "library") {
+      const r = await api.libraryUse(t.path).catch(() => null);
+      if (!r) return; // the server's reason is in the banner
+      p = r.file;
+    }
+    const same = pick.same(p);
+    if (!page) { finish({ value: pick.valueOf(p), same }); return; }
+    const href = key && tablePages.href ? tablePages.href(key, same || tablePages.separate ? "" : "?file=" + encodeURIComponent(p)) : "";
+    finish({ value: pick.valueOf(p), href, same });
+  };
+
+  // load reads the places (again after Add to this model, keeping what is
+  // chosen: keep, a library table's path; after Add CSV files…, in, the
+  // place the added file is chosen in, on its group).
+  const load = async (keep, inPlace) => {
+    const q = view ? { view: 1 } : { folder: pick.at || "", cur: pick.cur || "", key, line: route.line || "", class: route.cls || "" };
+    const r = await api.tables(q).catch((e) => ({ error: String(e.message || e) }));
+    if (!panel.isConnected) return;
+    if (!r || r.error) { fill(details, h("p", { class: "muted", text: (r && r.error) || "" })); return; }
+    data = r;
+    forWords.textContent = r.for || "";
+    counts.textContent = r.counts || "";
+    if (keep || inPlace) {
+      if (inPlace && placeOf(inPlace)) {
+        place = inPlace;
+        query = search.value = "";
+        const t0 = placeOf(place).tables.find((x) => x.path === keep);
+        group = t0 ? t0.group : firstGroup(placeOf(place));
+        chosen = null;
+      }
+      const t = placeOf(place) && placeOf(place).tables.find((x) => x.path === keep);
+      draw();
+      if (t) choose(t);
+      return;
+    }
+    place = r.open.place;
+    group = r.open.group || "";
+    draw();
+    const now = r.open.path && placeOf(place) ? placeOf(place).tables.find((x) => x.path === r.open.path) : null;
+    if (now) choose(now);
+    const b = panel.querySelector("[data-col=table] button.sel") || panel.querySelector("[data-col=table] button") || panel.querySelector("[data-col=where] button.on");
+    if (b && !view) b.focus();
+  };
+
+  fill(details, h("p", { class: "muted", text: "Reading the tables…" }));
+  if (view) {
+    fill(o.into, panel);
+    panel.addEventListener("keydown", onKey);
+  } else {
+    document.body.append(scrim, panel);
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("mousedown", onDown, true);
-    list.focus();
-    // A field of a declared shape the server lists (UP1c: the yearly
-    // averages, a cost or a spread by WAL): the model's tables of that
-    // shape, each with its folder; any other, the CSVs of its folder.
-    const listing = o.shape ? api.tableShaped(key, at).catch(() => null) : Promise.resolve(null);
-    listing.then((sh) => (sh && sh.listed ? { shaped: sh.tables || [] } : api.browse(at, "file", true).catch(() => null))).then((r) => {
-      if (!panel.isConnected) return;
-      const shaped = r && r.shaped;
-      if (shaped) panel.querySelector("[data-drawer-heading]").textContent = "Tables of this kind in the model";
-      const ts = shaped ? shaped.map((t) => ({ value: t.path, label: t.name, small: t.folder }))
-        : r ? (r.entries || []).filter((e) => !e.dir && /\.csv$/i.test(e.name)).map((e) => ({ value: r.dir + r.sep + e.name, label: e.name })) : [];
-      fill(list, ts.length ? ts.map((t) => {
-        const b = item(t.label, t.value, same(t.value) || t.value === cur ? "now" : "", t.small);
-        b.onclick = () => show(t.value, b);
-        b.ondblclick = () => { if (!use.disabled) use.click(); };
-        return b;
-      }) : h("p", { class: "muted", "data-drawer-empty": "", text: shaped ? "No tables of this kind in the model yet." : "No tables in this folder." }));
-      fill(tailBox, tail());
-      // The list's arrows move among its items, New table… and Browse….
-      panel.querySelector(".kdbody").onkeydown = (e) => {
-        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-        const bs = [...list.querySelectorAll("button"), ...tailBox.querySelectorAll("button")];
-        const i = bs.indexOf(document.activeElement);
-        e.preventDefault();
-        bs[(i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length]?.focus();
-      };
-      const first = list.querySelector("button.now") || list.querySelector("button");
-      if (first) first.focus();
-      const now = list.querySelector("button.now");
-      if (now) show(now.dataset.value, now);
-    });
-  });
+    search.focus();
+  }
+  load();
+  return view ? panel : promise;
+}
+
+// pickWorkbook asks which workbook a re-import brings in again (D9): the
+// workbooks the model's tables record (GET /api/tables' workbooks, each
+// {name, words}), the first chosen. Resolves to its file name, or "" when
+// canceled; with none, says so (the server's words).
+async function pickWorkbook(list, words) {
+  if (!list.length) {
+    await modal({ title: "Re-import from a workbook", body: h("p", { "data-reimport-none": "", text: words("reimport_none") }) });
+    return "";
+  }
+  let pick = list[0].name;
+  const rows = list.map((w, i) => h("label", { class: "kimpick", "data-reimport-workbook": w.name },
+    h("input", { type: "radio", name: "kimpick", value: w.name, checked: i === 0, onchange: () => { pick = w.name; } }),
+    h("span", { class: "kimname", text: w.name }), h("small", { class: "muted", text: w.words })));
+  const ok = await modal({ title: "Re-import from a workbook", body: [h("p", { text: words("reimport_pick") }), h("div", { class: "kimpicks" }, rows)],
+    actions: [{ label: "Cancel" }, { label: "Choose the new file…", primary: true, value: true }] });
+  return ok ? pick : "";
+}
+
+// importReport shows what importing the workbook at path would do (POST
+// /api/tables/import; old: the old workbook's file name for a re-import),
+// on a sheet over the page: the server's sections as given, "Your edits to
+// these tables will be lost" first in its own amber box (D10), the
+// unchanged tables' names behind a disclosure, and at its foot Cancel and
+// the server's apply button ("Import 5 tables", "Re-import and overwrite 3
+// edited tables"). Applying writes it (POST /api/tables/import/apply, the
+// overwrite chosen by that button, for the edited tables it showed; a
+// table edited meanwhile writes nothing and the report opens again).
+// Resolves to the apply's answer ({words, written}), or null when canceled
+// or nothing was applied.
+export async function importReport(path, old) {
+  const r = await api.tablesImport(path, old).catch(() => null);
+  if (!r) return null; // the server's reason is in the banner
+  const body = h("div", { class: "kimreport", "data-import-report": "" });
+  for (const s of r.sections || []) {
+    const lines = h("ul", { class: "kimlines" }, (s.lines || []).map((l) => h("li", { "data-import-line": l.text },
+      h("span", { text: l.text }), ...(l.sub || []).map((x) => h("div", { class: "kimsub", text: x })))));
+    const more = s.more && s.more.length
+      ? h("details", { class: "kimmore", "data-import-more": "" }, h("summary", { text: "Their names" }), h("ul", { class: "kimlines" }, s.more.map((m) => h("li", { text: m }))))
+      : null;
+    const parts = [h("h3", { text: s.heading }), lines, more];
+    body.append(s.loud ? Object.assign(note("warn", ...parts), { className: "note warn kimloud" }) : h("section", { class: "kimsec" }, ...parts));
+    body.lastChild.dataset.importSection = s.id;
+  }
+  if (r.nothing) body.append(h("p", { class: "muted", "data-import-nothing": "", text: r.nothing }));
+  let res = null;
+  // The apply names the edited tables this report showed: any other set
+  // found then (a table edited meanwhile) writes nothing, and the report is
+  // shown again.
+  const edited = (r.tabs || []).filter((t) => t.category === "edited").map((t) => t.file);
+  const apply = async () => {
+    res = await api.tablesImportApply(path, old, edited).catch(() => null);
+    return !!res; // a refusal keeps the sheet open, its reason in the banner
+  };
+  const actions = r.button ? [{ label: "Cancel" }, { label: r.button, primary: true, value: true, run: apply }] : [{ label: "Close" }];
+  const done = await modal({ title: r.title, wide: true, body, actions });
+  if (done && res && res.reopen) return importReport(path, old);
+  return done && res && !res.stopped ? res : null;
 }
 
 // blankShort is a blank meaning as an empty field shows it, keeping its
@@ -652,7 +968,7 @@ const revertAsked = (name) => modal({ title: "Back to the base?", body: h("p", {
 // menu or typed as a token: @name an in-force column, #name a table.
 // States: linked (the source is not Default, a typed Value included:
 // tinted, TB2a D11; not a typed name or month, o.text), inherited
-// (o.inherited: grey, value muted), error (o.error: red border; its
+// (o.inherited: gray, value muted), error (o.error: red border; its
 // message is the row's, under the label), disabled (o.disabled).
 // The choice source field (UI01_4e): with o.options ([{value, label}]),
 // Value is a dropdown of the choice's options in the field's body, not a
@@ -664,7 +980,11 @@ const revertAsked = (name) => modal({ title: "Back to the base?", body: h("p", {
 // its short form (blankShort) in muted text; a typed value, 0 included, is
 // in ink. It stands in for o.placeholder, and for the name of a linked
 // source that is not set (an unmapped in-force column, a table with no
-// file). One place decides a blank: this function.
+// file). One place decides a blank: this function. o.wideUnit: a unit
+// written in full words ("share of the reserve"): its tab wider and the
+// box wider by that and 40px more, so a blank's words in full fit in the
+// value's box ("Blank: the reserve itself"); every wide tab is one width,
+// so wide rows line up with each other.
 // Amber (TB2a, D12): o.tableHref, the table's own page where it has one
 // (the tooltip's "Open the table"). o.coverage, on a field on Table, is the coverage
 // check's request (POST /api/rate-table/check: {line, key, file, columns,
@@ -673,7 +993,7 @@ const revertAsked = (name) => modal({ title: "Back to the base?", body: h("p", {
 // state (warnField). Asked once the field is drawn, never blocking it.
 // Sensitivity mode (SN2a, P2–P6): o.sensitivity is the field's state on a
 // sensitivity's page, s, read as the field is drawn:
-//   s.state: "base" (the sensitivity does not change it: greyed, the base's
+//   s.state: "base" (the sensitivity does not change it: grayed, the base's
 //     value read only), "scale" or "add" (the box holds the operand),
 //     "value" (Value picked, nothing typed yet: an empty box), or "" (the
 //     field's own source, o.mode: a Value, Default (blanked on purpose),
@@ -719,7 +1039,7 @@ export function sourceField(o) {
     : s && dflt ? true
       : linked || (mode === "value" && filled(o.value) && !sameAsBase(o.value));
   const offers = (o.sources || ["value"]).filter((s) => SOURCES[s]);
-  const el = h("div", { class: "num" + (tinted ? " linked" : "") + (o.inherited && !s ? " inh" : "") + (o.error ? " err" : "") + (o.disabled ? " dis" : ""),
+  const el = h("div", { class: "num" + (tinted ? " linked" : "") + (o.inherited && !s ? " inh" : "") + (o.error ? " err" : "") + (o.disabled ? " dis" : "") + (o.wideUnit ? " wideunit" : ""),
     "data-source": sst || mode, "data-field": o.name || null, "data-text": o.text ? "" : null, "data-sens": s ? sst || mode : null });
   const names = (list) => (list || []).map((x) => (typeof x === "string" ? { value: x, label: x } : x));
   // sensPick is a menu's pick in sensitivity mode: Base, Scale, Add,
@@ -771,10 +1091,12 @@ export function sourceField(o) {
   el.append(tab);
   let input = null;
   if (sst === "base") {
-    // Base (P3): the base's value, read only and greyed; nothing to type
+    // Base (P3): the base's value, read only and grayed; nothing to type
     // yet, so clicking it (or Enter on it) opens the menu.
     const w = baseWords(s, o);
-    const v = h("span", { class: "txt sbase", role: "button", tabIndex: 0, "aria-haspopup": "menu", "aria-label": (o.name || "Value") + ": base, " + w.base,
+    // A list by year on Base (o.tableHref): its words open its table
+    // page, as the same list's do on the product; the tab has the menu.
+    const v = o.tableHref ? h("a", { class: "txt sbase", href: o.tableHref, title: w.baseTitle || null, "data-base": "", "data-table-open": "", text: w.base }) : h("span", { class: "txt sbase", role: "button", tabIndex: 0, "aria-haspopup": "menu", "aria-label": (o.name || "Value") + ": base, " + w.base,
       title: w.baseTitle || null, "data-base": "", text: w.base,
       onclick: (e) => openMenu(e.currentTarget), onkeydown: (e) => { if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") { e.preventDefault(); openMenu(e.currentTarget); } } });
     el.append(v);
@@ -956,7 +1278,7 @@ export function firstValueWords(r, label, holdings = false) {
 let tips = 0;
 // warnField draws the warn state on a source field (D12): the warn tint
 // on the field, its tab and unit, a "!" inside it (role img, so the state
-// does not rest on colour alone), and a tooltip on hover and on keyboard
+// does not rest on color alone), and a tooltip on hover and on keyboard
 // focus (the field focusable, the words its description). A field state
 // only: no note, nothing that stops a run.
 function warnField(el, r, o) {
@@ -1176,19 +1498,20 @@ export const linkRow = (o) => h("a", { class: "row link-row", href: o.href || "#
   h("span", { class: "lbl" }, h("span", { text: o.label || "" }), o.small ? h("small", { text: o.small }) : null),
   h("span", { class: "val", "data-state": "", text: o.state || "" }), h("span", { class: "chev", "aria-hidden": "true", text: "›" }));
 
-// listRows(o) is a list (riders, strategies, treaties): one row per item
-// (o.items, [{name, line, state, href, menu}]: a two-line label, its state
-// and a chevron, the row a link; with it.menu ([{label, run}]) its ⋯ beside
-// the link, the row a box holding both), then an Add row in accent
-// (o.addLabel, o.onAdd).
+// listRows(o) is a list (riders, strategies, treaties, expenses): one row
+// per item (o.items, [{name, line, state, tag, href, menu}]: a two-line
+// label, its state or its tag (a commission's Heaped) and a chevron, the
+// row a link; with it.menu ([{label, run}]) its ⋯ beside the link, the row
+// a box holding both), then the list's other rows (o.after: the premium
+// tax among the expenses), then an Add row in accent (o.addLabel, o.onAdd).
 const listItem = (it) => {
   const parts = [h("span", { class: "lbl" }, h("span", { text: it.name }), it.line ? h("small", { text: it.line }) : null),
-    h("span", { class: "val", text: it.state || "" }), h("span", { class: "chev", "aria-hidden": "true", text: "›" })];
+    h("span", { class: "val" }, it.tag ? h("span", { class: "tag", "data-tag": it.tag, text: it.tag }) : it.state || ""), h("span", { class: "chev", "aria-hidden": "true", text: "›" })];
   if (!it.menu) return h("a", { class: "row two", href: it.href || "#", "data-item": it.name }, ...parts);
   return h("div", { class: "row two withmore", "data-item": it.name }, h("a", { class: "rowlink", href: it.href || "#" }, ...parts), rowMore(it.name, it.menu));
 };
 export const listRows = (o) => h("div", { class: "group klist", "data-list": o.name || "" },
-  (o.items || []).map(listItem),
+  (o.items || []).map(listItem), ...(o.after || []),
   o.onAdd ? h("button", { type: "button", class: "row addrow", onclick: o.onAdd }, o.addLabel || "Add") : null);
 
 // rowMore is a list row's ⋯: its menu (items [{label, run}]), opened
@@ -1203,7 +1526,7 @@ const rowMore = (name, items) => h("button", { type: "button", class: "more rowm
 // ---- prose: read-back, formula, page note, tag ---------------------------
 
 // readback is the last group's paragraph; formula a muted line inside a
-// group; note the page's one note (kind warn or err); tag a travelling
+// group; note the page's one note (kind warn or err); tag a traveling
 // label (unvetted, from Base).
 export const readback = (...children) => h("div", { class: "readback" }, ...children);
 export const formula = (...children) => h("div", { class: "formula" }, ...children);
@@ -1227,26 +1550,33 @@ export const kgroup = (heading, ...rows) => {
 };
 // row is a kit row: its label (a note, an error under it) and its control.
 // A wide row (an inline grid) has no label of its own: the grid's title
-// is its label.
+// is its label. The label and the note are text, or nodes (a link, a
+// pill; a link in the small print).
 export const row = (label, control, opt = {}) => h("div", { class: "row" + (opt.sub ? " sub" : "") + (opt.wide ? " wide" : "") + (opt.dim ? " dim" : ""), "data-row": opt.key || null },
   opt.wide ? h("div", { class: "errtext", "data-row-err": "", text: opt.error || "" })
-    : h("div", { class: "lbl" }, h("span", { text: label }), opt.note ? h("small", { text: opt.note }) : null, h("div", { class: "errtext", "data-row-err": "", text: opt.error || "" })),
+    : h("div", { class: "lbl" }, h("span", {}, label), opt.note && (!Array.isArray(opt.note) || opt.note.length) ? h("small", {}, opt.note) : null, h("div", { class: "errtext", "data-row-err": "", text: opt.error || "" })),
   control);
+// keyed is a row's label with its file key after it while on (Advanced
+// on, as the product pages show it: form.js), else the label alone.
+export const keyed = (label, key, on) => (on && key ? [label, h("span", { class: "key", text: key })] : label);
 // mutedRow is a row set elsewhere: its why and a crumb in the control's
 // place.
 export const mutedRow = (label, text, href) => h("div", { class: "row dim", "data-muted": label },
   h("div", { class: "lbl" }, h("span", { text: label })), h("span", { class: "val" }, href ? h("a", { href, text }) : text));
 
 // numRow is a number that does not vary by policy (a term, a floor): a
-// source field on Value.
+// source field on Value. opt.name: the control's name where the label
+// holds nodes (a file key after it: keyed); opt.wideUnit: a unit in full
+// words (sourceField's o.wideUnit).
 export function numRow(label, value, onValue, opt = {}) {
   let el;
   const r = row(label, null, opt);
-  el = sourceField({ name: label, value: value === undefined || value === null ? "" : decimalText(value) || String(value), unit: opt.unit || "", placeholder: opt.placeholder || "",
+  const shown = opt.whole ? String(value) : decimalText(value) || String(value);
+  el = sourceField({ name: opt.name || label, value: value === undefined || value === null ? "" : shown, unit: opt.unit || "", wideUnit: !!opt.wideUnit, placeholder: opt.placeholder || "",
     // On a sensitivity's page (a list item's number): its state.
     sensitivity: opt.sensitivity || null,
     onValue: (t) => {
-      const x = num(t);
+      const x = opt.whole ? wholeNumber(t, opt.exact) : num(t);
       const err = r.querySelector("[data-row-err]");
       if (Number.isNaN(x)) { err.textContent = `Must be a number — you typed ${t.trim()}`; el.classList.add("err"); return; }
       if (x !== null && opt.share && (x < 0 || x > 1)) { err.textContent = `Must be between 0 and 1 — you typed ${t.trim()}`; el.classList.add("err"); }
@@ -1255,6 +1585,44 @@ export function numRow(label, value, onValue, opt = {}) {
     } });
   r.append(el);
   return r;
+}
+
+// fileRow(o) is a row naming a file: its label (o.label) and small print
+// (o.small), the file's name in a box that is not typed in (o.value, a
+// path: its name shown, the path its tooltip; blank: o.none, "None" unless
+// given) and Browse, which asks o.browse(start) for a path (start: o.value,
+// else o.start, the folder to open) and gives o.onPick(path) the one
+// picked; o.browse defaults to the file picker (ui.js pickFile, titled
+// o.title). o.error is a file that cannot be found or read: the page's one
+// red line, under the label (data-file-error); a page that shows its red
+// elsewhere leaves it out. o.extra: nodes after Browse (Edit as text).
+// o.id names the row, o.key its data-row. o.name: the words shown for the
+// file in place of its file name (a scenario set's name); o.small may hold
+// nodes (a link). The picker's title is o.title, else o.label.
+export function fileRow(o) {
+  const v = o.value || "";
+  const name = h("span", { class: "kfile" + (v ? "" : " none"), "data-file-name": "", title: v || null, text: v ? o.name || v.slice(Math.max(v.lastIndexOf("/"), v.lastIndexOf("\\")) + 1) : o.none || "None" });
+  const browse = button("Browse", async () => {
+    const start = v || o.start || "";
+    const path = await (o.browse ? o.browse(start) : pickFile({ start, title: o.title || o.label }));
+    if (path) o.onPick(path);
+  }, "", { "data-browse": o.key || "" });
+  const r = row(o.label, h("span", { class: "kfilectl" }, name, browse, ...(o.extra || []).filter(Boolean)), { note: o.small || null, key: o.key || null, error: o.error || "" });
+  r.classList.add("kfilerow");
+  if (o.id) r.id = o.id;
+  if (o.error) r.setAttribute("data-file-error", "");
+  return r;
+}
+
+// menuField is a field reading a pick that opens the kit's menu (menuAt)
+// in place of the browser's select (ST3b's Runs field): o {label (its
+// aria-label), value (data-value), text (what the closed field reads), id,
+// items() (the menu's entries, read as it opens), pick(value), name (the
+// menu's data-menu), search (a search box at the menu's top, its
+// placeholder)}.
+export function menuField(o) {
+  return h("button", { type: "button", class: "dd ddmenu", id: o.id || null, "aria-label": o.label, "aria-haspopup": "menu", "data-value": o.value, text: o.text,
+    onclick: (e) => menuAt(e.currentTarget, o.items(), o.pick, o.search ? { name: o.name, search: o.search } : { name: o.name }) });
 }
 
 // dropdown is a row's dropdown (more than four options): options [value,
@@ -1360,7 +1728,7 @@ const progressStages = ["Snapshot", "Runs", "Derived", "Compose", "Balances"];
 // lanes({lanes,onNode}): lane {label,sublane,nodes}; node
 // {id,label,stage,state,notes,shared,gated,members}. A node with members is
 // a collapsed fan-out. Its button expands the member nodes; each member's
-// own button calls onNode(id). States are words as well as coloured dots.
+// own button calls onNode(id). States are words as well as colored dots.
 export function lanes(o = {}) {
   const node = (n) => {
     const state = n.state || "waiting";
@@ -1388,20 +1756,27 @@ export function lanes(o = {}) {
       h("th", { scope: "row", text: l.label }), progressStages.map((s) => h("td", {}, (l.nodes || []).filter((n) => String(n.stage).toLowerCase() === s.toLowerCase()).map(node))))))));
 }
 
-// timeline({periods,archiveHref}): chronological periods {date,label,state,
-// href,summary}; the last two signed, latest open and latest draft make
-// the fixed window. Earlier signed periods link to the archive as one cell.
+// timeline({cells, first, show, earlier, later, onPick}) (CL1a): a
+// valuation's closes side by side, the oldest on the left, each cell its
+// date, its state in words and its total, all the server's; the chosen cell
+// (c.chosen) tinted as a chosen item is, no color for a state. It shows
+// show of them from first; a quiet Earlier at its left end and Later at its
+// right step the window back and forward by one close. A click on a cell
+// is onPick(date).
 export function timeline(o = {}) {
-  const periods = o.periods || [];
-  const signed = periods.filter((p) => p.state === "signed");
-  const older = signed.slice(0, -2);
-  const latest = (state) => periods.filter((p) => p.state === state).slice(-1);
-  const cell = (p) => h("a", { class: "kr-period " + p.state, href: p.href, "data-period": p.date || p.label },
-    h("strong", { text: p.label || p.date }), h("span", { class: "kr-state" }, h("span", { class: "kr-dot", "aria-hidden": "true" }), p.state),
-    p.summary ? h("small", { class: "kr-note", text: p.summary }) : null);
-  return h("nav", { class: "kr-timeline", "aria-label": "Reporting periods" }, older.length ? h("a", { class: "kr-period kr-older", href: o.archiveHref },
-    h("strong", { text: (older[0].label || older[0].date) + " – " + (older.at(-1).label || older.at(-1).date) }), h("small", { text: older.length + " signed" })) : null,
-    signed.slice(-2).map(cell), latest("open").map(cell), latest("draft").map(cell));
+  const cells = o.cells || [];
+  const show = Math.min(o.show || cells.length, cells.length);
+  let first = Math.max(0, Math.min(o.first || 0, cells.length - show));
+  const nav = h("nav", { class: "kr-timeline", "aria-label": o.label || "Closes" });
+  const step = (by, label, id) => h("button", { type: "button", class: "link kr-step", "data-step": id, text: label, onclick: () => { first += by; draw(); } });
+  const cell = (c) => h("button", { type: "button", class: "kr-period" + (c.chosen ? " on" : ""), "data-close": c.date, "aria-pressed": c.chosen ? "true" : "false",
+    onclick: () => { if (o.onPick) o.onPick(c.date); } },
+  h("strong", { text: c.date }), h("small", { "data-close-state": "", text: c.state }), h("span", { class: "kr-total", "data-close-total": "", text: c.total }));
+  const draw = () => fill(nav, first > 0 ? step(-1, o.earlier || "Earlier", "earlier") : null,
+    h("div", { class: "kr-cells" }, cells.slice(first, first + show).map(cell)),
+    first + show < cells.length ? step(1, o.later || "Later", "later") : null);
+  draw();
+  return nav;
 }
 
 // requirementsNote({sentence}): the engine's single quiet material-consequence note.
@@ -1444,17 +1819,25 @@ export function scenarioTable(o = {}) {
 // column holds amounts (it and its heading right aligned) and false where
 // it holds words (a test's result, left aligned, as written); given, the
 // headings align by it. A line of kind "quiet" is a quieter line beneath
-// a total (the credit and the reserve before reinsurance), unnumbered.
+// a total (the credit and the reserve before reinsurance), unnumbered;
+// with l.sub it is an "of which" line, a part of the line above it, drawn
+// as that line's sub-line (indented, kr-sub, data-sub) and in no sum.
+// (CL1b) o.numbered false: no numbers' column; a line's l.small is a quiet
+// line under its label (what a step of the analysis of change changed).
+// (IP2b) A line's l.href makes its label a link, drawn as the label: the
+// line opens that page (the row is clickable, kr-linked).
 export function amountsTable(o = {}) {
   const cols = o.columns || [];
   const first = o.method === false ? 1 : 2;
+  const numbered = o.numbered !== false;
   const heads = o.numeric ? cols.map((c, i) => ({ text: c, cls: o.numeric[i] ? "kr-num" : "kr-text" })) : cols;
   const cell = (c, j) => o.numeric && o.numeric[j + first] === false ? h("td", { class: "kr-word", text: c.text || "" }) : amountCell(c);
   let n = 0;
-  return reportTable("kr-amounts" + (o.numeric ? " kr-aligned" : ""), ["", ...heads], (o.lines || []).map((l) => l.kind === "entity"
-    ? h("tr", { class: "kr-group", "data-entity": l.name || "" }, h("th", { scope: "rowgroup", colSpan: cols.length + 1, text: l.label }))
-    : h("tr", { class: l.kind === "total" ? "kr-total" : l.kind === "quiet" ? "kr-quiet" : "", "data-line": l.kind, "data-name": l.name || "" },
-      h("th", { scope: "row", class: "kr-index", text: l.kind === "total" || l.kind === "quiet" ? "" : String(++n) }), h("td", { class: "kr-label", text: l.label }), o.method === false ? null : h("td", { text: l.method || "" }),
+  return reportTable("kr-amounts" + (o.numeric ? " kr-aligned" : ""), numbered ? ["", ...heads] : heads, (o.lines || []).map((l) => l.kind === "entity"
+    ? h("tr", { class: "kr-group", "data-entity": l.name || "" }, h("th", { scope: "rowgroup", colSpan: cols.length + (numbered ? 1 : 0), text: l.label }))
+    : h("tr", { class: (l.kind === "total" ? "kr-total" : l.kind === "quiet" ? "kr-quiet" : "") + (l.sub ? " kr-sub" : "") + (l.href ? " kr-linked" : ""), "data-line": l.kind, "data-name": l.name || "", "data-sub": l.sub ? "" : null },
+      numbered ? h("th", { scope: "row", class: "kr-index", text: l.kind === "total" || l.kind === "quiet" ? "" : String(++n) }) : null,
+      h("td", { class: "kr-label" }, l.href ? h("a", { href: l.href, "data-line-link": "", text: l.label }) : l.label, l.small ? h("small", { class: "kr-note", "data-small": "", text: l.small }) : null), o.method === false ? null : h("td", { text: l.method || "" }),
       (l.cells || []).map(cell))));
 }
 

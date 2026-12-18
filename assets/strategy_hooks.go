@@ -37,7 +37,7 @@ import (
 //  3. Invest what is left as invest_new_money would.
 //
 // Selling to lengthen or shorten (rather than steering new money only) and
-// optimisers are outside it: a matching strategy is a rule the engine runs.
+// optimizers are outside it: a matching strategy is a rule the engine runs.
 type Matcher interface {
 	Strategy
 	// Gap is the vector the strategy closes at the end of the month.

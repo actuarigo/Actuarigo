@@ -86,7 +86,7 @@ lines_of_business:
     inforce_layout: %s
     assumptions: %s
 `, tc.product, inforce, layout, basis))
-			sh, lines, err := load(Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
+			sh, lines, err := load(Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100, Log: io.Discard}, newRunInputs())
 			if err != nil {
 				t.Fatal(err)
 			}

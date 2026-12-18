@@ -237,7 +237,7 @@ func TestMF1aEmptyModelPages(t *testing.T) {
 		}
 	}
 
-	// New valuation's dialog, opened and cancelled.
+	// New valuation's dialog, opened and canceled.
 	e.open("/home")
 	e.wait(`!!document.getElementById("home-new-valuation")`)
 	e.js(`document.querySelectorAll(".toast").forEach((x) => x.remove())`, nil)
@@ -269,7 +269,9 @@ func TestMF1aEmptyModelRun(t *testing.T) {
 	e.wait(`!!document.querySelector("dialog #new-lines")`)
 	e.typeIn(`dialog input[aria-label='Name']`, "p1")
 	e.click("dialog .dfoot", "Create")
-	e.wait(`location.hash === "#/projection/p1" && !!document.querySelector("#field-valuation_date input") && !!document.querySelector("#field-horizon_years input")`)
+	e.wait(`location.hash === "#/projection/p1" && !!document.getElementById("proj-readback")`)
+	e.projGo("dates")
+	e.wait(`!!document.querySelector("#field-valuation_date input") && !!document.querySelector("#field-horizon_years input")`)
 	var f struct {
 		Date, Years, Bad, Errors string
 	}
@@ -281,6 +283,7 @@ func TestMF1aEmptyModelRun(t *testing.T) {
 	e.noErrors("the projection page")
 
 	// Run: it finishes, and its log says why nothing was projected.
+	e.projGo("summary")
 	e.clickSel("#proj-run")
 	e.wait(`!document.querySelector("[data-stop]") && /nothing to project/.test(document.getElementById("runpanel-log") ? document.getElementById("runpanel-log").textContent : "") || (() => { const b = document.getElementById("runpanel-toggle"); if (b && b.getAttribute("aria-expanded") !== "true") b.click(); return false; })()`)
 	var st struct {
@@ -300,13 +303,14 @@ func TestMF1aEmptyModelRun(t *testing.T) {
 	}
 
 	// The date set and saved, then cleared and saved: the file as it was.
+	e.projGo("dates")
 	e.typeIn("#field-valuation_date input", "2026-01-31")
 	var saved bool
 	e.js(saveClick, &saved)
 	if !saved {
 		t.Fatal("the date did not save")
 	}
-	e.open("/projection/p1")
+	e.projectionSection("p1", "dates")
 	e.wait(`document.querySelector("#field-valuation_date input")?.value === "2026-01-31"`)
 	e.typeIn("#field-valuation_date input", "")
 	e.js(saveClick, &saved)
@@ -316,11 +320,11 @@ func TestMF1aEmptyModelRun(t *testing.T) {
 	if now, _ := os.ReadFile(model); string(now) != text {
 		t.Errorf("the model after a date set and cleared:\n%s", now)
 	}
-	if _, err := os.Stat(filepath.Join(cfg, "projections", "p1.projection.yaml")); err == nil {
-		raw, _ := os.ReadFile(filepath.Join(cfg, "projections", "p1.projection.yaml"))
-		t.Errorf("p1's own projection file kept after the date was cleared:\n%s", raw)
+	// p1's own file stays (every projection has one), with no date left.
+	if raw, _ := os.ReadFile(filepath.Join(cfg, "projections", "p1.projection.yaml")); strings.Contains(string(raw), "valuation_date") {
+		t.Errorf("p1's own projection file keeps a date after it was cleared:\n%s", raw)
 	}
-	e.open("/projection/p1")
+	e.projectionSection("p1", "dates")
 	e.wait(`document.querySelector("#field-valuation_date input")?.value === ""`)
 	e.noErrors("the date cleared")
 }

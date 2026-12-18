@@ -26,7 +26,7 @@ func hedgeBasis(t *testing.T, product, hedge string) (*Basis, error) {
 	}
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(strings.Replace(text, block, block+hedge, 1)), 0o644)
-	return LoadBasis(path)
+	return loadFixture(t, path)
 }
 
 // hedgeOf is the loaded block's hedge, on either product.

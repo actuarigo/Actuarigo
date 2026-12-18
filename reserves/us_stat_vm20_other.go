@@ -48,7 +48,7 @@
 // Simplifications to review: those of the
 // CRVM method (us_stat_life.go); Model 830 is not applied to whole life
 // (as us_stat's CRVM does not); the 3.C.1.f–h adjustments, preferred
-// structure tables and non-US tables are not modelled.
+// structure tables and non-US tables are not modeled.
 package reserves
 
 import (
@@ -59,8 +59,10 @@ import (
 )
 
 // usStatVM20Other is the VM-20 net premium reserve of the All Other
-// category, a whole_life or endowment band's method vm20_npr.
-type usStatVM20Other struct{}
+// category, a whole_life or endowment band's method vm20_npr. basic is an
+// indexed band's indexed_guarantee: basic: its records with a secondary
+// guarantee take the All Other route too (us_stat_vm20_npr.go).
+type usStatVM20Other struct{ basic bool }
 
 // policyValues gives the NPR per policy at the end of policy months 0..last.
 func (u usStatVM20Other) policyValues(mp *projection.ModelPoint, pb *usStatPolicyBasis, last int, end *assumptions.PolicyEndowment) ([]float64, error) {
@@ -70,9 +72,10 @@ func (u usStatVM20Other) policyValues(mp *projection.ModelPoint, pb *usStatPolic
 
 // forRecord sends the record of a universal-life-type product (its legacy
 // method a vm20FundLegacy) to the All Other route for such products
-// (us_stat_vm20_fund.go); whole life and endowment stay here.
+// (us_stat_vm20_fund.go); whole life and endowment stay here. An indexed
+// record with a secondary guarantee takes 3.B.5 unless the band is basic.
 func (u usStatVM20Other) forRecord(product string, s *projection.Summary) usStatMethod {
-	if projection.ProductVM20IndexedSG(product) && s.UniversalLife != nil && len(s.UniversalLife.SecondaryGuarantees) > 0 {
+	if !u.basic && projection.ProductVM20IndexedSG(product) && s.UniversalLife != nil && len(s.UniversalLife.SecondaryGuarantees) > 0 {
 		return usStatVM20ULSG{indexed: true}
 	}
 	if f, ok := vm20FundOf(product); ok {
@@ -95,7 +98,12 @@ func (usStatVM20Other) monthEndValues(mp *projection.ModelPoint, pb *usStatPolic
 	if err != nil {
 		return lifeMonthEnd{}, err
 	}
-	floorCostOfInsurance3D1a(mp, pb.band.life.tm, st, lv, me.reserve)
+	period := coiLegacyPaidTo
+	if pb.band.life.tm.convention == timingMean {
+		period = coiHalfYear // retain the existing non-term treatment
+	}
+	f := &xxxValues{st: st, cost: tabularCosts(lv)}
+	f.floorPeriod(mp, me.reserve, period)
 	return me, nil
 }
 

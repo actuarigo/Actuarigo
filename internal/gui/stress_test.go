@@ -78,8 +78,8 @@ func stressRun(t *testing.T, td, proj string) string {
 	t.Helper()
 	out := t.TempDir()
 	err := runner.Run(context.Background(), runner.Options{Projection: proj, Out: out,
-		Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: filepath.Join(td, "nonforfeiture", "preneed_us_snfl.yaml"),
-		Financials: "none", PolicySummary: true, Workers: 1, Log: io.Discard})
+		Nonforfeiture: filepath.Join(td, "nonforfeiture", "preneed_us_snfl.yaml"),
+		Financials:    "none", PolicySummary: true, Workers: 1, Log: io.Discard})
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

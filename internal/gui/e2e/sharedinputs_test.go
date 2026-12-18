@@ -386,7 +386,7 @@ func TestDecimalsOnStrategyAndReinsurance(t *testing.T) {
 	if echo != "= 40%" {
 		t.Errorf("the treaty's share 0.4 shows %q", echo)
 	}
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	text, _ := os.ReadFile(filepath.Join(e.td, "reinsurance_term.yaml"))

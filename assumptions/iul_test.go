@@ -8,7 +8,7 @@ import (
 )
 
 func TestLoadIUL(t *testing.T) {
-	b, err := LoadBasis("../testdata/liability_assumptions_iul.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_iul.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestLoadIUL(t *testing.T) {
 	if !ok || ndx.Cap[0] != 0.10 || ndx.Spread[0] != 0.005 {
 		t.Fatalf("NDX_CAP %+v", ndx)
 	}
-	ff, err := LoadBasis("../testdata/iul_fixed_first.yaml")
+	ff, err := loadFixture(t, "../testdata/iul_fixed_first.yaml")
 	if err != nil || ff.IndexedUniversalLife.ChargeSource != ChargeFixedFirst {
 		t.Fatalf("fixed_first: %v", err)
 	}
@@ -58,23 +58,20 @@ func TestLoadIULRejected(t *testing.T) {
 	base := string(raw)
 	const block = "indexed_universal_life:\n"
 	for name, c := range map[string]struct{ add, replace, with, want string }{
-		"ul crediting":       {add: "  crediting: {guarantee_months: 12}\n", want: "indexed_universal_life.crediting is not a key of product iul"},
-		"ul timing":          {add: "  timing: 0.5\n", want: "indexed_universal_life.timing is not a key of product iul"},
-		"ul singular sg":     {add: "  secondary_guarantee: {name: x}\n", want: "indexed_universal_life.secondary_guarantee is not a key of product iul"},
-		"fia premium type":   {add: "  premium_type: flexible\n", want: `unknown field "premium_type"`},
-		"fia surrender":      {add: "  surrender_charge_by_policy_year: [0.05]\n", want: `unknown field "surrender_charge_by_policy_year"`},
-		"fia mva":            {add: "  market_value_adjustment: {period_months: 12}\n", want: `unknown field "market_value_adjustment"`},
-		"fia free":           {add: "  free_withdrawal: 0.1\n", want: `unknown field "free_withdrawal"`},
-		"fia free on full":   {add: "  free_withdrawal_on_full_surrender: false\n", want: `unknown field "free_withdrawal_on_full_surrender"`},
-		"fia min cv":         {add: "  minimum_cash_value: {premium_pct: 0.875}\n", want: `unknown field "minimum_cash_value"`},
-		"fia annuitization":  {add: "  annuitization_rate: 0.01\n", want: `unknown field "annuitization_rate"`},
-		"cumulative minimum": {add: "  minimum_cumulative_credit: {years: 5, rate: 0.01}\n", want: "indexed_universal_life.minimum_cumulative_credit: an alternate minimum credit over several years (a cumulative minimum guarantee) is not yet supported for product iul"},
-		"loans":              {add: "  policy_loans: {}\n", want: "indexed_universal_life.policy_loans: policy loans"},
-		"charge source":      {replace: "charge_source: pro_rata", with: "charge_source: fixed", want: `indexed_universal_life.charge_source "fixed" must be pro_rata or fixed_first`},
-		"allocation sum":     {replace: "{FIXED: 0.25, SP500_CAP: 0.75}", with: "{FIXED: 0.25, SP500_CAP: 0.70}", want: "indexed_universal_life.default_premium_allocation sums to 0.95, not 1"},
-		"allocation name":    {replace: "{FIXED: 0.25, SP500_CAP: 0.75}", with: "{FIXED: 0.25, GOLD: 0.75}", want: "indexed_universal_life.default_premium_allocation: GOLD is not in strategies"},
-		"no strategies index": {replace: "  index_scenarios: index_scenarios.yaml           # same number of scenarios: scenario n is one world\n", with: "",
-			want: "indexed_universal_life.strategies[0] (SP500_CAP).index: reads index SP500 from the index scenarios, so give projection.scenarios.index (or the deprecated indexed_universal_life.index_scenarios"},
+		"ul crediting":        {add: "  crediting: {guarantee_months: 12}\n", want: "indexed_universal_life.crediting is not a key of product iul"},
+		"fia premium type":    {add: "  premium_type: flexible\n", want: `unknown field "premium_type"`},
+		"fia surrender":       {add: "  surrender_charge_by_policy_year: [0.05]\n", want: `unknown field "surrender_charge_by_policy_year"`},
+		"fia mva":             {add: "  market_value_adjustment: {period_months: 12}\n", want: `unknown field "market_value_adjustment"`},
+		"fia free":            {add: "  free_withdrawal: 0.1\n", want: `unknown field "free_withdrawal"`},
+		"fia free on full":    {add: "  free_withdrawal_on_full_surrender: false\n", want: `unknown field "free_withdrawal_on_full_surrender"`},
+		"fia min cv":          {add: "  minimum_cash_value: {premium_pct: 0.875}\n", want: `unknown field "minimum_cash_value"`},
+		"fia annuitization":   {add: "  annuitization_rate: 0.01\n", want: `unknown field "annuitization_rate"`},
+		"cumulative minimum":  {add: "  minimum_cumulative_credit: {years: 5, rate: 0.01}\n", want: "indexed_universal_life.minimum_cumulative_credit: an alternate minimum credit over several years (a cumulative minimum guarantee) is not yet supported for product iul"},
+		"loans":               {add: "  policy_loans: {}\n", want: "indexed_universal_life.policy_loans: policy loans"},
+		"charge source":       {replace: "charge_source: pro_rata", with: "charge_source: fixed", want: `indexed_universal_life.charge_source "fixed" must be pro_rata or fixed_first`},
+		"allocation sum":      {replace: "{FIXED: 0.25, SP500_CAP: 0.75}", with: "{FIXED: 0.25, SP500_CAP: 0.70}", want: "indexed_universal_life.default_premium_allocation sums to 0.95, not 1"},
+		"allocation name":     {replace: "{FIXED: 0.25, SP500_CAP: 0.75}", with: "{FIXED: 0.25, GOLD: 0.75}", want: "indexed_universal_life.default_premium_allocation: GOLD is not in strategies"},
+		"no strategies index": {want: "indexed_universal_life.strategies[0] (SP500_CAP).index: reads index SP500 from the index scenarios, so give projection.scenarios.index"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := base
@@ -86,7 +83,12 @@ func TestLoadIULRejected(t *testing.T) {
 				}
 				text = strings.Replace(text, c.replace, c.with, 1)
 			}
-			_, err := LoadBasis(writeIULBasis(t, text))
+			p := writeIULBasis(t, text)
+			opts := fixtureOptions(t, p)
+			if name == "no strategies index" { // the projection names no index file
+				opts.IndexLevels = nil
+			}
+			_, err := LoadBasisWith(p, opts)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want mention of %q", err, c.want)
 			}
@@ -135,19 +137,23 @@ func TestIULPolicyErrorsNameIUL(t *testing.T) {
 		onlyA("premium_load_excess_by_policy_year", "[0.02]")+
 		"    per_premium_charge:\n      - {plan: R, from_inforce: ppc}\n      - {plan: A, value: 1}\n", 1)
 	text = strings.Replace(text, "  premium_stop_age: 95\n", "  premium_stop_age: 95\n"+strings.TrimPrefix(onlyA("account_value_bonus_pct_by_policy_year", "[0.01]"), "  "), 1)
-	b, err := LoadBasis(writeIULBasis(t, text))
+	b, err := loadFixture(t, writeIULBasis(t, text))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ul := b.IndexedUniversalLife.UL
 	p := Policy{Sex: Female, IssueAge: 45, PlanCode: "B"}
+	if _, err := ul.AVBonus.For(p); err == nil || !strings.Contains(err.Error(), "indexed_universal_life.account_value_bonus_pct_by_policy_year: no rule matches") {
+		t.Errorf("account_value_bonus_pct_by_policy_year: err = %v", err)
+	}
+	// The load split at target's parts are renamed too; a policy their
+	// rules give none runs at a load of 0 (a blank never stops a run).
 	for key, v := range map[string]Varying[[]float64]{
 		"charges.premium_load_up_to_target_by_policy_year": ul.PremiumLoadUpToTarget,
 		"charges.premium_load_excess_by_policy_year":       ul.PremiumLoadExcess,
-		"account_value_bonus_pct_by_policy_year":           ul.AVBonus,
 	} {
-		if _, err := v.For(p); err == nil || !strings.Contains(err.Error(), "indexed_universal_life."+key+": no rule matches") {
-			t.Errorf("%s: err = %v", key, err)
+		if got, err := v.For(p); err != nil || len(got) != 0 || v.key() != "indexed_universal_life."+key {
+			t.Errorf("%s (%s): %v, %v", key, v.key(), got, err)
 		}
 	}
 	if _, err := ul.PerPremiumCharge.For(p); err == nil || !strings.Contains(err.Error(), "indexed_universal_life.charges.per_premium_charge: no rule matches") {
@@ -181,19 +187,19 @@ func TestIULPremiumAndDynamicLapse(t *testing.T) {
 		os.WriteFile(p, []byte("extends: "+base+"\n"+body), 0o644)
 		return p
 	}
-	if _, err := LoadBasis(child("premium: {type: fixed_amount, bonus_by_policy_year: [0.02]}\n")); err != nil {
+	if _, err := loadFixture(t, child("premium: {type: fixed_amount, bonus_by_policy_year: [0.02]}\n")); err != nil {
 		t.Fatalf("premium bonus: %v", err)
 	}
-	if _, err := LoadBasis(child("premium: {type: fixed_amount, front_end_load_by_policy_year: [0.02]}\n")); err == nil ||
+	if _, err := loadFixture(t, child("premium: {type: fixed_amount, front_end_load_by_policy_year: [0.02]}\n")); err == nil ||
 		!strings.Contains(err.Error(), "indexed universal life takes its premium load from indexed_universal_life.charges.premium_load_by_policy_year") {
 		t.Fatalf("front-end load: %v", err)
 	}
 	dyn := "dynamic_lapse: {market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}, sensitivity: 5, floor: 0.5, cap: 2.0}\n"
-	if _, err := LoadBasis(child(dyn)); err != nil {
+	if _, err := loadFixture(t, child(dyn)); err != nil {
 		t.Fatalf("dynamic lapse: %v", err)
 	}
 	noFixed := dyn + "indexed_universal_life:\n  default_premium_allocation: ~\n  strategies:\n    - {name: CAP, method: specified, term_months: 12, credit_by_policy_year: [0.04]}\n"
-	if _, err := LoadBasis(child(noFixed)); err == nil || !strings.Contains(err.Error(), "indexed_universal_life has no strategy with method fixed") {
+	if _, err := loadFixture(t, child(noFixed)); err == nil || !strings.Contains(err.Error(), "indexed_universal_life has no strategy with method fixed") {
 		t.Fatalf("dynamic lapse with no fixed strategy: %v", err)
 	}
 }
@@ -231,7 +237,7 @@ func TestShortStrategiesList(t *testing.T) {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = LoadBasis(p)
+	_, err = loadFixture(t, p)
 	want := "indexed_universal_life.strategies: the strategies list in sens.yaml replaces the base list (lists replace under extends); it leaves out FIXED and SP500_CAP, which indexed_universal_life.default_premium_allocation uses"
 	if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "is not in strategies") {
 		t.Fatalf("error = %v, want %q", err, want)

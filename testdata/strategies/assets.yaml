@@ -1,0 +1,6 @@
+# Strategy upgraded from assets/assets.yaml by actuarigo upgrade: what the pool does
+# with cash (the old strategy: block's keys at the top level), the new-money
+# spreads, cash, trading, and what a bond bought is charged and defaults at.
+format_version: 3
+
+kind: none

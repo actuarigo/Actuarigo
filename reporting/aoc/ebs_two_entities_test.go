@@ -100,7 +100,7 @@ func twoEntities(t *testing.T) (string, period.Model) {
 		raw = strings.Replace(raw, r[0], r[1], 1)
 	}
 	write(t, proj, raw)
-	return dir, period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
+	return dir, period.Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}
 }
 
 // twoFolder opens the model's valuation name, with the analysis of change.
@@ -191,7 +191,7 @@ func perScenario(t *testing.T, rep *rungraph.Report, id string) []float64 {
 	return r.Solve.PerScenario
 }
 
-// setFiles materialise the scenario set a close's node built, from the
+// setFiles materialize the scenario set a close's node built, from the
 // run store's blobs, into a folder of their own; it returns the layout.
 func setFiles(t *testing.T, f *period.Folder, rep *rungraph.Report, id, base string) string {
 	t.Helper()
@@ -420,7 +420,7 @@ func TestEBSTwoEntities(t *testing.T) {
 			// 2 and 3. The nine required values, base and both stresses,
 			// against a direct solve with EB1b's keys typed out and the
 			// stresses typed by hand at 1.40 and 0.60.
-			preview, err := compile.PreviewModel(runner.Options{Projection: m.Projection, Reserves: "none", Nonforfeiture: "none", Financials: m.Financials, Workers: 2}, "2026-01-31", v.horizon)
+			preview, err := compile.PreviewModel(runner.Options{Projection: m.Projection, Nonforfeiture: "none", Financials: m.Financials, Workers: 2}, "2026-01-31", v.horizon)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -493,8 +493,7 @@ func TestEBSTwoEntities(t *testing.T) {
 					t.Errorf("no line %q", want)
 				}
 			}
-			// A product with 1% or more in force at the horizon is said once;
-			// one with less is not.
+			// A line that reaches either warning threshold is said once.
 			horizonSaid := 0
 			for _, b := range preview.Structure().Blocks {
 				if b.Entity != v.entity {
@@ -512,12 +511,12 @@ func TestEBSTwoEntities(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, warn, _, err := preview.Horizon(lv)
+					facts, ok, err := preview.Horizon(lv)
 					if err != nil {
 						t.Fatal(err)
 					}
-					if warn != said {
-						t.Errorf("%s: 1%% or more in force at the horizon %v, said %v", line, warn, said)
+					if warn := ok && facts.WarningRank() > 0; warn != said {
+						t.Errorf("%s: horizon warning %v, said %v", line, warn, said)
 					}
 					if said {
 						horizonSaid++

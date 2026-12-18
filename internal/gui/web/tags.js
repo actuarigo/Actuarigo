@@ -5,8 +5,8 @@
 
 import { h, segmented } from "./ui.js";
 
-// tagChips are an item's tags, as small grey tags.
-export const tagChips = (tags) => (tags || []).map((t) => h("span", { class: "tag grey tagchip", "data-tag": t, text: t }));
+// tagChips are an item's tags, as small gray tags.
+export const tagChips = (tags) => (tags || []).map((t) => h("span", { class: "tag gray tagchip", "data-tag": t, text: t }));
 
 // tagFilter(key, tags, counts, apply): the chips over a list; key names the
 // viewer's kept choice, tags the tags offered, counts(tag) how many items

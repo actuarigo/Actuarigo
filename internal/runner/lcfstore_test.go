@@ -45,7 +45,7 @@ func storeOptions(inputs, projection, financials, sensitivities string) Options 
 		}
 		return filepath.Join(inputs, f)
 	}
-	return Options{Projection: in(projection), Reserves: in("reserves/reserves.yaml"),
+	return Options{Projection: in(projection),
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"), Financials: in(financials),
 		Sensitivities: in(sensitivities), PolicySummary: true, LoadReport: true, Workers: 1, Batch: 100}
 }
@@ -341,7 +341,7 @@ func TestLCFStoreMissesBlock(t *testing.T) {
 	}
 	verifyInputs = false // run_inputs.csv does not record the structure files
 	defer func() { verifyInputs = true }()
-	o := Options{Projection: filepath.Join(dir, "projection.yaml"), Reserves: filepath.Join(td, "reserves/reserves.yaml"),
+	o := Options{Projection: withPVReserves(t, filepath.Join(dir, "projection.yaml")),
 		Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100}
 	st, out := filepath.Join(dir, "store"), filepath.Join(dir, "out")
 	blocks("wl")

@@ -13,10 +13,10 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
-// A strategy file: what the pool does with cash. The old asset file's
-// strategy: block's keys sit at its top level, beside the purchase universe
+// A strategy file: what the pool does with cash. The strategy's keys sit at
+// its top level, beside the purchase universe
 // (or inline templates), the new-money spreads, cash, trading costs and
-// realised gains, which keep their meaning and checks (strategy.go,
+// realized gains, which keep their meaning and checks (strategy.go,
 // strategy_fixed.go, strategy_mix.go, cash.go, trade.go), and bought_assets,
 // what a bond bought is charged and defaults at. It may extend another, and
 // a file merged over a base may scale or add to its numbers: strategies are
@@ -33,7 +33,7 @@ import (
 //	spreads: {table: strategies/new_money_spreads.csv}
 //	cash: {rate: {tenor: 3m, spread: 0}, borrowing_rate: {tenor: 3m, spread: 0.01}}
 //	transaction_costs_bps: 5
-//	realised_gains: immediate
+//	realized_gains: immediate
 //	bought_assets:
 //	  investment_expense: 0.0010     # holding rules: kind bonds, portfolio reinvestment
 //	  defaults:
@@ -84,7 +84,7 @@ type strategyDoc struct {
 	Spreads         *spreadsFile       `yaml:"spreads"`
 	Cash            *cashFile          `yaml:"cash"`
 	TransactionCost *float64           `yaml:"transaction_costs_bps" blank:"0" blankclass:"feature"`
-	RealisedGains   *string            `yaml:"realised_gains"`
+	RealizedGains   *string            `yaml:"realized_gains"`
 	BoughtAssets    *boughtFile        `yaml:"bought_assets"`
 }
 
@@ -149,7 +149,7 @@ func (c *Config) loadStrategy(name, path string, port *PortfolioAssumptions, cls
 	errs := assumptions.UnusedOperators(&d)
 	resolve := func(p string) string { return yamlx.Rel(path, p) }
 	parts := &strategyParts{spreads: d.Spreads, templates: d.Templates, strategy: &strategyFile{strategyMapping: d.mapping()}, cash: d.Cash,
-		transactionCosts: d.TransactionCost, realisedGains: d.RealisedGains}
+		transactionCosts: d.TransactionCost, realizedGains: d.RealizedGains}
 	none := d.Kind != nil && strings.EqualFold(strings.TrimSpace(*d.Kind), StrategyNone)
 	if u := d.Universe; u != nil {
 		switch {
@@ -173,7 +173,7 @@ func (c *Config) loadStrategy(name, path string, port *PortfolioAssumptions, cls
 				errs = append(errs, err)
 			} else {
 				parts.universe = uv
-				info.Universe = &FileInfo{Role: "universe", File: file, Layout: lay, Record: RecordPurchaseUniverse, SHA256: uv.sha256, Stats: uv.stats, Unread: uv.unread}
+				info.Universe = &FileInfo{Role: "universe", File: file, Layout: lay, Record: RecordPurchaseUniverse, SHA256: uv.sha256, Stats: uv.stats, Unread: uv.unread, Absent: uv.absent}
 			}
 		}
 	}
@@ -322,6 +322,6 @@ func classOrOther(class string) string {
 // valuation date and the interest rate scenarios are the projection's.
 func CheckStrategy(path, scheme string, valuation time.Time, opts LoadOptions) (*StrategyInfo, error) {
 	c := &Config{ValuationDate: valuation, Scenario: 1, SourceFile: path, InterestRates: opts.InterestRates, RatingScheme: scheme, ScaleTo: ScaleNone,
-		RealisedGains: GainsImmediate, Pool: &PoolInfo{}}
+		RealizedGains: GainsImmediate, Pool: &PoolInfo{}}
 	return c.loadStrategy(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), path, nil, nil, nil)
 }

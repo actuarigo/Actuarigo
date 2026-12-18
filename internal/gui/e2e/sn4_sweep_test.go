@@ -34,7 +34,7 @@ import (
 //     classUnique) with its reason;
 //   - each section's rows are the product or class page's (labels, order
 //     and groups), less what SN2b §1.6 and SN3a §1.3 leave out;
-//   - a field on Base is greyed, untinted and shows what the base has;
+//   - a field on Base is grayed, untinted and shows what the base has;
 //     every other state is tinted (P3, P5);
 //   - no Set or Clear link, no Set | × | + control, no "from Base" tag, no
 //     "each line's own", no "Varies by: same for all…" dropdown, no "+ Add a
@@ -61,7 +61,7 @@ var sn4Checks = []string{
 	"menu",   // the menu is not exactly P2's
 	"scale",  // Scale × and Add + offered not as the schema says
 	"rows",   // the rows differ from the product or class page's
-	"base",   // a field on Base not greyed, tinted or showing no base
+	"base",   // a field on Base not grayed, tinted or showing no base
 	"tint",   // a field not on Base, untinted
 	"old",    // a control or words §1 says must not be drawn
 	"switch", // a switch not Base · On · Off
@@ -86,7 +86,7 @@ func sn4Want(scale bool) string {
 
 type sn4Field struct {
 	Key, Label, Source, Sens string
-	Linked, Greyed, NoMenu   bool
+	Linked, Grayed, NoMenu   bool
 	Empty                    bool // a Value box left empty: blank, untinted (P6)
 	Text                     bool // a typed name or month: untinted on Value (decided 2026-11-09)
 	BaseText                 string
@@ -375,7 +375,7 @@ func (s *sn4Sweep) check(where, rel string, r sn4Read, f sn4Fields, sw []sn4Swit
 	}
 }
 
-// p3p5 checks a field's state: on Base greyed, untinted and showing what
+// p3p5 checks a field's state: on Base grayed, untinted and showing what
 // the base has (P3); in any other state tinted, but a Value box left empty
 // (P5, P6).
 func (s *sn4Sweep) p3p5(where, rel string, x sn4Field) {
@@ -383,8 +383,8 @@ func (s *sn4Sweep) p3p5(where, rel string, x sn4Field) {
 		switch {
 		case x.Linked:
 			s.bad(where, rel, x.Label, "base", "tinted on Base")
-		case !x.Greyed:
-			s.bad(where, rel, x.Label, "base", "on Base, not greyed")
+		case !x.Grayed:
+			s.bad(where, rel, x.Label, "base", "on Base, not grayed")
 		case strings.TrimSpace(x.BaseText) == "":
 			s.bad(where, rel, x.Label, "base", "on Base, showing nothing")
 		}
@@ -398,7 +398,7 @@ func (s *sn4Sweep) p3p5(where, rel string, x sn4Field) {
 // each a page and a label, both anchored, with the UI03 or AC4 reason.
 // They exempt the menu check only.
 var sn4Unique = []struct{ page, label, why string }{
-	{`^(riders|strategies|fixed|features/secondary_guarantees|reinsurance)/<item>$`, `^Name$`, "UI03: text, not a number"},
+	{`^(riders|strategies|fixed|features/secondary_guarantees|reinsurance|expenses|commissions)/<item>$`, `^Name$`, "UI03: text, not a number"},
 	{`^modeling$`, `^Basis name$`, "UI03: text, not a number"},
 	{`^features/secondary_guarantees$`, `^Name$`, "UI03: text, not a number (a guarantee's name, its item drawn in place)"},
 	{`^buys$`, `^Name$`, "UI03: text, not a number (a purchase template's name)"},
@@ -584,7 +584,7 @@ const sn4TableJS = `(() => {
 	const editable = [...main.querySelectorAll("input, textarea, select")].filter((i) => i.type !== "search" && i.type !== "checkbox" && !i.closest("#page-foot, .kmenu, .num, .seg") && !i.classList.contains("kmsearch") && usable(i)).length;
 	const add = [...main.querySelectorAll("button, a")].filter((b) => !b.closest("#page-foot") && /^(\+ ?Row|\+ Add.*|×)$/.test(txt(b)) && usable(b)).map(txt);
 	const base = main.querySelectorAll(".num[data-source=base], [data-sens-base-table]").length;
-	return { change, editable, add: [...new Set(add)], base, sensTable: !!main.querySelector("[data-sens-base-table]") };
+	return { change, editable, add: [...new Set(add)], base, sensTable: !!main.querySelector("[data-sens-base-table]"), sensItem: !!main.querySelector(".ktablepage[data-sens-item]") };
 })()`
 
 // sn4Table is what sn4TableJS reads.
@@ -594,6 +594,7 @@ type sn4Table struct {
 	Add       []string
 	Base      int
 	SensTable bool
+	SensItem  bool // a named item's table on one product, edited as on the product
 }
 
 // tableCheck checks a table page on a sensitivity (P3, P5, P9): the base's
@@ -603,13 +604,17 @@ type sn4Table struct {
 // shows the base on Base: typed cells, a + Row or × with nothing on Base and
 // no Change it in this sensitivity is the product page's table, unmarked.
 // A base table one can type in fails always: it is a write to the base's
-// table, never on the exceptions list (P9; TestSN4TableCheckBites).
+// table, never on the exceptions list (P9; TestSN4TableCheckBites). A named
+// item's table on one product (SensItem: an expense's rate by policy year)
+// is edited as it opens, its shape too, the item the sensitivity's own or
+// the base's: a cell typed makes the list the sensitivity's (owner,
+// 2026-12-15, walk finding 51).
 func (s *sn4Sweep) tableCheck(where, rel string, tb sn4Table) {
 	switch {
 	case tb.Change && (tb.Editable > 0 || len(tb.Add) > 0):
 		// Not through bad: no exception reaches it.
 		s.put(s.fail, fmt.Sprintf("%s · (the table): table: the base's table, read only by its Change it in this sensitivity, has %d cells that take focus and %v (P9: a sensitivity writes the base's table)", itemRel(rel), tb.Editable, tb.Add), where)
-	case !tb.Change && tb.Base == 0 && (tb.Editable > 0 || len(tb.Add) > 0):
+	case !tb.Change && tb.Base == 0 && !tb.SensItem && (tb.Editable > 0 || len(tb.Add) > 0):
 		s.bad(where, rel, "(the table)", "table", fmt.Sprintf("%d cells to type in and %v, nothing on Base and no Change it in this sensitivity (P3, P5)", tb.Editable, tb.Add))
 	}
 }
@@ -680,10 +685,15 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 			sw.bad(where, rel, "(the page)", "rows", "the product page has it; the sensitivity has no such page")
 			continue
 		}
+		var tb sn4Table
+		if sn4TablePage.MatchString(rel) {
+			e.js(sn4TableJS, &tb)
+			if tb.SensItem {
+				f.Choices = nil // its shape is edited as on the product (tableCheck)
+			}
+		}
 		sw.check(where, rel, r, f, swi, two, breaks, ops, false)
 		if sn4TablePage.MatchString(rel) {
-			var tb sn4Table
-			e.js(sn4TableJS, &tb)
 			sw.tableCheck(where, rel, tb)
 			if strings.Contains(rel, "table:") {
 				continue // its cells are the table: no rows to compare
@@ -744,10 +754,15 @@ func walkSensEvery(t *testing.T, newE func() *env, model, sens string, sw *sn4Sw
 			continue
 		}
 		add(f.Links)
+		var tb sn4Table
+		if sn4TablePage.MatchString(rel) {
+			e.js(sn4TableJS, &tb)
+			if tb.SensItem {
+				f.Choices = nil // its shape is edited as on the product (tableCheck)
+			}
+		}
 		sw.check(where, rel, r, f, swi, two, breaks, ops, false)
 		if sn4TablePage.MatchString(rel) {
-			var tb sn4Table
-			e.js(sn4TableJS, &tb)
 			sw.tableCheck(where, rel, tb)
 			if strings.Contains(rel, "table:") {
 				continue

@@ -34,14 +34,9 @@ func stressOutputs(t *testing.T) string {
 			stressOnce.err = err
 			return
 		}
-		res := filepath.Join(dir, "reserves_pv.yaml")
-		if err := os.WriteFile(res, []byte("method: pv_cash_flows\n"), 0o644); err != nil {
-			stressOnce.err = err
-			return
-		}
 		out := filepath.Join(dir, "out")
 		stressOnce.out = out
-		stressOnce.err = Run(context.Background(), Options{Projection: "../../testdata/stress/projection.yaml", Out: out, Reserves: res,
+		stressOnce.err = Run(context.Background(), Options{Projection: "../../testdata/stress/projection.yaml", Out: out,
 			Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials.yaml",
 			Detail: "all", PolicySummary: true, Log: &stressOnce.log})
 	})
@@ -165,7 +160,7 @@ func consoleStatement(t *testing.T, log string) (names []string, rows map[string
 func TestConsoleStatementAddsUp(t *testing.T) {
 	stressOutputs(t)
 	var asset bytes.Buffer
-	err := Run(context.Background(), Options{Projection: "../../testdata/stress/projection.yaml", Reserves: "../../testdata/reserves/reserves.yaml",
+	err := Run(context.Background(), Options{Projection: "../../testdata/stress/projection.yaml",
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials_loans_asset.yaml", Log: &asset})
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +240,7 @@ func reinsuredLog(t *testing.T) string {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	err = Run(context.Background(), Options{Projection: p, Reserves: filepath.Join(td, "reserves", "cash_value.yaml"),
+	err = Run(context.Background(), Options{Projection: withReserveKeys(t, withFixtureScenarios(t, p), "reserve_method: cash_value"),
 		Nonforfeiture: filepath.Join(td, "nonforfeiture", "preneed_us_snfl.yaml"), Financials: filepath.Join(td, "financials.yaml"), Log: &log})
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +398,7 @@ func horizonOutputs(t *testing.T, lines ...string) string {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	err = Run(context.Background(), Options{Projection: p, Out: out, Reserves: "../../testdata/reserves/reserves.yaml",
+	err = Run(context.Background(), Options{Projection: withPVReserves(t, withFixtureScenarios(t, p)), Out: out,
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none", Detail: "all", PolicySummary: true, Log: &bytes.Buffer{}})
 	if err != nil {
 		t.Fatal(err)
@@ -433,7 +428,7 @@ func TestInForceRollForward(t *testing.T) {
 
 	nb := filepath.Join(t.TempDir(), "nb")
 	td, _ := filepath.Abs("../../testdata")
-	if err := Run(context.Background(), Options{Projection: filepath.Join(td, "projection_nb.yaml"), Out: nb, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: "none",
+	if err := Run(context.Background(), Options{Projection: filepath.Join(td, "projection_nb.yaml"), Out: nb, Nonforfeiture: "none",
 		Financials: "none", Log: &bytes.Buffer{}}); err != nil {
 		t.Fatal(err)
 	}

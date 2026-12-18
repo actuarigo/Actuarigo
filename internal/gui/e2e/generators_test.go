@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/scenarios/generate"
 )
 
 // genConfigs puts the generator test configs in the model's scenarios
@@ -151,8 +155,14 @@ func TestNewGenerator(t *testing.T) {
 	e.wait(`!!document.querySelector("dialog input[aria-label=Name]")`)
 	e.js(`(() => { const i = document.querySelector("dialog input[aria-label=Name]"); i.value = "fwd_test"; [...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Create").click(); return true; })()`, &ok)
 	e.wait(`/fwd_test\.yaml/.test(location.hash) && !!document.getElementById("generate-plan")`)
-	if _, err := os.Stat(filepath.Join(e.td, "scenarios", "fwd_test.yaml")); err != nil {
+	raw, err := os.ReadFile(filepath.Join(e.td, "scenarios", "fwd_test.yaml"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Its date is its own, pre-filled with today's, never the projection's
+	// (PJ1a §5).
+	if today := time.Now().UTC().Format("2006-01-02"); !strings.Contains(string(raw), today) || strings.Contains(string(raw), "2026-01-31") {
+		t.Errorf("the new generator's date is not today's %s:\n%s", today, raw)
 	}
 	e.wait(`/1000 scenarios × 601 months × 10 tenors/.test(document.getElementById("generate-plan").textContent)`)
 	e.noErrors("new generator")
@@ -257,4 +267,37 @@ func TestGeneratorNote(t *testing.T) {
 		}
 	}
 	e.noErrors("generator note")
+}
+
+// Enter both values through the browser, save, read the files through the
+// loaders, then navigate away and reopen the pages.
+func TestReadBackSeedAndBasisName(t *testing.T) {
+	e := newEnv(t)
+	genPath := filepath.Join(e.genConfigs(), "airg.yaml")
+	const seed = "9007199254740993"
+	genRoute := "/economics/generators/" + url.PathEscape(genPath)
+	e.open(genRoute)
+	e.typeIn("#main input[aria-label='Seed']", seed)
+	e.save()
+	if cfg, err := generate.Load(genPath); err != nil || cfg.Seed != 9007199254740993 {
+		t.Fatalf("saved generator = %+v, error %v", cfg, err)
+	}
+
+	const basis = ".inf"
+	const basisInput = "#main input[aria-label='Basis name']"
+	e.open("/product/term")
+	e.toSection("modeling")
+	e.typeIn(basisInput, basis)
+	e.save()
+	var doc map[string]any
+	if _, err := yamlx.Load(filepath.Join(e.td, "liability_assumptions_term.yaml"), &doc); err != nil || doc["basis_name"] != basis {
+		t.Fatalf("saved basis name = %#v, error %v", doc["basis_name"], err)
+	}
+
+	e.open(genRoute)
+	e.wait(`document.querySelector("#main input[aria-label='Seed']")?.value === "` + seed + `"`)
+	e.open("/product/term")
+	e.toSection("modeling")
+	e.wait(`document.querySelector("#main input[aria-label='Basis name']")?.value === "` + basis + `"`)
+	e.noErrors("exact read-back")
 }

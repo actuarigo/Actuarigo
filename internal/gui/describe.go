@@ -32,6 +32,9 @@ type described struct {
 	// Sub is the line under an item's name (the strategy page's "Index at
 	// 6.00% a year · 1-year point to point").
 	Sub string `json:"sub,omitempty"`
+	// Tag is a list item's tag beside its row (a commission's Heaped,
+	// Renewal or Year 1 heaped).
+	Tag string `json:"tag,omitempty"`
 	// Parts are words for the block's inner keys, by inner key.
 	Parts map[string]string `json:"parts,omitempty"`
 	// Names are the user's own names the words hold (an in-force column's
@@ -109,6 +112,9 @@ var describers = map[string]describer{
 	fiaContract + "minimum_cash_value.premium_pct":  {Value: describeSurrender},
 	commissionsKey: {Block: describeCommissions},
 	expensesKey:    {Block: describeExpenses},
+	// An expense or commission item's row and sub-page (commissions.go).
+	expenseItemsKey:    {Item: describeCostItem},
+	commissionItemsKey: {Item: describeCostItem},
 	// Annuitization (layout_fda.go): the page's read-back.
 	annuitizationKey: {Block: describeAnnuitization},
 	// The endowment's Benefits block (endowment.go): the block's read-back
@@ -184,6 +190,12 @@ func (s *Server) describe(r *http.Request) (any, error) {
 		return s.describeClass(fn, req)
 	}
 	d, err := describeValue(req)
+	if err == nil && req.Line != "" && (req.Key == sgBlockKey(ulPrefix) || req.Key == sgBlockKey(iulPrefix)) {
+		d = s.describeGuaranteesOnLine(req) // the policies the guarantees' ends read per policy give none
+	}
+	if err == nil && (req.Key == premiumTypeKey || req.Key == premiumOfKey) {
+		d.Text = s.premiumColumnWords(req, d.Text)
+	}
 	if err == nil && d.Text != "" {
 		if c := s.coverageWords(req); c != "" {
 			d.Text += " " + c

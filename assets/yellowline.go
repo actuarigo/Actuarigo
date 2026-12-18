@@ -37,7 +37,7 @@ func belowYellowLine(b *Bond) bool {
 }
 
 // The red line (AM3d): what is not an internal record at all. These texts
-// are field and record help, read by the layout catalogues and the GUI's
+// are field and record help, read by the layout catalogs and the GUI's
 // holdings wizard.
 const (
 	// StructuredRedLine names the assets no internal record takes, for the

@@ -7,13 +7,13 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 )
 
-// assetHomeRecords are the catalogues whose fields need a home: the
+// assetHomeRecords are the catalogs whose fields need a home: the
 // holdings records and their companions (not the purchase universe, a
 // strategy's).
 var assetHomeRecords = []string{assets.RecordBondHoldings, assets.RecordMortgageHoldings, assets.RecordStructuredHoldings, assets.RecordExternalHoldings,
 	assets.RecordPrincipalSchedule, assets.RecordBondCallSchedule, assets.RecordMortgagePenalties, assets.RecordExternalCashflows}
 
-// TestAssetHomes checks every field of every asset catalogue and every
+// TestAssetHomes checks every field of every asset catalog and every
 // class file key has exactly one home in assetHomes, or is on
 // assetHomeless with its reason, and that every home names a field or key
 // that exists and a section of the class page.
@@ -73,9 +73,9 @@ func TestAssetHomes(t *testing.T) {
 		}
 	}
 	for _, r := range assetHomeRecords {
-		c := assetCatalogue(r)
+		c := assetCatalog(r)
 		if c == nil {
-			t.Fatalf("no catalogue %s", r)
+			t.Fatalf("no catalog %s", r)
 		}
 		for _, f := range c.Fields {
 			k := r + "." + f.Name

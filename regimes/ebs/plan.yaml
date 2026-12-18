@@ -14,11 +14,11 @@ settings:
   - {name: bel_method, kind: choice, per: block, values: [sba, standard], label: BEL method}
   - {name: sa_curve, kind: text, values_from: market.curves, label: Standard approach discount curve}
   - {name: sba_curve, kind: text, values_from: market.curves, label: Risk-free curve}
-  - {name: lapse_sigma, kind: rate, per: block, label: Lapse sigma}
+  - {name: lapse_sigma, kind: rate, per: block, min: 0, label: Lapse sigma}
   # The shocks ship at 40% (D7): Schedule I Table 13B, "all other regions"
   # (one region). A block the user gives a value keeps the user's.
-  - {name: lapse_shock_up, kind: rate, per: block, label: Lapse increase shock, default: 0.40}
-  - {name: lapse_shock_down, kind: rate, per: block, label: Lapse decrease shock, default: 0.40}
+  - {name: lapse_shock_up, kind: rate, per: block, min: 0, label: Lapse increase shock, default: 0.40}
+  - {name: lapse_shock_down, kind: rate, per: block, min: 0, max: 1, label: Lapse decrease shock, default: 0.40}
   # The SBA asset rules: a file of the model's, relative to the valuation's
   # file. Blank, the solves read the program's blank template (every rule
   # left to the segment's own assumptions).
@@ -26,17 +26,17 @@ settings:
   # The downgrade cost phase-in (D6): each block's solves take the shipped
   # downgrade table times this share (rounded to whole basis points); the
   # table itself never changes. Read only under default cost tables.
-  - {name: dd_downgrade_share, kind: rate, per: block, default: 1, label: Downgrade cost phase-in}
+  - {name: dd_downgrade_share, kind: rate, per: block, min: 0, max: 1, default: 1, label: Downgrade cost phase-in}
   # The run-off solves' tolerance (PF3, D9): how close to 0 the least
   # month-end asset value must come for each scenario's solve to stop, a flat
   # amount in the run's currency. Blank: 1,000; 0 or less runs as 0.01.
   - {name: solve_tolerance, kind: number, label: Solve tolerance, default: 1000}
-  - {name: coc_rate, kind: rate, label: Cost of capital rate}
+  - {name: coc_rate, kind: rate, min: 0, max: 1, label: Cost of capital rate}
   - {name: rm_curve, kind: text, values_from: market.curves, label: Risk-free risk margin curve}
-  - {name: ecr, kind: number, per: entity, per_close: true, label: Modified ECR}
+  - {name: ecr, kind: number, per: entity, per_close: true, min: 0, label: Modified ECR}
 steps:
   - {id: inforce, kind: snapshot, source: inforce}
-  - {id: market, kind: snapshot, source: market, curves: [setting.sba_curve, setting.sa_curve], shock_sets: {bma_sba: {curve: setting.sba_curve, deterministic: bma_sba}}, shocks: bma_sba}
+  - {id: market, kind: snapshot, source: market, curves: [setting.sba_curve], shock_sets: {bma_sba: {curve: setting.sba_curve, deterministic: bma_sba}}, shocks: bma_sba}
   - {id: opening_tp, label: Opening TP, kind: balances, per: block, read: [tp], opening: {tp: zero_if_absent}}
   - {id: holdings, kind: snapshot, source: holdings, per: block, filter: {field: sba_category, drop: [not_eligible]}, when: 'setting.bel_method == sba'}
   - {id: base_sa, label: Standard approach cash flows, kind: run, per: block, scenarios: market.forward.setting.sba_curve, when: 'setting.bel_method == standard'}
@@ -67,4 +67,8 @@ movements:
   - {name: Liability experience, row: experience_liability}
   - {name: Asset experience and trading, row: experience_asset}
   - {name: Assumption changes (non-economic), row: non_economic}
-  - {name: Economic and market changes, row: economic}
+  # The economic change in two steps, risk-free rates first, then spreads
+  # (CL1c): the risk-free curves are those the settings below name. The
+  # standard approach discount curve is among them.
+  - {name: Risk-free rate update, row: economic_risk_free, curves: [setting.sba_curve, setting.rm_curve, setting.sa_curve]}
+  - {name: Spread update, row: economic_spreads}

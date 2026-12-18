@@ -38,7 +38,7 @@ type declareAttrReq struct {
 	Line   string `json:"line"`   // optional: the line whose summary to answer, and whose in-force file names the columns
 	Kind   string `json:"kind"`   // "" or text, or number: the cells are numbers (rules may give ranges)
 	Copy   bool   `json:"copy"`   // copy the layout for Line alone first
-	// Alongside allows a column a catalogue field already reads (the
+	// Alongside allows a column a catalog field already reads (the
 	// account value, the issue age ...): the attribute reads the same
 	// cell, as the file writes it. A column an attribute reads is still
 	// refused.
@@ -93,20 +93,23 @@ func (s *Server) declareAttribute(r *http.Request) (any, error) {
 }
 
 // copyLayoutFor copies a layout for one line alone, to the first free
-// inforce/<line>_format.yaml (then _format_2 ...) next to the model, and
-// points the line at the copy; it answers the copy's path.
+// inforce/<line>_format.yaml (then _format_2 ...) next to the model
+// (newFormatPath, which keeps it in that folder), and points the line at
+// the copy; it answers the copy's path. A line the model does not have is
+// refused before anything is written.
 func (s *Server) copyLayoutFor(layoutPath, line string) (string, error) {
 	proj := s.modelPath()
 	dir := filepath.Join(filepath.Dir(proj), "inforce")
-	var dst string
-	for n := 1; ; n++ {
-		dst = filepath.Join(dir, line+"_format.yaml")
-		if n > 1 {
-			dst = filepath.Join(dir, fmt.Sprintf("%s_format_%d.yaml", line, n))
-		}
-		if _, err := s.files().Stat(dst); err != nil && filepath.Clean(dst) != filepath.Clean(layoutPath) {
-			break
-		}
+	lines, err := projectionLines(proj)
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(lines, func(l lineForm) bool { return l.Name == line }) {
+		return "", fmt.Errorf("the model has no product %s", line)
+	}
+	dst, err := newFormatPath(s.files(), proj, line)
+	if err != nil {
+		return "", err
 	}
 	text, err := rebaseCopy(s.files(), layoutPath, dst, nil)
 	if err != nil {
@@ -203,7 +206,7 @@ func addAttribute(files Files, req declareAttrReq, inforce string) ([]byte, erro
 	if st.Attributes[name] != nil {
 		return nil, fmt.Errorf("the layout already declares an attribute %s", name)
 	}
-	if st.Fields[name] != nil || projection.InforceCatalogue().Field(name) >= 0 {
+	if st.Fields[name] != nil || projection.InforceCatalog().Field(name) >= 0 {
 		return nil, fmt.Errorf("attribute name %q is an in-force field's name", name)
 	}
 	if l.FixedWidth {
@@ -250,7 +253,7 @@ func addAttribute(files Files, req declareAttrReq, inforce string) ([]byte, erro
 // attrNameFor is the name an attribute declared from a column is given
 // (UI01_6c §2): the header in snake case (GUAR_MIN_RT: guar_min_rt; a
 // leading digit c_), with _col (then _col_2, _col_3 ...) added while the
-// name is a catalogue field's, a reserved rule key or another name the
+// name is a catalog field's, a reserved rule key or another name the
 // loader refuses, or one the layout already declares.
 func attrNameFor(layoutPath, column string) (string, error) {
 	base := snakeName(column)
@@ -262,7 +265,7 @@ func attrNameFor(layoutPath, column string) (string, error) {
 		return "", err
 	}
 	taken := func(n string) bool {
-		return assumptions.CheckAttributeName(n) != nil || projection.InforceCatalogue().Field(n) >= 0 ||
+		return assumptions.CheckAttributeName(n) != nil || projection.InforceCatalog().Field(n) >= 0 ||
 			slices.Contains(l.Attributes(), n) || slices.Contains(l.FieldNames(), n)
 	}
 	if !taken(base) {
@@ -327,11 +330,5 @@ func readBy(st *layoutState, cols []layoutColumn, i int) string {
 // forgetSummaries drops the cached summaries read through a layout (its
 // file was just written, perhaps within its modification time's tick).
 func forgetSummaries(layoutPath string) {
-	summaryCache.Lock()
-	defer summaryCache.Unlock()
-	for k := range summaryCache.m {
-		if filepath.Clean(k.layout) == filepath.Clean(layoutPath) {
-			delete(summaryCache.m, k)
-		}
-	}
+	summaryCache.drop(func(k summaryKey) bool { return filepath.Clean(k.layout) == filepath.Clean(layoutPath) })
 }

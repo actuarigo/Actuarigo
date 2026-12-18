@@ -2,10 +2,11 @@ package reserves
 
 import (
 	"encoding/json"
-	"github.com/actuarigo/actuarigo/projection"
 	"math"
 	"os"
 	"testing"
+
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 // The reference convolves a fine uniform log-return lattice in Python, never

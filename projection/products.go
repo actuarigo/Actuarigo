@@ -31,6 +31,8 @@ import (
 type productFeatures struct {
 	// repeatPolicyIDs permits independent benefit records for one policy.
 	repeatPolicyIDs bool
+	// legacyPayoutBasis marks payout streams needing their own legacy reserve basis.
+	legacyPayoutBasis bool
 	// statutoryOptionCInspection exposes the projection's option C refusal
 	// to statutory in-force enumeration.
 	statutoryOptionCInspection bool
@@ -116,7 +118,7 @@ type productFeatures struct {
 	needsOneOf []oneOfNeed
 	// defaults are the engine-form text an in-force field takes for this
 	// product when the layout does not map it or its cell is blank, where
-	// that differs from the catalogue's: it goes through the same
+	// that differs from the catalog's: it goes through the same
 	// conversion as a cell.
 	defaults map[string]string
 	// notOffered are in-force fields the layout wizard does not offer for
@@ -187,7 +189,7 @@ type productFeatures struct {
 type FixedBy struct {
 	Key    string   // the dotted assumption key
 	Unless string   // the value that frees them
-	Fields []string // in catalogue order
+	Fields []string // in catalog order
 	Why    string   // in words: "single premium"
 }
 
@@ -213,34 +215,46 @@ var fiaStrategies = &strategyBlock{key: blockFIA, of: func(b *assumptions.Basis)
 
 // Product-specific assumption blocks and keys.
 const (
-	blockRatedGradeOff    = "mortality.rated_age_grade_off"
-	blockLapse            = "lapse"
-	blockLapseOnDueDate   = "lapse.on_due_date" // traditional products: lapses before the premium due
-	blockPaidUpLapse      = "paid_up_lapse"     // extended term policies' surrenders (eti.go)
-	blockMaturityAge      = "maturity_age"      // whole life and preneed: the face paid at an age; FDA and FIA: the account value
-	blockETIElection      = "eti_election"      // extended term insurance (eti.go): a lapse in the premium period takes it (1) or the cash value (0)
-	blockETIAmount        = "eti_amount"
-	blockETIMortality     = "eti_mortality_scalar"
-	blockCashValues       = "cash_values"
-	blockDeathBenefit     = "death_benefit"
-	blockLimitedDB        = "limited_death_benefit"  // preneed and whole life: the death benefit limit by policy month (limiteddeathbenefit.go)
-	blockAccidentalShare  = "accidental_death_share" // with it: the share of deaths that are accidental, for accidental_deaths: full_face
-	blockPostLevelTerm    = "post_level_term"
-	blockPremium          = "premium"
-	blockPremiumLoad      = "premium.front_end_load_by_policy_year"
-	blockPremiumBonus     = "premium.bonus_by_policy_year"
-	blockPremiumRate      = "premium.rate_table" // type rate_per_1000: a level premium from face (traditional products)
-	blockPremiumFee       = "premium.policy_fee_annual"
-	blockPremiumModal     = "premium.modal_factors"
-	blockAccountValue     = "account_value"
-	blockDynamicLapse     = "lapse.dynamic"
-	blockGuaranteeLapse   = "lapse.when_guaranteed_zero_av_by_policy_year" // universal life secondary guarantees
-	blockGuaranteeScalar  = "lapse.scalar_while_guaranteed"
-	blockExpensePctAV     = "expenses.pct_of_av"
-	blockCommUpfrontAV    = "commissions.upfront_pct_of_av"
-	blockCommTrailAV      = "commissions.trail_pct_of_av_by_policy_year"
-	blockCommUpfrontPrem  = "commissions.upfront_pct_of_premium"
-	blockCommTrailPrem    = "commissions.trail_pct_of_premium_by_policy_year"
+	blockRatedGradeOff   = "mortality.rated_age_grade_off"
+	blockLapse           = "lapse"
+	blockLapseOnDueDate  = "lapse.on_due_date" // traditional products: lapses before the premium due
+	blockPaidUpLapse     = "paid_up_lapse"     // extended term policies' surrenders (eti.go)
+	blockMaturityAge     = "maturity_age"      // whole life and preneed: the face paid at an age; FDA and FIA: the account value
+	blockETIElection     = "eti_election"      // extended term insurance (eti.go): a lapse in the premium period takes it (1) or the cash value (0)
+	blockETIAmount       = "eti_amount"
+	blockETIMortality    = "eti_mortality_scalar"
+	blockCashValues      = "cash_values"
+	blockDeathBenefit    = "death_benefit"
+	blockLimitedDB       = "limited_death_benefit"  // preneed and whole life: the death benefit limit by policy month (limiteddeathbenefit.go)
+	blockAccidentalShare = "accidental_death_share" // with it: the share of deaths that are accidental, for accidental_deaths: full_face
+	blockPostLevelTerm   = "post_level_term"
+	blockPremium         = "premium"
+	blockPremiumLoad     = "premium.front_end_load_by_policy_year"
+	blockPremiumBonus    = "premium.bonus_by_policy_year"
+	blockPremiumRate     = "premium.rate_table" // type rate_per_1000: a level premium from face (traditional products)
+	blockPremiumFee      = "premium.policy_fee_annual"
+	blockPremiumModal    = "premium.modal_factors"
+	blockAccountValue    = "account_value"
+	blockDynamicLapse    = "lapse.dynamic"
+	blockGuaranteeLapse  = "lapse.when_guaranteed_zero_av_by_policy_year" // universal life secondary guarantees
+	blockGuaranteeScalar = "lapse.scalar_while_guaranteed"
+	// The bases an expense or commission item is charged on that not every
+	// product has (assumptions/costitems.go): an item's base is taken as a
+	// key of its list (TakesBase). Per policy and premium are every
+	// product's.
+	blockExpenseOnFace    = "expenses.charged_on.per_1000_face"
+	blockExpenseOnAV      = "expenses.charged_on.account_value"
+	blockExpenseOnTarget  = "expenses.charged_on.premium_up_to_target"
+	blockExpenseOnExcess  = "expenses.charged_on.premium_excess_of_target"
+	blockExpenseOnIndexed = "expenses.charged_on.indexed_account_value"
+	blockExpenseOnFixed   = "expenses.charged_on.fixed_account_value"
+	blockCommOnFace       = "commissions.charged_on.per_1000_face"
+	blockCommOnPremium    = "commissions.charged_on.premium"
+	blockCommOnAV         = "commissions.charged_on.account_value"
+	blockCommOnTarget     = "commissions.charged_on.premium_up_to_target"
+	blockCommOnExcess     = "commissions.charged_on.premium_excess_of_target"
+	blockCommOnIndexed    = "commissions.charged_on.indexed_account_value"
+	blockCommOnFixed      = "commissions.charged_on.fixed_account_value"
 	blockChargebacks      = "commissions.chargebacks" // every product: all pay commissions
 	blockUniversalLife    = "universal_life"
 	blockDividends        = "dividends"
@@ -325,7 +339,7 @@ const (
 	fieldGLWBRider        = "glwb_rider"
 	fieldGLWBRollUpYears  = "glwb_roll_up_years"
 	fieldGLWBAmount       = "glwb_guaranteed_amount"
-	fieldGLWBUtilised     = "glwb_utilisation_reached"
+	fieldGLWBUtilized     = "glwb_utilization_reached"
 	fieldGLWBRollUpBase   = "glwb_roll_up_base"
 	// A withdrawing pool carried on a record (GLWBPoolTerms, VB01_13c).
 	fieldGLWBWPolicies    = "glwb_withdrawing_policies"
@@ -352,11 +366,17 @@ const (
 )
 
 var (
-	// commissionsOnPremium are the commission rates on premium; every
-	// product but UL takes them (UL has its own, split at the target premium).
-	commissionsOnPremium = []string{blockCommUpfrontPrem, blockCommTrailPrem}
-	traditionalBlocks    = append([]string{blockLapse, blockLapseOnDueDate, blockPaidUpLapse, blockETIElection, blockETIAmount, blockETIMortality,
-		blockCashValues, blockDeathBenefit, blockPremium, blockPremiumRate, blockPremiumFee, blockPremiumModal}, commissionsOnPremium...)
+	// commissionsOnPremium are the commission items on premium; every
+	// product but UL and IUL takes them (theirs split at the target premium:
+	// targetCommissions).
+	commissionsOnPremium = []string{blockCommOnPremium}
+	// The bases of products with a face, with a target premium (both lists:
+	// UL and IUL), and with indexed and fixed strategies (FIA and IUL).
+	faceBases         = []string{blockExpenseOnFace, blockCommOnFace}
+	targetBases       = []string{blockExpenseOnTarget, blockExpenseOnExcess, blockCommOnTarget, blockCommOnExcess}
+	strategyBases     = []string{blockExpenseOnIndexed, blockExpenseOnFixed, blockCommOnIndexed, blockCommOnFixed}
+	traditionalBlocks = append(append([]string{blockLapse, blockLapseOnDueDate, blockPaidUpLapse, blockETIElection, blockETIAmount, blockETIMortality,
+		blockCashValues, blockDeathBenefit, blockPremium, blockPremiumRate, blockPremiumFee, blockPremiumModal}, faceBases...), commissionsOnPremium...)
 	traditionalFields = []string{fieldFace, fieldFaceGrowth, fieldROP, fieldGraded, fieldCoverageYears, fieldCoverageToAge, fieldPremiumSchedule, fieldFaceChangeYear, fieldFaceBeforeChange}
 	// Every product can be coinsured or modco'd; YRT cedes mortality, so
 	// only a product with a death benefit beyond its account value takes it.
@@ -440,8 +460,9 @@ var products = map[string]productFeatures{
 	},
 	// A payout annuity cannot be surrendered and has no death benefit.
 	ProductSPIA: {
-		repeatPolicyIDs: true,
-		blocks:          append(slices.Clone(commissionsOnPremium), blockRatedGradeOff),
+		repeatPolicyIDs:   true,
+		legacyPayoutBasis: true,
+		blocks:            append(slices.Clone(commissionsOnPremium), blockRatedGradeOff),
 		fields: []string{fieldAnnuityForm, fieldAnnuityPayment, fieldPaymentBasis, fieldAnnuityFreq, fieldCertainYears, fieldTemporaryYears,
 			fieldJointSex, fieldJointIssueAge, fieldSurvivorPct, fieldReduceOn, fieldAnnuitantStatus, fieldPaymentTiming,
 			fieldFirstPaymentDate, fieldCOLARate, fieldCOLAType, fieldRefundType, fieldDeferralDB, fieldROPInterest, fieldPaymentsToDate,
@@ -462,11 +483,11 @@ var products = map[string]productFeatures{
 	// Every exit pays at least its guaranteed minimum cash value.
 	ProductFDA: {
 		label:    "FDA",
-		blocks:   append([]string{blockLapse, blockPremium, blockPremiumLoad, blockPremiumBonus, blockAccountValue, blockDynamicLapse, blockExpensePctAV, blockCommUpfrontAV, blockCommTrailAV, blockMaturityAge}, commissionsOnPremium...),
+		blocks:   append([]string{blockLapse, blockPremium, blockPremiumLoad, blockPremiumBonus, blockAccountValue, blockDynamicLapse, blockExpenseOnAV, blockCommOnAV, blockMaturityAge}, commissionsOnPremium...),
 		required: []string{blockAccountValue},
 		// The GLWB fields are only for a line whose basis has a glwb block
 		// (checked when the rider is built, glwb.go); as for FIA.
-		fields: []string{fieldAccountValue, fieldMinimumCV, fieldCreditedRate, fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilised, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum, fieldPremiumSchedule},
+		fields: []string{fieldAccountValue, fieldMinimumCV, fieldCreditedRate, fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilized, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum, fieldPremiumSchedule},
 		// No YRT: its death benefit is the account value (FIA would take
 		// it once it has a death benefit of its own).
 		reinsuranceForms: cededOnly,
@@ -478,15 +499,15 @@ var products = map[string]productFeatures{
 		fixedBy:          []FixedBy{singlePremium(blockAccountValue)},
 	},
 	// Universal life: a face with an account value, charged for its cover.
-	// Its commissions on premium are in universal_life
-	// (commissions_on_premium), split at the record's target premium, and
+	// Its commission items on premium are split at the record's target
+	// premium (premium_up_to_target, premium_excess_of_target), and
 	// its premium load is universal_life.charges.premium_load_by_policy_year
 	// (so not the premium block's front-end load).
 	ProductUL: {
 		statutoryOptionCInspection: true,
 		label:                      "UL",
-		blocks: []string{blockLapse, blockPremium, blockPremiumBonus, blockUniversalLife, blockDynamicLapse, blockExpensePctAV, blockCommUpfrontAV, blockCommTrailAV, blockRiders, blockPolicyLoans, blockLoanCollateral,
-			blockGuaranteeLapse, blockGuaranteeScalar},
+		blocks: slices.Concat([]string{blockLapse, blockPremium, blockPremiumBonus, blockUniversalLife, blockDynamicLapse, blockExpenseOnAV, blockCommOnAV}, faceBases, targetBases,
+			[]string{blockRiders, blockPolicyLoans, blockLoanCollateral, blockGuaranteeLapse, blockGuaranteeScalar}),
 		required: []string{blockUniversalLife},
 		// The secondary guarantee fields are only for a line whose basis
 		// has universal_life.secondary_guarantees (checked by projectUL).
@@ -509,10 +530,10 @@ var products = map[string]productFeatures{
 	// As FDA, it may mature at an age (maturity_age).
 	ProductFIA: {
 		label:    "FIA",
-		blocks:   append([]string{blockLapse, blockPremium, blockPremiumLoad, blockPremiumBonus, blockFIA, blockDynamicLapse, blockExpensePctAV, blockCommUpfrontAV, blockCommTrailAV, blockMaturityAge}, commissionsOnPremium...),
+		blocks:   slices.Concat([]string{blockLapse, blockPremium, blockPremiumLoad, blockPremiumBonus, blockFIA, blockDynamicLapse, blockExpenseOnAV, blockCommOnAV, blockMaturityAge}, commissionsOnPremium, strategyBases),
 		required: []string{blockFIA},
 		fields: []string{fieldAccountValue, fieldMinimumCV, fieldStrategies, fieldStrategyValues, fieldStrategyRates, fieldTermElapsed, fieldStratToDate, fieldAvgSum, fieldAvgMonths, fieldAvgStart,
-			fieldStrategyAlloc, fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilised, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum, fieldPremiumSchedule},
+			fieldStrategyAlloc, fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilized, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum, fieldPremiumSchedule},
 		// As FDA: no YRT, its death benefit being the account value.
 		reinsuranceForms: cededOnly,
 		strategies:       fiaStrategies,
@@ -533,8 +554,8 @@ var products = map[string]productFeatures{
 	// allocation.
 	ProductIUL: {
 		label: "IUL",
-		blocks: []string{blockLapse, blockPremium, blockPremiumBonus, blockIUL, blockDynamicLapse, blockExpensePctAV, blockCommUpfrontAV, blockCommTrailAV, blockRiders, blockPolicyLoans, blockLoanCollateral,
-			blockLoanFrom, blockGuaranteeLapse, blockGuaranteeScalar},
+		blocks: slices.Concat([]string{blockLapse, blockPremium, blockPremiumBonus, blockIUL, blockDynamicLapse, blockExpenseOnAV, blockCommOnAV}, faceBases, targetBases, strategyBases,
+			[]string{blockRiders, blockPolicyLoans, blockLoanCollateral, blockLoanFrom, blockGuaranteeLapse, blockGuaranteeScalar}),
 		required: []string{blockIUL},
 		fields: withRiders([]string{fieldFace, fieldAccountValue, fieldDBOption, fieldTargetPremium, fieldSCFace, fieldInitialFace,
 			fieldSGStatus, fieldShadowValues, fieldSGPaid, fieldSGDue, fieldSGSpecified, fieldSGDeficit, fieldPremiumPattern, fieldSGLost, fieldSGFailed, fieldGraceMonths, fieldGraceFees, fieldGraceCOI,
@@ -564,7 +585,7 @@ var products = map[string]productFeatures{
 	// premium block's front-end load), and it takes no dividends.
 	ProductISWL: {
 		label:                "ISWL",
-		blocks:               append([]string{blockLapse, blockPremium, blockISWL, blockExpensePctAV, blockCommUpfrontAV, blockCommTrailAV, blockPolicyLoans, blockLoanCollateral}, append(slices.Clone(commissionsOnPremium), blockRiders)...),
+		blocks:               slices.Concat([]string{blockLapse, blockPremium, blockISWL, blockExpenseOnAV, blockCommOnAV}, faceBases, []string{blockPolicyLoans, blockLoanCollateral}, commissionsOnPremium, []string{blockRiders}),
 		required:             []string{blockISWL},
 		fields:               withRiders([]string{fieldFace, fieldAccountValue, fieldGuaranteedFund, fieldIncreasedFace, fieldCreditedRate, fieldDBOption, fieldPremiumSchedule, fieldLoanBalance, fieldLoanRate, fieldLoanCollateral}, riderFields...),
 		reinsuranceForms:     allReinsurance,
@@ -587,8 +608,8 @@ var products = map[string]productFeatures{
 // is confirmed against the engine by TestFeatureFieldsRead: a record
 // setting the field on a line without the key is rejected.
 var featureFields = map[string][]string{
-	"account_value.contract.glwb":         {fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilised, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum},
-	"fixed_indexed_annuity.contract.glwb": {fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilised, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum},
+	"account_value.contract.glwb":         {fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilized, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum},
+	"fixed_indexed_annuity.contract.glwb": {fieldGLWBBase, fieldGLWBStarted, fieldGLWBStartAge, fieldGLWBRider, fieldGLWBRollUpYears, fieldGLWBAmount, fieldGLWBUtilized, fieldGLWBRollUpBase, fieldGLWBWPolicies, fieldGLWBWValues, fieldGLWBWBase, fieldGLWBWAmount, fieldGLWBWRollUpBase, fieldGLWBWMinimum},
 	// Only under the minimum cash value: a record giving it with GLWB on
 	// and no minimum cash value is refused (projectDeferred, fda.go).
 	"account_value.contract.minimum_cash_value":         {fieldMinimumCV},
@@ -687,7 +708,7 @@ func ProductTakesIndexedULOptionPricing(product string) bool {
 func productTakesUniversalLife(product string) bool { return products[product].specifiedFace }
 
 // ProductAVReserveNotStatutory reports whether an account_value or
-// cash_value reserve on a line of product is labelled "(not a statutory
+// cash_value reserve on a line of product is labeled "(not a statutory
 // reserve)" (UL and IUL; reserves.Basis.ForProduct).
 func ProductAVReserveNotStatutory(product string) bool { return products[product].avNotStatutory }
 
@@ -740,12 +761,16 @@ func ProductVM20Category(product string) string { return products[product].vm20C
 // on premium are the basis' rates (the commissions block's): every product
 // but UL and IUL, whose commissions split at the target premium.
 func productTakesCommissionsOnPremium(product string) bool {
-	return slices.Contains(products[product].blocks, blockCommUpfrontPrem)
+	return slices.Contains(products[product].blocks, blockCommOnPremium)
 }
 
 // productConvertsFund reports whether a product converts its fund's excess
 // interest into increased sum assured (ISWL).
 func productConvertsFund(product string) bool { return products[product].fundConversion }
+
+// ProductUsesLegacyPayoutBasis reports whether the product's legacy
+// statutory valuation uses an available payout reserve basis.
+func ProductUsesLegacyPayoutBasis(product string) bool { return products[product].legacyPayoutBasis }
 
 // productGroupsByDuration reports whether a product's records group by
 // duration rather than issue date whatever the line's nonforfeiture basis.
@@ -839,6 +864,8 @@ func CheckBasis(product string, b *assumptions.Basis) error {
 		case k == blockPremiumRate && slices.Contains(f.blocks, blockPremium):
 			errs = append(errs, fmt.Errorf("premium.type rate_per_1000 sets a level premium from face; %s's premium is the record's (use fixed_amount)", product))
 		case k == blockPremiumRate || k == blockPremiumFee || k == blockPremiumModal: // said once, above (or the premium block itself is refused)
+		case costItemOn(b, k) != nil:
+			errs = append(errs, baseError(product, k, costItemOn(b, k)))
 		default:
 			errs = append(errs, fmt.Errorf("%s %s product does not use the %s block; remove it from the assumptions file", article(product), product, k))
 		}
@@ -913,11 +940,9 @@ func basisBlocks(b *assumptions.Basis) []string {
 	add(blockPremiumModal, b.Premium != nil && slices.ContainsFunc(b.Premium.ModalFactors.Values(), func(m assumptions.ModalFactors) bool { return m != assumptions.ModalFactors{} }))
 	add(blockAccountValue, b.AccountValue != nil)
 	add(blockDynamicLapse, len(b.DynamicLapse.Values()) > 0)
-	add(blockExpensePctAV, anyRate(b.ExpensePctAV))
-	add(blockCommUpfrontAV, anyRate(b.CommissionUpfrontPctAV))
-	add(blockCommTrailAV, anyList(b.CommissionTrailPctAV))
-	add(blockCommUpfrontPrem, anyRate(b.CommissionUpfront))
-	add(blockCommTrailPrem, anyList(b.CommissionTrail))
+	for _, k := range slices.Concat([]string{blockExpenseOnAV, blockCommOnPremium, blockCommOnAV}, faceBases, targetBases, strategyBases) {
+		add(k, costItemOn(b, k) != nil)
+	}
 	add(blockUniversalLife, b.UniversalLife != nil)
 	add(blockDividends, b.Dividends != nil)
 	add(blockFIA, b.FixedIndexedAnnuity != nil)
@@ -1077,7 +1102,7 @@ func productNeeds(product string, b *assumptions.Basis) []string {
 // FieldDefault is the engine-form text an in-force field takes for a
 // product when the layout does not map it or its cell is blank, where the
 // product declares one (defaults), else a field the product needs at its
-// blank meaning (needBlanks); false where it takes the catalogue's.
+// blank meaning (needBlanks); false where it takes the catalog's.
 func FieldDefault(product, field string) (string, bool) {
 	if v, ok := products[product].defaults[field]; ok {
 		return v, true
@@ -1129,7 +1154,7 @@ func NeedBlankWords(product, field string) string {
 }
 
 // NeededFields lists the in-force fields a product's layout must map
-// (NeedsField), in catalogue order.
+// (NeedsField), in catalog order.
 func NeededFields(product string) []string {
 	var out []string
 	for _, f := range inforceFields {
@@ -1166,7 +1191,7 @@ func OffersField(product, field string) bool {
 }
 
 // MissingNeeds lists the fields a product needs that a layout does not map
-// and that have no blank meaning (HasBlankMeaning), in catalogue order, on
+// and that have no blank meaning (HasBlankMeaning), in catalog order, on
 // the line's basis b (nil: any basis), less those b gives: the fields whose
 // records the reader refuses (a life product's face). A field with a blank
 // meaning runs at it when not mapped, and a cover end left out runs to age
@@ -1389,7 +1414,7 @@ func (mp *ModelPoint) productFields(dst []string) []string {
 	add(fieldGLWBRider, g.Rider != "")
 	add(fieldGLWBRollUpYears, g.RollUpYears != 0)
 	add(fieldGLWBAmount, g.GuaranteedAmount != nil)
-	add(fieldGLWBUtilised, g.Utilised != 0)
+	add(fieldGLWBUtilized, g.Utilized != 0)
 	add(fieldGLWBRollUpBase, g.RollUpBase != nil)
 	w := g.Withdrawing
 	add(fieldGLWBWPolicies, w != nil)
@@ -1433,3 +1458,51 @@ func productBlankCoverEnd(product string) bool { return products[product].blankC
 
 // ProductVM20IndexedSG reports whether an indexed secondary guarantee uses VM-20 3.B.5.
 func ProductVM20IndexedSG(product string) bool { return products[product].vm20IndexedSG }
+
+// costItemOn is the first expense or commission item of b charged on the
+// base a base block names (blockExpenseOnAV, ...), nil for none.
+func costItemOn(b *assumptions.Basis, block string) *assumptions.CostItem {
+	list, base, ok := strings.Cut(block, ".charged_on.")
+	if !ok {
+		return nil
+	}
+	items := b.ExpenseItems
+	if list == "commissions" {
+		items = b.CommissionItems
+	}
+	for i := range items {
+		if string(items[i].On) == base {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+// baseError is the error for an item charged on a base its product has
+// not, in plain words: "a fda product has no face: the expense item
+// Acquisition per 1,000 of face cannot be charged on it".
+func baseError(product, block string, it *assumptions.CostItem) error {
+	what := "expense"
+	if strings.HasPrefix(block, "commissions.") {
+		what = "commission"
+	}
+	p := article(product) + " " + product + " product"
+	switch block {
+	case blockCommOnPremium:
+		return fmt.Errorf("%s splits its commissions on premium at the target premium: charge the commission item %s on premium up to target or in excess of target", p, it.Name)
+	case blockCommOnTarget, blockCommOnExcess, blockExpenseOnTarget, blockExpenseOnExcess:
+		return fmt.Errorf("%s has no target premium: the %s item %s cannot be charged on %s", p, what, it.Name, assumptions.BaseLabel(it.On))
+	case blockExpenseOnFace, blockCommOnFace:
+		return fmt.Errorf("%s has no face: the %s item %s cannot be charged per 1,000 of face", p, what, it.Name)
+	case blockExpenseOnIndexed, blockExpenseOnFixed, blockCommOnIndexed, blockCommOnFixed:
+		return fmt.Errorf("%s has no index strategies: the %s item %s cannot be charged on %s", p, what, it.Name, assumptions.BaseLabel(it.On))
+	}
+	return fmt.Errorf("%s has no account value: the %s item %s cannot be charged on account value", p, what, it.Name)
+}
+
+// TakesBase reports whether a product takes a base for an item of a list
+// (expenses or commissions): every product takes per policy, and premium
+// on an expense; the rest as the feature table says.
+func TakesBase(product, list string, base assumptions.CostBase) bool {
+	return TakesKey(product, list+".charged_on."+string(base))
+}

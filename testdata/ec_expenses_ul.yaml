@@ -1,0 +1,95 @@
+# TEST FIXTURE (EC3): liability_assumptions_ul.yaml with expense and commission items on every base a
+# UL takes, for check/independent_expenses.py. EVERY VALUE IN THIS FILE IS MADE UP FOR TESTING.
+#
+# The UL takes per policy, per 1,000 of face, premium, premium up to and in excess of the target
+# premium, premiums paid to date and account value (no index strategies). The items use a period
+# (from and to policy year), inflation on items that are not per policy (commissions too), heaped
+# yes and no, an item not charged back with chargebacks on (base all), and expenses.scale other
+# than 1. Its in-force file is modelpoints_ec_ul.csv (the UL records less the one issued at the
+# valuation date, plus two in policy year 1 at the start); its sales plan nb_ec_ul.yaml.
+format_version: 2
+
+extends: liability_assumptions_ul.yaml
+basis_name: ec_expenses_ul_v1
+
+expenses:
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 250.00
+      inflation: 0.02
+    - name: Acquisition per 1,000 of face
+      counts_as: acquisition
+      charged_on: per_1000_face
+      rate: 1.50
+    - name: Acquisition on premium
+      counts_as: acquisition
+      charged_on: premium
+      rate: 0.15
+    - name: Acquisition on target premium
+      counts_as: acquisition
+      charged_on: premium_up_to_target
+      rate: 0.05
+    - name: Administration
+      charged_on: per_policy
+      rate: 60.00
+      inflation: 0.02
+    - name: Face fee
+      charged_on: per_1000_face
+      rate: 0.12
+      inflation: 0.025
+      from_policy_year: 2
+      to_policy_year: 20
+    - name: Premium processing
+      charged_on: premium
+      rate: 0.02
+    - name: Target processing
+      charged_on: premium_up_to_target
+      rate_by_policy_year: [0.01, 0.008]
+    - name: Excess processing
+      charged_on: premium_excess_of_target
+      rate: 0.005
+      inflation: 0.03
+    - name: Paid to date fee
+      charged_on: premiums_paid_to_date
+      rate: 0.0004
+      to_policy_year: 15
+    - name: Account value fee
+      charged_on: account_value
+      rate: 0.0005
+  premium_tax: 0.0225
+  scale: 0.9
+
+commissions:
+  items:
+    - name: Commission up to target
+      charged_on: premium_up_to_target
+      rate_by_policy_year: [0.85, 0.05, 0.05, 0.05, 0.05, 0.02]
+    - name: Commission in excess of target
+      charged_on: premium_excess_of_target
+      rate_by_policy_year: [0.03, 0.02]
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0, 0.001]
+      from_policy_year: 2
+    - name: Service fee
+      charged_on: per_policy
+      rate: 24.00
+      to_policy_year: 3
+      charged_back: no
+    - name: Face bonus heaped
+      charged_on: per_1000_face
+      rate: 0.10
+      from_policy_year: 2
+      to_policy_year: 10
+      heaped: yes
+    - name: Paid to date trail
+      charged_on: premiums_paid_to_date
+      rate: 0.0003
+      heaped: no
+      inflation: 0.015
+  chargebacks:
+    base: all
+    death_by_policy_year: [1.00]
+    lapse_by_policy_year: [1.00, 0.80, 0.60, 0.40, 0.20]

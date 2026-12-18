@@ -468,8 +468,10 @@ func (a *Aggregate) mergeULStat(o *ULStatAggregate) {
 // DETNetPremiums and DETGrossPremiums are the deterministic exclusion
 // test's premiums (VM-20 6.B.2.a, US3b): for the policies in force at the
 // valuation date, each future policy year's valuation net premium (6.B.5)
-// and guaranteed gross premium (6.B.6), in the month the year starts. No
-// output writes them; the reporting layer's det_net_premium_test sums them.
+// and guaranteed gross premium (6.B.6), in the month the year starts; the
+// last month also holds the years starting after the projection, so the
+// columns sum to all future years'. No output writes them; the reporting
+// layer's det_net_premium_test sums them.
 //
 // OpeningCredit is the credit at the valuation date for the policies in
 // force then (the opening reserve, the gross NPR, less it is the policy

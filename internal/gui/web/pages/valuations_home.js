@@ -9,7 +9,8 @@
 // (askName) and removes it. Every word, date and status is the server's
 // (GET /api/home's valuations, internal/gui/valuations_home.go); the page
 // shows them. Run runs the valuation's current close (runValuation, VP3a,
-// shared with its Results page): progress in the run panel.
+// shared with its Results page): progress in the run panel; a row whose
+// close is signed off offers New close… instead (CL1a).
 
 import { api } from "../api.js";
 import { h, button, modal, toast, segmented } from "../ui.js";
@@ -18,17 +19,18 @@ import { shell } from "../shell.js";
 import { askName, nameProblem, NAME } from "../model.js";
 import { homeMenu, freshDot } from "./homemenu.js";
 
-// TONES are a status's dot by its state (the projections' colours).
-export const TONES = { up_to_date: "ok", out_of_date: "warn", running: "ok", not_run: "none" };
+// TONES are a status's dot by its state (the projections' colors).
+export const TONES = { up_to_date: "ok", out_of_date: "warn", running: "ok", not_run: "none", signed_off: "ok", failed: "warn" };
 
-// runValuation runs the valuation name's current close on its inputs as
-// saved (POST /api/valuation/run) and follows it in the run panel. A run
-// already going on is the panel's quiet note in the server's words ("a
-// run is in progress: …"), as a projection's; true when it started.
-export async function runValuation(name) {
+// runValuation runs the valuation name's current close (or the re-opened
+// close dated close) on its inputs as saved (POST /api/valuation/run) and
+// follows it in the run panel. A run already going on is the panel's quiet
+// note in the server's words ("a run is in progress: …"), as a
+// projection's; true when it started.
+export async function runValuation(name, close) {
   let accepted;
   try {
-    accepted = await api.runValuation(name);
+    accepted = await api.runValuation(name, close);
   } catch (e) {
     if (e.status === 409) shell.runPanel.notice("info", h("span", { id: "run-busy", text: e.message }));
     else toast(e.message);
@@ -107,7 +109,15 @@ export function valuationsSection(home) {
         h("div", { class: "hcell" }, v.headline
           ? [h("div", { "data-headline": "", text: v.headline }), h("a", { href: v.results, "data-results": v.name, text: "Open results →" })]
           : h("span", { class: "muted", text: "—" })),
-        h("div", { class: "hcell vrun" }, runButton(v.label, () => runValuation(v.name), { "data-run-valuation": v.name }))));
+        // A signed-off close is not run again (CL1a, P7): New close…,
+        // which opens the valuation's dialog, in Run's place; one that
+        // needs to run again, Results' sentence, its link to Results
+        // (where Re-open… is).
+        h("div", { class: "hcell vrun" }, v.new_close
+          ? button(v.new_close_label, () => { location.hash = v.new_close; }, "small", { "data-new-close": v.name })
+          : v.reopen
+            ? h("a", { class: "small", href: v.reopen, "data-reopen-close": v.name, text: v.reopen_label })
+            : runButton(v.label, () => runValuation(v.name), { "data-run-valuation": v.name }))));
     // The whole row opens the valuation's page; its links, buttons and
     // menu do their own thing.
     art.addEventListener("click", (e) => {
@@ -126,8 +136,9 @@ export function valuationsSection(home) {
 // newValuation asks for a new valuation's name, basis, legal entities and
 // first valuation date (D8) and creates it (POST /api/valuations), then
 // opens its Covered business. Nothing is required: a blank name takes the
-// basis's label, no entity ticked means every entity, a blank date the
-// model's own valuation date. Each row's words and blank meaning are the
+// basis's label, no entity ticked means every entity; a blank date is
+// asked for in words (no date is offered: a valuation's dates are its
+// own). Each row's words and blank meaning are the
 // server's (offer.rows, the declared homes); a refusal is said in the
 // dialog, which stays open.
 export async function newValuation() {
@@ -137,11 +148,16 @@ export async function newValuation() {
   let basis = offer.bases[0];
   const words = offer.rows;
   const name = h("input", { type: "text", "aria-label": words.name.label, id: "new-valuation-name", placeholder: basis.label, title: "Blank: " + words.name.blank });
-  const date = h("input", { type: "text", "aria-label": words.date.label, id: "new-valuation-date", value: offer.date, placeholder: offer.date, inputmode: "numeric", class: "vdatein", title: "Blank: " + words.date.blank });
+  const date = h("input", { type: "text", "aria-label": words.date.label, id: "new-valuation-date", placeholder: "YYYY-MM-DD", inputmode: "numeric", class: "vdatein", title: "Blank: " + words.date.blank });
   const entities = h("div", { class: "ventities", id: "new-valuation-entities" });
   // What Create covers with nothing ticked, the blank's meaning (the server's words).
   const noneTicked = h("small", { class: "muted", id: "new-valuation-none-ticked" });
   const why = h("p", { class: "muted small vwhy", id: "new-valuation-why", role: "status" });
+  // The chosen basis's unvetted note (the server's, its plan's vetting:),
+  // the dialog's one quiet line.
+  const vetting = h("p", { class: "muted small", id: "new-valuation-note", "data-unvetted": "" });
+  const sayNote = () => { vetting.textContent = basis.note || ""; vetting.hidden = !basis.note; };
+  sayNote();
   const drawEntities = () => {
     entities.replaceChildren(...offer.entities.map((e) => {
       const held = basis.held[e.name] || "";
@@ -159,6 +175,7 @@ export async function newValuation() {
   const basisPick = segmented("Basis", offer.bases.map((b) => [b.id, b.label]), basis.id, (id) => {
     basis = offer.bases.find((b) => b.id === id);
     name.placeholder = basis.label;
+    sayNote();
     drawEntities();
   });
   const body = kgroup("",
@@ -166,10 +183,11 @@ export async function newValuation() {
     row(words.basis.label, basisPick),
     row(words.entities.label, entities, { note: words.entities.small }),
     row(words.date.label, date, { note: words.date.small }));
-  let made = null;
-  await modal({ title: "New valuation", body: h("div", { class: "vnewbody" }, body, why), actions: [{ label: "Cancel" }, { label: "Create", primary: true, value: true,
+  let made = null, typed = "";
+  await modal({ title: "New valuation", body: h("div", { class: "vnewbody" }, body, vetting, why), actions: [{ label: "Cancel" }, { label: "Create", primary: true, value: true,
     run: async () => {
       const n = name.value.trim();
+      typed = n;
       const problem = n ? nameProblem(n, { taken: offer.taken, rule: { re: NAME, why: "Letters, digits, _ and - only" } }) : "";
       why.textContent = problem;
       if (problem) return false;
@@ -182,8 +200,9 @@ export async function newValuation() {
       }
     } }] });
   if (!made) return;
+  // The valuation's name as typed; a blank one as its pages name it.
   if (made.note) toast(made.note);
-  else toast("Added " + made.name);
+  else toast("Added " + (typed || made.label || made.name));
   shell.changed();
   location.hash = made.href;
 }

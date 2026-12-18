@@ -11,7 +11,11 @@ package assets
 // market value, accrued interest, apply_defaults with its survival so far
 // as default_survival), and their remaining vendor flows re-dated to
 // month t (month u of the projection is month u − t) in an external cash
-// flows file, each through its layout (RolledExternalFiles). An asset with
+// flows file, each through its layout (RolledExternalFiles). When some
+// asset's flows split principal into scheduled and prepaid, the cash flow
+// file writes the split (scheduled_principal and prepayment) for every
+// asset in place of principal: an asset without a split writes its
+// principal as scheduled and no prepayment. An asset with
 // a path per scenario writes the projection's scenario's path as its one
 // path: the holdings at t are that scenario's. Scheduled and callable
 // bonds, mortgage loans and structured holdings (AM4a,
@@ -28,6 +32,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -145,6 +150,16 @@ type RolledFile struct {
 // layout and the cash (RolledHoldingsFiles' order). A caller writing other
 // files with them refuses before writing any (the rolled snapshot).
 func RolledHoldings(result *Result, t int) ([]RolledFile, error) {
+	return rolledHoldings(result, t, "")
+}
+
+// RolledClassHoldings also writes the class's record when its holdings
+// have all run off, so its opening cash and assumptions can still be read.
+func RolledClassHoldings(result *Result, t int, record string) ([]RolledFile, error) {
+	return rolledHoldings(result, t, record)
+}
+
+func rolledHoldings(result *Result, t int, record string) ([]RolledFile, error) {
 	var sn *Snapshot
 	for i := range result.Snapshots {
 		if result.Snapshots[i].Month == t {
@@ -164,7 +179,7 @@ func RolledHoldings(result *Result, t int) ([]RolledFile, error) {
 	// Collect tags alongside the actual record emission, only when tags exist.
 	var categories map[string][]SBACategory
 	for _, h := range sn.Holdings {
-		if h.SBACategory != SBAUncategorised {
+		if h.SBACategory != SBAUncategorized {
 			categories = make(map[string][]SBACategory)
 			break
 		}
@@ -267,7 +282,7 @@ func RolledHoldings(result *Result, t int) ([]RolledFile, error) {
 	}
 	hf, lf, cf := RolledHoldingsFiles(t)
 	files := []RolledFile{{hf, b.Bytes()}, {lf, []byte(lay)}, {cf, []byte("cash\n" + num(sn.Cash) + "\n")}}
-	recs, err := rec.files()
+	recs, err := rec.files(record)
 	if err != nil {
 		return nil, err
 	}
@@ -275,27 +290,37 @@ func RolledHoldings(result *Result, t int) ([]RolledFile, error) {
 	if len(ext) == 0 {
 		return withRolledCategories(files, categories, t)
 	}
-	eh, ec, err := rolledExternal(ext, t)
+	eh, ec, cl, err := rolledExternal(ext, t)
 	if err != nil {
 		return nil, err
 	}
 	ef, el, cff, cfl := RolledExternalFiles(t)
-	return withRolledCategories(append(files, RolledFile{ef, eh}, RolledFile{el, []byte(rolledExternalLayout)}, RolledFile{cff, ec}, RolledFile{cfl, []byte(rolledCashflowsLayout)}), categories, t)
+	return withRolledCategories(append(files, RolledFile{ef, eh}, RolledFile{el, []byte(rolledExternalLayout)}, RolledFile{cff, ec}, RolledFile{cfl, []byte(cl)}), categories, t)
 }
 
+// rolledSplitLayout is rolledCashflowsLayout with principal split into
+// scheduled_principal and prepayment, and rolledSplitColumns its columns.
+var (
+	rolledSplitLayout  = strings.Replace(rolledCashflowsLayout, "  principal: {column: principal}\n", "  scheduled_principal: {column: scheduled_principal}\n  prepayment: {column: prepayment}\n", 1)
+	rolledSplitColumns = slices.Concat(rolledCashflowsColumns[:3], []string{"scheduled_principal", "prepayment"}, rolledCashflowsColumns[4:])
+)
+
 // rolledExternal is the external holdings rows at month t and their cash
-// flows after it, re-dated to t (RolledExternalFiles' first and third).
-func rolledExternal(ext []HoldingRow, t int) (holdings, cashflows []byte, err error) {
+// flows after it, re-dated to t (RolledExternalFiles' first and third),
+// and the cash flow file's layout.
+func rolledExternal(ext []HoldingRow, t int) (holdings, cashflows []byte, cashflowLayout string, err error) {
 	num := formatNum
+	split := slices.ContainsFunc(ext, func(h HoldingRow) bool { return h.ext.HasPrepayment })
+	cols, lay := rolledCashflowsColumns, rolledCashflowsLayout
+	if split {
+		cols, lay = rolledSplitColumns, rolledSplitLayout
+	}
 	var hb, cb bytes.Buffer
 	hw, cw := csv.NewWriter(&hb), csv.NewWriter(&cb)
 	hw.Write(rolledExternalColumns)
-	cw.Write(rolledCashflowsColumns)
+	cw.Write(cols)
 	for _, h := range ext {
 		x := h.ext
-		if x.HasPrepayment {
-			return nil, nil, fmt.Errorf("rolled snapshot: external asset %s: a cash flow file splitting principal into scheduled and prepaid is not supported yet (VB01_13c)", h.ID)
-		}
 		def, applies, surv, dur := "", "N", "", ""
 		if h.HasDefault {
 			def = num(h.DefaultRate)
@@ -324,18 +349,26 @@ func rolledExternal(ext []HoldingRow, t int) (holdings, cashflows []byte, err er
 			if p := x.balances; p != nil && x.HasBalances {
 				bal = [3]string{opt(p.ParBalance, k), opt(p.BookBalance, k), opt(p.MarketBalance, k)}
 			}
-			cw.Write([]string{h.ID, strconv.Itoa(u - t), num(f.Interest[k]), num(f.Principal[k]), opt(f.DefaultLoss, k), opt(f.Recovery, k), bal[0], bal[1], bal[2]})
+			principal := []string{num(f.Principal[k])}
+			if split {
+				prepaid := 0.0
+				if f.Prepayment != nil && k < len(f.Prepayment) {
+					prepaid = f.Prepayment[k]
+				}
+				principal = []string{num(f.Principal[k] - prepaid), num(prepaid)}
+			}
+			cw.Write(slices.Concat([]string{h.ID, strconv.Itoa(u - t), num(f.Interest[k])}, principal, []string{opt(f.DefaultLoss, k), opt(f.Recovery, k), bal[0], bal[1], bal[2]}))
 		}
 	}
 	hw.Flush()
 	cw.Flush()
 	if err := hw.Error(); err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	if err := cw.Error(); err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
-	return hb.Bytes(), cb.Bytes(), nil
+	return hb.Bytes(), cb.Bytes(), lay, nil
 }
 
 // formatNum is a number's text, exact on reading back.

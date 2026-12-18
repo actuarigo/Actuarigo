@@ -22,7 +22,7 @@ func writeOverlay(t *testing.T, dir, body string) string {
 // rata, par_decrement defaults.
 func overlayBase(t *testing.T) *Config {
 	t.Helper()
-	c, err := LoadConfig("../testdata/assets/assets_trading.yaml")
+	c, err := fixturePool("trading", "asset_inforce_rated", "assets_trading")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,8 @@ func TestOverlayApply(t *testing.T) {
 	if len(cp.Templates) != 4 || cp.Spreads == nil || cp.TransactionCostsBps != 10 {
 		t.Errorf("copy kept parts: %d templates, spreads %v, costs %v", len(cp.Templates), cp.Spreads != nil, cp.TransactionCostsBps)
 	}
-	if c.Strategy.Shortfall != ShortfallSellProRata || c.DefaultsByRating["A"] != 0.0005 || c.Cash.HasBorrowingLimit || len(c.Strategy.Weights) != 5 {
-		t.Errorf("the original changed: %+v %v %+v", c.Strategy, c.DefaultsByRating, c.Cash)
+	if c.Strategy.Shortfall != ShortfallSellProRata || c.annualDefault(&c.Bonds[1]) != 0.0005 || c.Cash.HasBorrowingLimit || len(c.Strategy.Weights) != 5 { // C1, rated A
+		t.Errorf("the original changed: %+v %v %+v", c.Strategy, c.annualDefault(&c.Bonds[1]), c.Cash)
 	}
 	after := projectOverlay(t, cp)
 	again := projectOverlay(t, c)

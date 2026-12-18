@@ -38,6 +38,8 @@ examples/starter/.check.*/
 examples/starter/.audit.*/
 # and the starter model's templates (tools/starter/gen_starter.py)
 !tools/starter/model/**
+# and the reporting templates (built into the program)
+!reporting/templates/*.csv
 # and the asset files' built-in layouts (built into the program)
 !assets/layouts/*.yaml
 # and the scenario generators' shipped definitions and parameters (built into the program)
@@ -53,6 +55,8 @@ __pycache__/
 
 # The packages (tools/package_beta.sh)
 /actuarigo-*.zip
+# The release gate's reports, outputs and packages (tools/release_gate.sh)
+/release/
 
 # Review working folders: a review writes to .audit/, and each finished round is kept beside it
 # as .audit-<round>/ (check/README.md). Nothing in them is committed.

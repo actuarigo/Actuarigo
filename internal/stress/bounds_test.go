@@ -70,7 +70,7 @@ func TestE3ScenarioList(t *testing.T) {
 func TestE7Workers(t *testing.T) {
 	_, proj, _ := preneedRun(t, nil, 0, 1)
 	within(t, 2*time.Second, func() {
-		err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1 << 30})
+		err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Workers: 1 << 30})
 		overLimit(t, "runner", err, "workers = 1073741824")
 		var e projection.Engine
 		_, err = e.Run(context.Background(), projection.NewSliceSource(nil), projection.RunOptions{Workers: 1 << 30})
@@ -81,7 +81,7 @@ func TestE7Workers(t *testing.T) {
 func TestE11Batch(t *testing.T) {
 	_, proj, _ := preneedRun(t, nil, 0, 1)
 	within(t, 2*time.Second, func() {
-		err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Batch: 1 << 40})
+		err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Batch: 1 << 40})
 		overLimit(t, "runner", err, "batch = 1099511627776")
 	})
 }
@@ -127,7 +127,7 @@ func TestW5InforceRanges(t *testing.T) {
 	set(2, 4, "1850-06-30") // issue_date
 	set(3, 4, "2300-01-01")
 	write(t, inforce, strings.Join(lines, "\n")+"\n")
-	o := runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 1}
+	o := runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 1}
 	within(t, 5*time.Second, func() {
 		err := runner.Run(context.Background(), o)
 		if err == nil || !strings.Contains(err.Error(), "issue_age: 200 is outside 0 to 120") {

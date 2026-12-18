@@ -20,7 +20,7 @@ func StoreBuiltins(store string) Builtins {
 	return func(name string) (string, error) { return regimes.Folder(store, name) }
 }
 
-// SnapshotBuiltins reads the built-ins from a close's materialised
+// SnapshotBuiltins reads the built-ins from a close's materialized
 // snapshot: the folder among files (their paths in the work folder) that
 // holds the built-in's files (regimes.In). A close reads the steps it took
 // into its snapshot, never the program's own.

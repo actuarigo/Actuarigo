@@ -151,7 +151,7 @@ func TestBlankExperienceRuns(t *testing.T) {
 	os.WriteFile(basis, []byte(s), 0o644)
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	out := filepath.Join(filepath.Dir(e.td), "out_blank")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nlines: [ul]\nout: "+out+"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: none\nlines: [ul]\nout: "+out+"\n"), 0o644)
 
 	e.open("/product/ul")
 	e.wait(`!!document.getElementById("zero-note") && !!document.getElementById("readiness")`)

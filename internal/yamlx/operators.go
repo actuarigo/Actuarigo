@@ -479,6 +479,18 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 	return nil, "", notNumber(describeValue(base, key, pathKeys))
 }
 
+// ApplyOperator is base, a value as a merged file holds it, with op
+// applied as an operator written over it applies (a number or a list of
+// numbers resolved, a table or an in-force read keeping it in apply:); key
+// names it in errors. A value inside a list item, where an operator is
+// refused, is changed this way by the engine's own files (the expense stress
+// of reporting/compile).
+func ApplyOperator(base *Node, op Op, key string) (*Node, error) {
+	at := &Node{Kind: MapNode, Keys: []string{op.Key()}, KeyPos: []Pos{{}}, Values: []*Node{{Kind: ScalarNode, Raw: op.Text}}}
+	r, _, err := applyOp(base, at, op, key, nil)
+	return r, err
+}
+
 // FromTableKey is the key of a value read from a table (a rate table
 // named by any number or list: {from_table: file}).
 const FromTableKey = "from_table"

@@ -19,17 +19,19 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/scenarios/generate"
 )
 
 // genState is the one generation the GUI can have going at a time.
 type genState struct {
 	job
-	path        string
-	done, total int
-	err         string
-	errs        []string
-	summary     *genSummary
+	path, generator string
+	done, total     int
+	err             string
+	errs            []string
+	nameInUse       bool
+	summary         *genSummary
 }
 
 // genPlan is a plan as the page reads it.
@@ -44,8 +46,8 @@ type genPlan struct {
 	MRPNote        string   `json:"mrp_note,omitempty"` // where the MRP came from, read from a history
 	MRPWarn        bool     `json:"mrp_warn,omitempty"` // MRPNote is a warning: the history's latest December was used
 	EstimatedBytes int64    `json:"estimated_bytes"`
-	// Nothing: the config imports nothing (a GOES import with no file, or
-	// no start date); Note is the one line that says why. Nothing is
+	// Nothing: the config has no scenarios to create; Note is the one line
+	// that says why. Nothing is
 	// generated and no set is offered to the projection.
 	Nothing bool   `json:"nothing,omitempty"`
 	Note    string `json:"note,omitempty"`
@@ -77,6 +79,31 @@ func planOf(p generate.Plan) genPlan {
 		out.Indices = []string{}
 	}
 	return out
+}
+
+// loadGeneratorDraft treats a custom set with no definition as a blank
+// draft in the app. The generator still checks any definition supplied to it.
+func loadGeneratorDraft(path string) (config *generate.Config, blankDefinition bool, err error) {
+	config, err = generate.ReadSettings(path)
+	for e := err; e != nil; {
+		switch v := e.(type) {
+		case *yamlx.MissingError:
+			if v.Key == "deterministic.definition" {
+				return nil, true, nil
+			}
+			return config, false, err
+		case interface{ Unwrap() []error }:
+			// Do not hide any other checks on the draft.
+			children := v.Unwrap()
+			if len(children) != 1 {
+				return config, false, err
+			}
+			e = children[0]
+		default:
+			e = errors.Unwrap(e)
+		}
+	}
+	return config, false, err
 }
 
 // genConfig is one config in a folder.
@@ -116,8 +143,10 @@ func (s *Server) listGenerators(r *http.Request) (any, error) {
 			continue
 		}
 		g := genConfig{Path: p, Name: e.Name()}
-		if c, err := generate.Load(p); err != nil {
+		if c, blank, err := loadGeneratorDraft(p); err != nil {
 			g.Error = uiErr(err)
+		} else if blank {
+			g.Generator = "deterministic"
 		} else {
 			g.Generator, g.Interest = c.Generator, c.Output.Interest
 		}
@@ -159,9 +188,15 @@ func (s *Server) startGenerate(r *http.Request) (any, error) {
 	if !filepath.IsAbs(req.Path) {
 		return nil, errors.New("internal error: path must be absolute")
 	}
-	c, err := generate.Load(req.Path)
+	c, blank, err := loadGeneratorDraft(req.Path)
+	if blank {
+		return map[string]any{"ok": true, "plan": genPlan{
+			Generator: "deterministic", Nothing: true,
+			Note: "Without a definition file, no scenarios are generated.",
+		}}, nil
+	}
 	var plan generate.Plan
-	opt := generate.Options{Scenarios: req.Scenarios, Version: s.version}
+	opt := generate.Options{Scenarios: req.Scenarios, Version: s.version, CreateOnly: true}
 	if err == nil {
 		_, plan, err = generate.Describe(c, opt)
 	}
@@ -171,11 +206,17 @@ func (s *Server) startGenerate(r *http.Request) (any, error) {
 	if req.Dry || plan.Scenarios == 0 { // nothing to generate starts nothing
 		return map[string]any{"ok": true, "plan": planOf(plan)}, nil
 	}
+	if err := generate.CheckDestinations(c, plan); err != nil {
+		resp := failed(err)
+		resp["name_in_use"] = errors.Is(err, os.ErrExist)
+		return resp, nil
+	}
 	g := &s.gen
 	ctx, cancel := context.WithCancel(context.Background())
 	if !g.claim(cancel, func() {
-		g.path = req.Path
+		g.path, g.generator = req.Path, c.Generator
 		g.done, g.total, g.err, g.errs, g.summary = 0, plan.Scenarios, "", nil, nil
+		g.nameInUse = false
 		g.began, g.ended = time.Now(), time.Time{}
 	}) {
 		return nil, conflict(errors.New("a generation is already running: wait for it to finish"))
@@ -205,6 +246,7 @@ func (s *Server) generateInBackground(ctx context.Context, cancel context.Cancel
 			g.err = "stopped by the user: nothing was written"
 		case err != nil:
 			g.err, g.errs = statusError(err), uiTexts(err)
+			g.nameInUse = errors.Is(err, os.ErrExist)
 		default:
 			g.summary = &genSummary{genPlan: planOf(sum.Plan), Interest: sum.Interest, Index: sum.Index, Stats: sum.Stats, Seconds: sum.Elapsed.Seconds()}
 		}
@@ -217,7 +259,7 @@ var runGenerate = generate.Run
 func (s *Server) generateStatus(r *http.Request) (any, error) {
 	g := &s.gen
 	g.mu.Lock()
-	resp := map[string]any{"running": g.running, "path": g.path, "done": g.done, "total": g.total, "error": g.err, "errors": g.errs, "summary": g.summary}
+	resp := map[string]any{"running": g.running, "path": g.path, "generator": g.generator, "done": g.done, "total": g.total, "error": g.err, "errors": g.errs, "name_in_use": g.nameInUse, "summary": g.summary}
 	if !g.began.IsZero() {
 		resp["seconds"] = g.elapsed().Seconds()
 	}

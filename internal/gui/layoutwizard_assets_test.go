@@ -18,48 +18,48 @@ import (
 const vendorLike = "../../testdata/assets/vendor_like/"
 
 // Every record a loader accepts is in the wizard's list, with its own
-// catalogue, and the list holds nothing else.
-func TestLayoutCataloguesListEveryRecord(t *testing.T) {
-	accepted := append([]*layout.Catalogue{projection.InforceCatalogue()}, assets.Catalogues()...)
+// catalog, and the list holds nothing else.
+func TestLayoutCatalogsListEveryRecord(t *testing.T) {
+	accepted := append([]*layout.Catalog{projection.InforceCatalog()}, assets.Catalogs()...)
 	for _, c := range accepted {
-		wc := wizardCatalogueOf(c.RecordName())
+		wc := wizardCatalogOf(c.RecordName())
 		if wc == nil || wc.cat != c {
-			t.Errorf("record %s: not listed with its catalogue", c.RecordName())
+			t.Errorf("record %s: not listed with its catalog", c.RecordName())
 		}
 	}
-	if len(layoutCatalogues) != len(accepted) {
-		t.Errorf("%d records listed, the loaders accept %d", len(layoutCatalogues), len(accepted))
+	if len(layoutCatalogs) != len(accepted) {
+		t.Errorf("%d records listed, the loaders accept %d", len(layoutCatalogs), len(accepted))
 	}
-	if layoutCatalogues[0].Record != layout.InForce {
-		t.Errorf("the in-force record is not first: %s", layoutCatalogues[0].Record)
+	if layoutCatalogs[0].Record != layout.InForce {
+		t.Errorf("the in-force record is not first: %s", layoutCatalogs[0].Record)
 	}
 	// The roles are readAssetFile's: the part each record's file plays in a
 	// portfolio (holdings.js offers a portfolio the records with one).
 	roles := map[string]string{assets.RecordBondHoldings: "holdings", assets.RecordMortgageHoldings: "holdings", assets.RecordStructuredHoldings: "holdings", assets.RecordExternalHoldings: "holdings", assets.RecordExternalCashflows: "cashflows",
 		assets.RecordPrincipalSchedule: "holdings", assets.RecordBondCallSchedule: "holdings", assets.RecordMortgagePenalties: "holdings"}
-	for _, c := range layoutCatalogues {
+	for _, c := range layoutCatalogs {
 		if c.Role != roles[c.Record] {
 			t.Errorf("record %s: role %q, a portfolio reads it as %q", c.Record, c.Role, roles[c.Record])
 		}
 	}
 	rec := httptest.NewRecorder()
-	handle((&Server{}).layoutCatalogues)(rec, httptest.NewRequest("GET", "/api/layouts/catalogues", nil))
+	handle((&Server{}).layoutCatalogs)(rec, httptest.NewRequest("GET", "/api/layouts/catalogs", nil))
 	var got struct {
-		Catalogues []struct {
+		Catalogs []struct {
 			Record string        `json:"record"`
 			Name   string        `json:"name"`
 			Help   string        `json:"help"`
 			Fields []wizardField `json:"fields"`
-		} `json:"catalogues"`
+		} `json:"catalogs"`
 		Presets []ratingPreset `json:"rating_presets"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Catalogues) != len(layoutCatalogues) || len(got.Presets) != 3 {
-		t.Fatalf("catalogues %d, presets %d", len(got.Catalogues), len(got.Presets))
+	if len(got.Catalogs) != len(layoutCatalogs) || len(got.Presets) != 3 {
+		t.Fatalf("catalogs %d, presets %d", len(got.Catalogs), len(got.Presets))
 	}
-	for _, c := range got.Catalogues {
+	for _, c := range got.Catalogs {
 		if c.Name == "" || c.Help == "" || len(c.Fields) == 0 {
 			t.Errorf("%s: name %q help %q, %d fields", c.Record, c.Name, c.Help, len(c.Fields))
 		}
@@ -75,19 +75,19 @@ func TestLayoutCataloguesListEveryRecord(t *testing.T) {
 // field's, and the mortgage record's, say which assets stay external.
 func TestAssetLayoutRedLineHelp(t *testing.T) {
 	rec := httptest.NewRecorder()
-	handle((&Server{}).layoutCatalogues)(rec, httptest.NewRequest("GET", "/api/layouts/catalogues", nil))
+	handle((&Server{}).layoutCatalogs)(rec, httptest.NewRequest("GET", "/api/layouts/catalogs", nil))
 	var got struct {
-		Catalogues []struct {
+		Catalogs []struct {
 			Record string        `json:"record"`
 			Help   string        `json:"help"`
 			Fields []wizardField `json:"fields"`
-		} `json:"catalogues"`
+		} `json:"catalogs"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
 	help := map[string]string{}
-	for _, c := range got.Catalogues {
+	for _, c := range got.Catalogs {
 		help[c.Record] = c.Help
 		for _, f := range c.Fields {
 			help[c.Record+"."+f.Name] = f.Help
@@ -186,7 +186,7 @@ func TestAssetLayoutBonds(t *testing.T) {
 	}
 	st := spBondsState(t)
 	s := &Server{}
-	p := s.previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	p := s.previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
 	if len(p.Errors) != 0 || p.Read != 10 || p.Accepted != 10 || p.Rejected != 0 {
 		t.Fatalf("preview: errors %+v read %d accepted %d rejected %d %+v", p.Errors, p.Read, p.Accepted, p.Rejected, p.Rejects)
 	}
@@ -210,7 +210,7 @@ func TestAssetLayoutBonds(t *testing.T) {
 	}
 	// An unmapped rating code is the rating's rejection, by value.
 	delete(st.Fields["rating"].Values, "BB+")
-	bad := s.previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	bad := s.previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
 	if bad.Rejected != 1 || bad.ByValue["rating"]["BB+"] != 1 || bad.Rejects[0].Columns["rating"] != "S&P Rating" {
 		t.Errorf("an unmapped code: %d rejected, by value %v, %+v", bad.Rejected, bad.ByValue, bad.Rejects)
 	}
@@ -218,8 +218,8 @@ func TestAssetLayoutBonds(t *testing.T) {
 	// column, each row is the call date's rejection (not before maturity).
 	st = spBondsState(t)
 	st.Fields["call_date"] = &specState{Column: ptr("Maturity"), DateFormat: ptr("MM/DD/YYYY")}
-	res := s.previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
-	if res.Rejected != 10 || !strings.Contains(res.Rejects[0].Reason, "must be before maturity_date") || strings.Contains(res.Rejects[0].Reason, "not modelled yet") {
+	res := s.previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	if res.Rejected != 10 || !strings.Contains(res.Rejects[0].Reason, "must be before maturity_date") || strings.Contains(res.Rejects[0].Reason, "not modeled yet") {
 		t.Logf("%+v %v", res.Rejects[0], res.ByField)
 		t.Errorf("call_date: %d rejected, reasons %v", res.Rejected, res.Reasons)
 	}
@@ -242,7 +242,7 @@ func TestAssetLayoutBonds(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, err := assets.LoadLayout(path)
-	if err != nil || l.Catalogue() != assets.BondHoldingsCatalogue() {
+	if err != nil || l.Catalog() != assets.BondHoldingsCatalog() {
 		t.Fatalf("loading the saved layout: %v", err)
 	}
 	f, err := os.Open(sample)
@@ -302,7 +302,7 @@ func TestAssetLayoutMoodys(t *testing.T) {
 	st := &layoutState{Name: "Moody's extract", Record: assets.RecordBondHoldings, File: fileState{Type: "delimited", Delimiter: "|", Header: &yes, SkipRows: 1},
 		Fields: map[string]*specState{"asset_id": col("SEC_ID"), "coupon_type": ctype, "par": col("PAR_AMT"), "book_value": col("BOOK_VAL"), "market_value": col("MKT_VAL"),
 			"coupon_rate": col("CPN_RATE"), "maturity_date": mat, "frequency": col("FREQ"), "rating": rating, "asset_class": col("CLASS"), "index": col("IDX"), "spread": col("SPRD")}}
-	p := (&Server{}).previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	p := (&Server{}).previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
 	if len(p.Errors) != 0 || p.Accepted != 7 || p.Rejected != 0 {
 		t.Fatalf("preview: %+v accepted %d %+v", p.Errors, p.Accepted, p.Rejects)
 	}
@@ -336,7 +336,7 @@ func TestAssetLayoutExternalHoldings(t *testing.T) {
 		}
 	}
 	st := externalHoldingsState()
-	p := (&Server{}).previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	p := (&Server{}).previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
 	if len(p.Errors) != 0 || p.Accepted != 3 || p.Totals["par"] != 3500000 || len(p.Assets.Holdings) != 2 || p.Assets.Holdings[0].Kind != holdingExternal {
 		t.Fatalf("preview: %+v accepted %d totals %v holdings %+v", p.Errors, p.Accepted, p.Totals, p.Assets.Holdings)
 	}
@@ -382,16 +382,16 @@ func TestAssetLayoutCashflows(t *testing.T) {
 	st := cashflowsState()
 	s := &Server{}
 	read := func(holdings string) *previewResp {
-		return s.previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample, Holdings: holdings, HoldingsLayout: hl}, st)
+		return s.previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample, Holdings: holdings, HoldingsLayout: hl}, st)
 	}
 	p := read(vendorLike + "external_holdings.csv")
 	if len(p.Errors) != 0 || p.Read != 24 || p.Accepted != 24 || p.Rejected != 0 {
 		t.Fatalf("preview: %+v read %d accepted %d %+v", p.Errors, p.Read, p.Accepted, p.Rejects)
 	}
 	a := p.Assets
-	if a.ValuationDate != "2026-01-31" || a.Flows.Assets != 4 || a.Flows.Scenarios != 0 || a.Flows.Totals["principal"] != 3600000-14000 ||
+	if a.Flows.Assets != 4 || a.Flows.Scenarios != 0 || a.Flows.Totals["principal"] != 3600000-14000 ||
 		a.Flows.Totals["default_loss"] != 10000 || a.Flows.Totals["recovery"] != 4000 {
-		t.Errorf("summary: %s %+v", a.ValuationDate, a.Flows)
+		t.Errorf("summary: %+v", a.Flows)
 	}
 	c := a.Check
 	if c == nil || c.Error != "" || c.Matched != 3 || c.NoHolding.Count != 1 || c.NoHolding.IDs[0] != "XTRA1" || c.NoFlows.Count != 0 || c.ParMissing.Count != 0 {
@@ -412,17 +412,19 @@ func TestAssetLayoutCashflows(t *testing.T) {
 	// The legacy holdings CSV, through the built-in layout.
 	legacy := filepath.Join(dir, "legacy.csv")
 	disk.Write(legacy, []byte("asset_id,source,par,book_value,market_value,cashflow_id\nP1,external,1000000,1000000,990000,POOL1\n"))
-	p = s.previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample, Holdings: legacy, HoldingsLayout: assets.BuiltinLegacyHoldings}, st)
+	p = s.previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample, Holdings: legacy, HoldingsLayout: assets.BuiltinLegacyHoldings}, st)
 	if c := p.Assets.Check; c.Error != "" || c.Matched != 1 || c.NoHolding.Count != 3 {
 		t.Errorf("against a legacy file: %+v", c)
 	}
-	// Signs not flipped: the flows are negative, and every asset's par is
-	// apart from its holding's.
+	// Signs not flipped: the flows are negative. Every row paying principal
+	// is refused at the row, naming the negative scheduled principal (as a
+	// negative default loss or recovery already was).
 	for _, n := range []string{"interest", "scheduled_principal", "prepayment", "default_loss", "recovery"} {
 		st.Fields[n].Scale = nil
 	}
-	if c := read(vendorLike + "external_holdings.csv").Assets.Check; c.ParMissing.Count != 3 {
-		t.Errorf("unflipped: %+v", c)
+	if p := read(vendorLike + "external_holdings.csv"); p.Read != 24 || p.Rejected != 19 || len(p.Rejects) == 0 ||
+		!strings.Contains(p.Rejects[0].Reason, "scheduled_principal = -50000 must not be negative") {
+		t.Errorf("unflipped: read %d rejected %d %+v", p.Read, p.Rejected, p.Rejects)
 	}
 	// The layout as a whole: neither date nor month.
 	st = cashflowsState()
@@ -436,7 +438,7 @@ func TestAssetLayoutCashflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l, err := assets.ParseLayout(raw, "flows.yaml"); err != nil || l.Catalogue() != assets.ExternalCashflowsCatalogue() {
+	if l, err := assets.ParseLayout(raw, "flows.yaml"); err != nil || l.Catalog() != assets.ExternalCashflowsCatalog() {
 		t.Errorf("the saved layout: %v\n%s", err, raw)
 	}
 }
@@ -453,7 +455,7 @@ func TestAssetLayoutScenariosAndWide(t *testing.T) {
 			t.Errorf("suggested for %s: %d, want %d", f, sn.Suggest[f], i)
 		}
 	}
-	p := (&Server{}).previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample, Holdings: vendorLike + "external_holdings.csv"}, st)
+	p := (&Server{}).previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample, Holdings: vendorLike + "external_holdings.csv"}, st)
 	if len(p.Errors) != 0 || p.Accepted != 54 || p.Assets.Flows.Scenarios != 3 || p.Assets.Flows.Assets != 3 {
 		t.Fatalf("scenarios: %+v accepted %d %+v", p.Errors, p.Accepted, p.Assets.Flows)
 	}
@@ -468,7 +470,7 @@ func TestAssetLayoutScenariosAndWide(t *testing.T) {
 	}
 }
 
-// A fixed-width bond file reads through the asset catalogue as a delimited
+// A fixed-width bond file reads through the asset catalog as a delimited
 // one does.
 func TestAssetLayoutFixedWidth(t *testing.T) {
 	dir := t.TempDir()
@@ -480,7 +482,7 @@ func TestAssetLayoutFixedWidth(t *testing.T) {
 	st := &layoutState{Name: "Fixed bonds", Record: assets.RecordBondHoldings, File: fileState{Type: "fixed_width"},
 		Fields: map[string]*specState{"asset_id": at(1, 10), "coupon_type": ctype, "par": at(13, 10), "book_value": at(24, 10), "market_value": at(35, 10),
 			"coupon_rate": at(46, 7), "maturity_date": at(54, 10), "frequency": at(65, 1)}}
-	p := (&Server{}).previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	p := (&Server{}).previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
 	if len(p.Errors) != 0 || p.Accepted != 2 || p.Totals["par"] != 1500000 {
 		t.Errorf("fixed width: %+v accepted %d %v %+v", p.Errors, p.Accepted, p.Totals, p.Rejects)
 	}
@@ -488,7 +490,7 @@ func TestAssetLayoutFixedWidth(t *testing.T) {
 
 // A bond principal schedule file (AM1a): its columns suggested, previewed
 // with the run's checks (an amount not above 0 rejected),
-// and its amounts totalled.
+// and its amounts totaled.
 func TestAssetLayoutPrincipalSchedule(t *testing.T) {
 	sample := filepath.Join(t.TempDir(), "sinks.csv")
 	if err := os.WriteFile(sample, []byte("CUSIP,Pay Date,Amount\nS1,2030-06-30,100000\nS1,2031-06-30,250000\nS2,2032-01-31,-5\n"), 0o644); err != nil {
@@ -503,7 +505,7 @@ func TestAssetLayoutPrincipalSchedule(t *testing.T) {
 	yes := true
 	st := &layoutState{Name: "Sinks", Record: assets.RecordPrincipalSchedule, File: fileState{Type: "delimited", Delimiter: ",", Header: &yes},
 		Fields: map[string]*specState{"asset_id": col("CUSIP"), "date": col("Pay Date"), "amount": col("Amount")}, Attributes: map[string]*specState{}}
-	p := (&Server{}).previewAssets(wizardCatalogueOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
+	p := (&Server{}).previewAssets(wizardCatalogOf(st.Record), renderLayout(st, sample, nil, time.Now()), &previewReq{Path: sample}, st)
 	if len(p.Errors) != 0 || p.Read != 3 || p.Accepted != 2 || p.Rejected != 1 || p.Totals["amount"] != 350000 {
 		t.Fatalf("preview: %+v read %d accepted %d rejected %d totals %v", p.Errors, p.Read, p.Accepted, p.Rejected, p.Totals)
 	}

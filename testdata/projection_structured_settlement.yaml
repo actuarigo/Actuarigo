@@ -3,6 +3,7 @@ horizon_years: 15
 time_step: monthly
 lines_of_business:
   - name: structured_settlements
+    reserve_method: pv_cash_flows
     product: spia
     allow_duplicate_ids: true
     inforce: structured_settlement/inforce.csv

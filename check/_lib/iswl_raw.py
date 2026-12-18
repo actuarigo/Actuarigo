@@ -2,17 +2,19 @@
 import csv
 from pathlib import Path
 from .endowment_raw import load, rule
+from . import costitems as cost
 
 
-def basis(path, model):
+def basis(path, model, scenarios):
+    """scenarios: the projection's interest rate scenario layout and the scenario run
+    ((path, number), its scenarios: block; a product file names none)."""
     src = load(path)
     block = src["interest_sensitive_whole_life"]
-    exp, comm = src["expenses"], src["commissions"]
-    if exp.get("premium_tax", 0) or comm.get("upfront_pct_of_av", 0):
+    if cost.premium_tax(src) or cost.commission(src, "account_value", "first"):
         raise AssertionError("ISWL raw net outgo needs premium tax or AV commission extension")
-    scenario = block["scenario"]
-    scenario_doc = load(Path(model) / block["interest_scenarios"])
-    scenario_file = Path(model) / scenario_doc["file"]["path"]
+    layout, scenario = Path(scenarios[0]), scenarios[1]
+    scenario_doc = load(layout)
+    scenario_file = layout.parent / scenario_doc["file"]["path"]
     scen = [(int(r["time"]), float(r["10y"])) for r in csv.DictReader(open(scenario_file))
             if int(r["scenario"]) == scenario]
     if not scen:
@@ -29,13 +31,14 @@ def basis(path, model):
     def market(plan):
         setting = rule(mva, {"id": plan, "plan_code": plan, "issue_age": 0})
         return dict(period=acc(plan)[0], renews=True, floor=setting["floor"], cap=setting["cap"])
-    return dict(disc=src["discount_rate"], tau=0.5, infl=exp["inflation"],
+    return dict(disc=src["discount_rate"], tau=0.5, infl=cost.expense_inflation(src),
         lapse=src["lapse"]["rates_by_policy_year"],
-        maint=exp["per_policy_annual"], maint_prem=exp["pct_of_premium"], maint_av=exp["pct_of_av"],
-        acq_pp=exp["acquisition"]["per_policy"], acq_1000=exp["acquisition"]["per_1000_face"],
-        acq_fy=exp["acquisition"]["pct_of_first_year_premium"],
-        upfront=comm["upfront_pct_of_premium"], trail=comm["trail_pct_of_premium_by_policy_year"],
-        trail_av=comm["trail_pct_of_av_by_policy_year"], acc=acc, hold=hold,
+        maint=cost.expense(src, "maintenance", "per_policy"), maint_prem=cost.expense(src, "maintenance", "premium"),
+        maint_av=cost.expense(src, "maintenance", "account_value"),
+        acq_pp=cost.expense(src, "acquisition", "per_policy"), acq_1000=cost.expense(src, "acquisition", "per_1000_face"),
+        acq_fy=cost.expense(src, "acquisition", "premium"),
+        upfront=cost.commission(src, "premium", "first"), trail=cost.commission(src, "premium", "renewal", []),
+        trail_av=cost.commission(src, "account_value", "renewal", []), acc=acc, hold=hold,
         ceiling=lambda plan: rule(block["accumulation_rate"], {"id": plan, "plan_code": plan, "issue_age": 0}).get("ceiling", float("inf")),
         guaranteed=block["guaranteed_rate"],
         coi_scalar=lambda mp: rule(block["coi"]["scalar"], dict(mp, sex="female" if mp["sex"] == "F" else "male")),

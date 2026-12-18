@@ -16,7 +16,7 @@ import (
 )
 
 // AC2b: the three sections every asset class has. Holdings is the
-// In-force file page's analogue (its file, the identity grid, the
+// In-force file page's analog (its file, the identity grid, the
 // companion files, a "Columns used by input pages" row for every field
 // mapped to a column and homed on another section, each leading to its
 // row); Current balances and Classification draw each field as the

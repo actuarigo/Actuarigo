@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -270,9 +271,9 @@ func TestVM20NPRTermHandBuilt(t *testing.T) {
 // 4.2: the floors bind. At issue and in policy year 1 of a 20-year level
 // term (whose net premium in year 1 is 0 and whose terminal reserves at 0
 // and 1 are 0) the cost of insurance to the next paid-to date binds
-// (3.D.1.a: the whole year's at issue, half of it at every month-end of
-// the year under the mean reserve, the months to the next instalment for
-// a quarterly payer); a cash value above the NPR binds (3.D.1.b).
+// (3.D.1.a: the whole year's at issue, then monthly runoff to the
+// annual paid-to date, or just to the next installment for a quarterly
+// payer); a cash value above the NPR binds (3.D.1.b).
 func TestVM20NPRFloors(t *testing.T) {
 	const i = 0.045
 	tbl := cso17Rates(t)
@@ -287,8 +288,8 @@ func TestVM20NPRFloors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for m := 1; m <= 12; m++ {
-		check(t, fmt.Sprintf("mean, month %d: half the year's cost of insurance", m), me.reserve[m], cost1/2, 1e-9)
+	for m := 0; m <= 12; m++ {
+		check(t, fmt.Sprintf("mean, month %d: remaining cost of insurance", m), me.reserve[m], cost1*float64(12-m)/12, 1e-9)
 	}
 	if me.asset == nil || me.asset[6] != 0 {
 		t.Errorf("deferred premium asset in year 1: %v, want 0", me.asset)
@@ -364,26 +365,34 @@ func vm20Engine(t *testing.T, rate, treaty string, mp projection.ModelPoint) pro
 // further options opts), with the treaties in treaty (YAML; "" none).
 func statEngine(t *testing.T, product, rate, method, opts, treaty string, mp projection.ModelPoint) projection.Result {
 	t.Helper()
+	return statEngineHorizon(t, product, rate, method, opts, treaty, 25, mp)
+}
+
+// statEngineHorizon is statEngine over a projection of years years.
+func statEngineHorizon(t *testing.T, product, rate, method, opts, treaty string, years int, mp projection.ModelPoint) projection.Result {
+	t.Helper()
+	return statEngineHorizonAt(t, product, rate, method, opts, treaty, years, date(t, "2021-01-31"), mp)
+}
+
+func statEngineHorizonAt(t *testing.T, product, rate, method, opts, treaty string, years int, close time.Time, mp projection.ModelPoint) projection.Result {
+	t.Helper()
 	body := "format_version: 2\nbasis_name: vm20\ndiscount_rate: 0.04\nmortality:\n  table: " + mustAbs(t, cso17) + "\n  scalar: 0.8\nlapse:\n  rates_by_policy_year: [0.05]\n" +
-		"expenses:\n  per_policy_annual: 0\n  pct_of_premium: 0\n  premium_tax: 0\n  inflation: 0\n  acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}\n" +
-		"commissions:\n  upfront_pct_of_premium: 0\n  trail_pct_of_premium_by_policy_year: []\n"
+		"expenses:\n  items: []\n  premium_tax: 0\n" +
+		"commissions:\n  items: []\n"
 	p := filepath.Join(t.TempDir(), "basis.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ab, err := assumptions.LoadBasis(p)
+	ab, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+lifeBasisFile(t, product, cso17, rate, method, opts)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := lifeBasisFile(t, product, cso17, rate, method, opts)
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := projection.NewEngine(ab, projection.Config{Product: product, HorizonMonths: 12 * 25, ValuationDate: date(t, "2021-01-31")})
+	e, err := projection.NewEngine(ab, projection.Config{Product: product, HorizonMonths: 12 * years, ValuationDate: close})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +467,7 @@ func TestVM20NPRReinsuranceCredit(t *testing.T) {
 
 // 4.4: the due and deferred premium asset (2.A.1.c) of a monthly payer is
 // 0 in policy year 1 (its net premium is 0) and, in year 3, the year's
-// valuation net premium × the instalments not yet due / 12, the net
+// valuation net premium × the installments not yet due / 12, the net
 // premium hand-built (3.B.4).
 func TestVM20NPRDeferredPremiumAsset(t *testing.T) {
 	const i = 0.045
@@ -505,7 +514,7 @@ func TestVM20NPRDeferredPremiumAsset(t *testing.T) {
 // ceded amount at risk at the start (the month-end values' rule at the
 // policy month the projection starts), a coinsurance treaty's its ceded
 // share of the opening NPR, no treaty none; the deferred premium asset of a
-// monthly payer the policy year's valuation net premium × the instalments
+// monthly payer the policy year's valuation net premium × the installments
 // not yet due / 12, each hand-built.
 func TestVM20NPROpeningValues(t *testing.T) {
 	const i = 0.045
@@ -717,11 +726,8 @@ func TestVM20NPRNoNonforfeitureRate(t *testing.T) {
 	if pb.hasNonforfeiture {
 		t.Error("a nonforfeiture rate resolved from a band that gives none")
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+p+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := p
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -748,5 +754,104 @@ func TestVM20NPRNoNonforfeitureRate(t *testing.T) {
 	}
 	if _, err := loadUSStatBasis(q); err == nil || !strings.Contains(err.Error(), "vm20_npr is a valuation rate formula") {
 		t.Errorf("vm20_npr as the nonforfeiture rate: %v", err)
+	}
+}
+
+// VM-20 6.B.2.a: the deterministic exclusion test sums the valuation net
+// premiums and the guaranteed gross premiums of all future years, not only
+// of the years the projection covers. A whole life policy issued at age 20
+// with premiums to age 100 (80 premium years), projected 50 years: every
+// premium year still to start at the valuation date is in the sums, the
+// 29 past the projection in its last month. Typed a
+// second time: the gross premium is the contract's 1,200 a year; the CRVM
+// net premium is level from the second year to the last premium year
+// (VM-20 6.B.5.a), so the net sum is the first future year's net plus
+// that level premium for each later premium year; nothing after age 100.
+func TestVM20DETPremiumsAllFutureYears(t *testing.T) {
+	const pay, horizon, premium = 80, 50, 1200.0
+	mp := projection.ModelPoint{ID: "wl20", Sex: assumptions.Male, Smoker: assumptions.Nonsmoker, IssueAge: 20, IssueDate: date(t, "2021-01-01"),
+		Face: 100000, PolicyCount: 1, PremiumMode: projection.Annual, PayYears: pay, ModalPremium: premium}
+	r := statEngineHorizon(t, projection.ProductWholeLife, "0.04", methodVM20NPR, "", "", horizon, mp)
+	f := r.Flows.NPR
+	if f == nil || len(f.DETNetPremiums) != 12*horizon {
+		t.Fatal("no DET columns over the projection")
+	}
+	count := r.Flows.InForce[0]
+	b, err := loadUSStatBasis(lifeBasisFile(t, projection.ProductWholeLife, cso17, "0.04", methodVM20NPR, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := b.resolve(projection.ProductWholeLife, &r.ModelPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net, _, err := usStatVM20Other{}.detPremiums(&r.Summary, pb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := 3; y <= pay; y++ {
+		if math.Abs(net[y]-net[2]) > 1e-9 {
+			t.Fatalf("year %d: net premium %v, not the level %v", y, net[y], net[2])
+		}
+	}
+	// The future years: those starting at or after the valuation date.
+	first := r.ModelPoint.DurationMonths/12 + 1
+	if r.ModelPoint.DurationMonths%12 != 0 {
+		first++
+	}
+	years := pay - first + 1
+	wantNet, wantGross := count*(net[first]+float64(years-1)*net[2]), count*float64(years)*premium
+	gotNet, gotGross := 0.0, 0.0
+	for m := range f.DETNetPremiums {
+		gotNet += f.DETNetPremiums[m]
+		gotGross += f.DETGrossPremiums[m]
+	}
+	if years <= horizon {
+		t.Fatalf("%d future premium years: the case needs more than the projection's %d", years, horizon)
+	}
+	if math.Abs(gotNet-wantNet) > 1e-6*wantNet || math.Abs(gotGross-wantGross) > 1e-6*wantGross {
+		t.Errorf("DET sums net %.4f gross %.4f, want all %d future years' %.4f %.4f", gotNet, gotGross, years, wantNet, wantGross)
+	}
+}
+
+// A whole life policy whose premiums end inside the projection (20-pay,
+// projected 50 years): the DET columns are as before, each future premium
+// year's premiums in the month the year starts and nothing in any other
+// month, the last month included.
+func TestVM20DETPremiumsInsideProjection(t *testing.T) {
+	const pay, horizon, premium = 20, 50, 2500.0
+	mp := projection.ModelPoint{ID: "wl20pay", Sex: assumptions.Male, Smoker: assumptions.Nonsmoker, IssueAge: 40, IssueDate: date(t, "2021-01-01"),
+		Face: 100000, PolicyCount: 1, PremiumMode: projection.Annual, PayYears: pay, ModalPremium: premium}
+	r := statEngineHorizon(t, projection.ProductWholeLife, "0.04", methodVM20NPR, "", "", horizon, mp)
+	f := r.Flows.NPR
+	if f == nil || len(f.DETNetPremiums) != 12*horizon {
+		t.Fatal("no DET columns over the projection")
+	}
+	b, err := loadUSStatBasis(lifeBasisFile(t, projection.ProductWholeLife, cso17, "0.04", methodVM20NPR, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := b.resolve(projection.ProductWholeLife, &r.ModelPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net, _, err := usStatVM20Other{}.detPremiums(&r.Summary, pb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, start := r.Flows.InForce[0], r.ModelPoint.DurationMonths
+	years := 0
+	for m := range f.DETNetPremiums {
+		wantNet, wantGross := 0.0, 0.0
+		if k := start + m; k%12 == 0 && k/12+1 <= pay {
+			wantNet, wantGross = count*net[k/12+1], count*premium
+			years++
+		}
+		if f.DETNetPremiums[m] != wantNet || f.DETGrossPremiums[m] != wantGross {
+			t.Errorf("month %d: DET premiums net %v gross %v, want %v %v", m, f.DETNetPremiums[m], f.DETGrossPremiums[m], wantNet, wantGross)
+		}
+	}
+	if years != pay-1 {
+		t.Errorf("%d future premium years, want %d", years, pay-1)
 	}
 }

@@ -1,0 +1,5 @@
+# IFRS 17 contracts issued: insurance revenue, insurance service expenses and insurance finance income or expenses of the period, and the statement of financial position, by block (and by product in a block whose cohorts are by product type) and by legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+row,entity,block,product,coverage,insurance_revenue,insurance_service_expenses,insurance_service_result,insurance_finance_expenses_profit_or_loss,insurance_finance_expenses_oci,liability_for_remaining_coverage,liability_for_incurred_claims,insurance_contract_assets,insurance_contract_liabilities
+block,mar_co,mar_life,,issued,130803.349709,113462.241929,17341.107780,117042.212291,0.000000,2274572.480020,0.000000,0.000000,2274572.480020
+total,mar_co,,,issued,,,,,,,,0.000000,2274572.480020

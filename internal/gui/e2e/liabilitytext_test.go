@@ -9,31 +9,42 @@ import (
 	"testing"
 )
 
-// An older key (a block's own scenario file) gets one banner, only on a
-// file that sets it; drawn by the fallback (under Advanced), not by a
-// product's own layout, which leaves it off the page; a choice with one
-// option (loan repayment) is not drawn at all.
+// An older key (a loan utilization by policy year at its none value, on a
+// copy of the UL loans file: a key the loader still reads) gets one
+// banner, only on a file that sets it, and the UL layout leaves it off the
+// page, under Advanced too; a choice with one option (loan repayment) is
+// not drawn at all.
 func TestLegacyKeys(t *testing.T) {
-	e := newEnvWith(t, e2eProjection+"  - {name: ul_loans, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: ul_loans.yaml}\n")
+	e := newEnvWith(t, e2eProjection+
+		"  - {name: ul_loans, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: ul_loans.yaml}\n"+
+		"  - {name: ul_loans_older, product: ul, inforce: modelpoints_ul.csv, inforce_layout: inforce/actuarigo_ul.yaml, assumptions: ul_loans_older.yaml}\n")
+	raw, err := os.ReadFile(filepath.Join(e.td, "ul_loans.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := strings.Replace(string(raw), "basis_name: ul_loans\n", "basis_name: ul_loans_older\n", 1) + "  utilization_by_policy_year: [0]\n"
+	if err := os.WriteFile(filepath.Join(e.td, "ul_loans_older.yaml"), []byte(older), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	banners := func() int {
 		var n int
 		e.js(`document.querySelectorAll("#legacy-keys").length`, &n)
 		return n
 	}
-	e.open("/product/fda/modeling")
-	e.wait(`!!document.getElementById("page-title")`)
+	e.open("/product/ul_loans_older?s=field-policy_loans.charged_rate")
+	e.wait(`!!document.getElementById("field-policy_loans.charged_rate")`)
 	if n := banners(); n != 1 {
-		t.Errorf("fda, whose file names its own interest rate scenarios: %d older-key banners, want 1", n)
+		t.Errorf("ul_loans_older, whose file sets an older loan key: %d older-key banners, want 1", n)
 	}
-	e.js(`document.querySelector("#advSwitch input").click()`, nil)
+	e.advanced(true)
 	e.wait(`!!document.querySelector("#main .key")`)
 	var drawn bool
-	e.js(`!!document.getElementById("field-account_value.interest_scenarios") || !!document.getElementById("field-account_value.scenario")`, &drawn)
+	e.js(`!!document.getElementById("field-policy_loans.utilization_by_policy_year")`, &drawn)
 	if drawn {
-		t.Errorf("fda: an older key is drawn; the FDA's layout leaves them off the page")
+		t.Errorf("ul_loans_older: the older key is drawn under Advanced; the UL layout leaves it off the page")
 	}
-	e.js(`document.querySelector("#advSwitch input").click()`, nil)
-	e.noErrors("fda")
+	e.advanced(false)
+	e.noErrors("ul_loans_older")
 
 	e.open("/product/term/lapse")
 	e.wait(`!!document.getElementById("page-title")`)

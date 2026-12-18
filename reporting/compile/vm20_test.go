@@ -26,7 +26,7 @@ var vm20Sets string
 
 func vm20Model(t *testing.T) *runner.Model {
 	t.Helper()
-	m, err := runner.LoadModel(runner.Options{Projection: filepath.Join(vm20Dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: filepath.Join(vm20Dir, "projection.yaml"), Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestVM20NPRPerPolicy(t *testing.T) {
 	m := vm20Model(t)
 	_, _, rep := vm20Run(t, vm20Setup(t, nil), m)
 	us, _ := filepath.Abs("../../testdata/us_stat")
-	bases := map[string]string{"vm20_term": "fixture_vm20_reserves.yaml", "vm20_ulsg": "fixture_vm20_other_reserves.yaml", "vm20_wl_u": "fixture_vm20_other_reserves.yaml", "vm20_wl": "fixture_vm20_other_reserves.yaml"}
+	bases := map[string]string{"vm20_term": "fixture_vm20_basis.yaml", "vm20_ulsg": "fixture_vm20_other_basis.yaml", "vm20_wl_u": "fixture_vm20_other_basis.yaml", "vm20_wl": "fixture_vm20_other_basis.yaml"}
 	want := map[string]map[string]string{}
 	for line, b := range bases {
 		v, err := m.RecordResults(context.Background(), runner.LineRun{Line: line, ReserveBasis: filepath.Join(us, b)}, []string{"opening_reserve"})

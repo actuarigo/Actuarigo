@@ -75,9 +75,9 @@ func TestCMBSWindowExtensionBenchmark(t *testing.T) {
 			ext = par
 		}
 		if !near(r.Principal[k-1], w.prin, 1e-12) || !near(r.Coupons[k-1], w.cpn, 1e-12) || !near(r.Par[k-1], w.par, 1e-12) ||
-			!near(r.BookValue[k-1], w.par, 1e-9) || !near(r.ExtendedBalance[k-1], ext, 1e-12) || r.RealisedGains[k-1] != 0 {
+			!near(r.BookValue[k-1], w.par, 1e-9) || !near(r.ExtendedBalance[k-1], ext, 1e-12) || r.RealizedGains[k-1] != 0 {
 			t.Fatalf("month %d: principal %v coupons %v par %v book %v extended %v gain %v, want %+v", k, r.Principal[k-1], r.Coupons[k-1],
-				r.Par[k-1], r.BookValue[k-1], r.ExtendedBalance[k-1], r.RealisedGains[k-1], w)
+				r.Par[k-1], r.BookValue[k-1], r.ExtendedBalance[k-1], r.RealizedGains[k-1], w)
 		}
 		wantX := 0.0
 		if k == 12 {
@@ -146,7 +146,7 @@ func TestCMBSWAC(t *testing.T) {
 	if b := &wac.Bonds[0]; !b.Structured.WAC || b.Floating || b.CouponType() != "wac" || fixed.Bonds[0].CouponType() != "fixed" {
 		t.Fatalf("wac %v floating %v type %s", b.Structured.WAC, b.Floating, b.CouponType())
 	}
-	note := "portfolio a: 2 CMBS tranches give coupon_type wac; a WAC coupon is projected as fixed at the current coupon_rate (the collateral's WAC drift is not modelled)"
+	note := "portfolio a: 2 CMBS tranches give coupon_type wac; a WAC coupon is projected as fixed at the current coupon_rate (the collateral's WAC drift is not modeled)"
 	if !slices.Contains(wac.Warnings, note) || slices.ContainsFunc(fixed.Warnings, func(w string) bool { return strings.Contains(w, "wac") }) {
 		t.Fatalf("warnings %q / %q", wac.Warnings, fixed.Warnings)
 	}

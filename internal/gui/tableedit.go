@@ -46,8 +46,8 @@ type tableInput struct {
 	Writable bool   `json:"writable"`
 	ReadOnly string `json:"read_only,omitempty"`
 	// Indexes are the common choices for the policy or holdings side.
-	// Interpolate and Default describe legacy storage, where needed to
-	// identify its existing shape.
+	// Interpolate names the axes this input can interpolate. Default
+	// describes legacy storage where needed to identify its shape.
 	Indexes     []string `json:"indexes"`
 	Interpolate []string `json:"interpolate"`
 	Default     string   `json:"default"`
@@ -92,6 +92,10 @@ type tableInput struct {
 	Outside    map[string]string `json:"outside,omitempty"`
 	KeyColumns []string          `json:"key_columns,omitempty"`
 	OneIndex   bool              `json:"one_index,omitempty"`
+	// IndexesOnly: the table is its field's declared indexes and nothing
+	// else (a document number's table, its schema row's Indexes): no
+	// second index as columns, varied by no other field.
+	IndexesOnly bool `json:"indexes_only,omitempty"`
 	// A table of a declared shape (assumptionField.TableShape, a spread
 	// table: spreadtable.go): Shape the shape; Between how it is always
 	// read between rows (no choice on the page, nothing written in the
@@ -125,6 +129,16 @@ type tableInput struct {
 	AddRows     bool              `json:"add_rows,omitempty"`
 	NoPast      bool              `json:"no_past,omitempty"`
 	Checked     bool              `json:"checked,omitempty"`
+	// TableKind is the kind of table the input declares it takes (its
+	// schema row's, CL4a: the table browser orders by it, never hides by
+	// it); TagKinds the kinds any table may be tagged with, in words (the
+	// table page's Kind row).
+	TableKind string        `json:"table_kind,omitempty"`
+	TagKinds  []libraryKind `json:"tag_kinds"`
+	// NewFor is what a new table of the input is for, filled in as it
+	// opens (a valuation's curve: its basis as the pages name it, "IFRS
+	// 17"); "" for none.
+	NewFor string `json:"new_for,omitempty"`
 }
 
 // tableInputAt answers GET /api/table/input?key=&class=.
@@ -154,12 +168,21 @@ func (s *Server) tableInputAt(r *http.Request) (any, error) {
 // inputOf combines the storage description with the common side choices.
 func inputOf(key string, holdings bool, typ string) tableInput {
 	in := storedTableInput(key, holdings, typ)
+	if f, ok := fieldByKey(key); ok {
+		in.TableKind = f.TableKind
+	}
+	in.TagKinds = tableKindChoices()
 	if holdings || in.Holdings || in.Shape == tableCurve || in.Shape == tableAverages || tableValuationKey(key) {
 		in.Holdings = true
 		in.Indexes = slices.Clone(assumptions.HoldingIndexes)
 		in.IndexPattern, in.IndexFirst = assumptions.TenorIndexPattern, assumptions.TenorIndexFirst
 	} else {
 		in.Indexes = assumptions.PolicyTableIndexes()
+	}
+	// A document's number that reads a table along its own index (the
+	// statements' earned rate, by projection year): that index alone.
+	if ix := numberTableIndexes(key); len(ix) > 0 {
+		in.Indexes = slices.Clone(ix)
 	}
 	return in
 }
@@ -196,6 +219,9 @@ func storedTableInput(key string, holdings bool, typ string) tableInput {
 		} else if len(in.Indexes) > 0 {
 			in.Default = in.Indexes[0]
 		}
+		if slices.Contains(in.Indexes, assumptions.IndexTenor) {
+			in.Interpolate = append(in.Interpolate, assumptions.IndexTenor)
+		}
 		in.Format, in.Generic = "generic", true
 		switch {
 		case key == "defaults.scalar_by_projection_year":
@@ -222,6 +248,15 @@ func storedTableInput(key string, holdings bool, typ string) tableInput {
 		in.Indexes = []string{assumptions.IndexPolicyYear}
 		return in
 	}
+	// A document's number that reads a table along its own index (the
+	// statements' earned rate, PJ1c: a rate by projection year, the rows
+	// stepping and the last held, varied by nothing else): one value per
+	// row of that index.
+	if ix := numberTableIndexes(key); len(ix) > 0 {
+		in.Format, in.Generic, in.Value, in.Units = "generic", true, "value", yamlx.TableUnitRate
+		in.Indexes, in.Default, in.OneIndex, in.IndexesOnly = slices.Clone(ix), ix[0], len(ix) == 1, true
+		return in
+	}
 	f, isField := fieldByKey(key)
 	if f.BlankDefault != nil {
 		in.Units = f.BlankDefault.TableUnits()
@@ -236,10 +271,15 @@ func storedTableInput(key string, holdings bool, typ string) tableInput {
 	}
 	// A list a widget draws inside a block or a list's item (TB3: a
 	// guarantee's credited rate, an index strategy's cap by policy year:
-	// account_value.contract.glwb[1].utilisation_by_policy_year), or one
+	// account_value.contract.glwb[1].utilization_by_policy_year), or one
 	// whose rows are years of their own (post_level_term.flat_multiple, by
 	// post-level year): written inline, its shape its own.
 	if li := nestedListOf(key, f, isField); li != "" {
+		// Indexed items have no top-level field. Use the same declaration
+		// the loader checks, including participation and credit multipliers.
+		if blank, ok := assumptions.NumericBlank(key); ok {
+			in.Units = blank.TableUnits()
+		}
 		in.Format, in.ListIndex, in.ListForm, in.ListStart, in.Default, in.Value, in.OwnOnly = "list", li, "years", 1, li, "rate", li == postLevelYear
 		in.Indexes = []string{li}
 		// One rule's list of a list key (lapse.rates_by_policy_year[2]):
@@ -281,6 +321,7 @@ func storedTableInput(key string, holdings bool, typ string) tableInput {
 	}
 	if assumptions.TablePickHasFile(key) {
 		in.Format, in.Generic, in.Value = "generic", true, "rate"
+		in.Interpolate = []string{assumptions.IndexAttainedAge, assumptions.IndexIssueAge}
 		in.Units = yamlx.TableUnitRate
 		if strings.Contains(key, ".coi.") || strings.Contains(key, "_per_1000.") {
 			in.Units = yamlx.TableUnitPerThousand
@@ -306,8 +347,10 @@ func storedTableInput(key string, holdings bool, typ string) tableInput {
 			in.Default = assumptions.IndexPolicyYear
 		}
 	}
-	if slices.Contains(in.Indexes, assumptions.IndexAttainedAge) {
-		in.Interpolate = append(in.Interpolate, assumptions.IndexAttainedAge)
+	for _, axis := range []string{assumptions.IndexAttainedAge, assumptions.IndexIssueAge} {
+		if slices.Contains(in.Indexes, axis) {
+			in.Interpolate = append(in.Interpolate, axis)
+		}
 	}
 	in.Format = "generic"
 	in.Generic = true
@@ -339,7 +382,7 @@ func dedicatedListOf(key, kind string) (index, form string) {
 		return assumptions.IndexAttainedAge, "art"
 	case strings.HasSuffix(key, "_by_calendar_year"):
 		return assumptions.IndexCalendarYear, "map"
-	case strings.HasSuffix(key, "withdrawal_pct_by_age"), strings.HasSuffix(key, "utilisation_by_age"):
+	case strings.HasSuffix(key, "withdrawal_pct_by_age"), strings.HasSuffix(key, "utilization_by_age"):
 		return assumptions.IndexAttainedAge, "steps"
 	}
 	return "", ""
@@ -390,8 +433,7 @@ func classFieldIndexes() map[string][]string {
 // can step along (a policy's or a holding's, or one of extra: a standard
 // table's own indexes, TB5).
 func indexColumn(c string, extra ...string) bool {
-	c = strings.ToLower(strings.TrimSpace(c))
-	return slices.Contains(assumptions.PolicyTableIndexes(), c) || slices.Contains(assumptions.HoldingIndexes, c) || slices.Contains(extra, c)
+	return assumptions.IsTableIndex(c, extra...)
 }
 
 // tableWriteReq is a table as the page holds it, to be written in key's
@@ -584,7 +626,7 @@ func tableCommentKey(line []byte) string {
 	key, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(line)), "#")), ":")
 	key = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "_", " "))
 	switch key {
-	case "actuarigo table", "name", "source", "units", "between", "between rows", "past last row", "past last column":
+	case "actuarigo table", "name", "kind", "for", "source", "table date", "prescribed", "units", "between", "between rows", "past last row", "past last column", "workbook", "imported", "imported values":
 		return key
 	}
 	return ""

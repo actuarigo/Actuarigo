@@ -79,7 +79,7 @@ func bd1Basis(t *testing.T, l reuseLine, key string, value any) *assumptions.Bas
 	if err := os.WriteFile(target, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(target)
+	b, err := loadFixture(t, target)
 	if err != nil {
 		t.Fatal(err)
 	}

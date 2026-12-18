@@ -1,0 +1,36 @@
+# TEST FIXTURE (valuation index scenarios): one fixed indexed annuity policy and one indexed
+# universal life policy, both crediting from index paths (and one annuity policy crediting from returns
+# by policy year only), valued under IFRS 17, Bermuda EBS and US
+# statutory. The model's own file names an index set (model_index.yaml) that no valuation may read:
+# each valuation names its own on its Scenarios and rates page (at_close.<date>.index_scenarios),
+# blank being a flat index. EVERY VALUE IS MADE UP FOR TESTING.
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+cash_flow_timing: 0.5
+scenarios: {interest: ../../interest_scenarios.yaml, index: model_index.yaml, run: 1}
+valuations:
+  - {name: ifrs17, file: valuations/ifrs17.yaml}
+  - {name: ebs, file: valuations/ebs.yaml}
+  - {name: us_stat, file: valuations/us_stat.yaml}
+structure: {entities: entities.yaml, blocks: blocks.yaml}
+lines_of_business:
+  - name: fia
+    product: fia
+    inforce: fia.csv
+    inforce_layout: ../../inforce/actuarigo_fia.yaml
+    assumptions: fia.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_basis.yaml
+  - name: fia_static
+    product: fia
+    inforce: fia_static.csv
+    inforce_layout: ../../inforce/actuarigo_fia.yaml
+    assumptions: fia_static.yaml
+  - name: iul
+    product: iul
+    inforce: iul.csv
+    inforce_layout: ../../inforce/actuarigo_iul.yaml
+    assumptions: iul.yaml
+    reserve_method: us_stat
+    statutory_basis: ../../us_stat/fixture_iul_basis.yaml

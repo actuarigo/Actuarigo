@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 	"github.com/goccy/go-yaml"
 )
@@ -78,7 +79,7 @@ func DeclaredStressRequirement(path string, declarations []plan.StressDecl) *Mis
 			case map[string]any:
 				for key, item := range value {
 					if key == "times" || key == "plus" {
-						if n, ok := toFloat(item); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+						if n, ok := yamlx.YAMLNumber(item); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
 							return true
 						}
 					}

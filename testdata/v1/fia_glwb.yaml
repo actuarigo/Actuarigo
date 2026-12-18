@@ -13,7 +13,7 @@ fixed_indexed_annuity:
     withdrawal_pct_by_age:
       - {sex: female, value: [{age: 55, value: 0.040}, {age: 60, value: 0.045}, {age: 65, value: 0.050}, {age: 70, value: 0.055}, {age: 75, value: 0.060}]}
       - {value: [{age: 55, value: 0.045}, {age: 60, value: 0.050}, {age: 65, value: 0.055}, {age: 70, value: 0.060}, {age: 75, value: 0.065}]}
-    utilisation_by_age: [{age: 60, value: 0.10}, {age: 65, value: 0.50}, {age: 70, value: 0.80}, {age: 75, value: 0.95}]
+    utilization_by_age: [{age: 60, value: 0.10}, {age: 65, value: 0.50}, {age: 70, value: 0.80}, {age: 75, value: 0.95}]
     efficiency: 1.0
     excess_treatment: pro_rata
     fee_pct_of_benefit_base: 0.0095

@@ -39,6 +39,10 @@ const KindPlanKey = "plan key"
 // them.
 func (c *compiler) keyChecks(fs *fstep) {
 	s := fs.s
+	if reads := s.RungReads(); len(reads) > 0 && fs.b.plan.Ladder != plan.LadderInClose {
+		c.markMissing(fs, KindPlanKey, strings.Join(reads, ", ")+" (a step reads the analysis of change only in a plan with ladder: "+plan.LadderInClose+")")
+		return
+	}
 	switch s.Kind {
 	case plan.KindSnapshot:
 		sn := s.Snapshot
@@ -60,8 +64,8 @@ func (c *compiler) keyChecks(fs *fstep) {
 		}
 	case plan.KindRun:
 		ru := s.Run
-		if ru.Flavour == "risk_neutral" {
-			c.keyHole(fs, "flavour: risk_neutral (risk-neutral runs are not built yet: "+fs.id+")")
+		if ru.Flavor == "risk_neutral" {
+			c.keyHole(fs, "flavor: risk_neutral (risk-neutral runs are not built yet: "+fs.id+")")
 		}
 		if ru.Assumptions != "" {
 			if t, _ := c.refStep(fs, ru.Assumptions); t == nil || t.s.Snapshot == nil || t.s.Snapshot.Source != "assumptions" {
@@ -130,7 +134,7 @@ func (c *compiler) checkCurves(fs *fstep) {
 	}
 	snap, err := c.loadSnapshot(files[0])
 	if err != nil {
-		c.requireInputRef(fs, "file", files[0], fs.memberContext, fmt.Sprintf("market snapshot %s does not load: %v", filepath.Base(files[0]), err))
+		c.requireInputRef(fs, "file", files[0], fs.memberContext, c.refuse(fmt.Sprintf("market snapshot %s does not load: %v", filepath.Base(files[0]), err), files[0], err))
 		return
 	}
 	for _, name := range fs.s.Snapshot.Curves {
@@ -154,8 +158,7 @@ func (c *compiler) checkSticky(fs *fstep) {
 		c.markMissing(fs, KindPlanKey, "sticky: true on fn "+fs.s.Derived.Fn+" (sticky belongs to a grouping step, fn: group)")
 		return
 	}
-	_, path := rulesFile(fs)
-	u, err := projection.LoadUnitRules(path)
+	u, err := c.loadUnitRules(fs)
 	if err != nil {
 		return // the grouping node says why
 	}
@@ -321,7 +324,8 @@ func (c *compiler) deficitNode(fs *fstep, id string, of, deps []string, emit emi
 
 // RunInformation are the run's lines of information for the requirements
 // note, in node order: a sum_no_offset's deficits. They do not block
-// sign-off.
+// sign-off. The IFRS 17 cohorts' lines on items taken as expected are
+// one note (ifrs17FoldExpected).
 func RunInformation(rep *rungraph.Report) []string {
 	var out []string
 	for _, n := range rep.Nodes {
@@ -338,6 +342,9 @@ func RunInformation(rep *rungraph.Report) []string {
 				}
 			}
 		}
+	}
+	if slices.ContainsFunc(out, func(s string) bool { _, _, ok := ifrs17ExpectedOf(s); return ok }) {
+		out = ifrs17FoldExpected(out, ifrs17ActualsGiven(rep))
 	}
 	return out
 }

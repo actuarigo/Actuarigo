@@ -37,5 +37,5 @@ var iswlLayout = pageLayout{
 	),
 	NotOnPage: append([]notOnPage{
 		{"interest_sensitive_whole_life.rpu_on_lapse", "legacy: not available for interest-sensitive whole life, a lapse takes the cash value"},
-	}, append(legacyScenarioKeys(projection.ProductISWL), append(retiredKeys(projection.ProductISWL), append(loanNotOnPage(projection.ProductISWL), towardNotOnPage(projection.ProductISWL)...)...)...)...),
+	}, append(retiredKeys(projection.ProductISWL), append(loanNotOnPage(projection.ProductISWL), towardNotOnPage(projection.ProductISWL)...)...)...),
 }

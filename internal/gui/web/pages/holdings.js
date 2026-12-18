@@ -18,9 +18,9 @@
 //
 // AM5a: a schedule, call schedule or penalties file is a sub-row under the
 // holdings file it is read beside (the server's under); each card ends in
-// the holdings table (every holding at the valuation date as a run loads
-// it: record, shape, rating, par, WAL, final principal, extended; GET
-// /api/portfolios/holdings), filtered by its Show dropdown; and the page's
+// the holdings table (every holding as its files give it, read with no
+// date: record, shape, rating, par, maturity; WAL, final principal and
+// extensions are a run's, PJ1a §5; GET /api/portfolios/holdings), filtered by its Show dropdown; and the page's
 // one note (pageNote) is the incomeNote line merged with the yellow line
 // (AM3d: the structured holdings rated below A, the count and the
 // message, and "Show the N", the table narrowed to them).
@@ -29,6 +29,7 @@ import { api } from "../api.js";
 import { h, button, modal, toast, basename, pickFile, csvTable, fill, money } from "../ui.js";
 import { pages, shell } from "../shell.js";
 import { removeAssetFile, whileRunning } from "./remove.js";
+import { note, fileNote } from "../kit.js";
 
 // incomeNote is the warning every Assets page draws at its top while the
 // current projection does not read the assets: its investment income is
@@ -43,6 +44,16 @@ export const incomeNote = (list) => {
     : h("a", { href: "#/projection?s=field-investment_income", text: "choose Portfolio under Asset portfolio on the projection's page" });
   return h("p", { class: "banner warn", id: "fixed-rate-note" }, why + ", so a run does not read the asset portfolios or strategies. To project investment income from the assets, ", go, ".");
 };
+
+// rowsNote is the portfolio page's quiet note while a run would stop at
+// its files' rejected rows (Skip bad records off: the server's rows_note);
+// null otherwise.
+export function rowsNote(p) {
+  if (!p || !p.rows_note) return null;
+  const n = note("warn", p.rows_note);
+  n.dataset.rowsNote = p.name;
+  return n;
+}
 
 // pageNote is an Assets page's one note (AM5a): incomeNote's line first,
 // then, for each portfolio shown with structured holdings below the yellow
@@ -83,25 +94,22 @@ export function holdingsTable(p, show) {
     SHOWS.map(([v, l]) => h("option", { value: v, text: l, selected: v === want })));
   const why = h("div", { class: "formula hidden", "data-below-formula": "" },
     "Below the yellow line: a CMBS, CLO or ABS tranche not rated AAA, AA or A (NAIC: designation 2 or worse); NR or a blank rating counts as below.");
-  const fmt = (n) => (n == null ? "—" : n.toFixed(2));
   const draw = () => {
     why.classList.toggle("hidden", want !== "below");
     if (!rows) return;
     const shown = rows.filter((r) => want === "all" || (want === "below" ? r.below_line : r.record === want));
     const more = total > rows.length ? h("p", { class: "muted small", text: `The first ${rows.length.toLocaleString()} of ${total.toLocaleString()} holdings.` }) : null;
     fill(body, shown.length ? h("div", { class: "tablewrap" }, h("table", { class: "data holdingstable", "data-holdings-table": p.name },
-      h("thead", {}, h("tr", {}, ["Asset", "Record", "Shape", "Rating", "Par", "WAL", "Final principal", "Extended", "Block", ...(sbaCategoryMapped ? ["SBA category"] : [])].map((t) => h("th", { text: t })))),
+      h("thead", {}, h("tr", {}, ["Asset", "Record", "Shape", "Rating", "Par", "Maturity", "Block", ...(sbaCategoryMapped ? ["SBA category"] : [])].map((t) => h("th", { text: t })))),
       h("tbody", {}, shown.map((r) => h("tr", { "data-asset": r.id, class: r.below_line ? "below" : null },
         h("td", {}, h("code", { text: r.id })),
         h("td", { text: (RECORD_WORDS[r.record] || r.record) + (r.structure ? " · " + r.structure.toUpperCase() : "") }),
         h("td", { "data-shape": "", text: r.record === "external" ? "—" : (SHAPE_WORDS[r.shape] || r.shape) + (r.schedule_file ? " · file" : "") }),
         h("td", {}, r.rating || "—", r.below_line ? h("span", { class: "tag warn small", title: "Below the yellow line", text: "below A" }) : null),
         h("td", { class: "num", text: money(r.par) }),
-        h("td", { class: "num", text: r.has_wal ? fmt(r.wal) : "—" }),
-        h("td", { text: r.final || "—" }),
-        h("td", { "data-extended": "", text: r.extendable ? (r.extended ? "yes" : "no") : "—" }),
+        h("td", { "data-maturity": "", text: r.maturity || "—" }),
         h("td", { "data-block": "" }, r.blocks?.length ? h("a", { href: "#/structure", text: r.blocks.join(", ") }) : h("a", { class: "muted", href: "#/structure", title: "Assign it on Structure", text: "none" })),
-        sbaCategoryMapped ? h("td", { "data-sba-category": "", text: r.sba_category_text || r.sba_category || "Not categorised" }) : null))))) : h("p", { class: "muted small", text: rows.length ? "No holding of this kind." : "No holdings read." }), more);
+        sbaCategoryMapped ? h("td", { "data-sba-category": "", text: r.sba_category_text || r.sba_category || "Not categorized" }) : null))))) : h("p", { class: "muted small", text: rows.length ? "No holding of this kind." : "No holdings read." }), more);
   };
   api.holdingsTable(p.name).then((r) => {
     if (r.error) { fill(body, h("p", { class: "muted small", text: "The holdings table is not shown: " + r.error })); return; }
@@ -117,10 +125,10 @@ const PREVIEW_ROWS = 20;
 const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 // portfolioRecords are what a portfolio's file can hold, as the layout
-// wizard names them ([{record, name, help, role}]: the catalogues with a
+// wizard names them ([{record, name, help, role}]: the catalogs with a
 // role), read once (again after a failed read).
 let recordsRead = null;
-export const portfolioRecords = () => (recordsRead ||= api.layoutCatalogues().then((r) => r.catalogues.filter((c) => c.role),
+export const portfolioRecords = () => (recordsRead ||= api.layoutCatalogs().then((r) => r.catalogs.filter((c) => c.role),
   (err) => { recordsRead = null; throw err; }));
 
 // Built-in formats a legacy file reads through, by record.
@@ -172,6 +180,9 @@ function fileRow(p, f, refresh) {
       h("span", { class: "small" }, "format ", fmt)),
     numbers,
     f.warnings && f.warnings.length ? h("div", { class: "banner warn small" }, h("ul", {}, f.warnings.map((w) => h("li", { text: w })))) : null,
+    // The rejected rows' reasons: plain text while a run skips them (the
+    // card's one note names them when a run stops at them).
+    f.rejects && f.rejects.length && !p.rows_note ? h("div", { class: "muted small", "data-rejects": f.file, text: "Rejected: " + f.rejects.join("; ") }) : null,
     h("div", { class: "row acts" },
       f.exists ? preview(f.file) : null,
       f.exists ? button("Show in folder", () => api.reveal(f.file), "small") : null,
@@ -185,7 +196,10 @@ export function holdingsCard(p, refresh, opts) {
   const pr = p.problems;
   const problems = [idCount("external holdings have no cash flows", pr.no_flows), idCount("cash flow assets have no holding", pr.no_holding),
     idCount("assets' flows are more than 0.01% from the holding's par", pr.par_missing), idCount("asset IDs are in two holdings files", pr.duplicates)].filter(Boolean);
-  const errors = p.errors.length ? h("div", { class: "banner bad" }, h("strong", { text: "As a run reads it, it does not load:" }), h("ul", {}, p.errors.map((e) => h("li", { text: e })))) : null;
+  // Red only for a file that cannot be found or read; the rest quiet.
+  const lostFile = (e) => /cannot be (found|read)/.test(e);
+  const loadNote = (make, errs) => (errs.length ? make(h("strong", { text: "As a run reads it, it does not load:" }), h("ul", {}, errs.map((e) => h("li", { text: e })))) : null);
+  const errors = [loadNote(fileNote, p.errors.filter(lostFile)), loadNote((...c) => note("warn", ...c), p.errors.filter((e) => !lostFile(e)))];
   return h("section", { class: "card holdingscard", id: (opts && opts.id) || "holdings-" + p.name, "data-portfolio": p.name },
     h("header", { class: "row" }, h("h2", { class: "grow" }, opts && opts.title ? opts.title : h("a", { href: "#/portfolio/" + encodeURIComponent(p.name), text: p.name })),
       p.complete ? h("span", { class: "muted small", text: `${heldText(p)} · par ${money(p.par)}, book ${money(p.book)}` }) : h("span", { class: "tag warn", text: p.incomplete })),

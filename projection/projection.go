@@ -152,6 +152,10 @@ type Summary struct {
 	// credited_rate) the floor or ceiling moved, for the run's warning; 0
 	// when none was.
 	RateClamped float64
+	// GLWBRollUpYearsIgnored is the policies whose record gives
+	// glwb_roll_up_years for a GLWB rider counting its roll-up from issue,
+	// which reads the policy years instead, for the run's note; 0 when none.
+	GLWBRollUpYearsIgnored float64
 	// Model 805 (model805.go): Section6Shortfall is the policies of a
 	// deferred annuity whose guaranteed cash value schedule falls below the
 	// Section 6 minimum, first at policy month Section6Month, for the run's
@@ -182,14 +186,23 @@ func basisSummary(pb *assumptions.PolicyBasis) Summary {
 // A policy issued after the projection start (a new issue, DurationMonths
 // < 0) is projected on the engine as seen from its issue month
 // (futureissue.go).
-func (e *Engine) ProjectInto(mp ModelPoint, cf *CashFlows) (Summary, error) {
+//
+// A check that stops it on a value that is not a finite number
+// (notFiniteOperand) stops it on the record's NonFiniteError
+// (overflowError, nonfinite.go).
+func (e *Engine) ProjectInto(mp ModelPoint, cf *CashFlows) (sum Summary, err error) {
+	defer func() {
+		if err != nil {
+			err = e.overflowError(&mp, cf, err)
+		}
+	}()
 	if err := e.prepare(&mp); err != nil {
 		return Summary{}, err
 	}
 	if mp.DurationMonths < 0 {
 		return e.projectFutureIssue(mp, cf)
 	}
-	sum, err := e.projectCashFlows(mp, cf)
+	sum, err = e.projectCashFlows(mp, cf)
 	if err != nil {
 		return sum, err
 	}

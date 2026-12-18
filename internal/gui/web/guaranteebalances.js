@@ -58,7 +58,7 @@ const given = (v) => v !== undefined && v !== null && !(Array.isArray(v) && !v.l
 
 // detectColumn is the header a guarantee's opening is read from ("" for
 // none): items the guarantees, item the one, b its opening (BALANCES),
-// fields the in-force catalogue's names, taken the headers already chosen.
+// fields the in-force catalog's names, taken the headers already chosen.
 export function detectColumn(headers, items, item, b, fields, taken) {
   const free = headers.filter((x) => !taken.has(x));
   const same = items.filter((x) => (BALANCES[x.kind] || []).some((y) => y.key === b.key));
@@ -97,7 +97,7 @@ export async function pickOnSave(ctx, list, seen) {
       const col = detectColumn(headers, list, item, b, fields, taken);
       if (!col) continue;
       taken.add(col);
-      const a = await readColumn({ ...ctx, summary: (link && link.summary && link.summary()) || ctx.summary }, col);
+      const a = await readColumn({ ...ctx, summary: (link && link.summary && link.summary()) || ctx.summary }, col, true);
       if (!a) continue;
       if (out === list) out = clone(list);
       out[i][b.key] = [{ when: {}, raw: { from_inforce: a } }];

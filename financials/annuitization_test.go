@@ -31,7 +31,7 @@ func TestAnnuitizationBenefitsInTheStatements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels, ScenarioFromProjection: s.HasScenarios()}
+	opts := assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels}
 	paid := 0.0
 	for _, l := range s.Lines {
 		if l.Product != projection.ProductFDA && l.Product != projection.ProductFIA {
@@ -41,7 +41,7 @@ func TestAnnuitizationBenefitsInTheStatements(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := projection.NewEngine(b, s.Config(l))
+		e, err := projection.NewEngine(b, s.Config(&l))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -241,6 +241,19 @@ def uf2b_output_gate(root, model, engine_cmd, csv, subprocess, tempfile, yaml):
     cases_by_name = {c['name']: c for c in benefit_cases}
     records = {name: cases_by_name[name] for name in names}
     records['market_value_adjustment_control'] = dict(records['market_value_adjustment_none'])
+    # The streams take the adjustment as zero (none); the reserve is at least
+    # the cash value payable at the valuation point with its own adjustment
+    # (the deferred annuity's floor). At the valuation date, 12 months after
+    # issue with 48 left of the 60-month period: the adjustment
+    # (1.09 / 1.035)^4 - 1 = 23%, capped at 5%. With the 10% charge the cash
+    # value is 95 and the streams' 103.56 holds; with no charge it is 105
+    # and binds.
+    records['market_value_adjustment_binds'] = dict(records['market_value_adjustment_none'],
+        inputs=dict(records['market_value_adjustment_none']['inputs'], charge_now=0.))
+    for name in ('market_value_adjustment_none', 'market_value_adjustment_binds'):
+        c = records[name]['inputs']
+        payable = c['av']*(1+min((1.09/1.035)**4-1, .05)-c['charge_now'])
+        records[name] = dict(records[name], reserve=max(records[name]['reserve'], payable))
     with tempfile.TemporaryDirectory(prefix='ag35-uf2b-') as scratch:
         folder = Path(scratch)
         mortality = folder/'mortality.csv'
@@ -259,7 +272,6 @@ def uf2b_output_gate(root, model, engine_cmd, csv, subprocess, tempfile, yaml):
                         plan_a_rate={'fixed': .20}, annuity_rate_basis='issue_year',
                         ag35_method='carvm_umv', ag35_pricing={'risk_free': c['rf'], 'volatility': c['vol']},
                         options={'stream_horizon_years': c.get('horizon', 1)})
-            reserves = folder/f'{name}_reserves.yaml'
             basis = folder/f'{name}_basis.yaml'
             statutory = {
                 'label': {'valuation_basis': 'US statutory CARVM-UMV', 'regulatory_regime': 'US statutory, not vetted'},
@@ -270,7 +282,6 @@ def uf2b_output_gate(root, model, engine_cmd, csv, subprocess, tempfile, yaml):
                 band['surrender_rate'] = {'table': 'surrender'}
                 statutory['rate_tables'] = {'surrender': str(rate_table)}
             basis.write_text(yaml.safe_dump(statutory))
-            reserves.write_text(yaml.safe_dump({'method': 'us_stat', 'valuation_basis': str(basis)}))
             index = {'fixed_growth': 0.}
             if 'measure' in c:
                 index['measure'] = c['measure']
@@ -289,7 +300,7 @@ def uf2b_output_gate(root, model, engine_cmd, csv, subprocess, tempfile, yaml):
             )
             if c['mcv']:
                 contract['minimum_cash_value'] = {'premium_pct': .875, 'rate': c['minimum_rate']}
-            if name == 'market_value_adjustment_none':
+            if name in ('market_value_adjustment_none', 'market_value_adjustment_binds'):
                 contract['market_value_adjustment'] = dict(
                     period_months=60, reference_rate=.09, market_rate={'rate': .035}, cap=.05)
             fia = dict(premium_type='single', strategies=[strategy], contract=contract)
@@ -311,7 +322,7 @@ def uf2b_output_gate(root, model, engine_cmd, csv, subprocess, tempfile, yaml):
                 writer.writeheader()
                 writer.writerow(row)
             line = dict(name=name, product='fia', inforce=str(inforce), assumptions=str(assumptions),
-                        inforce_layout=str(Path(model)/'inforce/actuarigo_fia.yaml'), reserves=str(reserves))
+                        inforce_layout=str(Path(model)/'inforce/actuarigo_fia.yaml'), reserve_method='us_stat', statutory_basis=str(basis))
             if c.get('two_deposit_years'):
                 deposits = folder/'deposits.csv'
                 deposits.write_text('id,deposit_year,fund_share\nUF2B,2025,0.5\nUF2B,2026,0.5\n')
@@ -336,6 +347,7 @@ def uf2b_output_gate(root, model, engine_cmd, csv, subprocess, tempfile, yaml):
             opening[name] = actual
             print(f'AG35 UF2b reserve {name}: {actual:.8f}, want {expected:.8f}')
         assert opening['market_value_adjustment_none'] == opening['market_value_adjustment_control'], opening
+        assert opening['market_value_adjustment_binds'] > opening['market_value_adjustment_control'], opening
 
 
 # Run-output gate: the three-reset FIA fixture has a crossing minimum.
@@ -476,8 +488,10 @@ if '--write' not in sys.argv:
 # valuation date is the income stream "keep taking the guaranteed amount every year for life"
 # (AG 33 §4): the payments while the guaranteed fund lasts are withdrawals at the surrender rate, the
 # rest a life annuity at the Plan A rate, the fund growing with the guaranteed (floor) fund (the
-# fixed account at its guaranteed rate, a capped strategy at its 0% floor), deaths paying the fund
-# left, the payments past the last grid point a life annuity-immediate. Recomputed here from the
+# fixed account at its guaranteed rate, a capped strategy at its 0% floor), deaths paying the
+# greater of the fund left and the minimum value (accruing at its rate, each payment taking it down
+# dollar for dollar, none once the fund is exhausted), the payments past the last grid point a life
+# annuity-immediate. Recomputed here from the
 # raw inputs and compared at 1e-9; every other stream is shown to be below it by a bound (each
 # benefit at most the account at the cap's credit, or the minimum value, discounted at the lowest
 # rate the method uses), so the income stream is the greatest.
@@ -513,8 +527,7 @@ if '--write' not in sys.argv:
     terms = merged(proj.parent/line['assumptions'])['fixed_indexed_annuity']
     glwb, contract = terms['contract']['glwb'], terms['contract']
     by_name = {s['name']: s for s in terms['strategies']}
-    res = proj.parent/line['reserves']
-    basis_path = (res.parent/yaml.safe_load(res.read_text())['valuation_basis']).resolve()
+    basis_path = (proj.parent/line['statutory_basis']).resolve()
     band = yaml.safe_load(basis_path.read_text())['products']['fia']['bands'][0]
     assert not band.get('options', {}).get('mortality_improvement'), 'UC3 §3.1 gate: a static valuation table'
     assert float(glwb.get('fee_pct', 0) or 0) == 0 and float(contract.get('policy_fee', 0) or 0) == 0, 'UC3 §3.1 gate: no fees'
@@ -569,15 +582,18 @@ if '--write' not in sys.argv:
                 p *= 1-q.get(a+t, 1.)
                 t += 1
             return tot
-        pv, f = 0., 0.
+        pv, f, m = 0., 0., 0.
+        mrate = float(contract['minimum_cash_value']['rate'])
         for j in range(1, horizon+1):
             f = av[1] if j == 1 else (f*av[j]/av[j-1] if av[j-1] > 0 else 0.)
+            m = float(rec['minimum_cash_value'])*(1+mrate)**yrs[1] if j == 1 else m*(1+mrate)**(yrs[j]-yrs[j-1])
             f = max(f, 0.)
             pay = amount*(yrs[j]-yrs[j-1])
             wd = min(pay, f)
             life = pay-wd
-            pv += alive[j-1]*qs[j]*f/(1+ia)**yrs[j]
+            pv += alive[j-1]*qs[j]*max(f, m)/(1+ia)**yrs[j]
             f -= wd
+            m = max(m-wd, 0.) if f > 0 else 0.
             if j == horizon:
                 life += amount*(adue(age+ends[j]//12, ia)-1)
             pv += alive[j]*(wd/(1+ic)**yrs[j]+life/(1+ia)**yrs[j])

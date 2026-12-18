@@ -24,7 +24,7 @@ func runULBasis(t *testing.T, edit func(string) string) string {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", PolicySummary: true}
+	o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", PolicySummary: true}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,8 @@ func TestULGracePeriodFixture(t *testing.T) {
 		if other == id {
 			continue
 		}
-		a, b := read(base, other+"_cashflows.csv"), read(grace, other+"_cashflows.csv")
+		// Without the items' columns, last: b's grace columns follow a's.
+		a, b := withoutItemRows(read(base, other+"_cashflows.csv")), withoutItemRows(read(grace, other+"_cashflows.csv"))
 		in, av, exp, dead := columnOf(a, "inforce_bom"), columnOf(a, "account_value_eom"), columnOf(a, "expiries"), columnOf(a, "deaths")
 		out := len(in) // the month the account value runs out, as a row of the file
 		for m := range in {

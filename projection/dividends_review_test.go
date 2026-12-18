@@ -292,7 +292,7 @@ func TestParScaleByCalendarYear(t *testing.T) {
 // terminal rates flat (rate, on bonuses, terminal).
 func bonusWL(t *testing.T, rate, onBonuses, terminal float64) *assumptions.Basis {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/bonus_wl.yaml")
+	b, err := loadFixture(t, "../testdata/bonus_wl.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

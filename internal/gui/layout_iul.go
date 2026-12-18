@@ -29,5 +29,5 @@ var iulLayout = pageLayout{
 		ridersSection(),
 		section(secModeling, lifeModelingBlock()),
 	),
-	NotOnPage: append(legacyScenarioKeys(projection.ProductIUL), append(retiredKeys(projection.ProductIUL), append(loanNotOnPage(projection.ProductIUL), towardNotOnPage(projection.ProductIUL)...)...)...),
+	NotOnPage: append(retiredKeys(projection.ProductIUL), append(loanNotOnPage(projection.ProductIUL), towardNotOnPage(projection.ProductIUL)...)...),
 }

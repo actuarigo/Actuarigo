@@ -69,40 +69,16 @@ eti_amount: face_less_debt
 eti_mortality_scalar: 1
 
 expenses:
-  # Per policy in force, per year, paid monthly.
-  per_policy_annual:
-    - {plan: WLGD, value: 40}
-    - {value: 75}
-  # Share of each premium.
-  pct_of_premium: 0.025
-  # Annual share of the account value, charged monthly. FDA and UL.
-  pct_of_av: 0
+  # The expenses, each a named item with its own output column: what it counts as (acquisition or maintenance), what it is charged on and its rate (one rate, or a rate by policy year from its first year), its inflation, and for a maintenance item the policy years it is charged in. Per policy and per 1,000 of face: an amount a year, paid monthly (an acquisition item: once, at issue); premium: a share of each premium (an acquisition item: of policy year 1 premiums); premium up to or in excess of target: a share of the premium up to, or above, the target premium; premiums paid to date, account value, indexed and fixed account value: an annual share, charged monthly. Inflation grows the item's amount on any base, compounded monthly from the projection start. The expense scale multiplies every item.
+  items: [{"charged_on":"per_policy","counts_as":"acquisition","inflation":0.02,"name":"Acquisition per policy","rate":200},{"charged_on":"per_1000_face","counts_as":"acquisition","name":"Acquisition per 1,000 of face","rate":1.5},{"charged_on":"premium","counts_as":"acquisition","name":"Acquisition share of first-year premium","rate":0.1},{"charged_on":"per_policy","counts_as":"maintenance","inflation":0.02,"name":"Maintenance per policy","rate":[{"plan":"WLGD","value":40},{"value":75}]},{"charged_on":"premium","counts_as":"maintenance","name":"Maintenance share of premium","rate":0.025}]
   # Share of each premium, paid with the premium.
   premium_tax: 0
-  # Applies to per-policy amounts, compounded monthly from the projection start.
-  inflation: 0.02
-  acquisition:
-    # Incurred in the issue month only.
-    per_policy: 200
-    # Incurred in the issue month only.
-    per_1000_face: 1.5
-    # Share of each premium received in policy year 1.
-    pct_of_first_year_premium: 0.1
+  # Multiplies every expense item's amount (1.00 = as given): acquisition and maintenance, on every base. Premium tax and commissions are not scaled.
+  scale: 1
 
 commissions:
-  # Share of each premium received in policy year 1.
-  upfront_pct_of_premium:
-    - {plan: WLSP, value: 0.06}
-    - {plan: WLGD, value: 0.5}
-    - {value: 0.9}
-  # Share of each premium, by policy year, from year 2.
-  trail_pct_of_premium_by_policy_year:
-    - {plan: WLSP, value: []}
-    - {value: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.02]}
-  # Annual share of the account value in policy year 1, paid monthly. FDA and UL.
-  upfront_pct_of_av: 0
-  # Annual share of the account value by policy year, from year 2, paid monthly. FDA and UL.
-  trail_pct_of_av_by_policy_year: []
+  # The commissions, each a named item with its own output column: what it is charged on, its rate (one rate, or a rate by policy year from its first year), its inflation, the policy years it is paid in, whether it is heaped or renewal (blank: heaped in policy year 1, renewal after) and whether it is charged back (blank: yes). Premium: a share of each premium; premium up to or in excess of target: a share of the premium up to, or above, the target premium; per policy and per 1,000 of face: an amount a year, paid monthly; premiums paid to date, account value, indexed and fixed account value: an annual share, paid monthly.
+  items: [{"charged_on":"premium","name":"First-year commission","rate":[{"plan":"WLSP","value":0.06},{"plan":"WLGD","value":0.5},{"value":0.9}],"to_policy_year":1},{"charged_on":"premium","from_policy_year":2,"name":"Renewal commission","rate_by_policy_year":[{"plan":"WLSP","value":[]},{"value":[0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.02]}]}]
 
 # Attained age at whose policy anniversary a policy matures: a whole life or preneed policy is paid its face (100 on older tables, for example), an annuity its account value. 0: no maturity; a life policy runs to the end of the mortality table.
 maturity_age: 0
@@ -141,10 +117,6 @@ dividends:
     table: par/pua_cash_value_rate.csv
   # Annual effective rate dividend accumulations earn.
   accumulation_rate: 0.035
-  # An older file names its own scenario file here; Projections › Settings names them for every product now.
-  interest_scenarios: ""
-  # An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now.
-  scenario: 1
   # Annual share of the accumulation balance withdrawn, by policy year, taken monthly.
   accumulation_withdrawal_by_policy_year:
     - {plan: PARWD, value: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.05]}

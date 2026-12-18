@@ -6,7 +6,18 @@ package projection
 // from a policyholder's account value (COI, M&E, rider and policy fees) are
 // not expenses; they are in the account value module (accountvalue.go).
 //
-// For month t, in policy year y, with
+// The basis gives two lists of items (assumptions/costitems.go), each item
+// with a base (what it is charged on), a rate r(y) by policy year (0 outside
+// its From to To years) and an inflation index I (1 in the run's month 0,
+// then compounded monthly at the item's inflation, on any base;
+// Engine.inflationIndex shares one index per rate). Every expense item is
+// also multiplied by expenses.scale s (1 when not given; not the premium
+// tax, not a commission). The formulas below are the items as they were
+// before the EC2a options (s = 1 here); every item, and each item on a base
+// or with an option they do not show, is charged as expenseitems.go's
+// header gives it, written to its own output column (ExpenseFlows.Items)
+// and, outside the formulas here, added to the totals there. For
+// month t, in policy year y, with
 //
 //	P   premiums received in the month, all policies
 //	AV  the policies' account value at the start of the month (0 for
@@ -14,34 +25,36 @@ package projection
 //	N   policies in force at the start of the month
 //	N'  policies charged per-policy maintenance: N, plus reduced paid-up
 //	    policies (traditional life) or certain-only annuitants (SPIA)
-//	I   the expense inflation index (1 in month 0, then compounded monthly at
-//	    expenses.inflation)
 //
-// the basis gives, all from the liability assumptions file:
+// and, for each base, R(y) the rates of the items on it in policy year y
+// added in list order:
 //
-//	commissions  upfront, y = 1:  P × upfront_pct_of_premium + AV × upfront_pct_of_av / 12
-//	             trail, y ≥ 2:    P × trail_pct_of_premium(y) + AV × trail_pct_of_av(y) / 12
-//	acquisition                   P × pct_of_first_year_premium (y = 1), and in the issue
-//	                              month N × (per_policy × I + per_1000_face × face / 1,000)
-//	maintenance                   N' × per_policy_annual / 12 × I + AV × pct_of_av / 12
-//	premium expense               P × pct_of_premium
+//	commissions  y = 1, upfront:  P × R_premium(1) + AV × R_account_value(1) / 12
+//	             y ≥ 2, trail:    P × R_premium(y) + AV × R_account_value(y) / 12
+//	acquisition                   P × R_premium(1) (y = 1, the acquisition items), and in
+//	                              the issue month N × Σ (r × I on per_policy, r × face /
+//	                              1,000 on per_1000_face)
+//	maintenance                   Σ N' × r(y) / 12 × I (the per_policy items) + AV × R_account_value(y) / 12
+//	premium expense               P × R_premium(y) (the maintenance items)
 //	premium tax                   P × premium_tax
 //
-// Trail rates are by policy year from year 2; the last repeats. The % of AV
-// rates are annual and charged monthly, on the account value at the start of
-// the month. Policies issued before the projection start have no issue month
-// in the projection, so no per-policy or per-1,000 acquisition expense.
+// A rate by policy year starts at its item's From year; the last value
+// repeats. Rates on account value are annual and charged monthly, on the
+// account value at the start of the month. An acquisition item is charged
+// at issue on per_policy and per_1000_face and in policy year 1 on premium:
+// policies issued before the projection start have no issue month in the
+// projection, so no acquisition expense per policy or per 1,000. Which
+// bases a product takes is the feature table's (products.go): a base the
+// product has not is a load error, never ignored.
 //
 // Timing. Every product pays every commission and expense at τ
 // (cash_flow_timing), with the rest of the month's flows.
 //
-// Traditional life and payout annuities have no account value: a basis that
-// gives one of them a % of AV rate is an error, not ignored.
-//
-// Commissions split at a target premium (TargetCommissions, universal life)
-// replace the % of premium rates: in each policy year, the premiums paid per
-// policy up to the annual target premium earn up_to_target(y), and the rest
-// excess(y), both by policy year from year 1 (the last repeats). They count
+// Commissions split at a target premium (TargetCommissions, universal life
+// and IUL) replace the commissions on premium: in each policy year, the
+// premiums paid per policy up to the annual target premium earn
+// R_premium_up_to_target(y), and the rest R_premium_excess_of_target(y), one
+// split of each premium read by both. They count
 // as upfront in policy year 1 and trail after. For a policy in force at the
 // projection start, the premiums already paid in the policy year in progress
 // are rebuilt from its schedule (0 for a % of account value premium).
@@ -51,8 +64,11 @@ package projection
 // back to the company. With
 //
 //	B(t)        the base commission paid per policy since issue, to the end
-//	            of month t: upfront (policy year 1, on premium and on account
-//	            value) or all (upfront and trail), by the basis' base
+//	            of month t, of the commission items charged back
+//	            (commissions.items[].charged_back, blank yes): upfront (their
+//	            heaped amounts: policy year 1 unless the item's heaped says
+//	            otherwise) or all (upfront and trail), by the chargebacks
+//	            block's base
 //	D, L        the deaths and lapses of month t
 //	d(y), l(y)  the death and lapse vectors in policy year y (0 after the
 //	            last entry: the last rate does not repeat)
@@ -85,8 +101,8 @@ package projection
 //
 // A policy in force at the projection start has paid commission already:
 // its record's commission_paid, else rebuilt from the premiums paid since
-// issue (the premium module's) times the basis' commission rates on premium
-// (commission on account value cannot be rebuilt, the account value history
+// issue (the premium module's) times the commission items' rates on premium,
+// or split at the target (commission on account value cannot be rebuilt, the account value history
 // not being known, and counts 0 there; nor are rider commissions rebuilt:
 // commission_paid may include them). A new issue starts from 0.
 
@@ -99,38 +115,255 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
-// expenseBasis is one policy's commission and expense assumptions.
+// expenseBasis is one policy's commission and expense assumptions: its
+// items, set up once per policy, and the rates of the policy year in
+// progress.
 type expenseBasis struct {
-	upfrontPctPremium float64                     // policy year 1
-	trailPctPremium   assumptions.RepeatingVector // policy years 2, 3, ...
-	upfrontPctAV      float64                     // annual, policy year 1
-	trailPctAV        assumptions.RepeatingVector // annual, policy years 2, 3, ...
-	acqPerPolicy      float64                     // issue month, inflated
-	acqPer1000Face    float64                     // issue month
-	acqPctFirstYear   float64                     // on policy year 1 premiums
-	maintMonthly      float64                     // per policy per month, before inflation
-	maintPctPremium   float64
-	maintPctAV        float64 // annual
-	premiumTax        float64
+	exp, comm []assumptions.PolicyCostItem // the policy's items (read only)
+	// idx is each item's inflation index by month (start), the expense
+	// items' then the commission items'; nil for an item without
+	// inflation.
+	idx        [][]float64
+	acqPremium float64 // the acquisition items on premium: policy year 1
+	premiumTax float64
+	// scale is expenses.scale (1: none), folded into the expense items'
+	// rates.
+	scale float64
+	// items are the policy's item steps (expenseitems.go): each item's
+	// amount by month, its column and, for an item outside the legacy
+	// rates (legacyItem), its part of the totals; nil before start (a
+	// rider's basis).
+	items *itemSteps
+	// itemsDo is what month does with the item steps: itemsMonth, run
+	// their month (itemSteps.endYear: a step to compute, or one outside
+	// the legacy totals); itemsPaid, count the premiums paid to date
+	// (itemSteps.paid). One test a month when neither.
+	itemsDo uint8
+	// premiumExpense, when set, is a rider's own premium expense, in place
+	// of the maintenance items on premium (applyRiders).
+	premiumExpense *float64
 	// target, when set, splits commissions on premium at a target premium in
-	// place of the % of premium rates.
+	// place of the items on premium.
 	target *targetSplit
 	// chargeback, when set, charges commission back on early exits.
 	chargeback *chargebackState
-	// The rates by policy year for year: the trails (on premium and on
-	// account value) and the chargeback rates; rebuilt when the year
-	// changes (0: not yet built).
-	year                                    int
-	trailPremium, trailAV, cbDeath, cbLapse float64
+	// The rates of policy year year (rates; 0: not yet built): the items'
+	// on premium and on account value, the maintenance items' on premium
+	// and on account value, the one maintenance item per policy charged
+	// in the year (maintOne, its rate per month maintMonthly; -1 none, -2
+	// several), and the chargeback rates.
+	year int
+	// settled is the last policy year in which an item's rate or state can
+	// differ from the year before's (settledYear): from the year after,
+	// rates keeps last year's.
+	settled                                    int
+	commPremium, commAV, maintPremium, maintAV float64
+	maintOne                                   int
+	maintMonthly, cbDeath, cbLapse             float64
 }
 
-// rates sets the rates by policy year for policy year y.
-func (b *expenseBasis) rates(y int) {
+// rates sets the rates by policy year for policy year y, starting in the
+// run's month t: the legacy items' (legacyItem), each expense rate times
+// the scale, and the item steps' (itemSteps.rate, itemSteps.endYear). One
+// pass over the items, each item's rate read once; each sum adds its
+// items in list order from 0, as legacySumAt and maintPremiumAt do.
+func (b *expenseBasis) rates(y, t int) {
+	if y == b.year+1 && b.year > 0 && y > b.settled { // no item's rate or state changes from last year's
+		b.year = y
+		if cb := b.chargeback; cb != nil {
+			b.cbDeath, b.cbLapse = cb.Death.At(y), cb.Lapse.At(y)
+		}
+		return
+	}
 	b.year = y
-	b.trailPremium, b.trailAV = b.trailPctPremium.At(y-1), b.trailPctAV.At(y-1) // the trails start at policy year 2: element 0 is year 2
+	st := b.items
+	if st != nil {
+		st.startYear()
+	}
+	var commPremium, commAV, maintPremium, maintAV float64
+	b.maintOne = -1
+	ne := len(b.exp)
+	for i := range ne + len(b.comm) {
+		it := b.item(i)
+		comm := i >= ne
+		r := it.At(y)
+		var legacy bool
+		if st != nil {
+			legacy = !st.steps[i].extra
+		} else {
+			legacy = legacyItem(it, comm)
+		}
+		if legacy {
+			switch {
+			case comm:
+				switch it.On {
+				case assumptions.OnPremium:
+					commPremium += r
+					st.count(slotComm, i, r)
+				case assumptions.OnAccountValue:
+					commAV += r
+				}
+			case it.Acquisition:
+				if it.On == assumptions.OnPremium && y <= 1 {
+					st.count(slotAcq, i, it.At(1))
+				}
+			default:
+				switch it.On {
+				case assumptions.OnPremium:
+					maintPremium += r
+					st.count(slotPrem, i, r)
+				case assumptions.OnAccountValue:
+					maintAV += r
+				case assumptions.OnPerPolicy:
+					if y < it.From || it.To > 0 && y > it.To {
+						break
+					}
+					if b.maintOne == -1 {
+						b.maintOne, b.maintMonthly = i, r/12*b.scale
+					} else {
+						b.maintOne = -2
+					}
+				}
+			}
+		}
+		if st != nil {
+			st.rate(i, y, t, r)
+		}
+	}
+	b.commPremium, b.commAV = commPremium, commAV
+	if b.premiumExpense != nil {
+		b.maintPremium = *b.premiumExpense
+	} else {
+		b.maintPremium = maintPremium * b.scale
+	}
+	b.maintAV = maintAV * b.scale
 	if cb := b.chargeback; cb != nil {
 		b.cbDeath, b.cbLapse = cb.Death.At(y), cb.Lapse.At(y)
 	}
+	if st != nil {
+		st.endYear(b, y, t)
+		b.itemsDo = 0
+		if !st.lvOK || st.nlv > 0 {
+			b.itemsDo |= itemsMonth
+		}
+		if st.ptdOn {
+			b.itemsDo |= itemsPaid
+		}
+	}
+}
+
+// The bits of expenseBasis.itemsDo.
+const (
+	itemsMonth uint8 = 1 << iota
+	itemsPaid
+)
+
+// maintPremiumAt is the premium expense rate in policy year y: the legacy
+// maintenance items' on premium times the scale, or a rider's own.
+func (b *expenseBasis) maintPremiumAt(y int) float64 {
+	if b.premiumExpense != nil {
+		return *b.premiumExpense
+	}
+	s := 0.0
+	for i := range b.exp {
+		if it := &b.exp[i]; !it.Acquisition && it.On == assumptions.OnPremium && legacyItem(it, false) {
+			s += it.At(y)
+		}
+	}
+	return s * b.scale
+}
+
+// maintenance is the month's maintenance expense on the items charged per
+// policy: N' × r(y) / 12 × I each.
+func (b *expenseBasis) maintenance(in *expenseBase) float64 {
+	switch b.maintOne {
+	case -1:
+		return 0
+	case -2:
+		s := 0.0
+		for i := range b.exp {
+			it := &b.exp[i]
+			if it.Acquisition || it.On != assumptions.OnPerPolicy {
+				continue
+			}
+			v := in.maintained * (it.At(in.policyYear) / 12 * b.scale)
+			if idx := b.idx[i]; idx != nil {
+				v *= idx[in.month]
+			}
+			s += v
+		}
+		return s
+	}
+	v := in.maintained * b.maintMonthly
+	if idx := b.idx[b.maintOne]; idx != nil {
+		v *= idx[in.month]
+	}
+	return v
+}
+
+// atIssue is the acquisition expense per policy in the issue month: r × I
+// on each acquisition item per policy, r × face / 1,000 (× I) on each per
+// 1,000 of face, times the scale.
+func (b *expenseBasis) atIssue(in *expenseBase) float64 {
+	s := 0.0
+	for i := range b.exp {
+		it := &b.exp[i]
+		if !it.Acquisition {
+			continue
+		}
+		var v float64
+		switch it.On {
+		case assumptions.OnPerPolicy:
+			v = it.At(1)
+		case assumptions.OnPer1000Face:
+			v = it.At(1) * in.face / 1000
+		default:
+			continue
+		}
+		if idx := b.idx[i]; idx != nil {
+			v *= idx[in.month]
+		}
+		s += v
+	}
+	return s * b.scale
+}
+
+// expenseStore is a worker's buffers for the items' inflation indexes,
+// their steps and their columns, reused from policy to policy.
+type expenseStore struct {
+	idx, bufs [][]float64
+	steps     itemSteps
+}
+
+// inflate sets each item's inflation index from the engine's
+// (Engine.inflationIndex: the line's own, else written into the store's
+// buffer for the item): the expense items', then the commission items'.
+func (b *expenseBasis) inflate(e *Engine, s *expenseStore) {
+	ne := len(b.exp)
+	n := ne + len(b.comm)
+	if len(s.bufs) < n {
+		s.bufs = append(s.bufs, make([][]float64, n-len(s.bufs))...)
+	}
+	if len(s.idx) < n {
+		s.idx = make([][]float64, n)
+	}
+	b.idx = s.idx[:n]
+	for i := range n {
+		it := b.item(i)
+		b.idx[i] = nil
+		if r := it.Inflation; r != 0 {
+			b.idx[i] = e.inflationIndex(r, &s.bufs[i])
+		}
+	}
+}
+
+// item is the i-th of the policy's items: the expense items, then the
+// commission items.
+func (b *expenseBasis) item(i int) *assumptions.PolicyCostItem {
+	if i < len(b.exp) {
+		return &b.exp[i]
+	}
+	return &b.comm[i-len(b.exp)]
 }
 
 // chargebackState is one policy's chargeback basis and its base commission
@@ -160,7 +393,11 @@ func (b *expenseBasis) chargebacks(mp *ModelPoint, pb *assumptions.PolicyBasis, 
 		}
 		cb.perPolicy = *mp.CommissionPaid
 	case mp.PaidMonths > 0:
-		cb.perPolicy = b.commissionPaidBefore(mp, cb.Base)
+		if b.commOptions() {
+			cb.perPolicy = b.commissionPaidBeforeItems(mp, cb.Base)
+		} else {
+			cb.perPolicy = b.commissionPaidBefore(mp, cb.Base)
+		}
 	}
 	b.chargeback = cb
 	return nil
@@ -191,17 +428,14 @@ func (b *expenseBasis) commissionPaidBefore(mp *ModelPoint, base assumptions.Cha
 	return paid
 }
 
-// commissionRate is the basis' commission rate on premium in policy year
-// y: upfront in year 1, the trail after (by policy year from year 2: the
-// trail's element 0 is year 2).
+// commissionRate is the commission rate on premium in policy year y: the
+// legacy commission items' on premium (the year's when rates has built
+// it).
 func (b *expenseBasis) commissionRate(y int) float64 {
-	switch {
-	case y <= 1:
-		return b.upfrontPctPremium
-	case y == b.year: // rates has built the year's trail
-		return b.trailPremium
+	if y == b.year {
+		return b.commPremium
 	}
-	return b.trailPctPremium.At(y - 1)
+	return legacySumAt(b.comm, true, assumptions.OnPremium, y)
 }
 
 // premiumCharges are the charges on a premium (onPremium): the commission,
@@ -212,21 +446,31 @@ type premiumCharges struct {
 }
 
 // onPremium is the charges on premium p paid in policy year y at
-// commission rate comm, with the basis' premium expense
-// (pct_of_premium), premium tax and acquisition % of first-year premium:
+// commission rate comm, with the maintenance items' rate on premium (the
+// premium expense), the premium tax and the acquisition items' on premium:
 //
 //	commission   p × comm (upfront in policy year 1, trail after)
-//	premium      p × pct_of_premium
+//	premium      p × R_premium(y), the maintenance items
 //	premium tax  p × premium_tax
-//	acquisition  p × pct_of_first_year_premium, in policy year 1
+//	acquisition  p × R_premium(1), the acquisition items, in policy year 1
 //
 // The base premium (month) and rider premiums (applyRiders) both take
 // their charges from it.
 func (b *expenseBasis) onPremium(p float64, y int, comm float64) premiumCharges {
-	c := premiumCharges{premium: p * b.maintPctPremium, premiumTax: p * b.premiumTax}
+	prem := b.maintPremium
+	if y != b.year {
+		prem = b.maintPremiumAt(y)
+	}
+	return b.charges(p, y, comm, prem)
+}
+
+// charges is onPremium given the premium expense rate prem (month: the
+// year's, rates has built it); small enough to inline in the month.
+func (b *expenseBasis) charges(p float64, y int, comm, prem float64) premiumCharges {
+	c := premiumCharges{premium: p * prem, premiumTax: p * b.premiumTax}
 	if y <= 1 {
 		c.upfront = p * comm
-		c.acquisition = p * b.acqPctFirstYear
+		c.acquisition = p * b.acqPremium
 	} else {
 		c.trail = p * comm
 	}
@@ -256,6 +500,14 @@ func (c TargetCommissions) Validate() error {
 	return errors.Join(errs...)
 }
 
+// YearAmount is the split's amount on a premium per policy paid at the
+// start of a policy year, none of the year's paid before it: premium up
+// to the target at UpToTarget, the rest at Excess (commission's split, on
+// an annual premium: a reserve's guaranteed fund roll).
+func (c TargetCommissions) YearAmount(policyYear int, premium float64) float64 {
+	return newTargetSplit(c, (policyYear-1)*12, 0).commission(policyYear, premium, 1)
+}
+
 // targetSplit tracks the premiums paid in the policy year, for
 // TargetCommissions.
 type targetSplit struct {
@@ -272,7 +524,12 @@ type targetSplit struct {
 //
 //	share × (upTo × UpToTarget + (planned − upTo) × Excess),  upTo = min(planned, max(Target − paid, 0))
 func (s *targetSplit) commission(policyYear int, planned, share float64) float64 {
-	upTo := s.take(policyYear, planned)
+	return s.amount(policyYear, planned, s.take(policyYear, planned), share)
+}
+
+// amount is commission's amount given the part of planned up to the
+// target, upTo (take's).
+func (s *targetSplit) amount(policyYear int, planned, upTo, share float64) float64 {
 	return share * (upTo*s.UpToTarget.At(policyYear) + (planned-upTo)*s.Excess.At(policyYear))
 }
 
@@ -312,11 +569,62 @@ func (s *targetSplit) rate(policyYear int, planned, share float64) float64 {
 	return amount / premium
 }
 
-// splitAtTarget sets commissions on premium to c, for a policy at policy
-// month dur at the projection start, with paidInYear the premiums per policy
-// paid in the policy year in progress before then.
+// splitAtTarget splits commissions on premium at c's target premium, at
+// the rates of the commission items on premium up to and in excess of the
+// target, for a policy at policy month dur at the projection start, with
+// paidInYear the premiums per policy paid in the policy year in progress
+// before then.
 func (b *expenseBasis) splitAtTarget(c TargetCommissions, dur int, paidInYear float64) {
+	c.UpToTarget = byPolicyYear(b.comm, assumptions.OnPremiumUpToTarget, legacyCommission)
+	c.Excess = byPolicyYear(b.comm, assumptions.OnPremiumExcessOfTarget, legacyCommission)
 	b.target = newTargetSplit(c, dur, paidInYear)
+}
+
+// byPolicyYear is the rates of the items on base that keep is true of as
+// one list by policy year from year 1, the last repeating: one item's own
+// list when it is that already (from year 1, for life), else the items'
+// rates added by year.
+func byPolicyYear(items []assumptions.PolicyCostItem, base assumptions.CostBase, keep func(*assumptions.PolicyCostItem) bool) assumptions.RepeatingVector {
+	var one *assumptions.PolicyCostItem
+	n, count := 0, 0
+	for i := range items {
+		it := &items[i]
+		if it.On != base || !keep(it) {
+			continue
+		}
+		one, count = it, count+1
+		k := it.From
+		if it.HasByYear {
+			k = it.From - 1 + max(len(it.ByYear), 1)
+		}
+		if it.To > 0 {
+			k = max(k, it.To+1)
+		}
+		n = max(n, k)
+	}
+	switch {
+	case count == 0:
+		return nil
+	case count == 1 && one.HasByYear && one.From == 1 && one.To == 0:
+		return one.ByYear
+	}
+	out := make(assumptions.RepeatingVector, n)
+	for y := range out {
+		out[y] = sumAt(items, base, y+1, keep)
+	}
+	return out
+}
+
+// sumAt is the rates of the items on base that keep is true of in a 1-based
+// policy year, added in list order from 0 (assumptions.SumAt, filtered).
+func sumAt(items []assumptions.PolicyCostItem, base assumptions.CostBase, policyYear int, keep func(*assumptions.PolicyCostItem) bool) float64 {
+	s := 0.0
+	for i := range items {
+		if it := &items[i]; it.On == base && keep(it) {
+			s += it.At(policyYear)
+		}
+	}
+	return s
 }
 
 // newTargetSplit is a split at target for a policy at policy month dur at
@@ -340,14 +648,42 @@ func paidInPolicyYear(mp *ModelPoint) float64 {
 	return paid
 }
 
+// newExpenseBasis is the policy's commissions and expenses: its items, and
+// the legacy acquisition items' rate on premium (policy year 1), times the
+// scale.
 func newExpenseBasis(pb *assumptions.PolicyBasis) expenseBasis {
-	return expenseBasis{
-		upfrontPctPremium: pb.CommissionUpfront, trailPctPremium: pb.CommissionTrail,
-		upfrontPctAV: pb.CommissionUpfrontPctAV, trailPctAV: pb.CommissionTrailPctAV,
-		acqPerPolicy: pb.AcqPerPolicy, acqPer1000Face: pb.AcqPer1000Face, acqPctFirstYear: pb.AcqPctFirstYear,
-		maintMonthly: pb.ExpensePerPolicyPA / 12, maintPctPremium: pb.ExpensePctPremium, maintPctAV: pb.ExpensePctAV,
-		premiumTax: pb.PremiumTax,
+	b := expenseBasis{exp: pb.ExpenseItems, comm: pb.CommissionItems, premiumTax: pb.PremiumTax, scale: 1}
+	if pb.ExpenseScaled {
+		b.scale = pb.ExpenseScale
 	}
+	for i := range b.exp {
+		if it := &b.exp[i]; it.Acquisition && it.On == assumptions.OnPremium && legacyItem(it, false) {
+			b.acqPremium += it.At(1)
+		}
+	}
+	b.acqPremium *= b.scale
+	b.settled = b.settledYear()
+	return b
+}
+
+// settledYear is the last policy year in which an item's rate, or what
+// rates sets from it, can differ from the year before's: 2 (an
+// acquisition item, a commission heaped in year 1, an item charged at
+// issue: policy year 1 only), each item's From and To + 1, and the year
+// its rates by policy year reach their last (repeating) value.
+func (b *expenseBasis) settledYear() int {
+	last := 2
+	for i := range len(b.exp) + len(b.comm) {
+		it := b.item(i)
+		last = max(last, it.From)
+		if it.To > 0 {
+			last = max(last, it.To+1)
+		}
+		if it.HasByYear {
+			last = max(last, it.From+len(it.ByYear)-1)
+		}
+	}
+	return last
 }
 
 // expenseBase is what one month's commissions and expenses are charged on,
@@ -365,7 +701,7 @@ type expenseBase struct {
 	planned, share float64
 	face           float64 // per policy
 	av             float64 // AV
-	inflation      float64 // I
+	month          int     // the run's month: the items' inflation indexes are read at it
 	// The month's exits, for commission chargebacks: deaths, and lapses as
 	// the header comment lists them; beforePremium of the lapses left
 	// before the month's due premium (lapse.on_due_date: before_premium),
@@ -396,13 +732,20 @@ func (x *expenseMonth) commissions() float64 { return x.upfront + x.trail }
 func (b *expenseBasis) month(in *expenseBase, x *expenseMonth) {
 	*x = expenseMonth{}
 	if in.policyYear != b.year {
-		b.rates(in.policyYear)
+		b.rates(in.policyYear, in.month)
 	}
-	c := b.onPremium(in.premiums, in.policyYear, b.commissionRate(in.policyYear))
-	if b.target != nil { // split at the target premium in place of the rate
+	// The year's rates (rates); with a target premium, split at it in place
+	// of the rate.
+	c := b.charges(in.premiums, in.policyYear, b.commPremium, b.maintPremium)
+	if b.target != nil {
 		c.upfront, c.trail = 0, 0
 		if in.inForce > 0 {
-			onPremium := in.inForce * b.target.commission(in.policyYear, in.planned/in.inForce, in.share)
+			// The split's part up to the target, taken once a month: the
+			// item steps read it too (targetSplit.commission).
+			planned := in.planned / in.inForce
+			upTo := b.target.take(in.policyYear, planned)
+			b.items.split(planned, upTo)
+			onPremium := in.inForce * b.target.amount(in.policyYear, planned, upTo, in.share)
 			if in.policyYear <= 1 {
 				c.upfront = onPremium
 			} else {
@@ -411,20 +754,46 @@ func (b *expenseBasis) month(in *expenseBase, x *expenseMonth) {
 		}
 	}
 	if in.policyYear <= 1 {
-		x.upfront = c.upfront + in.av*b.upfrontPctAV/12
-	} else { // the trails start at policy year 2: element 0 is year 2
-		x.trail = c.trail + in.av*b.trailAV/12
+		x.upfront = c.upfront + in.av*b.commAV/12
+	} else {
+		x.trail = c.trail + in.av*b.commAV/12
 	}
 	x.acquisition = c.acquisition
 	if in.policyMonth == 0 && in.newSale { // issued in this month, not before the projection start
-		x.acquisition += in.inForce * (b.acqPerPolicy*in.inflation + b.acqPer1000Face*in.face/1000)
+		x.acquisition += in.inForce * b.atIssue(in)
 	}
-	x.maintenance = in.maintained*b.maintMonthly*in.inflation + in.av*b.maintPctAV/12
+	if b.maintOne >= 0 { // one item per policy: in line, as this runs every policy-month
+		v := in.maintained * b.maintMonthly
+		if idx := b.idx[b.maintOne]; idx != nil {
+			v *= idx[in.month]
+		}
+		x.maintenance = v
+	} else {
+		x.maintenance = b.maintenance(in)
+	}
+	x.maintenance += in.av * b.maintAV / 12
 	x.premium, x.premiumTax = c.premium, c.premiumTax
+	// Each item's amount, its column, and the items outside the legacy
+	// rates into the totals (expenseitems.go).
+	var cbHeaped, cbRenewal float64
+	if b.itemsDo != 0 {
+		if b.itemsDo&itemsMonth != 0 {
+			cbHeaped, cbRenewal = b.items.month(in, x)
+		}
+		if b.itemsDo&itemsPaid != 0 {
+			b.items.paid(in) // premiums paid to date, for the next month (the chargebacks below do not read them)
+		}
+	}
 	if cb := b.chargeback; cb != nil {
 		paid := x.upfront
 		if cb.Base == assumptions.ChargebackAll {
 			paid += x.trail
+		}
+		if !b.items.allCharged() { // only the items charged back: their heaped amounts, and with base all their renewal ones
+			paid = cbHeaped
+			if cb.Base == assumptions.ChargebackAll {
+				paid += cbRenewal
+			}
 		}
 		// The policies that paid the month's commission: those in force but
 		// the lapses before the premium, whose base is last month's.
@@ -461,6 +830,14 @@ type ExpenseFlows struct {
 	ChargebackRateDeath, ChargebackRateLapse, CommissionBasePerPolicy []float64
 	// Chargebacks is set when the policy's basis has a chargebacks block.
 	Chargebacks bool
+	// Items are each expense and commission item's amount by month (the
+	// expense items', then the commission items'; expenseitems.go), in
+	// the totals above; nil for a line with no items.
+	Items []CostItemColumn
+	// lazy: the item columns may read months from the totals above
+	// (CostItemColumn.segs) instead of holding them; set by projectBatch,
+	// whose flows only addItems reads (and cloneItems, for a detail).
+	lazy bool
 }
 
 // NetCommissions is month t's commissions less the chargebacks (the

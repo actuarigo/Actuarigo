@@ -125,7 +125,7 @@ def main():
 
     def run(proj, fin, out, extra=()):
         cmd = engine(model, ["go", "run", "./cmd/actuarigo", "-projection", str(proj),
-                            "-financials", str(fin), "-reserves", str(tmp/"reserves.yaml"), "-nonforfeiture", "none", "-out", str(out),
+                            "-financials", str(fin), "-nonforfeiture", "none", "-out", str(out),
                             "-workers", "1", *extra])
         p = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
         assert p.returncode == 0, p.stdout+p.stderr
@@ -146,13 +146,26 @@ def main():
             proj.write_text(yaml.safe_dump(data))
         fin = folder/"financials.yaml"
         body = "format_version: 2\nnier: 0.05\ninitial_surplus: 1000000\n"
+        portfolio_args = ()
         if cfg.get("portfolio"):
+            # One static bond and cash at 3%, held to maturity: a portfolio of one class (the
+            # holdings in Actuarigo's own columns) and a strategy that holds, listed in a
+            # projection over the run's (the model's asset portfolios, TD1c).
             holdings = folder/"holdings.csv"
             holdings.write_text("asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread\nSTATIC,fixed,1,1,1,0,2,2050-01-31,,\n")
-            assets = folder/"assets.yaml"
-            assets.write_text(f"format_version: 2\ninforce: {holdings}\nvaluation_date: 2026-01-31\ninvestment_expense: 0\ndefaults: {{rate: 0, method: haircut}}\nstrategy: none\ncash: {{rate: 0.03}}\n")
-            body = body.replace("nier: 0.05\n", "")
-            body += f"investment_income: asset_portfolio\nassets: {assets}\n"
+            (folder/"portfolio.yaml").write_text("format_version: 3\ndefaults: {method: haircut}\n")
+            (folder/"class.yaml").write_text("format_version: 3\ninvestment_expense: 0\ndefaults: {rate: 0}\n")
+            (folder/"strategy.yaml").write_text("format_version: 3\nkind: none\ncash: {rate: 0.03}\n")
+            with_assets = folder/"projection_assets.yaml"
+            # The leaf carries its own dates: a run reads none from a file it extends.
+            base = yaml.safe_load(Path(proj).read_text())
+            dates = "".join(f"{k}: {base[k]}\n" for k in ("valuation_date", "horizon_years", "time_step", "cash_flow_timing") if k in base)
+            with_assets.write_text(f"extends: {proj}\n{dates}asset_portfolios:\n  - name: static\n    assumptions: {folder/'portfolio.yaml'}\n"
+                                   f"    classes:\n      - {{name: static, file: {holdings}, layout: builtin:legacy_holdings, assumptions: {folder/'class.yaml'}}}\n"
+                                   f"asset_strategies:\n  - {{name: cash, file: {folder/'strategy.yaml'}}}\n")
+            proj = with_assets
+            portfolio_args = ("-strategy", "cash")
+            body = "format_version: 3\ninitial_surplus: 1000000\ninvestment_income: asset_portfolio\n"
         if cfg.get("blank"):
             body += "tax: {rate: , tax_reserve_factor: }\n"
         elif name != "untaxed" and name != "cash_untaxed":
@@ -167,7 +180,7 @@ def main():
             sensitivity = folder/"sens.yaml"
             sensitivity.write_text(f"format_version: 2\nsensitivities:\n  - name: nier_down\n    financials: {stressfin}\n")
             extra = ("-sensitivities", str(sensitivity))
-        run(proj, fin, out, extra)
+        run(proj, fin, out, extra + portfolio_args)
         want = expected(raw, cfg)
         income = table(out/"income_statement_monthly.csv")
         balance = table(out/"balance_sheet_monthly.csv")
@@ -256,7 +269,7 @@ import subprocess
 import sys
 import yaml
 from _lib import fda_raw, term_raw, ul_raw, preneed_raw, par_raw, whole_life_raw, statements_raw
-from _lib.asset_projection_raw import rebuild as rebuild_assets
+from _lib.asset_projection_raw import converted, rebuild as rebuild_assets
 from _lib.model import engine, paths
 
 
@@ -295,6 +308,7 @@ def shipped_main():
            ('term','modelpoints_term.csv','inforce/actuarigo_standard.yaml','liability_assumptions_term.yaml'),
            ('fda','modelpoints_fda.csv','inforce/actuarigo_fda.yaml','liability_assumptions_fda.yaml'),
            ('ul','modelpoints_ul.csv','inforce/actuarigo_ul.yaml','liability_assumptions_ul.yaml')]
+    SCEN=(str(model/'interest_scenarios.yaml'),1)
     total=0; worst=0.; records=0
     for name,filename,layout,basisname in cases:
         pts=shipped_read(model/filename); records+=len(pts)
@@ -336,12 +350,12 @@ def shipped_main():
             for r in raws:
                 for x in r: x['expenses']=x['maintenance_expenses']+x['premium_expenses']+x['acquisition_expenses']
         elif name=='fda':
-            basis=fda_raw.load_fixture_basis(model/basisname); projected=[fda_raw.project(basis,mp) for mp in pts]
+            basis=fda_raw.load_fixture_basis(model/basisname,SCEN); projected=[fda_raw.project(basis,mp) for mp in pts]
             raws=[x[1] for x in projected]
             cells=[fda_raw.reserve_values('pv_cash_flows',basis,mp,rows,summary) for mp,(_,rows,summary) in zip(pts,projected)]
             reserves=[sum(opening if t==0 else monthly[t-1] for opening,monthly in cells) for t in range(months+1)]
         else:
-            basis=ul_raw.load_fixture_basis(model/basisname); projected=[ul_raw.project(basis,mp) for mp in pts]
+            basis=ul_raw.load_fixture_basis(model/basisname,SCEN); projected=[ul_raw.project(basis,mp) for mp in pts]
             raws=[x[1] for x in projected]
             cells=[ul_raw.prospective_reserves(basis,rows) for rows in raws]
             reserves=[sum(v[t] for v in cells) for t in range(months+1)]
@@ -353,10 +367,13 @@ def shipped_main():
                             {'annuitization_av':sum(r[t].get('annuitization_av',0) for r in raws)})
             expected=statements_raw.statements(combined,reserves)
         pp=tmp/f'{name}.yaml'
+        # the FDA and UL lines' rates: the projection's (a product file names none)
+        scen={'scenarios':{'interest':SCEN[0],'run':SCEN[1]}} if name in ('fda','ul') else {}
         pp.write_text(yaml.safe_dump({'valuation_date':'2026-01-31','horizon_years':months//12,
-            'time_step':'monthly','cash_flow_timing':.5,
+            'time_step':'monthly','cash_flow_timing':.5,**scen,
             'lines_of_business':[{'name':name,'product':'whole_life' if name=='wl_par' else name,'inforce':str(model/filename),
-                'inforce_layout':str(model/layout),'assumptions':str(model/basisname)}]}))
+                'inforce_layout':str(model/layout),'assumptions':str(model/basisname),
+                'reserve_method':'pv_cash_flows'}]}))
         fin=tmp/f'{name}_financials.yaml'; fin.write_text('format_version: 2\nnier: 0.05\ninitial_surplus: 1000000\ntax: {rate: 0.21, tax_reserve_factor: 0.9281}\n')
         out=tmp/f'{name}_out'
         cmd=engine(str(model),['go','run','./cmd/actuarigo','-projection',str(pp),'-financials',str(fin),
@@ -400,22 +417,25 @@ def trading_main():
            for k in ('premiums','death_benefits','surrenders','expenses','commissions')} for t in range(months)]
     liab=[r['premiums']-r['death_benefits']-r['surrenders']-r['expenses']-r['commissions'] for r in rows]
     movements=[reserves[t+1]-reserves[t] for t in range(months)]
-    asset_path=model/'assets/assets_trading.yaml'
+    # The trading asset model: actuarigo upgrade's conversion of the old single asset file
+    # assets/assets_trading.yaml (TD1c), its portfolio and strategy.
+    asset_model=model/'asset_models/trading.yaml'; portfolio,strategy='asset_inforce_rated','assets_trading'
+    asset=converted(str(asset_model),portfolio,strategy)
     fin=tmp/'financials.yaml'
-    fin.write_text(f'format_version: 2\ninvestment_income: asset_portfolio\nassets: {asset_path}\ninitial_surplus: 500000\ntax: {{rate: {rate}, tax_reserve_factor: {factor}}}\n')
+    fin.write_text(f'format_version: 3\ninvestment_income: asset_portfolio\ninitial_surplus: 500000\ntax: {{rate: {rate}, tax_reserve_factor: {factor}}}\n')
     def tax_cash(t,r):
-        return -rate*(liab[t]-factor*movements[t]+r['net_investment_income']+r['realised_gains'])
-    asset_rows,trades,_,_=rebuild_assets(str(fin),liability_flows=liab,opening_reserve=reserves[0],scenario=2,month_end_cash_flow=tax_cash)
+        return -rate*(liab[t]-factor*movements[t]+r['net_investment_income']+r['realized_gains'])
+    asset_rows,trades,_,_=rebuild_assets(str(fin),asset=asset,liability_flows=liab,opening_reserve=reserves[0],scenario=2,month_end_cash_flow=tax_cash)
     assert len(asset_rows)==months and any(t['kind']=='buy' for t in trades) and any(t['kind']=='sell' for t in trades)
     expected=[dict(assets=reserves[0]+surplus,reserves=reserves[0],net_reserves=reserves[0],
                    gross_reserves=reserves[0],total_liabilities=reserves[0],capital_and_surplus=surplus,
                    tax_reserves=factor*reserves[0])]
     for t,(r,a) in enumerate(zip(rows,asset_rows)):
-        movement=movements[t]; inv=a['net_investment_income']; gain=a['realised_gains']
+        movement=movements[t]; inv=a['net_investment_income']; gain=a['realized_gains']
         pretax=liab[t]+inv+gain-movement
         taxable=pretax+(1-factor)*movement; tax=rate*taxable
         assets=a['book_value_eom']+a['accrued_eom']+a['cash_eom']
-        expected.append(dict(**r,investment_income=inv,realised_gains=gain,
+        expected.append(dict(**r,investment_income=inv,realized_gains=gain,
             increase_in_reserves=movement,pretax_income=pretax,taxable_income=taxable,
             income_tax=tax,net_income=pretax-tax,assets=assets,reserves=reserves[t+1],
             net_reserves=reserves[t+1],gross_reserves=reserves[t+1],total_liabilities=reserves[t+1],
@@ -425,18 +445,18 @@ def trading_main():
     pp=tmp/'projection.yaml'
     pp.write_text(yaml.safe_dump({'valuation_date':'2026-01-31','horizon_years':months//12,
         'time_step':'monthly','cash_flow_timing':.5,
-        'scenarios':{'interest':str(model/'assets/interest_scenarios_trading.yaml'),'run':2},
+        'extends':str(asset_model),'scenarios':{'run':2},
         'lines_of_business':[{'name':'term','product':'term','inforce':str(model/'modelpoints_term.csv'),
             'inforce_layout':str(model/'inforce/actuarigo_standard.yaml'),
-            'assumptions':str(model/'liability_assumptions_term.yaml')}]}))
+            'assumptions':str(model/'liability_assumptions_term.yaml'),'reserve_method':'pv_cash_flows'}]}))
     out=tmp/'out'; cmd=engine(str(model),['go','run','./cmd/actuarigo','-projection',str(pp),
-        '-financials',str(fin),'-nonforfeiture',str(model/'nonforfeiture/preneed_us_snfl.yaml'),
+        '-financials',str(fin),'-portfolios',portfolio,'-strategy',strategy,'-nonforfeiture',str(model/'nonforfeiture/preneed_us_snfl.yaml'),
         '-out',str(out),'-workers','1'])
     run=subprocess.run(cmd,cwd=root,capture_output=True,text=True)
     assert run.returncode==0,run.stdout+run.stderr
     folder=out/'scenario_2' if (out/'scenario_2').exists() else out
     n=0; worst=0.
-    for f,keys,start in [('income_statement_monthly.csv',('premiums','death_benefits','surrenders','expenses','commissions','investment_income','realised_gains','increase_in_reserves','pretax_income','taxable_income','income_tax','net_income'),1),
+    for f,keys,start in [('income_statement_monthly.csv',('premiums','death_benefits','surrenders','expenses','commissions','investment_income','realized_gains','increase_in_reserves','pretax_income','taxable_income','income_tax','net_income'),1),
                          ('balance_sheet_monthly.csv',('assets','net_reserves','reserves','gross_reserves','total_liabilities','capital_and_surplus','tax_reserves'),0)]:
         with open(folder/f) as stream: got=[r for r in csv.DictReader(stream) if r['group']=='ALL']
         count,err=shipped_check(got,expected,keys,start); n+=count; worst=max(worst,err)
@@ -447,7 +467,7 @@ def trading_main():
     for got,want in zip(actual,trades):
         for key in ('month','kind','holding','template','reason'):
             assert str(got[key])==str(want[key]), (key,got[key],want[key])
-        for key in ('par','price','book_value','accrued_interest','proceeds','realised_gain','costs'):
+        for key in ('par','price','book_value','accrued_interest','proceeds','realized_gain','costs'):
             a=float(got[key]); b=want[key]
             assert math.isfinite(a) and math.isfinite(b)
             assert abs(a-b)<=2e-5+2e-10*abs(b),(key,a,b)

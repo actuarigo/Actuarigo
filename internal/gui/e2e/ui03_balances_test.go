@@ -132,7 +132,7 @@ func TestUI03BalanceSources(t *testing.T) {
 	// Table: a CSV beside the format, keyed by plan (a plan with no row
 	// reads blank: 0).
 	e.clickSel(field + " .src")
-	e.drawerPick("ul_faces.csv")
+	e.browserPick("ul_faces.csv")
 	waitFor(t, func() bool { return strings.Contains(spec(), "from_table") })
 	if s := spec(); s != "face: {from_table: ul_faces.csv}" {
 		t.Errorf("Table wrote %q", s)

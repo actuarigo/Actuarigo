@@ -3,6 +3,7 @@ package compile
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -39,7 +40,9 @@ func DayText(date string) string {
 // and the basis's own requirement applies. A per-close setting typed under
 // settings:, a standing one or an unknown one under at_close: are errors
 // naming the key and where it belongs. The curves file (market) is read by
-// the caller (reporting.Setup.Market).
+// the caller (reporting.Setup.Market), the actuals file too, on its own
+// date only (reporting.Setup.Actuals): it is never carried, so no Carried
+// line names it.
 func ForClose(setup reporting.Setup, plans []*plan.Plan, date string) (reporting.Setup, []Carried, error) {
 	var p *plan.Plan
 	for _, q := range plans {
@@ -77,7 +80,7 @@ func ForClose(setup reporting.Setup, plans []*plan.Plan, date string) (reporting
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			if k == reporting.MarketKey || k == reporting.CloseBlockKey {
+			if slices.Contains(reporting.CloseFileKeys, k) || k == reporting.CloseBlockKey {
 				continue
 			}
 			decl, ok := decls[k]
@@ -98,7 +101,7 @@ func ForClose(setup reporting.Setup, plans []*plan.Plan, date string) (reporting
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if k == reporting.MarketKey || k == reporting.CloseBlockKey {
+		if slices.Contains(reporting.CloseFileKeys, k) || k == reporting.CloseBlockKey {
 			continue
 		}
 		v := values[k]

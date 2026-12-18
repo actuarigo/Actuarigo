@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // loansProjection is the e2e projection with a whole life line holding
@@ -58,7 +56,7 @@ func TestPolicyLoansBlock(t *testing.T) {
 	path := filepath.Join(e.td, "wl_loans.yaml")
 	var saved bool
 	e.js(saveClick, &saved)
-	if b, err := assumptions.LoadBasis(path); err != nil || !b.PolicyLoans.NoChargedRate {
+	if b, err := loadBasis(path); err != nil || !b.PolicyLoans.NoChargedRate {
 		raw, _ := os.ReadFile(path)
 		t.Errorf("stop the run: the saved file gives a charged rate (%v):\n%s", err, raw)
 	}
@@ -134,7 +132,7 @@ func TestLoansPage(t *testing.T) {
 	e.save()
 	p := filepath.Join(e.td, "liability_assumptions_ul.yaml")
 	fileHas(t, p, "charged_rate: 0.05", "credited_rate_on_collateral: 0.03")
-	if _, err := assumptions.LoadBasis(p); err != nil {
+	if _, err := loadBasis(p); err != nil {
 		raw, _ := os.ReadFile(p)
 		t.Errorf("the saved file does not load: %v\n%s", err, raw)
 	}

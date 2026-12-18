@@ -191,7 +191,9 @@ func TestAssumptionProductTagsMatchFeatureTable(t *testing.T) {
 		}
 	}
 	for _, b := range projection.FeatureBlocks() {
-		if !covered[b] {
+		// An expense or commission item's base is a choice of the list's
+		// items (costItemsField), not a field.
+		if !covered[b] && !strings.Contains(b, ".charged_on.") {
 			t.Errorf("feature table block %s has no assumption field", b)
 		}
 	}
@@ -213,11 +215,8 @@ func TestPathKeysMatchForm(t *testing.T) {
 		case kindRateTable: // a file, or {file, columns}
 			form = append(form, f.Key, f.Key+".file")
 		}
-		for _, lp := range f.ListPaths { // inside each item of a list, and of its deprecated one-item form
+		for _, lp := range f.ListPaths { // inside each item of a list
 			form = append(form, f.Key+"[]."+lp)
-			if f.Key == optionalSGKeys { // only the secondary guarantees have a deprecated one-item form
-				form = append(form, strings.TrimSuffix(f.Key, "s")+"."+lp)
-			}
 			if strings.HasSuffix(f.Key, ".glwb") { // a GLWB block is one rider or a list of designs
 				form = append(form, f.Key+"."+lp)
 			}

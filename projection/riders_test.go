@@ -348,7 +348,7 @@ func TestRiderOverlayByHand(t *testing.T) {
 		close("WP premium", rf.ByRider[1].Premiums[m], wpPrem)
 		close("premiums", c.Premiums[m], base.Flows.Premiums[m]+adbPrem+wpPrem)
 		close("commissions", c.Commissions[m], base.Flows.Commissions[m]+adbPrem*pb.CommissionRate(y)+wpPrem*0.10)
-		close("premium expenses", c.PremiumExpenses[m], base.Flows.PremiumExpenses[m]+(adbPrem+wpPrem)*pb.ExpensePctPremium)
+		close("premium expenses", c.PremiumExpenses[m], base.Flows.PremiumExpenses[m]+(adbPrem+wpPrem)*maintenanceAt(pb.ExpenseItems, assumptions.OnPremium, y))
 		adbClaims := 0.0
 		if age < 70 {
 			adbClaims = n * assumptions.Monthly(adb.ClaimRate.Rate(mp.IssueAge, y)) * 10000

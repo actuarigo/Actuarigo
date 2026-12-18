@@ -4,7 +4,7 @@
     python3 tools/perf/starter/report.py [RESULTS_DIR] > tables.md
 
 Best of the repeats for each measured command (the least wall time); the step
-times inside a close are from that best run's node times (summarise.py).
+times inside a close are from that best run's node times (summarize.py).
 The 8-core laptop estimate scales each close by Amdahl's law from its own
 measured one-CPU and two-CPU wall times (the parallel share p from
 T2 = T1 (1 - p + p/2), then T8 = T1 (1 - p + p/8)), at this machine's speed
@@ -92,8 +92,8 @@ def row(cells):
 
 def lines_table():
     print("### Reading and projecting each line\n")
-    print("Best of three, two CPUs; one CPU once. Each line on its own, `-reserves none` (a line's own")
-    print("legacy reserve basis is still valued: preneed, whole life, the US deferred annuity).\n")
+    print("Best of three, two CPUs; one CPU once. Each line on its own (a line's own reserve method is")
+    print("still valued: legacy US statutory on preneed, whole life, the US deferred annuity).\n")
     print(row(["size", "line", "records", "groups", "grouped s", "cores", "peak MB", "written MB",
                "seriatim s", "one CPU grouped s", "one CPU seriatim s"]))
     print(row(["---"] * 11))

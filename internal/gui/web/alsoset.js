@@ -1,10 +1,10 @@
 // alsoset.js: the "Also set in the file" footer any block can end with
 // (SPEC_V0b): the keys its value holds that the block does not draw,
-// listed by name with their values, read only. With Advanced on, the
+// listed by name with their values in words, read only. With Advanced on, the
 // caller's editor shows them editable through the generic form; off, a
 // link turns Advanced on. Extracted from the strategy page.
 
-import { h, button } from "./ui.js";
+import { h, button, choiceOptions } from "./ui.js";
 import { shownValue, fieldName } from "./form.js";
 
 // alsoSet({value, drawn, schema, advanced, edit, product}): the footer, or
@@ -17,10 +17,15 @@ export function alsoSet({ value, drawn, schema, advanced, edit, product }) {
   const keys = Object.keys(value).filter((k) => !drawn.has(k) && value[k] !== undefined && value[k] !== null);
   if (!keys.length) return null;
   const defOf = (k) => (schema || []).find((f) => f.key === k);
+  // Each key in the page's words: its field's name (else the key's last
+  // part as words) and its value, a choice by its option's label; never
+  // the key itself.
+  const words = (k) => String(k).split(".").pop().replace(/_/g, " ");
   const entry = (k) => {
     const f = defOf(k);
-    const v = f ? shownValue(f, value[k]) : typeof value[k] === "object" ? JSON.stringify(value[k]) : String(value[k]);
-    return h("span", { class: "also-item", "data-also-key": k }, f ? fieldName(f, product) + " " : null, h("code", { text: k }), " ",
+    const opt = f && (f.choices || f.options) ? choiceOptions(f).find((o) => o.value === String(value[k])) : null;
+    const v = opt ? opt.label : f ? shownValue(f, value[k]) : typeof value[k] === "object" ? JSON.stringify(value[k]) : String(value[k]);
+    return h("span", { class: "also-item", "data-also-key": k }, (f ? fieldName(f, product) : words(k)) + " ",
       h("span", { class: "muted", text: v.length > 60 ? v.slice(0, 59) + "…" : v }));
   };
   const items = [];

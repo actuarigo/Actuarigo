@@ -58,6 +58,24 @@ var valuationPlaces = map[string]valuationPlace{
 	// UP2d: valuation_place_see.go, valuation_place_linked.go.
 	vinSee + "/" + vkSee:     seePlace,
 	vinText + "/" + vkLinked: linkedPlace,
+	// IP2c: valuation_place_file.go (a file row), valuation_cohorts_by.go.
+	vinClose + "/" + vkFile:        closeFilePlace,
+	vinClose + "/" + vkChoiceMenu:  indexPlace, // valuation_place_index.go
+	vinBlock + "/" + vkChoiceTable: cohortsByPlace,
+	vinCloseInput + "/" + vkFile:   closeInputPlace, // valuation_opening.go
+	vinBlock + ":" + openingKey:    openingChoicePlace,
+	vinText + "/" + vkSaveFile:     saveFilePlace, // valuation_place_save.go
+	vinComputed + "/" + vkAmounts:  amountsPlace,
+	// IP2d: valuation_members.go (a member table, a member's field, a file
+	// per legal entity).
+	vinSetting + "/" + vkMemberTable: memberTablePlace(nil),
+	vinBlock + "/" + vkMemberTable:   memberTablePlace(nil),
+	vinSetting + "/" + vkMemberField: memberTablePlace(nil),
+	vinSetting + "/" + vkFile:        memberFilePlace,
+	// IP2d: IFRS 17's columns (valuation_ifrs17_inputs.go).
+	"block:ifrs17.lines.*.coverage_units":       memberTablePlace(ifrs17ProductChoice("coverage_units")),
+	"block:ifrs17.lines.*.investment_component": memberTablePlace(ifrs17ProductChoice("investment_component")),
+	"block:ifrs17.lines.*.finance_income":       memberTablePlace(ifrs17FinanceIncome),
 }
 
 // valuationSubSummaries say, by subpage id, what a subpage holds in one
@@ -73,11 +91,17 @@ var valuationSubSummaries = map[string]func(s *Server, vc *valuationCtx) string{
 // valuationConditions are the server's conditions a row may be drawn
 // only while (valuationHome.DrawnIf), by name. One line each.
 var valuationConditions = map[string]func(s *Server, vc *valuationCtx) bool{
-	condMixedBlocks: mixedBlocks, // UP2d: valuation_split.go
+	condMixedBlocks: mixedBlocks,    // UP2d: valuation_split.go
+	condFirstClose:  firstCloseOnly, // IP2c: valuation_opening.go
 }
 
-// valuationPlaceOf is h's place: by its In and Kind, else by its In.
+// valuationPlaceOf is h's place: by its input ("<In>:<Key>", a row
+// whose saving does more than its In's), else by its In and Kind, else by
+// its In.
 func valuationPlaceOf(h valuationHome) (valuationPlace, bool) {
+	if p, ok := valuationPlaces[homeID(h)]; ok {
+		return p, true
+	}
 	if p, ok := valuationPlaces[h.In+"/"+h.Kind]; ok {
 		return p, true
 	}
@@ -100,6 +124,7 @@ type valuationSaving struct {
 	marketInputs *[]string
 	refused      *[]valuationRefusal
 	changes      []yamlx.FileChange // further files, written with the rest
+	after        []func() error     // what is done once the files are written
 	made         *[]string          // files made for this save, removed if it is refused
 
 	closeTableEdits map[string]string // accepted edits, empty string clears a table
@@ -114,6 +139,12 @@ func (sv *valuationSaving) Refuse(in, text string, file bool) {
 // Write adds a further file to the save, written with the rest.
 func (sv *valuationSaving) Write(path string, data []byte) {
 	sv.changes = append(sv.changes, yamlx.FileChange{Path: path, Data: data})
+}
+
+// After adds what is done once the save's files are written (a close's
+// own inputs, which the close stores itself), in the order added.
+func (sv *valuationSaving) After(do func() error) {
+	sv.after = append(sv.after, do)
 }
 
 // Made records a file made for this save, removed again if it is refused.

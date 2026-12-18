@@ -97,8 +97,8 @@ func TestParCallBenchmark(t *testing.T) {
 	}
 	k := 35
 	if r.Par[k] != 0 || r.BookValue[k] != 0 || !near(r.Principal[k], 1000, 1e-12) || r.CalledPrincipal[k] != r.Principal[k] ||
-		math.Abs(r.RealisedGains[k]) > 1e-9 || r.CallGains[k] != r.RealisedGains[k] || !near(r.Coupons[k], 25, 1e-12) {
-		t.Fatalf("month 36: par %v, principal %v, called %v, gain %v, coupons %v", r.Par[k], r.Principal[k], r.CalledPrincipal[k], r.RealisedGains[k], r.Coupons[k])
+		math.Abs(r.RealizedGains[k]) > 1e-9 || r.CallGains[k] != r.RealizedGains[k] || !near(r.Coupons[k], 25, 1e-12) {
+		t.Fatalf("month 36: par %v, principal %v, called %v, gain %v, coupons %v", r.Par[k], r.Principal[k], r.CalledPrincipal[k], r.RealizedGains[k], r.Coupons[k])
 	}
 	for k := 36; k < 120; k++ {
 		if r.Par[k] != 0 || r.Coupons[k] != 0 || r.Principal[k] != 0 {
@@ -173,7 +173,7 @@ func TestParCallOnlyOnCouponMonths(t *testing.T) {
 // Step-down prices from a call schedule file: the price in effect is the
 // latest row on or before the month; the call is tested on coupon months
 // from the first row's date, never at maturity. A premium call pays par ×
-// price and realises the premium over book value.
+// price and realizes the premium over book value.
 func TestParCallSchedule(t *testing.T) {
 	d := newPoolDir(t)
 	holdings := d.holdings("bonds", RecordBondHoldings, callHead+callBond("C1", "", ""))
@@ -200,7 +200,7 @@ func TestParCallSchedule(t *testing.T) {
 	// At month 30, the drop's coupon month, the clean value (about 1.13 ×
 	// par) beats 1.03 × 1.01: called at 103.
 	r := projectCalls(t, c, 40)
-	if r.Par[28] != 1000 || r.Par[29] != 0 || !near(r.CalledPrincipal[29], 1030, 1e-12) || !near(r.CallGains[29], 30, 1e-9) || r.RealisedGains[29] != r.CallGains[29] {
+	if r.Par[28] != 1000 || r.Par[29] != 0 || !near(r.CalledPrincipal[29], 1030, 1e-12) || !near(r.CallGains[29], 30, 1e-9) || r.RealizedGains[29] != r.CallGains[29] {
 		t.Fatalf("month 30: par %v, called %v, gain %v", r.Par[29], r.CalledPrincipal[29], r.CallGains[29])
 	}
 }
@@ -220,7 +220,7 @@ func TestMakeWholeLoadsAndIsIgnored(t *testing.T) {
 	}
 	cw, with := run(head + row + ",0.0025\n" + strings.Replace(row, "C1", "C2", 1) + ",0.003\n")
 	co, without := run(head + row + ",\n" + strings.Replace(row, "C1", "C2", 1) + ",\n")
-	note := "portfolio callable: 2 bonds give make_whole_spread; make-whole calls are not modelled (priced so that the issuer rarely gains by calling), so these bonds are projected without them"
+	note := "portfolio callable: 2 bonds give make_whole_spread; make-whole calls are not modeled (priced so that the issuer rarely gains by calling), so these bonds are projected without them"
 	if n := strings.Count(strings.Join(cw.Warnings, "\n"), "make_whole_spread"); n != 1 || !strings.Contains(strings.Join(cw.Warnings, "\n"), note) {
 		t.Fatalf("warnings %q", cw.Warnings)
 	}

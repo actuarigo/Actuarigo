@@ -12,7 +12,7 @@ import (
 // key the GUI cannot switch.
 func TestFeatureRegistryCoversFeatureFields(t *testing.T) {
 	seen := 0
-	for _, c := range projection.InforceCatalogue().Fields {
+	for _, c := range projection.InforceCatalog().Fields {
 		for _, k := range projection.FieldKeys(c.Name) {
 			seen++
 			name := featureOf(k)
@@ -42,7 +42,7 @@ func TestWizardFieldFeatures(t *testing.T) {
 		"face_growth":       nil,
 	}
 	got := map[string][]string{}
-	for _, f := range wizardFields(projection.InforceCatalogue()) {
+	for _, f := range wizardFields(projection.InforceCatalog()) {
 		got[f.Name] = f.Features
 	}
 	for name, w := range want {

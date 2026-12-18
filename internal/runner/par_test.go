@@ -26,7 +26,11 @@ func writeParProjection(t *testing.T, scenarios bool) string {
 	basis := strings.NewReplacer("../tables/", filepath.Join(td, "../tables")+"/", "table: par/", "table: "+td+"/par/").Replace(string(src))
 	if scenarios {
 		basis = strings.Replace(basis, "  accumulation_rate: 0.035\n",
-			"  accumulation_rate: {tenor: 5y, scalar: 1, spread: -0.01}\n  interest_scenarios: "+td+"/interest_scenarios_3.yaml\n", 1)
+			"  accumulation_rate: {tenor: 5y, scalar: 1, spread: -0.01}\n", 1)
+	}
+	block := "" // the projection's scenario file, which the accumulation rate's tenor reads
+	if scenarios {
+		block = "scenarios: {interest: " + td + "/interest_scenarios_3.yaml}\n"
 	}
 	if err := os.WriteFile(filepath.Join(dir, "basis.yaml"), []byte(basis), 0o644); err != nil {
 		t.Fatal(err)
@@ -35,7 +39,7 @@ func writeParProjection(t *testing.T, scenarios bool) string {
 	if err := os.WriteFile(p, []byte(`valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
-lines_of_business:
+`+block+`lines_of_business:
   - name: wl_par
     product: whole_life
     inforce: `+filepath.Join(td, "modelpoints_wl_par.csv")+`
@@ -57,7 +61,7 @@ lines_of_business:
 // line's.
 func TestRunParLine(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeParProjection(t, false), Reserves: "../../testdata/reserves/reserves.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, writeParProjection(t, false))),
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "none",
 		Out: out, Detail: "PAR_ACC_F45_OPEN", PolicySummary: true}
 	if err := Check(o); err != nil {
@@ -152,7 +156,7 @@ func TestRunParLine(t *testing.T) {
 // A par line accumulating dividends at a scenario tenor runs once per
 // scenario, and gives a different result in each.
 func TestRunParScenarios(t *testing.T) {
-	o := Options{Projection: writeParProjection(t, true), Reserves: "none", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: withFixtureScenarios(t, writeParProjection(t, true)), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: "none", Out: t.TempDir(), Scenarios: "all"}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

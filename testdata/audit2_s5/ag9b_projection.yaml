@@ -9,4 +9,5 @@ lines_of_business:
     inforce: ag9b_record.csv
     inforce_layout: ../us_stat/fixture_spia_layout.yaml
     assumptions: ../liability_assumptions_spia.yaml
-    reserves: ag9b_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ag9b_basis.yaml

@@ -1,7 +1,6 @@
 package reserves
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -13,11 +12,8 @@ import (
 // mortality remains on the separately supplied statutory basis.
 func TestSettlementGradeOffLeavesValuationMortality(t *testing.T) {
 	basis := payoutBasisFile(t, "{fixed: 0.045}", "{fractional_ages: constant_force}")
-	cfg := filepath.Join(filepath.Dir(basis), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: basis.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := filepath.Join(filepath.Dir(basis), "basis.yaml")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

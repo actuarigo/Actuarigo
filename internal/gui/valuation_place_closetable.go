@@ -43,6 +43,15 @@ const (
 	closeLongTable    = "replace.defaults.long_term_spread_table"
 )
 
+// closeTablesWrittenWith are the asset rules keys no row shows, each with
+// the close table row it is written with (withCloseTables: the spreads
+// block takes the current and long-term spread tables): Used by says them
+// as that row.
+var closeTablesWrittenWith = map[string]string{
+	"replace.spreads.table":           closeCurrentTable,
+	"replace.spreads.long_term_table": closeLongTable,
+}
+
 // closeTables lists the table rows in save order and gives their default
 // file names, as the published tables are called.
 var closeTables = [...]struct{ key, name string }{

@@ -23,15 +23,12 @@ const vm20OtherBasis = "../testdata/us_stat/fixture_vm20_other_basis.yaml"
 // vm20_npr reserves (the basis at basisPath).
 func vm20ULRun(t *testing.T, assumptionsFile, basisPath string, mp projection.ModelPoint, treaty ...string) (projection.Result, error) {
 	t.Helper()
-	exp, err := assumptions.LoadBasis(assumptionsFile)
+	exp, err := loadFixture(t, assumptionsFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+mustAbs(t, basisPath)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := mustAbs(t, basisPath)
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,7 +491,8 @@ func TestVM20NPRAllOtherIsCRVM(t *testing.T) {
 // at no lapse, over the guarantee's years, and 3.B.5.d's, which has no
 // lapse) and its guaranteed gross premium (6.B.6.a: the premium the
 // contract specifies, the record's 2,400 a year for its 50 paying years;
-// with none specified, 3.B.5.d.i's G), in the month the year starts.
+// with none specified, 3.B.5.d.i's G), in the month the year starts, the
+// years starting after the projection in its last month.
 func TestVM20DETPremiumsULSG(t *testing.T) {
 	for _, prem := range []float64{2400, 0} {
 		testVM20DETPremiumsULSG(t, prem)
@@ -540,26 +538,32 @@ func testVM20DETPremiumsULSG(t *testing.T, prem float64) {
 		t.Fatal("no NPR columns")
 	}
 	count := r.Flows.InForce[0]
+	last := len(f.DETNetPremiums) - 1
+	wantNet, wantGross := make([]float64, last+1), make([]float64, last+1)
 	years := 0
-	for tt := range f.DETNetPremiums {
-		k := mp.DurationMonths + tt
-		wantNet, wantGross := 0.0, 0.0
-		if y := k/12 + 1; k%12 == 0 && y <= nMat {
-			wantNet, wantGross = h.vnpD, h.G
-			if prem > 0 { // the contract's premium, annual, for its 50 paying years
-				wantGross = 0
-				if y <= 50 {
-					wantGross = prem
-				}
-			}
-			if y <= n {
-				wantNet = math.Max(wantNet, vncAtNoLapse*2400)
-			}
-			wantNet, wantGross = count*wantNet, count*wantGross
-			years++
+	for y := 1; y <= nMat; y++ {
+		tt := 12*(y-1) - mp.DurationMonths
+		if tt < 0 {
+			continue
 		}
-		if math.Abs(f.DETNetPremiums[tt]-wantNet) > 1e-6*count || math.Abs(f.DETGrossPremiums[tt]-wantGross) > 1e-6*count {
-			t.Errorf("premium %v, month %d: DET premiums net %.6f gross %.6f, hand-built %.6f %.6f", prem, tt, f.DETNetPremiums[tt], f.DETGrossPremiums[tt], wantNet, wantGross)
+		net, gross := h.vnpD, h.G
+		if prem > 0 { // the contract's premium, annual, for its 50 paying years
+			gross = 0
+			if y <= 50 {
+				gross = prem
+			}
+		}
+		if y <= n {
+			net = math.Max(net, vncAtNoLapse*2400)
+		}
+		tt = min(tt, last) // a year starting after the projection: in its last month
+		wantNet[tt] += count * net
+		wantGross[tt] += count * gross
+		years++
+	}
+	for tt := range f.DETNetPremiums {
+		if math.Abs(f.DETNetPremiums[tt]-wantNet[tt]) > 1e-6*count || math.Abs(f.DETGrossPremiums[tt]-wantGross[tt]) > 1e-6*count {
+			t.Errorf("premium %v, month %d: DET premiums net %.6f gross %.6f, hand-built %.6f %.6f", prem, tt, f.DETNetPremiums[tt], f.DETGrossPremiums[tt], wantNet[tt], wantGross[tt])
 		}
 	}
 	if years < 10 {

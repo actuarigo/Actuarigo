@@ -21,9 +21,7 @@ package gui
 // asset_portfolio, the opening assets scaled to the liabilities plus
 // surplus; nier removed). The cash account and floaters read the 3-month
 // rate: when the projection names no interest rate scenarios, the model
-// names the starter's curve (refused, everything undone, when a line still
-// names its own: the deprecated per-block keys; actuarigo
-// upgrade-scenarios moves them). The portfolio and strategy are then checked
+// names the starter's curve. The portfolio and strategy are then checked
 // as a run reads them; if they do not load, every change is undone and the
 // errors answered.
 
@@ -43,7 +41,6 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
@@ -93,7 +90,7 @@ func (s *Server) startPortfolio() ([]string, error) {
 		return nil, err
 	}
 	if rf.Financials == "" || rf.Financials == "none" {
-		return nil, errors.New("this run has no financial statements: choose a financials file on Projections › Settings first")
+		return nil, errors.New("this run has no financial statements: choose a statements file under Statements, with Advanced on, on the projection's page first")
 	}
 	fin := resolve(filepath.Dir(run), rf.Financials)
 	if !s.files().Exists(fin) {
@@ -217,21 +214,15 @@ func (s *Server) startPortfolio() ([]string, error) {
 	if err != nil {
 		return fail(fmt.Errorf("the projection does not load: %w", err))
 	}
-	// A curve named for the model reaches every line: one that names its
-	// own (the deprecated per-block keys) no longer loads.
-	if namedCurve && set.HasScenarios() {
-		opts := assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true}
-		for _, l := range set.Lines {
-			if l.Assumptions == "" {
-				continue
-			}
-			if _, err := assumptions.LoadBasisWith(l.Assumptions, opts); err != nil && strings.Contains(err.Error(), "projection.scenarios") {
-				return fail(fmt.Errorf("the starter's cash and floaters need the projection's interest rate scenarios, and %s's assumptions use an older key for their own (%w): run actuarigo upgrade-scenarios to move it, then start again", l.Name, err))
-			}
-		}
-	}
-	if row := summarizePortfolio(s.files(), dir, ps[len(ps)-1], &set); len(row.Errors) > 0 {
+	sp := ps[len(ps)-1]
+	if row := summarizePortfolio(s.files(), dir, sp, set.ValuationDate); len(row.Errors) > 0 {
 		return fail(errors.New(strings.Join(row.Errors, "\n")))
+	}
+	// The run's own load of it, on the starter projection's date: the
+	// starter is set up for that run.
+	spec := assets.PoolSpec{Source: sp.Name, ValuationDate: set.ValuationDate, RejectRows: true, Portfolios: []assets.PortfolioSpec{portfolioSpec(dir, sp, resolve(dir, sp.Assumptions))}}
+	if _, err := assets.LoadPool(spec, assets.LoadOptions{InterestRates: set.InterestRates}); err != nil {
+		return fail(err)
 	}
 	if _, err := checkStrategyFile(filepath.Join(dir, "strategies", starterStrategy+".yaml"), assets.RatingsLetters, &set); err != nil {
 		return fail(err)

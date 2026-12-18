@@ -43,7 +43,7 @@ from _lib.scratch import mkdtemp  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.paid import paid_months  # noqa: E402
 VAL = dt.date(2026, 1, 31)
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 root, MODEL = model_paths()
 td = MODEL
 
@@ -131,25 +131,24 @@ open(f"{tmp}/chargebacks_term_before.yaml", "w").write(
     f"format_version: 2\nextends: {td}/chargebacks_term.yaml\nlapse:\n  on_due_date: before_premium\n")
 LINES["term_cb_before"] = dict(LINES["term_cb"], basis=f"{tmp}/chargebacks_term_before.yaml", before=True)
 with open(f"{tmp}/projection.yaml", "w") as f:
-    f.write("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n")
+    f.write("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\n"
+            f"scenarios: {{interest: {td}/interest_scenarios.yaml, run: 1}}\nlines_of_business:\n")  # the FDA and UL lines' rates
     for name, l in LINES.items():
         f.write(f"  - {{name: {name}, product: {l['product']}, inforce: {td}/{l['inforce']}, inforce_layout: {td}/inforce/{l['layout']}, "
-                f"assumptions: {os.path.join(td, l['basis'])}" + (f", reserves: {tmp}/av.yaml" if l["av"] else "") + "}\n")
-open(f"{tmp}/av.yaml", "w").write("method: account_value\n")
+                f"assumptions: {os.path.join(td, l['basis'])}" + (", reserve_method: account_value" if l["av"] else ", reserve_method: pv_cash_flows") + "}\n")
 out = f"{tmp}/out"
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-reserves", f"{td}/reserves/reserves.yaml",
-                "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", f"{td}/financials.yaml", "-seriatim", "-detail", "all", "-out", out]), cwd=root, check=True, stdout=subprocess.DEVNULL)
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection.yaml", "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", f"{td}/financials.yaml", "-seriatim", "-detail", "all", "-out", out]), cwd=root, check=True, stdout=subprocess.DEVNULL)
 # The lapse at the horizon: fda_cb over 2 years (its contracts still in their chargeback periods),
 # without lapse_at_horizon (fda_cb_2) and with it (fda_cb_horizon), in a run of their own.
 open(f"{tmp}/chargebacks_fda_horizon.yaml", "w").write(f"extends: {td}/chargebacks_fda.yaml\nlapse_at_horizon: true\n")
 out2 = f"{tmp}/out2"
 with open(f"{tmp}/projection2.yaml", "w") as f:
-    f.write("valuation_date: 2026-01-31\nhorizon_years: 2\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n")
+    f.write("valuation_date: 2026-01-31\nhorizon_years: 2\ntime_step: monthly\ncash_flow_timing: 0.5\n"
+            f"scenarios: {{interest: {td}/interest_scenarios.yaml, run: 1}}\nlines_of_business:\n")
     for name, basis in (("fda_cb_2", f"{td}/chargebacks_fda.yaml"), ("fda_cb_horizon", f"{tmp}/chargebacks_fda_horizon.yaml")):
         l = LINES["fda_cb"]
         f.write(f"  - {{name: {name}, product: {l['product']}, inforce: {td}/{l['inforce']}, inforce_layout: {td}/inforce/{l['layout']}, assumptions: {basis}}}\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection2.yaml", "-reserves", f"{td}/reserves/reserves.yaml",
-                "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none", "-seriatim", "-detail", "all", "-out", out2]),
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{tmp}/projection2.yaml"), "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none", "-seriatim", "-detail", "all", "-out", out2]),
                cwd=root, check=True, stdout=subprocess.DEVNULL)
 LINES["fda_cb_2"] = dict(LINES["fda_cb"], out=out2)
 LINES["fda_cb_horizon"] = dict(LINES["fda_cb"], out=out2, horizon_of="fda_cb_2")

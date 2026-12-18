@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -25,6 +26,21 @@ import (
 func PairedIndexLayout(interest string) string {
 	ext := filepath.Ext(interest)
 	return strings.TrimSuffix(interest, ext) + ".index" + ext
+}
+
+// SetName is a scenario set's name as the pages show it: its layout file's
+// name without ".yaml" and a trailing "_interest" or "_index".
+func SetName(path string) string {
+	if path == "" {
+		return ""
+	}
+	n := strings.TrimSuffix(filepath.Base(filepath.FromSlash(path)), ".yaml")
+	for _, suf := range []string{"_interest", "_index"} {
+		if t := strings.TrimSuffix(n, suf); t != n && t != "" {
+			return t
+		}
+	}
+	return n
 }
 
 // IndexLevels is a set of index scenarios on a common list of indices.
@@ -37,7 +53,30 @@ type IndexLevels struct {
 	LayoutSHA256 string
 	DataFile     string
 	DataSHA256   string
+	// Flat is a valuation's index (owner, 2026-12-13): an index the set
+	// does not have reads a constant level, a 0% return, on every path
+	// (IndexColumn gives it the column past the last; Constant). A
+	// valuation that names no set has no indices at all (FlatIndexLevels).
+	// A projection's index file is never flat.
+	Flat bool
 }
+
+// FlatIndexLevels is the flat index of a valuation that names no index
+// scenarios (owner, 2026-12-13): no index of its own, so every index reads
+// a constant level and a 0% return, on each of n paths. The paths share
+// one level row.
+func FlatIndexLevels(n int) *IndexLevels {
+	row := [][]float64{{}}
+	out := &IndexLevels{Flat: true, Scenarios: make([]IndexScenario, n)}
+	for i := range out.Scenarios {
+		out.Scenarios[i] = IndexScenario{Number: i + 1, Levels: row}
+	}
+	return out
+}
+
+// Constant reports whether index column k reads a constant level: the
+// column a flat set gives an index it does not have (IndexColumn).
+func (l *IndexLevels) Constant(k int) bool { return l.Flat && k == len(l.Indices) }
 
 // IndexScenario is one path of index levels. Levels[t][k] is the level of
 // index k at projection month t (0 = the valuation date), for t from 0 to
@@ -50,7 +89,11 @@ type IndexScenario struct {
 
 // Level returns the level of index k at a projection month.
 func (s IndexScenario) Level(month, k int) float64 {
-	return s.Levels[min(month, len(s.Levels)-1)][k]
+	row := s.Levels[min(month, len(s.Levels)-1)]
+	if k >= len(row) {
+		return 1 // a flat set's constant column (IndexLevels.Flat)
+	}
+	return row[k]
 }
 
 var indexName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
@@ -59,6 +102,9 @@ var indexName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 func (l *IndexLevels) IndexColumn(name string) (int, error) {
 	if k := slices.Index(l.Indices, name); k >= 0 {
 		return k, nil
+	}
+	if l.Flat {
+		return len(l.Indices), nil // constant: a 0% return (Constant)
 	}
 	return 0, fmt.Errorf("index %s is not in %s (it has %v)", name, l.LayoutFile, l.Indices)
 }
@@ -71,7 +117,7 @@ func (l *IndexLevels) TermReturn(scenario, startMonth, termMonths, k int) (float
 	switch {
 	case scenario < 1 || scenario > len(l.Scenarios):
 		return 0, fmt.Errorf("scenario %d is not in %s (it has %d)", scenario, l.LayoutFile, len(l.Scenarios))
-	case k < 0 || k >= len(l.Indices):
+	case k < 0 || k > len(l.Indices) || k == len(l.Indices) && !l.Flat:
 		return 0, fmt.Errorf("index column %d is not in %s", k, l.LayoutFile)
 	case startMonth < 0 || termMonths < 0:
 		return 0, fmt.Errorf("term from month %d for %d months: neither may be negative", startMonth, termMonths)
@@ -106,10 +152,33 @@ type indexLayoutFile struct {
 	} `yaml:"indices"`
 }
 
+// indexWatch, when set, is told the path of each index scenario file
+// read or parsed (WatchIndexReads).
+var indexWatch atomic.Pointer[func(path string)]
+
+// WatchIndexReads has f told the path of every index scenario file
+// LoadIndexLevels reads or ParseIndexLevels parses until stop is called:
+// a test's guard that a page reads no index file it must not (a
+// valuation's page never reads the model's own,
+// internal/gui/valuation_model_test.go). One watcher at a time.
+func WatchIndexReads(f func(path string)) (stop func()) {
+	p := &f
+	indexWatch.Store(p)
+	return func() { indexWatch.CompareAndSwap(p, nil) }
+}
+
+// watchIndexRead tells the watcher, if any, of path read.
+func watchIndexRead(path string) {
+	if f := indexWatch.Load(); f != nil {
+		(*f)(path)
+	}
+}
+
 // LoadIndexLevels reads index scenarios: a layout YAML that says how to
 // read a CSV of index levels, and the CSV it names. See
 // testdata/index_scenarios.yaml. Unknown keys are errors.
 func LoadIndexLevels(path string) (IndexLevels, error) {
+	watchIndexRead(path)
 	raw, err := readLayout(path, indexExample)
 	if err != nil {
 		return IndexLevels{}, err
@@ -120,6 +189,7 @@ func LoadIndexLevels(path string) (IndexLevels, error) {
 // ParseIndexLevels is LoadIndexLevels on the layout's bytes, read as the
 // file at path, as ParseInterestRates.
 func ParseIndexLevels(path string, raw []byte) (IndexLevels, error) {
+	watchIndexRead(path)
 	if err := checkLayoutBytes(path, raw, indexExample); err != nil {
 		return IndexLevels{}, err
 	}

@@ -36,7 +36,14 @@ type Rung struct {
 type Ladder struct {
 	Basis string
 	Rungs []Rung
+	// RiskFree are the settings naming the risk-free curves, when the
+	// basis values the economic change in two steps (CL1c): the
+	// economic_risk_free movement's curves:.
+	RiskFree []string
 }
+
+// ActualsRole is the role of a close's actuals file in its inputs (IF1c).
+const ActualsRole InputRole = "input:actuals"
 
 // The canonical rungs' names.
 const (
@@ -48,6 +55,8 @@ const (
 	ExperienceAsset     = "experience_asset"
 	NonEconomic         = "non_economic"
 	Economic            = "economic"
+	EconomicRiskFree    = "economic_risk_free"
+	EconomicSpreads     = "economic_spreads"
 	Closing             = "closing"
 )
 
@@ -62,20 +71,64 @@ const (
 // Canonical is the canonical order with each rung's input roles. opening
 // reads the prior's results and changes nothing; expected and new_business
 // are built from the rolled snapshot of the prior's base run (inputs.go:
-// expected rolls the in-force, the scenarios, the market snapshot's curves,
-// the holdings and the portfolios' default scalars, VB01_12b, which
-// non_economic, the assumption change, takes back to the period's);
-// closing is the period's own valuation (every input).
+// expected rolls the in-force, the holdings and the portfolios' default
+// scalars, VB01_12b, which non_economic, the assumption change, takes back
+// to the period's, and keeps the prior's scenarios and market snapshot as
+// they are, read at the period's date, CL6: the economic rungs move them);
+// closing is the period's own valuation (every input). The period's actuals
+// (ActualsRole, IF1c) come in on experience_liability: no rung before it
+// reads any (the prior's are a different period's, CompileLadder drops
+// them after opening), every rung from it on reads the period's.
 var Canonical = []Rung{
 	{Name: Opening},
 	{Name: ModelSetup, Changes: []InputRole{"setup", "plan"}},
 	{Name: Expected, Changes: []InputRole{"model", "inforce", "layout", "scenarios", "input:market", "holdings"}},
 	{Name: NewBusiness, Changes: []InputRole{"inforce"}},
-	{Name: ExperienceLiability, Changes: []InputRole{"inforce", "layout"}},
+	{Name: ExperienceLiability, Changes: []InputRole{"inforce", "layout", ActualsRole}},
 	{Name: ExperienceAsset, Changes: []InputRole{"holdings"}},
 	{Name: NonEconomic, Changes: []InputRole{"assumptions", "table", "reinsurance", "portfolio"}},
 	{Name: Economic, Changes: []InputRole{"scenarios", "input:market"}},
 	{Name: Closing},
+}
+
+// EconomicSplit is the economic rung as two, for a basis whose plan names
+// them in place of economic (CL1c: EBS, "that's how the BMA wants it"):
+// the risk-free rate update changes the scenarios and, in the market
+// snapshot, the risk-free curves and what is built from or read with them
+// (riskFreeMarket, economic.go); the spread update changes the rest of the
+// market snapshot. Together they change what economic changes, so the
+// amount after the spread update is the amount after economic.
+var EconomicSplit = []Rung{
+	{Name: EconomicRiskFree, Changes: []InputRole{"scenarios", "input:market"}},
+	{Name: EconomicSpreads, Changes: []InputRole{"input:market"}},
+}
+
+// canonicalOrder is the canonical rungs, economic as two when split.
+func canonicalOrder(split bool) []Rung {
+	if !split {
+		return Canonical
+	}
+	var out []Rung
+	for _, r := range Canonical {
+		if r.Name == Economic {
+			out = append(out, EconomicSplit...)
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// splitForm reports which form of the economic step names takes: split
+// when it names economic_risk_free or economic_spreads; an error, in
+// words, when it names those and economic too.
+func splitForm(names []string) (bool, error) {
+	one := slices.Contains(names, Economic)
+	split := slices.Contains(names, EconomicRiskFree) || slices.Contains(names, EconomicSpreads)
+	if one && split {
+		return false, fmt.Errorf("the economic change is one step (%s) or two (%s, then %s), not both", Economic, EconomicRiskFree, EconomicSpreads)
+	}
+	return split, nil
 }
 
 // rowRung maps a plan's movement row onto its rung: the rung's own name,
@@ -87,16 +140,14 @@ func rowRung(row string) (string, bool) {
 	case "model_and_setup":
 		return ModelSetup, true
 	}
-	for _, r := range Canonical {
-		if r.Name == row {
-			return row, true
-		}
+	if _, ok := canonical(row); ok {
+		return row, true
 	}
 	return "", false
 }
 
 func canonical(name string) (Rung, bool) {
-	for _, r := range Canonical {
+	for _, r := range slices.Concat(Canonical, EconomicSplit) {
 		if r.Name == name {
 			return Rung{Name: r.Name, Changes: slices.Clone(r.Changes)}, true
 		}
@@ -111,8 +162,17 @@ func canonical(name string) (Rung, bool) {
 // settings as the reporting setup gives them). Either order is checked:
 // every canonical rung once, opening first, closing last; a wrong order is
 // an error naming what is missing, repeated or unknown.
+//
+// A plan names economic, or economic_risk_free and economic_spreads in
+// its place (CL1c), never both; the economic_risk_free movement names the
+// risk-free curves (curves:), and aoc_order takes the plan's form.
 func LadderOf(p *plan.Plan, settings map[string]any) (Ladder, error) {
 	order, err := packageOrder(p)
+	if err != nil {
+		return Ladder{}, fmt.Errorf("%s: movements: %w", p.File, err)
+	}
+	split := slices.Contains(order, EconomicRiskFree)
+	riskFree, err := riskFreeCurves(p, split)
 	if err != nil {
 		return Ladder{}, fmt.Errorf("%s: movements: %w", p.File, err)
 	}
@@ -132,8 +192,14 @@ func LadderOf(p *plan.Plan, settings map[string]any) (Ladder, error) {
 		if err := CheckOrder(order); err != nil {
 			return Ladder{}, fmt.Errorf("reporting setup: settings: %s: %s: %w", p.Regime, SettingOrder, err)
 		}
+		if given := slices.Contains(order, EconomicRiskFree); given != split {
+			if split {
+				return Ladder{}, fmt.Errorf("reporting setup: settings: %s: %s: this basis values the economic change in two steps: name %s and %s in place of %s", p.Regime, SettingOrder, EconomicRiskFree, EconomicSpreads, Economic)
+			}
+			return Ladder{}, fmt.Errorf("reporting setup: settings: %s: %s: this basis values the economic change in one step: name %s in place of %s and %s", p.Regime, SettingOrder, Economic, EconomicRiskFree, EconomicSpreads)
+		}
 	}
-	l := Ladder{Basis: p.Regime}
+	l := Ladder{Basis: p.Regime, RiskFree: riskFree}
 	for _, n := range order {
 		r, _ := canonical(n)
 		l.Rungs = append(l.Rungs, r)
@@ -151,14 +217,19 @@ func packageOrder(p *plan.Plan) ([]string, error) {
 			}
 		}
 	}
+	split, err := splitForm(named)
+	if err != nil {
+		return nil, err
+	}
+	all := canonicalOrder(split)
 	order := slices.Clone(named)
-	for i, r := range Canonical {
+	for i, r := range all {
 		if slices.Contains(order, r.Name) {
 			continue
 		}
 		at := 0 // after the nearest canonical rung before it already placed
 		for j := i - 1; j >= 0; j-- {
-			if k := slices.Index(order, Canonical[j].Name); k >= 0 {
+			if k := slices.Index(order, all[j].Name); k >= 0 {
 				at = k + 1
 				break
 			}
@@ -174,10 +245,43 @@ func packageOrder(p *plan.Plan) ([]string, error) {
 	return order, nil
 }
 
+// riskFreeCurves are the settings the economic_risk_free movement names
+// as the risk-free curves (its curves:); curves: on any other movement, or
+// a split ladder whose risk-free movement names none, is an error.
+func riskFreeCurves(p *plan.Plan, split bool) ([]string, error) {
+	var out []string
+	named := false
+	for _, m := range p.Movements {
+		if len(m.Curves) == 0 {
+			continue
+		}
+		if !slices.Equal(m.Rows, []string{EconomicRiskFree}) {
+			return nil, fmt.Errorf("movement %q: curves: names the risk-free curves of the %s row only", m.Name, EconomicRiskFree)
+		}
+		named = true
+		for _, c := range m.Curves {
+			if !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+	}
+	if split && !named {
+		return nil, fmt.Errorf("%s: name the settings of the risk-free curves on its movement (curves: [setting.<name>, ...])", EconomicRiskFree)
+	}
+	return out, nil
+}
+
 // CheckOrder checks a ladder order: every canonical rung once, opening
-// first and closing last; the error lists every fault.
+// first and closing last, the economic change as one step or as two (the
+// risk-free rate update before the spread update), never both; the error
+// lists every fault.
 func CheckOrder(order []string) error {
 	var faults []string
+	split, err := splitForm(order)
+	if err != nil {
+		faults = append(faults, err.Error())
+	}
+	all := canonicalOrder(split)
 	seen := map[string]bool{}
 	for _, n := range order {
 		if _, ok := canonical(n); !ok {
@@ -190,10 +294,13 @@ func CheckOrder(order []string) error {
 		seen[n] = true
 	}
 	var missing []string
-	for _, r := range Canonical {
-		if !seen[r.Name] {
+	for _, r := range all {
+		if !seen[r.Name] && (err == nil || !strings.HasPrefix(r.Name, Economic)) {
 			missing = append(missing, r.Name)
 		}
+	}
+	if i, j := slices.Index(order, EconomicRiskFree), slices.Index(order, EconomicSpreads); i >= 0 && j >= 0 && j < i {
+		faults = append(faults, fmt.Sprintf("%s must come before %s", EconomicRiskFree, EconomicSpreads))
 	}
 	if len(missing) > 0 {
 		faults = append(faults, "missing "+strings.Join(missing, ", "))
@@ -205,11 +312,11 @@ func CheckOrder(order []string) error {
 		faults = append(faults, "closing must be last")
 	}
 	if len(faults) > 0 {
-		var all []string
-		for _, r := range Canonical {
-			all = append(all, r.Name)
+		var names []string
+		for _, r := range all {
+			names = append(names, r.Name)
 		}
-		return fmt.Errorf("%s (the rungs: %s)", strings.Join(faults, "; "), strings.Join(all, ", "))
+		return fmt.Errorf("%s (the rungs: %s)", strings.Join(faults, "; "), strings.Join(names, ", "))
 	}
 	return nil
 }

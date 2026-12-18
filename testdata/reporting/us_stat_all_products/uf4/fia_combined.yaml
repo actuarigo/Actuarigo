@@ -10,6 +10,6 @@ fixed_indexed_annuity:
     glwb:
       roll_up: {rate: 0.05, type: compound, years: 10, until_first_withdrawal: true, from: issue}
       withdrawal_pct_by_age: [{age: 55, value: 0.05}]
-      utilisation_by_age: [{age: 0, value: 0}]
+      utilization_by_age: [{age: 0, value: 0}]
       fee_pct: 0.01
       fee_base: account_value

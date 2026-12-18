@@ -10,7 +10,7 @@ import (
 )
 
 // Independent contract reference: at cash-flow timing, take charges and
-// then loans from their selected pools, prioritising fixed funds where
+// then loans from their selected pools, prioritizing fixed funds where
 // requested. Fixed balances then earn their own remaining-month interest.
 // Rebalancing occurs at month-end and conserves the original total: indexed
 // recipients receive exactly the resulting debit from fixed donors.

@@ -73,8 +73,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.tables import one_sex  # noqa: E402
 from _lib.paid import effective_issue, paid_months  # noqa: E402
 import yaml
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib.indexed_raw import prospective, read_unique, compare, mutation_probes
+from _lib import costitems as cost  # noqa: E402
 root, MODEL = model_paths()
 td = MODEL
 VAL = dt.date(2026, 1, 31)
@@ -83,25 +84,7 @@ N = 600
 
 # --- the bases, read from the fixtures' YAML ------------------------------------------
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from _lib.plumbing import clear_gone, months_between  # noqa: E402
 
 def load_yaml(path):
     """A liability assumptions file, merged over the file it extends: a map
@@ -181,7 +164,7 @@ def strategy(s):
             tenor, scalar, spread = five_year(bud["earned_rate"], s["name"])
             budget_credit = ("rate", tenor, scalar, spread - bud.get("target_spread", 0.0))
     return dict(name=s["name"], method=s["method"], budget_credit=budget_credit, term=s.get("term_months", 0), index=index, measure=measure, dy=dy, cap=s.get("cap_by_policy_year"),
-                mcap=s.get("monthly_cap_by_policy_year"), mult=s.get("credit_multiplier_by_policy_year") or [],
+                mcap=s.get("monthly_cap_by_policy_year") or [], mult=s.get("credit_multiplier_by_policy_year") or [],
                 par=vec("participation_by_policy_year", "participation", [1.0]), spread=vec("spread_by_policy_year", "spread", [0.0]),
                 spread_first=s.get("spread_applies") == "before_participation",
                 floor=s.get("floor", 0.0), trig=s.get("trigger_rate_by_policy_year"), level=s.get("trigger_level", 0.0),
@@ -189,7 +172,7 @@ def strategy(s):
 
 def basis(doc):
     """The basis for one policy, from its resolved YAML (resolve)."""
-    f, ex, cm = doc["fixed_indexed_annuity"], doc["expenses"], doc["commissions"]
+    f = doc["fixed_indexed_annuity"]
     prem = doc.get("premium") or {}
     c = f.get("contract") or {}  # format version 2: the contract terms' block
     mcv = c.get("minimum_cash_value") or {}
@@ -205,11 +188,11 @@ def basis(doc):
     if dyn:
         dyn = dict(market=five_year(dyn["market_rate"], "dynamic_lapse"), sens=dyn["sensitivity"], floor=dyn["floor"], cap=dyn["cap"])
     return dict(
-        scenario=f.get("scenario", 1), disc=doc["discount_rate"], tau=0.5, infl=ex["inflation"],
-        lapse=lapse["rates_by_policy_year"], maint=ex["per_policy_annual"], maint_av=ex.get("pct_of_av", 0.0),
-        acq_pp=ex["acquisition"]["per_policy"], acq_fy=ex["acquisition"]["pct_of_first_year_premium"],
-        upfront=cm["upfront_pct_of_premium"], trail=cm["trail_pct_of_premium_by_policy_year"],
-        upfront_av=cm.get("upfront_pct_of_av", 0.0), trail_av=cm.get("trail_pct_of_av_by_policy_year", []),
+        scenario=RUN, disc=doc["discount_rate"], tau=0.5, infl=cost.expense_inflation(doc),
+        lapse=lapse["rates_by_policy_year"], maint=cost.expense(doc, "maintenance", "per_policy"), maint_av=cost.expense(doc, "maintenance", "account_value"),
+        acq_pp=cost.expense(doc, "acquisition", "per_policy"), acq_fy=cost.expense(doc, "acquisition", "premium"),
+        upfront=cost.commission(doc, "premium", "first"), trail=cost.commission(doc, "premium", "renewal", []),
+        upfront_av=cost.commission(doc, "account_value", "first"), trail_av=cost.commission(doc, "account_value", "renewal", []),
         sc=c["surrender_charge_by_policy_year"], free=c.get("free_withdrawal", 0.0), ann=c.get("annuitization_rate", 0.0),
         pw=c.get("partial_withdrawal_by_policy_year", []), policy_fee=c.get("policy_fee", 0.0), rider=f.get("rider_fee_pct_of_av", 0.0),
         mcv=(mcv.get("premium_pct", 0.0), mcv.get("rate", 0.0), mcv.get("annual_fee", 0.0)),
@@ -247,6 +230,7 @@ def scenario_table(path, value_cols):
     return out
 LEVELS = scenario_table(f"{td}/index_scenarios.csv", ["SP500", "NDX"])
 RATES = scenario_table(f"{td}/interest_scenarios_3.csv", ["3m", "5y", "10y"])
+RUN = 1  # the scenario the run's projection runs (its scenarios.run; a product file names none)
 level = lambda sc, idx, m: LEVELS[sc][min(m, len(LEVELS[sc]) - 1)][idx]
 rate_tenor = lambda sc, t, tenor: RATES[sc][min(t, len(RATES[sc]) - 1)][tenor]
 TENOR_MONTHS = [("3m", 3), ("5y", 60), ("10y", 120)]  # the file's columns, in months
@@ -277,9 +261,6 @@ def qx(sex, age, year):
 monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}
-
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
 
 # --- one strategy's credits ---------------------------------------------------------
 def budget_at(sc, s, t, py):
@@ -413,8 +394,8 @@ def project(doc, mp):
     av = vals[:]  # per policy, by strategy
     tau = b["tau"]
     flexible = b["flexible"]
-    step = STEP.get(mp["premium_mode"], 0); pay = int(mp["pay_years"])
-    premium_at = lambda dur: P if (dur == 0 if not flexible else dur % step == 0 and dur < pay * 12) else 0.0
+    step = STEP.get(mp.get("premium_mode") or "single", 0); pay = int(mp.get("pay_years") or 1)
+    premium_at = lambda dur: P if (dur == 0 if not flexible or not step else dur % step == 0 and dur < pay * 12) else 0.0
     pct, mrate, mfee = b["mcv"]
     gto, gafter = (1 + mrate) ** (tau / 12), (1 + mrate) ** ((1 - tau) / 12)
     if mp.get("minimum_cash_value"):
@@ -618,19 +599,17 @@ def tolerance_mask_probe(raw_rows, output_rows):
     print(f"probe: actual interest rows {wide + 1}/{tight + 1}, smaller error above its own tolerance rejected despite larger passing error")
 
 # --- runs -------------------------------------------------------------------------
-def run(name, basis_src, mps, tmp, layout=f"{td}/inforce/actuarigo_fia.yaml", index=None, short_index=False):
-    """One run; index, when given, is an index scenario layout the projection names (its
-    scenarios: block) and the levels the check reads."""
-    global LEVELS
+def run(name, basis_src, mps, tmp, layout=f"{td}/inforce/actuarigo_fia.yaml", index=None, short_index=False, scenario=1):
+    """One run on scenario `scenario` of the projection's files (its scenarios: block:
+    interest_scenarios_3 and index_scenarios); index, when given, is an index scenario layout
+    the projection names in place of those and the levels the check reads."""
+    global LEVELS, RUN
+    RUN = scenario
     d = f"{tmp}/{name}"; os.makedirs(d)
     src = basis_src.replace("../tables/", f"{root}/tables/").replace("extends: liability_assumptions_fia.yaml", f"extends: {td}/liability_assumptions_fia.yaml")
-    for f in ("interest_scenarios_3.yaml", "index_scenarios.yaml"):
-        src = src.replace(f": {f}", f": {td}/{f}")
-    if index:
-        src = src.replace(f"  index_scenarios: {td}/index_scenarios.yaml", "")
     open(f"{d}/basis.yaml", "w").write(src)
     doc = load_yaml(f"{d}/basis.yaml")  # the bases this check recomputes on: the run's own file
-    scen = ""
+    scen = f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, index: {td}/index_scenarios.yaml, run: {scenario}}}\n"
     if index:
         interest = f"  interest: {td}/interest_scenarios_3.yaml\n" if short_index else ""
         scen = f"scenarios:\n{interest}  index: {index}\n  run: 1\n"
@@ -641,8 +620,8 @@ def run(name, basis_src, mps, tmp, layout=f"{td}/inforce/actuarigo_fia.yaml", in
     open(f"{d}/projection.yaml", "w").write(
         f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\n{scen}lines_of_business:\n"
         f"  - {{name: fia, product: fia, inforce: {mps}, inforce_layout: {layout}, assumptions: {d}/basis.yaml}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{td}/reserves/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                        "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{name}: the engine failed:\n{p.stderr}")
     if short_index:
@@ -710,8 +689,7 @@ if __name__ == "__main__":
     ok &= run("fia_flex", open(f"{td}/fia_flex.yaml").read(), f"{td}/modelpoints_fia_flex.csv", tmp)
     ok &= run("fia_flex_high_discount", open(f"{td}/fia_flex.yaml").read() + "\ndiscount_rate: 0.30\n",
               f"{td}/modelpoints_fia_flex.csv", tmp)
-    assert fia_src.count("  scenario: 1\n") == 1
-    ok &= run("fia_down", fia_src.replace("  scenario: 1\n", "  scenario: 3\n"), f"{td}/modelpoints_fia.csv", tmp)
+    ok &= run("fia_down", fia_src, f"{td}/modelpoints_fia.csv", tmp, scenario=3)
     # OB1: specified strategies crediting their option budget, on scenario 2 (rates rising from
     # 5% to 7% at month 12): SP500_CAP the 5-year rate less 1% read at each term's start, SPEC_3Y
     # its option budget by policy year (5%); the records' current rates hold their first terms.
@@ -719,7 +697,7 @@ if __name__ == "__main__":
            "      participation: 1.0\n      option_budget_pct_by_policy_year: [0.035]\n")
     spec = "      credit_by_policy_year: [0.12, 0.10]\n      option_budget_pct_by_policy_year: [0.050]\n"
     assert fia_src.count(cap) == 1 and fia_src.count(spec) == 1
-    budget = fia_src.replace("  scenario: 1\n", "  scenario: 2\n").replace(cap,
+    budget = fia_src.replace(cap,
         "      method: specified\n      term_months: 12\n      renewal:\n        budget: {rate: {tenor: 5y, spread: -0.01}}\n").replace(spec,
         "      option_budget_pct_by_policy_year: [0.050]\n      renewal: {budget: specified}\n")
     # TO_DATE_M63 gives SP500_CAP an index return to date, which a strategy reading no index refuses.
@@ -728,7 +706,7 @@ if __name__ == "__main__":
         writer = csv.DictWriter(dst, reader.fieldnames)
         writer.writeheader()
         writer.writerows(r for r in reader if r["id"] != "TO_DATE_M63")
-    ok &= run("fia_budget", budget, f"{tmp}/budget.csv", tmp)
+    ok &= run("fia_budget", budget, f"{tmp}/budget.csv", tmp, scenario=2)
     # OB2: the same strategies crediting their budget grown over the term, and every other index
     # strategy, with the hedge on: each term's options bought at its option budget and their payoff
     # at its end, recomputed here; the payoff of the options held at the valuation date included,
@@ -736,7 +714,7 @@ if __name__ == "__main__":
     assert budget.count("fixed_indexed_annuity:\n") == 1
     for held in ("true", "false"):
         hedged = budget.replace("fixed_indexed_annuity:\n", f"fixed_indexed_annuity:\n  hedge: {{cash_flows: true, term_in_progress_payoff: {held}}}\n")
-        ok &= run("fia_hedge" + ("" if held == "true" else "_held_not_included"), hedged, f"{tmp}/budget.csv", tmp)
+        ok &= run("fia_hedge" + ("" if held == "true" else "_held_not_included"), hedged, f"{tmp}/budget.csv", tmp, scenario=2)
     variant = fia_src.replace("format_version: 2", "format_version: 2\npremium:\n  front_end_load_by_policy_year: [0.02, 0.01]")
     variant = variant.replace("      participation: 1.0\n", "      participation: 1.0\n      credit_multiplier_by_policy_year: [1.2, 0.8]\n", 1)
     variant = variant.replace("declared_rate_by_policy_year: {tenor: 5y,", "declared_rate_by_policy_year: {tenor: 3m,", 1)
@@ -767,14 +745,13 @@ if __name__ == "__main__":
             d = f"{tmp}/floor_times_{k}"; os.makedirs(d)
             src = fia_src.replace(sp, sp + f"      floor: {floor}\n      credit_multiplier_by_policy_year: {mult}\n")
             src = src.replace("../tables/", f"{root}/tables/")
-            for f in ("interest_scenarios_3.yaml", "index_scenarios.yaml"):
-                src = src.replace(f": {f}", f": {td}/{f}")
             open(f"{d}/basis.yaml", "w").write(src)
             open(f"{d}/projection.yaml", "w").write(
-                f"valuation_date: {VAL}\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n"
+                f"valuation_date: {VAL}\nhorizon_years: 10\ntime_step: monthly\n"
+                f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, index: {td}/index_scenarios.yaml, run: 1}}\nlines_of_business:\n"
                 f"  - {{name: fia, product: fia, inforce: {td}/modelpoints_fia.csv, inforce_layout: {td}/inforce/actuarigo_fia.yaml, assumptions: {d}/basis.yaml}}\n")
             p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                                "-reserves", "none", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+                                "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
             want = f"for a term starting in policy year {bad_year}" if bad_year else None
             if bad_year and (p.returncode == 0 or want not in p.stderr):
                 print(f"  DIFF floor {floor} x multiplier {mult}: want a load error naming policy year {bad_year}, got exit {p.returncode}: {p.stderr.strip()[-300:]}")

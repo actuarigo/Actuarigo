@@ -2,16 +2,18 @@ package reserves
 
 import (
 	"cmp"
-	"github.com/actuarigo/actuarigo/projection"
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 func TestIndexCreditIntegrationMoments(t *testing.T) {
 	cap, trigger := .08, .06
 	cases := []projection.IndexCreditOption{
 		{Years: 1, Spot: 1.03, RiskFree: .04, Volatility: .2, Participation: 1, Cap: &cap, Multiplier: 1},
+		{Years: 2, Spot: 1, RiskFree: .04, DividendYield: .02, Volatility: .15, Participation: 1, Cap: &cap, Multiplier: 1},
 		{Years: 2, Spot: .8, RiskFree: .02, Volatility: .7, Participation: .5, Spread: .01, Multiplier: 1.2, SpreadFirst: true},
 		{Years: .5, Spot: 1.1, RiskFree: .04, Volatility: .2, Trigger: &trigger, TriggerLevel: 0, Multiplier: 1},
 		{Years: 1, Spot: 1, RiskFree: 0, Volatility: 0, Trigger: &trigger, TriggerLevel: 0, Multiplier: 1},
@@ -56,5 +58,16 @@ func TestAG35OrderedMerge(t *testing.T) {
 		if !slices.Equal(want, d.work) {
 			t.Fatalf("cost %+v: merge differs from sorted Cartesian product", cost)
 		}
+	}
+}
+
+// The AG 35 outcomes' forward reads the dividend yield as annual effective:
+// at no volatility the one outcome is the credit at S × ((1 + r) / (1 + d))^T,
+// here 1 × (1.04 / 1.02)^2 − 1 = 0.0396001538 (typed by hand).
+func TestAG35ForwardDividendYieldAnnualEffective(t *testing.T) {
+	o := projection.IndexCreditOption{Years: 2, Spot: 1, RiskFree: .04, DividendYield: .02, Participation: 1, Multiplier: 1}
+	out := ag35CreditOutcomes(o, 32)
+	if len(out) != 1 || out[0].Probability != 1 || math.Abs(out[0].Credit-0.0396001538) > 1e-10 {
+		t.Fatalf("outcomes %v, want the one credit 0.0396001538", out)
 	}
 }

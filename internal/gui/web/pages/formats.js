@@ -125,9 +125,7 @@ async function duplicateAssetLayout(l) {
   if (!ok) return;
   const name = input.value.trim();
   const file = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + ".yaml";
-  const r = await api.file(l.path);
-  const text = /^name:.*$/m.test(r.content) ? r.content.replace(/^name:.*$/m, "name: " + JSON.stringify(name)) : "name: " + JSON.stringify(name) + "\n" + r.content;
-  const res = await api.saveFile(dirname(l.path) + "/" + file, text, "asset_layout");
+  const res = await api.duplicateAssetLayout(l.path, dirname(l.path) + "/" + file, name);
   if (res && res.ok === false) { shell.banner("bad", "Not added:", res.errors); return; }
   shell.changed();
   toast("Added " + file);
@@ -136,8 +134,8 @@ async function duplicateAssetLayout(l) {
 
 // newAssetFormat asks what the file holds, then opens the wizard.
 async function newAssetFormat() {
-  const cats = await api.layoutCatalogues();
-  const records = cats.catalogues.filter((c) => c.asset);
+  const cats = await api.layoutCatalogs();
+  const records = cats.catalogs.filter((c) => c.asset);
   let rec = records[0].record;
   const ok = await modal({ title: "New file format", body: h("div", { class: "stack" }, h("p", { text: "What does the file hold?" }),
     recordChoices(records, rec, "record", (r) => (rec = r), cats.red_line)),
@@ -159,7 +157,7 @@ function assetCard(l) {
       h("div", { class: "grow" }, h("h2", { text: l.name || l.file }), h("div", { class: "muted small" },
         l.kind ? h("span", { class: "tag", "data-record": l.record, text: l.kind }) : null, " ", h("span", { class: "mono", text: l.builtin ? "built in: " + l.file : l.file }),
         l.file_type === "fixed_width" ? " · Fixed width" : "")),
-      l.builtin ? h("span", { class: "tag grey", text: "Built in" })
+      l.builtin ? h("span", { class: "tag gray", text: "Built in" })
         : l.error ? null : button("Edit format", () => (location.hash = "#/assets/formats/edit?layout=" + encodeURIComponent(l.path)), "primary", { "data-edit": l.path }),
       l.builtin || l.error ? null : button("Duplicate", () => duplicateAssetLayout(l), "small", { "data-duplicate": l.path }),
       l.builtin ? null : removeButton(async () => { if (await removeLayout(l.path, l.name, true)) reroute(); }, { "data-remove": l.path })),

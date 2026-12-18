@@ -17,11 +17,13 @@ package assets
 // The tables are the default costs' (rating, wal_at_valuation, spread).
 // A purchase's spread is read for its rating's PBR credit rating (Table K:
 // a letters rating as S&P's, an NAIC designation its second least
-// favourable, 9.F.3.c) at its term, the nearest WAL in the table, at most
+// favorable, 9.F.3.c) at its term, the nearest WAL in the table, at most
 // 30: the current benchmark in projection year one, the long-term from year
 // four, linear in yearly steps between (SpreadTable.GradeYears 3,
 // Nearest). The table is today's SpreadTable, keyed by the scheme's
-// ratings, so the templates, purchases and repricing read it unchanged.
+// ratings, so the templates, purchases and repricing read it unchanged,
+// and by each PBR credit rating's key (PBR1 to PBR21, on the same terms),
+// which a template rated by its PBR credit rating reads.
 // Swap spreads (9.F.8.d) are not built: no projected asset reads a swap
 // curve.
 
@@ -167,10 +169,43 @@ func loadVM20Spreads(sp *spreadsFile, scheme string, resolve func(string) string
 		}
 		return t
 	}
-	out := build(cur, csum, false)
+	// Each PBR credit rating's rows too, under its key (PBR1 to PBR21): what
+	// a template rated by its PBR credit rating reads, on the rating's own
+	// terms (its table rows), so a purchase reads its own rating's nearest
+	// WAL, not a term another rating's rows add.
+	byPBR := map[string]rows{}
+	for _, key := range pbrRatings {
+		row, ok := columns[key]
+		if !ok {
+			row = key
+		}
+		h := assumptions.Holding{Rating: row}
+		x := rows{cur: ct.Schedule(h)}
+		if lt != nil {
+			x.long = lt.Schedule(h)
+		}
+		if x.cur != nil && (lt == nil || x.long != nil) {
+			byPBR[key] = x
+		}
+	}
+	withPBR := func(t *SpreadTable, long bool) *SpreadTable {
+		for _, key := range pbrRatings {
+			x, ok := byPBR[key]
+			if !ok {
+				continue
+			}
+			s := x.cur
+			if long {
+				s = x.long
+			}
+			t.Rows[key] = &assumptions.IndexSchedule{Index: s.Index, At: s.At, Values: s.Values}
+		}
+		return t
+	}
+	out := withPBR(build(cur, csum, false), false)
 	out.Sources = sources
 	if lt != nil {
-		out.Long, out.GradeYears, out.GradeMonths = build(long, lsum, true), vm20GradeYears, 12*vm20GradeYears
+		out.Long, out.GradeYears, out.GradeMonths = withPBR(build(long, lsum, true), true), vm20GradeYears, 12*vm20GradeYears
 	}
 	return out, nil
 }

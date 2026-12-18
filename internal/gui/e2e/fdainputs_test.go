@@ -57,7 +57,7 @@ func TestCreditingFloorFromInforcePage(t *testing.T) {
 	if !strings.Contains(string(body), "floor: {from_inforce: guaranteed_min_rate, default: 0.01}") {
 		t.Fatalf("saved file:\n%s", body)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadBasis(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestCreditingStubNoteAndHold(t *testing.T) {
 	if !strings.Contains(string(body), "hold_stub: true") {
 		t.Fatalf("saved file:\n%s", body)
 	}
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_fda.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

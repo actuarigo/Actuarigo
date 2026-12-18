@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
@@ -63,7 +64,8 @@ func fixtureOptions(t *testing.T, termInforce string, rejectRows bool, yearEnd s
 	dir := t.TempDir()
 	line := func(name, product, inforce, basis string) string {
 		return "  - name: " + name + "\n    product: " + product + "\n    inforce: " + inforce +
-			"\n    inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_standard.yaml") + "\n    assumptions: " + filepath.Join(td, basis) + "\n"
+			"\n    inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_standard.yaml") + "\n    assumptions: " + filepath.Join(td, basis) +
+			"\n    reserve_method: pv_cash_flows\n"
 	}
 	body := "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n" +
 		line("preneed", "preneed", filepath.Join(td, "modelpoints.csv"), "liability_assumptions.yaml") +
@@ -79,7 +81,7 @@ func fixtureOptions(t *testing.T, termInforce string, rejectRows bool, yearEnd s
 		"  - {name: trad, entity: re_bm, fungibility: pooled, lines: [term, preneed]}\n"+
 		"  - {name: wl, entity: re_bm, fungibility: standalone, lines: [whole_life]}\n")
 	p := write(t, dir, "projection.yaml", body)
-	return runner.Options{Projection: p, Reserves: filepath.Join(td, "reserves", "reserves.yaml"), Nonforfeiture: "none", Financials: "none",
+	return runner.Options{Projection: p, Nonforfeiture: "none", Financials: "none",
 		Workers: 1, Store: t.TempDir(), RejectRows: rejectRows}
 }
 
@@ -839,18 +841,25 @@ func TestPVAtCurve(t *testing.T) {
 	}
 }
 
-// formula_reserve runs the of step's lines on the named reserves/ method as
-// a reserve basis override: its own LCF nodes (a key change, listing
-// reserve_override), the base nodes unchanged, and the opening reserve by
-// line. The method here is pv_cash_flows in its own file (the fixture's
-// lines have no cash values), so the reserves equal the base run's while
-// the keys differ; TestReserveBasisOverride (internal/runner) shows another
-// method moving them.
+// formula_reserve runs the of step's lines on the named reserves/ file, a
+// legacy US statutory settings file, as a reserve basis override: its own
+// LCF nodes (a key change, listing reserve_override), the base nodes
+// unchanged, and the opening reserve by line. The settings here are made
+// up (one CRVM band a product, fixed rates), so the legacy reserves differ
+// from the base run's present values.
 func TestFormulaReserve(t *testing.T) {
 	m := fixture(t)
 	reg := registry(t)
 	dir := t.TempDir()
-	write(t, dir, "reserves/cv.yaml", "# a test method file\nmethod: pv_cash_flows\n")
+	cso, err := filepath.Abs("../../tables/USA_Mortality/2017_cso_loaded_anb.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	band := func(product string) string {
+		return "  " + product + ":\n    bands:\n      - {name: A, issued_from: 1900-01-01, issued_to: 2099-12-31, mortality: " + cso +
+			", valuation_rate: {fixed: 0.04}, nonforfeiture_rate: {fixed: 0.05}, options: {method: crvm, table_age_basis: anb, policy_age_basis: anb}}\n"
+	}
+	write(t, dir, "reserves/cv.yaml", "# test settings, made up\nlabel: {valuation_basis: test, regulatory_regime: test}\nproducts:\n"+band("term")+band("whole_life"))
 	p := load(t, reg, write(t, dir, "plan.yaml", `format_version: 1
 regime: f
 steps:
@@ -900,8 +909,8 @@ steps:
 		t.Fatalf("npr %#v", r)
 	}
 	for _, sc := range r.Scalars {
-		if b := base.(*Result).Lines[sc.Owner][0].Total().OpeningReserve; sc.Value != b || b == 0 {
-			t.Errorf("%s: reserve %v, the base run's %v", sc.Owner, sc.Value, b)
+		if b := base.(*Result).Lines[sc.Owner][0].Total().OpeningReserve; sc.Value == b || sc.Value <= 0 || b == 0 {
+			t.Errorf("%s: legacy reserve %v, the base run's present value %v", sc.Owner, sc.Value, b)
 		}
 	}
 }
@@ -1151,7 +1160,7 @@ steps:
 func TestCollarScalarIsReserve(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "holdings.csv", "asset_id,source,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,accrued_interest,apply_defaults,cashflow_id\nZ1,,fixed,1000,950,1000,0,1,2027-01-31,,,,,,,\n")
-	cfg, err := assets.LoadConfig(write(t, dir, "assets.yaml", "inforce: holdings.csv\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0\ndefaults: {rate: 0, method: haircut}\nstrategy: none\n"))
+	cfg, err := assets.LoadPool(assets.PoolSpec{Source: dir, ValuationDate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), Portfolios: []assets.PortfolioSpec{{Name: "holdings", Assumptions: write(t, dir, "portfolio.yaml", "defaults: {method: haircut}\n"), Classes: []assets.ClassSpec{{Name: "holdings", Holdings: assets.FileRef{File: dir + "/holdings.csv", Layout: assets.BuiltinLegacyHoldings}, Assumptions: write(t, dir, "class.yaml", "investment_expense: 0\ndefaults: {rate: 0}\n")}}}}}, assets.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

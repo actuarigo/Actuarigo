@@ -13,7 +13,8 @@
 // CONFIG:             a us_stat valuation-basis file's iul band: a life
 //
 //	band's options (as a ul band), and the option pricing of
-//	ag35_pricing (risk_free, volatility, dividend_yield, by_index).
+//	ag35_pricing (risk_free, volatility, dividend_yield, by_index;
+//	the rates annual effective).
 //
 // STATUS:             First draft for actuarial review — see "Simplifications".
 // =============================================================================
@@ -241,8 +242,8 @@ func (usStatIUL) recordRefusal(mp *projection.ModelPoint, pb *assumptions.Policy
 		}
 		return refuse("AG 38 reserve", "a secondary guarantee without a supported filed classification", err)
 	}
-	for _, g := range ul.SecondaryGuarantees {
-		if err := options.checkDesign(section, g, mp.PlanCode); err != nil {
+	for i := range ul.SecondaryGuarantees {
+		if err := options.checkDesign(section, ul.SecondaryGuarantees, i, mp.PlanCode); err != nil {
 			return refuse("AG 38 reserve", "a secondary guarantee that differs from its filed classification", err)
 		}
 	}
@@ -502,10 +503,11 @@ type iulState struct {
 }
 
 // allocation is the strategies' shares of the account value at point m
-// (the record's strategy values at the valuation date).
+// (the record's strategy values at the valuation date, or without the
+// projection's cash flows).
 func (st iulState) allocation(m int) []float64 {
 	n := len(st.v.strats)
-	if m == 0 || st.cf.FIA == nil || len(st.cf.FIA.Strategies) != n {
+	if m == 0 || st.cf == nil || st.cf.FIA == nil || len(st.cf.FIA.Strategies) != n {
 		if w := st.s.ModelPoint.FIA.Values; len(w) == n && iulAny(w) {
 			return iulShares(w, n)
 		}
@@ -624,32 +626,65 @@ func (usStatIUL) fillReserves(s *projection.Summary, pb *usStatPolicyBasis, cf *
 
 // vm20Fund is an IUL policy's reserve on the VM-20 All Other route's basis
 // (us_stat_vm20_fund.go): the AG 36 reserve at rate i, every death benefit
-// × claims, the CRVM allowance, on the valuation date's allocation and term
-// states; the DET premiums its valuation net premium (the first year's
-// less the allowance) and ulDETGross's.
+// × claims, the CRVM allowance; the DET premiums its valuation net premium
+// (the first year's less the allowance) and ulDETGross's. At a month-end k
+// both anniversaries are valued on the allocation and term states the
+// projection holds at k (the valuation date's at the opening, the record's),
+// as the legacy route's (iulState.reserve); a term in progress at a k
+// between anniversaries is priced at k for both. The projection's strategy
+// accounts and renewals are read once the route binds its cash flows
+// (vm20Fund.bind); before, the record's allocation.
 func (usStatIUL) vm20Fund(s *projection.Summary, pb *usStatPolicyBasis, i, claims float64) (*vm20Fund, error) {
 	v, err := newIULValuation(s, pb, i, claims, true)
 	if err != nil {
 		return nil, err
 	}
-	st := iulState{s: s, v: v}
-	w := st.allocation(0)
-	state, err := st.terms(0)
+	st := &iulState{s: s, v: v}
+	k0 := s.ModelPoint.DurationMonths
+	// stateAt is the allocation and term states at policy month k >= k0.
+	stateAt := func(k int) ([]float64, func(j int) *iulTermState, error) {
+		m := k - k0
+		w := st.allocation(m)
+		state, err := st.terms(m)
+		if err != nil {
+			return nil, nil, err
+		}
+		if k%12 != 0 {
+			// Both endpoints of the interpolation use this term's value
+			// at k. An anniversary already prices the term at that date.
+			for j := range v.strats {
+				if ts := state(j); ts != nil {
+					is := &v.strats[j]
+					cost := v.optionCost(is, ts.start, ts.start+is.s.TermMonths, k, ts)
+					ts.pricedCost = &cost
+				}
+			}
+		}
+		return w, state, nil
+	}
+	w0, state0, err := stateAt(k0)
 	if err != nil {
 		return nil, err
 	}
-	k0 := s.ModelPoint.DurationMonths
-	if k0%12 != 0 {
-		// Both endpoints of the opening interpolation use this term's
-		// value at the valuation date. An anniversary opening already
-		// prices the term at that date.
-		for j := range v.strats {
-			if opening := state(j); opening != nil {
-				is := &v.strats[j]
-				cost := v.optionCost(is, opening.start, opening.start+is.s.TermMonths, k0, opening)
-				opening.pricedCost = &cost
+	// The latest month's states, kept: a month-end reads both its
+	// anniversaries on them.
+	lastK, lastW, lastState := k0, w0, state0
+	at := func(k int) (func(t int, pv float64) float64, error) {
+		k = max(k, k0)
+		if k != lastK {
+			w, state, err := stateAt(k)
+			if err != nil {
+				return nil, err
 			}
+			lastK, lastW, lastState = k, w, state
 		}
+		w, state := lastW, lastState
+		return func(t int, pv float64) float64 {
+			if t >= v.n {
+				return 0
+			}
+			return v.anniversary(t, pv, w, state)
+		}, nil
 	}
 	u := v.ag36
 	net := make([]float64, u.n+1)
@@ -657,10 +692,25 @@ func (usStatIUL) vm20Fund(s *projection.Summary, pb *usStatPolicyBasis, i, claim
 		net[y] = u.vnp
 	}
 	net[1] -= u.ea
-	return &vm20Fund{face: u.f, increasingBenefit: u.increasingBenefit(), q: u.vq, reserve: func(t int, pv float64) float64 {
-		if t >= v.n {
-			return 0
-		}
-		return v.anniversary(t, pv, w, state)
-	}, net: net, gross: ulDETGross(&s.ModelPoint, u.n, u.gmp)}, nil
+	return &vm20Fund{face: u.f, deathBenefit: u.increasingBenefit(), q: u.vq,
+		// An anniversary up to the first on or after the valuation date
+		// (those bracketing it) is on the valuation date's state; a later
+		// one on the state at that anniversary.
+		reserve: func(t int, pv float64) float64 {
+			k := 12 * t
+			if k <= 12*((k0+11)/12) {
+				k = k0
+			}
+			r, err := at(k)
+			if err != nil {
+				return math.NaN() // the route's month-ends read the error (vm20Fund.atMonth)
+			}
+			return r(t, pv)
+		},
+		reserveAt: at,
+		bind: func(cf *projection.CashFlows) {
+			st.cf = cf
+			lastK = -1
+		},
+		net: net, gross: ulDETGross(&s.ModelPoint, u.n, u.gmp)}, nil
 }

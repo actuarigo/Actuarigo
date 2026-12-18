@@ -898,11 +898,11 @@ func (mp *ModelPoint) levelAnnualOnAnnualMode() float64 {
 //	first jump:  (ART(x) ÷ 1,000 × face + fee) × factor × payments a year ÷ levelAnnualPremium
 //	later jumps: (ART(x) ÷ 1,000 × face + fee) ÷ (ART(x − 1) ÷ 1,000 × face + fee)
 //
-// both premiums as the policyholder pays them, annualised after the modal
+// both premiums as the policyholder pays them, annualized after the modal
 // factors (art_modal_factors; with none for the mode, factor × payments a
 // year is 1) and with the policy fees (artAnnualPaid); in the later jumps
 // the factor cancels, and with no fee the ratio is ART(x) ÷ ART(x − 1),
-// the level face cancelling. Under
+// the level face canceling. Under
 // per_1000_excluding_fee
 //
 //	first jump:  ART(x) ÷ ((levelAnnualOnAnnualMode − level fee) × 1,000 ÷ face)
@@ -1045,7 +1045,8 @@ func (mp *ModelPoint) validatePremium() error {
 // validatePremiumSchedule checks a record's premium by policy year
 // (modal_premium_by_policy_year): no negatives, periodic premiums only, a
 // first entry equal to modal_premium (within 0.01, so an extract carrying
-// both stays consistent), and not with another pattern of its own (ART
+// both stays consistent), a fixed_amount premium type (checked first), and
+// not with another pattern of its own (ART
 // premiums after a level term, or a UL paying its guarantee's minimum).
 func (mp *ModelPoint) validatePremiumSchedule() error {
 	s := mp.PremiumByPolicyYear
@@ -1056,6 +1057,11 @@ func (mp *ModelPoint) validatePremiumSchedule() error {
 	if err := yamlx.NonNegatives(mp.ID+": "+key, s); err != nil {
 		return fieldErr(err, key)
 	}
+	// The premium type first: with another type the modal premium is that
+	// type's, so a first entry that differs from it says nothing.
+	if p := mp.premiumPattern(); p != nil && p.Type != "" && p.Type != FixedAmountPremium {
+		return fieldErr(fmt.Errorf("%s: %s replaces a fixed_amount premium; the basis' premium type is %s", mp.ID, key, p.Type), key)
+	}
 	switch {
 	case !mp.PeriodicPremiums():
 		return fieldErr(fmt.Errorf("%s: %s applies to periodic premiums only; a single premium (or pay_years 1) is modal_premium, at issue", mp.ID, key), key, "premium_mode", "pay_years")
@@ -1065,9 +1071,6 @@ func (mp *ModelPoint) validatePremiumSchedule() error {
 		return fieldErr(fmt.Errorf("%s: %s cannot go with plt_to_age: post-level term premiums (ART) are already a pattern of their own", mp.ID, key), key, "plt_to_age")
 	case mp.UniversalLife.PremiumPattern == PayMinimum:
 		return fieldErr(fmt.Errorf("%s: %s cannot go with premium_pattern minimum, which pays the guarantee's minimum premium instead", mp.ID, key), key, "premium_pattern")
-	}
-	if p := mp.premiumPattern(); p != nil && p.Type != "" && p.Type != FixedAmountPremium {
-		return fieldErr(fmt.Errorf("%s: %s replaces a fixed_amount premium; the basis' premium type is %s", mp.ID, key, p.Type), key)
 	}
 	return nil
 }

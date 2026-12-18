@@ -16,7 +16,7 @@ func TestDescribeIncomeRider(t *testing.T) {
 	zero := 0
 	item := map[string]any{"name": "INC7", "roll_up.rate": 0.07, "roll_up.type": "simple", "roll_up.years": 10.0,
 		"withdrawal_pct_by_age": []any{map[string]any{"age": 55.0, "value": 0.045}, map[string]any{"age": 65.0, "value": 0.05}},
-		"utilisation_by_age":    []any{map[string]any{"age": 65.0, "value": 1.0}}, "fee_pct": 0.0095, "fee_base": "account_value", "fee_years": 10.0,
+		"utilization_by_age":    []any{map[string]any{"age": 65.0, "value": 1.0}}, "fee_pct": 0.0095, "fee_base": "account_value", "fee_years": 10.0,
 		"benefit_base_bonus_pct": 0.1, "income_available.min_age": 60.0}
 	d, err := describeValue(describeRequest{Product: "fda", Key: key, Index: &zero, Value: item})
 	if err != nil {
@@ -36,7 +36,7 @@ func TestDescribeIncomeRider(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "wd.csv"), []byte("attained_age,years_waited,rate\n60,0,0.04\n60,1,0.045\n60,2,0.05\n61,0,0.041\n61,1,0.046\n61,2,0.051\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tab := map[string]any{"withdrawal_pct_table": "wd.csv", "utilisation_by_age": []any{map[string]any{"age": 65.0, "value": 1.0}}}
+	tab := map[string]any{"withdrawal_pct_table": "wd.csv", "utilization_by_age": []any{map[string]any{"age": 65.0, "value": 1.0}}}
 	d, err = describeValue(describeRequest{Product: "fda", Key: key, Index: &zero, Value: tab, Path: filepath.Join(dir, "basis.yaml")})
 	if err != nil || len(d.Errors) > 0 {
 		t.Fatalf("%v %v", err, d.Errors)
@@ -96,10 +96,13 @@ func TestRiderCodes(t *testing.T) {
 	if !slices.Equal(cf.Codes, want) || cf.Unmatched != 2 || cf.UnmatchedPolicies != 5 {
 		t.Errorf("codes %+v, %d unmatched on %d", cf.Codes, cf.Unmatched, cf.UnmatchedPolicies)
 	}
-	// With no code table, a code is a design's name (any case) or none.
-	cf = &codedField{Codes: []codeRow{{Code: "inc5", Policies: 1}, {Code: "NONE", Policies: 1}}}
+	// With no code table, a code is a design's exact name (the engine's
+	// lookup, ContractTerms.GLWBDesign) or none in any case; a design named
+	// in another case is unmatched and suggested.
+	cf = &codedField{Codes: []codeRow{{Code: "INC5", Policies: 1}, {Code: "inc5", Policies: 1}, {Code: "NONE", Policies: 1}}}
 	resolveRiderCodes(cf, nil, []string{"INC5"})
-	if cf.Codes[0].Value != "INC5" || cf.Codes[1].Value != "none" || cf.Unmatched != 0 {
+	want = []codeRow{{Code: "INC5", Policies: 1, Value: "INC5"}, {Code: "inc5", Policies: 1, Unmatched: true, Suggest: "INC5"}, {Code: "NONE", Policies: 1, Value: "none"}}
+	if !slices.Equal(cf.Codes, want) || cf.Unmatched != 1 {
 		t.Errorf("no table: %+v", cf.Codes)
 	}
 }

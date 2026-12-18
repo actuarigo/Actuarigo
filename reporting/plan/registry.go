@@ -49,6 +49,12 @@ type FuncSpec struct {
 	Name string
 	Use  FuncUse
 	Args []ArgSpec
+	// TakesAbsent: the function is handed a read on a rung that has no
+	// value (no ladder, or no such member on that rung: IF1b) marked
+	// absent, and decides what it means. A function without it is never
+	// handed an absent read: its step is then a requirement naming the
+	// read.
+	TakesAbsent bool
 }
 
 // Registry holds what the engine and the regime phases have registered.

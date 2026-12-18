@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
 // Options control one run. Paths are as given (relative to the working
-// directory); "none" turns off the reserve, nonforfeiture or financials basis.
+// directory); "none" turns off the nonforfeiture or financials basis.
 type Options struct {
 	// unitRules, when set, makes each line's aggregates come out per reporting
 	// unit instead of per plan code (VB01_1f); unitYearEnd is the entity's
@@ -42,10 +43,9 @@ type Options struct {
 	Portfolios string
 	Strategy   string
 	// Scenarios are the interest rate scenarios to run: numbers and ranges
-	// such as "1-3,7", or "all". Blank runs each line on its own
-	// account_value.scenario, as one run. See scenarios.go.
+	// such as "1-3,7", or "all". Blank runs the projection's
+	// scenarios.run (effectiveScenarios). See scenarios.go.
 	Scenarios     string
-	Reserves      string // reserve basis YAML, or "none", for lines that set none of their own
 	Nonforfeiture string // nonforfeiture basis YAML, or "none", for lines that set none of their own
 	Financials    string // financial statement assumptions YAML, or "none"
 	Out           string // output directory; blank prints totals only
@@ -80,8 +80,20 @@ type Options struct {
 	// topology. Segment opening cash belongs to asset solves and snapshots, not
 	// uncoupled liability projections. Ordinary CLI keys keep their raw file hashes.
 	ReportingProjectionKeys bool
-	// StatutoryValuation counts reserve refusals in a US statutory close.
+	// Valuation loads the lines as a valuation does (reserveSetting): each
+	// line's reserve is what the valuation needs, not its product's
+	// reserve_method.
+	Valuation bool
+	// StatutoryValuation counts reserve refusals in a US statutory close
+	// and values each line on its legacy US statutory settings.
 	StatutoryValuation bool
+	// CommissionYear1 totals, in each line's aggregates, the commissions
+	// of policy year 1 net of their chargebacks (projection.Aggregate.Year1):
+	// an IFRS 17 close's acquisition cash flows; the cash value at death
+	// (projection.Aggregate.DeathCash): its investment component on death;
+	// and the death benefit in force (projection.Aggregate.DBInForce): its
+	// death-benefit coverage units. Listed in the LCF key when set.
+	CommissionYear1 bool
 	// LoadReport writes each line's load_report.csv (loadreport.go): what
 	// was read from its in-force file. The command line and run files
 	// default it to on. (Beside the other flags, so Select fits in
@@ -91,6 +103,10 @@ type Options struct {
 	// every line and portfolio of the entities and blocks it names, in
 	// union with Lines and Portfolios; nil selects by neither.
 	Select *StructureSelection
+	// ValuationIndex is a valuation's own index scenarios, read with
+	// Valuation only (valuationindex.go): a valuation never reads the
+	// index file the model's projection names; nil is a flat index.
+	ValuationIndex *ValuationIndex
 
 	// Store is the LCF store's folder (lcfstore.go): a line whose result
 	// is stored there under its key is written from it, not projected,
@@ -146,6 +162,11 @@ func Run(ctx context.Context, o Options) (err error) {
 		o.Log = io.Discard
 	}
 	began := time.Now()
+	// The run's record of the build that made it and when (CL2a): the
+	// first line of its log, and run_inputs.csv's and run_manifest.yaml's
+	// program, started and finished.
+	rec := runRecord{program: buildstamp.Stamp(o.Version), started: runClock()}
+	fmt.Fprintln(o.Log, rec.logLine())
 	if o.Out != "" {
 		// The output folder is marked when the run starts writing it, after
 		// its inputs have loaded: a run that stops at a bad input writes
@@ -160,9 +181,16 @@ func Run(ctx context.Context, o Options) (err error) {
 			return merr
 		}
 		defer func() {
-			if done != nil {
-				err = done(err) // err: Run's result
+			if done == nil {
+				return
 			}
+			// A panic is not a finished run: the marker stays, with the
+			// reason, and the panic goes on to whoever recovers it.
+			if p := recover(); p != nil {
+				done(fmt.Errorf("the run stopped on an internal error: %v", p))
+				panic(p)
+			}
+			err = done(err) // err: Run's result
 		}()
 	}
 	inputs := newRunInputs()
@@ -188,10 +216,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := inputs.writeSolves(o.Out); err != nil {
 		return err
 	}
-	if err := inputs.write(o.Out, o.Version); err != nil {
+	rec.finished = runClock()
+	if err := inputs.write(o.Out, rec); err != nil {
 		return err
 	}
-	if err := writeManifest(o.Out, inputs, o.Version, lines, sh.scenario); err != nil {
+	if err := writeManifest(o.Out, inputs, rec, lines, sh.scenario); err != nil {
 		return err
 	}
 	inputs.warnSolves(o.Log, o.Out)
@@ -257,14 +286,15 @@ func projectRun(ctx context.Context, o Options, sh shared, lines []projection.Li
 		}
 		if a := sh.finCfg.Assets; a != nil {
 			printPool(w, a, sh.poolNotes)
+			sh.inputs.noteAbsent(poolAbsent(a)...)
 			for _, note := range a.ExternalNotes(set.RunConfig().HorizonMonths) {
 				fmt.Fprintf(w, "assets      %s\n", note)
 			}
 		}
 	}
 	sh.segments.print(w)
-	if sh.pool != nil && (sh.finCfg == nil || sh.finCfg.Assets == nil || sh.finCfg.Assets.Pool == nil) {
-		fmt.Fprintf(w, "warning     the projection selects asset portfolios, but the statements do not read them (they need financials with investment_income: asset_portfolio and no legacy assets:)\n")
+	if sh.pool != nil && (sh.finCfg == nil || sh.finCfg.Assets == nil) {
+		fmt.Fprintf(w, "warning     the projection selects asset portfolios, but the statements do not read them (they need financials with investment_income: asset_portfolio)\n")
 	}
 	if len(lines) == 0 {
 		// A selection by structure holding no product (runScope.empty):
@@ -278,6 +308,11 @@ func projectRun(ctx context.Context, o Options, sh shared, lines []projection.Li
 		if sens, err = prepareSensitivities(o, sh, lines); err != nil {
 			return err
 		}
+	}
+	// The rates built from the scenarios, checked on every scenario the
+	// run projects before any record is projected (ratecheck.go).
+	if err := checkBuiltRates(o, sh, lines); err != nil {
+		return err
 	}
 	keep := len(sens) > 0
 	var base *scenarioResults

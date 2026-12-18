@@ -1,6 +1,7 @@
 package reinsurance
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,5 +113,54 @@ func TestYRTFlatRate(t *testing.T) {
 	}
 	if r, err := pts[1].Rates.Rate(50, 3); err != nil || r != 2.25 {
 		t.Errorf("in-force rate %v %v, want 2.25", r, err)
+	}
+}
+
+// A rule with no value in a treaty's number is that number's blank for
+// the policies it matches (owner, 2026-12-13): a layer limit left blank
+// for men is no upper edge, a recapture year left blank is no recapture;
+// never "no rule matches". A rule giving a number is that number: a
+// recapture year of 0 is refused as when typed, never read as left out.
+func TestTreatyBlankRule(t *testing.T) {
+	const xs, recap = "    excess_of_retention: 600\n", "    recapture_after_policy_year: 10\n"
+	female := assumptions.Policy{Sex: assumptions.Female, IssueAge: 50, PlanCode: "MP5"}
+	male := assumptions.Policy{Sex: assumptions.Male, IssueAge: 50, PlanCode: "MP5"}
+	ts := treatiesWith(t, []string{xs, xs + "    layer_limit: [{sex: female, value: 5000}, {}]\n", recap, "    recapture_after_policy_year: [{sex: female, value: 5}, {value: null}]\n"}, map[string]string{})
+	for _, c := range []struct {
+		p            assumptions.Policy
+		upper        float64
+		recaptureAft int
+	}{{female, 5000, 5}, {male, math.Inf(1), 0}} {
+		got, err := ts.For(c.p, 1000, true, "")
+		if err != nil {
+			t.Fatalf("%v: %v", c.p.Sex, err)
+		}
+		yrt := got[1]
+		if yrt.Upper() != c.upper || yrt.RecaptureAfterPolicyYear != c.recaptureAft || yrt.Lower() != 600 {
+			t.Errorf("%v: band %v–%v recapture %d, want 600–%v recapture %d", c.p.Sex, yrt.Lower(), yrt.Upper(), yrt.RecaptureAfterPolicyYear, c.upper, c.recaptureAft)
+		}
+	}
+	zero := treatiesWith(t, []string{recap, "    recapture_after_policy_year: [{sex: female, value: 0}, {value: 4}]\n"}, map[string]string{})
+	if _, err := zero.For(female, 1000, true, ""); err == nil || !strings.Contains(err.Error(), "recapture_after_policy_year = 0 must be at least 1") {
+		t.Errorf("a recapture rule of 0: %v, want refused", err)
+	}
+	if got, err := zero.For(male, 1000, true, ""); err != nil || got[1].RecaptureAfterPolicyYear != 4 {
+		t.Errorf("male: %v %v", got, err)
+	}
+	// A layered treaty's share by a rule with no value is the share left
+	// out: all of the layer (decision 3), and the band ladder's largest
+	// share counts it.
+	share := treatiesWith(t, []string{xs, xs + "    quota_share: [{sex: female, value: 0.5}, {}]\n"}, map[string]string{})
+	for _, c := range []struct {
+		p    assumptions.Policy
+		want float64
+	}{{female, 0.5}, {male, 1}} {
+		got, err := share.For(c.p, 1000, true, "")
+		if err != nil || got[1].LayerShare != c.want {
+			t.Errorf("%v: share %v %v, want %v", c.p.Sex, got, err, c.want)
+		}
+	}
+	if m := share.Treaty("yrt_xs_600").MaxShare(); m != 1 {
+		t.Errorf("the largest share %v, want 1", m)
 	}
 }

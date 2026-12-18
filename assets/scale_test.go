@@ -3,7 +3,7 @@ package assets
 import "testing"
 
 func TestScaleHoldingsAndExternalFlows(t *testing.T) {
-	c, err := LoadConfig("../testdata/assets/assets_external.yaml")
+	c, err := fixturePool("trading", "asset_inforce_external", "assets_external")
 	if err != nil {
 		t.Fatal(err)
 	}

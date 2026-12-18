@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo"
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/gui"
 )
 
@@ -32,10 +33,16 @@ import (
 var version = "dev"
 
 func main() {
-	runFile := flag.String("run", "", "run file to open (default: the last model opened, else config/run.yaml in the folder the app is launched from)")
+	runFile := flag.String("run", "", "run file to open (default: none, the start screen)")
+	modelDir := flag.String("model", "", "model folder to open at start, found as Open model folder finds it (default: none, the start screen; -run wins)")
 	noBrowser := flag.Bool("no-browser", false, "print the URL instead of opening the window or the browser")
 	smoke := flag.Bool("smoke", false, "self-check: open the window (else the browser), wait for the page to load, print which (\"window\" or \"browser\"), and quit")
+	showVersion := flag.Bool("version", false, "print the build's stamp (version and commit) and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(buildstamp.Stamp(version))
+		return
+	}
 
 	docs, err := fs.Sub(actuarigo.Docs, actuarigo.DocsRoot)
 	if err != nil {
@@ -46,7 +53,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	srv.OpenAtStart(*runFile, dirs)
+	srv.OpenAtStart(*runFile, *modelDir, dirs)
 	win := newWindow(version)
 	if *noBrowser || (win == nil && !*smoke) {
 		// The browser, as the program has always opened (or, with
@@ -80,12 +87,12 @@ func launchDirs() []string {
 // launchDirsFrom is launchDirs for the working directory wd and the
 // executable exe (either "" when unknown): wd, exe's folder, then, when exe
 // is the program inside a Mac app (NAME.app/Contents/MacOS/…), the folder
-// that holds NAME.app, so that config/ beside Actuarigo.app opens on a
-// double click as config/ beside actuarigo.exe does on Windows. An app the
+// that holds NAME.app, so that config/ beside Actuarigo.app is offered on the
+// start screen as config/ beside actuarigo.exe is on Windows. An app the
 // system runs from a temporary copy (App Translocation, a quarantined
-// download not moved) has no config/ there: the app opens the last model
-// opened first in any case (OpenAtStart), and with none, Home's start
-// screen (defaultRunFile names no model).
+// download not moved) has no config/ there: the start screen then has no
+// row for it. The app opens no model by itself (OpenAtStart, CL3): the
+// start screen offers the model found in these folders.
 func launchDirsFrom(wd, exe string) []string {
 	var dirs []string
 	if wd != "" {
@@ -113,7 +120,8 @@ func appFolder(exe string) string {
 }
 
 // defaultRunFile is config/run.yaml in the first of dirs that has a config
-// folder, else in the last of them: the run file a fresh install opens.
+// folder, else in the last of them: New's default run file, which
+// OpenAtStart then replaces (with none, unless -run or -model names one).
 func defaultRunFile(dirs []string) string {
 	for _, d := range dirs {
 		if fi, err := os.Stat(filepath.Join(d, "config")); err == nil && fi.IsDir() {

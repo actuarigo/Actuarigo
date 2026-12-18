@@ -364,6 +364,43 @@ model point ISWL_LEVEL_M40_NEW records 1 policies 50 av 0 premium 450000
 model point ISWL_LEVEL_F35 records 1 policies 30 av 1.45e+06 premium 28000
 model point ISWL_SINGLE_F60 records 1 policies 20 av 4.6e+06 premium 4e+06
 stats {Records:3 ModelPoints:3 GaveUp:false Warnings:[]} read {Read:3 Accepted:3 Rejected:0 LeftOut:0 Filtered:0}
+== golden/inputs/projection_items.yaml
+-- line term_items term <testdata>/golden/inputs/modelpoints_term.csv <testdata>/golden/inputs/inforce/actuarigo_term_plt.yaml
+T10_M30_A -> T10_M30_A
+T10_F45_M -> T10_F45_M
+T10_M55_A -> T10_M55_A
+T20_M35_M -> T20_M35_M
+T20_F40_A -> T20_F40_A
+T20_M50_Q -> T20_M50_Q
+T30_F30_M -> T30_F30_M
+T30_M35_A -> T30_M35_A
+T65_M40_A -> T65_M40_A
+T65_F50_M -> T65_F50_M
+T20_F40_A15 -> T20_F40_A15
+model point T10_M30_A records 1 policies 200 av 0 premium 210
+model point T10_F45_M records 1 policies 80 av 0 premium 48
+model point T10_M55_A records 1 policies 60 av 0 premium 640
+model point T20_M35_M records 1 policies 150 av 0 premium 38
+model point T20_F40_A records 1 policies 110 av 0 premium 290
+model point T20_M50_Q records 1 policies 25 av 0 premium 830
+model point T30_F30_M records 1 policies 95 av 0 premium 42
+model point T30_M35_A records 1 policies 70 av 0 premium 890
+model point T65_M40_A records 1 policies 55 av 0 premium 820
+model point T65_F50_M records 1 policies 40 av 0 premium 62
+model point T20_F40_A15 records 1 policies 30 av 0 premium 290
+stats {Records:11 ModelPoints:11 GaveUp:false Warnings:[]} read {Read:11 Accepted:11 Rejected:0 LeftOut:0 Filtered:0}
+-- line iul_items iul <testdata>/golden/inputs/modelpoints_iul_av.csv <testdata>/golden/inputs/inforce/actuarigo_iul.yaml
+THREE_F40_B -> THREE_F40_B
+SIX_F55_B_2Y -> SIX_F55_B_2Y
+CORRIDOR_M60 -> CORRIDOR_M60
+PREMSTOP_F48 -> PREMSTOP_F48
+NEW_DEFAULT_M35 -> NEW_DEFAULT_M35
+model point THREE_F40_B records 1 policies 25 av 11500 premium 220
+model point SIX_F55_B_2Y records 1 policies 10 av 27000 premium 1500
+model point CORRIDOR_M60 records 1 policies 8 av 160000 premium 0
+model point PREMSTOP_F48 records 1 policies 20 av 25000 premium 1400
+model point NEW_DEFAULT_M35 records 1 policies 40 av 0 premium 2800
+stats {Records:5 ModelPoints:5 GaveUp:false Warnings:[]} read {Read:5 Accepted:5 Rejected:0 LeftOut:0 Filtered:0}
 == golden/inputs/projection_iul_loans.yaml
 -- line iul_loans iul <testdata>/golden/inputs/modelpoints_iul_av.csv <testdata>/golden/inputs/inforce/actuarigo_iul.yaml
 THREE_F40_B -> THREE_F40_B
@@ -566,6 +603,7 @@ stats {Records:9 ModelPoints:9 GaveUp:false Warnings:[]} read {Read:9 Accepted:9
 load: <testdata>/gui_messages/projection_broken_scenarios.yaml: projection.scenarios.interest: <testdata>/gui_messages/broken.yaml: line 4: ',' or ']' must be specified
 == gui_messages/projection_csv_scenarios.yaml
 load: <testdata>/gui_messages/projection_csv_scenarios.yaml: projection.scenarios.interest: scenario_rates.csv is a scenario data file, not its description. Choose it in the GUI to describe it, or write a description file that points at it (see examples/starter/model/config/scenarios/interest_scenarios.yaml).
+== holdings_mappings/projection.yaml
 == legacy_scenarios/projection.yaml
 -- line fda fda <testdata>/modelpoints_fda.csv <testdata>/inforce/actuarigo_fda.yaml
 SP7_M60_A -> SP7_M60_A
@@ -1219,6 +1257,311 @@ model point WLP100_M88_A records 1 policies 20 av 0 premium 2400
 model point WLSP_F91 records 1 policies 15 av 0 premium 8900
 model point WL20_M40_A15 records 1 policies 25 av 0 premium 1550
 stats {Records:9 ModelPoints:9 GaveUp:false Warnings:[]} read {Read:9 Accepted:9 Rejected:0 LeftOut:0 Filtered:0}
+== reporting/ifrs17/payout/projection.yaml
+-- line spia spia <testdata>/reporting/ifrs17/payout/inforce/spia.csv <testdata>/reporting/ifrs17/inforce/spia_layout.yaml
+P01 -> P01
+P02 -> P02
+P03 -> P03
+P04 -> P04
+P05 -> P05
+P06 -> P06
+P07 -> P07
+P08 -> P08
+P09 -> P09
+P10 -> P10
+P11 -> P11
+P12 -> P12
+P13 -> P13
+P14 -> P14
+P15 -> P15
+P16 -> P16
+P17 -> P17
+P18 -> P18
+P19 -> P19
+P20 -> P20
+P21 -> P21
+P22 -> P22
+P23 -> P23
+P24 -> P24
+P25 -> P25
+P26 -> P26
+P27 -> P27
+P28 -> P28
+P29 -> P29
+P30 -> P30
+P31 -> P31
+P32 -> P32
+P33 -> P33
+P34 -> P34
+P35 -> P35
+P36 -> P36
+model point P01 records 1 policies 1 av 0 premium 0
+model point P02 records 1 policies 1 av 0 premium 0
+model point P03 records 1 policies 1 av 0 premium 0
+model point P04 records 1 policies 1 av 0 premium 0
+model point P05 records 1 policies 1 av 0 premium 0
+model point P06 records 1 policies 1 av 0 premium 0
+model point P07 records 1 policies 1 av 0 premium 0
+model point P08 records 1 policies 1 av 0 premium 0
+model point P09 records 1 policies 1 av 0 premium 0
+model point P10 records 1 policies 1 av 0 premium 0
+model point P11 records 1 policies 1 av 0 premium 0
+model point P12 records 1 policies 1 av 0 premium 0
+model point P13 records 1 policies 1 av 0 premium 0
+model point P14 records 1 policies 1 av 0 premium 0
+model point P15 records 1 policies 1 av 0 premium 0
+model point P16 records 1 policies 1 av 0 premium 0
+model point P17 records 1 policies 1 av 0 premium 0
+model point P18 records 1 policies 1 av 0 premium 0
+model point P19 records 1 policies 1 av 0 premium 0
+model point P20 records 1 policies 1 av 0 premium 0
+model point P21 records 1 policies 1 av 0 premium 0
+model point P22 records 1 policies 1 av 0 premium 0
+model point P23 records 1 policies 1 av 0 premium 0
+model point P24 records 1 policies 1 av 0 premium 0
+model point P25 records 1 policies 1 av 0 premium 0
+model point P26 records 1 policies 1 av 0 premium 0
+model point P27 records 1 policies 1 av 0 premium 0
+model point P28 records 1 policies 1 av 0 premium 0
+model point P29 records 1 policies 1 av 0 premium 0
+model point P30 records 1 policies 1 av 0 premium 0
+model point P31 records 1 policies 1 av 0 premium 0
+model point P32 records 1 policies 1 av 0 premium 0
+model point P33 records 1 policies 1 av 0 premium 0
+model point P34 records 1 policies 1 av 0 premium 0
+model point P35 records 1 policies 1 av 0 premium 0
+model point P36 records 1 policies 1 av 0 premium 0
+stats {Records:36 ModelPoints:36 GaveUp:false Warnings:[]} read {Read:36 Accepted:36 Rejected:0 LeftOut:0 Filtered:0}
+== reporting/ifrs17/projection.yaml
+-- line term term <testdata>/reporting/ifrs17/inforce/term.csv <testdata>/reporting/ifrs17/inforce/life_layout.yaml
+T01 -> T01
+T02 -> T02
+T03 -> T03
+T04 -> T04
+T05 -> T05
+T06 -> T06
+T07 -> T07
+T08 -> T08
+T09 -> T09
+T10 -> T10
+T11 -> T11
+T12 -> T12
+T13 -> T13
+T14 -> T14
+T15 -> T15
+T16 -> T16
+T17 -> T17
+T18 -> T18
+T19 -> T19
+T20 -> T20
+T21 -> T21
+T22 -> T22
+T23 -> T23
+T24 -> T24
+T25 -> T25
+T26 -> T26
+T27 -> T27
+T28 -> T28
+T29 -> T29
+T30 -> T30
+model point T01 records 1 policies 1 av 0 premium 80
+model point T02 records 1 policies 1 av 0 premium 190
+model point T03 records 1 policies 1 av 0 premium 330
+model point T04 records 1 policies 1 av 0 premium 500
+model point T05 records 1 policies 1 av 0 premium 700
+model point T06 records 1 policies 1 av 0 premium 155
+model point T07 records 1 policies 1 av 0 premium 340
+model point T08 records 1 policies 1 av 0 premium 555
+model point T09 records 1 policies 1 av 0 premium 800
+model point T10 records 1 policies 1 av 0 premium 425
+model point T11 records 1 policies 1 av 0 premium 100
+model point T12 records 1 policies 1 av 0 premium 230
+model point T13 records 1 policies 1 av 0 premium 390
+model point T14 records 1 policies 1 av 0 premium 580
+model point T15 records 1 policies 1 av 0 premium 800
+model point T16 records 1 policies 1 av 0 premium 175
+model point T17 records 1 policies 1 av 0 premium 380
+model point T18 records 1 policies 1 av 0 premium 615
+model point T19 records 1 policies 1 av 0 premium 360
+model point T20 records 1 policies 1 av 0 premium 525
+model point T21 records 1 policies 1 av 0 premium 120
+model point T22 records 1 policies 1 av 0 premium 270
+model point T23 records 1 policies 1 av 0 premium 450
+model point T24 records 1 policies 1 av 0 premium 660
+model point T25 records 1 policies 1 av 0 premium 900
+model point T26 records 1 policies 1 av 0 premium 195
+model point T27 records 1 policies 1 av 0 premium 160
+model point T28 records 1 policies 1 av 0 premium 285
+model point T29 records 1 policies 1 av 0 premium 440
+model point T30 records 1 policies 1 av 0 premium 625
+stats {Records:30 ModelPoints:30 GaveUp:false Warnings:[]} read {Read:30 Accepted:30 Rejected:0 LeftOut:0 Filtered:0}
+-- line wl whole_life <testdata>/reporting/ifrs17/inforce/wl.csv <testdata>/reporting/ifrs17/inforce/life_layout.yaml
+W01 -> W01
+W02 -> W02
+W03 -> W03
+W04 -> W04
+W05 -> W05
+W06 -> W06
+W07 -> W07
+W08 -> W08
+W09 -> W09
+W10 -> W10
+W11 -> W11
+W12 -> W12
+W13 -> W13
+W14 -> W14
+W15 -> W15
+W16 -> W16
+W17 -> W17
+W18 -> W18
+W19 -> W19
+W20 -> W20
+W21 -> W21
+W22 -> W22
+W23 -> W23
+W24 -> W24
+W25 -> W25
+W26 -> W26
+W27 -> W27
+W28 -> W28
+W29 -> W29
+W30 -> W30
+model point W01 records 1 policies 1 av 0 premium 400
+model point W02 records 1 policies 1 av 0 premium 1040
+model point W03 records 1 policies 1 av 0 premium 1920
+model point W04 records 1 policies 1 av 0 premium 3040
+model point W05 records 1 policies 1 av 0 premium 880
+model point W06 records 1 policies 1 av 0 premium 2000
+model point W07 records 1 policies 1 av 0 premium 3360
+model point W08 records 1 policies 1 av 0 premium 4960
+model point W09 records 1 policies 1 av 0 premium 430
+model point W10 records 1 policies 1 av 0 premium 1100
+model point W11 records 1 policies 1 av 0 premium 2010
+model point W12 records 1 policies 1 av 0 premium 3160
+model point W13 records 1 policies 1 av 0 premium 910
+model point W14 records 1 policies 1 av 0 premium 2060
+model point W15 records 1 policies 1 av 0 premium 3450
+model point W16 records 1 policies 1 av 0 premium 5080
+model point W17 records 1 policies 1 av 0 premium 460
+model point W18 records 1 policies 1 av 0 premium 1160
+model point W19 records 1 policies 1 av 0 premium 2100
+model point W20 records 1 policies 1 av 0 premium 3280
+model point W21 records 1 policies 1 av 0 premium 940
+model point W22 records 1 policies 1 av 0 premium 2120
+model point W23 records 1 policies 1 av 0 premium 3540
+model point W24 records 1 policies 1 av 0 premium 5200
+model point W25 records 1 policies 1 av 0 premium 490
+model point W26 records 1 policies 1 av 0 premium 1220
+model point W27 records 1 policies 1 av 0 premium 2190
+model point W28 records 1 policies 1 av 0 premium 3400
+model point W29 records 1 policies 1 av 0 premium 970
+model point W30 records 1 policies 1 av 0 premium 2180
+stats {Records:30 ModelPoints:30 GaveUp:false Warnings:[]} read {Read:30 Accepted:30 Rejected:0 LeftOut:0 Filtered:0}
+-- line spia spia <testdata>/reporting/ifrs17/inforce/spia.csv <testdata>/reporting/ifrs17/inforce/spia_layout.yaml
+S01 -> S01
+S02 -> S02
+S03 -> S03
+S04 -> S04
+S05 -> S05
+S06 -> S06
+S07 -> S07
+S08 -> S08
+S09 -> S09
+S10 -> S10
+S11 -> S11
+S12 -> S12
+S13 -> S13
+S14 -> S14
+S15 -> S15
+S16 -> S16
+S17 -> S17
+S18 -> S18
+S19 -> S19
+S20 -> S20
+S21 -> S21
+S22 -> S22
+S23 -> S23
+S24 -> S24
+model point S01 records 1 policies 1 av 0 premium 0
+model point S02 records 1 policies 1 av 0 premium 0
+model point S03 records 1 policies 1 av 0 premium 0
+model point S04 records 1 policies 1 av 0 premium 0
+model point S05 records 1 policies 1 av 0 premium 0
+model point S06 records 1 policies 1 av 0 premium 0
+model point S07 records 1 policies 1 av 0 premium 0
+model point S08 records 1 policies 1 av 0 premium 0
+model point S09 records 1 policies 1 av 0 premium 0
+model point S10 records 1 policies 1 av 0 premium 0
+model point S11 records 1 policies 1 av 0 premium 0
+model point S12 records 1 policies 1 av 0 premium 0
+model point S13 records 1 policies 1 av 0 premium 0
+model point S14 records 1 policies 1 av 0 premium 0
+model point S15 records 1 policies 1 av 0 premium 0
+model point S16 records 1 policies 1 av 0 premium 0
+model point S17 records 1 policies 1 av 0 premium 0
+model point S18 records 1 policies 1 av 0 premium 0
+model point S19 records 1 policies 1 av 0 premium 0
+model point S20 records 1 policies 1 av 0 premium 0
+model point S21 records 1 policies 1 av 0 premium 0
+model point S22 records 1 policies 1 av 0 premium 0
+model point S23 records 1 policies 1 av 0 premium 0
+model point S24 records 1 policies 1 av 0 premium 0
+stats {Records:24 ModelPoints:24 GaveUp:false Warnings:[]} read {Read:24 Accepted:24 Rejected:0 LeftOut:0 Filtered:0}
+-- line term_coins term <testdata>/reporting/ifrs17/inforce/term_coins.csv <testdata>/reporting/ifrs17/inforce/life_layout.yaml
+C01 -> C01
+C02 -> C02
+C03 -> C03
+C04 -> C04
+C05 -> C05
+C06 -> C06
+C07 -> C07
+C08 -> C08
+C09 -> C09
+C10 -> C10
+C11 -> C11
+C12 -> C12
+C13 -> C13
+C14 -> C14
+C15 -> C15
+C16 -> C16
+C17 -> C17
+C18 -> C18
+C19 -> C19
+C20 -> C20
+model point C01 records 1 policies 1 av 0 premium 80
+model point C02 records 1 policies 1 av 0 premium 190
+model point C03 records 1 policies 1 av 0 premium 330
+model point C04 records 1 policies 1 av 0 premium 500
+model point C05 records 1 policies 1 av 0 premium 700
+model point C06 records 1 policies 1 av 0 premium 155
+model point C07 records 1 policies 1 av 0 premium 340
+model point C08 records 1 policies 1 av 0 premium 555
+model point C09 records 1 policies 1 av 0 premium 800
+model point C10 records 1 policies 1 av 0 premium 425
+model point C11 records 1 policies 1 av 0 premium 100
+model point C12 records 1 policies 1 av 0 premium 230
+model point C13 records 1 policies 1 av 0 premium 390
+model point C14 records 1 policies 1 av 0 premium 580
+model point C15 records 1 policies 1 av 0 premium 800
+model point C16 records 1 policies 1 av 0 premium 175
+model point C17 records 1 policies 1 av 0 premium 380
+model point C18 records 1 policies 1 av 0 premium 615
+model point C19 records 1 policies 1 av 0 premium 360
+model point C20 records 1 policies 1 av 0 premium 525
+stats {Records:20 ModelPoints:20 GaveUp:false Warnings:[]} read {Read:20 Accepted:20 Rejected:0 LeftOut:0 Filtered:0}
+== reporting/index_scenarios/projection.yaml
+-- line fia fia <testdata>/reporting/index_scenarios/fia.csv <testdata>/inforce/actuarigo_fia.yaml
+FIA_ONE -> FIA_ONE
+model point FIA_ONE records 1 policies 10 av 100000 premium 100000
+stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}
+-- line fia_static fia <testdata>/reporting/index_scenarios/fia_static.csv <testdata>/inforce/actuarigo_fia.yaml
+FIA_STATIC -> FIA_STATIC
+model point FIA_STATIC records 1 policies 10 av 104500 premium 100000
+stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}
+-- line iul iul <testdata>/reporting/index_scenarios/iul.csv <testdata>/inforce/actuarigo_iul.yaml
+IUL_ONE -> IUL_ONE
+model point IUL_ONE records 1 policies 10 av 40000 premium 3000
+stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}
 == reporting/thin_slice/projection.yaml
 -- line term term <testdata>/reporting/thin_slice/inforce/term.csv <testdata>/reporting/thin_slice/inforce/layout.yaml
 T10_M30_A -> T10_M30_A
@@ -4310,4 +4653,6 @@ model point PAR_PUA_2006 records 1 policies 1 av 0 premium 1800
 stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}
 == run_outputs term gui_messages/inforce_missing_column.csv inforce/actuarigo_standard.yaml liability_assumptions_term.yaml
 -- line line term <testdata>/gui_messages/inforce_missing_column.csv <testdata>/inforce/actuarigo_standard.yaml
-open: <testdata>/gui_messages/inforce_missing_column.csv: in-force file header has no column "plan_code" (for plan_code), "face_growth" (for face_growth), "pay_years" (for pay_years), "modal_premium" (for modal_premium), "coverage_years" (for coverage_years), "coverage_to_age" (for coverage_to_age), "uw_class" (for uw_class), "smoker" (for smoker), "cohort" (for cohort), "graded_pcts" (for attribute graded_schedule), "rop" (for attribute rop_flag)
+P1 -> P1
+model point P1 records 1 policies 1 av 0 premium 0
+stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}

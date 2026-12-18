@@ -24,7 +24,7 @@ func parOver(t *testing.T, extra string) *assumptions.Basis {
 	if err := os.WriteFile(p, []byte("format_version: 2\nextends: "+base+"\n"+extra), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}

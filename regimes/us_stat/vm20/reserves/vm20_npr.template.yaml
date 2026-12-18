@@ -31,7 +31,7 @@ products:
     bands:
       - {name: vm20_iul, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,
          valuation_rate: {formula: life_svl, series: moodys, seed: {{seed}}},
-         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb}{{option_pricing}}}
+         options: {method: vm20_npr, table_age_basis: anb, policy_age_basis: anb{{indexed_guarantee}}}{{option_pricing}}}
   whole_life:
     bands:
       - {name: vm20_whole_life, issued_from: 1900-01-01, issued_to: 2999-12-31, mortality: 2017_cso_loaded_anb.csv,

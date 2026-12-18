@@ -24,9 +24,9 @@
 // convention; no new timing, claim or death-timing refusals are imposed.
 // Both surrender-charge NLPs use one minimum basic-mortality curve; the
 // segmentation adjustment changes boundaries, not mortality probabilities.
-// 2020+ and vm20_elected retain legacy 585 / §7, explicitly labelled AG38
+// 2020+ and vm20_elected retain legacy 585 / §7, explicitly labeled AG38
 // excluded and VM-20 NOT CALCULATED. This compatibility was selected
-// behaviour; it is not a VM-20 implementation.
+// behavior; it is not a VM-20 implementation.
 // Filed Method I classification (including INT 22 and the Index/opinion
 // tests) is asserted per plan/form or homogeneous band, not inferred from
 // catch_up. Method II, Design 3, prefunding caps and unsupported
@@ -177,15 +177,32 @@ func (o ag38Options) section(issue time.Time) (ag38Section, error) {
 	return ag38E, nil
 }
 
-// checkDesign checks the guarantee against the filed Method I classification.
-func (o ag38Options) checkDesign(section ag38Section, g assumptions.PolicySecondaryGuarantee, plan string) error {
-	if section == ag38E {
-		shadow := g.Kind == assumptions.SGShadowAccount
-		if shadow && o.method != "method_i_design_1" || !shadow && o.method != "method_i_design_2" {
-			return fmt.Errorf("AG 38: filed ag38_method %s does not match secondary guarantee %s (plan %s)", o.method, g.Kind, plan)
+// checkDesign checks guarantee index of all against the filed Method I
+// classification: Design 1 a shadow account, Design 2 a premium test. On a
+// policy carrying both kinds whose filing matches one of them, each leg is
+// valued on its own kind's design (each guarantee is valued on its own and
+// the greatest reserve held); a policy no leg of which matches its filing
+// is refused.
+func (o ag38Options) checkDesign(section ag38Section, all []assumptions.PolicySecondaryGuarantee, index int, plan string) error {
+	if section != ag38E {
+		return nil
+	}
+	matches := func(g assumptions.PolicySecondaryGuarantee) bool {
+		if g.Kind == assumptions.SGShadowAccount {
+			return o.method == "method_i_design_1"
+		}
+		return o.method == "method_i_design_2"
+	}
+	g := all[index]
+	if matches(g) {
+		return nil
+	}
+	for _, other := range all {
+		if other.Kind != g.Kind && matches(other) {
+			return nil
 		}
 	}
-	return nil
+	return fmt.Errorf("AG 38: filed ag38_method %s does not match secondary guarantee %s (plan %s)", o.method, g.Kind, plan)
 }
 
 // ag38Steps implements §§8A–C / 8E Method I Steps 4, 6–9. Inputs are per
@@ -264,7 +281,7 @@ func newAG38(s *projection.Summary, pb *usStatPolicyBasis, gross []float64, last
 		return nil, err
 	}
 	g := ul.SecondaryGuarantees[index]
-	if err := options.checkDesign(section, g, mp.PlanCode); err != nil {
+	if err := options.checkDesign(section, ul.SecondaryGuarantees, index, mp.PlanCode); err != nil {
 		return nil, err
 	}
 	// Catch-up does not identify designs terminating at exactly zero (INT 22).

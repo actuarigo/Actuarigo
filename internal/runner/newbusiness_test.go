@@ -76,7 +76,7 @@ func planIssues(t *testing.T, plan, cells string, months int) ([]projection.Mode
 }
 
 // Counts: per month, or per year × seasonality, × growth by year from the
-// period's from, × the cell's normalised weight; one model point per cell
+// period's from, × the cell's normalized weight; one model point per cell
 // per month, id <row>_<YYYYMM>, dated the first of the projection month,
 // cohort the issue year unless the cell gives one.
 func TestPlanCounts(t *testing.T) {
@@ -215,7 +215,7 @@ func TestPlanErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fb, err := assumptions.LoadBasis("../../testdata/liability_assumptions_fda.yaml")
+	fb, err := loadFixture(t, "../../testdata/liability_assumptions_fda.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func nbProjection(t *testing.T, plan string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // A run with a plan projects the _nb line beside the in-force one, never
@@ -298,7 +298,7 @@ func TestNewBusinessRun(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	out := t.TempDir()
 	var log strings.Builder
-	o := Options{Projection: nbProjection(t, td+"/nb_preneed.yaml"), Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, nbProjection(t, td+"/nb_preneed.yaml"))), Nonforfeiture: "none",
 		Financials: "none", Out: out, LoadReport: true, PolicySummary: true, Workers: 2, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -348,7 +348,7 @@ func nbRun(t *testing.T) string {
 	t.Helper()
 	td, _ := filepath.Abs("../../testdata")
 	body := mustReadFile(t, td+"/projection_nb.yaml")
-	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "nb_"} {
+	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "nb_", "interest_scenarios"} {
 		body = strings.ReplaceAll(body, ": "+k, ": "+td+"/"+k)
 	}
 	p := filepath.Join(t.TempDir(), "projection.yaml")
@@ -356,7 +356,7 @@ func nbRun(t *testing.T) string {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	o := Options{Projection: p, Scenarios: "all", Sensitivities: td + "/sensitivities_nb.yaml", Reserves: td + "/reserves/reserves.yaml",
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, p)), Scenarios: "all", Sensitivities: td + "/sensitivities_nb.yaml",
 		Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml", Financials: td + "/financials.yaml", Out: out,
 		PolicySummary: true, LoadReport: true, Workers: 2}
 	if err := Run(context.Background(), o); err != nil {
@@ -543,7 +543,7 @@ func TestSensitivityPlanOverride(t *testing.T) {
 	}
 	td, _ := filepath.Abs("../../testdata")
 	write("sensitivities:\n  - name: a\n    lines:\n      preneed: {new_business: " + td + "/nb_preneed_down_20.yaml}\n")
-	o := Options{Projection: nbProjection(t, td+"/nb_preneed.yaml"), Sensitivities: p, Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	o := Options{Projection: withFixtureScenarios(t, nbProjection(t, td+"/nb_preneed.yaml")), Sensitivities: p, Nonforfeiture: "none", Financials: "none"}
 	if err := Check(o); err == nil || !strings.Contains(err.Error(), "preneed is an in-force line") {
 		t.Errorf("plan on an in-force line: err = %v", err)
 	}
@@ -562,14 +562,14 @@ func nbFixtureProjection(t *testing.T, plans bool) string {
 		b.WriteString(line)
 	}
 	body := b.String()
-	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "nb_"} {
+	for _, k := range []string{"modelpoints", "inforce/", "liability_", "fda_three", "reserves/", "reinsurance_", "nb_", "interest_scenarios"} {
 		body = strings.ReplaceAll(body, ": "+k, ": "+td+"/"+k)
 	}
 	p := filepath.Join(t.TempDir(), "projection.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // Identity 1: every file of every in-force line is the same with and
@@ -580,7 +580,7 @@ func TestNewBusinessLeavesInForceUnchanged(t *testing.T) {
 	td, _ := filepath.Abs("../../testdata")
 	run := func(plans bool) string {
 		out := t.TempDir()
-		o := Options{Projection: nbFixtureProjection(t, plans), Scenarios: "all", Reserves: td + "/reserves/reserves.yaml",
+		o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, nbFixtureProjection(t, plans))), Scenarios: "all",
 			Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml", Financials: td + "/financials.yaml", Out: out,
 			PolicySummary: true, LoadReport: true, Detail: "all", Workers: 2}
 		if err := Run(context.Background(), o); err != nil {
@@ -660,19 +660,27 @@ func TestNewBusinessCalendarIdentity(t *testing.T) {
 	layout := mustReadFile(t, td+"/interest_scenarios_3.yaml")
 	write("rates.yaml", strings.Replace(layout, "path: interest_scenarios_3.csv", "path: rates.csv", 1))
 	write("rates_12.yaml", strings.Replace(layout, "path: interest_scenarios_3.csv", "path: rates_12.csv", 1))
-	write("basis.yaml", "extends: "+td+"/fda_three_scenarios.yaml\nexpenses:\n  inflation: 0.0\naccount_value:\n  interest_scenarios: rates.yaml\n")
-	write("basis_12.yaml", "extends: "+td+"/fda_three_scenarios.yaml\nexpenses:\n  inflation: 0.0\naccount_value:\n  interest_scenarios: rates_12.yaml\n")
+	// The base's expense items without inflation (a list replaces its
+	// base's whole).
+	noInflation := "expenses:\n  items:\n" +
+		"    - {name: Acquisition per policy, counts_as: acquisition, charged_on: per_policy, rate: 150.00}\n" +
+		"    - {name: Acquisition share of first-year premium, counts_as: acquisition, charged_on: premium, rate: 0.01}\n" +
+		"    - {name: Maintenance per policy, charged_on: per_policy, rate: 75.00}\n" +
+		"    - {name: Maintenance share of account value, charged_on: account_value, rate: 0.0010}\n"
+	write("basis.yaml", "extends: "+td+"/fda_three_scenarios.yaml\n"+noInflation)
+	write("basis_12.yaml", "extends: "+td+"/fda_three_scenarios.yaml\n"+noInflation)
 	write("cells.csv", "plan_code,sex,issue_age,premium_mode,pay_years,modal_premium,cohort,weight\nSPDA7,M,60,single,1,100000.00,,1\n")
 	write("plan.yaml", "cells: cells.csv\nissues: [{from: 2027-02, to: 2027-02, policies_per_month: 10}]\n")
 	empty := write("empty.csv", "id,plan_code,sex,issue_age,issue_date,policy_count,premium_mode,pay_years,modal_premium,account_value,minimum_cash_value,cohort\n")
 	line := func(inforce, basis, extra string) string {
 		return "  - name: fda\n    product: fda\n    inforce: " + inforce + "\n    inforce_layout: " + td + "/inforce/actuarigo_fda.yaml\n    assumptions: " + filepath.Join(dir, basis) + "\n" + extra
 	}
-	nb := write("nb.yaml", "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n"+line(empty, "basis.yaml", "    new_business: "+filepath.Join(dir, "plan.yaml")+"\n"))
-	in := write("in.yaml", "valuation_date: 2027-01-31\nhorizon_years: 49\ntime_step: monthly\nlines_of_business:\n"+line(empty, "basis_12.yaml", "    new_business: "+filepath.Join(dir, "plan.yaml")+"\n"))
+	// Each projection names its rates (rates.yaml, and rates_12.yaml a year on).
+	nb := write("nb.yaml", "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nscenarios: {interest: rates.yaml}\nlines_of_business:\n"+line(empty, "basis.yaml", "    new_business: "+filepath.Join(dir, "plan.yaml")+"\n"))
+	in := write("in.yaml", "valuation_date: 2027-01-31\nhorizon_years: 49\ntime_step: monthly\nscenarios: {interest: rates_12.yaml}\nlines_of_business:\n"+line(empty, "basis_12.yaml", "    new_business: "+filepath.Join(dir, "plan.yaml")+"\n"))
 	run := func(projection string) string {
 		out := t.TempDir()
-		o := Options{Projection: projection, Scenarios: "all", Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none",
+		o := Options{Projection: withPVReserves(t, projection), Scenarios: "all", Nonforfeiture: "none", Financials: "none",
 			Out: out, PolicySummary: true, Workers: 1}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatal(err)
@@ -735,7 +743,7 @@ func TestGLWBLayoutServesNewBusiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis("../../testdata/fda_glwb.yaml")
+	b, err := loadFixture(t, "../../testdata/fda_glwb.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +776,7 @@ func TestIULPlanCells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis("../../testdata/liability_assumptions_iul.yaml")
+	b, err := loadFixture(t, "../../testdata/liability_assumptions_iul.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -787,7 +795,7 @@ func TestIULPlanCells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pb, err := assumptions.LoadBasis("../../testdata/liability_assumptions.yaml")
+	pb, err := loadFixture(t, "../../testdata/liability_assumptions.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -816,7 +824,7 @@ func TestIULPlanCells(t *testing.T) {
 	if err := os.WriteFile(proj, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Scenarios: "1"}
+	o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Scenarios: "1"}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -879,7 +887,7 @@ func TestStandardCellsLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis("../../testdata/liability_assumptions_fda.yaml")
+	b, err := loadFixture(t, "../../testdata/liability_assumptions_fda.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

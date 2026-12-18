@@ -1,20 +1,22 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/goccy/go-yaml"
 )
 
 // RunFile is a saved run: which config files to use and where to write the
 // results. Paths in the file are relative to the file itself; "none" turns off
-// the reserve, nonforfeiture or financials basis.
+// the nonforfeiture or financials basis.
 type RunFile struct {
-	Projection    string `yaml:"projection" json:"projection"`
-	Reserves      string `yaml:"reserves" json:"reserves"` // for lines that set no reserves of their own
+	Projection string `yaml:"projection" json:"projection"`
+	// Reserves is the removed run-wide reserve fallback, read only to say
+	// where the setting is now (each product's reserve_method).
+	Reserves      any    `yaml:"reserves,omitempty" json:"-" deprecated:"refused"`
 	Nonforfeiture string `yaml:"nonforfeiture" json:"nonforfeiture"`
 	Financials    string `yaml:"financials" json:"financials"`
 	Out           string `yaml:"out" json:"out"`
@@ -24,7 +26,7 @@ type RunFile struct {
 	// Lines and Portfolios empty, runs everything.
 	Entities []string `yaml:"entities,omitempty" json:"entities,omitempty"`
 	Blocks   []string `yaml:"blocks,omitempty" json:"blocks,omitempty"`
-	Lines    []string `yaml:"lines" json:"lines"` // empty runs every line
+	Lines    []string `yaml:"lines" json:"lines"` // empty runs every line; [none] (NoLines) none
 	// Portfolios are the model's asset portfolios the projection selects
 	// (asset_portfolios); empty selects every complete one. Strategy is
 	// its reinvestment strategy, a name in the model's asset_strategies,
@@ -32,7 +34,7 @@ type RunFile struct {
 	Portfolios []string `yaml:"portfolios,omitempty" json:"portfolios,omitempty"`
 	Strategy   string   `yaml:"strategy,omitempty" json:"strategy,omitempty"`
 	// Scenarios are the interest rate scenarios to run, such as "1-3,7" or
-	// "all"; blank runs each line's own account_value.scenario.
+	// "all"; blank runs the projection's scenarios.run.
 	Scenarios string `yaml:"scenarios,omitempty" json:"scenarios,omitempty"`
 	// Sensitivities is a sensitivities YAML to run after the base run;
 	// blank runs none.
@@ -55,12 +57,16 @@ type RunFile struct {
 	Store string `yaml:"store,omitempty" json:"store,omitempty"`
 }
 
+// NoLines in a run file's lines: (or -lines) names no line: lines: [none]
+// selects no products, where lines: [] selects every one. A line may not
+// take the name (projection's reserved line names).
+const NoLines = "none"
+
 // DefaultRunFile is a run on the shipped configs, for a run file saved in the
 // config folder.
 func DefaultRunFile() RunFile {
 	return RunFile{
 		Projection:    "projection.yaml",
-		Reserves:      "reserves/reserves.yaml",
 		Nonforfeiture: "nonforfeiture/preneed_us_snfl.yaml",
 		Financials:    "financials.yaml",
 		Out:           "../output",
@@ -73,6 +79,9 @@ func LoadRunFile(path string) (RunFile, error) {
 	var r RunFile
 	if _, err := yamlx.Load(path, &r); err != nil {
 		return RunFile{}, err
+	}
+	if r.Reserves != nil {
+		return RunFile{}, fmt.Errorf("%s: %w", path, yamlx.ErrReservesMoved)
 	}
 	return r, nil
 }
@@ -95,12 +104,12 @@ func RunFileText(path string, r RunFile) ([]byte, error) {
 	if r.Lines == nil {
 		r.Lines = []string{}
 	}
-	body, err := yaml.Marshal(r)
+	body, err := yamlx.MarshalText(r)
 	if err != nil {
 		return nil, err
 	}
 	head := "# Actuarigo run. Paths are relative to this file; \"none\" turns off the\n" +
-		"# reserves, nonforfeiture or financials basis. lines: [] runs every line.\n" +
+		"# nonforfeiture or financials basis. lines: [] runs every line.\n" +
 		"# Run it with:  actuarigo -run " + filepath.Base(path) + "\n\n"
 	return append([]byte(head), body...), nil
 }
@@ -117,7 +126,6 @@ func (r RunFile) Options(path string) Options {
 		Select:           sel,
 		RunFile:          path,
 		Projection:       rel(r.Projection),
-		Reserves:         rel(r.Reserves),
 		Nonforfeiture:    rel(r.Nonforfeiture),
 		Financials:       rel(r.Financials),
 		Out:              rel(r.Out),

@@ -31,7 +31,7 @@ func goldenAnnuitizingLines(t *testing.T) []goldenAVLine {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opts := assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels, ScenarioFromProjection: s.HasScenarios()}
+		opts := assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels}
 		for _, l := range s.Lines {
 			if l.Product != ProductFDA && l.Product != ProductFIA {
 				continue
@@ -40,7 +40,7 @@ func goldenAnnuitizingLines(t *testing.T) []goldenAVLine {
 			if err != nil {
 				t.Fatalf("%s line %s: %v", f, l.Name, err)
 			}
-			e, err := NewEngine(b, s.Config(l))
+			e, err := NewEngine(b, s.Config(&l))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,7 @@ func TestAnnuitizationIsACashFlow(t *testing.T) {
 				if cf.GLWB == nil {
 					continue
 				}
-				if u := cf.GLWB.Utilisation[t0]; u > 0 && u < 1 {
+				if u := cf.GLWB.Utilization[t0]; u > 0 && u < 1 {
 					continue // two pools in force (glwbpools.go): each annuitizes at its own value (TestGLWBPoolsSplitCells)
 				}
 				// Through the rider: at the account value per contract at τ

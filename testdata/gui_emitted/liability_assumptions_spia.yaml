@@ -64,33 +64,16 @@ eti_amount: face_less_debt
 eti_mortality_scalar: 1
 
 expenses:
-  # Per policy in force, per year, paid monthly.
-  per_policy_annual: 0
-  # Share of each premium.
-  pct_of_premium: 0
-  # Annual share of the account value, charged monthly. FDA and UL.
-  pct_of_av: 0
+  # The expenses, each a named item with its own output column: what it counts as (acquisition or maintenance), what it is charged on and its rate (one rate, or a rate by policy year from its first year), its inflation, and for a maintenance item the policy years it is charged in. Per policy and per 1,000 of face: an amount a year, paid monthly (an acquisition item: once, at issue); premium: a share of each premium (an acquisition item: of policy year 1 premiums); premium up to or in excess of target: a share of the premium up to, or above, the target premium; premiums paid to date, account value, indexed and fixed account value: an annual share, charged monthly. Inflation grows the item's amount on any base, compounded monthly from the projection start. The expense scale multiplies every item.
+  items: []
   # Share of each premium, paid with the premium.
   premium_tax: 0
-  # Applies to per-policy amounts, compounded monthly from the projection start.
-  inflation: 0
-  acquisition:
-    # Incurred in the issue month only.
-    per_policy: 0
-    # Incurred in the issue month only.
-    per_1000_face: 0
-    # Share of each premium received in policy year 1.
-    pct_of_first_year_premium: 0
+  # Multiplies every expense item's amount (1.00 = as given): acquisition and maintenance, on every base. Premium tax and commissions are not scaled.
+  scale: 1
 
 commissions:
-  # Share of each premium received in policy year 1.
-  upfront_pct_of_premium: 0
-  # Share of each premium, by policy year, from year 2.
-  trail_pct_of_premium_by_policy_year: []
-  # Annual share of the account value in policy year 1, paid monthly. FDA and UL.
-  upfront_pct_of_av: 0
-  # Annual share of the account value by policy year, from year 2, paid monthly. FDA and UL.
-  trail_pct_of_av_by_policy_year: []
+  # The commissions, each a named item with its own output column: what it is charged on, its rate (one rate, or a rate by policy year from its first year), its inflation, the policy years it is paid in, whether it is heaped or renewal (blank: heaped in policy year 1, renewal after) and whether it is charged back (blank: yes). Premium: a share of each premium; premium up to or in excess of target: a share of the premium up to, or above, the target premium; per policy and per 1,000 of face: an amount a year, paid monthly; premiums paid to date, account value, indexed and fixed account value: an annual share, paid monthly.
+  items: []
 
 # Attained age at whose policy anniversary a policy matures: a whole life or preneed policy is paid its face (100 on older tables, for example), an annuity its account value. 0: no maturity; a life policy runs to the end of the mortality table.
 maturity_age: 0

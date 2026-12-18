@@ -53,13 +53,20 @@ type ScenarioReserve struct {
 // as the step's own (runNodes with fstep.cell set: its LCF nodes shared by
 // key, so a line a cell does not change is the base cell's node; with a
 // solve, one solve per block and scenario). The member's node collects the
-// cells' solves (Result.ScenarioReserves) and scalars.
+// cells' solves (Result.ScenarioReserves) and scalars; a step reads one
+// cell's lines as <step>.<cell> (cellPart). A declared stress reads its
+// shock at the member (a unit's: its entity's).
 func (c *compiler) cellNodes(fs *fstep, m string, u *unitCtx, emit emitter) (string, error) {
 	id := nodeID(fs, m)
 	var ids []string
+	shockMember := m
+	if u != nil {
+		shockMember = c.unitEntityMember(u)
+	}
 	for _, cell := range fs.s.Run.AssumptionCells {
 		local := *fs
 		local.cell = cell
+		local.shockMember = shockMember
 		if why := c.cellWhy(fs, cell); why != "" {
 			cid := nodeID(&local, m)
 			if u == nil {
@@ -81,6 +88,34 @@ func (c *compiler) cellNodes(fs *fstep, m string, u *unitCtx, emit emitter) (str
 	return emit(rungraph.Node{ID: id, Deps: ids, Keep: keepForRequirements, Run: func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
 		return collectReserves(in, ids), nil
 	}})
+}
+
+// unitEntityMember is entity=<name> of the unit's lines' entity, "" when
+// they are in none or in several.
+func (c *compiler) unitEntityMember(u *unitCtx) string {
+	st := c.model.Structure()
+	if st == nil {
+		return ""
+	}
+	entity := ""
+	for line := range u.set {
+		b := st.BlockOf(line)
+		if b == nil || entity != "" && b.Entity != entity {
+			return ""
+		}
+		entity = b.Entity
+	}
+	if entity == "" {
+		return ""
+	}
+	return "entity=" + entity
+}
+
+// cellPart reports whether t is a run step with assumption cells and part
+// one of its cells: a read <step>.<cell> is that cell's node in the member
+// (its lines, or its solves).
+func cellPart(t *fstep, part string) bool {
+	return t != nil && t.s.Run != nil && part != "" && slices.Contains(t.s.Run.AssumptionCells, part)
 }
 
 // cellWhy is why an assumption cell cannot be projected, "" when it can:

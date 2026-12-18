@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -56,8 +57,8 @@ type freshChange struct {
 // freshness is whether a projection's last results match its inputs.
 type freshness struct {
 	State string `json:"state"`
-	// Updated is set when the run was made by another version of
-	// Actuarigo.
+	// Updated is set when the run was made by another build of Actuarigo
+	// (another version, or another commit: the whole stamp differs).
 	Updated bool          `json:"updated,omitempty"`
 	Changes []freshChange `json:"changes"`
 	More    int           `json:"more"` // changes beyond Changes
@@ -114,33 +115,51 @@ func (c *hashCache) sum(files Files, path string, fi fs.FileInfo) (string, error
 	return sha, nil
 }
 
-// runInput is one file row of run_inputs.csv.
+// runInput is one file row of run_inputs.csv, with the time its run
+// started (zero when the file does not say).
 type runInput struct {
 	role, path, modified, sha string
 	size                      int64
+	runStart                  time.Time
 }
 
-// readRunInputs reads a run folder's run_inputs.csv: the program that ran
-// ("actuarigo <version>") and the files it read, in order.
-func readRunInputs(files Files, path string) (program string, inputs []runInput, err error) {
+// runHead is what run_inputs.csv records about the run itself: the
+// program that ran (the build's stamp, buildstamp; "actuarigo <version>"
+// before CL2a) and when it started and finished (RFC 3339, UTC; "" before
+// CL2a).
+type runHead struct {
+	program, started, finished string
+}
+
+// readRunInputs reads a run folder's run_inputs.csv: the run's head and
+// the files it read, in order.
+func readRunInputs(files Files, path string) (head runHead, inputs []runInput, err error) {
 	f, err := files.Open(path)
 	if err != nil {
-		return "", nil, err
+		return runHead{}, nil, err
 	}
 	defer f.Close()
 	r := yamlx.NewCSVReader(f)
 	rows, err := r.ReadAll()
 	if err != nil {
-		return "", nil, err
+		return runHead{}, nil, err
 	}
 	if len(rows) < 2 || strings.Join(rows[0], ",") != "role,file,size_bytes,modified,sha256" {
-		return "", nil, errors.New("not a list of a run's inputs")
+		return runHead{}, nil, errors.New("not a list of a run's inputs")
 	}
 	if rows[1][0] != "program" {
-		return "", nil, errors.New("no program row")
+		return runHead{}, nil, errors.New("no program row")
 	}
-	program = rows[1][1]
+	head.program = rows[1][1]
 	for i, row := range rows[2:] {
+		switch {
+		case row[0] == "started" && row[2] == "":
+			head.started = row[1]
+			continue
+		case row[0] == "finished" && row[2] == "":
+			head.finished = row[1]
+			continue
+		}
 		if row[2] == "" && row[0] != "" {
 			// A note on how the run went, not a file: no size, and a hash
 			// only when it names one (the asset pool's earned rate's
@@ -150,11 +169,16 @@ func readRunInputs(files Files, path string) (program string, inputs []runInput,
 		}
 		size, err := strconv.ParseInt(row[2], 10, 64)
 		if err != nil || size < 0 || row[0] == "" || row[1] == "" || len(row[4]) != sha256.Size*2 {
-			return "", nil, fmt.Errorf("row %d does not read", i+3)
+			return runHead{}, nil, fmt.Errorf("row %d does not read", i+3)
 		}
 		inputs = append(inputs, runInput{role: row[0], path: row[1], size: size, modified: row[3], sha: row[4]})
 	}
-	return program, inputs, nil
+	if at, err := time.Parse(time.RFC3339, head.started); err == nil {
+		for i := range inputs {
+			inputs[i].runStart = at
+		}
+	}
+	return head, inputs, nil
 }
 
 // freshnessOf is a projection's freshness from its last run (nil: never
@@ -169,7 +193,7 @@ func (s *Server) freshnessOf(files Files, last *runFolder, model, version string
 		fr.State, fr.Title = freshFailed, last.Incomplete
 		return fr
 	}
-	program, inputs, err := readRunInputs(files, filepath.Join(last.Dir, runInputsFile))
+	head, inputs, err := readRunInputs(files, filepath.Join(last.Dir, runInputsFile))
 	if err != nil {
 		fr.State = freshUntracked
 		if errors.Is(err, fs.ErrNotExist) {
@@ -179,11 +203,10 @@ func (s *Server) freshnessOf(files Files, last *runFolder, model, version string
 		}
 		return fr
 	}
-	if version == "" {
-		version = "dev"
-	}
+	// The whole stamp (CL2a): a run made by another commit of the same
+	// version number is out of date, as a run made by another version.
 	var words []string
-	if program != "actuarigo "+version {
+	if head.program != buildstamp.Stamp(version) {
 		fr.Updated = true
 		words = append(words, "Actuarigo was updated")
 	}
@@ -234,7 +257,12 @@ func (s *Server) changed(files Files, in runInput) string {
 	if err != nil || fi.IsDir() {
 		return "changed"
 	}
-	if fi.Size() == in.size && fi.ModTime().UTC().Format(time.RFC3339) == in.modified {
+	// Size and time equal is unchanged, for a file last written before the
+	// run started: one written since, within the same second as the time
+	// recorded, can have been edited while the run read it, so it is
+	// hashed (the run recorded each assumptions file's hash as it read it).
+	if fi.Size() == in.size && fi.ModTime().UTC().Format(time.RFC3339) == in.modified &&
+		(in.runStart.IsZero() || fi.ModTime().Truncate(time.Second).Before(in.runStart)) {
 		return ""
 	}
 	sha, err := s.hashes.sum(files, in.path, fi)

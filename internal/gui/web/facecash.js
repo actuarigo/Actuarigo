@@ -16,7 +16,7 @@ import { tablePages } from "./kit.js";
 const given = (x) => x !== undefined && x !== null && x !== "";
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-// part is one labelled input, data-part its inner key (the read-back puts
+// part is one labeled input, data-part its inner key (the read-back puts
 // a loader error on it).
 const part = (key, label, ...body) => h("div", { class: "field", "data-part": key }, h("span", { class: "label", text: label }), ...body);
 
@@ -144,13 +144,13 @@ function basisOf(lineName) {
 }
 
 // nfNote is the nonforfeiture minimum's note: the basis it comes from and
-// where it is set (the projection page's Basis and statements card), tagged not yet vetted (the US SNFL
+// where it is set (the projection page's Liabilities › Cash values), tagged not yet vetted (the US SNFL
 // basis, the only nonforfeiture regime the engine has; the tag's title is
 // the schema's unvetted_note, the one unvetted sentence); with none, that
 // the run stops.
 function nfNote(ctx) {
   const el = h("div", { class: "note small", "data-cv-basis": "" });
-  const where = () => h("a", { href: "#/projection?s=basis-card" }, "Basis and statements on the projection page");
+  const where = () => h("a", { href: "#/projection?s=field-nonforfeiture" }, "Liabilities › Cash values on the projection page");
   fill(el, "From the nonforfeiture basis set under ", where(), ".");
   basisOf(ctx.line).then((b) => {
     if (!b) return;

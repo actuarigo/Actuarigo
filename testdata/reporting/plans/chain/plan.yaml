@@ -1,0 +1,20 @@
+# TEST FIXTURE (IF1b): a toy plan whose valuation reads the analysis of change. Not a regime.
+# carried is a test-only compose (reporting/aoc/chain_test.go): the prior close's carried
+# times 1.01, plus the PV's moves on the experience and non-economic rungs and on the
+# new-business rung. Its balance is written at the close. The plan declares no movements:
+# with ladder: in_close it still has a ladder, its rungs in the canonical order.
+format_version: 1
+regime: chain
+label: Chain test plan
+ladder: in_close
+steps:
+  - {id: market, kind: snapshot, source: market}
+  - {id: base, kind: run}
+  - {id: pv, kind: derived, per: block, fn: pv_at_curve, of: [base], args: {curve: market.ebs_risk_free}}
+  - id: carried
+    kind: compose
+    per: block
+    level: block
+    fn: chain_carried
+    of: [carried@opening, pv@non_economic, pv@experience_liability, pv@new_business, pv@expected]
+  - {id: close, kind: balances, write: [carried]}

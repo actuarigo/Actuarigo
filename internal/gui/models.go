@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/actuarigo/actuarigo/internal/modeltables"
 )
 
 // maxRecent is how many models Recent models keeps.
@@ -74,13 +76,7 @@ func findModelIn(files Files, path string) (string, bool) {
 // modelFolder is the folder a model is (P3): the folder holding config/
 // when the projection file sits in a folder named config, else the
 // projection file's own folder.
-func modelFolder(projectionFile string) string {
-	dir := filepath.Dir(projectionFile)
-	if filepath.Base(dir) == "config" {
-		return filepath.Dir(dir)
-	}
-	return dir
-}
+func modelFolder(projectionFile string) string { return modeltables.ModelFolder(projectionFile) }
 
 // modelName is a model's name: its folder's (modelFolder). Home, the top
 // bar's model menu and Recent models show it.
@@ -206,6 +202,20 @@ func (s *Server) ForgetRecent(projection string) {
 	s.savePrefs()
 }
 
+// ClearRecent empties Recent models, the open model's place in it too,
+// and saves the preferences (the Mac's File › Open Recent › Clear Menu,
+// CL3 item 6); nothing on the disk is touched. The page is told by the
+// window (shell.menuAction "recent-changed") and draws the list again.
+func (s *Server) ClearRecent() {
+	s.prefs.Recent = nil
+	s.savePrefs()
+}
+
+// RefreshRecent reads Recent models again and tells OnRecent's fn when
+// they changed: a model whose folder was removed on the disk is gone from
+// the Mac's Open Recent (CL3 item 6).
+func (s *Server) RefreshRecent() { s.notifyRecent() }
+
 // openModelResp is POST /api/models/open's answer: NotModel and the
 // folder when the path holds no model (nothing changed), else Model, the
 // model found, and Opened once it is the open one.
@@ -257,6 +267,7 @@ func (s *Server) postOpenModel(r *http.Request) (any, error) {
 	s.noteRecent(s.openModelPath())
 	s.openModelAt(proj)
 	s.noteRecent(s.openModelPath())
+	s.startNote = ""
 	s.savePrefs()
 	m := s.recentModelOf(s.openModelPath(), true)
 	return openModelResp{Opened: true, Model: &m}, nil

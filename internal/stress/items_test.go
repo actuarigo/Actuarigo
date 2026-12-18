@@ -22,7 +22,7 @@ func TestG1PanicIsAnError(t *testing.T) {
 	defer projection.SetPanicForTest("A1_F50_G2")()
 	_, proj, _ := preneedRun(t, nil, 0, 2)
 	within(t, 5*time.Second, func() {
-		err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 4, Batch: 3})
+		err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 4, Batch: 3})
 		if err == nil || !strings.Contains(err.Error(), "A1_F50_G2: internal error") {
 			t.Errorf("runner: error %v, want an internal error naming A1_F50_G2", err)
 		}
@@ -104,7 +104,7 @@ func TestW1StopIsAStop(t *testing.T) {
 		cancel()
 	}()
 	within(t, 5*time.Second, func() {
-		err := runner.Run(ctx, runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 1, Batch: 10, Progress: p})
+		err := runner.Run(ctx, runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 1, Batch: 10, Progress: p})
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("runner: error %v, want context.Canceled", err)
 		}
@@ -159,7 +159,7 @@ func TestW7PolicyIDsInFileNames(t *testing.T) {
 	_, proj, _ := preneedRun(t, ids, 0, 2)
 	out := filepath.Join(t.TempDir(), "out")
 	within(t, 5*time.Second, func() {
-		if err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none",
+		if err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none",
 			Out: out, Detail: "all", Seriatim: true, Workers: 2}); err != nil {
 			t.Error(err)
 		}

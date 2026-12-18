@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/store"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // afterReopenRename, set by a test, is called between Reopen's rename of
@@ -107,6 +108,17 @@ func (f *Folder) Reopen(date, reason string) (*Period, error) {
 		if r.Groups, err = f.putIfAny(filepath.Join(open, GroupsFile)); err != nil {
 			return nil, err
 		}
+		if err := keepSignedResults(open); err != nil {
+			return nil, err
+		}
+		// The workbook as signed (VX) beside the signed results; the
+		// close's next run writes its own.
+		if f.setup.Name != "" {
+			name := WorkbookName(f.setup.Name, date)
+			if err := keepSignedWorkbook(open, filepath.Join(open, SignedResultsFolder), []string{name, name + WorkbookSumSuffix}); err != nil {
+				return nil, err
+			}
+		}
 		meta.History = append(meta.History, r)
 	}
 	meta.Signed = nil
@@ -122,6 +134,40 @@ func (f *Folder) Reopen(date, reason string) (*Period, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+// keepSignedResults copies the scalars files of a period's results as
+// signed into its SignedResultsFolder (replacing any there), so a
+// successor reads them while the period is open and its re-run rewrites
+// its results (priorResults); none when it has no results.
+func keepSignedResults(dir string) error {
+	kept := filepath.Join(dir, SignedResultsFolder)
+	if err := os.RemoveAll(kept); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, ResultsFolder))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(kept, 0o755); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), scalarsFile) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, ResultsFolder, e.Name()))
+		if err != nil {
+			return err
+		}
+		if err := yamlx.WriteFileAtomic(filepath.Join(kept, e.Name()), raw, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // putIfAny stores a file, "" when it does not exist.

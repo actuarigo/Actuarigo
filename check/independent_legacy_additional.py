@@ -23,6 +23,7 @@ from _lib import fda_raw, netpremium, ul_death_benefit, ul_raw, ulsg_raw, vm20_r
 from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
 from _lib.paid import duration_months  # noqa: E402
 from _lib.scratch import mkdtemp  # noqa: E402
+from _lib.plumbing import projection_scenarios  # noqa: E402
 
 root, MODEL = model_paths()
 TOL = 1e-6  # amount per 1,000 face after printed-output rounding
@@ -577,9 +578,9 @@ def check_model585_line(filename, name, expected_ids, *, check_opening=False, pr
         summaries[0]["id"] = " "
     actual_ids = [r["id"] for r in summaries]
     checked_ids(actual_ids, ids, "US statutory UL")
-    raw_basis = ul_raw.load_fixture_basis(rel(proj, line["assumptions"]))
+    raw_basis = ul_raw.load_fixture_basis(rel(proj, line["assumptions"]), projection_scenarios(proj))
     ulsg_raw.configure(root, MODEL)
-    raw_guarantee_basis = ulsg_raw.load_fixture_basis(rel(proj, line["assumptions"]))
+    raw_guarantee_basis = ulsg_raw.load_fixture_basis(rel(proj, line["assumptions"]), projection_scenarios(proj))
     worst, checks = 0.0, 0
     for rec in raw:
         if float(rec["account_value"]) == 0:

@@ -225,9 +225,25 @@ func sourcePath(src scenarios.RateSource, ctx CreditingContext) ([]float64, erro
 	}
 	out := make([]float64, ctx.Months)
 	for t := range out {
-		out[t] = src.Scalar*path[t] + src.Spread
+		r := src.Scalar*path[t] + src.Spread
+		out[t] = r
+		if r <= -1 || math.IsNaN(r) || math.IsInf(r, 0) { // yamlx.AboveMinusOne's test, before building its key: this runs every month
+			return nil, earnedRateError(src, ctx, t, path[t], r)
+		}
 	}
 	return out, nil
+}
+
+// earnedRateError is the error of a rate r built from the portfolio's
+// earned rate (Scalar × earned + Spread) at time index t that is at or
+// below -1: the scenario (in a scenario run), the month and how it was
+// built. The caller names the record and the rate.
+func earnedRateError(src scenarios.RateSource, ctx CreditingContext, t int, earned, r float64) error {
+	where := fmt.Sprintf("month %d", t+1)
+	if ctx.Scenario > 0 {
+		where = fmt.Sprintf("scenario %d, %s", ctx.Scenario, where)
+	}
+	return yamlx.AboveMinusOne(fmt.Sprintf("%s: the portfolio's earned rate %v × scalar %v + spread %v", where, earned, src.Scalar, src.Spread), r)
 }
 
 // Rates returns the credited rate in each projection month.

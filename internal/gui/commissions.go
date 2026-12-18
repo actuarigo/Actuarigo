@@ -1,15 +1,14 @@
 package gui
 
-// The Commissions and Expenses pages (SPEC_V5; UI01_4d): groups of rows,
-// each always shown (commissionsSection, expensesSection). Each page ends
-// in its read-back, a Block describer on the page's key
-// (describeCommissions, describeExpenses), from the page's values of its
-// fields, read the way the file holds them: through the field's emitter
-// and the strict decoder (finite numbers), and the chargebacks through
-// their loader (assumptions.ReadChargebacks). The commissions' words join
-// a year 1 key and its years 2 on key into one schedule (upfront and
-// trail, on premium or on account value; joinSchedule); UL and IUL's
-// commissions split at target are schedules of their own.
+// The Commissions and Expenses pages (SPEC_V5; UI01_4d; EC2b): each list's
+// items as rows, a sub-page each (commissionsSection, expensesSection,
+// drawn by web/costitems.js). Each page ends in its read-back, a Block
+// describer on the page's key (describeCommissions, describeExpenses), and
+// each item has its row's line, a commission its tag, and its sub-page's
+// read-back (describeCostItem), from the page's values, read the way the
+// file holds them: through the strict decoder (finite numbers), and the
+// chargebacks through their loader (assumptions.ReadChargebacks). Every
+// share is a percentage, every period a policy year.
 
 import (
 	"errors"
@@ -28,36 +27,12 @@ const (
 	expensesKey    = "expenses"
 )
 
-// commissionsSection is Commissions (UI01_4d, mockup ul_commissions_page):
-// groups whose rows are always shown, a blank or 0 row writing nothing. On
-// premium: the upfront and the trail by policy year (an FDA's or FIA's
-// trail with flexible premiums only, when: deferredCommissions), or, on
-// UL and IUL, which take neither, the commissions up to and above target
-// by policy year. On account value (the products with one): a switch, the
-// upfront and the trail. Chargebacks: a switch, the base, on lapse and on
-// death by policy year. The page's read-back (describeCommissions).
-func commissionsSection(product string, when map[string]*shownWhen) layoutSection {
-	var prem []layoutItem
-	if product == "" || productTakes("commissions.upfront_pct_of_premium", product) {
-		trail := field("commissions.trail_pct_of_premium_by_policy_year").label("Trail, by policy year").column("Share of premium").unpicked().varied()
-		if w := when["trail"]; w != nil {
-			trail = trail.when(w)
-		}
-		prem = append(prem, field("commissions.upfront_pct_of_premium").label("Upfront").unitAs("share of premium").unpicked().varied().quiet(), trail)
-	}
-	for _, p := range []string{ulPrefix, iulPrefix} {
-		if product == "" || productTakes(p+"commissions_on_premium.up_to_target_by_policy_year", product) {
-			prem = append(prem, field(p+"commissions_on_premium.up_to_target_by_policy_year").label("Up to target, by policy year").column("Share of premium").unpicked().varied(),
-				field(p+"commissions_on_premium.excess_by_policy_year").label("Above target, by policy year").column("Share of premium").unpicked().varied())
-		}
-	}
-	blocks := []layoutBlock{{Heading: "On premium", Items: prem}}
-	if product == "" || productTakes("commissions.upfront_pct_of_av", product) {
-		blocks = append(blocks, layoutBlock{Heading: "On account value", Items: []layoutItem{
-			pageSwitch("commissions_on_av", field("commissions.upfront_pct_of_av").label("Upfront").unitAs("rate / yr").varied().quiet(),
-				field("commissions.trail_pct_of_av_by_policy_year").label("Trail, by policy year").column("Share of account value").varied()).label("Commission on account value").quiet(),
-		}})
-	}
+// commissionsSection is Commissions (UI01_4d; EC1; EC2b): the commissions
+// list's rows, a sub-page each (commissions/<n>, web/costitems.js), drawn by
+// the list's widget; then the chargebacks: a switch, the base, on lapse and
+// on death by policy year. The page's read-back (describeCommissions).
+func commissionsSection(product string, _ map[string]*shownWhen) layoutSection {
+	blocks := []layoutBlock{{Items: []layoutItem{costItemsField(commissionItemsKey, product).groups(widgetCommissions)}}}
 	blocks = append(blocks, layoutBlock{Heading: "Chargebacks", Items: []layoutItem{
 		pageSwitch("chargebacks", field(cbBase).label("Chargeback base").options(choiceItem{Value: string(assumptions.ChargebackUpfront), Label: "Upfront"}, choiceItem{Value: string(assumptions.ChargebackAll), Label: "All"}).quiet(),
 			field(cbLapse).label("On lapse, by policy year").column("Share of the commission").varied(),
@@ -73,48 +48,74 @@ func commissionsSection(product string, when map[string]*shownWhen) layoutSectio
 			}
 		}
 	}
-	return section(secCommissions, append(blocks, readBackBlock(commissionsKey, keys...))...)
+	return section(secCommissions, append(blocks, readBackBlock(commissionsKey, keys...))...).listed()
 }
 
-// expensesSection is Expenses (UI01_4d, mockup ul_expenses_page):
-// Acquisition (per policy, per 1,000 of face, a share of the first-year
-// premium), Each year (per policy, a share of each
-// premium, a share of the account value on the products with one, then
-// the premium tax: a crumb to Premiums, where it is set, but on a product
-// without a Premiums page, a SPIA's, its row here), Inflation, and the
-// page's read-back (describeExpenses).
+// The expenses' and commissions' list keys, the premium tax and the
+// expenses' scale (EC2a's key).
+const (
+	expenseItemsKey    = "expenses.items"
+	commissionItemsKey = "commissions.items"
+	premiumTaxKey      = "expenses.premium_tax"
+	expenseScaleKey    = "expenses.scale"
+)
+
+// The pages' list widgets (web/costitems.js): each draws its list's rows
+// and an item's sub-page.
+const (
+	widgetExpenses    = "expense_items"
+	widgetCommissions = "commission_items"
+)
+
+// costItemsField is an expenses or commissions list, its items' base a
+// choice of the bases product takes (every base for no product), in the
+// loader's order (assumptions.ExpenseBases, CommissionBases).
+func costItemsField(key, product string) layoutItem {
+	list, _, _ := strings.Cut(key, ".")
+	all := assumptions.ExpenseBases
+	if list == "commissions" {
+		all = assumptions.CommissionBases
+	}
+	var bases []assumptions.CostBase
+	for _, b := range all {
+		if product == "" || projection.TakesBase(product, list, b) {
+			bases = append(bases, b)
+		}
+	}
+	names := make([]string, len(bases))
+	for i, b := range bases {
+		names[i] = string(b)
+	}
+	return field(key).itemOptions("charged_on", names)
+}
+
+// expensesSection is Expenses (UI01_4d; EC1; EC2b): the expenses' rows by
+// what they count as, Acquisition and Maintenance, a sub-page each
+// (expenses/<n>), drawn by the list's widget, the premium tax at the end of
+// Maintenance (a crumb to Premiums, where it is set; on a product without a
+// Premiums page, a SPIA's, its row here); All expenses › Scale once the
+// schema has it; the page's read-back (describeExpenses).
 func expensesSection(product string) layoutSection {
 	return expensesOn(product, product == projection.ProductSPIA)
 }
 
 // expensesOn is the Expenses page, its premium tax a row of its own when
-// taxHere (no Premiums page holds it: a SPIA's, the fallback's), else the
-// crumb to Premiums.
+// taxHere (no Premiums page holds it: a SPIA's, the fallback's), drawn by
+// the list's widget in its Maintenance group, else the crumb to Premiums.
 func expensesOn(product string, taxHere bool) layoutSection {
-	acq := []layoutItem{field("expenses.acquisition.per_policy").label("Per policy").unitAs("$").unpicked().varied().quiet(),
-		field("expenses.acquisition.per_1000_face").label("Per 1,000 of face").unitAs("$ per 1,000").unpicked().varied().quiet(),
-		field("expenses.acquisition.pct_of_first_year_premium").label("Share of first-year premium").unitAs("share").unpicked().varied().quiet()}
-	year := []layoutItem{field("expenses.per_policy_annual").label("Per policy").unitAs("$ / yr").unpicked().varied().quiet(),
-		field("expenses.pct_of_premium").label("Share of each premium").unitAs("share").unpicked().varied().quiet()}
-	if product == "" || productTakes("expenses.pct_of_av", product) {
-		year = append(year, field("expenses.pct_of_av").label("Share of account value").unitAs("rate / yr").unpicked().varied().quiet())
-	}
+	var draws []string
 	if taxHere {
-		year = append(year, field("expenses.premium_tax").label("Premium tax").unitAs("share").unpicked().varied().quiet())
-	} else {
-		year = append(year, crumb("Premium tax", secPremiums))
+		draws = append(draws, premiumTaxKey)
 	}
-	infl := []layoutItem{field("expenses.inflation").label("Expense inflation").unitAs("rate / yr").unpicked().varied().help("Applies to the per-policy expenses")}
-	var keys []string
-	for _, its := range [][]layoutItem{acq, year, infl} {
-		for _, it := range its {
-			if it.Kind == itemField {
-				keys = append(keys, it.Key)
-			}
-		}
+	items := []layoutItem{costItemsField(expenseItemsKey, product).groups(widgetExpenses, draws...)}
+	keys := []string{expenseItemsKey}
+	if taxHere {
+		items = append(items, field(premiumTaxKey).label("Premium tax").unitAs("share").unpicked().varied().quiet())
+		keys = append(keys, premiumTaxKey)
 	}
-	return section(secExpenses, layoutBlock{Heading: "Acquisition", Items: acq}, layoutBlock{Heading: "Each year", Items: year},
-		layoutBlock{Heading: "Inflation", Items: infl}, readBackBlock(expensesKey, keys...))
+	blocks := []layoutBlock{{Items: items}, {Heading: "All expenses", Items: []layoutItem{field(expenseScaleKey).label("Scale").help("Multiplies every expense above, not premium tax").unpicked().varied().quiet()}}}
+	keys = append(keys, expenseScaleKey)
+	return section(secExpenses, append(blocks, readBackBlock(expensesKey, keys...))...).listed()
 }
 
 // The chargebacks' keys.
@@ -123,70 +124,6 @@ const (
 	cbLapse = "commissions.chargebacks.lapse_by_policy_year"
 	cbDeath = "commissions.chargebacks.death_by_policy_year"
 )
-
-// commissionColumn is one column of the commissions schedule: its name, its
-// words in the read-back ("of premium") and its keys. First and Rest: a
-// year 1 key and a years 2 on key, joined into one column; Keys: keys by
-// policy year from year 1, any one the product takes (UL's or IUL's).
-type commissionColumn struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	// Words and On name the column in the read-back: "0.55 of premium in
-	// year 1", "the commission on premium varies by policy".
-	Words string   `json:"-"`
-	On    string   `json:"-"`
-	First string   `json:"first,omitempty"`
-	Rest  string   `json:"rest,omitempty"`
-	Keys  []string `json:"keys,omitempty"`
-	// Pick is the pick of the years 2 on (trail), offered only while the
-	// block's condition holds (an FDA's, with ongoing premiums); not
-	// offered, the column is year 1 only.
-	Pick string `json:"pick,omitempty"`
-}
-
-// commissionColumns are the schedule's columns in page order; a product
-// draws those whose keys it takes.
-var commissionColumns = []commissionColumn{
-	{ID: "premium", Label: "% of premium", Words: "of premium", On: "on premium",
-		First: "commissions.upfront_pct_of_premium", Rest: "commissions.trail_pct_of_premium_by_policy_year", Pick: "trail"},
-	{ID: "up_to_target", Label: "Up to target", Words: "of premium up to target", On: "on premium up to target",
-		Keys: []string{ulPrefix + "commissions_on_premium.up_to_target_by_policy_year", iulPrefix + "commissions_on_premium.up_to_target_by_policy_year"}},
-	{ID: "above_target", Label: "Above target", Words: "of premium above target", On: "on premium above target",
-		Keys: []string{ulPrefix + "commissions_on_premium.excess_by_policy_year", iulPrefix + "commissions_on_premium.excess_by_policy_year"}},
-	{ID: "av", Label: "% of account value", Words: "of account value per year", On: "on account value",
-		First: "commissions.upfront_pct_of_av", Rest: "commissions.trail_pct_of_av_by_policy_year"},
-}
-
-// joinSchedule is a year 1 value and its years 2 on (rest, the last
-// repeating; none: 0 from year 2) as one schedule from year 1, the last
-// repeating and written once: upfront 0.55 and trail [0.05, 0.02] are
-// [0.55, 0.05, 0.02]. Nothing in any year is no schedule ([]). The page
-// joined the same way.
-func joinSchedule(first float64, rest []float64) []float64 {
-	if len(rest) == 0 {
-		rest = []float64{0}
-	}
-	return normSchedule(append([]float64{first}, rest...))
-}
-
-// splitSchedule is joinSchedule's inverse: a schedule from year 1 as its
-// year 1 value and its years 2 on (the last repeating; none when 0 every
-// year from year 2), as a file writes the two keys: join(split(s)) is s as
-// normSchedule writes it.
-func splitSchedule(s []float64) (float64, []float64) {
-	if len(s) == 0 {
-		return 0, []float64{}
-	}
-	rest := s[1:]
-	if len(rest) == 0 {
-		rest = s[:1]
-	}
-	rest = slices.Clone(trimRepeats(rest))
-	if allZero(rest) {
-		rest = []float64{}
-	}
-	return s[0], rest
-}
 
 // normSchedule is a schedule by policy year as it is written: the last
 // value once (trimRepeats, lapse.go); 0 in every year is none.
@@ -270,68 +207,457 @@ func (r *blockReader) vector(key string) ([]float64, error) {
 	return xs, err
 }
 
-// schedule is a commissions column's schedule from year 1: its two keys
-// joined, or its one key the product takes; ok false when the product takes
-// none of its keys.
-func (r *blockReader) schedule(c commissionColumn) (s []float64, ok bool, err error) {
-	if c.First != "" {
-		if !r.takes(c.First) {
-			return nil, false, nil
-		}
-		first, err1 := r.number(c.First)
-		rest, err2 := r.vector(c.Rest)
-		if err := errors.Join(err1, err2); err != nil {
-			if errors.Is(err1, errVaries) || errors.Is(err2, errVaries) {
-				return nil, true, errVaries
-			}
-			return nil, true, err
-		}
-		return joinSchedule(first, rest), true, nil
-	}
-	for _, k := range c.Keys {
-		if r.takes(k) {
-			xs, err := r.vector(k)
-			return normSchedule(xs), true, err
-		}
-	}
-	return nil, false, nil
+// pageItem is one expense or commission item as the page holds it, its
+// leaves read as one value each.
+type pageItem struct {
+	name, countsAs string
+	on             assumptions.CostBase
+	rate           float64
+	byYear         []float64
+	hasByYear      bool
+	inflation      float64
+	from, to       int // policy years; to 0: for life
+	// heaped and chargedBack are a commission's treatment (EC2a's keys):
+	// nil when blank (heaped inferred from the policy year; charged back).
+	heaped, chargedBack *bool
+	// commission: an item of the commissions list.
+	commission bool
+	// varies: its rate, inflation or years vary by policy; inflationVaries
+	// its inflation alone.
+	varies, inflationVaries bool
 }
 
-// describeCommissions puts the commissions block in words: "Commissions are
-// 0.55 of premium in year 1, 0.05 in years 2–10, then 0.02. A lapse in year
-// 1 pays back all of the first-year commission, in year 2 half of it;
-// deaths pay nothing back."
+// acquisition reports whether an expense item counts as acquisition.
+func (it pageItem) acquisition() bool { return it.countsAs == assumptions.CountsAcquisition }
+
+// items reads a list's items, each leaf one value; an item whose leaf
+// varies by policy is marked so (varies), errVaries when the list as a
+// whole does. blank names the blank base.
+func (r *blockReader) items(key string, blank assumptions.CostBase) ([]pageItem, error) {
+	v, ok := pageSingle(r.values[key])
+	if !ok {
+		return nil, errVaries
+	}
+	list, _ := v.([]any)
+	var out []pageItem
+	for i, x := range list {
+		m, _ := x.(map[string]any)
+		out = append(out, r.item(fmt.Sprintf("%s[%d].", key, i), i, m, blank, key == commissionItemsKey))
+	}
+	return out, nil
+}
+
+// item reads one item (at its place, the i-th of its list).
+func (r *blockReader) item(at string, i int, m map[string]any, blank assumptions.CostBase, commission bool) pageItem {
+	it := pageItem{name: fmt.Sprint(m["name"]), on: blank, from: 1, commission: commission}
+	if m["name"] == nil || m["name"] == "" {
+		word := "Expense"
+		if commission {
+			word = "Commission"
+		}
+		it.name = fmt.Sprintf("%s %d", word, i+1)
+	}
+	if s, ok := m["counts_as"].(string); ok && s != "" {
+		it.countsAs = s
+	}
+	if s, ok := m["charged_on"].(string); ok && s != "" {
+		it.on = assumptions.CostBase(s)
+	}
+	num := func(k string) float64 {
+		v, ok := pageSingle(m[k])
+		if !ok {
+			it.varies = true
+			return 0
+		}
+		x, _, err := pageNumber(v)
+		if err != nil {
+			r.fail(at+k, err)
+		}
+		return x
+	}
+	it.rate = num("rate")
+	before := it.varies
+	it.inflation = num("inflation")
+	it.inflationVaries = it.varies && !before
+	it.varies = before
+	if m["rate_by_policy_year"] != nil {
+		it.hasByYear = true
+		v, ok := pageSingle(m["rate_by_policy_year"])
+		if !ok {
+			it.varies = true
+		} else if xs, _, err := pageVector(v); err != nil {
+			r.fail(at+"rate_by_policy_year", err)
+		} else {
+			it.byYear = xs
+		}
+	}
+	if m["from_policy_year"] != nil {
+		it.from = max(int(num("from_policy_year")), 1)
+	}
+	if m["to_policy_year"] != nil {
+		it.to = int(num("to_policy_year"))
+	}
+	it.heaped, it.chargedBack = yesNo(m["heaped"]), yesNo(m["charged_back"])
+	return it
+}
+
+// yesNo is a yes/no item key as the page holds it: nil when blank (or
+// varying by policy); heaped and renewal read as yes and no.
+func yesNo(v any) *bool {
+	v, ok := pageSingle(v)
+	if !ok || v == nil {
+		return nil
+	}
+	var b bool
+	switch x := v.(type) {
+	case bool:
+		b = x
+	case string:
+		switch strings.ToLower(strings.TrimSpace(x)) {
+		case "yes", "true", "heaped":
+			b = true
+		case "no", "false", "renewal":
+		default:
+			return nil
+		}
+	default:
+		return nil
+	}
+	return &b
+}
+
+// schedule is the item's rate by policy year as written (the last once),
+// from its From year; one value when it has one rate.
+func (it pageItem) schedule() []float64 {
+	if !it.hasByYear {
+		return []float64{it.rate}
+	}
+	s := normSchedule(it.byYear)
+	if len(s) == 0 {
+		return []float64{0}
+	}
+	return s
+}
+
+// inUse reports whether the item charges anything: a rate not 0 in some
+// year, or a rate varying by policy.
+func (it pageItem) inUse() bool {
+	return it.varies || !allZero(it.schedule())
+}
+
+// amountWord is a rate on the item's base: an amount ($75) per policy or
+// per 1,000 of face, else a share (0.25%).
+func (it pageItem) amountWord(x float64) string {
+	if it.on == assumptions.OnPerPolicy || it.on == assumptions.OnPer1000Face {
+		return moneyWord(x)
+	}
+	return shareWord(x)
+}
+
+// onWords is the item's base after its rate, short (a row's line, the
+// page's read-back): "per policy a year", "of premium", "of the indexed
+// account value a year"; an acquisition item's at issue or on policy
+// year 1 premium.
+func (it pageItem) onWords() string {
+	acq := it.acquisition()
+	switch it.on {
+	case assumptions.OnPerPolicy:
+		if acq {
+			return "per policy"
+		}
+		return "per policy a year"
+	case assumptions.OnPer1000Face:
+		if acq {
+			return "per 1,000 of face"
+		}
+		return "per 1,000 of face a year"
+	case assumptions.OnPremium:
+		if acq {
+			return "of first-year premium"
+		}
+		return "of premium"
+	case assumptions.OnPremiumUpToTarget:
+		return "of premium up to target"
+	case assumptions.OnPremiumExcessOfTarget:
+		return "of premium in excess of target"
+	case assumptions.OnAccountValue:
+		return "of the account value a year"
+	}
+	l := assumptions.BaseLabel(it.on)
+	if l == string(it.on) {
+		l = strings.ReplaceAll(l, "_", " ")
+	}
+	return "of the " + l + " a year"
+}
+
+// onPremium reports whether the item is charged on premium paid.
+func (it pageItem) onPremium() bool {
+	switch it.on {
+	case assumptions.OnPremium, assumptions.OnPremiumUpToTarget, assumptions.OnPremiumExcessOfTarget:
+		return true
+	}
+	return false
+}
+
+// atIssue reports whether an acquisition item is charged once, at issue.
+func (it pageItem) atIssue() bool {
+	return it.acquisition() && (it.on == assumptions.OnPerPolicy || it.on == assumptions.OnPer1000Face)
+}
+
+// first and final are the item's policy years: an acquisition item's
+// policy year 1 (From and To do not apply to it), else From and To (0:
+// for life).
+func (it pageItem) first() int {
+	if it.acquisition() {
+		return 1
+	}
+	return it.from
+}
+
+func (it pageItem) final() int {
+	if it.acquisition() {
+		return 1
+	}
+	return it.to
+}
+
+// periodWords are the item's policy years, " in policy year 1", " in
+// policy years 2–10", " from policy year 2", "" for life; none for an
+// acquisition item charged at issue or on first-year premium (its words
+// say when).
+func (it pageItem) periodWords() string {
+	if it.atIssue() || it.acquisition() && it.on == assumptions.OnPremium {
+		return ""
+	}
+	from, to := it.first(), it.final()
+	switch {
+	case to > 0 && to <= from:
+		return " in policy year " + strconv.Itoa(from)
+	case to > 0:
+		return " in policy years " + strconv.Itoa(from) + "–" + strconv.Itoa(to)
+	case from > 1:
+		return " from policy year " + strconv.Itoa(from)
+	}
+	return ""
+}
+
+// rateWords are the item's rate on its base in its years: "$75 per policy
+// a year", "7% of premium in policy year 1"; a rate by policy year by its
+// runs: "80% of premium up to target in policy year 1, then 2%".
+func (it pageItem) rateWords() string {
+	s := it.schedule()
+	if len(s) == 1 {
+		return it.amountWord(s[0]) + " " + it.onWords() + it.periodWords()
+	}
+	shift := it.first() - 1
+	runs := policyYearRuns(s)
+	for i := range runs {
+		runs[i].from += shift
+		runs[i].to += shift
+	}
+	to := it.final()
+	var parts []string
+	for i, r := range runs {
+		last := i == len(runs)-1
+		if to > 0 && r.from > to {
+			break
+		}
+		if to > 0 && (last || r.to > to) {
+			r.to = to
+		}
+		w := it.amountWord(r.x)
+		if i == 0 {
+			w += " " + it.onWords()
+		}
+		switch {
+		case last && to == 0:
+			parts = append(parts, "then "+w)
+		default:
+			parts = append(parts, w+" in "+yearRun{r.from, r.to, r.x}.policyYears())
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// policyYears is the run in words: "policy year 1", "policy years 2–10".
+func (r yearRun) policyYears() string { return "policy " + r.years() }
+
+// growthWords are the item's inflation: ", growing 2% a year"; "" for
+// none.
+func (it pageItem) growthWords() string {
+	switch {
+	case it.inflationVaries:
+		return ", growing at a rate that varies by policy"
+	case it.inflation != 0:
+		return ", growing " + shareWord(it.inflation) + " a year"
+	}
+	return ""
+}
+
+// summary is the item's row's line: "$75 per policy a year · growing 2% a
+// year", "7% of premium in policy year 1", "varies by policy".
+func (it pageItem) summary() string {
+	if it.varies {
+		return "varies by policy"
+	}
+	s := it.rateWords()
+	if g := it.growthWords(); g != "" {
+		s += " · " + strings.TrimPrefix(g, ", ")
+	}
+	return s
+}
+
+// treatment is a commission's: heaped, renewal, or (blank, paid in policy
+// year 1 and later) heaped in policy year 1 and renewal after.
+func (it pageItem) treatment() string {
+	switch {
+	case it.heaped != nil && *it.heaped:
+		return "heaped"
+	case it.heaped != nil:
+		return "renewal"
+	case it.from > 1:
+		return "renewal"
+	case it.to == 1:
+		return "heaped"
+	}
+	return "heaped in policy year 1, renewal after"
+}
+
+// tag is a commission row's tag: Heaped, Renewal, or Year 1 heaped (blank,
+// paid past policy year 1).
+func (it pageItem) tag() string {
+	switch t := it.treatment(); t {
+	case "heaped":
+		return "Heaped"
+	case "renewal":
+		return "Renewal"
+	}
+	return "Year 1 heaped"
+}
+
+// readBack is the item's sentence on its sub-page: "Home office: 0.1% a
+// year of the indexed account value at the start of each month, paid
+// monthly, for the life of the policy. Counted as maintenance."
+func (it pageItem) readBack() string {
+	var b strings.Builder
+	b.WriteString(it.name + ": ")
+	switch {
+	case it.varies:
+		b.WriteString(it.variesWords())
+	case len(it.schedule()) > 1:
+		b.WriteString(it.rateWords())
+	default:
+		b.WriteString(it.longWords(it.schedule()[0]))
+	}
+	b.WriteString(it.growthWords())
+	if it.commission {
+		b.WriteString(", " + it.treatment() + ".")
+		if it.chargedBack != nil && !*it.chargedBack {
+			b.WriteString(" Not charged back.")
+		}
+		return b.String()
+	}
+	b.WriteString(". Counted as ")
+	if it.acquisition() {
+		b.WriteString("acquisition.")
+	} else {
+		b.WriteString("maintenance.")
+	}
+	return b.String()
+}
+
+// variesWords are an item whose rate varies by policy, on its base and
+// when it is paid: "charged per policy at a rate that varies by policy, at
+// issue", "charged on premium at a rate that varies by policy in policy
+// year 1".
+func (it pageItem) variesWords() string {
+	on := "charged on " + assumptions.BaseLabel(it.on)
+	if it.on == assumptions.OnPerPolicy || it.on == assumptions.OnPer1000Face {
+		on = "charged " + assumptions.BaseLabel(it.on)
+	}
+	when := it.periodWords()
+	switch {
+	case it.atIssue():
+		when = ", at issue"
+	case it.acquisition() && it.on == assumptions.OnPremium:
+		when = " in policy year 1"
+	}
+	return on + " at a rate that varies by policy" + when
+}
+
+// longWords are one rate on the item's base and when it is paid, in full:
+// "$75 per policy a year, paid monthly, for the life of the policy", "1%
+// of each premium paid in policy year 1", "$150 per policy, at issue".
+func (it pageItem) longWords(x float64) string {
+	a := it.amountWord(x)
+	period := it.periodWords()
+	life := ", for the life of the policy"
+	if period != "" {
+		life = ""
+	}
+	switch {
+	case it.atIssue():
+		return a + " " + it.onWords() + ", at issue"
+	case it.acquisition() && it.on == assumptions.OnPremium:
+		return a + " of each premium paid in policy year 1"
+	case it.onPremium():
+		if period == "" {
+			return a + " of each " + strings.TrimPrefix(it.onWords(), "of ")
+		}
+		return a + " of each " + strings.TrimPrefix(it.onWords(), "of ") + " paid" + period
+	case it.on == assumptions.OnPerPolicy || it.on == assumptions.OnPer1000Face:
+		return a + " " + it.onWords() + ", paid monthly" + strings.Replace(period, " ", ", ", 1) + life
+	}
+	of := strings.TrimSuffix(strings.TrimPrefix(it.onWords(), "of "), " a year")
+	return a + " a year of " + of + " at the start of each month, paid monthly" + strings.Replace(period, " ", ", ", 1) + life
+}
+
+// describeCommissions puts the commissions in words, by how each is
+// treated: "Heaped: Agent commission 7% of premium in policy year 1.
+// Renewal: Trail 0.25% of the account value a year from policy year 2."
+// then the chargebacks, through their loader, and the items not charged
+// back.
 func describeCommissions(req describeRequest) described {
 	values, _ := req.Value.(map[string]any)
 	r := &blockReader{values: values, product: req.Product}
-	var parts, vary []string
-	for _, c := range commissionColumns {
-		s, ok, err := r.schedule(c)
-		switch {
-		case !ok:
-		case errors.Is(err, errVaries):
-			vary = append(vary, "the commission "+c.On)
-		case err != nil:
-		case len(s) > 0:
-			parts = append(parts, scheduleWords(s, c.Words))
-		}
-	}
+	items, err := r.items(commissionItemsKey, assumptions.OnPremium)
 	var text []string
-	switch {
-	case len(parts) > 0:
-		text = append(text, "Commissions are "+strings.Join(parts, "; ")+".")
-	case len(vary) == 0:
-		text = append(text, "No commissions are paid.")
+	if errors.Is(err, errVaries) {
+		text = append(text, "The commissions vary by policy.")
 	}
-	if len(vary) > 0 {
-		verb := " varies"
-		if len(vary) > 1 {
-			verb = " vary"
+	groups := map[string][]string{}
+	for _, it := range items {
+		if !it.inUse() {
+			continue
 		}
-		text = append(text, upperFirst(listWords(vary))+verb+" by policy.")
+		t := it.treatment()
+		groups[t] = append(groups[t], it.name+" "+it.summary())
+	}
+	for _, g := range []struct{ t, head string }{{"heaped", "Heaped"}, {"renewal", "Renewal"}, {"heaped in policy year 1, renewal after", "Heaped in policy year 1, renewal after"}} {
+		if ps := groups[g.t]; len(ps) > 0 {
+			text = append(text, g.head+": "+strings.Join(ps, "; ")+".")
+		}
+	}
+	if len(text) == 0 {
+		text = append(text, "No commissions are paid.")
 	}
 	if cb := r.chargebacks(); cb != "" {
 		text = append(text, cb)
+		if r.values[cbBase] != nil || r.values[cbLapse] != nil || r.values[cbDeath] != nil {
+			var not []string
+			for _, it := range items {
+				if it.chargedBack != nil && !*it.chargedBack {
+					not = append(not, it.name)
+				}
+			}
+			switch len(not) {
+			case 0:
+			case 1:
+				text = append(text, not[0]+" is not charged back.")
+			default:
+				text = append(text, listWords(not)+" are not charged back.")
+			}
+		}
 	}
 	return described{Text: strings.Join(text, " "), Errors: emptyErrs(r.errs)}
 }
@@ -474,62 +800,6 @@ func policyYearRuns(xs []float64) []yearRun {
 	return out
 }
 
-// scheduleWords is a schedule from year 1 (the last repeating) in words,
-// its unit after the first value: "0.55 of premium in year 1, 0.05 in years
-// 2–10, then 0.02"; one value is "0.05 of premium in every year". Years of
-// nothing before the first commission are left out: "0.0025 of account
-// value per year from year 2".
-func scheduleWords(s []float64, unit string) string {
-	runs := policyYearRuns(s)
-	if len(runs) == 1 {
-		return shareWord(runs[0].x) + " " + unit + " in every year"
-	}
-	if runs[0].x == 0 {
-		runs = runs[1:]
-		if len(runs) == 1 {
-			return shareWord(runs[0].x) + " " + unit + " from year " + strconv.Itoa(runs[0].from)
-		}
-	}
-	parts := make([]string, 0, len(runs))
-	for i, r := range runs[:len(runs)-1] {
-		w := shareWord(r.x)
-		if i == 0 {
-			w += " " + unit
-		}
-		if r.x == 0 {
-			w = "nothing"
-		}
-		parts = append(parts, w+" in "+r.years())
-	}
-	last := runs[len(runs)-1].x
-	then := shareWord(last)
-	if last == 0 {
-		then = "nothing"
-	}
-	return strings.Join(parts, ", ") + ", then " + then
-}
-
-// expensePhrase is an expense in use in the read-back's words, from its
-// pick and value: "$150 per policy", "0.2 of first-year premium",
-// "premium tax of 0.02 of each premium".
-func expensePhrase(id string, x float64) string {
-	switch id {
-	case "acq_per_policy", "per_policy":
-		return moneyWord(x) + " per policy"
-	case "acq_per_1000_face":
-		return moneyWord(x) + " per 1,000 of face"
-	case "acq_pct_of_first_year_premium":
-		return shareWord(x) + " of first-year premium"
-	case "pct_of_premium":
-		return shareWord(x) + " of each premium"
-	case "pct_of_av":
-		return shareWord(x) + " of account value"
-	case "premium_tax":
-		return "premium tax of " + shareWord(x) + " of each premium"
-	}
-	return shareWord(x)
-}
-
 // moneyWord is an amount: "$1,500", "$1.25".
 func moneyWord(x float64) string {
 	sign := ""
@@ -550,61 +820,95 @@ func moneyWord(x float64) string {
 	return sign + "$" + whole
 }
 
-// describeExpenses puts the expenses in use in words, by group: "At issue:
-// $150 per policy and 0.2 of first-year premium. Annual: $60 per policy,
-// growing 0.025 per year, and premium tax of 0.02 of each premium." An
-// expense is in use when its value is not 0; the per-policy amounts grow
-// with inflation.
+// describeExpenses puts the expenses in use in words, by what they count
+// as: "Acquisition: Issue cost $150 per policy. Maintenance:
+// Administration $75 per policy a year, growing 2% a year; Home office
+// 0.1% of the indexed account value a year." An item is in use when its
+// rate is not 0 (or varies by policy). The premium tax where the page
+// holds it (a SPIA's), the scale when not 1.
 func describeExpenses(req describeRequest) described {
 	values, _ := req.Value.(map[string]any)
 	r := &blockReader{values: values, product: req.Product}
-	inflation, inflationVaries := 0.0, false
-	var grows []string
-	for _, p := range picks {
-		if p.ID == "inflation" {
-			grows = p.With
-			x, err := r.number(p.Keys[0])
-			switch {
-			case errors.Is(err, errVaries):
-				inflationVaries = true
-			case err == nil:
-				inflation = x
-			}
-		}
-	}
+	items, err := r.items(expenseItemsKey, assumptions.OnPerPolicy)
 	var text []string
-	for _, group := range []string{"Acquisition", "Each year"} {
+	if errors.Is(err, errVaries) {
+		text = append(text, "The expenses vary by policy.")
+	}
+	for _, group := range []string{"Acquisition", "Maintenance"} {
 		var phrases []string
-		for _, p := range picks {
-			if p.List != "expenses" || p.Group != group || !r.takes(p.Keys[0]) {
+		for _, it := range items {
+			if it.acquisition() != (group == "Acquisition") || !r.takesBase(it.on) || !it.inUse() {
 				continue
 			}
-			x, err := r.number(p.Keys[0])
-			switch {
-			case errors.Is(err, errVaries):
-				phrases = append(phrases, strings.ToLower(p.Label[:1])+p.Label[1:]+" that varies by policy")
-				continue
-			case err != nil || x == 0:
-				continue
-			}
-			w := expensePhrase(p.ID, x)
-			switch {
-			case !slices.Contains(grows, p.ID):
-			case inflationVaries:
-				w += ", growing at a rate that varies by policy"
-			case inflation != 0:
-				w += ", growing " + shareWord(inflation) + " per year"
+			w := it.name + " " + it.rateWords() + it.growthWords()
+			if it.varies {
+				w = it.name + " varies by policy"
 			}
 			phrases = append(phrases, w)
 		}
 		if len(phrases) > 0 {
-			text = append(text, group+": "+listWords(phrases)+".")
+			text = append(text, group+": "+strings.Join(phrases, "; ")+".")
+		}
+	}
+	if _, here := values[premiumTaxKey]; here && r.takes(premiumTaxKey) {
+		x, err := r.number(premiumTaxKey)
+		switch {
+		case errors.Is(err, errVaries):
+			text = append(text, "Premium tax varies by policy.")
+		case err == nil && x != 0:
+			text = append(text, "Premium tax: "+shareWord(x)+" of each premium.")
+		}
+	}
+	if _, here := values[expenseScaleKey]; here && r.takes(expenseScaleKey) {
+		x, given, err := 0.0, false, error(nil)
+		if v, ok := pageSingle(values[expenseScaleKey]); !ok {
+			err = errVaries
+		} else if x, given, err = pageNumber(v); err != nil {
+			r.fail(expenseScaleKey, err)
+		}
+		switch {
+		case errors.Is(err, errVaries):
+			text = append(text, "The scale on every expense item varies by policy.")
+		case err == nil && given && x != 1:
+			text = append(text, "Every expense item is multiplied by "+timesWord(x)+"; premium tax and commissions are not.")
 		}
 	}
 	if len(text) == 0 && len(r.errs) == 0 {
 		text = append(text, "No expenses.")
 	}
 	return described{Text: strings.Join(text, " "), Errors: emptyErrs(r.errs)}
+}
+
+// describeCostItem is an expense or commission item in words: its row's
+// line (Summary: "$75 per policy a year · growing 2% a year", "7% of
+// premium in policy year 1"; "varies by policy" when a part does), a
+// commission's tag (Heaped, Renewal, Year 1 heaped) and its sub-page's
+// read-back (Text).
+func describeCostItem(f assumptionField, product string, item map[string]any, key, _ string) described {
+	blank := assumptions.OnPremium
+	if f.Key == expenseItemsKey {
+		blank = assumptions.OnPerPolicy
+	}
+	i := 0
+	if j := strings.LastIndex(key, "["); j >= 0 {
+		fmt.Sscanf(key[j+1:], "%d", &i)
+	}
+	r := &blockReader{product: product}
+	it := r.item(f.Key+fmt.Sprintf("[%d].", i), i, item, blank, f.Key == commissionItemsKey)
+	out := described{Errors: emptyErrs(r.errs)}
+	if len(r.errs) > 0 {
+		return out
+	}
+	out.Summary, out.Text = it.summary(), it.readBack()
+	if it.commission {
+		out.Tag = it.tag()
+	}
+	return out
+}
+
+// takesBase reports whether the reader's product takes an expense base.
+func (r *blockReader) takesBase(b assumptions.CostBase) bool {
+	return r.product == "" || projection.TakesBase(r.product, "expenses", b)
 }
 
 // listWords joins phrases: "a", "a and b", "a, b and c"; ", and" before the

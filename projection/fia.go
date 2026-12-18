@@ -47,7 +47,7 @@ package projection
 // option_budget_pct_by_policy_year × its account value at the start of each
 // term (with the premium paid then), is reported at τ of the month the term
 // starts (FIAFlows.OptionBudget) with its PV (Summary.PVOptionBudget), but
-// it is not a cash flow of the statements: hedging is not modelled.
+// it is not a cash flow of the statements: hedging is not modeled.
 
 import (
 	"fmt"
@@ -116,6 +116,14 @@ func (f FIATerms) ReportedShares() []float64 {
 // account value.
 const fiaAVTolerance = 0.01
 
+// StrategyValuesAccepted reports whether a record's strategy values,
+// summing to sum, are accepted against its account value av: a blank (0)
+// account value takes their sum, else they may differ from it by
+// fiaAVTolerance. The in-force page's checks share it.
+func StrategyValuesAccepted(av, sum float64) bool {
+	return av == 0 || math.Abs(sum-av) <= fiaAVTolerance
+}
+
 // fillAccountValue checks the strategy values against the record's account
 // value, and sets the account value to their sum when the record leaves it
 // blank (0).
@@ -130,7 +138,7 @@ func (f FIATerms) fillAccountValue(mp *ModelPoint) error {
 	switch {
 	case mp.AccountValue.Value == 0:
 		mp.AccountValue.Value = sum
-	case math.Abs(sum-mp.AccountValue.Value) > fiaAVTolerance:
+	case !StrategyValuesAccepted(mp.AccountValue.Value, sum):
 		return fieldErr(fmt.Errorf("%s: strategy_values sum to %v, not the account_value %v (leave account_value blank to take their sum)", mp.ID, sum, mp.AccountValue.Value), "strategy_values", "account_value")
 	}
 	return nil
@@ -497,8 +505,8 @@ func fiaMethodCrediting(s *assumptions.PolicyFIAStrategy, terms IndexTerms, curr
 				return nil, nil, err
 			}
 			dividendYield := s.IndexDividendYield
-			if levels.PriceReturns {
-				dividendYield = 0 // the level already omits the fund's income
+			if levels.PriceReturns || levels.Constant(k) {
+				dividendYield = 0 // the level already omits the fund's income, or is a valuation's flat index (0% return)
 			}
 			if s.Method == assumptions.FIAMonthlySum {
 				index = MonthlySumReturns{Levels: levels, Column: k, MonthlyCap: s.MonthlyCap, Current: current, ToDate: soFar, DividendYield: dividendYield}
@@ -592,6 +600,7 @@ func (e *Engine) projectFIA(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cash
 	d := deferredTerms{terms: &fia.Terms, key: key, db: DBLevel}
 	var sum Summary
 	err = e.projectGLWBCell(&mp, pb, d, &avb, cvb, set.values, cf, &set, &sum)
+	noteIgnoredRollUpYears(avb.LivingBenefit, &mp, &sum)
 	if reader, ok := e.reserves.(interface{ WantsIndexedValuation() bool }); ok && reader.WantsIndexedValuation() {
 		indexed := e.indexedValuation(&mp, fia, pb.MaturityAge, &set, &avb)
 		indexed.GLWB = sum.Deferred.GLWB
@@ -655,6 +664,45 @@ func fiaAllocation(mp *ModelPoint, key string, def []assumptions.StrategyShare) 
 		return fiaShares(f.Values), nil
 	}
 	return mapAllocation(mp.ID, key, f.Strategies, def)
+}
+
+// UsedStrategies are the strategies of an FIA or IUL record its projection
+// holds or puts funds in: a value at the projection start, or a share of
+// its premiums as fiaAllocation resolves it (iulStrategies' default
+// allocation for an IUL record holding none yet). def is the block's
+// default premium allocation for the record's policy, called only when the
+// record's allocation falls to it. No other step moves funds into a
+// strategy: fixed_first moves them only to an index strategy already
+// holding or receiving them, and accounts are not otherwise rebalanced. ok
+// is false when the allocation does not resolve (its projection says why).
+func (mp *ModelPoint) UsedStrategies(def func() ([]assumptions.StrategyShare, error)) (used []string, ok bool) {
+	f := &mp.FIA
+	usesDefault := f.PremiumAllocation == nil && !slices.ContainsFunc(f.Values, func(v float64) bool { return v != 0 })
+	var shares []assumptions.StrategyShare
+	if usesDefault {
+		var err error
+		if shares, err = def(); err != nil {
+			return nil, false
+		}
+	}
+	if len(f.Strategies) == 0 {
+		for _, s := range shares {
+			if s.Share > 0 {
+				used = append(used, s.Name)
+			}
+		}
+		return used, len(shares) > 0
+	}
+	alloc, err := fiaAllocation(mp, "", shares)
+	if err != nil {
+		return nil, false
+	}
+	for i, name := range f.Strategies {
+		if i < len(f.Values) && f.Values[i] != 0 || i < len(alloc) && alloc[i] > 0 {
+			used = append(used, name)
+		}
+	}
+	return used, true
 }
 
 // termElapsed is an FIA or IUL record's months since issue and months of
@@ -1167,7 +1215,7 @@ func noFixedStrategy(id string) error {
 }
 
 // strategyFields are the in-force fields whose entries line up with the
-// strategies by position (the in-force catalogue's Aligned group).
+// strategies by position (the in-force catalog's Aligned group).
 var strategyFields = [...]int{fStrategies, fStratValues, fStratRates, fStratToDate, fStratAlloc}
 
 // pairStrategies applies the pairing rules to a record whose layout reads

@@ -25,7 +25,7 @@ func valuationOptionRows(s *Server, vc *valuationCtx, h valuationHome) []valuati
 	if len(s.valuationIndexNames(vc, projection.ProductTakesIndexedULOptionPricing)) == 0 {
 		return nil
 	}
-	model, err := compile.PreviewModel(runner.Options{Projection: s.modelPath(), Reserves: "none", Nonforfeiture: "none", Financials: "none"}, vc.date, vc.setup.HorizonYears)
+	model, err := s.valuationPreview(vc, runner.Options{Nonforfeiture: "none", Financials: "none"})
 	if err != nil {
 		return nil
 	}

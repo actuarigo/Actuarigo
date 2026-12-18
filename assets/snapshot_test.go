@@ -10,8 +10,7 @@ import (
 // bonds' cash flows have no cash flow gap and, with the bonds priced at the
 // curve (no spread), no duration gap.
 func TestMatchedLiabilitiesHaveNoGap(t *testing.T) {
-	c := load(t)
-	c.DefaultRate, c.InvestmentExpense = 0, 0
+	c := load(t, noCosts)
 	c.Bonds = []Bond{c.Bonds[0], c.Bonds[1], c.Bonds[2]} // the fixed bonds
 	cv := configCurve(c)
 	for i := range c.Bonds {

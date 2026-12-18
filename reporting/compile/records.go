@@ -22,6 +22,7 @@ import (
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
@@ -90,6 +91,7 @@ func (cv *coverage) transitionLines() []string {
 type grouping struct {
 	fs    *fstep
 	rules *projection.UnitRules
+	views unitViews // the held rule set's views (nil: the rules)
 }
 
 type gap struct {
@@ -179,7 +181,11 @@ func (c *compiler) records() error {
 			_, path := rulesFile(fs)
 			u, err := projection.LoadUnitRules(path)
 			if err == nil && len(u.Needs()) == 0 {
-				groups = append(groups, grouping{fs: fs, rules: u})
+				var views unitViews
+				if heldRules(u) {
+					views = c.unitLineFacts(fs, u) // what the held groups' line parts read (IF6a)
+				}
+				groups = append(groups, grouping{fs: fs, rules: u, views: views})
 			}
 		}
 	}
@@ -279,8 +285,10 @@ func (c *compiler) records() error {
 							continue // no year end: the grouping step is a requirement (rules)
 						}
 					}
-					if _, _, err := gr.rules.Assign(mp, &line, c.carried, c.period(), ye, nil); err != nil {
-						noUnit[i]++
+					for _, mb := range gr.views.members(gr.rules, line.Name, mp) {
+						if _, _, err := mb.rules.AssignAs(mb.id, mp, &line, c.carried, c.period(), ye, nil); err != nil {
+							noUnit[i]++
+						}
 					}
 				}
 			}
@@ -310,6 +318,20 @@ func (c *compiler) records() error {
 			if err := c.addLeftOut(cv, line, refusedGaps[i]); err != nil {
 				return err
 			}
+		}
+		if b := c.rejectsLeftOut(line); b != nil && len(reasons) > 0 {
+			// Left out and counted, the rest of the line valued: said in
+			// the close's information, never waited for.
+			for i, r := range reasons {
+				req := len(c.req.Inputs)
+				c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: b.name, Kind: "not_valued", Ref: l.Name, Count: rejected[r], LeftOut: true, What: RejectedLeftOutText(string(l.Product), rejected[r], r)})
+				c.rejectHoles[l.Name] = append(c.rejectHoles[l.Name], &hole{id: fmt.Sprintf("%smodel/not_valued/%s/rejected=%d", c.prefix, l.Name, i+1), req: req, line: l.Name, leftOut: true})
+			}
+			if c.rejectedLeftOut == nil {
+				c.rejectedLeftOut = map[string][]string{}
+			}
+			c.rejectedLeftOut[l.Name] = reasons
+			reasons = nil
 		}
 		for i, r := range reasons {
 			h, err := c.addHole(MissingInput{Basis: "model", Count: rejected[r],
@@ -367,6 +389,31 @@ func (c *compiler) records() error {
 		}
 	}
 	return nil
+}
+
+// rejectsLeftOut is the basis with a step reading line that leaves the
+// records of line the in-force reader rejects out and values the line's
+// other records (IFRS 17: owner, 2026-12-10), nil for none: every other
+// basis's readers of those records are not computed (the rejected-records
+// hole).
+func (c *compiler) rejectsLeftOut(line projection.Line) *basis {
+	for _, fs := range c.steps {
+		if fs.ns == "" && !fs.dropped && fs.b.plan.Regime == reporting.IFRS17Regime && fs.scope.keepsLine(line) {
+			return fs.b
+		}
+	}
+	return nil
+}
+
+// RejectedLeftOutText is the close's line for n records of product the
+// in-force reader rejects for reason (it names the record), left out of an
+// IFRS 17 close: the other records are valued. The product is in its
+// words, as refusedText says it.
+func RejectedLeftOutText(product string, n int, reason string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s record is left out: its in-force row cannot be read (%s). The other records are valued.", ProductWords(product), reason)
+	}
+	return fmt.Sprintf("%d %s records are left out: their in-force rows cannot be read (%s). The other records are valued.", n, ProductWords(product), reason)
 }
 
 // add counts a record issued on issued.
@@ -509,6 +556,9 @@ func RunRequirements(rep *rungraph.Report) []MissingInput {
 			continue
 		}
 		for reason, cnt := range r.Line.Rejected() {
+			if slices.Contains(r.LeftOutRejected, reason) {
+				continue // left out and said at compile (rejectsLeftOut)
+			}
 			key := k{r.Line.Line, reason}
 			counts[key] = max(counts[key], cnt)
 			nodes[key] = append(nodes[key], n.ID)

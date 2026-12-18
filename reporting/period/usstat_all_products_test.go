@@ -58,7 +58,7 @@ func allProducts(t *testing.T) (Model, string) {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join(repo, "testdata/reporting/us_stat_all_products"))); err != nil {
 		t.Fatal(err)
 	}
-	return Model{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "none", Nonforfeiture: "none", Financials: "none"}, dir
+	return Model{Projection: filepath.Join(dir, "projection.yaml"), Nonforfeiture: "none", Financials: "none"}, dir
 }
 
 // allProductsSources are, for each line of the fixture, the projection
@@ -138,8 +138,8 @@ func chapterBasisProjection(t *testing.T, dir string) string {
 		var kept []string
 		for _, ln := range strings.Split(entry, "\n") {
 			switch {
-			case strings.HasPrefix(ln, "    reserves: "):
-				kept = append(kept, "    reserves: npr_basis/reserves.yaml")
+			case strings.HasPrefix(ln, "    statutory_basis: "):
+				kept = append(kept, "    statutory_basis: npr_basis/basis.yaml")
 			case strings.HasPrefix(strings.TrimSpace(ln), "#"):
 			default:
 				kept = append(kept, ln)
@@ -158,10 +158,9 @@ func writeChapterBasis(t *testing.T, dir, optionMarkets string) {
 	}
 	nb := filepath.Join(dir, "npr_basis")
 	tmpl := readText(t, filepath.Join(repo, "regimes/us_stat/vm20/reserves/vm20_npr.template.yaml"))
-	write(t, filepath.Join(nb, "basis.yaml"), strings.NewReplacer("{{seed}}", "{year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}", "{{series_sha256}}", "test", "{{option_pricing}}", optionMarkets).Replace(tmpl))
+	write(t, filepath.Join(nb, "basis.yaml"), strings.NewReplacer("{{seed}}", "{year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}", "{{series_sha256}}", "test", "{{indexed_guarantee}}", "", "{{option_pricing}}", optionMarkets).Replace(tmpl))
 	copyFile(t, filepath.Join(repo, "testdata/us_stat/moodys_june30.csv"), filepath.Join(nb, "moodys.csv"))
 	copyFile(t, filepath.Join(repo, "tables/USA_Mortality/2017_cso_loaded_anb.csv"), filepath.Join(nb, "2017_cso_loaded_anb.csv"))
-	write(t, filepath.Join(nb, "reserves.yaml"), "method: us_stat\nvaluation_basis: basis.yaml\n")
 }
 
 // allProductsClose is a signed first close of the fixture: UC1a's
@@ -175,7 +174,7 @@ type allProductsClose struct {
 // (nil: every record), read through the line's own reader.
 func lineRecords(t *testing.T, proj, line string, keep func(*projection.ModelPoint) bool) []string {
 	t.Helper()
-	m, err := runner.LoadModel(runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
+	m, err := runner.LoadModel(runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Workers: 1, Store: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +790,7 @@ func TestUSStatAllProductsULGuarantees(t *testing.T) {
 	})
 	want := map[string][2]string{
 		"R_UL_TWO_SG": {"1130500.000000", "1130500.000000"},
-		"R_ULSG_YRT":  {"106370.883888", "104831.220426"},
+		"R_ULSG_YRT":  {"106370.883888", "104800.628441"},
 	}
 	wantAdded := len(want)
 	for _, row := range got.rows {

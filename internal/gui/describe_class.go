@@ -38,7 +38,6 @@ type classContext struct {
 	typ, name string
 	bonds     []assets.Bond
 	err       string
-	val       time.Time
 	method    string
 	portfolio string
 	// facts are a bond class's counts (describe_bonds.go); nil for any
@@ -89,9 +88,6 @@ func (s *Server) describeClass(fn func(*classContext, map[string]any) described,
 	}
 	dir := filepath.Dir(model)
 	c := &classContext{name: req.Class}
-	if set := s.runSettings(); set != nil {
-		c.val = set.ValuationDate
-	}
 	found := false
 	for _, p := range ps {
 		for _, k := range p.Classes {
@@ -100,12 +96,12 @@ func (s *Server) describeClass(fn func(*classContext, map[string]any) described,
 			}
 			found = true
 			c.typ, c.portfolio, c.method = classTypeOf(dir, k), p.Name, portfolioMethod(dir, p)
-			c.bonds, c.err = readClassBonds(files, dir, k, c.typ)
+			c.bonds, c.err = readClassBonds(files, dir, k, c.typ, s.holdingsDate())
 			if isBondType(c.typ) {
-				c.facts = summarizeClass(files, dir, k, p, c.val).bonds
+				c.facts = summarizeClass(files, dir, k, p, s.holdingsDate()).bonds
 			}
 			if c.typ == assets.ClassExternal {
-				c.ext = summarizeClass(files, dir, k, p, c.val)
+				c.ext = summarizeClass(files, dir, k, p, s.holdingsDate())
 			}
 		}
 	}
@@ -128,7 +124,7 @@ func (s *Server) describeClass(fn func(*classContext, map[string]any) described,
 
 // readClassBonds reads class k's holdings file through its format with
 // the engine's reader for its record (the records it rejects left out).
-func readClassBonds(files Files, dir string, k classForm, typ string) ([]assets.Bond, string) {
+func readClassBonds(files Files, dir string, k classForm, typ string, val time.Time) ([]assets.Bond, string) {
 	path := resolve(dir, k.File)
 	if !files.Exists(path) {
 		return nil, "no holdings file yet"
@@ -146,13 +142,13 @@ func readClassBonds(files Files, dir string, k classForm, typ string) ([]assets.
 	var bonds []assets.Bond
 	switch assets.ClassRecord(typ) {
 	case assets.RecordMortgageHoldings:
-		bonds, _, err = assets.ReadMortgageHoldings(r, l, nil)
+		bonds, _, err = assets.ReadMortgageHoldings(r, l, nil, val)
 	case assets.RecordStructuredHoldings:
-		bonds, _, err = assets.ReadStructuredHoldings(r, l, nil)
+		bonds, _, err = assets.ReadStructuredHoldings(r, l, nil, val)
 	case assets.RecordExternalHoldings:
-		bonds, err = assets.ReadExternalHoldings(r, l, nil)
+		bonds, err = assets.ReadExternalHoldings(r, l, nil, val)
 	default:
-		bonds, _, err = assets.ReadBondHoldings(r, l, nil)
+		bonds, _, err = assets.ReadBondHoldings(r, l, nil, val)
 	}
 	if err != nil && len(bonds) == 0 {
 		return nil, uiErr(err)
@@ -322,7 +318,7 @@ func describeScheduleFormula(_ *classContext, _ map[string]any) described {
 	w.say("After the ")
 	w.bold("interest-only months")
 	w.say(", each payment is level over the ")
-	w.bold("amortisation months")
+	w.bold("amortization months")
 	w.say(". The balance left at ")
 	w.bold("maturity")
 	w.say(" is paid as a balloon.")
@@ -410,68 +406,26 @@ func describeExtensionFormula(c *classContext, values map[string]any) described 
 // frequencyWords are the payments a year in words.
 var frequencyWords = map[int]string{12: "monthly", 4: "quarterly", 2: "semi-annually", 1: "annually"}
 
-// scheduledBalloon is the balance a level-payment loan leaves at maturity
-// on its schedule, before prepayments and defaults, at its current
-// period's rate: the payments after the valuation date as the engine plans
-// them (assets mortgage.go planLevel: dates back from maturity in whole
-// periods, interest only to origination plus the interest-only months,
-// then level over the amortising payments left), the last payment's level
-// principal taken off. 0 for a loan that amortises fully by maturity.
-func scheduledBalloon(b *assets.Bond, val time.Time) float64 {
+// hasBalloon reports a level-payment loan whose schedule leaves a balloon
+// at maturity, from its own dates and terms (the engine's plan, assets
+// mortgage.go planLevel: payment dates back from maturity in whole
+// periods after the interest-only months, level over the amortizing
+// payments): interest only to maturity, or fewer payments before maturity
+// than its amortization takes. Its amount is a run's: the balance depends
+// on the valuation date (PJ1a §5).
+func hasBalloon(b *assets.Bond) bool {
 	m := b.Mortgage
-	if m == nil || b.Frequency <= 0 || val.IsZero() {
-		return 0
+	if m == nil || b.Frequency <= 0 {
+		return false
 	}
 	step := 12 / b.Frequency
 	ioEnd := addMonthsEnd(m.Origination, m.IOMonths)
 	total := m.AmortizationMonths / step
-	past := 0
-	for k := 0; past < total; k++ {
-		d := addMonthsEnd(b.Maturity, -k*step)
-		if !d.After(ioEnd) {
-			break
-		}
-		if !d.After(val) {
-			past++
-		}
-	}
 	n := 0
-	for addMonthsEnd(b.Maturity, -n*step).After(val) {
+	for n < total && addMonthsEnd(b.Maturity, -n*step).After(ioEnd) {
 		n++
 	}
-	if n == 0 {
-		return 0
-	}
-	left := total - past
-	bal := b.Par
-	i := b.CouponRate / float64(b.Frequency)
-	share := func(nleft int) float64 {
-		switch {
-		case nleft <= 0:
-			return 0
-		case nleft == 1:
-			return 1
-		case i == 0:
-			return 1 / float64(nleft)
-		}
-		return i/(1-math.Pow(1+i, -float64(nleft))) - i
-	}
-	for j := 0; j < n; j++ {
-		nleft := 0
-		if total > 0 && addMonthsEnd(b.Maturity, -(n-1-j)*step).After(ioEnd) {
-			nleft = max(left, 1)
-			left--
-		}
-		s := share(nleft)
-		if j == n-1 {
-			return bal * (1 - s)
-		}
-		bal -= bal * s
-		if s == 1 {
-			return 0
-		}
-	}
-	return bal
+	return total == 0 || n < total
 }
 
 // addMonthsEnd is d moved n months, its day kept within the month (assets
@@ -489,7 +443,7 @@ func describeClassPrincipal(c *classContext, values map[string]any) described {
 	var w words
 	byFreq := map[int]int{}
 	partIO, fullIO := 0, 0
-	balloon := 0.0
+	balloons := 0
 	for i := range c.bonds {
 		b := &c.bonds[i]
 		byFreq[b.Frequency]++
@@ -501,7 +455,9 @@ func describeClassPrincipal(c *classContext, values map[string]any) described {
 				partIO++
 			}
 		}
-		balloon += scheduledBalloon(b, c.val)
+		if hasBalloon(b) {
+			balloons++
+		}
 	}
 	freqs := make([]int, 0, len(byFreq))
 	for f := range byFreq {
@@ -550,11 +506,11 @@ func describeClassPrincipal(c *classContext, values map[string]any) described {
 		w.bold(n(fullIO))
 		w.say(" to maturity. ")
 	}
-	if balloon > 0.005 {
-		w.bold(moneyWords(balloon))
-		w.say(" is due as balloons at maturity, on the schedule before prepayments and defaults")
+	if balloons > 0 {
+		w.bold(c.count(balloons))
+		w.say(" " + map[bool]string{true: "leaves a balloon", false: "leave balloons"}[balloons == 1] + " at maturity, on the schedule before prepayments and defaults")
 	} else {
-		w.say("No balloon is due at maturity: every loan amortises fully")
+		w.say("No balloon is due at maturity: every loan amortizes fully")
 	}
 	share, sok := flatNumber(values, "extension.share")
 	months, mok := flatNumber(values, "extension.months")
@@ -728,7 +684,7 @@ func describeClassPrepayments(c *classContext, values map[string]any) described 
 		if m == nil {
 			continue
 		}
-		if !m.Lockout.IsZero() && m.Lockout.After(c.val) {
+		if !m.Lockout.IsZero() {
 			locked++
 			if m.Lockout.After(latest) {
 				latest = m.Lockout
@@ -742,12 +698,11 @@ func describeClassPrepayments(c *classContext, values map[string]any) described 
 	}
 	w.say(". ")
 	if locked == 0 {
-		w.say("No loan is locked out at the valuation date")
+		w.say("No loan has a lockout")
 	} else {
 		w.bold(c.count(locked))
-		w.say(" " + map[bool]string{true: "is", false: "are"}[locked == 1] + " locked out at the valuation date, until ")
+		w.say(" " + map[bool]string{true: "has a lockout, ending", false: "have a lockout, the latest ending"}[locked == 1] + " ")
 		w.bold(latest.Format("2006-01-02"))
-		w.say(" at the latest")
 	}
 	var parts []string
 	for _, o := range penaltyOptions {

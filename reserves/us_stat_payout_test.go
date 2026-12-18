@@ -361,11 +361,8 @@ func TestUSStatPayoutBasisErrors(t *testing.T) {
 // last month-end as a longer run does.
 func TestUSStatPayoutThroughProjection(t *testing.T) {
 	basis := payoutBasisFile(t, "{fixed: 0.045}", iarOptions(t, "udd"))
-	cfg := filepath.Join(filepath.Dir(basis), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: basis.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := filepath.Join(filepath.Dir(basis), "basis.yaml")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,11 +432,8 @@ func TestUSStatPayoutThroughProjection(t *testing.T) {
 // line (Basis.Notes).
 func TestUSStatPayoutPremiumReceivedNote(t *testing.T) {
 	basis := payoutBasisFile(t, "{fixed: 0.045}", "{ag9b_rate_year: premium_received}")
-	cfg := filepath.Join(filepath.Dir(basis), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: basis.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := filepath.Join(filepath.Dir(basis), "basis.yaml")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

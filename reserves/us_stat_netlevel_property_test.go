@@ -3,8 +3,6 @@ package reserves
 import (
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -33,12 +31,8 @@ func TestUSStatNetLevelEqualsHandBuilt(t *testing.T) {
 		LapseByPolicyYear: assumptions.Flat([]float64{0.07, 0.04}),
 		DiscountRate:      0.06,
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
 	basis := lifeBasisFile(t, projection.ProductWholeLife, cso80, fmt.Sprint(rate), "net_level", "timing: terminal_interpolated")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+basis+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	rb, err := NewStatutory(basis, false)
 	if err != nil {
 		t.Fatal(err)
 	}

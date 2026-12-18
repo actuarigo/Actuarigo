@@ -1,5 +1,6 @@
 # TEST FIXTURE (US2b): a US stat valuation of both entities. Made up.
 format_version: 1
 basis: us_stat
+first_valuation_date: 2026-01-31
 horizon_years: 15
 closes: closes

@@ -54,7 +54,7 @@ const curveIndex = "tenor"
 
 // curveNames are the names the page owns for each curve setting's curve
 // in the close's curves file: the user never types a curve name.
-var curveNames = map[string]string{"sba_curve": "risk_free", "sa_curve": "sa_discount", "rm_curve": "risk_margin"}
+var curveNames = map[string]string{"sba_curve": "risk_free", "sa_curve": "sa_discount", "rm_curve": "risk_margin", "current_curve": "current_discount"}
 
 // curveRow is what a curve row shows: the table the close's curve reads
 // (an absolute path, "" for none), the words on it, and a file that
@@ -462,8 +462,12 @@ func (s *Server) scenariosRowValue(vc *valuationCtx, h valuationHome, r *valuati
 			r.Small = withCarried(r.Small, from, vc.date)
 		}
 	case h.In == vinClose && h.Key == "scenario_file":
-		// No file: the row says what its blank means.
+		// No file: the row says what its blank means (after its own small
+		// print, IP2d).
 		r.Small = "Blank: " + h.Blank
+		if h.Small != "" {
+			r.Small = h.Small + " · " + r.Small
+		}
 		if f := s.scenarioFileOf(vc); f != "" {
 			said := scenarioFileSaid(f)
 			r.Value, r.ValueName, r.Small, r.Error = f, said.Name, withCarried(said.Small, from, vc.date), said.Error
@@ -1396,7 +1400,7 @@ func patchCurveItem(raw []byte, entry map[string]any) ([]byte, bool) {
 	if indent < 0 {
 		indent = 2
 	}
-	b, err := yaml.Marshal([]any{entry})
+	b, err := yaml.MarshalWithOptions([]any{entry}, plainFloats)
 	if err != nil {
 		return nil, false
 	}

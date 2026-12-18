@@ -14,12 +14,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import deferred_annuity  # noqa: E402
+import indexed_annuity  # noqa: E402
 import payout_annuity  # noqa: E402
 import traditional_life  # noqa: E402
+import universal_life  # noqa: E402
 from workbook import Book  # noqa: E402
 
-PRODUCTS = {p: m for m in (deferred_annuity, traditional_life, payout_annuity) for p in m.PRODUCTS}
-LINES = ["us_fda", "bm_myga", "us_preneed", "us_wl", "us_term", "bm_spia"]  # the starter lines with a workbook, in the order they are built
+PRODUCTS = {p: m for m in (deferred_annuity, traditional_life, payout_annuity, universal_life, indexed_annuity) for p in m.PRODUCTS}
+# The starter lines with a workbook, in the order they are built.
+LINES = ["us_fda", "bm_myga", "us_preneed", "us_wl", "us_term", "bm_spia", "us_ulsg", "bm_fia"]
 
 
 def main():

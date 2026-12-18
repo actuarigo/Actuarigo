@@ -20,7 +20,6 @@ func writeLoanProjection(t *testing.T, wlBasis, wlInforce string) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "reserves_av.yaml"), []byte("method: account_value\n"), 0o644)
 	basis, inforce, layout := filepath.Join(td, "wl_loans.yaml"), filepath.Join(td, "modelpoints_wl_loans.csv"), filepath.Join(td, "inforce/actuarigo_loans.yaml")
 	if wlBasis != "" {
 		basis, inforce, layout = wlBasis, wlInforce, filepath.Join(td, "inforce/actuarigo_standard.yaml")
@@ -29,19 +28,19 @@ func writeLoanProjection(t *testing.T, wlBasis, wlInforce string) string {
 		"  - {name: wl_loans, product: whole_life, inforce: " + inforce + ", inforce_layout: " + layout + ", assumptions: " + basis + "}\n"
 	if wlBasis == "" {
 		body += "  - {name: ul_loans, product: ul, inforce: " + filepath.Join(td, "modelpoints_ul_loans.csv") + ", inforce_layout: " +
-			filepath.Join(td, "inforce/actuarigo_ul_loans.yaml") + ", assumptions: " + filepath.Join(td, "ul_loans.yaml") + ", reserves: reserves_av.yaml}\n"
+			filepath.Join(td, "inforce/actuarigo_ul_loans.yaml") + ", assumptions: " + filepath.Join(td, "ul_loans.yaml") + ", reserve_method: account_value}\n"
 	}
 	p := filepath.Join(dir, "projection.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 func runLoans(t *testing.T, projection, financials string) string {
 	t.Helper()
 	out := t.TempDir()
-	o := Options{Projection: projection, Reserves: "../../testdata/reserves/cash_value.yaml", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
+	o := Options{Projection: withReserveKeys(t, withFixtureScenarios(t, projection), "reserve_method: cash_value"), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: financials, Out: out, Detail: "all"}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -101,7 +100,7 @@ func TestRunLoanLines(t *testing.T) {
 	}
 }
 
-// Identity 1: a basis with a policy_loans block but no utilisation, on
+// Identity 1: a basis with a policy_loans block but no utilization, on
 // records with no balance, projects as one without: every column the two
 // runs share is the same, byte for byte.
 func TestRunLoansZeroIsNoLoans(t *testing.T) {
@@ -109,7 +108,7 @@ func TestRunLoansZeroIsNoLoans(t *testing.T) {
 	dir := t.TempDir()
 	zero := filepath.Join(dir, "wl_zero.yaml")
 	os.WriteFile(zero, []byte("extends: "+filepath.Join(td, "liability_assumptions_wl.yaml")+
-		"\npolicy_loans: {utilisation_by_policy_year: [0], charged_rate: 0.06}\n"), 0o644)
+		"\npolicy_loans: {utilization_by_policy_year: [0], charged_rate: 0.06}\n"), 0o644)
 	wl := filepath.Join(td, "modelpoints_wl.csv")
 	base := runLoans(t, writeLoanProjection(t, filepath.Join(td, "liability_assumptions_wl.yaml"), wl), "../../testdata/financials.yaml")
 	loans := runLoans(t, writeLoanProjection(t, zero, wl), "../../testdata/financials.yaml")
@@ -135,7 +134,7 @@ func TestRunLoansZeroIsNoLoans(t *testing.T) {
 
 // Loans with an asset portfolio are not yet supported.
 func TestLoansRefuseAssetPortfolio(t *testing.T) {
-	o := Options{Projection: writeLoanProjection(t, "", ""), Reserves: "../../testdata/reserves/cash_value.yaml",
+	o := Options{Projection: withReserveKeys(t, withFixtureScenarios(t, extendAssetModel(t, writeLoanProjection(t, "", ""), "scaled")), "reserve_method: cash_value"), Strategy: "assets",
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials_assets.yaml", Out: t.TempDir()}
 	err := Check(o)
 	if err == nil {

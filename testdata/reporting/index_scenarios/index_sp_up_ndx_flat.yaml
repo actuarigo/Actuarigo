@@ -1,0 +1,12 @@
+# TEST FIXTURE (valuation index scenarios): SP500 as index_up, NDX constant: what a valuation choosing index_sp_only credits. EVERY VALUE IS MADE UP FOR TESTING.
+name: "SP500 as index_up, NDX constant"
+
+file:
+  path: index_sp_up_ndx_flat.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}
+  - {index: NDX, column: NDX}

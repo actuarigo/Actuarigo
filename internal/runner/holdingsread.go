@@ -76,6 +76,21 @@ func (m *Model) OverlayRefusal(block string, ov *assets.Overlay) error {
 // solve's own starting position before scaling. A nil filter keeps every
 // holding. It never overlays, scales or solves the portfolio.
 func (m *Model) HeldAssets(block string, filter *assets.HoldingsFilter) (float64, error) {
+	a, err := m.BlockAccount(block, filter)
+	return a.Value, err
+}
+
+// Account is a block's actual starting account (HeldAssets): its value, the
+// segment it is read from and the ids of the holdings it keeps.
+type Account struct {
+	Value    float64
+	Segment  string
+	Holdings []string
+}
+
+// BlockAccount is HeldAssets with the segment and holdings it read, so two
+// blocks that would each take credit for the same assets can be told apart.
+func (m *Model) BlockAccount(block string, filter *assets.HoldingsFilter) (Account, error) {
 	if st := m.Structure(); st != nil {
 		for i := range st.Blocks {
 			b := &st.Blocks[i]
@@ -84,20 +99,21 @@ func (m *Model) HeldAssets(block string, filter *assets.HoldingsFilter) (float64
 			}
 			cfg, seg, err := segmentHoldings(m.sh, b)
 			if err != nil {
-				return 0, err
+				return Account{}, err
 			}
 			if cfg, _, err = cfg.FilterHoldings(filter); err != nil {
-				return 0, err
+				return Account{}, err
 			}
-			held := 0.0
+			a := Account{Segment: seg.Name, Holdings: make([]string, 0, len(cfg.Bonds))}
 			for j := range cfg.Bonds {
-				held += cfg.Bonds[j].MarketValue + cfg.Bonds[j].AccruedInterest()
+				a.Value += cfg.Bonds[j].MarketValue + cfg.Bonds[j].AccruedInterest()
+				a.Holdings = append(a.Holdings, cfg.Bonds[j].ID)
 			}
 			if b.Fungibility == projection.FungibilityStandalone {
-				held += seg.OpeningCash
+				a.Value += seg.OpeningCash
 			}
-			return held, nil
+			return a, nil
 		}
 	}
-	return 0, fmt.Errorf("block %s is not in the model structure", block)
+	return Account{}, fmt.Errorf("block %s is not in the model structure", block)
 }

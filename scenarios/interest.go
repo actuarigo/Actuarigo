@@ -407,8 +407,11 @@ func readTable(body io.Reader, l tableLayout, what string, check func(string, fl
 	// The columns, found in the header when given by name.
 	scCol, tCol := l.scenario, l.time
 	valCols := slices.Clone(l.columns)
-	var missing []string
+	var missing, twice []string
 	find := func(c *layout.Column, use string) {
+		if c.Heading != "" && cr.Twice(c.Heading) {
+			twice = append(twice, fmt.Sprintf("%q (for %s)", c.Heading, use))
+		}
 		if !cr.Find(c) {
 			missing = append(missing, fmt.Sprintf("%q (for %s)", c.Heading, use))
 		}
@@ -420,6 +423,9 @@ func readTable(body io.Reader, l tableLayout, what string, check func(string, fl
 	}
 	if len(missing) > 0 {
 		return out, layout.MissingColumns("scenario", missing)
+	}
+	if len(twice) > 0 {
+		return out, layout.TwiceColumns("scenario", twice)
 	}
 
 	whole := func(s, what string) (int, error) {

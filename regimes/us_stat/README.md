@@ -210,7 +210,7 @@ What this version of US statutory does not do, or does with a stated simplificat
   alternative's split by category are in proportion to the categories' NPR; the NAIC tables are
   named in the company's asset rules file, so a new close's tables move the analysis of change's
   model and methodology row, not its economic one.
-- **New York** (or any state's) departures from VM-20 are not modelled: an entity's jurisdiction
+- **New York** (or any state's) departures from VM-20 are not modeled: an entity's jurisdiction
   is a label.
 - **Outside this series:** VM-22, joint-life GLWB, AG 38 Method II, AG 36's implied guaranteed
   rate and updated average market value methods, structural changes on universal life, the

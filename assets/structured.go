@@ -35,19 +35,21 @@ import (
 // before it are those of the full window. It is deterministic (in the book
 // yield, the market spread and the analytics), not a rate-triggered call:
 // a structured holding takes no call terms. No reinvestment-period
-// extension, refinancing or reset is modelled.
+// extension, refinancing or reset is modeled.
 //
 // ABS collateral (AM3c): an abs row's collateral label (auto, card,
 // student, equipment, other; blank other) groups the reports and is read
 // by no calculation. A card row with no window start takes the window end
 // (a one-date window: a bullet at the expected maturity); with a start it
 // is a controlled-accumulation window as given. No collateral-level
-// prepayment (ABS speed) or loss modelling; esoteric ABS (aircraft, whole
+// prepayment (ABS speed) or loss modeling; esoteric ABS (aircraft, whole
 // business, timeshare) belong on external cash flows.
 //
 // No deal waterfall (owner decision 6): no sequential pay, no loss
 // allocation from the collateral, no interest shortfalls, no coverage
-// tests. legal_final_date is informational: no calculation reads it.
+// tests. legal_final_date caps a CMBS tranche's balloon extension: the
+// extension pays as scheduled up to it and what is left on it
+// (legalFinalMonths, extend); nothing else reads it.
 
 // RecordStructuredHoldings is the structured security record.
 const RecordStructuredHoldings = "structured_holdings"
@@ -76,13 +78,13 @@ const (
 type StructuredTerms struct {
 	Structure   string    // cmbs, clo or abs
 	WindowStart time.Time // the first date principal may be paid
-	// LegalFinal is the legal final date, informational (no calculation
-	// reads it); zero when blank.
+	// LegalFinal is the legal final date: an extension ends on or before
+	// it (legalFinalMonths); zero when blank.
 	LegalFinal time.Time
 	// WAC reports coupon_type wac (a CMBS tranche paying the collateral's
 	// weighted average coupon, AM3a): projected as fixed at the current
 	// coupon_rate, so the label is all that differs from fixed (the
-	// collateral's WAC drift is not modelled).
+	// collateral's WAC drift is not modeled).
 	WAC bool
 	// ReinvestmentEnd is a CLO's reinvestment period end (AM3b): no
 	// principal on or before it; zero when blank.
@@ -140,17 +142,17 @@ func wacNote(bonds []Bond) string {
 	if n == 1 {
 		what = "tranche gives"
 	}
-	return fmt.Sprintf("%d CMBS %s coupon_type wac; a WAC coupon is projected as fixed at the current coupon_rate (the collateral's WAC drift is not modelled)", n, what)
+	return fmt.Sprintf("%d CMBS %s coupon_type wac; a WAC coupon is projected as fixed at the current coupon_rate (the collateral's WAC drift is not modeled)", n, what)
 }
 
 // structuredReserved are the structured fields a row must leave blank, and
 // the spec each waits for: none since AM3b and AM3c.
 var structuredReserved []string
 
-// bondField is the bond holdings catalogue's field name, for a record that
+// bondField is the bond holdings catalog's field name, for a record that
 // reads it alike (the floater fields).
 func bondField(name string) layout.Field {
-	for _, f := range bondHoldingsCatalogue.Fields {
+	for _, f := range bondHoldingsCatalog.Fields {
 		if f.Name == name {
 			return f
 		}
@@ -158,7 +160,7 @@ func bondField(name string) layout.Field {
 	panic("assets: no bond holdings field " + name)
 }
 
-var structuredHoldingsCatalogue = &layout.Catalogue{
+var structuredHoldingsCatalog = &layout.Catalog{
 	Record:         RecordStructuredHoldings,
 	Name:           "structured holdings field",
 	Records:        "structured holdings",
@@ -167,10 +169,10 @@ var structuredHoldingsCatalogue = &layout.Catalogue{
 	Fields: []layout.Field{
 		assetIDField("The tranche's identifier, unique in the portfolio and across the portfolios a projection selects; a CUSIP is typical."),
 		{Name: "structure", Label: "Structure", Kind: layout.Text, Required: true, Choices: Structures,
-			Help:    "cmbs, clo or abs. Every structure projects alike: principal straight-line over its window, no deal waterfall, no collateral-level prepayment (ABS speed) or loss modelling. Also the default sector. A tranche rated below A loads with a warning recommending external cash flows. " + StructuredRedLine,
+			Help:    "cmbs, clo or abs. Every structure projects alike: principal straight-line over its window, no deal waterfall, no collateral-level prepayment (ABS speed) or loss modeling. Also the default sector. A tranche rated below A loads with a warning recommending external cash flows. " + StructuredRedLine,
 			Aliases: []string{"STRUCTURE", "DEALTYPE", "SECURITYTYPE", "COLLATERALTYPE"}},
 		{Name: "coupon_type", Label: "Coupon type", Kind: layout.Text, Required: true, Choices: structuredCouponTypes,
-			Help:    "fixed: the coupon rate for the tranche's life; float: the coupon resets each period to the scenario rate at the index tenor plus the spread; wac (CMBS only): the collateral's weighted average coupon, projected as fixed at the current coupon rate (its drift is not modelled).",
+			Help:    "fixed: the coupon rate for the tranche's life; float: the coupon resets each period to the scenario rate at the index tenor plus the spread; wac (CMBS only): the collateral's weighted average coupon, projected as fixed at the current coupon rate (its drift is not modeled).",
 			Aliases: []string{"COUPONTYPE", "RATETYPE", "FIXEDFLOAT", "CPNTYPE"}},
 		{Name: "par", Label: "Current face", Kind: layout.Number, Blank: yamlx.BlankDefault{Value: "0", Class: "feature"}, Required: true,
 			Help:    "The tranche's current face (par outstanding) held at the valuation date.",
@@ -190,7 +192,7 @@ var structuredHoldingsCatalogue = &layout.Catalogue{
 			Help:    "The expected final principal date, after the valuation date: the tranche's last payment, and the date its payment dates run back from. Nothing is paid after it.",
 			Aliases: []string{"WINDOWEND", "WINDOWENDDATE", "PRINCIPALWINDOWEND", "EXPECTEDMATURITY", "EXPECTEDFINAL"}},
 		{Name: "legal_final_date", Label: "Legal final date", Kind: layout.Date,
-			Help:    "Informational: the legal final maturity, on or after window_end_date. No calculation reads it; the outputs carry it. Blank: none.",
+			Help:    "The legal final maturity, on or after window_end_date. A balloon extension pays what is left on this date; the outputs carry it. Blank: none.",
 			Aliases: []string{"LEGALFINAL", "LEGALFINALDATE", "LEGALMATURITY", "STATEDMATURITY"}},
 		accruedField,
 		ratingField,
@@ -210,25 +212,25 @@ var structuredHoldingsCatalogue = &layout.Catalogue{
 			Help:    "The date the tranche is expected to be called (a CLO's call, an ABS clean-up call): the balance left is repaid at par on the first payment date on or after it, and nothing is paid after. After the valuation date, on or before window_end_date. Part of the expected schedule, so in the book yield and market spread; not a rate-triggered call. Blank: no call.",
 			Aliases: []string{"EXPECTEDCALL", "EXPECTEDCALLDATE", "CALLDATE", "OPTIONALREDEMPTIONDATE"}},
 		{Name: "collateral", Label: "Collateral", Kind: layout.Text, Choices: Collaterals,
-			Help:    "ABS only (structure abs): auto, card, student, equipment or other, a label the reports group by; no calculation reads it. A card ABS with no window start is a bullet at the window end; give a start for a controlled-accumulation window. No collateral-level prepayment (ABS speed) or loss modelling; esoteric ABS (aircraft, whole business, timeshare) are not in scope: give their cash flows as external holdings (external_holdings). Blank: other.",
+			Help:    "ABS only (structure abs): auto, card, student, equipment or other, a label the reports group by; no calculation reads it. A card ABS with no window start is a bullet at the window end; give a start for a controlled-accumulation window. No collateral-level prepayment (ABS speed) or loss modeling; esoteric ABS (aircraft, whole business, timeshare) are not in scope: give their cash flows as external holdings (external_holdings). Blank: other.",
 			Aliases: []string{"COLLATERAL", "ABSCOLLATERAL", "ABSTYPE", "COLLATERALCLASS"}},
 		extendedField("tranche (CMBS only)", "window_end_date"),
 	},
 }
 
-// StructuredHoldingsCatalogue is the fields a structured holdings layout
+// StructuredHoldingsCatalog is the fields a structured holdings layout
 // can map.
-func StructuredHoldingsCatalogue() *layout.Catalogue { return structuredHoldingsCatalogue }
+func StructuredHoldingsCatalog() *layout.Catalog { return structuredHoldingsCatalog }
 
 // ReadStructuredHoldings reads a structured holdings file in a
 // structured_holdings layout. reject is as for ReadBondHoldings.
-func ReadStructuredHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection)) ([]Bond, []string, error) {
-	return readStructuredHoldings(r, l, reject, nil)
+func ReadStructuredHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), at ...time.Time) ([]Bond, []string, error) {
+	return readStructuredHoldings(r, l, reject, nil, nil, dateOf(at))
 }
 
-func readStructuredHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats) ([]Bond, []string, error) {
+func readStructuredHoldings(r io.Reader, l *layout.Layout, reject func(layout.Rejection), stats *layout.ReadStats, scope *holdingScope, val time.Time) ([]Bond, []string, error) {
 	var warnings []string
-	got, err := readHoldings(r, l, structuredHoldingsCatalogue, reject, stats, func(get func(string) string) (Bond, error) {
+	got, err := readHoldings(r, l, structuredHoldingsCatalog, reject, stats, scope, val, func(get func(string) string) (Bond, error) {
 		return parseStructured(get, func(w string) { warnings = append(warnings, w) })
 	})
 	return got, warnings, err
@@ -293,6 +295,19 @@ func readStructured(b *Bond, get func(string) string, errs *errList) {
 			errs.addf("%s is set, but it is reserved; until then leave the column unmapped or blank", k)
 		}
 	}
+}
+
+// legalFinalMonths is the whole months from b's window end (Maturity) to
+// its legal final date, the most a balloon extension may run; ok is false
+// without a legal final date.
+func (b *Bond) legalFinalMonths() (months int, ok bool) {
+	if b.Structured == nil || b.Structured.LegalFinal.IsZero() {
+		return 0, false
+	}
+	for !addMonths(b.Maturity, months+1).After(b.Structured.LegalFinal) {
+		months++
+	}
+	return months, true
 }
 
 // checkStructured checks a structured row's dates against each other once

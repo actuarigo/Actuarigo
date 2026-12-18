@@ -10,8 +10,6 @@ package reserves
 import (
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -95,7 +93,7 @@ func TestUSStatL8TimingConventions(t *testing.T) {
 }
 
 // Appendix A L9: monthly premiums, the mean reserve and the deferred premium
-// asset at month 64 (4 of 12 instalments of year 6 paid).
+// asset at month 64 (4 of 12 installments of year 6 paid).
 func TestUSStatL9DeferredPremiumAsset(t *testing.T) {
 	wl := wl45(55, 0)
 	wl.PremiumMode = projection.Monthly
@@ -270,9 +268,8 @@ func TestUSStatMeanInForceCount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-		os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.045", "crvm", opts)+"\n"), 0o644)
-		rb, err := Load(cfg)
+		cfg := lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.045", "crvm", opts)
+		rb, err := NewStatutory(cfg, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,10 +310,10 @@ func TestUSStatMeanInForceCount(t *testing.T) {
 }
 
 // The unearned premium of terminal_interpolated_plus_unearned is the
-// unearned part of the instalment paid (USL02_1 1c, the review's M‑2): an
+// unearned part of the installment paid (USL02_1 1c, the review's M‑2): an
 // annual payer's (1 − s) P_y as before, a quarterly payer's 2/12, 1/12, 0
 // of P_y through each quarter, a monthly payer's 0; at the issue date the
-// first instalment's share.
+// first installment's share.
 func TestUSStatModalUnearnedPremium(t *testing.T) {
 	wl := wl45(55, 0)
 	interp, lv := valueTimed(t, projection.ProductWholeLife, cso80, "0.045", "crvm", "timing: terminal_interpolated", wl)

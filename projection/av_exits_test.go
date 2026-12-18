@@ -94,7 +94,7 @@ func TestWithdrawalCapLeavesGLWB(t *testing.T) {
 		b.FixedIndexedAnnuity.SurrenderCharge = assumptions.Flat([]float64{1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
 		b.FixedIndexedAnnuity.PartialWithdrawal = assumptions.Flat(pw)
 		b.FixedIndexedAnnuity.GLWB = &assumptions.GLWB{Ratchet: assumptions.RatchetNone, Efficiency: 1, ExcessTreatment: assumptions.ExcessProRata,
-			FeePct: 0.01, ByPolicyYear: true, UtilisationByPolicyYear: assumptions.Flat([]float64{0}),
+			FeePct: 0.01, ByPolicyYear: true, UtilizationByPolicyYear: assumptions.Flat([]float64{0}),
 			WithdrawalPct: assumptions.Flat([]assumptions.Step{{At: 0, Value: 0.06}})}
 		mp := fiaPoint("FLEX", 60, []string{"FIX"}, []float64{20000})
 		mp.PremiumMode, mp.PayYears, mp.ModalPremium = Annual, 20, 1000

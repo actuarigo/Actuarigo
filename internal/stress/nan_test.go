@@ -148,7 +148,7 @@ func TestWLB1ParPastMaturityIsFinite(t *testing.T) {
 		proj := filepath.Join(dir, "projection.yaml")
 		write(t, proj, "valuation_date: "+c.valuation+"\nhorizon_years: "+strconv.Itoa(c.years)+"\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"+
 			"  - {name: par_pua, product: whole_life, inforce: "+filepath.Join(td, c.inforce)+", inforce_layout: "+filepath.Join(td, "layout.yaml")+
-			", assumptions: "+filepath.Join(td, "par.yaml")+", reserves: "+filepath.Join(td, "reserves_pv.yaml")+"}\n")
+			", assumptions: "+filepath.Join(td, "par.yaml")+", reserve_method: pv_cash_flows}\n")
 		out := filepath.Join(dir, "out")
 		within(t, 10*time.Second, func() {
 			if err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Seriatim: true, Out: out, Workers: 1}); err != nil {

@@ -10,8 +10,11 @@
 # written. The binary is built from a clean worktree of HEAD (a build with local changes runs with
 # the result store off), or REVIEW_BIN if set (it must be a clean build).
 #
+# Every projection run names the starter projection's own file
+# (config/projections/all_blocks.projection.yaml): a projection's dates are its own, never the model's.
+#
 # Runs, each measured by tools/perf/starter/measure.py (wall, CPU, peak memory) into
-# measure.jsonl, each close's node times grouped by tools/perf/starter/summarise.py:
+# measure.jsonl, each close's node times grouped by tools/perf/starter/summarize.py:
 #   proj         every line of the projection file, as a plain projection run (the CLI, no
 #                valuation): reserves only where a line names its own, financials on
 #   ebs          the EBS valuation alone (period new, period run), cold (no closes, no store)
@@ -72,7 +75,7 @@ keep() {
 	k=$(echo "$1" | tr / _)
 	c=$W/$2/closes/$DATE.tmp
 	cp "$c/_runtime.yaml" "$R/$k.runtime.yaml" || true
-	python3 "$PERF/summarise.py" "$c" "$R/$k.json" >"$R/$k.summary.txt" || true
+	python3 "$PERF/summarize.py" "$c" "$R/$k.json" >"$R/$k.summary.txt" || true
 }
 cold() { rm -rf "$W/us/closes" "$W/bermuda/closes" "$W/store" "$W/output"; }
 dir_of() { if [ "$1" = bermuda_ebs ]; then echo bermuda; else echo us; fi; }
@@ -86,7 +89,7 @@ figures() {
 	F=$R/figures
 	mkdir -p "$F/proj" "$F/nine"
 	rm -rf "$W/output"
-	(cd "$W" && "$BIN" -projection projection.yaml -reserves none -nonforfeiture none -financials financials.yaml -out output >"$F/proj/proj.log" 2>&1)
+	(cd "$W" && "$BIN" -projection projections/all_blocks.projection.yaml -nonforfeiture none -financials financials.yaml -out output >"$F/proj/proj.log" 2>&1)
 	cp "$W/output/asset_cashflows.csv" "$F/proj/"
 	for d in "$W"/output/*/; do
 		l=$(basename "$d")
@@ -108,9 +111,14 @@ figures() {
 		q = p.replace("scenarios: {interest: scenarios/interest_scenarios.yaml, run: 1}", "scenarios: {interest: scenarios/nine.yaml, run: 1-9}")
 		assert q != p
 		open(f"{c}/projection_nine.yaml", "w").write(q)
+		# The projection's own dates, in its own file over the nine scenarios' copy of the model's file.
+		o = open(f"{c}/projections/all_blocks.projection.yaml").read()
+		r = o.replace("extends: ../projection.yaml\n", "extends: ../projection_nine.yaml\n")
+		assert r != o
+		open(f"{c}/projections/nine.projection.yaml", "w").write(r)
 	PY
 	(cd "$W" && "$BIN" generate -config nine.config.yaml >/dev/null &&
-		"$BIN" -projection projection_nine.yaml -lines bm_fia -reserves none -nonforfeiture none -financials none -out out_nine >/dev/null)
+		"$BIN" -projection projections/nine.projection.yaml -lines bm_fia -nonforfeiture none -financials none -out out_nine >/dev/null)
 	for k in 1 2 3 4 5 6 7 8 9; do
 		mkdir -p "$F/nine/$k"
 		cp "$W/out_nine/scenario_$k/bm_fia/aggregate_cashflows.csv" "$F/nine/$k/"
@@ -124,7 +132,7 @@ if [ "$ONLY" = figures ]; then
 fi
 
 cold
-measure proj "$BIN" -projection projection.yaml -reserves none -nonforfeiture none -financials financials.yaml -out output
+measure proj "$BIN" -projection projections/all_blocks.projection.yaml -nonforfeiture none -financials financials.yaml -out output
 du -sb "$W/output" >"$R/proj.disk.txt"
 cold
 close ebs bermuda_ebs

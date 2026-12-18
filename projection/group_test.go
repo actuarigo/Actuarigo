@@ -73,7 +73,9 @@ func grouped(t *testing.T, e *Engine, mps []ModelPoint) int {
 func TestGroupFDA(t *testing.T) {
 	b := fdaTestBasis(t, 0.01, 0.05, 0.04, []float64{0.07, 0.05}, assumptions.AVMinimumCashValue{})
 	b.AccountValue.PartialWithdrawal = assumptions.Flat([]float64{0.02})
-	b.ExpensePerPolicyPA, b.ExpensePctAV, b.CommissionTrailPctAV = assumptions.Flat(40.0), assumptions.Flat(0.001), assumptions.Flat([]float64{0.0025})
+	setCost(b, maintPerPolicy, 40.0)
+	setCost(b, maintAV, 0.001)
+	setCost(b, commRenewalAV, []float64{0.0025})
 	val := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	cfg := Config{Product: ProductFDA, HorizonMonths: 240, ValuationDate: val}
 	e, err := NewEngine(b, cfg)

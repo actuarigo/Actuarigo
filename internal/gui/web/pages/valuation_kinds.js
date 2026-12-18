@@ -30,3 +30,20 @@ export const rowKind = (kind, draw) => {
   if (rowKinds.has(kind)) throw new Error("row kind " + kind + " is registered twice");
   rowKinds.set(kind, draw);
 };
+
+// (IP2a) Results of a shape of their own: the server names the shape
+// (results.shape) and the function registered here for it draws Results'
+// groups, in a file of its own under web/pages/ imported by one line in
+// valuation.js. It takes the results as the server sends them and the
+// page's view v: pick(query), which shows Results on the choice the
+// server's query names (a new entry in the history), and href(query), that
+// choice's address. It returns a list of elements.
+
+// resultsKinds are the registered shapes of Results and their drawings.
+export const resultsKinds = new Map();
+
+// resultsKind registers the drawing of a shape of Results.
+export const resultsKind = (shape, draw) => {
+  if (resultsKinds.has(shape)) throw new Error("results shape " + shape + " is registered twice");
+  resultsKinds.set(shape, draw);
+};

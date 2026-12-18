@@ -96,7 +96,7 @@ python3 "$AUDIT/check_independent.py" "$ROOT" "$ENGINE" || fail=1
 # 4. The planted errors: the check must catch one changed assumption.
 if [ -n "$SOFFICE" ]; then
 	for plant in "us_fda Disc 1.2" "bm_myga PolicyFee 1.5" "us_preneed ImpRate 1.05" "us_wl Infl 1.5" \
-		"us_term MortScalar 1.05" "bm_spia Maint 1.1"; do
+		"us_term MortScalar 1.05" "bm_spia Maint 1.1" "us_ulsg CoiFemale 1.10" "bm_fia OptionSpread 2.0"; do
 		set -- $plant
 		[ -f "$WORK/built/$1.xlsx" ] || continue
 		mkdir -p "$WORK/planted"

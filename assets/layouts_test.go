@@ -14,7 +14,7 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
-// layoutOf is a delimited layout with a header for the catalogue's
+// layoutOf is a delimited layout with a header for the catalog's
 // record, mapping each named field to the column of its own name, and the
 // attributes given.
 func layoutOf(t *testing.T, record string, fields []string, attrs string) *layout.Layout {
@@ -32,10 +32,10 @@ func layoutOf(t *testing.T, record string, fields []string, attrs string) *layou
 	return l
 }
 
-// Every field of the bond holdings catalogue reads; a reserved field with a
+// Every field of the bond holdings catalog reads; a reserved field with a
 // value is the row's error, or its rejection with reject_rows.
-func TestBondHoldingsCatalogue(t *testing.T) {
-	cat := BondHoldingsCatalogue()
+func TestBondHoldingsCatalog(t *testing.T) {
+	cat := BondHoldingsCatalog()
 	l := layoutOf(t, RecordBondHoldings, cat.FieldNames(), "attributes:\n  region: {column: seg, default: core}\n")
 	head := strings.Join(cat.FieldNames(), ",") + ",seg\n"
 	row := func(vals map[string]string, seg string) string {
@@ -76,7 +76,7 @@ func TestBondHoldingsCatalogue(t *testing.T) {
 		vals["asset_id"] = "X1234"
 		vals[r.name] = map[bool]string{true: "2030-01-31", false: "5"}[strings.HasSuffix(r.name, "_date")]
 		in := head + row(vals, "")
-		want := fmt.Sprintf("asset X1234: %s is set, but %s are not modelled yet (a Go hook exists, %s; until then leave the column unmapped or blank)", r.name, r.feature, r.hook)
+		want := fmt.Sprintf("asset X1234: %s is set, but %s are not modeled yet (a Go hook exists, %s; until then leave the column unmapped or blank)", r.name, r.feature, r.hook)
 		if _, _, err := ReadBondHoldings(strings.NewReader(in), l, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", r.name, err, want)
 		}
@@ -115,10 +115,10 @@ func TestBondHoldingsCatalogue(t *testing.T) {
 	}
 }
 
-// The layout files name their record; the catalogues are the three asset
-// records'. Every field has help and a label, unique in its catalogue.
+// The layout files name their record; the catalogs are the three asset
+// records'. Every field has help and a label, unique in its catalog.
 func TestAssetLayoutRecords(t *testing.T) {
-	for _, c := range Catalogues() {
+	for _, c := range Catalogs() {
 		labels := map[string]string{}
 		for _, f := range c.Fields {
 			if f.Help == "" {
@@ -128,7 +128,7 @@ func TestAssetLayoutRecords(t *testing.T) {
 			case f.Label == "":
 				t.Errorf("%s: %s has no label", c.RecordName(), f.Name)
 			case labels[f.Label] != "":
-				t.Errorf("%s: %s and %s are both labelled %q", c.RecordName(), labels[f.Label], f.Name, f.Label)
+				t.Errorf("%s: %s and %s are both labeled %q", c.RecordName(), labels[f.Label], f.Name, f.Label)
 			}
 			labels[f.Label] = f.Name
 		}
@@ -138,15 +138,15 @@ func TestAssetLayoutRecords(t *testing.T) {
 		t.Errorf("a layout without record (in_force) read as an asset layout: %v", err)
 	}
 	l, err := ParseLayout([]byte("name: x\nrecord: external_cashflows\nfile: {type: delimited, header: true}\nfields: {asset_id: {column: a}, month: {column: m}, interest: {column: i}, principal: {column: p}}\n"), "x.yaml")
-	if err != nil || l.Catalogue() != ExternalCashflowsCatalogue() {
+	if err != nil || l.Catalog() != ExternalCashflowsCatalog() {
 		t.Fatalf("%v", err)
 	}
-	if _, err := layout.Parse([]byte("name: x\nrecord: external_cashflows\nfile: {type: delimited, header: true}\nfields: {asset_id: {column: a}, interest: {column: i}}\n"), "x.yaml", BondHoldingsCatalogue()); err == nil ||
+	if _, err := layout.Parse([]byte("name: x\nrecord: external_cashflows\nfile: {type: delimited, header: true}\nfields: {asset_id: {column: a}, interest: {column: i}}\n"), "x.yaml", BondHoldingsCatalog()); err == nil ||
 		!strings.Contains(err.Error(), "record is external_cashflows, but the layout is read here for bond_holdings records") {
 		t.Errorf("a cash flow layout read as bond holdings: %v", err)
 	}
 	ls, err := builtinLayouts()
-	if err != nil || ls.bonds.Catalogue() != BondHoldingsCatalogue() || ls.external.Catalogue() != ExternalHoldingsCatalogue() || ls.flows.Catalogue() != ExternalCashflowsCatalogue() {
+	if err != nil || ls.bonds.Catalog() != BondHoldingsCatalog() || ls.external.Catalog() != ExternalHoldingsCatalog() || ls.flows.Catalog() != ExternalCashflowsCatalog() {
 		t.Fatalf("built-in layouts: %v", err)
 	}
 }
@@ -189,8 +189,8 @@ func TestCashflowLayoutChecks(t *testing.T) {
 }
 
 // filesFixture writes a portfolio whose holdings are B1's bond file and
-// X1's external file, each through its layout, and loads it on the trading
-// curves.
+// X1's external file, each a class read through its layout, and loads it
+// on the trading curves.
 type filesFixture struct {
 	bonds, external, flows string // file bodies ("" for none)
 	flowFields             []string
@@ -199,8 +199,6 @@ type filesFixture struct {
 func (fx filesFixture) load(t *testing.T, reject func(string, layout.Rejection)) (*Config, error) {
 	t.Helper()
 	dir := t.TempDir()
-	td, _ := filepath.Abs("../testdata/assets")
-	files := &Files{Reject: reject}
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -208,19 +206,34 @@ func (fx filesFixture) load(t *testing.T, reject func(string, layout.Rejection))
 		}
 		return p
 	}
+	// Each file's layout, as layoutOf writes it.
+	layoutFile := func(record string, fields []string) string {
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "name: test\nrecord: %s\nfile: {type: delimited, header: true}\nfields:\n", record)
+		for _, f := range fields {
+			fmt.Fprintf(&sb, "  %s: {column: %s}\n", f, f)
+		}
+		return write(record+".yaml", sb.String())
+	}
+	class := write("class.yaml", "investment_expense: 0.001\ndefaults: {rate: 0}\n")
+	port := PortfolioSpec{Name: "files", Assumptions: write("portfolio.yaml", "defaults: {method: haircut}\n")}
 	if fx.bonds != "" {
-		files.Bonds = write("bonds.csv", fx.bonds)
-		files.BondLayout = layoutOf(t, RecordBondHoldings, strings.Split(strings.SplitN(fx.bonds, "\n", 2)[0], ","), "")
+		port.Classes = append(port.Classes, ClassSpec{Name: "bonds", Assumptions: class,
+			Holdings: FileRef{File: write("bonds.csv", fx.bonds), Layout: layoutFile(RecordBondHoldings, strings.Split(strings.SplitN(fx.bonds, "\n", 2)[0], ","))}})
 	}
 	if fx.external != "" {
-		files.External = write("external.csv", fx.external)
-		files.ExternalLayout = layoutOf(t, RecordExternalHoldings, strings.Split(strings.SplitN(fx.external, "\n", 2)[0], ","), "")
-		files.Cashflows = write("flows.csv", strings.Join(fx.flowFields, ",")+"\n"+fx.flows)
-		files.CashflowLayout = layoutOf(t, RecordExternalCashflows, fx.flowFields, "")
+		port.Classes = append(port.Classes, ClassSpec{Name: "external", Assumptions: class,
+			Holdings:  FileRef{File: write("external.csv", fx.external), Layout: layoutFile(RecordExternalHoldings, strings.Split(strings.SplitN(fx.external, "\n", 2)[0], ","))},
+			Cashflows: []FileRef{{File: write("flows.csv", strings.Join(fx.flowFields, ",")+"\n"+fx.flows), Layout: layoutFile(RecordExternalCashflows, fx.flowFields)}}})
 	}
-	p := write("assets.yaml", "valuation_date: \"2026-01-31\"\ninvestment_expense: 0.001\ndefaults: {rate: 0, method: haircut}\n"+
-		"interest_scenarios: "+filepath.Join(td, "interest_scenarios_trading.yaml")+"\nstrategy: none\n")
-	return LoadConfigWith(p, LoadOptions{Files: files})
+	c, err := LoadPool(PoolSpec{Source: filepath.Join(dir, "projection.yaml"), ValuationDate: date("2026-01-31"), Portfolios: []PortfolioSpec{port}, RejectRows: reject != nil},
+		LoadOptions{InterestRates: tradingRates(t)})
+	if err == nil && reject != nil {
+		for _, r := range c.Pool.Rejected {
+			reject(r.File, r.Rejection)
+		}
+	}
+	return c, err
 }
 
 const b1Bond = "asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date\nB1,fixed,1000000,980000,990000,0.05,2,2031-08-31\n"
@@ -403,7 +416,7 @@ func TestFloaterCapAndFloor(t *testing.T) {
 // par by the effective yield, and its income is that accretion.
 func TestZeroCoupon(t *testing.T) {
 	row := "Z1,,fixed,1000000,700000,710000,0,,2036-01-31,,,,,,,\n"
-	c := externalFixture(t, holdingsHead+row, "", "external_cashflows: null\n")
+	c := externalFixture(t, holdingsHead+row, "", "external_cashflows: null\ninvestment_expense: 0\ndefaults: {rate: 0, method: haircut}\n")
 	z := c.Bonds[0]
 	mat := z.MaturityMonth()
 	zeroWarnings := func(c *Config) (n int) {
@@ -417,7 +430,6 @@ func TestZeroCoupon(t *testing.T) {
 	if len(z.couponMonths) != 1 || mat != 120 || z.AccruedInterest() != 0 || zeroWarnings(c) != 0 {
 		t.Fatalf("coupon months %v, accrued %v, warnings %q", z.couponMonths, z.AccruedInterest(), c.Warnings)
 	}
-	c.DefaultRate, c.InvestmentExpense = 0, 0
 	r, err := Project(c, Options{ValuationDate: c.ValuationDate, Months: mat, Strategy: NoTrades{}})
 	if err != nil {
 		t.Fatal(err)
@@ -448,14 +460,13 @@ func TestZeroCoupon(t *testing.T) {
 // Since AM1a (decision D3) a PrincipalSchedule is the bond's expected
 // principal schedule: the book yield is solved on it, so book value and
 // income move from month 1 (not only from the sink), a sink takes the
-// repaid par off book value (no gain, no amortisation jump, the effective
+// repaid par off book value (no gain, no amortization jump, the effective
 // yield already carrying the discount), and the accrued interest stays to
 // the next coupon date. Before AM1a the hook kept the bullet's book yield
 // and took s × book value off, with the difference booked as that month's
-// amortisation.
+// amortization.
 func TestBondHooks(t *testing.T) {
-	base := b1(t)
-	base.DefaultRate = 0
+	base := b1With(t, "defaults: {rate: 0, method: haircut}\n")
 	run := func(c *Config) *Result {
 		r, err := Project(c, Options{ValuationDate: c.ValuationDate, Months: 70, Strategy: NoTrades{}, MarketValues: true})
 		if err != nil {
@@ -488,15 +499,15 @@ func TestBondHooks(t *testing.T) {
 	bv, par := 980000.0, 1e6
 	for k := range 23 {
 		// Income is book value × the book yield every month, the sink's
-		// included: no amortisation jump.
+		// included: no amortization jump.
 		if !near(r.InterestIncome[k]+r.Amortization[k], bv*j, 1e-9) {
 			t.Fatalf("month %d: income %v, want %v", k+1, r.InterestIncome[k]+r.Amortization[k], bv*j)
 		}
 		bv += r.Amortization[k]
 		if k == 11 {
 			// The sink: a quarter of par repaid at par, off book value.
-			if !near(r.Principal[k], 0.25e6, 1e-12) || r.RealisedGains[k] != 0 {
-				t.Fatalf("sink: principal %v, gain %v", r.Principal[k], r.RealisedGains[k])
+			if !near(r.Principal[k], 0.25e6, 1e-12) || r.RealizedGains[k] != 0 {
+				t.Fatalf("sink: principal %v, gain %v", r.Principal[k], r.RealizedGains[k])
 			}
 			bv -= 0.25e6
 			par = 0.75e6
@@ -510,11 +521,11 @@ func TestBondHooks(t *testing.T) {
 	k := 23
 	bv += r.Amortization[k]
 	gain := 0.75e6*1.02 - bv
-	if r.Par[k] != 0 || r.BookValue[k] != 0 || r.AccruedInterest[k] != 0 || !near(r.RealisedGains[k], gain, 1e-9) || r.RecognisedGains[k] != r.RealisedGains[k] ||
+	if r.Par[k] != 0 || r.BookValue[k] != 0 || r.AccruedInterest[k] != 0 || !near(r.RealizedGains[k], gain, 1e-9) || r.RecognizedGains[k] != r.RealizedGains[k] ||
 		!near(r.Principal[k], 0.75e6*1.02, 1e-12) {
-		t.Fatalf("call: par %v, book %v, gain %v (want %v), principal %v", r.Par[k], r.BookValue[k], r.RealisedGains[k], gain, r.Principal[k])
+		t.Fatalf("call: par %v, book %v, gain %v (want %v), principal %v", r.Par[k], r.BookValue[k], r.RealizedGains[k], gain, r.Principal[k])
 	}
-	if r.CalledPrincipal[k] != r.Principal[k] || r.CallGains[k] != r.RealisedGains[k] {
+	if r.CalledPrincipal[k] != r.Principal[k] || r.CallGains[k] != r.RealizedGains[k] {
 		t.Fatalf("call series: called %v, call gains %v", r.CalledPrincipal[k], r.CallGains[k])
 	}
 	for k := 24; k < 70; k++ {

@@ -17,15 +17,15 @@
 #                     rewritten to the tables/ beside it
 #     tables/         the repository's tables
 #     LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
-#                     the licence and the notices, as committed (About names them)
+#                     the license and the notices, as committed (About names them)
 #     audit/          the audit workbooks of six starter lines, with their README.txt
 #                     (tools/audit/package_README.txt)
 #
 # The folder is the starter model (a model folder holds config/): a double click on actuarigo.exe,
-# or on Actuarigo.app, finds config/projection.yaml beside it and opens it, on its one projection
-# (config/projections/all_blocks.yaml), when no model was opened before (launchModel, OpenAtStart
-# in internal/gui/server.go; launchDirs in cmd/actuarigo-gui). Later launches reopen the last model
-# opened.
+# or on Actuarigo.app, opens the start screen (CL3: no model opens by itself), which finds
+# config/projection.yaml beside the program and offers it as "Open the starter" (its README.txt's
+# first line; launchFolderModel and isStarter in internal/gui/startscreen.go, launchDirs in
+# cmd/actuarigo-gui). The row opens it on its one projection (config/projections/all_blocks.yaml).
 #
 # Before building, the script runs tools/starter/check_starter.sh and stops if it fails. Before
 # zipping, it checks the packaged model: every path in config/ resolves inside the
@@ -48,7 +48,7 @@
 # script reads the icon and version back from the exe (tools/beta/pe_resources.py). Actuarigo.app
 # holds the program for both processors (lipo), the icon, tools/beta/Info.plist (com.actuarigo.app,
 # VERSION) and only the ad-hoc signature (codesign -s -) Apple silicon needs to run it: no
-# Developer ID, no notarisation. Both target macOS 13 or later (Go's own minimum). On the Mac the
+# Developer ID, no notarization. Both target macOS 13 or later (Go's own minimum). On the Mac the
 # script ends by unzipping the package and running the app's -smoke, which must open the window.
 #
 # Each program the script builds (actuarigo.exe, each half of Actuarigo.app, the command line and
@@ -113,6 +113,10 @@ echo "checking the starter model (tools/starter/check_starter.sh)"
 # stamped BINARY: BINARY records the commit it was built from and no local changes; else the script
 # stops here, before any zip is made, and leaves none behind.
 stamped() {
+	if LC_ALL=C grep -aFq -e "$ROOT/" -e "$HOME/" "$1"; then
+		echo "package_beta: local build path in $(basename "$1")" >&2
+		exit 1
+	fi
 	info=$(go version -m "$1") || {
 		echo "package_beta: go version -m cannot read $(basename "$1")" >&2
 		rm -f "$ROOT/$ZIP"
@@ -152,7 +156,7 @@ if [ "$PLATFORM" = windows ]; then
 		echo "package_beta: wails3 generate syso failed" >&2
 		exit 1
 	}
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "$TAGS" \
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags "$TAGS" \
 		-ldflags "-H=windowsgui -X main.version=$VERSION $SCOPE" \
 		-o "$PKG/actuarigo.exe" ./cmd/actuarigo-gui
 	rm -f "$SYSO"
@@ -166,7 +170,7 @@ else
 	for arch in arm64 amd64; do
 		CGO_ENABLED=1 GOOS=darwin GOARCH=$arch MACOSX_DEPLOYMENT_TARGET=13.0 \
 			CGO_CFLAGS=-mmacosx-version-min=13.0 CGO_LDFLAGS=-mmacosx-version-min=13.0 \
-			go build -tags "$TAGS" -ldflags "-X main.version=$VERSION $SCOPE" \
+			go build -trimpath -tags "$TAGS" -ldflags "-X main.version=$VERSION $SCOPE" \
 			-o "$WORK/Actuarigo-$arch" ./cmd/actuarigo-gui
 		stamped "$WORK/Actuarigo-$arch"
 	done
@@ -183,7 +187,7 @@ git -C "$ROOT" archive --format=tar HEAD tables LICENSE NOTICE THIRD_PARTY_NOTIC
 for f in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
 	[ -s "$PKG/$f" ] || { echo "package_beta: $f is not in the package" >&2; exit 1; }
 done
-go build -o "$WORK/actuarigo-cli" ./cmd/actuarigo
+go build -trimpath -o "$WORK/actuarigo-cli" ./cmd/actuarigo
 stamped "$WORK/actuarigo-cli"
 OUT="$WORK/check_output"
 
@@ -203,10 +207,11 @@ python3 -I "$ROOT/tools/starter/check_paths.py" "$PKG" "$PKG/tables" || {
 	exit 1
 }
 
-# The app opens the packaged model from inside the folder, as a first launch does: its server
-# built for this machine, with a HOME (and so preferences) of the check's own.
+# The app started from inside the folder, as a first launch is, offers the packaged model on its
+# start screen as "Open the starter", and that row opens it: its server built for this machine,
+# with a HOME (and so preferences) of the check's own.
 echo "checking the app opens the packaged model"
-go build -o "$WORK/actuarigo-server" ./cmd/actuarigo-gui
+go build -trimpath -o "$WORK/actuarigo-server" ./cmd/actuarigo-gui
 stamped "$WORK/actuarigo-server"
 mkdir "$WORK/home"
 touch "$WORK/opened"
@@ -225,6 +230,29 @@ if [ -z "$URL" ]; then
 fi
 BASE=${URL%%/\?t=*}
 TOKEN=${URL##*t=}
+curl -sf -H "X-Token: $TOKEN" "$BASE/api/models/start" > "$WORK/start.json" || {
+	echo "package_beta: GET /api/models/start failed" >&2
+	exit 1
+}
+# The start screen: nothing open, the starter offered; the row's click is POST /api/models/open
+# with its projection (shell.menuAction "open-recent").
+OPEN=$(python3 -I - "$WORK/start.json" <<'PY'
+import json, sys
+st = json.load(open(sys.argv[1]))
+rows = [r for r in st.get("start") or [] if r.get("starter")]
+if len(rows) != 1 or rows[0].get("label") != "Open the starter" or rows[0].get("action") != "open-recent":
+    print(f"FAIL the start screen's Start list offers no starter: {st.get('start')}", file=sys.stderr)
+    sys.exit(1)
+print(json.dumps({"path": rows[0]["projection"]}))
+PY
+) || {
+	echo "package_beta: the start screen does not offer the packaged model as the starter" >&2
+	exit 1
+}
+curl -sf -H "X-Token: $TOKEN" -H 'Content-Type: application/json' -d "$OPEN" "$BASE/api/models/open" > "$WORK/open.json" || {
+	echo "package_beta: POST /api/models/open (Open the starter) failed" >&2
+	exit 1
+}
 curl -sf -H "X-Token: $TOKEN" "$BASE/api/home" > "$WORK/home.json" || {
 	echo "package_beta: GET /api/home failed" >&2
 	exit 1
@@ -246,8 +274,8 @@ for p in projs:
     if p.get("warning") or p.get("sensitivities_error"):
         fail.append(f"{p['name']}: {p.get('warning') or p.get('sensitivities_error')}")
 vals = home.get("valuations") or []
-if sorted(v.get("name") for v in vals) != ["bermuda_ebs", "us_stat"]:
-    fail.append(f"valuations {[v.get('name') for v in vals]}, not bermuda_ebs and us_stat")
+if sorted(v.get("name") for v in vals) != ["bermuda_ebs", "ifrs17", "us_stat"]:
+    fail.append(f"valuations {[v.get('name') for v in vals]}, not bermuda_ebs, ifrs17 and us_stat")
 for v in vals:
     if v.get("error") or v.get("file_error"):
         fail.append(f"valuation {v.get('name')}: {v.get('error') or 'a file it names cannot be read'}")

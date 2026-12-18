@@ -43,7 +43,7 @@ func TestUnfoundFilesStopTheRun(t *testing.T) {
 			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
+			o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "none", Out: t.TempDir()}
 			err := Run(context.Background(), o)
 			if err == nil {
 				t.Fatal("the run did not stop")

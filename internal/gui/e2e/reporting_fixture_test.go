@@ -18,7 +18,7 @@ import (
 // server; period and sensitivity workflows therefore use the production API.
 func newReportingFixtureEnv(t *testing.T, fixture string) *env {
 	t.Helper()
-	return newModelEnv(t, "e2e_run.yaml", "projection: reporting/"+fixture+"/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", nil)
+	return newModelEnv(t, "e2e_run.yaml", "projection: reporting/"+fixture+"/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", nil)
 }
 
 // newModelEnv is a server on the copy's testdata (with the regimes beside

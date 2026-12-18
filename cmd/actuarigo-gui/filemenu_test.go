@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -33,7 +32,7 @@ func menuRows(entries []menuEntry) []string {
 	return rows
 }
 
-// find is the entry labelled label, in entries or Open Recent's.
+// find is the entry labeled label, in entries or Open Recent's.
 func find(t *testing.T, entries []menuEntry, label string) menuEntry {
 	t.Helper()
 	for _, e := range entries {
@@ -81,8 +80,8 @@ func TestFileMenuItems(t *testing.T) {
 }
 
 // Each item calls the page's shell.menuAction with its name (and a recent
-// model's projection file); Clear Menu takes each listed model off the
-// list, the open one left.
+// model's projection file); Clear Menu empties the stored list (CL3 item
+// 6) and tells the page, which draws the start screen again.
 func TestFileMenuActions(t *testing.T) {
 	tl := newTestLauncher(false)
 	menu := tl.fileMenu([]gui.RecentModel{alpha, beta, gamma})
@@ -103,8 +102,18 @@ func TestFileMenuActions(t *testing.T) {
 	}
 	tl.win.scripts = nil
 	find(t, menu, "Clear Menu").run()
-	if got := fmt.Sprint(tl.srv.forgot); got != fmt.Sprint([]string{beta.Projection, gamma.Projection}) || len(tl.win.scripts) != 0 {
-		t.Errorf("Clear Menu forgot %s and ran %q", got, tl.win.scripts)
+	if tl.srv.cleared != 1 || len(tl.srv.forgot) != 0 || len(tl.win.scripts) != 1 || tl.win.scripts[0] != menuActionJS("recent-changed", "") {
+		t.Errorf("Clear Menu: cleared %d times, forgot %v, ran %q", tl.srv.cleared, tl.srv.forgot, tl.win.scripts)
+	}
+}
+
+// The program becoming the active app reads Recent models again (CL3
+// item 6), so a folder removed on the disk meanwhile leaves Open Recent.
+func TestActivatedRefreshesRecent(t *testing.T) {
+	tl := newTestLauncher(false)
+	tl.activated()
+	if tl.srv.refreshed != 1 {
+		t.Errorf("refreshed %d times, want 1", tl.srv.refreshed)
 	}
 }
 

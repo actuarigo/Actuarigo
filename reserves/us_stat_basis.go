@@ -11,7 +11,7 @@
 //	products) nonforfeiture interest rate.
 //
 // REGULATORY REGIME:  US statutory (NAIC), formulaic; not vetted
-// CONFIG:             a reserve config's valuation_basis (method: us_stat)
+// CONFIG:             the product's statutory_basis (reserve_method: us_stat)
 // STATUS:             First draft for actuarial review — see "Simplifications".
 // =============================================================================
 //
@@ -237,6 +237,10 @@ type usStatRate struct {
 	plan       AnnuityPlan
 	averages   map[int]RateAverages
 	seriesName string
+	// cashSettlement: the stream the rate values has cash settlement (a
+	// Plan A rate on a market value adjusted surrender); every other Plan A
+	// use has none, and plans B and C always have it.
+	cashSettlement bool
 }
 
 type rateKind int
@@ -288,6 +292,7 @@ type rateCell struct {
 // guarantee duration and the rates for it.
 type usStatPolicyBasis struct {
 	ag38Section       ag38Section // selected per policy, used by the UL output label
+	section7          bool        // the UL secondary-guarantee basis, not direct non-UL term
 	xxxCounted        bool        // one Model 830 run note per record, even with several guarantees
 	band              *usStatBand
 	guaranteeYears    int          // 0 for a product without one
@@ -750,7 +755,7 @@ func parseFormula(key string, s *rateSpec, rates rateSources, cfgPath string) (u
 				return usStatRate{}, fmt.Errorf("%s.floor: %q is not none or a decimal", key, v)
 			}
 		default:
-			x, ok := yamlNumber(v)
+			x, ok := yamlx.YAMLNumber(v)
 			if !ok {
 				return usStatRate{}, fmt.Errorf("%s.floor: %v is not none or a decimal", key, v)
 			}
@@ -762,21 +767,6 @@ func parseFormula(key string, s *rateSpec, rates rateSources, cfgPath string) (u
 		}
 		return out, nil
 	}
-}
-
-// yamlNumber is a YAML scalar number decoded into an any.
-func yamlNumber(v any) (float64, bool) {
-	switch x := v.(type) {
-	case float64:
-		return x, true
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	}
-	return 0, false
 }
 
 // rateBP is a decimal rate as whole basis points, exactly (decimalBP,
@@ -1014,17 +1004,24 @@ func (b *usStatBasis) resolve(product string, mp *projection.ModelPoint) (*usSta
 	if err != nil {
 		return nil, err
 	}
-	pb := &usStatPolicyBasis{band: band}
+	pb := &usStatPolicyBasis{band: band, section7: projection.ProductStatUniversalLife(product)}
 	if band.payout != nil || band.carvm != nil {
 		return pb, nil // the payout and CARVM methods find their own rates (payoutRate, carvmRate)
 	}
+	var nfBand durationBand
 	if projection.ProductStatLife(product) || projection.ProductStatUniversalLife(product) {
 		years := guaranteeYears
 		if band.life != nil && band.life.method == methodVM20NPR {
-			years = vm20GuaranteeYears // to the end of a guaranteed post-level term (us_stat_vm20_npr.go)
+			years = termGuaranteeYears
 		}
 		if pb.guaranteeYears, err = years(mp, band.table, band.tableKey); err != nil {
 			return nil, fmt.Errorf("band %s: %w", band.name, err)
+		}
+		// Separately specified nonforfeiture rates retain their existing
+		// duration basis; life_nf_125 reads the resolved valuation rate.
+		nfBand = durationBandOf(pb.guaranteeYears)
+		if band.life != nil && projection.ProductValuedByModel830(product) && band.life.xxx.appliesTo(mp) {
+			pb.guaranteeYears = model830ContractYears(mp, pb.guaranteeYears)
 		}
 		pb.durationBand = durationBandOf(pb.guaranteeYears)
 	}
@@ -1034,7 +1031,7 @@ func (b *usStatBasis) resolve(product string, mp *projection.ModelPoint) (*usSta
 	}
 	if band.nonforfeiture.kind != rateUnset {
 		pb.hasNonforfeiture = true
-		if pb.nonforfeitureRate, err = band.nonforfeiture.at(year, pb.durationBand, pb.valuationRate); err != nil {
+		if pb.nonforfeitureRate, err = band.nonforfeiture.at(year, nfBand, pb.valuationRate); err != nil {
 			return nil, fmt.Errorf("band %s nonforfeiture_rate: %w", band.name, err)
 		}
 	}

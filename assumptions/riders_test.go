@@ -106,7 +106,7 @@ func TestLoadRidersRejected(t *testing.T) {
 		{"riders:\n  - {name: X, kind: accidental_death, claim_rate: {table: '1.25'}}\n", "bad rate"},
 		{"riders:\n  - {name: X, kind: accidental_death, claim_rate: {table: RIDERS/adb_q.csv}, premium_per_1000: {table: RIDERS/adb_prem_per_1000.csv}, premium_pct_of_base_premium: 0.05}\n", "not both"},
 		{"riders:\n  - {name: X, kind: accidental_death, claim_rate: {table: RIDERS/adb_q.csv}, to_age: 0}\n", "to_age = 0"},
-		{"riders:\n  - {name: X, kind: accidental_death, claim_rate: {table: RIDERS/adb_q.csv}, colour: red}\n", "colour"},
+		{"riders:\n  - {name: X, kind: accidental_death, claim_rate: {table: RIDERS/adb_q.csv}, color: red}\n", "color"},
 		{"riders:\n  - {name: X, kind: accidental_death, claim_rate: {table: RIDERS/adb_q.csv}}\n  - {name: X, kind: accidental_death, claim_rate: {table: RIDERS/adb_q.csv}}\n", "riders[1]: name X is used twice"},
 	} {
 		_, err := LoadBasis(writeRiderBasis(t, c.block))
@@ -123,7 +123,7 @@ func TestLoadRiderFixtures(t *testing.T) {
 		t.Skip("no rider fixtures")
 	}
 	for _, f := range files {
-		b, err := LoadBasis(f)
+		b, err := loadFixture(t, f)
 		if err != nil {
 			t.Errorf("%s: %v", f, err)
 			continue

@@ -1,3 +1,0 @@
-# TEST FIXTURE (UC3): the us_stat reserve config of the change-in-fund lines.
-method: us_stat
-valuation_basis: cif_basis.yaml

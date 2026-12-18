@@ -30,6 +30,8 @@ type Context struct {
 	Bump   float64
 
 	liab *Analytics
+	// strictFunding is a no-borrowing run-off with negative cash to fund.
+	strictFunding bool
 }
 
 // Buy is a purchase of par of template i at the end of the month.
@@ -42,7 +44,7 @@ func (x *Context) Buy(i int, par float64, reason string) Purchase {
 // Holding is the analytics of holding i's remaining cash flows (coupons and
 // principal, before defaults) at the curve plus its market spread.
 func (x *Context) Holding(s *State, i int) Analytics {
-	return Analyse(x.Month, x.Curve, x.Tenors, x.Bump, s.Holdings[i].stream(x.Month, x.Curve))
+	return Analyze(x.Month, x.Curve, x.Tenors, x.Bump, s.Holdings[i].stream(x.Month, x.Curve))
 }
 
 // Portfolio is the analytics of every holding together, plus cash (at its
@@ -76,7 +78,7 @@ func holdingStreams(s *State, month int, cv Curve) []Stream {
 // the present value with no duration (so it dilutes the durations and
 // leaves the dollar durations as they are).
 func portfolioAnalytics(month int, cv Curve, tenors []int, bump float64, fl []Stream, cash float64) Analytics {
-	a := Analyse(month, cv, tenors, bump, fl...)
+	a := Analyze(month, cv, tenors, bump, fl...)
 	total := a.PV + cash
 	if total <= 0 || a.PV <= 0 {
 		// Cash adds no dollar duration; the durations are undefined.
@@ -96,5 +98,5 @@ func liabilityAnalytics(month int, cv Curve, tenors []int, bump float64, net []f
 	for k, v := range net {
 		out[k] = -v
 	}
-	return Analyse(month, cv, tenors, bump, Static(Flows{CF: out}))
+	return Analyze(month, cv, tenors, bump, Static(Flows{CF: out}))
 }

@@ -17,7 +17,7 @@ func TestSBACategoryPreservesHoldingFootprint(t *testing.T) {
 	if got := unsafe.Sizeof(HoldingRow{}); got != 432 {
 		t.Errorf("HoldingRow stride %d, baseline 432", got)
 	}
-	for category, want := range map[SBACategory]string{SBAUncategorised: "", SBAAcceptable: "acceptable", SBAApproval: "approval", SBALimited: "limited", SBANotEligible: "not_eligible"} {
+	for category, want := range map[SBACategory]string{SBAUncategorized: "", SBAAcceptable: "acceptable", SBAApproval: "approval", SBALimited: "limited", SBANotEligible: "not_eligible"} {
 		if category.String() != want {
 			t.Errorf("category %d = %q, want %q", category, category.String(), want)
 		}

@@ -12,6 +12,7 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 func textList(v any) ([]string, bool) {
@@ -166,7 +167,7 @@ func (c *compiler) downgradeShare(fs *fstep, block string) (share float64, given
 	if !ok {
 		return 1, false, ""
 	}
-	x, ok := toFloat(v)
+	x, ok := yamlx.YAMLNumber(v)
 	if !ok {
 		return 1, false, fmt.Sprintf("setting %s for block %s: %v is not a number: %s not computed", SettingDowngradeShare, block, v, fs.id)
 	}

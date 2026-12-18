@@ -97,19 +97,19 @@ func TestRunOffToleranceUntold(t *testing.T) {
 }
 
 // TestRunOffTerminalTolerance (PF3 test 3): a solve settled at 1,000 with a
-// terminal residual of 600 is certified and reports 1,000; with 1,500 it is
-// not.
+// terminal residual of 600 is certified and reports 1,000. A cash shortfall
+// over one cent or a surplus of 1,500 is not certified.
 func TestRunOffTerminalTolerance(t *testing.T) {
 	out := func(residual float64) SolveResult {
 		return SolveResult{Settled: true, Tolerance: 1000, Result: &Result{Par: []float64{1, 0, 0}, MarketValue: []float64{1, 0, 0}, AccruedInterest: []float64{0, 0, 0}, Cash: []float64{0, residual, 0}, LiabilityCashFlow: []float64{0, -1, 0}}}
 	}
-	for _, r := range []float64{600, -600} {
+	for _, r := range []float64{-0.01, 0, 600} {
 		m, raw, tol, ok := RunOffTerminal(out(r))
 		if !ok || m != 2 || raw != r || tol != 1000 {
 			t.Errorf("residual %v at 1,000: %d %v %v %v", r, m, raw, tol, ok)
 		}
 	}
-	for _, r := range []float64{1500, -1500} {
+	for _, r := range []float64{1500, -0.011, -600, -1500} {
 		if _, _, _, ok := RunOffTerminal(out(r)); ok {
 			t.Errorf("residual %v at 1,000: certified", r)
 		}

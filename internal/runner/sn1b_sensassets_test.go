@@ -26,7 +26,7 @@ func TestAssetSensitivityKeyNoClassTakes(t *testing.T) {
 	write("all_prepay.yaml", "prepayment: {cpr: 0.05}\n")
 	write("a_calls.yaml", "extends: assumptions.yaml\nextension: {trigger: 0.01, share: 0.5, months: 12}\n")
 	write("sens.yaml", "sensitivities:\n  - name: prepay\n    all_portfolios: all_prepay.yaml\n")
-	o := poolOptions(dir)
+	o := poolOptions(t, dir)
 	o.Sensitivities = filepath.Join(dir, "sens.yaml")
 	if err := Check(o); err == nil || !strings.Contains(err.Error(), "all_prepay.yaml: no asset class of the selected portfolios takes prepayment (classes ") {
 		t.Errorf("all_portfolios: got %v", err)

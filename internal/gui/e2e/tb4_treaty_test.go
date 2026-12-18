@@ -40,7 +40,7 @@ func TestTB4TreatyTablePages(t *testing.T) {
 	e.wait(`document.querySelector("[data-used-by]").textContent !== ""`)
 	var used string
 	e.js(`document.querySelector("[data-used-by]").textContent`, &used)
-	if used != "Used by YRT rates of yrt_xs_600 · preneed_re" {
+	if used != "Used by preneed_re › YRT rates of yrt_xs_600" {
 		t.Errorf("the YRT table's Used by %q", used)
 	}
 	e.screenshot("tb4_treaty_yrt_table")
@@ -132,7 +132,7 @@ func TestTB4RiderTablePage(t *testing.T) {
 	raw, _ := os.ReadFile(f)
 	s := string(raw)
 	at := strings.Index(s, "      withdrawal_pct_by_age:\n")
-	end := strings.Index(s, "      utilisation_by_age:")
+	end := strings.Index(s, "      utilization_by_age:")
 	if at < 0 || end < at {
 		t.Fatal("test setup: fia_glwb.yaml's withdrawal steps moved")
 	}
@@ -165,12 +165,12 @@ func TestTB4VariesInPlaceWidgets(t *testing.T) {
 	}
 	e := newEnvWith(t, walkProjection)
 	e.open("/product/fiag/riders/0")
-	pick(e, `[data-table-key$="utilisation_by_age"] .num .src`)
-	e.wait(`!!document.querySelector('[data-steps-rules="utilisation_by_age"] .rules [data-age-steps]')`)
+	pick(e, `[data-table-key$="utilization_by_age"] .num .src`)
+	e.wait(`!!document.querySelector('[data-steps-rules="utilization_by_age"] .rules [data-age-steps]')`)
 	var n int
-	e.js(`document.querySelectorAll('[data-steps-rules="utilisation_by_age"] .rules [data-age-steps]').length`, &n)
+	e.js(`document.querySelectorAll('[data-steps-rules="utilization_by_age"] .rules [data-age-steps]').length`, &n)
 	if n < 2 {
-		t.Errorf("the utilisation varied by sex shows %d rules' steps in place, want one per rule", n)
+		t.Errorf("the utilization varied by sex shows %d rules' steps in place, want one per rule", n)
 	}
 	e.noErrors("an income rider's steps varied")
 

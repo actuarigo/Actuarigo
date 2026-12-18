@@ -13,6 +13,7 @@ cash_flow_timing: 0.5
 
 lines_of_business:
   - name: wl                   # matures at 100 (two records reach it within the horizon); lapses before the premium; extended term insurance
+    reserve_method: pv_cash_flows
     product: whole_life
     inforce: modelpoints_wl.csv
     inforce_layout: inforce/actuarigo_standard.yaml

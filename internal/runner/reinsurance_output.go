@@ -30,7 +30,7 @@ func writeReinsurance(dir string, res projection.RunResult, s projection.Setting
 		head = append(head, "reinsurer")
 	}
 	head = append(append(head, "group", "month", "period_start"), cols.head()...)
-	return writeCSV(filepath.Join(dir, "reinsurance_cashflows.csv"), head, func(w *csv.Writer) error {
+	return writeCSV(filepath.Join(dir, reinsuranceCashFlowsFile), head, func(w *csv.Writer) error {
 		for _, tr := range total.ByTreaty {
 			var dealOf, reinsurerOf string
 			if t := ts.Treaty(tr.Name); t != nil {
@@ -75,7 +75,7 @@ func treatyIn(g *projection.Aggregate, name string) *projection.TreatyAggregate 
 // (after ceded_annuitizations); with treaty settlements, after net_effect
 // (which holds them), the recapture payments, then the initial premiums and
 // ceding commissions.
-type cededColumns struct{ riders, recaptures, inception bool }
+type cededColumns struct{ riders, recaptures, inception, legacyYRT bool }
 
 // cededColumnsOf are the optional columns any of the totals needs.
 func cededColumnsOf(totals []*projection.Aggregate) cededColumns {
@@ -83,6 +83,7 @@ func cededColumnsOf(totals []*projection.Aggregate) cededColumns {
 	for _, total := range totals {
 		c.riders = c.riders || total.Riders != nil
 		for _, tr := range total.ByTreaty {
+			c.legacyYRT = c.legacyYRT || tr.LegacyYRTValued
 			c.recaptures, c.inception = c.recaptures || tr.SettlesRecapture, c.inception || tr.Inception
 		}
 	}
@@ -97,6 +98,9 @@ func (c cededColumns) head() []string {
 		head = append(head, "ceded_rider_claims")
 	}
 	head = append(head, "ceded_nar_bom", "yrt_premiums", "ceded_reserve_bom", "ceded_reserve_eom", "modco_adjustment", "net_effect")
+	if c.legacyYRT {
+		head = append(head, "legacy_yrt_reserve_credit_eom")
+	}
 	if c.recaptures {
 		head = append(head, "recapture_payment")
 	}
@@ -116,6 +120,9 @@ func (c cededColumns) values(ta *projection.TreatyAggregate, t int) []string {
 	}
 	row = append(row, ff(ta.NAR[t]), ff(ta.YRTPremiums[t]), ff(ta.ReserveBOM[t]), ff(ta.ReserveEOM[t]),
 		ff(ta.ModcoAdjustment[t]), ff(ta.NetEffect(t)))
+	if c.legacyYRT {
+		row = append(row, ff(ta.YRTReserveCreditEOM[t]))
+	}
 	if c.recaptures {
 		row = append(row, ff(ta.RecapturePayment[t]))
 	}

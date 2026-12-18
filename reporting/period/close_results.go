@@ -12,7 +12,9 @@ import (
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/compile"
+	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
 // CloseResultsFile records results used by the valuation pages beside the
@@ -116,6 +118,18 @@ func writeCloseResults(dir string, pr *prepared, req compile.Requirements, rep *
 	if err != nil {
 		return err
 	}
+	// An IFRS 17 close's results carry its basis's notice, as its other
+	// outputs do (P1). Other bases' files are as before.
+	var head strings.Builder
+	for _, p := range pr.plans {
+		if p.Regime != reporting.IFRS17Regime {
+			continue
+		}
+		for _, note := range planNotices([]*plan.Plan{p}) {
+			head.WriteString("# " + note + "\n")
+		}
+	}
+	raw = append([]byte(head.String()), raw...)
 	return yamlx.WriteFileAtomic(filepath.Join(dir, CloseResultsFile), raw, 0o644)
 }
 

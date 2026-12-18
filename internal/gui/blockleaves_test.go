@@ -39,7 +39,7 @@ func TestBlockLeafRoundTrip(t *testing.T) {
 	if err := os.WriteFile(p, text, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := assumptions.LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestBlockLeafRoundTrip(t *testing.T) {
 		t.Errorf("no renewal, not held: %v\n%s", err, text)
 	}
 	os.WriteFile(p, text, 0o644)
-	if _, err := assumptions.LoadBasis(p); err != nil { // a blank renewal rate is 0 (UI02_2a)
+	if _, err := loadFixture(t, p); err != nil { // a blank renewal rate is 0 (UI02_2a)
 		t.Errorf("no renewal, not held, does not load: %v", err)
 	}
 

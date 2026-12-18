@@ -235,7 +235,7 @@ func TestTraditionalCashValuesFromBasis(t *testing.T) {
 	tbl := func(x float64) *assumptions.CashValueSpec {
 		return &assumptions.CashValueSpec{Kind: assumptions.CVPctOfFace, ByPolicyYear: []float64{x}}
 	}
-	// Two unlabelled tables: they are numbered so their names are unique.
+	// Two unlabeled tables: they are numbered so their names are unique.
 	b.CashValues = assumptions.Flat(&assumptions.CashValueSpec{Kind: assumptions.CVGreatestOf, Of: []*assumptions.CashValueSpec{tbl(0.05), tbl(0.08)}})
 	e, err := NewEngine(b, Config{Product: ProductWholeLife, HorizonMonths: 12})
 	if err != nil {

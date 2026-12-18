@@ -31,7 +31,6 @@ def main():
         d=tmp/name; d.mkdir()
         source=(model/'liability_assumptions_term.yaml').read_text().replace('../tables/',str(Path(root)/'tables')+'/')
         (d/'basis.yaml').write_text(source+ ('\nlapse_at_horizon: true\n' if horizon else ''))
-        (d/'reserves.yaml').write_text(f'method: {method}\n')
         p=d/'projection.yaml'; p.write_text(f'''valuation_date: 2026-01-31
 horizon_years: {months//12}
 time_step: monthly
@@ -42,8 +41,9 @@ lines_of_business:
     inforce: {model}/modelpoints_term.csv
     inforce_layout: {model}/inforce/actuarigo_standard.yaml
     assumptions: {d}/basis.yaml
+    reserve_method: {method}
 ''')
-        cmd=engine(str(model),['go','run','./cmd/actuarigo','-projection',str(p),'-reserves',str(d/'reserves.yaml'),'-out',str(d/'out'),'-detail','all'])
+        cmd=engine(str(model),['go','run','./cmd/actuarigo','-projection',str(p),'-out',str(d/'out'),'-detail','all'])
         subprocess.run(cmd,cwd=root,check=True,capture_output=True)
         out=d/'out/term'; summaries=rows(out/'policy_summary.csv')
         assert len(summaries)==len(ids) and {r['id'] for r in summaries}==set(ids), 'summary record completeness'

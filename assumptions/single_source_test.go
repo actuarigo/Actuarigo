@@ -19,10 +19,10 @@ func TestLifeKeysVaryByPolicy(t *testing.T) {
 `
 	path := writeParBasis(t, body)
 	raw, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(raw), "  inflation: 0\n") {
-		t.Fatalf("the fixture has no inflation: %v", err)
+	if err != nil || !strings.Contains(string(raw), "      rate: 10\n") {
+		t.Fatalf("the fixture has no maintenance per policy: %v", err)
 	}
-	os.WriteFile(path, []byte(strings.Replace(string(raw), "  inflation: 0\n", "  inflation: [{sex: female, value: 0.02}, {value: 0.03}]\n", 1)), 0o644)
+	os.WriteFile(path, []byte(strings.Replace(string(raw), "      rate: 10\n", "      rate: 10\n      inflation: [{sex: female, value: 0.02}, {value: 0.03}]\n", 1)), 0o644)
 	b, err := LoadBasis(path)
 	if err != nil {
 		t.Fatal(err)
@@ -31,15 +31,15 @@ func TestLifeKeysVaryByPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := pb.Dividends; d.FirstDividendYear != 3 || d.TerminalFromYear != 7 || d.ScaleRate != 0.04 || pb.ExpenseInflation != 0.02 {
-		t.Fatalf("female P2: first %d, terminal from %d, scale rate %v, inflation %v", d.FirstDividendYear, d.TerminalFromYear, d.ScaleRate, pb.ExpenseInflation)
+	if d := pb.Dividends; d.FirstDividendYear != 3 || d.TerminalFromYear != 7 || d.ScaleRate != 0.04 || pb.ExpenseItems[3].Inflation != 0.02 {
+		t.Fatalf("female P2: first %d, terminal from %d, scale rate %v, inflation %v", d.FirstDividendYear, d.TerminalFromYear, d.ScaleRate, pb.ExpenseItems[3].Inflation)
 	}
 	pb, err = b.For(Policy{Sex: Male, IssueAge: 35, PlanCode: "P1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := pb.Dividends; d.FirstDividendYear != 1 || d.TerminalFromYear != 4 || d.ScaleRate != 0.06 || pb.ExpenseInflation != 0.03 {
-		t.Fatalf("male P1: first %d, terminal from %d, scale rate %v, inflation %v", d.FirstDividendYear, d.TerminalFromYear, d.ScaleRate, pb.ExpenseInflation)
+	if d := pb.Dividends; d.FirstDividendYear != 1 || d.TerminalFromYear != 4 || d.ScaleRate != 0.06 || pb.ExpenseItems[3].Inflation != 0.03 {
+		t.Fatalf("male P1: first %d, terminal from %d, scale rate %v, inflation %v", d.FirstDividendYear, d.TerminalFromYear, d.ScaleRate, pb.ExpenseItems[3].Inflation)
 	}
 	if _, err := b.For(Policy{Sex: Male, IssueAge: 35, Attrs: map[string]string{"td_from": "2.5"}}); err == nil || !strings.Contains(err.Error(), "terminal_dividend_from_year = 2.5 must be a whole number") {
 		t.Fatalf("a record's 2.5: %v", err)

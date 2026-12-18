@@ -32,21 +32,6 @@ type shockSpec struct {
 	floorAbs, floorShare *float64
 }
 
-// number reads a decoded YAML number.
-func number(v any) (float64, bool) {
-	switch x := v.(type) {
-	case float64:
-		return x, !math.IsNaN(x) && !math.IsInf(x, 0)
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	}
-	return 0, false
-}
-
 // parseShock checks a shock definition's kind and keys.
 func parseShock(sd ShockDef) (*shockSpec, error) {
 	p := map[string]any{}
@@ -61,7 +46,7 @@ func parseShock(sd ShockDef) (*shockSpec, error) {
 			return 0, false
 		}
 		delete(p, key)
-		x, ok := number(v)
+		x, ok := yamlx.YAMLNumber(v)
 		if !ok {
 			errs = append(errs, fmt.Errorf("%s must be a number", key))
 		}
@@ -75,7 +60,7 @@ func parseShock(sd ShockDef) (*shockSpec, error) {
 			errs = append(errs, errors.New("floor must be {absolute: …, share_of_initial: …}"))
 		} else {
 			for k, fv := range m {
-				x, ok := number(fv)
+				x, ok := yamlx.YAMLNumber(fv)
 				switch {
 				case !ok:
 					errs = append(errs, fmt.Errorf("floor.%s must be a number", k))
@@ -106,7 +91,7 @@ func parseShock(sd ShockDef) (*shockSpec, error) {
 		vals := map[int]float64{}
 		for label, v := range raw {
 			t, err := ParseTenor(label)
-			x, isNum := number(v)
+			x, isNum := yamlx.YAMLNumber(v)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("shifts: %w", err))
 			} else if !isNum {

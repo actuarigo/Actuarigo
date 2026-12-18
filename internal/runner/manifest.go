@@ -22,10 +22,34 @@ const ManifestFile = "run_manifest.yaml"
 
 // Manifest is the content of run_manifest.yaml.
 type Manifest struct {
-	FormatVersion int              `yaml:"format_version" blank:"0" blankclass:"feature"`
-	Program       string           `yaml:"program"`
-	Inputs        []ManifestInput  `yaml:"inputs"`
-	Results       []ManifestResult `yaml:"results"`
+	FormatVersion int `yaml:"format_version" blank:"0" blankclass:"feature"`
+	// Program is the build that made the run (buildstamp: "actuarigo
+	// <version> (rev <commit>)"; a run before CL2a named the version
+	// alone). Started and Finished are when the run started and finished
+	// (RFC 3339, UTC); "" in a manifest written before CL2a.
+	Program  string           `yaml:"program"`
+	Started  string           `yaml:"started,omitempty"`
+	Finished string           `yaml:"finished,omitempty"`
+	Inputs   []ManifestInput  `yaml:"inputs"`
+	Results  []ManifestResult `yaml:"results"`
+	// AbsentColumns are the columns a file's format names that the file
+	// lacks, as the run read them (absentcolumns.go): the run's durable
+	// record, beside its log's lines. Absent when every file has its
+	// columns, so such a run's manifest is as before.
+	AbsentColumns []ManifestAbsent `yaml:"absent_columns,omitempty"`
+}
+
+// ManifestAbsent is one input whose column its file lacks: what read the
+// file (a line, a portfolio's class, a strategy), the file, the input
+// (a field, or "attribute <name>"), the column the format names, and what
+// it read instead: "column <heading>" (the column headed with its own
+// name), "the format's value for a blank, <value>", or "blank".
+type ManifestAbsent struct {
+	Of     string `yaml:"of"`
+	File   string `yaml:"file"`
+	Input  string `yaml:"input"`
+	Column string `yaml:"column"`
+	Reads  string `yaml:"reads"`
 }
 
 // ManifestInput is one file the run read: the rows of run_inputs.csv.
@@ -104,14 +128,18 @@ func (sh shared) companyIn() *runInputs {
 
 // buildManifest works out the manifest from what the run recorded.
 // defaultScenario is the scenario of a run that lists none.
-func (r *runInputs) buildManifest(version string, lines []projection.Line, defaultScenario int) *Manifest {
+func (r *runInputs) buildManifest(rec runRecord, lines []projection.Line, defaultScenario int) *Manifest {
 	r = r.root()
-	if version == "" {
-		version = "dev"
+	m := &Manifest{FormatVersion: 1, Program: rec.program, Started: rec.startedText(), Finished: rec.finishedText()}
+	for _, a := range r.absentNoted() {
+		input := a.Name
+		if a.Attribute {
+			input = "attribute " + a.Name
+		}
+		m.AbsentColumns = append(m.AbsentColumns, ManifestAbsent{Of: a.Of, File: a.File, Input: input, Column: a.Heading, Reads: a.reads()})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	m := &Manifest{FormatVersion: 1, Program: "actuarigo " + version}
 	hashOf := map[string]store.Hash{}
 	for _, f := range r.final {
 		hashOf[f.path] = store.Hash(f.sha)
@@ -201,11 +229,11 @@ func sensPrefix(sens string) string {
 
 // writeManifest writes run_manifest.yaml into dir, after run_inputs.csv
 // (whose hashes it takes).
-func writeManifest(dir string, r *runInputs, version string, lines []projection.Line, defaultScenario int) error {
+func writeManifest(dir string, r *runInputs, rec runRecord, lines []projection.Line, defaultScenario int) error {
 	if r == nil || dir == "" {
 		return nil
 	}
-	body, err := yaml.Marshal(r.buildManifest(version, lines, defaultScenario))
+	body, err := yaml.Marshal(r.buildManifest(rec, lines, defaultScenario))
 	if err != nil {
 		return err
 	}

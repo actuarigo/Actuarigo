@@ -18,75 +18,107 @@
 # number, compare amd64 runs (under Rosetta on a Mac):
 #
 #   GOARCH=amd64 tools/run_outputs.sh /tmp/baseline_amd64
+#
+# With -configs-only DIR it writes only the projection files the runs read (DIR/<name>.yaml, as
+# the runs read them, naming the fixtures under DIR/testdata/, which it does not copy) and stops
+# before any run: the browser test TestSN4OpenSaveUntouched reads them.
 set -eu
 
-OUT=${1:?usage: tools/run_outputs.sh OUT_DIR}
-ROOT=$(pwd)
-# Inputs and the generated run config live at a fixed path, whatever the checkout: outputs record
-# their paths and SHA-256s.
-CFG=${TMPDIR:-/tmp}/actuarigo_run_outputs
-TD="$CFG/testdata"
-rm -rf "$OUT" "$CFG"
-mkdir -p "$OUT" "$CFG"
-cp -R "$ROOT/testdata" "$ROOT/tables" "$CFG/"
-BIN="$CFG/actuarigo"
-go build -o "$BIN" ./cmd/actuarigo
+usage="usage: tools/run_outputs.sh OUT_DIR | -configs-only DIR"
+configs_only=false
+if [ "${1:-}" = "-configs-only" ]; then
+	configs_only=true
+	CFG=${2:?$usage}
+	TD="$CFG/testdata"
+	mkdir -p "$CFG"
+else
+	OUT=${1:?$usage}
+	ROOT=$(pwd)
+	# Inputs and the generated run config live at a fixed path, whatever the checkout: outputs record
+	# their paths and SHA-256s.
+	CFG=${TMPDIR:-/tmp}/actuarigo_run_outputs
+	TD="$CFG/testdata"
+	rm -rf "$OUT" "$CFG"
+	mkdir -p "$OUT" "$CFG"
+	cp -R "$ROOT/testdata" "$ROOT/tables" "$CFG/"
+	BIN="$CFG/actuarigo"
+	go build -o "$BIN" ./cmd/actuarigo
+fi
 
-# line NAME PRODUCT INFORCE LAYOUT ASSUMPTIONS [RESERVES [REINSURANCE]]: one line_of_business
-# entry; a blank RESERVES uses the run's.
+# line NAME PRODUCT INFORCE LAYOUT ASSUMPTIONS [RESERVE_METHOD [REINSURANCE]]: one
+# line_of_business entry; a blank RESERVE_METHOD is pv_cash_flows.
 line() {
 	printf '  - name: %s\n    product: %s\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n' \
 		"$1" "$2" "$TD/$3" "$TD/inforce/$4" "$TD/$5"
-	if [ $# -ge 6 ] && [ -n "$6" ]; then printf '    reserves: %s\n' "$6"; fi
+	printf '    reserve_method: %s\n' "${6:-pv_cash_flows}"
 	if [ $# -ge 7 ]; then printf '    reinsurance: %s\n' "$TD/$7"; fi
 }
+# header [BASE [SCENARIOS]]: a projection's settings, extending BASE when given (an asset model under
+# testdata/asset_models: its interest rate scenarios, asset portfolios and strategies), with the
+# scenarios: block SCENARIOS (a flow mapping) when given: the scenario files every line reads.
 header() {
-	printf 'valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n'
+	printf 'valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\n'
+	if [ $# -ge 1 ] && [ -n "$1" ]; then printf 'extends: %s\n' "$1"; fi
+	if [ $# -ge 2 ]; then printf 'scenarios: %s\n' "$2"; fi
+	printf 'lines_of_business:\n'
 }
+# The scenario files the lines read: the one-scenario level file, the three-scenario file (its
+# scenario 1 is the same level path), and the three-scenario file with the index scenarios.
+SCEN1="{interest: $TD/interest_scenarios.yaml, run: 1}"
+SCEN3="{interest: $TD/interest_scenarios_3.yaml, run: 1}"
+SCEN3_INDEX="{interest: $TD/interest_scenarios_3.yaml, index: $TD/index_scenarios.yaml, run: 1}"
 
-printf 'method: account_value\n' >"$CFG/reserves_av.yaml"
-
-{
-	header
+traditional_lines() {
 	line preneed preneed modelpoints.csv actuarigo_standard.yaml liability_assumptions.yaml
 	line whole_life whole_life modelpoints_wl.csv actuarigo_standard.yaml liability_assumptions_wl.yaml
 	line term term modelpoints_term.csv actuarigo_standard.yaml liability_assumptions_term.yaml
 	line spia spia modelpoints_spia.csv actuarigo_spia.yaml liability_assumptions_spia.yaml
-} >"$CFG/traditional.yaml"
-
+}
 {
 	header
-	line fda_pv fda modelpoints_fda.csv actuarigo_fda.yaml liability_assumptions_fda.yaml "$TD/reserves/reserves.yaml"
-	line fda_av fda modelpoints_fda.csv actuarigo_fda.yaml liability_assumptions_fda.yaml "$CFG/reserves_av.yaml"
+	traditional_lines
+} >"$CFG/traditional.yaml"
+
+# The traditional lines on the buy-and-hold asset model (its portfolio scaled to the liabilities
+# and surplus by financials_assets.yaml), for the traditional asset run.
+{
+	header "$TD/asset_models/scaled.yaml"
+	traditional_lines
+} >"$CFG/traditional_assets.yaml"
+
+{
+	header "" "$SCEN1"
+	line fda_pv fda modelpoints_fda.csv actuarigo_fda.yaml liability_assumptions_fda.yaml pv_cash_flows
+	line fda_av fda modelpoints_fda.csv actuarigo_fda.yaml liability_assumptions_fda.yaml account_value
 	line fda_flex fda modelpoints_fda_flex.csv actuarigo_fda.yaml liability_assumptions_fda_flex.yaml
 } >"$CFG/fda.yaml"
 
 {
-	header
+	header "" "$SCEN3"
 	line fda_3 fda modelpoints_fda.csv actuarigo_fda.yaml fda_three_scenarios.yaml
 } >"$CFG/fda_three.yaml"
 
 {
-	header
-	line ul ul modelpoints_ul.csv actuarigo_ul.yaml liability_assumptions_ul.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN1"
+	line ul ul modelpoints_ul.csv actuarigo_ul.yaml liability_assumptions_ul.yaml account_value
 } >"$CFG/ul.yaml"
 
 # Universal life with secondary guarantees: monthly and annual tests.
 {
-	header
-	line ulsg ul modelpoints_ulsg.csv actuarigo_ulsg.yaml liability_assumptions_ulsg.yaml "$CFG/reserves_av.yaml"
-	line ulsg_annual ul modelpoints_ulsg.csv actuarigo_ulsg.yaml ulsg_annual.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3"
+	line ulsg ul modelpoints_ulsg.csv actuarigo_ulsg.yaml liability_assumptions_ulsg.yaml account_value
+	line ulsg_annual ul modelpoints_ulsg.csv actuarigo_ulsg.yaml ulsg_annual.yaml account_value
 } >"$CFG/ulsg.yaml"
 
 # Universal life with secondary guarantees, the conventions: loans in the tests, the deficit while
 # guaranteed, and the shadow account conventions (a fourth tier). Their own run, so ulsg's outputs
 # are unchanged.
 {
-	header
-	line ulsg_loans ul modelpoints_ulsg_loans.csv actuarigo_ulsg_ext.yaml liability_assumptions_ulsg_loans.yaml "$CFG/reserves_av.yaml"
-	line ulsg_deficit ul modelpoints_ulsg_deficit.csv actuarigo_ulsg_ext.yaml ulsg_deficit.yaml "$CFG/reserves_av.yaml"
-	line ulsg_deficit_all ul modelpoints_ulsg.csv actuarigo_ulsg.yaml ulsg_deficit.yaml "$CFG/reserves_av.yaml"
-	line ulsg_shadow ul modelpoints_ulsg_shadow.csv actuarigo_ulsg.yaml ulsg_shadow.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3"
+	line ulsg_loans ul modelpoints_ulsg_loans.csv actuarigo_ulsg_ext.yaml liability_assumptions_ulsg_loans.yaml account_value
+	line ulsg_deficit ul modelpoints_ulsg_deficit.csv actuarigo_ulsg_ext.yaml ulsg_deficit.yaml account_value
+	line ulsg_deficit_all ul modelpoints_ulsg.csv actuarigo_ulsg.yaml ulsg_deficit.yaml account_value
+	line ulsg_shadow ul modelpoints_ulsg_shadow.csv actuarigo_ulsg.yaml ulsg_shadow.yaml account_value
 } >"$CFG/ulsg_conventions.yaml"
 
 {
@@ -97,74 +129,72 @@ printf 'method: account_value\n' >"$CFG/reserves_av.yaml"
 # Interest-sensitive whole life: paid-up additions, excess credited to the fund, and the surrender
 # charge per 1,000.
 {
-	header
-	line iswl iswl modelpoints_iswl.csv actuarigo_iswl.yaml liability_assumptions_iswl.yaml "$CFG/reserves_av.yaml"
-	line iswl_credited iswl modelpoints_iswl.csv actuarigo_iswl.yaml iswl_credited_to_fund.yaml "$CFG/reserves_av.yaml"
-	line iswl_per_1000 iswl modelpoints_iswl.csv actuarigo_iswl.yaml iswl_per_1000.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3"
+	line iswl iswl modelpoints_iswl.csv actuarigo_iswl.yaml liability_assumptions_iswl.yaml account_value
+	line iswl_credited iswl modelpoints_iswl.csv actuarigo_iswl.yaml iswl_credited_to_fund.yaml account_value
+	line iswl_per_1000 iswl modelpoints_iswl.csv actuarigo_iswl.yaml iswl_per_1000.yaml account_value
 } >"$CFG/iswl.yaml"
 
 {
-	header
-	line iswl_mva iswl modelpoints_iswl_mva.csv actuarigo_iswl_mva.yaml iswl_mva.yaml "$CFG/reserves_av.yaml"
-	line iswl_mva_credited iswl modelpoints_iswl_mva.csv actuarigo_iswl_mva.yaml iswl_mva_credited.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3"
+	line iswl_mva iswl modelpoints_iswl_mva.csv actuarigo_iswl_mva.yaml iswl_mva.yaml account_value
+	line iswl_mva_credited iswl modelpoints_iswl_mva.csv actuarigo_iswl_mva.yaml iswl_mva_credited.yaml account_value
 } >"$CFG/iswl_mva.yaml"
 
 {
-	header
-	line fia fia modelpoints_fia.csv actuarigo_fia.yaml liability_assumptions_fia.yaml "$CFG/reserves_av.yaml"
-	line fia_flex fia modelpoints_fia_flex.csv actuarigo_fia.yaml fia_flex.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3_INDEX"
+	line fia fia modelpoints_fia.csv actuarigo_fia.yaml liability_assumptions_fia.yaml account_value
+	line fia_flex fia modelpoints_fia_flex.csv actuarigo_fia.yaml fia_flex.yaml account_value
 } >"$CFG/fia.yaml"
 
 # Indexed universal life: deductions pro rata (6-strategy cells, a shadow account guarantee) and
 # from the fixed strategies first.
 {
-	header
-	line iul iul modelpoints_iul.csv actuarigo_iul.yaml liability_assumptions_iul.yaml "$CFG/reserves_av.yaml"
-	line iul_fixed_first iul modelpoints_iul.csv actuarigo_iul.yaml iul_fixed_first.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3_INDEX"
+	line iul iul modelpoints_iul.csv actuarigo_iul.yaml liability_assumptions_iul.yaml account_value
+	line iul_fixed_first iul modelpoints_iul.csv actuarigo_iul.yaml iul_fixed_first.yaml account_value
 } >"$CFG/iul.yaml"
 
 # GLWB riders on an FIA and an FDA, the FDA line also 50% coinsured.
 {
-	header
-	line fia_glwb fia modelpoints_fia_glwb.csv actuarigo_fia_glwb.yaml fia_glwb.yaml "$CFG/reserves_av.yaml"
-	line fda_glwb fda modelpoints_fda_glwb.csv actuarigo_fda_glwb.yaml fda_glwb.yaml "$TD/reserves/reserves.yaml"
-	line fda_glwb_re fda modelpoints_fda_glwb.csv actuarigo_fda_glwb.yaml fda_glwb.yaml "$TD/reserves/reserves.yaml" reinsurance_fda_glwb.yaml
+	header "" "$SCEN3_INDEX"
+	line fia_glwb fia modelpoints_fia_glwb.csv actuarigo_fia_glwb.yaml fia_glwb.yaml account_value
+	line fda_glwb fda modelpoints_fda_glwb.csv actuarigo_fda_glwb.yaml fda_glwb.yaml pv_cash_flows
+	line fda_glwb_re fda modelpoints_fda_glwb.csv actuarigo_fda_glwb.yaml fda_glwb.yaml pv_cash_flows reinsurance_fda_glwb.yaml
 } >"$CFG/glwb.yaml"
 
 # A GLWB with the benefit-base features of income FIAs (base bonus, credited interest roll-up,
 # income increase, income start conditions, annual fee), on its own so the line above is unchanged.
 {
-	header
-	line fia_glwb_income fia modelpoints_fia_glwb_income.csv actuarigo_fia_glwb.yaml fia_glwb_income.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3_INDEX"
+	line fia_glwb_income fia modelpoints_fia_glwb_income.csv actuarigo_fia_glwb.yaml fia_glwb_income.yaml account_value
 } >"$CFG/glwb_income.yaml"
 
 # The reinsured test lines, with the unreinsured preneed line beside them: coinsurance and YRT
 # on preneed, modco on the three-scenario FDA.
 {
-	header
+	header "" "$SCEN3"
 	line preneed preneed modelpoints.csv actuarigo_standard.yaml liability_assumptions.yaml
 	line preneed_re preneed modelpoints.csv actuarigo_standard.yaml liability_assumptions.yaml "" reinsurance_preneed.yaml
-	line fda_re fda modelpoints_fda.csv actuarigo_fda.yaml fda_three_scenarios.yaml "$TD/reserves/reserves.yaml" reinsurance_fda.yaml
+	line fda_re fda modelpoints_fda.csv actuarigo_fda.yaml fda_three_scenarios.yaml pv_cash_flows reinsurance_fda.yaml
 } >"$CFG/reinsurance.yaml"
 
 # The traditional lines and the FDA line on the asset trading curves (the same scenario file as the
-# trading portfolios, so scenario n is one rate path on both sides), for the asset trading runs.
+# trading portfolios, so scenario n is one rate path on both sides), for the asset trading runs: the
+# trading asset model's portfolios and strategies, each run selecting its own.
 {
-	header
-	line preneed preneed modelpoints.csv actuarigo_standard.yaml liability_assumptions.yaml
-	line whole_life whole_life modelpoints_wl.csv actuarigo_standard.yaml liability_assumptions_wl.yaml
-	line term term modelpoints_term.csv actuarigo_standard.yaml liability_assumptions_term.yaml
-	line spia spia modelpoints_spia.csv actuarigo_spia.yaml liability_assumptions_spia.yaml
+	header "$TD/asset_models/trading.yaml"
+	traditional_lines
 	line fda_3 fda modelpoints_fda.csv actuarigo_fda.yaml fda_trading_scenarios.yaml
 } >"$CFG/trading.yaml"
 
 # Endowments: level, limited and single pay, to an age, and money-back (cash value reserves on
-# the reduced line, the run's PV reserves otherwise), then participating. The run's nonforfeiture
+# the reduced line, PV reserves otherwise), then participating. The run's nonforfeiture
 # basis does not apply to them.
 {
 	header
 	line endowment endowment modelpoints_endowment.csv actuarigo_standard.yaml liability_assumptions_endowment.yaml
-	line endowment_reduced endowment modelpoints_endowment.csv actuarigo_standard.yaml endowment_reduced.yaml "$TD/reserves/cash_value.yaml"
+	line endowment_reduced endowment modelpoints_endowment.csv actuarigo_standard.yaml endowment_reduced.yaml cash_value
 	line endowment_pure endowment modelpoints_endowment.csv actuarigo_standard.yaml endowment_pure.yaml
 } >"$CFG/endowment.yaml"
 
@@ -177,11 +207,11 @@ printf 'method: account_value\n' >"$CFG/reserves_av.yaml"
 # insured term riders and an ADB on term (coinsured and YRT), accelerated CI on whole life (residual
 # group with premiums waived or continuing, or none), an ADB on UL.
 {
-	header
+	header "" "$SCEN1"
 	line riders_preneed preneed modelpoints_riders_preneed.csv actuarigo_riders.yaml riders_preneed.yaml
 	line riders_term term modelpoints_riders_term.csv actuarigo_riders.yaml riders_term.yaml "" reinsurance_riders_term.yaml
 	line riders_wl whole_life modelpoints_riders_wl.csv actuarigo_riders.yaml riders_wl.yaml
-	line riders_ul ul modelpoints_riders_ul.csv actuarigo_ul_riders.yaml riders_ul.yaml "$CFG/reserves_av.yaml"
+	line riders_ul ul modelpoints_riders_ul.csv actuarigo_ul_riders.yaml riders_ul.yaml account_value
 } >"$CFG/riders.yaml"
 # Reversionary bonuses (with-profits): a UK-style compound endowment, an Indian-style money-back
 # on a simple bonus and a super-compound whole life, each reinsured, and the whole life with its
@@ -198,45 +228,56 @@ printf 'method: account_value\n' >"$CFG/reserves_av.yaml"
 # on a cash value table, as the SNFL basis takes no modified premiums), a record schedule with a
 # premium holiday, and a UL cell with a scheduled planned premium.
 {
-	header
+	header "" "$SCEN1"
 	line wl_modprem whole_life modelpoints_wl_modprem.csv actuarigo_modprem.yaml wl_modprem.yaml
-	line ul_sched ul modelpoints_ul_sched.csv actuarigo_ul_modprem.yaml liability_assumptions_ul.yaml "$CFG/reserves_av.yaml"
+	line ul_sched ul modelpoints_ul_sched.csv actuarigo_ul_modprem.yaml liability_assumptions_ul.yaml account_value
 } >"$CFG/modprem.yaml"
 
 # Policy loans: whole life (cash values from the run's nonforfeiture basis; the run's pv_cash_flows
-# reserve, which values the loans, and the cash value reserve, which does not; a variable loan rate;
-# reinsured) and universal life (account value reserves; a variable rate on the account value
+# reserve, which values the loans, and the cash value reserve, which does not; reinsured; a variable
+# loan rate below, on its own projection) and universal life (account value reserves; a variable rate on the account value
 # basis; reinsured). Each in-force file has opening balances and an overloan case.
 {
-	header
+	header "" "$SCEN1"
 	line wl_loans whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans.yaml
-	line wl_loans_cv whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans.yaml "$TD/reserves/cash_value.yaml"
-	line wl_loans_var whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans_variable.yaml "$TD/reserves/cash_value.yaml"
-	line wl_loans_re whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans.yaml "$TD/reserves/cash_value.yaml" reinsurance_loans.yaml
-	line ul_loans ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans.yaml "$CFG/reserves_av.yaml"
-	line ul_loans_var ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans_variable.yaml "$CFG/reserves_av.yaml"
-	line ul_loans_re ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans.yaml "$CFG/reserves_av.yaml" reinsurance_loans.yaml
+	line wl_loans_cv whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans.yaml cash_value
+	line wl_loans_re whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans.yaml cash_value reinsurance_loans.yaml
+	line ul_loans ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans.yaml account_value
+	line ul_loans_var ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans_variable.yaml account_value
+	line ul_loans_re ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans.yaml account_value reinsurance_loans.yaml
 } >"$CFG/loans.yaml"
+
+# The whole life line with a variable loan rate (the 5-year rate plus 2%) on its own projection: it
+# runs on the falling path, scenario 3 of the three-scenario file, and the universal life loan lines
+# above on the one-scenario level file, and a projection names one scenario file for all its lines.
+{
+	header "" "{interest: $TD/interest_scenarios_3.yaml, run: 3}"
+	line wl_loans_var whole_life modelpoints_wl_loans.csv actuarigo_loans.yaml wl_loans_variable.yaml cash_value
+} >"$CFG/loans_var.yaml"
+# Its loan rate up sensitivity: the loans' loans_rate_up, which moves wl_loans and ul_loans only, so
+# wl_loans_var keeps its own file (as it did when it ran in loans_sensitivity).
+printf 'format_version: 2\nsensitivities:\n  - name: loans_rate_up\n    lines:\n      wl_loans_var: %s\n' \
+	"$TD/wl_loans_variable.yaml" >"$CFG/sensitivities_loans_var.yaml"
 
 # The IUL review keys (SPEC_4): an IUL with index credit multipliers, an account value bonus and
 # participating loans charged by policy year; a UL with a bonus; UL loans with both rates by policy
 # year; UL participating loans. Their own run, so the other lines' outputs are unchanged.
 {
-	header
-	line iul_review iul modelpoints_iul.csv actuarigo_iul.yaml iul_review.yaml "$CFG/reserves_av.yaml"
-	line ul_bonus ul modelpoints_ul.csv actuarigo_ul.yaml ul_bonus.yaml "$CFG/reserves_av.yaml"
-	line ul_loans_by_year ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans_by_year.yaml "$CFG/reserves_av.yaml"
-	line ul_loans_part ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans_participating.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3_INDEX"
+	line iul_review iul modelpoints_iul.csv actuarigo_iul.yaml iul_review.yaml account_value
+	line ul_bonus ul modelpoints_ul.csv actuarigo_ul.yaml ul_bonus.yaml account_value
+	line ul_loans_by_year ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans_by_year.yaml account_value
+	line ul_loans_part ul modelpoints_ul_loans.csv actuarigo_ul_loans.yaml ul_loans_participating.yaml account_value
 } >"$CFG/iul_review.yaml"
 
 # Commission chargebacks (made-up rates): an FDA line (one record with its own commission_paid, one
 # issued at the valuation date) on PV and account value reserves, UL (base all) and term (by plan,
 # lapses only, coinsured and YRT).
 {
-	header
-	line fda_cb fda modelpoints_fda_chargebacks.csv actuarigo_fda_chargebacks.yaml chargebacks_fda.yaml "$TD/reserves/reserves.yaml"
-	line fda_cb_av fda modelpoints_fda_chargebacks.csv actuarigo_fda_chargebacks.yaml chargebacks_fda.yaml "$CFG/reserves_av.yaml"
-	line ul_cb ul modelpoints_ul.csv actuarigo_ul.yaml chargebacks_ul.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN1"
+	line fda_cb fda modelpoints_fda_chargebacks.csv actuarigo_fda_chargebacks.yaml chargebacks_fda.yaml pv_cash_flows
+	line fda_cb_av fda modelpoints_fda_chargebacks.csv actuarigo_fda_chargebacks.yaml chargebacks_fda.yaml account_value
+	line ul_cb ul modelpoints_ul.csv actuarigo_ul.yaml chargebacks_ul.yaml account_value
 	line term_cb term modelpoints_term.csv actuarigo_standard.yaml chargebacks_term.yaml "" reinsurance_riders_term.yaml
 } >"$CFG/chargebacks.yaml"
 
@@ -262,9 +303,9 @@ printf 'method: account_value\n' >"$CFG/reserves_av.yaml"
 # Guaranteed maximum COI and charges (SPEC_36): a UL line and an IUL line whose maximums cap some
 # charges, at some durations. Their own run, so the ul and iul lines' outputs are unchanged.
 {
-	header
-	line ul_guaranteed ul modelpoints_ul.csv actuarigo_ul.yaml liability_assumptions_ul_guaranteed.yaml "$CFG/reserves_av.yaml"
-	line iul_guaranteed iul modelpoints_iul.csv actuarigo_iul.yaml iul_guaranteed.yaml "$CFG/reserves_av.yaml"
+	header "" "$SCEN3_INDEX"
+	line ul_guaranteed ul modelpoints_ul.csv actuarigo_ul.yaml liability_assumptions_ul_guaranteed.yaml account_value
+	line iul_guaranteed iul modelpoints_iul.csv actuarigo_iul.yaml iul_guaranteed.yaml account_value
 } >"$CFG/guaranteed.yaml"
 
 # Premiums from a rate table (SPEC_44b): the term records on a rate book per 1,000 of face keyed by
@@ -275,10 +316,14 @@ printf 'method: account_value\n' >"$CFG/reserves_av.yaml"
 	line term_rates term modelpoints_term_rates.csv actuarigo_standard.yaml liability_assumptions_term_rates.yaml
 } >"$CFG/rates.yaml"
 
+if "$configs_only"; then
+	exit 0
+fi
+
 run() {
 	name=$1
 	shift
-	"$BIN" -reserves "$TD/reserves/reserves.yaml" -nonforfeiture "$TD/nonforfeiture/preneed_us_snfl.yaml" \
+	"$BIN" -nonforfeiture "$TD/nonforfeiture/preneed_us_snfl.yaml" \
 		-workers 1 -out "$OUT/$name" "$@" >"$OUT/$name.stdout" 2>&1 || {
 		echo "run $name failed:" >&2
 		cat "$OUT/$name.stdout" >&2
@@ -291,7 +336,7 @@ run() {
 
 run traditional -projection "$CFG/traditional.yaml" -financials "$TD/financials.yaml" -detail all
 run traditional_seriatim -projection "$CFG/traditional.yaml" -financials "$TD/financials.yaml" -seriatim
-run traditional_assets -projection "$CFG/traditional.yaml" -financials "$TD/financials_assets.yaml" -lines preneed,whole_life
+run traditional_assets -projection "$CFG/traditional_assets.yaml" -financials "$TD/financials_assets.yaml" -lines preneed,whole_life -strategy assets
 run fda -projection "$CFG/fda.yaml" -financials "$TD/financials.yaml" -detail all
 run fda_three -projection "$CFG/fda_three.yaml" -financials "$TD/financials.yaml" -scenarios all -detail SP7_M60_A
 run ul -projection "$CFG/ul.yaml" -financials "$TD/financials.yaml" -detail all
@@ -309,14 +354,14 @@ run glwb -projection "$CFG/glwb.yaml" -financials "$TD/financials.yaml" -detail 
 run glwb_scenarios -projection "$CFG/glwb.yaml" -financials "$TD/financials.yaml" -lines fia_glwb -scenarios all -detail EXHAUST_M75
 run glwb_income -projection "$CFG/glwb_income.yaml" -financials "$TD/financials.yaml" -detail all
 run glwb_sensitivity -projection "$CFG/glwb.yaml" -financials "$TD/financials.yaml" -sensitivities "$TD/sensitivities_glwb.yaml"
-# The preneed line with its ledger, reserves anchored to it (the later -reserves wins).
-run ledger -projection "$TD/projection_ledger.yaml" -financials "$TD/financials.yaml" -reserves "$TD/reserves/pv_anchored.yaml"
+# The preneed line with its ledger, its reserve anchored to it (reserve_anchor: ledger).
+run ledger -projection "$TD/projection_ledger.yaml" -financials "$TD/financials.yaml"
 run reinsurance -projection "$CFG/reinsurance.yaml" -financials "$TD/financials.yaml" -scenarios all -detail all
 # Asset trading: invest-new-money and target mix, each in three scenarios.
-run trading_fixed -projection "$CFG/trading.yaml" -financials "$TD/financials_assets_trading.yaml" -scenarios 1-3
-run trading_mix -projection "$CFG/trading.yaml" -financials "$TD/financials_assets_mix.yaml" -scenarios 1-3
+run trading_fixed -projection "$CFG/trading.yaml" -financials "$TD/financials_assets_trading.yaml" -scenarios 1-3 -portfolios asset_inforce_rated -strategy assets_trading
+run trading_mix -projection "$CFG/trading.yaml" -financials "$TD/financials_assets_mix.yaml" -scenarios 1-3 -portfolios asset_inforce_rated -strategy assets_mix
 # Invest new money with two external assets beside the bonds (one with a cash flow path per scenario).
-run trading_external -projection "$CFG/trading.yaml" -financials "$TD/financials_assets_external.yaml" -scenarios 1-3
+run trading_external -projection "$CFG/trading.yaml" -financials "$TD/financials_assets_external.yaml" -scenarios 1-3 -portfolios asset_inforce_external -strategy assets_external
 run par -projection "$CFG/par.yaml" -financials "$TD/financials.yaml" -detail all
 run endowment -projection "$CFG/endowment.yaml" -financials "$TD/financials.yaml" -detail all
 run endowment_sensitivity -projection "$CFG/endowment.yaml" -financials "$TD/financials.yaml" -sensitivities "$TD/sensitivities_endowment.yaml"
@@ -341,8 +386,11 @@ run newbusiness_linked -projection "$TD/projection_nb_linked.yaml" -financials "
 # Policy loans under both statement treatments (liability_offset, the default, and asset).
 run loans -projection "$CFG/loans.yaml" -financials "$TD/financials.yaml" -detail all
 run loans_asset -projection "$CFG/loans.yaml" -financials "$TD/financials_loans_asset.yaml"
-run loans_scenarios -projection "$CFG/loans.yaml" -financials "$TD/financials.yaml" -lines wl_loans_var -scenarios all -detail WL20_M35_A
 run loans_sensitivity -projection "$CFG/loans.yaml" -financials "$TD/financials.yaml" -sensitivities "$TD/sensitivities_loans.yaml"
+run loans_var -projection "$CFG/loans_var.yaml" -financials "$TD/financials.yaml" -detail all
+run loans_var_asset -projection "$CFG/loans_var.yaml" -financials "$TD/financials_loans_asset.yaml"
+run loans_var_sensitivity -projection "$CFG/loans_var.yaml" -financials "$TD/financials.yaml" -sensitivities "$CFG/sensitivities_loans_var.yaml"
+run loans_scenarios -projection "$CFG/loans_var.yaml" -financials "$TD/financials.yaml" -lines wl_loans_var -scenarios all -detail WL20_M35_A
 # The IUL review keys, with statements and every record's monthly detail.
 run iul_review -projection "$CFG/iul_review.yaml" -financials "$TD/financials.yaml" -detail all
 # Commission chargebacks, with statements, every interest scenario on the lines that read one, and
@@ -393,6 +441,12 @@ mkdir -p "$OUT/check"
 # check/independent_scheduled_assets.py (AM2d) runs the scheduled asset model
 # testdata/assets_scheduled/projection.yaml (sinking funds, calls, mortgage loans; AM4d: prepayment
 # and penalties, extension, structured windows) on its own.
+# check/independent_expenses.py (EC3) runs its own FIA and UL lines with expense and commission items
+# on every base (testdata/ec_expenses_*.yaml, their in-force files and sales plans) and the UL line's
+# IFRS 17 close on a scratch copy.
+# check/independent_ifrs17.py (IF5) runs the IFRS 17 fixture's closes (testdata/reporting/ifrs17/:
+# the payout case's three, the mixed model's first two) through period new, run and sign on a
+# scratch copy and recomputes them from the raw inputs.
 passed=0
 failed=""
 for f in check/*.py; do

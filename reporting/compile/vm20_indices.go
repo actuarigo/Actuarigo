@@ -56,14 +56,24 @@ func vm20IndexKey(set store.Hash, funds map[string]string) store.Hash {
 	return hashText(parts...)
 }
 
+// vm20ScopedIndexNames are the named indices each line of scope sc needs a
+// scenario column for: those of the strategies its records in the scope's
+// chapter hold or will receive funds in (methodTable.indexNames). A
+// strategy no such record uses needs none (UA1e). A scope with no chapter
+// needs every index its lines' bases read.
 func (c *compiler) vm20ScopedIndexNames(sc scope) map[string][]string {
 	need := map[string][]string{}
 	for _, line := range c.model.Lines() {
 		if !sc.keepsLine(line) {
 			continue
 		}
-		names, err := c.model.IndexNames(line.Name)
-		if err == nil && len(names) > 0 {
+		var names []string
+		if sc.chapter != "" && sc.methods != nil {
+			names = sc.methods.indexNames(line, sc.chapter)
+		} else {
+			names, _ = c.model.IndexNames(line.Name)
+		}
+		if len(names) > 0 {
 			need[line.Name] = names
 		}
 	}
@@ -87,7 +97,7 @@ func (c *compiler) vm20ScenarioFundMappings(fs *fstep) map[string]string {
 }
 
 // vm20IndexRefusals leaves out business with no index mapping before
-// grouping so the NPR and modelled reserves share the same population.
+// grouping so the NPR and modeled reserves share the same population.
 func (c *compiler) vm20IndexRefusals(n *fstep) {
 	if n.b.plan.Regime != "us_stat" || n.scope.chapter != "vm20" {
 		return
@@ -119,9 +129,9 @@ func (c *compiler) vm20IndexRunNode(fs *fstep, m string, u *unitCtx) (rungraph.N
 		return rungraph.Node{}, false
 	}
 	var missing []string
+	need := c.vm20ScopedIndexNames(fs.scope)
 	for _, line := range c.runLines(fs, m, u) {
-		indices, _ := c.model.IndexNames(line.Name)
-		for _, index := range indices {
+		for _, index := range need[line.Name] {
 			if fs.set.indexFunds[index] == "" && !slices.Contains(missing, index) {
 				missing = append(missing, index)
 			}

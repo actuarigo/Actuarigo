@@ -11,7 +11,7 @@ import (
 // level_payment.
 
 // mortgageRow is a fixed monthly loan's row at the valuation date poolVal:
-// par 1,000,000 at book and market, 6%, a 360-month amortisation,
+// par 1,000,000 at book and market, 6%, a 360-month amortization,
 // originated at the valuation date, maturing in 120 months; set overrides
 // fields.
 func mortgageRow(set map[string]string) func(string) string {
@@ -54,7 +54,7 @@ func projectOne(t *testing.T, b *Bond, n int) *Result {
 func level(bal, i float64, n int) float64 { return bal * i / (1 - math.Pow(1+i, -float64(n))) }
 
 // The closed-form benchmark: a fixed 6% monthly loan, par 1,000,000, a
-// 360-month amortisation, originated at the valuation date with no IO,
+// 360-month amortization, originated at the valuation date with no IO,
 // maturing in 120 months, at book = par. The balance after k months is
 // B(1+i)^k − P((1+i)^k − 1)/i each month, the balloon at month 120 is that
 // formula at 120, the book yield is i and the book value the balance.
@@ -88,10 +88,10 @@ func TestMortgageLevelPaymentBenchmark(t *testing.T) {
 }
 
 // Twenty-four interest-only months, then the level payment on the
-// amortisation term, which runs from the end of the interest-only period
+// amortization term, which runs from the end of the interest-only period
 // (amortization_months: 360 payments from month 25). The spec's test line
 // says 336 (360 less the 24 IO months); its field definition and N_k say
-// the term starts at the end of IO, which this follows. An amortisation of
+// the term starts at the end of IO, which this follows. An amortization of
 // 336 gives the 336-month payment.
 func TestMortgageInterestOnly(t *testing.T) {
 	flat := flatCurve{r: 0.06, tenors: []int{12, 60, 120}}
@@ -117,9 +117,9 @@ func interestOnly(t *testing.T, b *Bond, amort int) {
 	}
 }
 
-// An amortisation as long as the loan: the balance is 0 at month 120, the
+// An amortization as long as the loan: the balance is 0 at month 120, the
 // last share 1, every payment level.
-func TestMortgageFullyAmortising(t *testing.T) {
+func TestMortgageFullyAmortizing(t *testing.T) {
 	flat := flatCurve{r: 0.06, tenors: []int{12, 60, 120}}
 	b := mortgage(t, mortgageRow(map[string]string{"amortization_months": "120"}), flat)
 	const par, i, n = 1e6, 0.005, 120
@@ -137,7 +137,7 @@ func TestMortgageFullyAmortising(t *testing.T) {
 		t.Fatalf("par at 119 %v (want %v), at 120 %v", r.Par[n-2], pay/(1+i), r.Par[n-1])
 	}
 
-	// A shorter amortisation pays the loan off early: its last payment is
+	// A shorter amortization pays the loan off early: its last payment is
 	// the step's final principal month.
 	b = mortgage(t, mortgageRow(map[string]string{"amortization_months": "60"}), flat)
 	if e := newEvents(b); e.final != 60 {
@@ -151,7 +151,7 @@ func TestMortgageFullyAmortising(t *testing.T) {
 
 // Seasoned: originated 36 months before the valuation date, its current
 // par below the original schedule's: the payment is level on the 324
-// amortising months left, from the current par.
+// amortizing months left, from the current par.
 func TestMortgageSeasoned(t *testing.T) {
 	flat := flatCurve{r: 0.06, tenors: []int{12, 60, 120}}
 	orig := addMonths(poolVal, -36)
@@ -237,7 +237,7 @@ func TestMortgageFloating(t *testing.T) {
 	}
 }
 
-// Row and load errors: the amortisation not a multiple of the payment
+// Row and load errors: the amortization not a multiple of the payment
 // period, IO past maturity, origination after the valuation date, a value
 // in a prepayment field that is not one, a bad label.
 func TestMortgageRowErrors(t *testing.T) {
@@ -249,7 +249,7 @@ func TestMortgageRowErrors(t *testing.T) {
 		{map[string]string{"io_months": "121"}, "io_months 121 runs past maturity_date"},
 		{map[string]string{"lockout_end_date": "2030-31-01"}, `lockout_end_date "2030-31-01" must be YYYY-MM-DD`},
 		{map[string]string{"penalty_type": "make_whole"}, "penalty_type"},
-		{map[string]string{"penalty_type": "yield_maintenance", "coupon_type": "float", "index": "1m", "spread": "0.02"}, "yield maintenance on a floating loan is not modelled; give step_down or none"},
+		{map[string]string{"penalty_type": "yield_maintenance", "coupon_type": "float", "index": "1m", "spread": "0.02"}, "yield maintenance on a floating loan is not modeled; give step_down or none"},
 		{map[string]string{"payment_frequency": "6"}, `payment_frequency "6" must be 1, 2, 4 or 12`},
 		{map[string]string{"amortization_months": ""}, "amortization_months is blank"},
 		{map[string]string{"property_type": "farm"}, "property_type"},
@@ -309,7 +309,7 @@ func TestMortgagePool(t *testing.T) {
 	if m1.Rating != "CM2" || c.expenseRate(m1) != 0.003 || c.expenseRate(got["A1"]) != 0.001 || m1.assumed.defaultRate != 0.004 || m2.assumed.defaultRate != 0.002 {
 		t.Fatalf("M1 rating %s expense %v default %v; M2 default %v", m1.Rating, c.expenseRate(m1), m1.assumed.defaultRate, m2.assumed.defaultRate)
 	}
-	// M2 is interest only (amortisation 0) to its balloon.
+	// M2 is interest only (amortization 0) to its balloon.
 	for k, s := range m2.sch.sched[:len(m2.sch.sched)-1] {
 		if s != 0 {
 			t.Fatalf("interest-only loan repays %v at month %d", s, k+1)
@@ -362,7 +362,7 @@ func TestMortgagePool(t *testing.T) {
 }
 
 // The book yield, market spread and first month of a loan load from the
-// valuation date: a discount amortises to the balance on the effective
+// valuation date: a discount amortizes to the balance on the effective
 // yield, and its market value reproduces at calibration.
 func TestMortgageCalibration(t *testing.T) {
 	flat := flatCurve{r: 0.05, tenors: []int{12, 60, 120}}

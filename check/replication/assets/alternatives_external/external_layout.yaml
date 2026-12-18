@@ -1,0 +1,11 @@
+name: external_holdings audit fixture
+record: external_holdings
+file: {type: delimited, delimiter: ",", header: true}
+fields:
+  asset_id: {column: asset_id}
+  par: {column: par}
+  book_value: {column: book_value}
+  market_value: {column: market_value}
+  accrued_interest: {column: accrued_interest}
+  rating: {column: rating}
+  apply_defaults: {column: apply_defaults}

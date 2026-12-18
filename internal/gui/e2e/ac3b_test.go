@@ -104,7 +104,7 @@ func TestAssetClassBonds(t *testing.T) {
 
 	// The read-backs count the example's four bonds.
 	for sec, want := range map[string]string{
-		"principal": "1 bond sinks, 1 has a schedule from the file; sinks repay $0 of par in year 1.",
+		"principal": "1 bond sinks, 1 has a schedule from the file.",
 		"coupon":    "",
 		"calls":     "1 bond is callable, 0 take their prices from the call schedule; the earliest call date is 2030-01-31.",
 	} {
@@ -157,7 +157,7 @@ func TestAssetClassBonds(t *testing.T) {
 	}
 
 	// Holdings' read-back says make-whole spreads are read and not
-	// modelled when the format maps them.
+	// modeled when the format maps them.
 	csv := filepath.Join(model, "assets", "bonds.csv")
 	data, _ := os.ReadFile(csv)
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
@@ -180,7 +180,7 @@ func TestAssetClassBonds(t *testing.T) {
 	e.wait(`!!document.querySelector("#holdings-page [data-group='Read-back'] .readback") && /make-whole/.test(document.querySelector("#holdings-page [data-group='Read-back'] .readback").textContent)`)
 	var rb string
 	e.js(`document.querySelector("#holdings-page [data-group='Read-back'] .readback").textContent`, &rb)
-	if !strings.Contains(rb, "make-whole spreads are read and not modelled.") {
+	if !strings.Contains(rb, "make-whole spreads are read and not modeled.") {
 		nf, _ := os.ReadFile(format)
 		t.Errorf("the Holdings read-back %q; format:\n%s", rb, nf)
 	}

@@ -33,7 +33,7 @@ import (
 // question 12).
 func newTwoEntitiesEnv(t *testing.T, lifetime time.Duration) *env {
 	t.Helper()
-	return newModelEnvWithTimeout(t, lifetime, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: reporting/ebs/financials.yaml\nout: out\n", func(td string) {
+	return newModelEnvWithTimeout(t, lifetime, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: reporting/ebs/financials.yaml\nout: out\n", func(td string) {
 		dir := filepath.Join(td, "reporting", "ebs")
 		for _, f := range []string{"reporting/setup.yaml", "reporting/sba_asset_rules.yaml", "expected.yaml"} {
 			os.Remove(filepath.Join(dir, f))
@@ -115,6 +115,8 @@ func TestValuationSweep(t *testing.T) {
 	e.vpShot("val_new_valuation")
 	e.clickSel(`dialog input[data-entity="company_b"]`)
 	e.typeIn("#new-valuation-name", "re")
+	// PJ1a: New valuation offers no date; the dialog's date is typed.
+	e.typeIn("#new-valuation-date", "2026-01-31")
 	e.click("dialog", "Create")
 	e.wait(`location.hash === "#/valuation/re/covered" && !!document.querySelector("#valuation-page")`)
 	e.noErrors("New valuation")
@@ -179,12 +181,14 @@ func TestValuationSweep(t *testing.T) {
 	e.js(`(() => { const d = document.querySelector('dialog[aria-label="New valuation"]');
 		return {Re: !!d.querySelector('input[data-entity="reinsurer_a"]'), Life: d.querySelector('input[data-entity="company_b"]').checked,
 			Held: (d.querySelector('[data-held="reinsurer_a"]') || {}).textContent || ""}; })()`, &ticks)
-	if ticks.Re || !ticks.Life || ticks.Held != "In Re" {
+	if ticks.Re || !ticks.Life || ticks.Held != "In re" {
 		t.Errorf("the second valuation's dialog: %+v", ticks)
 	}
 	sweepCheck(e, "New valuation, the second")
 	e.vpShot("val_new_valuation_second")
 	e.typeIn("#new-valuation-name", "life")
+	// PJ1a: New valuation offers no date; the dialog's date is typed.
+	e.typeIn("#new-valuation-date", "2026-01-31")
 	e.click("dialog", "Create")
 	e.wait(`location.hash === "#/valuation/life/covered" && !!document.querySelector("#valuation-page")`)
 	sweepFill(e, sweepValuation{name: "life", entity: "Company B", sba: "annuity_life", std: "general_life", sigma: "0.08", horizon: "40", ecr: "3000", copyFrom: "re"})
@@ -461,8 +465,8 @@ func (e *env) typeCurve(v, key string, rates [][2]string) {
 	e.t.Helper()
 	e.openMenu(`[data-row="setting:` + key + `"]`)
 	e.clickSel(".kmenu button[data-value=drawer]")
-	e.wait(`!!document.querySelector(".kdrawer [data-drawer-new]")`)
-	e.clickSel(".kdrawer [data-drawer-new]")
+	e.wait(`!!document.querySelector(".kbrowser [data-browser-new]")`)
+	e.clickSel(".kbrowser [data-browser-new]")
 	e.wait(`location.hash === "#/valuation/` + v + `/scenarios/table:` + key + `?new=1" && !!document.querySelector("[data-table-page-of] [data-shape-rows]")`)
 	e.typeIn("select[data-shape-rows]", "tenor")
 	// Keep the sweep’s original curve reading rule.
@@ -558,8 +562,8 @@ func sweepFill(e *env, s sweepValuation) {
 		for _, key := range []string{"rules:replace.spreads.table", "rules:replace.spreads.long_term_table"} {
 			e.openMenu(`[data-row="` + key + `"]`)
 			e.clickSel(".kmenu button[data-value=drawer]")
-			e.wait(`!!document.querySelector(".kdrawer [data-drawer-browse]")`)
-			e.clickSel(".kdrawer [data-drawer-browse]")
+			e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]")`)
+			e.clickSel(".kbrowser [data-browser-browse]")
 			e.pickPath(spreads)
 			e.wait(`/spreads/.test(document.querySelector('[data-row="` + key + `"] input')?.value || "")`)
 		}
@@ -776,6 +780,8 @@ func TestValuationSweepBlank(t *testing.T) {
 	e.wait(`!!document.getElementById("home-new-valuation")`)
 	e.clickSel("#home-new-valuation")
 	e.wait(`document.querySelectorAll('dialog[aria-label="New valuation"] input[data-entity]').length === 2`)
+	// PJ1a: New valuation offers no date; the dialog's date is typed.
+	e.typeIn("#new-valuation-date", "2026-01-31")
 	e.click("dialog", "Create")
 	e.wait(`location.hash.startsWith("#/valuation/") && location.hash.endsWith("/covered") && !!document.querySelector("#valuation-page")`)
 	var v string

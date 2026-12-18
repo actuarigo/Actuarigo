@@ -52,14 +52,14 @@ const sn4FieldsJS = `(async () => {
 	const shown = (x) => !!(x.offsetParent || x.getClientRects().length);
 	const label = (el) => { const r = el.closest('.row, .field, .krow, .fhead'); const l = r && (r.querySelector('.lbl > span, .label .fname, .lbl .name') || r.querySelector('.lbl, .label')); return (l ? l.textContent : "").trim().replace(/\s+/g, " ").slice(0, 70); };
 	const skip = (el) => el.closest('.kmenu, dialog, .vary-by, .varyby, .rules, [data-branch], [data-branch-rest], [data-list-ranges]');
-	const closeAll = () => { document.querySelectorAll('.kdrawer').forEach(d => d.close && d.close(null)); document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); }); };
+	const closeAll = () => { document.querySelectorAll('.kbrowser[data-browser=sheet]').forEach(d => d.close && d.close(null)); document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); }); };
 	const main = document.getElementById('main');
 	const kpage = main.querySelector('.kpage') || main;
 	const fields = [];
 	for (const n of [...kpage.querySelectorAll('.num[data-source]')].filter((n) => !skip(n) && shown(n))) {
 		const keyEl = n.closest('[data-key]');
 		const f = { key: keyEl ? keyEl.dataset.key : "", label: label(n), source: n.dataset.source || "", sens: n.dataset.sens || "", linked: n.classList.contains('linked'),
-			greyed: !!n.querySelector('.sbase'), baseText: txt(n.querySelector('.sbase')), menu: [], noMenu: false,
+			grayed: !!n.querySelector('.sbase'), baseText: txt(n.querySelector('.sbase')), menu: [], noMenu: false,
 			// A Value box left empty is blank (P6: nothing written until typed).
 			text: n.hasAttribute('data-text'),
 			empty: n.dataset.source === 'value' && !!n.querySelector('input, select') && !n.querySelector('input, select').value.trim() };

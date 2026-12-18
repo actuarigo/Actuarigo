@@ -21,6 +21,11 @@ func (c *compiler) pathOutputStep(fs *fstep, member, unit string, visiting map[*
 		if fs.s.Compose.Fn != "sum" && fs.s.Compose.Fn != "sum_no_offset" {
 			return false
 		}
+		if fs.unit != "" && unit == "" {
+			// A sum per unit read from outside its units: its reads are
+			// each unit's, which exist only when the units expand.
+			return false
+		}
 		active := false
 		for _, ref := range fs.s.Of {
 			source, _ := c.refStep(fs, ref)

@@ -8,4 +8,20 @@ basis_name: golden_fia_flex
 premium:
   front_end_load_by_policy_year: [0.02, 0]
 commissions:
-  upfront_pct_of_av: 0.01
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.06
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02]
+      from_policy_year: 2
+    - name: First-year commission on account value
+      charged_on: account_value
+      rate: 0.01
+      to_policy_year: 1
+    - name: Renewal commission on account value
+      charged_on: account_value
+      rate_by_policy_year: [0.0025]
+      from_policy_year: 2

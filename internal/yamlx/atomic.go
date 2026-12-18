@@ -26,7 +26,29 @@ var errInjected = errors.New("injected write failure (SetWriteFailureForTest)")
 // existing file on every system. On an error the temp file is removed and
 // the file at path is as it was. The file gets perm (an existing file's
 // permissions are the caller's to pass).
-func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
+//
+// A path that is a symbolic link is written through it: the file it links
+// to is replaced, the same way, and the link is kept, so a file shared by
+// a link is changed for everything that reads it, never split off into a
+// separate copy at the link's name.
+func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		path = target
+	}
+	return writeFileAtomic(path, data, perm, os.Rename)
+}
+
+// WriteNewFileAtomic is WriteFileAtomic for creation only. It never
+// replaces an existing destination, even if one appears during the write.
+func WriteNewFileAtomic(path string, data []byte, perm fs.FileMode) error {
+	return writeFileAtomic(path, data, perm, PublishNewFile)
+}
+
+func writeFileAtomic(path string, data []byte, perm fs.FileMode, publish func(string, string) error) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
@@ -53,7 +75,25 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
 	if err = os.Chmod(tmp, perm); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return publish(tmp, path)
+}
+
+// PublishNewFile publishes a closed temp file at path without replacing an
+// existing name. The two names must be on the same filesystem. An exclusive
+// link publishes the whole file at once, then the temporary name is removed.
+// On failure, tmp still belongs to the caller.
+func PublishNewFile(tmp, path string) error {
+	if err := CheckDestination(os.ReadDir, os.Stat, path); err != nil {
+		return err
+	}
+	if err := os.Link(tmp, path); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return DestinationInUse(path)
+		}
+		return err
+	}
+	os.Remove(tmp)
+	return nil
 }
 
 // SetWriteFailureForTest makes WriteFileAtomic fail after it has written

@@ -27,9 +27,6 @@ func TestUSStatTwoEntitiesULAllOther(t *testing.T) {
 format_version: 2
 extends: ../../liability_assumptions_ul_guaranteed.yaml
 basis_name: vm20_ul_fixture
-universal_life:
-  interest_scenarios: ~
-  scenario: ~
 `)
 	// The block's assets: a copy of the ULSG block's holdings under their own IDs.
 	write(t, filepath.Join(dir, "assets/holdings_a_ul.csv"), strings.ReplaceAll(readText(t, filepath.Join(dir, "assets/holdings_a_ulsg.csv")), "a_ulsg_", "a_ul_"))
@@ -104,7 +101,7 @@ universal_life:
 			ran[s] += sc.Value
 		}
 	}
-	// At the 3-year horizon both modelled reserves are below the NPR: the
+	// At the 3-year horizon both modeled reserves are below the NPR: the
 	// block's VM-20 reserve is its records' All Other NPR summed.
 	if !(ran["dr"] < npr) || !(ran["sr"] < npr) {
 		t.Errorf("a_ul: DR %v and SR %v, want both below the NPR %v at the 3-year horizon", ran["dr"], ran["sr"], npr)

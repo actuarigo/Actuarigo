@@ -199,6 +199,15 @@ func TestUI02SweepPages(t *testing.T) {
 		{"/", "home"},
 		{"/liabilities/products", "products"},
 		{"/projection", "projection"},
+		// PJ2a: each section of the projection page, as its cards were.
+		{"/projection?s=liabilities", "projection_liabilities"},
+		{"/projection?s=dates", "projection_dates"},
+		{"/projection?s=assets", "projection_assets"},
+		{"/projection?s=scenarios", "projection_scenarios"},
+		{"/projection?s=statements", "projection_statements"},
+		{"/projection?s=sensitivities", "projection_sensitivities"},
+		{"/projection?s=output", "projection_output"},
+		{"/projection", "projection_summary"},
 	} {
 		e.open(c.route)
 		e.quietPage()
@@ -292,7 +301,7 @@ func TestUI02TypedErrorMuted(t *testing.T) {
 // Every in-force field a product reads has a home written down (UI02_4;
 // the project rules: a hand-kept list no test checks is a defect): an identity
 // field, a layout's in-force row, or policies.js's HOMES, HOME or
-// FILE_LEVEL. A new field of the catalogue fails here until its page is
+// FILE_LEVEL. A new field of the catalog fails here until its page is
 // chosen.
 func TestInforceHomeDeclared(t *testing.T) {
 	e := newEnvWith(t, emptyProjection)
@@ -304,7 +313,7 @@ func TestInforceHomeDeclared(t *testing.T) {
 		const { layoutOf, walk } = await import("./layout.js");
 		const { homeDeclared } = await import("./pages/policies.js");
 		const m = await model(true);
-		const cat = (await api.layoutCatalogues()).catalogues.find((c) => !c.asset).fields;
+		const cat = (await api.layoutCatalogs()).catalogs.find((c) => !c.asset).fields;
 		const out = [];
 		for (const f of cat) {
 			if (f.identity || homeDeclared(f.name)) continue;

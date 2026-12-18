@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -29,7 +30,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -110,7 +110,20 @@ func (s *Server) sensContext() (runner.RunFile, sensitivitiesResp, error) {
 		resp.Financials = resolve(dir, rf.Financials)
 	}
 	projPath := resolve(dir, rf.Projection)
+	// The lines are those of the file nearest the leaf that lists them: a
+	// projection's own file (its dates) extends the model's, which does.
+	for _, p := range projectionChain(s.files(), projPath) {
+		if s.parsed.top(s.files(), p).hasLines {
+			projPath = p
+			break
+		}
+	}
 	if lines, err := projectionLines(projPath); err == nil {
+		// A projection file of its own extends the model's: its lines
+		// are the base's (mergedLines, paths relative to projPath).
+		if merged := mergedLines(projPath); merged != nil {
+			lines = merged
+		}
 		for _, l := range lines {
 			resp.Lines = append(resp.Lines, sensLine{Name: l.Name, Product: l.Product, Assumptions: resolve(filepath.Dir(projPath), l.Assumptions)})
 		}
@@ -174,6 +187,15 @@ sensitivities:
 
 // writeSensitivities saves the list and points the run file at it.
 func (s *Server) writeSensitivities(path string, list []sensitivityForm) error {
+	if err := s.saveSensitivityList(path, list, false); err != nil {
+		return err
+	}
+	return s.pointRunFile(path)
+}
+
+// saveSensitivityList publishes the list itself. An action creating a list
+// must not replace a file that appeared after it checked the destination.
+func (s *Server) saveSensitivityList(path string, list []sensitivityForm, creating bool) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("internal error: path must be absolute")
 	}
@@ -187,13 +209,11 @@ func (s *Server) writeSensitivities(path string, list []sensitivityForm) error {
 		}
 		seen[x.Name] = true
 	}
-	if err := disk.MkdirAll(filepath.Dir(path)); err != nil {
-		return err
+	raw := emitSensitivities(path, list)
+	if creating {
+		return s.files().WriteNew(path, raw)
 	}
-	if err := disk.Write(path, emitSensitivities(path, list)); err != nil {
-		return err
-	}
-	return s.pointRunFile(path)
+	return s.files().Write(path, raw)
 }
 
 // pointRunFile sets the run file's sensitivities key to path.
@@ -240,6 +260,64 @@ type createSensReq struct {
 	From string `json:"from,omitempty"`
 }
 
+// sensitivityCopies plans the files for a single new or duplicated
+// sensitivity. Each reference gets its own reserved path, before anything
+// is written, even when two overrides suggested the same name.
+type sensitivityCopies struct {
+	files Files
+	// dir is the folder every planned file is directly in (the list's
+	// sens/): a name from the model that would put one elsewhere is
+	// refused.
+	dir      string
+	reserved []string
+	writes   []struct{ path, body string }
+	err      error
+}
+
+func (c *sensitivityCopies) stage(path, body string) string {
+	if c.err != nil {
+		return ""
+	}
+	if c.dir != "" && filepath.Dir(filepath.Clean(path)) != filepath.Clean(c.dir) {
+		c.err = fmt.Errorf("a product or portfolio name can't name a file in the folder %s: give it a name of letters, digits, _ and - only", filepath.Base(c.dir))
+		return ""
+	}
+	ext := filepath.Ext(path)
+	stem := strings.TrimSuffix(path, ext)
+	candidate := path
+	for i := 2; ; i++ {
+		err := checkDestination(c.files, candidate, c.reserved...)
+		if errors.Is(err, fs.ErrExist) {
+			// Removed sensitivities leave files behind. Keep taking the
+			// next free name for these generated destinations.
+			candidate = fmt.Sprintf("%s_%d%s", stem, i, ext)
+			continue
+		}
+		if err != nil {
+			c.err = err
+			return ""
+		}
+		c.reserved = append(c.reserved, candidate)
+		c.writes = append(c.writes, struct{ path, body string }{candidate, body})
+		return candidate
+	}
+}
+
+func (c *sensitivityCopies) copy(src, dst string, pathKeys []string, basisName string) string {
+	if c.err != nil {
+		return ""
+	}
+	body, err := rebaseCopy(c.files, src, dst, pathKeys)
+	if err != nil {
+		c.err = err
+		return ""
+	}
+	if basisName != "" {
+		body = replaceTopKey(body, "basis_name", yamlString(basisName))
+	}
+	return c.stage(dst, body)
+}
+
 // createSensitivity adds a sensitivity: for each line it changes, a new
 // override file sens/<line>_<name>.yaml that extends the line's
 // assumptions and gives only its basis_name (sens/financials_<name>.yaml
@@ -257,14 +335,23 @@ func (s *Server) createSensitivity(r *http.Request) (any, error) {
 	if req.Path == "" {
 		req.Path = ctx.Default
 	}
+	files := s.files()
 	var list []sensitivityForm
-	if _, err := disk.Stat(req.Path); err == nil {
+	creatingList := false
+	if _, err := files.Stat(req.Path); err == nil {
 		got, err := runner.LoadSensitivities(req.Path)
 		if err != nil {
 			return failed(fmt.Errorf("fix %s first: %w", filepath.Base(req.Path), err)), nil
 		}
 		for _, x := range got {
 			list = append(list, formOf(x))
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return failed(err), nil
+	} else {
+		creatingList = true
+		if err := checkDestination(files, req.Path); err != nil {
+			return failed(err), nil
 		}
 	}
 	switch {
@@ -273,10 +360,13 @@ func (s *Server) createSensitivity(r *http.Request) (any, error) {
 	case strings.EqualFold(req.Name, "base") || slices.ContainsFunc(list, func(x sensitivityForm) bool { return strings.EqualFold(x.Name, req.Name) }):
 		return failed(fmt.Errorf("name %q is already used", req.Name)), nil
 	}
-	sensDir := filepath.Join(filepath.Dir(req.Path), "sens")
+	listDir := filepath.Dir(req.Path)
+	sensDir := filepath.Join(listDir, "sens")
 	add := sensitivityForm{Name: req.Name, Lines: map[string]string{}}
-	type newFile struct{ path, body string }
-	var files []newFile
+	copies := sensitivityCopies{files: files, dir: sensDir, reserved: []string{req.Path}}
+	for p := range namedByOthers(list, "") {
+		copies.reserved = append(copies.reserved, p)
+	}
 	if req.From != "" {
 		i := slices.IndexFunc(list, func(x sensitivityForm) bool { return x.Name == req.From })
 		if i < 0 {
@@ -285,62 +375,34 @@ func (s *Server) createSensitivity(r *http.Request) (any, error) {
 		from := list[i]
 		for _, l := range from.LineOrder {
 			p := filepath.Join(sensDir, l+"_"+req.Name+".yaml")
-			body, err := rebaseCopy(disk, from.Lines[l], p, assumptions.PathKeys)
-			if err != nil {
-				return failed(err), nil
-			}
-			body = replaceTopKey(body, "basis_name", yamlString(l+" "+req.Name))
-			files = append(files, newFile{p, body})
-			add.Lines[l], add.LineOrder = p, append(add.LineOrder, l)
+			add.Lines[l] = copies.copy(from.Lines[l], p, assumptions.PathKeys, l+" "+req.Name)
+			add.LineOrder = append(add.LineOrder, l)
 		}
 		if from.AllLines != "" {
 			p := filepath.Join(sensDir, "all_"+req.Name+".yaml")
-			body, err := rebaseCopy(disk, from.AllLines, p, assumptions.PathKeys)
-			if err != nil {
-				return failed(err), nil
-			}
-			files = append(files, newFile{p, body})
-			add.AllLines = p
+			add.AllLines = copies.copy(from.AllLines, p, assumptions.PathKeys, "")
 		}
 		if from.Financials != "" {
 			p := filepath.Join(sensDir, "financials_"+req.Name+".yaml")
-			body, err := rebaseCopy(disk, from.Financials, p, financials.PathKeys)
-			if err != nil {
-				return failed(err), nil
-			}
-			files = append(files, newFile{p, body})
-			add.Financials = p
+			add.Financials = copies.copy(from.Financials, p, nil, "")
+		}
+		if len(from.PortfolioOrder) > 0 {
+			add.Portfolios = map[string]string{}
 		}
 		for _, pf := range from.PortfolioOrder {
 			p := filepath.Join(sensDir, pf+"_"+req.Name+".yaml")
-			body, err := rebaseCopy(disk, from.Portfolios[pf], p, assets.PortfolioPathKeys)
-			if err != nil {
-				return failed(err), nil
-			}
-			files = append(files, newFile{p, body})
-			if add.Portfolios == nil {
-				add.Portfolios = map[string]string{}
-			}
-			add.Portfolios[pf], add.PortfolioOrder = p, append(add.PortfolioOrder, pf)
+			add.Portfolios[pf] = copies.copy(from.Portfolios[pf], p, assets.PortfolioPathKeys, "")
+			add.PortfolioOrder = append(add.PortfolioOrder, pf)
 		}
 		if from.AllPortfolios != "" {
 			p := filepath.Join(sensDir, "all_portfolios_"+req.Name+".yaml")
-			body, err := rebaseCopy(disk, from.AllPortfolios, p, assets.PortfolioPathKeys)
-			if err != nil {
-				return failed(err), nil
-			}
-			files = append(files, newFile{p, body})
-			add.AllPortfolios = p
+			add.AllPortfolios = copies.copy(from.AllPortfolios, p, assets.PortfolioPathKeys, "")
 		}
 		add.Strategy = from.Strategy
 		if from.Strategy != "" && !s.modelStrategy(from.Strategy) {
 			p := filepath.Join(sensDir, "strategy_"+req.Name+".yaml")
-			body, err := rebaseCopy(disk, from.StrategyFile, p, assets.StrategyPathKeys)
-			if err != nil {
-				return failed(err), nil
-			}
-			files = append(files, newFile{p, body})
-			add.Strategy, add.StrategyFile = relTo(filepath.Dir(req.Path), p), p
+			add.StrategyFile = copies.copy(from.StrategyFile, p, assets.StrategyPathKeys, "")
+			add.Strategy = relTo(listDir, add.StrategyFile)
 		}
 	} else {
 		if req.AllLines {
@@ -358,57 +420,51 @@ func (s *Server) createSensitivity(r *http.Request) (any, error) {
 			req.AllLines = true
 		}
 		if assetStress {
-			pf, err := s.assetStress(req, sensDir, &add)
-			if err != nil {
+			if err := s.stageAssetStress(req, sensDir, &add, copies.stage); err != nil {
 				return map[string]any{"ok": false, "errors": uiTexts(err), "link": "#/assets/portfolios"}, nil
-			}
-			for _, f := range pf {
-				files = append(files, newFile{f[0], f[1]})
 			}
 		}
 		if req.AllLines {
 			p, body := allLinesFile(sensDir, req.Name)
-			files = append(files, newFile{p, body})
-			add.AllLines = p
+			add.AllLines = copies.stage(p, body)
 		}
 		for _, name := range req.Lines {
 			p, body, err := lineFile(ctx, sensDir, req.Name, name)
 			if err != nil {
 				return failed(err), nil
 			}
-			files = append(files, newFile{p, body})
-			add.Lines[name], add.LineOrder = p, append(add.LineOrder, name)
+			add.Lines[name], add.LineOrder = copies.stage(p, body), append(add.LineOrder, name)
 		}
 		if req.Financials {
 			if ctx.Financials == "" {
-				return failed(errors.New("this projection has no financial statements to change: choose a file on Projections › Settings")), nil
+				return failed(errors.New("this projection has no financial statements to change: choose a statements file under Statements, with Advanced on, on the projection's page")), nil
 			}
 			p := filepath.Join(sensDir, "financials_"+req.Name+".yaml")
 			body := fmt.Sprintf("# Sensitivity %s on the financials: extends the run's; add only what it changes.\n\nformat_version: 2\n\n%s: %s\n",
 				req.Name, yamlx.ExtendsKey, yamlString(relTo(sensDir, ctx.Financials)))
-			files = append(files, newFile{p, body})
-			add.Financials = p
+			add.Financials = copies.stage(p, body)
 		}
 	}
-	// A file of the name there already (a removed sensitivity's stay on
-	// disk) is not refused: the new one takes the next free name.
+	if copies.err != nil {
+		return failed(copies.err), nil
+	}
 	var made []string
-	for i, f := range files {
-		if p := freePath(disk, f.path, made); p != f.path {
-			add.repath(f.path, filepath.Dir(req.Path), p)
-			files[i].path = p
+	defer func() {
+		for _, p := range made {
+			files.Remove(p)
 		}
-		made = append(made, files[i].path)
-	}
-	if err := disk.MkdirAll(sensDir); err != nil {
-		return failed(err), nil
-	}
-	for _, f := range files {
-		if err := disk.Write(f.path, []byte(f.body)); err != nil {
+	}()
+	for _, f := range copies.writes {
+		if err := files.WriteNew(f.path, []byte(f.body)); err != nil {
 			return failed(err), nil
 		}
+		made = append(made, f.path)
 	}
-	if err := s.writeSensitivities(req.Path, append(list, add)); err != nil {
+	if err := s.saveSensitivityList(req.Path, append(list, add), creatingList); err != nil {
+		return failed(err), nil
+	}
+	made = nil // the saved list now references the copies
+	if err := s.pointRunFile(req.Path); err != nil {
 		return failed(err), nil
 	}
 	return map[string]any{"ok": true, "errors": []string{}, "path": req.Path, "sensitivity": add}, nil
@@ -418,34 +474,6 @@ func (s *Server) createSensitivity(r *http.Request) (any, error) {
 // version only (it changes nothing yet).
 func allLinesBody(name string) string {
 	return fmt.Sprintf("# Sensitivity %s on every product: merged over each product's assumptions; add only what it changes.\n# A product that does not take a value is left alone. Paths are relative to this file.\n\nformat_version: 2\n", name)
-}
-
-// repath moves one of the form's files from old to p (dir: the
-// sensitivities file's folder, which a strategy file is written relative
-// to).
-func (f *sensitivityForm) repath(old, dir, p string) {
-	for k, v := range f.Lines {
-		if v == old {
-			f.Lines[k] = p
-		}
-	}
-	for k, v := range f.Portfolios {
-		if v == old {
-			f.Portfolios[k] = p
-		}
-	}
-	if f.AllLines == old {
-		f.AllLines = p
-	}
-	if f.Financials == old {
-		f.Financials = p
-	}
-	if f.AllPortfolios == old {
-		f.AllPortfolios = p
-	}
-	if f.StrategyFile == old {
-		f.Strategy, f.StrategyFile = relTo(dir, p), p
-	}
 }
 
 // allLinesFile is a new every-product file of sensitivity name in
@@ -548,58 +576,68 @@ func (s *Server) modelStrategy(name string) bool {
 // assetStress fills a new sensitivity's asset changes and gives the files
 // to write ({path, body}).
 func (s *Server) assetStress(req createSensReq, sensDir string, add *sensitivityForm) ([][2]string, error) {
+	var out [][2]string
+	err := s.stageAssetStress(req, sensDir, add, func(path, body string) string {
+		out = append(out, [2]string{path, body})
+		return path
+	})
+	return out, err
+}
+
+// stageAssetStress assigns each new file's path after staging it.
+func (s *Server) stageAssetStress(req createSensReq, sensDir string, add *sensitivityForm, stage func(path, body string) string) error {
 	model := s.modelPath()
 	if model == "" {
-		return nil, errNoModel
+		return errNoModel
 	}
 	ps, ss, err := modelAssets(s.files(), model)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(ps) == 0 {
-		return nil, errNoPortfolio
+		return errNoPortfolio
 	}
 	dir := filepath.Dir(model)
 	v := upgrade.Current(upgrade.KindPortfolio)
-	var out [][2]string
 	if req.AllPortfolios {
 		p := filepath.Join(sensDir, "all_portfolios_"+req.Name+".yaml")
-		out = append(out, [2]string{p, fmt.Sprintf("# Sensitivity %s on every portfolio: merged over each selected portfolio's assumptions; add only\n# what it changes ({times: 1.5} on defaults.rate scales each portfolio's own).\n\nformat_version: %d\n", req.Name, v)})
-		add.AllPortfolios = p
+		body := fmt.Sprintf("# Sensitivity %s on every portfolio: merged over each selected portfolio's assumptions; add only\n# what it changes ({times: 1.5} on defaults.rate scales each portfolio's own).\n\nformat_version: %d\n", req.Name, v)
+		add.AllPortfolios = stage(p, body)
 	}
 	for _, name := range req.Portfolios {
 		i := slices.IndexFunc(ps, func(p portfolioForm) bool { return p.Name == name })
 		if i < 0 || ps[i].Assumptions == "" {
-			return nil, fmt.Errorf("no portfolio %q with an assumptions file in the model", name)
+			return fmt.Errorf("no portfolio %q with an assumptions file in the model", name)
 		}
 		p := filepath.Join(sensDir, name+"_"+req.Name+".yaml")
-		out = append(out, [2]string{p, fmt.Sprintf("# Sensitivity %s on portfolio %s: extends its assumptions; add only what it changes.\n\nformat_version: %d\n%s: %s\n",
-			req.Name, name, v, yamlx.ExtendsKey, yamlString(relTo(sensDir, resolve(dir, ps[i].Assumptions))))})
+		body := fmt.Sprintf("# Sensitivity %s on portfolio %s: extends its assumptions; add only what it changes.\n\nformat_version: %d\n%s: %s\n",
+			req.Name, name, v, yamlx.ExtendsKey, yamlString(relTo(sensDir, resolve(dir, ps[i].Assumptions))))
 		if add.Portfolios == nil {
 			add.Portfolios = map[string]string{}
 		}
-		add.Portfolios[name], add.PortfolioOrder = p, append(add.PortfolioOrder, name)
+		add.Portfolios[name], add.PortfolioOrder = stage(p, body), append(add.PortfolioOrder, name)
 	}
 	switch {
 	case req.StrategyVariant:
 		rf, err := loadRunFileOrDefault(s.prefs.RunFile)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		cur := strings.TrimSpace(rf.Strategy)
 		i := slices.IndexFunc(ss, func(x strategyForm) bool { return x.Name == cur })
 		if i < 0 {
-			return nil, errors.New("this projection runs no strategy to vary: choose one on Projections › Settings, or choose another strategy")
+			return errors.New("this projection runs no strategy to vary: choose one on Projections › Settings, or choose another strategy")
 		}
 		p := filepath.Join(sensDir, "strategy_"+req.Name+".yaml")
-		out = append(out, [2]string{p, fmt.Sprintf("# Sensitivity %s: strategy %s with the changes below.\n\nformat_version: %d\n%s: %s\n",
-			req.Name, cur, upgrade.Current(upgrade.KindStrategy), yamlx.ExtendsKey, yamlString(relTo(sensDir, resolve(dir, ss[i].File))))})
-		add.Strategy, add.StrategyFile = relTo(filepath.Dir(req.Path), p), p
+		body := fmt.Sprintf("# Sensitivity %s: strategy %s with the changes below.\n\nformat_version: %d\n%s: %s\n",
+			req.Name, cur, upgrade.Current(upgrade.KindStrategy), yamlx.ExtendsKey, yamlString(relTo(sensDir, resolve(dir, ss[i].File))))
+		add.StrategyFile = stage(p, body)
+		add.Strategy = relTo(filepath.Dir(req.Path), add.StrategyFile)
 	case req.Strategy != "":
 		if !s.modelStrategy(req.Strategy) {
-			return nil, fmt.Errorf("the model has no strategy %s", req.Strategy)
+			return fmt.Errorf("the model has no strategy %s", req.Strategy)
 		}
 		add.Strategy = req.Strategy
 	}
-	return out, nil
+	return nil
 }

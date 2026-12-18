@@ -67,7 +67,7 @@ type LivingBenefit interface {
 	// LapseFactor multiplies the surrender rate, given the moneyness
 	// (benefit base ÷ account value; +Inf at a zero account value with a
 	// positive base, the deepest in the money; NaN with neither, no base
-	// yet): 1 for no dynamic behaviour.
+	// yet): 1 for no dynamic behavior.
 	LapseFactor(policyMonth int, moneyness float64) float64
 	// Paying reports whether the rider pays the contracts in force this
 	// month itself, their account value exhausted: they then pay no premium
@@ -111,7 +111,7 @@ func livingWithdrawal(lb LivingBenefit, policyMonth int, av, premium, withdrawal
 }
 
 // livingLapse is the monthly surrender rate with the rider's dynamic
-// behaviour at the moneyness given: wm as is without a rider.
+// behavior at the moneyness given: wm as is without a rider.
 func livingLapse(lb LivingBenefit, policyMonth int, wm, money float64) float64 {
 	if lb == nil {
 		return wm
@@ -204,7 +204,7 @@ func (g *glwbStep) due(dur int, due bool) bool {
 
 // observe tells the rider the month's account value, premium and basis
 // withdrawal, and returns the withdrawal with the rider's added, and the
-// surrender and annuitization rates with its behaviour. The moneyness is the
+// surrender and annuitization rates with its behavior. The moneyness is the
 // benefit base ÷ the account value, both at the start of the month (the base
 // read before Observe adds the premium and applies an anniversary's roll-up
 // or ratchet); 1 in the issue month, which has no account value before its

@@ -75,7 +75,7 @@
 // legacy method (us_stat_ul.go: annual guaranteed fund rolls, no corridor,
 // level death benefit only, structural changes not represented); the 3.D.2.a
 // floor is not discounted; the 3.C.1.f–h adjustments, preferred structure
-// tables and non-US tables are not modelled.
+// tables and non-US tables are not modeled.
 package reserves
 
 import (
@@ -101,17 +101,53 @@ type vm20FundLegacy interface {
 // vm20Fund is a policy's legacy formula reserve on the All Other route's
 // basis.
 type vm20Fund struct {
-	face              float64
-	increasingBenefit func(float64, int) float64
+	face float64
+	// deathBenefit, when set, is the death benefit per policy in policy
+	// year t (from 0) on policy value pv, which 3.D.2.a's floor reads; nil
+	// is the face.
+	deathBenefit func(pv float64, t int) float64
 	// q are the band's rates of death by policy year from issue (index 0
 	// the first) to maturity.
 	q []float64
 	// reserve is the legacy reserve per policy at the end of policy year t
 	// (0 at and after maturity) on policy value pv.
 	reserve func(t int, pv float64) float64
+	// reserveAt, when set, is the legacy reserve per policy at the end of
+	// policy year t on policy value pv on the contract state the projection
+	// holds at policy month k (IUL: the allocation and the terms in
+	// progress), which atMonth reads at a month-end k for both its
+	// anniversaries; nil is reserve.
+	reserveAt func(k int) (func(t int, pv float64) float64, error)
+	// bind, when set, gives the legacy reserve the projection's cash flows
+	// before the route fills the month-ends.
+	bind func(cf *projection.CashFlows)
 	// net and gross are the deterministic exclusion test's valuation net
 	// and guaranteed gross premiums per policy by policy year (1..n).
 	net, gross []float64
+	// split, when set, values a policy value that holds paid-up additions
+	// (ISWL) on its parts at a projected month-end (vm20Split); nil values
+	// the policy value as one.
+	split *vm20Split
+}
+
+// vm20Split is a legacy reserve on a policy value's two parts: the fund and
+// the increased sum assured per policy, as the projection carries them at a
+// month-end (monthEnd: false where it carries neither); the legacy reserve
+// per policy at the end of policy year t on them; and the death benefit per
+// policy in policy year t on them.
+type vm20Split struct {
+	monthEnd     func(cf *projection.CashFlows, t int, count float64) (fund, inc float64, ok bool)
+	reserve      func(t int, fund, inc float64) float64
+	deathBenefit func(fund, inc float64, t int) float64
+}
+
+// atSplit is at on the parts fund and inc of the policy value av: the
+// anniversaries' legacy reserves interpolated on the fund, not below 3.D.2's
+// floors on the death benefit those parts give.
+func (v *vm20Fund) atSplit(k int, fund, inc, av, csv float64) float64 {
+	sp := v.split
+	r := interpolatedAnniversaries(k, fund, func(t int, f float64) float64 { return sp.reserve(t, f, inc) })
+	return floor3D2(r, k, v.q, sp.deathBenefit(fund, inc, k/12), av, csv)
 }
 
 // at is the NPR per policy at the end of policy month k on account value av
@@ -119,10 +155,27 @@ type vm20Fund struct {
 // reserves interpolated on av, not below 3.D.2's floors.
 func (v *vm20Fund) at(k int, av, csv float64) float64 {
 	benefit := v.face
-	if v.increasingBenefit != nil {
-		benefit = v.increasingBenefit(av, k/12)
+	if v.deathBenefit != nil {
+		benefit = v.deathBenefit(av, k/12)
 	}
 	return floor3D2(interpolatedAnniversaries(k, av, v.reserve), k, v.q, benefit, av, csv)
+}
+
+// atMonth is at with each anniversary's legacy reserve on the contract
+// state at month-end k (reserveAt), where the legacy reserve has one.
+func (v *vm20Fund) atMonth(k int, av, csv float64) (float64, error) {
+	if v.reserveAt == nil {
+		return v.at(k, av, csv), nil
+	}
+	reserve, err := v.reserveAt(k)
+	if err != nil {
+		return 0, err
+	}
+	benefit := v.face
+	if v.deathBenefit != nil {
+		benefit = v.deathBenefit(av, k/12)
+	}
+	return floor3D2(interpolatedAnniversaries(k, av, reserve), k, v.q, benefit, av, csv), nil
 }
 
 // usStatVM20Fund is the All Other route of a universal-life-type product
@@ -172,13 +225,25 @@ func (f usStatVM20Fund) setUp(s *projection.Summary, pb *usStatPolicyBasis) (*vm
 	return v, i, nil
 }
 
-// fillReserves values each month-end and the valuation date.
+// fillReserves values each month-end and the valuation date: a policy value
+// with a split (ISWL) on the parts the projection carries at a month-end,
+// else on the policy value.
 func (f usStatVM20Fund) fillReserves(s *projection.Summary, pb *usStatPolicyBasis, cf *projection.CashFlows) (float64, error) {
 	v, _, err := f.setUp(s, pb)
 	if err != nil {
 		return 0, err
 	}
-	return fillFundReserves(s, cf, func(_, k int, av, csv, _ float64) (float64, error) { return v.at(k, av, csv), nil })
+	if v.bind != nil {
+		v.bind(cf)
+	}
+	return fillFundReserves(s, cf, func(t, k int, av, csv, count float64) (float64, error) {
+		if v.split != nil {
+			if fund, inc, ok := v.split.monthEnd(cf, t, count); ok {
+				return v.atSplit(k, fund, inc, av, csv), nil
+			}
+		}
+		return v.atMonth(k, av, csv)
+	})
 }
 
 // creditValuation: a YRT credit is not built for a universal-life-type

@@ -2,7 +2,6 @@ package reserves
 
 import (
 	"math"
-	"path/filepath"
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -23,7 +22,7 @@ func parRecord(t *testing.T) projection.ModelPoint {
 }
 func parEngine(t *testing.T, r projection.ReserveBasis, horizon int) *projection.Engine {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_wl_par.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_wl_par.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,12 +69,12 @@ func TestParStatDepositLiability(t *testing.T) {
 func TestReserveDepositDeclarations(t *testing.T) {
 	cases := map[string]struct {
 		includes bool
-		options  string
+		basis    string
 	}{
 		"account_value": {includes: false},
 		"cash_value":    {includes: true},
 		"pv_cash_flows": {includes: true},
-		"us_stat":       {includes: false, options: "valuation_basis: " + filepath.ToSlash(lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.045", "crvm", "timing: terminal_interpolated")) + "\n"},
+		"us_stat":       {includes: false, basis: lifeBasisFile(t, projection.ProductWholeLife, cso80, "0.045", "crvm", "timing: terminal_interpolated")},
 	}
 	for _, name := range Methods() {
 		t.Run(name, func(t *testing.T) {
@@ -84,7 +83,7 @@ func TestReserveDepositDeclarations(t *testing.T) {
 				t.Fatal("registered method needs an explicit dividend deposit expectation")
 			}
 			delete(cases, name)
-			rb, err := Load(writeFile(t, "method: "+name+"\n"+tc.options))
+			rb, err := New(projection.ReserveSetting{Method: name, StatutoryBasis: tc.basis}, false)
 			if err != nil {
 				t.Fatal(err)
 			}

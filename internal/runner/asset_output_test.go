@@ -24,12 +24,12 @@ func TestAssetOutputsSplitAndReconciliation(t *testing.T) {
 		Coupons: f(1, 1), Principal: f(0, 90), Prepayment: f(0, 30), Recovery: f(0, 10), InterestIncome: f(1, 1), Amortization: make([]float64, n),
 		InvestmentExpenses: make([]float64, n), DefaultLosses: make([]float64, n), CashInterest: make([]float64, n), BorrowingCost: make([]float64, n),
 		NetInvestmentIncome: f(1, 1), LiabilityCashFlow: make([]float64, n), Purchases: make([]float64, n), SalesProceeds: make([]float64, n),
-		RealisedGains: make([]float64, n), RecognisedGains: make([]float64, n), TransactionCosts: make([]float64, n),
+		RealizedGains: make([]float64, n), RecognizedGains: make([]float64, n), TransactionCosts: make([]float64, n),
 		Reconciliation: []assets.ReconciliationRow{{AssetID: "X1", Scenario: 1, Month: 1, File: [3]float64{100, 0, 97}, Engine: [3]float64{100, 99, 98},
 			Given: [3]bool{true, false, true}, OpeningPar: 100}, {AssetID: "X1", Scenario: 1, Month: 2, File: [3]float64{1}, Given: [3]bool{true}, OpeningPar: 100}}}
 	st := &financials.Statement{Group: projection.TotalGroup, Portfolio: r,
 		PeriodStart: []time.Time{time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}}
-	cfg := &financials.Config{Assets: &assets.Config{}}
+	cfg := &financials.Config{Assets: &assets.Config{Pool: &assets.PoolInfo{}}} // a pool, as every run's assets are
 	dir := t.TempDir()
 	var log bytes.Buffer
 	if err := writeAssetOutputs(dir, []*financials.Statement{st}, cfg, &log); err != nil {

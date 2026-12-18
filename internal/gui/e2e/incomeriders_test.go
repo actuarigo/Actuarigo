@@ -43,12 +43,12 @@ account_value:
     glwb:
       - name: INC5
         withdrawal_pct_by_age: [{age: 50, value: 0.035}, {age: 60, value: 0.045}]
-        utilisation_by_policy_year: [0.0, 0.10, 0.20]
+        utilization_by_policy_year: [0.0, 0.10, 0.20]
         fee_pct: 0.0100
       - name: INC7
         roll_up: {rate: 0.07, type: compound, years: 10}
         withdrawal_pct_by_age: [{age: 50, value: 0.04}, {age: 65, value: 0.05}]
-        utilisation_by_age: [{age: 65, value: 0.5}, {age: 70, value: 1}]
+        utilization_by_age: [{age: 65, value: 0.5}, {age: 70, value: 1}]
         fee_pct: 0.0120
 `)
 	raw, err := os.ReadFile(filepath.Join(e.td, "modelpoints_fda_glwb.csv"))
@@ -123,7 +123,7 @@ func TestIncomeRiders(t *testing.T) {
 	if strings.Join(sub.Groups, "|") != "Benefit base|Income|Fee|Policyholder behavior|Read-back" {
 		t.Errorf("groups %v", sub.Groups)
 	}
-	for _, k := range []string{"name", "roll_up.rate", "withdrawal_pct", "withdrawal_pct_by_age", "fee_pct", "fee_base", "utilisation", "utilisation_by_age", "lapse_factor_by_moneyness"} {
+	for _, k := range []string{"name", "roll_up.rate", "withdrawal_pct", "withdrawal_pct_by_age", "fee_pct", "fee_base", "utilization", "utilization_by_age", "lapse_factor_by_moneyness"} {
 		if !strings.Contains(","+strings.Join(sub.Rows, ",")+",", ","+k+",") {
 			t.Errorf("no %s row: %v", k, sub.Rows)
 		}
@@ -152,7 +152,7 @@ func TestIncomeRiderFIA(t *testing.T) {
 	e.screenshot("UI01_4c_fia_income_rider")
 	e.save()
 	raw := e.readFile("liability_assumptions_fia.yaml")
-	if !strings.Contains(raw, "glwb:") || !strings.Contains(raw, "fee_pct: 0.01") || !strings.Contains(raw, "withdrawal_pct_by_age") {
+	if !strings.Contains(raw, "glwb:") || !strings.Contains(raw, "fee_pct: 0.01") || strings.Contains(raw, "withdrawal_pct_by_age") {
 		t.Errorf("the saved FIA:\n%s", raw)
 	}
 	e.open("/product/fia/riders")
@@ -167,11 +167,13 @@ func TestIncomeRiderFIA(t *testing.T) {
 // every age, saved as [{age: 0, value}].
 func TestIncomeRiderByAttainedAge(t *testing.T) {
 	e := newEnv(t)
-	e.open("/product/fia/riders")
-	e.wait(`!!document.querySelector("[data-master='glwb'] input")`)
-	e.js(`(() => { const i = document.querySelector("[data-master='glwb'] input"); if (!i.checked) i.click(); return true; })()`, nil)
-	e.wait(`!!document.querySelector("[data-income-riders='fixed_indexed_annuity.contract.glwb'] a.row[data-item='Every policy']")`)
-	e.js(`(() => { document.querySelector("[data-income-riders='fixed_indexed_annuity.contract.glwb'] a.row[data-item='Every policy']").click(); return true; })()`, nil)
+	// An existing rider supplies the schedule this test edits.
+	const assumptionsFile = "liability_assumptions_fia.yaml"
+	raw := strings.Replace(e.readFile(assumptionsFile), "  contract:\n", "  contract:\n    glwb:\n      withdrawal_pct_by_age: [{age: 65, value: 0.05}]\n", 1)
+	if err := os.WriteFile(filepath.Join(e.td, assumptionsFile), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.open("/product/fia/riders/0")
 	const fld = `.kincome [data-row='withdrawal_pct_by_age'] .num[data-source]`
 	e.wait(`!!document.querySelector(` + jsString(fld) + `)`)
 	// TB3: the steps by age are a Table, its index the attained age in its
@@ -189,7 +191,7 @@ func TestIncomeRiderByAttainedAge(t *testing.T) {
 	e.clickSel(".kmenu button[data-value='value']")
 	e.wait(`document.querySelector(` + jsString(fld) + `).dataset.source === "value"`)
 	e.save()
-	raw := e.readFile("liability_assumptions_fia.yaml")
+	raw = e.readFile(assumptionsFile)
 	if !strings.Contains(raw, "withdrawal_pct_by_age: [{age: 0, value: 0.05}]") && !strings.Contains(raw, "- {age: 0, value: 0.05}") && !strings.Contains(raw, "age: 0") {
 		t.Errorf("the saved withdrawal %% by age:\n%s", raw)
 	}

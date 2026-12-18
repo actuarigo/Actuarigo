@@ -11,7 +11,7 @@ import (
 // (UI02_4); a key inside a file name or a longer key is left.
 func TestPlainMessage(t *testing.T) {
 	label := func(name string) string {
-		for _, f := range projection.Catalogue() {
+		for _, f := range projection.Catalog() {
 			if f.Name == name {
 				return f.Label
 			}

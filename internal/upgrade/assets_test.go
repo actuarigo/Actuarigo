@@ -3,14 +3,15 @@ package upgrade
 import (
 	"bytes"
 	"context"
-	"io/fs"
+	"crypto/sha256"
+	"encoding/csv"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/xlsx"
 )
@@ -52,63 +53,90 @@ func content(t *testing.T, path string) []byte {
 	if err != nil {
 		return nil
 	}
+	if filepath.Ext(path) == ".csv" {
+		raw = withoutItemColumns(raw)
+	}
 	return sha256s.ReplaceAll(raw, []byte("SHA"))
 }
 
-// sameTree fails unless two output folders hold the same files, byte for
-// byte but for the SHA-256s.
-func sameTree(t *testing.T, a, b string) {
+// withoutItemColumns is a CSV file's bytes without its trailing expense
+// and commission item columns (internal/runner/costitem_output.go: after
+// every other column, named expense_, commission_ or item_), in the header
+// and in every row as long: the file as the old run wrote it, before the
+// items had columns. A file without them is returned as is.
+func withoutItemColumns(raw []byte) []byte {
+	r := csv.NewReader(bytes.NewReader(raw))
+	r.FieldsPerRecord = -1
+	rows, err := r.ReadAll()
+	if err != nil || len(rows) == 0 {
+		return raw
+	}
+	width, keep := len(rows[0]), len(rows[0])
+	for keep > 0 {
+		h := rows[0][keep-1]
+		if h == "commission_chargebacks" || h == "commission_base_per_policy" ||
+			!(strings.HasPrefix(h, "expense_") || strings.HasPrefix(h, "commission_") || strings.HasPrefix(h, "item_")) {
+			break
+		}
+		keep--
+	}
+	if keep == width {
+		return raw
+	}
+	var out bytes.Buffer
+	w := csv.NewWriter(&out)
+	for _, row := range rows {
+		if len(row) == width {
+			row = row[:keep]
+		}
+		_ = w.Write(row)
+	}
+	w.Flush()
+	return out.Bytes()
+}
+
+// savedTree fails unless an output folder holds every file a saved list
+// names (legacy_outputs.sha256: each file's path and the SHA-256 of its
+// content as compared, its SHA-256s masked and the copied tree's root as
+// ROOT), byte for byte.
+func savedTree(t *testing.T, out, list, root string) {
 	t.Helper()
+	raw, err := os.ReadFile(list)
+	if err != nil {
+		t.Fatal(err)
+	}
 	n := 0
-	err := filepath.WalkDir(a, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, _ := filepath.Rel(a, p)
-		if d.Name() == "run_inputs.csv" || d.Name() == "run_manifest.yaml" { // the files each run read, by absolute path: the upgrade rewrote them
-			return nil
-		}
-		x := content(t, p)
-		if _, err := os.Stat(filepath.Join(b, rel)); err != nil {
+	for _, l := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		rel, want, _ := strings.Cut(l, "  ")
+		if _, err := os.Stat(filepath.Join(out, rel)); err != nil {
 			t.Errorf("%s: not in the upgraded run's output", rel)
-			return nil
+			continue
 		}
-		y := content(t, filepath.Join(b, rel))
-		if !bytes.Equal(x, y) {
-			xl, yl := strings.Split(string(x), "\n"), strings.Split(string(y), "\n")
-			for i := range min(len(xl), len(yl)) {
-				if xl[i] != yl[i] {
-					t.Errorf("%s differs at line %d:\n%.400s\n%.400s", rel, i+1, xl[i], yl[i])
-					return nil
-				}
-			}
-			t.Errorf("%s differs", rel)
+		got := sha256.Sum256([]byte(strings.ReplaceAll(string(content(t, filepath.Join(out, rel))), root, "ROOT")))
+		if hex.EncodeToString(got[:]) != want {
+			t.Errorf("%s differs from the old file's run", rel)
 		}
 		n++
-		return nil
-	})
-	if err != nil || n < 10 {
-		t.Fatalf("%d files (%v)", n, err)
+	}
+	if n < 10 {
+		t.Fatalf("%d files", n)
 	}
 }
 
 // The cross-file step on the fixture models (testdata/upgrade_assets): the
-// legacy run and the upgraded one write the same bytes (the golden ALM
-// model with external assets and rules by rating; a trading model whose
-// sensitivities name other legacy files, which become a strategy swap and a
-// portfolio override; a buy-and-hold model scaled to its liabilities), the
-// upgraded run warns of no deprecated key, and upgrading again changes
-// nothing.
+// upgraded run writes what the old single asset file's run wrote, saved
+// from it before that file stopped being read (TD1c; each model's
+// legacy_outputs.sha256, run_inputs.csv and run_manifest.yaml left out, as
+// they name the files each run read): the golden ALM model with external
+// assets and rules by rating; a trading model whose sensitivities name
+// other legacy files, which become a strategy swap and a portfolio
+// override; a buy-and-hold model scaled to its liabilities. The upgraded
+// run warns of no deprecated key, and upgrading again changes nothing.
 func TestSplitAssetsRunsTheSame(t *testing.T) {
 	td := copyTestdata(t)
 	for _, model := range []string{"alm", "trading", "scaled"} {
 		t.Run(model, func(t *testing.T) {
 			dir := filepath.Join(td, "upgrade_assets", model)
-			legacy := t.TempDir()
-			log := runModel(t, dir, legacy)
-			if !strings.Contains(log, `"assets" (a legacy asset file) is deprecated`) {
-				t.Errorf("legacy run without the deprecation warning:\n%s", log)
-			}
 			changes, err := SplitAssets(ModelAssets{Model: filepath.Join(dir, "projection.yaml"), Financials: []string{filepath.Join(dir, "financials.yaml")},
 				Runs: []string{filepath.Join(dir, "run.yaml")}})
 			if err != nil {
@@ -120,14 +148,14 @@ func TestSplitAssetsRunsTheSame(t *testing.T) {
 				}
 			}
 			upgraded := t.TempDir()
-			log = runModel(t, dir, upgraded)
+			log := runModel(t, dir, upgraded)
 			if strings.Contains(log, "deprecated") {
 				t.Errorf("upgraded run warns:\n%s", log)
 			}
 			if !strings.Contains(log, "strategy    "+LegacyName(model)) && !strings.Contains(log, "strategy    ") {
 				t.Errorf("log has no strategy line:\n%s", log)
 			}
-			sameTree(t, legacy, upgraded)
+			savedTree(t, upgraded, filepath.Join(dir, "legacy_outputs.sha256"), filepath.Dir(td))
 			again, err := SplitAssets(ModelAssets{Model: filepath.Join(dir, "projection.yaml"), Financials: []string{filepath.Join(dir, "financials.yaml")},
 				Runs: []string{filepath.Join(dir, "run.yaml")}})
 			if err != nil || len(again) != 0 {
@@ -154,10 +182,12 @@ func TestSplitAssetsRefusesScenarioKeys(t *testing.T) {
 	}
 }
 
-// LegacyName is the legacy path's name for its portfolio.
+// LegacyName is the name the old single asset file's loader gave its
+// portfolio (assets.LegacyPortfolioName, written out here since that loader
+// is gone, TD1c), which the outputs carry.
 func TestLegacyNameMatchesTheLoader(t *testing.T) {
-	for _, p := range []string{"assets.yaml", "a/b/assets trading.v2.yml", "x-y_z.yaml"} {
-		if got, want := LegacyName(p), assets.LegacyPortfolioName(p); got != want {
+	for p, want := range map[string]string{"assets.yaml": "assets", "a/b/assets trading.v2.yml": "assets_trading_v2", "x-y_z.yaml": "x-y_z"} {
+		if got := LegacyName(p); got != want {
 			t.Errorf("%s: %q, loader %q", p, got, want)
 		}
 	}

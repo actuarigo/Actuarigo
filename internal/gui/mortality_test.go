@@ -79,7 +79,7 @@ func TestDescribeMortality(t *testing.T) {
 		{"off", value("ult.csv", 1.0, nil, off), "Deaths follow ult.csv, with no improvement, scale or addition."},
 		{"absent", value("ult.csv", 1.1, 0.0005, nil), "Deaths follow ult.csv, with no improvement, scaled × 1.1, plus 0.5 per 1,000 per year."},
 		{"scale, frozen", value("ult.csv", 1.0, 0.0005, imp(map[string]any{"scale": "scale.csv", "type": "static", "base_year": 2020.0, "last_year": 2030.0})),
-			"Deaths follow ult.csv, improving by the scale scale.csv from 2020 to 2030, frozen at the valuation year, plus 0.5 per 1,000 per year."},
+			"Deaths follow ult.csv, improving by scale.csv's rates by attained age from 2020 to 2030, frozen at the valuation year, plus 0.5 per 1,000 per year."},
 		// No table, or the no-mortality table: no deaths (SPEC_E1b).
 		{"blank", map[string]any{"mortality.table": nil, "mortality.scalar": rules(1.0)}, "No deaths are projected."},
 		{"blank rule", value("", 1.0, 0.0, off), "No deaths are projected."},

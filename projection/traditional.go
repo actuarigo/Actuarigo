@@ -141,9 +141,9 @@ type tradSteps struct {
 		before lapseBeforePremium
 		limit  limitStep
 		paid   tradPremiumHistory
-		// inflation is the expense inflation index of a policy whose
-		// expenses.inflation is not the line's (Engine.inflationIndex).
-		inflation []float64
+		// expense holds the items' inflation indexes not the line's, their
+		// steps and their columns (expenseBasis.start).
+		expense expenseStore
 	}
 }
 
@@ -220,7 +220,7 @@ func (st *tradSteps) parMonth(cf *CashFlows, mp *ModelPoint, t, dur, policyYear,
 	}
 	return st.par.step(cf, mp, parMonth{t: t, dur: dur, policyYear: policyYear, face: face, lives: lives, deaths: deaths, lapses: lapses,
 		due: due, before: before, modal: modal,
-		grade: st.grade(mp, dur, policyYear), expires: st.expires(dur, endMonths, matures)},
+		grade: mp.DeathGrade(dur), expires: st.expires(dur, endMonths, matures)},
 		matures, lives-deaths-lapses)
 }
 
@@ -234,17 +234,6 @@ func (st *tradSteps) deathBenefits(mp *ModelPoint, dur, policyYear int, face, ro
 		return st.limit.benefits(dur, face)
 	}
 	return st.endow.deathBenefit(mp, policyYear, face, rop), st.endow.deathBenefit(mp, policyYear, face, ropStart)
-}
-
-// grade is the share of the face paid on death in policy month dur (of
-// policy year policyYear): a limited death benefit's period's face_share,
-// else ModelPoint.GradeFactor. The grade_factor column, and what a
-// participating policy's attached bonus paid on death is graded by.
-func (st *tradSteps) grade(mp *ModelPoint, dur, policyYear int) float64 {
-	if st.limit != nil {
-		return st.limit.grade(dur)
-	}
-	return mp.GradeFactor(policyYear)
 }
 
 // matureAtAge pays a maturity age's face, in month t, to every policy
@@ -434,7 +423,7 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 		cf.steps = &tradSteps{}
 	}
 	steps := cf.steps
-	inflation := e.inflationIndex(pb.ExpenseInflation, &steps.store.inflation)
+	exp.start(e, &mp, &steps.store.expense, &cf.ExpenseFlows, nil, true)
 	steps.par, steps.endow, steps.matMonths = par, endow, matMonths
 	steps.plt, steps.loans, steps.eti = plt, loans, eti
 	if plt != nil {
@@ -610,7 +599,7 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 		}
 		var x expenseMonth
 		exp.month(&expenseBase{policyMonth: dur, newSale: mp.PaidMonths == 0, policyYear: policyYear, inForce: lives, maintained: maintained,
-			premiums: premiums, planned: premiums, share: 1, face: face, inflation: inflation[t], deaths: deaths, lapses: lapses + shock, beforePremium: leftBefore}, &x)
+			premiums: premiums, planned: premiums, share: 1, face: face, month: t, deaths: deaths, lapses: lapses + shock, beforePremium: leftBefore}, &x)
 		if exp.chargeback != nil {
 			cf.Riders.chargebackExits(t, lives-leftBefore, &x) // rider commissions are charged back on them (riders.go)
 		}
@@ -632,7 +621,7 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 		cf.Deaths[t] = deaths
 		cf.Lapses[t] = lapses + shock
 		cf.CIClaimants[t] = ciLives
-		cf.GradeFactor[t] = steps.grade(&mp, dur, policyYear)
+		cf.GradeFactor[t] = mp.DeathGrade(dur)
 		cf.ROPAmount[t] = steps.limit.premiumsPaid(ropAmount)
 		cf.DeathBenefit[t], cf.DeathBenefitBOM[t] = benefit, benefitStart
 		cf.PremiumDue[t] = due
@@ -686,6 +675,8 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 			break
 		}
 	}
+	// The item columns copied from the totals (expenseitems.go).
+	steps.store.expense.flush(e.n)
 	copy(cf.CashValueEOM, cf.CashValue) // the month-end value: what a surrender is paid
 	loans.finish(cf)
 	if e.lapsesAtHorizon() { // lapse_at_horizon (horizon.go): what the cash value in force leaves out
@@ -737,6 +728,7 @@ func endTraditional(cf *CashFlows, mp *ModelPoint, e *Engine, st *tradSteps, fro
 		clear(xs[from:])
 	}
 	expenseCols.clearFrom(&cf.ExpenseFlows, from)
+	st.store.expense.clearFrom(from)
 	if st.par != nil {
 		parFlowCols.clearFrom(cf.Par, from)
 	}

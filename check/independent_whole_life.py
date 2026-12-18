@@ -62,11 +62,10 @@ def main():
         b['mortality']['table']=str((bp.parent/b['mortality']['table']).resolve())
         p=scratch/f'{name}.yaml'; p.write_text(yaml.safe_dump(b))
         for method in ['pv_cash_flows','cash_value']:
-            reserve=scratch/'reserve.yaml'; reserve.write_text(f'method: {method}\n')
             projection=scratch/'projection.yaml'
-            projection.write_text(f'valuation_date: 2026-01-31\nhorizon_years: {months//12}\ntime_step: monthly\ncash_flow_timing: {tau}\nlines_of_business:\n  - name: whole_life\n    product: whole_life\n    inforce: {model}/modelpoints_wl.csv\n    inforce_layout: {model}/inforce/actuarigo_standard.yaml\n    assumptions: {p}\n')
+            projection.write_text(f'valuation_date: 2026-01-31\nhorizon_years: {months//12}\ntime_step: monthly\ncash_flow_timing: {tau}\nlines_of_business:\n  - name: whole_life\n    product: whole_life\n    inforce: {model}/modelpoints_wl.csv\n    inforce_layout: {model}/inforce/actuarigo_standard.yaml\n    assumptions: {p}\n    reserve_method: {method}\n')
             out=scratch/f'{name}_{method}'
-            subprocess.run(engine(str(model),['go','run','./cmd/actuarigo','-projection',str(projection),'-reserves',str(reserve),'-out',str(out),'-detail','all']),cwd=root,check=True,stdout=subprocess.DEVNULL)
+            subprocess.run(engine(str(model),['go','run','./cmd/actuarigo','-projection',str(projection),'-out',str(out),'-detail','all']),cwd=root,check=True,stdout=subprocess.DEVNULL)
             validate(out/'whole_life',expected,months,method=='cash_value')
             if name=='base' and method=='pv_cash_flows':
                 for filename,column in [('policy_summary.csv','opening_reserve'),(f'{records[0]["id"]}_cashflows.csv','reserve_eom')]:

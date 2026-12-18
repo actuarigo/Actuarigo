@@ -19,7 +19,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/runner"
-	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // The asset places under a sensitivity's page (SN3a's).
@@ -250,8 +249,7 @@ func (s *Server) strategyRows(x runner.Sensitivity) []changeRow {
 	return rows
 }
 
-// financialsRows are a financials override's rows: each field it sets, and
-// the asset file it points at (a legacy asset file) when it names one.
+// financialsRows are a financials override's rows: each field it sets.
 func (s *Server) financialsRows(name, path string) []changeRow {
 	resp, err := s.loadDoc(docFinancials, path, "")
 	if err != nil {
@@ -268,9 +266,6 @@ func (s *Server) financialsRows(name, path string) []changeRow {
 		if f.Kind == kindPath {
 			if v, _ := resp.Values[f.Key].(string); v != "" {
 				row.Text = filepath.Base(v)
-				if f.Key == "assets" {
-					row.Label, row.Href = "Asset portfolio", "#/sensitivities/assets/"+url.PathEscape(yamlx.Rel(path, v))
-				}
 			}
 		}
 		rows = append(rows, row)

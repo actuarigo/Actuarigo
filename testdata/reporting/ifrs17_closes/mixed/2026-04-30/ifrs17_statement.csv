@@ -1,0 +1,12 @@
+# IFRS 17 contracts issued: insurance revenue, insurance service expenses and insurance finance income or expenses of the period, and the statement of financial position, by block (and by product in a block whose cohorts are by product type) and by legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+row,entity,block,product,coverage,insurance_revenue,insurance_service_expenses,insurance_service_result,insurance_finance_expenses_profit_or_loss,insurance_finance_expenses_oci,liability_for_remaining_coverage,liability_for_incurred_claims,insurance_contract_assets,insurance_contract_liabilities
+product,ifrs_co,deal_t,Term life,issued,6864.688837,18901.459703,-12036.770867,540.065628,0.000000,72048.943754,0.000000,0.000000,72048.943754
+block,ifrs_co,deal_t,,issued,6864.688837,18901.459703,-12036.770867,540.065628,0.000000,72048.943754,0.000000,0.000000,72048.943754
+product,ifrs_co,general,Payout annuity (SPIA / DIA),issued,44387.450852,3876.051736,40511.399115,29549.373567,-13746.771886,2223159.301231,0.000000,0.000000,2223159.301231
+product,ifrs_co,general,Term life,issued,10512.514547,27145.022571,-16632.508024,760.352302,0.000000,120424.626559,800.000000,0.000000,121224.626559
+product,ifrs_co,general,Whole life,issued,20816.605262,598.134186,20218.471075,-1233.608160,0.000000,1507.920764,0.000000,0.000000,1507.920764
+block,ifrs_co,general,,issued,75716.570661,31619.208494,44097.362167,29076.117708,-13746.771886,2345091.848554,800.000000,0.000000,2345891.848554
+total,ifrs_co,,,issued,,,,,,,,0.000000,2417940.792308
+treaty,ifrs_co,coins_term_50,,held,,,6405.833460,-148.970063,0.000000,-16576.451019,0.000000,16576.451019,0.000000
+total,ifrs_co,,,held,,,,,,,,16576.451019,0.000000

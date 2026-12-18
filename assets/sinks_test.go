@@ -95,7 +95,7 @@ func TestSinkingFundBenchmark(t *testing.T) {
 				t.Fatalf("year end %d: book %v, market %v, outstanding par %v", (k+1)/12, r.BookValue[k], r.MarketValue[k], par)
 			}
 		}
-		if math.Abs(r.Principal[k]-want) > tol || math.Abs(r.Par[k]-par) > tol || r.RealisedGains[k] != 0 {
+		if math.Abs(r.Principal[k]-want) > tol || math.Abs(r.Par[k]-par) > tol || r.RealizedGains[k] != 0 {
 			t.Fatalf("month %d: principal %v (want %v), par %v", k+1, r.Principal[k], want, r.Par[k])
 		}
 	}
@@ -165,7 +165,7 @@ func TestSinkCap(t *testing.T) {
 			t.Fatalf("month %d: principal %v, want %v", k+1, r.Principal[k], want)
 		}
 	}
-	if r.Par[34] != 200000 || r.Coupons[35] == 0 || r.Par[35] != 0 || r.BookValue[35] != 0 {
+	if !near(r.Par[34], 200000, 1e-15) || r.Coupons[35] == 0 || r.Par[35] != 0 || r.BookValue[35] != 0 {
 		t.Fatalf("final principal month: par %v → %v, coupon %v", r.Par[34], r.Par[35], r.Coupons[35])
 	}
 	for k := 36; k < 60; k++ {

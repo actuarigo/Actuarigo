@@ -119,7 +119,8 @@ except ImportError:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.tables import decrement_rows
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
+from _lib.plumbing import projection_scenarios  # noqa: E402
 from _lib.paid import duration_months, face_at_start  # noqa: E402
 root, MODEL = model_paths()
 cfg = MODEL
@@ -152,8 +153,7 @@ def rel(base, p):
 
 
 def run(out, *args, projection=f"{cfg}/projection.yaml"):
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", projection, "-reserves", f"{cfg}/reserves/reserves.yaml",
-                        "-nonforfeiture", f"{cfg}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none", "-detail", "all",
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", projection if projection == f"{cfg}/projection.yaml" else write_with_reserve_method(projection), "-nonforfeiture", f"{cfg}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none", "-detail", "all",
                         "-workers", "1", "-out", out, *args]), cwd=root, capture_output=True, text=True)
     if p.returncode != 0:
         sys.exit("engine run failed:\n" + p.stdout + p.stderr)
@@ -241,8 +241,6 @@ VAL_DATE = dt.date.fromisoformat(VALUATION_DATE)
 treaty_files = {name: rel(f"{cfg}/projection.yaml", l["reinsurance"]) for name, l in lines.items() if "reinsurance" in l}
 # The lines whose reserve values the policy loans: (discount_rate, cash_flow_timing).
 LOAN_PV = {}
-# The run's reserve file, for the lines that set no reserves of their own.
-RUN_RESERVES = f"{cfg}/reserves/reserves.yaml"
 # What the lapse at the horizon pays (lapse_at_horizon), by output folder and policy id: in the
 # last month's surrenders, but paid at its end, as the pv_cash_flows reserve values it.
 HORIZON_PAID = {}
@@ -256,24 +254,12 @@ def discount_rate(path):
     return discount_rate(rel(path, b["extends"]))
 
 
-def reserve_method(path):
-    """A reserve file's method, through its extends chain."""
-    b = yaml.safe_load(open(path))
-    if "method" in b:
-        return b["method"]
-    return reserve_method(rel(path, b["extends"]))
-
-
 def ceded_by_flows(name):
-    """(discount_rate, cash_flow_timing) on a line whose reserve method is pv_cash_flows (its own
-    reserves:, else the run's), where a coinsurance or modco treaty cedes a share of the PV of the
+    """(discount_rate, cash_flow_timing) on a line whose reserve_method is pv_cash_flows, where a coinsurance or modco treaty cedes a share of the PV of the
     flows it cedes (SPEC_G2b); None on any other reserve basis, where it cedes a share of the gross
     reserve."""
     l = lines[name]
-    r = l.get("reserves")
-    if r == "none":
-        return None
-    if reserve_method(rel(f"{cfg}/projection.yaml", r) if r else RUN_RESERVES) != "pv_cash_flows":
+    if l.get("reserve_method") != "pv_cash_flows":
         return None
     return discount_rate(rel(f"{cfg}/projection.yaml", l["assumptions"])), float(proj.get("cash_flow_timing", 0.5))
 
@@ -303,9 +289,9 @@ def line_inputs(name):
         if t["form"] == "modco":
             mr = t["modco_rate"]
             if isinstance(mr, dict) and "tenor" in mr:
-                block = basis.get("universal_life") or basis["account_value"]
-                lay = rel(basis_path, block["interest_scenarios"])
-                t["_rate"] = (scenario_rates(lay, mr["tenor"]), mr.get("scalar", 1.0), mr.get("spread", 0.0), block.get("scenario", 1))
+                # the projection's interest rate scenarios (its scenarios: block; a product file names none)
+                lay, number = projection_scenarios(f"{cfg}/projection.yaml")
+                t["_rate"] = (scenario_rates(lay, mr["tenor"]), mr.get("scalar", 1.0), mr.get("spread", 0.0), number)
             else:
                 r = mr["rate"] if isinstance(mr, dict) else mr
                 t["_rate"] = (lambda sc, m, r=r: r, 1.0, 0.0, 1)
@@ -811,7 +797,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if l["name"] not in rec_variants:
             continue
         l = dict(l)
-        for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance"):
+        for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance"):
             if k in l:
                 l[k] = rel(f"{cfg}/projection.yaml", l[k])
         for t in rec_variants[l["name"]]:
@@ -845,7 +831,8 @@ with tempfile.TemporaryDirectory() as tmp:
         {"name": "yrt_30", "form": "yrt", "quota_share": 0.75, "nar_basis": "death_benefit_less_reserve", "applies_to_retained": True,
          "rates": {"table": yrt_table, "scalar": 1.0}}]}, open(loan_treaties, "w"), sort_keys=False)
     loan_line = {"name": "wl_loans_re_pv", "product": "whole_life", "inforce": f"{cfg}/modelpoints_wl_loans.csv",
-                 "inforce_layout": f"{cfg}/inforce/actuarigo_loans.yaml", "assumptions": f"{cfg}/wl_loans.yaml", "reinsurance": loan_treaties}
+                 "inforce_layout": f"{cfg}/inforce/actuarigo_loans.yaml", "assumptions": f"{cfg}/wl_loans.yaml", "reinsurance": loan_treaties,
+                 "reserve_method": "pv_cash_flows"}
     lines[loan_line["name"]], treaty_files[loan_line["name"]] = loan_line, loan_treaties
     LOAN_PV[loan_line["name"]] = (discount_rate(loan_line["assumptions"]), float(proj.get("cash_flow_timing", 0.5)))
     lproj = {k: v for k, v in proj.items() if k != "scenarios"}
@@ -869,7 +856,7 @@ with tempfile.TemporaryDirectory() as tmp:
         hproj = dict(proj, horizon_years=10, lines_of_business=[])
         for l in proj["lines_of_business"]:
             l = dict(l)
-            for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance", "ledger", "new_business"):
+            for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance", "ledger", "new_business"):
                 if k in l:
                     l[k] = rel(f"{cfg}/projection.yaml", l[k])
             if case == "on":
@@ -939,7 +926,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if "reinsurance" not in l:
                 continue
             l = dict(l)
-            for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance"):
+            for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance"):
                 l[k] = rel(uproj_path, l[k])
             lines[l["name"]], treaty_files[l["name"]] = l, l["reinsurance"]
             US_LINES.append(l["name"])
@@ -985,7 +972,7 @@ with tempfile.TemporaryDirectory() as tmp:
     vproj["lines_of_business"] = []
     for l in proj["lines_of_business"]:
         l = dict(l)
-        for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance", "ledger", "new_business"):
+        for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance", "ledger", "new_business"):
             if k in l:
                 l[k] = rel(f"{cfg}/projection.yaml", l[k])
         if l["name"] == "fda_re":  # annuitizing, so that the modco cedes annuitization benefits
@@ -1039,7 +1026,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if l["name"] not in LINES:
             continue
         l = dict(l)
-        for k in ("inforce", "inforce_layout", "assumptions", "reserves", "reinsurance", "ledger", "new_business"):
+        for k in ("inforce", "inforce_layout", "assumptions", "statutory_basis", "reinsurance", "ledger", "new_business"):
             if k in l:
                 l[k] = rel(f"{cfg}/projection.yaml", l[k])
         if l["name"] == "preneed_re":

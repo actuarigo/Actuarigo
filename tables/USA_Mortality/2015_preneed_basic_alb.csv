@@ -1,5 +1,7 @@
 # actuarigo table: 1
-# name: 2015 preneed basic alb
+# name: 2015 Preneed Basic, age last birthday
+# kind: mortality
+# for: preneed
 # source: Society of Actuaries mortality table collection
 # units: rate
 # between rows: step

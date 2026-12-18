@@ -37,8 +37,6 @@ func docKindOf(kind string) docKind {
 		return docLiability
 	case upgrade.KindReinsurance:
 		return docReinsurance
-	case upgrade.KindAssets:
-		return docAssets
 	case upgrade.KindSensitivities:
 		return docSensitivities
 	case upgrade.KindFinancials:
@@ -143,7 +141,7 @@ func TestRoundTripEveryFixture(t *testing.T) {
 		counts[kind]++
 	}
 	t.Logf("round-tripped: %v", counts)
-	for _, k := range []docKind{docLiability, docReinsurance, docAssets, docSensitivities, docFinancials, docProjection, docPlan} {
+	for _, k := range []docKind{docLiability, docReinsurance, docSensitivities, docFinancials, docProjection, docPlan} {
 		if counts[k] == 0 {
 			t.Errorf("no %s fixture round-tripped", k)
 		}

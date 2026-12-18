@@ -27,6 +27,7 @@ var uniqueInputs = []struct{ page, label, why string }{
 	{`.`, `^(Name|Reinsurer|Basis name|Redetermination CMT series)([A-Z]|$)`, "text, not a number (a small line or Revert to base may follow the label)"},
 	{`^policies/inforce$`, `.`, "read-only pointer to where the field is set"},
 	{`/(table|coi_table|guaranteed_coi_table|scale_table|rates_table|table:[^/]+)$`, `^cell$`, "the cells are the table itself (TB2b: every field's table page, table:<key>)"},
+	{`/(table|coi_table|guaranteed_coi_table|scale_table|rates_table|table:[^/]+)$`, `^(Kind|For)$`, "a table's tags (CL4a item 8): its Kind and For are the table file's header lines, never an assumption of the product"},
 	{`^crediting$`, `^Where the file is blank$`, "folds into Current credited rate"},
 	{`^modeling$`, `^Discount rate`, "one rate per line (decided 2026-11-06)"},
 	{`^riders/<item>$`, `^Surrenders by moneyness$`, "an income rider's surrender factor by moneyness, a lookup table keyed by moneyness; to be dealt with generally, engine and GUI, later (decided 2026-11-06; the product backlog)"},
@@ -41,6 +42,7 @@ var openQuestions = []struct{ page, label, asked string }{
 	{`^policies/new_sales/model_points$`, `^$`, "the model points grid (the splits): sign off as unique, or each cell the standard field?"},
 	// TB4: entries beside the five (D1).
 	{`^crediting$`, `^Current credited rate`, "the scenario rate's tenors (5y, …) are entries of the menu beside the five (TB D1): sign off as unique, or move the tenor out of the menu?"},
+	{`^(expenses|commissions)/<item>$`, `^Rate$`, "an expense or commission item's rate is one rate or a rate by policy year, never both (EC overview P4): By policy year is in One rate's menu and One rate in the list's (EC2b), each a switch between the two keys, not a grid of the field (TB D1 counts a By … entry as one too many): sign off as unique?"},
 	{`^(fixed|strategies)$`, `^Fixed account balance by policy|^[A-Z0-9_]+ balance by policy`, "a strategy's balance at the valuation date is each policy's own: In-force column and File columns… only, no Default, Value, Table or Varies by (TB D1): sign off as unique?"},
 }
 
@@ -88,7 +90,7 @@ const standardWalk = `(async () => {
 	const skip = (el) => el.closest('.kmenu, dialog, .vary-by, .varyby, .rules, [data-branch], [data-branch-rest], [data-list-ranges]');
 	const out = [], stray = [];
 	const closeAll = () => {
-		document.querySelectorAll('.kdrawer').forEach(d => d.close && d.close(null));
+		document.querySelectorAll('.kbrowser[data-browser=sheet]').forEach(d => d.close && d.close(null));
 		document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); });
 	};
 	const openMenu = async (src) => {
@@ -109,7 +111,7 @@ const standardWalk = `(async () => {
 		// D3, D4).
 		const box = n.querySelector("input");
 		const st = { source: n.dataset.source || "", tinted: n.classList.contains("linked") && !(n.classList.contains("unmapped") && !n.classList.contains("inh")),
-			amber: n.classList.contains("warn"), grey: n.classList.contains("inh") || n.classList.contains("dis"), unmapped: n.classList.contains("unmapped"), text: n.hasAttribute("data-text"),
+			amber: n.classList.contains("warn"), gray: n.classList.contains("inh") || n.classList.contains("dis"), unmapped: n.classList.contains("unmapped"), text: n.hasAttribute("data-text"),
 			empty: n.dataset.source === "value" && !!(box || n.querySelector("select")) && !(box || n.querySelector("select")).value.trim(),
 			flyout: "", drawer: "", varies: "", opens: "" };
 		if (st.source === "table") {
@@ -140,11 +142,11 @@ const standardWalk = `(async () => {
 			// Table… opens the drawer (D3).
 			const tb = entry("Table…");
 			if (tb && !tb.disabled) {
-				tb.click(); await until(() => document.querySelector('.kdrawer, dialog[open]') || location.hash !== hash);
-				st.drawer = document.querySelector('.kdrawer') ? "drawer" : document.querySelector('dialog[open]') ? "a dialog" : location.hash !== hash ? "another page" : "nothing";
+				tb.click(); await until(() => document.querySelector('.kbrowser[data-browser=sheet], dialog[open]') || location.hash !== hash);
+				st.drawer = document.querySelector('.kbrowser[data-browser=sheet]') ? "drawer" : document.querySelector('dialog[open]') ? "a dialog" : location.hash !== hash ? "another page" : "nothing";
 				if (st.drawer === "drawer") {
-					await until(() => document.querySelector(".kdrawer .kdtail button"));
-					st.newTable = document.querySelector("[data-drawer-new]")?.dataset.drawerNew || "";
+					await until(() => document.querySelector(".kbrowser .kbft button"));
+					st.newTable = document.querySelector("[data-browser-new]")?.dataset.browserNew || "";
 				}
 				document.querySelectorAll('dialog[open]').forEach(d => { const c = [...d.querySelectorAll('button')].find(b => /^(Cancel|Close)$/.test(b.textContent.trim())); if (c) c.click(); else d.close(); });
 				if (location.hash !== hash) { location.hash = hash; await sleep(500); }
@@ -255,7 +257,7 @@ const probeWalk = `(async () => {
 
 	const hash = location.hash;
 	const closeAll = () => {
-		document.querySelectorAll('.kdrawer').forEach(d => d.close && d.close(null));
+		document.querySelectorAll('.kbrowser[data-browser=sheet]').forEach(d => d.close && d.close(null));
 		document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); });
 	};
 	const openMenu = async (src) => {
@@ -322,7 +324,7 @@ type walkInput struct {
 	// TB4: the field's source and state, and what its entries open.
 	Source         string `json:"source"`
 	Tinted, Amber  bool
-	Grey, Empty    bool   // inherited or disabled (grey); a Value box left empty (blank, as Default)
+	Gray, Empty    bool   // inherited or disabled (gray); a Value box left empty (blank, as Default)
 	Unmapped       bool   // an In-force column not picked yet (an open choice, untinted: TB2a)
 	Text           bool   // a typed name or month: untinted on Value (decided 2026-11-09)
 	Flyout, Drawer string // "search", "disabled" (no file); "drawer"; else what opened

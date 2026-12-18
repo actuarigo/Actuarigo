@@ -43,7 +43,7 @@ import (
 // The files of balances and history.
 const (
 	BalancesFile = "balances.csv"
-	ActualsFile  = "actuals.csv" // written by the actuals import (roadmap 1.7)
+	ActualsFile  = "actuals.csv" // the close's actuals file, kept by New and Refresh (writeActuals)
 	// balancesRun is a run's closing rows in an open period, renamed to
 	// balances.csv at sign-off.
 	balancesRun = "balances.run.csv"
@@ -334,7 +334,9 @@ func memberOwner(member string) (runner.Level, string, string) {
 
 // matches reports whether a row is the member's: every row for "", the
 // block's own rows (no unit) for a block, the entity's own for an entity,
-// the unit's for a unit.
+// the unit's for a unit: the unit itself, or an IFRS 17 cohort by its
+// label in words (compile.IFRS17CohortWords, "Whole life 2025 · Other")
+// on a row of its block (or treaty) and entity.
 func matches(b compile.BalanceRow, member string) bool {
 	kind, owner, _ := strings.Cut(member, "=")
 	switch kind {
@@ -343,7 +345,7 @@ func matches(b compile.BalanceRow, member string) bool {
 	case "entity":
 		return b.Entity == owner && b.Block == "" && b.Unit == ""
 	case "unit":
-		return b.Unit == owner
+		return compile.IFRS17RowNames(b, owner)
 	}
 	return true
 }
@@ -365,6 +367,15 @@ func rowScalar(b compile.BalanceRow) runner.Scalar {
 	return s
 }
 
+// OpeningRows are the opening's rows (compile.OpeningRows), none when it
+// cannot be read.
+func (o *opening) OpeningRows() []compile.BalanceRow {
+	if o.why != "" {
+		return nil
+	}
+	return o.rows
+}
+
 // Read is a balances read's node (compile.BalancesRuntime): keyed on the
 // opening and the names; its output the matching rows as scalars.
 func (o *opening) Read(r compile.BalancesRead) (store.Hash, compile.RunFunc, string) {
@@ -382,6 +393,9 @@ func (o *opening) Read(r compile.BalancesRead) (store.Hash, compile.RunFunc, str
 	var mine []compile.BalanceRow
 	for _, b := range o.rows {
 		if b.Basis == r.Basis && slices.Contains(names, b.Name) && matches(b, r.Member) {
+			if unit, ok := strings.CutPrefix(r.Member, "unit="); ok {
+				b.Unit = unit // a cohort named in words: its scalars the unit's
+			}
 			mine = append(mine, b)
 		}
 	}
@@ -396,10 +410,16 @@ func (o *opening) Read(r compile.BalancesRead) (store.Hash, compile.RunFunc, str
 				if b.Name == n {
 					out.Scalars = append(out.Scalars, rowScalar(b))
 					found = true
+					if b.Kind == "curve" && b.Ref != "" {
+						if out.Refs == nil {
+							out.Refs = map[string]string{}
+						}
+						out.Refs[n] = b.Ref
+					}
 				}
 			}
-			if found {
-				continue
+			if found || r.Opening[n] == plan.OpeningAbsentIsNew {
+				continue // absent is new: the compiler's node gives the unit its curve
 			}
 			if r.Opening[n] == plan.OpeningZeroIfAbsent {
 				out.Scalars = append(out.Scalars, runner.Scalar{Name: n, Level: level, Owner: owner})
@@ -420,7 +440,8 @@ func (o *opening) Read(r compile.BalancesRead) (store.Hash, compile.RunFunc, str
 }
 
 // Write is a balances write's node (compile.BalancesRuntime): the named
-// scalars of the steps it writes, as rows (kind amount; the node each came
+// scalars of the steps it writes, as rows (kind amount unless declared; a
+// curve's ref the file its step gives under the name; the node each came
 // from as provenance).
 func (o *opening) Write(w compile.BalancesWrite) compile.RunFunc {
 	return func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
@@ -441,8 +462,15 @@ func (o *opening) Write(w compile.BalancesWrite) compile.RunFunc {
 				kind = "amount"
 			}
 			b := compile.BalanceRow{Basis: w.Basis, Name: sc.Name, Kind: kind, Value: sc.Value, Node: s.Node, Notice: w.Notice}
+			if kind == "curve" {
+				// A curve is its file: the ref its step gives under the name.
+				if s.Ref == "" {
+					return &compile.Result{NotComputed: fmt.Sprintf("not computed: balance %s is a curve, and %s gives no curve file for it", sc.Name, s.Node)}, nil
+				}
+				b.Ref, b.Value = s.Ref, 0
+			}
 			switch {
-			case compile.MemberOf(s.Node) == "unit="+sc.Owner && sc.Owner != "":
+			case sc.Owner != "" && compile.NodeOfMember(s.Node, "unit="+sc.Owner):
 				b.Unit, b.Entity = sc.Owner, w.Entity
 				if sc.Level == runner.LevelBlock {
 					b.Entity = ""
@@ -464,7 +492,12 @@ func (o *opening) Write(w compile.BalancesWrite) compile.RunFunc {
 			out.Balances = append(out.Balances, b)
 		}
 		for _, n := range w.Names {
-			if !found[n] {
+			if !found[n] && w.NoUnits != "" && !slices.ContainsFunc(src, func(s compile.Sourced) bool {
+				return s.Scalar.Owner != "" && compile.NodeOfMember(s.Node, "unit="+s.Scalar.Owner)
+			}) {
+				return &compile.Result{NotComputed: "not computed: " + w.NoUnits, Information: []string{w.NoUnits}}, nil
+			}
+			if !found[n] && !(w.NoneOK && len(src) == 0) {
 				return &compile.Result{NotComputed: fmt.Sprintf("not computed: balance %s is not a scalar of the steps %s writes", n, w.Step)}, nil
 			}
 		}

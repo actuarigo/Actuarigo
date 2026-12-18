@@ -102,8 +102,8 @@ func TestSensitivitySaveLeavesOutTheBase(t *testing.T) {
 	d = apiGetDoc(t, s, docLiability, p, "preneed")
 	req = reqFrom(d, "preneed")
 	req.Values["discount_rate"] = 0.05
-	req.Values["expenses.per_policy_annual"] = []any{map[string]any{"when": map[string]any{}, "value": 12.5}}
-	req.Overrides = append(req.Overrides, "discount_rate", "expenses.per_policy_annual")
+	req.Values["expenses.premium_tax"] = []any{map[string]any{"when": map[string]any{}, "value": 0.0125}}
+	req.Overrides = append(req.Overrides, "discount_rate", "expenses.premium_tax")
 	if out := apiSaveDoc(t, s, req); out["saved"] != true {
 		t.Fatalf("not saved: %v", out["errors"])
 	}
@@ -132,7 +132,7 @@ func TestSensitivitySaveLeavesOutTheBase(t *testing.T) {
 	if _, ok := ownOf(t, p)["discount_rate"]; ok {
 		t.Errorf("a save that changes something kept a key equal to the base's")
 	}
-	if e, _ := own["expenses"].(map[string]any); e == nil || e["per_policy_annual"] == nil {
+	if e, _ := own["expenses"].(map[string]any); e == nil || e["premium_tax"] == nil {
 		t.Errorf("a typed value not written: %v", own)
 	}
 

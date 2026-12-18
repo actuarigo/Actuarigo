@@ -66,10 +66,10 @@ func TestW8ByteOrderMark(t *testing.T) {
 func TestW9AtomicWrites(t *testing.T) {
 	s := guiServer(t)
 	dir := t.TempDir()
-	p := filepath.Join(dir, "reserves.yaml")
+	p := filepath.Join(dir, "nonforfeiture.yaml")
 	write(t, p, "method: net_premium\n")
 	restore := yamlx.SetWriteFailureForTest()
-	rec := call(s, "POST", "/api/file", map[string]string{"path": p, "content": "method: account_value\n", "kind": "reserves"})
+	rec := call(s, "POST", "/api/file", map[string]string{"path": p, "content": "method: account_value\n", "kind": "nonforfeiture"})
 	restore()
 	if rec.Code == http.StatusOK {
 		t.Errorf("the failed save answered 200: %s", rec.Body)

@@ -1,0 +1,117 @@
+replay,group,basis,field,rebuilt,engine,ties
+vm20,tb/term,direct,DET eligibility,0,0,True
+vm20,tb/term,direct,minimum,73346.6875761582,73346.6875761582,True
+vm20,tb/term,direct,excess,62272.622259158205,62272.622259,True
+vm20,tb/term,direct,T10P_M40 allocation,19932.9138863456,19932.913885,True
+vm20,tb/term,direct,T10P_M40 combined,23477.6239423456,23477.623941,True
+vm20,tb/term,direct,T10_F45 allocation,13360.259822466196,13360.259824,True
+vm20,tb/term,direct,T10_F45 combined,15736.141623466196,15736.141626,True
+vm20,tb/term,direct,T20_M35 allocation,28979.448550346406,28979.44855,True
+vm20,tb/term,direct,T20_M35 combined,34132.9220103464,34132.92201,True
+vm20,tb/term,net,minimum,41101.9714883594,41101.9714883594,True
+vm20,tb/term,net,excess,31789.915540359398,31789.91554,True
+vm20,tb/term,net,T10P_M40 allocation,10594.596418519342,10594.596417,True
+vm20,tb/term,net,T10P_M40 combined,13698.016887519343,13698.016886,True
+vm20,tb/term,net,T10_F45 allocation,8110.892182073793,8110.892183,True
+vm20,tb/term,net,T10_F45 combined,10486.773983073794,10486.773984,True
+vm20,tb/term,net,T20_M35 allocation,13084.426939766257,13084.42694,True
+vm20,tb/term,net,T20_M35 combined,16917.18061776626,16917.180618,True
+vm20,ub/ulsg,direct,DET eligibility,0,0,True
+vm20,ub/ulsg,direct,minimum,1432143.622141,1432143.6221416928,True
+vm20,ub/ulsg,direct,excess,0.0,0.0,True
+vm20,ub/ulsg,direct,USG_AHEAD_M45 allocation,0.0,0.0,True
+vm20,ub/ulsg,direct,USG_AHEAD_M45 combined,169381.216596,169381.216596,True
+vm20,ub/ulsg,direct,USG_FULL_M45 allocation,0.0,0.0,True
+vm20,ub/ulsg,direct,USG_FULL_M45 combined,1130500.0,1130500.0,True
+vm20,ub/ulsg,direct,USG_MIN_F50 allocation,0.0,0.0,True
+vm20,ub/ulsg,direct,USG_MIN_F50 combined,28618.186499,28618.186499,True
+vm20,ub/ulsg,direct,USG_PAST_M85 allocation,0.0,0.0,True
+vm20,ub/ulsg,direct,USG_PAST_M85 combined,103644.219046,103644.219046,True
+vm20,ub/ulsg,net,minimum,1432143.622141,1432143.6221416928,True
+vm20,ub/ulsg,net,excess,0.0,0.0,True
+vm20,ub/ulsg,net,USG_AHEAD_M45 allocation,0.0,0.0,True
+vm20,ub/ulsg,net,USG_AHEAD_M45 combined,169381.216596,169381.216596,True
+vm20,ub/ulsg,net,USG_FULL_M45 allocation,0.0,0.0,True
+vm20,ub/ulsg,net,USG_FULL_M45 combined,1130500.0,1130500.0,True
+vm20,ub/ulsg,net,USG_MIN_F50 allocation,0.0,0.0,True
+vm20,ub/ulsg,net,USG_MIN_F50 combined,28618.186499,28618.186499,True
+vm20,ub/ulsg,net,USG_PAST_M85 allocation,0.0,0.0,True
+vm20,ub/ulsg,net,USG_PAST_M85 combined,103644.219046,103644.219046,True
+vm20_sr,tb/term,direct,DET eligibility,0,0,True
+vm20_sr,tb/term,direct,minimum,83879.41973788879,83879.41973788879,True
+vm20_sr,tb/term,direct,excess,72805.35442088879,72805.354422,True
+vm20_sr,tb/term,direct,T10P_M40 allocation,23304.348002191626,23304.348001,True
+vm20_sr,tb/term,direct,T10P_M40 combined,26849.058058191626,26849.058056,True
+vm20_sr,tb/term,direct,T10_F45 allocation,15620.001474833683,15620.001477,True
+vm20_sr,tb/term,direct,T10_F45 combined,17995.883275833683,17995.883278,True
+vm20_sr,tb/term,direct,T20_M35 allocation,33881.004943863474,33881.004944,True
+vm20_sr,tb/term,direct,T20_M35 combined,39034.478403863475,39034.478403,True
+vm20_sr,tb/term,net,minimum,55858.00858179962,55858.00858179962,True
+vm20_sr,tb/term,net,excess,46545.95263379962,46545.952634,True
+vm20_sr,tb/term,net,T10P_M40 allocation,15512.327563266288,15512.327562,True
+vm20_sr,tb/term,net,T10P_M40 combined,18615.74803226629,18615.74803,True
+vm20_sr,tb/term,net,T10_F45 allocation,11875.753581206096,11875.753582,True
+vm20_sr,tb/term,net,T10_F45 combined,14251.635382206096,14251.635384,True
+vm20_sr,tb/term,net,T20_M35 allocation,19157.871489327234,19157.87149,True
+vm20_sr,tb/term,net,T20_M35 combined,22990.625167327235,22990.625168,True
+vm20_sr,ub/ulsg,direct,DET eligibility,0,0,True
+vm20_sr,ub/ulsg,direct,minimum,1432143.622141,1432143.6221416928,True
+vm20_sr,ub/ulsg,direct,excess,0.0,0.0,True
+vm20_sr,ub/ulsg,direct,USG_AHEAD_M45 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,direct,USG_AHEAD_M45 combined,169381.216596,169381.216596,True
+vm20_sr,ub/ulsg,direct,USG_FULL_M45 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,direct,USG_FULL_M45 combined,1130500.0,1130500.0,True
+vm20_sr,ub/ulsg,direct,USG_MIN_F50 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,direct,USG_MIN_F50 combined,28618.186499,28618.186499,True
+vm20_sr,ub/ulsg,direct,USG_PAST_M85 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,direct,USG_PAST_M85 combined,103644.219046,103644.219046,True
+vm20_sr,ub/ulsg,net,minimum,1432143.622141,1432143.6221416928,True
+vm20_sr,ub/ulsg,net,excess,0.0,0.0,True
+vm20_sr,ub/ulsg,net,USG_AHEAD_M45 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,net,USG_AHEAD_M45 combined,169381.216596,169381.216596,True
+vm20_sr,ub/ulsg,net,USG_FULL_M45 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,net,USG_FULL_M45 combined,1130500.0,1130500.0,True
+vm20_sr,ub/ulsg,net,USG_MIN_F50 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,net,USG_MIN_F50 combined,28618.186499,28618.186499,True
+vm20_sr,ub/ulsg,net,USG_PAST_M85 allocation,0.0,0.0,True
+vm20_sr,ub/ulsg,net,USG_PAST_M85 combined,103644.219046,103644.219046,True
+vm20_eligible,tb/term,direct,DET eligibility,0,0,True
+vm20_eligible,tb/term,direct,minimum,73346.6875761582,73346.6875761582,True
+vm20_eligible,tb/term,direct,excess,62272.622259158205,62272.622259,True
+vm20_eligible,tb/term,direct,T10P_M40 allocation,19932.9138863456,19932.913885,True
+vm20_eligible,tb/term,direct,T10P_M40 combined,23477.6239423456,23477.623941,True
+vm20_eligible,tb/term,direct,T10_F45 allocation,13360.259822466196,13360.259824,True
+vm20_eligible,tb/term,direct,T10_F45 combined,15736.141623466196,15736.141626,True
+vm20_eligible,tb/term,direct,T20_M35 allocation,28979.448550346406,28979.44855,True
+vm20_eligible,tb/term,direct,T20_M35 combined,34132.9220103464,34132.92201,True
+vm20_eligible,tb/term,net,minimum,41101.9714883594,41101.9714883594,True
+vm20_eligible,tb/term,net,excess,31789.915540359398,31789.91554,True
+vm20_eligible,tb/term,net,T10P_M40 allocation,10594.596418519342,10594.596417,True
+vm20_eligible,tb/term,net,T10P_M40 combined,13698.016887519343,13698.016886,True
+vm20_eligible,tb/term,net,T10_F45 allocation,8110.892182073793,8110.892183,True
+vm20_eligible,tb/term,net,T10_F45 combined,10486.773983073794,10486.773984,True
+vm20_eligible,tb/term,net,T20_M35 allocation,13084.426939766257,13084.42694,True
+vm20_eligible,tb/term,net,T20_M35 combined,16917.18061776626,16917.180618,True
+vm20_eligible,ub/ulsg,direct,DET gross,6546000.0,6546000.0,True
+vm20_eligible,ub/ulsg,direct,DET net CSO,9278287.602240076,9278287.602240082,True
+vm20_eligible,ub/ulsg,direct,DET disclosed CSO pass,0,0.0,True
+vm20_eligible,ub/ulsg,direct,minimum,1432143.622141,1432143.6221416928,True
+vm20_eligible,ub/ulsg,direct,excess,0.0,0.0,True
+vm20_eligible,ub/ulsg,direct,USG_AHEAD_M45 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,direct,USG_AHEAD_M45 combined,169381.216596,169381.216596,True
+vm20_eligible,ub/ulsg,direct,USG_FULL_M45 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,direct,USG_FULL_M45 combined,1130500.0,1130500.0,True
+vm20_eligible,ub/ulsg,direct,USG_MIN_F50 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,direct,USG_MIN_F50 combined,28618.186499,28618.186499,True
+vm20_eligible,ub/ulsg,direct,USG_PAST_M85 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,direct,USG_PAST_M85 combined,103644.219046,103644.219046,True
+vm20_eligible,ub/ulsg,net,minimum,1432143.622141,1432143.6221416928,True
+vm20_eligible,ub/ulsg,net,excess,0.0,0.0,True
+vm20_eligible,ub/ulsg,net,USG_AHEAD_M45 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,net,USG_AHEAD_M45 combined,169381.216596,169381.216596,True
+vm20_eligible,ub/ulsg,net,USG_FULL_M45 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,net,USG_FULL_M45 combined,1130500.0,1130500.0,True
+vm20_eligible,ub/ulsg,net,USG_MIN_F50 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,net,USG_MIN_F50 combined,28618.186499,28618.186499,True
+vm20_eligible,ub/ulsg,net,USG_PAST_M85 allocation,0.0,0.0,True
+vm20_eligible,ub/ulsg,net,USG_PAST_M85 combined,103644.219046,103644.219046,True

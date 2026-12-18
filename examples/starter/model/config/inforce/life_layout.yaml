@@ -15,10 +15,13 @@ file:
 
 # The columns that hold the record's return of premium and grading (rop, graded_pcts): on preneed
 # and whole life the death benefit limit is the product's input (limited_death_benefit), varied by
-# these attributes where records each have their own schedule.
+# these attributes where records each have their own schedule. Each lists its allowed values
+# (values:): a record with any other value is rejected, with the reason in the rejection file,
+# instead of taking the rules' last rule. A blank cell is not checked. The schedules are the ones
+# the preneed assumptions name (preneed.yaml, preneed_base.yaml).
 attributes:
-  rop_flag:        {column: rop}
-  graded_schedule: {column: graded_pcts}
+  rop_flag:        {column: rop, values: [Y, N]}
+  graded_schedule: {column: graded_pcts, values: ["0.10|0.30", "0.10/0.30", "0.30|0.70", "0.25|0.50|0.75", "0.25/0.50/0.75", "0.35|0.75", "0.50"]}
 
 fields:
   id:            {column: id}

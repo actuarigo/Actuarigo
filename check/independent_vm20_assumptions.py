@@ -315,9 +315,9 @@ def check_mortality_engine(case):
                               "cash_flow_timing: 0.5\nlines_of_business:\n"
                               "  - name: s4_mortality\n    product: term\n"
                               f"    inforce: {inforce}\n    inforce_layout: {layout}\n"
-                              f"    assumptions: {assumptions}\n    reserves: none\n")
+                              f"    assumptions: {assumptions}\n")
         cmd = engine_cmd(str(MODEL), ["go", "run", "./cmd/actuarigo", "-projection", str(projection),
-                                      "-reserves", "none", "-nonforfeiture", "none", "-financials", "none",
+                                      "-nonforfeiture", "none", "-financials", "none",
                                       "-detail", "all", "-out", out])
         done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         if done.returncode:

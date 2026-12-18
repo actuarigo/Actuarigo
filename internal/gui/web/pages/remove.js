@@ -7,7 +7,7 @@
 // portfolio (removePortfolio), a reinvestment strategy (removeStrategy) and
 // a portfolio's holdings or cash flow file (removeAssetFile, which deletes
 // nothing). The Entities page's save asks in the same dialog
-// (confirmStructureSave). A Remove button is never greyed out because something uses the
+// (confirmStructureSave). A Remove button is never grayed out because something uses the
 // item: the click says what does (refused, each user a link); only a run in
 // progress disables it, with the reason beside it (whileRunning).
 
@@ -22,8 +22,8 @@ const list = (title, names) => (names.length ? h("div", {}, h("p", { class: "sma
   h("ul", { class: "plain small removelist" }, names.map((n) => h("li", {}, h("code", { text: n }))))) : null);
 
 // USER_ROUTE is where each kind of user opens.
-const USER_ROUTE = { line: "#/product/", portfolio: "#/portfolio/", strategy: "#/strategy/" };
-const USER_WORD = { line: "product" };
+const USER_ROUTE = { line: "#/product/", sales_mix: "#/product/", portfolio: "#/portfolio/", strategy: "#/strategy/" };
+const USER_WORD = { line: "product", sales_mix: "sales mix" };
 const userLink = (u) => [h("a", { href: u.kind === "projection" ? "#/projection/" + encodeURIComponent(u.name) : USER_ROUTE[u.kind] + encodeURIComponent(u.name), "data-user": u.name, text: u.name }), ` (${USER_WORD[u.kind] || u.kind})`];
 
 // refused shows why a removal cannot be done now: what uses it, each a
@@ -51,7 +51,8 @@ export function whileRunning(btn) {
 }
 
 // removeLine removes a product: from the model, every projection that
-// lists it and every sensitivity that changes it, with its linked
+// lists it and every sensitivity that changes it (and its IFRS 17 entries
+// out of every valuation that gives them), with its linked
 // new-sales products (their files are kept); the box deletes the files
 // only it reads. Resolves true when removed.
 export async function removeLine(name) {
@@ -64,6 +65,7 @@ export async function removeLine(name) {
     list("Its new sales go with it (their assumptions and sales plan files stay on disk):", plan.linked || []),
     list("It is also taken out of these projections:", plan.projections),
     list("and out of these sensitivities (their override files stay on disk):", plan.sensitivities),
+    list("Its IFRS 17 entries are also taken out of these valuations:", plan.valuations || []),
     plan.deletable.length ? h("div", {}, h("label", { class: "row" }, box, h("span", { text: "Also delete files only this product uses" })),
       h("ul", { class: "plain small removelist" }, plan.deletable.map((p) => h("li", {}, h("code", { title: p, text: basename(p) })))))
       : h("p", { class: "muted small", text: "Its assumptions and treaties are read by other products or sensitivities, so they are kept." }),

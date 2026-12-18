@@ -30,13 +30,20 @@ func ag35Credit(o projection.IndexCreditOption, x float64) float64 {
 	return c * o.Multiplier
 }
 
+// ag35Forward is the index's forward at the term's end, per unit of its
+// level at the term's start: S × ((1 + r) / (1 + d))^T, the risk-free rate
+// and the dividend yield annual effective.
+func ag35Forward(o projection.IndexCreditOption) float64 {
+	return o.Spot * math.Pow((1+o.RiskFree)/(1+o.DividendYield), o.Years)
+}
+
 // Outcomes integrates the credit against a lognormal index. Each continuous
 // continuous cell stores two points matching its first two moments; the
 // cell width affects later nonlinear payoffs, which require grid convergence.
 // This is a deterministic approximation to the distribution, not Monte Carlo.
 func ag35CreditOutcomes(o projection.IndexCreditOption, cells int) []ag35CreditOutcome {
 	sd := o.Volatility * math.Sqrt(o.Years)
-	fwd := o.Spot * math.Pow((1+o.RiskFree)*(1-o.DividendYield), o.Years)
+	fwd := ag35Forward(o)
 	if sd == 0 || o.Multiplier == 0 || (o.Participation <= 0 && o.Trigger == nil) {
 		return []ag35CreditOutcome{{ag35Credit(o, fwd), 1}}
 	}

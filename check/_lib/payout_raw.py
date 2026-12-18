@@ -5,6 +5,7 @@ is never accepted here. Values are at the valuation boundary and each month-end.
 """
 import math
 import csv
+from . import costitems as cost
 
 
 def prospective(rows, annual_rate, timing, outgo, horizon_payment=0.0):
@@ -139,10 +140,7 @@ def configure(basis_path, valuation_date, horizon_months):
     basis_path = Path(basis_path).resolve()
     RAW_BASIS = yaml.safe_load(basis_path.read_text())
     DISC = RAW_BASIS["discount_rate"]
-    if (any(RAW_BASIS["expenses"].get(k, 0) for k in ("per_policy_annual", "pct_of_premium", "inflation"))
-            or any(RAW_BASIS["expenses"]["acquisition"].values())
-            or RAW_BASIS["commissions"]["upfront_pct_of_premium"]
-            or any(RAW_BASIS["commissions"]["trail_pct_of_premium_by_policy_year"])):
+    if cost.any_cost(RAW_BASIS):
         raise AssertionError("SPIA raw expense or commission basis changed: extend prospective flows")
     MORT_BASIS = RAW_BASIS["mortality"]
     MORT_PATH = str((basis_path.parent / MORT_BASIS["table"]).resolve())
@@ -176,8 +174,7 @@ def qx(sex, age, year):
 monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}
 
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
+from .plumbing import months_between
 
 def add_months(d, n):
     y, m = divmod(d.month - 1 + n, 12)

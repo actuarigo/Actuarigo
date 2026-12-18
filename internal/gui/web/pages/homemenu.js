@@ -2,7 +2,7 @@
 // the ⋯ button beside a row's name with its menu (homeMenu), and a row's
 // status, a dot and its words (freshDot).
 
-import { h } from "../ui.js";
+import { h, whenText } from "../ui.js";
 
 // homeMenu is the ⋯ button beside a row's name (name) and its menu, which
 // behaves as the bar's (menus.js): it opens on a click (Enter, Space or
@@ -66,7 +66,22 @@ export function homeMenu(name, entries) {
   return wrap;
 }
 
-// freshDot is a row's status: a dot and its words, the colour never alone
-// (tone: ok green, warn amber, none grey); state is its data-state, title
+// freshDot is a row's status: a dot and its words, the color never alone
+// (tone: ok green, warn amber, none gray); state is its data-state, title
 // its hover text.
 export const freshDot = (tone, state, text, title) => h("span", { class: "hfresh " + tone, "data-state": state, title: title || "" }, h("span", { class: "hdot", "aria-hidden": "true" }), h("span", { text }));
+
+// freshWords is a projection's run state in Home's words, [tone, text]
+// (freshness.go): green up to date, amber out of date, didn't finish or
+// untracked, gray not run. Home's rows and the projection page's Summary
+// say it alike.
+export const freshWords = (p) => {
+  const f = p.freshness, lr = p.last_run;
+  return {
+    not_run: ["none", "Not run yet"],
+    failed: ["warn", `Last run didn't finish: ${f.title}`],
+    untracked: ["warn", "Run again to track changes"],
+    out_of_date: ["warn", "Out of date · " + f.first + (f.results ? " (" + f.results + ")" : "")],
+    up_to_date: ["ok", "Up to date · ran " + (lr ? whenText(lr.written) : "")],
+  }[f.state] || ["none", ""];
+};

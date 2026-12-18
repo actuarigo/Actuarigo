@@ -26,11 +26,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reporting/compile"
 )
 
 // message is an engine message as a page shows it: Text in the page's
@@ -74,6 +74,9 @@ const (
 	hrefScenarios   = "#/projection?s=scenarios-card"
 	whereInforce    = "on Policies › In-force file"
 	hrefInforce     = "#/product/{line}/policies/inforce"
+	// A product's reserve rows (keys of the model's file).
+	whereValuationSettings = "on Valuation settings"
+	hrefValuationSettings  = "#/product/{line}/valuation"
 )
 
 // messageKeyPlaces builds the one label map (keyPlaces), once.
@@ -123,13 +126,19 @@ func messageKeyPlaces() map[string]keyPlace {
 				})
 			}
 		}
+		// A product's reserve keys in the model's file: its Valuation
+		// settings rows (PJ2b, web/pages/reserverows.js).
+		for _, k := range [][2]string{{"reserve_method", "Reserve method"}, {"reserve_anchor", "Scale the opening reserve to the ledger"},
+			{"reserve_anchor_missing_groups", "A group the ledger lacks"}, {"statutory_basis", "Legacy US statutory settings file"}} {
+			add(k[0], k[1], whereValuationSettings, hrefValuationSettings)
+		}
 		for _, f := range assumptionFields {
 			add(f.Key, f.Label, "", "")
 		}
-		for _, f := range projection.Catalogue() {
+		for _, f := range projection.Catalog() {
 			add(f.Name, f.Label, whereInforce, hrefInforce)
 		}
-		for _, c := range assets.Catalogues() { // the holdings and cash flow files' fields
+		for _, c := range assets.Catalogs() { // the holdings and cash flow files' fields
 			for _, f := range c.Fields {
 				add(f.Name, f.Label, "", "")
 			}
@@ -215,9 +224,6 @@ func keyChar(r byte) bool {
 // The engine's phrasings the GUI says in its own words. Each runs on the
 // message before its keys become labels.
 var (
-	// "(or the deprecated universal_life.interest_scenarios)": the command
-	// line's hint for older files.
-	deprecatedHint = regexp.MustCompile(`\s*\(or the deprecated [^)]*\)`)
 	// "x reads a tenor, so give projection.scenarios.interest"; "reads
 	// tenor 5y, so give"; "a floater needs the interest rate scenarios:
 	// give projection.scenarios.interest"; "is a floater, so give".
@@ -228,7 +234,9 @@ var (
 	chooseKey     = regexp.MustCompile(`(?:: choose |^choose |; choose )(projection\.scenarios\.(?:interest|index))\b`)
 	// "fixed_indexed_annuity.strategies[0] (SP500_CAP).renewal.budget": an
 	// item of a list, named.
-	listItemKey = regexp.MustCompile(`\b(?:[a-z_]+\.)*([a-z_]+)\[(\d+)\](?: \(([^)]*)\))?((?:\.[a-z_]+)+)`)
+	listItemPrefix  = regexp.MustCompile(`^.*?\b[a-z_]+\[\d+\](?: \([^)]*\))?: `)
+	listItemMissing = regexp.MustCompile(`\b([a-z_]+)\[(\d+)\](?: \(([^)]*)\))?: missing required key "([a-z_]+)"(?: \((?:or ([a-z_ ]+)|\{[^}]*\})\))?`)
+	listItemKey     = regexp.MustCompile(`\b(?:[a-z_]+\.)*([a-z_]+)\[(\d+)\](?: \(([^)]*)\))?((?:\.[a-z_]+)+)`)
 	// A header column a file lacks, quoted as the file writes it: the
 	// user's own name, never a label.
 	quotedColumn = regexp.MustCompile(`column "[^"]*"`)
@@ -241,6 +249,42 @@ var (
 	// (model.js fileError).
 	fileMessage = regexp.MustCompile(`cannot be (found|read)`)
 )
+
+// reserveMethodValue is a reserve method the engine names by its value
+// ("reserve_method account_value"), said by its Valuation settings label.
+var reserveMethodValue = regexp.MustCompile(`\breserve_method (pv_cash_flows|account_value|cash_value|us_stat)\b`)
+
+// reserveMethodLabels are the methods' labels (the Reserve method
+// dropdown's, productreserve.go reserveChoices).
+func reserveMethodLabel(v string) string {
+	for _, c := range reserveChoices {
+		if c.Value == v {
+			return c.Label
+		}
+	}
+	return v
+}
+
+// reserveWords says the engine's refusals of a product's reserve keys
+// (reserves.Basis.CheckLine, the methods' keys, the ledger, the settings
+// file) in the Valuation settings rows' words (PJ2b); the keys left are
+// labeled by messageWordsOf.
+func reserveWords(msg string) string {
+	acct := regexp.MustCompile(`reserve_method account_value is for products fda, fia, ul, iswl and iul, which have an account value; product ([a-z_]+) has none`)
+	msg = acct.ReplaceAllStringFunc(msg, func(s string) string {
+		return "the reserve method Account value is only for products with an account value; " + productLabel(acct.FindStringSubmatch(s)[1]) + " has none"
+	})
+	msg = strings.ReplaceAll(msg, "reserve_method cash_value needs cash values, which product spia does not have",
+		"the reserve method Cash value needs cash values, which "+productLabel("spia")+" does not have")
+	msg = strings.ReplaceAll(msg, "reserve_method cash_value needs cash values: give the line a nonforfeiture basis or its assumptions a cash_values block",
+		"the reserve method Cash value needs cash values: give the product a nonforfeiture basis or cash values in its assumptions")
+	msg = strings.ReplaceAll(msg, "(reserve_anchor: ledger)", "(Scale the opening reserve to the ledger)")
+	msg = strings.ReplaceAll(msg, "statutory_basis: ", "Legacy US statutory settings file: ")
+	msg = strings.ReplaceAll(msg, "give the product a reserve method (reserve_method)", "give the product a reserve method on its Valuation settings")
+	return reserveMethodValue.ReplaceAllStringFunc(msg, func(s string) string {
+		return "the reserve method " + reserveMethodLabel(reserveMethodValue.FindStringSubmatch(s)[1])
+	})
+}
 
 // itemWords are the liability lists' items in words.
 var itemWords = map[string]string{
@@ -258,10 +302,54 @@ func noMethodWords(msg string) string {
 	})
 }
 
+// premiumShareNeeds is the loader's refusal of a premium that is a share
+// of the face or account value with no share given (assumptions.ReadPremium).
+var premiumShareNeeds = regexp.MustCompile(`(?:premium\.)?type fixed_pct needs (?:premium\.)?pct_by_policy_year: the annual premium as a share of the (face|account value|face or account value), by policy year`)
+
+// premiumShareWords says that refusal in the Premiums page's labels: its
+// Scheduled premium row, never the premium type's value.
+func premiumShareWords(msg string) string {
+	return premiumShareNeeds.ReplaceAllString(msg, "Scheduled premium is blank: give the annual premium as a share of the $1, by policy year")
+}
+
+// nierKey is the statements' earned rate named as the loader names it
+// (nier: …, nier = …): a key with no dot or underscore, so the label
+// lookup passes it by.
+var nierKey = regexp.MustCompile(`(^|[\s;])nier(:| =)`)
+
+// nierWords says the loader's messages on the fixed earned rate (PJ1c) in
+// the page's words: its name, the table's shape without its YAML form or
+// column names.
+func nierWords(msg string) string {
+	msg = strings.ReplaceAll(msg, " ({from_table: file})", "")
+	msg = strings.ReplaceAll(msg, "(columns projection_year and value)", "(a column of projection years and one of rates)")
+	return nierKey.ReplaceAllString(msg, "${1}The fixed earned rate$2")
+}
+
+// survivalItem is the endowment loader's message on one survival benefit
+// (buildSurvivalBenefits): its place in the list, then what is wrong.
+var survivalItem = regexp.MustCompile(`survival_benefits: \[(\d+)\]: ([^;]*)`)
+
+// survivalTerms are a survival benefit's keys in its table's words
+// (endowment.js YEAR and SHARE).
+var survivalTerms = strings.NewReplacer(
+	"give policy_year and pct_of_face", "give the policy year it is paid at and its share of face",
+	"policy_year", "policy year", "pct_of_face", "share of face")
+
+// survivalWords says a survival benefit's message by its payment's number
+// and the payment table's words, the list's key kept for its label.
+func survivalWords(msg string) string {
+	return survivalItem.ReplaceAllStringFunc(msg, func(s string) string {
+		m := survivalItem.FindStringSubmatch(s)
+		n, _ := strconv.Atoi(m[1])
+		return "survival_benefits, payment " + strconv.Itoa(n+1) + ": " + survivalTerms.Replace(m[2])
+	})
+}
+
 // uiText is a message the engine wrote, in the page's words.
 func uiText(msg string) message {
 	full := yamlx.ShortMessage(msg)
-	full = deprecatedHint.ReplaceAllString(full, "")
+	full = holdingsFieldWords(full)
 	full = readsIndex.ReplaceAllString(full, " reads index $1 from the index scenarios: choose ")
 	full = readsTenor.ReplaceAllString(full, "reads a scenario rate: choose ")
 	full = readsTenorN.ReplaceAllString(full, "reads the $1 scenario rate: choose ")
@@ -272,10 +360,10 @@ func uiText(msg string) message {
 	// cashflow_id column (it has no input of its own to name).
 	full = cashflowID.ReplaceAllString(full, "its cash flows ($1) have")
 	full = noMethodWords(full)
-	// A run with no financial statements on a product crediting the
-	// portfolio's earned rate: the command line's flag is never named.
-	full = strings.ReplaceAll(full, "a crediting earned_rate follows the portfolio's earned rate, so give a financials config (an asset portfolio or a NIER), not -financials none",
-		"a product's crediting follows the portfolio's earned rate: choose financial statements with an asset portfolio or a fixed earned rate")
+	full = premiumShareWords(full)
+	full = reserveWords(full)
+	full = nierWords(full)
+	full = survivalWords(full)
 	full = decoderWords(full)
 	var refs []messageRef
 	ref := func(key string, p keyPlace) {
@@ -283,12 +371,53 @@ func uiText(msg string) message {
 			refs = append(refs, messageRef{Key: key, Label: p.label, Where: p.where, Href: p.href})
 		}
 	}
+	// A list item's missing key: "treaty yrt_1 has no share ceded (or band
+	// from (retention), or band up to (layer limit))".
+	full = listItemMissing.ReplaceAllStringFunc(full, func(s string) string {
+		m := listItemMissing.FindStringSubmatch(s)
+		label := func(k string) (string, bool) {
+			p, ok := placeOf(m[1] + "[]." + k)
+			if ok {
+				ref(m[1]+"[]."+k, p)
+			}
+			return labelInSentence(p.label, false), ok
+		}
+		first, ok := label(m[4])
+		if !ok {
+			return s
+		}
+		what := itemWords[m[1]]
+		if what == "" {
+			what = "item"
+		}
+		name := m[3]
+		if name == "" {
+			n, _ := strconv.Atoi(m[2])
+			name = "number " + strconv.Itoa(n+1)
+		}
+		out := what + " " + name + " has no " + first
+		var alts []string
+		for _, k := range strings.Split(m[5], " or ") {
+			if k = strings.TrimSpace(k); k == "" {
+				continue
+			}
+			l, ok := label(k)
+			if !ok {
+				return s
+			}
+			alts = append(alts, l)
+		}
+		if len(alts) > 0 {
+			out += " (or " + strings.Join(alts, ", or ") + ")"
+		}
+		return out
+	})
 	// A list's item: "Option budget at renewal of strategy SP500_CAP".
 	full = listItemKey.ReplaceAllStringFunc(full, func(s string) string {
 		m := listItemKey.FindStringSubmatch(s)
 		key := m[1] + "[]" + m[4]
 		p, ok := placeOf(key)
-		for !ok && strings.Contains(key, ".") { // the nearest labelled key above it
+		for !ok && strings.Contains(key, ".") { // the nearest labeled key above it
 			key = key[:strings.LastIndexByte(key, '.')]
 			p, ok = placeOf(key)
 		}
@@ -473,18 +602,43 @@ func uiMessages(err error) []message {
 	var out []message
 	seen := map[string]bool{}
 	for _, raw := range splitErr(err) {
+		if ms, ok := holdingsLoadWords(raw); ok {
+			for _, m := range ms {
+				if !seen[m.Text] {
+					seen[m.Text] = true
+					out = append(out, m)
+				}
+			}
+			continue
+		}
 		var fe *yamlx.FileError
 		lines := []string{raw}
-		if !errors.As(err, &fe) || !strings.Contains(raw, "cannot be") {
+		switch {
+		case !errors.As(err, &fe) || !strings.Contains(raw, "cannot be"):
 			lines = strings.Split(yamlx.ShortMessage(raw), "\n")
+		case holdingsFormatError(raw):
+			// A holdings format's errors, a table that cannot be found
+			// among them: each its own message, the file's path kept.
+			lines = strings.Split(raw, "\n")
 		}
+		item := "" // a list item's "treaties[0] (yrt_1): ", for the lines it joins
 		for _, l := range lines {
 			if strings.TrimSpace(l) == "" {
 				continue
 			}
+			// A list item's errors joined under one prefix: each later
+			// missing key gets the item's prefix, so it is said as one.
+			if m := listItemPrefix.FindString(l); m != "" {
+				item = m
+			} else if item != "" && strings.HasPrefix(l, "missing required key ") {
+				l = item + l
+			}
 			m := uiText(l)
 			if strings.Contains(l, " cannot be found") || strings.Contains(l, " cannot be read") {
-				m = message{Text: l} // the page names the file (model.js fileError)
+				// The page names the file (model.js fileError); a product's
+				// legacy settings file by its row's label (PJ2b), a holdings
+				// field's table by the field's label.
+				m = message{Text: holdingsFieldWords(strings.Replace(l, "statutory_basis: ", "Legacy US statutory settings file: ", 1))}
 			}
 			if !seen[m.Text] {
 				seen[m.Text] = true
@@ -493,6 +647,65 @@ func uiMessages(err error) []message {
 		}
 	}
 	return out
+}
+
+// holdingsNotLoaded is the run's refusal of holdings that do not load
+// (runner deriveStructure, "structure: the holdings do not load: %w"); a
+// projection file's path may stand before the holdings' own reasons.
+var (
+	holdingsNotLoaded = regexp.MustCompile(`^(.*?)structure: the holdings do not load: (?:\S+\.ya?ml: )?`)
+	holdingEnded      = regexp.MustCompile(`^asset (\S+)(?: matures \S+|: window_end_date \S+ is) on or before the valuation date\b`)
+)
+
+// holdingsLinkRef is where the holdings are seen: Assets › Holdings files.
+var holdingsLinkRef = messageRef{Key: "holdings", Label: "Holdings files", Where: "on Assets › Holdings files", Href: "#/assets/holdings"}
+
+// holdingsLoadWords says the run's refusal of holdings that do not load
+// in the page's words (12-09 #4, 12-10 #13): the holdings that mature on
+// or before the valuation date are one message, counted with a few of
+// their ids and linked to the holdings files; each other reason is its
+// own message. ok is false for any other error.
+func holdingsLoadWords(raw string) (out []message, ok bool) {
+	m := holdingsNotLoaded.FindStringSubmatchIndex(raw)
+	if m == nil {
+		return nil, false
+	}
+	var ended []string
+	var others []message
+	for i, l := range strings.Split(yamlx.ShortMessage(raw[m[1]:]), "\n") {
+		l = strings.TrimSpace(l)
+		if i > 0 {
+			l = holdingsNotLoaded.ReplaceAllString(l, "")
+		}
+		if l == "" {
+			continue
+		}
+		if e := holdingEnded.FindStringSubmatch(l); e != nil {
+			ended = append(ended, e[1])
+			continue
+		}
+		t := uiText(l)
+		t.Text = "The holdings do not load: " + t.Text
+		if t.Title != "" {
+			t.Title = "The holdings do not load: " + t.Title
+		}
+		t.Refs = append(t.Refs, holdingsLinkRef)
+		others = append(others, t)
+	}
+	if len(ended) > 0 {
+		ids := strings.Join(ended, ", ")
+		if len(ended) > 3 {
+			ids = strings.Join(ended[:3], ", ") + " and " + strconv.Itoa(len(ended)-3) + " more"
+		}
+		verb := "holdings mature"
+		if len(ended) == 1 {
+			verb = "holding matures"
+		}
+		out = append(out, message{Text: strconv.Itoa(len(ended)) + " " + verb + " on or before the valuation date (" + ids +
+			"). A holding must mature after the valuation date: take these out of the holdings file (see Assets › Holdings files).",
+			Refs: []messageRef{holdingsLinkRef}})
+	}
+	return append(out, others...), true
 }
 
 // uiTexts are uiMessages' texts.
@@ -518,17 +731,7 @@ func plainMessage(msg string) string { return uiText(msg).Text }
 
 // labelInSentence is a label as it reads in a sentence: lower case but at
 // its start, an acronym ("COI table", "GLWB") kept.
-func labelInSentence(label string, start bool) string {
-	if start || len(label) < 2 {
-		return label
-	}
-	r := []rune(label)
-	if unicode.IsUpper(r[1]) {
-		return label
-	}
-	r[0] = unicode.ToLower(r[0])
-	return string(r)
-}
+func labelInSentence(label string, start bool) string { return compile.LabelInSentence(label, start) }
 
 // plainMessages is plainMessage on each message.
 func plainMessages(msgs []string) []string {

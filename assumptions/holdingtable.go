@@ -33,6 +33,7 @@ package assumptions
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -266,7 +267,13 @@ func holdingInterpolates(ix string) bool { return ix == IndexYearsToMaturity || 
 // list: one rule per combination, its value the combination's (the first
 // along an index, its schedule kept in the table's scheds).
 func (v *Varying[T]) loadHoldingTable(base string, t *pendingTable) error {
-	tab := &rateTable{key: t.key, file: t.file.File, scalar: true, unbounded: true, holdings: true, valueColumn: t.valueColumn, units: t.units, ops: t.ops, between: t.file.Between, pastRow: t.file.PastRow, pastColumn: t.file.PastColumn}
+	// A text key (a holdings field given by a table, FieldRules) reads its
+	// value column as text, one value per combination.
+	text := reflect.TypeFor[T]().Kind() == reflect.String
+	if text && len(t.ops) > 0 {
+		return fmt.Errorf("%s: a scale or an addition applies to numbers; this table holds text", t.key)
+	}
+	tab := &rateTable{key: t.key, file: t.file.File, scalar: true, unbounded: true, holdings: true, text: text, valueColumn: t.valueColumn, units: t.units, ops: t.ops, between: t.file.Between, pastRow: t.file.PastRow, pastColumn: t.file.PastColumn}
 	r, err := openTable(yamlx.Rel(base, t.file.File))
 	if err != nil {
 		return fmt.Errorf("%s: %w", t.key, err)
@@ -297,6 +304,19 @@ func (v *Varying[T]) loadHoldingTable(base string, t *pendingTable) error {
 	}
 	out := Varying[T]{name: v.name, path: t.key, table: tab, holdings: true}
 	for _, c := range combos {
+		if text {
+			first := c.texts[0]
+			if tab.index != "" { // the first row along the index; its schedule steps over the rows' positions
+				first = c.texts[int(c.rates[0])]
+				if len(t.indexes) != 0 {
+					tab.scheds = append(tab.scheds, &IndexSchedule{Index: tab.index, At: c.at, Values: c.rates, Interpolate: false})
+					tab.textRows = append(tab.textRows, c.texts)
+				}
+			}
+			x := reflect.ValueOf(first).Convert(reflect.TypeFor[T]()).Interface().(T)
+			out.rules = append(out.rules, rule[T]{when: tab.match(c), value: x})
+			continue
+		}
 		x, err := holdingValue[T](c.rates[0])
 		if err != nil {
 			return fmt.Errorf("%s: %w", tab.label(), err)
@@ -430,6 +450,21 @@ func (h HoldingRules[T]) Schedule(x Holding) *IndexSchedule {
 		}
 	}
 	return nil
+}
+
+// ScheduleText is a table of text's schedule for the holding (Schedule)
+// and its texts: the schedule's value along the index is the position of
+// the text that applies. nil for none.
+func (h HoldingRules[T]) ScheduleText(x Holding) (*IndexSchedule, []string) {
+	if h.v.table == nil || h.v.table.textRows == nil {
+		return nil, nil
+	}
+	for i, r := range h.v.rules {
+		if r.when.matchesHolding(x) {
+			return h.v.table.scheds[i], h.v.table.textRows[i]
+		}
+	}
+	return nil, nil
 }
 
 // NoRow reports whether the rules are a table with no row for the

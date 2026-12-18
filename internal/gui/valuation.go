@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -40,10 +41,24 @@ func (s *Server) valuationRoutes() {
 	s.mux.HandleFunc("POST /api/valuation/copy", s.valuationHandle(s.copyValuation))
 	s.mux.HandleFunc("POST /api/valuation/scenario-file", s.valuationHandle(s.valuationScenarioFile))
 	s.mux.HandleFunc("POST /api/valuation/curve-check", s.valuationHandle(s.valuationCurveCheck))
+	s.mux.HandleFunc("POST /api/valuation/file", s.valuationHandle(s.valuationFile))
+	s.mux.HandleFunc("POST /api/valuation/save-file", s.valuationHandle(s.valuationSaveFile))
 	s.mux.HandleFunc("POST /api/valuation/run", handle(s.runValuationRoute))
 }
 
 // valuationCtx is the valuation a request names, loaded.
+// zeroDate is the date of a model with no valuation date of its own as
+// it is formatted (period.PageCloseDate before any close): never shown.
+var zeroDate = time.Time{}.Format(time.DateOnly)
+
+// shownDate is a date as a page says it: "" for the zero date.
+func shownDate(d string) string {
+	if d == zeroDate {
+		return ""
+	}
+	return d
+}
+
 type valuationCtx struct {
 	name    string
 	set     projection.Settings
@@ -55,6 +70,20 @@ type valuationCtx struct {
 	members compile.ScopeMembers
 	// membersKnown: members was read (the valuation compiles its scope).
 	membersKnown bool
+	// lineEntities are the legal entities whose products the page lists
+	// per product: the scope's entities with no product switched out of
+	// it, so a product switched out stays listed to be switched back in.
+	lineEntities []string
+	// chosen is the close the request chose on Results (?close=, CL1a),
+	// "" for the current close.
+	chosen string
+	// view is what the request chose for Results to show within the
+	// close (IP2a: a roll-forward's entity, block, cohort or treaty).
+	view url.Values
+	// reads are the closes' results this request has read: each part of
+	// the page that reads a close (its status, its headline, Results)
+	// reads it once.
+	reads *period.ReadCache
 }
 
 // valuationHandle answers a route on the valuation ?name= names: a model
@@ -91,7 +120,7 @@ func (s *Server) valuationHandle(fn func(*http.Request, *valuationCtx) (any, err
 }
 
 func (s *Server) valuationContext(name string) (*valuationCtx, error) {
-	st, err := projection.LoadSettings(s.modelPath())
+	st, err := valuationModelSettings(s.modelPath())
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +138,7 @@ func (s *Server) valuationContext(name string) (*valuationCtx, error) {
 	if setup, err = compile.WithHeld(st, setup); err != nil {
 		return nil, namingFile(v.File, err)
 	}
-	vc := &valuationCtx{name: name, set: st, setup: setup, regime: setup.Regime, date: period.PageCloseDate(setup, st)}
+	vc := &valuationCtx{name: name, set: st, setup: setup, regime: setup.Regime, date: period.PageCloseDate(setup), reads: period.NewReadCache()}
 	if setup.Basis() != "" {
 		ps, err := s.reportingPlans(setup)
 		if err != nil {
@@ -119,12 +148,33 @@ func (s *Server) valuationContext(name string) (*valuationCtx, error) {
 			vc.plan = ps[0]
 			vc.regime = ps[0].Regime
 			vc.words = newReportingWords(ps)
+			vc.words.setModel(&st)
 			if m, err := compile.EffectiveScope(setup, ps[0], st.Structure); err == nil {
 				vc.members, vc.membersKnown = m, true
+				vc.lineEntities = m.Entities
+				if all, err := compile.EffectiveScope(withEveryLineInScope(setup), ps[0], st.Structure); err == nil {
+					vc.lineEntities = all.Entities
+				}
 			}
 		}
 	}
 	return vc, nil
+}
+
+// withEveryLineInScope is setup with no product switched out of the
+// basis's scope (IFRS 17's in_scope: false), for the products the page
+// lists; the run reads setup itself.
+func withEveryLineInScope(setup reporting.Setup) reporting.Setup {
+	if len(setup.IFRS17.OutOfScope()) == 0 {
+		return setup
+	}
+	lines := make(map[string]reporting.IFRS17Line, len(setup.IFRS17.Lines))
+	for n, l := range setup.IFRS17.Lines {
+		l.OutOfScope = false
+		lines[n] = l
+	}
+	setup.IFRS17.Lines = lines
+	return setup
 }
 
 // valuationMember is one block or entity of a per-member row: its own
@@ -147,6 +197,9 @@ type valuationMember struct {
 	// every member one (its {default:}): the choice shown as the
 	// unselected default.
 	Default any `json:"default,omitempty"`
+	// (IP2d) Fixed: the words a member table's cell shows, read only, in
+	// place of its control.
+	Fixed string `json:"fixed,omitempty"`
 }
 
 // valuationBlock is a block under its entity on Covered business: its
@@ -230,16 +283,24 @@ type valuationRow struct {
 	// a page spec draws its kind (valuationHome.Plain). Member: the legal
 	// entity a row of a group drawn per entity is for (GroupPer). Parts: a
 	// line's cells, each a key under the row's and its heading.
-	Plain  bool         `json:"plain,omitempty"`
-	Words  string       `json:"words,omitempty"`
-	Member string       `json:"member,omitempty"`
-	Parts  []choiceItem `json:"parts,omitempty"`
+	// (IP2c) Refresh: a row the page reads again after a run though it is
+	// edited, its value partly the close's (a count), its edits held apart.
+	Refresh bool         `json:"refresh,omitempty"`
+	Plain   bool         `json:"plain,omitempty"`
+	Words   string       `json:"words,omitempty"`
+	Member  string       `json:"member,omitempty"`
+	Parts   []choiceItem `json:"parts,omitempty"`
 	// InPage: a table the page draws and edits within itself and saves
 	// with its other inputs, as a curve's (a table of the close); NewTable
 	// the file a new table of it is written to (beside the page's own
 	// new_tables, by the row's key).
 	InPage   bool   `json:"in_page,omitempty"`
 	NewTable string `json:"new_table,omitempty"`
+	// (IP2d) Cell, CellWhen: valuationHome's; MemberHead a member table's
+	// members' heading ("Product").
+	Cell       string         `json:"cell,omitempty"`
+	CellWhen   *valuationWhen `json:"cell_when,omitempty"`
+	MemberHead string         `json:"member_head,omitempty"`
 }
 
 // vkSub is a section's row opening one of its subpages.
@@ -248,6 +309,9 @@ const vkSub = "sub"
 type valuationGroup struct {
 	Heading string         `json:"heading"`
 	Rows    []valuationRow `json:"rows"`
+	// ReadOnly: the group's values are a signed close's own, shown not
+	// edited (CL1a, P6).
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 type valuationPageSection struct {
@@ -255,8 +319,17 @@ type valuationPageSection struct {
 	Title  string             `json:"title"`
 	Groups []valuationGroup   `json:"groups"`
 	Subs   []valuationPageSub `json:"subs,omitempty"`
+	// (IP2d) Note is the section's quiet line, a line of the page's one
+	// note while it is shown (valuationSectionNotes).
+	Note string `json:"note,omitempty"`
 	// Subtitle is the line under the section's title (valuationSubtitles).
 	Subtitle string `json:"subtitle,omitempty"`
+	// Rule: the rail's divider is drawn above this section (the first
+	// section of inputs, under Results and the Analysis of change).
+	Rule bool `json:"rule,omitempty"`
+	// Under is the section this one is indented under in the rail and
+	// follows in the crumb (IP2b: Cohorts and Disclosures under Results).
+	Under string `json:"under,omitempty"`
 }
 
 // valuationPageSub is a subpage: its groups, the line beneath them, and
@@ -311,9 +384,21 @@ type valuationPage struct {
 	// the Results subtitle, valuationStatus): State not_run, running,
 	// up_to_date or out_of_date, Status its words, Why the hover text.
 	Status valuationRunStatus `json:"status"`
-	// Results is the current close's Results (VP3b, valuation_results.go):
+	// Results is the chosen close's Results (VP3b, valuation_results.go):
 	// nil for a basis with none.
 	Results *valuationResults `json:"results,omitempty"`
+	// Closes are the strip of the valuation's closes on Results, the foot
+	// for the close chosen and its dialogs (CL1a, valuation_closes.go);
+	// nil with no close. SignedNote is the line at the head of each input
+	// section while the current close is signed off.
+	Closes     *valuationCloses `json:"closes,omitempty"`
+	SignedNote string           `json:"signed_note,omitempty"`
+	// Change is the chosen close's Analysis of change (CL1b,
+	// valuation_change.go): nil for a basis with none.
+	Change *valuationChange `json:"change,omitempty"`
+	// Pages are the chosen close's pages under Results, by section
+	// (IP2b, valuation_cohorts.go): nil for a basis with none.
+	Pages map[string]any `json:"pages,omitempty"`
 }
 
 // valuationRunStatus is a valuation's run status in words.
@@ -323,7 +408,9 @@ type valuationRunStatus struct {
 	Why    string `json:"why,omitempty"`
 }
 
-func (s *Server) getValuation(_ *http.Request, vc *valuationCtx) (any, error) {
+func (s *Server) getValuation(r *http.Request, vc *valuationCtx) (any, error) {
+	vc.chosen = r.URL.Query().Get("close")
+	vc.view = r.URL.Query()
 	return s.valuationPageOf(vc)
 }
 
@@ -336,9 +423,13 @@ func (s *Server) valuationPageOf(vc *valuationCtx) (*valuationPage, error) {
 			note = sentenceStart(text)
 		}
 	}
-	out := &valuationPage{Name: vc.name, Label: period.ValuationLabel(vc.name, vc.regime), Date: vc.date, Note: note,
-		Subtitle: basisLabel + " valuation · close " + vc.date, Dir: filepath.Dir(vc.setup.File), File: vc.setup.File}
-	if idx, err := period.Scan(vc.setup.Periods); err == nil {
+	out := &valuationPage{Name: vc.name, Label: valuationLabel(vc.name, vc.regime), Date: shownDate(vc.date), Note: note,
+		Subtitle: basisLabel + " valuation", Dir: filepath.Dir(vc.setup.File), File: vc.setup.File}
+	if d := shownDate(vc.date); d != "" {
+		out.Subtitle += " · close " + d
+	}
+	idx, scanErr := period.Scan(vc.setup.Periods)
+	if scanErr == nil {
 		for _, e := range idx.Periods {
 			out.HasRun = out.HasRun || e.State != period.StateDraft
 		}
@@ -373,8 +464,8 @@ func (s *Server) valuationPageOf(vc *valuationCtx) (*valuationPage, error) {
 	s.curveTables(vc, out)
 	place := func(groups []valuationGroup, r placedRow) []valuationGroup {
 		heading := r.home.Group
-		if r.home.PerClose || r.home.AtDate {
-			heading += " at " + vc.date
+		if d := shownDate(vc.date); d != "" && (r.home.PerClose || r.home.AtDate) {
+			heading += " at " + d
 		}
 		i := slices.IndexFunc(groups, func(g valuationGroup) bool { return g.Heading == heading })
 		if i < 0 {
@@ -394,7 +485,12 @@ func (s *Server) valuationPageOf(vc *valuationCtx) (*valuationPage, error) {
 		if sub, ok := valuationSubtitles[vc.regime][info.ID]; ok {
 			sec.Subtitle = sub
 			if strings.Contains(sub, "%s") {
-				sec.Subtitle = fmt.Sprintf(sub, vc.date)
+				if d := shownDate(vc.date); d != "" {
+					sec.Subtitle = fmt.Sprintf(sub, d)
+				} else {
+					// No date to say: the clause naming it goes.
+					sec.Subtitle = strings.ReplaceAll(sub, ", %s", "")
+				}
 			}
 		}
 		for _, r := range rows {
@@ -409,29 +505,84 @@ func (s *Server) valuationPageOf(vc *valuationCtx) (*valuationPage, error) {
 				sec.Subs[i].Groups = place(sec.Subs[i].Groups, r)
 			}
 		}
-		if info.ID != vsecResults && len(sec.Groups) == 0 {
+		sec.Under = closePageUnder(vc.regime, info.ID)
+		if f := valuationSectionNotes[vc.regime+"/"+info.ID]; f != nil {
+			sec.Note = f(s, vc)
+		}
+		if info.ID == vsecChange {
+			if head, ok := valuationHeadlines[vc.regime]; !ok || head.block == "" || vc.plan == nil {
+				continue
+			}
+		} else if info.ID == vsecCohorts || info.ID == vsecDisclosures {
+			if sec.Under == "" {
+				continue
+			}
+		} else if info.ID != vsecResults && len(sec.Groups) == 0 {
 			continue
 		}
 		out.Sections = append(out.Sections, sec)
 	}
+	for i := range out.Sections {
+		if id := out.Sections[i].ID; id != vsecResults && id != vsecChange && out.Sections[i].Under == "" {
+			out.Sections[i].Rule = true
+			break
+		}
+	}
 	out.NewClose = newCloseOf(vc, rows)
 	if v, err := period.ValuationOf(vc.set, vc.name); err == nil {
-		row := s.homeValuationOf(&vc.set, v, s.runningValuation())
+		row := s.homeValuationOf(&vc.set, v, s.runningValuation(), vc.reads)
 		out.Status = valuationRunStatus{State: row.State, Status: row.Status, Why: row.Why}
-		// Results' line under its title and its summary (VP3b).
+		// Results' line under its title and its summary (VP3b), of the
+		// close chosen in its strip (CL1a: the current close unless the
+		// request chose another).
+		// (IP2b) Every basis with pages under Results has Results.
 		if _, ok := valuationResultsDecls[vc.regime]; ok {
-			for i := range out.Sections {
-				if out.Sections[i].ID == vsecResults {
-					out.Sections[i].Subtitle = resultsSubtitle(vc.date, row)
+			if scanErr != nil {
+				return nil, scanErr
+			}
+			chosen, date, at := len(idx.Periods)-1, vc.date, row
+			if len(idx.Periods) > 0 {
+				chosen = chosenClose(idx, vc.chosen)
+				if chosen < len(idx.Periods)-1 {
+					e := idx.Periods[chosen]
+					date, at = e.Date, homeValuation{State: valNotRun, Status: "Not run"}
+					s.valuationStatus(&at, vc, e)
+				}
+				if out.Closes, err = s.valuationClosesOf(vc, idx, chosen); err != nil {
+					return nil, err
 				}
 			}
-			res, err := s.valuationResultsOf(vc, row)
+			// (CL1d) The inputs that differ from the close before the
+			// chosen one: whole on Results, by step on the Analysis of
+			// change.
+			inputs := s.closeInputsOf(vc, idx, chosen)
+			if out.Closes != nil {
+				out.Closes.Changed = inputs
+			}
+			change, changeLine, err := s.valuationChangeOf(vc, at, idx, chosen, inputs)
+			if err != nil {
+				return nil, err
+			}
+			out.Change = change
+			for i := range out.Sections {
+				switch out.Sections[i].ID {
+				case vsecResults:
+					out.Sections[i].Subtitle = resultsSubtitle(date, at)
+				case vsecChange:
+					out.Sections[i].Subtitle = changeLine
+				}
+			}
+			res, err := s.valuationResultsOf(vc, at, idx, chosen)
 			if err != nil {
 				return nil, err
 			}
 			out.Results = res
+			if out.Pages, err = s.closePagesOf(vc, at, idx, chosen); err != nil {
+				return nil, err
+			}
 		}
 	}
+	s.signedInputs(vc, idx, out)
 	return out, nil
 }
 
@@ -594,7 +745,9 @@ func (s *Server) valuationRows(vc *valuationCtx, rules, base map[string]any, dir
 		case vinFile:
 			raw = s.valuationFileValue(vc, h.Key)
 		case vinClose:
-			raw = vc.date
+			if d := shownDate(vc.date); d != "" {
+				raw = d
+			}
 		case vinSetting:
 			var from string
 			raw, from = settingValue(vc, h)
@@ -675,13 +828,44 @@ func (s *Server) valuationRows(vc *valuationCtx, rules, base map[string]any, dir
 // per-close value on the valuation's page, for its rows and its save.
 func settingValue(vc *valuationCtx, h valuationHome) (any, string) {
 	if !h.PerClose {
-		return vc.setup.Settings[vc.regime][h.Key], ""
+		return numberRowValue(h, vc.setup.Settings[vc.regime][h.Key]), ""
 	}
 	v, ok := vc.setup.CloseValues(vc.date)[h.Key]
 	if !ok {
 		return nil, ""
 	}
-	return v.Value, v.From
+	return numberRowValue(h, v.Value), v.From
+}
+
+// numberRowValue is a number row's value with any text the YAML reader
+// left for a number (3e+07 typed by hand: exponent form with no decimal
+// point, yamlx.YAMLNumber) given as the number, a member map's values too,
+// as the engine reads it; the next save writes it plainly. Any other value
+// is returned as it is.
+func numberRowValue(h valuationHome, v any) any {
+	if h.Kind != vkNumber && h.Kind != vkRate {
+		return v
+	}
+	switch x := v.(type) {
+	case string:
+		if f, ok := yamlx.YAMLNumber(x); ok {
+			return f
+		}
+	case map[string]any:
+		var out map[string]any
+		for k, y := range x {
+			if z := numberRowValue(h, y); !reflect.DeepEqual(z, y) {
+				if out == nil {
+					out = maps.Clone(x)
+				}
+				out[k] = z
+			}
+		}
+		if out != nil {
+			return out
+		}
+	}
+	return v
 }
 
 // carriedBefore says whether a close on the current date, with no entry
@@ -748,7 +932,7 @@ func (s *Server) valuationEntities(vc *valuationCtx) ([]valuationMember, string)
 			m.Label = impliedEntityLabel
 		}
 		if other := owners[e.Name]; other != "" && other != vc.name {
-			m.Small = fmt.Sprintf(heldWords, period.ValuationLabel(other, vc.regime))
+			m.Small = fmt.Sprintf(heldWords, valuationLabel(other, vc.regime))
 		}
 		var lines []string
 		for _, b := range st.Blocks {
@@ -866,20 +1050,19 @@ func (s *Server) releasedEntities(vc *valuationCtx, taken []string) ([]yamlx.Fil
 }
 
 // memberValues splits a per-member value as the file writes it: a bare
-// value is every member's default; {default:, blocks:|entities:} gives a
-// default and each member's own.
+// value is every member's default; {default:, blocks:|entities:|lines:}
+// gives a default and each member's own (per line, a product's own: its
+// legal entity's, under entities:, is memberRunsAs's).
 func memberValues(raw any, per string) (def any, own map[string]any) {
 	own = map[string]any{}
 	m, ok := raw.(map[string]any)
-	if !ok {
+	if !ok || isPlainMap(m) {
+		// (IP2d) One value for every member, a share or an amount
+		// included.
 		return raw, own
 	}
 	def = m["default"]
-	key := "blocks"
-	if per == "entity" {
-		key = "entities"
-	}
-	if byMember, ok := m[key].(map[string]any); ok {
+	if byMember, ok := m[memberGroupKey(per)].(map[string]any); ok {
 		maps.Copy(own, byMember)
 	}
 	return def, own
@@ -1209,82 +1392,7 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 			// One value of a list setting with no place: read only.
 			return nil, fmt.Errorf(textNotEntered, h.Label)
 		}
-		raw, from := settingValue(vc, h)
-		def, own := memberValues(raw, h.Per)
-		changedAny, bad := false, false
-		for m, v := range byMember {
-			if v, err = valuationValue(h, v); err != nil {
-				// (VP2d) The row's change refused alone, in plain words.
-				refused = append(refused, valuationRefusal{Input: in, Text: uiMessage(err).Text})
-				bad = true
-				break
-			}
-			was, had := own[m]
-			changedAny = changedAny || had != (v != nil) || (had && !sameMemberValue(was, v))
-			if v == nil {
-				delete(own, m)
-			} else {
-				own[m] = v
-			}
-		}
-		// (VP2d) Each member as it was (its own value, or one carried from
-		// an earlier close): nothing written, the file left as it is.
-		if !changedAny || bad {
-			continue
-		}
-		key := "blocks"
-		if h.Per == "entity" {
-			key = "entities"
-		}
-		next := map[string]any{}
-		if def != nil {
-			next["default"] = def
-		}
-		if len(own) > 0 {
-			next[key] = own
-		}
-		if len(next) == 0 {
-			if h.PerClose && carriedBefore(vc, h.Key) {
-				// Every member blank on a close that would otherwise carry
-				// an earlier entry's value: the close's own entry gives the
-				// key with no member (key: {entities: {}}), which the
-				// engine reads as this close's value, each member blank,
-				// so the earlier value is not carried (D12).
-				setting(h, wholeValue{map[string]any{key: map[string]any{}}})
-				continue
-			}
-			setting(h, nil)
-			continue
-		}
-		if from != "" && from != vc.date {
-			// A value the close carries from an earlier entry: the close's
-			// own entry starts from it, written whole (the engine takes a
-			// key of an entry whole, so the members not changed keep their
-			// carried values).
-			setting(h, wholeValue{next})
-			continue
-		}
-		// A member left out of the map is removed from the file too.
-		if _, wasMap := raw.(map[string]any); wasMap {
-			_, before := memberValues(raw, h.Per)
-			for m := range before {
-				if _, kept := own[m]; !kept {
-					mm, _ := next[key].(map[string]any)
-					if mm == nil {
-						mm = map[string]any{}
-						next[key] = mm
-					}
-					mm[m] = nil
-				}
-			}
-		} else if raw != nil {
-			// The file gives one plain value for every member: it becomes
-			// the block form, the plain value kept as the default, written
-			// whole in its place (patchLeaves' wholeValue).
-			setting(h, wholeValue{next})
-			continue
-		}
-		setting(h, next)
+		sv.settingMembers(h, in, byMember)
 	}
 	// The SBA asset rules: the valuation's own file, written beside its
 	// file the first time under a name no other file has (VP1 §6, P2: one
@@ -1441,7 +1549,7 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 			mine[sbaAssetRulesSetting] = named
 			check["settings"] = map[string]any{vc.regime: mine}
 			if _, err := s.valuationFileText(vc, check); err != nil {
-				return nil, err
+				return s.refusedAtField(vc, req, homes, refused, err)
 			}
 		}
 		changes = append(changes, yamlx.FileChange{Path: rulesPath, Data: rulesNext})
@@ -1453,7 +1561,7 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 	if len(setupReq) > 0 {
 		next, err := s.valuationFileText(vc, setupReq)
 		if err != nil {
-			return nil, err
+			return s.refusedAtField(vc, req, homes, refused, err)
 		}
 		changes = append(changes, yamlx.FileChange{Path: vc.setup.File, Data: next})
 	}
@@ -1467,6 +1575,11 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 	}
 	if len(changes) > 0 {
 		if err := yamlx.WriteFileSet(s.files(), changes); err != nil {
+			return nil, err
+		}
+	}
+	for _, do := range sv.after {
+		if err := do(); err != nil {
 			return nil, err
 		}
 	}
@@ -1486,6 +1599,59 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 		}
 		page.Said[vinSetting+":"+k] = v
 	}
+	return page, nil
+}
+
+// refusedAtField answers a save whose valuation file the engine's check
+// refused (err) with nothing written (IV1f): when every input the save
+// sent is a row err's range errors (yamlx.ValueError) name, by the row's
+// key or one of its parts', the page as it stands with each said at its
+// row, in its label's words ("10 years or less = -1 is outside [0, 0.2]");
+// otherwise err, said in the page's banner, as before.
+func (s *Server) refusedAtField(vc *valuationCtx, req valuationSave, homes map[string]valuationHome, refused []valuationRefusal, err error) (any, error) {
+	ves := yamlx.ValueErrors(err)
+	if len(ves) == 0 {
+		return nil, err
+	}
+	at := map[string]bool{}
+	for _, ve := range ves {
+		id, text := "", ""
+		for in, h := range homes {
+			label := h.Label
+			if ve.Key != h.Key {
+				part, ok := strings.CutPrefix(ve.Key, h.Key+".")
+				i := slices.IndexFunc(h.Parts, func(c choiceItem) bool { return c.Value == part })
+				if !ok || i < 0 {
+					continue
+				}
+				label = h.Parts[i].Label
+			}
+			id, text = in, fmt.Sprintf("%s = %v %s", label, ve.Value, ve.Rule)
+			break
+		}
+		if id == "" {
+			return nil, err
+		}
+		if !at[id] {
+			refused = append(refused, valuationRefusal{Input: id, Text: text})
+		}
+		at[id] = true
+	}
+	for in := range req.Values {
+		if !at[in] && !slices.ContainsFunc(refused, func(r valuationRefusal) bool { return r.Input == in }) {
+			return nil, err
+		}
+	}
+	for in := range req.Members {
+		if !at[in] && !slices.ContainsFunc(refused, func(r valuationRefusal) bool { return r.Input == in }) {
+			return nil, err
+		}
+	}
+	page, perr := s.valuationPageOf(vc)
+	if perr != nil {
+		return nil, errors.Join(err, perr)
+	}
+	page.Refused = refused
 	return page, nil
 }
 
@@ -1733,6 +1899,24 @@ func valuationValue(h valuationHome, v any) (any, error) {
 	if text, ok := v.(string); ok && strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
+	// (IP2d) A value of parts (a share or an amount): each part given a
+	// number read through the one parser, none given blank.
+	if m, ok := v.(map[string]any); ok && len(h.Parts) > 0 {
+		out := map[string]any{}
+		for _, part := range h.Parts {
+			x, err := valuationValue(valuationHome{Label: h.Label + ": " + part.Label, Kind: vkNumber}, m[part.Value])
+			if err != nil {
+				return nil, err
+			}
+			if x != nil {
+				out[part.Value] = x
+			}
+		}
+		if len(out) == 0 {
+			return nil, nil
+		}
+		return out, nil
+	}
 	switch h.Kind {
 	case vkNumber, vkRate:
 		switch x := v.(type) {
@@ -1924,4 +2108,97 @@ func rulesPathsWhole(file, key string, v any) any {
 		return filepath.Join(filepath.Dir(file), filepath.FromSlash(p))
 	}
 	return v
+}
+
+// settingMembers writes a per-member setting's values sent for each
+// member (a block's or entity's own, nil to give none): each member's
+// value checked as every value is (a value its row cannot take refuses the
+// row's change alone, in plain words); nothing written when no member
+// changes; a carried value written whole as the close's own entry.
+func (sv *valuationSaving) settingMembers(h valuationHome, in string, byMember map[string]any) {
+	var err error
+	raw, from := settingValue(sv.vc, h)
+	def, own := memberValues(raw, h.Per)
+	changedAny, bad := false, false
+	for m, v := range byMember {
+		if v, err = valuationValue(h, v); err != nil {
+			// (VP2d) The row's change refused alone, in plain words.
+			*sv.refused = append(*sv.refused, valuationRefusal{Input: in, Text: uiMessage(err).Text})
+			bad = true
+			break
+		}
+		was, had := own[m]
+		changedAny = changedAny || had != (v != nil) || (had && !sameMemberValue(was, v))
+		if v == nil {
+			delete(own, m)
+		} else {
+			own[m] = v
+		}
+	}
+	// (VP2d) Each member as it was (its own value, or one carried from
+	// an earlier close): nothing written, the file left as it is.
+	if !changedAny || bad {
+		return
+	}
+	key := memberGroupKey(h.Per)
+	next := map[string]any{}
+	if def != nil {
+		next["default"] = def
+	}
+	if len(own) > 0 {
+		next[key] = own
+	}
+	if len(next) == 0 {
+		if h.PerClose && carriedBefore(sv.vc, h.Key) {
+			// Every member blank on a close that would otherwise carry
+			// an earlier entry's value: the close's own entry gives the
+			// key with no member (key: {entities: {}}), which the
+			// engine reads as this close's value, each member blank,
+			// so the earlier value is not carried (D12).
+			sv.setting(h, wholeValue{map[string]any{key: map[string]any{}}})
+			return
+		}
+		sv.setting(h, nil)
+		return
+	}
+	if from != "" && from != sv.vc.date {
+		// A value the close carries from an earlier entry: the close's
+		// own entry starts from it, written whole (the engine takes a
+		// key of an entry whole, so the members not changed keep their
+		// carried values).
+		sv.setting(h, wholeValue{next})
+		return
+	}
+	// A member left out of the map is removed from the file too.
+	if m, wasMap := raw.(map[string]any); wasMap && !isPlainMap(m) {
+		_, before := memberValues(raw, h.Per)
+		for m := range before {
+			if _, kept := own[m]; !kept {
+				mm, _ := next[key].(map[string]any)
+				if mm == nil {
+					mm = map[string]any{}
+					next[key] = mm
+				}
+				mm[m] = nil
+			}
+		}
+	} else if raw != nil {
+		// The file gives one plain value for every member: it becomes
+		// the block form, the plain value kept as the default, written
+		// whole in its place (patchLeaves' wholeValue).
+		sv.setting(h, wholeValue{next})
+		return
+	}
+	// (IP2d) A member's value of parts (a share or an amount) is written
+	// whole: the part not given goes.
+	if len(h.Parts) > 0 {
+		if mm, ok := next[key].(map[string]any); ok {
+			for m, v := range mm {
+				if parts, ok := v.(map[string]any); ok {
+					mm[m] = wholeValue{parts}
+				}
+			}
+		}
+	}
+	sv.setting(h, next)
 }

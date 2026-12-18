@@ -212,19 +212,20 @@ if os.environ.get("AUDIT2_COMPARE_PROBE"):
         sys.exit(1)
     sys.exit(0)
 # --- runs ------------------------------------------------------------------------
-def run(name, basis_src, tmp, mps=f"{td}/modelpoints_ul.csv", layout=f"{td}/inforce/actuarigo_ul.yaml", tau=0.5, require_negative=False):
+def run(name, basis_src, tmp, mps=f"{td}/modelpoints_ul.csv", layout=f"{td}/inforce/actuarigo_ul.yaml", tau=0.5, require_negative=False,
+        scenarios=("interest_scenarios.yaml", 1)):
+    """scenarios: the projection's interest rate scenario file (in the model folder) and run."""
     d = f"{tmp}/{name}"; os.makedirs(d)
-    src = (basis_src.replace("../tables/", f"{root}/tables/").replace("table: ul_", f"table: {td}/ul_")
-           .replace("interest_scenarios: interest_scenarios", f"interest_scenarios: {td}/interest_scenarios"))
+    src = basis_src.replace("../tables/", f"{root}/tables/").replace("table: ul_", f"table: {td}/ul_")
     open(f"{d}/basis.yaml", "w").write(src)
-    b = raw.load_fixture_basis(f"{d}/basis.yaml")
+    b = raw.load_fixture_basis(f"{d}/basis.yaml", (f"{td}/{scenarios[0]}", scenarios[1]))
     b["tau"] = tau
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\ncash_flow_timing: {tau}\nhorizon_years: {N // 12}\ntime_step: monthly\nlines_of_business:\n"
-        f"  - {{name: ul, product: ul, inforce: {mps}, inforce_layout: {layout}, assumptions: {d}/basis.yaml}}\n")
-    open(f"{d}/reserves.yaml", "w").write("method: pv_cash_flows\n")
+        f"valuation_date: {VAL}\ncash_flow_timing: {tau}\nhorizon_years: {N // 12}\ntime_step: monthly\n"
+        f"scenarios: {{interest: {td}/{scenarios[0]}, run: {scenarios[1]}}}\nlines_of_business:\n"
+        f"  - {{name: ul, product: ul, inforce: {mps}, inforce_layout: {layout}, assumptions: {d}/basis.yaml, reserve_method: pv_cash_flows}}\n")
     p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{d}/reserves.yaml", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+                        "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"FAIL {name}: the engine failed:\n{p.stderr}")
     worst, n, negative = {}, 0, False
@@ -258,13 +259,13 @@ def run_loans(tmp):
     d=f"{tmp}/loans"; os.makedirs(d)
     mps=f"{td}/modelpoints_ul_loans.csv"
     basis=f"{td}/ul_loans.yaml"
-    b=loan_raw.load_fixture_basis(basis)
-    open(f"{d}/reserves.yaml","w").write("method: pv_cash_flows\n")
+    b=loan_raw.load_fixture_basis(basis,(f"{td}/interest_scenarios.yaml",1))
     open(f"{d}/projection.yaml","w").write(
-        f"valuation_date: {VAL}\ncash_flow_timing: 0.5\nhorizon_years: {N//12}\ntime_step: monthly\nlines_of_business:\n"
-        f"  - {{name: ul, product: ul, inforce: {mps}, inforce_layout: {td}/inforce/actuarigo_ul_loans.yaml, assumptions: {basis}}}\n")
+        f"valuation_date: {VAL}\ncash_flow_timing: 0.5\nhorizon_years: {N//12}\ntime_step: monthly\n"
+        f"scenarios: {{interest: {td}/interest_scenarios.yaml, run: 1}}\nlines_of_business:\n"
+        f"  - {{name: ul, product: ul, inforce: {mps}, inforce_layout: {td}/inforce/actuarigo_ul_loans.yaml, assumptions: {basis}, reserve_method: pv_cash_flows}}\n")
     p=subprocess.run(engine_cmd(MODEL,["go","run","./cmd/actuarigo","-projection",f"{d}/projection.yaml",
-                   "-financials","none","-nonforfeiture","none","-reserves",f"{d}/reserves.yaml",
+                   "-financials","none","-nonforfeiture","none",
                    "-seriatim","-detail","all","-out",f"{d}/out"]),cwd=root,capture_output=True,text=True)
     if p.returncode: raise AssertionError(f"UL loans engine failed: {p.stderr}")
     points=unique_rows(mps)
@@ -294,39 +295,44 @@ def run_earned(tmp):
     at most one basis point. Financial output retains the policy projection
     made on that pass's *input* path, not the newly calculated pool path.
     """
-    from _lib.asset_projection_raw import rebuild, opening_book_yield
+    from _lib.asset_projection_raw import converted, rebuild, opening_book_yield
     d=f"{tmp}/earned"; os.makedirs(d)
-    asset_basis=f"{td}/assets/assets_trading.yaml"
+    # The trading asset model (actuarigo upgrade's conversion of the old single asset file
+    # assets/assets_trading.yaml, TD1c): the projection reads its interest rate scenarios, so the
+    # basis gives none of its own (its crediting reads the earned rate, not a tenor).
+    asset_model=f"{td}/asset_models/trading.yaml"; portfolio,strategy="asset_inforce_rated","assets_trading"
+    asset=converted(asset_model,portfolio,strategy)
     points=unique_rows(f"{td}/modelpoints_ul.csv")
     assert len(points)==12
     src=open(f"{td}/liability_assumptions_ul.yaml").read()
     old="renewal: {tenor: 5y, scalar: 1.0, spread: -0.0125}"
     assert src.count(old)==1
     src=src.replace(old,"renewal: {earned_rate: portfolio, scalar: 1.0, spread: -0.0125}")
-    src=src.replace("../tables/",f"{root}/tables/").replace("table: ul_",f"table: {td}/ul_").replace("interest_scenarios: interest_scenarios",f"interest_scenarios: {td}/interest_scenarios")
+    src=src.replace("../tables/",f"{root}/tables/").replace("table: ul_",f"table: {td}/ul_")
+    # The rebuild reads the basis on the level one-scenario file (its crediting reads the earned
+    # rate, not a tenor); the engine's run reads the trading model's scenarios.
+    raw_basis=f"{d}/raw_basis.yaml";open(raw_basis,"w").write(src)
     basis=f"{d}/basis.yaml";open(basis,"w").write(src)
     projection=f"{d}/projection.yaml"
     open(projection,"w").write(
-        f"valuation_date: {VAL}\ncash_flow_timing: 0.5\nhorizon_years: 2\ntime_step: monthly\nlines_of_business:\n"
-        f"  - {{name: ul, product: ul, inforce: {td}/modelpoints_ul.csv, inforce_layout: {td}/inforce/actuarigo_ul.yaml, assumptions: {basis}}}\n")
+        f"valuation_date: {VAL}\ncash_flow_timing: 0.5\nhorizon_years: 2\ntime_step: monthly\nextends: {asset_model}\nlines_of_business:\n"
+        f"  - {{name: ul, product: ul, inforce: {td}/modelpoints_ul.csv, inforce_layout: {td}/inforce/actuarigo_ul.yaml, assumptions: {basis}, reserve_method: pv_cash_flows}}\n")
     fin=f"{d}/financials.yaml"
-    open(fin,"w").write("format_version: 2\ninvestment_income: asset_portfolio\n"
-                        f"assets: {asset_basis}\ninitial_surplus: 10000000\n")
-    reserves=f"{d}/reserves.yaml";open(reserves,"w").write("method: pv_cash_flows\n")
+    open(fin,"w").write("format_version: 3\ninvestment_income: asset_portfolio\ninitial_surplus: 10000000\n")
     p=subprocess.run(engine_cmd(MODEL,["go","run","./cmd/actuarigo","-projection",projection,
-                     "-financials",fin,"-nonforfeiture","none","-reserves",reserves,
+                     "-financials",fin,"-portfolios",portfolio,"-strategy",strategy,"-nonforfeiture","none",
                      "-seriatim","-detail","all","-out",f"{d}/out"]),cwd=root,capture_output=True,text=True)
     if p.returncode: raise AssertionError(f"earned UL engine failed: {p.stderr}")
     old_n=raw.N
     try:
         raw.N=24
-        b=raw.load_fixture_basis(basis)
+        b=raw.load_fixture_basis(raw_basis,(f"{td}/interest_scenarios.yaml",1))
         # The shipped trading scenario 1 is flat at five years, so the raw
         # opening book yield is the complete first-pass guess.
         curve=list(csv.DictReader(open(f"{td}/assets/interest_scenarios_trading.csv")))
         five=[float(r['5y']) for r in curve if r['scenario']=='1' and int(r['time'])<=24]
         assert five and max(five)-min(five)==0
-        path=[opening_book_yield(fin,scenario=1)]*24
+        path=[opening_book_yield(fin,asset=asset,scenario=1)]*24
         assert all(math.isfinite(x) for x in path)
         for step in range(1,21):
             b['earned_path']=path
@@ -338,7 +344,7 @@ def run_earned(tmp):
             liability=[sum(rows[t]['premiums']-rows[t]['death_benefits']-rows[t]['surrenders']
                            -rows[t]['expenses']-rows[t]['commissions'] for _,_,rows,_,_ in projected)
                        for t in range(24)]
-            assets,trades,_,_=rebuild(fin,liability_flows=liability,
+            assets,trades,_,_=rebuild(fin,asset=asset,liability_flows=liability,
                                       opening_reserve=sum(p[4][0] for p in projected),
                                       scenario=1,snapshot_months=())
             assert len(assets)==24 and trades
@@ -349,7 +355,7 @@ def run_earned(tmp):
                 assert monthly>0 and row['cash_eom']>0
                 base=row['net_investment_income']/monthly
                 assert math.isfinite(base) and base>0
-                next_path.append((1+(row['net_investment_income']+row['realised_gains'])/base)**12-1)
+                next_path.append((1+(row['net_investment_income']+row['realized_gains'])/base)**12-1)
             assert all(math.isfinite(x) for x in next_path)
             move=max(abs(a-c) for a,c in zip(path,next_path))
             if step>=2 and move<=0.0001: break
@@ -396,15 +402,13 @@ ok &= run("base_horizon", src + "\nlapse_at_horizon: true\n", tmp)
 
 # stress: dynamic lapse, the rising rate scenario, no corridor, no NAR discount, maturity at 95
 for old, new in [
-        ("interest_scenarios: interest_scenarios.yaml", "interest_scenarios: interest_scenarios_3.yaml"),
-        ("  scenario: 1\n", "  scenario: 2\n"),
         ("  corridor: gpt\n", "  corridor: none\n  maturity_age: 95\n"),
         ("  nar_discount_rate: 0.0025\n", "  nar_discount_rate: 0\n")]:
     assert src.count(old) == 1, old
     src = src.replace(old, new)
 assert src.count("\nlapse:\n") == 1
 src = src.replace("\nlapse:\n", "\nlapse:\n  dynamic:\n    market_rate: {tenor: 5y}\n    sensitivity: 5\n    floor: 0.5\n    cap: 2.5\n")
-ok &= run("stress", src, tmp)
+ok &= run("stress", src, tmp, scenarios=("interest_scenarios_3.yaml", 2))
 
 # review: every UL review key away from its default (SPEC_3a)
 src = open(f"{td}/liability_assumptions_ul.yaml").read()

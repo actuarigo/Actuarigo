@@ -15,7 +15,11 @@ import (
 // keep records alone, and grouping gives up on unique records), and the
 // batches' monthly detail, estimated before the run starts. An aggregate's
 // and a policy's flows' sizes are measured on allocated ones over the run's
-// months.
+// months. A policy's optional features (an FIA's strategies, a GLWB, riders)
+// allocate their storage only when projected, so the run measures as it
+// goes too: the total aggregate after each merge, which holds every
+// feature's storage any group does (groupLimit), and each policy's detail
+// as it is kept, before it is queued (checkDetail).
 
 // testInFlightLimit is a test's lower limit in place of
 // yamlx.MaxInFlightBytes; 0 is none.
@@ -43,9 +47,43 @@ func SetInFlightLimitForTest(bytes int64) (restore func()) {
 func (e *Engine) AggregateBytes() int64 { return sizeOf(reflect.ValueOf(NewAggregate(e.n))) }
 
 // MaxGroups is the most groups a run of e may merge before their
-// aggregates pass the in-flight limit.
+// aggregates pass the in-flight limit, before anything is projected.
 func (e *Engine) MaxGroups() int {
 	return int(InFlightLimit() / max(e.AggregateBytes(), 1))
+}
+
+// MaxGroupsOf is MaxGroups once res is projected: each group counted at its
+// total aggregate's size (GroupBytes) when larger.
+func (e *Engine) MaxGroupsOf(res RunResult) int {
+	return int(InFlightLimit() / max(e.AggregateBytes(), GroupBytes(res), 1))
+}
+
+// GroupBytes is the size of res's total aggregate, which holds the storage
+// of every feature any of its groups holds: what a run counts for each of
+// its groups once merged (groupLimit). 0 without one.
+func GroupBytes(res RunResult) int64 {
+	if g := res.Groups[TotalGroup]; g != nil {
+		return sizeOf(reflect.ValueOf(g))
+	}
+	return 0
+}
+
+// groupLimit is the bytes a run counts for each group's aggregate: a fresh
+// aggregate's to start, then the total aggregate's as its features'
+// storage grows (merges run in order, so a run's refusal does not depend
+// on its workers).
+type groupLimit struct{ each int64 }
+
+func (l *groupLimit) max() int { return int(InFlightLimit() / max(l.each, 1)) }
+
+// grew measures the total aggregate after a merge and reports whether it
+// is larger than each, taking its size.
+func (l *groupLimit) grew(total *Aggregate) bool {
+	if b := sizeOf(reflect.ValueOf(total)); b > l.each {
+		l.each = b
+		return true
+	}
+	return false
 }
 
 // CheckInFlight estimates the monthly detail a run holds in flight, and
@@ -77,6 +115,22 @@ func (e *Engine) InFlightDetail(workers, batch int, opt RunOptions) (need, each 
 	if opt.Detail == nil {
 		return 0, 0
 	}
+	held := e.detailHeld(workers, batch, opt)
+	if opt.DetailValues {
+		each = sizeOf(reflect.ValueOf(RecordValues{}))
+	} else {
+		each = sizeOf(reflect.ValueOf(e.NewCashFlows()))
+	}
+	return int64(held) * each, each
+}
+
+// detailHeld is the most policies' detail the batches in flight hold: up
+// to 2 × workers batches of batch policies, no more than the run has or
+// wants (opt.Records, opt.DetailMax); 0 without detail.
+func (e *Engine) detailHeld(workers, batch int, opt RunOptions) int {
+	if opt.Detail == nil {
+		return 0
+	}
 	held := 2 * workers * batch
 	if opt.Records > 0 {
 		held = min(held, opt.Records)
@@ -84,12 +138,21 @@ func (e *Engine) InFlightDetail(workers, batch int, opt RunOptions) (need, each 
 	if opt.DetailMax > 0 {
 		held = min(held, opt.DetailMax)
 	}
-	if opt.DetailValues {
-		each = sizeOf(reflect.ValueOf(RecordValues{}))
-	} else {
-		each = sizeOf(reflect.ValueOf(e.NewCashFlows()))
+	return held
+}
+
+// checkDetail measures a policy's detail flows as kept, with the storage
+// of the features it projected, and errors when held policies of that size
+// pass the limit: CheckInFlight's check on the measured size (a fresh
+// buffer's has no feature storage). A policy is checked by its own size, so
+// whether a run is refused does not depend on its workers' order.
+func (e *Engine) checkDetail(f *CashFlows, held int) error {
+	each := sizeOf(reflect.ValueOf(f))
+	if limit := InFlightLimit(); int64(held)*each > limit {
+		return fmt.Errorf("monthly detail with %d policies in flight needs about %s (%s a policy over %d months, with its features), over the limit of %s: use a smaller batch (-batch 100), fewer workers, or list fewer detail policies",
+			held, fmtBytes(int64(held)*each), fmtBytes(each), e.n, fmtBytes(limit))
 	}
-	return int64(held) * each, each
+	return nil
 }
 
 // TooManyGroupsError is a run whose groups' aggregates pass the in-flight

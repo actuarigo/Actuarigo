@@ -1,5 +1,7 @@
 # actuarigo table: 1
-# name: 1980 cet anb
+# name: 1980 CET, age nearest birthday
+# kind: mortality
+# for: life
 # source: Society of Actuaries mortality table collection
 # units: rate
 # between rows: step

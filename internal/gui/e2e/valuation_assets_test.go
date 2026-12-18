@@ -20,7 +20,7 @@ import (
 // (testdata/reporting/ebs_two) laid over it: the model lists life and re.
 func newTwoValuationsEnv(t *testing.T) *env {
 	t.Helper()
-	return newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	return newModelEnv(t, "e2e_run.yaml", "projection: reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		dir := filepath.Join(td, "reporting", "ebs")
 		repo, _ := filepath.Abs("../../..")
 		two := filepath.Join(repo, "testdata", "reporting", "ebs_two")

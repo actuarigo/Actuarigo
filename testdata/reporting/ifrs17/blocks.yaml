@@ -1,0 +1,5 @@
+# TEST FIXTURE (IF1a): made-up blocks.
+format_version: 1
+blocks:
+  - {name: general, entity: ifrs_co, fungibility: pooled, lines: [term, wl, spia]}
+  - {name: deal_t, entity: ifrs_co, fungibility: pooled, lines: [term_coins]}

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues are public. A real company's data, or anything else confidential, is never attached to one.
+        Issues are public. A real company's data, or anything else confidential, is never attached to one. Never post a raw run_log.txt. Share only relevant excerpts from runs with made-up data. Remove names, paths, identifiers and confidential details from messages, logs and screenshots.
   - type: input
     id: version
     attributes:

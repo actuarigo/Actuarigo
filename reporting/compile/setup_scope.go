@@ -3,7 +3,6 @@ package compile
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
@@ -15,29 +14,12 @@ func (c *compiler) setupScope(regime string, top scope) (scope, error) {
 	return setupScopeForStructure(c.setup, regime, c.model.Structure(), top)
 }
 
-// noEntityPhrase is the middle of the requirement on a line in no entity.
-const noEntityPhrase = " is in no entity, so "
-
-// NoEntityItem is the line a requirement sentence says is in no entity
-// (noEntityHoles' sentence, with or without its "<basis>: " lead); ok is
-// false for any other requirement.
-func NoEntityItem(sentence string) (item string, ok bool) {
-	i := strings.Index(sentence, noEntityPhrase)
-	if i < 0 || !strings.HasSuffix(sentence, " does not value it") {
-		return "", false
-	}
-	item = sentence[:i]
-	if j := strings.LastIndex(item, ": "); j >= 0 {
-		item = item[j+2:]
-	}
-	return item, item != ""
-}
-
-// noEntityHoles records, for every basis, each in-force line its plan's
-// scope (top, before the entity selection) keeps that is in no entity
-// (ST1a): records not valued, a requirement naming the line. A basis whose
-// setup names its entities raises it too: the line is in none of them
-// because it is in none at all, and sign-off waits until it is given one.
+// noEntityHoles says, for every basis, each in-force line its plan's scope
+// (top, before the entity selection) keeps that is in no entity (ST1a): its
+// records are not valued. No valuation covers a line in no entity (a basis
+// scope of every entity never includes it), so it never stops sign-off
+// (ACT-53): it is said once as information, "<line>: in no entity, so
+// <basis> does not value it".
 func (c *compiler) noEntityHoles(b *basis, top scope) error {
 	st := c.model.Structure()
 	lines := noEntityLines(st)
@@ -54,10 +36,7 @@ func (c *compiler) noEntityHoles(b *basis, top scope) error {
 		if l.Inforce == "" || !slices.Contains(lines, l.Name) || !top.keepsLine(l) {
 			continue
 		}
-		if _, err := c.addHole(MissingInput{Basis: b.name, What: l.Name + noEntityPhrase + label + " does not value it"},
-			b.name+"/not_valued/"+l.Name+"/no_entity"); err != nil {
-			return err
-		}
+		c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: b.name, Kind: "not_valued", LeftOut: true, What: l.Name + ": in no entity, so " + label + " does not value it"})
 	}
 	return nil
 }

@@ -9,6 +9,18 @@ import (
 // (numList): an entry that is not a number, or a blank entry where blanks
 // are not allowed, says the field must be a list of numbers; NaN or Inf
 // names the entry. Blank entries read as nil where they are allowed.
+// buildModelPoint checks parsed in-force data without product defaults.
+func buildModelPoint(col *record) (ModelPoint, error) {
+	mp, err := parseModelPoint(col, false)
+	if err != nil {
+		return ModelPoint{}, err
+	}
+	if err := mp.Validate(); err != nil {
+		return ModelPoint{}, err
+	}
+	return mp, nil
+}
+
 func TestInforceListWording(t *testing.T) {
 	read := func(name, v string) (ModelPoint, error) {
 		var col record

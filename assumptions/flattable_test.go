@@ -239,7 +239,7 @@ func TestFlatRateUniversalLife(t *testing.T) {
 // codes, each code a file or a flat rate.
 func TestFlatRateAnnuityPurchaseMortality(t *testing.T) {
 	iam, _ := filepath.Abs("../tables/USA_Mortality/2012_iam_period_anb.csv")
-	b, err := LoadBasis(fdaWithMinimum(t, "    annuitization_purchase: {mortality: 0.01, rate: 0.015}\n"))
+	b, err := loadFixture(t, fdaWithMinimum(t, "    annuitization_purchase: {mortality: 0.01, rate: 0.015}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestFlatRateAnnuityPurchaseMortality(t *testing.T) {
 	if err != nil || pp.Mortality.Qx(70, 1) != 0.01 || pp.MortalityPath != "0.01" {
 		t.Fatalf("flat purchase mortality: %v %+v", err, pp)
 	}
-	b, err = LoadBasis(fdaWithMinimum(t, "    annuitization_purchase: {mortality: {from_inforce: ap_table, codes: {F: 0.02, I: "+iam+"}}, rate: 0.015}\n"))
+	b, err = loadFixture(t, fdaWithMinimum(t, "    annuitization_purchase: {mortality: {from_inforce: ap_table, codes: {F: 0.02, I: "+iam+"}}, rate: 0.015}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestFlatRateIsNotAnInputFile(t *testing.T) {
 			if err := os.WriteFile(top, []byte("extends: ../base.yaml\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			b, err := LoadBasis(top)
+			b, err := loadFixture(t, top)
 			if err != nil {
 				t.Fatalf("%s %s: %v", c.block, rate, err)
 			}

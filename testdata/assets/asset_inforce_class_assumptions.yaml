@@ -1,0 +1,8 @@
+# Asset class assumptions upgraded from assets/assets.yaml by actuarigo upgrade: what
+# the holdings cost and how they default.
+format_version: 3
+
+investment_expense: 0.0010
+
+defaults:
+  rate: 0.0020

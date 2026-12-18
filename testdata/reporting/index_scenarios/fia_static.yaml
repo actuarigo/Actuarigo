@@ -1,0 +1,13 @@
+# TEST FIXTURE (valuation index scenarios): the fixture's FIA assumptions with one strategy, a cap on
+# returns by policy year, so the product reads no index from the scenarios. EVERY VALUE IS MADE UP FOR
+# TESTING.
+format_version: 2
+extends: fia.yaml
+fixed_indexed_annuity:
+  strategies:
+    - name: STATIC_CAP
+      method: cap
+      term_months: 12
+      index: {specified_by_policy_year: [0.07, -0.05, 0.10]}
+      cap_by_policy_year: [0.06]
+      option_budget_pct_by_policy_year: [0.030]

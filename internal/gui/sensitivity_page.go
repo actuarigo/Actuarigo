@@ -172,7 +172,7 @@ func summaryOf(x runner.Sensitivity, rows []changeRow) string {
 		if r.Where == "Strategy" {
 			return strategy
 		}
-		return r.Label + " " + r.Text + " on " + placeWords(r.Where)
+		return sensChangeWords(r) + " " + r.Text + " on " + placeWords(r.Where)
 	}
 	var order []string
 	count := map[string]int{}

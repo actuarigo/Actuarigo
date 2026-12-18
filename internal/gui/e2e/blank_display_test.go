@@ -18,7 +18,7 @@ func TestBlankDisplayFDA(t *testing.T) {
 	const muted, ink = "rgb(110, 110, 115)", "rgb(29, 29, 31)"
 	type box struct{ Label, Value, Placeholder, Color string }
 	// every is each typed input of the page: its value, placeholder and the
-	// colour of the placeholder.
+	// color of the placeholder.
 	every := func() []box {
 		var out []box
 		e.js(`[...document.querySelectorAll(".num[data-source] input[type=text]")].map(i => ({ Label: i.getAttribute("aria-label"), Value: i.value, Placeholder: i.placeholder, Color: getComputedStyle(i, "::placeholder").color }))`, &out)
@@ -54,7 +54,7 @@ func TestBlankDisplayFDA(t *testing.T) {
 	e.toSection("annuitization")
 	e.wait(`!!document.querySelector("input[aria-label='Annuitization rate']")`)
 	// A value typed, 0 included, is set: purple (TB2a, D11), not the
-	// blank's muted grey.
+	// blank's muted gray.
 	e.typeIn(`input[aria-label='Annuitization rate']`, "0")
 	var typed struct{ Value, Color string }
 	e.js(`(() => { const i = document.querySelector("input[aria-label='Annuitization rate']"); return { Value: i.value, Color: getComputedStyle(i).color }; })()`, &typed)

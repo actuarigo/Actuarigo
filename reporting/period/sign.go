@@ -16,7 +16,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/goccy/go-yaml"
@@ -84,15 +83,6 @@ func (p *Period) signReady() error {
 			parts = append(parts, fmt.Sprintf("%d node(s) failed or skipped (%s)", len(failed), failed[0]))
 		}
 		reason := "Some results are unavailable. Update the inputs and run this period before signing."
-		if items := noEntityItems(open); len(items) > 0 && len(failed) == 0 {
-			// The one thing open is items in no entity: name them (ST1a).
-			verb := "is"
-			if len(items) > 1 {
-				verb = "are"
-			}
-			reason = fmt.Sprintf("%s %s in no entity, so this period does not value %s. Give %s an entity on Structure › Mapping, then run this period before signing.",
-				itemList(items), verb, pick(len(items) > 1, "them", "it"), pick(len(items) > 1, "them", "it"))
-		}
 		return signUnavailable{diagnostic: fmt.Errorf("sign-off waits: %s; see %s", strings.Join(parts, "; "), filepath.Join(p.Dir, RequirementsFile)), reason: reason}
 	}
 	// Sign-off waits for the prior (VB01_11e): it must be signed now, on
@@ -121,7 +111,14 @@ func (p *Period) signReady() error {
 // finish signs: period.yaml's signed, the hash, the rename, SIGNED, then
 // retention.
 func (p *Period) finish(by string) error {
-	p.Meta.Signed = &Signature{At: p.f.o.time().Format("2006-01-02T15:04:05Z"), By: by}
+	sig := &Signature{At: p.f.o.time().Format("2006-01-02T15:04:05Z"), By: by}
+	// The results workbook as signed (VX): written before anything of the
+	// sign-off, so one that cannot be written stops it with nothing
+	// changed; the hash below covers it.
+	if err := p.writeWorkbook(sig.By, sig.At); err != nil {
+		return fmt.Errorf("period %s is not signed: the results workbook %s could not be written: %w", p.Date, WorkbookName(p.f.setup.Name, p.Date), err)
+	}
+	p.Meta.Signed = sig
 	if err := p.writeMeta(); err != nil {
 		return err
 	}
@@ -130,7 +127,7 @@ func (p *Period) finish(by string) error {
 	if err := p.closeBalances(); err != nil {
 		return err
 	}
-	for _, d := range []string{filepath.Join(p.Dir, WorkFolder), filepath.Join(p.Dir, ResultsFolder, ".tmp")} {
+	for _, d := range []string{filepath.Join(p.Dir, WorkFolder), filepath.Join(p.Dir, ResultsFolder, ".tmp"), filepath.Join(p.Dir, SignedResultsFolder)} {
 		if err := os.RemoveAll(d); err != nil {
 			return err
 		}
@@ -256,7 +253,7 @@ func (f *Folder) chains() ([]string, error) {
 	if f.model == "" {
 		return out, nil
 	}
-	set, err := projection.LoadSettings(f.model)
+	set, err := compile.ModelSettings(f.model)
 	if err != nil {
 		return nil, fmt.Errorf("the model's valuations: %w", err)
 	}
@@ -436,6 +433,21 @@ func (f *Folder) Verify(ctx context.Context, date string) (*Verified, error) {
 	if errors.Is(errA, os.ErrNotExist) != errors.Is(errB, os.ErrNotExist) || !bytes.Equal(ga, gb) {
 		differ = append(differ, GroupsFile)
 	}
+	// The per-record files (vm20_reserves.csv, ifrs17_cohorts.csv): in
+	// both or neither, to the byte.
+	for _, name := range RecordFiles {
+		ra, errA := yamlx.ReadFile(filepath.Join(p.Dir, name))
+		rb, errB := yamlx.ReadFile(filepath.Join(scratch, name))
+		if errA != nil && !errors.Is(errA, os.ErrNotExist) {
+			return nil, errA
+		}
+		if errA == nil {
+			files++
+		}
+		if (errA == nil) != (errB == nil) || !bytes.Equal(ra, rb) {
+			differ = append(differ, name)
+		}
+	}
 	// Name the node of each results file that differs.
 	nodes := map[string]string{}
 	for _, n := range ex.rep.Nodes {
@@ -478,36 +490,4 @@ func (p *Period) closeBalances() error {
 		return nil
 	}
 	return yamlx.WriteFileAtomic(path, balancesBytes(nil), 0o644)
-}
-
-// noEntityItems are the items the open requirements say are in no entity,
-// each once, in order; nil when any open requirement is another kind.
-func noEntityItems(open []string) []string {
-	var out []string
-	for _, o := range open {
-		item, ok := compile.NoEntityItem(o)
-		if !ok {
-			return nil
-		}
-		if !slices.Contains(out, item) {
-			out = append(out, item)
-		}
-	}
-	return out
-}
-
-// itemList is "a", "a and b" or "a, b and c".
-func itemList(xs []string) string {
-	if len(xs) < 2 {
-		return strings.Join(xs, "")
-	}
-	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
-}
-
-// pick is a when cond, else b.
-func pick(cond bool, a, b string) string {
-	if cond {
-		return a
-	}
-	return b
 }

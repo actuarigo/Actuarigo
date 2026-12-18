@@ -51,7 +51,7 @@ func TestSolveBlockCoupledOnInterestFile(t *testing.T) {
 		return graphFile(t, tmp, name, "format_version: 2\nvaluation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\ncash_flow_timing: 0.5\n"+
 			"scenarios: {interest: "+interest+", run: "+run+"}\n"+
 			"lines_of_business:\n  - {name: fda, product: fda, inforce: "+filepath.Join(esf, "fda_inforce.csv")+", inforce_layout: "+filepath.Join(esf, "..", "inforce", "actuarigo_fda.yaml")+
-			", assumptions: "+filepath.Join(esf, "fda.yaml")+", reserves: "+filepath.Join(esf, "reserves.yaml")+"}\n"+
+			", assumptions: "+filepath.Join(esf, "fda.yaml")+", reserve_method: account_value}\n"+
 			"asset_portfolios:\n  - name: starter\n    classes:\n      - {name: starter, file: "+filepath.Join(esf, "assets", "holdings.csv")+", layout: "+filepath.Join(esf, "formats", "assets", "starter_bonds.yaml")+
 			", assumptions: "+filepath.Join(esf, "assets", "bonds_assumptions.yaml")+"}\n"+
 			"    assumptions: "+filepath.Join(esf, "assets", "portfolio_assumptions.yaml")+"\n"+
@@ -61,7 +61,7 @@ func TestSolveBlockCoupledOnInterestFile(t *testing.T) {
 	solve := func(p, interest string) SolveOutcome {
 		t.Helper()
 		m, err := LoadModel(Options{Projection: p, Financials: filepath.Join(esf, "financials.yaml"), Strategy: "starter_fixed",
-			Reserves: "none", Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
+			Nonforfeiture: "none", Workers: 1, Store: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}

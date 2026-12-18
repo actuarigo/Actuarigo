@@ -27,7 +27,7 @@ func keepProjection(t *testing.T, rules string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // The load report's keep_records and file_totals sections and left_out
@@ -36,7 +36,7 @@ func keepProjection(t *testing.T, rules string) string {
 func TestKeepRecordsLoadReport(t *testing.T) {
 	var log bytes.Buffer
 	rules := "    keep_records:\n      - {field: status, in: [ACT], left_out: [SUR, DTH, \"\"]}\n      - {field: account_value, above: 0}\n"
-	o := Options{Projection: keepProjection(t, rules), Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	o := Options{Projection: withFixtureScenarios(t, keepProjection(t, rules)), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Out: t.TempDir(), LoadReport: true, RejectRows: true, Workers: 1, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestKeepRecordsLoadReport(t *testing.T) {
 // the layout lacks is a load error naming the layout.
 func TestKeepRecordsErrors(t *testing.T) {
 	run := func(rules string) error {
-		o := Options{Projection: keepProjection(t, rules), Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+		o := Options{Projection: withFixtureScenarios(t, keepProjection(t, rules)), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 			Out: t.TempDir(), Workers: 1}
 		if err := Check(o); err != nil {
 			return err
@@ -103,7 +103,7 @@ func TestKeepRecordsErrors(t *testing.T) {
 // A line without rules: no rows used line, and no keep sections.
 func TestKeepRecordsNone(t *testing.T) {
 	var log bytes.Buffer
-	o := Options{Projection: keepProjection(t, ""), Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	o := Options{Projection: withFixtureScenarios(t, keepProjection(t, "")), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Out: t.TempDir(), LoadReport: true, RejectRows: true, Workers: 1, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)

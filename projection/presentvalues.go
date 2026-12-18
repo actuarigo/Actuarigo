@@ -10,31 +10,137 @@ import (
 // PVNet discounts month t's net cash flow to the projection start, each
 // column at its own timing: premiums less commissions, premium expense,
 // premium tax and acquisition; death benefits and maintenance expenses;
-// surrenders; annuity payments; annuitization benefits.
+// surrenders; annuity payments; annuitization benefits (MonthFlows.PV), and
+// the lapse at the horizon at the month-end.
 func (c *CashFlows) PVNet(t int) float64 {
-	tm := c.Timing
 	d := func(tau float64) float64 { return c.discountAt(tau)[t] }
-	withPremium := [...]timedFlow{{c.Premiums[t], tm.Premiums}, {-c.NetCommissions(t), tm.Commissions}, {-c.PremiumExpenses[t], tm.PremiumExpenses},
-		{-c.PremiumTax[t], tm.PremiumTax}, {-c.AcquisitionExpenses[t], tm.Acquisition}}
-	perPolicy := [...]timedFlow{{-c.DeathBenefits[t], tm.DeathBenefits}, {-c.MaintenanceExpenses[t], tm.Maintenance}}
-	pv := atTiming(withPremium[:], d) + atTiming(perPolicy[:], d) -
-		c.Surrenders[t]*d(tm.Surrenders) - c.AnnuityPayments[t]*d(tm.AnnuityPayments) - c.AnnuitizationAV[t]*d(tm.Annuitizations)
-	if c.Par != nil { // cash dividends are paid with surrenders
-		pv -= c.Par.DividendsCash[t] * d(tm.Surrenders)
-	}
-	if c.Riders != nil { // living rider claims are paid with death benefits
-		pv -= c.Riders.Claims[t] * d(tm.DeathBenefits)
-	}
-	if c.Loans != nil { // policy loans, with surrenders
-		pv += c.loanCash(t) * d(tm.Surrenders)
-	}
-	if h := c.hedge(); h != nil { // an indexed contract's hedge, with premiums (hedge.go)
-		pv += h.cash(t) * d(tm.Premiums)
-	}
+	f := c.monthFlows(t)
+	pv := f.PV(c.Timing, d)
 	if h := &c.horizon; (h.paid != 0 || h.cash != 0) && t == c.Len()-1 { // the lapse at the horizon, at the month-end (horizon.go)
-		pv += (h.paid - h.netting + h.cash) * (d(tm.Surrenders) - h.v)
+		pv += (h.paid - h.netting + h.cash) * (d(c.Timing.Surrenders) - h.v)
 	}
 	return pv
+}
+
+// MonthFlows are one month's cash flows as PVNet values them, each paid at
+// its column's τ (Timing): read from one policy's cash flows (monthFlows)
+// or from an aggregate's (Aggregate.MonthFlows), so the PV of the net cash
+// flow and any split of it read the same columns. CashDividends,
+// RiderClaims, LoanCash and Hedge count where Par, Riders, Loans and an
+// indexed contract's hedge are present (HasPar, HasRiders, HasLoans,
+// HasHedge).
+type MonthFlows struct {
+	Premiums, NetCommissions, PremiumExpenses, PremiumTax, Acquisition float64
+	DeathBenefits, Maintenance                                         float64
+	Surrenders, AnnuityPayments, Annuitizations                        float64
+	// CashDividends are paid with surrenders, RiderClaims (living rider
+	// claims) with death benefits, LoanCash (the netting less new loans)
+	// with surrenders and Hedge (an indexed contract's hedge payoff less
+	// its cost) with premiums.
+	CashDividends, RiderClaims, LoanCash, Hedge float64
+	HasPar, HasRiders, HasLoans, HasHedge       bool
+}
+
+// monthFlows are month t's flows of the policy.
+func (c *CashFlows) monthFlows(t int) MonthFlows {
+	f := MonthFlows{Premiums: c.Premiums[t], NetCommissions: c.NetCommissions(t), PremiumExpenses: c.PremiumExpenses[t], PremiumTax: c.PremiumTax[t],
+		Acquisition: c.AcquisitionExpenses[t], DeathBenefits: c.DeathBenefits[t], Maintenance: c.MaintenanceExpenses[t],
+		Surrenders: c.Surrenders[t], AnnuityPayments: c.AnnuityPayments[t], Annuitizations: c.AnnuitizationAV[t]}
+	if c.Par != nil {
+		f.HasPar, f.CashDividends = true, c.Par.DividendsCash[t]
+	}
+	if c.Riders != nil {
+		f.HasRiders, f.RiderClaims = true, c.Riders.Claims[t]
+	}
+	if c.Loans != nil {
+		f.HasLoans, f.LoanCash = true, c.loanCash(t)
+	}
+	if h := c.hedge(); h != nil {
+		f.HasHedge, f.Hedge = true, h.cash(t)
+	}
+	return f
+}
+
+// PV is the flows' present value, each column valued at its τ in tm by
+// d(τ), the discount factor of a flow paid at τ: income positive (PVNet).
+func (f *MonthFlows) PV(tm Timing, d func(tau float64) float64) float64 {
+	withPremium := [...]TimedFlow{{f.Premiums, tm.Premiums}, {-f.NetCommissions, tm.Commissions}, {-f.PremiumExpenses, tm.PremiumExpenses},
+		{-f.PremiumTax, tm.PremiumTax}, {-f.Acquisition, tm.Acquisition}}
+	perPolicy := [...]TimedFlow{{-f.DeathBenefits, tm.DeathBenefits}, {-f.Maintenance, tm.Maintenance}}
+	pv := AtTiming(withPremium[:], d) + AtTiming(perPolicy[:], d) -
+		f.Surrenders*d(tm.Surrenders) - f.AnnuityPayments*d(tm.AnnuityPayments) - f.Annuitizations*d(tm.Annuitizations)
+	if f.HasPar { // cash dividends are paid with surrenders
+		pv -= f.CashDividends * d(tm.Surrenders)
+	}
+	if f.HasRiders { // living rider claims are paid with death benefits
+		pv -= f.RiderClaims * d(tm.DeathBenefits)
+	}
+	if f.HasLoans { // policy loans, with surrenders
+		pv += f.LoanCash * d(tm.Surrenders)
+	}
+	if f.HasHedge { // an indexed contract's hedge, with premiums (hedge.go)
+		pv += f.Hedge * d(tm.Premiums)
+	}
+	return pv
+}
+
+// MonthFlows are month t's flows of the aggregate's policies (as
+// CashFlows' monthFlows): its maintenance and premium expenses are one
+// total (Maintenance: Expenses less acquisition and premium tax, valued at
+// the maintenance τ), PremiumExpenses 0.
+func (a *Aggregate) MonthFlows(t int) MonthFlows {
+	f := MonthFlows{Premiums: a.Premiums[t], NetCommissions: a.NetCommissions(t), PremiumTax: a.PremiumTax[t], Acquisition: a.AcqExpenses[t],
+		DeathBenefits: a.DeathBenefits[t], Maintenance: a.Expenses[t] - a.AcqExpenses[t] - a.PremiumTax[t],
+		Surrenders: a.Surrenders[t], AnnuityPayments: a.AnnuityPayments[t], Annuitizations: a.AnnuitizationAV[t]}
+	if a.Par != nil {
+		f.HasPar, f.CashDividends = true, a.Par.DividendsCash[t]
+	}
+	if a.Riders != nil {
+		f.HasRiders, f.RiderClaims = true, a.Riders.Claims[t]
+	}
+	if a.Loans != nil {
+		f.HasLoans, f.LoanCash = true, a.LoanCash(t)
+	}
+	if a.FIA != nil && a.FIA.Hedge != nil {
+		f.HasHedge, f.Hedge = true, a.FIA.Hedge.cash(t)
+	}
+	return f
+}
+
+// ColumnTiming is the Timing the aggregate's columns are paid at, for its
+// MonthFlows: an error when its policies were paid at different timings,
+// or its premium expenses at another τ than its maintenance expenses
+// (which MonthFlows holds as one total). An aggregate with no policy is
+// paid at no particular Timing: the zero Timing.
+func (a *Aggregate) ColumnTiming() (Timing, error) {
+	switch {
+	case a.MixedTiming:
+		return Timing{}, fmt.Errorf("projection: the aggregate's policies are paid at different timings")
+	case a.Timing.PremiumExpenses != a.Timing.Maintenance:
+		return Timing{}, fmt.Errorf("projection: the aggregate's premium expenses are paid at %v, its maintenance expenses at %v", a.Timing.PremiumExpenses, a.Timing.Maintenance)
+	}
+	return a.Timing, nil
+}
+
+// PVNetAt is the PV of the aggregate's net cash flow at the discount d(t,
+// τ), the factor to the projection start of a flow paid at τ in month t:
+// PVNet's columns and timings (MonthFlows.PV) summed over the months, the
+// lapse at the horizon at the end of the last month (d(n−1, 1)).
+func (a *Aggregate) PVNetAt(d func(t int, tau float64) float64) (float64, error) {
+	tm, err := a.ColumnTiming()
+	if err != nil {
+		return 0, err
+	}
+	pv := 0.0
+	for t := range a.Len() {
+		f := a.MonthFlows(t)
+		pv += f.PV(tm, func(tau float64) float64 { return d(t, tau) })
+	}
+	if h := &a.Horizon; a.Len() > 0 && (h.Paid != 0 || h.Cash != 0) {
+		last := a.Len() - 1
+		pv += (h.Paid - h.LoanNetting + h.Cash) * (d(last, tm.Surrenders) - d(last, 1))
+	}
+	return pv, nil
 }
 
 // ValueNetOutgo is month t's net outgo (death benefits, surrenders, annuity
@@ -61,11 +167,11 @@ func (c *CashFlows) valueNetOutgo(t int, v float64) float64 {
 	if c.Par != nil {
 		cashDividends = c.Par.DividendsCash[t]
 	}
-	net := [...]timedFlow{{c.Premiums[t], tm.Premiums}, {-c.NetCommissions(t), tm.Commissions}, {-c.PremiumExpenses[t], tm.PremiumExpenses},
+	net := [...]TimedFlow{{c.Premiums[t], tm.Premiums}, {-c.NetCommissions(t), tm.Commissions}, {-c.PremiumExpenses[t], tm.PremiumExpenses},
 		{-c.PremiumTax[t], tm.PremiumTax}, {-c.AcquisitionExpenses[t], tm.Acquisition}, {-c.DeathBenefits[t], tm.DeathBenefits},
 		{-c.MaintenanceExpenses[t], tm.Maintenance}, {-c.Surrenders[t], tm.Surrenders}, {-c.AnnuityPayments[t], tm.AnnuityPayments},
 		{-cashDividends, tm.Surrenders}, {c.loanCash(t), tm.Surrenders}, {-c.AnnuitizationAV[t], tm.Annuitizations}}
-	outgo := -atTiming(net[:], func(tau float64) float64 { return math.Pow(v, tau) })
+	outgo := -AtTiming(net[:], func(tau float64) float64 { return math.Pow(v, tau) })
 	if c.Riders != nil { // living rider claims are paid with death benefits
 		outgo += c.Riders.Claims[t] * math.Pow(v, tm.DeathBenefits)
 	}

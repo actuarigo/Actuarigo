@@ -22,8 +22,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -32,6 +32,8 @@ var webFS embed.FS
 
 // Server is the GUI's HTTP server.
 type Server struct {
+	pendingSales sync.Map // temporary receipt -> *pendingSale, until the product confirms or cancels a link
+
 	token   string
 	mux     *http.ServeMux
 	run     runState
@@ -44,15 +46,35 @@ type Server struct {
 	version string      // the build's version (Options.Version)
 	hashes  hashCache   // the inputs' hashes Home compares (freshness.go)
 	editsMu sync.Mutex  // guards prefs.ModelEdits (recordModelEdit, valuations_home.go)
-	parsed  parseCache  // what the loaders returned for files unchanged since (parsecache.go)
+	// prefsMu guards prefs.OutputSpeeds, which a finished run's goroutine
+	// writes (recordSpeed), and every write of the preferences file.
+	prefsMu sync.Mutex
+	parsed  parseCache // what the loaders returned for files unchanged since (parsecache.go)
+	// earlier are the texts this session has seen of each file a save
+	// wrote (savehistory.go), guarded by earlierMu.
+	earlier   map[string][][]byte
+	earlierMu sync.Mutex
+	// lastText is the text each file was left at by this session's last
+	// save (a file changed since, outside the app, drops its memory).
+	lastText map[string][]byte
+	// noEarlier turns the memory off: tests only (the every-field replay
+	// reports how the save path itself writes a key put back).
+	noEarlier bool
 	// opener opens a file with the system's default application
 	// (Options.Opener; nil is openURL).
 	opener func(path string) error
 	// configDir and homeDir are Options.ConfigDir and Options.HomeDir.
 	configDir, homeDir string
-	// lastRun is the run file the preferences named when the server
-	// started (before New's default): the last model opened (OpenAtStart).
-	lastRun string
+	// launchDirs are the folders the app was launched from (OpenAtStart):
+	// the start screen's Start list offers the model in them.
+	launchDirs []string
+	// startNote is the start screen's note: -model named a folder with no
+	// model (OpenAtStart); cleared when a model opens.
+	startNote string
+	// model fixes the model of a server that only builds a close's results
+	// workbook (workbookServer, valuation_workbook.go): no run file, no
+	// preferences.
+	model string
 }
 
 // Options are what the GUI's command hands the server.
@@ -96,7 +118,6 @@ func New(defaultRunFile string, opts Options) (*Server, error) {
 		s.version = "dev"
 	}
 	s.prefs = s.loadPrefs()
-	s.lastRun = s.prefs.RunFile
 	if s.prefs.RunFile == "" {
 		s.prefs.RunFile = defaultRunFile
 	}
@@ -120,57 +141,35 @@ func (s *Server) OpenRunFile(path string) {
 // RunFile is the run file the page opens with.
 func (s *Server) RunFile() string { return s.prefs.RunFile }
 
-// OpenAtStart chooses the model the app starts on (MF1b, D4, P6):
+// OpenAtStart chooses what the app starts on (CL3 item 0, replacing MF's
+// D4 and P6: no model opens by itself):
 //  1. runFlag (-run) when given;
-//  2. else the last model opened (the preferences' run file, else their
-//     model: one with no projection, heldModel), when it still exists;
-//  3. else a launch folder's model (LaunchRunFile, then launchModel): the
-//     package's first launch, opened and saved to the preferences;
-//  4. else none: what New chose stays, and Home shows the start screen
-//     when it is no model.
-//
-// This reverses SPEC_37a, where the launch folder beat the last model.
-func (s *Server) OpenAtStart(runFlag string, dirs []string) {
+//  2. else modelFlag (-model), the model in that folder as Open model
+//     folder finds it (findModel), opened and put at the top of Recent
+//     models; a folder with no model leaves none open and the start screen
+//     says so (startNote);
+//  3. else no model: the start screen. The last model opened and the
+//     model in the program's folder (dirs) open only when asked: the start
+//     screen lists them.
+func (s *Server) OpenAtStart(runFlag, modelFlag string, dirs []string) {
+	s.launchDirs = dirs
 	switch {
 	case runFlag != "":
 		s.OpenRunFile(runFlag)
-	case s.reopenLast():
+	case modelFlag != "":
+		folder, _ := filepath.Abs(s.expandHome(modelFlag))
+		proj, ok := findModelIn(s.files(), folder)
+		if !ok {
+			s.closeModel()
+			s.startNote = notModelThere(folder)
+			return
+		}
+		s.openModelAt(proj)
+		s.noteRecent(s.openModelPath())
+		s.savePrefs()
 	default:
-		if launch := LaunchRunFile(dirs); launch != "" {
-			s.OpenRunFile(launch)
-			s.noteRecent(s.openModelPath())
-			s.savePrefs()
-		} else if model := launchModel(dirs); model != "" {
-			s.OpenModel(model)
-			s.noteRecent(s.openModelPath())
-			s.savePrefs()
-		}
+		s.closeModel()
 	}
-}
-
-// reopenLast opens the last model opened when it still exists: the run
-// file the preferences named, its model on the disk; else their model
-// (heldModel when the run file sits beside it, else its first
-// projection). False, nothing changed, when there is none.
-func (s *Server) reopenLast() bool {
-	was, wasModel := s.prefs.RunFile, s.prefs.Model
-	if s.lastRun != "" {
-		s.prefs.RunFile = s.lastRun
-		if s.openModelPath() != "" {
-			return true
-		}
-	}
-	if m := wasModel; m != "" && s.files().Exists(m) {
-		if s.lastRun != "" && s.heldModel(s.lastRun) == m {
-			return true
-		}
-		s.OpenModel(m)
-		if s.openModelPath() != "" {
-			return true
-		}
-	}
-	s.prefs.RunFile, s.prefs.Model = was, wasModel
-	return false
 }
 
 // OpenModel opens a model with no run file named: its first projection
@@ -430,17 +429,28 @@ type prefs struct {
 	// projection run on the earlier text is still up to date (freshness).
 	ModelEdits map[string]string `json:"model_edits,omitempty"`
 	// Recent are the models opened (their projection files), newest first,
-	// at most maxRecent (models.go); gone ones are dropped when read.
+	// at most maxRecent (models.go); gone ones are kept (the start screen
+	// marks them).
 	Recent []string `json:"recent,omitempty"`
+	// SignedBy is the name a close was last signed off with, the Sign
+	// off… dialog's name filled in (CL1a); kept here, not in the model.
+	SignedBy string `json:"signed_by,omitempty"`
 }
 
 // prefsPath is the preferences file, under Options.ConfigDir or else the
-// user's config folder; "" when there is none.
+// user's config folder; "" when there is none. Under go test the user's
+// config folder is refused ("": nothing read, nothing written) unless it
+// lies in the temporary folder (CL3 item 7): a test's server keeps its
+// preferences under its own ConfigDir, or under the temporary home the
+// package's TestMain sets, never in the user's own gui.json.
 func (s *Server) prefsPath() string {
 	dir := s.configDir
 	if dir == "" {
 		var err error
 		if dir, err = os.UserConfigDir(); err != nil {
+			return ""
+		}
+		if testing.Testing() && !inside(os.TempDir(), dir) {
 			return ""
 		}
 	}
@@ -474,7 +484,9 @@ func (s *Server) loadPrefs() prefs {
 			p.Model = ""
 		}
 	}
-	p.Recent = slices.DeleteFunc(p.Recent, func(m string) bool { return !disk.Exists(m) })
+	// Recent models whose folder is gone stay listed: the start screen
+	// shows them grayed, "Folder not found" (CL3 item 0); the model menu
+	// and the Mac's Open Recent leave them out (recentModels).
 	return p
 }
 
@@ -492,9 +504,44 @@ func (s *Server) savePrefs() {
 	if path == "" {
 		return
 	}
+	s.prefsMu.Lock()
+	defer s.prefsMu.Unlock()
+	p := s.prefs // OutputSpeeds is replaced, never changed in place
 	disk.MkdirAll(filepath.Dir(path))
-	raw, _ := json.MarshalIndent(s.prefs, "", "  ")
+	raw, _ := json.MarshalIndent(p, "", "  ")
 	disk.Write(path, raw)
+}
+
+// saveSpeeds writes speeds into the preferences file as it stands on disk,
+// leaving the rest of it alone: the run goroutine's save, which never reads
+// the preferences the request handlers change. Called with prefsMu held.
+func (s *Server) saveSpeeds(speeds map[string]runSpeed) {
+	path := s.prefsPath()
+	if path == "" {
+		return
+	}
+	var file map[string]json.RawMessage
+	if raw, err := disk.Read(path); err == nil {
+		if json.Unmarshal(raw, &file) != nil {
+			file = nil
+		}
+	}
+	if file == nil {
+		file = map[string]json.RawMessage{}
+	}
+	sp, _ := json.Marshal(speeds)
+	file["output_speeds"] = sp
+	disk.MkdirAll(filepath.Dir(path))
+	raw, _ := json.MarshalIndent(file, "", "  ")
+	disk.Write(path, raw)
+}
+
+// speedOf is the speed kept for the run folder dir.
+func (s *Server) speedOf(dir string) (runSpeed, bool) {
+	s.prefsMu.Lock()
+	defer s.prefsMu.Unlock()
+	sp, ok := s.prefs.OutputSpeeds[dir]
+	return sp, ok
 }
 
 // openURL opens a URL, or a file, with the system's default application,

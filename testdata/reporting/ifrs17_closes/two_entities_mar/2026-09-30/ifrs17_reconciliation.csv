@@ -1,0 +1,98 @@
+# IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,product,issue_year,profitability,coverage,table,row,lrc_excluding_loss_component,loss_component,liability_for_incurred_claims,pv_future_cash_flows,risk_adjustment,csm
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,154738.386608,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,remaining coverage and incurred claims,Closing,154738.386608,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Cohorts started fresh at the first close,,,,154738.386608,0.000000,0.000000
+cohort,mar_co,mar_life,,2022,Other,issued,measurement components,Closing,,,,154738.386608,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,89718.360622,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,remaining coverage and incurred claims,Closing,89718.360622,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Cohorts started fresh at the first close,,,,89718.360622,0.000000,0.000000
+cohort,mar_co,mar_life,,2023,Other,issued,measurement components,Closing,,,,89718.360622,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,530231.774438,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,remaining coverage and incurred claims,Closing,530231.774438,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Cohorts started fresh at the first close,,,,530231.774438,0.000000,0.000000
+cohort,mar_co,mar_life,,2024,Other,issued,measurement components,Closing,,,,530231.774438,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,148146.411110,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,remaining coverage and incurred claims,Closing,148146.411110,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Cohorts started fresh at the first close,,,,148146.411110,0.000000,0.000000
+cohort,mar_co,mar_life,,2025,Other,issued,measurement components,Closing,,,,148146.411110,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,1146489.079182,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,remaining coverage and incurred claims,Closing,1146489.079182,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Cohorts started fresh at the first close,,,,1146489.079182,0.000000,0.000000
+cohort,mar_co,mar_life,,2026,Other,issued,measurement components,Closing,,,,1146489.079182,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,6652.363549,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Premiums received,855.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,remaining coverage and incurred claims,Closing,855.000000,6652.363549,0.000000,,,
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,6652.363549,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Cash flows,,,,855.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Onerous,issued,measurement components,Closing,,,,7507.363549,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Premiums received,189600.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,remaining coverage and incurred claims,Closing,189600.000000,0.000000,0.000000,,,
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Contracts initially recognized in the period,,,,-56995.970746,0.000000,56995.970746
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Cash flows,,,,189600.000000,0.000000,0.000000
+cohort,mar_co,mar_life,,2027,Other,issued,measurement components,Closing,,,,132604.029254,0.000000,56995.970746
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,2069324.011960,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,6652.363549,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Premiums received,190455.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+block,mar_co,mar_life,,,,issued,remaining coverage and incurred claims,Closing,2259779.011960,6652.363549,0.000000,,,
+block,mar_co,mar_life,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Cohorts started fresh at the first close,,,,2069324.011960,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Contracts initially recognized in the period,,,,-50343.607196,0.000000,56995.970746
+block,mar_co,mar_life,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Cash flows,,,,190455.000000,0.000000,0.000000
+block,mar_co,mar_life,,,,issued,measurement components,Closing,,,,2209435.404764,0.000000,56995.970746
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Opening,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Liability for incurred claims at the first close,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Cohorts started fresh at the first close,2069324.011960,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,6652.363549,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Premiums received,190455.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,0.000000,,,
+entity,mar_co,,,,,issued,remaining coverage and incurred claims,Closing,2259779.011960,6652.363549,0.000000,,,
+entity,mar_co,,,,,issued,measurement components,Opening,,,,0.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Cohorts started fresh at the first close,,,,2069324.011960,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Contracts initially recognized in the period,,,,-50343.607196,0.000000,56995.970746
+entity,mar_co,,,,,issued,measurement components,Insurance finance income or expenses,,,,0.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Cash flows,,,,190455.000000,0.000000,0.000000
+entity,mar_co,,,,,issued,measurement components,Closing,,,,2209435.404764,0.000000,56995.970746

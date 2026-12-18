@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,78 @@ type Sheet struct {
 	Print                PrintSetup
 	// ShowGridLines shows the sheet's grid lines on screen.
 	ShowGridLines bool
+	// AutoFilter is the range the sheet's filter buttons are on ("A5:I30"),
+	// "" for none.
+	AutoFilter string
+	// Names are the sheet's own defined names (scoped to the sheet), in
+	// the order given, after its print titles.
+	Names []DefinedName
 }
+
+// DefinedName is a defined name: its name and the formula it stands for,
+// without the "=" (TextFormula makes a text constant's). Hidden names are
+// kept out of Excel's Name Manager.
+type DefinedName struct {
+	Name    string
+	Formula string
+	Hidden  bool
+}
+
+// TextFormula is the formula of a text constant: the text in double
+// quotes, a quote inside doubled ("say ""hi""").
+func TextFormula(text string) string { return `"` + strings.ReplaceAll(text, `"`, `""`) + `"` }
+
+// Text is the text a defined name stands for when its formula is a text
+// constant (TextFormula's form), and whether it is one.
+func (n DefinedName) Text() (string, bool) {
+	f := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(n.Formula), "="))
+	if len(f) < 2 || f[0] != '"' || f[len(f)-1] != '"' {
+		return "", false
+	}
+	inner := f[1 : len(f)-1]
+	var b strings.Builder
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '"' {
+			if i+1 >= len(inner) || inner[i+1] != '"' {
+				return "", false // a lone quote: two constants and an operator, not one
+			}
+			i++
+		}
+		b.WriteByte(inner[i])
+	}
+	return b.String(), true
+}
+
+// maxNameText bounds a text constant in a defined name: Excel refuses a
+// text constant in a formula over 255 characters.
+const maxNameText = 255
+
+// CheckDefinedName reports whether n can be written: a name of letters,
+// digits, _ and . starting with a letter or _, at most 255 characters,
+// not a cell reference and not one of Excel's own (_xlnm.), and a formula
+// that is not blank, a text constant at most 255 characters long.
+func CheckDefinedName(n DefinedName) error {
+	switch {
+	case !nameRE.MatchString(n.Name) || len(n.Name) > 255:
+		return fmt.Errorf("defined name %q must be letters, digits, _ and . starting with a letter or _, at most 255 characters", n.Name)
+	case cellRefRE.MatchString(n.Name) || rcRefRE.MatchString(n.Name):
+		return fmt.Errorf("defined name %q looks like a cell reference", n.Name)
+	case strings.HasPrefix(strings.ToLower(n.Name), "_xlnm."):
+		return fmt.Errorf("defined name %q is one of Excel's own", n.Name)
+	case strings.TrimSpace(n.Formula) == "":
+		return fmt.Errorf("defined name %s has no formula", n.Name)
+	}
+	if t, ok := n.Text(); ok && utf8.RuneCountInString(t) > maxNameText {
+		return fmt.Errorf("defined name %s: its text is over %d characters", n.Name, maxNameText)
+	}
+	return nil
+}
+
+var (
+	nameRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
+	cellRefRE = regexp.MustCompile(`^[A-Za-z]{1,3}[0-9]+$`)
+	rcRefRE   = regexp.MustCompile(`^(?i:r[0-9]*c[0-9]*|r|c)$`)
+)
 
 // PrintSetup is a sheet's page setup.
 type PrintSetup struct {
@@ -52,7 +124,7 @@ type PrintSetup struct {
 	// RepeatRows and RepeatCols are the rows from the top and the columns
 	// from the left printed on every page (0 for none).
 	RepeatRows, RepeatCols int
-	// Footer is the centre footer, in Excel's codes ("Page &P of &N").
+	// Footer is the center footer, in Excel's codes ("Page &P of &N").
 	Footer string
 }
 
@@ -153,6 +225,17 @@ func (w *Workbook) Write(out io.Writer) error {
 		} else {
 			seen[k] = true
 		}
+		names := map[string]bool{}
+		for _, n := range s.Names {
+			if err := CheckDefinedName(n); err != nil {
+				return fmt.Errorf("sheet %s: %w", s.Name, err)
+			}
+			if k := strings.ToLower(n.Name); names[k] {
+				return fmt.Errorf("sheet %s: two defined names are %q", s.Name, n.Name)
+			} else {
+				names[k] = true
+			}
+		}
 	}
 	type part struct {
 		name string
@@ -231,6 +314,13 @@ func (w *Workbook) workbook() []byte {
 		if len(refs) > 0 {
 			names = append(names, fmt.Sprintf(`<definedName name="_xlnm.Print_Titles" localSheetId="%d">%s</definedName>`, i, Escape(strings.Join(refs, ","))))
 		}
+		for _, n := range s.Names {
+			hidden := ""
+			if n.Hidden {
+				hidden = ` hidden="1"`
+			}
+			names = append(names, fmt.Sprintf(`<definedName name="%s" localSheetId="%d"%s>%s</definedName>`, Escape(n.Name), i, hidden, Escape(strings.TrimPrefix(strings.TrimSpace(n.Formula), "="))))
+		}
 	}
 	if len(names) > 0 {
 		b.WriteString(`<definedNames>` + strings.Join(names, "") + `</definedNames>`)
@@ -273,7 +363,13 @@ func (w *Workbook) styles() []byte {
 		}
 		b.WriteString(`<name val="Georgia"/><family val="1"/></font>`)
 	}
-	b.WriteString(`</fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>`)
+	shaded := w.usesExtra()
+	if shaded {
+		b.WriteString(`</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>` +
+			`<fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF5"/><bgColor indexed="64"/></patternFill></fill></fills>`)
+	} else {
+		b.WriteString(`</fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>`)
+	}
 	fmt.Fprintf(&b, `<borders count="%d">`, len(borders))
 	for _, br := range borders {
 		b.WriteString(`<border><left/><right/>`)
@@ -287,13 +383,20 @@ func (w *Workbook) styles() []byte {
 		b.WriteString(`<diagonal/></border>`)
 	}
 	b.WriteString(`</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`)
-	fmt.Fprintf(&b, `<cellXfs count="%d">`, len(styles))
-	for _, s := range styles {
+	shown := styles[:firstExtra]
+	if shaded {
+		shown = styles
+	}
+	fmt.Fprintf(&b, `<cellXfs count="%d">`, len(shown))
+	for _, s := range shown {
 		fmtID := 0
 		if s.amount {
 			fmtID = amountFmtID
 		}
-		fmt.Fprintf(&b, `<xf numFmtId="%d" fontId="%d" fillId="0" borderId="%d" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"`, fmtID, s.font, s.border)
+		fmt.Fprintf(&b, `<xf numFmtId="%d" fontId="%d" fillId="%d" borderId="%d" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"`, fmtID, s.font, s.fill, s.border)
+		if s.fill > 0 {
+			b.WriteString(` applyFill="1"`)
+		}
 		if s.align == "" && s.indent == 0 && !s.wrapText {
 			b.WriteString(`/>`)
 			continue
@@ -399,6 +502,9 @@ func (s *Sheet) xml() ([]byte, error) {
 		}
 	}
 	b.WriteString(`</sheetData>`)
+	if s.AutoFilter != "" {
+		fmt.Fprintf(&b, `<autoFilter ref="%s"/>`, Escape(s.AutoFilter))
+	}
 	if len(merges) > 0 {
 		fmt.Fprintf(&b, `<mergeCells count="%d">`, len(merges))
 		for _, m := range merges {

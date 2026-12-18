@@ -11,20 +11,20 @@ import (
 func TestSBACategoryGatedAndInWords(t *testing.T) {
 	offers := func(s *Server) bool {
 		t.Helper()
-		res, err := s.layoutCatalogues(nil)
+		res, err := s.layoutCatalogs(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := json.Marshal(res)
 		var v struct {
-			Catalogues []struct {
+			Catalogs []struct {
 				Fields []struct{ Name string }
 			}
 		}
 		if err := json.Unmarshal(raw, &v); err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range v.Catalogues {
+		for _, c := range v.Catalogs {
 			for _, f := range c.Fields {
 				if f.Name == "sba_category" {
 					return true

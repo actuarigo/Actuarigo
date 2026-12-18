@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
 
@@ -75,7 +76,9 @@ func scenarioLayoutsIn(c *parseCache, files Files, dir string) []string {
 			}
 			p := filepath.Join(d, n)
 			if de.IsDir() {
-				if depth < maxSetDepth {
+				// A valuation's close folder holds its results and inputs,
+				// never a scenario set of the model's.
+				if depth < maxSetDepth && !files.Exists(filepath.Join(p, period.PeriodFile)) {
 					walk(p, depth+1)
 				}
 				continue

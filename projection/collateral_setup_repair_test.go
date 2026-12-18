@@ -25,7 +25,7 @@ func TestRepair09CollateralSetupZeroEarnings(t *testing.T) {
 			values[first] = collateral
 			avb := AccountValueBasis{Accounts: []Account{{Name: "index", Kind: IndexedAccount}, {Name: "fixed", Kind: FixedAccount}}}
 			terms := &assumptions.PolicyLoanTerms{Type: assumptions.LoanStandard, LoanBasis: assumptions.LoanBasisAccountValue, ChargedRate: scenarios.RateSource{Rate: .03, Scalar: 1}, Credited: []float64{.04}}
-			if err := e.setAVLoans(&mp, terms, &avb, CashValueBasis{}, values); err != nil {
+			if err := e.setAVLoans(&mp, terms, &avb, CashValueBasis{}, values, 0); err != nil {
 				t.Fatal(err)
 			}
 			if values["index"] != 0 || values["fixed"] != 0 {

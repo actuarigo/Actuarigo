@@ -1,0 +1,7 @@
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+label: {valuation_basis: "US statutory, legacy formulaic", regulatory_regime: "US statutory (NAIC), unvetted"}
+products:
+  fda:
+    bands:
+      - {name: EARLY, issued_from: 2000-01-01, issued_to: 2011-12-31, mortality: @REPO@/tables/USA_Mortality/annuity_2000.csv, surrender_rate: {fixed: 0.04}, plan_a_rate: {fixed: 0.0475}, annuity_rate_basis: issue_year, options: {stream_horizon_years: 30}}
+      - {name: LATE, issued_from: 2012-01-01, issued_to: 2099-12-31, mortality: @REPO@/tables/USA_Mortality/2012_iam_period_anb.csv, surrender_rate: {fixed: 0.0375}, plan_a_rate: {fixed: 0.045}, annuity_rate_basis: issue_year, options: {stream_horizon_years: 30, mortality_improvement: {scale: @REPO@/tables/USA_Improvements/scale_g2_anb.csv, base_year: 2012}}}

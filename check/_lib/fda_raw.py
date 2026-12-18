@@ -21,25 +21,8 @@ def configure(repo_root):
 
 # --- the bases ---------------------------------------------------------------
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from .plumbing import clear_gone, months_between
+from . import costitems as cost
 
 def spda_basis():
     return dict(
@@ -87,9 +70,6 @@ monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}
 
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
-
 def scen_rate(b, t):
     r = b["scen"][0][1]
     for time, x in b["scen"]:
@@ -122,8 +102,8 @@ def project(b, mp, horizon=False, *, earned_rates=None):
     L = float(mp["policy_count"]); P = float(mp["modal_premium"]); av = float(mp["account_value"])
     tau = b["tau"]
     flexible = b["flexible"]
-    step = STEP.get(mp["premium_mode"], 0); pay = int(mp["pay_years"])
-    premium_at = lambda dur: P if (dur == 0 if not flexible else dur % step == 0 and dur < pay * 12) else 0.0
+    step = STEP.get(mp.get("premium_mode") or "single", 0); pay = int(mp.get("pay_years") or 1)
+    premium_at = lambda dur: P if (dur == 0 if not flexible or not step else dur % step == 0 and dur < pay * 12) else 0.0
     pct, mrate, mfee = b["mcv"]
     gto, gafter = (1 + mrate) ** (tau / 12), (1 + mrate) ** ((1 - tau) / 12)
     if mp.get("minimum_cash_value"):
@@ -295,11 +275,14 @@ def reserve_values(method, b, mp, rows, summary):
 
 
 
-def load_fixture_basis(path):
+def load_fixture_basis(path, scenarios=None):
     """Read the shipped FDA assumption YAML into the raw projection's basis.
 
-    Supports fixed stated rates and the fixture's 5y scenario source. It
-    rejects unsupported premium, lapse and mortality configuration explicitly.
+    Supports fixed stated rates and the 5y scenario source; scenarios is the
+    projection's interest rate scenario layout and the scenario run
+    ((path, number), from its scenarios: block; a product file names none).
+    It rejects unsupported premium, lapse and mortality configuration
+    explicitly.
     """
     from pathlib import Path
     import yaml
@@ -307,7 +290,6 @@ def load_fixture_basis(path):
     y = yaml.safe_load(p.read_text())
     assert 'extends' not in y, 'FDA basis extends needs an explicit raw merge'
     av = y['account_value']; cr = av['crediting']; ct = av['contract']
-    exp = y['expenses']; acq = exp['acquisition']; comm = y['commissions']
     assert y['mortality']['scalar'] == 1, 'unsupported FDA mortality scalar'
     mortality_file = (p.parent / y['mortality']['table']).resolve()
     assert mortality_file.is_file(), f'missing FDA mortality table {mortality_file}'
@@ -330,11 +312,11 @@ def load_fixture_basis(path):
     b = spda_basis()
     b.update(mortality_static='improvement' not in y['mortality'],
              disc=y['discount_rate'], lapse=lambda plan: choose(y['lapse']['rates_by_policy_year'],plan),
-             maint=exp['per_policy_annual'],maint_av=exp['pct_of_av'],
-             acq_pp=acq['per_policy'],acq_fy=acq['pct_of_first_year_premium'],
-             infl=exp['inflation'],upfront=comm['upfront_pct_of_premium'],
-             trail=comm['trail_pct_of_premium_by_policy_year'],upfront_av=comm['upfront_pct_of_av'],
-             trail_av=comm['trail_pct_of_av_by_policy_year'],
+             maint=cost.expense(y,'maintenance','per_policy'),maint_av=cost.expense(y,'maintenance','account_value'),
+             acq_pp=cost.expense(y,'acquisition','per_policy'),acq_fy=cost.expense(y,'acquisition','premium'),
+             infl=cost.expense_inflation(y),upfront=cost.commission(y,'premium','first'),
+             trail=cost.commission(y,'premium','renewal',[]),upfront_av=cost.commission(y,'account_value','first'),
+             trail_av=cost.commission(y,'account_value','renewal',[]),
              guarantee=cr['guarantee_months'],stub=rate_src(cr['stub']),
              issue=rate_src(cr.get('issue',cr['renewal'])),renewal=rate_src(cr['renewal']),
              floor=cr.get('floor',0),ceiling=cr.get('ceiling',1),
@@ -342,7 +324,7 @@ def load_fixture_basis(path):
              sc=lambda plan: choose(ct['surrender_charge_by_policy_year'],plan),
              pw=ct['partial_withdrawal_by_policy_year'],
              flexible=av['premium_type']=='flexible',ann=ct.get('annuitization_rate',0))
-    assert exp.get('pct_of_premium',0)==0 and exp.get('premium_tax',0)==0 and acq.get('per_1000_face',0)==0
+    assert cost.expense(y,'maintenance','premium')==0 and cost.premium_tax(y)==0 and cost.expense(y,'acquisition','per_1000_face')==0
     if mort_name == '2015_preneed_basic_alb.csv':
         from .ul_raw import select_ultimate
         imp = y['mortality'].get('improvement', {})
@@ -355,12 +337,11 @@ def load_fixture_basis(path):
                  mortality_base_year=imp.get('base_year',2015))
     mcv=ct.get('minimum_cash_value')
     b['mcv']=(mcv['premium_pct'],mcv['rate'],mcv['annual_fee']) if mcv else (0.,0.,0.)
-    scen_file=av.get('interest_scenarios')
-    if scen_file:
-        scen_path=(p.parent/scen_file).resolve()
+    if scenarios:
+        scen_path, number = Path(scenarios[0]).resolve(), scenarios[1]
         spec=yaml.safe_load(scen_path.read_text())
         with open(scen_path.parent/spec['file']['path']) as f:
-            scen=[(int(r['time']),float(r['5y'])) for r in csv.DictReader(f) if int(r['scenario'])==av.get('scenario',1)]
+            scen=[(int(r['time']),float(r['5y'])) for r in csv.DictReader(f) if int(r['scenario'])==number]
         assert scen, 'empty FDA interest scenario'
         b['scen']=scen
     else:

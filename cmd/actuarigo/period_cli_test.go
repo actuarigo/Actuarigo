@@ -6,14 +6,18 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/xlsx"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/period"
+	"github.com/actuarigo/actuarigo/reporting/session"
 	"github.com/goccy/go-yaml"
 )
 
@@ -136,8 +140,16 @@ func TestPeriodCLIThinSlice(t *testing.T) {
 	if out := cli("run", flags...); !strings.Contains(out, "Period 2026-01-31 run: 0 requirement(s) open, 0 node(s) failed or skipped") {
 		t.Errorf("run: %q", out)
 	}
+	// VX: the run writes the close's results workbook, the sign-off writes
+	// it again, signed.
+	if status := closeWorkbookStatus(t, R, "2026-01-31.tmp"); status != "Open, not signed off" {
+		t.Errorf("the run's workbook: status %q", status)
+	}
 	if out := cli("sign", append(flags, "-by", "tester")...); !strings.Contains(out, "Period 2026-01-31 signed off by tester") {
 		t.Errorf("sign: %q", out)
+	}
+	if status := closeWorkbookStatus(t, R, "2026-01-31"); !strings.HasPrefix(status, "Signed off by tester at ") {
+		t.Errorf("the signed workbook: status %q", status)
 	}
 	if out := cli("verify", flags...); !strings.Contains(out, "files the same to the bit") {
 		t.Errorf("verify: %q", out)
@@ -145,6 +157,39 @@ func TestPeriodCLIThinSlice(t *testing.T) {
 	if out := cli("list", model...); !strings.Contains(out, "2026-01-31  2026 Q1     signed") {
 		t.Errorf("list: %q", out)
 	}
+}
+
+// closeWorkbookStatus is the Status on the cover of the results workbook
+// in the close folder named dir under root.
+func closeWorkbookStatus(t *testing.T, root, dir string) string {
+	t.Helper()
+	var found []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(path, ".xlsx") && filepath.Base(filepath.Dir(path)) == dir {
+			found = append(found, path)
+		}
+		return nil
+	})
+	if len(found) != 1 {
+		t.Fatalf("workbooks in a close folder %s: %v", dir, found)
+	}
+	c, err := xlsx.ReadFile(found[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cover := c.Sheet("Cover")
+	if cover == nil {
+		t.Fatalf("no cover: %+v", c.Sheets)
+	}
+	for _, cell := range cover.Cells {
+		if cell.Text == "Status" {
+			if v, ok := cover.Cell("B" + strings.TrimLeft(cell.Ref, "A")); ok {
+				return v.Text
+			}
+		}
+	}
+	t.Fatal("no status on the cover")
+	return ""
 }
 
 // period reopen and an index-based list (VB01_13b, Q82): a signed period
@@ -457,5 +502,137 @@ func TestPeriodCLIValuation(t *testing.T) {
 	}
 	if out := cli("reopen", "-model", proj, "-valuation", "ebs", "-reason", "a test", "2026-01-31"); !strings.Contains(out, "re-opened") {
 		t.Errorf("reopen: %q", out)
+	}
+}
+
+// period refresh and run -refresh (XL1c): a changed input is read by a run
+// only once the close takes it, the way the GUI's Run does; run without
+// -refresh reads the snapshot and says how to take the inputs.
+func TestPeriodCLIRefresh(t *testing.T) {
+	thinSliceCopy(t)
+	genericPVCLILifecycle(t)
+	R := filepath.Join("testdata", "reporting", "thin_slice")
+	proj := filepath.Join(R, "projection.yaml")
+	flags := []string{"-model", proj, "-date", "2026-01-31"}
+	cli := func(verb string, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := periodCommand(append([]string{verb}, args...), &out); err != nil {
+			t.Fatalf("period %s: %v\n%s", verb, err, out.String())
+		}
+		return out.String()
+	}
+	closeDir := ""
+	results := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(closeDir, "results", "ebs__bel__block-general.scalars.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	wl := filepath.Join(R, "inforce", "wl.csv")
+	setFace := func(from, face string) {
+		t.Helper()
+		raw, err := os.ReadFile(wl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(wl, []byte(strings.ReplaceAll(string(raw), ","+from+",", ","+face+",")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := cli("new", append(flags, "-input", "market="+filepath.Join(R, "reporting", "market.yaml"))...); true {
+		closeDir = strings.TrimSuffix(strings.SplitN(strings.SplitN(out, " created in ", 2)[1], ":", 2)[0], "")
+	}
+	if out := cli("refresh", flags...); out != "No inputs changed.\n" {
+		t.Errorf("refresh with nothing changed: %q", out)
+	}
+	cli("run", flags...)
+	base := results()
+
+	setFace("100000", "90000")
+	out := cli("run", flags...)
+	if !strings.Contains(out, "Inputs changed since the snapshot (1 files, such as ") || !strings.Contains(out, "this run reads the snapshot (period refresh, or run -refresh, takes them).") {
+		t.Errorf("run before refresh: %q", out)
+	}
+	if results() != base {
+		t.Error("run without -refresh moved a result")
+	}
+	if out := cli("refresh", flags...); !strings.Contains(out, "1 input file(s) changed (") || !strings.Contains(out, "wl.csv") {
+		t.Errorf("refresh: %q", out)
+	}
+	if out := cli("refresh", flags...); out != "No inputs changed.\n" {
+		t.Errorf("second refresh: %q", out)
+	}
+	cli("run", flags...)
+	moved := results()
+	if moved == base {
+		t.Fatal("run after refresh did not read the changed input")
+	}
+
+	// One step: the same change taken and run by run -refresh gives the same results.
+	setFace("90000", "80000")
+	out = cli("run", append(flags, "-refresh")...)
+	if strings.Contains(out, "this run reads the snapshot") || !strings.Contains(out, "run: 0 requirement(s) open") {
+		t.Errorf("run -refresh: %q", out)
+	}
+	if results() == moved {
+		t.Error("run -refresh did not read the changed input")
+	}
+
+	// The command and the GUI's code path (Period.RefreshFromModel) record the same input hashes.
+	setFace("80000", "70000")
+	var buf bytes.Buffer
+	set, err := projection.LoadSettings(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := period.LoadValuation(set, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := period.Open(setup, proj, session.Options(version, &buf, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.Get("2026-01-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RefreshFromModel(setup.Name); err != nil {
+		t.Fatal(err)
+	}
+	gui, err := p.Inputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := cli("refresh", flags...); out != "No inputs changed.\n" {
+		t.Errorf("refresh after the GUI path: %q", out)
+	}
+	setFace("70000", "60000")
+	cli("refresh", flags...)
+	setFace("60000", "70000")
+	cli("refresh", flags...)
+	p2, err := f.Get("2026-01-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := p2.Inputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gui, cmd) {
+		t.Errorf("input records differ:\n%v\n%v", gui, cmd)
+	}
+
+	// A signed close is refused, with Refresh's message, by both verbs.
+	cli("run", flags...)
+	cli("sign", append(flags, "-by", "tester")...)
+	for _, args := range [][]string{append([]string{"refresh"}, flags...), append([]string{"run", "-refresh"}, flags...)} {
+		var b bytes.Buffer
+		if err := periodCommand(args, &b); err == nil || !strings.Contains(err.Error(), "period 2026-01-31 is signed: re-open it to change its inputs") {
+			t.Errorf("%v on a signed close: %v", args, err)
+		}
 	}
 }

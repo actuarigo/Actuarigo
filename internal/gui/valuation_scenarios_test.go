@@ -288,7 +288,7 @@ func TestValuationSecondCloseCarried(t *testing.T) {
 		t.Fatal(err)
 	}
 	marketFile := filepath.Join(dir, "reporting", "market.yaml")
-	model := period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"), Files: map[string][]string{"market": {marketFile}}}
+	model := period.Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml"), Files: map[string][]string{"market": {marketFile}}}
 	if _, err := f.New(model, "2026-01-31", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ type ebsCloses struct {
 
 func newEBSCloses(t *testing.T, dir string) *ebsCloses {
 	proj := filepath.Join(dir, "projection.yaml")
-	return &ebsCloses{t: t, dir: dir, proj: proj, model: period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}}
+	return &ebsCloses{t: t, dir: dir, proj: proj, model: period.Model{Projection: proj, Nonforfeiture: "none", Financials: filepath.Join(dir, "financials.yaml")}}
 }
 
 func (c *ebsCloses) folder() *period.Folder {

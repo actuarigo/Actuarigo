@@ -29,7 +29,7 @@ import (
 // maxStrategyPairs is the most pairs a list row offers.
 const maxStrategyPairs = 20
 
-// strategiesGroup is the catalogue's aligned strategies, the first list
+// strategiesGroup is the catalog's aligned strategies, the first list
 // group (listrow.go): a description and its amount, current rate and
 // return to date per pair; the strategies are the basis' (an FIA's, or an
 // IUL's indexed part); the amounts add up to the account value.
@@ -443,7 +443,7 @@ func detectStrategies(headers, strategies []string) *strategyDetection {
 	for i, h := range headers {
 		taken[i] = inPair[h]
 	}
-	names, amounts := strategyColumns(projection.InforceCatalogue(), cols, taken, strategies)
+	names, amounts := strategyColumns(projection.InforceCatalog(), cols, taken, strategies)
 	for i := range names {
 		d.Columns = append(d.Columns, strategyColumn{Strategy: names[i], Amount: amounts[i]})
 	}

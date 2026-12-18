@@ -38,12 +38,13 @@ def prospective(rows, annual_rate, kind, horizon=False):
     return at(0), [at(t + 1) for t in range(len(rows))]
 
 
-def read_unique(path, expected_ids):
+def read_unique(path, expected_ids, name=None):
+    """The rows of an output CSV by ID; name is how a FAIL line names the file (default its path)."""
     with open(path) as f:
         records = list(csv.DictReader(f))
     ids = [r["id"] for r in records]
     if len(ids) != len(set(ids)) or set(ids) != set(expected_ids):
-        print(f"FAIL: {path}: output IDs incomplete or duplicated")
+        print(f"FAIL: {name or path}: output IDs incomplete or duplicated")
         raise ValueError(f"{path}: missing, extra or duplicate IDs: expected {sorted(expected_ids)}, got {ids}")
     return {r["id"]: r for r in records}
 
@@ -82,7 +83,9 @@ def mutation_probes(summary_path, ids, chosen_id, expected, scratch):
             writer.writeheader()
             writer.writerows(changed)
         try:
-            observed = read_unique(path, ids)
+            # Named without the scratch folder's random parent, so the log reads the same every run.
+            name = os.path.join(os.path.basename(os.path.normpath(scratch)), f"probe_{label}.csv")
+            observed = read_unique(path, ids, name)
             if compare(expected, observed[chosen_id]["opening_reserve"], f"{label} probe", 1e-6)[1]:
                 raise AssertionError(f"{label} output passed")
         except ValueError:

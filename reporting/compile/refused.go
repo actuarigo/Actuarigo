@@ -43,6 +43,12 @@ type refusal struct {
 	index                  string // VM-20 named index with no usable scenario column
 }
 
+const missingLegacyPayoutBasis = "no legacy reserve basis is given for the payout annuity"
+
+// missingLegacyBasis is why a line with no statutory_basis is not valued in
+// the legacy chapter (any product but the payout annuities').
+const missingLegacyBasis = "no legacy reserve basis is given"
+
 // refusals finds the records a basis's reserve methods refuse and leaves
 // them out (leaveOut): for every nested plan step, the lines its reserve
 // methods refuse whole and the records they refuse one by one; for every
@@ -59,12 +65,16 @@ func (c *compiler) refusals() error {
 			if t.b != n.b || !strings.HasPrefix(t.id, n.id+".") || t.dropped || t.s.Derived == nil || t.s.Derived.Fn != "formula_reserve" {
 				continue
 			}
+			if g, _ := t.s.Derived.Args[indexedGuaranteeArg].(string); g != "" {
+				continue // the 3.B.5 step's refusals are the same lines' (vm20_npr_held)
+			}
 			file, err := c.reserveFile(t)
 			if err != nil {
 				return err
 			}
 			if file == "" {
-				continue // the step's own requirement says why (formulaReserve)
+				c.legacyPayoutRefusals(n, t)
+				continue // otherwise the step itself handles a missing file
 			}
 			for _, l := range c.model.Lines() {
 				if !t.scope.keepsLine(l) || c.refusedLine(n.b, l.Name, n) != nil {
@@ -130,6 +140,73 @@ func (c *compiler) refusals() error {
 		c.leaveOut(r)
 	}
 	return c.emptiedLines()
+}
+
+// legacyPayoutRefusals leaves a payout line without an effective reserve
+// basis out of the legacy chapter. Its cash flows can still be projected
+// outside the close, and other records in the close remain valued.
+func (c *compiler) legacyPayoutRefusals(n, step *fstep) {
+	method, _ := step.s.Derived.Args["method"].(string)
+	if n.b.name != "us_stat" || n.scope.chapter != "legacy" || method != FormulaReserveLine {
+		return
+	}
+	for _, l := range c.model.Lines() {
+		// The legacy chapter reads a line's statutory_basis, never its
+		// reserve_method (PJ1b option (a): that is for its treaties' ceded
+		// reserve only): a line with none is left out as a product the
+		// chapter has no method for.
+		if !step.scope.keepsLine(l) || l.Reserve.StatutoryBasis != "" || c.refusedLine(n.b, l.Name, n) != nil {
+			continue
+		}
+		sentence := missingLegacyBasis
+		if projection.ProductUsesLegacyPayoutBasis(l.Product) {
+			sentence = missingLegacyPayoutBasis
+		}
+		c.refused = append(c.refused, &refusal{b: n.b, plan: n, orig: n.scope, line: l.Name, method: step, sentence: sentence})
+	}
+}
+
+// missingLegacyRefusal reports whether r leaves a line out of the legacy
+// chapter for want of a legacy reserve basis (legacyPayoutRefusals).
+func missingLegacyRefusal(r *refusal) bool {
+	return r.sentence == missingLegacyPayoutBasis || r.sentence == missingLegacyBasis
+}
+
+// missingLegacyPayoutNote distinguishes a block or entity with no reserve
+// basis and no valued records from a calculated zero. A member with any
+// valued records keeps the sum of those values.
+func (c *compiler) missingLegacyPayoutNote(fs *fstep, member string) string {
+	if fs.b.name != "us_stat" || fs.b.methods == nil || fs.scope.chapter != "" && fs.scope.chapter != "legacy" {
+		return ""
+	}
+	if !slices.ContainsFunc(c.refused, func(r *refusal) bool { return r.b == fs.b && missingLegacyRefusal(r) }) {
+		return ""
+	}
+	level, name, _ := strings.Cut(member, "=")
+	if level != "block" && level != "entity" {
+		return ""
+	}
+	missing := ""
+	for _, row := range c.counts.rows {
+		if row.Basis != fs.b.name || level == "block" && row.Block != name || level == "entity" && row.Entity != name {
+			continue
+		}
+		if fs.scope.chapter == "legacy" && row.Method != fs.b.methods.decl.Label("legacy") {
+			continue
+		}
+		if row.Valued > 0 {
+			return ""
+		}
+		for _, n := range row.NotValued {
+			if missing == "" && (n.Reason == missingLegacyPayoutBasis || n.Reason == missingLegacyBasis) {
+				missing = n.Reason
+			}
+		}
+	}
+	if missing != "" {
+		return "Not valued: " + missing + "."
+	}
+	return ""
 }
 
 // emptiedLine is a line every record of which a basis's chapter (plan; nil:
@@ -285,6 +362,9 @@ func (c *compiler) leaveOut(r *refusal) {
 			s.ns == n.ns && n.scope.chapter != "" && s.scope.chapter == n.scope.chapter
 		if !in || !s.scope.keepsLine(c.line(r.line)) {
 			continue
+		}
+		if missingLegacyRefusal(r) && s.s.Kind == plan.KindSnapshot && s.s.Snapshot.Source == "inforce" {
+			continue // the in-force snapshot is present even when its reserve is unavailable
 		}
 		if r.ids != nil {
 			s.scope.out = s.scope.out.with(r.line, r.ids)

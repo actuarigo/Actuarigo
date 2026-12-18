@@ -1,0 +1,7 @@
+# TEST FIXTURE (IF5): made-up blocks. dec_deal is a term block coinsured 50%
+# with an outside reinsurer.
+format_version: 1
+blocks:
+  - {name: dec_life, entity: dec_co, fungibility: pooled, lines: [term, wl]}
+  - {name: dec_deal, entity: dec_co, fungibility: pooled, lines: [term_coins]}
+  - {name: mar_life, entity: mar_co, fungibility: pooled, lines: [term_m, spia_m, wl_out]}

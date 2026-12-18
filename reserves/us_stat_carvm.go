@@ -15,7 +15,9 @@
 // then the contractual floor, less monthly policy fees. The minimum cash
 // value follows the contract's fee mechanics and AG41 for unknown future
 // redeterminations. Future voluntary premiums and experience decrements do
-// not enter the reserve. The current cash value is always a floor.
+// not enter the reserve. The current cash value is always a floor; with a
+// market value adjustment, the cash value actually payable at the
+// valuation point, with that point's own adjustment (cashFloor).
 //
 // withdrawal_streams: free_pct additionally tests the free amount on each
 // anniversary followed by surrender OR annuitization. This is a documented
@@ -51,6 +53,10 @@
 //     (death_benefit_rate: plan_a); death_benefit_rate: surrender_rate
 //     takes the contract's surrender rate (its plan type) instead. AG 33's
 //     adopted text on which rate applies to death benefits was not read.
+//   - Cash settlement on the annuity formula: plans B and C always have
+//     it; a Plan A rate has it only on the surrenders of a contract with a
+//     market value adjustment of Plan Type A. Death and annuitization
+//     streams on the Plan A rate have none.
 //   - Stream grid at the contract anniversaries (SVL §5a, "the end of each
 //     respective contract year"): the valuation point, then each later
 //     contract anniversary. Between anniversaries the first interval is the
@@ -89,7 +95,10 @@
 //   - The policy fee comes off the guaranteed account value a twelfth at
 //     each month-end.
 //   - Streams run to the stream_horizon_years-th contract anniversary after
-//     the valuation point, or to exact mandatory maturity when sooner.
+//     the valuation point, or, on a contract with a mandatory maturity, to
+//     exact maturity, sooner or later than that anniversary (the indexed
+//     grid to maturity's last anniversary): the maturity benefit is
+//     guaranteed, so no window may stop before it.
 //     The mandatory maturity benefit is max(AV, MCV), without surrender charges.
 package reserves
 
@@ -208,7 +217,7 @@ func parseCARVMBand(k func(string) string, cfgPath string, s *usStatBandSpec, ra
 	}
 	if v, ok := opts["expense_allowance_floor_pct"]; ok {
 		c.expenseFloorSet = true
-		x, isNum := yamlNumber(v)
+		x, isNum := yamlx.YAMLNumber(v)
 		switch {
 		case !isNum || math.IsNaN(x) || math.IsInf(x, 0):
 			errs = append(errs, fmt.Errorf("%s.expense_allowance_floor_pct: %v is not a decimal", key, v))
@@ -319,7 +328,7 @@ func carvmRateOn(r usStatRate, issueYear, years int, futureGuarantee bool, basis
 			}
 			return 0, fmt.Errorf("formula annuity: series %s has no averages for %s %d", r.seriesName, what, issueYear)
 		}
-		in := AnnuityRateInput{Plan: r.plan, Band: annuityBandOf(years), Basis: basis, CashSettlement: r.plan != PlanA,
+		in := AnnuityRateInput{Plan: r.plan, Band: annuityBandOf(years), Basis: basis, CashSettlement: r.plan != PlanA || r.cashSettlement,
 			FuturePremiumGuarantee: futureGuarantee, Ref12: a.M12, Ref36: a.M36, Tie: r.tie}
 		if err := in.Check(); err != nil {
 			return 0, err
@@ -388,6 +397,7 @@ func (usStatCARVM) fillReserves(s *projection.Summary, pb *usStatPolicyBasis, cf
 		if err != nil {
 			return 0, err
 		}
+		v = p.cashFloor(v, t, start+t+1, mcv)
 		cf.Reserves[t] = staying * v.reserve
 		stream[t], dur[t] = float64(v.binding), v.years
 	}
@@ -399,7 +409,29 @@ func (usStatCARVM) fillReserves(s *projection.Summary, pb *usStatPolicyBasis, cf
 	if err != nil {
 		return 0, err
 	}
-	return cf.InForce[0] * v.reserve, nil
+	return cf.InForce[0] * p.cashFloor(v, -1, start, mcv).reserve, nil
+}
+
+// cashFloor is the reserve v at valuation point t (−1 the valuation date,
+// else the end of projection month t; k policy months after issue), at
+// least the cash value a full surrender actually pays there: the
+// projection's, with that point's own market value adjustment, at least
+// the minimum cash value mcv. Where it binds, the cash value at the
+// valuation point binds. One floor for the reserve with and without a
+// GLWB; a contract whose surrender hook does not know it is unchanged.
+func (p *carvmPolicy) cashFloor(v carvmValue, t, k int, mcv float64) carvmValue {
+	h, ok := p.surrenderHook().(carvmCashPayable)
+	if !ok {
+		return v
+	}
+	cash, ok := h.payable(t)
+	if !ok {
+		return v
+	}
+	if cash = max(cash, mcv, 0); cash > v.reserve {
+		return carvmValue{reserve: cash, binding: projection.CARVMCashValue, years: float64(k) / 12}
+	}
+	return v
 }
 
 // carvmPolicy is a policy's CARVM set-up: its guarantees, valuation
@@ -579,9 +611,11 @@ func (p *carvmPolicy) fixedValue(k int, av, mcv, declared float64) (carvmValue, 
 	first := (k/12 + 1) * 12 // next contract anniversary
 	last := first + 12*(p.band.horizonYears-1)
 	if p.maturityMonths > 0 {
-		last = min(last, p.maturityMonths)
+		// Mandatory maturity is a guaranteed benefit: the grid runs to it,
+		// past the stream horizon when it is later, never beyond it.
+		last = p.maturityMonths
 	}
-	months := make([]int, 1, p.band.horizonYears+2)
+	months := make([]int, 1, (last-k)/12+3)
 	months[0] = k
 	for month := first; month <= last; month += 12 {
 		months = append(months, month)
@@ -621,7 +655,7 @@ func (p *carvmPolicy) fixedValue(k int, av, mcv, declared float64) (carvmValue, 
 			pr *= 1 - g.q[j]
 		}
 		g.p[j] = pr
-		g.av[j], g.cv[j], g.db[j] = a, p.cashValue(a, m, month), max(a, m)
+		g.av[j], g.cv[j], g.db[j], g.m[j] = a, p.cashValue(a, m, month), max(a, m), m
 		g.avw[j], g.cvw[j], g.dbw[j] = aw, p.cashValue(aw, mw, month), max(aw, mw)
 		if p.maturityMonths > 0 && month == p.maturityMonths {
 			// The contractual maturity benefit has no surrender charge.
@@ -681,6 +715,7 @@ func (p *carvmPolicy) expenseFloor(av float64, r kernelResult) kernelResult {
 type grid struct {
 	n                               int
 	p, q, av, cv, db, avw, cvw, dbw []float64
+	m                               []float64 // the minimum cash value without withdrawals (a death benefit's floor)
 	w, ann, annw                    []float64
 	yrs, span                       []float64 // time to point j and actual interval ending there, in years
 	dC, dA                          []float64 // discount from the valuation point to j, surrender and death (the rates hook)
@@ -693,8 +728,8 @@ func (g *grid) month(k, j int) int {
 }
 
 func (g *grid) alloc() {
-	buf := make([]float64, 15*g.n)
-	for i, x := range []*[]float64{&g.p, &g.q, &g.av, &g.cv, &g.db, &g.avw, &g.cvw, &g.dbw, &g.w, &g.ann, &g.annw, &g.yrs, &g.span, &g.dC, &g.dA} {
+	buf := make([]float64, 16*g.n)
+	for i, x := range []*[]float64{&g.p, &g.q, &g.av, &g.cv, &g.db, &g.avw, &g.cvw, &g.dbw, &g.w, &g.ann, &g.annw, &g.yrs, &g.span, &g.dC, &g.dA, &g.m} {
 		*x = buf[i*g.n : (i+1)*g.n]
 	}
 }

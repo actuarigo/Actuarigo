@@ -131,7 +131,7 @@ def solve_decreasing(f, target, lo, hi):
 
 # ---------------------------------------------------------------- analytics
 
-def analyse(t, cv, tenors, streams, bump=0.001):
+def analyze(t, cv, tenors, streams, bump=0.001):
     """streams: functions of the curve giving (flows, spread), rebuilt on each bumped curve."""
     ts = [n for _, n, _ in tenors]
 
@@ -159,11 +159,11 @@ def alm_metrics(t, cv, tenors, streams, cash, liab, ext=()):
     """alm_metrics.csv's row at the end of month t: streams are the live holdings' (functions of
     the curve giving (flows after t, spread)), cash the cash balance, liab the liability net cash
     flows by month (liab[t:] after t), ext the external assets' streams (their PV and duration)."""
-    pa, da, ca, ka, dda, dka = analyse(t, cv, tenors, streams)
+    pa, da, ca, ka, dda, dka = analyze(t, cv, tenors, streams)
     flows = [st(cv) for st in streams]
     w = pa / (pa + cash)
     rest = liab[t:]
-    pl, dl, cl, kl, ddl, dkl = analyse(t, cv, tenors, [lambda c: ([-x for x in rest], 0.0)])
+    pl, dl, cl, kl, ddl, dkl = analyze(t, cv, tenors, [lambda c: ([-x for x in rest], 0.0)])
     gaps = [0.0] * 7
     edges = [12, 36, 60, 120, 240, 360]
     for cf, _ in flows + [(rest, 0)]:
@@ -179,6 +179,6 @@ def alm_metrics(t, cv, tenors, streams, cash, liab, ext=()):
         out[f"cf_gap_{name}"] = g
     out["cf_gap_over_30y"] = gaps[6]
     if ext:
-        pe, de = analyse(t, cv, tenors, list(ext))[:2]
+        pe, de = analyze(t, cv, tenors, list(ext))[:2]
         out["external_pv"], out["external_duration"] = pe, de
     return out

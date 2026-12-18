@@ -182,7 +182,7 @@ func TestPanicFailsNode(t *testing.T) {
 	}
 }
 
-// Cancelling stops ready nodes from starting and reaches the running one.
+// Canceling stops ready nodes from starting and reaches the running one.
 func TestCancellation(t *testing.T) {
 	g, _ := newGraph()
 	ctx, cancel := context.WithCancel(context.Background())

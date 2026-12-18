@@ -1,0 +1,3 @@
+plan_code,sex,issue_age,premium_mode,pay_years,modal_premium,strategies,cohort,weight
+FIA7F,F,60,annual,10,8000.00,SP500_CAP|NDX_CAP|FIXED,,0.6
+FIA7F,M,57,monthly,5,600.00,SP500_CAP|NDX_PAR_2Y|FIXED,,0.4

@@ -9,6 +9,7 @@ import yaml
 from .paid import duration_months, face_at_start
 from .model import engine
 from .scratch import mkdtemp
+from . import costitems as cost
 
 
 def read_yaml(path):
@@ -108,12 +109,11 @@ def project(mp, b, nf, nfpath, val, mortality, H=600, tau=.5, horizon=False):
         face = f0*(1+g)**(t/12)
         premium = l*float(mp['modal_premium']) if k < int(mp['pay_years'])*12 and k%step == 0 else 0.
         db = d*benefit(mp,b,k,face)
-        expenses = b['expenses']; acq = expenses['acquisition']
-        maintenance = l*choose(expenses['per_policy_annual'],mp)/12*(1+expenses['inflation'])**(t/12)
-        premium_exp = premium*choose(expenses['pct_of_premium'],mp)
-        acquisition = (l*(choose(acq['per_policy'],mp)+face/1000*choose(acq['per_1000_face'],mp)) if k == 0 else 0.) + (premium*choose(acq['pct_of_first_year_premium'],mp) if py == 1 else 0.)
-        commissions = b['commissions']; trails = choose(commissions['trail_pct_of_premium_by_policy_year'],mp)
-        commission = premium*(choose(commissions['upfront_pct_of_premium'],mp) if py == 1 else trails[min(py-2,len(trails)-1)] if trails else 0.)
+        maintenance = l*choose(cost.expense(b,'maintenance','per_policy'),mp)/12*(1+cost.expense_inflation(b))**(t/12)
+        premium_exp = premium*choose(cost.expense(b,'maintenance','premium'),mp)
+        acquisition = (l*(choose(cost.expense(b,'acquisition','per_policy'),mp)+face/1000*choose(cost.expense(b,'acquisition','per_1000_face'),mp)) if k == 0 else 0.) + (premium*choose(cost.expense(b,'acquisition','premium'),mp) if py == 1 else 0.)
+        trails = choose(cost.commission(b,'premium','renewal',[]),mp)
+        commission = premium*(choose(cost.commission(b,'premium','first'),mp) if py == 1 else trails[min(py-2,len(trails)-1)] if trails else 0.)
         ce = cv(k+1); cs = cv(k, k < int(mp['pay_years'])*12 and k%step == 0)
         surrender = w*((1-tau)*cs+tau*ce)
         end = l-d-w; payout = end*ce if horizon and t == H-1 else 0.
@@ -143,7 +143,6 @@ def project(mp, b, nf, nfpath, val, mortality, H=600, tau=.5, horizon=False):
 def run(root, model):
     """All shipped records, default SNFL, every monthly flow/reserve, timing/horizon variants."""
     model = Path(model); root = Path(root)
-    assert read_yaml(model/'reserves/reserves.yaml')['method'] == 'pv_cash_flows', 'FAIL expected actual PV reserve method'
     basispath = model/'liability_assumptions.yaml'; basis = read_yaml(basispath)
     nfpath = model/'nonforfeiture/preneed_us_snfl.yaml'; nf = read_yaml(nfpath)
     projection = read_yaml(model/'projection.yaml'); val = dt.date.fromisoformat(str(projection['valuation_date']))
@@ -176,17 +175,18 @@ def run(root, model):
         b = dict(basis)
         if horizon: b['lapse_at_horizon'] = True
         if lapse is not None: b['lapse'] = {'rates_by_policy_year': lapse}
-        # Resolve the actual mortality path before serialising the temporary basis.
+        # Resolve the actual mortality path before serializing the temporary basis.
         b['mortality'] = dict(b['mortality'], table=str(tablepath))
         bp = directory/f'{name}_basis.yaml'; bp.write_text(yaml.safe_dump(b))
         pp = directory/f'{name}.yaml'
         pp.write_text(yaml.safe_dump(dict(valuation_date=str(val), horizon_years=H//12,
             cash_flow_timing=tau, time_step='monthly', lines_of_business=[dict(name=name,
             product='preneed', inforce=str(model/'modelpoints.csv'),
-            inforce_layout=str(model/'inforce/actuarigo_standard.yaml'), assumptions=str(bp))])))
+            inforce_layout=str(model/'inforce/actuarigo_standard.yaml'), assumptions=str(bp),
+            reserve_method='pv_cash_flows')])))
         output = directory/name
         subprocess.run(engine(str(model), ['go','run','./cmd/actuarigo','-projection',str(pp),
-            '-reserves',str(model/'reserves/reserves.yaml'), '-seriatim','-detail','all',
+            '-seriatim','-detail','all',
             '-financials','none','-out',str(output)]),cwd=root,check=True,capture_output=True)
         folder = output/name
         summary = list(csv.DictReader(open(folder/'policy_summary.csv')))

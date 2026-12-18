@@ -7,4 +7,8 @@ mortality:
   scalar: 1.00
   improvement: {scale: ../../../tables/USA_Improvements/scale_g2_anb.csv, type: generational, base_year: 2012}
 expenses:
-  per_policy_annual: 60.00
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00

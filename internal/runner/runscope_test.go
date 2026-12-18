@@ -44,8 +44,8 @@ func scopeModel(t *testing.T) string {
 	return filepath.Join(dir, "projection.yaml")
 }
 
-func scopeOptions(projection, out string) Options {
-	return Options{Projection: projection, Out: out, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Workers: 1}
+func scopeOptions(t testing.TB, projection, out string) Options {
+	return Options{Projection: withPVReserves(t, projection), Out: out, Nonforfeiture: "none", Financials: "none", Workers: 1}
 }
 
 // loadedLines are the names of the lines load selects for o.
@@ -87,12 +87,12 @@ func TestSelectByEntityEqualsList(t *testing.T) {
 	verifyInputs = false // the structure files are not recorded in run_inputs.csv (VB01_3c's flag)
 	defer func() { verifyInputs = true }()
 	p := scopeModel(t)
-	list := scopeOptions(p, filepath.Join(t.TempDir(), "list"))
+	list := scopeOptions(t, p, filepath.Join(t.TempDir(), "list"))
 	list.Lines = "preneed,term"
 	if log, err := runCapture(t, list); err != nil {
 		t.Fatalf("%v\n%s", err, log)
 	}
-	byEntity := scopeOptions(p, filepath.Join(t.TempDir(), "entity"))
+	byEntity := scopeOptions(t, p, filepath.Join(t.TempDir(), "entity"))
 	byEntity.Select = &StructureSelection{Entities: "e1"}
 	log, err := runCapture(t, byEntity)
 	if err != nil {
@@ -108,7 +108,7 @@ func TestSelectByEntityEqualsList(t *testing.T) {
 // model order; a selection by entity holds the entity's blocks.
 func TestSelectUnion(t *testing.T) {
 	p := scopeModel(t)
-	o := scopeOptions(p, "")
+	o := scopeOptions(t, p, "")
 	o.Select = &StructureSelection{Blocks: "trad"}
 	o.Lines = "term,whole_life"
 	got, sh := loadedLines(t, o)
@@ -118,12 +118,12 @@ func TestSelectUnion(t *testing.T) {
 	if want := "Selected by block: trad; by product: term, whole_life (3 products, 0 portfolios)"; sh.selected != want {
 		t.Errorf("opening %q, want %q", sh.selected, want)
 	}
-	o = scopeOptions(p, "")
+	o = scopeOptions(t, p, "")
 	o.Select = &StructureSelection{Entities: "e2", Blocks: "wl, trad"}
 	if got, _ := loadedLines(t, o); !slices.Equal(got, []string{"preneed", "whole_life", "term"}) {
 		t.Errorf("lines %v", got)
 	}
-	o = scopeOptions(p, "")
+	o = scopeOptions(t, p, "")
 	o.Select = &StructureSelection{Entities: " ", Blocks: ""}
 	if got, sh := loadedLines(t, o); len(got) != 3 || sh.selected != "" {
 		t.Errorf("a blank selection: lines %v, opening %q", got, sh.selected)
@@ -143,7 +143,7 @@ func TestSelectUnknownName(t *testing.T) {
 		{StructureSelection{Blocks: "Deal 7"}, "block Deal 7 is not one of the model's blocks: it selects nothing", 0},
 		{StructureSelection{Entities: "e1,bermuda"}, "entity bermuda is not one of the model's entities: it selects nothing", 2},
 	} {
-		o := scopeOptions(p, "")
+		o := scopeOptions(t, p, "")
 		o.Select = &c.sel
 		sh, lines, err := load(o, nil)
 		if err != nil || len(lines) != c.lines || !slices.Contains(sh.notes, c.want) {
@@ -180,7 +180,7 @@ func TestSelectNoProducts(t *testing.T) {
 		"  - {name: wl, entity: e2, fungibility: pooled}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := scopeOptions(p, filepath.Join(t.TempDir(), "out"))
+	o := scopeOptions(t, p, filepath.Join(t.TempDir(), "out"))
 	o.Select = &StructureSelection{Entities: "e2"}
 	log, err := runCapture(t, o)
 	if err != nil || !strings.Contains(log, "This projection selects entity e2, which holds no products: there is nothing to project.") ||
@@ -192,6 +192,30 @@ func TestSelectNoProducts(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(o.Out, IncompleteFile)); err == nil {
 		t.Error("the run is marked incomplete")
+	}
+}
+
+// lines: [none] (NoLines) selects no products, never every one: the run
+// projects nothing, as an entity holding none does, and the scope model
+// resolves to no lines.
+func TestSelectNoLines(t *testing.T) {
+	p := scopeModel(t)
+	o := scopeOptions(t, p, filepath.Join(t.TempDir(), "out"))
+	o.Lines = NoLines
+	log, err := runCapture(t, o)
+	if err != nil || !strings.Contains(log, "This projection selects no products: there is nothing to project.") ||
+		!strings.Contains(log, "0 lines, 0 policies") {
+		t.Errorf("%v\n%s", err, log)
+	}
+	m, err := LoadScopeModel(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := m.Resolve(Options{Lines: NoLines}); err != nil || len(r.Lines) != 0 {
+		t.Errorf("resolved %v, %v", r, err)
+	}
+	if r, err := m.Resolve(Options{Lines: NoLines + ",term"}); err != nil || !slices.Equal(r.Lines, []string{"term"}) {
+		t.Errorf("none beside term resolved %v, %v", r, err)
 	}
 }
 
@@ -214,7 +238,7 @@ func TestSelectAroundFilesThatDoNotLoad(t *testing.T) {
 	if err := os.WriteFile(d, []byte(broken), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	o := scopeOptions(d, "")
+	o := scopeOptions(t, d, "")
 	o.Select = &StructureSelection{Blocks: "deal_7"}
 	sh, lines, err := load(o, nil)
 	if err != nil || !slices.Equal(lineNames(lines), []string{"fda"}) ||
@@ -248,7 +272,7 @@ func TestSelectAroundFilesThatDoNotLoad(t *testing.T) {
 	if err := os.Rename(fda, fda+".away"); err != nil {
 		t.Fatal(err)
 	}
-	o = scopeOptions(d, "")
+	o = scopeOptions(t, d, "")
 	o.Select = &StructureSelection{Blocks: "deal_7"}
 	sh, lines, err = load(o, nil)
 	if err != nil || !slices.Equal(lineNames(lines), []string{"spia"}) ||
@@ -269,7 +293,7 @@ func TestSelectAroundFilesThatDoNotLoad(t *testing.T) {
 		t.Errorf("spia with no in-force file: %v, lines %v, notes %q", err, lineNames(lines), sh.notes)
 	}
 	o.Lines, o.Out = "fda", filepath.Join(t.TempDir(), "out")
-	o.Reserves, o.Nonforfeiture, o.Financials = "none", "none", "none"
+	o.Nonforfeiture, o.Financials = "none", "none"
 	if log, err := runCapture(t, o); err == nil {
 		t.Errorf("a product named in lines: whose assumptions file is missing did not stop the run:\n%s", log)
 	}
@@ -318,7 +342,7 @@ func TestSelectDerivedDealBlock(t *testing.T) {
 	p := ebsDerived(t)
 	fin := filepath.Join(filepath.Dir(p), "financials.yaml")
 	opts := func(out string) Options {
-		return Options{Projection: p, Out: filepath.Join(t.TempDir(), out), Reserves: "none", Nonforfeiture: "none", Financials: fin, Strategy: "synthetic_strategy", Workers: 1}
+		return Options{Projection: p, Out: filepath.Join(t.TempDir(), out), Nonforfeiture: "none", Financials: fin, Strategy: "synthetic_strategy", Workers: 1}
 	}
 	o := opts("block")
 	o.Select = &StructureSelection{Blocks: "deal_7"}
@@ -454,7 +478,7 @@ func TestScopeModelResolvesAsLoad(t *testing.T) {
 		{&StructureSelection{Entities: "e1"}, ""}, {&StructureSelection{Blocks: "wl"}, ""}, {&StructureSelection{Blocks: "wl"}, "term"},
 		{nil, "term,preneed"}, {nil, ""},
 	} {
-		o := scopeOptions(p, "")
+		o := scopeOptions(t, p, "")
 		o.Select, o.Lines = sel.sel, sel.lines
 		want, _ := loadedLines(t, o)
 		got, err := m.Resolve(o)
@@ -466,7 +490,7 @@ func TestScopeModelResolvesAsLoad(t *testing.T) {
 		}
 	}
 	// A block the model does not have selects nothing, as in a run.
-	o := scopeOptions(p, "")
+	o := scopeOptions(t, p, "")
 	o.Select = &StructureSelection{Blocks: "nope"}
 	if r, err := m.Resolve(o); err != nil || len(r.Lines) != 0 || len(r.Missing) != 1 {
 		t.Errorf("an unknown block: %+v %v", r, err)
@@ -500,14 +524,14 @@ func TestSelectEntityLeavesOtherSegments(t *testing.T) {
 		{"us_sub", "term,term_nb,us_annuity", "us_bonds"},
 		{"reinsurer_a", "spia,fda", "fw_7"},
 	} {
-		byEntity := scopeOptions(model, filepath.Join(t.TempDir(), "entity"))
-		byEntity.Reserves, byEntity.Financials, byEntity.Strategy = "none", fin, "synthetic_strategy"
+		byEntity := scopeOptions(t, model, filepath.Join(t.TempDir(), "entity"))
+		byEntity.Financials, byEntity.Strategy = fin, "synthetic_strategy"
 		byEntity.Select = &StructureSelection{Entities: c.entity}
 		if log, err := runCapture(t, byEntity); err != nil {
 			t.Fatalf("%s: %v\n%s", c.entity, err, log)
 		}
-		list := scopeOptions(model, filepath.Join(t.TempDir(), "list"))
-		list.Reserves, list.Financials, list.Strategy = "none", fin, "synthetic_strategy"
+		list := scopeOptions(t, model, filepath.Join(t.TempDir(), "list"))
+		list.Financials, list.Strategy = fin, "synthetic_strategy"
 		list.Lines, list.Portfolios = c.lines, c.portfolios
 		if log, err := runCapture(t, list); err != nil {
 			t.Fatalf("%s listed: %v\n%s", c.entity, err, log)

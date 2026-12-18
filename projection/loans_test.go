@@ -10,7 +10,7 @@ import (
 	"github.com/actuarigo/actuarigo/scenarios"
 )
 
-// withLoans returns b with a policy_loans block: utilisation u by policy
+// withLoans returns b with a policy_loans block: utilization u by policy
 // year, the maximum, charged and collateral credited rates.
 func withLoans(b *assumptions.Basis, u []float64, max, charged float64, credited *float64) *assumptions.Basis {
 	out := *b
@@ -18,7 +18,7 @@ func withLoans(b *assumptions.Basis, u []float64, max, charged float64, credited
 	if credited != nil {
 		cr = assumptions.Flat(*credited)
 	}
-	out.PolicyLoans = &assumptions.PolicyLoans{Utilisation: assumptions.Flat(u), MaxLoanPct: assumptions.Flat(max),
+	out.PolicyLoans = &assumptions.PolicyLoans{Utilization: assumptions.Flat(u), MaxLoanPct: assumptions.Flat(max),
 		ChargedRate: assumptions.Flat(scenarios.RateSource{Rate: charged, Scalar: 1}), CreditedRate: cr,
 		LoanBasis: assumptions.LoanBasisCashValue, OverloanLapse: true, RepayFromSurvival: true, Scenario: 1}
 	return &out
@@ -62,7 +62,7 @@ func checkLoanRollForward(t *testing.T, l *LoanFlows) {
 	}
 }
 
-// Identity 1 (account value products): with no utilisation and no opening
+// Identity 1 (account value products): with no utilization and no opening
 // balance, a line with loans projects as one without, column by column,
 // and its loan columns are all 0.
 func TestULLoansZeroIsNoLoans(t *testing.T) {
@@ -87,10 +87,10 @@ func TestULLoansZeroIsNoLoans(t *testing.T) {
 // policy's account value, death benefit, cash value and every gross column
 // as they are without loans: the loan only moves value between two
 // accounts earning the same, and the deductions come from the rest. The
-// balance rolls forward, the netting is the balance at the contract's loan
-// step (the monthiversary: USL02_1 Phase 2) of the policies leaving, and
-// the collateral is swept up to the balance there (the new loans with the
-// interest charged beyond its own), grown at its rate to the month-end.
+// balance rolls forward, the netting is the balance accrued to cash flow
+// timing for the policies leaving, and the collateral is swept up to the
+// balance at the monthiversary (the new loans and the interest charged
+// beyond its own), then grown at its rate to the month-end.
 func TestULLoansGross(t *testing.T) {
 	b := ulTestBasis(t, 0.002, 0.03)
 	mp := ulPoint(36, 20000)
@@ -114,7 +114,7 @@ func TestULLoansGross(t *testing.T) {
 		lives := f.InForce[m]
 		stay := lives - f.Deaths[m] - f.Lapses[m] - f.Expiries[m]
 		atTau := bal*math.Pow(1.06, tau/12) + l.NewLoans[m]/lives
-		if want := (lives - stay) * atTau; !near(l.Netting[m], want, 1e-9*math.Max(1, want)) {
+		if want := (lives - stay) * atTau * math.Pow(1.06, (DefaultCashFlowTiming-tau)/12); !near(l.Netting[m], want, 1e-9*math.Max(1, want)) {
 			t.Fatalf("month %d: netting %v, want %v", m+1, l.Netting[m], want)
 		}
 		bal = atTau * math.Pow(1.06, (1-tau)/12)
@@ -122,7 +122,7 @@ func TestULLoansGross(t *testing.T) {
 		if !near(l.BalanceEOM[m], stay*bal, 1e-8*l.BalanceEOM[m]) || !near(l.CollateralValue[m], stay*coll, 1e-8*l.CollateralValue[m]) {
 			t.Fatalf("month %d: balance %v collateral %v, want %v %v", m+1, l.BalanceEOM[m], l.CollateralValue[m], stay*bal, stay*coll)
 		}
-		// The new loan is utilisation/12 × the cash value at the loan step
+		// The new loan is utilization/12 × the cash value at the loan step
 		// (the cash value at τ, f.CashValue, brought back to the
 		// monthiversary at the credited rate: no surrender charge is left),
 		// keeping the balance at most 90% of it.
@@ -197,9 +197,8 @@ func TestULOverloan(t *testing.T) {
 // Identity 2: with the charged rate the discount rate, the PV of the new
 // loans less the netting is the opening balance less the PV of the balance
 // left at the horizon: 0 with no opening balance and none left. The loan
-// step is the contract's, at the monthiversary, and every flow is
-// discounted at τ (USL02_1 Phase 2), so each PV carries one more factor
-// v^(τ/12) than the balances' own timing gives.
+// step is at the monthiversary, so undo the discount from the booking
+// time of new loans (τ). Settlements already accrue and discount to τ.
 func TestULLoansPVIdentity(t *testing.T) {
 	b := ulTestBasis(t, 0.002, 0.03) // discount rate 4%
 	for _, open := range []float64{0, 2500} {
@@ -210,7 +209,7 @@ func TestULLoansPVIdentity(t *testing.T) {
 		n := len(l.NewLoans)
 		left := l.BalanceEOM[n-1] * math.Pow(1.04, -float64(n)/12)
 		vTau := math.Pow(1.04, -DefaultCashFlowTiming/12)
-		if got, want := l.PVNewLoans-l.PVNetting-l.PVWriteOff, vTau*(left-10*open); !near(got, want, 1e-7*math.Max(1, 10*open)) {
+		if got, want := l.PVNewLoans/vTau-l.PVNetting-l.PVWriteOff, left-10*open; !near(got, want, 1e-7*math.Max(1, 10*open)) {
 			t.Fatalf("opening %v: PV new loans − netting %v, want %v", open, got, want)
 		}
 		if open == 0 && l.PVNewLoans < 1000 {
@@ -404,7 +403,7 @@ func projectTrad(t *testing.T, e *Engine, mp ModelPoint) Result {
 	return r
 }
 
-// Traditional products: no utilisation and no opening balance is the
+// Traditional products: no utilization and no opening balance is the
 // projection without loans; a loan leaves every gross column as it is,
 // rolls forward and nets at every exit.
 func TestTraditionalLoans(t *testing.T) {
@@ -436,7 +435,7 @@ func TestTraditionalLoans(t *testing.T) {
 		}
 		newLoan := math.Max(math.Min(0.1/12*cvTau, 0.9*cvTau-accrued), 0)
 		if mp.DurationMonths+m < 12 {
-			newLoan = 0 // utilisation 0 in policy year 1
+			newLoan = 0 // utilization 0 in policy year 1
 		}
 		if !near(l.NewLoans[m], lives*newLoan, 1e-9*math.Max(1, lives*newLoan)) {
 			t.Fatalf("month %d: new loans %v, want %v", m+1, l.NewLoans[m], lives*newLoan)

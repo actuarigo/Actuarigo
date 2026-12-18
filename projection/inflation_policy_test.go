@@ -8,7 +8,7 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
-// expenses.inflation varies by policy: a policy whose rate is not the
+// An expense item's inflation varies by policy: a policy whose rate is not the
 // line's (the first value) gets the same expenses as a line whose one rate
 // is its own, from one engine (Engine.inflationIndex).
 func TestExpenseInflationByPolicy(t *testing.T) {
@@ -20,7 +20,9 @@ func TestExpenseInflationByPolicy(t *testing.T) {
 	}
 	run := func(inflation assumptions.Varying[float64], plan string) []float64 {
 		b := basisWith(flatTable(t, 0.01))
-		b.DiscountRate, b.ExpensePerPolicyPA, b.ExpenseInflation = 0.05, assumptions.Flat(120.0), inflation
+		b.DiscountRate = 0.05
+		setCost(b, maintPerPolicy, 120.0)
+		setInflation(b, inflation)
 		e, err := NewEngine(b, Config{Product: ProductWholeLife, HorizonMonths: 48})
 		if err != nil {
 			t.Fatal(err)

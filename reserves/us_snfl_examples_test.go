@@ -24,7 +24,7 @@ package reserves
 // (testdata/snfl_examples/README.md), so their sub-tests are skipped.
 //
 // These check the method's arithmetic against published numbers, not its
-// fitness for a state's law: the module stays labelled unvetted.
+// fitness for a state's law: the module stays labeled unvetted.
 
 import (
 	"math"

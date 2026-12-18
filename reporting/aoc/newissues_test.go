@@ -21,7 +21,7 @@ import (
 func TestNewIssuesWithAddedRolledColumns(t *testing.T) {
 	c := newChain(t, ladderPlan, "")
 	curDir := filepath.Dir(c.model.Projection)
-	m, err := runner.LoadModel(runner.Options{Projection: c.model.Projection, Reserves: "none", Nonforfeiture: "none", Financials: "none"})
+	m, err := runner.LoadModel(runner.Options{Projection: c.model.Projection, Nonforfeiture: "none", Financials: "none"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestNewIssuesWithAddedRolledColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &rolled{inforce: map[string]string{"term": rel}, bodies: map[string][]byte{"term": []byte(body)}}
-	files, notes, n, err := newIssues(st, r, m, curDir, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+	files, notes, n, err := newIssues(st, r, m, curDir, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), false)
 	if err != nil {
 		t.Fatal(err)
 	}

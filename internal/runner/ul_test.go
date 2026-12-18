@@ -24,10 +24,10 @@ func writeULProjection(t *testing.T, scenarios bool) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	basis := strings.NewReplacer("../tables/", filepath.Join(td, "../tables")+"/", "table: ul_", "table: "+td+"/ul_",
-		"interest_scenarios: interest_scenarios.yaml", "interest_scenarios: "+td+"/interest_scenarios.yaml").Replace(string(src))
+	basis := strings.NewReplacer("../tables/", filepath.Join(td, "../tables")+"/", "table: ul_", "table: "+td+"/ul_").Replace(string(src))
+	rates := td + "/interest_scenarios.yaml" // the projection's: the fixture's level file, or the three
 	if scenarios {
-		basis = strings.Replace(basis, "/interest_scenarios.yaml", "/interest_scenarios_3.yaml", 1)
+		rates = td + "/interest_scenarios_3.yaml"
 	}
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
@@ -37,17 +37,17 @@ func writeULProjection(t *testing.T, scenarios bool) string {
 		return p
 	}
 	write("basis.yaml", basis)
-	write("reserves_av.yaml", "method: account_value\n")
 	return write("projection.yaml", `valuation_date: 2026-01-31
 horizon_years: 50
 time_step: monthly
+scenarios: {interest: `+rates+`}
 lines_of_business:
   - name: ul
     product: ul
     inforce: `+filepath.Join(td, "modelpoints_ul.csv")+`
     inforce_layout: `+filepath.Join(td, "inforce/actuarigo_ul.yaml")+`
     assumptions: basis.yaml
-    reserves: reserves_av.yaml
+    reserve_method: account_value
 `)
 }
 
@@ -55,7 +55,7 @@ lines_of_business:
 // financial statements (NIER), and its detail file has the UL columns.
 func TestRunULLine(t *testing.T) {
 	out := t.TempDir()
-	o := Options{Projection: writeULProjection(t, false), Reserves: "none", Nonforfeiture: "none",
+	o := Options{Projection: withFixtureScenarios(t, writeULProjection(t, false)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Out: out, Detail: "UL_A_M50_CORRIDOR", PolicySummary: true}
 	if err := Check(o); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestRunULLine(t *testing.T) {
 // A UL line whose crediting reads the scenario runs once per scenario, and
 // scenario 1 is byte for byte a single run.
 func TestRunULScenarios(t *testing.T) {
-	base := Options{Projection: writeULProjection(t, true), Reserves: "none", Nonforfeiture: "none",
+	base := Options{Projection: withFixtureScenarios(t, writeULProjection(t, true)), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Detail: "UL_B_F40", PolicySummary: true}
 	single := base
 	single.Out = t.TempDir()
@@ -182,7 +182,7 @@ func TestEarlyNetCashValueLapseWarning(t *testing.T) {
 			t.Fatal(err)
 		}
 		var log bytes.Buffer
-		if err := Run(context.Background(), Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Log: &log}); err != nil {
+		if err := Run(context.Background(), Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: t.TempDir(), Log: &log}); err != nil {
 			t.Fatal(err)
 		}
 		got := strings.Contains(log.String(), "lapsed through the net cash value trigger")

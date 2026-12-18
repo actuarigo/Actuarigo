@@ -50,24 +50,27 @@ const (
 // iul_loans IUL standard loans with their collateral pro rata under
 // fixed_first charges (policy_loans.collateral_from); rates term premiums
 // from a rate table (premium.type: rate_per_1000); us_stat the US statutory
-// reserve method on a line of each product it values (USL01_5a).
+// reserve method on a line of each product it values (USL01_5a); items the
+// expense and commission items' bases and options (EC2a).
 type goldenRun struct {
 	name          string
 	projection    string
 	financials    string // "none" for no statements
 	sensitivities string // "" for none
+	strategy      string // the asset pool's strategy, a name in the projection's asset_strategies; "" for none
 }
 
 var goldenRuns = []goldenRun{
 	{name: "main", projection: "projection.yaml", financials: "financials.yaml"},
 	{name: "par", projection: "projection_par.yaml", financials: "none", sensitivities: "sensitivities.yaml"},
-	{name: "alm", projection: "projection_alm.yaml", financials: "financials_alm.yaml"},
+	{name: "alm", projection: "projection_alm.yaml", financials: "financials_alm.yaml", strategy: "assets_external"},
 	{name: "wl", projection: "projection_wl.yaml", financials: "financials.yaml"},
 	{name: "plt", projection: "projection_plt.yaml", financials: "financials.yaml"},
 	{name: "av", projection: "projection_av.yaml", financials: "financials.yaml"},
 	{name: "iul_loans", projection: "projection_iul_loans.yaml", financials: "financials.yaml"},
 	{name: "rates", projection: "projection_rates.yaml", financials: "financials.yaml"},
 	{name: "us_stat", projection: "projection_us_stat.yaml", financials: "financials.yaml"},
+	{name: "items", projection: "projection_items.yaml", financials: "financials.yaml"},
 }
 
 // options are a golden run's options on the inputs in dir, written to out.
@@ -80,10 +83,10 @@ func (r goldenRun) options(dir, out string) runner.Options {
 	}
 	return runner.Options{
 		Projection:    in(r.projection),
-		Reserves:      in("reserves/reserves.yaml"),
 		Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
 		Financials:    in(r.financials),
 		Sensitivities: in(r.sensitivities),
+		Strategy:      r.strategy,
 		Out:           out,
 		PolicySummary: true,
 		LoadReport:    true,

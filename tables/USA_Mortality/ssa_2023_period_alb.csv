@@ -1,5 +1,7 @@
 # actuarigo table: 1
-# name: ssa 2023 period alb
+# name: Social Security 2023 period, age last birthday
+# kind: mortality
+# for: population
 # source: U.S. Social Security Administration
 # units: rate
 # between rows: step

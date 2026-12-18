@@ -46,7 +46,8 @@ func TestDescribePremium(t *testing.T) {
 		}
 	}
 	got := describePremium(assumptionField{}, projection.ProductTerm, map[string]any{premiumTypeKey: "fixed_pct", premiumOfKey: "face"}, premiumTypeKey)
-	if got.Text != "" || len(got.Errors) == 0 || !strings.Contains(got.Errors[0].Message, "pct_by_policy_year") {
+	// Said in the page's labels, in the words, not as an error.
+	if got.Text != "Scheduled premium is blank: give the annual premium as a share of the face, by policy year." || len(got.Errors) != 0 {
 		t.Errorf("a share with no shares: %+v", got)
 	}
 }

@@ -75,7 +75,7 @@ func TestUSStatRuleTable(t *testing.T) {
 		t.Errorf("no issue date: %q", ch)
 	}
 	if !strings.Contains(none.decl.Label("vm22"), "vm22") {
-		t.Errorf("an unlabelled name reads as itself: %q", none.decl.Label("vm22"))
+		t.Errorf("an unlabeled name reads as itself: %q", none.decl.Label("vm22"))
 	}
 }
 

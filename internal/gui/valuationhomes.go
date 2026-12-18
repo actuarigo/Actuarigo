@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/reporting"
+	"github.com/actuarigo/actuarigo/reporting/period"
 )
 
 // The valuation page's placement table (VP1): where every input of a
@@ -22,12 +23,18 @@ import (
 // input that no longer exists.
 
 // The valuation page's sections, in D3's order. Results is always listed;
-// a section no row of the valuation's basis places is not.
+// a section no row of the valuation's basis places is not; the Analysis of
+// change (CL1b), under Results, for a basis whose Results it follows;
+// Cohorts and Disclosures (IP2b, valuation_cohorts.go), indented under
+// Results, for a basis that declares them (closePagesDecls).
 const (
 	vsecResults      = "results"
+	vsecChange       = "change"
 	vsecCovered      = "covered"
+	vsecActuals      = "actuals" // IP2c: a basis's actual cash flows of the period
 	vsecMethodology  = "methodology"
 	vsecLiabilities  = "liabilities"
+	vsecRisk         = "risk" // IP2d: a basis's risk adjustment
 	vsecAssets       = "assets"
 	vsecReinvestment = "reinvestment"
 	vsecScenarios    = "scenarios"
@@ -37,9 +44,14 @@ const (
 // valuationSectionInfo are the sections in D3's order, with their titles.
 var valuationSectionInfo = []struct{ ID, Title string }{
 	{vsecResults, "Results"},
+	{vsecCohorts, cohortsTitle},
+	{vsecDisclosures, disclosuresTitle},
+	{vsecChange, changeTitle},
 	{vsecCovered, "Covered business"},
+	{vsecActuals, "Actuals"},
 	{vsecMethodology, "Methodology"},
 	{vsecLiabilities, "Liabilities"},
+	{vsecRisk, "Risk adjustment"},
 	{vsecAssets, "Assets"},
 	{vsecReinvestment, "Reinvestment"},
 	{vsecScenarios, "Scenarios and rates"},
@@ -211,6 +223,13 @@ type valuationHome struct {
 	// NamedBy: the key of the valuation's file (a dotted path) giving the
 	// name a close's curve row reads in the close's market file.
 	NamedBy string
+	// (IP2d) Cell: the kind of value a member table's column or a member
+	// field holds (rate, number, choice, bool), the row's Kind being how
+	// it is drawn (valuation_members.go). CellWhen: a member's cell is
+	// quiet (read only) unless the member's value of another input (its
+	// edit, else its own, else what its blank runs as) is one of Values.
+	Cell     string
+	CellWhen *valuationWhen
 }
 
 // homeID is a row's input: "<in>:<key>", "=<item>" for one value of a
@@ -404,6 +423,11 @@ var valuationSubtitles = map[string]map[string]string{
 		vsecScenarios:    textScenariosSubtitle,
 		vsecCapital:      "What the risk margin is calculated from. The program does not calculate the BSCR.",
 	},
+	// IP2c §2.1, IP2d §4.
+	"ifrs17": {
+		vsecActuals:   "The cash received and paid in the period ending %s. A new close starts with none.",
+		vsecScenarios: textScenariosSubtitle,
+	},
 	// UP1a §4.
 	"us_stat": {
 		vsecLiabilities:  "Legacy formula reserves are each product's own. The inputs here are VM-20's.",
@@ -436,6 +460,16 @@ var valuationPageWords = map[string]string{
 	"new_table_saved": "Saved as a new table of this close's.",
 	"no_table":        "No table here.",
 	"choose_file":     "Choose a file",
+	// CL1a: Results' foot for the close chosen in its strip, and what an
+	// action leaves said.
+	"sign_button":   "Sign off…",
+	"check_button":  "Check",
+	"reopen_button": "Re-open…",
+	// VX3: the chosen close's results workbook.
+	"open_workbook": "Open in Excel",
+	"show_workbook": "Show in folder",
+	"signed":        "Signed off",
+	"reopened":      "Re-opened",
 }
 
 // shippedTableWords name the tables a built-in basis ships, by file name,
@@ -495,7 +529,7 @@ var valuationHomes = []valuationHome{
 	// and the projection horizon (D16).
 	{In: vinClose, Key: "date", Section: vsecMethodology, Group: "Dates", Order: 10, Label: "Valuation date", Kind: vkDate, ReadOnly: true,
 		Small: "The current close's date", Action: "new_close", Ask: "First valuation date", AskSmall: "A month end",
-		AskBlank: "the model's valuation date, %s"},
+		AskBlank: "no valuation date: a valuation's dates are its own"},
 	{In: vinFile, Key: "horizon_years", Section: vsecMethodology, Group: "Dates", Order: 20, Label: "Projection horizon", Unit: "years", Kind: vkInteger,
 		Small: "Blank: " + strconv.Itoa(reporting.DefaultHorizonYears) + " years", Blank: strconv.Itoa(reporting.DefaultHorizonYears) + " years"},
 
@@ -577,6 +611,7 @@ var valuationHomes = []valuationHome{
 		Blank:    "no scenario file, so the nine are built from the risk-free curve",
 		Note:     "The nine scenarios are read from the file as given. The standard approach still projects on the risk-free curve.",
 		ShowWhen: &valuationWhen{Input: vinClose + ":scenarios", Values: []string{scenariosFile}}},
+	indexHome("ebs", "Scenario-based approach scenarios", 30, false, ""),
 	// Each curve's small print: %s the server's words on the table ("Spot
 	// rates · 5 tenors").
 	{Basis: "ebs", In: vinSetting, Key: "sba_curve", Section: vsecScenarios, Group: "Curves", Order: 10, Label: "Risk-free curve", CloseCarry: "curves", Kind: vkTable, Table: tableCurve, AtDate: true,
@@ -720,6 +755,7 @@ var valuationHomes = []valuationHome{
 		Options: []choiceItem{{Value: vinMarket + ":shock_sets.vm20_exclusion", Label: "Same file as the exclusion test scenarios"}}},
 	{Basis: "us_stat", In: vinMarket, Key: "shock_sets.vm20_stochastic", Section: vsecScenarios, Group: "Scenarios", Order: 30, AtDate: true,
 		Label: "Stochastic scenarios", Small: "The prescribed stochastic set", Kind: vkDatedScenarios, Blank: "The stochastic reserve is not calculated"},
+	indexHome("us_stat", "Scenarios", 40, true, textIndexVM20),
 	{Basis: "us_stat", In: vinBlock, Key: vm20IndexFundsKey, Section: vsecScenarios, Group: "Indices", Order: 10,
 		Label: "Index", Kind: vkChoice, Blank: vm20IndexBlank, Small: vm20IndexHint, BlankValue: "", Expand: valuationIndexRows},
 	{Basis: "us_stat", In: vinCloseOption, Key: vm20RiskFreeKey, Section: vsecScenarios, Group: "Option pricing", Order: 10, AtDate: true,
@@ -728,7 +764,128 @@ var valuationHomes = []valuationHome{
 	{Basis: "us_stat", In: vinMarket, Key: marketSplitCurve, NamedBy: "us_stat.asset_split.curve", Section: vsecScenarios, Group: "Curves", Order: 10, AtDate: true,
 		Label: "Curve for the starting asset split", Kind: vkTable, CloseCarry: "starting asset split curve", Table: tableCurve, Blank: "The split falls back to statutory reserve",
 		ShowWhen: &valuationWhen{Input: vinBlock + ":us_stat.asset_split.driver", Values: []string{reporting.SplitPVLiability}}},
+
+	// IFRS 17 (IP2c: IP_overview's placement table, Covered business and
+	// Actuals). Covered business: each entity's blocks and how their
+	// cohorts are formed (valuation_cohorts_by.go).
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.blocks", Section: vsecCovered, Group: "cohorts", GroupPer: "entity", Order: 10,
+		Label: "Cohorts by", Small: "A cohort carries one contractual service margin. The program forms the cohorts; only \"Cohorts by\" is chosen here.",
+		Kind: vkChoiceTable, Options: cohortsByOptions, Blank: "Product type", BlankValue: reporting.IFRS17CohortsByBlank,
+		Note: "Product type (the blank): a cohort is the contracts of one product type issued in one fiscal year, split by profitability when first recognized. " +
+			"Whole block: every product in the block shares the cohort of its issue year, as for a deal measured as one contract. A cohort never holds contracts of two blocks."},
+	// Actuals: the current close's actuals file, never carried to a new
+	// close.
+	{Basis: "ifrs17", In: vinClose, Key: reporting.ActualsKey, Section: vsecActuals, Group: "Actuals", Order: 10, AtDate: true,
+		Label: "Actuals file", Small: "The cash received and paid since the prior close, by product.", Kind: vkFile, Blank: "Every amount is taken as expected"},
+	{Basis: "ifrs17", In: vinText, Key: actualsTemplateKey, Section: vsecActuals, Group: "Actuals", Order: 20, AtDate: true, ReadOnly: true,
+		Label: "A blank file to fill in", Small: "One row for each product and item of this valuation", Kind: vkSaveFile, Blank: "Save a template…"},
+	{Basis: "ifrs17", In: vinComputed, Key: actualsGivenKey, Section: vsecActuals, Group: "What the file gives", Order: 30, ReadOnly: true,
+		Label: "What the file gives", Small: "Read from the file. Nothing is entered here.", Kind: vkAmounts,
+		Note: "A dash is an amount the file does not give: it is taken as expected."},
+	// Opening at the first close (P8): only while the first close is the
+	// valuation's only close and is not signed off (valuation_opening.go).
+	{Basis: "ifrs17", In: vinBlock, Key: openingKey, Section: vsecActuals, Group: "Opening at the first close", Order: 10, DrawnIf: condFirstClose,
+		Label: "Contracts already in force", Kind: vkChoice,
+		Options: []choiceItem{{Value: reporting.IFRS17OpeningBlank, Label: "Start fresh"}, {Value: "given", Label: "Imported balances"}},
+		Blank:   "Start fresh", BlankValue: reporting.IFRS17OpeningBlank,
+		Notes: map[string]string{"": textStartFresh, reporting.IFRS17OpeningBlank: textStartFresh}},
+	{Basis: "ifrs17", In: vinCloseInput, Key: period.RoleOpening, Section: vsecActuals, Group: "Opening at the first close", Order: 20, DrawnIf: condFirstClose,
+		Label: "Opening balances file", Small: "Each cohort's contractual service margin, loss component and locked-in curve",
+		Kind: vkFile, Blank: "Start fresh",
+		ShowWhen: &valuationWhen{Input: vinBlock + ":" + openingKey, Values: []string{"given"}}},
+
+	// IFRS 17 (IP2d: IP_overview's placement table, Methodology,
+	// Liabilities, Risk adjustment, Scenarios and rates; the basis's own
+	// facts in valuation_ifrs17_inputs.go). Methodology: the contractual
+	// service margin's two choices, after the frame's date and horizon.
+	{Basis: "ifrs17", In: vinSetting, Key: "premium_experience", Section: vsecMethodology, Group: "Contractual service margin", Order: 10,
+		Label: "Premiums received that differ from those expected", Small: "Whether the difference relates to future service or to the period", Kind: vkChoice,
+		Options:      []choiceItem{{Value: "future_service", Label: "Adjust the contractual service margin"}, {Value: "current_service", Label: "Count in the period's result"}},
+		BlankDefault: true, BlankValue: "future_service"},
+	{Basis: "ifrs17", In: vinSetting, Key: "coverage_units_discount", Section: vsecMethodology, Group: "Contractual service margin", Order: 20,
+		Label: "Coverage units", Small: "How future service is weighed when the margin is released", Kind: vkChoice,
+		Options:      []choiceItem{{Value: "locked_in", Label: "Discounted at the locked-in curve"}, {Value: "none", Label: "Not discounted"}},
+		BlankDefault: true, BlankValue: "locked_in"},
+	// Liabilities: two tables of the valuation's products (kind
+	// member_table, valuation_members.go), the margin, each treaty's
+	// non-performance.
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.lines.*.in_scope", Section: vsecLiabilities, Group: "Measurement, by product", Order: 10,
+		Label: "In scope", Small: "A blank is the program's choice for the product type.", Kind: vkMemberTable, Cell: vkBool, Per: "line",
+		Blank: "In scope", BlankValue: true},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.lines.*.coverage_units", Section: vsecLiabilities, Group: "Measurement, by product", Order: 20,
+		Label: "Coverage units", Kind: vkMemberTable, Cell: vkChoice, Per: "line", Options: ifrs17CoverageUnitOptions,
+		Blank: "The product type's own", CellWhen: ifrs17InScope},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.lines.*.investment_component", Section: vsecLiabilities, Group: "Measurement, by product", Order: 30,
+		Label: "Investment component", Kind: vkMemberTable, Cell: vkChoice, Per: "line", Options: ifrs17InvestmentOptions,
+		Blank: "The product type's own", CellWhen: ifrs17InScope},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.lines.*.illiquidity_premium", Section: vsecLiabilities, Group: "Measurement, by product", Order: 40,
+		Label: "Illiquidity premium", Kind: vkMemberTable, Cell: vkRate, Per: "line", Blank: "0", BlankValue: 0.0, CellWhen: ifrs17InScope},
+	{Basis: "ifrs17", In: vinSetting, Key: "maintenance_expense_share", Section: vsecLiabilities, Group: "Expenses, finance income and the onerous test, by product", Order: 10,
+		Label: "Maintenance expenses that count", Small: "The two expense columns are shares from 0 to 1. Blank: all of them.", Kind: vkMemberTable, Cell: vkRate, Per: "line",
+		Blank: "1: all of them"},
+	{Basis: "ifrs17", In: vinSetting, Key: "acquisition_expense_share", Section: vsecLiabilities, Group: "Expenses, finance income and the onerous test, by product", Order: 20,
+		Label: "Acquisition expenses that count", Kind: vkMemberTable, Cell: vkRate, Per: "line", Blank: "1: all of them"},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.lines.*.finance_income", Section: vsecLiabilities, Group: "Expenses, finance income and the onerous test, by product", Order: 30,
+		Label: "Finance income or expenses", Kind: vkMemberTable, Cell: vkChoice, Per: "line", Options: ifrs17FinanceOptions,
+		Blank: "Profit or loss", BlankValue: reporting.IFRS17FinanceIncomeBlank},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.lines.*.onerous_ra_load", Section: vsecLiabilities, Group: "Expenses, finance income and the onerous test, by product", Order: 40,
+		Label: "Onerous test load", Kind: vkMemberTable, Cell: vkRate, Per: "line", Blank: "Prior close: the product's ratio of risk adjustment to outflows at the prior close",
+		Note: textIFRS17Commissions},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.groups.no_significant_risk_margin", Section: vsecLiabilities, Group: "Profitability when first recognized", Order: 10,
+		Label: "Margin for no significant possibility of becoming onerous", Small: "A share of the present value of premiums.", Unit: "share", Kind: vkRate,
+		Blank: "No contract is put in that profitability"},
+	{Basis: "ifrs17", In: vinBlock, Key: "ifrs17.treaties.*.non_performance", Section: vsecLiabilities, Group: "Reinsurance held", Order: 10,
+		Label: "Reinsurer's non-performance", Small: "The share of expected recoveries not expected to be paid.", Unit: "share", Kind: vkRate, Blank: "0",
+		Expand: ifrs17TreatyRows},
+	// Risk adjustment (a section of its own): each product's method, each
+	// entity's stresses, the cost of capital rate, the confidence level.
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_method", Section: vsecRisk, Group: "Method", Order: 10,
+		Label: "Method", Small: textIFRS17RAMethod, Kind: vkMemberTable, Cell: vkChoice, Per: "line",
+		Options: ifrs17RAMethodOptions, BlankDefault: true},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_supplied", Section: vsecRisk, Group: "Method", Order: 20,
+		Label: "Supplied risk adjustment", Kind: vkMemberTable, Cell: vkNumber, Per: "line",
+		Parts: []choiceItem{{Value: "share", Label: "Supplied share of outflows"}, {Value: "amount", Label: "Supplied amount"}},
+		Blank: "None: under Supplied, a product given neither has no risk adjustment", Note: textIFRS17Calibrate,
+		CellWhen: &valuationWhen{Input: vinSetting + ":ra_method", Values: []string{"supplied"}}},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_mortality_shock", Section: vsecRisk, Group: "stresses", GroupPer: "entity", Order: 10,
+		Label: "Mortality increase", Small: textIFRS17Shock, Unit: "share", Kind: vkMemberField, Cell: vkRate, Per: "entity", Blank: textIFRS17ShockBlank},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_longevity_shock", Section: vsecRisk, Group: "stresses", GroupPer: "entity", Order: 20,
+		Label: "Longevity (mortality decrease)", Small: textIFRS17Shock, Unit: "share", Kind: vkMemberField, Cell: vkRate, Per: "entity", Blank: textIFRS17ShockBlank},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_lapse_up_shock", Section: vsecRisk, Group: "stresses", GroupPer: "entity", Order: 30,
+		Label: "Lapse increase", Small: textIFRS17Shock, Unit: "share", Kind: vkMemberField, Cell: vkRate, Per: "entity", Blank: textIFRS17ShockBlank},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_lapse_down_shock", Section: vsecRisk, Group: "stresses", GroupPer: "entity", Order: 40,
+		Label: "Lapse decrease", Small: textIFRS17Shock, Unit: "share", Kind: vkMemberField, Cell: vkRate, Per: "entity", Blank: textIFRS17ShockBlank},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_expense_shock", Section: vsecRisk, Group: "stresses", GroupPer: "entity", Order: 50,
+		Label: "Expense increase", Small: textIFRS17Shock, Unit: "share", Kind: vkMemberField, Cell: vkRate, Per: "entity", Blank: textIFRS17ShockBlank},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_correlation", Section: vsecRisk, Group: "stresses", GroupPer: "entity", Order: 60,
+		Label: "Correlations between the stresses", Small: "A table over the five stresses", Kind: vkFile, Per: "entity",
+		Blank: "The larger of the two lapse losses, plus the larger of mortality and longevity, plus expenses"},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_coc_rate", Section: vsecRisk, Group: "Cost of capital", Order: 10,
+		Label: "Cost of capital rate", Small: "Read under the cost of capital method only", Unit: "a year", Kind: vkRate,
+		Blank: "Under that method the risk adjustment is not calculated"},
+	{Basis: "ifrs17", In: vinSetting, Key: "ra_confidence_level", Section: vsecRisk, Group: "Disclosure", Order: 10,
+		Label: "Confidence level", Small: "Given, never calculated", Unit: "share", Kind: vkRate, Blank: "The disclosure says it is not given"},
+	// Scenarios and rates: the current close's curve (EBS's curve table)
+	// and its stochastic scenarios (the frame's scenario file, under the
+	// basis's set, ifrs17_stochastic).
+	{Basis: "ifrs17", In: vinSetting, Key: "current_curve", Section: vsecScenarios, Group: "Curves", Order: 10, AtDate: true,
+		Label: "Current discount curve", Small: "%s · each product's illiquidity premium is added to it (Liabilities)", CloseCarry: "curves",
+		Kind: vkTable, Table: tableCurve, Blank: "Nothing is measured"},
+	{Basis: "ifrs17", In: vinClose, Key: "scenario_file", Section: vsecScenarios, Group: "Scenarios", Order: 10, AtDate: true,
+		Label: "Stochastic scenarios", Small: "Used in place of the one path on the curve's own forward rates", Kind: vkScenarioFile,
+		Blank: "One path on the curve's forward rates"},
+	indexHome("ifrs17", "Scenarios", 20, true, ""),
 }
+
+// The IFRS 17 rows' words (IP2d).
+const (
+	textIFRS17Shock      = "Each stress changes one assumption by this share. Blank: that stress is not run and adds nothing."
+	textIFRS17ShockBlank = "That stress is not run and adds nothing"
+)
+
+// ifrs17InScope: a product's cell is quiet while the product is not in
+// scope.
+var ifrs17InScope = &valuationWhen{Input: vinBlock + ":ifrs17.lines.*.in_scope", Values: []string{"true"}}
 
 // marketSplitCurve is the close's curve the starting asset split
 // discounts at (its name the valuation file's us_stat.asset_split.curve,
@@ -755,12 +912,12 @@ var valuationHomeless = map[string]map[string]string{
 		"rules:forbid":                                     "the program's rules forbid borrowing; a valuation adds no restriction (P4)",
 		"rules:cash.borrowing_rate":                        "borrowing is forbidden in a scenario-based solve (P4)",
 		"rules:replace.templates":                          "what a strategy buys goes with it: the reinvestment strategy's choice writes both (P8)",
-		"rules:replace.realised_gains":                     "how gains are booked is the statements', not an SBA rule",
+		"rules:replace.realized_gains":                     "how gains are booked is the statements', not an SBA rule",
 		"rules:replace.defaults.rating_columns":            "which row of the cost tables a rating reads: the shipped tables' own, carried with them; not offered (P7)",
 		"rules:replace.defaults.replaces_holding_rates":    "the tables replace every holding's own default rate, as the shipped rules do; carried with the tables, not offered (P7)",
 		"rules:replace.defaults.scalar_by_projection_year": "a flat rate's multiplier by year is not offered on an EBS valuation (P7)",
-		"rules:replace.defaults.expected_loss_annualised":  "the shipped tables' own form; not offered (P7)",
-		"rules:replace.defaults.downgrade_annualised":      "the shipped tables' own form; not offered (P7)",
+		"rules:replace.defaults.expected_loss_annualized":  "the shipped tables' own form; not offered (P7)",
+		"rules:replace.defaults.downgrade_annualized":      "the shipped tables' own form; not offered (P7)",
 		"rules:replace.defaults.downgrade_share":           "each block's downgrade cost phase-in replaces it (Assets › Credit)",
 		"rules:replace.defaults.pbr_rating_table":          "VM-20's, not read by EBS's methods",
 		"rules:replace.defaults.baseline_table":            "VM-20's, not read by EBS's methods",
@@ -772,6 +929,10 @@ var valuationHomeless = map[string]map[string]string{
 		"rules:reinvest_as.label":                          "VM-20's alternative investment strategy, not EBS's",
 		"rules:reinvest_as.frequency":                      "VM-20's alternative investment strategy, not EBS's",
 		"rules:reinvest_as.mix":                            "VM-20's alternative investment strategy, not EBS's",
+	},
+	// IP2d §0.1.
+	"ifrs17": {
+		"market:shock_sets.ifrs17_stochastic": "the stochastic scenarios: a scenario file given in their place, the row Stochastic scenarios (Scenarios and rates)",
 	},
 	// UP1a §3.
 	"us_stat": {

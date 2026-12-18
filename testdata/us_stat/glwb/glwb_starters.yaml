@@ -3,4 +3,4 @@ extends: glwb_fda.yaml
 account_value:
   contract:
     glwb:
-      utilisation_by_age: [{age: 55, value: 1.0}]
+      utilization_by_age: [{age: 55, value: 1.0}]

@@ -67,8 +67,8 @@ type HoldingRow struct {
 	LTV, DSCR    float64
 	// Structure is a structured holding's structure (cmbs, clo, abs;
 	// Bond.Structured), "" for any other; WindowStart its window start
-	// date and LegalFinal its legal final date (informational, read by no
-	// calculation; zero when blank), AM2c; Collateral an ABS tranche's
+	// date and LegalFinal its legal final date (an extension ends on or
+	// before it; zero when blank), AM2c; Collateral an ABS tranche's
 	// collateral label, "" for any other (read by no calculation, AM3c).
 	Structure               string
 	WindowStart, LegalFinal time.Time
@@ -260,10 +260,30 @@ const (
 	ShapeWindow       = "window"
 )
 
+// FileShape is b's principal shape as its files give it, read with no
+// valuation date (a page's: PJ1a §5): level_payment for a mortgage loan,
+// window for a structured holding, schedule for a bond with sinking fund
+// or principal schedule rows (or a PrincipalSchedule hook), bullet for any
+// other, "" for an external asset. A run's trace (HoldingTrace.Shape)
+// reads only the schedule after its valuation date.
+func (b *Bond) FileShape() string {
+	switch {
+	case b.ext != nil:
+		return ""
+	case b.Mortgage != nil:
+		return ShapeLevelPayment
+	case b.Structured != nil:
+		return ShapeWindow
+	case b.sinks != nil || b.PrincipalSchedule != nil:
+		return ShapeSchedule
+	}
+	return ShapeBullet
+}
+
 // monthDate is the date of projection month m of b (val the valuation
 // date): a payment month's payment date (the dates run back from the
 // maturity date in whole payment periods: an extended loan cut short at
-// its last amortising payment, extension.go's truncate, keeps the extended
+// its last amortizing payment, extension.go's truncate, keeps the extended
 // maturity date they run back from), else the month's end.
 func (b *Bond) monthDate(val time.Time, m int) time.Time {
 	if slices.Contains(b.couponMonths, m) {

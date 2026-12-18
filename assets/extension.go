@@ -25,21 +25,21 @@ import (
 //
 // then share × balloon extends to T' = T + months; the rest is paid at T.
 // The extended part keeps its coupon (a floater keeps resetting) on
-// payment months every 12 / payment_frequency after T, keeps amortising as
+// payment months every 12 / payment_frequency after T, keeps amortizing as
 // its original schedule would have (the level payment on the original
-// amortisation term continued past T; interest only stays interest only)
-// and pays off at T' (or at its last amortising payment, if that is
+// amortization term continued past T; interest only stays interest only)
+// and pays off at T' (or at its last amortizing payment, if that is
 // sooner). It is tested once only (D7): at T' it pays off whatever rates
 // are then.
 //
-// At T its book value is its par (the schedule amortised to par at the
+// At T its book value is its par (the schedule amortized to par at the
 // balloon); a fixed loan's book yield for it is coupon / 12, at which par
 // prices at par on monthly accruals; a floater's balance-weighted
-// amortisation has nothing left to amortise. No gain or loss at T.
+// amortization has nothing left to amortize. No gain or loss at T.
 //
 // The extended schedule is the holding's own: the step clones its Bond
 // (shared by every scenario and solve that projects the config) with the
-// payment months, period rates, amortising payments left, maturity and
+// payment months, period rates, amortizing payments left, maturity and
 // book yield continued to T', and points the holding at the clone, so the
 // accrual, valuation, analytics, snapshot rows and strategies'
 // remaining term (Holding.MaturityMonth) see the new schedule. Before T,
@@ -225,7 +225,7 @@ type extendShape struct {
 	resolves bool
 }
 
-// levelExtension continues a mortgage's level-payment amortisation past its
+// levelExtension continues a mortgage's level-payment amortization past its
 // balloon (AM2b).
 var levelExtension = &extendShape{
 	scheduled: func(b *Bond, j int, coupon float64) float64 { return b.levelPrincipal(b.levelN[j], coupon) },
@@ -271,7 +271,7 @@ func newExtension(b *Bond) *extension {
 // file comment), rewriting the step's schedule from this month so that
 // slot 4 repays the rest. A no-op without an extension, after the test, or
 // for a loan whose final principal month is not its maturity (fully
-// amortised: nothing to extend).
+// amortized: nothing to extend).
 func (e *events) extend(h *Holding, month, t int, cv Curve, r *Result) {
 	x := e.x
 	if x == nil || x.tested || month != e.final {
@@ -286,6 +286,14 @@ func (e *events) extend(h *Holding, month, t int, cv Curve, r *Result) {
 	coupon := b.periodRates[j]
 	reg := x.scheduled(b, j, coupon) // the month's scheduled principal, the balloon apart
 	if reg >= 1 {
+		return
+	}
+	// A structured holding's legal final date inside the extension: the
+	// extension pays as it would up to that date, and the rest on it
+	// (owner decision on group 85); on the window end, nothing extends.
+	legal, capped := b.legalFinalMonths()
+	capped = capped && legal < x.months
+	if capped && legal <= 0 {
 		return
 	}
 	if cv.Rate(month, x.refi)+b.marketSpread(month)-coupon < x.trigger-extensionTol {
@@ -303,6 +311,15 @@ func (e *events) extend(h *Holding, month, t int, cv Curve, r *Result) {
 	copy(run, e.sched[:k])
 	run[k] = 1 - extended
 	run, prepay := x.cont(e, b, nb, month, k, run)
+	if capped {
+		end := k + legal // the legal final month's index
+		run = run[:end+1]
+		run[end] = 1
+		if prepay != nil {
+			prepay = prepay[:end+1]
+		}
+		nb = b.extendedTo(month, month+legal, cv)
+	}
 	val := &schedule{sched: run, prepay: prepay, from: e.from, balSum: make([]float64, len(run))}
 	resolve := b.Floating && x.resolves
 	if resolve {
@@ -321,13 +338,13 @@ func (e *events) extend(h *Holding, month, t int, cv Curve, r *Result) {
 }
 
 // continueLevel is the level-payment continuation (AM2b): the loan keeps
-// amortising past T on its level payment, pays off at T' or at its last
-// amortising payment if that is sooner, and a prepaying loan goes on
+// amortizing past T on its level payment, pays off at T' or at its last
+// amortizing payment if that is sooner, and a prepaying loan goes on
 // prepaying.
 func (e *events) continueLevel(b, nb *Bond, month, k int, run []float64) (sched, prepay []float64) {
 	nb.fillLevel(run, e.from, month, func(i int) float64 { return nb.periodRates[i] })
 	if end := k + 1 + slices.Index(run[k+1:], 1) + 1; end < len(run) {
-		// The amortisation ends before T': the loan pays off at its last
+		// The amortization ends before T': the loan pays off at its last
 		// payment.
 		nb.truncate(e.from + end)
 		run = run[:end]
@@ -365,7 +382,7 @@ func (e *events) continueWindow(_, nb *Bond, month, _ int, run []float64) (sched
 // extendedTo is a copy of the loan b extended from its maturity month to
 // month end: payment months continuing every step months after it, and end;
 // each new period's rate (fixed: the coupon; floating: the scenario's index
-// rate at the period's start plus the margin, bounded); the amortising
+// rate at the period's start plus the margin, bounded); the amortizing
 // payments left counting on down (interest only stays interest only); the
 // maturity date moved by the extension's months; a fixed loan's book yield
 // coupon / 12 (par prices at par). The copy owns its slices.
@@ -402,7 +419,7 @@ func (b *Bond) extendedTo(from, end int, cv Curve) *Bond {
 }
 
 // truncate ends the extended loan nb at month end, one of its payment
-// months (its last amortising payment).
+// months (its last amortizing payment).
 func (b *Bond) truncate(end int) {
 	i := slices.Index(b.couponMonths, end) + 1
 	b.couponMonths, b.periodRates, b.levelN = b.couponMonths[:i], b.periodRates[:i], b.levelN[:i]

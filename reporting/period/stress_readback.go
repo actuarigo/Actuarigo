@@ -9,6 +9,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/compile"
@@ -213,7 +214,7 @@ func ChangeReadback(decl plan.StressDecl, settings []compile.SettingValue, scope
 	row := StressReadback{Name: decl.Name, Lines: []string{}, Notes: []string{"The program applies this stress from each block's shock."}, Edits: []StressEditReadback{}, Pairs: []StressPairReadback{}, Filled: true, Status: "filled"}
 	for _, line := range st.Lines {
 		block := st.Structure.BlockOf(line.Name)
-		if block == nil || block.InNoEntity() || !slices.Contains(scope.Blocks, block.Name) || !projection.TakesKey(line.Product, decl.Change.Target) {
+		if block == nil || block.InNoEntity() || !slices.Contains(scope.Blocks, block.Name) || !slices.ContainsFunc(decl.Change.Keys(), func(key string) bool { return projection.TakesKey(line.Product, key) }) {
 			continue
 		}
 		row.Lines = append(row.Lines, line.Name)
@@ -237,7 +238,7 @@ func ChangeReadback(decl plan.StressDecl, settings []compile.SettingValue, scope
 		shock, ok := 0.0, false
 		if value.Set {
 			pair.Value = value.Value
-			shock, ok = toNumber(value.Value)
+			shock, ok = yamlx.YAMLNumber(value.Value)
 		}
 		if !ok {
 			pair.Text = "no shock is set"
@@ -252,20 +253,6 @@ func ChangeReadback(decl plan.StressDecl, settings []compile.SettingValue, scope
 		row.Pairs = append(row.Pairs, pair)
 	}
 	return row
-}
-
-func toNumber(v any) (float64, bool) {
-	switch x := v.(type) {
-	case float64:
-		return x, true
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	}
-	return 0, false
 }
 
 // stressHref is a stress's page (SN2b): its every-product file's

@@ -23,14 +23,13 @@ func TestUSStatLadderReportsUnavailableAfterAG38MethodII(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	basis := write(t, filepath.Join(root, "basis.yaml"), `label: {valuation_basis: "US statutory UL, Method II fixture", regulatory_regime: "US statutory (NAIC), unvetted"}
+	write(t, filepath.Join(root, "basis.yaml"), `label: {valuation_basis: "US statutory UL, Method II fixture", regulatory_regime: "US statutory (NAIC), unvetted"}
 products:
   ul:
     bands:
       - {name: A, issued_from: 2000-01-01, issued_to: 2099-12-31, mortality: tables/USA_Mortality/2017_cso_loaded_anb.csv,
          valuation_rate: {fixed: 0.0375}, options: {method: crvm, table_age_basis: anb, policy_age_basis: anb, ag38_method: method_ii}}
 `)
-	write(t, filepath.Join(root, "reserves.yaml"), "method: us_stat\nvaluation_basis: "+filepath.Base(basis)+"\n")
 	raw, err := os.ReadFile(filepath.Join(root, "testdata/us_stat/fixture_ul.csv"))
 	if err != nil {
 		t.Fatal(err)
@@ -42,12 +41,13 @@ products:
 	proj := write(t, filepath.Join(root, "projection.yaml"), `valuation_date: 2026-01-31
 horizon_years: 3
 time_step: monthly
+scenarios: {interest: testdata/interest_scenarios.yaml, run: 1}
 valuations: [{name: stat, file: valuation.yaml}]
 lines_of_business:
-  - {name: guaranteed, product: ul, inforce: guaranteed.csv, inforce_layout: testdata/inforce/actuarigo_ul.yaml, assumptions: testdata/us_stat/fixture_ulsg.yaml}
-  - {name: plain, product: ul, inforce: plain.csv, inforce_layout: testdata/inforce/actuarigo_ul.yaml, assumptions: testdata/liability_assumptions_ul_guaranteed.yaml}
+  - {name: guaranteed, product: ul, inforce: guaranteed.csv, inforce_layout: testdata/inforce/actuarigo_ul.yaml, assumptions: testdata/us_stat/fixture_ulsg.yaml, reserve_method: us_stat, statutory_basis: basis.yaml}
+  - {name: plain, product: ul, inforce: plain.csv, inforce_layout: testdata/inforce/actuarigo_ul.yaml, assumptions: testdata/liability_assumptions_ul_guaranteed.yaml, reserve_method: us_stat, statutory_basis: basis.yaml}
 `)
-	model := period.Model{Projection: proj, Reserves: filepath.Join(root, "reserves.yaml"), Nonforfeiture: "none", Financials: "none"}
+	model := period.Model{Projection: proj, Nonforfeiture: "none", Financials: "none"}
 	ctx := context.Background()
 	f := ladderFolder(t, &chain{model: model})
 	first, err := f.New(model, "2026-01-31", "")
@@ -160,7 +160,7 @@ func TestUSStatLegacyRollForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none"}
+	model := period.Model{Projection: proj, Nonforfeiture: "none", Financials: "none"}
 	ctx := context.Background()
 	first, err := f.New(model, "2026-01-31", "")
 	if err != nil {
@@ -199,6 +199,14 @@ func TestUSStatLegacyRollForward(t *testing.T) {
 	mv, err := os.ReadFile(filepath.Join(next.Dir, period.MovementsFile))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Nothing but the date changed and the projection file is the first
+	// close's: model set-up is valued at the first close's date, and moves
+	// by 0 on every component (CL6).
+	for _, row := range strings.Split(string(mv), "\n") {
+		if f := strings.Split(row, ","); len(f) > 7 && f[5] == ModelSetup && f[7] != "0" {
+			t.Errorf("model set-up moved: %s", row)
+		}
 	}
 	if !strings.Contains(string(mv), "Expected run-off") || !strings.Contains(string(mv), "reserve") {
 		t.Errorf("movements.csv:\n%s", mv)

@@ -9,12 +9,12 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Feature | Covered |
 |---|---|
 | Strategies | Any number per contract, each its own account. A contract naming none holds its account value in the first fixed strategy, or in a fixed account crediting 0 if there is none. |
-| Index crediting | Cap, participation, spread, performance trigger, specified credit and monthly sum, each over a term of whole years (the monthly sum: one year). A floor, which may be negative, and a credit multiplier. |
+| Index crediting | Cap, participation, spread, performance trigger, specified credit (a credit by policy year, or the option budget grown over the term) and monthly sum, each over a term of whole years (the monthly sum: one year). A floor, which may be negative, and a credit multiplier. |
 | Index returns | A named index of the index scenarios, point to point or as a monthly average, with an optional dividend yield taken off; an index growing at a fixed annual rate; or a return given by policy year |
 | Fixed crediting | A declared rate by policy year, a point on the interest rate scenario with a multiplier and a spread, or the earned rate of the asset portfolio less a spread; set at each policy anniversary, with a floor and a ceiling |
 | Renewal rates | Optional, per index strategy: the cap, the participation rate or the spread set at each term start so that the cost of the options equals the option budget, within a guarantee and a limit |
 | Option budget | A share of the strategy's account value at each term start, reported with its present value. It is a cash flow only with the hedge. |
-| Hedge | Optional. Each index strategy pays its option budget at the start of a term and receives the term's credit above the floor at its end. |
+| Hedge | Optional. Each index strategy pays its option budget in the month a term starts. It receives a payoff based on the term credit above the floor in the month the next term starts. Its cost and payoff are output columns, and two lines of the financial statements. |
 | Premiums | Single premium, or flexible premium on a schedule, split over the strategies |
 | Surrender charge | A share of the account value by policy year, counted from issue |
 | Free amount | A share of the account value that takes no surrender charge and no market value adjustment |
@@ -27,7 +27,7 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Maturity | At an attained age; the account value is paid |
 | Lifetime income rider | A guaranteed lifetime withdrawal benefit: roll-up, ratchet, withdrawal percentage by age, utilization, fee, excess withdrawals, moneyness, and payment for life once the account value runs out. A line can hold several designs. |
 | Surrenders | By policy year, with an optional dynamic lapse adjustment for the gap between a market rate and the fixed strategies' declared rate |
-| Expenses and commissions | Per contract, share of premium and share of account value; commission chargebacks on death and surrender |
+| Expenses and commissions | Two lists of named items. An expense counts as acquisition or maintenance. Each item is charged per contract, on premium, on premiums paid to date, on account value, or on the indexed or the fixed strategies' account value, for the policy years given. Commission chargebacks on death and surrender. |
 | Reinsurance | Coinsurance and modified coinsurance, by share of the contract. Funds withheld is projected as modified coinsurance. |
 | New business | From a sales plan, each contract issued on the first day of a projected month, its premium split by an allocation |
 
@@ -53,12 +53,14 @@ One record per contract, or per group of identical contracts. The file is the po
 | Premium split by strategy | Optional. The share of each new premium for each strategy, summing to 1. |
 | Premium by policy year | Optional. Flexible premium: the amount per payment in each policy year, the last repeating. |
 | Premiums paid to date | Optional. Per contract, from issue to the valuation date. Single premium: the minimum cash value is rebuilt from it in place of the premium. |
-| Commission paid | Optional. Per contract, before the valuation date, on the chargeback base. Only with commission chargebacks: a record giving it on a line without them is refused. Blank: rebuilt from the premiums paid since issue at the commission rates on premium; commission on account value is not rebuilt. |
+| Commission paid | Optional. Per contract, before the valuation date, on the chargeback base. Only with commission chargebacks: a record giving it on a line without them is refused. Blank: rebuilt from the premiums paid since issue at the rates of the commission items on premium that are charged back; items on other bases are not rebuilt. |
 | Average so far, months averaged, average start level | Optional, per monthly average strategy with a term part-way through at the valuation date: the sum of its levels so far and its starting level, each over the level at the valuation date, and the months averaged so far. Blank: none. |
 | Minimum cash value | Optional. Per contract at the valuation date. Blank: rebuilt from the premiums since issue, with no withdrawals. |
-| Lifetime income rider fields | Optional. The design held, the benefit base, whether withdrawals have started and the age they started |
+| Lifetime income rider fields | Optional. The design held, the benefit base (blank: the account value), whether withdrawals have started, and the age they started (blank: the attained age at the valuation date). A record rolled forward by the program also carries the guaranteed amount, the share of contracts already withdrawing, the base a simple roll-up runs on, and the roll-up anniversaries already credited. More anniversaries than the term of a roll-up counted from the valuation date are refused. For a roll-up counted from issue they are not read, and the run log says so once for the line. |
 
 The valuation date is the last day of a month. A valuation date on any other day is refused. The projection starts the day after it, and each projected month is a calendar month. Policy months and policy years count from the issue date as moved. A record dated after the valuation date is refused.
+
+An optional second file gives each contract's fund by calendar year of deposit: the share of the account value at the valuation date that came from each year's money. Only the US statutory reserve on the change-in-fund basis reads it. A contract with no rows has its whole fund from its issue year, and shares that do not add to 1 are scaled to 1. A row with a zero share is dropped. A positive share dated before the issue year or after the valuation year is refused.
 
 ### 2.2 Assumptions
 
@@ -67,16 +69,16 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Product features | Surrender charge by policy year; free amount, and whether it applies on a full surrender; market value adjustment (market rate, reference rate, period, whether it renews, floor, cap, formula, limit to the surrender charge); minimum cash value (share of premium, rate, annual fee, and the Model 805 options) |
 | Premiums | Single or flexible; for flexible, the scheduled premium (each record's, or a share of the account value), mode, paying years and a multiple by policy year; premium tax; loads and bonuses by policy year |
 | Fixed account | The fixed strategies: declared rate, floor and ceiling |
-| Index strategies | Each strategy's method, term, index, rates by policy year, floor, credit multiplier, option budget and renewal; the premium split of a contract with no strategy values; hedging (hedge cash flows, and the payoff of options held at the valuation date) |
+| Index strategies | Each strategy's method, term, index, rates by policy year, floor, credit multiplier, option budget and renewal; for a specified credit, whether the credit is specified or is the option budget; the premium split of a contract with no strategy values; hedging (hedge cash flows, and the payoff of options held at the valuation date) |
 | Fees | Policy fee; rider fee; maturity age |
 | Mortality | Table, scale, addition, improvement; deaths within the year at a constant rate or spread evenly |
 | Surrenders | Rates by policy year, scale and addition; a shock at an anniversary; surrenders within the year at a constant rate or spread evenly; dynamic lapse (market rate, sensitivity, floor, cap) |
 | Partial withdrawals | Share of account value by policy year, or a table |
 | Annuitization | Share of contracts annuitizing each year |
-| Commissions | Share of premium, upfront and by policy year; share of account value, upfront and by policy year; chargebacks on death and on surrender, by policy year |
-| Expenses | Acquisition per contract and as a share of first-year premium; per contract per year, share of each premium, share of account value; inflation on the per-contract amounts |
+| Commissions | A list of commissions (3.8), each with its name, what it is charged on, a rate or a rate by policy year, From and To policy years, heaped or renewal, and whether it is charged back; chargebacks on death and on surrender, by policy year |
+| Expenses | A list of expenses (3.8), each with its name, whether it counts as acquisition or maintenance, what it is charged on, a rate or a rate by policy year, inflation, and From and To policy years; a scale on every expense |
 | Riders | Lifetime income riders: the rider's terms, and utilization, efficiency and a surrender factor by moneyness |
-| Valuation settings | Read only by the US statutory reserve: the annuity purchase basis and the rate guarantee on future premiums |
+| Valuation settings | The reserve method a projection holds (4); the legacy US statutory settings file; read only by the US statutory reserve, the annuity purchase basis and the rate guarantee on future premiums |
 | Modeling | Discount rate; surrender everything at the horizon |
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code. A strategy's rates by policy year are read at the policy year its term starts in, the last value repeating.
@@ -87,17 +89,17 @@ An input is a single value, a column of the in-force file, a table, or a value t
 | Index | Cap, participation, spread, trigger, monthly sum | An index that never moves |
 | Cap | Cap; optional on participation and spread | No cap |
 | Participation rate | Cap, participation, spread | 1 |
-| Spread, and whether it comes off before or after participation | Cap, participation, spread. The order must be given when both a participation rate other than 1 and a spread other than 0 are. | 0 |
+| Spread, and whether it comes off before or after participation | Cap, participation, spread. The order must be given when a contract has both a participation rate other than 1 and a spread other than 0, also when they are read from the in-force file. | 0 |
 | Trigger rate and trigger level | Trigger | 0 |
-| Credit by policy year | Specified | 0 |
-| Monthly cap | Monthly sum | 0 |
+| Credit by policy year | Specified, with the credit specified | 0 |
+| Monthly cap | Monthly sum | 0. Each positive monthly return is capped at zero. |
 | Floor | Every method | 0 |
 | Credit multiplier | Every index method | 1 |
-| Option budget | Every index method | 0 |
+| Option budget | Every index method. Specified, by policy year, a scenario rate, or an earned rate less a target spread. | 0 |
 | Declared rate | Fixed | 0 |
 | Ceiling | Fixed | 0.20 |
 
-No input is required. A blank strategy method is fixed. A blank surrender charge, free amount, policy fee, rider fee, partial withdrawal, annuitization rate or premium tax is zero. A blank market rate or minimum cash value means the contract has none. A blank market value adjustment period is 12 months. A blank reference rate is the floor of the first fixed strategy, or no adjustment if there is none. A surrender charge entered for seven policy years is zero from the eighth. If the choice of whether the free amount applies on a full surrender is blank, it applies. A floor times a credit multiplier at −1 or below, in any policy year, is refused.
+No input is required. A blank strategy method is fixed. A blank surrender charge, free amount, policy fee, rider fee, partial withdrawal, annuitization rate, expense, commission or premium tax is zero. An expense item with no base is charged per contract, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank market rate gives no market value adjustment. If no minimum cash value basis is supplied, no minimum is projected. A blank floor or cap of the market value adjustment is no limit. On a scenario market rate, a blank scale is 1 and a blank spread is 0. A blank market value adjustment period is 12 months. A blank reference rate is the floor of the first fixed strategy, or no adjustment if there is none. A surrender charge entered for seven policy years is zero from the eighth. If the choice of whether the free amount applies on a full surrender is blank, it applies. A free amount read for each contract must be between 0 and 1, and a maturity age read for each contract a whole age from 1 to 150, or 0 for none. A floor times a credit multiplier at −1 or below, in any policy year, is refused.
 
 ## 3. The month, in order
 
@@ -106,13 +108,13 @@ The projection runs month by month from the day after the valuation date. Policy
 | Conversion | Formula |
 |---|---|
 | Monthly rate of death, surrender or annuitization, at a constant rate | `1 − (1 − annual rate)^(1/12)` |
-| Monthly rate, spread evenly | `annual rate / (12 − months into the policy year × annual rate)`, with 0 months into the policy year in its first month |
+| Monthly rate of death or surrender, spread evenly | `annual rate / (12 − months into the policy year × annual rate)`, with 0 months into the policy year in its first month |
 | Monthly interest factor of a fixed strategy | `(1 + declared rate)^(1/12)` |
-| Inflation index, a number of months into the projection | `(1 + inflation rate)^(months since the projection start / 12)` |
+| Inflation index of an expense or commission item, a number of months into the projection | `(1 + inflation rate)^(months since the projection start / 12)` |
 
-Annuitization is always at a constant rate. A shock at an anniversary puts the shock's share of the year's surrender rate in the first month of the policy year and spreads the rest over the other eleven.
+Annuitization uses the constant monthly rate. A shock at an anniversary puts the shock's share of the year's surrender rate in the first month of the policy year and spreads the rest over the other eleven.
 
-Every cash flow in a month is paid at one point, the cash flow timing. It is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
+Regular liability cash flows are paid and discounted at the cash flow timing. A forced lapse at the horizon is paid and discounted at the end of the last month. The cash flow timing is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
 
 | Point in the month | What happens |
 |---|---|
@@ -133,18 +135,16 @@ For one group of contracts, each month:
 9. An annuitization is paid the account value, or the minimum cash value if greater. No payout annuity is projected from it.
 10. With a maturity age, the contracts still in force mature in the last month before the policy anniversary at that age. They mature after that month's deaths, surrenders and annuitizations. Each is paid the account value at the cash flow timing, or the minimum cash value if greater. An index strategy whose term ends at that anniversary adds its credit to the payment: `account value at the cash flow timing × credit rate`.
 11. Each fixed strategy is credited interest from the cash flow timing to the end of the month, for the contracts that stay. An index strategy whose term ends this month is credited `account value at the month-end × credit rate` (3.1), for the contracts that stay. A contract that dies, surrenders or annuitizes in that month is paid its value before the credit. A maturing contract is paid the credit (step 10).
-12. Expenses and commissions are calculated on the contracts and account value at the start of the month and on the month's premium:
-    - maintenance per contract: the annual amount times the inflation index, divided by 12, times the contracts in force. The inflation index is 1 in the first projected month and grows at the annual inflation rate, compounded monthly as in the conversions;
-    - maintenance on account value: the annual share, divided by 12, times the account value;
-    - premium expense and premium tax: their shares of the month's premium;
-    - acquisition: the per-contract amount, inflated, in the issue month, and the share of premium on first-year premiums;
-    - commissions: a share of the month's premium, plus one twelfth of the annual share of account value, on the upfront rates in policy year 1 and on the rates by policy year after;
-    - chargebacks: the commission paid per contract since issue (the upfront commission only, or all), times the deaths and the surrenders, times their rates for the policy year.
-13. In the month an index strategy's term starts, its option budget is set. It is the budget share for the policy year times the strategy's account value at the start of the month, with the premium paid then. It is reported at the cash flow timing. It is paid only with the hedge (3.6).
+12. Expenses and commissions are calculated item by item on the contracts and account values at the start of the month and on the month's premium (3.8).
+13. In the month an index strategy's term starts, its option budget is set. It is the term's budget rate (the share for the policy year, or the rate a renewal or a credit on the option budget reads, 3.3 and 3.7) times the strategy's account value at the start of the month, with the premium paid then. It is reported at the cash flow timing. It is paid only with the hedge (3.6).
 14. The net cash flow is premiums less benefits, expenses, and commissions net of chargebacks. With the hedge, it is also less the hedge cost and plus the hedge payoff. The benefits are death benefits, surrenders, partial withdrawals, maturities, annuitization payments and lifetime income payments. It is discounted from the cash flow timing at the discount rate.
 15. With surrender everything at the horizon, the contracts still in force at the end of the last month leave then. Each is paid its month-end account value, with no surrender charge, market value adjustment or minimum cash value, discounted from the month-end.
 
-The cash value at a month-end is the account value then, after any index credit, with the surrender charge and market value adjustment of the month that follows, and at least the minimum cash value at that point.
+The cash value at a month-end is the account value then, after any index credit, with the surrender charge and market value adjustment of the month that follows, and at least the minimum cash value at that point. If no contracts stay, the per-contract detail can still show the guaranteed minimum, but cash value in force is zero.
+
+A start-of-year minimum cash value fee is taken at the first month's cash flow timing in the monthly detail. When the opening minimum in the policy summary is rebuilt, the fee is taken at the start of the month. For maturity income, the opening minimum is rolled forward without withdrawals, with scheduled rate redeterminations and fees. It is converted to annual annuity due payments.
+
+Reported surrenders include partial withdrawals and maturity benefits, which also appear separately. Reported index credit includes the term-ending credit paid at maturity.
 
 ### 3.1 The index credit
 
@@ -165,7 +165,7 @@ A dividend yield takes `(1 − dividend yield)^(months from the term start / 12)
 |---|---|
 | Cap, participation, spread | `participation × index return − spread`, or `participation × (index return − spread)` with the spread first, held between the floor and the cap |
 | Trigger | The trigger rate, at least the floor, if the index return is at least the trigger level; otherwise the floor |
-| Specified | The credit for the policy year, at least the floor |
+| Specified | The credit for the policy year, or the option budget grown over the term (3.7), at least the floor |
 | Monthly sum | The monthly sum of the index, at least the floor |
 
 The credit rate is then multiplied by the credit multiplier for the policy year the term starts in. A current rate in the in-force file replaces the cap, participation rate, spread, trigger rate, monthly cap or credit of the term in progress. It never replaces the multiplier.
@@ -179,6 +179,8 @@ The declared rate is set in the first projected month and at each policy anniver
 With a renewal, the cap, the participation rate or the spread of each term that starts in the projection is solved at the term start. The term in progress at the valuation date is not solved. The solved part makes the cost of the options equal the term's option budget. The budget is the option budget share for the policy year, a rate from the interest rate scenario, or an earned rate less a target spread, and at least zero.
 
 The cost is the credit above the floor, priced as a call spread on the index by Black-Scholes, at a flat volatility, a risk-free rate read from the interest rate scenario and a pricing dividend yield. A credit multiplier multiplies the cost. A monthly average is priced as a lognormal average with its exact first two moments. A solved cap or participation rate is held at least at the guarantee and at most at the limit. A solved spread is held at most at the guarantee and at least at the limit. When the guarantee binds, the cost is above the budget.
+
+If the interest scenario omits a month, the last supplied curve applies. The final curve applies through the rest of the projection.
 
 ### 3.4 The market value adjustment and dynamic lapse
 
@@ -210,11 +212,11 @@ The rider is a guaranteed lifetime withdrawal benefit. A record's contracts are 
 | Excess withdrawals | The partial withdrawal assumption above the unused guaranteed amount reduces the benefit base and the guaranteed amount, pro rata to the account value or dollar for dollar |
 | Moneyness | The benefit base over the account value at the start of the month. A table of factors by moneyness multiplies the surrender rate, the result capped at 1. |
 
-Each month the withdrawing contracts take the guaranteed amount times the efficiency, divided by 12, from the account value at the cash flow timing, with the partial withdrawal and the fee. In the month the account value runs out, the withdrawing share of the contracts left after that month's decrements stays in force at a zero account value, and the rest lapse with nothing paid. From then on the company pays each contract the guaranteed amount times the efficiency, divided by 12, at the cash flow timing, for life. A continuing roll-up still applies. There is no premium, fee, surrender, partial withdrawal, annuitization or cash value, and mortality continues. On death the rider pays nothing beyond the account value.
+Each month the withdrawing contracts take the guaranteed amount times the efficiency, divided by 12, from the account value at the cash flow timing, with the partial withdrawal and the fee. In the month the account value runs out, the withdrawing share of the contracts left after that month's decrements stays in force at a zero account value, and the rest lapse with nothing paid. From then on the company pays each contract the guaranteed amount times the efficiency, divided by 12, at the cash flow timing, for life. A roll-up still in its term raises the benefit base and the guaranteed amount at each anniversary, with no part for credited interest, no ratchet and no income increase. There is no premium, fee, surrender, partial withdrawal, annuitization or cash value, and mortality continues. On death the rider pays nothing beyond the account value.
 
 ### 3.6 The hedge
 
-The hedge is off unless hedge cash flows are turned on, in the Hedging group of the index strategies. With it on, each index strategy buys its term's options when the term starts and is paid when the term ends.
+The hedge is off unless hedge cash flows are turned on, in the Hedging group of the index strategies. With the hedge on, options are bought in the month a term starts. The payoff is received at the cash flow timing in the month the next term starts.
 
 | Cash flow | Month | Amount, in total |
 |---|---|---|
@@ -225,20 +227,65 @@ Both are at the cash flow timing, and both are in the net cash flow and its pres
 
 The term in progress at the valuation date has no cost, as its options were bought before that date. Its payoff is included only when the payoff of options held at the valuation date is turned on. It is then on the strategy's account value at the valuation date.
 
-In the financial statements the payoffs and the options bought are two lines of their own, shown only for a line with the hedge.
+For a line with the hedge, the monthly cash flows of the line and of a policy's detail have the hedge cost and the hedge payoff, in total and for each hedged strategy. The summary has the present value of each. The present values of outgo include the hedge cost less the hedge payoff. An asset solve on the liability cash flows reads them with the rest.
+
+In the financial statements, a line with the hedge has two lines of its own among the revenues: Hedge payoffs on index options, and Index options bought for the hedge, shown negative. Both are in pre-tax income and in the assets' cash.
+
+### 3.7 The option budget as the credit
+
+A specified credit whose Credit is The option budget credits its option budget, grown over the term, in place of a credit by policy year. Nothing is solved or priced, and no index is read.
+
+| Term | Credit rate, before the floor and the multiplier |
+|---|---|
+| A term that starts in the projection | `option budget × (1 + growth rate)^(term months / 12)` |
+| The term in progress at the valuation date | The record's current rate. Without one, the same formula, with the budget and the growth rate read at the projection start and the budget for the policy year the term started in. |
+
+| Input | When it is read, and what it is |
+|---|---|
+| Option budget | At the term's start, for the policy year it starts in: the share by policy year, a scenario rate, or an earned rate less a target spread. At least 0. Blank: 0. |
+| Growth rate | At the term's start: the interest rate scenario's rate for a tenor equal to the term's length, as an annual effective rate |
+
+If the interest rate scenarios have no tenor of the term's length, the growth rate is interpolated linearly in the tenor between the two nearest tenors. Below the shortest tenor it is the shortest tenor's rate, and above the longest it is the longest's. With no interest rate scenarios there is no growth. The strategy page shows the rate read in a read-only row, Credit grows over the term at.
+
+The credit rate is then held at least at the floor and multiplied by the credit multiplier, as for any specified credit. The option budget reported is the budget times the strategy's account value at the term's start, not the grown credit. With the hedge, the payoff on such a strategy is its credit rate less the floor.
+
+### 3.8 Expenses and commissions
+
+Each item's amount in a month, in total:
+
+| Charged on | Maintenance expense or commission | Acquisition expense |
+|---|---|---|
+| Per policy | `annual amount × contracts / 12` | `amount × contracts`, in the issue month |
+| Premium | `share × the month's premiums` | The same, on premiums in policy year 1 |
+| Premiums paid to date | `annual share × premiums paid to date per contract × contracts / 12` | The same, in policy year 1 |
+| Account value | `annual share × account value / 12` | The same, in policy year 1 |
+| Indexed account value, fixed account value | `annual share × the indexed, or the fixed, strategies' account value / 12` | The same, in policy year 1 |
+
+The contracts in force and the account value are those at the start of the month. The rate is the one for the policy year: a single rate, or a rate for each policy year from the item's From policy year, the last repeating. An item is charged from its From to its To policy year and not outside them. An acquisition item is charged in the issue month or in policy year 1, whatever its From and To. A contract issued before the projection start has no issue month in the projection, so it takes no acquisition expense per contract.
+
+Premiums paid to date per contract are the record's, or rebuilt from the premium schedule since issue, plus each premium paid in the projection. Each amount is multiplied by the item's inflation index, `(1 + inflation rate)^(months since the start of the first projected month / 12)`, which is 1 in the first projected month. Each expense item is also multiplied by the expense scale. Premium tax is its share of the month's premiums, with no scale.
+
+A commission is heaped in policy year 1 and renewal after, unless it is set to heaped or to renewal in every year. Heaped amounts are reported as upfront commissions and renewal amounts as trail commissions. A chargeback is the commission paid per contract since issue on the items charged back, the upfront commissions only or all, times the deaths and the surrenders, times their shares for the policy year, 0 after the last year given. A commission set not to be charged back is paid but stays out of that base.
+
+Each item has its own column, named from its name, in each contract's monthly detail and in the aggregate cash flows. The item columns add up to the expense and commission totals, except for premium tax.
 
 ## 4. Reserves and valuation
 
 | Basis | Method | Status |
 |---|---|---|
-| Projection | One of three: the present value of future benefits, expenses and commissions less premiums, at the discount rate, with no floor; the account value; the cash value | Projection items, not statutory reserves |
-| US statutory, legacy | The Commissioners' Annuity Reserve Valuation Method with updated market values (Actuarial Guideline 35 Type 2), on the integrated benefit streams of Actuarial Guideline 33. The fund is the floor path of the strategies plus the option value of the indexed credit above it, priced on a flat lognormal index. It is calculated at the valuation date and on anniversaries, and interpolated between. The reserve is the greatest present value, and not less than the cash value. A market value adjustment, a lifetime income rider and flexible premium contracts on the change-in-fund basis are each valued. A strategy on returns given by policy year, and a rider whose income or roll-up grows with credited interest, are left out and counted. | Unvetted |
+| Projection | One of three: the present value of future benefits, expenses and commissions less premiums, with the hedge cost less the hedge payoff, at the discount rate, with no floor; the account value; the cash value | Projection items, not statutory reserves |
+| US statutory, legacy | The Commissioners' Annuity Reserve Valuation Method with updated market values (Actuarial Guideline 35 Type 2), on the integrated benefit streams of Actuarial Guideline 33. The fund is the floor path of the strategies plus the option value of the indexed credit above it, priced on a flat lognormal index. It is calculated at the valuation date and on anniversaries, and interpolated between. The reserve is the greatest present value, and not less than the cash value. A market value adjustment, a lifetime income rider and flexible premium contracts on the change-in-fund basis are each valued. A strategy on returns given by policy year, a strategy crediting its option budget, and a rider whose income or roll-up grows with credited interest, are left out and counted. | Unvetted |
 | US statutory, VM-22 | Not available | Not available |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the contract's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the contract's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the account value in force and the investment component is what a surrender pays, a maturity up to its account value, and partial withdrawals and annuitized account values whole. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid. | Unvetted |
 
-Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. The amounts are for projection and analysis, not for a statutory filing.
+Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
-The [US statutory](../us_statutory.md) and [EBS](../ebs.md) documents describe each basis.
+A valuation reads index levels from the index scenario set named on its own Scenarios and rates page, never from the model's or a projection's. With none named, an index strategy crediting from an index on the scenarios sees a flat index and a return of 0 on every path, with no dividend yield taken off. A strategy crediting from returns given by policy year, a declared rate or its option budget is unchanged. A set that lacks an index a strategy names runs that strategy flat, and the close says so once.
+
+The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's contracts as not valued.
+
+The [US statutory](../us_statutory.md), [EBS](../ebs.md) and [IFRS 17](../ifrs17.md) documents describe each basis.
 
 ## 5. A worked example
 
@@ -293,29 +340,31 @@ The monthly interest factor of the fixed strategy is `1.03^(1/12)`, which is 1.0
 
 The contracts that died or surrendered in February were paid their value before the index credit. The second month starts from 995.3918176 contracts and an account value of 101,728,511.6 <!-- check: account_value_bom month=2 -->.
 
-Each figure in this section that is one of the engine's outputs is compared with a fresh run of the example by the documentation tests.
+The documentation tests compare the tagged figures in this section with a fresh run of the example.
 
 ## 6. What it does not do
 
 - An index strategy is one account on one term clock, not a segment per premium. A premium paid during a term earns the whole term's credit. This is exact for a single premium and an approximation for flexible premiums, which can overstate or understate the credit.
 - Without the hedge, the option budget is reported but is not a cash flow. With it, the hedge is its cost and its payoff. No option is carried as an asset or valued between the two.
 - The hedge payoff is on the strategy's whole account value at the term's start. Contracts that die, surrender or annuitize during the term receive no credit, so their share of the payoff stays with the company. No allowance is made for them when the options are bought.
-- A premium paid during a term is not hedged. On a flexible premium contract the payoff is less than the credit.
+- A premium paid during a term is not hedged. A premium added during the term can increase the credited interest without increasing the payoff. The payoff can still exceed the credit paid to the contracts that stay.
 - A term that ends after the last projected month has no hedge cost and no hedge payoff. The last month can hold a term's credit with no payoff.
-- The hedge is not ceded under any reinsurance, and it is not in the US statutory reserve. Of the projection reserves, only the present value includes it.
+- The hedge is not ceded under any reinsurance. Of the projection reserves, only the present value includes it. Every amount solved from assets projected against the liability cash flows includes it, such as the EBS best estimate liability on the scenario-based approach. The US statutory formula reserves (Actuarial Guideline 35) do not, and IFRS 17 leaves it out of the fulfillment cash flows.
+- An option budget read from a scenario rate, or an earned rate less a target spread, is one annual rate whatever the term's length. A term longer than 12 months takes it as the whole term's budget, in a renewal and in a credit on the option budget. A budget by policy year is the whole term's budget.
+- A credit on the option budget is the budget grown at the scenario rate, whatever the index does. It is not priced, and it is not valued on the US statutory basis.
 - Nothing is moved between strategies at the end of a term.
 - An annuitization pays the account value out. The payout annuity that follows is not projected.
-- Every contract in force pays its scheduled flexible premium. The premium can change by policy year as a multiple of the schedule, but there is no assumption for a share of contracts that stop paying.
+- Every contract in force pays its scheduled flexible premium, except while the company pays lifetime income after the account value runs out. The premium can change by policy year as a multiple of the schedule, but there is no assumption for a share of contracts that stop paying.
 - A partial withdrawal takes no surrender charge. Above the free amount, it takes the market value adjustment.
 - The free amount is a share of the account value, from the first policy year. It is not a share of premiums and is not reduced by withdrawals already taken in the year.
 - Surrender charges run from issue. They do not start again at a term end.
 - The death benefit is the account value, or the minimum cash value if greater. There is no return of premium and no guaranteed minimum death benefit. Yearly renewable term reinsurance is refused, as there is no amount at risk.
 - A contract that dies, surrenders or annuitizes in the month its term ends is paid its value before that term's credit.
-- Dynamic lapse is linear in the gap between one market rate and the fixed strategies' declared rate. A contract with no fixed strategy cannot take it.
+- Dynamic lapse is linear in the gap between one market rate and the fixed strategies' declared rate. A record with dynamic lapse and no fixed strategy is refused. It loads with a fixed strategy added to its strategies at a value of 0.
 - The market rate in the market value adjustment is read at one named point on the curve for the whole period.
 - There are no bailout provisions, required minimum distributions, or waivers for nursing home care or terminal illness.
 - The lifetime income rider is single life. There is no spousal continuation, step-up election, income doubler or death benefit on the benefit base. A maturity age cannot be set with the rider.
-- The withdrawing contracts of a record are one pool, whatever age they started at. They share one account value per contract and run out together. The ratchet after withdrawals treats them as having one benefit base.
+- The withdrawing contracts of a record are one pool, whatever age they started at. They share one account value per contract and run out together. The ratchet after withdrawals treats them as having one benefit base. Records split by the age withdrawals started keep them apart.
 - Inputs are checked for form and range, not for plausibility. A cap far above what the option budget buys runs without comment.
 
 ## 7. How it was checked
@@ -326,6 +375,8 @@ An independent calculation recomputes the projection month by month from the in-
 - the same basis on a falling scenario, with every contract surrendered at the horizon, and with a premium load, a credit multiplier and a different scenario tenor;
 - index scenarios shorter than the projection, the last level repeating;
 - a market value adjustment on surrenders and on partial withdrawals above the free amount;
+- two specified strategies crediting their option budget on rising rates, one budget on the five-year rate less a spread and one by policy year, each grown over the term at a rate interpolated between the scenario's tenors;
+- the same strategies with the hedge: each strategy's cost and payoff, in the net cash flow, the present values and the reserve, with the payoff of options held at the valuation date included and not included;
 - a flexible premium basis with a bonus, a policy fee, a rider fee and dynamic lapse, also at a high discount rate. Dynamic lapse is recomputed on the record's first fixed strategy only;
 - a fixed account, a cap and a trigger strategy on their own index path, with a new sale split by its premium allocation;
 - the refusal of a floor times a credit multiplier at −1 or below.
@@ -336,7 +387,8 @@ Separate independent checks cover:
 - the renewal solve, against closed-form benchmarks and on the projection's solved caps, participation rates and spreads, on each kind of budget;
 - the fixed strategy credited at the asset portfolio's earned rate;
 - the US statutory reserve under Actuarial Guideline 35: analytic values for capped annual point-to-point strategies, a fixed account beside a cap, two indices, and several strategies with a lifetime income rider withdrawing; and one capped strategy with the minimum cash value, free withdrawals, a rider fee and a market value adjustment;
-- a cap sensitivity's effect on the present values and the option budget.
+- a cap sensitivity's effect on the present values and the option budget;
+- the expense and commission items on every base the product takes, with the premium tax and the commission chargebacks: each item's column and the totals, by policy and in aggregate, for contracts in force and for new sales.
 
 No independent calculation covers these, among the features no check runs:
 
@@ -346,10 +398,10 @@ No independent calculation covers these, among the features no check runs:
 - maturity at an age;
 - a shock at an anniversary;
 - deaths or surrenders spread evenly within the year;
-- premium tax, premium expense and commission chargebacks;
 - the Model 805 options of the minimum cash value;
 - coinsurance and modified coinsurance;
 - a monthly average term part-way through at the valuation date;
-- the EBS valuation of this product.
+- the EBS valuation of this product;
+- the IFRS 17 measurement of this product.
 
-Last reviewed: 2026-11-23, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

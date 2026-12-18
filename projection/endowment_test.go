@@ -19,7 +19,7 @@ var endowValDate = time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 
 func endowBasis(t *testing.T, file string) *assumptions.Basis {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/" + file)
+	b, err := loadFixture(t, "../testdata/"+file)
 	if err != nil {
 		t.Fatal(err)
 	}

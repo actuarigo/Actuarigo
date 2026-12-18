@@ -1,6 +1,6 @@
 # Coverage example: the ALM starter's fixed deferred annuity line, valued at 2026-01-31, backed
 # by a small portfolio with one holding of each kind the engine models: bullet, sinking fund,
-# principal schedule and callable bonds, an amortising and a floating commercial mortgage loan,
+# principal schedule and callable bonds, an amortizing and a floating commercial mortgage loan,
 # and CMBS, CLO and ABS tranches (assets/). Paths are relative to this file. EVERY VALUE IN THIS
 # FOLDER IS MADE UP, for illustration: edit them.
 
@@ -21,7 +21,7 @@ lines_of_business:
     inforce: inforce.csv
     inforce_layout: inforce_layout.yaml
     assumptions: liability_assumptions.yaml
-    reserves: reserves.yaml
+    reserve_method: account_value
 
 asset_portfolios:
   - name: coverage

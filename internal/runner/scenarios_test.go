@@ -82,6 +82,32 @@ lines_of_business:
 	return p
 }
 
+// writeAssetProjection is writeScenarioProjection on an asset model of
+// testdata/asset_models (extendAssetModel).
+func writeAssetProjection(t *testing.T, model string, fda ...string) string {
+	t.Helper()
+	return withFixtureScenarios(t, extendAssetModel(t, writeScenarioProjection(t, fda...), model))
+}
+
+// extendAssetModel makes the projection file p extend an asset model of
+// testdata/asset_models (model: trading or scaled), so it reads that
+// model's interest rate scenarios and lists its asset portfolios and
+// strategies, actuarigo upgrade's conversion of the old single asset files
+// (TD1c). It returns p.
+func extendAssetModel(t *testing.T, p, model string) string {
+	t.Helper()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	td, _ := filepath.Abs("../../testdata")
+	body := strings.Replace(string(raw), "time_step: monthly\n", "time_step: monthly\nextends: "+filepath.Join(td, "asset_models", model+".yaml")+"\n", 1)
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func readCSV(t *testing.T, path string) [][]string {
 	t.Helper()
 	f, err := os.Open(path)
@@ -101,7 +127,7 @@ func readCSV(t *testing.T, path string) [][]string {
 // single run on the basis' own scenario (1).
 func TestRunScenarios(t *testing.T) {
 	proj := writeScenarioProjection(t, "fda_three_scenarios.yaml")
-	base := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	base := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Detail: "SP7_M60_A", PolicySummary: true}
 
 	single := base
@@ -187,11 +213,9 @@ func TestScenarioErrors(t *testing.T) {
 		want      string
 	}{
 		{nil, "1", "no line in this run reads the interest rate scenarios"},
-		{[]string{"fda_three_scenarios.yaml"}, "2-4", "line fda1: scenario 4 is not in"},
-		{[]string{"fda_three_scenarios.yaml", "liability_assumptions_fda.yaml"}, "all", "all is ambiguous: line fda1 has 3 scenarios and line fda2 has 1"},
 		{[]string{"fda_three_scenarios.yaml"}, "1-x", "must be a scenario number"},
 	} {
-		o := Options{Projection: writeScenarioProjection(t, c.fda...), Reserves: "none", Nonforfeiture: "none", Financials: "none",
+		o := Options{Projection: withFixtureScenarios(t, writeScenarioProjection(t, c.fda...)), Nonforfeiture: "none", Financials: "none",
 			Out: t.TempDir(), Scenarios: c.scenarios}
 		for name, err := range map[string]error{"Check": Check(o), "Run": Run(context.Background(), o)} {
 			if err == nil || !strings.Contains(err.Error(), c.want) {

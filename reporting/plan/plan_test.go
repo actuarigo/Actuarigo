@@ -77,7 +77,7 @@ func TestPaperPlansLoadAndMissing(t *testing.T) {
 			m("cohorts", "group", MissingFunction),
 			m("lfpb", "replay_npr", MissingFunction),
 			m("fee", "solve", MissingFunction),
-			m("dac", "dac_amortisation", MissingFunction),
+			m("dac", "dac_amortization", MissingFunction),
 			m("comp", "sum", MissingFunction),
 		},
 		"jgaap": {
@@ -234,7 +234,7 @@ func TestLoadRefusals(t *testing.T) {
 		"rolled needs run":           {"regime: r\nsteps:\n  - {id: a, kind: snapshot, source: rolled}\n", "from:"},
 		"rolled from non-run":        {"regime: r\nsteps:\n  - {id: a, kind: snapshot, source: inforce}\n  - {id: b, kind: snapshot, source: rolled, from: a, month: 3}\n", "must be a run step"},
 		"from on inforce":            {"regime: r\nsteps:\n  - {id: a, kind: snapshot, source: inforce, month: 3}\n", "belong to source: rolled"},
-		"bad flavour":                {"regime: r\nsteps:\n  - {id: a, kind: run, flavour: lucky}\n", "flavour"},
+		"bad flavor":                 {"regime: r\nsteps:\n  - {id: a, kind: run, flavor: lucky}\n", "flavor"},
 		"bad reinsurance":            {"regime: r\nsteps:\n  - {id: a, kind: run, reinsurance: ceded}\n", "reinsurance"},
 		"solve no target":            {"regime: r\nsteps:\n  - {id: a, kind: run, solve: {statistic: {cte: 0.7}}}\n", "target"},
 		"solve statistic":            {"regime: r\nsteps:\n  - {id: a, kind: run, solve: {target: t, statistic: {cte: 0.7, mean: 1}}}\n", "one statistic"},
@@ -271,6 +271,12 @@ func TestLoadRefusals(t *testing.T) {
 		"movement rows repeated":     {"regime: r\nmovements:\n  - {name: a, row: [x, x]}\nsteps:\n  - {id: b, kind: snapshot, source: inforce}\n", "each named once"},
 		"movement row not a name":    {"regime: r\nmovements:\n  - {name: a, row: {x: 1}}\nsteps:\n  - {id: b, kind: snapshot, source: inforce}\n", "a list of rows"},
 		"infinite number":            {"regime: r\nsteps:\n  - {id: a, kind: derived, fn: f, args: {x: .inf}}\n", "finite"},
+		"bad ladder":                 {"regime: r\nladder: after\nsteps:\n  - {id: a, kind: snapshot, source: inforce}\n", `ladder "after": the only value is in_close`},
+		"rung read of no step":       {"regime: r\nladder: in_close\nsteps:\n  - {id: a, kind: compose, fn: f, of: [zz@expected]}\n", `names "zz@expected", which is not a step`},
+		"rung read of no rung":       {"regime: r\nladder: in_close\nsteps:\n  - {id: a, kind: derived, fn: f}\n  - {id: b, kind: compose, fn: f, of: [a@middle]}\n", `"middle" is not a rung of the analysis of change`},
+		"rung read in when":          {"regime: r\nladder: in_close\nsteps:\n  - {id: a, kind: derived, fn: f}\n  - {id: b, kind: compose, fn: f, when: \"a@sideways\"}\n", `"sideways" is not a rung`},
+		"rung reader on a rung":      {"regime: r\nladder: in_close\nsteps:\n  - {id: a, kind: derived, fn: f}\n  - {id: b, kind: compose, fn: f, of: [a@expected]}\n  - {id: c, kind: compose, fn: f, of: [b@economic]}\n", `step "c" reads "b@economic", but b reads the analysis of change itself`},
+		"rung reader on a rung, via": {"regime: r\nladder: in_close\nsteps:\n  - {id: a, kind: derived, fn: f}\n  - {id: b, kind: compose, fn: f, of: [a@expected]}\n  - {id: d, kind: derived, fn: f, of: [b]}\n  - {id: c, kind: compose, fn: f, of: [d@economic]}\n", `but b reads the analysis of change itself`},
 	}
 	for name, c := range cases {
 		dir := t.TempDir()
@@ -476,6 +482,30 @@ func TestMovementRows(t *testing.T) {
 	}
 }
 
+// A movement's curves: (CL1c) name settings of the plan's whose values are
+// the market snapshot's curves, each once.
+func TestMovementCurves(t *testing.T) {
+	const head = "regime: r\nsettings:\n  - {name: rf, kind: text, values_from: market.curves}\n  - {name: rate, kind: rate}\nsteps:\n  - {id: b, kind: snapshot, source: inforce}\nmovements:\n"
+	p, err := Load(writePlan(t, t.TempDir(), head+"  - {name: Risk-free rate update, row: economic_risk_free, curves: [setting.rf]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Movement{{Name: "Risk-free rate update", Rows: []string{"economic_risk_free"}, Curves: []string{"rf"}}}; !reflect.DeepEqual(p.Movements, want) {
+		t.Errorf("movements %+v, want %+v", p.Movements, want)
+	}
+	for curves, want := range map[string]string{
+		"[rf]":                     `"rf" is not setting.<name>`,
+		"[setting.none]":           `"setting.none" names no setting of the plan`,
+		"[setting.rate]":           `"setting.rate" is not a setting naming a market curve`,
+		"[setting.rf, setting.rf]": `"setting.rf" is named twice`,
+	} {
+		_, err := Load(writePlan(t, t.TempDir(), head+"  - {name: Risk-free rate update, row: economic_risk_free, curves: "+curves+"}\n"))
+		if err == nil || !strings.Contains(err.Error(), `movement "Risk-free rate update": curves: `+want) {
+			t.Errorf("%s: %v", curves, err)
+		}
+	}
+}
+
 // A registered setting (VB01_12d) needs a name, a kind other than choice
 // and a default, once; every plan loaded with the registry takes it.
 func TestRegisterSetting(t *testing.T) {
@@ -509,5 +539,40 @@ func TestBalanceWriteKinds(t *testing.T) {
 	ba := p.Steps[1].Balances
 	if !slices.Equal(ba.Write, []string{"tp", "lir", "n"}) || len(ba.Kinds) != 1 || ba.Kinds["lir"] != "rate" {
 		t.Errorf("write %v kinds %v", ba.Write, ba.Kinds)
+	}
+}
+
+// Rung reads load: a step names another (or itself) on a rung, read
+// kind rung, the unmarked step its closing value; a rung reader may be read
+// at the opening.
+func TestRungReads(t *testing.T) {
+	path := writePlan(t, t.TempDir(), "regime: r\nladder: in_close\nsteps:\n  - {id: a, kind: derived, fn: f}\n  - {id: b, kind: compose, fn: f, of: [b@opening, a@expected, a]}\n  - {id: c, kind: compose, fn: f, of: [b@opening], when: \"a@expected\"}\n")
+	p, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Ladder != LadderInClose {
+		t.Errorf("ladder %q", p.Ladder)
+	}
+	b := p.Steps[1]
+	if got := b.RungReads(); !slices.Equal(got, []string{"b@opening", "a@expected"}) {
+		t.Errorf("rung reads %v", got)
+	}
+	for _, r := range b.Reads() {
+		if strings.Contains(r.Ref, "@") != (r.Kind == ReadRung) {
+			t.Errorf("read %+v", r)
+		}
+	}
+	for _, ref := range []string{"a@expected", "b@opening"} {
+		step, rung, ok := SplitRungRef(ref)
+		if !ok || step == "" || !slices.Contains(RungReadNames, rung) {
+			t.Errorf("%s: %q %q %v", ref, step, rung, ok)
+		}
+	}
+	if got := p.Steps[2].RungReads(); !slices.Equal(got, []string{"b@opening", "a@expected"}) {
+		t.Errorf("rung reads with a when %v", got)
+	}
+	if _, _, ok := SplitRungRef("a"); ok {
+		t.Error("a plain step is a rung read")
 	}
 }

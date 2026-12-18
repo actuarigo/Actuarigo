@@ -7,7 +7,7 @@ package projection
 //
 // The dividend is the company's declared scale, an input: Actuarigo applies
 // it, it does not calculate it. Each switch in the dividends block defaults
-// to the behaviour before it existed. For month t in policy year y, with τ
+// to the behavior before it existed. For month t in policy year y, with τ
 // the cash flow timing:
 //
 //   - Dividend. At the end of each policy year y ≥ first_dividend_year (in the
@@ -127,7 +127,7 @@ package projection
 // included, and the terminal bonus. The scale's options, accumulations and
 // premium credit do not apply.
 //
-// Not modelled (a later spec if a user needs it): the one-year-term option,
+// Not modeled (a later spec if a user needs it): the one-year-term option,
 // direct recognition of policy loans, a dividend liability or reserve for
 // dividends payable, closed-block mechanics, dynamic (scenario-dependent)
 // scales, and a three-factor contribution dividend (DividendMethod is the
@@ -401,8 +401,8 @@ type parPolicy struct {
 	// Reversionary bonuses (bonus set): the bonus attaches as paid-up face
 	// with no purchase rate. maturityAge is the attained age at the end of
 	bonusCashValues *assumptions.BonusCashValues
-	// the term (for the cash value table by years to maturity; −1 without a
-	// term), reducedSB the survival benefits that reduce the bonus base
+	// the term, the earlier of the cover's end and the maturity age (for the
+	// cash value table by years to maturity; −1 without either), reducedSB the survival benefits that reduce the bonus base
 	// (face_after_survival_benefit: reduced), and bonusFace the base in the
 	// month being projected.
 	bonus       bool
@@ -770,12 +770,18 @@ func (e *Engine) newBonusPolicy(mp *ModelPoint, p *parPolicy) (*parPolicy, error
 	p.bonus, p.out.Bonus = true, true
 	p.method = bonusDividend{kind: b.Kind, rate: p.pd.BonusRate, rateOnBonuses: p.pd.BonusRateOnBonuses}
 	p.accRate = make([]float64, e.n)
+	// The end of the term: the earlier of the cover's end (coverage_years,
+	// coverage_to_age) and the maturity age, whichever are given.
 	p.maturityAge = -1
-	if end := mp.CoverageMonths(); end >= 0 {
+	end := mp.CoverageMonths()
+	if m := mp.MaturityMonths(); m >= 0 && (end < 0 || m < end) {
+		end = m
+	}
+	if end >= 0 {
 		p.maturityAge = mp.IssueAge + end/12
 	}
 	if p.pd.BonusCashValues.NeedsMaturity() && p.maturityAge < 0 {
-		return nil, fmt.Errorf("%s: dividends.bonus.cash_value_rate %s is by years to maturity, and the policy has no term (coverage_years or coverage_to_age)", mp.ID, p.pd.BonusCashValues.Name)
+		return nil, fmt.Errorf("%s: dividends.bonus.cash_value_rate %s is by years to maturity, and the policy has no term (coverage_years, coverage_to_age or maturity_age)", mp.ID, p.pd.BonusCashValues.Name)
 	}
 	p.bonusCashValues = p.pd.BonusCashValues.ForMaturity(p.maturityAge)
 	if eb := e.basis.Endowment; eb != nil {
@@ -827,7 +833,7 @@ func (p *parPolicy) cvRate(age int) float64 {
 		if c == nil {
 			c = p.pd.BonusCashValues
 		}
-		if c.By == "years_to_maturity" {
+		if c != nil && c.By == assumptions.IndexYearsToMaturity {
 			return c.Rate(p.maturityAge - age)
 		}
 		return c.Rate(age)
@@ -949,7 +955,8 @@ func (p *parPolicy) month(m parMonth) (parAdd, error) {
 	p.toPUA, p.bought, p.toAcc = 0, 0, 0
 	p.boughtOrig, p.accD = 0, 0
 	o.PUAFace[t] = m.lives * p.pua
-	accStart := m.lives * p.acc
+	accStartEach := p.acc // per policy, at the start of the month
+	accStart := m.lives * accStartEach
 	accTau := p.acc * toTau
 	age := p.issueAge + m.policyYear - 1
 	// An original policy's PUAs at the start of the month, and their cash
@@ -999,8 +1006,15 @@ func (p *parPolicy) month(m parMonth) (parAdd, error) {
 	puaDeaths := m.deaths * p.pua * grade
 	accDeaths := m.deaths * accTau
 	tdDeaths := m.deaths * td
-	puaLapses := (m.lapses * p.pua) * cv
-	accLapses := m.lapses * accTau
+	// Lapses leaving before the due premium (before) leave at the start of
+	// the month: they take the PUAs' cash value and the accumulations then,
+	// with no interest to τ.
+	lapseCV, lapseAcc := cv, accTau
+	if m.before {
+		lapseCV, lapseAcc = cvStart, p.acc
+	}
+	puaLapses := (m.lapses * p.pua) * lapseCV
+	accLapses := m.lapses * lapseAcc
 	tdLapses := m.lapses * td
 	if p.bonus {
 		// Terminal bonus: a share of SA + attached bonus, per policy, on
@@ -1027,7 +1041,7 @@ func (p *parPolicy) month(m parMonth) (parAdd, error) {
 			tdL = tOrig
 		}
 	}
-	p.exitDeath, p.exitLapse, p.exitEnd = p.pua*grade+accTau+tdD, p.pua*cv+accTau+tdL, 0
+	p.exitDeath, p.exitLapse, p.exitEnd = p.pua*grade+accTau+tdD, p.pua*lapseCV+lapseAcc+tdL, 0
 	exitCredit := (m.deaths + m.lapses) * p.credit
 	if m.before && credit0 != p.credit {
 		exitCredit = m.deaths*p.credit + m.lapses*credit0
@@ -1143,7 +1157,12 @@ func (p *parPolicy) month(m parMonth) (parAdd, error) {
 	o.AccumulationDeathPayouts[t] = accDeaths
 	// Interest: the start-of-month balance to τ, and what is left at τ
 	// (after payouts, withdrawals and credits) to the month-end.
-	o.AccumulationInterest[t] = accStart*(toTau-1) + (accEnd/fromTau)*(fromTau-1)
+	// The lapses leaving before the premium earned none.
+	earning := accStart
+	if m.before {
+		earning -= m.lapses * accStartEach
+	}
+	o.AccumulationInterest[t] = earning*(toTau-1) + (accEnd/fromTau)*(fromTau-1)
 	o.TerminalDividends[t] = tdDeaths + tdLapses + expiryTD
 	o.PostMortemDividends[t] = postMortem
 	o.InterimBonuses[t] = interim

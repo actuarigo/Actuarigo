@@ -120,7 +120,7 @@
 //     deferred (not within 13 months) is outside AG IX-B here and takes
 //     deferred_valuation_rate for that duration (us_stat_ag9.go).
 //   - AG IX-B ¶4: how payments are split between an annuity and lump sums is
-//     the valuation actuary's judgement, but a split that does not follow
+//     the valuation actuary's judgment, but a split that does not follow
 //     ¶5 and ¶6(a) is valued under ¶6(b) or ¶6(c).
 //   - AG IX-B ¶5: a block of contracts issued in a calendar year may be
 //     valued at the immediate annuity rate if every contract meets the

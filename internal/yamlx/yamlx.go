@@ -89,8 +89,8 @@ func Parse(raw []byte, path string, v any) (File, error) {
 // give the line and column. A value of the wrong form is a KeyTypeError,
 // naming its key path in the file and what the key takes. No document at
 // all (an empty file, comments only) decodes as every key blank.
-func Decode(raw []byte, v any) error {
-	err := yaml.NewDecoder(bytes.NewReader(raw), yaml.DisallowUnknownField()).Decode(v)
+func Decode(raw []byte, v any, opts ...yaml.DecodeOption) error {
+	err := normalizedDecode(raw, v, append(opts, yaml.DisallowUnknownField())...)
 	if errors.Is(err, io.EOF) {
 		// No document: an empty file, comments only, or format_version
 		// alone (stripped before this): every key blank, v as it was.
@@ -98,6 +98,10 @@ func Decode(raw []byte, v any) error {
 	}
 	if kt := keyTypeError(raw, err); kt != nil {
 		return kt
+	}
+	if err == nil {
+		// The decoder drops a fraction at a whole-number field.
+		return checkWholeNumbers(raw, v)
 	}
 	return err
 }
@@ -170,7 +174,7 @@ type OrderedMap []KV
 // UnmarshalYAML reads a mapping whose values are strings.
 func (m *OrderedMap) UnmarshalYAML(raw []byte) error {
 	var ms yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions(raw, &ms, yaml.UseOrderedMap()); err != nil {
+	if err := Decode(raw, &ms, yaml.UseOrderedMap()); err != nil {
 		return err
 	}
 	out := OrderedMap{}

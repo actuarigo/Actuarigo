@@ -15,7 +15,7 @@ scenario's asset_cashflows.csv, with no code shared with the engine:
             base_t   = book_value_eom + accrued_eom + max(cash_eom, 0) of month t-1
                        (row 0 is the valuation date), cash in the base whether or
                        not it earns, negative cash not in it;
-            income_t = net_investment_income + realised_gains of month t (net,
+            income_t = net_investment_income + realized_gains of month t (net,
                        the default), or interest_income + amortization +
                        cash_interest - borrowing_cost (gross).
 
@@ -104,7 +104,7 @@ def build(tmp):
     open(f"{d}/fda.yaml", "w").write(basis)
     proj = open(f"{d}/projection.yaml").read().replace("\nasset_portfolios:",
         f"\n  - name: fda\n    product: fda\n    inforce: {td}/modelpoints_fda.csv\n    inforce_layout: {td}/inforce/actuarigo_fda.yaml\n"
-        f"    assumptions: fda.yaml\n    reserves: reserves.yaml\n\nasset_portfolios:", 1)
+        f"    assumptions: fda.yaml\n    reserve_method: account_value\n\nasset_portfolios:", 1)
     open(f"{d}/projection.yaml", "w").write(proj)
     return d
 
@@ -164,7 +164,7 @@ def path_of(acf, gross=False):
     if gross:
         inc = [a + b + c - e for a, b, c, e in zip(col(acf, "interest_income"), col(acf, "amortization"), col(acf, "cash_interest"), col(acf, "borrowing_cost"))]
     else:
-        inc = [a + b for a, b in zip(col(acf, "net_investment_income"), col(acf, "realised_gains"))]
+        inc = [a + b for a, b in zip(col(acf, "net_investment_income"), col(acf, "realized_gains"))]
     out = [None] * len(inc)
     for t in range(1, len(inc)):
         base = book[t - 1] + acc[t - 1] + max(cash[t - 1], 0.0)
@@ -195,7 +195,7 @@ def main():
         d = build(tmp)
         out = f"{tmp}/out"
         p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", f"{d}/financials.yaml",
-                            "-reserves", "none", "-nonforfeiture", "none", "-strategy", "starter_fixed", "-scenarios", "1,2",
+                            "-nonforfeiture", "none", "-strategy", "starter_fixed", "-scenarios", "1,2",
                             "-detail", f"{FDA_ID},{FIA_ID},{IUL_ID}", "-out", out]), cwd=root, capture_output=True, text=True)
         if p.returncode:
             sys.exit(f"the engine failed:\n{p.stderr}")
@@ -222,7 +222,7 @@ def main():
         ps = build_structured(d)
         out2 = f"{tmp}/out_structured"
         p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", ps, "-financials", f"{d}/financials_structured.yaml",
-                            "-reserves", "none", "-nonforfeiture", "none", "-strategy", "starter_fixed", "-scenarios", "1,2",
+                            "-nonforfeiture", "none", "-strategy", "starter_fixed", "-scenarios", "1,2",
                             "-detail", f"{FDA_ID},{FIA_ID},{IUL_ID}", "-out", out2]), cwd=root, capture_output=True, text=True)
         if p.returncode:
             sys.exit(f"the engine failed on the structured model:\n{p.stderr}")
@@ -232,7 +232,7 @@ def main():
             general = rows(f"{sd}/assets/general/asset_cashflows.csv")
             trust = rows(f"{sd}/assets/tr07/asset_cashflows.csv")
             company = rows(f"{sd}/asset_cashflows.csv")
-            for name in ("book_value_eom", "cash_eom", "net_investment_income", "realised_gains", "liability_cash_flow"):
+            for name in ("book_value_eom", "cash_eom", "net_investment_income", "realized_gains", "liability_cash_flow"):
                 for t, (c, g, r) in enumerate(zip(col(company, name), col(general, name), col(trust, name))):
                     if abs(c - (g + r)) > 2e-6:
                         fail(f"structured scenario {sc} {name} month {t}: company {c}, segments' sum {g + r}")

@@ -23,6 +23,32 @@ func discounts(c Curve, through int) ([]float64, error) {
 	return scenarios.Discounts(spots, through), nil
 }
 
+// startDiscounts are the config's starting discount factors through its
+// months plus the curve's longest term: on Spots when the config gives
+// them (an extrapolated market curve), else on the curve's tenors.
+func (c *Config) startDiscounts() ([]float64, error) {
+	through := c.Months + longestTerm(c.Curve.Tenors)
+	if c.Spots != nil {
+		return scenarios.Discounts(c.Spots, through), nil
+	}
+	return discounts(c.Curve, through)
+}
+
+// startQuotes are month 0's rates at the curve's tenors: the curve's own
+// values, or, when the config gives Spots, those spots quoted back in the
+// curve's terms (beyond the last liquid point the extrapolated rate, not
+// the market's quote).
+func (c *Config) startQuotes(disc []float64) []float64 {
+	if c.Spots == nil {
+		return c.Curve.Values
+	}
+	out := make([]float64, len(c.Curve.Tenors))
+	for j, tn := range c.Curve.Tenors {
+		out[j] = quote(c.Curve.Rates, tn.Months, scenarios.ForwardCurve(disc, 0))
+	}
+	return out
+}
+
 // quote is scenarios.Quote.
 func quote(def scenarios.RateDefinition, term int, disc func(int) float64) float64 {
 	return scenarios.Quote(def, term, disc)

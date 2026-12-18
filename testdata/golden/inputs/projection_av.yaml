@@ -21,6 +21,7 @@ scenarios:
 
 lines_of_business:
   - name: fda_flex             # flexible premium, MVA
+    reserve_method: pv_cash_flows
     product: fda
     inforce: modelpoints_fda_flex_mva.csv
     inforce_layout: inforce/actuarigo_fda_mva.yaml
@@ -30,17 +31,17 @@ lines_of_business:
     inforce: modelpoints_ul.csv
     inforce_layout: inforce/actuarigo_ul.yaml
     assumptions: ul_av.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
   - name: iul                  # fixed_first (the Rebalancer), participating loans
     product: iul
     inforce: modelpoints_iul_av.csv
     inforce_layout: inforce/actuarigo_iul.yaml
     assumptions: iul_av.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
   - name: iswl                 # monthly conversion, loans
     product: iswl
     inforce: modelpoints_iswl.csv
     inforce_layout: inforce/actuarigo_iswl.yaml
     assumptions: iswl_av.yaml
-    reserves: reserves/account_value.yaml
+    reserve_method: account_value
     reinsurance: reinsurance_iswl.yaml   # YRT above 4,000,000, constant on the growing death benefit (SPEC_30e)

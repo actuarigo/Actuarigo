@@ -16,8 +16,6 @@ import (
 // projects every policy as an FDA (projection/fda.go). In YAML:
 //
 //	account_value:
-//	  interest_scenarios: interest_scenarios.yaml   # needed when a rate reads a tenor
-//	  scenario: 1
 //	  crediting:
 //	    guarantee_months: 12
 //	    stub:    {rate: 0.04}
@@ -50,11 +48,6 @@ type AccountValue struct {
 	// interest rate scenario, surrender charges, MVA, free withdrawal,
 	// minimum cash value, annuitization, partial withdrawals and policy fee.
 	ContractTerms
-	// Timing is the deprecated account_value.timing as the file gives it, nil when
-	// it leaves it out. Every product now pays every flow at the run's
-	// cash_flow_timing (projection.yaml); the key is accepted for one
-	// release when it equals that setting (projection.NewEngine).
-	Timing    *float64
 	Crediting Varying[AVCrediting]
 }
 
@@ -248,10 +241,10 @@ func (c AVCrediting) ReadsEarnedRate() bool {
 type EarnedIncome string
 
 const (
-	// IncomeNet: net investment income plus recognised realised gains and
+	// IncomeNet: net investment income plus recognized realized gains and
 	// losses, over the base (the default).
 	IncomeNet EarnedIncome = "net"
-	// IncomeGross: interest income plus amortisation plus cash interest less
+	// IncomeGross: interest income plus amortization plus cash interest less
 	// borrowing cost, over the base.
 	IncomeGross EarnedIncome = "gross"
 )
@@ -403,12 +396,9 @@ func (c *ContractTerms) For(p Policy) (surrenderCharge, partialWithdrawal []floa
 }
 
 type accountValueFile struct {
-	PremiumType       *string                 `yaml:"premium_type"`                                                        // optional; default single
-	InterestScenarios *string                 `yaml:"interest_scenarios"`                                                  // optional
-	Scenario          *int                    `yaml:"scenario" blank:"1" blankclass:"feature"`                             // optional; default 1
-	Timing            *float64                `yaml:"timing" deprecated:"cash_flow_timing" blank:"0" blankclass:"feature"` // accepted for one release; cash_flow_timing in projection.yaml
-	Crediting         *Varying[creditingFile] `yaml:"crediting"`
-	Contract          *fdaContractFile        `yaml:"contract"`
+	PremiumType *string                 `yaml:"premium_type"` // optional; default single
+	Crediting   *Varying[creditingFile] `yaml:"crediting"`
+	Contract    *fdaContractFile        `yaml:"contract"`
 }
 
 // contractFile is the contract block of an account_value or
@@ -510,8 +500,6 @@ type minimumCashValueFile struct {
 // fixed_indexed_annuity block gives them.
 type contractTermsFile struct {
 	PremiumType       *string
-	InterestScenarios *string
-	Scenario          *int
 	PolicyFee         *Varying[float64]
 	FreeWithdrawal    *Varying[float64]
 	FreeOnFull        *yesNo
@@ -525,7 +513,7 @@ type contractTermsFile struct {
 }
 
 func (f *accountValueFile) terms() *contractTermsFile {
-	return f.Contract.terms(&contractTermsFile{PremiumType: f.PremiumType, InterestScenarios: f.InterestScenarios, Scenario: f.Scenario})
+	return f.Contract.terms(&contractTermsFile{PremiumType: f.PremiumType})
 }
 
 // build checks the contract terms of the block at key, all but the
@@ -536,7 +524,6 @@ func (f *contractTermsFile) build(key string) (ContractTerms, []error) {
 	ck := key + ".contract"
 	b := &block{key: key}
 	a.PremiumType = choice(b, f.PremiumType, "premium_type", a.PremiumType, SinglePremium, FlexiblePremium)
-	a.Scenario = yamlx.DeclaredValue(f, "Scenario", f.Scenario, a.Scenario)
 	// Blank: 0 (pending note UI02_blank_values); each can vary by policy.
 	a.PolicyFee = optionalNumber(b, f.PolicyFee, "contract.policy_fee", 0.0)
 	a.AnnuitizationRate = optionalNumber(b, f.AnnuitizationRate, "contract.annuitization_rate", 0.0)
@@ -587,12 +574,9 @@ func (f *contractTermsFile) build(key string) (ContractTerms, []error) {
 	return a, b.errs
 }
 
-// loadScenarios loads the interest rate scenario file the block names,
-// relative to the YAML file at base.
-func (c *ContractTerms) loadScenarios(src *scenarioSource, base, key string, f *contractTermsFile) error {
-	var err error
-	c.InterestRates, err = loadInterestScenarios(src, base, key, f.InterestScenarios, f.Scenario, &c.Scenario)
-	return err
+// loadScenarios takes the interest rate scenario file the loader is handed.
+func (c *ContractTerms) loadScenarios(src *scenarioSource) {
+	c.InterestRates = loadInterestScenarios(src, &c.Scenario)
 }
 
 // creditingFile is the fixed account's crediting rules.
@@ -623,7 +607,7 @@ func (c creditingFile) buildAt(pre string) (AVCrediting, error) {
 	// the rate's period undefined.
 	out.GuaranteeMonths = yamlx.DeclaredValue(c, "GuaranteeMonths", c.GuaranteeMonths)
 	if c.Method != nil || c.Earned != nil {
-		b.addf("method is gone: %s", errCreditingMethod)
+		b.addf("method is gone: %s", CreditingMethodGone)
 	}
 	out.HoldStub = yamlx.DeclaredValue(c, "Hold", c.Hold, false)
 	var e1, e2, e3 error
@@ -737,9 +721,14 @@ type creditingSourceFile struct {
 	Earned *rateOrSourceFile `yaml:"earned_rate"`
 }
 
-// errCreditingMethod is the refusal of crediting.method and crediting.earned
-// (the block's key.method is gone: …).
-const errCreditingMethod = "give each rate its own source (rate, tenor, or earned_rate: portfolio); for example renewal: {earned_rate: portfolio, spread: -0.01}"
+// CreditingMethodGone is the refusal of crediting.method and crediting.earned
+// (the block's key.method is gone: …); actuarigo upgrade gives it too for
+// one it cannot drop (internal/upgrade).
+const CreditingMethodGone = "give each rate its own source (rate, tenor, or earned_rate: portfolio); for example renewal: {earned_rate: portfolio, spread: -0.01}"
+
+// CreditingBlocks are the crediting rules' blocks that held method and
+// earned (creditingFile): actuarigo upgrade drops a method: specified there.
+var CreditingBlocks = []string{"account_value.crediting", "universal_life.crediting", "interest_sensitive_whole_life.accumulation_rate"}
 
 // errEarnedStub refuses an earned rate on the stub.
 const errEarnedStub = "the current (stub) rate is a declared rate or a scenario rate; give each policy's own rate in the in-force file (credited_rate) to start it from the company's records"
@@ -777,7 +766,7 @@ func (f *accountValueFile) build(src *scenarioSource, base string) (*AccountValu
 	terms := f.terms()
 	ct, errs := terms.build(key)
 	b := &block{key: key, errs: errs}
-	a := &AccountValue{ContractTerms: ct, Timing: f.Timing}
+	a := &AccountValue{ContractTerms: ct}
 	if f.Crediting == nil { // blank: every key of it blank
 		f.Crediting = &Varying[creditingFile]{}
 		*f.Crediting = Flat(creditingFile{})
@@ -793,9 +782,7 @@ func (f *accountValueFile) build(src *scenarioSource, base string) (*AccountValu
 	if err := errors.Join(b.errs...); err != nil {
 		return nil, err
 	}
-	if err := a.loadScenarios(src, base, key, terms); err != nil {
-		return nil, err
-	}
+	a.loadScenarios(src)
 	if err := a.loadGLWBTables(base, key); err != nil {
 		return nil, err
 	}
@@ -811,21 +798,12 @@ func (f *accountValueFile) build(src *scenarioSource, base string) (*AccountValu
 	return a, a.validate()
 }
 
-// scenarioSource is where a basis' blocks take their scenario files from
-// (LoadOptions): the projection's, or (the deprecated fallback) each
-// block's own interest_scenarios, index_scenarios and scenario keys. It
-// collects the deprecation warnings the keys get.
+// scenarioSource is where a basis' blocks take their scenario files from:
+// the files the loader is handed (LoadOptions, the projection's). It
+// collects the warnings the blocks give the run.
 type scenarioSource struct {
 	opts     LoadOptions
 	warnings []string
-	data     []yamlx.PathValue // the data file of each scenario file read (Basis.InputFiles)
-}
-
-// read records the data file of a scenario file a block read at key.
-func (s *scenarioSource) read(key, data string) {
-	if !slices.ContainsFunc(s.data, func(p yamlx.PathValue) bool { return p.Path == data }) {
-		s.data = append(s.data, yamlx.PathValue{Key: key, Path: data})
-	}
 }
 
 // warn records a warning once.
@@ -836,80 +814,28 @@ func (s *scenarioSource) warn(format string, a ...any) {
 	}
 }
 
-// fromProjection reports whether the blocks read the projection's files.
-func (s *scenarioSource) fromProjection() bool { return s != nil && s.opts.ScenarioFromProjection }
-
-// The keys the deprecated block keys moved to, in the projection file.
+// The projection file's keys that name the scenario files.
 const (
 	projectionInterestKey = "projection.scenarios.interest"
 	projectionIndexKey    = "projection.scenarios.index"
-	projectionRunKey      = "projection.scenarios.run"
 )
 
-// sameScenarioFile reports whether two scenario files are one world: their
-// layout and data hash the same.
-func sameScenarioFile(layoutA, dataA, layoutB, dataB string) bool {
-	return layoutA == layoutB && dataA == dataB
-}
-
-// loadInterestScenarios is the interest rate scenario file the block at key
-// reads: the projection's (projection.scenarios.interest), or else the
-// file its deprecated interest_scenarios key names (path, relative to the
-// YAML file at base); nil when there is none. number is the block's
-// deprecated scenario key as given (nil when left out) and scenario the
-// block's number, which reading the projection's files sets to 1: the run
-// picks the scenarios (projection.scenarios.run).
-//
-// Each deprecated key gets one warning. In projection mode a key naming a
-// different file than the projection's is an error, never a silent change
-// of world.
-func loadInterestScenarios(src *scenarioSource, base, key string, path *string, number *int, scenario *int) (*scenarios.InterestRates, error) {
-	if src == nil {
-		src = &scenarioSource{}
-	}
-	given := path != nil && strings.TrimSpace(*path) != ""
-	var own *scenarios.InterestRates
-	if given {
-		r, err := scenarios.LoadInterestRates(yamlx.Rel(base, strings.TrimSpace(*path)))
-		if err != nil {
-			return nil, fmt.Errorf("%s.interest_scenarios: %w", key, err)
-		}
-		own = &r
-		src.read(key+".interest_scenarios", r.DataFile)
-	}
-	if !src.fromProjection() {
-		if given {
-			src.warn("%s.interest_scenarios is deprecated: name the interest rate scenario file once, as %s, for every line and the asset portfolio", key, projectionInterestKey)
-		}
-		if number != nil {
-			src.warn("%s.scenario is deprecated: give the scenarios to run as %s", key, projectionRunKey)
-		}
-		return own, nil
-	}
-	shared := src.opts.InterestRates
-	if own != nil {
-		switch {
-		case shared == nil:
-			return nil, fmt.Errorf("%s.interest_scenarios is %s but the projection names no interest rate scenario file (%s); remove the key, or name the file there",
-				key, own.LayoutFile, projectionInterestKey)
-		case !sameScenarioFile(own.LayoutSHA256, own.DataSHA256, shared.LayoutSHA256, shared.DataSHA256):
-			return nil, fmt.Errorf("%s.interest_scenarios is %s but the projection reads %s (%s); remove the key", key, own.LayoutFile, shared.LayoutFile, projectionInterestKey)
-		}
-		src.warn("%s.interest_scenarios is deprecated and ignored: every line reads the projection's file (%s); remove the key", key, projectionInterestKey)
-	}
-	if number != nil {
-		src.warn("%s.scenario is deprecated and ignored: the projection's %s picks the scenarios; remove the key", key, projectionRunKey)
-	}
+// loadInterestScenarios is the interest rate scenario file a block reads:
+// the one the loader is handed (LoadOptions.InterestRates, the
+// projection's projection.scenarios.interest); nil when there is none.
+// scenario is the block's number, 1: the run picks the scenarios
+// (projection.scenarios.run).
+func loadInterestScenarios(src *scenarioSource, scenario *int) *scenarios.InterestRates {
 	*scenario = 1
-	return shared, nil
+	if src == nil {
+		return nil
+	}
+	return src.opts.InterestRates
 }
 
 func (a *AccountValue) validate() error {
 	const key = "account_value"
 	errs := validateFixedAccount(key, key+".crediting", a.InterestRates, a.Scenario, &a.Crediting, nil)
-	if t := a.Timing; t != nil {
-		errs = append(errs, checkTiming(key, *t))
-	}
 	errs = append(errs, a.ContractTerms.validate(key)...)
 	if a.MVA.IsFlat() && a.Crediting.IsFlat() { // else checked per policy (For)
 		m, c := a.MVA.Values(), a.Crediting.Values()
@@ -984,9 +910,7 @@ func (a *ContractTerms) validateTerms(key string, tenors bool) []error {
 		return checkMVA(key, key+".contract.market_value_adjustment", a.InterestRates, m, true)
 	})
 	errs = append(errs, NonNegative(&a.PolicyFee, key+".contract.policy_fee")...)
-	for _, free := range a.FreeWithdrawal.Values() {
-		errs = append(errs, yamlx.Unit(key+".contract.free_withdrawal", free))
-	}
+	errs = append(errs, Check(&a.FreeWithdrawal, key+".contract.free_withdrawal", yamlx.Unit)...)
 	errs = append(errs, Check(&a.AnnuitizationRate, key+".contract.annuitization_rate", yamlx.Unit)...)
 	errs = append(errs, Check(&a.SurrenderCharge, key+".contract.surrender_charge_by_policy_year", yamlx.Units)...)
 	errs = append(errs, Check(&a.PartialWithdrawal, key+".contract.partial_withdrawal_by_policy_year", yamlx.Units)...)
@@ -1003,7 +927,7 @@ func (a *ContractTerms) validateTerms(key string, tenors bool) []error {
 // with allowZeroPeriod, 0 too, a period that follows the guarantee period),
 // then the period checks the caller adds (period), the floor and the cap.
 func checkMVA(key, pre string, rates *scenarios.InterestRates, m *AVMarketValueAdjustment, allowZeroPeriod bool, period ...error) error {
-	errs := []error{checkTenor(key, rates, pre+".market_rate", m.Market)}
+	errs := []error{checkTenor(rates, pre+".market_rate", m.Market)}
 	if !allowZeroPeriod {
 		errs = append(errs, yamlx.AtLeastInt(pre+".period_months", m.PeriodMonths, 1))
 	}
@@ -1035,12 +959,16 @@ func validateFixedAccount(key, pre string, rates *scenarios.InterestRates, scena
 			name string
 			src  scenarios.RateSource
 		}{{"stub", c.Stub}, {"issue", c.Issue}, {"renewal", c.Renewal}} {
-			errs = append(errs, checkTenor(key, rates, pre+"."+s.name, s.src))
+			errs = append(errs, checkTenor(rates, pre+"."+s.name, s.src))
 		}
 		errs = append(errs,
 			yamlx.AtLeastInt(pre+".guarantee_months", c.GuaranteeMonths, 1),
 			yamlx.AboveMinusOne(pre+".floor", c.Floor))
-		if c.Ceiling != nil && (*c.Ceiling < 0 || c.Floor > *c.Ceiling) {
+		switch {
+		case c.Ceiling == nil:
+		case *c.Ceiling < 0: // negative whatever the floor: said so, not as below the floor
+			errs = append(errs, yamlx.NonNegative(pre+".ceiling", *c.Ceiling))
+		case c.Floor > *c.Ceiling:
 			errs = append(errs, fmt.Errorf("%s.ceiling = %v must not be below the floor %v", pre, *c.Ceiling, c.Floor))
 		}
 		if extra != nil {
@@ -1051,22 +979,16 @@ func validateFixedAccount(key, pre string, rates *scenarios.InterestRates, scena
 }
 
 // checkTenor checks that a rate source named name, reading the scenario, has
-// the file (key.interest_scenarios) and the tenor.
-func checkTenor(key string, rates *scenarios.InterestRates, name string, src scenarios.RateSource) error {
+// the file (projection.scenarios.interest) and the tenor.
+func checkTenor(rates *scenarios.InterestRates, name string, src scenarios.RateSource) error {
 	switch {
 	case src.Tenor == "":
 	case rates == nil:
-		return fmt.Errorf("%s reads a tenor, so give %s (or the deprecated %s.interest_scenarios)", name, projectionInterestKey, key)
+		return fmt.Errorf("%s reads a tenor, so give %s", name, projectionInterestKey)
 	default:
 		if _, err := scenarios.TenorIndex(rates.Tenors, src.Tenor); err != nil {
 			return fmt.Errorf("%s: tenor %s is not in %s", name, src.Tenor, rates.LayoutFile)
 		}
 	}
 	return nil
-}
-
-// checkTiming checks τ, the share of the month gone when account value
-// flows happen, of the block at key.
-func checkTiming(key string, timing float64) error {
-	return yamlx.Unit(key+".timing", timing)
 }

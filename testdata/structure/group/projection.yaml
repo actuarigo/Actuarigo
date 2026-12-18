@@ -21,14 +21,14 @@ lines_of_business:
     inforce_layout: ../../reporting/ebs/inforce/spia.yaml
     assumptions: ../../reporting/ebs/spia.yaml
     reinsurance: ../../reporting/ebs/deal_7.yaml
-    reserves: ../../reporting/ebs/reserves.yaml
+    reserve_method: pv_cash_flows
   - name: fda
     product: fda
     inforce: ../../reporting/ebs/inforce/fda.csv
     inforce_layout: ../../reporting/ebs/inforce/fda.yaml
     assumptions: ../../reporting/ebs/fda.yaml
     reinsurance: ../../reporting/ebs/deal_7.yaml
-    reserves: ../../reporting/ebs/reserves.yaml
+    reserve_method: pv_cash_flows
   - name: term
     product: term
     inforce: ../../reporting/ebs/inforce/term.csv

@@ -100,7 +100,7 @@ const riderProjection = e2eProjection + `  - {name: rul, product: ul, inforce: r
 `
 
 // A list group beyond the strategies, through the general row: a test-only
-// group (riders, their amounts in a catalogue list) on a UL line whose
+// group (riders, their amounts in a catalog list) on a UL line whose
 // file holds them in pairs, RDR_CD_n and RDR_AMT_n. The row finds the
 // pairs from the headers and saves them; each code is matched to a rider
 // (WPX by its suggestion), CHILD ignored, the policies holding it kept;

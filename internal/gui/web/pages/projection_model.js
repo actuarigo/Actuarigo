@@ -1,20 +1,30 @@
 // pages/projection_model.js: the current projection as its page
 // (projection.js) sees it: the run file and the model (the projection file
-// holding the lines), and the projection's own values of the model's dates
-// and scenario sets (overrides: a projection in projections/ keeps them in
-// a projection file of its own, written through /api/projections; a change
-// to the model's scenario sets that other projections inherit is confirmed
-// first, naming them); touch and save, the lines
+// holding the lines), the projection's own dates (in its own projection
+// file, never the model's: saved with that file's document, the file
+// written first through /api/projections' own action when it has none),
+// and its scenario sets (a projection in projections/ may pick its own in
+// that file, written through /api/projections; a change to the model's
+// scenario sets that other projections use is confirmed first, naming
+// them); touch and save, the lines
 // included in the run and those left out until their assumptions load
 // (incomplete), the record counts, the run size and the per-viewer "Run
 // sensitivities" switch. Each page reads its own on render and saves its
 // own changes.
 
 import { api } from "../api.js";
-import { h, field, modal, toast, basename, dirname, resolvePath } from "../ui.js";
+import { h, modal, toast, basename, dirname, resolvePath } from "../ui.js";
 import { shell } from "../shell.js";
 import { menus } from "../menus.js";
 import { model, lineIncomplete, lineMode } from "../model.js";
+
+// DATE_KEYS are a projection's dates: its own, in its own projection file
+// (projection.DateKeys).
+export const DATE_KEYS = ["valuation_date", "horizon_years", "time_step", "cash_flow_timing"];
+
+// NO_LINES in a run file's lines: names no line (runner.NoLines): lines:
+// [none] runs no products, where lines: [] runs every one.
+export const NO_LINES = "none";
 
 // runFields(schema, item, advanced) are the run-file keys a Projections
 // page draws (the menus' registry, menus.shows: each on exactly one,
@@ -98,10 +108,23 @@ export async function projectionModel() {
   // model.
   const overriding = !!cur && cur.editable && !cur.warning;
   const own = {};
-  const ownKeys = menus.shows("projection", "projection").keys.filter((k) => k !== "created_with"); // the model's own, read only
-  if (cur && cur.projection_file !== m.st.projection && cur.own_keys.length) {
+  // The scenario sets a projection may pick for itself (the override
+  // action's keys).
+  const ownKeys = ["scenarios.interest", "scenarios.index"];
+  // Its dates: those its own projection file sets (DATE_KEYS), never
+  // another file's.
+  const dates = {};
+  const hasOwnFile = !!cur && cur.projection_file !== m.st.projection;
+  if (hasOwnFile) {
     const od = await api.doc("projection", cur.projection_file, "", true).catch(() => null);
-    if (od) for (const k of ownKeys) if (od.values[k] !== undefined && od.values[k] !== null) own[k] = od.values[k];
+    if (od) {
+      for (const k of ownKeys) if (od.values[k] !== undefined && od.values[k] !== null) own[k] = od.values[k];
+      for (const k of DATE_KEYS) if (od.values[k] !== undefined && od.values[k] !== null) dates[k] = od.values[k];
+    }
+  } else if (cur) {
+    // A projection whose run file names the model's file directly reads
+    // that file's dates as its own (the file it names).
+    for (const k of DATE_KEYS) if (pv[k] !== undefined && pv[k] !== null) dates[k] = pv[k];
   }
   // The scenario sets as paths are compared: the model's are relative to
   // it, this projection's own to its own file.
@@ -111,7 +134,8 @@ export async function projectionModel() {
   const runF = Object.fromEntries(schema.kinds.run.fields.map((f) => [f.key, f]));
   const projF = Object.fromEntries(schema.kinds.projection.fields.map((f) => [f.key, f]));
   const lines = pv.lines_of_business || [];
-  let dirtyRun = false, dirtyProj = false, dirtyOwn = false;
+  let dirtyRun = false, dirtyProj = false, dirtyOwn = false, dirtySkip = false, dirtyDates = false;
+  let skipSens = getSkip(runPath);
 
   const pm = {
     m, schema, runPath, runDir, rv, pv, runF, projF, lines, cur, projections: list.projections, overriding, own,
@@ -120,10 +144,25 @@ export async function projectionModel() {
     ctxRun: { dir: runDir, choices: schema.scenario_choices },
     ctxProj: { dir: m.dir, choices: schema.scenario_choices },
     onChange: () => {},
-    touch(which) { if (which === "run") dirtyRun = true; else if (which === "own") dirtyOwn = true; else dirtyProj = true; shell.setDirty(true); },
+    touch(which) {
+      if (which === "run") dirtyRun = true;
+      else if (which === "own") dirtyOwn = true;
+      else if (which === "skip") dirtySkip = true;
+      else if (which === "dates") dirtyDates = true;
+      else dirtyProj = true;
+      shell.setDirty(true);
+    },
     // valueOf is a model key's value in this projection: its own, else
     // the model's.
     valueOf: (key) => (key in own ? own[key] : pv[key]),
+    // dateOf is one of this projection's dates (DATE_KEYS), undefined
+    // when blank; setDate changes it (null: blank).
+    dateOf: (key) => dates[key],
+    setDate(key, v) {
+      if (v === null || v === undefined || v === "") delete dates[key];
+      else dates[key] = v;
+      pm.touch("dates");
+    },
     // pathOf is a scenario set's file in this projection, absolute ("" for
     // none).
     pathOf: (key) => (key in own ? absIn(ownDir, own[key]) : absIn(m.dir, pv[key])),
@@ -159,29 +198,61 @@ export async function projectionModel() {
       return names.length ? `Changing this changes ${names.length} other projection${names.length === 1 ? "" : "s"} that use${names.length === 1 ? "s" : ""} the model's scenarios: ${names.join(", ")}.` : "";
     },
     async save() {
+      const generation = shell.editGeneration;
       const why = dirtyProj && changedModelSets.size ? pm.sharingWarning([...changedModelSets]) : "";
       if (why) {
         const go = await modal({ title: "Change the model's scenario sets?", body: h("p", { id: "sharing-warning", text: why }),
           actions: [{ label: "Cancel" }, { label: "Change them", primary: true, value: true }] });
         if (!go) return false;
       }
+      let made = false;
       for (const [on, kind, path, values] of [[dirtyProj, "projection", m.st.projection, pv], [dirtyRun, "run", runPath, rv]]) {
+        if (generation !== shell.editGeneration) return false;
         if (!on) continue;
         const r = await api.saveDoc({ kind, path, values });
-        if (!r.saved) { shell.banner("bad", "Not saved:", r.errors); return false; }
-        if (!r.ok) shell.banner("bad", "Saved, but the file does not load:", r.errors);
+        if (!r.saved) { shell.fileBanner(kind, path, "Not saved:", r.errors, true); return false; }
+        if (!r.ok) shell.fileBanner(kind, path, "Saved, but the file does not load:", r.errors);
+        else shell.clearFile(path);
       }
+      if (generation !== shell.editGeneration) return false;
       if (dirtyOwn) {
-        const keys = ownKeys.filter((k) => k !== "scenarios.run"); // the scenarios to run are the run file's
         // A scenario set goes as an absolute path (the server reads a relative
         // one from the model's folder).
-        const set = Object.fromEntries(keys.filter((k) => k in own).map((k) => [k, k.startsWith("scenarios.") ? pm.pathOf(k) : own[k]]));
-        const r = await api.changeProjections({ action: "override", run_file: runPath, set, unset: keys.filter((k) => !(k in own)) }).catch(() => null);
+        const set = Object.fromEntries(ownKeys.filter((k) => k in own).map((k) => [k, pm.pathOf(k)]));
+        const r = await api.changeProjections({ action: "override", run_file: runPath, set, unset: ownKeys.filter((k) => !(k in own)) }).catch(() => null);
         if (!r) return false;
+        made = true;
         const now = r.projections.find((p) => p.current);
         if (now) Object.assign(cur, now);
       }
-      dirtyRun = dirtyProj = dirtyOwn = false;
+      if (dirtyDates && cur) {
+        // The dates go in the projection's own file, written first when
+        // it has none; never in the model's file.
+        if (cur.projection_file === m.st.projection) {
+          const r = await api.changeProjections({ action: "own", run_file: runPath }).catch(() => null);
+          if (!r) return false;
+          made = true;
+          const now = r.projections.find((p) => p.current);
+          if (now) Object.assign(cur, now);
+        }
+        const od = await api.doc("projection", cur.projection_file, "", true).catch(() => null);
+        if (!od) return false;
+        const values = { ...od.values };
+        for (const k of DATE_KEYS) values[k] = k in dates ? dates[k] : null;
+        const r = await api.saveDoc({ kind: "projection", path: cur.projection_file, values });
+        if (!r.saved) { shell.fileBanner("projection", cur.projection_file, "Not saved:", r.errors, true); return false; }
+        if (!r.ok) shell.fileBanner("projection", cur.projection_file, "Saved, but the file does not load:", r.errors);
+        else shell.clearFile(cur.projection_file);
+      }
+      // An own file just made points the run file at it: the run file's
+      // values read again, so a later save of the run file keeps it.
+      if (made) {
+        const rd = await api.doc("run", runPath, "", true).catch(() => null);
+        if (rd) rv.projection = rd.values.projection;
+      }
+      if (generation !== shell.editGeneration) return false;
+      if (dirtySkip) setSkip(runPath, skipSens);
+      dirtyRun = dirtyProj = dirtyOwn = dirtySkip = dirtyDates = false;
       changedModelSets.clear();
       shell.setDirty(false);
       shell.changed();
@@ -204,13 +275,20 @@ export async function projectionModel() {
     included: (name) => pm.listed(name) && !pm.incomplete[name],
     setIncluded(name, on) { pm.setNames({ [name]: on }); },
     // setNames ticks ({name: true}) and unticks lines at once, writing the
-    // run file's lines: in model order, [] when every line is ticked.
+    // run file's lines: (linesOf).
     setNames(set) {
       let cur = rv.lines && rv.lines.length ? [...rv.lines] : lines.map((l) => l.name);
       for (const [name, on] of Object.entries(set)) cur = on ? [...new Set([...cur, name])] : cur.filter((n) => n !== name);
-      rv.lines = cur.length === lines.length ? [] : lines.map((l) => l.name).filter((n) => cur.includes(n));
+      rv.lines = pm.linesOf(cur);
       pm.touch("run");
       pm.onChange();
+    },
+    // linesOf is the run file's lines: for the lines ticked: in model
+    // order, [] when every line is ticked, [none] when none is (Custom
+    // with nothing ticked never reads as everything).
+    linesOf(ticked) {
+      const names = lines.map((l) => l.name).filter((n) => ticked.includes(n));
+      return names.length === lines.length ? [] : names.length ? names : [NO_LINES];
     },
     // ---- new sales ----------------------------------------------------
     // A product with linked new-sales lines (new_sales_of) is one row: its
@@ -258,11 +336,10 @@ export async function projectionModel() {
         ...Object.entries((s && s.lists) || {}).filter(([, r]) => r.unmatched).map(([f]) => f)];
     }).catch(() => (pm.counts[l.name] = 0))))
       .then(() => pm.onChange()),
-    reserveOf: (l) => basename(l.reserves || rv.reserves || "") || "none",
 
     // ---- sensitivities --------------------------------------------------
-    skip: () => getSkip(runPath),
-    setSkip: (on) => { setSkip(runPath, on); pm.onChange(); },
+    skip: () => skipSens,
+    setSkip: (on) => { skipSens = on; pm.touch("skip"); pm.onChange(); },
     // sensitivityNames: the names in the run's sensitivities file ([] for
     // none or a file that does not read).
     async sensitivityNames() {
@@ -307,11 +384,6 @@ export async function projectionModel() {
     },
     estimate: () => pm.runSize().text,
 
-    // row draws one field of the run file or the projection.
-    row: (f, values, which, ctx) => h("div", { class: "field" + (/path/.test(f.kind) ? " wide" : ""), id: "field-" + f.key },
-      h("span", { class: "label" }, f.name, f.unit ? h("span", { class: "unit", text: f.unit }) : null, shell.advanced ? h("span", { class: "key", text: f.key }) : null),
-      field(f, values[f.key] ?? (f.defaulted ? f.default : ""), (v) => { values[f.key] = v === "" ? null : v; pm.touch(which); }, ctx),
-      f.help ? h("div", { class: "help", text: f.help }) : null),
   };
   const statuses = {};
   pm.sensNames = await pm.sensitivityNames();
@@ -349,7 +421,7 @@ export async function useScenarioSets(sets) {
   const pm = await projectionModel();
   if (pm.readOnly) { toast(`${pm.cur.name} is edited as text: ${pm.cur.warning}`, "bad"); return null; }
   for (const [k, v] of Object.entries(sets)) pm.setOwn(k, v || null);
-  if (!(await pm.save())) return null;
+  if (!(await shell.queueSave(() => pm.save()))) return null;
   await api.schema(true);
   return pm.cur ? pm.cur.name : basename(pm.runPath).replace(/\.yaml$/, "");
 }

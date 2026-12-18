@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -71,12 +70,12 @@ func TestSourceFieldFlyout(t *testing.T) {
 		Types       map[string]string
 	}
 	e.js(`(() => { const f = document.querySelector(".kmenu.kflyout[data-menu=columns]"); const t = {};
-		for (const b of f.querySelectorAll(".kmitems > button")) t[b.querySelector(".kml").textContent] = (b.disabled ? "greyed " : "") + (b.querySelector("small")?.textContent || "");
+		for (const b of f.querySelectorAll(".kmitems > button")) t[b.querySelector(".kml").textContent] = (b.disabled ? "grayed " : "") + (b.querySelector("small")?.textContent || "");
 		return { Placeholder: f.querySelector(".kmsearch").placeholder, Types: t }; })()`, &info)
 	if info.Placeholder != "Find a column (15)" {
 		t.Errorf("the search box %q", info.Placeholder)
 	}
-	if info.Types["issue_age"] != "number" || info.Types["issue_date"] != "greyed date" || info.Types["plan_code"] != "greyed text" || info.Types["minimum_cash_value"] != "greyed blank in every record" {
+	if info.Types["issue_age"] != "number" || info.Types["issue_date"] != "grayed date" || info.Types["plan_code"] != "grayed text" || info.Types["minimum_cash_value"] != "grayed blank in every record" {
 		t.Errorf("the columns' types %v", info.Types)
 	}
 	// The mouse travels to the flyout across the entries between: it stays.
@@ -199,7 +198,7 @@ func TestSourceFieldAmberLiability(t *testing.T) {
 	os.WriteFile(filepath.Join(e.td, "scal.csv"), []byte("plan_code,value\nSPDA7,1.0\n"), 0o644)
 	e.open("/product/fda_q/mortality")
 	e.openMenu(scalSel)
-	e.drawerPick("scal.csv")
+	e.browserPick("scal.csv")
 	field := `document.querySelector('` + scalSel + ` .num[data-source=table]')`
 	e.wait(field + `?.classList.contains("warn")`)
 	var st struct {
@@ -385,7 +384,7 @@ func TestSourceFieldVariesInPlace(t *testing.T) {
 		}
 	}
 	e.clickSel(box + ` [data-branch="FH"] .src`)
-	e.drawerPick("fh_scal.csv")
+	e.browserPick("fh_scal.csv")
 	row := `document.querySelector('` + box + ` [data-branch="FH"] .num')`
 	e.wait(row + `?.dataset.source === "table" && ` + row + `.classList.contains("warn")`)
 	var words string
@@ -407,7 +406,7 @@ func TestSourceFieldVariesInPlace(t *testing.T) {
 	if !strings.Contains(string(got), "from_inforce") || !strings.Contains(string(got), "DIRECT") || !strings.Contains(string(got), "from_table: fh_scal.csv") {
 		t.Errorf("saved:\n%s", got)
 	}
-	if _, err := assumptions.LoadBasis(af); err != nil {
+	if _, err := loadBasis(af); err != nil {
 		t.Errorf("the saved file does not load: %v", err)
 	}
 	// Clicking outside folds the rows.

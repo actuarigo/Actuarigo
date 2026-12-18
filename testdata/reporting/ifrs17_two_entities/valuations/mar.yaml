@@ -1,0 +1,21 @@
+# TEST FIXTURE (IF5): the March entity's IFRS 17 valuation, closing at its
+# half-years. Made up. Only the current curve and the line choices that
+# differ from their blanks are given: the program supplies the rest. The
+# block mar_life's cohorts are by whole block (term and payout annuity
+# contracts share them).
+format_version: 1
+basis: ifrs17
+first_valuation_date: 2026-03-31
+entities: [mar_co]
+horizon_years: 15
+closes: mar_closes
+settings:
+  current_curve: ifrs_rf
+at_close:
+  2026-09-30: {market: ../market/2026-09-30.yaml}
+  2027-03-31: {market: ../market/2027-03-31.yaml, actuals: ../actuals/2027-03-31.csv}
+ifrs17:
+  blocks:
+    mar_life: {cohorts_by: whole_block}
+  lines:
+    wl_out: {in_scope: false}

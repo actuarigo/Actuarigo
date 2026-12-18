@@ -66,7 +66,7 @@ func TestHelpMenu(t *testing.T) {
 	}
 	var descs []string
 	e.js(`[...document.querySelectorAll("#menu-help [role=menuitem]")].map(a => a.textContent)`, &descs)
-	if strings.Join(descs, "|") != "Quick startOpen the starter model, run it, and start a model of your own|Replace, scale or add to the baseSensitivities that set a number, or scale or add to the base's|Product documentationWhat the model calculates, product by product|Keyboard shortcuts|About ActuarigoVersion and licence" {
+	if strings.Join(descs, "|") != "Quick startOpen the starter model, run it, and start a model of your own|Replace, scale or add to the baseSensitivities that set a number, or scale or add to the base's|Product documentationWhat the model calculates, product by product|Keyboard shortcuts|About ActuarigoVersion and license" {
 		t.Errorf("the items: %q", descs)
 	}
 	e.key(kb.Escape)
@@ -138,7 +138,14 @@ func TestHelpMenu(t *testing.T) {
 	if !strings.Contains(text, "Actuarigo e2e") || strings.Contains(text, " Go") {
 		t.Errorf("About: %q", text)
 	}
-	// The licence, the copyright line and where the notices are.
+	// The build's full stamp (CL2a): under go test no commit is recorded.
+	var build string
+	e.js(`(document.getElementById("about-build") || {}).textContent || ""`, &build)
+	if build != "actuarigo e2e (rev unknown)" {
+		t.Errorf("About's build: %q", build)
+	}
+	e.vpShot("cl2a_help_about")
+	// The license, the copyright line and where the notices are.
 	for _, want := range []string{"Copyright 2026 The Actuarigo Authors", "Apache License, Version 2.0", "THIRD_PARTY_NOTICES.md"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("About lacks %q: %q", want, text)
@@ -411,4 +418,3 @@ func TestHelpQuickStart(t *testing.T) {
 	}
 	e.noErrors("Help › Quick start")
 }
-

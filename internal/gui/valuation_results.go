@@ -10,11 +10,14 @@ package gui
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reinsurance"
 	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/actuarigo/actuarigo/reporting/period"
@@ -35,6 +38,9 @@ type valuationResultsDecl struct {
 	excluded  string
 	greatest  string
 	statement *resultsStatementDecl
+	// (IP2a) rollForward: a basis whose Results is a roll-forward of what
+	// a chooser names (valuation_results_rollforward.go).
+	rollForward *resultsRollForwardDecl
 }
 
 // valuationResultsDecls are the bases with a Results summary.
@@ -42,6 +48,7 @@ var valuationResultsDecls = map[string]valuationResultsDecl{
 	"ebs": {method: "bel_method", scenarios: "bel_sba", excluded: "excluded_assets",
 		greatest: "The best estimate liability is the greatest of the %s."},
 	"us_stat": {statement: usStatStatement},
+	"ifrs17":  {rollForward: ifrs17RollForward},
 }
 
 // The page's words.
@@ -87,11 +94,21 @@ type valuationResults struct {
 	Scenarios       []resultsScenarios `json:"scenarios,omitempty"`
 	ThisRunHeading  string             `json:"this_run_heading,omitempty"`
 	ThisRun         []string           `json:"this_run,omitempty"`
+	// ThisRunStanding are the run's lines that are the same at every
+	// close (what the basis does not cover in this version, the products
+	// it does not value), said once beneath the others, folded under
+	// ThisRunStandingHeading (walk 15).
+	ThisRunStanding        []string `json:"this_run_standing,omitempty"`
+	ThisRunStandingHeading string   `json:"this_run_standing_heading,omitempty"`
 	// Tables are a statement's tables (UP3), each its group; Alternative
 	// the line on the investment strategies, under its heading.
 	Tables             []resultsTable `json:"tables,omitempty"`
 	AlternativeHeading string         `json:"alternative_heading,omitempty"`
 	Alternative        string         `json:"alternative,omitempty"`
+	// Shape names the drawing a Results of its own shape is drawn by
+	// (IP2a: "roll_forward", RollForward).
+	Shape       string              `json:"shape,omitempty"`
+	RollForward *resultsRollForward `json:"roll_forward,omitempty"`
 }
 
 // resultsTable is one of a statement's tables (UP3): its id and entity,
@@ -124,6 +141,13 @@ type resultsLine struct {
 	Label  string        `json:"label"`
 	Method string        `json:"method,omitempty"`
 	Cells  []resultsCell `json:"cells,omitempty"`
+	// Small is a quiet line under the label (CL1b: what a step of the
+	// analysis of change changed).
+	Small string `json:"small,omitempty"`
+	// Sub marks an "of which" line (kind "quiet"): a part of the line
+	// above it, drawn as a sub-line of it and never added into its
+	// column's total.
+	Sub bool `json:"sub,omitempty"`
 }
 
 // resultsCell is an amount as the engine reported it (Value) and as the
@@ -170,20 +194,33 @@ func resultsAmount(v *float64) resultsCell {
 }
 
 // resultsSubtitle is Results' line under its title: the valuation date,
-// when the close last ran and VP3a's status ("Valuation date 2026-01-31 ·
-// ran 2026-11-14 10:31 · up to date").
+// when the close last ran and with which build (CL2a), and VP3a's status
+// ("Valuation date 2026-01-31 · ran 2026-11-14 10:31 with Actuarigo 0.2.0
+// (abc123def456) · up to date").
+// A model with no valuation date of its own and no close: no date to say.
 func resultsSubtitle(date string, row homeValuation) string {
-	parts := []string{"Valuation date " + date}
+	var parts []string
+	if d := shownDate(date); d != "" {
+		parts = append(parts, "Valuation date "+d)
+	}
+	ran := "ran " + row.ran
+	if row.ranWith != "" {
+		ran += " " + row.ranWith
+	}
 	switch row.State {
 	case valNotRun:
 		parts = append(parts, "not run")
 	case valRunning:
 		parts = append(parts, "running")
 	case valUpToDate:
-		parts = append(parts, "ran "+row.ran, "up to date")
+		parts = append(parts, ran, "up to date")
+	case valSignedOff:
+		parts = append(parts, ran, "signed off")
+	case valFailed:
+		parts = append(parts, ran, "failed", row.Why)
 	case valOutOfDate:
 		if row.ran != "" {
-			parts = append(parts, "ran "+row.ran)
+			parts = append(parts, ran)
 		}
 		parts = append(parts, "out of date")
 		if row.Why != "" {
@@ -193,26 +230,29 @@ func resultsSubtitle(date string, row homeValuation) string {
 	return strings.Join(parts, " · ")
 }
 
-// valuationResultsOf is the current close's Results; nil for a basis
-// with no Results summary.
-func (s *Server) valuationResultsOf(vc *valuationCtx, row homeValuation) (*valuationResults, error) {
+// valuationResultsOf is the Results of the close chosen (CL1a: the index
+// of idx's close, the current close's for the last), row its status; nil
+// for a basis with no Results summary.
+func (s *Server) valuationResultsOf(vc *valuationCtx, row homeValuation, idx *period.Index, chosen int) (*valuationResults, error) {
 	decl, ok := valuationResultsDecls[vc.regime]
 	if !ok || vc.plan == nil || vc.words == nil {
 		return nil, nil
 	}
-	idx, err := period.Scan(vc.setup.Periods)
-	if err != nil {
-		return nil, err
-	}
 	if len(idx.Periods) == 0 {
 		return &valuationResults{Empty: resultsNeverRun}, nil
 	}
-	cur := idx.Periods[len(idx.Periods)-1]
+	return s.valuationResultsAt(vc, row, decl, idx, chosen)
+}
+
+// valuationResultsAt is the Results of the close idx.Periods[i], read
+// from its own folder; row its status.
+func (s *Server) valuationResultsAt(vc *valuationCtx, row homeValuation, decl valuationResultsDecl, idx *period.Index, i int) (*valuationResults, error) {
+	cur := idx.Periods[i]
 	switch {
 	case row.State == valRunning:
 		return &valuationResults{Empty: resultsRunning}, nil
 	case cur.State == period.StateDraft:
-		if len(idx.Periods) == 1 {
+		if i == 0 {
 			return &valuationResults{Empty: resultsNeverRun}, nil
 		}
 		return &valuationResults{Empty: fmt.Sprintf(resultsCloseNotRun, cur.Date)}, nil
@@ -223,6 +263,9 @@ func (s *Server) valuationResultsOf(vc *valuationCtx, row homeValuation) (*valua
 	if _, err := s.files().Stat(filepath.Join(cur.Dir, period.RequirementsFile)); err != nil || cur.State == period.StateInterrupted {
 		return &valuationResults{Empty: fmt.Sprintf(resultsUnfinished, sentenceStart(s.lastRunWords(vc.name)))}, nil
 	}
+	if decl.rollForward != nil {
+		return s.rollForwardResults(vc, decl.rollForward, cur, s.sameInforceLines(vc, idx, i))
+	}
 	f, err := period.Open(vc.setup, s.modelPath(), session.Options(s.version, nil, nil))
 	if err != nil {
 		return nil, err
@@ -231,7 +274,7 @@ func (s *Server) valuationResultsOf(vc *valuationCtx, row homeValuation) (*valua
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := p.ReadNodes(period.ReadbackOptions{ReadFile: s.files().Read})
+	nodes, err := p.ReadNodes(period.ReadbackOptions{ReadFile: s.files().Read, Cache: vc.reads})
 	if err != nil {
 		return nil, err
 	}
@@ -253,28 +296,7 @@ func (s *Server) valuationResultsOf(vc *valuationCtx, row homeValuation) (*valua
 	if on, text := reportingNotice(vc.plan); on {
 		notice = strings.ToLower(strings.TrimSpace(text))
 	}
-	// finish adds the run's other lines: not the basis's note (said above
-	// the first group), nor a block's holdings left out as not eligible
-	// where its scenarios already say it (QA 1).
-	finish := func() *valuationResults {
-		shown := map[string]bool{}
-		for _, sc := range out.Scenarios {
-			shown[sc.Block] = sc.Holdings != ""
-		}
-		for _, line := range info {
-			if notice != "" && strings.ToLower(strings.TrimSpace(line)) == notice {
-				continue
-			}
-			if m := leftOutLine.FindStringSubmatch(line); m != nil && shown[m[1]] {
-				continue
-			}
-			out.ThisRun = append(out.ThisRun, line)
-		}
-		if len(out.ThisRun) > 0 {
-			out.ThisRunHeading = resultsThisRun
-		}
-		return out
-	}
+	finish := func() *valuationResults { return resultsThisRunOf(out, info, notice) }
 	var basis *period.DisplayBasisResults
 	for _, b := range period.BuildResults(view, nodes, nil) {
 		if b.Regime == vc.regime {
@@ -314,6 +336,52 @@ func (s *Server) valuationResultsOf(vc *valuationCtx, row homeValuation) (*valua
 		out.Binding = resultsBinding
 	}
 	return finish(), nil
+}
+
+// resultsThisRunOf adds the run's other lines (info) to out: not the
+// basis's note (notice, lower case: said above the first group), nor a
+// block's holdings left out as not eligible where its scenarios already
+// say it (QA 1).
+func resultsThisRunOf(out *valuationResults, info []string, notice string) *valuationResults {
+	shown := map[string]bool{}
+	for _, sc := range out.Scenarios {
+		shown[sc.Block] = sc.Holdings != ""
+	}
+	for _, line := range info {
+		if notice != "" && strings.ToLower(strings.TrimSpace(line)) == notice {
+			continue
+		}
+		if m := leftOutLine.FindStringSubmatch(line); m != nil && shown[m[1]] {
+			continue
+		}
+		out.ThisRun = append(out.ThisRun, outflowWords(line))
+	}
+	if len(out.ThisRun) > 0 {
+		out.ThisRunHeading = resultsThisRun
+	}
+	return out
+}
+
+// outflowLine is the close's horizon line's final-year outflow as the
+// run writes it (runner HorizonFacts.OutflowNote: "accounts for 4500591.15
+// in net cash outflow (100.000% of the projected total)").
+var outflowLine = regexp.MustCompile(`accounts for (-?\d+(?:\.\d+)?) in net cash outflow \((\d+(?:\.\d+)?)% of the projected total\)`)
+
+// outflowWords is a line of This run with the final-year outflow written
+// as the page writes amounts (whole, with thousands separators, as the
+// line's account value) and its share as the line's other share (one
+// decimal), 12-09 #15. The run's own text, in its files, is unchanged.
+func outflowWords(line string) string {
+	return outflowLine.ReplaceAllStringFunc(line, func(m string) string {
+		g := outflowLine.FindStringSubmatch(m)
+		amount, err1 := yamlx.ParseFinite(g[1])
+		share, err2 := yamlx.ParseFinite(g[2])
+		if err1 != nil || err2 != nil {
+			return m
+		}
+		return "accounts for " + thousands(int64(math.Round(amount))) + " in net cash outflow (" +
+			strconv.FormatFloat(share, 'f', 1, 64) + "% of the projected total)"
+	})
 }
 
 // leftOutLine is the run's line on a block's holdings left out as not
@@ -525,15 +593,16 @@ func resultsHoldings(nodes []period.NodeReadback, id, scalar string) string {
 // resultsMissingOf is one thing not calculated, linked to the section
 // where its input is entered: a setting's (the placement table's
 // section), the curves' (Scenarios and rates). False when it names none
-// of the figures shown (by their headings) or has no input on a valuation
-// page to link to: the earlier close's sign-off, a line the rule cannot
-// read.
+// of the figures shown (by their headings; shown nil: every figure, for a
+// Results whose figures all follow from the whole close) or has no input
+// on a valuation page to link to: the earlier close's sign-off, a line the
+// rule cannot read.
 func (s *Server) resultsMissingOf(vc *valuationCtx, c closeCause, shown []string) (resultsMissing, bool) {
 	m := resultsMissing{Text: c.text}
 	if !strings.HasSuffix(m.Text, ".") {
 		m.Text += "."
 	}
-	if !c.known || !slices.ContainsFunc(c.results, func(r string) bool {
+	if !c.known || shown != nil && !slices.ContainsFunc(c.results, func(r string) bool {
 		return slices.ContainsFunc(shown, func(x string) bool { return strings.EqualFold(resultsLabel(r), x) })
 	}) {
 		return m, false

@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // fiaSections are an FIA's index.
@@ -202,7 +200,7 @@ func TestFIAMarketValueAdjustmentBlanks(t *testing.T) {
 	}
 	e.typeIn("[data-part=reference_rate] input", "0.03")
 	e.save()
-	b, err := assumptions.LoadBasis(filepath.Join(e.td, "liability_assumptions_x1.yaml"))
+	b, err := loadBasis(filepath.Join(e.td, "liability_assumptions_x1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,15 +30,15 @@ func TestAudit2InheritedFromTableOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	middle := filepath.Join(dir, "middle", "middle.yaml")
-	if err = os.WriteFile(middle, []byte("extends: ../base/base.yaml\nexpenses:\n  pct_of_premium: 0.03\n"), 0644); err != nil {
+	if err = os.WriteFile(middle, []byte("extends: ../base/base.yaml\nexpenses:\n  items:\n    - {charged_on: per_policy, rate: 10}\n    - {charged_on: premium, rate: 0.03}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	stress := filepath.Join(dir, "stress", "stress.yaml")
-	if err = os.WriteFile(stress, []byte("extends: ../middle/middle.yaml\nexpenses:\n  per_policy_annual: {times: 1.1}\n"), 0644); err != nil {
+	if err = os.WriteFile(stress, []byte("extends: ../middle/middle.yaml\nexpenses:\n  items:\n    - {charged_on: per_policy, rate: 11}\n    - {charged_on: premium, rate: 0.03}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	equivalent := filepath.Join(dir, "stress", "equivalent.yaml")
-	if err = os.WriteFile(equivalent, []byte("extends: ../middle/middle.yaml\nlapse:\n  rates_by_policy_year: {from_table: "+table+"}\nexpenses:\n  per_policy_annual: {times: 1.1}\n"), 0644); err != nil {
+	if err = os.WriteFile(equivalent, []byte("extends: ../middle/middle.yaml\nlapse:\n  rates_by_policy_year: {from_table: "+table+"}\nexpenses:\n  items:\n    - {charged_on: per_policy, rate: 11}\n    - {charged_on: premium, rate: 0.03}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	a, err := LoadBasis(stress)
@@ -54,11 +54,12 @@ func TestAudit2InheritedFromTableOrigin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.ExpensePerPolicyPA != 11 || p.ExpensePctPremium != 0.03 || len(p.Lapse.ByPolicyYear) != 2 || p.Lapse.ByPolicyYear[0] != 0.07 || p.Lapse.ByPolicyYear[1] != 0.04 {
-			t.Fatalf("stress basis: expenses %.6g, premium share %.6g, lapse %v", p.ExpensePerPolicyPA, p.ExpensePctPremium, p.Lapse.ByPolicyYear)
+		perPolicy, premiumShare := maintenanceAt(p.ExpenseItems, OnPerPolicy, 2), maintenanceAt(p.ExpenseItems, OnPremium, 2)
+		if perPolicy != 11 || premiumShare != 0.03 || len(p.Lapse.ByPolicyYear) != 2 || p.Lapse.ByPolicyYear[0] != 0.07 || p.Lapse.ByPolicyYear[1] != 0.04 {
+			t.Fatalf("stress basis: expenses %.6g, premium share %.6g, lapse %v", perPolicy, premiumShare, p.Lapse.ByPolicyYear)
 		}
 		// Three contracts consume $2.75 in one month: 3 × $11 / 12.
-		if got := 3 * p.ExpensePerPolicyPA / 12; got != 2.75 {
+		if got := 3 * perPolicy / 12; got != 2.75 {
 			t.Fatalf("raw monthly maintenance %.6g", got)
 		}
 	}

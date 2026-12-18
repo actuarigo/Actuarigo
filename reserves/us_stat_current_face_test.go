@@ -19,10 +19,8 @@ func currentFacePreneedProjector(t *testing.T, options string) func(projection.M
 	}
 	b := &assumptions.Basis{MortalityTable: assumptions.Flat(tbl), MortalityScalar: assumptions.Flat(1.0), LapseByPolicyYear: assumptions.Flat([]float64{0}), DiscountRate: 0.035}
 	rbfile := filepath.Join(t.TempDir(), "reserve.yaml")
-	if err := os.WriteFile(rbfile, []byte("method: us_stat\nvaluation_basis: "+lifeBasisFile(t, projection.ProductPreneed, cso80, "0.035", "crvm", options)+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(rbfile)
+	rbfile = lifeBasisFile(t, projection.ProductPreneed, cso80, "0.035", "crvm", options)
+	rb, err := NewStatutory(rbfile, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +173,7 @@ func TestCurrentFaceStreamCompatibility(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current, err := buildStreamWithFace(&mp, b, 0, false, r.deathTiming, true)
+		current, err := buildStreamWithFace(&mp, b, 0, false, r.deathTiming, true, true)
 		if err != nil {
 			t.Fatal(err)
 		}

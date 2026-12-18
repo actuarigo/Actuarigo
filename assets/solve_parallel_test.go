@@ -221,7 +221,7 @@ func TestSolveSetLowestError(t *testing.T) {
 }
 
 // TestSolveSetPanicAndCancel: a panic in one scenario's projection is that
-// scenario's error, not a crash; a cancelled run stops every scenario at
+// scenario's error, not a crash; a canceled run stops every scenario at
 // its next trial with the context's error. Either way no goroutine is left
 // running once the solve returns.
 func TestSolveSetPanicAndCancel(t *testing.T) {
@@ -246,7 +246,7 @@ func TestSolveSetPanicAndCancel(t *testing.T) {
 		opts[k].MonthEndCashFlow = func(int, *Result) float64 { once.Do(cancel); return 0 }
 	}
 	if _, err := (SolveRun{Context: ctx, Workers: 8}).SolveSet(cfgs, opts, RunOffSet{}); !errors.Is(err, context.Canceled) {
-		t.Errorf("cancelled: %v", err)
+		t.Errorf("canceled: %v", err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {

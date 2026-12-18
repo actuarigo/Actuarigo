@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -157,8 +158,19 @@ func TestGroupingPairsUnchanged(t *testing.T) {
 	}
 	slices.Sort(projections)
 	var out strings.Builder
+	var legacyCopy string
 	for _, p := range projections {
 		rel, _ := filepath.Rel(td, p)
+		if strings.HasPrefix(filepath.ToSlash(rel), "legacy_scenarios/") {
+			// actuarigo upgrade's input, in the shape no run reads now (a
+			// product file names no scenario file, TD1b): read as the
+			// upgrade writes it, in a copy.
+			if legacyCopy == "" {
+				legacyCopy = filepath.Join(copyTree(t), "testdata")
+			}
+			p = filepath.Join(legacyCopy, rel)
+			upgradeTree(t, p, "")
+		}
 		groupingPairsOf(t, &out, filepath.ToSlash(rel), p)
 	}
 	dir := t.TempDir()
@@ -174,9 +186,15 @@ func TestGroupingPairsUnchanged(t *testing.T) {
 		if err := os.WriteFile(proj, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if scen == "" {
+			withFixtureScenarios(t, proj) // the scenario files its basis reads, as run_outputs.sh's projection names them
+		}
 		groupingPairsOf(t, &out, "run_outputs "+strings.Join(l[:], " "), proj)
 	}
 	got := strings.ReplaceAll(out.String(), td, "<testdata>")
+	if legacyCopy != "" {
+		got = strings.ReplaceAll(got, legacyCopy, "<testdata>")
+	}
 	if rec := os.Getenv("GROUPING_PAIRS_RECORD"); rec != "" {
 		if err := os.WriteFile(rec, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
@@ -210,14 +228,17 @@ func groupingPairsOf(t *testing.T, out *strings.Builder, name, proj string) {
 	t.Helper()
 	fmt.Fprintf(out, "== %s\n", name)
 	// The bases tools/run_outputs.sh runs on; the projection's own
-	// financials.yaml when its folder has one, else the run's.
+	// financials.yaml when its folder has one, else the run's. Financials
+	// naming the old single asset file (actuarigo upgrade's inputs,
+	// testdata/upgrade_assets) are not read now (TD1c): the run's, which
+	// group the same records.
 	td := filepath.Dir(groupingPairsFile)
 	td = filepath.Dir(td)
 	fin := filepath.Join(filepath.Dir(proj), "financials.yaml")
-	if _, err := os.Stat(fin); err != nil {
+	if raw, err := os.ReadFile(fin); err != nil || upgrade.HasLegacyAssets(raw) {
 		fin = filepath.Join(td, "financials.yaml")
 	}
-	o := Options{Projection: proj, Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"),
+	o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"),
 		Financials: fin, Log: io.Discard}
 	sh, lines, err := load(o, newRunInputs())
 	if err != nil {

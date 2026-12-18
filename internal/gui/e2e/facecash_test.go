@@ -268,5 +268,13 @@ func TestCashValueOnProductPage(t *testing.T) {
 	if !strings.Contains(string(text), "cash_values: {greatest_of: [{nonforfeiture_minimum: {}}, {pct_of_face: {by_policy_year: [0.02], interpolate: true}}]}") {
 		t.Errorf("saved:\n%s", text)
 	}
+	// The note's link: Liabilities' Nonforfeiture basis row.
+	var link string
+	e.js(`document.querySelector('`+fld+` [data-cv-basis] a').textContent`, &link)
+	if link != "Liabilities › Cash values on the projection page" {
+		t.Errorf("the basis note's link: %q", link)
+	}
+	e.js(`document.querySelector('`+fld+` [data-cv-basis] a').click()`, nil)
+	e.wait(`location.hash === "#/projection?s=field-nonforfeiture" && document.getElementById("page-title").textContent === "Liabilities" && !!document.querySelector("#field-nonforfeiture.landed")`)
 	e.noErrors("cash value on the product page")
 }

@@ -51,7 +51,7 @@ func buy(c *Config, i, month int, par float64) Purchase {
 func checkRollForward(t *testing.T, r *Result) {
 	t.Helper()
 	for k := 0; k < r.Len(); k++ {
-		want := r.TotalAssets(k-1) + r.NetInvestmentIncome[k] + r.RealisedGains[k] + r.LiabilityCashFlow[k]
+		want := r.TotalAssets(k-1) + r.NetInvestmentIncome[k] + r.RealizedGains[k] + r.LiabilityCashFlow[k]
 		if !near(r.TotalAssets(k), want, 1e-11) {
 			t.Fatalf("month %d: assets %v, want %v", k+1, r.TotalAssets(k), want)
 		}
@@ -59,8 +59,7 @@ func checkRollForward(t *testing.T, r *Result) {
 }
 
 func TestSellHalf(t *testing.T) {
-	c := tradingFixture(t, "transaction_costs_bps: 10\n")
-	c.DefaultRate, c.InvestmentExpense = 0, 0
+	c := tradingFixtureRaw(t, "investment_expense: 0\ndefaults: {rate: 0, method: haircut, by_rating: {A: 0.0005, BBB: 0.0015}}\ntransaction_costs_bps: 10\n")
 	c.Bonds = []Bond{c.Bonds[0]} // B1: 1m par, book 980k, 5% semiannual
 	hold := runWith(t, c, 67, 0, nil)
 	var before Holding
@@ -74,8 +73,8 @@ func TestSellHalf(t *testing.T) {
 	costs := 0.001 * 0.5 * before.Par
 	proceeds := 0.5*(before.MarketValue+before.AccruedInterest) - costs
 	gain := 0.5 * (before.MarketValue - before.BookValue)
-	if !near(r.SalesProceeds[2], proceeds, 1e-12) || !near(r.RealisedGains[2], gain, 1e-9) || !near(r.TransactionCosts[2], costs, 1e-12) {
-		t.Fatalf("proceeds %v (want %v), gain %v (want %v), costs %v (want %v)", r.SalesProceeds[2], proceeds, r.RealisedGains[2], gain, r.TransactionCosts[2], costs)
+	if !near(r.SalesProceeds[2], proceeds, 1e-12) || !near(r.RealizedGains[2], gain, 1e-9) || !near(r.TransactionCosts[2], costs, 1e-12) {
+		t.Fatalf("proceeds %v (want %v), gain %v (want %v), costs %v (want %v)", r.SalesProceeds[2], proceeds, r.RealizedGains[2], gain, r.TransactionCosts[2], costs)
 	}
 	if !near(r.Cash[2], hold.Cash[2]+proceeds, 1e-12) || !near(r.NetInvestmentIncome[2], hold.NetInvestmentIncome[2]-costs, 1e-12) {
 		t.Fatalf("cash %v, NII %v after the sale", r.Cash[2], r.NetInvestmentIncome[2])
@@ -115,9 +114,7 @@ func TestSellAllClosesTheHolding(t *testing.T) {
 }
 
 func TestBuyTemplateMaturesAtPar(t *testing.T) {
-	c := tradingFixture(t, "")
-	c.DefaultRate, c.InvestmentExpense = 0, 0
-	c.DefaultsByRating = nil
+	c := tradingFixtureRaw(t, "investment_expense: 0\ndefaults: {rate: 0, method: haircut}\n")
 	c.Bonds = []Bond{c.Bonds[2]} // B3, matures month 29
 	tp := c.Templates[1]         // corp_bbb_5y, semiannual
 	r := runWith(t, c, 100, 2e6, scripted{reinvest: func(m int, s *State) []Purchase {
@@ -158,8 +155,11 @@ func TestBuyTemplateMaturesAtPar(t *testing.T) {
 }
 
 func TestBuyChargesCostsAndHaircutsFromPurchase(t *testing.T) {
-	c := tradingFixture(t, "transaction_costs_bps: 25\n")
-	c.InvestmentExpense = 0
+	c := tradingFixture(t, "investment_expense: 0\ntransaction_costs_bps: 25\n")
+	// The fixture holds to maturity (strategy none), so no bought_assets
+	// resolve the templates' rates: a bond the test buys defaults at the
+	// config's, the fixture's defaults.
+	c.DefaultRate, c.DefaultsByRating = 0.002, map[string]float64{"A": 0.0005, "BBB": 0.0015}
 	c.Bonds = []Bond{c.Bonds[2]}
 	r := runWith(t, c, 30, 2e6, scripted{reinvest: func(m int, s *State) []Purchase {
 		if m != 6 {
@@ -187,7 +187,7 @@ func TestRoundTripLosesOnlyCosts(t *testing.T) {
 		c := tradingFixture(t, "transaction_costs_bps: "+bps+"\n")
 		for i := range c.Templates {
 			f := func() []float64 { return make([]float64, 7) }
-			r := &Result{Purchases: f(), SalesProceeds: f(), RealisedGains: f(), RecognisedGains: f(), TransactionCosts: f()}
+			r := &Result{Purchases: f(), SalesProceeds: f(), RealizedGains: f(), RecognizedGains: f(), TransactionCosts: f()}
 			s := &State{Cash: 3e6}
 			e := &executor{c: c, cv: configCurve(c), r: r, s: s, ids: map[string]int{}}
 			if err := e.buy(7, 6, buy(c, i, 7, 1e6)); err != nil {
@@ -197,8 +197,8 @@ func TestRoundTripLosesOnlyCosts(t *testing.T) {
 				t.Fatal(err)
 			}
 			costs := 2 * 1e6 * c.costRate()
-			if !near(s.Cash, 3e6-costs, 1e-12) || !near(r.RealisedGains[6], 0, 1e-9) || !near(r.TransactionCosts[6], costs, 1e-12) {
-				t.Fatalf("%s, %s bps: cash %v, gain %v, costs %v", c.Templates[i].Name, bps, s.Cash, r.RealisedGains[6], r.TransactionCosts[6])
+			if !near(s.Cash, 3e6-costs, 1e-12) || !near(r.RealizedGains[6], 0, 1e-9) || !near(r.TransactionCosts[6], costs, 1e-12) {
+				t.Fatalf("%s, %s bps: cash %v, gain %v, costs %v", c.Templates[i].Name, bps, s.Cash, r.RealizedGains[6], r.TransactionCosts[6])
 			}
 		}
 	}
@@ -227,12 +227,12 @@ func TestTradeErrors(t *testing.T) {
 	}
 }
 
-// halfDeferral recognises half of each month's realised gain.
+// halfDeferral recognizes half of each month's realized gain.
 type halfDeferral struct{ held float64 }
 
-func (h *halfDeferral) Recognise(_ int, g float64) float64 { h.held += g / 2; return g / 2 }
+func (h *halfDeferral) Recognize(_ int, g float64) float64 { h.held += g / 2; return g / 2 }
 
-func TestRealisedGainsHook(t *testing.T) {
+func TestRealizedGainsHook(t *testing.T) {
 	sell := scripted{sales: func(m int, s *State) []Sale {
 		if m == 2 {
 			return []Sale{{Holding: 1, Fraction: 0.5}}
@@ -240,32 +240,32 @@ func TestRealisedGainsHook(t *testing.T) {
 		return nil
 	}}
 	c := tradingFixture(t, "")
-	c.RealisedGains = GainsHook // a Go hook only: the YAML value is an error
+	c.RealizedGains = GainsHook // a Go hook only: the YAML value is an error
 	r, err := Project(c, Options{ValuationDate: c.ValuationDate, Months: 6, Strategy: sell, GainsTreatment: &halfDeferral{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.RealisedGains[1] == 0 || !near(r.RecognisedGains[1], r.RealisedGains[1]/2, 1e-12) {
-		t.Fatalf("realised %v, recognised %v", r.RealisedGains[1], r.RecognisedGains[1])
+	if r.RealizedGains[1] == 0 || !near(r.RecognizedGains[1], r.RealizedGains[1]/2, 1e-12) {
+		t.Fatalf("realized %v, recognized %v", r.RealizedGains[1], r.RecognizedGains[1])
 	}
 	// immediate ignores the treatment.
 	c = tradingFixture(t, "")
 	r, _ = Project(c, Options{ValuationDate: c.ValuationDate, Months: 6, Strategy: sell, GainsTreatment: &halfDeferral{}})
-	if r.RecognisedGains[1] != r.RealisedGains[1] {
-		t.Fatalf("immediate: realised %v, recognised %v", r.RealisedGains[1], r.RecognisedGains[1])
+	if r.RecognizedGains[1] != r.RealizedGains[1] {
+		t.Fatalf("immediate: realized %v, recognized %v", r.RealizedGains[1], r.RecognizedGains[1])
 	}
 }
 
-func TestRealisedGainsHookRejected(t *testing.T) {
+func TestRealizedGainsHookRejected(t *testing.T) {
 	for extra, want := range map[string]string{
-		"realised_gains: hook\n":     "realised_gains: hook is not implemented; use immediate (or omit the key)",
-		"realised_gains: deferred\n": `realised_gains "deferred" must be immediate`,
+		"realized_gains: hook\n":     "realized_gains: hook is not implemented; use immediate (or omit the key)",
+		"realized_gains: deferred\n": `realized_gains "deferred" must be immediate`,
 	} {
 		if _, err := loadTrading(extra); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", extra, err, want)
 		}
 	}
-	if _, err := loadTrading("realised_gains: immediate\n"); err != nil {
+	if _, err := loadTrading("realized_gains: immediate\n"); err != nil {
 		t.Errorf("immediate: %v", err)
 	}
 }

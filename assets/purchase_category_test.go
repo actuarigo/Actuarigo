@@ -31,7 +31,7 @@ func TestNormalPurchaseCategoryRollReloadFilter(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.Templates[0].SBACategory != SBAAcceptable || c.Templates[1].SBACategory != SBAUncategorised {
+			if c.Templates[0].SBACategory != SBAAcceptable || c.Templates[1].SBACategory != SBAUncategorized {
 				t.Fatal("explicit/blank template classification lost")
 			}
 			r, err := Project(c, Options{ValuationDate: c.ValuationDate, Months: 2, OpeningCash: 1e6, MarketValues: true, SnapshotMonths: []int{2}})

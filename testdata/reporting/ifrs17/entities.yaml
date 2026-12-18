@@ -1,0 +1,4 @@
+# TEST FIXTURE (IF1a): a made-up entity.
+format_version: 1
+entities:
+  - {name: ifrs_co, year_end: 12-31}

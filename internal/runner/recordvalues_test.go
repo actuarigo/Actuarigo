@@ -16,7 +16,7 @@ import (
 // a YRT credit and a monthly premium's deferred premium asset.
 func TestRecordValuesEqualMonthlyOutput(t *testing.T) {
 	ctx := context.Background()
-	m, err := LoadModel(Options{Projection: "../../testdata/us_stat/fixture_vm20_term.yaml", Reserves: "none", Nonforfeiture: "none", Financials: "none", Workers: 2, Batch: 2})
+	m, err := LoadModel(Options{Projection: "../../testdata/us_stat/fixture_vm20_term.yaml", Nonforfeiture: "none", Financials: "none", Workers: 2, Batch: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

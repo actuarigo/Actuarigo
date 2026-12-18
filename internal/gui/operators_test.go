@@ -17,7 +17,7 @@ import (
 // NumericKeys, the loader's file shape).
 func TestFieldOperatorFlag(t *testing.T) {
 	for key, want := range map[string]bool{"lapse.scalar": true, "mortality.additive": true, "discount_rate": true,
-		"commissions.trail_pct_of_premium_by_policy_year": true, "mortality.table": false, "lapse.on_due_date": false, "basis_name": false} {
+		"expenses.premium_tax": true, "expenses.items": false, "mortality.table": false, "lapse.on_due_date": false, "basis_name": false} {
 		f, ok := fieldByKey(key)
 		if !ok || f.Operator != want {
 			t.Errorf("%s: operator %v, want %v", key, f.Operator, want)
@@ -43,19 +43,19 @@ func TestOverridesOperators(t *testing.T) {
 	child := filepath.Join(dir, "child.yaml")
 	os.WriteFile(child, []byte("extends: base.yaml\n"), 0o644)
 	r := getOverrides(t, child, "whole_life")
-	ops := map[string]fieldOp{"lapse.scalar": {Op: "times", Operand: 1.2}, "expenses.per_policy_annual": {Op: "plus", Operand: 5}}
+	ops := map[string]fieldOp{"lapse.scalar": {Op: "times", Operand: 1.2}, "expenses.premium_tax": {Op: "plus", Operand: 0.01}}
 	req := docReq{Kind: docLiability, Path: child, Product: "whole_life", Values: viaJSON(t, r.Values), Extends: r.ExtendsPath,
-		Overrides: []string{"lapse.scalar", "expenses.per_policy_annual"}, Operators: ops}
+		Overrides: []string{"lapse.scalar", "expenses.premium_tax"}, Operators: ops}
 	if out := apiSaveDoc(t, &Server{}, req); out["ok"] != true {
 		t.Fatalf("save: %v", out)
 	}
 	raw, _ := os.ReadFile(child)
-	if !strings.Contains(string(raw), "lapse:\n  scalar: {times: 1.2}\n") || !strings.Contains(string(raw), "per_policy_annual: {plus: 5}") {
+	if !strings.Contains(string(raw), "lapse:\n  scalar: {times: 1.2}\n") || !strings.Contains(string(raw), "premium_tax: {plus: 0.01}") {
 		t.Fatalf("saved:\n%s", raw)
 	}
 	r = getOverrides(t, child, "whole_life")
-	if !slices.Equal(r.Overrides, []string{"lapse.scalar", "expenses.per_policy_annual"}) || r.Operators["lapse.scalar"] != ops["lapse.scalar"] ||
-		r.Operators["expenses.per_policy_annual"] != ops["expenses.per_policy_annual"] {
+	if !slices.Equal(r.Overrides, []string{"lapse.scalar", "expenses.premium_tax"}) || r.Operators["lapse.scalar"] != ops["lapse.scalar"] ||
+		r.Operators["expenses.premium_tax"] != ops["expenses.premium_tax"] {
 		t.Fatalf("read back: %v %v", r.Overrides, r.Operators)
 	}
 	if got := one(t, r.Values["lapse.scalar"]); got != 0.65*1.2 {
@@ -78,13 +78,13 @@ func TestOverridesOperators(t *testing.T) {
 		t.Fatalf("save: %v", out)
 	}
 	raw, _ = os.ReadFile(child)
-	if !strings.Contains(string(raw), "scalar: {times: 1.5}") || !strings.Contains(string(raw), "per_policy_annual: {plus: 5}") {
+	if !strings.Contains(string(raw), "scalar: {times: 1.5}") || !strings.Contains(string(raw), "premium_tax: {plus: 0.01}") {
 		t.Fatalf("patched:\n%s", raw)
 	}
 	// Set: the value replaces again.
 	r = getOverrides(t, child, "whole_life")
 	r.Values["lapse.scalar"] = []any{map[string]any{"when": map[string]any{}, "value": 0.9}}
-	req.Values, req.Operators = viaJSON(t, r.Values), map[string]fieldOp{"expenses.per_policy_annual": ops["expenses.per_policy_annual"]}
+	req.Values, req.Operators = viaJSON(t, r.Values), map[string]fieldOp{"expenses.premium_tax": ops["expenses.premium_tax"]}
 	if out := apiSaveDoc(t, &Server{}, req); out["ok"] != true {
 		t.Fatalf("save: %v", out)
 	}

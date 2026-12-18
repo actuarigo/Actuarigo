@@ -40,7 +40,7 @@ var ulLayout = pageLayout{
 		ridersSection(),
 		section(secModeling, lifeModelingBlock()),
 	),
-	NotOnPage: append(legacyScenarioKeys(projection.ProductUL), append(retiredKeys(projection.ProductUL), append(loanNotOnPage(projection.ProductUL), towardNotOnPage(projection.ProductUL)...)...)...),
+	NotOnPage: append(retiredKeys(projection.ProductUL), append(loanNotOnPage(projection.ProductUL), towardNotOnPage(projection.ProductUL)...)...),
 }
 
 // The UL Premiums page's widgets (UI01_2; web/premiums.js): the premium

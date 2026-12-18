@@ -99,7 +99,7 @@ def main():
     for verb in ('new', 'run'):
         args = ['period', verb, '-model', str(projection)]
         if verb == 'new':
-            args += ['-reserves', 'none', '-nonforfeiture', 'none', '-financials', str(fixture/'financials.yaml'), '-input', 'market='+str(fixture/'reporting/market.yaml')]
+            args += ['-nonforfeiture', 'none', '-financials', str(fixture/'financials.yaml'), '-input', 'market='+str(fixture/'reporting/market.yaml')]
         args += ['-date', '2026-01-31']
         command = engine(model, common + args)
         result = subprocess.run(command, cwd=root, capture_output=True, text=True)

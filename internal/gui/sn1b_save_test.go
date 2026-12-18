@@ -53,7 +53,7 @@ func TestAssetStressWritesOnlyWhatIsTyped(t *testing.T) {
 	for _, c := range []struct{ name, kind, key, blank string }{
 		{"portfolio", "portfolio_stress", "investment_expense", "investment_expense"},
 		{"strategy", "strategy", "min_trade", "min_trade"},
-		{"financials", "financials", "initial_surplus", "nier"}, // a blank initial surplus does not load
+		{"financials", "financials", "initial_surplus", "nier"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := files[c.name]

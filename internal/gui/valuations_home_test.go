@@ -2,11 +2,14 @@ package gui
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reporting/session"
@@ -83,15 +86,27 @@ func TestNewValuationOnStarter(t *testing.T) {
 	if first := bases[0].(map[string]any); first["id"] != "ebs" || first["label"] != "Bermuda EBS" {
 		t.Fatalf("EBS is not first: %v", bases)
 	}
+	// Each basis carries its unvetted note, IFRS 17's with its own
+	// sentence after it (walk 18).
+	for _, b := range bases {
+		m := b.(map[string]any)
+		want := yamlx.UnvettedNote
+		if m["id"] == "ifrs17" {
+			want += " These are not IFRS 17 financial statements."
+		}
+		if m["note"] != want {
+			t.Errorf("%v's note %q, want %q", m["id"], m["note"], want)
+		}
+	}
 	ents := offer["entities"].([]any)
 	if offer["implied"] != true || len(ents) != 1 || ents[0].(map[string]any)["name"] != projection.DefaultEntity {
 		t.Fatalf("the implied entity: %v %v", offer["implied"], ents)
 	}
-	if offer["date"] != "2025-12-31" && offer["date"] == "" {
+	if _, ok := offer["date"]; ok { // PJ1a: no date offered; a valuation's dates are its own
 		t.Fatalf("date: %v", offer["date"])
 	}
-	got := reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create"})
-	if got["name"] != "Bermuda_EBS" || got["href"] != "#/valuation/Bermuda_EBS/covered" || got["note"] != nil {
+	got := reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "date": "2026-01-31"})
+	if got["name"] != "Bermuda_EBS" || got["label"] != "Bermuda EBS" || got["href"] != "#/valuation/Bermuda_EBS/covered" || got["note"] != nil {
 		t.Fatalf("create: %v", got)
 	}
 	model := filepath.Join(dir, "projection.yaml")
@@ -99,9 +114,9 @@ func TestNewValuationOnStarter(t *testing.T) {
 		t.Fatalf("the model's list: %v", names)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "valuations/Bermuda_EBS.yaml"))
-	// The run choices are the open projection's (its run file's reserves
-	// and financial statements), relative to the valuation's folder.
-	if err != nil || string(raw) != "format_version: 1\nbasis: ebs\nreserves: ../reserves.yaml\nfinancials: ../financials.yaml\n" {
+	// The run choices are the open projection's (its run file's financial
+	// statements), relative to the valuation's folder.
+	if err != nil || string(raw) != "format_version: 1\nbasis: ebs\nfinancials: ../financials.yaml\n" {
 		t.Fatalf("the valuation's file: %q %v", raw, err)
 	}
 	st, _ := projection.LoadSettings(model)
@@ -128,7 +143,7 @@ func TestNewValuationOnStarter(t *testing.T) {
 		t.Fatalf("the note's line: %q", home["valuation_note"])
 	}
 	// A second, its name typed: taken in any case is refused.
-	if r := s.call("POST", "/api/valuations", map[string]any{"action": "create", "name": "bermuda_ebs"}); r.Code != 400 || !strings.Contains(r.Body.String(), "already used") {
+	if r := s.call("POST", "/api/valuations", map[string]any{"action": "create", "name": "bermuda_ebs", "date": "2026-01-31"}); r.Code != 400 || !strings.Contains(r.Body.String(), "already used") {
 		t.Fatalf("a taken name: %d %s", r.Code, r.Body)
 	}
 	if r := s.call("POST", "/api/valuations", map[string]any{"action": "create", "name": "x", "date": "2026-02-15"}); r.Code != 400 || !strings.Contains(r.Body.String(), "month end") {
@@ -150,7 +165,7 @@ func TestNewValuationEntityTaken(t *testing.T) {
 	if held := b["held"].(map[string]any); held["reinsurer_a"] != "In Bermuda EBS" || len(b["ticked"].([]any)) != 0 {
 		t.Fatalf("held on EBS: %v ticked %v", held, b["ticked"])
 	}
-	if offer["implied"] != false || offer["date"] != "2026-01-31" {
+	if _, dated := offer["date"]; offer["implied"] != false || dated {
 		t.Fatalf("offer: %v", offer)
 	}
 	// The blank's meaning on EBS: every entity not in another valuation,
@@ -165,29 +180,59 @@ func TestNewValuationEntityTaken(t *testing.T) {
 	if n := rows["name"].(map[string]any); n["label"] != "Name" || n["blank"] != "the basis's name" {
 		t.Fatalf("the name's words: %v", n)
 	}
-	if d := rows["date"].(map[string]any); d["label"] != "First valuation date" || d["small"] != "A month end" || d["blank"] != "the model's valuation date, 2026-01-31" {
+	if d := rows["date"].(map[string]any); d["label"] != "First valuation date" || d["small"] != "A month end" || d["blank"] != "no valuation date: a valuation's dates are its own" {
 		t.Fatalf("the date's words: %v", d)
 	}
-	// The fixture's lines need financial statements: with the open
-	// projection running none, the first close cannot be made, said in
-	// plain words (no key, no command-line flag).
-	got := reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "nofin", "basis": "ebs", "date": "2026-03-31"})
-	if note, _ := got["note"].(string); !strings.HasPrefix(note, "The first close could not be made: ") || strings.Contains(note, "-financials") || strings.Contains(note, "earned_rate") {
-		t.Fatalf("no financials: %v", got)
+	// All entities already belong to the first valuation. The new
+	// valuation creates an empty first close without reading the lines
+	// that need financial statements or the assets that back them.
+	const date = "2026-03-31"
+	got := reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "nofin", "basis": "ebs", "date": date})
+	if got["name"] != "nofin" || got["note"] != nil {
+		t.Fatalf("create without financials: %v", got)
 	}
-	if r := homeRows(homeOf(t, s)); len(r) != 2 || r[1]["date"] != nil || r[1]["date_sub"] != "No close yet" {
-		t.Fatalf("a valuation with no close: %v", r)
+	if r := homeRows(homeOf(t, s)); len(r) != 2 || r[1]["date"] != date || r[1]["date_sub"] != "first close" || r[1]["state"] != "not_run" || !strings.Contains(r[1]["sub"].(string), "0 blocks") {
+		t.Fatalf("a valuation with an empty first close: %v", r)
+	}
+	model := filepath.Join(dir, "projection.yaml")
+	st, err := projection.LoadSettings(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := period.LoadValuation(st, "nofin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := period.Open(setup, model, session.Options("test", nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.Get(date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Meta.Entities) != 0 {
+		t.Fatalf("empty close records entities %v", p.Meta.Entities)
+	}
+	inputs, err := p.Inputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range inputs {
+		switch in.Role {
+		case "inforce", "holdings", "portfolio", period.RoleInput + "holdings":
+			t.Errorf("empty close captured %s: %s", in.Role, in.File)
+		}
 	}
 	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "remove", "name": "nofin"})
-	// The open projection names the fixture's financial statements: the new
-	// valuation takes them, and its first close is made.
+	// When the open projection names financial statements, the new
+	// valuation keeps that setting even though it also covers no entities.
 	run := s.prefs.RunFile
-	os.WriteFile(run, []byte("projection: testdata/reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: testdata/reporting/ebs/financials.yaml\nout: out\n"), 0o644)
+	os.WriteFile(run, []byte("projection: testdata/reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: testdata/reporting/ebs/financials.yaml\nout: out\n"), 0o644)
 	got = reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "second", "basis": "ebs", "entities": []string{"reinsurer_a"}, "date": "2026-03-31"})
 	if got["name"] != "second" || got["note"] != nil {
 		t.Fatalf("create: %v", got)
 	}
-	model := filepath.Join(dir, "projection.yaml")
 	if names := valuationNames(t, model); strings.Join(names, ",") != "ebs,second" {
 		t.Fatalf("the model's list: %v", names)
 	}
@@ -215,7 +260,7 @@ func TestNewValuationTwoHeld(t *testing.T) {
 		held := b["held"].(map[string]any)
 		switch b["id"] {
 		case "ebs":
-			if held["company_b"] != "In Life" || held["reinsurer_a"] != "In Re" {
+			if held["company_b"] != "In life" || held["reinsurer_a"] != "In re" {
 				t.Fatalf("EBS held: %v", held)
 			}
 		default:
@@ -262,7 +307,7 @@ func TestValuationRowRun(t *testing.T) {
 	}
 	// Another valuation created (the model's list changes): this one is
 	// still up to date.
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "other"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "other", "date": "2026-01-31"})
 	if r = homeRows(homeOf(t, s))[0]; r["state"] != "up_to_date" {
 		t.Fatalf("after another valuation's Create: %v", r)
 	}
@@ -280,9 +325,87 @@ func TestValuationRowRun(t *testing.T) {
 
 // Rename: the model's list and the file named after the valuation follow,
 // its closes kept where they were; Remove: off the list, its files stay.
+// A signed close that needs to run again (its earlier close re-opened):
+// Home's row says Results' state and offers no Run (the engine refuses a
+// signed close) but the way on, matching what Results offers: while the
+// earlier close is re-opened, "Run the <date> close again." on that
+// close's Results, where Run is (and run from there, the earlier close
+// runs, not the current one); once it has run, "Sign off the <date> close
+// again."; once it is signed again, the current close's own sentence,
+// linking to it, where Re-open… is.
+func TestValuationRowSignedNeedsRerun(t *testing.T) {
+	s, dir := valuationServer(t, false)
+	ebsCloseMade(t, dir, "ebs")
+	if end := runValuationOf(t, s, "ebs"); end.Error != "" {
+		t.Fatalf("the run: %+v", end)
+	}
+	signVia(t, s, "ebs", "2026-01-31", "A")
+	reportingOK(t, s, "POST", "/api/valuation/close?name=ebs", map[string]any{"date": "2026-04-30"})
+	if end := runValuationOf(t, s, "ebs"); end.Error != "" {
+		t.Fatalf("the second run: %+v", end)
+	}
+	signVia(t, s, "ebs", "2026-04-30", "B")
+	if row := valuationHomeRow(t, s, "ebs"); row["state"] != valSignedOff || row["reopen"] != nil || row["new_close"] == nil {
+		t.Fatalf("signed off: %v", row)
+	}
+	reportingOK(t, s, "POST", "/api/reporting/periods/2026-01-31/reopen?valuation=ebs", map[string]string{"reason": "fix"})
+	row := valuationHomeRow(t, s, "ebs")
+	if row["state"] != valOutOfDate || row["status"] != closeNeedsRerun+" · the 2026-01-31 close was re-opened after this one ran" ||
+		row["reopen"] != "#/valuation/ebs/results?close=2026-01-31" || row["reopen_label"] != "Run the 2026-01-31 close again." || row["new_close"] != nil {
+		t.Fatalf("signed and needing to run again: %v", row)
+	}
+	// The re-opened close's Results offers Run (and Sign off…, run before).
+	if c := closesOf(t, s, "ebs", "2026-01-31"); footOf(c) != (closeFoot{Run: true, Sign: true}) {
+		t.Fatalf("the re-opened close's foot: %+v", c.Foot)
+	}
+	f := ebsFolder(t, dir, "ebs")
+	before, err := f.Get("2026-04-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its Run runs it, not the current close.
+	reportingOK(t, s, "POST", "/api/valuation/run?name=ebs&close=2026-01-31", map[string]any{})
+	if end := waitJob(t, s); end.Error != "" {
+		t.Fatalf("the re-opened close's run: %+v", end)
+	}
+	var st struct {
+		ResultHref string `json:"result_href"`
+	}
+	if err := json.Unmarshal(s.call("GET", "/api/run/status", nil).Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.ResultHref != "#/valuation/ebs/results?close=2026-01-31" {
+		t.Fatalf("the run's result page: %q", st.ResultHref)
+	}
+	after, err := f.Get("2026-04-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Open() || after.Meta.Signed == nil || before.Meta.Signed == nil || after.Meta.Signed.At != before.Meta.Signed.At {
+		t.Fatalf("the current close changed: %+v", after.Meta.Signed)
+	}
+	if row = valuationHomeRow(t, s, "ebs"); row["reopen"] != "#/valuation/ebs/results?close=2026-01-31" || row["reopen_label"] != "Sign off the 2026-01-31 close again." {
+		t.Fatalf("after the re-opened close ran: %v", row)
+	}
+	// Signed again: the current close is re-opened to run it again, as
+	// its Results says, from the same words.
+	signVia(t, s, "ebs", "2026-01-31", "A")
+	row = valuationHomeRow(t, s, "ebs")
+	if row["state"] != valOutOfDate || row["reopen"] != "#/valuation/ebs/results?close=2026-04-30" || row["reopen_label"] != closeReopenToRun {
+		t.Fatalf("after the earlier close was signed again: %v", row)
+	}
+	if c := closesOf(t, s, "ebs", ""); c.Cells[1].State != closeNeedsRerun || c.Foot.Sentence != closeReopenToRun {
+		t.Fatalf("Results: %+v", c)
+	}
+	// A close the valuation does not have is not run.
+	if r := s.call("POST", "/api/valuation/run?name=ebs&close=2027-01-31", map[string]any{}); r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "The valuation has no 2027-01-31 close.") {
+		t.Fatalf("a close it does not have: %d %s", r.Code, r.Body)
+	}
+}
+
 func TestValuationRenameRemove(t *testing.T) {
 	s, dir := starterServer(t)
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "old"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "old", "date": "2026-01-31"})
 	model := filepath.Join(dir, "projection.yaml")
 	if r := s.call("POST", "/api/valuations", map[string]any{"action": "rename", "name": "old", "to": "bad name"}); r.Code != 400 {
 		t.Fatalf("a bad name: %d", r.Code)
@@ -320,12 +443,70 @@ func TestValuationRenameRemove(t *testing.T) {
 		t.Fatal("a section with no valuation")
 	}
 	// A new one of the old name takes a free file and folder.
-	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "fresh"})
+	reportingOK(t, s, "POST", "/api/valuations", map[string]any{"action": "create", "name": "fresh", "date": "2026-01-31"})
 	raw, _ = os.ReadFile(filepath.Join(dir, "valuations/fresh_2.yaml"))
 	if !strings.Contains(string(raw), "closes: fresh_2/closes") {
 		t.Fatalf("a second fresh: %q", raw)
 	}
 	if r := s.call("POST", "/api/valuations", map[string]any{"action": "remove", "name": "nothing"}); r.Code != 404 {
 		t.Fatalf("an unknown name: %d", r.Code)
+	}
+}
+
+// Home's headline read from a step (the close's compile, seconds on the
+// starter model) is kept per close and given again while the close's
+// files are as they were; a run writing its requirements again reads it
+// afresh.
+func TestValuationHeadlineCached(t *testing.T) {
+	stampsSettleAtOnce(t)
+	s, dir := valuationServer(t, false)
+	model := filepath.Join(dir, "projection.yaml")
+	st, _ := projection.LoadSettings(model)
+	setup, err := period.LoadValuation(st, "ebs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := period.Open(setup, model, session.Options("test", nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	market := filepath.Join(dir, "reporting/market.yaml")
+	p, err := f.New(period.Model{Projection: model, Files: map[string][]string{"market": {market}}}, "2026-01-31", "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	headline := func() string {
+		h, _ := homeRows(homeOf(t, s))[0]["headline"].(string)
+		return h
+	}
+	want := headline()
+	if !strings.HasPrefix(want, "Technical provisions ") {
+		t.Fatalf("headline: %q", want)
+	}
+	key := headlineKey{p.Dir, valuationHeadlines["ebs"].step, valuationHeadlines["ebs"].sum}
+	c, ok := headlineCache.get(key)
+	if !ok || !c.ok {
+		t.Fatalf("headline not kept: %v %v", c, ok)
+	}
+	// A kept figure is what Home shows while the close's files are unchanged.
+	c.total = 1
+	headlineCache.put(key, c)
+	if got := headline(); got == want || !strings.HasPrefix(got, "Technical provisions ") {
+		t.Fatalf("kept headline not used: %q", got)
+	}
+	// The requirements written again (as a run writes them last): read afresh.
+	req := filepath.Join(p.Dir, period.RequirementsFile)
+	raw, err := os.ReadFile(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(req, append(raw, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := headline(); got != want {
+		t.Fatalf("after requirements written again: %q, want %q", got, want)
 	}
 }

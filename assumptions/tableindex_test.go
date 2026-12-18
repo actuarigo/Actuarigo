@@ -245,14 +245,15 @@ func TestOverTimeKeysDeclared(t *testing.T) {
 	}
 	// Every input the generic reader builds over time takes all four
 	// indexes (TB1c), those offset from policy year 1 included (ForFrom).
-	offset := []string{"commissions.trail_pct_of_premium_by_policy_year", "commissions.trail_pct_of_av_by_policy_year"}
 	for _, k := range []string{"lapse.rates_by_policy_year", "lapse.rates_table", "strategies.cap_by_policy_year", "account_value.contract.surrender_charge_by_policy_year",
-		"universal_life.charges.per_1000_face_monthly_by_policy_year", "dividends.bonus.rate_by_policy_year", "policy_loans.utilisation_by_policy_year"} {
+		"universal_life.charges.per_1000_face_monthly_by_policy_year", "dividends.bonus.rate_by_policy_year", "policy_loans.utilization_by_policy_year"} {
 		if !slices.Equal(keys[k], policyIndexes) {
 			t.Errorf("%s declares %v, want %v", k, keys[k], policyIndexes)
 		}
 	}
-	for _, k := range offset {
+	// An expense or commission item's rate by policy year, read from its
+	// from_policy_year (ForFrom).
+	for _, k := range []string{"expenses.items.rate_by_policy_year", "commissions.items.rate_by_policy_year"} {
 		if !slices.Equal(keys[k], policyIndexes) {
 			t.Errorf("%s declares %v, want %v (read with its offset, ForFrom)", k, keys[k], policyIndexes)
 		}
@@ -291,7 +292,7 @@ func TestOverTimeKeysDeclared(t *testing.T) {
 		"universal_life.account_value_bonus_pct_by_policy_year", "indexed_universal_life.account_value_bonus_pct_by_policy_year",
 		"universal_life.premium_persistency_by_policy_year", "indexed_universal_life.premium_persistency_by_policy_year",
 		"premium.pct_by_policy_year", "premium.front_end_load_by_policy_year", "premium.bonus_by_policy_year",
-		"glwb.utilisation_by_policy_year", "glwb.utilisation_by_age",
+		"glwb.utilization_by_policy_year", "glwb.utilization_by_age",
 	}
 	slices.Sort(monthly)
 	monthly = slices.Compact(monthly)
@@ -636,12 +637,12 @@ func TestTableForFrom(t *testing.T) {
 	}
 }
 
-// GLWB utilisation is cumulative over a policy's life: a table by two
+// GLWB utilization is cumulative over a policy's life: a table by two
 // indexes is checked along each of its axes, every one advancing with the
 // policy's time, not across its cells in file order (which refused a valid
 // grid: 0.1, 0.3 at age 50 then 0.2 at age 65). A grid falling along an
 // axis is still refused.
-func TestGLWBUtilisationGridCumulative(t *testing.T) {
+func TestGLWBUtilizationGridCumulative(t *testing.T) {
 	base, err := filepath.Abs("../testdata/fda_glwb.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -651,26 +652,26 @@ func TestGLWBUtilisationGridCumulative(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "u.csv"), []byte(csv), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		body := "extends: " + base + "\naccount_value:\n  contract:\n    glwb:\n      utilisation_by_policy_year: {from_table: u.csv}\n"
+		body := "extends: " + base + "\naccount_value:\n  contract:\n    glwb:\n      utilization_by_policy_year: {from_table: u.csv}\n"
 		p := filepath.Join(dir, "b.yaml")
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadBasis(p)
+		_, err := loadFixture(t, p)
 		return err
 	}
 	if err := load("attained_age,calendar_year,rate\n50,2026,0.1\n50,2028,0.3\n65,2026,0.2\n65,2028,0.4\n"); err != nil {
 		t.Errorf("a grid rising along both axes: %v", err)
 	}
 	if err := load("attained_age,calendar_year,rate\n50,2026,0.1\n50,2028,0.3\n65,2026,0.2\n65,2028,0.25\n"); err == nil ||
-		!strings.Contains(err.Error(), "utilisation_by_policy_year: the table's 0.25 is below the 0.3 before it along attained age: utilisation is cumulative") {
+		!strings.Contains(err.Error(), "utilization_by_policy_year: the table's 0.25 is below the 0.3 before it along attained age: utilization is cumulative") {
 		t.Errorf("a grid falling along attained age: %v", err)
 	}
 	if err := load("attained_age,calendar_year,rate\n50,2026,0.3\n50,2028,0.1\n65,2026,0.4\n65,2028,0.5\n"); err == nil ||
 		!strings.Contains(err.Error(), "the table's 0.1 is below the 0.3 before it along calendar year") {
 		t.Errorf("a grid falling along calendar year: %v", err)
 	}
-	if err := load("calendar_year,rate\n2026,0.2\n2027,0.1\n"); err == nil || !strings.Contains(err.Error(), "utilisation_by_policy_year[1] = 0.1 is below the year before (0.2)") {
+	if err := load("calendar_year,rate\n2026,0.2\n2027,0.1\n"); err == nil || !strings.Contains(err.Error(), "utilization_by_policy_year[1] = 0.1 is below the year before (0.2)") {
 		t.Errorf("a list falling: %v", err)
 	}
 }

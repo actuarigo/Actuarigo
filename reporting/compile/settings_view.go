@@ -65,13 +65,22 @@ func EffectiveStructureSettings(setup reporting.Setup, p *plan.Plan, structure *
 		if d.Per != "" {
 			members = nil
 			if structure != nil {
-				if d.Per == "block" {
+				switch d.Per {
+				case "block":
 					for _, b := range structure.Blocks {
 						if allowed(b.Entity) {
 							members = append(members, "block="+b.Name)
 						}
 					}
-				} else {
+				case "line":
+					for _, b := range structure.Blocks {
+						if allowed(b.Entity) {
+							for _, l := range b.Lines {
+								members = append(members, "line="+l)
+							}
+						}
+					}
+				default:
 					for _, e := range structure.Entities {
 						if allowed(e.Name) && slices.ContainsFunc(structure.Blocks, func(b projection.Block) bool { return b.Entity == e.Name }) {
 							members = append(members, "entity="+e.Name)

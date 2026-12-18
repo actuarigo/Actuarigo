@@ -55,6 +55,10 @@ type RollOptions struct {
 	// opt in; the ordinary CLI roll keeps its existing single-pass behavior.
 	HeldAssets bool
 
+	// AssetClasses keeps class inputs and their assumptions distinct when
+	// the expected rung places the roll back into the model.
+	AssetClasses bool
+
 	// HoldingsOptional writes the snapshot without the company's holdings
 	// when they do not roll (an external asset, asset segments), the
 	// refusal in RollResult.HoldingsRefused, instead of refusing it all.
@@ -79,7 +83,7 @@ func RollSnapshotWith(o Options, t int, dir string, ro RollOptions) (RollResult,
 	if t <= 0 {
 		return res, fmt.Errorf("rolled snapshot: -roll-months %d must be above 0", t)
 	}
-	sh, lines, err := load(o, newRunInputs())
+	sh, lines, err := loadWithAssetState(o, newRunInputs(), assetLoadState{trackFiles: ro.AssetClasses})
 	if err != nil {
 		return res, err
 	}
@@ -133,7 +137,7 @@ func RollSnapshotWith(o Options, t int, dir string, ro RollOptions) (RollResult,
 	var holdings []rolledFile
 	if !skipHoldings {
 		if ro.HeldAssets {
-			holdings, err = rolledHoldingsFrom(sh, pls, totals, statements, t, filepath.Join(root, "assets"), &res)
+			holdings, err = rolledHoldingsFrom(sh, pls, totals, statements, t, filepath.Join(root, "assets"), &res, ro.AssetClasses)
 		} else {
 			holdings, err = rolledHoldings(sh, pls, totals, t, filepath.Join(root, "assets"))
 		}
@@ -693,7 +697,7 @@ func rolledAVChanges(mp, r *projection.ModelPoint, set func(field string, differ
 	set("guaranteed_fund", optDiffers(r.ISWL.GuaranteedFund, mp.ISWL.GuaranteedFund), opt(r.ISWL.GuaranteedFund))
 	set("increased_face", r.ISWL.IncreasedFace != mp.ISWL.IncreasedFace, rolledNum(r.ISWL.IncreasedFace))
 	glwb := func(g *projection.GLWBTerms) bool {
-		return g.BenefitBase != nil || g.WithdrawalsStarted || g.StartAge != nil || g.Rider != "" || g.RollUpYears != 0 || g.GuaranteedAmount != nil || g.Utilised != 0 || g.RollUpBase != nil || g.Withdrawing != nil
+		return g.BenefitBase != nil || g.WithdrawalsStarted || g.StartAge != nil || g.Rider != "" || g.RollUpYears != 0 || g.GuaranteedAmount != nil || g.Utilized != 0 || g.RollUpBase != nil || g.Withdrawing != nil
 	}
 	if x, y := &a.GLWB, &b.GLWB; glwb(x) || glwb(y) {
 		set("glwb_benefit_base", optDiffers(x.BenefitBase, y.BenefitBase), opt(x.BenefitBase))
@@ -709,7 +713,7 @@ func rolledAVChanges(mp, r *projection.ModelPoint, set func(field string, differ
 		set("glwb_start_age", (x.StartAge == nil) != (y.StartAge == nil) || x.StartAge != nil && *x.StartAge != *y.StartAge, age)
 		set("glwb_roll_up_years", x.RollUpYears != y.RollUpYears, strconv.Itoa(x.RollUpYears))
 		set("glwb_guaranteed_amount", optDiffers(x.GuaranteedAmount, y.GuaranteedAmount), opt(x.GuaranteedAmount))
-		set("glwb_utilisation_reached", x.Utilised != y.Utilised, rolledNum(x.Utilised))
+		set("glwb_utilization_reached", x.Utilized != y.Utilized, rolledNum(x.Utilized))
 		set("glwb_roll_up_base", optDiffers(x.RollUpBase, y.RollUpBase), opt(x.RollUpBase))
 		// A withdrawing pool carried on the record (VB01_13c).
 		if w := x.Withdrawing; w != nil || y.Withdrawing != nil {

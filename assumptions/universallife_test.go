@@ -33,15 +33,24 @@ const universalLifeYAML = `universal_life:
   premium_persistency_by_policy_year: [1, 0.9]
   premium_stop_age: 100
   corridor: gpt
-  commissions_on_premium:
-    up_to_target_by_policy_year: [0.9, 0.05]
-    excess_by_policy_year: [0.03]
+`
+
+// ulCommissionItems are the commission items on premium split at the
+// target premium that writeULBasis adds to validYAML's list.
+const ulCommissionItems = `    - {name: Commission up to target, charged_on: premium_up_to_target, rate_by_policy_year: [0.9, 0.05]}
+    - {name: Commission in excess of target, charged_on: premium_excess_of_target, rate_by_policy_year: [0.03]}
 `
 
 // writeULBasis writes validYAML plus a universal_life block, with its COI,
 // surrender charge and corridor tables beside it (the block names them
-// relative to the YAML file).
+// relative to the YAML file), and the commission items split at target.
 func writeULBasis(t *testing.T, ul string) string {
+	t.Helper()
+	return writeULBasisWith(t, ulCommissionItems, ul)
+}
+
+// writeULBasisWith is writeULBasis with the given commission items added.
+func writeULBasisWith(t *testing.T, items, ul string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range map[string]string{
@@ -60,7 +69,7 @@ func writeULBasis(t *testing.T, ul string) string {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "basis.yaml")
-	if err := os.WriteFile(p, []byte(strings.Replace(validYAML, "TABLE", table, 1)+ul), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(strings.Replace(strings.Replace(validYAML, "TABLE", table, 1), "      from_policy_year: 2\n", "      from_policy_year: 2\n"+items, 1)+ul), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -72,7 +81,7 @@ func TestLoadUniversalLife(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := b.UniversalLife
-	if u == nil || b.AccountValue != nil || u.Scenario != 1 || u.Timing != nil || u.InterestRates != nil || valueOf(u.NARDiscountRate) != 0.03 ||
+	if u == nil || b.AccountValue != nil || u.Scenario != 1 || u.InterestRates != nil || valueOf(u.NARDiscountRate) != 0.03 ||
 		valueOf(u.PremiumStopAge) != 100 || valueOf(u.MaturityAge) != 0 || u.Corridor.Kind != CorridorGPT || b.ReadsScenario() {
 		t.Fatalf("universal life %+v", u)
 	}
@@ -84,7 +93,7 @@ func TestLoadUniversalLife(t *testing.T) {
 	if p == nil || p.Crediting.Issue.Rate != 0.045 || p.Crediting.Floor != 0.02 || p.COIScalar != 0.9 || p.PolicyFeeMonthly != 10 || p.PctOfAVAnnual != 0.0025 ||
 		!slices.Equal(p.PremiumLoad, []float64{0.06, 0.04}) || !slices.Equal(p.Per1000FaceMonthly, []float64{0.08, 0.08, 0}) ||
 		len(p.PartialWithdrawal) != 0 || !slices.Equal(p.PremiumPersistency, []float64{1, 0.9}) ||
-		!slices.Equal(p.CommissionUpToTarget, []float64{0.9, 0.05}) || !slices.Equal(p.CommissionExcess, []float64{0.03}) {
+		!slices.Equal(pb.CommissionItems[2].ByYear, RepeatingVector{0.9, 0.05}) || !slices.Equal(pb.CommissionItems[3].ByYear, RepeatingVector{0.03}) {
 		t.Fatalf("policy universal life %+v", p)
 	}
 	if pb, _ := b.For(Policy{Sex: Male, IssueAge: 36}); pb.UniversalLife.COIScalar != 1 {
@@ -222,7 +231,6 @@ func TestPremiumPersistencyBlankIsEveryPremiumPaid(t *testing.T) {
 }
 
 func TestLoadUniversalLifeRejectsBadBlocks(t *testing.T) {
-	scenarioFile, _ := filepath.Abs("../testdata/interest_scenarios.yaml")
 	ul := universalLifeYAML
 	for name, c := range map[string]struct{ body, want string }{
 		"no crediting":  {strings.Replace(ul, "  crediting:\n", "  x_crediting:\n", 1), "x_crediting"},
@@ -230,27 +238,32 @@ func TestLoadUniversalLifeRejectsBadBlocks(t *testing.T) {
 		"load":          {strings.Replace(ul, "[0.06, 0.04]", "[-0.06]", 1), "charges.premium_load_by_policy_year[0] = -0.06"},
 		"fee":           {strings.Replace(ul, "policy_fee_monthly: 10", "policy_fee_monthly: -1", 1), "charges.policy_fee_monthly = -1 must not be negative"},
 		"m&e":           {strings.Replace(ul, "pct_of_av_annual: 0.0025", "pct_of_av_annual: 1.5", 1), "charges.pct_of_av_annual = 1.5 is outside [0, 1]"},
-		"commission":    {strings.Replace(ul, "[0.9, 0.05]", "[90]", 1), "up_to_target_by_policy_year[0] = 90 is outside [0, 2]"},
 		"nar rate":      {strings.Replace(ul, "nar_discount_rate: 0.03", "nar_discount_rate: -1", 1), "nar_discount_rate = -1 must be greater than -1"},
 		"bonus":         {strings.Replace(ul, "  partial_withdrawal_by_policy_year: []\n", "  partial_withdrawal_by_policy_year: []\n  account_value_bonus_pct_by_policy_year: [0, -0.01]\n", 1), "account_value_bonus_pct_by_policy_year[1] = -0.01 is outside [0, 1]"},
 		"stop age":      {strings.Replace(ul, "premium_stop_age: 100", "premium_stop_age: -1", 1), "premium_stop_age = -1"},
-		"timing":        {strings.Replace(ul, "universal_life:\n", "universal_life:\n  timing: 2\n", 1), "universal_life.timing = 2 is outside [0, 1]"},
 		"crediting key": {strings.Replace(ul, "guarantee_months: 12", "guarantee_months: 0", 1), "universal_life.crediting.guarantee_months = 0"},
-		"no scenarios":  {strings.Replace(ul, "{rate: 0.035}", "{tenor: 5y}", 1), "universal_life.crediting.renewal reads a tenor, so give projection.scenarios.interest (or the deprecated universal_life.interest_scenarios"},
-		"unknown tenor": {strings.Replace(strings.Replace(ul, "{rate: 0.035}", "{tenor: 7y}", 1), "universal_life:\n", "universal_life:\n  interest_scenarios: "+scenarioFile+"\n", 1),
-			"universal_life.crediting.renewal: tenor 7y is not in"},
+		"no scenarios":  {strings.Replace(ul, "{rate: 0.035}", "{tenor: 5y}", 1), "universal_life.crediting.renewal reads a tenor, so give projection.scenarios.interest"},
+		"unknown tenor": {strings.Replace(ul, "{rate: 0.035}", "{tenor: 7y}", 1), "universal_life.crediting.renewal: tenor 7y is not in"},
 		"coi file":      {strings.Replace(ul, "table: coi.csv", "table: nope.csv", 1), "nope.csv cannot be found"},
 		"sc file":       {strings.Replace(ul, "table: sc.csv", "table: nope.csv", 1), "nope.csv cannot be found"},
 		"corridor file": {strings.Replace(ul, "corridor: gpt", "corridor: invalid_corridor.csv", 1), "corridor table"},
+		"commission":    {ul, "commissions.items[2].rate_by_policy_year[0] = 90 is outside [0, 2]"},
 	} {
 		basis := writeULBasis(t, c.body)
+		if name == "commission" {
+			basis = writeULBasisWith(t, strings.Replace(ulCommissionItems, "[0.9, 0.05]", "[90]", 1), c.body)
+		}
 		if name == "corridor file" {
 			invalid := filepath.Join(filepath.Dir(basis), "invalid_corridor.csv")
 			if err := os.WriteFile(invalid, []byte("attained_age,rate\n40,0.5\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := LoadBasis(basis); err == nil || !strings.Contains(err.Error(), c.want) {
+		var opts LoadOptions
+		if name == "unknown tenor" { // the projection's file
+			opts = scenarioOptions(t, "interest_scenarios.yaml", "")
+		}
+		if _, err := LoadBasisWith(basis, opts); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
 	}
@@ -277,20 +290,19 @@ func TestCOITableRates(t *testing.T) {
 // universal_life, not a front-end load; dynamic lapse reads its scenario
 // file.
 func TestUniversalLifePremiumAndDynamicLapse(t *testing.T) {
-	if _, err := LoadBasis(writeULBasis(t, universalLifeYAML+"premium: {type: fixed_pct, pct_of: account_value, pct_by_policy_year: [0.01], bonus_by_policy_year: [0.01]}\n")); err != nil {
+	if _, err := loadFixture(t, writeULBasis(t, universalLifeYAML+"premium: {type: fixed_pct, pct_of: account_value, pct_by_policy_year: [0.01], bonus_by_policy_year: [0.01]}\n")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := LoadBasis(writeULBasis(t, universalLifeYAML+"premium: {front_end_load_by_policy_year: [0.05]}\n"))
+	_, err := loadFixture(t, writeULBasis(t, universalLifeYAML+"premium: {front_end_load_by_policy_year: [0.05]}\n"))
 	if err == nil || !strings.Contains(err.Error(), "universal_life.charges.premium_load_by_policy_year") {
 		t.Fatalf("err %v, want the front-end load rejected", err)
 	}
 	dyn := "dynamic_lapse: {market_rate: {tenor: 5y}, sensitivity: 1, floor: 0.5, cap: 2}\n"
-	_, err = LoadBasis(writeULBasis(t, universalLifeYAML+dyn))
-	if err == nil || !strings.Contains(err.Error(), "lapse.dynamic.market_rate reads a tenor, so give projection.scenarios.interest (or the deprecated universal_life.interest_scenarios") {
-		t.Fatalf("err %v, want universal_life.interest_scenarios asked for", err)
+	_, err = loadFixture(t, writeULBasis(t, universalLifeYAML+dyn))
+	if err == nil || !strings.Contains(err.Error(), "lapse.dynamic.market_rate reads a tenor, so give projection.scenarios.interest") {
+		t.Fatalf("err %v, want projection.scenarios.interest asked for", err)
 	}
-	scenarioFile, _ := filepath.Abs("../testdata/interest_scenarios.yaml")
-	b, err := LoadBasis(writeULBasis(t, strings.Replace(universalLifeYAML, "universal_life:\n", "universal_life:\n  interest_scenarios: "+scenarioFile+"\n", 1)+dyn))
+	b, err := LoadBasisWith(writeULBasis(t, universalLifeYAML+dyn), scenarioOptions(t, "interest_scenarios.yaml", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +406,7 @@ func TestLoadSecondaryGuarantees(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := b.UniversalLife
-	if len(u.SecondaryGuarantees) != 4 || u.SGTestFrequency != SGTestAnnual || !u.HasZeroAVLapse || u.DeprecatedSecondaryGuarantee {
+	if len(u.SecondaryGuarantees) != 4 || u.SGTestFrequency != SGTestAnnual || !u.HasZeroAVLapse {
 		t.Fatalf("universal life %+v", u)
 	}
 	pb, err := b.For(Policy{Sex: Female, IssueAge: 36})
@@ -424,12 +436,6 @@ func TestLoadSecondaryGuarantees(t *testing.T) {
 		t.Fatalf("lapse inputs %v %v", ul.LapseWhenGuaranteedZeroAV, ul.LapseScalarWhileGuaranteed)
 	}
 
-	// The deprecated singular key: one guarantee.
-	single := "  secondary_guarantee:\n    name: one\n    kind: specified_premium\n    lifetime: true\n"
-	b, err = LoadBasis(writeSGBasis(t, single))
-	if err != nil || len(b.UniversalLife.SecondaryGuarantees) != 1 || !b.UniversalLife.DeprecatedSecondaryGuarantee {
-		t.Fatalf("singular: %v", err)
-	}
 	// No guarantees: scalar 1, no override.
 	b, _ = LoadBasis(writeULBasis(t, universalLifeYAML))
 	pb, _ = b.For(Policy{Sex: Male, IssueAge: 35})
@@ -449,13 +455,13 @@ func TestSecondaryGuaranteeErrors(t *testing.T) {
 		"wrong kind key": {g("    - {name: a, kind: specified_premium, lifetime: true, accrual: annual}\n"), "(a).accrual applies to kind: cumulative_premium only; this one is kind: specified_premium"},
 		"two cois":       {g("    - {name: a, kind: shadow_account, lifetime: true, credited_rate_by_policy_year: [0.04], coi_by_attained_age: {start_age: 0, rates: [1]}, coi: {table: coi.csv, scalar: 1}}\n"), "exactly one of coi"},
 		"bad catch up":   {g("    - {name: a, kind: specified_premium, lifetime: true, catch_up: window}\n"), "allowed or not_allowed"},
-		"tenor no file":  {g("    - {name: a, kind: shadow_account, lifetime: true, credited_rate_by_policy_year: {tenor: 10y}, coi_by_attained_age: {start_age: 0, rates: [1]}}\n"), "interest_scenarios"},
+		"tenor no file":  {g("    - {name: a, kind: shadow_account, lifetime: true, credited_rate_by_policy_year: {tenor: 10y}, coi_by_attained_age: {start_age: 0, rates: [1]}}\n"), "so give projection.scenarios.interest"},
 		"unknown key":    {g("    - {name: a, kind: specified_premium, lifetime: true, window: 2}\n"), "window"},
 		"bonus alone":    {g("    - {name: a, kind: shadow_account, lifetime: true, credited_rate_by_policy_year: [0.04], coi_by_attained_age: {start_age: 0, rates: [1]}, interest_bonus: 0.01}\n"), "needs interest_bonus_from_year"},
 		"lapse no sg":    {"  lapse_scalar_while_guaranteed: 0.5\n", "the block has none"},
 		"bad frequency":  {g("    - {name: a, kind: specified_premium, lifetime: true}\n") + "  test_frequency: weekly\n", "monthly or annual"},
 	} {
-		if _, err := LoadBasis(writeSGBasis(t, c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := loadFixture(t, writeSGBasis(t, c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
 	}
@@ -507,7 +513,7 @@ func TestSecondaryGuaranteeConventionKeys(t *testing.T) {
 	if err != nil || !b.UniversalLife.SecondaryGuarantees[0].HasLoadSplit {
 		t.Fatalf("split beside []: %v", err)
 	}
-	// Defaults: today's behaviour.
+	// Defaults: today's behavior.
 	b, err = LoadBasis(writeSGBasis(t, sgYAML))
 	if err != nil {
 		t.Fatal(err)
@@ -641,5 +647,37 @@ func TestSecondaryGuaranteeOpenings(t *testing.T) {
 		if _, err := LoadBasis(writeSGBasis(t, c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
+	}
+}
+
+func TestHeldCOITableKeepsDefaultMaturity(t *testing.T) {
+	table, err := ReadCOITableCSV("held COI", strings.NewReader(`# actuarigo table: 1
+# past last column: hold
+issue_age,policy_year,rate
+40,1,2
+40,2,3
+41,1,3
+41,2,4
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last tabulated attained age is 41 + 2 - 1 = 42, so the
+	// default maturity is 43. Holding the last column still keeps the
+	// year-2 charge of 3 per 1,000 for a life issued at 40.
+	pol := &PolicyUniversalLife{COITable: table}
+	if got := pol.MaturityAge(); got != 43 {
+		t.Errorf("default maturity = %d, want 43", got)
+	}
+	if got := table.Qx(40, 20); got != 3 {
+		t.Errorf("held COI at issue age 40, year 20 = %g, want 3", got)
+	}
+	maxCOI, err := ReadCOITableCSV("maximum COI", strings.NewReader("attained_age,rate\n40,4\n41,4\n42,5\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ul := &UniversalLife{GuaranteedCOITable: Flat(maxCOI)}
+	if err := ul.resolveGuaranteed(Policy{IssueAge: 40}, pol); err != nil {
+		t.Errorf("guaranteed COI covers the original maturity: %v", err)
 	}
 }

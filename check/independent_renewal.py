@@ -127,10 +127,11 @@ td = MODEL
 with tempfile.TemporaryDirectory() as tmp:
     proj = f"{tmp}/projection.yaml"
     with open(proj, "w") as f:
-        f.write(f"valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\nlines_of_business:\n"
+        f.write(f"valuation_date: 2026-01-31\nhorizon_years: 5\ntime_step: monthly\n"
+                f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, index: {td}/index_scenarios.yaml, run: 1}}\nlines_of_business:\n"
                 f"  - name: fia\n    product: fia\n    inforce: {td}/modelpoints_fia.csv\n"
                 f"    inforce_layout: {td}/inforce/actuarigo_fia.yaml\n    assumptions: {td}/fia_renewal.yaml\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", proj, "-reserves", "none", "-nonforfeiture", "none",
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", proj, "-nonforfeiture", "none",
                         "-financials", "none", "-scenarios", "2", "-detail", "NINE_M65", "-out", f"{tmp}/out"]),
                        cwd=root, capture_output=True, text=True)
     if p.returncode:

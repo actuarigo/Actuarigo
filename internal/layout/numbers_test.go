@@ -60,13 +60,13 @@ func TestNumberAttributeErrors(t *testing.T) {
 		"bad default":  {head + "attributes:\n  qnq: {column: q, kind: number, default: x}\n", `attributes.qnq: default "x" is not a number`},
 		"bad constant": {head + "attributes:\n  qnq: {value: x, kind: number}\n", `attributes.qnq: value "x" is not a number`},
 	} {
-		if _, err := Parse([]byte(c.body), "l.yaml", testCatalogue()); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := Parse([]byte(c.body), "l.yaml", testCatalog()); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err %v, want %q", name, err, c.want)
 		}
 	}
 }
 
-// defaults_confirmed names catalogue fields, kept in the file's order; any
+// defaults_confirmed names catalog fields, kept in the file's order; any
 // other name, or one twice, is a load error. It changes nothing the reader
 // reads.
 func TestDefaultsConfirmed(t *testing.T) {
@@ -89,10 +89,10 @@ func TestDefaultsConfirmed(t *testing.T) {
 		t.Errorf("rows %v and %v differ", a, b)
 	}
 	for _, c := range []struct{ list, want string }{
-		{"[colour]", `defaults_confirmed: "colour" is not a test field`},
+		{"[color]", `defaults_confirmed: "color" is not a test field`},
 		{"[flag, flag]", `defaults_confirmed: "flag" is listed twice`},
 	} {
-		if _, err := Parse([]byte(body+"defaults_confirmed: "+c.list+"\n"), "l.yaml", testCatalogue()); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := Parse([]byte(body+"defaults_confirmed: "+c.list+"\n"), "l.yaml", testCatalog()); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err %v, want %q", c.list, err, c.want)
 		}
 	}
@@ -102,7 +102,7 @@ func TestDefaultsConfirmed(t *testing.T) {
 // map the field (after the header and the rows to skip, delimited or fixed
 // width), and leaves a mapped field as read.
 func TestNameRows(t *testing.T) {
-	cat := testCatalogue()
+	cat := testCatalog()
 	cat.Fields[codeF].Required = false
 	for _, c := range []struct{ layout, data string }{
 		{"name: t\nfile: {type: delimited, header: true, skip_rows: 1}\nfields:\n  amount: {column: amount}\n", "junk\namount\n1\n2\n3\n"},

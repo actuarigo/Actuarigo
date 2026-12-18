@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -19,6 +20,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
@@ -69,6 +71,27 @@ type Inputs struct {
 	// period).
 	Blobs *store.Store
 	Work  string
+	// Deferred, when set, takes the steps of a plan with ladder: in_close
+	// that read the analysis of change, and every step reading them: they
+	// are left out of this compile and built by Deferred.Finish once the
+	// rungs are in the graph (a close's run, IF1b). Nil: they are built at
+	// once, every rung read absent.
+	Deferred *Deferred
+	// Prior is the prior close's date (YYYY-MM-DD), "" or "none" for a
+	// first close or a compile outside a period: where IFRS 17's period
+	// of contracts initially recognized starts (IF2a).
+	Prior string
+	// PriorResults is the prior close's results folder (its node outputs,
+	// as signed), "" for none: IFRS 17's onerous test reads each line's
+	// ratio of risk adjustment to outflows there before the close starts
+	// (IP1 §2), so no step of the graph reads the prior close for it.
+	PriorResults string
+	// Rung is the step of the analysis of change this compile is for, ""
+	// for a close's own; RungsThrough are the ladder's rungs up to and
+	// including it (an IFRS 17 supplied risk adjustment reads whether the
+	// non-financial assumptions step is among them).
+	Rung         string
+	RungsThrough []string
 }
 
 // RunFunc is a node's run.
@@ -86,6 +109,14 @@ type BalancesRuntime interface {
 	// Write is a write member's run: its Result's Balances are the rows
 	// the period writes to balances.csv at sign-off.
 	Write(w BalancesWrite) RunFunc
+}
+
+// OpeningRows is a balances runtime that also lists its opening's rows
+// (a period's: at a first close, its opening balances import), read when
+// the graph is compiled: IFRS 17 starts fresh the contracts issued before
+// the period whose cohorts an imported opening leaves out (freshRecords).
+type OpeningRows interface {
+	OpeningRows() []BalanceRow
 }
 
 // BalancesRead is one member of a balances read.
@@ -115,12 +146,24 @@ type BalancesWrite struct {
 	// Notice is the basis's unvetted notice its balances file carries (the
 	// US stat basis's, US4; P10), "" for none.
 	Notice string
+	// NoneOK says the write may have no source at all: every step it
+	// writes is per unit of a rule set over ceding lines only (IF6a), and
+	// a model with no reinsurance has no such unit, so nothing is written.
+	NoneOK bool
+	// NoUnits is the reason the write gives when a name is missing and no
+	// source is any unit's (an IFRS 17 close that formed no cohorts:
+	// IFRS17NoCohortsText), "" to say the name is missing.
+	NoUnits string
 }
 
 // Sourced is a scalar with the node it came from.
 type Sourced struct {
 	Node   string
 	Scalar runner.Scalar
+	// Ref is the scalar's curve file (its hash) when its step gives one
+	// under the scalar's name (Result.Refs): a balance of kind curve
+	// keeps it as its ref.
+	Ref string
 }
 
 // BalanceRow is one row of balances.csv (VB01_7b).
@@ -140,10 +183,9 @@ type BalanceRow struct {
 type Requirements struct {
 	// Inactive is inspection metadata only; it never contributes a requirement or key.
 	Inactive []InactiveStep `yaml:"-" json:"-"`
-	// HeldFrom is, by basis and block, the holdings an asset solve of the
-	// block starts from (standalone deficits compare with them); a block
-	// no solve with assets values holds all its holdings. Not a requirement.
-	HeldFrom     map[string]map[string]HeldSource `yaml:"-" json:"-"`
+	// heldFrom is the compile's record of the holdings each asset solve
+	// starts from. It is absent if no asset solve was built at compile time.
+	heldFrom     *heldSources
 	Missing      []Missing
 	Inputs       []MissingInput
 	Capabilities []string // capabilities a plan requests that the registry lacks
@@ -153,6 +195,17 @@ type Requirements struct {
 	Records         []RecordCount      `yaml:"-" json:"-"`
 	EntityNotValued []EntityNotValued  `yaml:"-" json:"-"`
 	CloseInputs     []CloseInputSource `yaml:"-" json:"-"`
+	// Refused are the present inputs the compile refused, as the user
+	// meets them (refused_input.go): their readers fail. Not a requirement.
+	Refused []Refused `yaml:"-" json:"-"`
+	// RefusedInputs are the requirements those refusals caused, set
+	// aside until the run shows whether they failed a calculation
+	// (KeepRefusedInputs).
+	RefusedInputs []RefusedInput `yaml:"-" json:"-"`
+	// IFRS17Groupings are the IFRS 17 bases' groupings of the contracts
+	// issued (ifrs17_no_cohorts.go): a close whose grouping forms no
+	// cohorts, for any cause, ends in one line (FormsNoCohorts).
+	IFRS17Groupings []IFRS17Grouping `yaml:"-" json:"-"`
 }
 
 // Missing is a function, capability, solve target or engine entry point a
@@ -174,6 +227,9 @@ type MissingInput struct {
 	Count                           int
 	Nodes                           []string
 	LeftOut                         bool
+	// Plain: What is already in the pages' words (an IFRS 17 close's one
+	// line when it formed no cohorts), said as written.
+	Plain bool
 }
 
 // Empty reports whether nothing is required (records left out are not a
@@ -246,6 +302,9 @@ type Result struct {
 	Units map[string]map[string][]string
 	// Balances are a balances write's rows (VB01_7b).
 	Balances []BalanceRow
+	// Refs are a balances read's curve balances' blob hashes, by name
+	// (opening: absent_is_new, IF2a): the curve file each unit keeps.
+	Refs map[string]string
 	// Notes are said beside the result (an opening read as zero).
 	Notes []string
 	// Groups are a grouping step's rows for groups.csv: its rule set's
@@ -266,6 +325,10 @@ type Result struct {
 	// no unit, per line (VB01_12c): known only when it runs, so a run
 	// requirement (RunRequirements), and its readers' hole (noUnitHole).
 	NoUnit []NoUnitCount
+	// LeftOutRejected are an LCF node's line's rejection reasons the close
+	// already says as records left out (compiler.rejectedLeftOut): its
+	// counts of them are no run requirement (RunRequirements).
+	LeftOutRejected []string
 	// NotComputed is a missing node's reason ("not computed: …"), or a node
 	// whose inputs were not computed.
 	NotComputed string
@@ -285,6 +348,21 @@ type Result struct {
 	// Records are a step's per-record values (formula_reserve with
 	// records: true, US4): an allocation's step:<id> driver reads them.
 	Records []RecordValue
+	// IFRS17 are an ifrs17_fcf step's components, read by its parts.
+	IFRS17 *IFRS17Values
+	// IFRS17CSM are an ifrs17_csm step's balances and items, read by its
+	// parts.
+	IFRS17CSM *IFRS17CSMValues
+	// IFRS17RA is an ifrs17_ra step's risk adjustment and its pieces, read
+	// by its parts and by ifrs17_ra_ratio.
+	IFRS17RA *IFRS17RAValues
+	// Collected are a collector's (ifrs17_ceded) runs, one map per unit
+	// read, by line then scenario; IFRS17Underlying what each line's
+	// underlying groups give the group of reinsurance contracts held of
+	// each of its treaties (IF6a), by line then treaty, summed over the
+	// groups read.
+	Collected        []map[string][]*runner.LineValue
+	IFRS17Underlying map[string]map[string]IFRS17Underlying
 }
 
 // RecordValue is one record's values in a step's result: its line and id,
@@ -363,9 +441,9 @@ type fstep struct {
 	// built: its nodes are in the graph (a grouping step reading its run
 	// result needs it built first, VB01_12c).
 	built bool
-	// modelled are a solve's choices (US3a, solveChoices), nil without a
+	// modeled are a solve's choices (US3a, solveChoices), nil without a
 	// solve or when they cannot be used.
-	modelled *modelled
+	modeled *modeled
 	// cell is the assumption cell (US3b, plan.RunStep.AssumptionCells) a
 	// run step's nodes are built for, "" for a step without cells (and
 	// for a cells step's own member node over its cells, cellNodes);
@@ -373,6 +451,10 @@ type fstep struct {
 	// for every scenario of the step.
 	cell     string
 	scenario int
+	// shockMember is the member a cell's declared stress reads its shock
+	// at when the step has no member context of its own (cellNodes: the
+	// block, or a unit's entity), "" otherwise.
+	shockMember string
 	// solveLines are the lines of a block an exclusion test group's solve
 	// is over (groupLines), nil for the block whole.
 	solveLines []string
@@ -392,6 +474,7 @@ type compiler struct {
 	in                    Inputs
 	g                     *rungraph.Graph
 	req                   Requirements
+	heldFrom              heldSources
 	scenarios             []int
 	failedBlocks          map[string]string
 	steps                 []*fstep
@@ -399,6 +482,9 @@ type compiler struct {
 	// expanders by basis/ns/rules: the expander node's ID and the static
 	// nodes fed with each unit's nodes of a step.
 	expanders map[string]*expander
+	// horizonLines are the lines given a horizon node at compile time
+	// (horizonNodes); an expansion adds none for them (horizonUnitNodes).
+	horizonLines map[string]bool
 	// Records not valued, as missing nodes (holes) the steps that would
 	// value them read: rejected records by line, records with no unit by
 	// grouping step, uncovered records by basis (records.go).
@@ -408,6 +494,12 @@ type compiler struct {
 	built       bool // the static graph is built: an expansion reads holes, records no reader
 	snapshots   map[string]*scenarios.Snapshot
 	sets        map[store.Hash]*scenarioSet // the named scenario sets written, by key
+	// rejectedLeftOut are, by line, the reasons of the rejected records a
+	// basis leaves out and values the rest without (IFRS 17,
+	// rejectsLeftOut in records.go): the line's runs pass those rows over
+	// (runner.LineRun.RejectRows) and its LCF results' counts of them are
+	// said once, in the close's information, never a run requirement.
+	rejectedLeftOut map[string][]string
 
 	// refused are the lines a chapter's reserve method refuses, left out
 	// of it (refused.go); leftOut their records not valued, by basis,
@@ -439,6 +531,25 @@ type compiler struct {
 	// up (a stored output would stand whatever the gate says).
 	gatedKeys   map[store.Hash]bool
 	memberGates []string
+	// unservedSolves are the keys of static solve nodes that read a node
+	// with no key: never looked up (readKeys, unserved). servable are
+	// the keys of nodes a unit's expansion adds that the LateLookup may
+	// serve (a solve or a per-record reserve whose key holds all it reads,
+	// servable); pending each expansion node's key by ID until the graph
+	// holds it (nodeKey). cacheMu guards the three: expansions run on the
+	// executor's goroutines.
+	unservedSolves map[store.Hash]bool
+	servableKeys   map[store.Hash]bool
+	pending        map[string]store.Hash
+	cacheMu        sync.Mutex
+	// refusedIn are the present inputs refused (refused_input.go): their
+	// readers fail, never open requirements (IV1a).
+	refusedIn refusedInputs
+	// deferred are the steps Inputs.Deferred holds; rungs the analysis of
+	// change their rung reads read, by basis (rung_reads.go), set by
+	// Deferred.Finish (nil: every rung read absent).
+	deferred map[*fstep]bool
+	rungs    map[string]RungSource
 }
 
 // Compile compiles the bases' plans (one per active basis, loaded with a
@@ -462,11 +573,12 @@ func Compile(setup reporting.Setup, plans []*plan.Plan, model *runner.Model, in 
 func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans []*plan.Plan, model *runner.Model, in Inputs) (Requirements, error) {
 	c := &compiler{prefix: prefix, setup: setup, model: model, in: in, g: g, byID: map[string]*fstep{}, expanders: map[string]*expander{},
 		rejectHoles: map[string][]*hole{}, unitHoles: map[*fstep][]*hole{}, coverHoles: map[*basis][]*hole{},
-		lcfByKey: map[store.Hash]runner.LineRun{}, runByKey: map[store.Hash][]runner.LineRun{}, sets: map[store.Hash]*scenarioSet{}, subgroupRead: map[string][]string{}}
+		lcfByKey: map[store.Hash]runner.LineRun{}, runByKey: map[store.Hash][]runner.LineRun{}, sets: map[store.Hash]*scenarioSet{}, subgroupRead: map[string][]string{}, unservedSolves: map[store.Hash]bool{}}
 	var err error
 	if err := c.loadCarried(); err != nil {
 		return c.req, err
 	}
+	c.carryRolledStates(ifrs17RuleSets(plans))
 	if c.scenarios, err = model.Scenarios(); err != nil {
 		return c.req, err
 	}
@@ -479,6 +591,10 @@ func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans 
 			return c.req, err
 		}
 		b := &basis{name: p.Regime, prefix: prefix, plan: p, settings: settings}
+		c.ifrs17Basis(b)
+		if err := c.checkIFRS17(b); err != nil {
+			return c.req, err
+		}
 		for _, cp := range p.Capabilities {
 			for _, m := range p.AllMissing() {
 				if m.Kind == plan.MissingCapability && m.Name == cp && !slices.Contains(c.req.Capabilities, cp) {
@@ -509,6 +625,9 @@ func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans 
 		if err := c.groupsNode(b); err != nil {
 			return c.req, err
 		}
+		if err := c.indexNoteNode(b); err != nil {
+			return c.req, err
+		}
 	}
 	if err := c.checkScopeRegimes(plans); err != nil {
 		return c.req, err
@@ -533,7 +652,13 @@ func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans 
 	if err := c.records(); err != nil {
 		return c.req, err
 	}
+	if in.Deferred != nil {
+		c.markDeferred()
+	}
 	for _, fs := range c.steps {
+		if c.deferred[fs] {
+			continue // built by Deferred.Finish, after the rungs
+		}
 		if err := c.build(fs); err != nil {
 			return c.req, err
 		}
@@ -552,12 +677,17 @@ func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans 
 		}
 		c.ungated()
 		c.g.Lookup = c.lookup
+		c.g.LateLookup = c.lateLookup
 	}
+	c.dropRefused()
 	for i := range c.req.Inputs {
 		c.req.Inputs[i].Nodes = dedup(c.req.Inputs[i].Nodes)
 	}
 	for i := range c.req.Missing {
 		c.req.Missing[i].Nodes = dedup(c.req.Missing[i].Nodes)
+	}
+	if c.heldFrom.byBasis != nil {
+		c.req.heldFrom = &c.heldFrom
 	}
 	return c.req, nil
 }
@@ -633,7 +763,18 @@ func (c *compiler) flatten(b *basis, p *plan.Plan, prefix string, sc scope, sett
 		if err := c.bindChapter(b, &own); err != nil {
 			return fmt.Errorf("%s:%d: step %s: %w", s.File, s.Line, s.ID, err)
 		}
+		c.bindNew(b, s, &own)
 		decls := settingDecls(p)
+		if own.lineSettings != nil {
+			out, err := c.lineSettingOut(p, settings, own.lineSettings)
+			if err != nil {
+				return fmt.Errorf("%s:%d: step %s: %w", s.File, s.Line, s.ID, err)
+			}
+			own = own.intersect(scope{outLines: out})
+		}
+		if own.ceded {
+			own = own.intersect(scope{outLines: c.cededOut()})
+		}
 		u = slices.DeleteFunc(u, func(name string) bool { return decls[name].Per != "" })
 		u = append(slices.Clone(unset), u...)
 		in := sc.intersect(own)
@@ -726,9 +867,9 @@ func resolveSettings(p *plan.Plan, given map[string]any, overrides map[string]an
 			continue // a blank runs at its declared meaning: the default (EB1a)
 		}
 		if err := checkSetting(d, v); err != nil {
-			return nil, fmt.Errorf("reporting setup: settings: %s: %s: %w", p.Regime, k, err)
+			return nil, prefixed("reporting setup: settings: "+p.Regime, k, err)
 		}
-		out[k] = v
+		out[k] = numericSetting(d, v)
 	}
 	// A plan's own default (EB1a) stands for a setting the setup leaves out;
 	// a registered setting's default, and a file setting's (the plan's own
@@ -755,17 +896,70 @@ func resolveSettings(p *plan.Plan, given map[string]any, overrides map[string]an
 			if err := checkSetting(d, v); err != nil {
 				return nil, fmt.Errorf("%s: overrides: %s: %w", p.File, k, err)
 			}
+			v = numericSetting(d, v)
 		}
 		out[k] = v
 	}
 	return out, nil
 }
 
-func checkSetting(d plan.SettingDecl, v any) error {
-	if memberMap, ok := v.(map[string]any); ok {
+// numericSetting is a checked number, rate or integer setting with each
+// value the YAML reader left as text (3e+07: exponent form with no decimal
+// point, which yamlx.YAMLNumber reads) given as the number, in a member
+// map too, so every reader of the setting sees a number. A value with no
+// such text is returned as it is (the same map, not a copy).
+func numericSetting(d plan.SettingDecl, v any) any {
+	switch d.Kind {
+	case "rate", "number", "integer":
+	default:
+		return v
+	}
+	if !hasNumberText(v) {
+		return v
+	}
+	switch x := v.(type) {
+	case string:
+		f, _ := yamlx.YAMLNumber(x)
+		return f
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, y := range x {
+			out[k] = numericSetting(d, y)
+		}
+		return out
+	}
+	return v
+}
+
+// hasNumberText is whether v, or a value of a map in it, is text that
+// yamlx.YAMLNumber reads as a number.
+func hasNumberText(v any) bool {
+	switch x := v.(type) {
+	case string:
+		_, ok := yamlx.YAMLNumber(x)
+		return ok
+	case map[string]any:
+		for _, y := range x {
+			if hasNumberText(y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func checkSetting(d plan.SettingDecl, v any) error { return checkSettingAt(d, v, d.Name) }
+
+// checkSettingAt is checkSetting with key naming where the value was given
+// in a range refusal: the setting's name, with the block or entity after it
+// for a member's value (ecr.entities.bermuda).
+func checkSettingAt(d plan.SettingDecl, v any, key string) error {
+	if memberMap, ok := v.(map[string]any); ok && !shareOrAmountValue(d, v) {
 		return checkMemberSetting(d, memberMap)
 	}
 	switch d.Kind {
+	case plan.KindShareOrAmount:
+		return checkShareOrAmount(v, key)
 	case "list":
 		values, ok := textList(v)
 		if !ok {
@@ -793,14 +987,17 @@ func checkSetting(d plan.SettingDecl, v any) error {
 			}
 		}
 	case "rate", "number":
-		if _, ok := toFloat(v); !ok {
+		f, ok := yamlx.YAMLNumber(v)
+		if !ok {
 			return fmt.Errorf("%v is not a number", v)
 		}
+		return checkRange(d, f, key)
 	case "integer":
-		f, ok := toFloat(v)
+		f, ok := yamlx.YAMLNumber(v)
 		if !ok || f != math.Trunc(f) {
 			return fmt.Errorf("%v is not a whole number", v)
 		}
+		return checkRange(d, f, key)
 	case "bool":
 		if _, ok := v.(bool); !ok {
 			return fmt.Errorf("%v is not true or false", v)
@@ -817,18 +1014,42 @@ func checkSetting(d plan.SettingDecl, v any) error {
 	return nil
 }
 
-func toFloat(v any) (float64, bool) {
-	switch x := v.(type) {
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case float64:
-		return x, !math.IsNaN(x) && !math.IsInf(x, 0)
+// checkRange is the setting's declared range (min: and max:, inclusive)
+// through yamlx's shared checks: "<key> = <value> is outside [lo, hi]" or
+// "... must be at least <min>". No range declared is no check.
+func checkRange(d plan.SettingDecl, f float64, key string) error {
+	var err error
+	switch {
+	case d.Min != nil && d.Max != nil:
+		err = yamlx.Within(key, f, *d.Min, *d.Max)
+	case d.Min != nil:
+		err = yamlx.AtLeast(key, f, *d.Min)
+	case d.Max != nil:
+		err = yamlx.Within(key, f, math.Inf(-1), *d.Max)
 	}
-	return 0, false
+	if err != nil {
+		return rangeError{err}
+	}
+	return nil
+}
+
+// rangeError is a range refusal: it already names the setting and the block
+// or entity, so the callers that prefix a setting's errors with them leave
+// it as it is.
+type rangeError struct{ error }
+
+func (e rangeError) Unwrap() error { return e.error }
+
+// prefixed is err with where before it; a rangeError names its own place
+// (the setting and member), so only outer is put before it.
+func prefixed(outer, where string, err error) error {
+	if errors.As(err, &rangeError{}) {
+		return fmt.Errorf("%s: %w", outer, err)
+	}
+	if where != "" {
+		outer += ": " + where
+	}
+	return fmt.Errorf("%s: %w", outer, err)
 }
 
 // evalStatic decides a when with no step refs: ok false when a setting it
@@ -935,7 +1156,13 @@ func (c *compiler) refStep(fs *fstep, ref string) (*fstep, string) {
 // reads are the steps fs reads for its nodes' data: of, uses and by
 // (plan.Step.Reads; its when's refs are its gate's, gateNode).
 func (fs *fstep) reads() []string {
-	return fs.s.ReadsOf(plan.ReadOf, plan.ReadUses, plan.ReadBy, plan.ReadAssets, plan.ReadArg)
+	out := fs.s.ReadsOf(plan.ReadOf, plan.ReadUses, plan.ReadBy, plan.ReadAssets, plan.ReadArg)
+	for _, r := range fs.s.Reads() {
+		if r.Kind == plan.ReadRung && r.In != plan.ReadWhen {
+			out = append(out, r.Ref) // a when's rung reads are its gate's
+		}
+	}
+	return out
 }
 
 // ensureGate compiles fs's dynamic when into its gate node, once (a plan
@@ -1076,6 +1303,11 @@ func (c *compiler) build(fs *fstep) error {
 				}
 				fs.set = set
 			}
+			// Its runs read the set's scenarios, else (none named, or the set
+			// not built) the projection's.
+			if err := c.checkIndexPaths(fs, fs.set); err != nil {
+				return err
+			}
 			if sv := s.Run.Solve; fs.hole == "" && sv != nil && sv.Target == "collar" {
 				if why := collarArgs(sv); why != "" {
 					c.markMissing(fs, "solve args", "collar ("+why+")")
@@ -1087,12 +1319,12 @@ func (c *compiler) build(fs *fstep) error {
 				}
 			}
 			if sv := s.Run.Solve; fs.hole == "" && fs.missing == "" && sv != nil {
-				// The modelled reserve's choices (US3a, P5).
+				// The modeled reserve's choices (US3a, P5).
 				mc, why := c.solveChoices(fs)
 				if why != "" {
 					c.markMissing(fs, "solve args", sv.Target+" ("+why+")")
 				}
-				fs.modelled = mc
+				fs.modeled = mc
 				if mc != nil && mc.keep {
 					// The kept scenarios fit in memory before anything grows (P6).
 					n, blocks := len(c.scenarios), 0
@@ -1163,6 +1395,14 @@ func (c *compiler) build(fs *fstep) error {
 				}
 			}
 		}
+	case s.Per == "line":
+		// The lines of the step's scope (an IFRS 17 line out of scope has
+		// no member).
+		for _, l := range c.model.Lines() {
+			if fs.scope.keepsLine(l) {
+				members = append(members, "line="+l.Name)
+			}
+		}
 	case s.Per == "stress":
 		names, err := c.stressNames(fs)
 		if err != nil {
@@ -1203,6 +1443,13 @@ func (c *compiler) build(fs *fstep) error {
 		return c.unitStep(fs)
 	}
 	for _, m := range members {
+		if id, err := c.checkRungReads(fs, m); err != nil || id != "" {
+			if err != nil {
+				return err
+			}
+			fs.members = append(fs.members, member{name: m, id: id})
+			continue
+		}
 		mfs, dropped, err := fs, false, error(nil)
 		if !blockStressRun(fs) {
 			mfs, dropped, err = c.prepareMember(fs, m)
@@ -1213,7 +1460,7 @@ func (c *compiler) build(fs *fstep) error {
 		if dropped {
 			continue
 		}
-		id, err := c.memberNodes(mfs, m, nil, c.memberEmitter(mfs, m))
+		id, err := c.memberNodes(mfs, m, nil, c.rungKeyed(mfs, m, "", c.memberEmitter(mfs, m)))
 		if err != nil {
 			return err
 		}
@@ -1300,6 +1547,10 @@ func (c *compiler) stressFiles(fs *fstep) map[string]string {
 // of a unit step of the same rule set is that unit's node. ok is false for
 // a read of a dropped step or of no step.
 func (c *compiler) depsOne(fs *fstep, m, ref, unit string) (ids []string, ok bool) {
+	if _, _, rung := plan.SplitRungRef(ref); rung {
+		ids, _, _ = c.rungRead(fs, m, ref, unit) // an absent read has no node (checkRungReads)
+		return ids, true
+	}
 	t, part := c.refStep(fs, ref)
 	if t == nil || t.dropped {
 		return nil, false
@@ -1316,16 +1567,47 @@ func (c *compiler) depsOne(fs *fstep, m, ref, unit string) (ids []string, ok boo
 	}
 	if t.unit != "" {
 		if unit != "" && t.unit == fs.unit && t.b == fs.b && t.ns == fs.ns {
+			if cellPart(t, part) {
+				cell := *t
+				cell.cell = part
+				return []string{nodeID(&cell, "unit="+unit)}, true // <step>.<cell>
+			}
+			if fcf, known := ifrs17FCFPart(t, part); fcf && known {
+				return []string{nodeID(t, "unit="+unit) + "/" + part}, true // <step>.<component>
+			}
+			if ra, known := ifrs17RAPart(t, part); ra && known {
+				return []string{nodeID(t, "unit="+unit) + "/" + part}, true // <step>.<part>
+			}
+			if csm, known := ifrs17CSMPart(t, part); csm && known {
+				return []string{csmPartNode(nodeID(t, "unit="+unit), part)}, true // <step>.<part>
+			}
 			return []string{nodeID(t, "unit="+unit)}, true
 		}
 		if e := c.expanders[expanderKey(t)]; e != nil {
-			e.feed(t, nodeID(fs, m))
 			// The records with no unit are valued by no unit's nodes.
 			ids = append(ids, c.readHoles(c.unitHoles[e.groupStep], nodeID(fs, m))...)
+			if part == IFRS17CSMPart && unitCSMPart(t, part) {
+				e.feed(t, nodeID(fs, m), m) // <csm step>.csm: each unit's own node
+				return append(ids, unitToken(e.id, nodeID(t, "unit="))), true
+			}
+			if ra, known := ifrs17RAPart(t, part); known && ra || unitCSMPart(t, part) {
+				// <step>.<part> from outside the units: each unit's part node.
+				e.feedPart(t, nodeID(fs, m), m, part)
+				return append(ids, unitToken(e.id, nodeID(t, "unit="))+partSuffix+part), true
+			}
+			e.feed(t, nodeID(fs, m), m)
 			return append(ids, unitToken(e.id, nodeID(t, "unit="))), true
 		}
 		return nil, false
 	}
+	return append(ids, c.memberIDs(t, m, part)...), true
+}
+
+// memberIDs are the nodes of the static step t a member m reads (the read's
+// part, "" for all): t's members the same member's where both are per the
+// same thing, an entity's own blocks, the named stress for id.part.
+func (c *compiler) memberIDs(t *fstep, m, part string) []string {
+	var ids []string
 	kind := func(x string) string { k, _, _ := strings.Cut(x, "="); return k }
 	for _, tm := range t.members {
 		if part != "" && strings.HasPrefix(tm.name, "stress=") && tm.name != "stress="+part {
@@ -1356,6 +1638,14 @@ func (c *compiler) depsOne(fs *fstep, m, ref, unit string) (ids []string, ok boo
 		}
 		if part == "excluded_assets" && t.s.Run != nil && t.s.Run.Assets != "" {
 			ids = append(ids, tm.id+"/excluded_assets")
+		} else if cellPart(t, part) {
+			cell := *t
+			cell.cell = part
+			ids = append(ids, nodeID(&cell, tm.name)) // <step>.<cell>: that cell's node in the member
+		} else if fcf, known := ifrs17FCFPart(t, part); fcf && known {
+			ids = append(ids, tm.id+"/"+part) // <step>.<component>
+		} else if ra, known := ifrs17RAPart(t, part); ra && known {
+			ids = append(ids, tm.id+"/"+part) // <step>.<part>
 		} else if part == SubgroupPart && t.s.Run != nil && t.s.Run.Solve != nil {
 			// <step>.subgroup: each subgroup's solve once, each other
 			// block's own (US3a; a blank subgroup is each block alone).
@@ -1372,7 +1662,7 @@ func (c *compiler) depsOne(fs *fstep, m, ref, unit string) (ids []string, ok boo
 			ids = append(ids, tm.id)
 		}
 	}
-	return ids, true
+	return ids
 }
 
 // sameEntity reports whether members a and b, one per entity and the other
@@ -1421,6 +1711,10 @@ func (c *compiler) deps(fs *fstep, m, unit string) []string {
 // run reads: the nodes the expansion fed).
 func unitToken(expander, prefix string) string { return "@" + expander + "@" + prefix }
 
+// partSuffix follows a unit token's prefix with the part it reads: the
+// nodes fed under the prefix that end in /<part>.
+const partSuffix = "|/"
+
 func cutToken(id string) (expander, prefix string, ok bool) {
 	rest, ok := strings.CutPrefix(id, "@")
 	if !ok {
@@ -1440,9 +1734,10 @@ func resolveIDs(in rungraph.Inputs, ids []string) []string {
 			out = append(out, id)
 			continue
 		}
+		prefix, part, hasPart := strings.Cut(prefix, partSuffix)
 		var fed []string
 		for k := range in {
-			if strings.HasPrefix(k, prefix) {
+			if strings.HasPrefix(k, prefix) && (!hasPart || strings.HasSuffix(k, "/"+part)) {
 				fed = append(fed, k)
 			}
 		}

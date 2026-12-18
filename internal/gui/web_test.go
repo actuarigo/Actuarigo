@@ -33,7 +33,7 @@ func TestOnlyAPIFetches(t *testing.T) {
 // The pages ask in their own dialogs (ui.js modal, askText), never with
 // the browser's prompt, alert or confirm, which a desktop window does not
 // show (DW2a): prompt answers nothing there, and the page goes on as if
-// cancelled.
+// canceled.
 func TestNoBrowserDialogs(t *testing.T) {
 	call := regexp.MustCompile(`(^|[^\w$.]|window\.)(prompt|alert|confirm)\s*\(`)
 	err := fs.WalkDir(webFS, "web", func(p string, d fs.DirEntry, err error) error {
@@ -174,7 +174,7 @@ func TestNameRuleMatchesServer(t *testing.T) {
 // TestSensitivityNoOlderEditor: no widget chooses an older editor on a
 // sensitivity's page (SN2b §2.1): ctx.allLines is read nowhere but
 // form.js's mode plumbing, ctx.inherited only passed on as a state (the
-// grey of a value from the base, !!ctx.inherited), never tested to pick
+// gray of a value from the base, !!ctx.inherited), never tested to pick
 // an editor; form.js draws every section in sensitivity mode (no
 // SENS_SECTIONS gate).
 func TestSensitivityNoOlderEditor(t *testing.T) {

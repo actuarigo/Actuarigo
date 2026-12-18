@@ -21,7 +21,7 @@ export const summaryText = (kind, s) => [plural(s.scenarios, "scenario"), `month
   `${kind === "interest" ? "tenors" : s.labels.length === 1 ? "index" : "indices"} ${s.labels.join(", ")}`].join(" · ");
 
 // describeSheet opens the sheet on a sniff's answer; resolves to the saved
-// set ({path, name, summary}), or undefined when cancelled.
+// set ({path, name, summary}), or undefined when canceled.
 export function describeSheet(sn) {
   const d = { csv: sn.csv, kind: sn.kind, name: sn.name, delimiter: sn.delimiter, skip_rows: sn.skip_rows, scenario: sn.scenario, time: sn.time,
     columns: sn.columns.map((c) => ({ ...c })), percent: !!sn.percent, rate_type: sn.rate_type || "spot", compounding: sn.compounding || "annual", edit: sn.edit || "" };
@@ -36,8 +36,16 @@ export function describeSheet(sn) {
   // check reads the description as it stands (nothing written).
   const check = async () => {
     const n = ++seq;
-    const r = await api.scenarioSave({ ...d, dry: true }).catch((e) => ({ error: e.message }));
-    if (n === seq) say(r.summary, r.error);
+    const r = await api.scenarioSave({ ...d, dry: true, header: sn.headers }).catch((e) => ({ error: e.message }));
+    if (n !== seq) return;
+    say(r.summary, r.error);
+    if (Array.isArray(r.not_read)) drawNotRead(r.not_read);
+  };
+  // Not read: the columns the description does not use, as the server
+  // says (the sniff's, then each check's for the current choices).
+  const notReadBox = h("div");
+  const drawNotRead = (left) => {
+    fill(notReadBox, left && left.length ? h("p", { class: "muted small", id: "sheet-not-read", text: `Not read: ${left.length === 1 ? "column" : "columns"} ${left.join(", ")}` }) : null);
   };
   const columnSelect = (label, key) => dropdown(label, sn.headers.map((x) => [x, x]), d[key], (v) => { d[key] = v; check(); });
   const text = (label, value, onValue, attrs) => h("input", { type: "text", value: value || "", "aria-label": label, spellcheck: false, ...attrs,
@@ -58,8 +66,9 @@ export function describeSheet(sn) {
     kgroup(interest ? "Tenors" : "Indices", ...colRows,
       interest ? row("Rates are", segmented("Rates are", [[false, "Decimals"], [true, "Percents"]], d.percent, (v) => { d.percent = v; check(); })) : null),
     more,
-    sn.not_read && sn.not_read.length ? h("p", { class: "muted small", id: "sheet-not-read", text: `Not read: ${sn.not_read.length === 1 ? "column" : "columns"} ${sn.not_read.join(", ")}` }) : null,
+    notReadBox,
     err);
+  drawNotRead(sn.not_read);
   say(sn.summary, sn.problem);
   let saved;
   return modal({ title: "Describe this file", wide: true, body,
@@ -74,7 +83,7 @@ export function describeSheet(sn) {
 // describeFile sniffs a CSV (or reopens a described .yaml, edit) and shows
 // the sheet. Resolves to {path, name, summary} saved (or the description
 // already reading the CSV, reused), {message} when the file cannot be
-// described, or undefined when cancelled.
+// described, or undefined when canceled.
 export async function describeFile(path, kind, edit) {
   const sn = await api.scenarioSniff({ path, kind, edit: !!edit }).catch((e) => ({ error: e.message }));
   if (sn.error) return { message: sn.error };

@@ -1,6 +1,9 @@
 # actuarigo table: 1
-# name: 2017 cso loaded anb
+# name: 2017 CSO loaded, age nearest birthday
+# kind: mortality
+# for: life
 # source: Society of Actuaries mortality table collection
+# prescribed: yes
 # units: rate
 # between rows: step
 # past last row: hold

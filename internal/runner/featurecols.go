@@ -12,7 +12,9 @@ package runner
 // policy's monthly detail one per month.
 
 import (
+	"io"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/actuarigo/actuarigo/projection"
@@ -46,12 +48,13 @@ type policyLine struct {
 // policy summary, the line (policy) and the summary being written (*cur);
 // for the detail, the policy's flows.
 type outCtx struct {
-	res       projection.RunResult
-	months    int
-	valuation time.Time
-	policy    policyLine
-	cur       **projection.Summary
-	flows     *projection.CashFlows
+	res           projection.RunResult
+	months        int
+	valuation     time.Time
+	policy        policyLine
+	cur           **projection.Summary
+	flows         *projection.CashFlows
+	monthlyHeader *monthlyHeader // set only while building a monthly report's columns
 }
 
 // featureOutputs lists every feature's columns, in output order, for the
@@ -86,6 +89,7 @@ var featureOutputs = []struct {
 	{"dpa", deferredPremiumColumns},      // deferred_premium_output.go
 	{"ul_stat", ulStatColumns},           // ulstat_output.go
 	{"vm20_npr", nprColumns},             // npr_output.go
+	{"cost_items", costItemColumns},      // costitem_output.go
 }
 
 // featureCols are a file's feature columns, in featureOutputs order; nil
@@ -94,8 +98,88 @@ func featureCols(table outTable, o *outCtx) func(int) []string {
 	cols := make([]func(int) []string, len(featureOutputs))
 	for i, f := range featureOutputs {
 		cols[i] = f.cols(table, o)
+		if o.monthlyHeader != nil && cols[i] != nil {
+			o.monthlyHeader.names = append(o.monthlyHeader.names, cols[i](0)...)
+		}
 	}
 	return joinCols(cols...)
+}
+
+// monthlyHeader tracks which report columns derive their headings from a
+// strategy or rider name. Standard columns keep their names even when they
+// occur after one of these columns.
+type monthlyHeader struct {
+	names []string
+	named map[int]string // column index to fallback prefix
+}
+
+// appendNamedColumns adds headings derived from a strategy or rider name.
+func (o *outCtx) appendNamedColumns(names []string, prefix string, more ...string) []string {
+	if h := o.monthlyHeader; h != nil {
+		if h.named == nil {
+			h.named = make(map[int]string)
+		}
+		for i := range more {
+			h.named[len(h.names)+len(names)+i] = prefix
+		}
+	}
+	return append(names, more...)
+}
+
+// disambiguate preserves all standard headings and each uncontested heading.
+// Avoid every original heading when choosing a replacement, including ones
+// from features written later in the same report.
+func (h *monthlyHeader) disambiguate() {
+	if len(h.named) == 0 {
+		return
+	}
+	owners := make(map[string]int, len(h.names))
+	for i, name := range h.names {
+		_, taken := owners[name]
+		_, named := h.named[i]
+		if !taken || !named {
+			owners[name] = i
+		}
+	}
+	for i, name := range h.names {
+		prefix, named := h.named[i]
+		if !named || owners[name] == i {
+			continue
+		}
+		base := prefix + name
+		name = base
+		for n := 2; ; n++ {
+			if _, taken := owners[name]; !taken {
+				break
+			}
+			name = base + "__" + strconv.Itoa(n)
+		}
+		h.names[i], owners[name] = name, i
+	}
+}
+
+// newMonthlyCSV composes the full header before assigning collision names.
+// Data rows continue to use the same column functions and positions.
+func newMonthlyCSV(w io.Writer, table outTable, o *outCtx, names []string, leading ...func(int) []string) *fiaCSV {
+	h := monthlyHeader{names: names}
+	for _, cols := range leading {
+		if cols != nil {
+			h.names = append(h.names, cols(0)...)
+		}
+	}
+	ctx := *o
+	ctx.monthlyHeader = &h
+	rows := joinCols(append(leading, featureCols(table, &ctx))...)
+	h.disambiguate()
+	return newFIACSV(w, func(n int) []string {
+		if n == 0 {
+			return h.names
+		}
+		if rows == nil {
+			return nil
+		}
+		return rows(n)
+	})
 }
 
 // joinCols is cols' columns, one after the other; nil ones are skipped, and

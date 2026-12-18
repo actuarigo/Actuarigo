@@ -16,7 +16,10 @@ package reserves
 //     guaranteed values lower the strike the indexed accounts' option must
 //     clear. The indexed strategies are one credit on the one index
 //     return, the sum by account share of each strategy's credit
-//     (ag35CombinedCredit), given to the existing distribution integration.
+//     (ag35CombinedCredit), given to the existing distribution integration,
+//     whose every account value point keeps its own mix of the strategies
+//     (ag35Mix): each strategy is credited its own credit on the one index
+//     outcome, so the shares follow each path.
 //  2. Otherwise (two indices, two term lengths, a specified credit
 //     strategy beside another), each strategy is valued on its own with its
 //     share of the account value, the minimum value, the cash value and the
@@ -32,11 +35,10 @@ package reserves
 // us_stat_ag35.go's and us_stat_carvm.go's):
 //   - The accounts by strategy at each valuation point are the
 //     projection's. Within one valuation, money stays in its strategy, and
-//     no transfer between strategies is assumed; but the combined credit of
-//     case 1 holds the indexed strategies' shares at the valuation point's
-//     for every later term (strategies whose credits differ drift apart on
-//     each index path, which one dimension cannot follow). It is exact for
-//     the next term, and for strategies whose credits are the same.
+//     no transfer between strategies is assumed. In case 1 the strategies'
+//     shares move with their own credits along each index path, on the
+//     floor path and in the distribution; where compression merges account
+//     value points, the merged point takes their balance-weighted mix.
 //   - The policy fee, which the projection takes from every strategy in
 //     proportion to its value, is split by the shares at the valuation
 //     point (exact with no fee, the fixture's case).
@@ -319,19 +321,39 @@ type partStrategy struct {
 }
 
 // floorCredit is the combined credit at index return r of a term starting
-// in policy year py, given the lead strategy's credit lead; inProgress is
-// whether the term is the one in progress at the valuation point (its
-// declared parameters hold).
-func (sp *strategyParts) floorCredit(lead float64, py int, r float64, inProgress bool) float64 {
-	x := sp.weights[0] * lead
+// in policy year py, given the lead strategy's credit lead, on the indexed
+// strategies' mix (the lead's first), which it then moves to the shares
+// after each strategy's own credit; inProgress is whether the term is the
+// one in progress at the valuation point (its declared parameters hold).
+func (sp *strategyParts) floorCredit(mix []float64, lead float64, py int, r float64, inProgress bool) float64 {
+	credits := make([]float64, len(mix))
+	credits[0] = lead
 	for i, w := range sp.with {
 		override := (*float64)(nil)
 		if inProgress {
 			override = w.current
 		}
-		x += sp.weights[1+i] * indexedCredit(w.s, py, r, override)
+		credits[1+i] = indexedCredit(w.s, py, r, override)
+	}
+	x := 0.0
+	for i, c := range credits {
+		x += mix[i] * c
+	}
+	if g := 1 + x; g > 0 {
+		for i, c := range credits {
+			mix[i] *= (1 + c) / g
+		}
 	}
 	return x
+}
+
+// newMix is the indexed strategies' mix at the valuation point, for the
+// distribution integration (nil: a single indexed strategy).
+func (sp *strategyParts) newMix() *ag35Mix {
+	if sp == nil || len(sp.with) == 0 {
+		return nil
+	}
+	return &ag35Mix{points: [][]float64{slices.Clone(sp.weights)}}
 }
 
 // options fills buf with the indexed strategies' options for one term: the
@@ -419,6 +441,9 @@ func (fa *fixedAccounts) withdraw(_ int, share float64) {
 type ag35CombinedCredit struct {
 	options []projection.IndexCreditOption // one term, one market: the lead's first
 	weights []float64
+	// parts are each integration cell's credit by strategy, in options'
+	// order: the credits on that cell's one index level (the transition's).
+	parts [][]float64
 }
 
 // newAG35CombinedTransition is the distribution integration's transition
@@ -426,7 +451,15 @@ type ag35CombinedCredit struct {
 func newAG35CombinedTransition(c *ag35CombinedCredit, cells int) (ag35Transition, error) {
 	o := c.options[0]
 	df := math.Pow(1+o.RiskFree, -o.Years)
-	t := ag35Transition{option: o, combined: c, discount: df, mean: c.value() / df, least: c.least(), most: c.most(), outcomes: c.outcomes(cells)}
+	outcomes, levels := c.outcomesAt(cells)
+	c.parts = make([][]float64, len(levels))
+	for j, x := range levels {
+		c.parts[j] = make([]float64, len(c.options))
+		for i := range c.options {
+			c.parts[j][i] = ag35PartCredit(&c.options[i], x)
+		}
+	}
+	t := ag35Transition{option: o, combined: c, discount: df, mean: c.value() / df, least: c.least(), most: c.most(), outcomes: outcomes}
 	return t, t.validate()
 }
 
@@ -645,16 +678,17 @@ func (c *ag35CombinedCredit) callValue(k float64) float64 {
 	return v + (c.credit(at)-k)*digital.Value()
 }
 
-// outcomes are the combined credit's integration cells: an atom on each
+// outcomesAt are the combined credit's integration cells: an atom on each
 // piece where it is flat, and on each piece where it rises cells in
 // proportion to the piece's probability (at least one each; cells/2 in
-// all, as one strategy's), two moment-matched points each.
-func (c *ag35CombinedCredit) outcomes(cells int) []ag35CreditOutcome {
+// all, as one strategy's), two moment-matched points each; and each
+// cell's index level, at which every strategy's own credit is read.
+func (c *ag35CombinedCredit) outcomesAt(cells int) ([]ag35CreditOutcome, []float64) {
 	o := c.options[0]
 	sd := o.Volatility * math.Sqrt(o.Years)
-	fwd := o.Spot * math.Pow((1+o.RiskFree)*(1-o.DividendYield), o.Years)
+	fwd := ag35Forward(o)
 	if sd == 0 {
-		return []ag35CreditOutcome{{c.credit(fwd), 1}}
+		return []ag35CreditOutcome{{c.credit(fwd), 1}}, []float64{fwd}
 	}
 	cdf := func(k float64) float64 {
 		switch {
@@ -681,16 +715,22 @@ func (c *ag35CombinedCredit) outcomes(cells int) []ag35CreditOutcome {
 	}
 	half := max(cells/2, 1)
 	out := make([]ag35CreditOutcome, 0, cells+2*len(pieces))
+	levels := make([]float64, 0, cap(out))
 	for _, p := range pieces {
 		if p.ph <= p.pl {
 			continue
 		}
 		if c.slope(p.x) <= 0 {
 			out = append(out, ag35CreditOutcome{c.credit(p.x), p.ph - p.pl})
+			levels = append(levels, p.x)
 			continue
 		}
 		n := max(int(math.Round(float64(half)*(p.ph-p.pl)/rising)), 1)
-		out = ag35LognormalCells(out, fwd, sd, p.pl, p.ph, n, c.affine(p.x))
+		affine := c.affine(p.x)
+		out = ag35LognormalCells(out, fwd, sd, p.pl, p.ph, n, func(x float64) float64 {
+			levels = append(levels, x)
+			return affine(x)
+		})
 	}
-	return out
+	return out, levels
 }

@@ -1,5 +1,7 @@
 # actuarigo table: 1
-# name: 2012 iam period anb
+# name: 2012 IAM period, age nearest birthday
+# kind: mortality
+# for: annuity
 # source: Society of Actuaries mortality table collection
 # units: rate
 # between rows: step

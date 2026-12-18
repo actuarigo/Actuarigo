@@ -41,10 +41,10 @@ def raw_basis(raw, b, i, plan):
     k = b.tenors.index(used.pop()) if used else 0
     rs = lambda s: ("rate", s[0]) if s[2] == 0 else ("tenor", s[2], s[3])
     r = raw.spda_basis()
-    r.update(disc=y["discount_rate"], tau=b.TAU, infl=exp["inflation"], lapse=lambda p: t["lapse"], maint=exp["per_policy_annual"],
-             maint_av=exp["pct_of_av"], acq_pp=acq["per_policy"], acq_fy=acq["pct_of_first_year_premium"],
-             upfront=comm["upfront_pct_of_premium"], trail=comm["trail_pct_of_premium_by_policy_year"],
-             upfront_av=comm["upfront_pct_of_av"], trail_av=comm["trail_pct_of_av_by_policy_year"],
+    r.update(disc=y["discount_rate"], tau=b.TAU, infl=exp["inflation"], lapse=lambda p: t["lapse"], maint=exp["maint_per_policy"],
+             maint_av=exp["maint_av"], acq_pp=acq["acq_per_policy"], acq_fy=acq["acq_premium"],
+             upfront=comm["comm_first"], trail=comm["comm_renewal"],
+             upfront_av=comm["comm_first_av"], trail_av=comm["comm_renewal_av"],
              guarantee=t["guarantee"], stub=rs(t["stub"]), issue=rs(t["issue"]), renewal=rs(t["renewal"]), floor=t["floor"],
              ceiling=t["ceiling"], policy_fee=ct["policy_fee"], free=ct["free_withdrawal"], ann=ct.get("annuitization_rate", 0),
              sc=lambda p: t["sc"], pw=i["PW"], mcv=i["MCV"], flexible=False, mortality_static=not i["IMPROVE"],

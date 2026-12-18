@@ -58,7 +58,7 @@ from _lib.scratch import mkdtemp  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.tables import one_sex  # noqa: E402
 from _lib.paid import effective_issue  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib.payout_raw import prospective, compare, unique_rows, checked_ids, id_mutation_probes, complete_months, mutation_probes, fail_hook
 sys.excepthook = fail_hook
 from _lib.endowment_raw import outgo as endowment_outgo, load as load_basis, rule, par_rows
@@ -71,25 +71,8 @@ STEP = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1, "single": 0
 by_year = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
 
 
-# The engine reports no per-policy value once the policy has gone: from the
-# first month no policy is in force at its start (below 1e-9, after some
-# were), these are 0.
-PER_POLICY = ("face", "rop_amount", "death_benefit_per_policy", "cash_value_per_policy_eom", "net_amount_at_risk", "corridor_binding",
-              "wx_monthly", "commission_base_per_policy", "pua_cash_value_per_policy_eom")
-
-
-def clear_gone(rows):
-    seen = False
-    for r in rows:
-        n = r.get("inforce_bom", 0.0) + r.get("rpu_inforce_bom", 0.0) + r.get("certain_inforce_bom", 0.0)
-        if n >= 1e-9:
-            seen = True
-        elif seen:
-            for k in r:
-                if k in PER_POLICY or (k.startswith("sg_") and k.endswith("_pass")) or k in ("av_exhausted", "holding_guarantee") or \
-                        (k.startswith("shadow_") and k.endswith("_value_at_timing")):
-                    r[k] = "" if k == "holding_guarantee" else 0.0
-    return rows
+from _lib.plumbing import clear_gone, months_between  # noqa: E402
+from _lib import costitems as cost  # noqa: E402
 
 def select_ultimate(p):
     rows = list(csv.reader(open(p)))[1:]
@@ -103,9 +86,6 @@ MORT = {"M": select_ultimate(one_sex(MORTALITY_PATH, "male")),
 def add_months(d, n):
     y, m = divmod(d.month - 1 + n, 12)
     return dt.date(d.year + y, m + 1, d.day)
-
-def months_between(a, b):
-    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
 
 def monthly_lapses(w, s):
     """The rate in a policy year's first month and in the others: s × w,
@@ -122,8 +102,10 @@ def project(mp, basis, tau, reduced, pure, n=N, horizon=False):
     issue = effective_issue(dt.date.fromisoformat(mp["issue_date"]), VAL)
     D = months_between(issue, VAL + dt.timedelta(days=1))
     x, plan, face, sex = int(mp["issue_age"]), mp["plan_code"], float(mp["face"]), mp["sex"]
-    cover = int(mp["coverage_years"]) * 12 if mp["coverage_years"] else (int(mp["coverage_to_age"]) - x) * 12
-    pay, step, modal = int(mp["pay_years"]), STEP[mp["premium_mode"]], float(mp["modal_premium"])
+    cover = int(mp["coverage_years"]) * 12 if mp.get("coverage_years") else (int(mp.get("coverage_to_age") or 121) - x) * 12
+    mode = mp.get("premium_mode") or "annual"
+    pay = int(mp.get("pay_years") or (1 if mode == "single" else cover // 12))
+    step, modal = STEP[mode], float(mp.get("modal_premium") or 0)
     sel, ult = MORT[sex]
     scalar = rule(basis["mortality"]["scalar"], mp)
     pcts = rule(basis.get("cash_values"), mp)["pct_of_face"]["by_policy_year"] if basis.get("cash_values") else []
@@ -134,7 +116,7 @@ def project(mp, basis, tau, reduced, pure, n=N, horizon=False):
     skew_by_year = rule(basis["lapse"]["skew_by_policy_year"], mp)
     maturity_share = rule(basis["endowment"]["maturity_pct_of_face"], mp)
     survival_schedule = [(v["policy_year"], v["pct_of_face"]) for v in rule(basis["endowment"]["survival_benefits"], mp)]
-    exp, comm = basis["expenses"], basis["commissions"]
+    infl = cost.expense_inflation(basis)
     def cv(m):  # per policy at policy month m (0 = issue), 0 from the end of the term
         # F-48 choice: as built, the anniversary month's closing value
         # remains the schedule value before its survival benefit is paid.
@@ -169,12 +151,12 @@ def project(mp, basis, tau, reduced, pure, n=N, horizon=False):
         due = step > 0 and dur < pay * 12 and dur % step == 0
         db = 0.0 if pure else face * max(0.0, share)
         premium = L * modal if due else 0.0
-        maintenance = L * rule(exp["per_policy_annual"], mp) / 12 * (1 + exp["inflation"]) ** (t / 12)
-        premium_expense = premium * rule(exp["pct_of_premium"], mp)
-        acquisition = premium * rule(exp["acquisition"]["pct_of_first_year_premium"], mp) if py == 1 else 0.0
+        maintenance = L * rule(cost.expense(basis, "maintenance", "per_policy"), mp) / 12 * (1 + infl) ** (t / 12)
+        premium_expense = premium * rule(cost.expense(basis, "maintenance", "premium"), mp)
+        acquisition = premium * rule(cost.expense(basis, "acquisition", "premium"), mp) if py == 1 else 0.0
         if dur == 0:
-            acquisition += L * (rule(exp["acquisition"]["per_policy"], mp) + rule(exp["acquisition"]["per_1000_face"], mp) * face / 1000)
-        commission = premium * (rule(comm["upfront_pct_of_premium"], mp) if py == 1 else by_year(rule(comm["trail_pct_of_premium_by_policy_year"], mp), py - 1))
+            acquisition += L * (rule(cost.expense(basis, "acquisition", "per_policy"), mp) + rule(cost.expense(basis, "acquisition", "per_1000_face"), mp) * face / 1000)
+        commission = premium * (rule(cost.commission(basis, "premium", "first"), mp) if py == 1 else by_year(rule(cost.commission(basis, "premium", "renewal", []), mp), py - 1))
         row = dict(inforce_bom=L, deaths=deaths, lapses=lapses, premiums=premium,
                    death_benefit_per_policy=db, death_benefits=deaths * db, cash_value_per_policy_eom=cv(dur + 1))
         row.update(maintenance_expenses=maintenance, premium_expenses=premium_expense, acquisition_expenses=acquisition,
@@ -224,8 +206,7 @@ def run_engine(d, basis, inforce, layout, tau, n=N):
     open(f"{d}/projection.yaml", "w").write(
         f"valuation_date: {VAL}\nhorizon_years: {n // 12}\ntime_step: monthly\ncash_flow_timing: {tau}\nlines_of_business:\n"
         f"  - {{name: e, product: endowment, inforce: {td}/{inforce}, inforce_layout: {td}/inforce/{layout}, assumptions: {os.path.join(td, basis)}}}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-reserves", f"{td}/reserves/reserves.yaml",
-                        "-nonforfeiture", "none", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none", "-seriatim", "-detail", "all", "-out", f"{d}/out"]), cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{d}: the engine failed:\n{p.stderr}")
     return f"{d}/out/e"

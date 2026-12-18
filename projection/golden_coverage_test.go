@@ -10,7 +10,7 @@ import (
 
 // goldenProjections are the golden subset's projection files
 // (internal/drift/golden_test.go runs them).
-var goldenProjections = []string{"projection.yaml", "projection_par.yaml", "projection_alm.yaml", "projection_wl.yaml", "projection_av.yaml", "projection_iul_loans.yaml", "projection_rates.yaml", "projection_structured_settlement.yaml"}
+var goldenProjections = []string{"projection.yaml", "projection_par.yaml", "projection_alm.yaml", "projection_wl.yaml", "projection_av.yaml", "projection_iul_loans.yaml", "projection_rates.yaml", "projection_structured_settlement.yaml", "projection_items.yaml"}
 
 // notInBasisBlocks reads the feature-table keys basisBlocks does not
 // report (so CheckBasis never checks them against the product; their loader
@@ -46,7 +46,7 @@ func TestGoldenCoversFeatureTable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opts := assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels, ScenarioFromProjection: s.HasScenarios()}
+		opts := assumptions.LoadOptions{InterestRates: s.InterestRates, IndexLevels: s.IndexLevels}
 		for _, l := range s.Lines {
 			b, err := assumptions.LoadBasisWith(l.Assumptions, opts)
 			if err != nil {

@@ -57,7 +57,7 @@ func TestHomeValuations(t *testing.T) {
 			Bases: [...d.querySelectorAll(".seg label")].map((l) => l.textContent),
 			Entities: [...d.querySelectorAll(".ventity span")].map((s) => s.textContent),
 			Ticked: d.querySelectorAll("input[data-entity]:checked").length}; })()`, &dlg)
-	if dlg.Placeholder != "Bermuda EBS" || dlg.Date != "2026-01-31" || len(dlg.Bases) == 0 || dlg.Bases[0] != "Bermuda EBS" || len(dlg.Entities) != 1 || dlg.Ticked != 1 {
+	if dlg.Placeholder != "Bermuda EBS" || dlg.Date != "" /* PJ1a: no date offered */ || len(dlg.Bases) == 0 || dlg.Bases[0] != "Bermuda EBS" || len(dlg.Entities) != 1 || dlg.Ticked != 1 {
 		t.Fatalf("the dialog as it opens: %+v", dlg)
 	}
 	e.ruleCheck("New valuation")
@@ -73,6 +73,8 @@ func TestHomeValuations(t *testing.T) {
 	}
 	e.ruleCheck("New valuation refusing a name")
 	e.typeIn("#new-valuation-name", "")
+	// PJ1a: New valuation offers no date; the dialog's date is typed.
+	e.typeIn("#new-valuation-date", "2026-01-31")
 	e.click("dialog", "Create")
 	e.wait(`location.hash === "#/valuation/Bermuda_EBS/covered" && !!document.querySelector("#valuation-page")`)
 	e.noErrors("New valuation")
@@ -167,7 +169,7 @@ func TestHomeValuations(t *testing.T) {
 	e.wait(`!!document.querySelector('[data-valuation="reinsurer_w_ebs"]')`)
 	e.rowMenu("reinsurer_w_ebs")
 	e.clickSel(`[data-valuation="reinsurer_w_ebs"] [data-act="remove"]`)
-	e.wait(`!!document.querySelector('dialog[aria-label="Remove Reinsurer W EBS?"]')`)
+	e.wait(`!!document.querySelector('dialog[aria-label="Remove reinsurer_w_ebs?"]')`)
 	e.click("dialog", "Remove")
 	e.wait(`document.querySelectorAll("#home-valuations [data-valuation]").length === 1`)
 	if _, err := os.Stat(filepath.Join(model, "valuations/reinsurer_w_ebs.yaml")); err != nil {
@@ -224,4 +226,81 @@ func TestHomeValuationRunRow(t *testing.T) {
 	e.ruleCheck("New valuation, the entity held")
 	e.vpShot("val_new_valuation_held")
 	e.noErrors("a run valuation's row")
+}
+
+// A valuation whose current close is signed off and needs to run again
+// (its earlier close re-opened): Home's row says Results' state and offers
+// no Run but the way on, matching what Results offers: "Run the
+// 2026-01-31 close again." lands on Results with the re-opened close
+// chosen and Run in its foot; Run there runs that close, and Home then
+// says to sign it off again. The current close's Results keeps Re-open…
+// and its sentence.
+func TestHomeValuationSignedNeedsRerun(t *testing.T) {
+	e := newReportingFixtureEnv(t, "ebs")
+	f, dir := signOffFolder(t, e)
+	model := filepath.Join(dir, "projection.yaml")
+	market := map[string][]string{"market": {filepath.Join(dir, "reporting/market.yaml")}}
+	p, err := f.Get("2026-01-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Sign("A"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = f.New(period.Model{Projection: model, Files: market}, "2026-04-30", "2026-01-31"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Sign("B"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Reopen("2026-01-31", "a later in-force file"); err != nil {
+		t.Fatal(err)
+	}
+	e.open("/home")
+	e.wait(`!!document.querySelector('[data-valuation="ebs"] [data-reopen-close]')`)
+	var row struct {
+		Status, Link, Href string
+		Run, NewClose      bool
+	}
+	e.js(`(() => { const r = document.querySelector('[data-valuation="ebs"]'); const a = r.querySelector("[data-reopen-close]");
+		return {Status: r.querySelector(".hfresh").textContent, Link: a.textContent, Href: a.getAttribute("href"),
+			Run: !!r.querySelector("[data-run-valuation]"), NewClose: !!r.querySelector("[data-new-close]")}; })()`, &row)
+	if row.Status != "Needs to run again · the 2026-01-31 close was re-opened after this one ran" || row.Link != "Run the 2026-01-31 close again." ||
+		row.Href != "#/valuation/ebs/results?close=2026-01-31" || row.Run || row.NewClose {
+		t.Fatalf("the row: %+v", row)
+	}
+	e.ruleCheck("Home with a signed close that needs to run again")
+	e.vpShot("home_signed_needs_rerun")
+	e.clickSel(`[data-valuation="ebs"] [data-reopen-close]`)
+	e.wait(`location.hash === "#/valuation/ebs/results?close=2026-01-31" && document.querySelector(".kr-period.on strong")?.textContent === "2026-01-31"`)
+	e.wait(`!!document.getElementById("valuation-run") && !!document.getElementById("results-sign") && !document.getElementById("results-reopen")`)
+	e.ruleCheck("Results on a re-opened earlier close")
+	// Run runs the re-opened close (its requirements rewritten), not the
+	// current one (still signed off).
+	reqs := filepath.Join(dir, "reporting/periods/2026-01-31.tmp", period.RequirementsFile)
+	was, err := os.Stat(reqs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clickSel("#valuation-run")
+	e.waitRun(`!!document.querySelector('#runpanel [data-state="done"]')`)
+	now, err := os.Stat(reqs)
+	if err != nil || !now.ModTime().After(was.ModTime()) {
+		t.Fatalf("the re-opened close did not run: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "reporting/periods/2026-04-30", period.SignedFile)); err != nil {
+		t.Fatalf("the current close's sign-off: %v", err)
+	}
+	e.open("/home")
+	e.wait(`document.querySelector('[data-valuation="ebs"] [data-reopen-close]')?.textContent === "Sign off the 2026-01-31 close again."`)
+	// The current close's Results: Re-open… and its sentence, no Run.
+	e.open("/valuation/ebs/results?close=2026-04-30")
+	e.wait(`document.getElementById("results-foot-sentence")?.textContent === "Re-open this close to run it again." && !!document.getElementById("results-reopen") && !document.getElementById("valuation-run")`)
+	e.noErrors("a signed close that needs to run again")
 }

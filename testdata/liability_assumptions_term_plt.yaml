@@ -4,7 +4,7 @@
 # The term basis (liability_assumptions_term.yaml) with an underwritten select and ultimate table
 # and a post_level_term block on every key of the term illustration review:
 #   - the mortality tables are MADE UP (plt_tables/made_up_uw_*_anb.csv: 25-year select, ANB,
-#     male and female, nonsmoker and smoker), standing in for the 2015 VBT until its licence terms
+#     male and female, nonsmoker and smoker), standing in for the 2015 VBT until its license terms
 #     are checked; provenance and SHA-256 in docs/pending/3b.md;
 #   - ART rates per 1,000 by attained age 45-94, made up (1.25 x the made-up nonsmoker ultimate
 #     rate + 0.40), plus a policy fee of 65 a year, on modal factors;

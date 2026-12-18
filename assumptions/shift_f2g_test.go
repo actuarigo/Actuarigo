@@ -12,15 +12,16 @@ import (
 
 // A policy issued in projection month m reads its scenario rates at the true
 // projection month m+t (ShiftScenarios). A whole life basis whose only
-// scenario file is policy_loans.interest_scenarios keeps reading month t.
+// scenario reader is its policy loans' charged rate keeps reading month t.
 // The audit's repro (assump-01).
 func TestAuditShiftScenariosPolicyLoans(t *testing.T) {
-	b, err := LoadBasis(filepath.Join("..", "testdata", "wl_loans_variable.yaml"))
+	b, err := loadFixture(t, filepath.Join("..", "testdata", "wl_loans_variable.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const m, n = 24, 60
-	rates, scen := b.InterestScenarios()
+	rates, _ := b.InterestScenarios()
+	const scen = 3 // the falling path, the scenario the run picks (scenarios.run: 3)
 	if rates == nil || rates != b.PolicyLoans.InterestRates {
 		t.Fatalf("expected the loans' file to be the basis' scenario file")
 	}
@@ -29,8 +30,8 @@ func TestAuditShiftScenariosPolicyLoans(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb := b.ShiftScenarios(m)
-	srates, sscen := sb.InterestScenarios()
-	got, err := sb.PolicyLoans.ChargedRate.Values()[0].Path(srates, sscen, n)
+	srates, _ := sb.InterestScenarios()
+	got, err := sb.PolicyLoans.ChargedRate.Values()[0].Path(srates, scen, n)
 	if err != nil {
 		t.Fatal(err)
 	}

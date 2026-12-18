@@ -16,7 +16,7 @@ import (
 // strategyYAMLOnly are the strategy keys the strategy page does not show:
 // they load from the file and show in the YAML view (spec 20b). Adding a
 // strategy key means choosing: the page, or this list.
-var strategyYAMLOnly = []string{"realised_gains", "target", "tolerance_years", "tenors"}
+var strategyYAMLOnly = []string{"realized_gains", "target", "tolerance_years", "tenors"}
 
 // Every strategy key is shown by the page: drawn by strategies.js (its key
 // written there), or by the form in one of the sections the page mounts
@@ -89,7 +89,7 @@ func shippedStrategies(t *testing.T) []string {
 }
 
 // Each shipped strategy opens with every value it sets on the page
-// (realised_gains: immediate, its only value, aside), and saves unchanged
+// (realized_gains: immediate, its only value, aside), and saves unchanged
 // when nothing is edited: the same bytes.
 func TestShippedStrategiesRoundTrip(t *testing.T) {
 	s := &Server{}
@@ -97,7 +97,7 @@ func TestShippedStrategiesRoundTrip(t *testing.T) {
 		before, _ := os.ReadFile(p)
 		d := apiGetDoc(t, s, docStrategy, p, "")
 		for k, v := range d.Values {
-			if v != nil && slices.Contains(strategyYAMLOnly, k) && !(k == "realised_gains" && v == "immediate") {
+			if v != nil && slices.Contains(strategyYAMLOnly, k) && !(k == "realized_gains" && v == "immediate") {
 				t.Errorf("%s sets %s, which the page does not show", filepath.Base(p), k)
 			}
 		}

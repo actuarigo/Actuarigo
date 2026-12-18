@@ -21,9 +21,9 @@ func modBasis(t *testing.T, p *assumptions.Premium) *assumptions.Basis {
 	b := basisWith(flatTable(t, 0.01))
 	b.DiscountRate = 0.04
 	b.LapseByPolicyYear = assumptions.Flat([]float64{0.10, 0.05})
-	b.CommissionUpfront = assumptions.Flat(0.8)
-	b.CommissionTrail = assumptions.Flat([]float64{0.05})
-	b.AcqPctFirstYear = assumptions.Flat(0.3)
+	setCost(b, commFirstYear, 0.8)
+	setCost(b, commRenewal, []float64{0.05})
+	setCost(b, acqPremium, 0.3)
 	b.PremiumTax = assumptions.Flat(0.02)
 	b.Premium = p
 	return b

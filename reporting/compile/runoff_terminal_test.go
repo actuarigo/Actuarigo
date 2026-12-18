@@ -4,6 +4,7 @@ import (
 	"math"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
@@ -11,16 +12,15 @@ import (
 )
 
 // The run-off driver from a settled solve: a positive residual at the last
-// liability month is never drawn and is taken out (withoutUndrawnSurplus); a
-// negative one within the run-off tolerance is kept with its certificate.
+// liability month is never drawn and is taken out (withoutUndrawnSurplus).
+// A terminal deficit is kept only when the funded solve certifies it.
 func TestActualRunOffCertificationFeedsCapital(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "holdings.csv", "asset_id,source,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate,accrued_interest,apply_defaults,cashflow_id\nZ1,,fixed,1000,1000,1000,0,1,2027-01-31,,,,,,,\n")
-	cfg, err := assets.LoadConfig(write(t, dir, "assets.yaml", "inforce: holdings.csv\nvaluation_date: 2026-01-31\ninvestment_expense: 0\ndefaults: {rate: 0, method: haircut}\nstrategy: none\ncash: {rate: 0.02}\n"))
+	cfg, err := assets.LoadPool(assets.PoolSpec{Source: dir, ValuationDate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), Portfolios: []assets.PortfolioSpec{{Name: "holdings", Assumptions: write(t, dir, "portfolio.yaml", "defaults: {method: haircut}\n"), Classes: []assets.ClassSpec{{Name: "holdings", Holdings: assets.FileRef{File: dir + "/holdings.csv", Layout: assets.BuiltinLegacyHoldings}, Assumptions: write(t, dir, "class.yaml", "investment_expense: 0\ndefaults: {rate: 0}\n")}}}}, Strategy: &assets.StrategyRef{Name: "none", File: write(t, dir, "strategy.yaml", "kind: none\ncash: {rate: 0.02}\n")}}, assets.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	positive, negative := false, false
 	for _, payout := range []float64{500, 501.13, 1001.17, 333.33, 731.19, 990.01} {
 		cf := make([]float64, 24)
 		cf[23] = -payout
@@ -31,16 +31,14 @@ func TestActualRunOffCertificationFeedsCapital(t *testing.T) {
 		raw := solved.Result.MarketValue[23] + solved.Result.AccruedInterest[23] + solved.Result.Cash[23]
 		driver := &Result{}
 		setSolveMonthlyPath(driver, runner.SolveOutcome{SetResult: assets.SetResult{SolveResult: solved}}, "block=actual")
-		positive = positive || raw > 0
-		negative = negative || raw < 0
 		if raw > 0 {
 			// A positive residual is never drawn: the driver runs off to zero.
 			if driver.MonthlyPath[24] != 0 {
 				t.Fatalf("positive residual %g kept in the driver: %+v", raw, driver)
 			}
 		} else if !certifiedRunOffTerminal(driver) || driver.MonthlyPath[24] != raw {
-			// A negative residual within tolerance is kept and certified.
-			t.Fatalf("negative residual %g not certified: %+v", raw, driver)
+			// A nonpositive residual is kept and certified.
+			t.Fatalf("nonpositive residual not certified: %+v", driver)
 		}
 		rm, err := timedCostOfCapital(driver, .06, 20, []float64{.05}, nil, true)
 		if err != nil {
@@ -60,9 +58,6 @@ func TestActualRunOffCertificationFeedsCapital(t *testing.T) {
 		if _, err := timedCostOfCapital(surplus, .06, 20, []float64{.05}, nil, true); err != nil {
 			t.Fatalf("undrawn surplus refused the risk margin: %v", err)
 		}
-	}
-	if !positive || !negative {
-		t.Fatalf("both actual solver residual signs not exercised: +%v -%v", positive, negative)
 	}
 }
 

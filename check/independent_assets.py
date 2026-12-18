@@ -4,8 +4,10 @@ Runs the engine for 20 years on a whole life line and an FDA line on the
 asset trading curves (their in-force, layouts and assumptions from the model
 folder, check/_lib/model.py; the FDA basis is
 fda_trading_scenarios.yaml), in scenario 2, with statements on each trading
-asset portfolio, read from testdata/ (testdata/financials_assets_trading.yaml:
-invest_new_money; testdata/financials_assets_mix.yaml: target_mix), then
+asset portfolio of the trading asset model (testdata/asset_models/trading.yaml),
+read from testdata/ (testdata/financials_assets_trading.yaml with strategy
+assets_trading: invest_new_money; testdata/financials_assets_mix.yaml with
+assets_mix: target_mix), then
 rebuilds
 scenario_2/asset_cashflows.csv and asset_trades.csv month by month from the
 holdings, templates, spread table, scenario curve and the liability cash
@@ -13,7 +15,7 @@ flows (the company's net_cash_flow in aggregate_cashflows.csv), using the
 method as written in assets/*.go's comments, and compares every value. It
 also recomputes alm_metrics.csv at two year-ends from the rebuilt holdings.
 
-A third run, testdata/financials_assets_external.yaml, is the fixed
+A third run, testdata/financials_assets_external.yaml (assets_external), is the fixed
 allocation portfolio with two external assets (assets/external.go): RMBS1
 with a cash flow path per scenario (scenario 2's here), PP1 with one path
 and apply_defaults. It rebuilds their accruals, book yields, market spreads
@@ -35,7 +37,7 @@ from _lib.scratch import mkdtemp  # noqa: E402
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 from _lib.assets import (Curve, add_months, alm_metrics, date, month_of, read_curves, rows,  # noqa: E402
                          solve_decreasing, spread_at)
 root, MODEL = model_paths()
@@ -44,11 +46,18 @@ SCENARIO = 2
 YEARS = 20
 
 
-from _lib.asset_projection_raw import Bond, Ext, Holding, load, rebuild, flows_of, stream_of, alm
+from _lib.asset_projection_raw import Bond, Ext, Holding, converted, load, rebuild, flows_of, stream_of, alm
 
 # ---------------------------------------------------------------- run and compare
 
-def run(fin, horizon=False):
+# Each run's portfolio and strategy in the trading asset model (testdata/asset_models/trading.yaml,
+# converted from the old single asset files by actuarigo upgrade, TD1c).
+ASSET_MODEL = f"{TD}/asset_models/trading.yaml"
+PICK = {"trading": ("asset_inforce_rated", "assets_trading"), "mix": ("asset_inforce_rated", "assets_mix"),
+        "external": ("asset_inforce_external", "assets_external"), "horizon": ("asset_inforce_rated", "assets_trading")}
+
+
+def run(fin, pick, horizon=False):
     tmp = mkdtemp()
     proj = f"{tmp}/projection.yaml"
     cfg = MODEL
@@ -61,13 +70,14 @@ def run(fin, horizon=False):
             open(f"{tmp}/{name}.yaml", "w").write(f"format_version: 2\nextends: {wl if name == 'wl' else fda}\nlapse_at_horizon: true\n")
         wl, fda = f"{tmp}/wl.yaml", f"{tmp}/fda.yaml"
     open(proj, "w").write(
-        f"valuation_date: 2026-01-31\nhorizon_years: {YEARS}\ntime_step: monthly\nlines_of_business:\n"
+        f"valuation_date: 2026-01-31\nhorizon_years: {YEARS}\ntime_step: monthly\nextends: {ASSET_MODEL}\nlines_of_business:\n"
         f"  - {{name: whole_life, product: whole_life, inforce: {cfg}/modelpoints_wl.csv, inforce_layout: {cfg}/inforce/actuarigo_standard.yaml, "
         f"assumptions: {wl}}}\n"
         f"  - {{name: fda_3, product: fda, inforce: {cfg}/modelpoints_fda.csv, inforce_layout: {cfg}/inforce/actuarigo_fda.yaml, "
         f"assumptions: {fda}}}\n")
-    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", proj, "-reserves", f"{cfg}/reserves/reserves.yaml", "-nonforfeiture", "none",
-                    "-financials", fin, "-scenarios", str(SCENARIO), "-out", f"{tmp}/out"]), cwd=root, check=True, capture_output=True)
+    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(proj), "-nonforfeiture", "none",
+                    "-financials", fin, "-portfolios", pick[0], "-strategy", pick[1], "-scenarios", str(SCENARIO), "-out", f"{tmp}/out"]),
+                   cwd=root, check=True, capture_output=True)
     return f"{tmp}/out/scenario_{SCENARIO}"
 
 
@@ -111,8 +121,8 @@ def comp(want, got, what):
 outs = {}
 for name in ("trading", "mix", "external", "horizon"):
     fin = f"{TD}/financials_assets_{'trading' if name == 'horizon' else name}.yaml"
-    out = outs[name] = run(fin, horizon=name == "horizon")
-    res, trades, snaps, ext_rows = rebuild(fin, out)
+    out = outs[name] = run(fin, PICK[name], horizon=name == "horizon")
+    res, trades, snaps, ext_rows = rebuild(fin, out, asset=converted(ASSET_MODEL, *PICK[name]))
     got = rows(f"{out}/asset_cashflows.csv")
     assert len(got) == len(res) + 1
     for r, g in zip(res, got[1:]):
@@ -123,7 +133,7 @@ for name in ("trading", "mix", "external", "horizon"):
     for w, g in zip(trades, gt):
         for k in ("month", "kind", "holding", "template", "reason"):
             assert str(w[k]) == g[k], f"{name}: trade {k} {g[k]} vs {w[k]}"
-        for k in ("par", "price", "book_value", "accrued_interest", "proceeds", "realised_gain", "costs"):
+        for k in ("par", "price", "book_value", "accrued_interest", "proceeds", "realized_gain", "costs"):
             comp(w[k], float(g[k]), f"{name} trade {g['holding']} {k}")
     ga = {int(r["month"]): r for r in rows(f"{out}/alm_metrics.csv")}
     for t, want in snaps.items():

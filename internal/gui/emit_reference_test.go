@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assets"
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -37,7 +35,7 @@ const testdataDir = "../../testdata"
 
 // fixtureKind sorts a testdata YAML into the document kind the GUI opens it
 // as, by trying each kind's loader; "" for a file no GUI page opens.
-func fixtureKind(path string) string {
+func fixtureKind(t testing.TB, path string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return ""
@@ -53,14 +51,11 @@ func fixtureKind(path string) string {
 			return "treaty"
 		}
 	}
-	if _, err := assumptions.LoadBasis(path); err == nil {
+	if _, err := loadFixture(t, path); err == nil { // on the scenario files its projection names
 		return "liability"
 	}
 	if _, err := financials.LoadConfig(path); err == nil {
 		return "financials"
-	}
-	if _, err := assets.LoadConfig(path); err == nil {
-		return "assets"
 	}
 	return ""
 }
@@ -77,7 +72,7 @@ func referenceFixtures(t *testing.T) map[string][2]string {
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
-		kind := fixtureKind(p)
+		kind := fixtureKind(t, p)
 		if kind == "" {
 			continue
 		}

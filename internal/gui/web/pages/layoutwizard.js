@@ -13,7 +13,7 @@
 // (shell.previousRoute), else the list.
 //
 // Step 2 is what the file holds (a record: bond holdings, external
-// holdings, external cash flows, from GET /api/layouts/catalogues), saved as
+// holdings, external cash flows, from GET /api/layouts/catalogs), saved as
 // the layout's record: in the model's formats/assets/ folder. Opened with
 // record= (where the user started already asked it), or on an edit, step 2
 // shows the record as text, with "change" on a new format. A new format's
@@ -53,6 +53,8 @@ import { h, button, toast, basename, fill, pickFile, snake, segmented, askText }
 import { shell } from "../shell.js";
 import { words, matchesAll } from "../search.js";
 import { model } from "../model.js";
+import { note } from "../kit.js";
+import { noColumnNote } from "../inforcepage.js";
 
 const DELIMS = [[",", "comma"], ["|", "pipe"], ["\t", "tab"], [";", "semicolon"]];
 const delimChar = (d) => ({ comma: ",", pipe: "|", tab: "\t", "\\t": "\t" })[String(d || "").toLowerCase()] || d || "";
@@ -121,8 +123,8 @@ export async function openWizard({ edit, query }) {
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const m = await model();
   const layouts = (await api.assetLayouts()).layouts;
-  const cats = await api.layoutCatalogues();
-  const records = cats.catalogues.filter((c) => c.asset);
+  const cats = await api.layoutCatalogs();
+  const records = cats.catalogs.filter((c) => c.asset);
   const opened = await api.layoutOpen(edit || "", !edit ? (records.find((c) => c.record === query.get("record")) || records[0]).record : undefined);
 
   // ---- the state ------------------------------------------------------
@@ -133,7 +135,7 @@ export async function openWizard({ edit, query }) {
   const W = {
     record: opened.record, holdings: "", holdingsLayout: "",
     sample: query.get("sample") || "",
-    catalogue: opened.fields, sniff: null, preview: null,
+    catalog: opened.fields, sniff: null, preview: null,
     sniffReq: {}, suggested: new Set(), scaleKind: {}, optSearch: "", showOptional: false,
     fileName: edit ? basename(edit) : "",
     // recordFixed: the record came with the route (asked where the user
@@ -174,6 +176,7 @@ export async function openWizard({ edit, query }) {
   } else fill(main, page, yamlCard);
   const body = (n) => sections[n].querySelector(".wbody");
   const dirty = () => { shell.setDirty(true); schedule(); };
+  const save = () => shell.queueSave(writeFormat);
   shell.setSave(save, "Save", "the file format");
   // Where Save and Cancel go back to: the back= route; else the route the
   // wizard was opened from, unless that is a File formats page itself or
@@ -210,13 +213,25 @@ export async function openWizard({ edit, query }) {
     Object.assign(sp, c ? sourceOf(c) : { value: "" });
   };
   const colLabel = (c) => c.name + (c.samples.length ? "  —  " + c.samples.slice(0, 3).join(", ") : "  —  (blank)");
+  // absentOf is what the preview says an input whose column the sample
+  // lacks reads instead (read_from, blank), or null; colFor the column an
+  // input reads: its own, else the one headed with its own name that the
+  // reader takes in its place (the run reads the same).
+  const absentOf = (name, attribute) => ((W.preview && W.preview.absent) || []).find((a) => a.name === name && !!a.attribute === !!attribute) || null;
+  const colFor = (name, sp, attribute) => {
+    const c = colOf(sp);
+    if (c) return c;
+    const a = absentOf(name, attribute);
+    return a && a.read_from ? cols().find((x) => x.name.trim().toLowerCase() === a.read_from.trim().toLowerCase()) || null : null;
+  };
+  const noun = () => (!W.record || W.record === "in_force" ? "policy" : "holding");
 
   // suggest matches, in a new layout, the fields not yet matched to the
   // columns whose header names them, tagged "suggested" until confirmed.
   function suggest() {
     if (edit || !W.sniff || W.sniff.error) return;
     for (const [name, idx] of Object.entries(W.sniff.suggest)) {
-      const f = W.catalogue.find((x) => x.name === name);
+      const f = W.catalog.find((x) => x.name === name);
       if (!f || L.fields[name] || f.reserved || W.declined.has(name)) continue;
       const sp = {};
       setSource(sp, cols()[idx]);
@@ -327,14 +342,36 @@ export async function openWizard({ edit, query }) {
     for (let i = 1; i <= width; i++) ruler += i % 10 === 0 ? String((i / 10) % 10) : i % 5 === 0 ? "+" : ".";
     // cut splits a line at the breaks, each piece a span (a break's piece
     // marked at its left edge).
+    const glyphs = [];
     const cut = (text) => {
-      const t = text.padEnd(width, " ");
+      const t = Array.from(text);
       const at = [0, ...breaks, width];
-      return at.slice(0, -1).map((a, i) => h("span", { class: i ? "fwcol brk" : "fwcol", text: t.slice(a, at[i + 1]) }));
+      return at.slice(0, -1).map((a, i) => {
+        const end = at[i + 1];
+        const chars = t.slice(a, end);
+        const padded = chars.join("") + " ".repeat(Math.max(0, end - a - chars.length));
+        const runs = padded.match(/[\x20-\x7E]+|[^\x20-\x7E]/gu) || [];
+        return h("span", { class: i ? "fwcol brk" : "fwcol" }, runs.map((c) => {
+          const code = c.charCodeAt(0);
+          if (code >= 32 && code < 127) return c; // keep printable ASCII runs as text
+          const ink = h("span", { class: "fwink", text: c });
+          const slot = h("span", { class: "fwchar" }, ink);
+          glyphs.push({ slot, ink });
+          return slot;
+        }));
+      });
     };
     const rulerLine = h("div", { class: "fwline ruler" }, cut(ruler));
     const grid = h("div", { class: "fwgrid", id: "w-fwgrid" }, rulerLine,
       lines.map((l) => h("div", { class: "fwline" + (l.skipped ? " skipped" : "") }, cut(l.text))));
+    // Round down to a fitting class in 5% steps, so even wide fallback
+    // glyphs remain whole inside a ruler slot.
+    if (glyphs.length) requestAnimationFrame(() => {
+      const fits = glyphs.map(({ slot, ink }) => Math.floor(20 * slot.getBoundingClientRect().width / ink.getBoundingClientRect().width));
+      glyphs.forEach(({ ink }, i) => {
+        if (fits[i] < 20) ink.classList.add("fwfit-" + Math.max(1, fits[i]));
+      });
+    });
     const commit = (list) => { W.sniffReq.breaks = [...new Set(list)].filter((x) => x > 0 && x < width).sort((a, b) => a - b); resniff(); };
     const at = (e) => { const r = rulerLine.getBoundingClientRect(); return Math.round(((e.clientX - r.left) / r.width) * width); };
     let from = null;
@@ -379,7 +416,7 @@ export async function openWizard({ edit, query }) {
     const radios = recordChoices(records, W.record, "w-record", async (rec) => {
       const o = await api.layoutOpen("", rec);
       W.record = L.record = rec;
-      W.catalogue = o.fields;
+      W.catalog = o.fields;
       L.fields = {}; L.attributes = {}; W.suggested.clear(); W.scaleKind = {};
       dirty();
       await resniff();
@@ -388,11 +425,11 @@ export async function openWizard({ edit, query }) {
   }
 
   // ---- step 3 -------------------------------------------------------------
-  // The fields offered: every field but a reserved one (not modelled
+  // The fields offered: every field but a reserved one (not modeled
   // yet); needed: those every row must give.
-  const catalogue = () => W.catalogue.filter((f) => !f.reserved);
+  const catalog = () => W.catalog.filter((f) => !f.reserved);
   const isNeeded = (f) => f.required;
-  const needed = () => catalogue().filter(isNeeded);
+  const needed = () => catalog().filter(isNeeded);
   const fieldErrors = (step, name) => (W.preview ? W.preview.errors.filter((e) => e.step === step && e.field === name) : []);
   const errBox = (errs) => (errs.length ? h("div", { class: "werr small" }, errs.map((e) => h("div", { text: e.message }))) : null);
   // rejFlag is a field's rejected rows in the preview: those whose reason
@@ -459,7 +496,12 @@ export async function openWizard({ edit, query }) {
         h("div", { class: "wcontrol" }, h("div", { class: "row" }, h("span", { class: "mono small", text: multiText(sp) })),
           h("div", { class: "whelp muted small", text: "Set on the product page." }), errBox(fieldErrors(3, f.name)), rejFlag(f.name)));
     }
-    const c = colOf(sp);
+    // A column the format names that the sample lacks: the reader reads
+    // the column headed with the field's own name in its place (shown as
+    // that column), or the format's value for a blank, or blank; the
+    // mapping is kept (saving leaves it as it is) and said beside it.
+    const a = sp && sp.column !== undefined && !colOf(sp) ? absentOf(f.name) : null;
+    const c = colFor(f.name, sp);
     const zeroOk = W.record === CASHFLOWS && ZERO_OK.includes(f.name);
     const mode = !sp ? "none" : zeroOk && sp.value === "0" ? "none" : sp.value !== undefined ? "value" : c ? "col:" + c.index : "missing";
     const sel = h("select", { "aria-label": "From for " + f.name, "data-from": f.name, onchange: () => {
@@ -479,7 +521,7 @@ export async function openWizard({ edit, query }) {
       dirty();
       drawAll();
     } },
-    h("option", { value: "missing", text: "— choose —", disabled: true, selected: mode === "missing" && !!sp }),
+    h("option", { value: "missing", text: sp && sp.column !== undefined ? `${sp.column} (not in this file)` : "— choose —", disabled: true, selected: mode === "missing" && !!sp }),
     !isNeeded(f) || zeroOk ? h("option", { value: "none", text: "Not in this file", selected: mode === "none" }) : h("option", { value: "none", text: "— choose —", selected: mode === "none" }),
     cols().map((col) => h("option", { value: "col:" + col.index, text: colLabel(col), selected: mode === "col:" + col.index })),
     h("option", { value: "value", text: "Same for every record", selected: mode === "value" }));
@@ -487,22 +529,26 @@ export async function openWizard({ edit, query }) {
       h("option", { value: "", text: "(blank)" }), f.choices.map((x) => h("option", { value: x, text: x, selected: sp.value === x })))
       : h("input", { type: "text", value: sp.value, "aria-label": "Value of " + f.name, class: "narrow", oninput: (e) => { sp.value = e.target.value; dirty(); } })) : null;
     const tag = W.suggested.has(f.name) ? h("button", { type: "button", class: "tag suggested", title: "Suggested from the column's name: click to confirm", onclick: () => { W.suggested.delete(f.name); drawStep3(); } }, "suggested ✓") : null;
+    const absentLine = a ? h("div", { class: "muted small", "data-field-absent": f.name,
+      text: a.read_from ? `Column ${a.heading} isn't in this file, so it reads ${a.read_from}, the column headed with its name.`
+        : a.blank ? `Column ${a.heading} isn't in this file, so every ${noun()} reads ${a.blank}, the format's value for a blank.`
+        : `Column ${a.heading} isn't in this file, so it reads as blank.` }) : null;
     const missing = mode === "none" && zeroOk ? h("span", { class: "muted small", text: f.label + ": 0 every month" })
       : mode === "none" && !isNeeded(f) ? h("span", { class: "muted small", "data-default": f.name, text: f.label + ": " + f.default }) : null;
     return h("div", { class: "wfield", id: "w-field-" + f.name, "data-field": f.name },
       h("div", { class: "wlabel" }, h("span", { class: "wname", text: f.label }), shell.advanced ? h("span", { class: "key mono small", text: f.name }) : null),
       // "Needed" is what — choose — already says.
-      h("div", { class: "wcontrol" }, h("div", { class: "row" }, sel, value, tag, missing), h("div", { class: "whelp muted small", text: f.help }),
+      h("div", { class: "wcontrol" }, h("div", { class: "row" }, sel, value, tag, missing), absentLine, h("div", { class: "whelp muted small", text: f.help }),
         errBox(fieldErrors(3, f.name).filter((e) => !/is needed/.test(e.message))), rejFlag(f.name)));
   }
 
   function drawStep3() {
     if (W.record === CASHFLOWS) { drawFlowsStep(); return; }
     const need = needed();
-    const opt = catalogue().filter((f) => !need.includes(f));
+    const opt = catalog().filter((f) => !need.includes(f));
     // A field the engine does not model yet, mapped by a layout saved
     // before: each row with a value in its column is rejected.
-    const reserved = W.catalogue.filter((f) => f.reserved && L.fields[f.name]).map((f) => {
+    const reserved = W.catalog.filter((f) => f.reserved && L.fields[f.name]).map((f) => {
       const sp = L.fields[f.name], c = colOf(sp);
       const from = c ? c.name : sp.column !== undefined ? String(sp.column) : sp.value !== undefined ? `the value ${JSON.stringify(sp.value)}` : "a column";
       return h("div", { class: "banner warn small", "data-reserved": f.name },
@@ -595,7 +641,7 @@ export async function openWizard({ edit, query }) {
       const helpBox = h("div", { class: "whelpbox hidden", "data-help-box": g });
       const row = (f) => {
         const r = shortRow(f, helpBox);
-        if (f.name === "make_whole_spread") r.querySelector(".wcontrol .row").append(h("span", { class: "tag grey small", text: "loaded and ignored" }));
+        if (f.name === "make_whole_spread") r.querySelector(".wcontrol .row").append(h("span", { class: "tag gray small", text: "loaded and ignored" }));
         if (f.name === "rating" && W.record === "structured_holdings" && W.preview && W.preview.assets && W.preview.assets.yellow_line) {
           r.querySelector(".wcontrol").append(h("div", { class: "muted small", "data-yellow-rows": "", text: `${W.preview.assets.yellow_line.toLocaleString("en-US")} ${cats.yellow_line}` }));
         }
@@ -632,7 +678,7 @@ export async function openWizard({ edit, query }) {
   // asset, date or month, the scenario), the flows (principal as a total
   // or split) and the balances, for reconciliation only.
   function drawFlowsStep() {
-    const F = (n) => W.catalogue.find((f) => f.name === n);
+    const F = (n) => W.catalog.find((f) => f.name === n);
     const general = W.preview ? W.preview.errors.filter((e) => e.step === 3 && !e.field) : [];
     const time = L.fields.month && !L.fields.date ? "month" : "date";
     const split = !!(L.fields.scheduled_principal || L.fields.prepayment);
@@ -775,7 +821,7 @@ export async function openWizard({ edit, query }) {
   }
 
   function drawStep4() {
-    const rows = catalogue().filter((f) => { const c = colOf(L.fields[f.name]); return c && (f.choices || ["number", "date", "list"].includes(f.kind) || f.name === "rating"); });
+    const rows = catalog().filter((f) => { const c = colOf(L.fields[f.name]); return c && (f.choices || ["number", "date", "list"].includes(f.kind) || f.name === "rating"); });
     const general = W.preview ? W.preview.errors.filter((e) => e.step === 4 && !rows.some((f) => f.name === e.field)) : [];
     fill(body(4), errBox(general), rows.length ? rows.map(howRow) : h("p", { class: "muted small", text: "Nothing to set: every value is written as the engine reads it." }));
   }
@@ -783,10 +829,10 @@ export async function openWizard({ edit, query }) {
   // ---- step 5 -------------------------------------------------------------
   function drawStep5() {
     const inUse = new Set();
-    for (const sp of Object.values(L.fields)) { const c = colOf(sp); if (c) inUse.add(c.index); }
-    const attrOf = (c) => Object.entries(L.attributes).find(([, sp]) => colOf(sp) === c);
+    for (const [n, sp] of Object.entries(L.fields)) { const c = colFor(n, sp); if (c) inUse.add(c.index); }
+    const attrOf = (c) => Object.entries(L.attributes).find(([n, sp]) => colFor(n, sp, true) === c);
     const free = cols().filter((c) => !inUse.has(c.index));
-    const fieldNames = new Set(W.catalogue.map((f) => f.name));
+    const fieldNames = new Set(W.catalog.map((f) => f.name));
     const rows = free.map((c) => {
       const a = attrOf(c);
       const tick = h("input", { type: "checkbox", checked: !!a, "aria-label": "Use " + c.name + " to vary assumptions", "data-attr": c.name, onchange: () => {
@@ -812,7 +858,15 @@ export async function openWizard({ edit, query }) {
       return h("tr", { "data-column": c.name }, h("td", {}, tick), h("td", {}, h("strong", { text: c.name }), h("div", { class: "muted small", text: c.many ? "50+ values" : c.values.slice(0, 6).join(", ") })),
         h("td", {}, name, a ? errBox(fieldErrors(5, a[0])) : null, a ? rejFlag(a[0]) : null), h("td", {}, blank ? h("label", { class: "row small" }, h("span", { text: "Blank means" }), blank) : null));
     });
-    const others = Object.entries(L.attributes).filter(([, sp]) => !colOf(sp)).map(([n, sp]) => h("li", { class: "small" }, h("code", { text: n }), sp.value !== undefined ? ` — always ${sp.value}` : " — its column is not in this file"));
+    // An attribute reading no column of the sample: a value; the format's
+    // value for a blank, its column not in the file; or blank.
+    const others = Object.entries(L.attributes).filter(([n, sp]) => !colFor(n, sp, true)).map(([n, sp]) => {
+      const a = absentOf(n, true);
+      const why = sp.value !== undefined ? ` — always ${sp.value}`
+        : a && a.blank ? ` — its column ${a.heading} isn't in this file, so every ${noun()} reads ${a.blank}, the format's value for a blank`
+        : " — its column is not in this file, so it reads as blank";
+      return h("li", { class: "small", "data-attr-absent": n }, h("code", { text: n }), why);
+    });
     const intro = W.record === CASHFLOWS ? "Not used in a cash flow file: the holding rules read the holdings file's columns. Declare them in its format."
         : "The holding rules can then vary by them, e.g. issuer type, NAIC designation, portfolio manager.";
     fill(body(5), h("p", { class: "muted small", text: intro }),
@@ -832,20 +886,40 @@ export async function openWizard({ edit, query }) {
       summary = h("div", { class: "row", id: "w-counts" },
         h("span", {}, h("strong", { class: "num", "data-read": "", text: p.read.toLocaleString("en-US") }), " read"),
         h("span", {}, h("strong", { class: "num", "data-accepted": "", text: p.accepted.toLocaleString("en-US") }), " accepted"),
-        p.rejected ? h("span", { class: "tag warn", "data-rejected": "", text: `${p.rejected.toLocaleString("en-US")} rejected` }) : h("span", { class: "tag grey", "data-rejected": "", text: "0 rejected" }),
+        p.rejected ? h("span", { class: "tag warn", "data-rejected": "", text: `${p.rejected.toLocaleString("en-US")} rejected` }) : h("span", { class: "tag gray", "data-rejected": "", text: "0 rejected" }),
         p.truncated ? h("span", { class: "muted small", text: "(the first records only)" }) : null);
       if (loadErrs.length) summary = [h("div", { class: "banner bad" }, h("strong", { text: "The format does not load yet:" }), h("ul", {}, loadErrs.map((e) => h("li", { text: (e.field && !/is needed/.test(e.message) ? plain(e.field) + ": " : "") + e.message })))), summary];
+      // The rejected rows are the step's one quiet note: the count, and
+      // the reason in words (one row's inline, more rows' under a summary).
       const columns = (r) => [...new Set(Object.values(r.columns || {}))];
-      const untied = p.by_field[""] ? h("p", { class: "werr small", "data-rejects": "", text: `${p.by_field[""].toLocaleString("en-US")} rows rejected; not tied to one field` }) : null;
-      if (p.rejects.length) rejects = [untied, h("details", { class: "wrejects" }, h("summary", { class: "small", text: `The first ${p.rejects.length} rejected rows` }),
-        h("ul", { class: "plain small" }, p.rejects.map((r) => h("li", {}, `Line ${r.line}${columns(r).length ? (columns(r).length > 1 ? ", columns " : ", column ") + columns(r).join(", ") : ""}: `, h("span", { class: "muted", text: r.reason })))))];
+      const line = (r) => `Line ${r.line}${columns(r).length ? (columns(r).length > 1 ? ", columns " : ", column ") + columns(r).join(", ") : ""}: ${r.words || r.reason}`;
+      const counted = `${p.rejected.toLocaleString("en-US")} of ${p.read.toLocaleString("en-US")} ${p.read === 1 ? "row" : "rows"} would be rejected`;
+      if (p.rejected) {
+        rejects = p.rejects.length === 1 && p.rejected === 1 ? note("warn", `${counted}. ${line(p.rejects[0])}`)
+          : note("warn", `${counted}.`, p.rejects.length ? h("details", { class: "wrejects" }, h("summary", { class: "small", text: `The first ${p.rejects.length} rejected rows` }),
+            h("ul", { class: "plain small" }, p.rejects.map((r) => h("li", { text: line(r) })))) : null);
+        rejects.id = "w-rejects-note";
+      }
       if (p.rows.length) {
-        const keys = [...catalogue().map((f) => f.name).filter((n) => L.fields[n]), ...Object.keys(L.attributes).sort()];
+        const keys = [...catalog().map((f) => f.name).filter((n) => L.fields[n]), ...Object.keys(L.attributes).sort()];
         records = h("div", { class: "tablewrap" }, h("table", { class: "data small", id: "w-records" },
           h("thead", {}, h("tr", {}, keys.map((k) => h("th", { text: shell.advanced ? k : plain(k) })))),
           h("tbody", {}, p.rows.map((r) => h("tr", {}, keys.map((k) => h("td", { class: "mono", text: r[k] ?? "" })))))));
       }
       totals = assetSummary(p.assets);
+    }
+    // The inputs whose column the sample lacks and that read blank: the
+    // one quiet note (the run reads the format: never an error).
+    let blankNote = null;
+    if (p) {
+      const blank = (p.absent || []).filter((a) => !a.read_from && !a.blank);
+      const labelOf = (n) => (W.catalog.find((f) => f.name === n) || { label: plain(n) }).label;
+      const entries = [];
+      for (const a of blank.filter((x) => x.entry)) {
+        const e = entries.find((x) => x.name === a.name);
+        if (e) e.columns.push(a.heading); else entries.push({ name: a.name, label: labelOf(a.name), columns: [a.heading] });
+      }
+      blankNote = noColumnNote([...new Set(blank.filter((a) => !a.entry && !a.attribute).map((a) => labelOf(a.name))), ...new Set(blank.filter((a) => a.attribute).map((a) => a.name))], "w-no-column-note", entries);
     }
     const name = h("input", { type: "text", value: L.name, id: "w-name", "aria-label": "Name of the format", placeholder: "e.g. Custodian bond holdings", oninput: () => {
       const auto = !edit && (W.fileName === "" || W.fileName === snake(L.name) + ".yaml");
@@ -854,12 +928,11 @@ export async function openWizard({ edit, query }) {
       if (auto) { W.fileName = snake(L.name) ? snake(L.name) + ".yaml" : ""; file.value = W.fileName; }
       dirty();
     } });
-    const file = h("input", { type: "text", value: W.fileName, id: "w-file", class: "mono", disabled: !!edit, "aria-label": "File name", placeholder: "name.yaml", oninput: () => { W.fileName = file.value.trim(); } });
+    const file = h("input", { type: "text", value: W.fileName, id: "w-file", class: "mono", disabled: !!edit, "aria-label": "File name", placeholder: "name.yaml", oninput: () => { W.fileName = file.value.trim(); shell.setDirty(true); } });
     const taken = new Set(layouts.map((l) => basename(l.path)));
     const blocked = !p || p.errors.length > 0;
     const saveBtn = button("Save", save, "primary", { id: "w-save", disabled: blocked });
-    fill(b, status, summary, p && p.rejected ? h("p", { class: "banner warn", text: `${p.rejected.toLocaleString("en-US")} of ${p.read.toLocaleString("en-US")} rows would be rejected.` }) : null,
-      totals, W.record === CASHFLOWS ? holdingsCheck(p) : null, rejects, records,
+    fill(b, status, summary, blankNote, totals, W.record === CASHFLOWS ? holdingsCheck(p) : null, rejects, records,
       h("div", { class: "fields wsave" },
         h("label", { class: "row" }, h("span", { class: "wlab", text: "Name" }), name),
         h("label", { class: "row" }, h("span", { class: "wlab", text: "File" }), h("span", { class: "muted small mono", text: "formats/assets/" }), file,
@@ -890,7 +963,6 @@ export async function openWizard({ edit, query }) {
         h("span", { class: "total" }, h("span", { class: "muted small", text: "Scenarios " }), h("strong", { class: "num", "data-scenarios": "", text: a.flows.scenarios ? n(a.flows.scenarios) : "one path" })),
         Object.entries(labels).filter(([k]) => a.flows.totals[k]).map(([k, label]) => h("span", { class: "total", "data-total": k }, h("span", { class: "muted small", text: label + " " }), h("strong", { class: "num", text: n(a.flows.totals[k]) })))),
       a.flows.scenarios ? h("p", { class: "muted small", text: "Totals on scenario 1's paths." }) : null,
-      a.valuation_date ? h("p", { class: "muted small", text: "Dates read against the valuation date " + a.valuation_date + "." }) : null,
       reconcileTable(a.reconcile), warn];
     }
     return warn;
@@ -904,7 +976,7 @@ export async function openWizard({ edit, query }) {
     return h("div", { class: "stack", id: "w-reconcile" }, h("h3", { text: "Balances: " + r.asset }),
       h("p", { class: "muted small", text: `Engine par: opening par ${n(r.opening_par)}${r.from_flows ? " (the flows' total: check against a holdings file to use the holding's)" : ""} less the principal, recovery and default loss to date. Book and market value are compared after a run, in external_reconciliation.csv.` }),
       h("table", { class: "data small" }, h("thead", {}, h("tr", {}, ["Month", "Date", "Par (engine)", "Par (file)", "Book value (file)", "Market value (file)"].map((t) => h("th", { text: t })))),
-        h("tbody", {}, r.rows.map((x) => h("tr", {}, h("td", { class: "num", text: x.month }), h("td", { class: "mono", text: x.date }), h("td", { class: "num", text: n(x.engine_par) }),
+        h("tbody", {}, r.rows.map((x) => h("tr", {}, h("td", { class: "num", text: x.month || "—" }), h("td", { class: "mono", text: x.date || "—" }), h("td", { class: "num", text: n(x.engine_par) }),
           h("td", { class: "num", text: n(x.par) }), h("td", { class: "num", text: n(x.book) }), h("td", { class: "num", text: n(x.market) }))))));
   }
 
@@ -938,7 +1010,10 @@ export async function openWizard({ edit, query }) {
   // ---- drawing, the preview ---------------------------------------------
   const complete = () => {
     const s1 = !!(W.sniff && !W.sniff.error && cols().length && !W.sniff.wide);
-    const mappedOk = (n) => L.fields[n] && (L.fields[n].value !== undefined || colOf(L.fields[n]) || multiOf(L.fields[n]));
+    // A field the format reads from a column counts, the sample's or not:
+    // one the sample lacks reads its own-name column, its value for a
+    // blank, or blank (the step-6 note says), never a stop.
+    const mappedOk = (n) => L.fields[n] && (L.fields[n].value !== undefined || colOf(L.fields[n]) || multiOf(L.fields[n]) || L.fields[n].column !== undefined);
     const s3 = s1 && needed().every((f) => mappedOk(f.name)) &&
       (W.record !== CASHFLOWS || ((mappedOk("date") || mappedOk("month")) && (mappedOk("principal") || mappedOk("scheduled_principal") || mappedOk("prepayment"))));
     return { 1: true, 2: s1, 3: s1, 4: s3, 5: s3, 6: s3 };
@@ -999,7 +1074,7 @@ export async function openWizard({ edit, query }) {
   async function runPreview() {
     if (!W.sniff || W.sniff.error) return;
     const mine = ++seq;
-    const p = await api.layoutPreview({ path: W.sample, product: "", layout: L,
+    const p = await api.layoutPreview({ path: W.sample, product: "", layout: L, layout_path: edit || "",
       holdings: W.holdings, holdings_layout: W.holdings ? W.holdingsLayout : "" }).catch((e) => ({ errors: [{ step: 6, message: e.message }], rows: [], rejects: [], by_field: {}, by_value: {}, reasons: {}, value_reasons: {}, totals: {}, yaml: "", needs: [] }));
     if (mine !== seq) return;
     W.preview = p;
@@ -1011,7 +1086,9 @@ export async function openWizard({ edit, query }) {
   }
 
   // ---- saving -------------------------------------------------------------
-  async function save() {
+  let created = "";
+  async function writeFormat() {
+    const generation = shell.editGeneration;
     if (!W.preview || W.preview.errors.length) { toast("The format does not load yet", "bad"); return false; }
     if (!L.name.trim()) { toast("Give the format a name", "bad"); document.getElementById("w-name")?.focus(); return false; }
     let path = edit;
@@ -1022,8 +1099,10 @@ export async function openWizard({ edit, query }) {
     }
     // The server names the columns the saved file does not read.
     const columns = cols().map((c) => ({ name: c.name, start: c.start, length: c.length }));
-    const r = await api.layoutSave({ path, edit: !!edit, sample: W.sample, product: "", columns, layout: L }).catch(() => null);
+    const r = await api.layoutSave({ path, edit: !!edit || created === path, sample: W.sample, product: "", columns, layout: L }).catch(() => null);
     if (!r || !r.ok) return false;
+    created = path;
+    if (generation !== shell.editGeneration) return false;
     shell.setDirty(false);
     shell.changed();
     toast("Saved " + basename(path));

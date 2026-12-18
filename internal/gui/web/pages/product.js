@@ -14,7 +14,7 @@
 // of face bands for a product that takes YRT, a share stack for one that
 // does not; presets, a drawer per treaty, Check a policy; a linked
 // new-sales line's are its parent's, shown, not edited). A line's own
-// reserves, nonforfeiture and ledger are projection-file keys, edited as
+// nonforfeiture and ledger are projection-file keys, edited as
 // text: when it sets any, the Policies page says so in one muted
 // line, and a sales plan in the old form (new_business on an in-force
 // line) is noted there too. A
@@ -35,7 +35,8 @@
 // policy stops paying (eti_election), a note says when no policy can take
 // extended term: an election of 1 with no nonforfeiture basis for the line
 // (its own, or the projection's), which the run refuses, with a link to
-// the projection page's Basis and statements card. Policies' New sales
+// the projection page's Nonforfeiture basis row (Liabilities › Cash
+// values). Policies' New sales
 // row leads to Policies › New sales (policies/new_sales and its sub-pages,
 // newsales.js's salesEditor: written by the page's Save through its save
 // hook; leaving it with changes asks its own question).
@@ -56,6 +57,7 @@ import { policiesSection, SUBS } from "./policies.js";
 import { one, flat } from "../form.js";
 import { layoutOf, placeOf } from "../layout.js";
 import { resolveSection as resolveAt, keptQuery, sectionFrame, sectionIndex, sectionNav, footButton } from "./sectioned.js";
+import { reserveRows } from "./reserverows.js";
 
 const enc = (p) => encodeURIComponent(p);
 
@@ -74,16 +76,16 @@ const rulesAny = (v, test) => (Array.isArray(v) ? v.some((r) => r && (r.raw != n
 // etiNote is extended term's note (SPEC_V2): shown while the line elects
 // extended term (eti_election 1, for any policy) with no nonforfeiture
 // basis, whose term NSPs price it (runNF: the projection's basis, "" until
-// read). Its link opens the current projection's page at its Basis and
-// statements card: the projection's basis is what a line without its own
-// uses.
+// read). Its link opens the current projection's page at Liabilities'
+// Nonforfeiture basis row: the projection's basis is what a line without
+// its own uses.
 export const ETI_NO_BASIS = "Extended term needs a nonforfeiture basis, and this projection has none. As it stands, the run is refused: no policy can take extended term.";
-const BASIS_CARD = "basis-card";
+const BASIS_ROW = "field-nonforfeiture";
 function etiNote(m, line) {
-  const link = h("a", { href: "#/projection?s=" + BASIS_CARD, "data-goto": "projection-basis", text: "Choose one on the projection page" });
+  const link = h("a", { href: "#/projection?s=" + BASIS_ROW, "data-goto": "projection-basis", text: "Choose one on the projection page" });
   api.projections().then((r) => {
     const cur = (r.projections || []).find((p) => p.current);
-    if (cur) link.href = "#/projection/" + enc(cur.name) + "?s=" + BASIS_CARD;
+    if (cur) link.href = "#/projection/" + enc(cur.name) + "?s=" + BASIS_ROW;
   }).catch(() => {});
   const el = h("div", { class: "help warn errtext hidden", id: "eti-no-nonforfeiture" }, h("span", { text: ETI_NO_BASIS + " " }), link, ".");
   let values = {}, runNF = "";
@@ -109,7 +111,19 @@ function zeroNote(m, line) {
   el.id = "zero-note";
   el.classList.add("zero-note", "hidden");
   let text = "", first = true, held = false;
-  const draw = () => { el.textContent = text; el.classList.toggle("hidden", !text || !first || held); };
+  // On a file based on another, the Based on box is the page's one note:
+  // this note's sentence is said in it (doc.js #based-on), not beside it.
+  const draw = () => {
+    const show = !!text && first && !held;
+    const host = document.getElementById("based-on");
+    if (host) {
+      let part = host.querySelector("[data-zero-note]");
+      if (!part && show) host.insertBefore((part = h("span", { "data-zero-note": "" })), host.querySelector(":scope > a"));
+      if (part) part.textContent = show ? text + " " : "";
+    }
+    el.textContent = text;
+    el.classList.toggle("hidden", !show || !!host);
+  };
   return {
     el,
     setValues: (values) => { text = zeroNoteText(noneItems(m.schema, line.product, values || {})); draw(); },
@@ -144,11 +158,11 @@ function classNote(line, zero) {
 }
 
 // ownBasisNote is the In-force file section's muted line when the line
-// sets a reserve basis, nonforfeiture basis or ledger of its own (keys of
-// the projection file, not of this page), naming only the ones set; null
-// when it sets none.
+// sets a nonforfeiture basis or ledger of its own (keys of the projection
+// file, not of this page), naming only the ones set; null when it sets
+// none.
 function ownBasisNote(line) {
-  const set = [["reserves", "reserve basis"], ["nonforfeiture", "nonforfeiture basis"], ["ledger", "ledger"]]
+  const set = [["nonforfeiture", "nonforfeiture basis"], ["ledger", "ledger"]]
     .filter(([k]) => line[k]).map(([k, word]) => `${word} (${line[k]})`);
   if (!set.length) return null;
   const list = set.length === 1 ? set[0] : set.slice(0, -1).join(", ") + " and " + set[set.length - 1];
@@ -163,11 +177,13 @@ const inforceNotes = (line) => [ownBasisNote(line),
 // readiness is the product page's one red line: a file the product points
 // at that cannot be found or read (the load errors of its file, after a
 // save or on opening), in the page's words and with a link to its field.
-// Nothing else is red on a product page (UI02_2b); set({errors}).
+// Nothing else is red on a product page (UI02_2b); set({errors}), and
+// set({own}): the page's own red lines, each a text (the legacy US
+// statutory settings file, a key of the model's file: reserverows.js).
 export function readiness(m, line, getValues) {
   const fields = m.schema.kinds.liability.fields;
   const el = h("section", { class: "readiness hidden", id: "readiness", "aria-label": "A file this product needs" });
-  let last = [];
+  let last = [], own = [];
   const draw = (errors) => {
     last = errors;
     const values = getValues ? getValues() : null;
@@ -177,7 +193,7 @@ export function readiness(m, line, getValues) {
     const files = (errors || []).filter((e) => fileError(e, fields, line.product, values));
     // A message at a field is that field's line, not repeated here.
     const loose = (errors || []).filter((e) => !files.includes(e) && !msgField(e, fields));
-    const items = errorItems(files, fields, line.product, values);
+    const items = [...own, ...errorItems(files, fields, line.product, values)];
     const others = errorItems(loose, fields, line.product, values);
     el.dataset.count = items.length;
     el.classList.toggle("hidden", !items.length && !others.length);
@@ -185,17 +201,22 @@ export function readiness(m, line, getValues) {
     fill(el, items.length ? fileNote(...join(items, "error"))
       : others.length ? note("muted", ...join(others, "other")) : null);
   };
-  return { el, set: (o) => { if (o.errors) draw(o.errors); }, redraw: () => draw(last) };
+  return { el, set: (o) => { if (o.own) own = o.own; if (o.errors || o.own) draw(o.errors || last); }, redraw: () => draw(last) };
 }
 
 // saveKeepRows writes a line's keep_records (null: every row, the key
 // removed) to the model.
 export async function saveKeepRows(m, line, rules) {
-  if (rules && rules.length) line.keep_records = rules;
-  else delete line.keep_records;
-  const ok = await saveLines(m, m.lines);
-  if (ok) toast(rules && rules.length ? `${line.name} uses the rows its rules keep` : `${line.name} uses every row`);
-  return ok;
+  return shell.queueSave(async () => {
+    const next = { ...line };
+    if (rules?.length) next.keep_records = rules;
+    else delete next.keep_records;
+    if (!(await saveLines(m, m.lines.map(l => l === line ? next : l)))) return false;
+    if (rules?.length) line.keep_records = rules;
+    else delete line.keep_records;
+    toast(rules?.length ? `${line.name} uses the rows its rules keep` : `${line.name} uses every row`);
+    return true;
+  });
 }
 
 // salesBody is a new-sales line's Policies page: nothing in force; its
@@ -226,7 +247,7 @@ function readFloor(form, r) {
 }
 
 // ITEM_WORD names a listed section's item without a name.
-const ITEM_WORD = { strategies: "Strategy", fixed: "Strategy", riders: "Rider", reinsurance: "Treaty" };
+const ITEM_WORD = { strategies: "Strategy", fixed: "Strategy", riders: "Rider", reinsurance: "Treaty", expenses: "Expense", commissions: "Commission" };
 
 // SECTION_ALIASES are old page sections' ids (section-<Title>) and the
 // product page's own parts, and the section that now holds them.
@@ -290,23 +311,30 @@ pages.register("product", async ({ args }) => {
     if (page) page.drawRail();
   } });
   srcs.setNotes(() => inforceNotes(line));
-  // Choosing a file saves the page's changes first, matches its columns to
-  // the fields by header and writes its format, reads the guaranteed
+  // Choosing a file saves the page's changes first. A line that has a
+  // format keeps it (only the file read changes). A line with none:
+  // matches its columns to the fields by header and writes its format, reads the guaranteed
   // minimum from the column matched for it (saved), and reroutes to the
   // In-force file page with ?attached=1: its note on what is left to map.
   // A file the attach cannot write a format for (no header row to match
   // columns by) is the line's all the same, with no format: its page says
   // why and maps it (policies.js's draft).
   const attachFile = async (p) => {
-    const r = await srcs.attach(p);
-    if (r.error) {
+    const r = await shell.queueSave(async () => {
+      const result = await srcs.attach(p);
+      if (!result.error) return result;
       const rel = relToDir(m.dir, p);
       const lines = m.lines.map((l) => { if (l.name !== line.name) return l; const x = { ...l, inforce: rel }; delete x.inforce_layout; return x; });
-      if (!(await saveLines(m, lines))) return false;
-    }
+      if (!(await saveLines(m, lines))) return null;
+      line.inforce = rel;
+      delete line.inforce_layout;
+      return result;
+    });
+    if (!r) return false;
     if (r.floor_attribute && form && readFloor(form, r)) await page.save(false);
     const q = new URLSearchParams(location.hash.split("?")[1] || "");
-    q.set("attached", "1");
+    // A kept format matched nothing: no note on what was matched.
+    q.set("attached", r.kept ? "kept" : "1");
     const to = href("policies", "inforce") + "?" + q;
     if (location.hash === to) window.dispatchEvent(new HashChangeEvent("hashchange"));
     else location.hash = to;
@@ -329,8 +357,18 @@ pages.register("product", async ({ args }) => {
   // policiesBody is the route's Policies page: a new-sales line's sales,
   // else Policies, In-force file or Load filter.
   const policiesBody = () => (salesOnly(line) ? salesBody(m, line, sales) : srcs.body(at.sub));
-  // footFor puts Re-read file in the footer on the In-force file page.
-  const footFor = () => footButton(page, at.section === "policies" && at.sub === "inforce" && !!line.inforce, "Re-read file", reread, "reread-file");
+  // onItem: the route is a listed section's item's sub-page (a strategy's,
+  // a rider's, an expense's, a treaty's), whose ⋯ menu removes the item:
+  // the product's Remove is not in its footer there (it read as removing
+  // the item).
+  const onItem = () => /^\d+$/.test(at.sub || "");
+  // footFor puts Re-read file in the footer on the In-force file page, and
+  // shows the product's Remove off an item's sub-page.
+  const footFor = () => {
+    footButton(page, at.section === "policies" && at.sub === "inforce" && !!line.inforce, "Re-read file", reread, "reread-file");
+    const rm = document.getElementById("remove-product");
+    if (rm) (rm.closest(".runguard") || rm).classList.toggle("hidden", onItem());
+  };
   // The records, for Policies' place in the index.
   const recordsOf = () => srcs.records();
   const sectionOf = (id) => (layout.sections || []).find((x) => x.id === id);
@@ -408,7 +446,12 @@ pages.register("product", async ({ args }) => {
     if (p) await show(p.section, p.sub);
   });
   const fr0 = frameFor(at);
-  // Valuation settings' first group, "Belongs to" (ST3a): the entity and
+  // Valuation settings' first groups, the product's reserve method and its
+  // legacy US statutory settings file (PJ2b, reserverows.js), saved by the
+  // page's Save with the model's file; a settings file that cannot be found
+  // or read is the page's red line.
+  const reserve = reserveRows(m, line, { red: (text) => ready.set({ own: text ? [text] : [] }) });
+  // Valuation settings' last group, "Belongs to" (ST3a): the entity and
   // block the product is in, always shown. It fills in when the answer
   // arrives: the page never waits for it (it loads the model).
   const belongsBox = h("div", { id: "product-belongs-to" });
@@ -421,11 +464,14 @@ pages.register("product", async ({ args }) => {
     crumbs: [{ label: line.name + " · " + (line.new_sales_of ? "new sales of " + line.new_sales_of : m.productLabel(line.product)) }],
     back: { href: "#/liabilities/products", label: "Back to products" },
     frame: fr0, section: at.section, sub: at.sub, subHref: (sec, sub) => href(sec, sub), sectionHref: (sec) => href(sec),
-    sectionBody: (sec, hooks) => (sec === "reinsurance" ? reins.at(at.sub, hooks) : sec === "policies" ? (sales && salesSub(at.sub) !== null ? sales.at(salesSub(at.sub), hooks) : policiesBody()) : sec === "valuation" ? belongsBox : null),
-    // Current balances' read-back, the records' totals (CB1).
-    sectionFoot: (sec) => (sec === "balances" ? srcs.link.balancesFoot() : null),
+    sectionBody: (sec, hooks) => (sec === "reinsurance" ? reins.at(at.sub, hooks) : sec === "policies" ? (sales && salesSub(at.sub) !== null ? sales.at(salesSub(at.sub), hooks) : policiesBody()) : sec === "valuation" ? reserve.at() : null),
+    // Current balances' read-back, the records' totals (CB1); Valuation
+    // settings' Belongs to, after the product's own blocks.
+    sectionFoot: (sec) => (sec === "balances" ? srcs.link.balancesFoot() : sec === "valuation" ? belongsBox : null),
     rail: index, railProduct: { name: line.name, type: line.new_sales_of ? "New sales of " + line.new_sales_of : m.productLabel(line.product) },
     finishPanel: (errors) => ready.set({ errors }),
+    // The page's Save also writes the reserve rows (the model's file).
+    beforeSave: async () => (!reins.savePresets || (await reins.savePresets()) !== false) && reserve.save(), hasDrafts: () => !!(reins.hasPresets && reins.hasPresets()) || reserve.dirty(),
     // The strategy page reads the in-force file through the sources
     // (SPEC_C3), read again once the file is saved: the strategies it holds
     // are checked against the basis as saved.
@@ -437,9 +483,13 @@ pages.register("product", async ({ args }) => {
     fieldExtra: (f) => (f.key === "eti_election" ? note.el : backLinks[f.key] || null),
     onChange: () => { if (form) { note.setValues(form.values()); zero.setValues(form.values()); } srcs.refresh(); if (page) page.drawRail(); },
     top: () => h("div", { class: "stack" }, ready.el, classes.el, zero.el),
-    actions: () => [whileRunning(button("Remove", async () => {
-      if (await removeLine(line.name)) { shell.setDirty(false); location.hash = "#/liabilities/products"; }
-    }, "small", { id: "remove-product" }))],
+    actions: () => {
+      const rm = whileRunning(button("Remove", async () => {
+        if (await removeLine(line.name)) { shell.setDirty(false); location.hash = "#/liabilities/products"; }
+      }, "small", { id: "remove-product" }));
+      rm.classList.toggle("hidden", onItem());
+      return [rm];
+    },
   });
   form = page.form;
   ready.redraw();
@@ -472,13 +522,15 @@ export async function openTreaties(path, lineName, isNew) {
     kind: "reinsurance", path, name: basename(path),
     crumbs: [{ label: line.name, href: "#/product/" + enc(line.name) + "/reinsurance" }, { label: "Treaties" }],
     back: { href: "#/product/" + enc(line.name) + "/reinsurance", label: "Back to " + line.name },
-    afterSave: async () => {
-      if (!isNew) return;
-      line.reinsurance = relToDir(m.dir, path);
-      if (await saveLines(m, m.lines)) {
-        toast("Reinsured: " + basename(path));
-        location.hash = "#/product/" + enc(line.name) + "/reinsurance";
-      }
+    attach: async () => {
+      if (!isNew) return true;
+      const reinsurance = relToDir(m.dir, path);
+      if (!(await saveLines(m, m.lines.map(l => l === line ? { ...l, reinsurance } : l)))) return false;
+      line.reinsurance = reinsurance;
+      return true;
+    },
+    afterSave: () => {
+      if (isNew) location.hash = "#/product/" + enc(line.name) + "/reinsurance";
     },
   });
 }

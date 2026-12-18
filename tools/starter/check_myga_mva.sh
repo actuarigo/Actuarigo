@@ -51,7 +51,8 @@ cd "$ROOT"
 go build -o "$tmp/actuarigo" ./cmd/actuarigo
 cd "$c"
 "$tmp/actuarigo" generate -config nine.config.yaml >/dev/null
-"$tmp/actuarigo" -projection projection.yaml -lines bm_myga -detail "$id" -out "$tmp/out" -reserves none -nonforfeiture none -financials none >/dev/null
+# The projection's own file: its dates are its own (it extends the model's file changed above).
+"$tmp/actuarigo" -projection projections/all_blocks.projection.yaml -lines bm_myga -detail "$id" -out "$tmp/out" -nonforfeiture none -financials none >/dev/null
 python3 - "$tmp/out" "$id" "$month" <<'PY'
 import csv, glob, os, sys
 out, pid, month = sys.argv[1], sys.argv[2], int(sys.argv[3])

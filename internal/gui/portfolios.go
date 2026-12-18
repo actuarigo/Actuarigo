@@ -31,6 +31,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -173,7 +174,11 @@ type assetFileRow struct {
 	Assets    int      `json:"assets"`
 	Scenarios int      `json:"scenarios"`
 	Warnings  []string `json:"warnings"`
-	Error     string   `json:"error,omitempty"`
+	// Rejects are its first rejected rows' reasons in words ("Line 227:
+	// asset BAD: coupon rate "abc" is not a number"), then a count of the
+	// rest; none when no row is rejected.
+	Rejects []string `json:"rejects,omitempty"`
+	Error   string   `json:"error,omitempty"`
 	// Under is the holdings file a schedule, call schedule or penalties
 	// file is read beside (the first whose assets it names; "" for none),
 	// drawn as its sub-row.
@@ -213,17 +218,21 @@ type portfolioRow struct {
 	Market         float64  `json:"market"`
 	// Complete: it has a holdings file and every file exists (18a's
 	// rule); Incomplete says why not.
-	Complete      bool              `json:"complete"`
-	Incomplete    string            `json:"incomplete,omitempty"`
-	Problems      portfolioProblems `json:"problems"`
-	Errors        []string          `json:"errors"` // the pool's load of it alone
-	Warnings      []string          `json:"warnings"`
-	UsedBy        []string          `json:"used_by"`       // projections that select it
-	Only          []string          `json:"only"`          // projections that list it alone
-	Sensitivities []string          `json:"sensitivities"` // sensitivities that change it
-	Attributes    []string          `json:"attributes"`    // its holdings layouts' declared attributes
-	Layouts       []string          `json:"layouts"`       // its holdings layouts (files)
-	Classes       []classRow        `json:"classes"`       // its asset classes (assetclasses.go)
+	Complete   bool              `json:"complete"`
+	Incomplete string            `json:"incomplete,omitempty"`
+	Problems   portfolioProblems `json:"problems"`
+	Errors     []string          `json:"errors"` // the pool's load of it alone
+	// RowsNote is the page's one quiet note while the run reads its files
+	// with Skip bad records off and a file has rejected rows: the run stops
+	// at them (also in Errors); "" otherwise.
+	RowsNote      string     `json:"rows_note,omitempty"`
+	Warnings      []string   `json:"warnings"`
+	UsedBy        []string   `json:"used_by"`       // projections that select it
+	Only          []string   `json:"only"`          // projections that list it alone
+	Sensitivities []string   `json:"sensitivities"` // sensitivities that change it
+	Attributes    []string   `json:"attributes"`    // its holdings layouts' declared attributes
+	Layouts       []string   `json:"layouts"`       // its holdings layouts (files)
+	Classes       []classRow `json:"classes"`       // its asset classes (assetclasses.go)
 }
 
 // strategyRow is one strategy as Reinvestment strategies lists it.
@@ -243,10 +252,9 @@ type strategyRow struct {
 }
 
 type portfoliosResp struct {
-	Model         string         `json:"model"`
-	ValuationDate string         `json:"valuation_date"`
-	Portfolios    []portfolioRow `json:"portfolios"`
-	Strategies    []strategyRow  `json:"strategies"`
+	Model      string         `json:"model"`
+	Portfolios []portfolioRow `json:"portfolios"`
+	Strategies []strategyRow  `json:"strategies"`
 	// Tags are every tag on the model's portfolios, and LineTags its
 	// lines', each sorted.
 	Tags     []string `json:"tags"`
@@ -291,13 +299,19 @@ func (s *Server) listPortfolios() portfoliosResp {
 	}
 	dir := filepath.Dir(model)
 	set := s.runSettings()
-	if set != nil {
-		out.ValuationDate = modelDate(set.ValuationDate)
-	}
 	use := s.assetUse(ps)
 	out.Income = s.runIncome()
+	skipBad := true
+	if rf, err := loadRunFileOrDefault(s.prefs.RunFile); err == nil {
+		skipBad = rf.RejectRows
+	}
 	for _, p := range ps {
-		row := summarizePortfolio(files, dir, p, set)
+		row := summarizePortfolio(files, dir, p, s.holdingsDate())
+		if !skipBad {
+			if row.RowsNote = rowsStopNote(row.Files); row.RowsNote != "" {
+				row.Errors = append(row.Errors, row.RowsNote)
+			}
+		}
 		row.UsedBy, row.Only, row.Sensitivities = orEmpty(use.portfolios[p.Name]), orEmpty(use.only[p.Name]), orEmpty(use.sensPortfolios[p.Name])
 		out.Portfolios = append(out.Portfolios, row)
 		for _, t := range p.Tags {
@@ -369,7 +383,7 @@ func (s *Server) runIncome() string {
 	if err != nil {
 		return ""
 	}
-	income, _, _, err := incomeOf(s.prefs.RunFile, rf)
+	income, _, _, _, err := incomeOf(s.prefs.RunFile, rf)
 	if err != nil {
 		return ""
 	}
@@ -437,8 +451,8 @@ func portfolioComplete(files Files, dir string, p portfolioForm) string {
 	return ""
 }
 
-// The cached reads of each portfolio: a pure function of its files (and
-// the projection's), by their modification times.
+// The cached reads of each portfolio: a pure function of its files, by
+// their modification times.
 var portfolioCache = struct {
 	sync.Mutex
 	m map[string]*portfolioEntry
@@ -460,10 +474,9 @@ func (e *portfolioEntry) fresh(files Files) bool {
 }
 
 // summarizePortfolio reads a portfolio's files and loads it alone as a
-// pool. set is the projection (nil when it does not load: the files are
-// read on their own, against today's month end).
-func summarizePortfolio(files Files, dir string, p portfolioForm, set *projection.Settings) portfolioRow {
-	key, _ := json.Marshal([]any{dir, p, set != nil})
+// pool, undated (loadPortfolioAlone): no projection's date is read.
+func summarizePortfolio(files Files, dir string, p portfolioForm, val time.Time) portfolioRow {
+	key, _ := json.Marshal([]any{dir, p, val})
 	deps := map[string]time.Time{}
 	dep := func(path string) {
 		if path == "" || strings.HasPrefix(path, projection.BuiltinPrefix) {
@@ -483,18 +496,16 @@ func summarizePortfolio(files Files, dir string, p portfolioForm, set *projectio
 	}
 	row := portfolioRow{Name: p.Name, Tags: orEmpty(p.Tags), Files: []assetFileRow{}, Errors: []string{}, Warnings: []string{}, Attributes: []string{}, Layouts: []string{}, YellowLine: []string{},
 		Problems: portfolioProblems{NoFlows: newIDList(nil), NoHolding: newIDList(nil), ParMissing: newIDList(nil), Duplicates: newIDList(nil)}}
-	val := time.Now().UTC()
-	if set != nil {
-		val = set.ValuationDate
-		for _, f := range set.SourceFiles {
-			dep(f)
-		}
-	}
 	if p.Assumptions != "" {
 		row.Assumptions = resolve(dir, p.Assumptions)
 		dep(row.Assumptions)
 		if ext, _ := yamlTop(files, row.Assumptions)[yamlx.ExtendsKey].(string); strings.TrimSpace(ext) != "" {
 			row.BasedOn = resolve(filepath.Dir(row.Assumptions), strings.TrimSpace(ext))
+		}
+	}
+	for _, c := range p.Classes { // the load reads each class's assumptions too
+		if c.Assumptions != "" {
+			dep(resolve(dir, c.Assumptions))
 		}
 	}
 	row.Incomplete = portfolioComplete(files, dir, p)
@@ -509,6 +520,9 @@ func summarizePortfolio(files Files, dir string, p portfolioForm, set *projectio
 		fr := readAssetFile(files, dir, "holdings", f, val)
 		dep(fr.File)
 		dep(fr.layoutPath())
+		for _, r := range fr.reads {
+			dep(r)
+		}
 		for _, b := range fr.bonds {
 			if other, dup := idFile[b.ID]; dup && other != fr.File {
 				dups = append(dups, b.ID)
@@ -551,6 +565,9 @@ func summarizePortfolio(files Files, dir string, p portfolioForm, set *projectio
 		fr := readAssetFile(files, dir, "cashflows", f, val)
 		dep(fr.File)
 		dep(fr.layoutPath())
+		for _, r := range fr.reads {
+			dep(r)
+		}
 		for k, x := range fr.flows {
 			flows[k] = x
 		}
@@ -590,10 +607,12 @@ func summarizePortfolio(files Files, dir string, p portfolioForm, set *projectio
 	case !row.Complete:
 	case row.Assumptions == "":
 		row.Errors = append(row.Errors, "it has no assumptions file")
-	case set == nil:
-		row.Warnings = append(row.Warnings, "the projection does not load, so the portfolio is not checked as a run reads it")
 	default:
-		c, err := loadPortfolioAlone(dir, p, row.Assumptions, set)
+		var rejected []assets.RejectedRow
+		c, err := loadPortfolioWith(dir, p, row.Assumptions, val, func(r assets.RejectedRow) { rejected = append(rejected, r) })
+		if countAsLoaded(&row, reads, rejected) {
+			row.Classes = classRows(files, dir, p, row.Files)
+		}
 		if err != nil {
 			row.Errors = append(row.Errors, uiTexts(err)...)
 		} else {
@@ -609,12 +628,121 @@ func summarizePortfolio(files Files, dir string, p portfolioForm, set *projectio
 	return row
 }
 
-// loadPortfolioAlone loads portfolio p alone as a pool (no strategy), as a
-// run reads it, on the projection's valuation date and interest rate
-// scenarios; assumptions is its assumptions file (absolute).
-func loadPortfolioAlone(dir string, p portfolioForm, assumptions string, set *projection.Settings) (*assets.Config, error) {
-	spec := assets.PoolSpec{Source: p.Name, ValuationDate: set.ValuationDate, RejectRows: true, Portfolios: []assets.PortfolioSpec{portfolioSpec(dir, p, assumptions)}}
-	return assets.LoadPool(spec, assets.LoadOptions{InterestRates: set.InterestRates, ScenarioFromProjection: true})
+// rowsStopNote says, in words, that a run reading files with Skip bad
+// records off stops at their rejected rows (the page loads a portfolio
+// alone skipping them); "" when no file has one.
+func rowsStopNote(files []assetFileRow) string {
+	var parts, why []string
+	n := 0
+	for _, f := range files {
+		if f.Rejected > 0 {
+			n += f.Rejected
+			parts = append(parts, fmt.Sprintf("%d %s of %s", f.Rejected, plural(f.Rejected, "row", "rows"), filepath.Base(f.File)))
+			for _, r := range f.Rejects {
+				why = append(why, filepath.Base(f.File)+", "+strings.Replace(r, "Line ", "line ", 1))
+			}
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	out := fmt.Sprintf("A run stops at %s: %s. Correct %s, or turn on Skip bad records under Advanced on the projection's page.",
+		plural(n, "a rejected row", "rejected rows"), strings.Join(parts, ", "), plural(n, "it", "them"))
+	if len(why) > 0 {
+		out += " " + strings.Join(why, "; ") + "."
+	}
+	return out
+}
+
+// loadPortfolioAlone loads portfolio p alone as a pool (no strategy), its
+// files and rules checked as a run reads them, undated (PJ1a §5: no
+// projection's date or scenarios are read; calibration, maturities and
+// cash flows by month are a run's); assumptions is its assumptions file
+// (absolute).
+func loadPortfolioAlone(dir string, p portfolioForm, assumptions string, val time.Time) (*assets.Config, error) {
+	return loadPortfolioWith(dir, p, assumptions, val, nil)
+}
+
+// loadPortfolioWith is loadPortfolioAlone, onReject hearing each row the
+// load leaves out (assets.PoolSpec.OnReject; nil: none).
+func loadPortfolioWith(dir string, p portfolioForm, assumptions string, val time.Time, onReject func(assets.RejectedRow)) (*assets.Config, error) {
+	spec := assets.PoolSpec{Source: p.Name, RejectRows: true, OnReject: onReject, Portfolios: []assets.PortfolioSpec{portfolioSpec(dir, p, assumptions)}}
+	return assets.LoadPool(spec, assets.LoadOptions{Undated: true, HoldingsDate: val})
+}
+
+// countAsLoaded makes each holdings file's counts the load's: a holding the
+// file's reader accepts and the portfolio's checks then reject (a call date
+// with no price, a sinker's schedule) is rejected on its card too, its
+// reason among the card's and its balances out of the card's totals, so
+// the card's accepted rows are the holdings the portfolio holds from it.
+// The portfolio's counts and totals lose them too. reads are row's
+// holdings files, in its Files' order; rejected are the load's rejections.
+func countAsLoaded(row *portfolioRow, reads []*assetFileRead, rejected []assets.RejectedRow) (changed bool) {
+	rows := row.Files
+	for i, fr := range reads {
+		if i >= len(rows) || rows[i].Role != "holdings" || len(fr.bonds) == 0 {
+			continue
+		}
+		r := &rows[i]
+		ids := map[string]bool{}
+		for _, b := range fr.bonds {
+			ids[b.ID] = true
+		}
+		var extra []assets.RejectedRow
+		dropped := map[string]bool{}
+		for _, rj := range rejected {
+			m := rejectedAsset.FindStringSubmatch(rj.Reason)
+			if rj.File != r.File || m == nil || !ids[m[1]] || dropped[m[1]] {
+				continue // the file's reader's own rejection, counted already
+			}
+			dropped[m[1]] = true
+			extra = append(extra, rj)
+		}
+		if len(extra) == 0 {
+			continue
+		}
+		for _, b := range fr.bonds {
+			if !dropped[b.ID] {
+				continue
+			}
+			r.Par -= b.Par
+			r.Book -= b.BookValue
+			r.Market -= b.MarketValue
+			row.Par -= b.Par
+			row.Book -= b.BookValue
+			row.Market -= b.MarketValue
+			switch {
+			case b.IsExternal():
+				row.External--
+			case b.Kind() == assets.KindMortgages:
+				row.Mortgages--
+			case b.Kind() == assets.KindStructured:
+				row.Structured--
+				if b.Structured != nil && b.Structured.Structure == "cmbs" {
+					row.CMBS--
+				}
+			default:
+				row.Bonds--
+			}
+		}
+		kept := r.Rejects
+		if n := len(kept); n > 0 && strings.HasPrefix(kept[n-1], "… and ") {
+			kept = kept[:n-1]
+		}
+		for _, rj := range extra {
+			if len(kept) < 5 {
+				kept = append(kept, fmt.Sprintf("Line %d: %s", rj.Line, plainMessage(rj.Reason)))
+			}
+		}
+		changed = true
+		r.Accepted -= len(extra)
+		r.Rejected += len(extra)
+		if r.Rejected > len(kept) {
+			kept = append(kept, fmt.Sprintf("… and %d more rejected rows", r.Rejected-len(kept)))
+		}
+		r.Rejects = kept
+	}
+	return changed
 }
 
 // portfolioSpec is the pool's spec of portfolio p, its paths resolved
@@ -677,6 +805,9 @@ type assetFileRead struct {
 	attrs []string
 	// ids are the assets a schedule, call schedule or penalties file names.
 	ids []string
+	// reads are the files its format's fields given by a table read
+	// (assets.DerivedFiles): the card's cache watches them too.
+	reads []string
 }
 
 func (f *assetFileRead) layoutPath() string {
@@ -687,7 +818,11 @@ func (f *assetFileRead) layoutPath() string {
 }
 
 // readAssetFile reads one of a portfolio's files through its layout with
-// the assets package's readers, rejected rows counted, not failing.
+// the assets package's readers, rejected rows counted, not failing. No
+// projection's date is read (PJ1a §5): a dated cash flow file is read
+// against its own first date (assets.FlowsStart), and a principal schedule's dates
+// as the file gives them; what has matured and month-by-month cash flows
+// are a run's.
 func readAssetFile(files Files, dir, role string, f assetFileForm, val time.Time) *assetFileRead {
 	out := &assetFileRead{assetFileRow: assetFileRow{Role: role, File: resolve(dir, f.File), Rel: f.File, Layout: layoutRef(dir, f.Layout), Warnings: []string{}}}
 	r := &out.assetFileRow
@@ -706,7 +841,33 @@ func readAssetFile(files Files, dir, role string, f assetFileForm, val time.Time
 		return out
 	}
 	r.Exists = true
-	reject := func(layout.Rejection) { r.Rejected++ }
+	// A rejected row's reason, in words, leads the file's warnings; a
+	// warning about an asset whose row was rejected is dropped (the reader
+	// warns before it finds the row bad).
+	var reasons []string
+	rejectedIDs := map[string]bool{}
+	reject := func(rj layout.Rejection) {
+		r.Rejected++
+		if m := rejectedAsset.FindStringSubmatch(rj.Reason); m != nil {
+			rejectedIDs[m[1]] = true
+		}
+		if len(reasons) < 5 {
+			reasons = append(reasons, fmt.Sprintf("Line %d: %s", rj.Line, plainMessage(rj.Reason)))
+		}
+	}
+	defer func() {
+		if r.Rejected == 0 {
+			return
+		}
+		kept := slices.DeleteFunc(slices.Clone(r.Warnings), func(w string) bool {
+			m := rejectedAsset.FindStringSubmatch(w)
+			return m != nil && rejectedIDs[m[1]]
+		})
+		if r.Rejected > len(reasons) {
+			reasons = append(reasons, fmt.Sprintf("… and %d more rejected rows", r.Rejected-len(reasons)))
+		}
+		r.Rejects, r.Warnings = reasons, kept
+	}()
 	var l *layout.Layout
 	if r.Record == "" {
 		if f.Layout == "" {
@@ -717,32 +878,33 @@ func readAssetFile(files Files, dir, role string, f assetFileForm, val time.Time
 			r.Error = uiErr(err)
 			return out
 		}
-		r.Record = l.Catalogue().RecordName()
-		if wc := wizardCatalogueOf(r.Record); wc != nil {
+		r.Record = l.Catalog().RecordName()
+		if wc := wizardCatalogOf(r.Record); wc != nil {
 			r.Kind = wc.Name
 		}
 		out.attrs = l.Attributes()
+		out.reads = assets.DerivedFiles(l)
 	}
 	switch {
 	case r.Record == "legacy_holdings":
 		out.bonds, err = assets.ReadBonds(bytes.NewReader(raw))
 	case r.Record == assets.RecordBondHoldings && role == "holdings":
 		var warns []string
-		out.bonds, warns, err = assets.ReadBondHoldings(bytes.NewReader(raw), l, reject)
+		out.bonds, warns, err = assets.ReadBondHoldings(bytes.NewReader(raw), l, reject, val)
 		r.Warnings = firstWarnings(warns)
 	case r.Record == assets.RecordMortgageHoldings && role == "holdings":
 		var warns []string
-		out.bonds, warns, err = assets.ReadMortgageHoldings(bytes.NewReader(raw), l, reject)
+		out.bonds, warns, err = assets.ReadMortgageHoldings(bytes.NewReader(raw), l, reject, val)
 		r.Warnings = firstWarnings(warns)
 	case r.Record == assets.RecordStructuredHoldings && role == "holdings":
 		var warns []string
-		out.bonds, warns, err = assets.ReadStructuredHoldings(bytes.NewReader(raw), l, reject)
+		out.bonds, warns, err = assets.ReadStructuredHoldings(bytes.NewReader(raw), l, reject, val)
 		r.Warnings = firstWarnings(warns)
 	case r.Record == assets.RecordExternalHoldings && role == "holdings":
-		out.bonds, err = assets.ReadExternalHoldings(bytes.NewReader(raw), l, reject)
+		out.bonds, err = assets.ReadExternalHoldings(bytes.NewReader(raw), l, reject, val)
 	case r.Record == assets.RecordPrincipalSchedule && role == "holdings":
 		var by map[string]float64
-		if by, err = assets.ReadPrincipalSchedule(bytes.NewReader(raw), l, val, reject); err == nil {
+		if by, err = assets.ReadPrincipalSchedule(bytes.NewReader(raw), l, time.Time{}, reject); err == nil {
 			r.Assets = len(by)
 			for id := range by {
 				out.ids = append(out.ids, id)
@@ -759,10 +921,10 @@ func readAssetFile(files Files, dir, role string, f assetFileForm, val time.Time
 			r.Assets, out.ids = len(ids), ids
 		}
 	case r.Record == "legacy_external_cashflows":
-		out.flows, err = assets.ReadExternalCashFlows(bytes.NewReader(raw), val)
+		out.flows, err = assets.ReadExternalCashFlows(bytes.NewReader(raw), assets.FlowsStart(raw, nil))
 	case r.Record == assets.RecordExternalCashflows && role == "cashflows":
 		var warns []string
-		out.flows, warns, err = assets.ReadExternalFlows(bytes.NewReader(raw), l, val, reject)
+		out.flows, warns, err = assets.ReadExternalFlows(bytes.NewReader(raw), l, assets.FlowsStart(raw, l), reject)
 		r.Warnings = firstWarnings(warns)
 	default:
 		err = fmt.Errorf("its format reads %s, not a portfolio's %s file", r.Kind, map[string]string{"holdings": "holdings", "cashflows": "cash flow"}[role])
@@ -793,6 +955,9 @@ func readAssetFile(files Files, dir, role string, f assetFileForm, val time.Time
 	return out
 }
 
+// rejectedAsset is the asset a reader's rejection or warning names.
+var rejectedAsset = regexp.MustCompile(`^asset ([^:]*): `)
+
 // layoutRecord is a layout's record and its name in words, "" when it
 // does not read.
 func layoutRecord(path string) (string, string) {
@@ -803,8 +968,8 @@ func layoutRecord(path string) (string, string) {
 	if err != nil {
 		return "", ""
 	}
-	rec := l.Catalogue().RecordName()
-	if wc := wizardCatalogueOf(rec); wc != nil {
+	rec := l.Catalog().RecordName()
+	if wc := wizardCatalogOf(rec); wc != nil {
 		return rec, wc.Name
 	}
 	return rec, rec
@@ -966,15 +1131,14 @@ func mergedList(path, key string) (int, bool) {
 }
 
 // checkStrategyFile checks a strategy file on the pool's rating scheme and
-// the projection's valuation date and scenarios (set nil: today, none).
+// the projection's scenarios (set nil: none). No date is read (PJ1a §5):
+// what it buys and when is a run's.
 func checkStrategyFile(path, scheme string, set *projection.Settings) (*assets.StrategyInfo, error) {
-	val := time.Now().UTC()
 	var opts assets.LoadOptions
 	if set != nil {
-		val = set.ValuationDate
-		opts = assets.LoadOptions{InterestRates: set.InterestRates, ScenarioFromProjection: true}
+		opts = assets.LoadOptions{InterestRates: set.InterestRates}
 	}
-	return assets.CheckStrategy(path, scheme, val, opts)
+	return assets.CheckStrategy(path, scheme, time.Time{}, opts)
 }
 
 // ---- changes ---------------------------------------------------------------
@@ -1510,15 +1674,14 @@ func (s *Server) checkPortfolioInRun(path string) error {
 	}
 	ps, _, _ := modelAssets(s.files(), model)
 	dir := filepath.Dir(model)
-	set := s.runSettings()
 	abs, _ := filepath.Abs(path)
 	checked := false
 	for _, p := range ps {
-		if p.Assumptions == "" || resolve(dir, p.Assumptions) != abs || set == nil || portfolioComplete(s.files(), dir, p) != "" {
+		if p.Assumptions == "" || resolve(dir, p.Assumptions) != abs || portfolioComplete(s.files(), dir, p) != "" {
 			continue
 		}
 		checked = true
-		if row := summarizePortfolio(s.files(), dir, p, set); len(row.Errors) > 0 {
+		if row := summarizePortfolio(s.files(), dir, p, s.holdingsDate()); len(row.Errors) > 0 {
 			return errors.New(strings.Join(row.Errors, "\n"))
 		}
 	}
@@ -1717,4 +1880,22 @@ func (s *Server) moveWeights(model, path string) error {
 		return fmt.Errorf("%s does not load without its share column: %w", filepath.Base(row.Layout), err)
 	}
 	return nil
+}
+
+// holdingsDate is the valuation date the asset pages read holdings files
+// at: the run's projection's, read from its own file (ownDate, as a
+// projection's own dates are read), the date a run uses, so a field read
+// from a table along a holding index shows the value a run uses. Nothing
+// else on the pages is placed in time. Zero when the file gives none: the
+// table's first row.
+func (s *Server) holdingsDate() time.Time {
+	p := s.runProjectionPath()
+	if p == "" {
+		return time.Time{}
+	}
+	d, err := yamlx.ParseDate(ownDate(s.files(), p, "valuation_date"))
+	if err != nil {
+		return time.Time{}
+	}
+	return d
 }

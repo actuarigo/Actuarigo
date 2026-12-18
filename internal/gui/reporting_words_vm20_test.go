@@ -78,7 +78,7 @@ func closeTexts(t *testing.T, fixture string, links []string, edit func(dir stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := period.Model{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Files: files(root)}
+	m := period.Model{Projection: proj, Nonforfeiture: "none", Financials: "none", Files: files(root)}
 	f, err := period.Open(setup, proj, period.Options{Version: "test", Workers: 1})
 	if err != nil {
 		t.Fatal(err)

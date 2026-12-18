@@ -241,7 +241,7 @@ func structureRun(t *testing.T, blocks string) string {
 	// this spec's to fix): the opened-but-not-recorded check is off here.
 	verifyInputs = false
 	defer func() { verifyInputs = true }()
-	if err := Run(context.Background(), Options{Projection: p, Out: out, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Workers: 1}); err != nil {
+	if err := Run(context.Background(), Options{Projection: withPVReserves(t, p), Out: out, Nonforfeiture: "none", Financials: "none", Workers: 1}); err != nil {
 		t.Fatal(err)
 	}
 	return out

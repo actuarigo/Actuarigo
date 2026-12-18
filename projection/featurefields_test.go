@@ -45,7 +45,7 @@ var featureFieldRead = map[string]struct {
 		v := 100.0
 		mp.AccountValue.GLWB.GuaranteedAmount, mp.AccountValue.GLWB.WithdrawalsStarted = &v, true
 	}, "rejected", "are for a GLWB rider"},
-	fieldGLWBUtilised:    {func(mp *ModelPoint) { mp.AccountValue.GLWB.Utilised = 0.2 }, "rejected", "are for a GLWB rider"},
+	fieldGLWBUtilized:    {func(mp *ModelPoint) { mp.AccountValue.GLWB.Utilized = 0.2 }, "rejected", "are for a GLWB rider"},
 	fieldGLWBRollUpBase:  {func(mp *ModelPoint) { v := 1000.0; mp.AccountValue.GLWB.RollUpBase = &v }, "rejected", "are for a GLWB rider"},
 	fieldGLWBRollUpYears: {func(mp *ModelPoint) { mp.AccountValue.GLWB.RollUpYears = 2 }, "rejected", "are for a GLWB rider"},
 	// A carried withdrawing pool (VB01_13c): every field is read together.
@@ -221,8 +221,8 @@ func TestOffersFieldWith(t *testing.T) {
 }
 
 // setGLWBPool gives a record a carried withdrawing pool (glwb_withdrawing_*)
-// on a cell part-way through its utilisation.
+// on a cell part-way through its utilization.
 func setGLWBPool(mp *ModelPoint) {
-	mp.AccountValue.GLWB.Utilised = 0.2
+	mp.AccountValue.GLWB.Utilized = 0.2
 	mp.AccountValue.GLWB.Withdrawing = &GLWBPoolTerms{Policies: 1, Values: []float64{1000}, Base: 1000, Amount: 50}
 }

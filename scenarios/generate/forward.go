@@ -30,7 +30,7 @@ type forwardGen struct {
 }
 
 func newForward(c *Config) (Generator, error) {
-	d, err := discounts(c.Curve, c.Months+longestTerm(c.Curve.Tenors))
+	d, err := c.startDiscounts()
 	if err != nil {
 		return nil, fmt.Errorf("starting_curve: %w", err)
 	}

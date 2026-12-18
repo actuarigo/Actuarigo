@@ -59,7 +59,9 @@ func (l *YearList) UnmarshalYAML(unmarshal func(any) error) error {
 // one value for every year.
 func (YearList) FromNumber(x float64) (YearList, error) { return YearList{x}, nil }
 
-// number is a decoded YAML scalar as a number.
+// number is a decoded YAML scalar as a number. It does not refuse NaN or
+// infinity: the GUI's class description decodes a {$yaml: text} value with
+// no CheckFinite scan and hands it here (describe_class.go, fromYAMLText).
 func number(x any) (float64, bool) {
 	switch v := x.(type) {
 	case float64:

@@ -136,14 +136,14 @@ func (s *tb4Sweep) field(where, rel string, in walkInput, waive ...string) {
 		s.add(s.short, fmt.Sprintf("%s · %s: %s", rel, in.Label, what), where)
 	}
 	// D11: purple means set. A Value box left empty is blank (white, as
-	// Default); a grey field (inherited, disabled) is neither.
+	// Default); a gray field (inherited, disabled) is neither.
 	// A typed name or month is untinted on Value (decided 2026-11-09:
 	// purple for numbers and rates only, for now).
-	if !in.Grey && in.Text && in.Source == "value" {
+	if !in.Gray && in.Text && in.Source == "value" {
 		if in.Tinted {
 			fail("D11", "a typed name or month, tinted on Value (D11: numbers and rates only)")
 		}
-	} else if !in.Grey {
+	} else if !in.Gray {
 		if in.Source == "default" && in.Tinted {
 			fail("D11", "tinted on Default (D11)")
 		}

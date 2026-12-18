@@ -15,12 +15,14 @@ cash_flow_timing: 0.5
 
 lines_of_business:
   - name: term_plt             # T10 at 35 (annual, monthly) and 55, T20 at 45 (to 95), one past its jump; YRT
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_plt.csv
     inforce_layout: inforce/actuarigo_term_plt.yaml
     assumptions: liability_assumptions_term_plt.yaml
     reinsurance: reinsurance_term_plt.yaml
   - name: term_plt_every_jump  # a shock lapse at every ART anniversary
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term_plt_every_jump.csv
     inforce_layout: inforce/actuarigo_term_plt.yaml

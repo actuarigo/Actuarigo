@@ -11,7 +11,8 @@ import (
 )
 
 // Cash is the portfolio's cash account: interest on a positive balance,
-// borrowing cost on a negative one, and the balance a strategy keeps.
+// borrowing cost on a negative one, and the balance a strategy keeps. A
+// no-borrowing run-off stops charging that cost after its last liability month.
 //
 // Each month, on the balance at the start of the month B (the end of the
 // month before, after its trades):

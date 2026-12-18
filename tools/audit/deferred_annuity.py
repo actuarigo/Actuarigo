@@ -11,6 +11,8 @@ from openpyxl.utils import get_column_letter as L
 from workbook import (ATTAINED_Q, COUNT, DATE, INT, MONEY, RATE, RATE8, YEARS, Projection, choose, f_bold, f_in, f_link, f_norm,
                       f_title, header, load_assumptions, put)
 
+from workbook import cost  # noqa: E402  (the expense and commission items)
+
 PRODUCTS = ("fda",)
 TITLES = {"us_fda": "Deferred annuity (US life company)", "bm_myga": "Multi-year guaranteed annuity (Bermuda reinsurer)"}
 
@@ -20,13 +22,13 @@ def read_inputs(b):
     tenors = b.tenors
     y = load_assumptions(b.apath)
     av, cr_spec, ct = y["account_value"], y["account_value"]["crediting"], y["account_value"]["contract"]
-    exp, acq, comm = y["expenses"], y["expenses"]["acquisition"], y["commissions"]
+    exp = acq = comm = cost.view(y)
     assert av["premium_type"] == "single", "single premium only"
     assert y["mortality"]["scalar"] == 1 and y["mortality"]["table"].endswith("2012_iam_period_anb.csv")
     IMPROVE = "improvement" in y["mortality"]
     assert not IMPROVE or (y["mortality"]["improvement"]["type"] == "generational" and y["mortality"]["improvement"]["base_year"] == 2012)
     assert not y.get("rpu_election") and not y["paid_up_lapse"]["rates_by_policy_year"]
-    assert exp.get("pct_of_premium", 0) == 0 and exp.get("premium_tax", 0) == 0 and acq.get("per_1000_face", 0) == 0
+    assert exp["maint_premium"] == 0 and exp["premium_tax"] == 0 and acq["acq_per_1000"] == 0
     MATURITY = int(y.get("maturity_age") or 0)
 
     def src(x):
@@ -99,7 +101,7 @@ def build(b):
         "paid at the cash flow timing, a fraction of the month. Deaths come first, then surrenders among the survivors, then "
         "annuitizations among the rest" + (", then maturities." if MATURITY else ".") + " A scenario rate is read at the start "
         "of the month; a month the scenario file skips repeats the month before.",
-        f"The starter model as shipped: {rel(MODEL + '/projection.yaml')} (line {b.name_}), {rel(b.apath)}, "
+        f"The starter model as shipped: {rel(b.dates_path)} (dates), {rel(MODEL + '/projection.yaml')} (line {b.name_}), {rel(b.apath)}, "
         f"{rel(b.inforce_path)}, scenario {b.scen_no} of {rel(b.scen_path)}, and the "
         "mortality tables under tables/.",
         "The engine reports the credited rate and the lapse rate in every month, also after the last policy has gone; the "
@@ -132,24 +134,18 @@ def build(b):
     b.iam_g2_sheet(IMPROVE)
 
     # ---------------------------------------------------------------- Assumptions
-    wa = b.wb.create_sheet("Assumptions")
-    wa.column_dimensions["A"].width = 58
-    wa.column_dimensions["B"].width = 14
-    wa.column_dimensions["C"].width = 64
-    put(wa, "A1", "Assumptions", f_title)
-    put(wa, "A2", f"Source: {rel(b.apath)} and {rel(MODEL + '/projection.yaml')}, as shipped.")
-    header(wa, 4, ["Assumption", "Value", "Note"])
+    wa = b.assumptions_sheet(f"Source: {rel(b.apath)}, {rel(b.dates_path)} (dates) and {rel(MODEL + '/projection.yaml')} (lines, scenarios), as shipped.")
     dm = DYN["market"] if DYN else (0.0, tenors[0], 0.0, 0.0)
     scalars = [
         ("Discount rate, annual", "Disc", y["discount_rate"], RATE, "Discounts the net cash flow"),
         ("Cash flow timing, fraction of the month", "Timing", TAU, RATE, "0.5 is the middle of the month"),
         ("Expense inflation, annual", "Infl", exp["inflation"], RATE, "Applied to per-policy expenses from the projection start"),
-        ("Maintenance expense per policy per year", "Maint", exp["per_policy_annual"], MONEY, ""),
-        ("Maintenance expense, share of account value per year", "MaintAV", exp["pct_of_av"], RATE, ""),
-        ("Acquisition expense per policy", "AcqPP", acq["per_policy"], MONEY, "In the issue month"),
-        ("Acquisition expense, share of first-year premium", "AcqFY", acq["pct_of_first_year_premium"], RATE, ""),
-        ("Commission up front, share of premium", "UpPrem", comm["upfront_pct_of_premium"], RATE, "Policy year 1"),
-        ("Commission up front, share of account value per year", "UpAV", comm["upfront_pct_of_av"], RATE, "Policy year 1"),
+        ("Maintenance expense per policy per year", "Maint", exp["maint_per_policy"], MONEY, ""),
+        ("Maintenance expense, share of account value per year", "MaintAV", exp["maint_av"], RATE, ""),
+        ("Acquisition expense per policy", "AcqPP", acq["acq_per_policy"], MONEY, "In the issue month"),
+        ("Acquisition expense, share of first-year premium", "AcqFY", acq["acq_premium"], RATE, ""),
+        ("Commission up front, share of premium", "UpPrem", comm["comm_first"], RATE, "Policy year 1"),
+        ("Commission up front, share of account value per year", "UpAV", comm["comm_first_av"], RATE, "Policy year 1"),
         ("Policy fee per policy per year", "PolicyFee", ct["policy_fee"], MONEY, "Taken monthly from the account value"),
         ("Free withdrawal, share of account value", "FreeShare", ct["free_withdrawal"], RATE, "No surrender charge or adjustment on this share"),
         ("Annuitization rate, annual", "AnnRate", ct.get("annuitization_rate", 0), RATE, "The account value is paid out"),
@@ -161,6 +157,7 @@ def build(b):
         ("Mortality improvement: base year of the table", "MortBaseYear", int((y["mortality"].get("improvement") or {}).get("base_year", 0)), INT,
          "The year the table's rates apply to, from the assumption file; 0: no improvement"),
         ("Lapse responds to the rate gap", "DynOn", 1 if DYN else 0, INT, "1: yes. 0: no"),
+        ("Lapse market rate: fixed rate", "DynFixed", dm[0], RATE, "The fixed competitor rate, or 0 for a scenario-linked rate"),
         ("Lapse market rate: scenario tenor", "DynTenor", dm[1], "General", "The competitor's rate is read from this column"),
         ("Lapse market rate: multiplier on the scenario rate", "DynScalar", dm[2], RATE, ""),
         ("Lapse market rate: spread added", "DynSpread", dm[3], RATE, ""),
@@ -168,9 +165,7 @@ def build(b):
         ("Lapse factor, lowest", "DynFloor", DYN["floor"] if DYN else 1, RATE, ""),
         ("Lapse factor, highest", "DynCap", DYN["cap"] if DYN else 1, RATE, ""),
     ]
-    for r, (label, nm, val, fmt, note) in enumerate(scalars, start=5):
-        put(wa, f"A{r}", label); put(wa, f"B{r}", val, f_in, fmt); put(wa, f"C{r}", note)
-        b.name(nm, f"Assumptions!$B${r}")
+    b.assumption_scalars(wa, scalars)
     b.name("DynCol", f"Assumptions!$B${5 + len(scalars)}")
     put(wa, f"A{5 + len(scalars)}", "Lapse market rate: column on the Scenario sheet")
     put(wa, f"B{5 + len(scalars)}", "=MATCH(DynTenor,ScenTenors,0)", f_norm, INT)
@@ -222,7 +217,7 @@ def build(b):
     wa.row_dimensions[t0].height = 45
     by = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
     for py in range(1, YEARS + 1):
-        vals = [py, by(PW, py), by(comm["trail_pct_of_premium_by_policy_year"], py), by(comm["trail_pct_of_av_by_policy_year"], py)]
+        vals = [py, by(PW, py), by(comm["comm_renewal"], py), by(comm["comm_renewal_av"], py)]
         vals += [by(terms[p]["lapse"], py) for p in plans]
         vals += [(terms[p]["sc"][py - 1] if py <= len(terms[p]["sc"]) else 0.0) for p in plans]
         for k, v in enumerate(vals):
@@ -304,12 +299,8 @@ def build(b):
     SRC = "({p}Fixed+{p}Scalar*INDEX(ScenTable,{m},{p}Col)+{p}Spread)"
     ren, ren_next = SRC.format(p="Ren", m="{month}{r}"), SRC.format(p="Ren", m="{month}{r}+1")
     stub, issue = SRC.format(p="Stub", m="{month}{r}"), SRC.format(p="Issue", m="{month}{r}")
-    colm("month", "Projection month", "=1", "={month}{p}+1", INT)
-    colm("date", "Month starts", "=StartDate", "=EDATE(StartDate,{month}{r}-1)", DATE)
-    colm("dur", "Policy months completed at the start", "=Dur0+{month}{r}-1", fmt=INT)
-    colm("py", "Policy year", "=INT({dur}{r}/12)+1", fmt=INT)
-    colm("year", "Calendar year", "=YEAR({date}{r})", fmt=INT)
-    colm("age", "Attained age", "=IssueAge+{py}{r}-1", fmt=INT)
+    market = SRC.format(p="Dyn", m="{month}{r}")
+    pj.calendar()
     colm("rate", "Credited rate, annual",
          '=IF(CreditedRecord<>"",' + clamp.format(x="CreditedRecord") + "," +
          clamp.format(x="IF({dur}{r}=0," + issue + ",IF(MOD({dur}{r},GMonths)<>0," + stub + "," + ren + "))") + ")",
@@ -317,7 +308,7 @@ def build(b):
     colm("i", "Monthly interest factor less 1", "=(1+{rate}{r})^(1/12)-1", fmt=RATE8)
     colm("q", "Death rate, annual", "=" + ATTAINED_Q, fmt=RATE8)
     colm("wb", "Lapse rate by policy year", f"=MIN(1,MAX(0,INDEX(LapseTable,MIN({{py}}{{r}},{YEARS}),PlanCol)))", fmt=RATE)
-    colm("mkt", "Lapse market rate", "=IF(DynOn=1,DynScalar*INDEX(ScenTable,{month}{r},DynCol)+DynSpread,0)", fmt=RATE)
+    colm("mkt", "Lapse market rate", "=IF(DynOn=1," + market + ",0)", fmt=RATE)
     colm("fac", "Lapse factor", "=IF(DynOn=1,MIN(DynCap,MAX(DynFloor,1+DynSens*({mkt}{r}-{rate}{r}))),1)", fmt=RATE)
     colm("w", "Lapse rate, annual", "=MIN(1,MAX(0,{wb}{r}*{fac}{r}))", fmt=RATE8)
     colm("qm", "Death rate, monthly", "=1-(1-{q}{r})^(1/12)", fmt="0.000000000")

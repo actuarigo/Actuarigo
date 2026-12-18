@@ -9,7 +9,7 @@ import (
 
 // The ISWL fixture loads, with its defaults and per-plan rules.
 func TestLoadISWL(t *testing.T) {
-	b, err := LoadBasis("../testdata/liability_assumptions_iswl.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_iswl.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,14 +34,14 @@ func TestLoadISWL(t *testing.T) {
 	}
 
 	// The variants extend it.
-	c, err := LoadBasis("../testdata/iswl_credited_to_fund.yaml")
+	c, err := loadFixture(t, "../testdata/iswl_credited_to_fund.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.ISWL.Increase != ISWLCreditedToFund || c.ISWL.Conversion != ISWLConvertMonthly || !flatIs(c.ISWL.DeathBenefitFundFactor, 1.05) {
 		t.Fatalf("credited to fund %+v", c.ISWL)
 	}
-	p, err := LoadBasis("../testdata/iswl_per_1000.yaml")
+	p, err := loadFixture(t, "../testdata/iswl_per_1000.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +76,8 @@ func TestLoadISWLRejects(t *testing.T) {
 		"premium on the fund":           {"\nexpenses:", "\npremium: {type: fixed_pct, pct_of: account_value, pct_by_policy_year: [0.01]}\nexpenses:", "its premium cannot be a share of its policy fund (interest_sensitive_whole_life)"},
 		"tenor not in the file":         {"stub:    {rate: 0.025}", "stub:    {tenor: 30y}", "accumulation_rate.stub: tenor 30y is not in"},
 		// The fixed account's checks (validateFixedAccount) at accumulation_rate.
-		"ceiling below the floor":  {"        floor: 0.015\n", "        floor: 0.015\n        ceiling: 0.01\n", "interest_sensitive_whole_life.accumulation_rate.ceiling = 0.01 must not be below the floor 0.015"},
-		"no guarantee period":      {"        guarantee_months: 60\n", "        guarantee_months: 0\n", "interest_sensitive_whole_life.accumulation_rate.guarantee_months = 0 must be at least 1"},
-		"scenario not in the file": {"  scenario: 1\n", "  scenario: 7\n", "interest_sensitive_whole_life.scenario 7 is not in"},
+		"ceiling below the floor": {"        floor: 0.015\n", "        floor: 0.015\n        ceiling: 0.01\n", "interest_sensitive_whole_life.accumulation_rate.ceiling = 0.01 must not be below the floor 0.015"},
+		"no guarantee period":     {"        guarantee_months: 60\n", "        guarantee_months: 0\n", "interest_sensitive_whole_life.accumulation_rate.guarantee_months = 0 must be at least 1"},
 	} {
 		if !strings.Contains(base, c.old) {
 			t.Fatalf("%s: the fixture has no %q", name, c.old)
@@ -87,7 +86,7 @@ func TestLoadISWLRejects(t *testing.T) {
 		if err := os.WriteFile(p, []byte(strings.Replace(base, c.old, c.new, 1)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadBasis(p); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := loadFixture(t, p); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err %v, want mention of %q", name, err, c.want)
 		}
 	}
@@ -97,7 +96,7 @@ func TestLoadISWLRejects(t *testing.T) {
 		"  death_benefit_fund_factor: 1.0\n", "  death_benefit_fund_factor:\n    - {sex: male, value: 1.1}\n    - {value: 1.0}\n").Replace(base)
 	pr := filepath.Join(t.TempDir(), "b.yaml")
 	os.WriteFile(pr, []byte(byRule), 0o644)
-	b, err := LoadBasis(pr)
+	b, err := loadFixture(t, pr)
 	if err != nil {
 		t.Fatalf("by rule: %v", err)
 	}
@@ -112,7 +111,7 @@ func TestLoadISWLRejects(t *testing.T) {
 		"  pua_purchase_rate: {table: "+abs+"/par/pua_purchase_rate.csv}\n", "").Replace(base)
 	p := filepath.Join(t.TempDir(), "b.yaml")
 	os.WriteFile(p, []byte(ok), 0o644)
-	if b, err := LoadBasis(p); err != nil || b.ISWL.Increase != ISWLCreditedToFund {
+	if b, err := loadFixture(t, p); err != nil || b.ISWL.Increase != ISWLCreditedToFund {
 		t.Fatalf("credited to fund: %v", err)
 	}
 }
@@ -122,7 +121,7 @@ func TestLoadISWLRejects(t *testing.T) {
 // renews by default; the credited-to-fund variant extends it.
 func TestLoadISWLMVA(t *testing.T) {
 	for _, file := range []string{"../testdata/iswl_mva.yaml", "../testdata/iswl_mva_credited.yaml"} {
-		b, err := LoadBasis(file)
+		b, err := loadFixture(t, file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +143,7 @@ func TestLoadISWLMVA(t *testing.T) {
 		}
 	}
 	// No block, no MVA.
-	b, _ := LoadBasis("../testdata/liability_assumptions_iswl.yaml")
+	b, _ := loadFixture(t, "../testdata/liability_assumptions_iswl.yaml")
 	if p, _ := b.ISWL.For(Policy{Sex: Male, IssueAge: 40, PlanCode: "ISWL1"}); p.MVA != nil {
 		t.Fatalf("MVA %+v with no block", p.MVA)
 	}
@@ -160,7 +159,7 @@ func TestLoadISWLMVARejects(t *testing.T) {
 		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return LoadBasis(p)
+		return loadFixture(t, p)
 	}
 	for name, c := range map[string]struct{ extra, want string }{
 		"other formula":     {"  market_value_adjustment: {market_rate: {tenor: 10y}, formula: japan_exempt}\n", `market_value_adjustment.formula "japan_exempt" must be default (`},
@@ -214,5 +213,123 @@ func TestLoadISWLMVARejects(t *testing.T) {
 	p, _ = b.ISWL.For(Policy{Sex: Male, IssueAge: 50, PlanCode: "ISWL5"})
 	if p.MVA.PeriodMonths != 60 {
 		t.Fatalf("ISWL5's MVA period %d, want its guarantee period 60", p.MVA.PeriodMonths)
+	}
+}
+
+func TestAuditISWLBlankGuaranteedRateUsesFlatFloor(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "basis.yaml")
+	const basis = `format_version: 2
+interest_sensitive_whole_life:
+  accumulation_rate:
+    guarantee_months: 12
+    stub: {rate: 0.034}
+    renewal: {rate: 0.034}
+    floor: 0.02
+`
+	if err := os.WriteFile(p, []byte(basis), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// ISWL overview §2.2: "A blank guaranteed fund rate is the
+	// guaranteed minimum accumulation rate when every policy has the same
+	// minimum." One flat floor of 0.02 therefore means a 0.02 guaranteed
+	// rate, an exact match accepted by validation with default annual PUA.
+	b, err := loadFixture(t, p)
+	if err != nil {
+		t.Fatalf("blank guaranteed_rate should resolve to 0.02 and load: %v", err)
+	}
+	if !flatIs(b.ISWL.GuaranteedRate, 0.02) {
+		t.Fatalf("expected the 0.02 flat floor for the guaranteed rate, got %v", b.ISWL.GuaranteedRate.Values())
+	}
+}
+
+func TestLoadISWLGuaranteedRateFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		floor string
+		extra string
+		want  [2]float64
+	}{
+		{"common floor across rules", "0.02", "", [2]float64{0.02, 0.02}},
+		{"different floors", "0.01", "  increase: credited_to_fund\n", [2]float64{0, 0}},
+		{"explicit zero", "0.02", "  increase: credited_to_fund\n  guaranteed_rate: 0\n", [2]float64{0, 0}},
+		{"explicit rates by rule", "0.01", "  guaranteed_rate:\n    - {sex: male, value: 0.02}\n    - {value: 0.01}\n", [2]float64{0.02, 0.01}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The declared rates differ by rule, even when the floors agree.
+			const basis = `format_version: 2
+interest_sensitive_whole_life:
+  accumulation_rate:
+    - sex: male
+      value: {guarantee_months: 12, stub: {rate: 0.034}, renewal: {rate: 0.034}, floor: 0.02}
+    - value: {guarantee_months: 12, stub: {rate: 0.04}, renewal: {rate: 0.04}, floor: FLOOR}
+`
+			p := filepath.Join(t.TempDir(), "basis.yaml")
+			if err := os.WriteFile(p, []byte(strings.Replace(basis, "FLOOR", tc.floor, 1)+tc.extra), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b, err := loadFixture(t, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, sex := range []Sex{Male, Female} {
+				w, err := b.ISWL.For(Policy{Sex: sex})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if w.GuaranteedRate != tc.want[i] {
+					t.Errorf("sex %v: guaranteed rate = %v, want %v", sex, w.GuaranteedRate, tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestLoadISWLGuaranteedRateWithPolicyLeaves(t *testing.T) {
+	for _, tc := range []struct {
+		name, floor, renewal string
+		wantFloor            [2]float64
+		wantGuaranteed       float64
+	}{
+		{"floor from in-force", "{from_inforce: floor, default: 0.02}", "0.034", [2]float64{0.02, 0.015}, 0},
+		{"floor from table", "{from_table: floors.csv}", "0.034", [2]float64{0.02, 0.015}, 0},
+		{"renewal from in-force", "0.02", "{from_inforce: renewal, default: 0.034}", [2]float64{0.02, 0.02}, 0.02},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const basis = `format_version: 2
+interest_sensitive_whole_life:
+  increase: credited_to_fund
+  accumulation_rate:
+    guarantee_months: 12
+    stub: {rate: 0.034}
+    renewal: {rate: RENEWAL}
+    floor: FLOOR
+`
+			dir := t.TempDir()
+			p := filepath.Join(dir, "basis.yaml")
+			yaml := strings.NewReplacer("FLOOR", tc.floor, "RENEWAL", tc.renewal).Replace(basis)
+			if err := os.WriteFile(p, []byte(yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "floors.csv"), []byte("plan_code,value\nA,0.02\nB,0.015\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b, err := loadFixture(t, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, policy := range []Policy{
+				{PlanCode: "A"},
+				{PlanCode: "B", Attrs: map[string]string{"floor": "0.015", "renewal": "0.038"}},
+			} {
+				w, err := b.ISWL.For(policy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if w.AccumulationRate.Floor != tc.wantFloor[i] || w.GuaranteedRate != tc.wantGuaranteed {
+					t.Errorf("plan %s: floor and guarantee = %v, %v, want %v, %v",
+						policy.PlanCode, w.AccumulationRate.Floor, w.GuaranteedRate, tc.wantFloor[i], tc.wantGuaranteed)
+				}
+			}
+		})
 	}
 }

@@ -152,14 +152,14 @@ func TestULPerPremiumChargePersistency(t *testing.T) {
 	}
 }
 
-// A record without a target premium on a basis whose load is split at
-// target is an error.
-func TestULPremiumLoadAtTargetNeedsTarget(t *testing.T) {
+// A blank split target charges every dollar at the above-target rate.
+func TestULPremiumLoadAtBlankTarget(t *testing.T) {
 	mp := ulPoint(0, 0)
 	mp.UniversalLife.TargetPremium = 0
-	_, err := Project(mp, loadSplit(ulTestBasis(t, 0, 0), []float64{0.1}, []float64{0.02}), Config{Product: ProductUL, HorizonMonths: 12})
-	if err == nil || !strings.Contains(err.Error(), "target_premium") {
-		t.Fatalf("got %v, want an error naming target_premium", err)
+	b := loadSplit(ulTestBasis(t, 0, 0), []float64{0.1}, []float64{0.02})
+	r := projectUL(t, mp, b, 12)
+	if got, want := r.Flows.FrontEndLoads[0], mp.PolicyCount*mp.ModalPremium*.02; !near(got, want, 1e-9) {
+		t.Fatalf("load with blank target %v, want %v", got, want)
 	}
 }
 
@@ -333,7 +333,7 @@ func TestULGraceHeldBySecondaryGuarantee(t *testing.T) {
 // its universal_life block.
 func fixtureULBasis(t *testing.T, edit func(u *assumptions.UniversalLife)) *assumptions.Basis {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions_ul.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions_ul.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

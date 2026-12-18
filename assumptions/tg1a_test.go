@@ -238,7 +238,7 @@ func TestTG1aNamedInputsMatchTheirPriorForms(t *testing.T) {
 	}
 	load := func(t *testing.T, base string) *PolicyBasis {
 		t.Helper()
-		b, err := LoadBasis(base)
+		b, err := loadFixture(t, base)
 		if err != nil {
 			t.Fatal(err)
 		}

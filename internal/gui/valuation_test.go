@@ -13,8 +13,10 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/regimes"
 	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/compile"
+	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
@@ -118,7 +120,7 @@ func underKey(row, key string) bool {
 	return row == key || strings.HasPrefix(key, row+".") || strings.HasPrefix(row, key+".")
 }
 
-// Every input of each built-in basis with pages (EBS, US statutory) has a
+// Every input of each built-in basis (regimes.Names) has a
 // row on the valuation's page, or is on the short list of inputs
 // deliberately not shown with its reason: each setting the basis declares,
 // each key the SBA asset rules accept (EBS), each key the valuation file
@@ -130,7 +132,7 @@ func underKey(row, key string) bool {
 // agrees with the declaration (per block, per entity, per close; a
 // choice's values; a list setting's values).
 func TestValuationInputsPlaced(t *testing.T) {
-	for _, basis := range []string{"ebs", "us_stat"} {
+	for _, basis := range regimes.Names() {
 		t.Run(basis, func(t *testing.T) { valuationInputsPlaced(t, basis) })
 	}
 }
@@ -328,6 +330,20 @@ func valuationInputsPlaced(t *testing.T, basis string) {
 		exists[vinFile+":"+k] = true
 	}
 	exists[vinClose+":date"] = true
+	// The valuation's index scenario set (owner, 2026-12-13), every basis's.
+	exists[vinClose+":"+reporting.IndexScenariosKey] = true
+	// (IP2c) A close's imported opening balances (period.SetOpening), any
+	// basis's close's.
+	exists[vinCloseInput+":"+period.RoleOpening] = true
+	// (IP2c) A close's actuals file (IF1c), for a basis with a step reading
+	// the snapshot source actuals: placed or not shown, exactly one.
+	if slices.ContainsFunc(p.Steps, func(st plan.Step) bool { return st.Snapshot != nil && st.Snapshot.Source == compile.ActualsRole }) {
+		id := vinClose + ":" + reporting.ActualsKey
+		exists[id] = true
+		if _, placed := rows[id]; placed == (homeless[id] != "") {
+			t.Errorf("the close's actuals file: placed %v, on the list of inputs not shown %v (exactly one)", placed, homeless[id] != "")
+		}
+	}
 	// The nine scenarios' source and file (VP2d): the shock set the basis's
 	// market step runs on, a scenario file given in its place (EF1c).
 	if (&valuationCtx{plan: p}).scenarioSetName() != "" {
@@ -394,7 +410,7 @@ func valuationServer(t *testing.T, two bool) (*Server, string) {
 		}
 	}
 	run := filepath.Join(root, "run.yaml")
-	if err := os.WriteFile(run, []byte("projection: testdata/reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644); err != nil {
+	if err := os.WriteFile(run, []byte("projection: testdata/reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -448,7 +464,7 @@ func TestValuationPageSections(t *testing.T) {
 			groups = append(groups, g.(map[string]any)["heading"].(string))
 		}
 	}
-	if want := []string{"results", "covered", "methodology", "liabilities", "assets", "reinvestment", "scenarios", "capital"}; !slices.Equal(ids, want) {
+	if want := []string{"results", "change", "covered", "methodology", "liabilities", "assets", "reinvestment", "scenarios", "capital"}; !slices.Equal(ids, want) {
 		t.Fatalf("sections %v, want %v", ids, want)
 	}
 	if page["date"] != "2026-01-31" || !slices.Contains(groups, "Modified ECR at 2026-01-31") {

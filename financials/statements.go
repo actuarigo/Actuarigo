@@ -34,7 +34,7 @@
 //	                             block's pre-tax income is 0
 //	                           investment_income: asset_portfolio
 //	                             ALL: the portfolio's net investment income
-//	                             (coupon accrual + amortisation − investment
+//	                             (coupon accrual + amortization − investment
 //	                             expenses − default losses + cash interest
 //	                             − borrowing cost − transaction costs, see
 //	                             assets/)
@@ -52,25 +52,28 @@
 //	− policyholder dividends = participating business (below)
 //	− increase in reserves   = the reserves carried at the end of the month
 //	                           − those at the start of the month
-//	+ realised gains         = asset portfolio, ALL only: gains less losses on
-//	                           sales, recognised at once
+//	+ realized gains         = asset portfolio, ALL only: gains less losses on
+//	                           sales, recognized at once
 //	= pre-tax statutory income
 //	− income tax             = tax.rate × taxable income (below); 0, and
 //	                           the lines left out, without a tax rate
 //	= net income
 //
 //	Income tax (tax.rate; a simplified federal income tax)
-//	  tax reserve    = tax.tax_reserve_factor × the reserves carried
+//	  tax basis      = the reserves carried, before any policy loan
+//	                   balance taken off them (liability_offset): how
+//	                   loans are presented does not change the tax
+//	  tax reserve    = tax.tax_reserve_factor × the tax basis
 //	                   (blank: 1, the tax reserve is the reserve)
-//	  taxable income = pre-tax income + the increase in the reserves
-//	                   carried − the increase in the tax reserve
+//	  taxable income = pre-tax income + (1 − tax.tax_reserve_factor) ×
+//	                   the increase in the tax basis
 //	  income tax     = tax.rate × taxable income, paid from the assets in
 //	                   the month it arises; negative on a taxable loss (an
 //	                   immediate credit: no loss carryforward)
 //
 //	Balance sheet (end of month)
 //	  assets      = assets at the start of the month + the net cash flow
-//	                after reinsurance + investment income + realised gains
+//	                after reinsurance + investment income + realized gains
 //	  liabilities = reserves carried + dividend accumulations
 //	  reserves carried = gross reserves − ceded reserve credit
 //	  capital and surplus = assets − liabilities
@@ -130,10 +133,10 @@
 //   - NIER: investment income is earned only on reserves and dividend
 //     accumulations (assets backing liabilities); surplus assets earn
 //     nothing, and there is no asset model.
-//   - Asset portfolio: realised gains on sales are recognised at once (no
-//     IMR: a deferring RealisedGainsTreatment would also need a liability
+//   - Asset portfolio: realized gains on sales are recognized at once (no
+//     IMR: a deferring RealizedGainsTreatment would also need a liability
 //     line here); default losses are inside net investment income, not a
-//     separate realised capital loss line; no AVR; groups other than ALL get
+//     separate realized capital loss line; no AVR; groups other than ALL get
 //     the earned rate of the portfolio projected on its own (no liability
 //     cash flows) on their reserves, so the groups need not add up to ALL.
 //   - Income tax (tax.rate) is one rate on taxable income, whose only
@@ -156,7 +159,7 @@
 //   - liability_offset (the default): the reserves carried are the
 //     reserves less the loan balance (net_reserves; reserves is before the
 //     loan); new loans less the balance netted from the benefits are an
-//     income line (policy_loan_cash_flows), and the capitalised interest
+//     income line (policy_loan_cash_flows), and the capitalized interest
 //     reaches income through the smaller increase in the net reserve.
 //   - asset: the reserves carried are gross, and the balance is an asset
 //     (policy_loans) earning the loan's charged rate as investment income
@@ -192,6 +195,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
@@ -231,7 +235,18 @@ type Config struct {
 	// NIER (nier_by_line, IncomeNIER only); nil for none. A line's own group
 	// earns its rate (ForLine); a group of several lines, any with its own
 	// rate, earns the sum of its lines' income (BuildSummed).
-	NIERByLine     map[string]float64
+	NIERByLine map[string]float64
+	// NIERTable is the table nier's rates by projection year are read from
+	// (PJ1c: {from_table: file}, as written), "" for a number; NIERSchedule
+	// is its rates along projection_year (year 1 the first twelve projection
+	// months), stepping and holding the last, read through the shared table
+	// reader (assumptions.IndexSchedule). Nil: NIER every month. A table
+	// with no projection_year column is one rate, read into NIER.
+	NIERTable    string
+	NIERSchedule *assumptions.IndexSchedule
+	// TableFiles are the table files the file read (nier's), each by its
+	// path, for the run's record of its inputs; nil for none.
+	TableFiles     []string
 	Assets         *assets.Config // the asset portfolio (IncomeAssetPortfolio)
 	InitialSurplus float64        // company capital and surplus at the valuation date
 	// InitialSurplusByEntity is initial_surplus given per entity
@@ -253,7 +268,7 @@ type Config struct {
 	CompanyName    string
 	StatementUnits string
 	// ScaleTo is opening_assets.scale_to of a file on the pool (none when
-	// absent; "" on a legacy file or NIER), for a file loaded alone: a
+	// absent; "" on NIER), for a file loaded alone: a
 	// run's pool carries it (assets.Config.ScaleTo).
 	ScaleTo      string
 	SourceFile   string
@@ -320,7 +335,8 @@ func (c *Config) standalone(valuationDate time.Time, months int) (*assets.Result
 
 // initialSurplusFile is initial_surplus: a number (the company's, held by
 // the first pooled segment) or a map of entity names to numbers (each
-// entity's, held by its first pooled segment; VB01_12e).
+// entity's, held by its first pooled segment; VB01_12e). Blank (the key
+// absent or empty, an entity's amount blank, a map naming no entity): 0.
 type initialSurplusFile struct {
 	total    float64
 	byEntity map[string]float64 // nil for a number
@@ -333,16 +349,25 @@ func (f *initialSurplusFile) UnmarshalYAML(unmarshal func(any) error) error {
 		*f = initialSurplusFile{total: x}
 		return nil
 	}
-	var m map[string]float64
-	if err := unmarshal(&m); err != nil {
+	// An entity's blank amount is 0; a map naming no entity is a blank
+	// initial surplus, 0.
+	var raw map[string]*float64
+	if err := unmarshal(&raw); err != nil {
 		return errors.New("initial_surplus: give a number, or a number per entity ({entity: amount})")
 	}
-	if len(m) == 0 {
-		return errors.New("initial_surplus: the map names no entity: give a number, or a number per entity")
+	if len(raw) == 0 {
+		*f = initialSurplusFile{}
+		return nil
 	}
-	for n := range m {
+	m := make(map[string]float64, len(raw))
+	for n, x := range raw {
 		if strings.TrimSpace(n) == "" {
 			return errors.New("initial_surplus: an entity name is blank")
+		}
+		if x != nil {
+			m[n] = *x
+		} else {
+			m[n] = 0
 		}
 	}
 	*f = initialSurplusFile{byEntity: m}
@@ -360,14 +385,13 @@ type configFile struct {
 		ValuationBasis string `yaml:"valuation_basis"`
 		Regime         string `yaml:"regulatory_regime"`
 	} `yaml:"label"`
-	InvestmentIncome *string             `yaml:"investment_income"` // optional; default nier
-	NIER             *float64            `yaml:"nier" blank:"0" blankclass:"rate"`
-	NIERByLine       map[string]float64  `yaml:"nier_by_line" blank:"0" blankclass:"rate"` // optional; line name -> its own earned rate
-	Assets           *string             `yaml:"assets"`
-	InitialSurplus   *initialSurplusFile `yaml:"initial_surplus"` // a number, or {entity: number} (VB01_12e)
-	PolicyLoans      *string             `yaml:"policy_loans"`    // optional; default liability_offset
-	CompanyName      *string             `yaml:"company_name"`    // optional; default blank
-	StatementUnits   *string             `yaml:"statement_units"` // optional; default thousands
+	InvestmentIncome *string             `yaml:"investment_income"`                                          // optional; default nier
+	NIER             *earnedRateFile     `yaml:"nier" indexes:"projection_year" blank:"0" blankclass:"rate"` // a number, or a table by projection year (PJ1c)
+	NIERByLine       map[string]float64  `yaml:"nier_by_line" blank:"0" blankclass:"rate"`                   // optional; line name -> its own earned rate
+	InitialSurplus   *initialSurplusFile `yaml:"initial_surplus" blank:"0" blankclass:"additive"`            // a number, or {entity: number} (VB01_12e); blank: 0
+	PolicyLoans      *string             `yaml:"policy_loans"`                                               // optional; default liability_offset
+	CompanyName      *string             `yaml:"company_name"`                                               // optional; default blank
+	StatementUnits   *string             `yaml:"statement_units"`                                            // optional; default thousands
 	OpeningAssets    *struct {
 		ScaleTo *string `yaml:"scale_to"`
 	} `yaml:"opening_assets"` // optional; default scale_to: none (asset_portfolio)
@@ -380,13 +404,73 @@ type configFile struct {
 	} `yaml:"tax"`
 }
 
-// PathKeys are the keys of a financials file whose values are files,
-// relative to the file (yamlx extends rewrites them in a base).
-var PathKeys = []string{"assets"}
+// earnedRateFile is nier: a number, or a table by projection year
+// ({from_table: file}, PJ1c), read through the shared table reader as an
+// asset table by projection year is (assumptions.HoldingRules: the table's
+// file found relative to the statements file, its rates stepping along
+// projection_year and the last held). The table varies by nothing else.
+type earnedRateFile struct {
+	// Table is the from_table form, read by assumptions.ResolveTables (its
+	// tags declare the index and the unit, as on any table field).
+	Table  assumptions.HoldingRules[float64] `yaml:"-" indexes:"projection_year" blank:"0" blankclass:"rate"`
+	number *float64                          `form:"number"` // the number form, nil for a table (form: the blank scan, internal/archtest, reads it as a number input)
+}
 
-// LoadConfig reads the statement assumptions. Unknown or missing keys are
-// errors. An asset portfolio reads its own (deprecated) interest_scenarios:
-// LoadConfigWith with no options.
+// UnmarshalYAML reads a number, or the from_table mapping.
+func (r *earnedRateFile) UnmarshalYAML(unmarshal func(any) error) error {
+	var x float64
+	if err := unmarshal(&x); err == nil {
+		r.number = &x
+		return nil
+	}
+	var m map[string]any
+	if err := unmarshal(&m); err != nil || m[yamlx.FromTableKey] == nil {
+		return errors.New("nier: give a rate (a decimal, e.g. 0.05) or a table of rates by projection year ({from_table: file})")
+	}
+	return r.Table.UnmarshalYAML(unmarshal)
+}
+
+// checkNIER is the check on an earned rate, from the number or a row of
+// its table (what names the rate in the message).
+func checkNIER(what string, r float64) error {
+	if r <= -1 || r > 0.5 {
+		return fmt.Errorf("%s = %v looks wrong (use a decimal, e.g. 0.05)", what, r)
+	}
+	return nil
+}
+
+// read sets c's earned rate from the table: its rates by projection year
+// (NIERSchedule), or its one rate (NIER) for a table without that column.
+func (r *earnedRateFile) read(c *Config) error {
+	t := r.Table
+	if len(t.Attributes()) > 0 || len(t.Values()) != 1 {
+		return fmt.Errorf("nier: table %s: give the rates by projection year alone (columns projection_year and value): the earned rate varies by nothing else", t.Table())
+	}
+	if errs := t.Validate(func(x float64) error { return checkNIER("nier: table "+t.Table()+": rate", x) }); len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	c.NIERTable = t.Table()
+	c.TableFiles = []string{yamlx.Rel(c.SourceFile, t.Table())}
+	if s := t.Schedule(assumptions.Holding{}); s != nil {
+		c.NIERSchedule = s
+		return nil
+	}
+	x, err := t.ForHolding(assumptions.Holding{})
+	c.NIER = x
+	return err
+}
+
+// nierOfYear is the earned rate of projection year y (1 for months 1 to
+// 12): the table's row for it, else NIER.
+func (c *Config) nierOfYear(y int) float64 {
+	if c.NIERSchedule == nil {
+		return c.NIER
+	}
+	return c.NIERSchedule.Value(float64(y))
+}
+
+// LoadConfig reads the statement assumptions alone (LoadConfigWith with no
+// options: no asset pool). Unknown or missing keys are errors.
 func LoadConfig(path string) (*Config, error) {
 	return LoadConfigWith(path, assets.LoadOptions{})
 }
@@ -398,8 +482,13 @@ func LoadConfigWith(path string, opts assets.LoadOptions) (*Config, error) {
 	var f configFile
 	// A sensitivity's override may scale or add to the earned rate
 	// ({plus: -0.01} on nier, SN3a §4).
-	ld, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: PathKeys, Operators: true}, &f)
+	// The rate's table (nier: {from_table: file}) is found relative to
+	// the file that names it, through an extends chain too.
+	ld, err := yamlx.LoadWith(path, yamlx.Options{Operators: true, PathKeys: []string{"nier." + yamlx.FromTableKey}}, &f)
 	if err != nil {
+		return nil, err
+	}
+	if err := readTables(&f, path); err != nil {
 		return nil, err
 	}
 	c := &Config{SourceFile: path, SourceFiles: ld.Sources, alone: &standaloneCache{}}
@@ -418,9 +507,6 @@ func LoadConfigWith(path string, opts assets.LoadOptions) (*Config, error) {
 	}
 	switch c.InvestmentIncome {
 	case IncomeNIER:
-		if f.Assets != nil {
-			errs = append(errs, errors.New(`"assets" is for investment_income: asset_portfolio; remove it or switch`))
-		}
 		if f.OpeningAssets != nil && f.OpeningAssets.ScaleTo != nil {
 			if v, err := yamlx.Choice("opening_assets.scale_to", *f.OpeningAssets.ScaleTo, assets.ScaleTargets...); err != nil {
 				errs = append(errs, err)
@@ -428,10 +514,17 @@ func LoadConfigWith(path string, opts assets.LoadOptions) (*Config, error) {
 				errs = append(errs, errors.New(`"opening_assets" is for investment_income: asset_portfolio; remove it or switch`))
 			}
 		}
-		if f.NIER == nil {
+		switch {
+		case f.NIER == nil:
 			errs = append(errs, yamlx.Missing("nier"))
-		} else if c.NIER = *f.NIER; c.NIER <= -1 || c.NIER > 0.5 {
-			errs = append(errs, fmt.Errorf("nier = %v looks wrong (use a decimal, e.g. 0.05)", c.NIER))
+		case f.NIER.number == nil: // a table by projection year
+			if err := f.NIER.read(c); err != nil {
+				errs = append(errs, err)
+			}
+		default:
+			if c.NIER = *f.NIER.number; c.NIER <= -1 || c.NIER > 0.5 {
+				errs = append(errs, fmt.Errorf("nier = %v looks wrong (use a decimal, e.g. 0.05)", c.NIER))
+			}
 		}
 		for _, line := range slices.Sorted(maps.Keys(f.NIERByLine)) {
 			if r := f.NIERByLine[line]; r <= -1 || r > 0.5 {
@@ -448,15 +541,14 @@ func LoadConfigWith(path string, opts assets.LoadOptions) (*Config, error) {
 		if f.NIERByLine != nil {
 			errs = append(errs, errors.New(`"nier_by_line" is for investment_income: nier: new money for new sales under an asset portfolio is a reinvestment strategy question, not yet supported`))
 		}
-		if a, err := c.loadAssets(path, ld.Version, &f, opts); err != nil {
+		if a, err := c.loadAssets(&f, opts); err != nil {
 			errs = append(errs, err)
 		} else {
 			c.Assets = a
 		}
 	}
-	if f.InitialSurplus == nil {
-		errs = append(errs, yamlx.Missing("initial_surplus"))
-	} else {
+	// A blank initial surplus is 0 (nothing is required).
+	if f.InitialSurplus != nil {
 		c.InitialSurplus, c.InitialSurplusByEntity = f.InitialSurplus.total, f.InitialSurplus.byEntity
 	}
 	c.TaxReserveFactor = 1
@@ -497,21 +589,33 @@ func LoadConfigWith(path string, opts assets.LoadOptions) (*Config, error) {
 	return c, nil
 }
 
+// readTables reads the tables the decoded file f names (nier's
+// from_table), relative to the file at path, then checks none is left
+// unread (assumptions.PendingTables): a table file that cannot be found is
+// returned alone, as any missing file is.
+func readTables(f *configFile, path string) error {
+	errs := assumptions.ResolveTables(f, path)
+	for _, err := range errs {
+		var fe *yamlx.FileError
+		if errors.As(err, &fe) {
+			return fe
+		}
+	}
+	if err := errors.Join(append(errs, assumptions.PendingTables(f)...)...); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
 // errNoPool is the error of statements on a pool that was not loaded: a
 // financials file loaded alone (LoadConfig) has none.
 var errNoPool = errors.New("investment income is asset_portfolio and no asset pool was loaded with the statements (load them for a run)")
 
-// LegacyAssetsVersion is the last format version at which a financials
-// file names a legacy asset file (assets:); from the next, a projection
-// selects the model's asset portfolios and strategy (assets.LoadPool).
-const LegacyAssetsVersion = 2
-
-// loadAssets loads the statements' asset portfolio: a legacy asset file
-// (assets:, at format version 2 or before; deprecated), else the pool the
+// loadAssets loads the statements' asset portfolio: the pool the
 // projection selects (opts.Pool), scaled at the valuation date by
 // opening_assets.scale_to. With no pool handed in (the file loaded alone,
 // not for a run) it is nil.
-func (c *Config) loadAssets(path string, version int, f *configFile, opts assets.LoadOptions) (*assets.Config, error) {
+func (c *Config) loadAssets(f *configFile, opts assets.LoadOptions) (*assets.Config, error) {
 	scaleTo := assets.ScaleNone
 	if f.OpeningAssets != nil && f.OpeningAssets.ScaleTo != nil {
 		s, err := yamlx.Choice("opening_assets.scale_to", *f.OpeningAssets.ScaleTo, assets.ScaleTargets...)
@@ -519,29 +623,6 @@ func (c *Config) loadAssets(path string, version int, f *configFile, opts assets
 			return nil, err
 		}
 		scaleTo = s
-	}
-	if f.Assets != nil {
-		if version > LegacyAssetsVersion {
-			return nil, fmt.Errorf(`"assets" is not read at format_version %d: a projection selects the model's asset portfolios (asset_portfolios, its portfolios:) and strategy (asset_strategies, its strategy:); run actuarigo upgrade on the model to move the asset file there`, version)
-		}
-		if strings.TrimSpace(*f.Assets) == "" {
-			return nil, yamlx.Missing("assets", "the asset assumptions YAML, relative to this file")
-		}
-		a, err := assets.LoadConfigWith(yamlx.Rel(path, strings.TrimSpace(*f.Assets)), opts)
-		if err != nil {
-			return nil, fmt.Errorf("assets: %w", err)
-		}
-		if scaleTo != assets.ScaleNone {
-			if a.ScaleTo != assets.ScaleNone && a.ScaleTo != scaleTo {
-				return nil, fmt.Errorf(`"opening_assets" is %s here and %s in the asset file %s: give it in one place`, scaleTo, a.ScaleTo, a.SourceFile)
-			}
-			a.ScaleTo = scaleTo
-		}
-		c.Warnings = append(c.Warnings, `"assets" (a legacy asset file) is deprecated: list asset portfolios and strategies in the model and select them in the projection (portfolios:, strategy:); actuarigo upgrade does it`)
-		for _, w := range a.Warnings {
-			c.Warnings = append(c.Warnings, "assets "+a.SourceFile+": "+w)
-		}
-		return a, nil
 	}
 	c.ScaleTo = scaleTo
 	if opts.Pool == nil {
@@ -594,9 +675,9 @@ type Statement struct {
 	TaxableIncome, IncomeTax, NetIncome []float64
 	TaxReserves                         []float64
 	OpeningTaxReserves                  float64
-	// RealisedGains are the asset portfolio's gains and losses on sales
-	// recognised in income (ALL with an asset portfolio; else 0).
-	RealisedGains []float64
+	// RealizedGains are the asset portfolio's gains and losses on sales
+	// recognized in income (ALL with an asset portfolio; else 0).
+	RealizedGains []float64
 	// RiderClaims are the living rider claims (claim cost riders and
 	// accelerated CI, projection/riders.go), benefits of their own: in
 	// NetBenefits and taken off PreTaxIncome. Zero without riders (Riders
@@ -613,7 +694,7 @@ type Statement struct {
 	// HedgePayoffs and HedgeCosts are an indexed contract's hedge
 	// (projection/hedge.go): the payoff of the options maturing at each
 	// term's end (income) and the options bought at each term's start (an
-	// expense), both investment items, beside the realised gains among the
+	// expense), both investment items, beside the realized gains among the
 	// revenues (layout.go). Zero without the hedge (Hedged false). No
 	// treaty cedes them.
 	HedgePayoffs, HedgeCosts []float64
@@ -770,7 +851,7 @@ func build(group string, a *projection.Aggregate, periodStarts []time.Time, cfg 
 	s := &Statement{Group: group, PeriodStart: periodStarts,
 		Premiums: f(), InvestmentIncome: f(), InvestmentExpenses: f(), DefaultLosses: f(), DeathBenefits: f(), Surrenders: f(), AnnuityPayments: f(),
 		AnnuitizationBenefits: f(), CededAnnuitizationBenefits: f(), CededRiderClaims: f(), Expenses: f(), Commissions: f(),
-		IncreaseInReserves: f(), PreTaxIncome: f(), RealisedGains: f(), RiderClaims: f(), CommissionChargebacks: f(), Assets: f(), Reserves: f(), Surplus: f(),
+		IncreaseInReserves: f(), PreTaxIncome: f(), RealizedGains: f(), RiderClaims: f(), CommissionChargebacks: f(), Assets: f(), Reserves: f(), Surplus: f(),
 		CededPremiums: f(), YRTPremiums: f(), NetPremiums: f(), CededDeathBenefits: f(), CededSurrenders: f(), CededAnnuityPayments: f(),
 		NetBenefits: f(), Allowances: f(), ModcoAdjustment: f(), GrossReserves: f(), ReserveCredit: f(),
 		RecapturePayments: f(), InitialPremiums: f(), CedingCommissions: f(),
@@ -832,14 +913,25 @@ func build(group string, a *projection.Aggregate, periodStarts []time.Time, cfg 
 	if taxed {
 		s.Taxed = true
 		s.TaxableIncome, s.IncomeTax, s.NetIncome, s.TaxReserves = f(), f(), f(), f()
-		s.OpeningTaxReserves = cfg.TaxReserveFactor * s.OpeningReserves
+		s.OpeningTaxReserves = cfg.TaxReserveFactor * s.taxBasis(-1)
 	}
 	// NIER: a month's interest on the invested assets at its start, and
-	// (1 − τ) of a month's on its net cash flow, paid at τ (netFlow).
-	monthly := math.Pow(1+cfg.NIER, 1.0/12) - 1
-	onFlow := math.Pow(1+cfg.NIER, (1-tau)/12) - 1
+	// (1 − τ) of a month's on its net cash flow, paid at τ (netFlow), at
+	// the rate of the projection year the month is in (one rate for a
+	// number; a table's from year 1 to the horizon, the last held).
+	years := 1
+	if cfg.NIERSchedule != nil {
+		years = max(1, (n+11)/12)
+	}
+	monthly, onFlow := make([]float64, years), make([]float64, years)
+	for y := range years {
+		r := cfg.nierOfYear(y + 1)
+		monthly[y] = math.Pow(1+r, 1.0/12) - 1
+		onFlow[y] = math.Pow(1+r, (1-tau)/12) - 1
+	}
 	income := func(t int, reservesBOM, start, flow float64) float64 {
-		return (reservesBOM+start)*monthly + flow*onFlow
+		y := min(t/12, years-1)
+		return (reservesBOM+start)*monthly[y] + flow*onFlow[y]
 	}
 	if cfg.InvestmentIncome == IncomeAssetPortfolio {
 		var err error
@@ -922,8 +1014,8 @@ func build(group string, a *projection.Aggregate, periodStarts []time.Time, cfg 
 		}
 		if s.Portfolio != nil {
 			// Gains on sales: their own income line, and in the assets.
-			if g := s.Portfolio.RecognisedGains[t]; g != 0 {
-				s.RealisedGains[t] = g
+			if g := s.Portfolio.RecognizedGains[t]; g != 0 {
+				s.RealizedGains[t] = g
 				s.PreTaxIncome[t] += g
 				cash += g
 			}
@@ -950,9 +1042,10 @@ func build(group string, a *projection.Aggregate, periodStarts []time.Time, cfg 
 			s.PreTaxIncome[t] -= s.LoanWriteOffs[t]
 			loanAssetBOM = s.PolicyLoans[t]
 		}
+		s.Reserves[t] = reservesEOM
 		if taxed {
-			s.TaxReserves[t] = cfg.TaxReserveFactor * reservesEOM
-			s.TaxableIncome[t] = cfg.taxable(s.PreTaxIncome[t], reservesEOM-reservesBOM)
+			s.TaxReserves[t] = cfg.TaxReserveFactor * s.taxBasis(t)
+			s.TaxableIncome[t] = cfg.taxable(s.PreTaxIncome[t], s.taxBasis(t)-s.taxBasis(t-1))
 			s.IncomeTax[t] = cfg.TaxRate * s.TaxableIncome[t]
 			s.NetIncome[t] = s.PreTaxIncome[t] - s.IncomeTax[t]
 			cash -= s.IncomeTax[t]
@@ -962,7 +1055,6 @@ func build(group string, a *projection.Aggregate, periodStarts []time.Time, cfg 
 		if loans != nil {
 			s.Assets[t] += s.PolicyLoans[t]
 		}
-		s.Reserves[t] = reservesEOM
 		s.Surplus[t] = s.Assets[t] - reservesEOM
 		if par != nil {
 			s.Surplus[t] -= par.Accumulations[t]
@@ -973,9 +1065,26 @@ func build(group string, a *projection.Aggregate, periodStarts []time.Time, cfg 
 	return s, nil
 }
 
+// taxBasis is the reserves the income tax is figured on at the end of
+// month t (t = -1: the valuation date): the reserves carried with any
+// policy loan balance taken off them (liability_offset) added back, so
+// that the loans' presentation leaves the tax as it is. Reserves[t] must
+// be set.
+func (s *Statement) taxBasis(t int) float64 {
+	if t < 0 {
+		return s.OpeningReserves + s.OpeningLoanOffset
+	}
+	r := s.Reserves[t]
+	if s.LoanOffset != nil {
+		r += s.LoanOffset[t]
+	}
+	return r
+}
+
 // taxable is a month's taxable income: its pre-tax income with the
-// increase in the reserves carried, taken off in it, replaced by the
-// increase in the tax reserve (TaxReserveFactor × the reserves carried).
+// increase in the tax basis (taxBasis), taken off in it through the
+// reserves carried, replaced by the increase in the tax reserve
+// (TaxReserveFactor × the tax basis).
 func (c *Config) taxable(preTax, increaseInReserves float64) float64 {
 	return preTax + (1-c.TaxReserveFactor)*increaseInReserves
 }
@@ -983,7 +1092,7 @@ func (c *Config) taxable(preTax, increaseInReserves float64) float64 {
 // taxFlow is the income tax of the liabilities a (nil for none) as the
 // asset projection's month-end cash flow (assets.Options.MonthEndCashFlow):
 // less the tax rate times the month's taxable income, which is a's but for
-// the projection's own net investment income and recognised gains, known
+// the projection's own net investment income and recognized gains, known
 // only once the month has traded. Nil without a tax rate.
 func (c *Config) taxFlow(a *projection.Aggregate, periodStarts []time.Time, n int) (func(t int, r *assets.Result) float64, error) {
 	if c.TaxRate == 0 {
@@ -995,18 +1104,17 @@ func (c *Config) taxFlow(a *projection.Aggregate, periodStarts []time.Time, n in
 		// income, so its pre-tax income is every other line.
 		cp := *c
 		cp.InvestmentIncome, cp.NIER, cp.NIERByLine, cp.Assets, cp.Segments, cp.TaxRate = IncomeNIER, 0, nil, nil, nil, 0
+		cp.NIERTable, cp.NIERSchedule = "", nil
 		st, err := build(projection.TotalGroup, a, periodStarts, &cp, 0, 0.5, nil)
 		if err != nil {
 			return nil, err
 		}
-		before := st.OpeningReserves
 		for t := range base {
-			base[t] = c.taxable(st.PreTaxIncome[t], st.Reserves[t]-before)
-			before = st.Reserves[t]
+			base[t] = c.taxable(st.PreTaxIncome[t], st.taxBasis(t)-st.taxBasis(t-1))
 		}
 	}
 	return func(t int, r *assets.Result) float64 {
-		return -c.TaxRate * (base[t] + r.NetInvestmentIncome[t] + r.RecognisedGains[t])
+		return -c.TaxRate * (base[t] + r.NetInvestmentIncome[t] + r.RecognizedGains[t])
 	}, nil
 }
 
@@ -1083,7 +1191,7 @@ func (c *Config) ForLine(line string) *Config {
 		return c
 	}
 	cp := *c
-	cp.NIER, cp.NIERByLine = r, nil
+	cp.NIER, cp.NIERByLine, cp.NIERTable, cp.NIERSchedule = r, nil, "", nil
 	return &cp
 }
 
@@ -1131,6 +1239,11 @@ func (c *Config) IncomeBasis() string {
 		return fmt.Sprintf("asset portfolio %s (%d bonds, sha256 %.12s)", c.Assets.InforceFile, len(c.Assets.Bonds), c.Assets.InforceSHA256)
 	}
 	basis := fmt.Sprintf("NIER %.2f%%", c.NIER*100)
+	if c.NIERSchedule != nil {
+		basis = "NIER by projection year (" + c.NIERTable + ")"
+	} else if c.NIERTable != "" {
+		basis += " (" + c.NIERTable + ")"
+	}
 	for _, l := range slices.Sorted(maps.Keys(c.NIERByLine)) {
 		basis += fmt.Sprintf("; %s %.2f%%", l, c.NIERByLine[l]*100)
 	}
@@ -1147,7 +1260,8 @@ func (c *Config) TaxBasis() string {
 
 // EarnedRates returns the annual effective earned rate for each of months
 // projection months, for crediting that follows the portfolio (crediting
-// method earned) on the NIER basis: the NIER every month. On the asset
+// method earned) on the NIER basis: the NIER every month, or its table's
+// rate for the projection year of the month. On the asset
 // portfolio basis the crediting reads the company pool's earned rate,
 // solved over the run (internal/runner/earnedrate.go), so it is an error
 // here.
@@ -1157,7 +1271,7 @@ func (c *Config) EarnedRates(months int) ([]float64, error) {
 	}
 	out := make([]float64, months)
 	for t := range out {
-		out[t] = c.NIER
+		out[t] = c.nierOfYear(t/12 + 1)
 	}
 	return out, nil
 }
@@ -1266,13 +1380,18 @@ const largeOpeningCash = 0.05
 
 // checkOpeningCash refuses negative opening cash that would cost nothing
 // (no cash.borrowing_rate and no cash.rate, whatever the strategy) and
-// notes opening cash larger than largeOpeningCash of the liabilities liab.
+// notes opening cash larger than largeOpeningCash of the liabilities liab
+// (any opening cash, as an amount alone, when there are no liabilities).
 func (s *Statement) checkOpeningCash(a *assets.Config, cash, liab float64) error {
 	if cash < 0 && a.Cash.BorrowingRate == nil {
 		return fmt.Errorf("%s: opening cash is %.2f (opening liabilities + initial_surplus − the holdings' book value and accrued interest): give cash.borrowing_rate (or cash.rate), or opening_assets.scale_to",
 			a.SourceFile, cash)
 	}
-	if math.Abs(cash) > largeOpeningCash*math.Abs(liab) {
+	switch {
+	case liab == 0 && cash != 0: // no share of nothing: the amount alone
+		s.Notes = append(s.Notes, fmt.Sprintf("opening cash is %.2f with no opening liabilities: the holdings do not match the liabilities (opening_assets.scale_to scales them)",
+			cash))
+	case math.Abs(cash) > largeOpeningCash*math.Abs(liab):
 		s.Notes = append(s.Notes, fmt.Sprintf("opening cash is %.2f, %.1f%% of the opening liabilities %.2f: the holdings do not match the liabilities (opening_assets.scale_to scales them)",
 			cash, 100*cash/liab, liab))
 	}
@@ -1314,7 +1433,7 @@ type Year struct {
 	Months                                                                                                         int
 	AsOf                                                                                                           time.Time // last day of the last month in the year
 	Premiums, InvestmentIncome, DeathBenefits, Surrenders, Expenses, Commissions, IncreaseInReserves, PreTaxIncome float64
-	AnnuityPayments, RealisedGains, RiderClaims                                                                    float64
+	AnnuityPayments, RealizedGains, RiderClaims                                                                    float64
 	AnnuitizationBenefits, CededAnnuitizationBenefits, CededRiderClaims                                            float64
 	CommissionChargebacks                                                                                          float64
 	HedgePayoffs, HedgeCosts                                                                                       float64
@@ -1376,7 +1495,7 @@ func (s *Statement) Month(t int) Year {
 	y.Commissions = s.Commissions[t]
 	y.IncreaseInReserves = s.IncreaseInReserves[t]
 	y.PreTaxIncome = s.PreTaxIncome[t]
-	y.RealisedGains = s.RealisedGains[t]
+	y.RealizedGains = s.RealizedGains[t]
 	y.RiderClaims = s.RiderClaims[t]
 	y.CommissionChargebacks = s.CommissionChargebacks[t]
 	if s.HedgePayoffs != nil { // the hedge's columns, made only with it (Hedged)
@@ -1430,7 +1549,7 @@ func (y *Year) add(m Year) {
 	y.Commissions += m.Commissions
 	y.IncreaseInReserves += m.IncreaseInReserves
 	y.PreTaxIncome += m.PreTaxIncome
-	y.RealisedGains += m.RealisedGains
+	y.RealizedGains += m.RealizedGains
 	y.RiderClaims += m.RiderClaims
 	y.CommissionChargebacks += m.CommissionChargebacks
 	y.HedgePayoffs += m.HedgePayoffs

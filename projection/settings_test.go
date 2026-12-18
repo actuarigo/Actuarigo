@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reinsurance"
 )
@@ -103,11 +102,11 @@ func TestLinesOfBusiness(t *testing.T) {
 
 	// Every fixture line loads and projects on its own assumptions.
 	for _, l := range s.Lines {
-		b, err := assumptions.LoadBasis(l.Assumptions)
+		b, err := loadFixture(t, l.Assumptions)
 		if err != nil {
 			t.Fatalf("%s: %v", l.Name, err)
 		}
-		e, err := NewEngine(b, s.Config(l))
+		e, err := NewEngine(b, s.Config(&l))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,13 +152,14 @@ func TestLinesOfBusinessRejected(t *testing.T) {
 		"reserved ALL":        {linesHeader + "lines_of_business:\n" + line("ALL"), "reserved"},
 		"bad name":            {linesHeader + "lines_of_business:\n" + line(`"a/b"`), "letters, digits"},
 		"unknown key":         {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml, discount_rate: 0.04}\n", "discount_rate"},
-		"blank reserves":      {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml, reserves: \"\"}\n", "lines_of_business[0].reserves: give a file"},
+		"blank reserves":      {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml, reserves: \"\"}\n", "lines_of_business[0]: reserves is no longer a setting here: the reserve method is set on each product (reserve_method)"},
 		"blank ledger":        {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml, ledger: \"\"}\n", "lines_of_business[0].ledger: give a file"},
 		"blank nonforfeiture": {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml, nonforfeiture: \" \"}\n", "lines_of_business[0].nonforfeiture: give a file"},
 		"blank inforce":       {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: \" \", inforce_layout: l.yaml, assumptions: b.yaml}\n", "lines_of_business[0].inforce: give a file"},
 		"blank layout":        {linesHeader + "lines_of_business:\n  - {name: x, product: term, inforce: a.csv, inforce_layout: \"\", assumptions: b.yaml}\n", "lines_of_business[0].inforce_layout: give a file"},
 		"trimmed duplicate":   {linesHeader + "lines_of_business:\n" + line(`"wl "`) + line("wl"), `line name "wl" is used twice`},
 		"reserved all":        {linesHeader + "lines_of_business:\n" + line("all"), "reserved"},
+		"reserved none":       {linesHeader + "lines_of_business:\n" + line("None"), "reserved: it means no products"},
 		"bad product":         {linesHeader + "lines_of_business:\n  - {name: x, product: universal_life, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml}\n", `product "universal_life" must be preneed`},
 	}
 	for name, c := range cases {
@@ -171,6 +171,59 @@ func TestLinesOfBusinessRejected(t *testing.T) {
 				t.Fatalf("err = %v, want mention of %q", err, c.wantErr)
 			}
 		})
+	}
+}
+
+func loadLineNames(t *testing.T, names ...string) (Settings, error) {
+	t.Helper()
+	body := linesHeader + "lines_of_business:\n"
+	for _, name := range names {
+		body += "  - {name: " + name + ", product: term, inforce: a.csv, inforce_layout: l.yaml, assumptions: b.yaml}\n"
+	}
+	p := filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return LoadSettings(p)
+}
+
+func TestLoadSettingsRejectsLineNamesDifferingOnlyByCase(t *testing.T) {
+	const first, second = "WestLife", "WESTlife"
+	_, err := loadLineNames(t, first, second)
+	if err == nil {
+		t.Fatalf("accepted lines %q and %q, which share an output folder ignoring case", first, second)
+	}
+	for _, want := range []string{first, second, "letter case"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not explain the line name conflict (missing %q)", err, want)
+		}
+	}
+}
+
+func TestLoadSettingsReservesNumberedScenarioFolders(t *testing.T) {
+	for _, name := range []string{"scenario_1", "ScEnArIo_27"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadLineNames(t, name)
+			if err == nil {
+				t.Fatalf("accepted line %q, which shares an output folder with a numbered scenario", name)
+			}
+			if !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "scenario results") {
+				t.Errorf("error %q does not explain why the line name %q is reserved", err, name)
+			}
+		})
+	}
+	names := []string{"WestLife", "scenario_0", "scenario_01", "scenario_1_alt", "scenario-1", "scenario_9223372036854775808"}
+	s, err := loadLineNames(t, names...)
+	if err != nil {
+		t.Fatalf("noncolliding names rejected: %v", err)
+	}
+	if len(s.Lines) != len(names) {
+		t.Fatalf("loaded %d lines, want %d", len(s.Lines), len(names))
+	}
+	for i, want := range names {
+		if got := s.Lines[i].Name; got != want {
+			t.Errorf("loaded name %q, want original name %q", got, want)
+		}
 	}
 }
 

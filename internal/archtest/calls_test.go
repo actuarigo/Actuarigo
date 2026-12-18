@@ -50,6 +50,13 @@ var forbiddenCalls = []forbiddenCall{
 			"scenarios/upgrade.go UpgradeProjectionTree": "actuarigo upgrade-scenarios rewrites files; it reads no run input",
 			"internal/runner/lineresult.go keepStreamed": "reads back the line's own output files, just streamed, into its result; it reads no run input",
 		}},
+	{pkg: "github.com/actuarigo/actuarigo/internal/layout", name: "NewReader", owner: []string{"internal/layout"}, in: []string{"assets", "internal/gui"},
+		rule: "open an asset record file with assets.NewRecordReader, which fills the fields its format gives by rules or a table"},
+	{pkg: "github.com/actuarigo/actuarigo/internal/layout", name: "NewReaderWithOptions", owner: []string{"internal/layout"}, in: []string{"assets", "internal/gui"},
+		rule: "open an asset record file with assets.NewRecordReader, which fills the fields its format gives by rules or a table and reads a column the file lacks as the in-force reader does",
+		allow: map[string]string{
+			"assets/derive.go NewRecordReader": "the one place an asset record file's reader is opened",
+		}},
 }
 
 // loaders are the engine and loader packages, where a run's input files

@@ -43,7 +43,7 @@ pages.register("outputs/runs", async () => {
           r.dir === res.latest ? h("span", { class: "tag", text: "latest" }) : null,
           h("div", { class: "muted small", text: dirname(r.dir) })),
         h("td", { text: r.lines.join(", ") || "—" }),
-        h("td", { text: ranges(r.scenarios) }),
+        h("td", { text: r.scenarios.length ? ranges(r.scenarios) : r.scenario_count ? String(r.scenario_count) : "—" }),
         h("td", { title: r.sensitivities.join(", "), text: r.sensitivities.length ? String(r.sensitivities.length) : "—" }),
         h("td", {}, button("Open folder", (e) => { e.stopPropagation(); api.reveal(r.dir); }, "small")))))))));
 });

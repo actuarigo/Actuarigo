@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
 
@@ -83,7 +84,7 @@ const (
 	flowHead        = "asset_id,month,interest,principal\n"
 )
 
-// extFlows are a two-year amortising external asset's flows.
+// extFlows are a two-year amortizing external asset's flows.
 func extFlows(id string) string {
 	var sb strings.Builder
 	for m := 6; m <= 24; m += 6 {
@@ -196,8 +197,7 @@ func TestPoolErrors(t *testing.T) {
 }
 
 // A two-portfolio pool is the one portfolio holding the union, to the bit,
-// when their assumptions are the same; and a pool of a legacy file's
-// holdings on its flat assumptions is the legacy file's projection.
+// when their assumptions are the same.
 func TestPoolOfTwoIsTheUnion(t *testing.T) {
 	d := newPoolDir(t)
 	strat := d.write("s.yaml", "kind: invest_new_money\nweights: {t5: 0.9, cash: 0.1}\nshortfall: sell_pro_rata\n"+
@@ -231,33 +231,6 @@ func TestPoolOfTwoIsTheUnion(t *testing.T) {
 	a.ByPortfolio, a.OpeningByPortfolio = nil, nil
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("the two-portfolio pool differs from the union")
-	}
-
-	// The legacy file on the same holdings and assumptions: the same.
-	legacy := d.write("legacy.yaml", "inforce: legacy.csv\nvaluation_date: \"2026-01-31\"\n"+flatAssumptions+
-		"strategy: {kind: invest_new_money, weights: {t5: 0.9, cash: 0.1}, shortfall: sell_pro_rata}\n"+
-		"templates: [{name: t5, term_years: 5, frequency: 2, rating: A, spread: 0.01}]\ncash: {rate: 0.02}\n")
-	withIndex := func(row string) string { return strings.TrimSuffix(row, "\n") + ",,\n" }
-	d.write("legacy.csv", strings.TrimSuffix(bondHead, "\n")+",index,spread\n"+withIndex(bondA)+withIndex(bondB))
-	lc, err := LoadConfigWith(legacy, LoadOptions{InterestRates: tradingRates(t), ScenarioFromProjection: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	liab := make([]float64, 60)
-	for k := range liab {
-		liab[k] = -20000
-	}
-	l, err := Project(lc, Options{ValuationDate: poolVal, Months: 60, LiabilityCashFlow: liab, OpeningCash: 100000, MarketValues: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range l.Snapshots {
-		for j := range l.Snapshots[i].Holdings {
-			l.Snapshots[i].Holdings[j].Portfolio = b.Snapshots[i].Holdings[j].Portfolio // the names differ
-		}
-	}
-	if !reflect.DeepEqual(l, b) {
-		t.Fatalf("the legacy file's projection differs from the pool's")
 	}
 }
 
@@ -481,4 +454,26 @@ func TestUniverseBuckets(t *testing.T) {
 // holding is a bond holding of a rating, as the rules see it.
 func holding(rating string) assumptions.Holding {
 	return assumptions.Holding{ID: "H", Kind: "bonds", Rating: rating}
+}
+
+// A strategy's universe file read through its own format, which names a
+// column the file lacks: the field reads the column headed with its own
+// name, and the load's universe file info says so (FileInfo.Absent), for
+// the run log.
+func TestUniverseAbsentColumn(t *testing.T) {
+	d := newPoolDir(t)
+	spec := d.spec(oldSpec(oldPortfolio{Name: "a", Assumptions: d.write("a.yaml", flatAssumptions), Holdings: []FileRef{d.holdings("a", RecordBondHoldings, bondHead+bondA)}}))
+	d.write("u.csv", "name,term_years,frequency,rating,spread,weight\ns5,5,2,BBB,0.01,0.5\nl30,30,2,AA,0.01,0.5\n")
+	lay := d.write("u_format.yaml", "name: universe\nrecord: purchase_universe\nfile: {type: delimited, delimiter: \",\", header: true}\nfields:\n"+
+		"  name: {column: name}\n  term_years: {column: term_years}\n  frequency: {column: frequency}\n  rating: {column: rating}\n  spread: {column: SPRD_Q4}\n  weight: {column: weight}\n")
+	file := d.write("mix.yaml", "kind: invest_new_money\nshortfall: sell_pro_rata\nuniverse: {file: u.csv, layout: "+filepath.Base(lay)+"}\ncash: {rate: 0.02}\nbought_assets: {investment_expense: 0.001, defaults: {rate: 0.002}}\n")
+	spec.Strategy = &StrategyRef{Name: "mix", File: file}
+	c, err := LoadPool(spec, LoadOptions{InterestRates: tradingRates(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := c.Pool.Strategy.Universe
+	if u == nil || len(u.Absent) != 1 || u.Absent[0] != (layout.AbsentColumn{Name: "spread", Heading: "SPRD_Q4", ReadFrom: "spread"}) {
+		t.Errorf("the universe's absent columns: %+v", u)
+	}
 }

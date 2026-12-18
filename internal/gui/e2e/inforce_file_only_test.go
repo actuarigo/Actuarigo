@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +70,12 @@ func TestInforceFilePageHoldsOnlyTheFile(t *testing.T) {
 		}
 		if f := got.Groups[""]; !slices.Equal(f, []string{"File", "As of", "Load filter"}) {
 			t.Errorf("%s: the file group: %v", line, f)
+		}
+		// The As of row states the convention, with no date (PJ1a §5).
+		var asOf string
+		e.js(`document.getElementById("inforce-as-of").textContent`, &asOf)
+		if !strings.Contains(asOf, "Records are current as of the projection's valuation date. Issue dates snap to the 1st.") || regexp.MustCompile(`\d{4}-\d{2}-\d{2}`).MatchString(asOf) {
+			t.Errorf("%s: the As of row: %q", line, asOf)
 		}
 		for _, id := range got.Identity {
 			if _, ok := map[string]bool{"id": true, "issue_date": true, "plan_code": true, "sex": true, "issue_age": true, "smoker": true, "uw_class": true}[id]; !ok {

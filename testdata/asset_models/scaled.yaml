@@ -1,0 +1,19 @@
+# TEST FIXTURE: the asset side of the buy-and-hold model, for a projection to extend: the asset
+# portfolio's interest rate scenarios as the projection's, and the portfolio and strategy
+# actuarigo upgrade wrote from the old single asset file assets/assets.yaml (TD1c). The lines
+# are the extending projection's.
+scenarios:
+  interest: ../assets/interest_scenarios.yaml
+
+asset_portfolios:
+  - name: asset_inforce
+    assumptions: ../assets/asset_inforce_assumptions.yaml
+    classes:
+      - name: asset_inforce
+        file: ../assets/asset_inforce.csv
+        layout: builtin:legacy_holdings
+        assumptions: ../assets/asset_inforce_class_assumptions.yaml
+
+asset_strategies:
+  - name: assets
+    file: ../strategies/assets.yaml

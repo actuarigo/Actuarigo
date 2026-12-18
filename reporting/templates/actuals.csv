@@ -1,0 +1,22 @@
+# A close's actuals: the period's actual cash flows, one row per amount.
+# Choose this file as the actuals file on the valuation's Actuals page, for the close's date.
+# It is read by that close only, never carried to a later one.
+#
+# line    a product of the model, by the name its product page shows.
+# cohort  optional: a cohort's label, as the cohort column of the close's ifrs17_cohorts.csv
+#         gives it ("Whole life 2025 · Other"; "2025 · Other" in a block by whole block),
+#         one of the cohorts of the product's block; blank for the product as a whole.
+#         Give an item for a product or for its cohorts, not both.
+# item    one of:
+#           premiums               the premiums received in the period
+#           claims                 the benefits paid in the period, any investment component included
+#           investment_components  the part of claims that is an investment component
+#           expenses               the attributable expenses paid in the period, commission on policies
+#                                  past their first policy year among them
+#           acquisition            the acquisition cash flows paid in the period, commission on policies
+#                                  in their first policy year among them
+#           outstanding_claims     the claims incurred and not yet paid at the close's date (a balance)
+# amount  the period's total; amounts paid and received are both positive.
+#
+# An item not given is absent, not zero: each basis that reads this file says what that means.
+line,cohort,item,amount

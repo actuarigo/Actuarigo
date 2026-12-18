@@ -16,8 +16,9 @@ import os
 from openpyxl.utils import get_column_letter as L
 
 from workbook import (COUNT, DATE, INT, MONEY, RATE, RATE8, RATE9, YEARS, Projection, f_bold, f_in, f_link, f_norm, f_title,
-                      header, load_assumptions, put)
-from starter_tables import select_ultimate_table
+                      header, load_assumptions, put, select_mortality_formula)
+
+from workbook import cost  # noqa: E402  (the expense and commission items)
 
 PRODUCTS = ("preneed", "whole_life", "term")
 TITLES = {"us_preneed": "Preneed whole life (US life company)", "us_wl": "Whole life (US life company)",
@@ -41,7 +42,8 @@ def build(b):
     product = b.line["product"]
     N, TAU = b.N, b.TAU
     y = load_assumptions(b.apath)
-    exp, acq, comm, mort = y["expenses"], y["expenses"]["acquisition"], y["commissions"], y["mortality"]
+    exp = acq = comm = cost.view(y)
+    mort = y["mortality"]
     imp = by_plan(mort.get("improvement") or {"rate": 0, "type": "generational", "base_year": b.VAL.year}, "")
     assert set(imp) <= {"rate", "type", "base_year"}, "a flat improvement rate only"
     assert set(mort) <= {"table", "scalar", "improvement"}, f"unsupported mortality keys {set(mort)}"
@@ -103,9 +105,6 @@ def build(b):
     MODEL, rel = b.MODEL, b.rel
     smoker = sorted({SMOKER[m.get("smoker", "")] for m in mps})
     assert len(smoker) == 1, "one smoker class in the sample"
-    sel = _read_select(table, smoker[0])
-    SELN = len(next(iter(sel["M"].values())))
-    ages = sorted(sel["M"])
 
     # ---------------------------------------------------------------- Read me
     feat = {"preneed": "a preneed whole life policy: single or limited pay by premium mode, a face that grows at the record's rate",
@@ -123,7 +122,7 @@ def build(b):
                "value of future cash flows at the assumption file's discount rate."
                + (" Taken from the engine, not calculated here: the cash value per policy at each month-end and at the valuation "
                   "date, and the adjusted premium, which are the nonforfeiture basis's values (" + rel(MODEL + "/" + b.line["nonforfeiture"])
-                  + "); they are inputs in blue on the Policy and Projection sheets, labelled as taken from the engine. The workbook "
+                  + "); they are inputs in blue on the Policy and Projection sheets, labeled as taken from the engine. The workbook "
                   "uses them for the surrender payment and the cash value in force." if has_cv else "")
                + (" The death benefit limits of the assumption file (graded benefits, a return of premiums): no record of the line "
                   "takes one as shipped, the records' schedules matching none of the file's rules, so the death benefit is the face."
@@ -144,7 +143,7 @@ def build(b):
               "each plan, both sexes, premium paying and paid-up policies" + (", level and growing faces" if product == "preneed" else "")
               + (", the post-level period" if PLT else "") + ", and short and long durations",
               covers, not_cov, conv,
-              f"The starter model as shipped: {rel(MODEL + '/projection.yaml')} (line {b.name_}), {rel(b.apath)}"
+              f"The starter model as shipped: {rel(b.dates_path)} (dates), {rel(MODEL + '/projection.yaml')} (line {b.name_}), {rel(b.apath)}"
               + (" (with the file it extends)" if "extends" in open(b.apath).read() else "")
               + f", {rel(b.inforce_path)}, and the mortality table {rel(table)}.",
               "The engine reports the mortality and lapse rates in every month, also after the last policy has gone or cover has "
@@ -169,31 +168,19 @@ def build(b):
 
     # ---------------------------------------------------------------- Scenario: not read by these lines
     # ---------------------------------------------------------------- Mortality
-    heads = ["Issue age"] + [f"{s}, year {k}" for s in ("Male", "Female") for k in range(1, SELN + 1)]
-    b.mortality_sheet(f"Mortality: {os.path.basename(table)}" + (f" ({smoker[0]} rows)" if smoker[0] else ""), heads,
-                      [[a] + sel["M"][a] + sel["F"][a] for a in ages], {"MortSel": (2, 1 + 2 * SELN)},
-                      [f"Annual rates by issue age (rows) and policy year (columns), {SELN} policy years, male then female.",
-                       f"Source: {rel(table)}, as shipped.",
-                       "Rate in a calendar year = table rate x scalar x (1 - improvement rate)^(year - base year), at most 1."],
-                      key_name="MortAges")
+    SELN = b.select_mortality_sheet(table, smoker[0])
 
     # ---------------------------------------------------------------- Assumptions
-    wa = b.wb.create_sheet("Assumptions")
-    wa.column_dimensions["A"].width = 58
-    wa.column_dimensions["B"].width = 14
-    wa.column_dimensions["C"].width = 64
-    put(wa, "A1", "Assumptions", f_title)
-    put(wa, "A2", f"Source: {rel(b.apath)} and {rel(MODEL + '/projection.yaml')}, as shipped.")
-    header(wa, 4, ["Assumption", "Value", "Note"])
+    wa = b.assumptions_sheet(f"Source: {rel(b.apath)}, {rel(b.dates_path)} (dates) and {rel(MODEL + '/projection.yaml')} (lines, scenarios), as shipped.")
     shock_tab = PLT.get("shock_lapse_by_jump_ratio", []) if PLT else []
     scalars = [
         ("Discount rate, annual", "Disc", y["discount_rate"], RATE, "Discounts the net cash flow"),
         ("Cash flow timing, fraction of the month", "Timing", TAU, RATE, "0.5 is the middle of the month"),
         ("Expense inflation, annual", "Infl", exp["inflation"], RATE, "Applied to per-policy expenses from the projection start"),
-        ("Premium expense, share of each premium", "PremPct", by_plan(exp["pct_of_premium"], ""), RATE, "Premium tax and the like"),
-        ("Acquisition expense per policy", "AcqPP", by_plan(acq["per_policy"], ""), MONEY, "In the issue month"),
-        ("Acquisition expense per 1,000 of face", "AcqPer1000", by_plan(acq["per_1000_face"], ""), MONEY, "In the issue month"),
-        ("Acquisition expense, share of first-year premium", "AcqFY", by_plan(acq["pct_of_first_year_premium"], ""), RATE, "Policy year 1"),
+        ("Premium expense, share of each premium", "PremPct", by_plan(exp["maint_premium"], ""), RATE, "Premium tax and the like"),
+        ("Acquisition expense per policy", "AcqPP", by_plan(acq["acq_per_policy"], ""), MONEY, "In the issue month"),
+        ("Acquisition expense per 1,000 of face", "AcqPer1000", by_plan(acq["acq_per_1000"], ""), MONEY, "In the issue month"),
+        ("Acquisition expense, share of first-year premium", "AcqFY", by_plan(acq["acq_premium"], ""), RATE, "Policy year 1"),
         ("Mortality scalar", "MortScalar", by_plan(mort["scalar"], ""), RATE, "Multiplies the table rate"),
         ("Mortality improvement rate, annual", "ImpRate", float(imp.get("rate", 0)), RATE, "Rates fall by this share a year"),
         ("Mortality improvement base year", "ImpBase", int(imp["base_year"]), INT, "The year the table's rates apply to"),
@@ -208,16 +195,14 @@ def build(b):
             ("Mortality deterioration: effectiveness", "Eff", float(PLT.get("deterioration_effectiveness", 0)), RATE,
              "Share of the shock lapsers who were healthy lives"),
         ]
-    for r, (label, nm, val, fmt, note) in enumerate(scalars, start=5):
-        put(wa, f"A{r}", label); put(wa, f"B{r}", val, f_in, fmt); put(wa, f"C{r}", note)
-        b.name(nm, f"Assumptions!$B${r}")
+    b.assumption_scalars(wa, scalars)
 
     # by plan
     p0 = 5 + len(scalars) + 3
     put(wa, f"A{p0 - 1}", "By plan", f_bold)
     header(wa, p0, ["Term"] + plans)
-    plan_rows = [("Maintenance expense per policy per year", "Maint", lambda p: by_plan(exp["per_policy_annual"], p), MONEY),
-                 ("Commission up front, share of premium", "UpPct", lambda p: by_plan(comm["upfront_pct_of_premium"], p), RATE)]
+    plan_rows = [("Maintenance expense per policy per year", "Maint", lambda p: by_plan(exp["maint_per_policy"], p), MONEY),
+                 ("Commission up front, share of premium", "UpPct", lambda p: by_plan(comm["comm_first"], p), RATE)]
     plan_named = {}
     for k, (label, nm, fn, fmt) in enumerate(plan_rows):
         r = p0 + 1 + k
@@ -239,7 +224,7 @@ def build(b):
     by = lambda v, py: v[min(py - 1, len(v) - 1)] if v else 0.0
     for py in range(1, YEARS + 1):
         vals = [py] + [by(by_plan(y["lapse"]["rates_by_policy_year"], p), py) for p in plans]
-        vals += [by(by_plan(comm["trail_pct_of_premium_by_policy_year"], p), py) for p in plans]  # renewal year py: policy year py + 1
+        vals += [by(by_plan(comm["comm_renewal"], p), py) for p in plans]  # renewal year py: policy year py + 1
         for k, v in enumerate(vals):
             c = wa.cell(row=t0 + py, column=C0 + k, value=v)
             c.font, c.number_format = (f_norm if k == 0 else f_in), (INT if k == 0 else RATE)
@@ -341,23 +326,15 @@ def build(b):
     pj = Projection(b)
     colm = pj.col
     RN = pj.RN
-    selq = ("INDEX(MortSel,MIN(MAX({x},MortMinAge),MortMaxAge)-MortMinAge+1,MIN({py},SelN)+IF(Sex=\"M\",0,SelN))")
-    sel_at = lambda x, py: ("IF(" + py + "<=SelN," + selq.format(x=x, py=py) + ","
-                            + selq.format(x=f"({x})+({py})-SelN", py="SelN") + ")")
-    colm("month", "Projection month", "=1", "={month}{p}+1", INT)
-    colm("date", "Month starts", "=StartDate", "=EDATE(StartDate,{month}{r}-1)", DATE)
-    colm("dur", "Policy months completed at the start", "=Dur0+{month}{r}-1", fmt=INT)
-    colm("py", "Policy year", "=INT({dur}{r}/12)+1", fmt=INT)
-    colm("year", "Calendar year", "=YEAR({date}{r})", fmt=INT)
-    colm("age", "Attained age", "=IssueAge+{py}{r}-1", fmt=INT)
-    colm("qtab", "Table rate, annual", "=" + sel_at("IssueAge", "{py}{r}"), fmt=RATE8)
+    pj.calendar()
+    colm("qtab", "Table rate, annual", "=" + select_mortality_formula("IssueAge", "{py}{r}"), fmt=RATE8)
     colm("imp", "Improvement factor", "=(1-ImpRate)^(IF(ImpStatic=1,YEAR(ValDate),{year}{r})-ImpBase)", fmt=RATE8)
     colm("qb", "Death rate before deterioration, annual",
          "=IF({age}{r}>MortMaxAge+SelN-1,1,MIN(1,{qtab}{r}*MortScalar*{imp}{r}))", fmt=RATE8)
     if PLT:
         colm("post", "Post-level period (1: yes)", "=IF(AND(EndMonths>Level,{dur}{r}>=Level),1,0)", fmt=INT)
         colm("qsel", "Select rate of a life selected at the jump, annual",
-             "=IF({post}{r}=1,MIN(1," + sel_at("AgeAtJump", "(INT(({dur}{r}-Level)/12)+1)") + "*MortScalar*{imp}{r}),0)", fmt=RATE8)
+             "=IF({post}{r}=1,MIN(1," + select_mortality_formula("AgeAtJump", "(INT(({dur}{r}-Level)/12)+1)") + "*MortScalar*{imp}{r}),0)", fmt=RATE8)
         colm("q", "Death rate, annual",
              "=IF(AND({post}{r}=1,{qb}{r}<1,Shock0>0),IF(Shock0>=1,1,MIN(1,{qb}{r}+Shock0*Eff*MAX(0,{qb}{r}-{qsel}{r})/(1-Shock0))),{qb}{r})", fmt=RATE8)
         colm("det", "Mortality deterioration factor", "=IF({qb}{r}>0,{q}{r}/{qb}{r},1)", fmt=RATE8)
@@ -470,12 +447,6 @@ def build(b):
     b.reference_sheet(mps, compare, detail, opening_heads, opening)
     b.check_sheet(mps, compare, letter, pj.R0, opening_rows)
     return mps, len(pj.cols)
-
-
-def _read_select(path, smoker):
-    with open(path) as f:
-        head = next(l for l in f if not l.lstrip().startswith("#")).strip().lower().split(",")
-    return select_ultimate_table(path, smoker if "smoker" in head else None)
 
 
 def _engine_inputs(b, mps, detail, summary, pj, letter, field_row):

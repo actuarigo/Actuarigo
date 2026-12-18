@@ -5,7 +5,7 @@
 #   premium_mode, pay_years, modal_premium  single premium (single, 1, the premium)
 #   account_value        account value per contract at the valuation date
 #   minimum_cash_value   guaranteed minimum cash value per contract at the valuation date; blank
-#                        rebuilds it from the premium at issue (right for single premium contracts)
+#                        rebuilds it from the premium at issue and assumes no past withdrawals
 #   credited_rate        the rate declared for the guarantee period in progress: the rate the
 #                        market value adjustment compares with the scenario's rate
 name: "Multi-year guaranteed annuity model points"

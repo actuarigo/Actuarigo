@@ -44,7 +44,7 @@ func TestQuickStartShots(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirs := userDirs{config: filepath.Join(dir, "prefs"), home: dir}
-	e := startServerWithTimeout(t, bin, filepath.Join(dir, "nothing"), dirs, nil, func(s *gui.Server) { s.OpenAtStart("", []string{model}) }, 20*time.Minute)
+	e := startServerWithTimeout(t, bin, filepath.Join(dir, "nothing"), dirs, nil, func(s *gui.Server) { s.OpenAtStart("", model, nil) }, 20*time.Minute)
 	if err := chromedp.Run(e.ctx, chromedp.EmulateViewport(shotWidth, shotHeight)); err != nil {
 		t.Fatal(err)
 	}
@@ -96,9 +96,9 @@ func TestQuickStartShots(t *testing.T) {
 		e.js(`(() => { const x = document.getElementById("runpanel-close"); if (x) x.click(); return true; })()`, nil)
 	}
 
-	// 1. Home at the first open: the two valuations and the projection, none run.
+	// 1. Home at the first open: the three valuations and the projection, none run.
 	e.open("/home")
-	e.wait(`!!document.querySelector("[data-projection='all_blocks']") && document.querySelectorAll("#home-valuations [data-valuation]").length === 2`)
+	e.wait(`!!document.querySelector("[data-projection='all_blocks']") && document.querySelectorAll("#home-valuations [data-valuation]").length === 3`)
 	shot("home")
 
 	// 2. The projection, run from its row on Home; its files under Open results.

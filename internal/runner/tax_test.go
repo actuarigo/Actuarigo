@@ -25,7 +25,7 @@ func TestRunIncomeTax(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := t.TempDir()
-		o := Options{Projection: projection, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: fin, Out: out}
+		o := Options{Projection: withPVReserves(t, withFixtureScenarios(t, projection)), Nonforfeiture: "none", Financials: fin, Out: out}
 		if err := Check(o); err != nil {
 			t.Fatal(err)
 		}

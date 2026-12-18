@@ -113,7 +113,7 @@ func TestFromTableBlockLeaf(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(p), "floors.csv"), []byte("plan_code,value\nA,0.01\nB,0.015\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,8 +180,8 @@ func TestFromTableFromList(t *testing.T) {
 // file, for a key with a loader default (mortality.scalar: 1) and a list
 // read without one (commissions' trail: none).
 func TestFromTableMissIsKeyLeftOut(t *testing.T) {
-	trail := "  trail_pct_of_premium_by_policy_year: [0.05, 0.02]\n"
-	tabled := strings.Replace(strings.Replace(validYAML, "scalar: 1.00", "scalar: {from_table: scal.csv}", 1), trail, "  trail_pct_of_premium_by_policy_year: {from_table: trail.csv}\n", 1)
+	trail := "      rate_by_policy_year: [0.05, 0.02]\n"
+	tabled := strings.Replace(strings.Replace(validYAML, "scalar: 1.00", "scalar: {from_table: scal.csv}", 1), trail, "      rate_by_policy_year: {from_table: trail.csv}\n", 1)
 	p := writeBasis(t, tabled)
 	dir := filepath.Dir(p)
 	for name, csv := range map[string]string{"scal.csv": "sex,value\nmale,1.1\n", "trail.csv": "sex,policy_year,rate\nmale,1,0.05\n"} {
@@ -209,12 +209,12 @@ func TestFromTableMissIsKeyLeftOut(t *testing.T) {
 	if a.Mortality.Scalar != b.Mortality.Scalar || a.Mortality.Scalar != 1 {
 		t.Errorf("mortality scalar with no row %v, left out %v", a.Mortality.Scalar, b.Mortality.Scalar)
 	}
-	if !slices.Equal(a.CommissionTrail, b.CommissionTrail) || len(a.CommissionTrail) != 0 {
-		t.Errorf("trail with no row %v, left out %v", a.CommissionTrail, b.CommissionTrail)
+	if at, bt := a.CommissionItems[1].ByYear, b.CommissionItems[1].ByYear; !slices.Equal(at, bt) || len(at) != 0 {
+		t.Errorf("trail with no row %v, left out %v", at, bt)
 	}
 	male, err := withTable.For(Policy{Sex: Male, IssueAge: 40})
-	if err != nil || male.Mortality.Scalar != 1.1 || !slices.Equal(male.CommissionTrail, []float64{0.05}) {
-		t.Errorf("a record with a row: %v %v %v", male.Mortality.Scalar, male.CommissionTrail, err)
+	if err != nil || male.Mortality.Scalar != 1.1 || !slices.Equal(male.CommissionItems[1].ByYear, RepeatingVector{0.05}) {
+		t.Errorf("a record with a row: %v %v %v", male.Mortality.Scalar, male.CommissionItems[1].ByYear, err)
 	}
 	if notes := AttributeUsesOf(withTable).TableMisses(); notes == nil {
 		t.Error("the tables are not tallied")

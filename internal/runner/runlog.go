@@ -39,6 +39,9 @@ func (pl *preparedLine) printHeader(w io.Writer) {
 		for _, warn := range pl.planWarns {
 			fmt.Fprintf(w, "warning     %s\n", warn)
 		}
+		for _, a := range pl.planAbsent {
+			fmt.Fprintln(w, a.line())
+		}
 	} else {
 		fmt.Fprintf(w, "in-force    %s  (sha256 %.12s; layout %q, %s, sha256 %.12s)\n", pl.line.Inforce, pl.inforceHash(), pl.layout.Name, pl.layout.SourceFile, pl.layout.SourceSHA256)
 		if rules := pl.line.KeepRecords; len(rules) > 0 {
@@ -51,7 +54,11 @@ func (pl *preparedLine) printHeader(w io.Writer) {
 	}
 	fmt.Fprintf(w, "basis       %s  (%s, sha256 %.12s)\n", pl.basis.Name, strings.Join(files, " extends "), pl.basis.SourceSHA256)
 	if rb := pl.resBasis; rb != nil {
-		fmt.Fprintf(w, "reserves    %s  (%s, sha256 %.12s)\n", rb.Name(), rb.SourceFile, rb.SourceSHA256)
+		if rb.SourceFile != "" {
+			fmt.Fprintf(w, "reserves    %s  (%s, sha256 %.12s)\n", rb.Name(), rb.SourceFile, rb.SourceSHA256)
+		} else {
+			fmt.Fprintf(w, "reserves    %s\n", rb.Name())
+		}
 		if rb.Anchor && pl.plan != nil {
 			fmt.Fprintf(w, "            not anchored: nothing of a new business line is in force at the valuation date\n")
 		}
@@ -81,7 +88,7 @@ func (pl *preparedLine) printHeader(w io.Writer) {
 }
 
 // printHeaderWarnings are the warnings of the line's header (printHeader)
-// on its basis, scenarios and treaties: deprecated keys among them. A line
+// on its basis and treaties: deprecated keys among them. A line
 // written from a stored result (writeStored) prints them too.
 func (pl *preparedLine) printHeaderWarnings(w io.Writer) {
 	for _, warn := range pl.unmapped {
@@ -90,23 +97,11 @@ func (pl *preparedLine) printHeaderWarnings(w io.Writer) {
 	for _, warn := range pl.basis.Warnings {
 		fmt.Fprintf(w, "warning     %s: %s\n", pl.basis.SourceFile, warn)
 	}
-	if !pl.basis.ScenariosFromProjection {
-		// The basis' own (deprecated) index file; the projection's is
-		// warned of once, after the scenarios line.
-		if l, _ := pl.basis.IndexScenarios(); l != nil {
-			if warn := indexLengthWarning(l, pl.engine.Months()); warn != "" {
-				fmt.Fprintf(w, "warning     %s: %s\n", pl.basis.SourceFile, warn)
-			}
-		}
-	}
 	if warn := secondaryGuaranteeReserveWarning(pl.resBasis, pl.basis); warn != "" {
 		fmt.Fprintf(w, "warning     %s: %s\n", pl.line.Name, warn)
 	}
 	if noMortality(pl.basis) {
 		fmt.Fprintf(w, "warning     %s: mortality table is %s (no deaths projected)\n", pl.line.Name, NoMortalityTable)
-	}
-	for _, warn := range pl.engine.Warnings() {
-		fmt.Fprintf(w, "warning     %s: %s\n", pl.basis.SourceFile, warn)
 	}
 	if ts := pl.engine.Treaties(); ts != nil {
 		for _, warn := range pl.engine.TreatyWarnings(pl.layout.Maps("face_growth") || pl.layout.Maps("graded") || pl.layout.Maps("rop")) {
@@ -214,6 +209,9 @@ func (pl *preparedLine) printResultWarnings(log io.Writer, res projection.RunRes
 	if w := rateClampedWarning(line, res.Groups[projection.TotalGroup]); w != "" {
 		fmt.Fprintln(log, w)
 	}
+	if n := glwbRollUpYearsNote(line, res.Groups[projection.TotalGroup]); n != "" {
+		fmt.Fprintln(log, n)
+	}
 	if w := etiEndowmentWarning(line, res.Groups[projection.TotalGroup]); w != "" {
 		fmt.Fprintln(log, w)
 	}
@@ -252,6 +250,27 @@ func groupsWarning(o Options, groups, limit int) string {
 		return fmt.Sprintf("%d groups (plan_code has %d values): with the batches in flight, over half the %d group aggregates the run's memory allows: is the policy number mapped to plan_code?", groups, groups, limit)
 	}
 	return ""
+}
+
+// glwbRollUpYearsNote is the run log's note on the policies whose record
+// gives glwb_roll_up_years for a GLWB rider counting its roll-up from issue:
+// the rider rolls up on the policy years, and the count is not read.
+func glwbRollUpYearsNote(line projection.Line, total *projection.Aggregate) string {
+	if total == nil || total.GLWBRollUpYearsIgnored == nil {
+		return ""
+	}
+	e := total.GLWBRollUpYearsIgnored
+	cells := strings.Join(e.FirstCells, ", ")
+	if e.Cells > len(e.FirstCells) {
+		cells += ", …"
+	}
+	plural := "s"
+	if e.Cells == 1 {
+		plural = ""
+	}
+	return fmt.Sprintf("note        %s: %.2f policies in %d cell%s (%s) give glwb_roll_up_years, but their GLWB roll-up counts from issue: "+
+		"it rolls up on the policy years since issue, and the count is not read",
+		line.Name, e.Policies, e.Cells, plural, cells)
 }
 
 // rateClampedWarning is the run log's warning for an account value line

@@ -10,10 +10,10 @@ import (
 )
 
 // fdaPolicyholder are the GLWB's inner keys that are policyholder
-// behaviour rather than the rider's terms.
+// behavior rather than the rider's terms.
 var fdaPolicyholder = map[string]string{
-	"utilisation_by_age": "Policyholder behaviour", "utilisation_by_policy_year": "Policyholder behaviour",
-	"efficiency": "Policyholder behaviour", "lapse_factor_by_moneyness": "Policyholder behaviour",
+	"utilization_by_age": "Policyholder behavior", "utilization_by_policy_year": "Policyholder behavior",
+	"efficiency": "Policyholder behavior", "lapse_factor_by_moneyness": "Policyholder behavior",
 }
 
 // blankNone is the help line of an input whose blank means none.
@@ -37,10 +37,7 @@ var fdaLayout = pageLayout{
 		deferredValuationSection(fdaContract),
 		section(secModeling, modelingBlock()),
 	),
-	NotOnPage: append([]notOnPage{
-		{"account_value.interest_scenarios", "legacy: the scenario files are named in the projection"},
-		{"account_value.scenario", "legacy: the projection picks the scenarios"},
-	}, towardNotOnPage(projection.ProductFDA)...),
+	NotOnPage: towardNotOnPage(projection.ProductFDA),
 }
 
 // The deferred annuities' blocks, shared by the FDA's page and the FIA's
@@ -137,6 +134,9 @@ func describeAnnuitization(req describeRequest) described {
 	case errors.Is(err, errVaries):
 		text = append(text, "The annuitization rate varies by policy; the annuitizing contracts' account value is paid out that month as an annuitization benefit.")
 	case err != nil:
+	case x < 0 || x > 1:
+		// Outside the share the loader takes (0 to 1): not said as a rate
+		// that runs; the field's own note says the range.
 	case x == 0:
 		text = append(text, "No contracts annuitize.")
 	default:

@@ -82,7 +82,7 @@ type JumpRatioBasis string
 
 const (
 	// GrossAnnual: the first ART annual premium ÷ the level annual premium,
-	// both as paid: annualised after the modal factors and with the policy
+	// both as paid: annualized after the modal factors and with the policy
 	// fees (ART payment × payments a year; modal premium × payments a year).
 	GrossAnnual JumpRatioBasis = "gross_annual"
 	// PerThousandExFee is the SOA post-level term studies' definition, per
@@ -281,7 +281,7 @@ type pltFile struct {
 	ShockLapseMax              *Varying[float64] `yaml:"shock_lapse_max" blank:"0" blankclass:"additive"`
 	DeteriorationEffectiveness *Varying[float64] `yaml:"deterioration_effectiveness" blank:"0" blankclass:"feature"`
 	JumpLapse                  *string           `yaml:"jump_ratio_lapse"` // optional; default first_jump
-	// Optional, each defaulting to the behaviour without it.
+	// Optional, each defaulting to the behavior without it.
 	ARTPolicyFee          *Varying[float64]          `yaml:"art_policy_fee_annual" blank:"0" blankclass:"additive"`
 	LevelPolicyFee        *Varying[float64]          `yaml:"level_policy_fee_annual" blank:"0" blankclass:"additive"`
 	ARTModalFactors       *Varying[modalFactorsFile] `yaml:"art_modal_factors"`

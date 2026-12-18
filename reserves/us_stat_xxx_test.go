@@ -185,19 +185,19 @@ func TestUSStatT6SegmentedVsUnitary(t *testing.T) {
 	if l := pb.xxx.lines(); len(l) != 1 || !strings.Contains(l[0], "Model 830 (XXX): 1 model points (1.00 policies) segmented: the segmented reserve binds throughout for 1.00") {
 		t.Errorf("run-log lines %q", l)
 	}
-	held := map[int]float64{1: 0.096618, 2: 1.331524, 10: 8.321920, 19: 4.431051, 20: 2.072464, 21: 2.289855, 25: 3.463768, 30: 5.734300,
-		40: 18.714976, 50: 67.386473, 54: 102.169082, 55: 110.318841}
-	for y, w := range held {
-		for m := 12*(y-1) + 1; m <= 12*y; m += 11 {
-			check(t, fmt.Sprintf("held mean, year %d month %d", y, m), me.reserve[m], w, tol6)
+	// The independently calculated annual cost in year 25 is
+	// 2 × $3.463768. At month 289 eleven months remain, so the
+	// floor is $3.463768 × 11/6; at month 300 it has run off.
+	check(t, "year 25, eleven months of tabular cost", me.reserve[289], 3.463768*11/6, 2e-6)
+	check(t, "year 25 at anniversary, unfloored mean", me.reserve[300], 0.752444, tol6)
+	for m := 0; m <= 12*55; m++ {
+		y := max(1, (m+11)/12)
+		mean := func(c *lifeValues) float64 {
+			return (c.V[y-1] + c.net(y) + c.V[y]) / 2
 		}
-	}
-	// The minimum binds in years 21–54 only.
-	for y := 1; y <= 55; y++ {
-		binds := math.Abs(me.reserve[12*y]-v.cost[y]/2) < 1e-9
-		if want := y >= 21 && y <= 55; binds != want && y != 1 && y != 20 && y != 55 { // years 1, 20, 55: the mean equals the minimum
-			t.Errorf("year %d: minimum binds %v", y, binds)
-		}
+		want := math.Max(0, math.Max(mean(seg), mean(unit)))
+		want = math.Max(want, v.cost[y]*float64(12*y-m)/12)
+		check(t, fmt.Sprintf("held mean month %d", m), me.reserve[m], want, tol6)
 	}
 }
 
@@ -419,8 +419,8 @@ func TestUSStatPLTGuaranteedScale(t *testing.T) {
 			plt += "  guaranteed_art_premium_per_1000: {start_age: 55, rates: " + yamlList(rates) + "}\n  guaranteed_art_policy_fee_annual: 65\n"
 		}
 		body := "format_version: 2\nbasis_name: plt\ndiscount_rate: 0.04\nmortality:\n  table: " + mustAbs(t, cso17) + "\n  scalar: 1.0\nlapse:\n  rates_by_policy_year: [0.0]\n" +
-			"expenses:\n  per_policy_annual: 0\n  pct_of_premium: 0\n  premium_tax: 0\n  inflation: 0\n  acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}\n" +
-			"commissions:\n  upfront_pct_of_premium: 0\n  trail_pct_of_premium_by_policy_year: []\n" + plt
+			"expenses:\n  items: []\n  premium_tax: 0\n" +
+			"commissions:\n  items: []\n" + plt
 		p := filepath.Join(t.TempDir(), "basis.yaml")
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -429,10 +429,8 @@ func TestUSStatPLTGuaranteedScale(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v\n%s", err, body)
 		}
-		cfg := filepath.Join(t.TempDir(), "reserves.yaml")
 		basis := lifeBasisFile(t, projection.ProductTerm, cso17, "0.035", "crvm", "timing: terminal_interpolated, segment_mortality_adjustment: 0.01")
-		os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+basis+"\n"), 0o644)
-		rb, err := Load(cfg)
+		rb, err := NewStatutory(basis, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -474,5 +472,184 @@ func TestUSStatPLTGuaranteedScale(t *testing.T) {
 	}
 	if positive < 12*30 {
 		t.Errorf("only %d month-ends after the level term hold a reserve", positive)
+	}
+}
+
+// segmentedTerm is a 20-year term of 1,000 at issue age x, premium mode
+// mode, level gross premium 1.50 to year brk and 6.00 after: a segment
+// break at brk.
+func segmentedTerm(t *testing.T, x, brk int, mode projection.PremiumMode) projection.ModelPoint {
+	g := make([]float64, 21)
+	for y := 1; y <= 20; y++ {
+		g[y] = 1.50
+		if y > brk {
+			g[y] = 6.00
+		}
+	}
+	mp := xxxPoint(t, g)
+	mp.IssueAge, mp.PremiumMode = x, mode
+	return mp
+}
+
+// VF1d: a segmented Model 830 term policy under timing: mean with the
+// deferred premium asset reports the asset of the candidate that sets the
+// basic reserve at each month-end: the unpaid share of that candidate's
+// net premium for the year (here quarterly, 3 of 4 installments of year 5
+// unpaid at month-end 51). The reserve does not move.
+func TestUSStatXXXSegmentedDeferredPremiumAsset(t *testing.T) {
+	mp := segmentedTerm(t, 40, 10, projection.Quarterly)
+	pb := xxxBasis(t, "0.035", "", "timing: mean, deferred_premium_asset: true", &mp)
+	v, err := xxxValuation(&mp, pb, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if segsString(v.segs) != "(1-10),(11-20)" {
+		t.Fatalf("segments %s", segsString(v.segs))
+	}
+	pb.xxx = &xxxTally{}
+	last := 12 * 20
+	me, err := xxxMonthEnd(&mp, pb, last, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if me.asset == nil {
+		t.Fatal("no deferred premium asset on a segmented policy")
+	}
+	// The governing candidate of each policy year: the greatest mean
+	// reserve ½ (V_{y−1} + P_y + V_y), the first on a tie.
+	gov := func(y int) *lifeValues {
+		var best *lifeValues
+		var bestR float64
+		for i, c := range v.cands {
+			r := (c.V[y-1] + c.net(y) + c.V[y]) / 2
+			if i == 0 || r > bestR {
+				best, bestR = c, r
+			}
+		}
+		return best
+	}
+	check(t, "asset, month 51", me.asset[51], 0.75*gov(5).net(5), 1e-12)
+	if me.asset[51] <= 0 {
+		t.Errorf("asset at month 51 is %v", me.asset[51])
+	}
+	for y := 1; y <= 20; y++ {
+		for q := 0; q < 4; q++ {
+			m := 12*(y-1) + 3*q + 1
+			unpaid := float64(3-q) / 4
+			check(t, fmt.Sprintf("asset, month %d", m), me.asset[m], unpaid*gov(y).net(y), 1e-12)
+		}
+	}
+	check(t, "asset, month 0", me.asset[0], gov(1).net(1), 1e-12)
+}
+
+// xxxRun values mp on its own basis resolution under opts, counting into
+// tally, and returns its valuation and month-end values.
+func xxxRun(t *testing.T, mp *projection.ModelPoint, opts string, tally *xxxTally) (*xxxValues, lifeMonthEnd) {
+	t.Helper()
+	pb := xxxBasis(t, "0.035", "", opts, mp)
+	v, err := xxxValuation(mp, pb, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb.xxx = tally
+	me, err := xxxMonthEnd(mp, pb, 12*20, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v, me
+}
+
+const vf1dMean = "timing: mean, deferred_premium_asset: true"
+
+// VF1d: one segment stays the pre-XXX path (floorPreXXX), its reserve and
+// deferred premium asset as before, and no note.
+func TestUSStatXXXOneSegmentUnchanged(t *testing.T) {
+	mp := segmentedTerm(t, 40, 20, projection.Quarterly)
+	tally := &xxxTally{}
+	v, me := xxxRun(t, &mp, vf1dMean, tally)
+	if v.segmented() {
+		t.Fatalf("segments %s", segsString(v.segs))
+	}
+	pb := xxxBasis(t, "0.035", "", vf1dMean, &mp)
+	want, err := floorPreXXX(&mp, pb, 12*20, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for m := range want.reserve {
+		if me.reserve[m] != want.reserve[m] || me.asset[m] != want.asset[m] {
+			t.Fatalf("month %d: reserve %v asset %v, pre-XXX %v %v", m, me.reserve[m], me.asset[m], want.reserve[m], want.asset[m])
+		}
+	}
+	if l := tally.lines(); len(l) != 0 {
+		t.Errorf("notes %q", l)
+	}
+}
+
+// VF1d: a juvenile issue (age 5) with a segment break at year 8 reads, for
+// the attained ages 13 to 24 of its second segment, the table's first
+// ultimate rate (age 25), as before; the band's notes say so once, for two
+// such policies.
+func TestUSStatXXXJuvenileLaterSegmentNote(t *testing.T) {
+	tbl := cso17Rates(t)
+	first := tbl.MinIssueAge + tbl.SelectPeriod
+	if first != 25 {
+		t.Fatalf("first ultimate age %d", first)
+	}
+	tally := &xxxTally{}
+	var v *xxxValues
+	for range 2 {
+		mp := segmentedTerm(t, 5, 8, projection.Annual)
+		// Make the intended jump clear both mortality tests. At year
+		// 9 the first ultimate q (.00085) / year-8 select q (.00012)
+		// is 7.0833; a $15 / $1.50 premium jump exceeds it.
+		for y := 8; y < len(mp.PremiumByPolicyYear); y++ {
+			mp.PremiumByPolicyYear[y] = 15
+		}
+		v, _ = xxxRun(t, &mp, vf1dMean, tally)
+	}
+	if segsString(v.segs) != "(1-8),(9-20)" {
+		t.Fatalf("segments %s", segsString(v.segs))
+	}
+	q25 := ultAt(tbl, 25)
+	for y := 9; y <= 20; y++ { // attained ages 13..24
+		if got := v.st.q[12*(y-1)]; got != uddQ(q25, 0) {
+			t.Errorf("year %d: monthly rate %v, want the age-25 ultimate's %v", y, got, uddQ(q25, 0))
+		}
+	}
+	var notes []string
+	for _, l := range tally.lines() {
+		if strings.Contains(l, "after the first segment") {
+			notes = append(notes, l)
+		}
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "band A") || !strings.Contains(notes[0], "under 25 uses the valuation table's ultimate rate at age 25") {
+		t.Errorf("notes %q", tally.lines())
+	}
+}
+
+// VF1d: issue age 35, segmented: no note, and the reserve is the greatest
+// candidate's mean ½ (V_{y−1} + P_y + V_y), not below half the year's
+// tabular cost (typed again here).
+func TestUSStatXXXAdultSegmentedNoNote(t *testing.T) {
+	mp := segmentedTerm(t, 35, 10, projection.Annual)
+	tally := &xxxTally{}
+	v, me := xxxRun(t, &mp, vf1dMean, tally)
+	if segsString(v.segs) != "(1-10),(11-20)" || v.youngAge != 0 {
+		t.Fatalf("segments %s, young age %d", segsString(v.segs), v.youngAge)
+	}
+	for _, l := range tally.lines() {
+		if strings.Contains(l, "after the first segment") {
+			t.Errorf("note %q", l)
+		}
+	}
+	for y := 1; y <= 20; y++ {
+		var r float64
+		for i, c := range v.cands {
+			if x := (c.V[y-1] + c.net(y) + c.V[y]) / 2; i == 0 || x > r {
+				r = x
+			}
+		}
+		r = math.Max(0, r) // at the anniversary there is no remaining cost-of-insurance minimum
+		check(t, fmt.Sprintf("mean reserve, year %d", y), me.reserve[12*y], r, 1e-9)
 	}
 }

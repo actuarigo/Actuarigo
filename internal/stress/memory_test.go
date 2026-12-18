@@ -49,7 +49,7 @@ func TestE4Groups(t *testing.T) {
 	_, proj, _ := preneedRun(t, nil, 200, 2)
 	uniquePlans(t, proj)
 	limitMemory(t, func() {
-		err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 2, Batch: 10})
+		err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Seriatim: true, Workers: 2, Batch: 10})
 		if err == nil || !strings.Contains(err.Error(), "line preneed: ") || !strings.Contains(err.Error(), "plan_code has") || !strings.Contains(err.Error(), "is the policy number mapped to plan_code?") {
 			t.Errorf("error %v, want the line's groups over the limit, naming plan_code", err)
 		}
@@ -58,7 +58,7 @@ func TestE4Groups(t *testing.T) {
 	_, proj, _ = preneedRun(t, nil, 15, 2)
 	uniquePlans(t, proj)
 	out := filepath.Join(t.TempDir(), "out")
-	if err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, LoadReport: true, Seriatim: true, Workers: 2}); err != nil {
+	if err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Out: out, LoadReport: true, Seriatim: true, Workers: 2}); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(out, "preneed", "load_report.csv"))
@@ -72,7 +72,7 @@ func TestE4Groups(t *testing.T) {
 func TestE5DetailMemory(t *testing.T) {
 	_, proj, _ := preneedRun(t, nil, 20000, 8)
 	limitMemory(t, func() {
-		err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none",
+		err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none",
 			Out: filepath.Join(t.TempDir(), "out"), Detail: "all", Seriatim: true, Workers: 8, Batch: 1000})
 		if err == nil || !strings.Contains(err.Error(), "monthly detail with batch 1000 × 8 workers × 2 needs about") || !strings.Contains(err.Error(), "-batch 100") {
 			t.Errorf("error %v, want the detail estimate and its fix", err)
@@ -80,7 +80,7 @@ func TestE5DetailMemory(t *testing.T) {
 	})
 	// The same run on its 20,000 records' first two policies is fine.
 	_, proj, _ = preneedRun(t, nil, 2, 8)
-	if err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none",
+	if err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none",
 		Out: filepath.Join(t.TempDir(), "out"), Detail: "all", Seriatim: true, Workers: 8, Batch: 1000}); err != nil {
 		t.Error(err)
 	}
@@ -132,7 +132,7 @@ func TestE6ScenariosSens(t *testing.T) {
 	proj, sens := fdaScenarioRun(t, 20)
 	defer projection.SetInFlightLimitForTest(1 << 20)()
 	limitMemory(t, func() {
-		err := runner.Run(context.Background(), runner.Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Scenarios: "all", Sensitivities: sens, Workers: 2})
+		err := runner.Run(context.Background(), runner.Options{Projection: proj, Nonforfeiture: "none", Financials: "none", Scenarios: "all", Sensitivities: sens, Workers: 2})
 		if err == nil || !strings.Contains(err.Error(), "the sensitivities reuse every scenario's line results: 20 scenarios × 1 lines") || !strings.Contains(err.Error(), "run the sensitivities on fewer scenarios") {
 			t.Errorf("error %v, want the kept results over the limit", err)
 		}

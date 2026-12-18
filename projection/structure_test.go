@@ -139,7 +139,7 @@ func TestStructureChecks(t *testing.T) {
 		{"fungibility missing", fullStructure, withFile(fullFiles, "blocks.yaml", "blocks:\n  - {name: d, entity: re_bm}\n"), []string{"fungibility"}},
 		{"fungibility bad", fullStructure, withFile(fullFiles, "blocks.yaml", "blocks:\n  - {name: d, entity: re_bm, fungibility: hook}\n"), []string{"fungibility"}},
 		{"opening cash on pooled", fullStructure, withFile(fullFiles, "blocks.yaml", "blocks:\n  - {name: d, entity: re_bm, fungibility: pooled, segment: trust_tr07}\n"), []string{"opening_cash, which only a standalone block reads"}},
-		{"unknown key", fullStructure, withFile(fullFiles, "entities.yaml", ent("  - {name: a, colour: red}\n")), []string{"colour"}},
+		{"unknown key", fullStructure, withFile(fullFiles, "entities.yaml", ent("  - {name: a, color: red}\n")), []string{"color"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

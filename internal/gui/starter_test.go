@@ -59,7 +59,7 @@ func starterModel(t *testing.T, date, projection string, extra map[string]string
 	files := map[string]string{
 		"projection.yaml": "valuation_date: " + date + "\nhorizon_years: 10\ntime_step: monthly\n" + projection +
 			"lines_of_business:\n  - {name: x, product: fda, inforce: a.csv, inforce_layout: l.yaml, assumptions: f.yaml}\n",
-		"run.yaml":        "projection: projection.yaml\nreserves: none\nfinancials: financials.yaml\nout: ../output\n",
+		"run.yaml":        "projection: projection.yaml\nfinancials: financials.yaml\nout: ../output\n",
 		"financials.yaml": "# Statements.\nformat_version: 2\n\nnier: 0.04   # the earned rate\ninitial_surplus: 1000\n",
 	}
 	for k, v := range extra {
@@ -175,51 +175,5 @@ func TestStartPortfolioUndone(t *testing.T) {
 		if des, _ := os.ReadDir(filepath.Join(model, d)); len(des) != 0 {
 			t.Errorf("%s/ holds %d files", d, len(des))
 		}
-	}
-}
-
-// Financials naming a legacy asset file that does not exist are not
-// saved; the errors name the file and say how to fix it.
-func TestFinancialsSaveNamesAssetFile(t *testing.T) {
-	s, model := starterModel(t, "2026-01-31", "", nil)
-	fin := filepath.Join(model, "financials.yaml")
-	d, err := s.loadDoc(docFinancials, fin, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Values["investment_income"], d.Values["assets"] = "asset_portfolio", "assets/assets.yaml"
-	body, _ := json.Marshal(docReq{Kind: docFinancials, Path: fin, Values: d.Values})
-	rec := httptest.NewRecorder()
-	handle(s.saveDoc)(rec, httptest.NewRequest("POST", "/api/doc", bytes.NewReader(body)))
-	var resp struct {
-		Saved  bool     `json:"saved"`
-		Errors []string `json:"errors"`
-	}
-	json.Unmarshal(rec.Body.Bytes(), &resp)
-	all := strings.Join(resp.Errors, "\n")
-	if resp.Saved || !strings.Contains(all, "assets.yaml does not load") || !strings.Contains(all, "actuarigo upgrade") {
-		t.Errorf("saved %v, errors:\n%s", resp.Saved, all)
-	}
-}
-
-// A projection naming no curve whose line names its own (the deprecated
-// per-block key): the starter is refused, saying to move the scenario keys
-// first, and every change undone.
-func TestStartPortfolioLineOwnCurve(t *testing.T) {
-	td, _ := filepath.Abs("../../testdata")
-	raw, _ := os.ReadFile(filepath.Join(td, "liability_assumptions_fda.yaml"))
-	if !strings.Contains(string(raw), "interest_scenarios:") {
-		t.Skip("the FDA fixture names no curve of its own")
-	}
-	s, model := starterModel(t, "2026-01-31", "", nil)
-	proj := read(t, filepath.Join(model, "projection.yaml"))
-	os.WriteFile(filepath.Join(model, "projection.yaml"), []byte(strings.Replace(proj, "assumptions: f.yaml", "assumptions: "+filepath.Join(td, "liability_assumptions_fda.yaml"), 1)), 0o644)
-	proj = read(t, filepath.Join(model, "projection.yaml"))
-	ok, errs := postStarter(t, s)
-	if ok || !strings.Contains(strings.Join(errs, " "), "upgrade-scenarios") {
-		t.Fatalf("started: %v %v", ok, errs)
-	}
-	if read(t, filepath.Join(model, "projection.yaml")) != proj {
-		t.Error("the model was not put back")
 	}
 }

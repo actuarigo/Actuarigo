@@ -205,15 +205,16 @@ func tb4GetDoc(s *Server, kind docKind, path string) (docResp, bool) {
 
 // TB4 §3: every YAML under testdata/ and examples/ of a kind with no
 // document page loads through its own loader: an in-force or holdings
-// file format, a reserves basis, interest and index scenario sets, a
-// market snapshot, a regime plan, a reporting setup, an asset overlay.
+// file format, interest and index scenario sets, a market snapshot, a
+// regime plan, a reporting setup, an asset overlay.
 // A file no loader reads on its own (a plan's pack or rule, a reporting
 // fixture's expected values, a class file read through its portfolio) is
 // read as strict YAML. The in-force formats in testdata/inforce_bad are
 // the loaders' refusals on purpose: each must not load. The Method II
-// reserve fixture must also refuse direct loading. Its statutory close
-// accepts the file and excludes the affected record separately.
+// legacy settings fixture must also refuse direct loading. Its statutory
+// close accepts the file and excludes the affected record separately.
 func TestTB4EveryOtherYAMLLoads(t *testing.T) {
+	const methodIIBasis = "testdata/reporting/us_stat_all_products/refused/ul_method_ii_basis.yaml"
 	var paths []string
 	for _, top := range []string{"../../testdata", "../../examples"} {
 		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
@@ -259,9 +260,12 @@ func TestTB4EveryOtherYAMLLoads(t *testing.T) {
 		case kf == upgrade.KindAssetOverlay:
 			how = "asset overlay"
 			_, err = assets.LoadOverlay(p)
+		case r == methodIIBasis:
+			how = "legacy US statutory settings"
+			_, err = reserves.NewStatutory(p, false)
 		case kf == upgrade.KindValuationBasis:
-			// Read by a us_stat reserves basis (reserves.Load of the file
-			// naming it); on its own, as YAML with its extends chain.
+			// Read by a product's statutory_basis (reserves.NewStatutory);
+			// on its own, as YAML with its extends chain.
 			how = "valuation basis (YAML with its extends)"
 			_, _, _, err = yamlx.LoadMerged(p, nil)
 		case strings.HasPrefix(base, "interest_scenarios"):
@@ -270,15 +274,12 @@ func TestTB4EveryOtherYAMLLoads(t *testing.T) {
 		case strings.HasPrefix(base, "index_scenarios"):
 			how = "index scenarios"
 			_, err = scenarios.LoadIndexLevels(p)
-		case strings.Contains(base, "reserves") || strings.Contains(r, "/reserves/"):
-			how = "reserves basis"
-			_, err = reserves.Load(p)
 		default:
 			how = "strict YAML (no loader of its own)"
 			var v any
 			_, err = yamlx.Load(p, &v)
 		}
-		if r == "testdata/reporting/us_stat_all_products/refused/ul_method_ii_reserves.yaml" {
+		if r == methodIIBasis {
 			const reason = "AG 38 method_ii is not implemented; premium-pattern search and multiple charge sets must not be approximated by Method I"
 			if err == nil || !strings.Contains(err.Error(), reason) {
 				t.Errorf("%s: expected the direct-load refusal %q, got %v", r, reason, err)

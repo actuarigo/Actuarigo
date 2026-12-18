@@ -137,7 +137,7 @@ func TestBonusLinesFullCoinsurance(t *testing.T) {
 		{"wl_bonus", "whole_life", "modelpoints_bonus_wl.csv", "bonus_wl.yaml"},
 	}
 	for _, l := range lines {
-		proj += fmt.Sprintf("  - name: %s\n    product: %s\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n",
+		proj += fmt.Sprintf("  - name: %s\n    product: %s\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n    reserve_method: pv_cash_flows\n",
 			l.name, l.product, filepath.Join(td, l.inforce), filepath.Join(td, "inforce/actuarigo_par.yaml"), filepath.Join(td, l.basis), re)
 	}
 	p := filepath.Join(dir, "projection.yaml")
@@ -145,7 +145,7 @@ func TestBonusLinesFullCoinsurance(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	o := runner.Options{Projection: p, Reserves: filepath.Join(td, "reserves/reserves.yaml"), Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"),
+	o := runner.Options{Projection: p, Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"),
 		Financials: filepath.Join(td, "financials.yaml"), Out: out, Workers: 1, Log: io.Discard}
 	if err := run(o); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestConstantRetentionPreneed(t *testing.T) {
 		re := filepath.Join(dir, "re.yaml")
 		proj := filepath.Join(dir, "projection.yaml")
 		files := map[string]string{re: body, proj: fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\n"+
-			"lines_of_business:\n  - name: preneed_re\n    product: preneed\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n",
+			"lines_of_business:\n  - name: preneed_re\n    product: preneed\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n    reserve_method: pv_cash_flows\n",
 			filepath.Join(td, "modelpoints.csv"), filepath.Join(td, "inforce/actuarigo_standard.yaml"), filepath.Join(td, "liability_assumptions.yaml"), re)}
 		for p, b := range files {
 			if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
@@ -229,7 +229,7 @@ func TestConstantRetentionPreneed(t *testing.T) {
 			}
 		}
 		out := filepath.Join(dir, "out")
-		if err := run(runner.Options{Projection: proj, Reserves: filepath.Join(td, "reserves/reserves.yaml"),
+		if err := run(runner.Options{Projection: proj,
 			Nonforfeiture: filepath.Join(td, "nonforfeiture/preneed_us_snfl.yaml"), Financials: "none", Detail: "all", PolicySummary: true,
 			Out: out, Workers: 1, Log: log}); err != nil {
 			t.Fatal(err)
@@ -409,9 +409,12 @@ func TestReservesNetOfCededModco(t *testing.T) {
 	}
 	dir := t.TempDir()
 	in := func(f string) string { return filepath.Join(td, f) }
-	proj := fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n"+
-		"  - name: fda_re\n    product: fda\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n"+
-		"  - name: fda_glwb_re\n    product: fda\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n",
+	// The three-scenario file, run 1 (its level path is the one-scenario
+	// file's, which fda_glwb.yaml's lines read in the glwb run).
+	proj := fmt.Sprintf("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: 0.5\nscenarios: {interest: %s, run: 1}\nlines_of_business:\n"+
+		"  - name: fda_re\n    product: fda\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n    reserve_method: pv_cash_flows\n"+
+		"  - name: fda_glwb_re\n    product: fda\n    inforce: %s\n    inforce_layout: %s\n    assumptions: %s\n    reinsurance: %s\n    reserve_method: pv_cash_flows\n",
+		in("interest_scenarios_3.yaml"),
 		in("modelpoints_fda.csv"), in("inforce/actuarigo_fda.yaml"), in("fda_three_scenarios.yaml"), in("reinsurance_fda.yaml"),
 		in("modelpoints_fda_glwb.csv"), in("inforce/actuarigo_fda_glwb.yaml"), in("fda_glwb.yaml"), in("reinsurance_fda_glwb.yaml"))
 	p := filepath.Join(dir, "projection.yaml")
@@ -419,7 +422,7 @@ func TestReservesNetOfCededModco(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := run(runner.Options{Projection: p, Reserves: in("reserves/reserves.yaml"), Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
+	if err := run(runner.Options{Projection: p, Nonforfeiture: in("nonforfeiture/preneed_us_snfl.yaml"),
 		Financials: in("financials.yaml"), Out: out, Workers: 1, Log: io.Discard}); err != nil {
 		t.Fatal(err)
 	}

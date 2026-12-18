@@ -47,7 +47,8 @@ var vpShotName = map[string]string{
 }
 
 // A valuation's page (VP1) on the EBS fixture's valuation: the rail's
-// eight items (Results, a divider, the seven sections) under the
+// nine items (Results, the Analysis of change (CL1b), a divider, the seven
+// sections) under the
 // valuation's name and "<basis> valuation · close <date>"; each section
 // opens with the basis's note above its first group and keeps the UI02
 // rule and D28's words (a section's subtitle, VP2c, may come first); a
@@ -66,7 +67,7 @@ func TestValuationPage(t *testing.T) {
 	e.js(`(() => ({Names: [...document.querySelectorAll("#rail nav.list a")].map((a) => a.textContent.trim()),
 		Rule: (document.querySelector("#rail nav.list a.rule") || {}).textContent || "",
 		Product: document.querySelector("#rail .product").textContent}))()`, &rail)
-	want := []string{"Results"}
+	want := []string{"Results", "Analysis of change"}
 	for _, s := range valuationSections {
 		want = append(want, s.title)
 	}
@@ -178,6 +179,14 @@ func valuationRuleCheck(e *env, where string) {
 	// to it (UP_overview's placement table).
 	text = regexp.MustCompile(`(?i)grade-in period`).ReplaceAllString(text, "grade-in")
 	text = strings.ReplaceAll(text, "Valuation settings", "Valuation")
+	// On an IFRS 17 valuation's page only (its unvetted line names IFRS
+	// 17; an EBS or US statutory page never does), "the period" is
+	// IP_overview's Terms (the result of the period, the cash flows of the
+	// period, the amounts given for the period), and a payout annuity's
+	// certain periods are its own: neither is a reporting period.
+	if strings.Contains(text, "not IFRS 17 financial statements") {
+		text = regexp.MustCompile(`(?i)\b(of|in|for) the period\b|\bcertain periods\b`).ReplaceAllString(text, "")
+	}
 	// The unvetted sentence is prescribed wording (PB D6), said as written:
 	// its "valuation reporting" is not D28's "reporting".
 	text = strings.ReplaceAll(text, yamlx.UnvettedNote, "")

@@ -7,6 +7,10 @@
 //
 // Guaranteed additions and attached reversionary bonuses are valued from the
 // month they are in force, on the base band's mortality, rate and death timing.
+// On a reversionary bonus line the attached bonus paid on death is graded as
+// the base face is (graded_pcts, or a limited death benefit's face_share:
+// ModelPoint.DeathGrade), as the projection pays it; scale additions pay
+// their whole face.
 // The existing life stream, annual PV of benefits and month-end convention value
 // a unit of paid-up cover: no net premium, unearned premium or deferred asset.
 // The projection alone supplies the additions bought and the policies leaving.
@@ -40,6 +44,13 @@ func parNetSinglePremium(mp *projection.ModelPoint, pb *usStatPolicyBasis, last 
 	if err != nil {
 		return nil, err
 	}
+	if attachedBonus(pb) {
+		// The attached bonus paid on death is graded as the face is
+		// (projection/dividends.go); scale paid-up additions are not.
+		for k := range st.db {
+			st.db[k] *= mp.DeathGrade(k)
+		}
+	}
 	lv := annualValues(&unit, st)
 	lv.V = lv.pvfb
 	if st.tableEnd {
@@ -48,6 +59,13 @@ func parNetSinglePremium(mp *projection.ModelPoint, pb *usStatPolicyBasis, last 
 	tm := pb.band.life.tm
 	tm.deferredAsset = false
 	return tm.monthEnd(&unit, lv, st, last, pb.valuationRate).reserve, nil
+}
+
+// attachedBonus reports whether the line's participating basis is on
+// reversionary bonuses, so that a record's paid-up face is its attached
+// bonus; false on a dividend scale or when the basis is not available.
+func attachedBonus(pb *usStatPolicyBasis) bool {
+	return pb.pricing != nil && pb.pricing.Dividends != nil && pb.pricing.Dividends.Bonus != nil
 }
 
 // holdParReserves uses the projection's face without projecting dividends

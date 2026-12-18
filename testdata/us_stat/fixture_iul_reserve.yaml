@@ -18,4 +18,5 @@ lines_of_business:
     inforce: fixture_iul_reserve.csv
     inforce_layout: ../inforce/actuarigo_iul.yaml
     assumptions: fixture_iul_assumptions.yaml
-    reserves: fixture_iul_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_iul_basis.yaml

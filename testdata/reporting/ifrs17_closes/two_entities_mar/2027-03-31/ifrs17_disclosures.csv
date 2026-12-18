@@ -1,0 +1,39 @@
+# IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,coverage,section,item,value,note
+block,mar_co,mar_life,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",128231.625523,
+block,mar_co,mar_life,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,2571.724186,
+block,mar_co,mar_life,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,mar_co,mar_life,issued,Insurance revenue (106),Insurance revenue,130803.349709,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,5056.232233,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,4852.393710,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,4646.646873,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,4439.211696,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,4231.311551,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,18135.601762,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,13604.830731,
+block,mar_co,mar_life,issued,Expected recognition of the CSM in profit or loss (109),Total,54966.228556,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,mar_co,mar_life,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+entity,mar_co,,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",128231.625523,
+entity,mar_co,,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,2571.724186,
+entity,mar_co,,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+entity,mar_co,,issued,Insurance revenue (106),Insurance revenue,130803.349709,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,5056.232233,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,4852.393710,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,4646.646873,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,4439.211696,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,4231.311551,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,18135.601762,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,13604.830731,
+entity,mar_co,,issued,Expected recognition of the CSM in profit or loss (109),Total,54966.228556,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for spia_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_m,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+entity,mar_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.

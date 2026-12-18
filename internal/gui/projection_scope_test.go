@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 // scopeOf asks GET /api/projection/scope with the query q.
@@ -57,7 +59,7 @@ func thinSliceBlocks(t *testing.T) (*Server, string) {
 		"projection.yaml": string(raw) + "structure: {entities: entities.yaml, blocks: blocks.yaml}\n",
 		"entities.yaml":   "entities:\n  - {name: bermuda, label: Reinsurer A}\n",
 		"blocks.yaml":     "blocks:\n  - {name: life, entity: bermuda, fungibility: pooled, lines: [term]}\n  - {name: wl_block, entity: bermuda, fungibility: pooled, lines: [wl]}\n",
-		"run.yaml":        "projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n",
+		"run.yaml":        "projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -184,7 +186,7 @@ func TestHomeScopeColumn(t *testing.T) {
 func TestNewProjectionStartsOnEverything(t *testing.T) {
 	s, dir := entitiesModel(t)
 	run := filepath.Join(dir, "run.yaml")
-	if err := os.WriteFile(run, []byte("projection: projection.yaml\nreserves: reserves.yaml\nout: ../output\nblocks: [a1]\nportfolios: [p]\n"), 0o644); err != nil {
+	if err := os.WriteFile(run, []byte("projection: projection.yaml\nout: ../output\nblocks: [a1]\nportfolios: [p]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for name, lines := range map[string][]string{"fresh": nil, "some": {"term"}} {
@@ -209,5 +211,18 @@ func TestProjectionScopeSplitSentence(t *testing.T) {
 	want := "Runs everything in US Sub: 2 products and 1 portfolio. A product added to US Sub later is included without changing this projection. us_bonds is split by its segment column; this run holds the whole portfolio."
 	if got.Readback != want {
 		t.Errorf("read-back\n got %q\nwant %q", got.Readback, want)
+	}
+}
+
+// The schema's traditional_life list is the feature table's traditional
+// life products (projection.ProductStatLife), the ones the projection
+// page's Nonforfeiture basis row is drawn for.
+func TestTraditionalLifeProducts(t *testing.T) {
+	got := traditionalLifeProducts()
+	want := []string{projection.ProductTerm, projection.ProductWholeLife, projection.ProductPreneed, projection.ProductEndowment}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("traditional life products %v, want %v", got, want)
 	}
 }

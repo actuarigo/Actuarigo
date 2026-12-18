@@ -32,7 +32,7 @@ end_of_policy_year (deaths in policy year y discounted from the end of y),
 and premium_annuity annual (NLP and the adjusted premium on an annuity-due of
 1 a year on each anniversary a premium falls due; between anniversaries an
 annual payer owes no adjusted premium until the next one, and a policy paying
-more often owes the instalments of the year's adjusted premium still due in
+more often owes the installments of the year's adjusted premium still due in
 the year, ap x their number / payments a year: the modal fraction).
 
 Then every cell of the model folder's modelpoints.csv with lapse.on_due_date: before_premium: in a month a
@@ -73,7 +73,7 @@ def preneed_only(tmp, basis, inforce="modelpoints.csv", layout="actuarigo_standa
     p = f"{tmp}/projection_{name}.yaml"
     open(p, "w").write(f"valuation_date: 2026-01-31\nhorizon_years: {years}\ntime_step: monthly\nlines_of_business:\n"
                        f"  - {{name: {name}, product: preneed, inforce: {MODEL}/{inforce}, "
-                       f"inforce_layout: {MODEL}/inforce/{layout}, assumptions: {basis}}}\n")
+                       f"inforce_layout: {MODEL}/inforce/{layout}, assumptions: {basis}, reserve_method: pv_cash_flows}}\n")
     return p
 
 tmp = mkdtemp()
@@ -84,8 +84,7 @@ src = src.replace("lapse:\n  rates_by_policy_year: []", f"lapse:\n  rates_by_pol
 src = src.replace("../tables/", f"{root}/tables/")
 assert f"rates_by_policy_year: {LAPSE}" in src
 open(f"{tmp}/basis.yaml", "w").write(src)
-open(f"{tmp}/reserves.yaml", "w").write("method: pv_cash_flows\n")
-subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", preneed_only(tmp, f"{tmp}/basis.yaml"), "-reserves", f"{tmp}/reserves.yaml",
+subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", preneed_only(tmp, f"{tmp}/basis.yaml"),
                 "-out", f"{tmp}/out", "-detail", "all"]),
                cwd=root, check=True, capture_output=True)
 out = f"{tmp}/out/preneed"
@@ -102,7 +101,7 @@ open(f"{tmp}/basis_modprem.yaml", "w").write(mod_src + f"premium:\n  scale_by_po
                                              "limited_death_benefit:\n  - {plan: FE_MOD5, rop_flag: Y, value: {periods: [{to_month: 120, face_share: 0, premiums_multiple: 1}]}}\n  - {value: none}\n")
 subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection",
                 preneed_only(tmp, f"{tmp}/basis_modprem.yaml", "modelpoints_wl_modprem.csv", "actuarigo_modprem.yaml", "modprem"),
-                "-reserves", f"{tmp}/reserves.yaml", "-out", f"{tmp}/out", "-detail", "all"]),
+                "-out", f"{tmp}/out", "-detail", "all"]),
                cwd=root, check=True, capture_output=True)
 out_mod = f"{tmp}/out/modprem"
 
@@ -141,7 +140,7 @@ def premium_of(mp):
 
 def valuation(mp, i_rate):
     """Cash-value style quantities on a 1980 CSO / UDD basis at i_rate."""
-    x = int(mp["issue_age"]); sex = mp["sex"]; g = float(mp["face_growth"])
+    x = int(mp["issue_age"]); sex = mp["sex"]; g = float(mp["face_growth"] or 0)
     prem = premium_of(mp); pay = int(mp["pay_years"]); step = STEP[mp["premium_mode"]]
     per_year = 12 // step; single = mp["premium_mode"] == "single" or pay <= 1
     rop = mp["rop"] == "Y"; ry = int(mp["rop_years"] or 0); ri = 0.0  # no interest: preneed's limited death benefit (SPEC_L2)
@@ -180,18 +179,18 @@ def snfl(mp):
     E = 0.01 * avg + 1.25 * min(A / an, 0.04 * avg); ap = (A + E) / an
     # Past the table's end (q = 1) a policy still in force on its experience table holds the face:
     # a death is certain on the valuation basis.
-    face_at = lambda k: face_at_start(mp, VAL) * (1 + float(mp["face_growth"])) ** ((k - V["dur0"]) / 12)
+    face_at = lambda k: face_at_start(mp, VAL) * (1 + float(mp["face_growth"] or 0)) ** ((k - V["dur0"]) / 12)
     def cv(k, after=False):
         """The minimum cash value at the start of policy month k: before its premium, or just after it
-        (after): the month's adjusted premium instalment, ap a year (ap on the anniversary for an
+        (after): the month's adjusted premium installment, ap a year (ap on the anniversary for an
         annual payer when annual), is no longer to come. With annual, a policy paying more often
-        also owes, within a year, the instalments of the year's ap still due in it."""
+        also owes, within a year, the installments of the year's ap still due in it."""
         if k >= V["K"]: return face_at(k)
         fut = 0.0 if V["single"] else ap * V["pvp"](k, V["pay"])
         step = 12 // V["per_year"]
         modal_annual = NF["annual"] and not V["single"] and V["per_year"] > 1
         y0 = k - k % 12  # the anniversary starting the policy year of month k
-        if modal_annual and k != y0 and y0 < V["pay"] * 12:  # the year's instalments still due
+        if modal_annual and k != y0 and y0 < V["pay"] * 12:  # the year's installments still due
             fut += ap * sum(1 for d in range(k, y0 + 12) if d % step == 0) / V["per_year"]
         if after and not V["single"] and k < V["pay"] * 12:
             if modal_annual or not NF["annual"]:
@@ -208,7 +207,7 @@ def table_cv(mp, V):
     tab = lambda y: CV_TABLE[min(y, len(CV_TABLE)) - 1] if y > 0 else 0.0
     def cv(k):
         y = k // 12
-        return face_at_start(mp, VAL) * (1 + float(mp["face_growth"])) ** ((k - V["dur0"]) / 12) * (tab(y) + (k / 12 - y) * (tab(y + 1) - tab(y)))
+        return face_at_start(mp, VAL) * (1 + float(mp["face_growth"] or 0)) ** ((k - V["dur0"]) / 12) * (tab(y) + (k / 12 - y) * (tab(y + 1) - tab(y)))
     return cv
 
 def held_cv(mp, V):
@@ -217,7 +216,7 @@ def held_cv(mp, V):
     (start, end): the value at the
     start of policy month k, and at its end."""
     share = lambda k: HELD_TABLE[min(k // 12, len(HELD_TABLE) - 1)]  # the share of policy month k's year
-    face = lambda k: face_at_start(mp, VAL) * (1 + float(mp["face_growth"])) ** ((k - V["dur0"]) / 12)
+    face = lambda k: face_at_start(mp, VAL) * (1 + float(mp["face_growth"] or 0)) ** ((k - V["dur0"]) / 12)
     return (lambda k: share(k) * face(k)), (lambda k: share(k) * face(k + 1))
 
 def check(mp, out, summ, modified, held=False):
@@ -235,7 +234,7 @@ def check(mp, out, summ, modified, held=False):
         cv_after = start_of  # a % of face table: the same either side of the premium
     det = list(csv.DictReader(open(f"{out}/{mp['id']}_cashflows.csv")))
     sel, ult = EXP[mp["sex"]]; x = int(mp["issue_age"]); dur0 = V["dur0"]
-    prem = premium_of(mp); g = float(mp["face_growth"]); v = 1.05 ** (-1 / 12)
+    prem = premium_of(mp); g = float(mp["face_growth"] or 0); v = 1.05 ** (-1 / 12)
     n = float(summ[mp["id"]]["policy_count"])  # Go's totals are for all the record's policies
     lives = 1.0
     pv = dict(prem=0.0, death=0.0, exp=0.0, surr=0.0)
@@ -313,7 +312,7 @@ for name, opts in [("end_of_month", dict(timing="end_of_month", annual=False)),
     nf = f"{tmp}/nf_{name}.yaml"
     open(nf, "w").write(nf_src + f"death_benefit_timing: {opts['timing']}\npremium_annuity: {'annual' if opts['annual'] else 'modal'}\n")
     subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", preneed_only(tmp, f"{tmp}/basis.yaml", name=f"nf_{name}"),
-                    "-reserves", f"{tmp}/reserves.yaml", "-nonforfeiture", nf, "-out", f"{tmp}/out", "-detail", "all"]),
+                    "-nonforfeiture", nf, "-out", f"{tmp}/out", "-detail", "all"]),
                    cwd=root, check=True, capture_output=True)
     o = f"{tmp}/out/nf_{name}"
     summ = {r["id"]: r for r in csv.DictReader(open(f"{o}/policy_summary.csv"))}
@@ -331,7 +330,7 @@ src_before = src.replace(f"lapse:\n  rates_by_policy_year: {LAPSE}", f"lapse:\n 
 assert "on_due_date: before_premium" in src_before
 open(f"{tmp}/basis_before.yaml", "w").write(src_before)
 subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", preneed_only(tmp, f"{tmp}/basis_before.yaml", name="before"),
-                "-reserves", f"{tmp}/reserves.yaml", "-out", f"{tmp}/out", "-detail", "all"]),
+                "-out", f"{tmp}/out", "-detail", "all"]),
                cwd=root, check=True, capture_output=True)
 o = f"{tmp}/out/before"
 summ = {r["id"]: r for r in csv.DictReader(open(f"{o}/policy_summary.csv"))}
@@ -350,7 +349,7 @@ HELD_TABLE = [0.02, 0.05, 0.09, 0.13, 0.17, 0.21, 0.25, 0.29, 0.33, 0.37, 0.41, 
               0.65, 0.69, 0.73, 0.77, 0.81, 0.85, 0.89, 0.93, 0.97, 1.0]
 open(f"{tmp}/basis_before_held.yaml", "w").write(src_before + f"cash_values:\n  pct_of_face: {{by_policy_year: {HELD_TABLE}, interpolate: false}}\n")
 subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", preneed_only(tmp, f"{tmp}/basis_before_held.yaml", name="before_held"),
-                "-reserves", f"{tmp}/reserves.yaml", "-out", f"{tmp}/out", "-detail", "all"]),
+                "-out", f"{tmp}/out", "-detail", "all"]),
                cwd=root, check=True, capture_output=True)
 o = f"{tmp}/out/before_held"
 summ = {r["id"]: r for r in csv.DictReader(open(f"{o}/policy_summary.csv"))}
@@ -388,7 +387,7 @@ gate(worst, "lapses before the premium, held table")
 BEFORE, HORIZON, MONTHS = False, True, 120
 open(f"{tmp}/basis_horizon.yaml", "w").write(src + "\nlapse_at_horizon: true\n")
 subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", preneed_only(tmp, f"{tmp}/basis_horizon.yaml", name="horizon", years=10),
-                "-reserves", f"{tmp}/reserves.yaml", "-out", f"{tmp}/out", "-detail", "all"]),
+                "-out", f"{tmp}/out", "-detail", "all"]),
                cwd=root, check=True, capture_output=True)
 o = f"{tmp}/out/horizon"
 summ = {r["id"]: r for r in csv.DictReader(open(f"{o}/policy_summary.csv"))}

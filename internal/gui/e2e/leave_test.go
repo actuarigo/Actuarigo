@@ -37,7 +37,7 @@ func (e *env) typeIn(sel, value string) {
 }
 
 // A treaty added from the product page: Add treaty → a preset → its terms
-// writes reinsurance_<line>.yaml and names it on the line, as the card
+// → Save and check writes reinsurance_<line>.yaml and names it on the line, as the card
 // says; removing the last treaty stops reinsuring (the file is kept).
 func TestReinsuranceFromProductPage(t *testing.T) {
 	e := newEnv(t)
@@ -52,7 +52,7 @@ func TestReinsuranceFromProductPage(t *testing.T) {
 	e.pickPreset("coins_qs")
 	e.typeIn(`dialog.presets input[aria-label='Share ceded']`, "0.5")
 	e.js(`(() => { [...document.querySelectorAll("dialog.presets [data-input='allowance'] button")].find(b => b.textContent === "+ Add a range").click(); return true; })()`, nil)
-	if msg := e.presetAdd(); msg != "" {
+	if msg := e.addAndSavePreset(); msg != "" {
 		t.Fatalf("not added: %s", msg)
 	}
 	e.wait(`!!document.getElementById("reins-most")`)

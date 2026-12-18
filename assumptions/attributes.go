@@ -49,6 +49,9 @@ type Attributes struct {
 	checks   []attributed
 	// tables are the assumptions built from rate tables (TableMisses).
 	tables []tabled
+	// leftOut are the list items' leaves left out when blank
+	// (ItemReads.LeaveOut), counted by TableMisses.
+	leftOut []leftOutSource
 }
 
 // AttributeUsesOf walks x (a basis, a treaty, any struct holding Varying
@@ -57,13 +60,15 @@ type Attributes struct {
 func AttributeUsesOf(x any) Attributes {
 	var out Attributes
 	seen := map[uintptr]bool{}
-	attr := reflect.TypeFor[attributed]()
+	attr, std := reflect.TypeFor[attributed](), reflect.TypeFor[stdHolder]()
 	var walk func(v reflect.Value)
 	walk = func(v reflect.Value) {
 		if !v.IsValid() {
 			return
 		}
-		if v.CanInterface() && !(v.Kind() == reflect.Pointer && v.IsNil()) {
+		// (The type is asked first: boxing every struct to ask would
+		// allocate a copy of each.)
+		if v.CanInterface() && !(v.Kind() == reflect.Pointer && v.IsNil()) && (v.Kind() == reflect.Interface || v.Type().Implements(std)) {
 			if h, ok := v.Interface().(stdHolder); ok { // an input's own type read from a standard table (TB5)
 				for _, t := range h.standardTables() {
 					out.Builtins = append(out.Builtins, t.builtins()...)
@@ -80,6 +85,9 @@ func AttributeUsesOf(x any) Attributes {
 			out.Builtins = append(out.Builtins, a.builtinUses()...)
 			if t, ok := a.(tableHolder); ok {
 				out.tables = append(out.tables, t.readTables()...)
+			}
+			if l, ok := a.(leftOutHolder); ok {
+				out.leftOut = append(out.leftOut, l.leftOutSources()...)
 			}
 			if uses := a.attributeUses(); len(uses) > 0 {
 				out.Uses = append(out.Uses, uses...)
@@ -159,7 +167,7 @@ func (a Attributes) FromInforce() []AttributeUse {
 
 // Join is the attributes of a and b together.
 func (a Attributes) Join(b Attributes) Attributes {
-	return Attributes{Uses: append(slices.Clone(a.Uses), b.Uses...), Builtins: append(slices.Clone(a.Builtins), b.Builtins...), checks: append(slices.Clone(a.checks), b.checks...), tables: append(slices.Clone(a.tables), b.tables...)}
+	return Attributes{Uses: append(slices.Clone(a.Uses), b.Uses...), Builtins: append(slices.Clone(a.Builtins), b.Builtins...), checks: append(slices.Clone(a.checks), b.checks...), tables: append(slices.Clone(a.tables), b.tables...), leftOut: append(slices.Clone(a.leftOut), b.leftOut...)}
 }
 
 // Check resolves, for a policy, every assumption that uses an attribute:

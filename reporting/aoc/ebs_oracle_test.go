@@ -24,7 +24,7 @@ cash_flow_timing: 0.5
 valuations: [{name: ebs, file: reporting/setup.yaml}]
 structure: {entities: entities.yaml, blocks: blocks.yaml, segments: segments.yaml}
 lines_of_business:
-  - {name: term, product: term, inforce: inforce/term.csv, inforce_layout: inforce/layout.yaml, assumptions: term.yaml, reserves: reserves.yaml}
+  - {name: term, product: term, inforce: inforce/term.csv, inforce_layout: inforce/layout.yaml, assumptions: term.yaml, reserve_method: pv_cash_flows}
 asset_portfolios:
   - {name: fw_7, assumptions: assets/assumptions.yaml, classes: [{name: fw_7, file: assets/holdings.csv, layout: assets/layout.yaml, assumptions: assets/class_assumptions.yaml}]}
 asset_strategies:
@@ -38,11 +38,9 @@ lapse: {rates_by_policy_year: [0]}
 paid_up_lapse: {rates_by_policy_year: []}
 rpu_election: 0
 expenses:
-  per_policy_annual: 0
-  pct_of_premium: 0
-  inflation: 0
-  acquisition: {per_policy: 0, per_1000_face: 0, pct_of_first_year_premium: 0}
-commissions: {upfront_pct_of_premium: 0, trail_pct_of_premium_by_policy_year: [0]}
+  items:
+    - {name: Maintenance per policy, charged_on: per_policy, rate: 0}
+commissions: {items: []}
 mortality:
   table: ../../../tables/USA_Mortality/2015_preneed_basic_alb.csv
   scalar: 0
@@ -120,10 +118,14 @@ func TestEBSFiniteSBALapseDeficitLadder(t *testing.T) {
 	assumptions := filepath.Join(dir, "term.yaml")
 	raw := ebsRead(t, assumptions)
 	raw = strings.Replace(raw, "rates_by_policy_year: [0]", "rates_by_policy_year: [0.1]", 1)
-	raw = strings.Replace(raw, "per_policy_annual: 0", "per_policy_annual: 120", 1)
+	raw = strings.Replace(raw, "charged_on: per_policy, rate: 0}", "charged_on: per_policy, rate: 120}", 1)
 	write(t, assumptions, raw)
 	setupPath := filepath.Join(dir, "reporting/setup.yaml")
-	raw = strings.Replace(ebsRead(t, setupPath), "bel_method: standard", "bel_method: sba\n  sba_asset_rules: sba_asset_rules.yaml\n  lapse_sigma: 0.1\n  lapse_shock_up: 0.25\n  lapse_shock_down: 0.2", 1)
+	// The account's BEL is about 100, below the plan's default solve
+	// tolerance of 1,000, which may place the required assets anywhere up to
+	// 1,000 above what is needed (and the lapse-stressed BEL alike, so LapC
+	// can read 0); the account is solved to the cent instead (0 or less).
+	raw = strings.Replace(ebsRead(t, setupPath), "bel_method: standard", "bel_method: sba\n  solve_tolerance: 0\n  sba_asset_rules: sba_asset_rules.yaml\n  lapse_sigma: 0.1\n  lapse_shock_up: 0.25\n  lapse_shock_down: 0.2", 1)
 	write(t, setupPath, raw)
 	holdings := filepath.Join(dir, "assets/holdings.csv")
 	write(t, holdings, strings.Replace(ebsRead(t, holdings), "90,90,90", "60,60,60", 1))
@@ -174,7 +176,7 @@ forbid: [borrowing]
 	write(t, model.Projection, strings.Replace(ebsRead(t, model.Projection), "2026-01-31", "2026-04-30", 1))
 	write(t, market, strings.Replace(ebsRead(t, market), "2026-01-31", "2026-04-30", 1))
 	write(t, holdings, strings.Replace(ebsRead(t, holdings), "60,60,60", "65,65,65", 1))
-	write(t, assumptions, strings.Replace(ebsRead(t, assumptions), "per_policy_annual: 120", "per_policy_annual: 132", 1))
+	write(t, assumptions, strings.Replace(ebsRead(t, assumptions), "charged_on: per_policy, rate: 120}", "charged_on: per_policy, rate: 132}", 1))
 	current, err := folder.New(model, "2026-04-30", "2026-01-31")
 	if err != nil {
 		t.Fatal(err)
@@ -187,6 +189,7 @@ forbid: [borrowing]
 	if err != nil || graph == nil || len(graph.Ladders) != 1 {
 		t.Fatalf("finite ladder %v %v", graph, err)
 	}
+	ladder := canonicalOrder(true) // EBS values the economic change in two steps (CL1c)
 	levels := map[string]float64{}
 	for _, rung := range graph.Ladders[0].Rungs {
 		for _, v := range rung.Levels {
@@ -198,7 +201,7 @@ forbid: [borrowing]
 			}
 		}
 	}
-	for _, rung := range Canonical {
+	for _, rung := range ladder {
 		if _, ok := levels[rung.Name]; !ok {
 			t.Fatalf("finite deficit missing rung %s", rung.Name)
 		}
@@ -219,10 +222,10 @@ forbid: [borrowing]
 		}
 		want := levels[row[5]]
 		if row[5] != Opening && row[5] != Closing {
-			for i, r := range Canonical {
+			for i, r := range ladder {
 				if r.Name == row[5] {
-					want = levels[r.Name] - levels[Canonical[i-1].Name]
-					moves = append(moves, move{value: got, terms: []float64{levels[r.Name], -levels[Canonical[i-1].Name]}, from: i - 1, to: i})
+					want = levels[r.Name] - levels[ladder[i-1].Name]
+					moves = append(moves, move{value: got, terms: []float64{levels[r.Name], -levels[ladder[i-1].Name]}, from: i - 1, to: i})
 				}
 			}
 		}
@@ -231,12 +234,12 @@ forbid: [borrowing]
 		}
 		seen[row[5]] = true
 	}
-	for _, rung := range Canonical {
+	for _, rung := range ladder {
 		if !seen[rung.Name] {
 			t.Fatalf("finite movement missing %s", rung.Name)
 		}
 	}
-	if len(moves) != len(Canonical)-2 || residual(levels[Opening], moves, levels[Closing]) != 0 {
+	if len(moves) != len(ladder)-2 || residual(levels[Opening], moves, levels[Closing]) != 0 {
 		t.Fatalf("finite standalone deficit accounting is not exact: moves=%d residual=%g", len(moves), residual(levels[Opening], moves, levels[Closing]))
 	}
 	if err := current.Sign("finite account"); err != nil {

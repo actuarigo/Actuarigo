@@ -16,12 +16,15 @@ package gui
 // describeGuarantees under the block's key).
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 // widgetGuarantees is the secondary guarantees block (web/guarantees.js).
@@ -68,7 +71,7 @@ func ulSecondaryGuaranteesBlock(p string) layoutBlock {
 
 // ulSecondaryGuaranteesChunk: the guarantees (one at least), their test
 // and the charges at zero account value, then the lapses while a guarantee
-// holds, under Policyholder behaviour (where the block is drawn field by
+// holds, under Policyholder behavior (where the block is drawn field by
 // field: overrides mode, search).
 func ulSecondaryGuaranteesChunk(p string) layoutItem {
 	return masterChunk("secondary_guarantees",
@@ -125,6 +128,19 @@ func describeGuarantee(f assumptionField, _ string, item map[string]any, key, pa
 // each, then the keys they share. req.Value holds the page's values by
 // full key; req.Key is the block's (sgBlockKey).
 func describeGuarantees(req describeRequest) described {
+	u, out := readGuaranteesReq(req)
+	if u != nil {
+		out.Text = guaranteesText(u)
+		if w := endNoneWords(u, endRecords{}); w != "" {
+			out.Text += " " + w
+		}
+	}
+	return out
+}
+
+// readGuaranteesReq reads the block's page values through the loader: the
+// guarantees, or nil with the read-back's errors.
+func readGuaranteesReq(req describeRequest) (*assumptions.UniversalLife, described) {
 	out := described{Errors: []describeError{}}
 	values, _ := req.Value.(map[string]any)
 	p := strings.TrimSuffix(req.Key, "secondary_guarantees_block")
@@ -152,15 +168,164 @@ func describeGuarantees(req describeRequest) described {
 	}
 	if len(msgs) > 0 {
 		out.Errors = errorsAt(req.Key, msgs)
-		return out
+		return nil, out
 	}
 	u, err := assumptions.ReadGuarantees([]byte(yml.String()), filepath.Dir(req.Path))
 	if err != nil {
 		out.Errors = errorsAt(req.Key, splitErr(err))
+		return nil, out
+	}
+	return u, out
+}
+
+// describeGuaranteesOnLine is the block's read-back with the line's
+// in-force records read (req.Line): how many policies each guarantee whose
+// end is read per policy gives none, and a record's refusal (an end that
+// is not a whole number) as the run would stop on it.
+func (s *Server) describeGuaranteesOnLine(req describeRequest) described {
+	u, out := readGuaranteesReq(req)
+	if u == nil {
 		return out
 	}
+	e := s.guaranteeEnds(req.Line, u)
 	out.Text = guaranteesText(u)
+	if w := endNoneWords(u, e); w != "" {
+		out.Text += " " + w
+	}
+	if e.err != nil {
+		out.Errors = append(out.Errors, describeError{Message: uiErr(e.err)})
+	}
 	return out
+}
+
+// endKeyLabels are a guarantee's keys that give its end per policy, with
+// their labels on the page.
+var endKeyLabels = [][2]string{{"to_age", "To age"}, {"to_policy_year", "Policy years"}}
+
+// endReadLabel is the label of the guarantee's end when it is read per
+// policy (an in-force column, a table, rules); "" when it is not.
+func endReadLabel(g *assumptions.SecondaryGuarantee) string {
+	for _, k := range endKeyLabels {
+		if _, ok := leafSource(g, k[0]); ok {
+			return k[1]
+		}
+	}
+	return ""
+}
+
+// guaranteesOf are a basis's secondary guarantees (a UL's, an IUL's UL
+// half's); nil for none.
+func guaranteesOf(b *assumptions.Basis) *assumptions.UniversalLife {
+	switch {
+	case b == nil:
+		return nil
+	case b.UniversalLife != nil:
+		return b.UniversalLife
+	case b.IndexedUniversalLife != nil:
+		return b.IndexedUniversalLife.UL
+	}
+	return nil
+}
+
+// endRecords is what a line's in-force records give guarantees whose end
+// is read per policy: for each guarantee (in u's order), the policies it
+// gives no end (none: a blank cell, no rule that matches, no table row, or
+// 0), the records read (truncated: the first summaryMaxRecords), and the
+// first record's refusal (an end that is not a whole number), as the run
+// gives it. checked is false when no guarantee reads its end per policy,
+// or the line has no in-force file to read.
+type endRecords struct {
+	checked, truncated bool
+	records            int
+	none               []int
+	err                error
+}
+
+// guaranteeEnds reads the line's records against u's guarantees whose
+// end is read per policy.
+func (s *Server) guaranteeEnds(lineName string, u *assumptions.UniversalLife) endRecords {
+	var out endRecords
+	if u == nil || lineName == "" || !slices.ContainsFunc(u.SecondaryGuarantees, func(g assumptions.SecondaryGuarantee) bool { return endReadLabel(&g) != "" }) {
+		return out
+	}
+	model := s.modelPath()
+	if model == "" {
+		return out
+	}
+	lines, err := projectionLines(model)
+	if err != nil {
+		return out
+	}
+	i := slices.IndexFunc(lines, func(l lineForm) bool { return l.Name == lineName })
+	if i < 0 || lines[i].Inforce == "" {
+		return out
+	}
+	line, dir := lines[i], filepath.Dir(model)
+	var keep []projection.KeepRule
+	if len(line.KeepRecords) > 0 {
+		raw, err := json.Marshal(line.KeepRecords)
+		if err == nil {
+			keep, err = projection.ParseKeepRecords(raw)
+		}
+		if err != nil {
+			return out
+		}
+	}
+	out.none = make([]int, len(u.SecondaryGuarantees))
+	truncated, err := eachRecord(s.files(), line, resolve(dir, line.Inforce), resolve(dir, line.InforceLayout), keep, func(mp *projection.ModelPoint) bool {
+		out.records++
+		p := mp.Policy()
+		for i := range u.SecondaryGuarantees {
+			g := &u.SecondaryGuarantees[i]
+			if endReadLabel(g) == "" {
+				continue
+			}
+			pg, err := g.For(p)
+			if err != nil {
+				if out.err == nil {
+					out.err = fmt.Errorf("%s: %w", mp.ID, err)
+				}
+				continue
+			}
+			if !pg.HasEnd() {
+				out.none[i]++
+			}
+		}
+		return false
+	})
+	if err != nil {
+		return endRecords{}
+	}
+	out.checked, out.truncated = true, truncated
+	return out
+}
+
+// endNoneWords is the read-back's one sentence on the policies the
+// guarantees whose end is read per policy give none: with the records
+// counted (e checked), how many for each guarantee; else what such a
+// policy has. "" when no guarantee reads its end per policy, or every
+// policy has one.
+func endNoneWords(u *assumptions.UniversalLife, e endRecords) string {
+	var parts []string
+	for i := range u.SecondaryGuarantees {
+		g := &u.SecondaryGuarantees[i]
+		label := endReadLabel(g)
+		switch {
+		case label == "":
+		case !e.checked:
+			parts = append(parts, fmt.Sprintf("%s for a policy whose %s is a blank cell, matches no rule, has no table row or is 0", g.Name, label))
+		case e.none[i] > 0:
+			of := fmt.Sprintf("%d of %d", e.none[i], e.records)
+			if e.truncated {
+				of = fmt.Sprintf("%d of the first %d", e.none[i], e.records)
+			}
+			parts = append(parts, fmt.Sprintf("%s for %s %s, whose %s is a blank cell, matches no rule, has no table row or is 0", g.Name, of, plural(e.records, "policy", "policies"), label))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "No guarantee " + strings.Join(parts, "; no guarantee ") + "."
 }
 
 // guaranteesText is the whole list in words: each guarantee's summary, the
@@ -199,22 +364,32 @@ func guaranteesText(u *assumptions.UniversalLife) string {
 	} else {
 		parts = append(parts, "While the account value is zero, the charges are waived: the cost of the guarantee.")
 	}
+	// The scale applies while the account value is above zero; at zero
+	// account value the zero-account rates apply if given, else the base
+	// rate unscaled (projection/ulsg.go newGuaranteeLapse).
 	scalar, flatScalar := flatOf(u.LapseScalarWhileGuaranteed)
+	scaled := !flatScalar || scalar != 1
 	var lapse string
 	switch {
 	case !flatScalar:
-		lapse = "While a guarantee holds, the base lapse rate is scaled by a factor that varies by policy"
+		lapse = "While a guarantee holds and the account value is above zero, the base lapse rate is scaled by a factor that varies by policy"
 	case scalar == 1:
 		lapse = "While a guarantee holds, policies lapse at the base lapse rate"
 	default:
-		lapse = "While a guarantee holds, policies lapse at " + fmtNum(scalar) + " × the base lapse rate"
+		lapse = "While a guarantee holds and the account value is above zero, policies lapse at " + fmtNum(scalar) + " × the base lapse rate"
 	}
+	zeroRates := false
 	if u.HasZeroAVLapse {
 		if xs, ok := flatOf(u.LapseWhenGuaranteedZeroAV); !ok {
 			lapse += "; at zero account value, at rates by policy year that vary by policy"
+			zeroRates = true
 		} else if len(xs) > 0 {
 			lapse += "; at zero account value, at " + vectorWords(xs, shareWord) + " per year"
+			zeroRates = true
 		}
+	}
+	if scaled && !zeroRates {
+		lapse += "; at zero account value, at the full base lapse rate"
 	}
 	return strings.Join(append(parts, lapse+"."), " ")
 }
@@ -229,9 +404,93 @@ func flatOf[T any](v assumptions.Varying[T]) (T, bool) {
 	return v.Values()[0], true
 }
 
+// ruleFieldWords are the policy characteristics a rule matches on, by
+// in-force field, in words.
+var ruleFieldWords = map[string]string{"sex": "sex", "issue_age": "issue age", "plan_code": "plan", "uw_class": "underwriting class", "smoker": "smoker status", "cohort": "cohort"}
+
+// rulesOn is what rules match on in words: "sex and plan"; "" for none.
+func rulesOn(fields []string) string {
+	var ws []string
+	for _, f := range fields {
+		w := ruleFieldWords[f]
+		if w == "" {
+			w = plainWord(f) // an in-force column the layout declares
+		}
+		ws = append(ws, w)
+	}
+	switch len(ws) {
+	case 0:
+		return ""
+	case 1:
+		return ws[0]
+	}
+	return strings.Join(ws[:len(ws)-1], ", ") + " and " + ws[len(ws)-1]
+}
+
+// readWords is a number read per policy in words that name its source:
+// "read per policy from the in-force column sg_end (a blank cell: 90)",
+// "read per policy from the table ends.csv", "set per policy by rules on
+// sex and plan". word puts a default in words (nil: as a number).
+func readWords(s assumptions.ReadSource, word func(float64) string) string {
+	if word == nil {
+		word = fmtNum
+	}
+	switch {
+	case s.Column != "":
+		w := "read per policy from the in-force column " + s.Column
+		if s.HasDefault {
+			w += " (a blank cell: " + word(s.Default) + ")"
+		}
+		return w
+	case s.Table != "":
+		return "read per policy from the table " + filepath.Base(s.Table)
+	}
+	if on := rulesOn(s.Fields); on != "" {
+		return "set per policy by rules on " + on
+	}
+	return "set per policy by rules"
+}
+
+// readShort is readWords for a summary: "from column sg_end", "from table
+// ends.csv", "by rules on sex".
+func readShort(s assumptions.ReadSource) string {
+	switch {
+	case s.Column != "":
+		return "from column " + s.Column
+	case s.Table != "":
+		return "from table " + filepath.Base(s.Table)
+	}
+	if on := rulesOn(s.Fields); on != "" {
+		return "by rules on " + on
+	}
+	return "by rules"
+}
+
+// sourcedWords is a number input in words: its one value (word), else
+// where each policy's comes from (readWords).
+func sourcedWords[T any](v assumptions.Varying[T], word func(T) string, def func(float64) string) string {
+	if x, ok := flatOf(v); ok {
+		return word(x)
+	}
+	return readWords(v.Source(), def)
+}
+
+// leafSource is how a plain number of the guarantee (to_age,
+// interest_rate, …) is read per policy; ok false when it is one value.
+func leafSource(g *assumptions.SecondaryGuarantee, key string) (assumptions.ReadSource, bool) {
+	return g.PerPolicy.Source(key)
+}
+
 // durationWords is how long a guarantee runs: "to age 85", "for 20 policy
-// years", "for life".
+// years", "for life", "to an age read per policy from the in-force column
+// sg_end".
 func durationWords(g *assumptions.SecondaryGuarantee) string {
+	if s, ok := leafSource(g, "to_age"); ok {
+		return "to an age " + readWords(s, nil)
+	}
+	if s, ok := leafSource(g, "to_policy_year"); ok {
+		return "for a number of policy years " + readWords(s, nil)
+	}
 	switch {
 	case g.Lifetime:
 		return "for life"
@@ -251,7 +510,11 @@ func sgSummary(g *assumptions.SecondaryGuarantee) string {
 	if parts[0] == "" {
 		return ""
 	}
-	if d := durationWords(g); d != "" {
+	if s, ok := leafSource(g, "to_age"); ok {
+		parts = append(parts, "to age "+readShort(s))
+	} else if s, ok := leafSource(g, "to_policy_year"); ok {
+		parts = append(parts, "policy years "+readShort(s))
+	} else if d := durationWords(g); d != "" {
 		parts = append(parts, d)
 	}
 	switch g.Kind {
@@ -262,12 +525,16 @@ func sgSummary(g *assumptions.SecondaryGuarantee) string {
 			parts = append(parts, fmtMoney(m.Annual)+" per year")
 		} else if ok && m.Table != nil {
 			parts = append(parts, "per 1,000 of face")
+		} else if !ok {
+			parts = append(parts, "minimum premium "+readShort(g.MinimumPremium.Source()))
 		}
 	case assumptions.SGSpecifiedPremium:
 		if !g.HasSpecifiedPremium {
 			parts = append(parts, "each policy's specified premium")
 		} else if x, ok := flatOf(g.SpecifiedPremium); ok {
 			parts = append(parts, fmtMoney(x)+" per year")
+		} else {
+			parts = append(parts, "specified premium "+readShort(g.SpecifiedPremium.Source()))
 		}
 	}
 	if !g.CatchUp {
@@ -281,7 +548,7 @@ func creditedShort(v assumptions.Varying[assumptions.SGRate]) string {
 	r, ok := flatOf(v)
 	switch {
 	case !ok:
-		return "at a rate that varies by policy"
+		return readShort(v.Source())
 	case r.Source != nil:
 		return "at a scenario rate"
 	case len(r.ByPolicyYear) == 1:
@@ -297,7 +564,7 @@ func creditedWords(v assumptions.Varying[assumptions.SGRate]) string {
 	r, ok := flatOf(v)
 	switch {
 	case !ok:
-		return "a rate that varies by policy"
+		return "a rate " + readWords(v.Source(), shareWord)
 	case r.Source != nil:
 		s := r.Source
 		w := "the " + s.Tenor + " scenario rate"
@@ -389,10 +656,21 @@ func sgText(g *assumptions.SecondaryGuarantee) string {
 	case assumptions.SGShadowAccount:
 		parts = append(parts, "Passes while its shadow account is at least 0, "+d+".")
 		c := "The shadow account is credited " + creditedWords(g.CreditedRate)
-		if g.InterestBonusFromYear > 0 {
-			c += fmt.Sprintf(", plus %s per year from policy year %d", shareWord(g.InterestBonus), g.InterestBonusFromYear)
+		bonus, bonusRead := leafSource(g, "interest_bonus")
+		from, fromRead := leafSource(g, "interest_bonus_from_year")
+		if g.InterestBonusFromYear > 0 || bonusRead || fromRead {
+			b, y := shareWord(g.InterestBonus)+" per year", fmt.Sprintf("policy year %d", g.InterestBonusFromYear)
+			if bonusRead {
+				b = "a bonus " + readWords(bonus, shareWord)
+			}
+			if fromRead {
+				y = "a policy year " + readWords(from, nil)
+			}
+			c += ", plus " + b + " from " + y
 		}
-		if g.HasNegativeBalanceRate {
+		if neg, ok := leafSource(g, "negative_balance_rate"); ok {
+			c += "; while negative, it grows at a rate " + readWords(neg, shareWord)
+		} else if g.HasNegativeBalanceRate {
 			c += "; while negative, it grows at " + shareWord(g.NegativeBalanceRate) + " per year"
 		} else {
 			c += "; while negative, it grows at its credited rate"
@@ -400,10 +678,14 @@ func sgText(g *assumptions.SecondaryGuarantee) string {
 		parts = append(parts, c+".")
 		parts = append(parts, "Its own charges: "+strings.Join(shadowCharges(g), "; ")+". Charges left blank are none, not the policy's.")
 	case assumptions.SGCumulativePremium:
-		parts = append(parts, "Passes while premiums paid less withdrawals, accumulated, are at least the minimum premiums due, accumulated, "+d+".")
+		paid := "premiums paid"
+		if g.WithdrawalsReducePremiumsPaid {
+			paid = "premiums paid less withdrawals"
+		}
+		parts = append(parts, "Passes while "+paid+", accumulated, are at least the minimum premiums due, accumulated, "+d+".")
 		m := "The minimum premium is "
 		if mp, ok := flatOf(g.MinimumPremium); !ok {
-			m += "set by policy"
+			m += readWords(g.MinimumPremium.Source(), fmtMoney) + ", per year"
 		} else if mp.Table != nil {
 			m += "a rate per 1,000 of face from " + filepath.Base(mp.Table.Name) + ", by issue age and policy year"
 		} else {
@@ -414,7 +696,9 @@ func sgText(g *assumptions.SecondaryGuarantee) string {
 		} else {
 			m += ", due a twelfth each month"
 		}
-		if g.InterestRate != 0 {
+		if r, ok := leafSource(g, "interest_rate"); ok {
+			m += "; both sides accumulate at a rate " + readWords(r, shareWord)
+		} else if g.InterestRate != 0 {
 			m += "; both sides accumulate at " + shareWord(g.InterestRate) + " per year"
 		} else {
 			m += ", with no interest"
@@ -426,16 +710,17 @@ func sgText(g *assumptions.SecondaryGuarantee) string {
 			parts = append(parts, "Withdrawals do not count against it.")
 		}
 	case assumptions.SGSpecifiedPremium:
-		s := "Passes while premiums paid are at least the specified premiums due, with no interest, " + d + ". The specified premium is "
+		s := "Passes while premiums paid less withdrawals are at least the specified premiums due, with no interest, " + d + ". Withdrawals count against it. The specified premium is "
 		if !g.HasSpecifiedPremium {
 			s += "each policy's own, from the in-force file."
 		} else if x, ok := flatOf(g.SpecifiedPremium); ok {
 			s += fmtMoney(x) + " per year."
 		} else {
-			s += "set by policy."
+			s += readWords(g.SpecifiedPremium.Source(), fmtMoney) + ", per year."
 		}
 		parts = append(parts, s)
 	}
+	parts = append(parts, openingWords(g)...)
 	if g.CatchUp {
 		parts = append(parts, "A missed premium can be caught up: a failed test can pass again later.")
 	} else {
@@ -452,6 +737,31 @@ func sgText(g *assumptions.SecondaryGuarantee) string {
 	return strings.Join(parts, " ")
 }
 
+// openingWords are the guarantee's own openings at the valuation date in
+// words, those it gives (a shadow account's value; a premium guarantee's
+// premiums paid and minimum due); none for one left out (the record's,
+// else rebuilt from the policy's history).
+func openingWords(g *assumptions.SecondaryGuarantee) []string {
+	var out []string
+	one := func(name, is string, v assumptions.Varying[float64]) {
+		if !v.IsSet() {
+			return
+		}
+		w := sourcedWords(v, fmtMoney, fmtMoney)
+		if s := v.Source(); s.Column != "" && !s.HasDefault {
+			w += " (a blank cell: the policy's own, else rebuilt from its history)"
+		}
+		out = append(out, "At the valuation date, its "+name+" "+is+" "+w+".")
+	}
+	if g.Kind == assumptions.SGShadowAccount {
+		one("shadow account", "is", g.OpeningValue)
+	} else {
+		one("premiums paid", "are", g.PremiumsPaid)
+		one("minimum premiums due", "are", g.MinimumDue)
+	}
+	return out
+}
+
 // shadowCharges are a shadow account's charges in words, the blank ones
 // left out (none).
 func shadowCharges(g *assumptions.SecondaryGuarantee) []string {
@@ -461,25 +771,29 @@ func shadowCharges(g *assumptions.SecondaryGuarantee) []string {
 		if t, ok := flatOf(g.COITable); ok && t != nil {
 			w += filepath.Base(t.Name)
 		} else {
-			w += "tables that vary by policy"
+			w += "a table " + readWords(g.COITable.Source(), nil)
 		}
-		if x, ok := flatOf(g.COIScalar); ok && x != 1 {
+		if x, ok := flatOf(g.COIScalar); !ok {
+			w += " × a scale " + readWords(g.COIScalar.Source(), nil)
+		} else if x != 1 {
 			w += " × " + fmtNum(x)
 		}
-		if x, ok := flatOf(g.COIAdditive); ok && x != 0 {
+		if x, ok := flatOf(g.COIAdditive); !ok {
+			w += " + an addition " + readWords(g.COIAdditive.Source(), nil)
+		} else if x != 0 {
 			w += " + " + fmtNum(x)
 		}
 		out = append(out, w)
 	} else if a, ok := flatOf(g.COIByAge); ok {
 		out = append(out, fmt.Sprintf("cost of insurance by attained age from age %d", a.StartAge))
 	} else {
-		out = append(out, "cost of insurance by attained age, varying by policy")
+		out = append(out, "cost of insurance by attained age, "+readWords(g.COIByAge.Source(), nil))
 	}
 	vec := func(name string, v assumptions.Varying[[]float64], word func(float64) string, unit string) {
 		xs, ok := flatOf(v)
 		switch {
 		case !ok:
-			out = append(out, name+" that varies by policy")
+			out = append(out, name+" "+readWords(v.Source(), word)+unit)
 		case len(xs) > 0 && !allZero(xs):
 			out = append(out, name+" of "+vectorWords(xs, word)+unit)
 		}
@@ -495,7 +809,7 @@ func shadowCharges(g *assumptions.SecondaryGuarantee) []string {
 		x, ok := flatOf(v)
 		switch {
 		case !ok:
-			out = append(out, name+" that varies by policy")
+			out = append(out, name+" "+readWords(v.Source(), word)+unit)
 		case x != 0:
 			out = append(out, name+" of "+word(x)+unit)
 		}

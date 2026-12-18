@@ -1,0 +1,6 @@
+# TEST FIXTURE (IF5): synthetic curves, made up; no prescribed assumptions.
+format_version: 1
+valuation_date: 2026-06-30
+curves:
+  - {name: ifrs_rf, source: synthetic fixture, values: {1m: 0.0295, 1y: 0.0315, 5y: 0.0355, 10y: 0.0395, 20y: 0.0425, 30y: 0.0435}}
+  - {name: other, source: synthetic fixture, values: {1m: 0.0445, 1y: 0.0465, 5y: 0.0505, 10y: 0.0545, 20y: 0.0575, 30y: 0.0585}}

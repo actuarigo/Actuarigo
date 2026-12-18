@@ -9,10 +9,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/actuarigo/actuarigo/internal/buildstamp"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/store"
@@ -32,8 +35,9 @@ func graphBudget(workers int) rungraph.Budget {
 	return rungraph.Budget{Bytes: projection.InFlightLimit(), Workers: workers}
 }
 
-// commonRoot is the deepest folder holding every file.
-func commonRoot(files []string) (string, error) {
+// CommonRoot is the deepest folder holding every file (a period's run
+// and the analysis of change's inputs, reporting/aoc).
+func CommonRoot(files []string) (string, error) {
 	if len(files) == 0 {
 		return "", errors.New("a period has no inputs")
 	}
@@ -46,7 +50,7 @@ func commonRoot(files []string) (string, error) {
 			}
 			up := filepath.Dir(root)
 			if up == root {
-				return "", fmt.Errorf("%s and %s share no folder (another volume): a period's inputs must", files[0], f)
+				return "", fmt.Errorf("%s and %s share no folder (another volume): a period's inputs must be on one volume", files[0], f)
 			}
 			root = up
 		}
@@ -54,7 +58,7 @@ func commonRoot(files []string) (string, error) {
 	return root, nil
 }
 
-// work is a period's inputs materialised from the store: each file at its
+// work is a period's inputs materialized from the store: each file at its
 // snapshot path relative to the inputs' common folder, under dir. Relative
 // paths between the model's files hold, so the model loads from there.
 type work struct {
@@ -87,17 +91,17 @@ func (w work) inside(path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// materialise writes the inputs from the store into dir, each a copy read
+// materialize writes the inputs from the store into dir, each a copy read
 // through the store (store.Open), which checks the bytes against the hash:
 // a corrupted blob fails here, naming it. Never a hard link: a work file
 // is the store's blob itself, and anything that wrote to it would corrupt
 // the store.
-func (f *Folder) materialise(dir string, inputs []Input) (work, error) {
+func (f *Folder) materialize(dir string, inputs []Input) (work, error) {
 	files := make([]string, len(inputs))
 	for i, in := range inputs {
 		files[i] = in.File
 	}
-	root, err := commonRoot(files)
+	root, err := CommonRoot(files)
 	if err != nil {
 		return work{}, err
 	}
@@ -161,13 +165,92 @@ type requirementsFile struct {
 	// Records are, per basis, block and reserve method, the records valued
 	// and those not valued by reason (UC1a §3).
 	Records []compile.RecordCount `yaml:"records,omitempty"`
+	// noCohorts: an IFRS 17 basis formed no cohorts, its one line on the
+	// open list (requirementsOf), never said again under information.
+	noCohorts bool
+}
+
+// stepsListed is a requirement's trailing list of the steps it leaves
+// not computed ("… (market, base)").
+var stepsListed = regexp.MustCompile(` \(([^()/]*)\)$`)
+
+// blankInputLine is the one line of an IFRS 17 basis that formed no
+// cohorts (grouping g) for an input left blank (requirementsOf): that
+// input's sentence in the pages' words (compile.BlankInputSentence),
+// naming what the steps the basis's requirements (inputs) leave not
+// computed are, with no key or step id, its readback (the input it names)
+// kept so the page links to where it is entered; false when the input is
+// none it can say.
+func blankInputLine(g compile.IFRS17Grouping, in compile.MissingInput, inputs []compile.MissingInput) (compile.MissingInput, bool) {
+	var steps []string
+	for _, x := range inputs {
+		if x.Basis != in.Basis || x.LeftOut {
+			continue
+		}
+		if m := stepsListed.FindStringSubmatch(x.What); m != nil {
+			for _, step := range strings.Split(m[1], ", ") {
+				if !slices.Contains(steps, step) {
+					steps = append(steps, step)
+				}
+			}
+		}
+	}
+	text := compile.BlankInputSentence(g.Plan, in, steps)
+	if text == "" {
+		return compile.MissingInput{}, false
+	}
+	line := compile.MissingInput{Basis: in.Basis, What: text, Kind: in.Kind, Ref: in.Ref, Member: in.Member, Plain: true}
+	if line.Kind == "" {
+		line.Kind = compile.NoMarketKind
+	}
+	return line, true
+}
+
+// sayNoCohortsOnce drops the information lines that say again the close
+// formed no cohorts, when its open list says so (noCohorts).
+func (rf *requirementsFile) sayNoCohortsOnce() {
+	if rf.noCohorts {
+		rf.Information = slices.DeleteFunc(rf.Information, func(s string) bool { return strings.Contains(s, compile.IFRS17NoCohortsText) })
+	}
 }
 
 func inputSentence(in compile.MissingInput) string { return in.Basis + ": " + in.What }
 
 func requirementsOf(req compile.Requirements, rep *rungraph.Report) *requirementsFile {
 	req = compile.WithInputConsequences(req, rep)
-	rf := &requirementsFile{FormatVersion: FormatVersion, Open: req.Sentences(), Failed: []string{}}
+	// An IFRS 17 basis whose close forms no cohorts, for any cause (read
+	// from the grouping's outcome: compile.IFRS17Grouping), ends in one
+	// line (owner, 2026-12-14): the first of its valuation's inputs left
+	// blank, by that input's own requirement (the page says it in its
+	// words), else the close's one sentence, IFRS17NoCohortsText; none of
+	// its other requirements, steps not computed or failures is listed.
+	var none []compile.IFRS17Grouping
+	for _, g := range req.IFRS17Groupings {
+		if g.FormsNoCohorts(rep) {
+			none = append(none, g)
+		}
+	}
+	gone := func(basis string, nodes []string) bool {
+		return slices.ContainsFunc(none, func(g compile.IFRS17Grouping) bool { return g.Holds(basis, nodes) })
+	}
+	if len(none) > 0 {
+		var lines []compile.MissingInput
+		for _, g := range none {
+			if slices.ContainsFunc(lines, func(in compile.MissingInput) bool { return in.Basis == g.Basis }) {
+				continue
+			}
+			line := compile.MissingInput{Basis: g.Basis, What: compile.IFRS17NoCohortsText, Plain: true}
+			if i := slices.IndexFunc(req.Inputs, func(in compile.MissingInput) bool { return in.Basis == g.Basis && !in.LeftOut && in.BlankInput() }); i >= 0 {
+				if blank, ok := blankInputLine(g, req.Inputs[i], req.Inputs); ok {
+					line = blank
+				}
+			}
+			lines = append(lines, line)
+		}
+		req.Missing = slices.DeleteFunc(slices.Clone(req.Missing), func(m compile.Missing) bool { return gone(m.Basis, m.Nodes) })
+		req.Inputs = append(lines, slices.DeleteFunc(slices.Clone(req.Inputs), func(in compile.MissingInput) bool { return !in.LeftOut && gone(in.Basis, in.Nodes) })...)
+	}
+	rf := &requirementsFile{FormatVersion: FormatVersion, Open: req.Sentences(), Failed: []string{}, noCohorts: len(none) > 0}
 	for _, missing := range req.Missing {
 		text := compile.Requirements{Missing: []compile.Missing{missing}}.Sentences()[0]
 		rf.Entries = append(rf.Entries, RequirementEntry{Category: "open", Text: text, Consequence: text, Basis: missing.Basis, Kind: missing.Kind, Ref: missing.Name, Nodes: missing.Nodes})
@@ -183,10 +266,16 @@ func requirementsOf(req compile.Requirements, rep *rungraph.Report) *requirement
 		rf.Entries = append(rf.Entries, e)
 	}
 	for _, in := range compile.RunRequirements(rep) {
+		if gone(in.Basis, in.Nodes) {
+			continue
+		}
 		rf.Open = append(rf.Open, inputSentence(in))
 		rf.Entries = append(rf.Entries, inputEntry(in, inputSentence(in)))
 	}
 	for _, in := range compile.RunNotComputed(rep, req) {
+		if gone(in.Basis, in.Nodes) {
+			continue
+		}
 		text := fmt.Sprintf("%s (%s)", inputSentence(in), strings.Join(in.Nodes, ", "))
 		rf.Open = append(rf.Open, text)
 		rf.Entries = append(rf.Entries, inputEntry(in, text))
@@ -195,10 +284,14 @@ func requirementsOf(req compile.Requirements, rep *rungraph.Report) *requirement
 		rf.Open = []string{}
 	}
 	rf.Information = append(leftOut, compile.RunInformation(rep)...)
+	rf.sayNoCohortsOnce()
 	rf.Records = req.Records
 	for _, n := range rep.Nodes {
 		switch n.State {
 		case rungraph.Failed, rungraph.Skipped:
+			if gone("", []string{n.ID}) {
+				continue
+			}
 			rf.Failed = append(rf.Failed, n.ID+": "+n.Error)
 		case rungraph.NotNeeded:
 			rf.NotNeeded = append(rf.NotNeeded, n.ID+": "+n.Error)
@@ -213,6 +306,84 @@ type RunResult struct {
 	// Open are the requirements sign-off waits for, Failed the nodes that
 	// failed or were skipped for a failure (both as in requirements.yaml).
 	Open, Failed []string
+	// Refused are the present inputs refused (IV1a): the user's file
+	// (absolute, as the snapshot names it) and the loader's own message.
+	Refused []compile.Refused
+	// WorkbookNotWritten is the run log's line on a results workbook that
+	// could not be written (VX), "" when it was or none was due.
+	WorkbookNotWritten string
+}
+
+// CloseFailed is a close a calculation of which failed (IV1a, D1): a
+// calculation that failed, or one skipped because one it needs failed (an
+// input that is present and refused fails the calculations reading it). A
+// blank is never one: it is an open requirement.
+type CloseFailed struct {
+	Date string
+	// Count is the calculations that failed, D1's way: those that failed
+	// and those skipped for them (requirements.yaml's failed).
+	Count int
+	// File and Message are the first refused input: the user's file and
+	// the loader's own message; with none, First is the message of the
+	// first calculation that failed itself.
+	File, Message, First string
+}
+
+func (e *CloseFailed) Error() string {
+	return e.Headline() + "\n" + e.FirstFailure()
+}
+
+// Headline is the failure's first line: the close's date and the count.
+func (e *CloseFailed) Headline() string {
+	return CloseFailedHeadline(e.Date, e.Count)
+}
+
+// FirstFailure is the first failure's message: the refused input's file
+// and the loader's message, else the first failed calculation's.
+func (e *CloseFailed) FirstFailure() string {
+	if e.Message != "" {
+		if e.File == "" {
+			return e.Message
+		}
+		return e.File + ": " + e.Message
+	}
+	return e.First
+}
+
+// CloseFailedHeadline says that the close for date did not complete, with
+// its count of failed calculations.
+func CloseFailedHeadline(date string, count int) string {
+	calc := "calculations"
+	if count == 1 {
+		calc = "calculation"
+	}
+	return fmt.Sprintf("The close for %s did not complete: %d %s failed.", date, count, calc)
+}
+
+// Failure is the run's failure, nil when Failed is empty: the close's
+// date, the count and the first failure (the first refused input, else
+// the first node in the report's order that failed itself, else the first
+// skipped one's reason).
+func (r *RunResult) Failure(date string) error {
+	if r == nil || len(r.Failed) == 0 {
+		return nil
+	}
+	e := &CloseFailed{Date: date, Count: len(r.Failed)}
+	if len(r.Refused) > 0 {
+		e.File, e.Message = r.Refused[0].File, r.Refused[0].Message
+	}
+	if r.Report != nil {
+		for _, n := range r.Report.Nodes {
+			if n.State == rungraph.Failed {
+				e.First = n.Error
+				break
+			}
+		}
+	}
+	if e.First == "" {
+		_, e.First, _ = strings.Cut(r.Failed[0], ": ")
+	}
+	return e
 }
 
 // execution is one run of a period's graph from its inputs.
@@ -226,9 +397,11 @@ type execution struct {
 	// movements is movements.csv (the ladder hook's, VB01_11b), nil when
 	// no basis has a ladder.
 	movements []byte
+	// refused are the present inputs refused (IV1a), by the user's files.
+	refused []compile.Refused
 }
 
-// prepared is a period's model loaded from its materialised snapshot.
+// prepared is a period's model loaded from its materialized snapshot.
 type prepared struct {
 	w     work
 	model *runner.Model
@@ -246,7 +419,7 @@ func outside(path, role string) error {
 	return fmt.Errorf("the model reads %s (%s) from outside the period's snapshot: it is named by an absolute path; name it relative to the file that names it, then refresh the period's inputs", path, role)
 }
 
-// prepare materialises the inputs into workDir and loads the model, its
+// prepare materializes the inputs into workDir and loads the model, its
 // reporting setup and the bases' plans from there, refusing any file they
 // read from outside the snapshot (a file named by an absolute path would be
 // read from the model folder, not the period's blobs): the model's input
@@ -254,14 +427,14 @@ func outside(path, role string) error {
 // name. The caller removes workDir.
 func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir string) (*prepared, error) {
 	// The opening balances import is read from the store by the balances
-	// runtime (opening), not materialised with the model.
+	// runtime (opening), not materialized with the model.
 	var modelInputs []Input
 	for _, in := range inputs {
 		if in.Role != RoleOpening {
 			modelInputs = append(modelInputs, in)
 		}
 	}
-	w, err := f.materialise(workDir, modelInputs)
+	w, err := f.materialize(workDir, modelInputs)
 	if err != nil {
 		return nil, err
 	}
@@ -271,19 +444,6 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 		return nil, err
 	}
 	setup := cl.setup
-	model, err := loadModel(Model{Projection: cl.projection, Reserves: w.at(mf.Reserves), Nonforfeiture: w.at(mf.Nonforfeiture), Financials: w.at(mf.Financials)}, storeDir, f.o, setup.Regime, OwnLines(cl.own, setup))
-	if err != nil {
-		return nil, err
-	}
-	read, err := model.InputFiles()
-	if err != nil {
-		return nil, err
-	}
-	for _, in := range read {
-		if !w.inside(in.Path) {
-			return nil, outside(in.Path, in.Role)
-		}
-	}
 	for _, s := range append(slices.Clone(setup.Sources), setup.Others...) {
 		if !w.inside(s) {
 			return nil, outside(s, RoleSetup)
@@ -295,7 +455,8 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 		}
 	}
 	// A built-in basis is read from the snapshot's own copy of its files
-	// (P1): a signed close keeps the steps it was signed on.
+	// (P1): a signed close keeps the steps it was signed on. Its plans say
+	// whether the model's assets are read (Selection).
 	held := make([]string, 0, len(modelInputs))
 	for _, in := range modelInputs {
 		held = append(held, w.at(in.File))
@@ -303,6 +464,19 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 	plans, err := compile.LoadPlans(setup, compile.SnapshotBuiltins(held))
 	if err != nil {
 		return nil, err
+	}
+	model, err := loadModel(Model{Projection: cl.projection, Nonforfeiture: w.at(mf.Nonforfeiture), Financials: w.at(mf.Financials)}, storeDir, f.o, setup.Regime, Selection(cl.own, setup, plans), compile.ValuationIndex(setup, meta.ValuationDate))
+	if err != nil {
+		return nil, err
+	}
+	read, err := model.InputFiles()
+	if err != nil {
+		return nil, err
+	}
+	for _, in := range read {
+		if !w.inside(in.Path) {
+			return nil, outside(in.Path, in.Role)
+		}
 	}
 	for _, p := range plans {
 		for _, file := range append(planFiles(p), compile.SettingFiles(setup.AtDate(meta.ValuationDate), p)...) {
@@ -325,7 +499,7 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 }
 
 // checkSnapshot is New's and Refresh's refusal of a model that reads
-// outside its snapshot: the snapshot materialised into a scratch folder and
+// outside its snapshot: the snapshot materialized into a scratch folder and
 // loaded as a run would (prepare), so the message is Run's.
 func (f *Folder) checkSnapshot(meta *File, inputs []Input) error {
 	scratch, err := os.MkdirTemp("", "actuarigo-period-check-")
@@ -337,13 +511,19 @@ func (f *Folder) checkSnapshot(meta *File, inputs []Input) error {
 	return err
 }
 
-// execute materialises the inputs into dir/work, compiles the model there
+// execute materializes the inputs into dir/work, compiles the model there
 // and executes the graph, writing the node outputs into dir/results.
 // storeDir is the LCF store the runs read and write ("" for none: every
 // line projects, as Verify wants); op the period's opening, the balances
 // steps' runtime. work/ is removed on every exit.
 func (f *Folder) execute(ctx context.Context, p *Period, dir string, meta *File, inputs []Input, storeDir string, op *opening) (*execution, error) {
-	workDir := filepath.Join(dir, WorkFolder)
+	// A close folder can be relative, but Check uses an absolute scratch
+	// folder. Anchor both work folders so the compiler hashes the same
+	// materialized plan files.
+	workDir, err := filepath.Abs(filepath.Join(dir, WorkFolder))
+	if err != nil {
+		return nil, err
+	}
 	defer os.RemoveAll(workDir)
 	pr, err := f.prepare(workDir, meta, inputs, storeDir)
 	if err != nil {
@@ -361,8 +541,11 @@ func (f *Folder) execute(ctx context.Context, p *Period, dir string, meta *File,
 compileClose:
 	refusalCount := pr.model.ProjectedRefusals()
 	blockFailureCount := len(pr.model.FailedBlocks())
+	// The steps that read the analysis of change wait for its rungs
+	// (IF1b): the ladder hook finishes them, else the close does below.
+	deferred := &compile.Deferred{}
 	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Files: pr.files, Balances: op, Cache: cache,
-		ScenarioSets: filepath.Join(workDir, ScenarioSetsFolder), Blobs: f.st, Work: workDir})
+		ScenarioSets: filepath.Join(workDir, ScenarioSetsFolder), Blobs: f.st, Work: workDir, Deferred: deferred, Prior: meta.Prior, PriorResults: f.priorResults(meta.Prior)})
 	if err != nil {
 		return nil, err
 	}
@@ -396,14 +579,34 @@ compileClose:
 		}
 		lp, err = f.o.Ladder.Ladder(&LadderBase{Period: p, Prior: prior, Inputs: inputs, Graph: g, Requirements: req,
 			Model: pr.model, Setup: pr.setup, Plans: pr.plans, Files: pr.files, Dir: pr.w.dir, Work: filepath.Join(workDir, "aoc"),
-			StoreDir: f.StoreDir, LCFStore: storeDir, Workers: f.o.Workers, Version: f.o.Version, Balances: op})
+			StoreDir: f.StoreDir, LCFStore: storeDir, Workers: f.o.Workers, Version: f.o.Version, Balances: op, Deferred: deferred})
 		if err != nil {
 			return nil, err
 		}
-		if lp != nil {
-			req.Missing = append(req.Missing, lp.Requirements.Missing...)
-			req.Inputs = append(req.Inputs, lp.Requirements.Inputs...)
-			req.Capabilities = append(req.Capabilities, lp.Requirements.Capabilities...)
+	}
+	// The steps reading the analysis of change (IF1b): the ladder hook
+	// finished them after its rungs; with no ladder they run here, every
+	// rung read absent. Either way the close's requirements are theirs.
+	if deferred.Done() {
+		if lp != nil && lp.Close != nil {
+			req = *lp.Close
+		}
+	} else if req, err = deferred.Finish(nil); err != nil {
+		return nil, err
+	}
+	for _, id := range deferred.Nodes() {
+		if !strings.HasPrefix(id, "aoc/") {
+			own[id] = true // the close's own steps, built after the rungs
+		}
+	}
+	if lp != nil {
+		req.Missing = append(req.Missing, lp.Requirements.Missing...)
+		req.Inputs = append(req.Inputs, lp.Requirements.Inputs...)
+		req.Capabilities = append(req.Capabilities, lp.Requirements.Capabilities...)
+		req.Refused = append(req.Refused, lp.Requirements.Refused...)
+		for _, r := range lp.Requirements.RefusedInputs {
+			r.Index = -1 // after the base's
+			req.RefusedInputs = append(req.RefusedInputs, r)
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(dir, ResultsFolder), 0o755); err != nil {
@@ -437,6 +640,9 @@ compileClose:
 	if pr.model.ProjectedRefusals() > refusalCount || len(pr.model.FailedBlocks()) > blockFailureCount {
 		goto compileClose
 	}
+	// A refused input none of whose readers ran stays an open
+	// requirement, as before IV1a (it failed no calculation).
+	compile.KeepRefusedInputs(&req, rep)
 	notices := planNotices(pr.plans)
 	if err := writeResults(filepath.Join(dir, ResultsFolder), rep, meta.Engine, notices...); err != nil {
 		return nil, err
@@ -495,6 +701,12 @@ compileClose:
 			}
 		}
 	}
+	// A column a format names that the close's in-force or holdings file
+	// lacks: once per line or class, what each input read in its place
+	// (the projection run's lines, runner.Model.AbsentLines).
+	for _, line := range pr.model.AbsentLines() {
+		lb.WriteString(line + "\n")
+	}
 	if noLadder != "" {
 		lb.WriteString(noLadder + "\n")
 	}
@@ -521,6 +733,16 @@ compileClose:
 	if err := writeVM20Reserves(dir, rep, notices); err != nil {
 		return nil, err
 	}
+	if err := writeIFRS17Groups(dir, pr.model, rep, notices); err != nil {
+		return nil, err
+	}
+	// A statement whose reconciliation does not close blocks sign-off only
+	// (the program is wrong, not an input).
+	defects, err := writeIFRS17Statements(dir, pr.model, rep, notices)
+	if err != nil {
+		return nil, err
+	}
+	req.Inputs = append(req.Inputs, defects...)
 	if err := writeCloseResults(dir, pr, req, rep); err != nil {
 		return nil, err
 	}
@@ -528,6 +750,18 @@ compileClose:
 		return nil, err
 	}
 	ex := &execution{rep: rep, req: requirementsOf(req, rep), log: lb.Bytes(), movements: movements}
+	// A cohort sorted onerous that carries no loss component once measured
+	// is shown not onerous: said once per product (IF4 I).
+	ex.req.Information = append(ex.req.Information, compile.IFRS17ShownInformation(rep)...)
+	// A refused input by the user's file, not the close's work copy.
+	for _, r := range req.Refused {
+		if r.File != "" && pr.w.inside(r.File) {
+			if rel, err := filepath.Rel(pr.w.dir, r.File); err == nil {
+				r.File = filepath.Join(pr.w.root, rel)
+			}
+		}
+		ex.refused = append(ex.refused, r)
+	}
 	restoreRequirementPaths(ex.req.Entries, pr.w)
 	ex.req.Information = append(ex.req.Information, pr.information...)
 	ex.req.Information = append(ex.req.Information, notices...)
@@ -554,6 +788,62 @@ func writeVM20Reserves(dir string, rep *rungraph.Report, notices []string) error
 	}
 	return runner.WriteCSVFile(filepath.Join(dir, compile.VM20ReservesFile), append([]string{"VM-20 reserves by policy (VM-20 2.C), after and before reinsurance ceded (8.D)"}, notices...),
 		compile.VM20ReservesHeader, compile.VM20Rows(recs))
+}
+
+// RecordFiles are the per-record files a run writes into the close beside
+// its results (each from the run's report, none when nothing gives it a
+// row): Verify compares each, both present or neither, to the byte.
+var RecordFiles = []string{compile.VM20ReservesFile, compile.IFRS17GroupsFile, compile.IFRS17StatementFile, compile.IFRS17ReconciliationFile, compile.IFRS17DisclosuresFile}
+
+// writeIFRS17Groups writes the close's ifrs17_cohorts.csv (IF3a §5): one
+// row per cohort the IFRS 17 CSM step valued, the notices first; none when
+// no node valued one.
+func writeIFRS17Groups(dir string, m *runner.Model, rep *rungraph.Report, notices []string) error {
+	rows := compile.IFRS17GroupRows(rep, linePlace(m))
+	if len(rows) == 0 {
+		return nil
+	}
+	return runner.WriteCSVFile(filepath.Join(dir, compile.IFRS17GroupsFile), append([]string{"IFRS 17 cohorts of insurance contracts: the measurement at the close and the contractual service margin (CSM) and loss component roll-forward"}, notices...),
+		compile.IFRS17GroupsHeader, rows)
+}
+
+// linePlace gives a line's block and entity in the model's structure.
+func linePlace(m *runner.Model) func(line string) (string, string) {
+	return func(line string) (string, string) {
+		if st := m.Structure(); st != nil {
+			for _, b := range st.Blocks {
+				if slices.Contains(b.Lines, line) {
+					return b.Name, b.Entity
+				}
+			}
+		}
+		return "", ""
+	}
+}
+
+// writeIFRS17Statements writes the close's IFRS 17 statements of contracts
+// issued (IF4): ifrs17_statement.csv, ifrs17_reconciliation.csv and
+// ifrs17_disclosures.csv, the notices first; none when no group was
+// valued. The defects are the reconciliations that do not close.
+func writeIFRS17Statements(dir string, m *runner.Model, rep *rungraph.Report, notices []string) ([]compile.MissingInput, error) {
+	st, rec, disc, defects := compile.IFRS17Statements(rep, linePlace(m))
+	if st == nil {
+		return nil, nil
+	}
+	for _, f := range []struct {
+		name, title string
+		header      []string
+		rows        [][]string
+	}{
+		{compile.IFRS17StatementFile, "IFRS 17 contracts issued: insurance revenue, insurance service expenses and insurance finance income or expenses of the period, and the statement of financial position, by block (and by product in a block whose cohorts are by product type) and by legal entity", compile.IFRS17StatementHeader, st},
+		{compile.IFRS17ReconciliationFile, "IFRS 17 contracts issued: the reconciliations of the liability for remaining coverage and incurred claims and of the measurement components, by cohort, block and legal entity", compile.IFRS17ReconciliationHeader, rec},
+		{compile.IFRS17DisclosuresFile, "IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity", compile.IFRS17DisclosuresHeader, disc},
+	} {
+		if err := runner.WriteCSVFile(filepath.Join(dir, f.name), append([]string{f.title}, notices...), f.header, f.rows); err != nil {
+			return nil, err
+		}
+	}
+	return defects, nil
 }
 
 // scalarsOf is a compiled node's scalars as a node output writes them.
@@ -709,7 +999,7 @@ func (r *requirementsFile) bytes() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// Run runs an open period from its snapshot: the inputs materialised from
+// Run runs an open period from its snapshot: the inputs materialized from
 // the store into work/ (deleted after), the bases' plans compiled on that
 // model, the graph executed writing results/, then requirements.yaml and
 // run_log.txt. A re-run is incremental: the LCF store serves every line
@@ -722,6 +1012,9 @@ func (p *Period) Run(ctx context.Context) (*RunResult, error) {
 	if !p.Open() {
 		return nil, fmt.Errorf("period %s is signed: a signed period is never run in place (Verify re-runs it in a scratch folder)", p.Date)
 	}
+	// The run log's first line: the build's stamp and when the run started
+	// (CL2a, as a projection run's log).
+	startLine := buildstamp.Stamp(p.f.o.Version) + ", started " + p.f.o.time().Format(time.RFC3339) + "\n"
 	if err := p.reopenInterrupted(); err != nil {
 		return nil, err
 	}
@@ -745,8 +1038,12 @@ func (p *Period) Run(ctx context.Context) (*RunResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Sign-off waits until this run finishes.
-	for _, name := range []string{RequirementsFile, RunLogFile, RuntimeFile, balancesRun, MovementsFile, compile.VM20ReservesFile, CloseResultsFile} {
+	// Sign-off waits until this run finishes; an older run's workbook is
+	// never left beside this one's results.
+	if err := p.removeWorkbook(); err != nil {
+		return nil, err
+	}
+	for _, name := range []string{RequirementsFile, RunLogFile, RuntimeFile, balancesRun, MovementsFile, compile.VM20ReservesFile, compile.IFRS17GroupsFile, compile.IFRS17StatementFile, compile.IFRS17ReconciliationFile, compile.IFRS17DisclosuresFile, CloseResultsFile} { // RecordFiles among them
 		if err := os.Remove(filepath.Join(p.Dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -781,11 +1078,12 @@ func (p *Period) Run(ctx context.Context) (*RunResult, error) {
 	if prior != nil && prior.signed == "" && !slices.ContainsFunc(ex.req.Open, func(s string) bool { return strings.Contains(s, prior.why) }) {
 		ex.req.Open = append(ex.req.Open, "opening: "+prior.why)
 	}
+	ex.req.sayNoCohortsOnce()
 	body, err := ex.req.bytes()
 	if err != nil {
 		return nil, err
 	}
-	if err := yamlx.WriteFileAtomic(filepath.Join(p.Dir, RunLogFile), ex.log, 0o644); err != nil {
+	if err := yamlx.WriteFileAtomic(filepath.Join(p.Dir, RunLogFile), append([]byte(startLine), ex.log...), 0o644); err != nil {
 		return nil, err
 	}
 	if err := yamlx.WriteFileAtomic(filepath.Join(p.Dir, balancesRun), balancesBytes(ex.balances), 0o644); err != nil {
@@ -794,7 +1092,11 @@ func (p *Period) Run(ctx context.Context) (*RunResult, error) {
 	if err := yamlx.WriteFileAtomic(filepath.Join(p.Dir, RequirementsFile), body, 0o644); err != nil {
 		return nil, err
 	}
-	return &RunResult{Report: ex.rep, Open: ex.req.Open, Failed: ex.req.Failed}, nil
+	// The results workbook (VX) reads the run's files, the requirements
+	// last among them; one not written is a line of the run log, not a
+	// failed run.
+	notWritten := p.runWorkbook()
+	return &RunResult{Report: ex.rep, Open: ex.req.Open, Failed: ex.req.Failed, Refused: ex.refused, WorkbookNotWritten: notWritten}, nil
 }
 
 // Waiting are what sign-off waits for, from requirements.yaml: an error

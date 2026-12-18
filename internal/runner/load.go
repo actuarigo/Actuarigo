@@ -16,15 +16,38 @@ import (
 
 // load reads the projection settings, the shared bases and each line's
 // reserve basis, and picks the lines to run.
-func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err error) {
+func load(o Options, inputs *runInputs) (shared, []projection.Line, error) {
+	return loadWithAssetState(o, inputs, assetLoadState{})
+}
+
+type assetLoadState struct {
+	emptyFiles map[string]bool
+	trackFiles bool
+}
+
+func loadWithAssetState(o Options, inputs *runInputs, state assetLoadState) (sh shared, lines []projection.Line, err error) {
 	sh.inputs = inputs
+	sh.assetState = state
 	sh.notesOwner = &notesOwners{by: map[string]*preparedLine{}}
 	sh.held = &heldBudget{}
+	sh.prepared = newPreparedHoldings()
 	if err := projection.CheckRunSizes(o.Workers, o.Batch); err != nil {
 		return sh, nil, err
 	}
-	if sh.settings, err = projection.LoadSettings(o.Projection); err != nil {
+	if o.Valuation {
+		// A valuation names its own index scenarios (valuationindex.go).
+		set, err := projection.LoadSettingsWithoutIndex(o.Projection)
+		if err != nil {
+			return sh, nil, err
+		}
+		sh.settings = *set
+	} else if sh.settings, err = projection.LoadSettings(o.Projection); err != nil {
 		return sh, nil, err
+	}
+	if o.Valuation {
+		if sh.valuationIndex, sh.settings.IndexLevels, err = valuationIndexLevels(o.ValuationIndex, &sh.settings); err != nil {
+			return sh, nil, err
+		}
 	}
 	run := inputs.scoped(scopeRun) // every result reads the projection and its scenario files
 	run.addAll("projection", sh.settings.SourceFiles)
@@ -32,7 +55,11 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 		run.addHashed("scenarios", r.LayoutFile, r.LayoutSHA256)
 		run.addHashed("scenarios", r.DataFile, r.DataSHA256)
 	}
-	if l := sh.settings.IndexLevels; l != nil {
+	index := sh.settings.IndexLevels
+	if sh.valuationIndex != nil {
+		index = sh.valuationIndex // a valuation's named set, whatever its runs read (valuationindex.go)
+	}
+	if l := index; l != nil && l.LayoutFile != "" {
 		run.addHashed("scenarios", l.LayoutFile, l.LayoutSHA256)
 		run.addHashed("scenarios", l.DataFile, l.DataSHA256)
 	}
@@ -60,7 +87,7 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 		if o.Select.Own {
 			// A valuation's own lines: one that does not load stops it, as
 			// in a run of every line (PF1d).
-			lines, sh.ownBlocks = scope.lines, scope.blocks
+			lines, sh.ownAssets = scope.lines, scope.assets
 		} else {
 			lines, left = sh.loadable(o, scope.lines)
 		}
@@ -76,10 +103,19 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 		run.addAll("structure", st.Files) // what a line is in, and what backs it
 	}
 	sh.notes = append(sh.notes, partialRunWarnings(sh.settings.Lines, lines)...)
-	if sh.resBasis, err = lineBases(lines, o.Reserves, func(l projection.Line) string { return l.Reserves }, reserveLoader(o)); err != nil {
+	// Reinsurance has no run default: a line names its own file or has none.
+	// Its treaties are read before its reserve: a valuation reads the
+	// product's reserve method for a treaty that reads the reserve.
+	if sh.treaties, err = lineTreaties(lines); err != nil {
+		return sh, nil, err
+	}
+	if sh.resBasis, err = lineReserves(o, lines, sh.treaties); err != nil {
 		return sh, nil, err
 	}
 	for _, l := range lines {
+		if !o.Valuation && reserves.NoStatutoryBasis(l.Reserve) {
+			sh.notes = append(sh.notes, noStatutoryBasisNote(l.Name))
+		}
 		if rb := sh.resBasis[l.Name]; rb != nil && rb.Method == "us_stat" {
 			sh.notes = append(sh.notes, fmt.Sprintf("line %s: reserves on method us_stat (%s): %s", l.Name, rb.SourceFile, yamlx.UnvettedNote))
 			for _, n := range rb.Notes(l.Product) {
@@ -98,10 +134,6 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 	if sh.nfBasis, err = lineBases(lines, o.Nonforfeiture, nfFile, reserves.LoadUSSNFL); err != nil {
 		return sh, nil, err
 	}
-	// Reinsurance has no run default: a line names its own file or has none.
-	if sh.treaties, err = lineTreaties(lines); err != nil {
-		return sh, nil, err
-	}
 	if o.Gross {
 		sh.treaties = map[string]*reinsurance.Treaties{}
 	}
@@ -116,9 +148,7 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 	for _, l := range lines {
 		sh.anchors = sh.anchors || sh.anchorsLine(l.Name)
 	}
-	if scope == nil || o.Select.Own {
-		// A valuation's own lines read the pool a run of every line reads:
-		// its statements' assets are the model's, as before (PF1d).
+	if scope == nil {
 		sh.pool, sh.poolNotes, err = selectPool(o, sh.settings)
 	} else {
 		sh.pool, sh.poolNotes, err = selectScopedPool(o, sh.settings, scope)
@@ -141,6 +171,7 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 		sh.notes = append(sh.notes, scope.empty(ports))
 		sh.pool, sh.poolNotes = nil, nil
 	}
+	sh.noAssets = readsNoAssets(o)
 	if err := sh.deriveStructure(o.RejectRows); err != nil {
 		return sh, nil, err
 	}
@@ -167,22 +198,18 @@ func load(o Options, inputs *runInputs) (sh shared, lines []projection.Line, err
 	if err := checkGuaranteeKeys(lines, func(l projection.Line) (*assumptions.Basis, error) { return loadBasis(l, sh) }); err != nil {
 		return sh, nil, err
 	}
-	if err := checkIULOptionIndices(o.Reserves, lines, sh); err != nil {
+	if err := checkIULOptionIndices(lines, sh); err != nil {
 		return sh, nil, err
 	}
 	return sh, lines, nil
 }
 
-// checkIULOptionIndices checks each shared reserve file against the indices
-// in the model's layout and on its IUL lines. A partial run can use a basis
-// shared with an unselected line that declares its own index.
-func checkIULOptionIndices(defaultFile string, lines []projection.Line, sh shared) error {
-	reserveFile := func(line projection.Line) string {
-		if line.Reserves != "" {
-			return line.Reserves
-		}
-		return defaultFile
-	}
+// checkIULOptionIndices checks each shared legacy US statutory settings
+// file against the indices in the model's layout and on its IUL lines. A
+// partial run can use a file shared with an unselected line that declares
+// its own index.
+func checkIULOptionIndices(lines []projection.Line, sh shared) error {
+	reserveFile := func(line projection.Line) string { return line.Reserve.StatutoryBasis }
 	sharedWithUnselected := map[string]bool{}
 	if len(lines) < len(sh.settings.Lines) {
 		selected := map[string]bool{}
@@ -442,9 +469,52 @@ func checkTreatyFields(ts *reinsurance.Treaties, layout *projection.InforceLayou
 	return errors.Join(errs...)
 }
 
-// lineBases loads each line's basis of one kind (reserves or
-// nonforfeiture): the line's own file (own), or the run's (runDefault) when
-// it names none. "none" is no basis (nil). Each file is read once, and the
+// lineReserves builds each line's reserve basis from the setting it is
+// projected on (reserveSetting), each setting once.
+func lineReserves(o Options, lines []projection.Line, treaties map[string]*reinsurance.Treaties) (map[string]*reserves.Basis, error) {
+	bySetting := map[projection.ReserveSetting]*reserves.Basis{}
+	out := map[string]*reserves.Basis{}
+	for _, l := range lines {
+		s := reserveSetting(o, l, treaties[l.Name])
+		b, ok := bySetting[s]
+		if !ok {
+			var err error
+			if b, err = reserves.New(s, o.StatutoryValuation); err != nil {
+				return nil, lineErr(l.Name, err)
+			}
+			bySetting[s] = b
+		}
+		out[l.Name] = b
+	}
+	return out, nil
+}
+
+// reserveSetting is the reserve a line is projected on. A projection uses
+// its product's (reserve_method). A valuation does what the valuation
+// needs: a US statutory one values the product on the legacy method with
+// its statutory_basis, whatever its reserve_method; otherwise it reads the
+// product's reserve_method only when the line's treaties read the reserve
+// (projection.TreatiesReadReserve), and holds no reserve else.
+func reserveSetting(o Options, l projection.Line, ts *reinsurance.Treaties) projection.ReserveSetting {
+	switch {
+	case !o.Valuation:
+		return l.Reserve
+	case o.StatutoryValuation && l.Reserve.StatutoryBasis != "":
+		return projection.ReserveSetting{Method: "us_stat", StatutoryBasis: l.Reserve.StatutoryBasis}
+	case projection.TreatiesReadReserve(ts):
+		return l.Reserve
+	}
+	return projection.ReserveSetting{}
+}
+
+// noStatutoryBasisNote is the run's information on a product on legacy US
+// statutory with no settings file.
+func noStatutoryBasisNote(line string) string {
+	return line + ": Legacy US statutory has no settings file, so no reserve is calculated."
+}
+
+// lineBases loads each line's basis of one kind (nonforfeiture): the
+// line's own file (own), or the run's (runDefault) when it names none. "none" is no basis (nil). Each file is read once, and the
 // run's only when a line uses it.
 func lineBases[T any](lines []projection.Line, runDefault string, own func(projection.Line) string, load func(string) (*T, error)) (map[string]*T, error) {
 	byPath := map[string]*T{}
@@ -595,6 +665,7 @@ func (sh shared) reserveMethods(lines []projection.Line) string {
 }
 
 // selectLines picks the lines named in spec (all of them when spec is blank).
+// NoLines among them names no line: spec "none" selects no lines.
 func selectLines(all []projection.Line, spec string) ([]projection.Line, error) {
 	if strings.TrimSpace(spec) == "" {
 		return all, nil
@@ -607,6 +678,9 @@ func selectLines(all []projection.Line, spec string) ([]projection.Line, error) 
 	seen := map[string]bool{}
 	for _, name := range strings.Split(spec, ",") {
 		name = strings.TrimSpace(name)
+		if name == NoLines {
+			continue
+		}
 		l, ok := byName[name]
 		if !ok {
 			return nil, fmt.Errorf("-lines: no line of business %q in the projection YAML", name)
@@ -648,8 +722,9 @@ func (sh shared) lineLoads(o Options, l projection.Line) error {
 	if _, failed := lineTreatiesEach(one); failed[l.Name] != nil {
 		return failed[l.Name]
 	}
-	if l.Reserves != "" {
-		if _, err := lineBases(one, o.Reserves, func(l projection.Line) string { return l.Reserves }, reserveLoader(o)); err != nil {
+	if l.Reserve != (projection.ReserveSetting{}) {
+		ts, _ := lineTreatiesEach(one)
+		if _, err := lineReserves(o, one, ts); err != nil {
 			return err
 		}
 	}

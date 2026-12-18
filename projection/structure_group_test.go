@@ -64,7 +64,7 @@ func TestStructureGroupChecks(t *testing.T) {
 		{"group named as a segment", ent("group: {name: trust_tr07}\nentities:\n  - {name: re_bm}\n"), `group name "trust_tr07" is also the name of a segment`},
 		{"bad group name", ent("group: {name: \"a b\"}\nentities:\n  - {name: re_bm}\n"), "group name \"a b\" may use only letters"},
 		{"group without a name", ent("group: {label: HoldCo}\nentities:\n  - {name: re_bm}\n"), "structure.entities.group.name"},
-		{"unknown group key", ent("group: {name: g, colour: red}\nentities:\n  - {name: re_bm}\n"), "colour"},
+		{"unknown group key", ent("group: {name: g, color: red}\nentities:\n  - {name: re_bm}\n"), "color"},
 		{"long jurisdiction", ent("entities:\n  - {name: re_bm, jurisdiction: " + strings.Repeat("x", 101) + "}\n"), "jurisdiction"},
 	}
 	for _, c := range cases {

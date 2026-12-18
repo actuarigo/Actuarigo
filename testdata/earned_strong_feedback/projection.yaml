@@ -5,7 +5,7 @@
 # the credited rate and raises surrenders again. From the repository's root:
 #   go run ./cmd/actuarigo -projection testdata/earned_strong_feedback/projection.yaml \
 #     -financials testdata/earned_strong_feedback/financials.yaml -strategy starter_fixed \
-#     -reserves none -nonforfeiture none -scenarios 1-50 -out <dir>
+#     -nonforfeiture none -scenarios 1-50 -out <dir>
 format_version: 2
 
 valuation_date: 2026-01-31
@@ -23,7 +23,7 @@ lines_of_business:
     inforce: fda_inforce.csv
     inforce_layout: ../inforce/actuarigo_fda.yaml
     assumptions: fda.yaml
-    reserves: reserves.yaml
+    reserve_method: account_value
 
 asset_portfolios:
   - name: starter

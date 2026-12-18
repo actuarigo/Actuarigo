@@ -119,7 +119,7 @@ func TestInheritNotesInRunLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log strings.Builder
-	o := Options{Projection: p, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Workers: 2, Log: &log}
+	o := Options{Projection: withFixtureScenarios(t, p), Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out"), Workers: 2, Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

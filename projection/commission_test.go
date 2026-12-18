@@ -10,13 +10,13 @@ import (
 func commissionBasis(t *testing.T) *assumptions.Basis {
 	b := basisWith(flatTable(t, 0.01))
 	b.DiscountRate = 0.05
-	b.ExpensePerPolicyPA = assumptions.Flat(12.0)
-	b.ExpensePctPremium = assumptions.Flat(0.02)
-	b.AcqPerPolicy = assumptions.Flat(100.0)
-	b.AcqPer1000Face = assumptions.Flat(1.0)
-	b.AcqPctFirstYear = assumptions.Flat(0.10)
-	b.CommissionUpfront = assumptions.Flat(0.90)
-	b.CommissionTrail = assumptions.Flat([]float64{0.05, 0.02})
+	setCost(b, maintPerPolicy, 12.0)
+	setCost(b, maintPremium, 0.02)
+	setCost(b, acqPerPolicy, 100.0)
+	setCost(b, acqPer1000Face, 1.0)
+	setCost(b, acqPremium, 0.10)
+	setCost(b, commFirstYear, 0.90)
+	setCost(b, commRenewal, []float64{0.05, 0.02})
 	return b
 }
 
@@ -95,7 +95,10 @@ func TestInforceFirstYearCosts(t *testing.T) {
 }
 
 func TestCommissionRate(t *testing.T) {
-	pb := assumptions.PolicyBasis{CommissionUpfront: 0.9, CommissionTrail: []float64{0.05, 0.02}}
+	pb := assumptions.PolicyBasis{CommissionItems: []assumptions.PolicyCostItem{
+		{On: assumptions.OnPremium, Rate: 0.9, From: 1, To: 1},
+		{On: assumptions.OnPremium, ByYear: assumptions.RepeatingVector{0.05, 0.02}, HasByYear: true, From: 2},
+	}}
 	for py, want := range map[int]float64{1: 0.9, 2: 0.05, 3: 0.02, 10: 0.02} {
 		if got := pb.CommissionRate(py); got != want {
 			t.Errorf("policy year %d: %v, want %v", py, got, want)

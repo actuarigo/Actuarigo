@@ -7,10 +7,12 @@ package upgrade
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -44,9 +46,10 @@ const (
 	// KindPlan is a sales plan (internal/runner/newbusiness.go): no
 	// format_version, no moves yet.
 	KindPlan = "plan"
-	// KindValuationBasis is a us_stat reserve method's valuation-basis file
-	// (reserves/us_stat_basis.go): format version 1, no moves yet, so it is
-	// not in Versioned (the upgrade writes no format_version on it).
+	// KindValuationBasis is a product's statutory_basis file, the settings
+	// of its us_stat reserve method (reserves/us_stat_basis.go): format
+	// version 1, no moves yet, so it is not in Versioned (the upgrade
+	// writes no format_version on it).
 	KindValuationBasis = "valuation_basis"
 	// KindValuation is a valuation file (reporting/setup.go, EB2a): format
 	// version 1, no moves.
@@ -131,7 +134,7 @@ func Kind(raw []byte) string {
 	case has("nier", "initial_surplus", "investment_income", "label"):
 		return KindFinancials
 	case has("inforce", "valuation_date", "holdings", "strategy", "templates", "external_cashflows") ||
-		has("investment_expense") && has("spreads", "cash", "transaction_costs_bps", "realised_gains", "opening_assets"):
+		has("investment_expense") && has("spreads", "cash", "transaction_costs_bps", "realized_gains", "opening_assets"):
 		return KindAssets
 	case has("bought_assets", "universe", "shortfall") || has("kind") && has("weights", "buckets", "targets", "first_trade", "cash", "spreads"):
 		return KindStrategy
@@ -163,8 +166,22 @@ func productsHaveBands(v any) bool {
 }
 
 // KindOfFile is Kind of a file on disk; a file that extends another is of
-// its base's kind (its own keys may be too few to tell).
+// its base's kind (its own keys may be too few to tell). A chain that
+// comes back to a file it has read is an error (Chain's).
 func KindOfFile(path string) (string, error) {
+	return kindOfFile(path, nil)
+}
+
+var errExtendsCycle = errors.New("extends cycle")
+
+func kindOfFile(path string, seen []string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if slices.Contains(seen, abs) {
+		return "", fmt.Errorf("%s: %w", seen[0], errExtendsCycle)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -172,7 +189,11 @@ func KindOfFile(path string) (string, error) {
 	doc, _, err := yamlx.ParseFile(path)
 	if err == nil {
 		if base, _ := yamlx.Extends(doc); base != "" {
-			if k, err := KindOfFile(yamlx.Rel(path, base)); err == nil && k != "" {
+			k, err := kindOfFile(yamlx.Rel(path, base), append(seen, abs))
+			if errors.Is(err, errExtendsCycle) {
+				return "", err
+			}
+			if err == nil && k != "" {
 				return k, nil
 			}
 		}
@@ -204,6 +225,13 @@ func Text(raw []byte, kind string) ([]byte, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if kind == KindLiability {
+		var dropped []string
+		if out, dropped, err = retiredCrediting(out); err != nil {
+			return nil, nil, err
+		}
+		made = append(made, dropped...)
+	}
 	if slices.Contains(Versioned, kind) {
 		want := Current(kind)
 		if kind == KindPeriod {
@@ -220,6 +248,70 @@ func Text(raw []byte, kind string) ([]byte, []string, error) {
 			made = append(made, fmt.Sprintf("format_version: %d", want))
 		}
 		out = v
+	}
+	return out, made, nil
+}
+
+// retiredCrediting drops the crediting rules' retired method: specified
+// (assumptions.CreditingBlocks), which said each rate gives its own source,
+// as every rate now does. Any other method, an earned key, or a method the
+// text cannot drop line by line (a varies-by rule, a block on one line) is
+// an error that says how to write it now: the loader refuses them all.
+func retiredCrediting(raw []byte) ([]byte, []string, error) {
+	doc, err := yamlx.ParseText(raw, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	var drop []string
+	var errs []error
+	for _, block := range assumptions.CreditingBlocks {
+		n := doc.At(block)
+		if n == nil {
+			continue
+		}
+		var walk func(n *yamlx.Node, flat bool)
+		walk = func(n *yamlx.Node, flat bool) {
+			for i, k := range n.Keys {
+				v := n.Values[i]
+				switch {
+				case k == "method" && flat && v.Kind == yamlx.ScalarNode && strings.EqualFold(strings.TrimSpace(v.Str), "specified") && n.Get("earned") == nil:
+					drop = append(drop, block+".method")
+				case k == "method" || k == "earned":
+					errs = append(errs, fmt.Errorf("line %d: %s: %s is gone and cannot be upgraded as written: %s", n.KeyPos[i].Line, block, k, assumptions.CreditingMethodGone))
+				}
+			}
+			for _, v := range append(slices.Clone(n.Values), n.Items...) {
+				walk(v, false)
+			}
+		}
+		walk(n, true)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, nil, err
+	}
+	if len(drop) == 0 {
+		return raw, nil, nil
+	}
+	pt, err := yamlx.NewPatch(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	var made []string
+	for _, key := range drop {
+		if err := pt.Delete(key); err != nil {
+			return nil, nil, err
+		}
+		made = append(made, key+": specified removed (each rate gives its own source)")
+	}
+	out := pt.Bytes()
+	after, err := yamlx.ParseText(out, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, key := range drop {
+		if after.At(key) != nil {
+			return nil, nil, fmt.Errorf("%s is gone: write the block one key a line to upgrade it, or remove the key by hand", key)
+		}
 	}
 	return out, made, nil
 }
@@ -294,6 +386,13 @@ func File(path, kind string) (*Change, error) {
 	if err != nil {
 		return nil, err
 	}
+	return FileText(path, kind, raw)
+}
+
+// FileText is File of a file whose text is raw (the text an earlier step
+// will write, in a preview).
+func FileText(path, kind string, raw []byte) (*Change, error) {
+	var err error
 	if kind == "" {
 		if kind, err = KindOfFile(path); err != nil {
 			return nil, err

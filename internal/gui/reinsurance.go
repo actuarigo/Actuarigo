@@ -35,7 +35,21 @@ type reinsuranceProduct struct {
 	// face whatever the record, so a YRT band given no retention_basis
 	// follows the amount at risk (constant).
 	DeathBenefitVaries bool `json:"death_benefit_varies,omitempty"`
+	// RetentionDefault is the retention_basis a YRT band given none takes
+	// on every policy of the product (constant where the death benefit
+	// always varies), or "" where it depends on the policy
+	// (projection's deathBenefitLevel), RetentionDefaultNote saying how.
+	// Both are empty on a product that takes no YRT.
+	RetentionDefault     string `json:"retention_default,omitempty"`
+	RetentionDefaultNote string `json:"retention_default_note,omitempty"`
 }
+
+// retentionByPolicyNote is the treaty page's default retention basis on a
+// product whose death benefit is level on some policies only (the cases
+// of projection's deathBenefitLevel, in the page's words).
+const retentionByPolicyNote = "Given no choice, a policy whose death benefit stays at its face keeps the share of its face ceded at the start (Proportional); " +
+	"a policy whose death benefit changes (a face that grows or shrinks, a graded or limited benefit, a return of premium on death, " +
+	"paid-up additions or attached bonuses, or an endowment reduced by its survival payments) follows the amount at risk each month (Constant)."
 
 // reinsuranceProducts is every product type's entry, by id.
 func reinsuranceProducts() map[string]reinsuranceProduct {
@@ -47,13 +61,17 @@ func reinsuranceProducts() map[string]reinsuranceProduct {
 			if f != string(reinsurance.YRT) {
 				continue
 			}
+			r.RetentionDefault, r.RetentionDefaultNote = "", retentionByPolicyNote
+			if r.DeathBenefitVaries {
+				r.RetentionDefault, r.RetentionDefaultNote = string(reinsurance.RetentionConstant), ""
+			}
 			r.NARBasis = string(reinsurance.NARDeathBenefit)
-			r.NARChoices = labelled(string(reinsurance.NARDeathBenefit), "Death benefit", string(reinsurance.NARLessCashValue), "Death benefit less cash value",
+			r.NARChoices = labeled(string(reinsurance.NARDeathBenefit), "Death benefit", string(reinsurance.NARLessCashValue), "Death benefit less cash value",
 				string(reinsurance.NARLessReserve), "Death benefit less reserve")
 			r.NARHelp = "The amount the reinsurer is at risk for. On a traditional product this is normally the whole death benefit; a treaty may cede the death benefit less the cash value or less the reserve instead."
 			if projection.ProductTakesAccountValue(p.ID) {
 				r.NARBasis, r.NARAlways = string(reinsurance.NARLessAccountValue), true
-				r.NARChoices = labelled(string(reinsurance.NARLessAccountValue), "Death benefit less account value", string(reinsurance.NARDeathBenefit), "Death benefit")
+				r.NARChoices = labeled(string(reinsurance.NARLessAccountValue), "Death benefit less account value", string(reinsurance.NARDeathBenefit), "Death benefit")
 				r.NARHelp = "The amount the reinsurer is at risk for. On UL this is normally the death benefit less the account value."
 			}
 		}

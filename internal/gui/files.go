@@ -9,6 +9,7 @@ package gui
 // other side: the one place that calls the server.
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -26,6 +27,12 @@ type Files interface {
 	// Write writes a file, creating its folder, keeping an existing
 	// file's permissions.
 	Write(path string, data []byte) error
+	// WriteNew writes a new file atomically, never replacing another file.
+	WriteNew(path string, data []byte) error
+	// WriteFrom writes a file from r as it is read, never holding it whole
+	// in memory, atomically as Write does (Save model as's copy of a large
+	// file, CL3 item 5).
+	WriteFrom(path string, r io.Reader) error
 	MkdirAll(dir string) error
 	Open(path string) (io.ReadCloser, error)
 	Stat(path string) (fs.FileInfo, error)
@@ -65,6 +72,33 @@ func (localFiles) Write(path string, data []byte) error {
 	return yamlx.WriteFileAtomic(path, data, mode)
 }
 
+func (localFiles) WriteNew(path string, data []byte) error {
+	savesInProgress.Add(1)
+	defer savesInProgress.Add(-1)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return yamlx.WriteNewFileAtomic(path, data, 0o644)
+}
+
+func checkDestination(files Files, path string, reserved ...string) error {
+	return yamlx.CheckDestination(files.ReadDir, files.Stat, path, reserved...)
+}
+
+func (localFiles) WriteFrom(path string, r io.Reader) error {
+	savesInProgress.Add(1)
+	defer savesInProgress.Add(-1)
+	w, commit, abort, err := yamlx.CreateAtomic(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer abort()
+	if _, err := io.Copy(w, r); err != nil {
+		return err
+	}
+	return commit(path)
+}
+
 func (localFiles) MkdirAll(dir string) error                 { return os.MkdirAll(dir, 0o755) }
 func (localFiles) Open(path string) (io.ReadCloser, error)   { return os.Open(path) }
 func (localFiles) Stat(path string) (fs.FileInfo, error)     { return os.Stat(path) }
@@ -79,6 +113,17 @@ func (localFiles) Remove(path string) error {
 func (localFiles) Exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// fileDirectlyIn is the file name in the folder dir, refused when name, built
+// from a name the model gives (a product's, a portfolio's), would put it
+// anywhere but directly in dir (what names it, for the refusal).
+func fileDirectlyIn(dir, name, what string) (string, error) {
+	p := filepath.Join(dir, name)
+	if filepath.Dir(p) != filepath.Clean(dir) {
+		return "", fmt.Errorf("%s can't name a file in the folder %s: give it a name of letters, digits, _ and - only", what, filepath.Base(dir))
+	}
+	return p, nil
 }
 
 // inside reports whether p is in dir or a folder below it.

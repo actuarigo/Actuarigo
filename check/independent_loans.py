@@ -8,16 +8,16 @@ lapses, reduced paid-up elections and expiries, the policy year and the cash
 value per policy (at τ for universal life, cash_value_per_policy_at_timing;
 and, at the valuation date, policy_summary.csv's opening cash value). Everything loan-related is rebuilt: the charged rate (the
 basis', the record's loan_rate, or the 5-year scenario rate plus 2%), the
-accrual to τ, the overloan test (against the cash value on whole life, the
-account value at τ before the surrender charge on universal life: the cash
-value plus the surrender charge per policy surrendering), the new loan
-(none: new loans are not modeled, SPEC_V14; the bases take no utilisation),
-the netting of the balance by the policies leaving, at
-most each one's benefit (the death benefit, the cash value at τ), the rest
+accrual to the loan step, the overloan test (against the cash value on
+whole life or the account value before the surrender charge on universal
+life, both at the loan step), the new loan
+(none: new loans are not modeled, SPEC_V14; the bases take no utilization),
+the netting of the balance accrued to τ by the policies leaving, at most
+each one's benefit (the death benefit, the cash value at τ), the rest
 written off, the balance converted on a reduced paid-up election, the interest accrued,
 the balance at the month-end, and, for universal life, the collateral account
-credited 4%, swept up to the balance at τ each month (with the new loan, as
-far as the account value at τ less the collateral holds it). It then checks the line totals and PVs of aggregate_summary.csv
+credited 4%, swept up to the balance at the loan step each month (with the
+new loan, as far as the account value then less the collateral holds it). It then checks the line totals and PVs of aggregate_summary.csv
 and that net_cash_flow is the gross cash flow less new loans plus the
 netting. A universal life month with no policy surrendering, whose account
 value at τ the outputs do not hold, takes its overloan as given.
@@ -53,8 +53,8 @@ overloan test reads the account value then (the account value at τ less
 each account's growth from the monthiversary to τ: the declared rate's on
 the earning account, the collateral's own), the collateral is swept up to
 the balance then, and the balance and the collateral are credited for the
-whole month from there; the policies leaving at τ settle that balance
-against what they are paid at τ. Whole life and endowments keep the loan
+whole month from there for those staying. Policies leaving at τ settle
+the balance accrued to τ against what they are paid then. Whole life and endowments keep the loan
 step at τ.
 
 Usage, from the repo root: python3 check/independent_loans.py ."""
@@ -115,6 +115,9 @@ N = 600
 var3 = [r + 0.02 for r in scenario_rates(f"{td}/interest_scenarios_3.csv", 3, N)]
 var1 = [r + 0.02 for r in scenario_rates(f"{td}/interest_scenarios.csv", 1, N)]
 LINES["wl_loans_var"]["rate"] = lambda t, py: var3[t]
+# A projection names one scenario file and run for all its lines: wl_loans_var runs in one of its own,
+# on the falling path (scenario 3 of interest_scenarios_3); the others on the level one-scenario file.
+LINES["wl_loans_var"]["scenarios"] = ("interest_scenarios_3.yaml", 3)
 LINES["ul_loans_var"]["rate"] = lambda t, py: var1[t]
 # wl_loans on the pv_cash_flows reserve, which values the loans, 40% coinsured (and 30% YRT of the
 # death benefit less the cash value the coinsurance leaves, applies_to_retained:
@@ -122,7 +125,7 @@ LINES["ul_loans_var"]["rate"] = lambda t, py: var1[t]
 # it is, and as no loan is shared with the reinsurer the coinsurance cedes 40% of the gross death
 # benefits and surrenders, and 40% of the PV at 5% (the discount rate) of the gross flows it cedes
 # as its reserve: benefits less the premiums net of the allowances (50% in policy year 1, 8% after).
-LINES["wl_loans_re_pv"] = dict(LINES["wl_loans"], reserves=f"{td}/reserves/reserves.yaml", treaties=f"{td}/reinsurance_loans.yaml",
+LINES["wl_loans_re_pv"] = dict(LINES["wl_loans"], reserve="pv_cash_flows", treaties=f"{td}/reinsurance_loans.yaml",
                                coins=("coins_40", 0.4, lambda py: 0.5 if py == 1 else 0.08))
 
 tmp = mkdtemp()
@@ -133,17 +136,20 @@ for name in ("wl_loans", "ul_loans"):
     open(f"{tmp}/{name}_horizon.yaml", "w").write(f"extends: {td}/{LINES[name]['basis']}\nlapse_at_horizon: true\n")
     LINES[f"{name}_10"] = dict(LINES[name], years=10)
     LINES[f"{name}_horizon"] = dict(LINES[name], basis_path=f"{tmp}/{name}_horizon.yaml", horizon_of=f"{name}_10", years=10)
-open(f"{tmp}/av.yaml", "w").write("method: account_value\n")
-for years in (50, 10):
-    with open(f"{tmp}/projection_{years}.yaml", "w") as f:
-        f.write(f"valuation_date: 2026-01-31\nhorizon_years: {years}\ntime_step: monthly\ncash_flow_timing: 0.5\nlines_of_business:\n")
+DEFAULT_SCENARIOS = ("interest_scenarios.yaml", 1)
+for years, scen in sorted({(l.get("years", 50), l.get("scenarios", DEFAULT_SCENARIOS)) for l in LINES.values()}):
+    run = f"{years}" if scen == DEFAULT_SCENARIOS else f"{years}_s{scen[1]}"
+    with open(f"{tmp}/projection_{run}.yaml", "w") as f:
+        f.write(f"valuation_date: 2026-01-31\nhorizon_years: {years}\ntime_step: monthly\ncash_flow_timing: 0.5\n"
+                f"scenarios: {{interest: {td}/{scen[0]}, run: {scen[1]}}}\nlines_of_business:\n")
         for name, l in LINES.items():
-            if l.get("years", 50) == years:
+            if l.get("years", 50) == years and l.get("scenarios", DEFAULT_SCENARIOS) == scen:
+                l["out"] = f"{tmp}/out_{run}"
                 f.write(f"  - {{name: {name}, product: {l['product']}, inforce: {td}/{l['inforce']}, inforce_layout: {td}/inforce/{l['layout']}, "
-                        f"assumptions: {l.get('basis_path', td + '/' + l['basis'])}" + (", reserves: " + f"{tmp}/av.yaml" if l["av"] else "") +
-                        (f", reserves: {l['reserves']}" if "reserves" in l else "") + (f", reinsurance: {l['treaties']}" if "treaties" in l else "") + "}\n")
-    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection_{years}.yaml", "-reserves", f"{td}/reserves/cash_value.yaml",
-                    "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none", "-detail", "all", "-out", f"{tmp}/out_{years}"]),
+                        f"assumptions: {l.get('basis_path', td + '/' + l['basis'])}" + ", reserve_method: " + ("account_value" if l["av"] else l.get("reserve", "cash_value")) +
+                        (f", reinsurance: {l['treaties']}" if "treaties" in l else "") + "}\n")
+    subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{tmp}/projection_{run}.yaml",
+                    "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-financials", "none", "-detail", "all", "-out", f"{tmp}/out_{run}"]),
                    cwd=root, check=True, capture_output=True)
 
 worst = {}; checks = 0
@@ -155,7 +161,7 @@ def comp(what, want, got, scale=1.0):
 for name, l in LINES.items():
     if l.get("reference"):
         continue
-    out = f"{tmp}/out_{l.get('years', 50)}/{name}"
+    out = f"{l['out']}/{name}"
     recs = {r["id"]: r for r in rows(f"{td}/{l['inforce']}")}
     summ = {r["id"]: r for r in rows(f"{out}/policy_summary.csv")}
     tot = dict(new=[0.0] * N, netting=[0.0] * N, write_off=[0.0] * N, bal=[0.0] * N, scale=[0.0] * N, pv_new=0.0, pv_net=0.0, pv_write_off=0.0, open=0.0)
@@ -177,7 +183,7 @@ for name, l in LINES.items():
         tot["open"] += bal * float(rec["policy_count"])
         cv0 = float(summ[pid]["opening_cash_value_total"]) / float(rec["policy_count"])
         # A lapse in a premium month is paid from the cash value just after the premium: on the SNFL
-        # minimum (whole life), the value before it plus the adjusted premium's instalment.
+        # minimum (whole life), the value before it plus the adjusted premium's installment.
         per_year = {"annual": 1, "semiannual": 2, "quarterly": 4, "monthly": 12}.get(rec["premium_mode"], 1)
         inst = float(summ[pid]["adjusted_premium"] or 0) / per_year if l["product"] == "whole_life" else 0.0
         for t in range(n):
@@ -216,6 +222,7 @@ for name, l in LINES.items():
             if l["basis_av"]:
                 new = float(r["new_loans"]) / lives  # available value not in the outputs: taken as given
             at = accrued + new
+            exit_bal = at * (1 + ch) ** ((TAU - step) / 12)
             end = at * (1 + ch) ** ((1 - step) / 12)
             elect = 0.0  # no reduced paid-up elections (SPEC_V2)
             stay = float(d[t + 1]["inforce_bom"]) if t + 1 < n else lives - deaths - lapses - float(r["expiries"])
@@ -229,10 +236,10 @@ for name, l in LINES.items():
             leaving = lives - stay - elect
             sb = float(r.get("survival_benefits") or 0)
             maturity = (float(r["maturities"]) - sb) / matured if matured > 0 else 0.0
-            netting = (deaths * min(at, float(r["death_benefit_per_policy"])) + cash_lapses * min(at, c_lapse) + matured * min(at, maturity)
-                       + (leaving - deaths - cash_lapses - matured) * at)
-            write_off = leaving * at - netting
-            interest = lives * (accrued - bal) + (stay + elect) * (end - at)
+            netting = (deaths * min(exit_bal, float(r["death_benefit_per_policy"])) + cash_lapses * min(exit_bal, c_lapse) + matured * min(exit_bal, maturity)
+                       + (leaving - deaths - cash_lapses - matured) * exit_bal)
+            write_off = leaving * exit_bal - netting
+            interest = lives * (accrued - bal) + (stay + elect) * (end - at) + leaving * (exit_bal - at)
             conv = elect * end
             # a survival benefit repays the balance of the policies staying, at the month-end, up to the benefit
             if sb > 0 and stay > 0:
@@ -247,8 +254,8 @@ for name, l in LINES.items():
                 want["collateral_value_eom"] = 0.0
             elif l["av"]:
                 cr = l["cred"](py)
-                # the sweep: the collateral at τ brought up to the balance then (accrued), with the new loan, as
-                # far as the earning accounts (the account value at τ less the collateral) hold it; none when
+                # the sweep at the loan step brings the collateral up to the balance then, with the new loan, as
+                # far as the earning accounts (the account value then less the collateral) hold it; none when
                 # overloaned
                 ctau = coll * (1 + cr) ** (step / 12)
                 sweep = 0.0 if over else max(accrued - ctau, 0.0)

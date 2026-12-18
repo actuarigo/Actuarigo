@@ -64,6 +64,10 @@ type lineResult struct {
 	readWarnings   []string
 	midTermWarning string
 	faceChangeNote string
+	// absent are the columns the line's format names that its in-force
+	// file lacks, as read (absentcolumns.go): a run noting them for its
+	// manifest, or a close for its log, from a stored result too.
+	absent []projection.AbsentColumn
 	// key is the hash the result is filed under in the run's disk store
 	// (lcfStore), "" when it is not there: a run keeping results for its
 	// sensitivities (keepLines) keeps the key and reads the result back.

@@ -25,6 +25,9 @@ type RecordValues struct {
 	// at the valuation date.
 	DeferredPremium        bool
 	DeferredPremiumOpening float64
+	// Measures are RunOptions.RecordMeasure's numbers for the policy, nil
+	// without one.
+	Measures []float64
 }
 
 // copyFrom fills v's numbers from cf, the buffer the policy was just

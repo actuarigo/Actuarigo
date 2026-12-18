@@ -71,7 +71,7 @@ func TestPVReserveSharedFileByLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Out: filepath.Join(dir, "out"), PolicySummary: true, Workers: 1, Log: &log}
 	runOK(t, o)
 	at4 := checkReserveIsPV(t, filepath.Join(o.Out, "at4", "policy_summary.csv"), pvReserve+"4%")
@@ -81,7 +81,7 @@ func TestPVReserveSharedFileByLine(t *testing.T) {
 			t.Errorf("policy %s: the same opening reserve %v at 4%% and 5%%", id, r)
 		}
 	}
-	for _, want := range []string{"reserves    " + pvReserve + "4%  (", "reserves    " + pvReserve + "5%  (", "reserves by line (at4: " + pvReserve + "4%; at5: " + pvReserve + "5%)"} {
+	for _, want := range []string{"reserves    " + pvReserve + "4%\n", "reserves    " + pvReserve + "5%\n", "reserves by line (at4: " + pvReserve + "4%; at5: " + pvReserve + "5%)"} {
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("the run log has no %q:\n%s", want, log.String())
 		}
@@ -109,7 +109,7 @@ func TestPVReserveFollowsSensitivityRate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	o := Options{Projection: ledgerProjection(t, ""), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
+	o := Options{Projection: withPVReserves(t, ledgerProjection(t, "")), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml",
 		Sensitivities: sens, Out: filepath.Join(dir, "out"), PolicySummary: true, Workers: 1, Log: &log}
 	runOK(t, o)
 	base := checkReserveIsPV(t, filepath.Join(o.Out, "preneed", "policy_summary.csv"), pvReserve+"5%")

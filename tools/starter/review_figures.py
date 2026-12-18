@@ -9,7 +9,7 @@ read; the inputs (in-force, holdings, assumptions) are read from examples/starte
 Section 5 reads every LABEL folder there (cpu2, cpu4): each measured command's wall seconds, CPU
 seconds and peak memory (measure.py), and, per close, its nodes' seconds summed by block (a node's
 block: its block=, else the line its unit= or lcf/ names, else "shared"; on more than one worker
-the sums exceed the wall time). The per-step breakdown is summarise.py's <label>.summary.txt.
+the sums exceed the wall time). The per-step breakdown is summarize.py's <label>.summary.txt.
 
 Amounts are printed in $m. Section 4's ranges are the review's judgment of what a real block of the
 kind shows (each `row` call in section 4); a value outside its range is printed FLAG.
@@ -252,7 +252,7 @@ def market_price(r):
     """A holding's clean price per 1 of par, priced here on its own (the review's check of the
     holdings files' market values): a floating-rate holding at par; a fixed-rate one its scheduled
     flows (a bond's semi-annual coupons and its sinking fund payments, a mortgage loan's level
-    payments on the amortisation left and its balloon, an ABS tranche's monthly coupon and
+    payments on the amortization left and its balloon, an ABS tranche's monthly coupon and
     straight-line principal) at the Bermuda risk-free curve plus its rating's spread, both at the
     flows' principal-weighted average life, less the accrued interest."""
     if r.get("coupon_type") == "float":
@@ -502,7 +502,11 @@ hp = [p / c for c, p, _, _ in hed.values()]
 ecr = yaml.safe_load(open(os.path.join(MODEL, "bermuda", "valuation.yaml")))["at_close"]
 ecr = next(iter(ecr.values()))["ecr"]["entities"]["bermuda"]
 bel_all = sum(ebs(l, "bel") for l in bm)
-exp = lambda l: sum(v for k, v in (ass[l].get("expenses") or {}).items() if isinstance(v, (int, float)) and k != "inflation")
+# The maintenance expense items' rates (the per policy amount, a share of account value or
+# premium too small to matter) and the premium tax, as numbers.
+exp = lambda l: sum(v for v in [it.get("rate") for it in (ass[l].get("expenses") or {}).get("items") or []
+                                if (it.get("counts_as") or "maintenance") == "maintenance"] + [(ass[l].get("expenses") or {}).get("premium_tax")]
+                    if isinstance(v, (int, float)))
 
 # (block, ratio, value text, value or None, lo, hi, range text)
 R4 = []

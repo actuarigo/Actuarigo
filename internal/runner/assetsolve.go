@@ -132,11 +132,16 @@ func blockPVBenefits(parts []blockPart, col *assets.Collar, res blockSolveResult
 // solve scales with it: the segment's opening_cash for a standalone block,
 // 0 for a pooled one.
 func segmentConfig(sh shared, block *projection.Block, sc int) (*assets.Config, float64, error) {
-	cfg, seg, err := segmentHoldings(sh, block)
+	cfg, seg, e, err := segmentHoldingsEntry(sh, block)
 	if err != nil {
 		return nil, 0, err
 	}
-	if cfg, err = cfg.ForScenario(sc); err != nil {
+	if e != nil {
+		cfg, err = e.forScenario(sc) // calibrated once a run (preparedHoldings)
+	} else {
+		cfg, err = cfg.ForScenario(sc)
+	}
+	if err != nil {
 		return nil, 0, fmt.Errorf("segment %s: %w", seg.Name, err)
 	}
 	cash := 0.0
@@ -160,6 +165,9 @@ func blockSegment(sh shared, block *projection.Block) (*projection.Segment, erro
 	if seg == nil {
 		return nil, fmt.Errorf("no segment %q in the structure", block.Segment)
 	}
+	if !sh.ownAssets.keepsEntity(seg.Entity) {
+		return nil, fmt.Errorf("segment %s is not in this valuation", seg.Name)
+	}
 	if len(seg.Portfolios) == 0 {
 		return nil, fmt.Errorf("segment %s has no portfolios", seg.Name)
 	}
@@ -172,34 +180,56 @@ func blockSegment(sh shared, block *projection.Block) (*projection.Segment, erro
 // -strategy, sh.pool), as loadSegments does (OT2d); a stress naming one
 // comes before the run's (stressPool.over).
 func segmentHoldings(sh shared, block *projection.Block) (*assets.Config, *projection.Segment, error) {
+	cfg, seg, _, err := segmentHoldingsEntry(sh, block)
+	return cfg, seg, err
+}
+
+// segmentHoldingsEntry is segmentHoldings, loaded once a run
+// (preparedHoldings): with the run's entry, nil without a cache.
+func segmentHoldingsEntry(sh shared, block *projection.Block) (*assets.Config, *projection.Segment, *preparedEntry, error) {
 	seg, err := blockSegment(sh, block)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	strategy := block.Strategy
 	if strategy == "" && sh.pool != nil && sh.pool.Strategy != nil {
 		strategy = sh.pool.Strategy.Name
 	}
 	o := Options{Portfolios: strings.Join(seg.Portfolios, ","), Strategy: strategy}
-	spec, _, err := selectPool(o, sh.settings)
+	set := sh.settings
+	set.Portfolios = sh.ownAssets.portfoliosIn(set.Portfolios)
+	load := func() (*assets.Config, error) {
+		spec, _, err := selectPool(o, set)
+		if err != nil {
+			return nil, fmt.Errorf("segment %s: %w", seg.Name, err)
+		}
+		if spec == nil {
+			return nil, fmt.Errorf("segment %s selects no complete portfolio", seg.Name)
+		}
+		sh.stressPool.over(spec, block)
+		sh.ownAssets.scopePool(spec)
+		opts := sh.assetOptions()
+		opts.Pool = spec
+		cfg, err := assets.LoadPool(*spec, opts)
+		if err != nil {
+			return nil, fmt.Errorf("segment %s: %w", seg.Name, err)
+		}
+		sh.inputs.noteAbsent(poolAbsent(cfg)...)
+		return selectSegmentHoldings(cfg, *seg, seg.Portfolios)
+	}
+	var e *preparedEntry
+	if key, ok := holdingsKey(sh, set, o, block, seg); ok {
+		e = sh.prepared.entry(key)
+	}
+	if e == nil {
+		cfg, err := load()
+		return cfg, seg, nil, err
+	}
+	cfg, err := e.load(load)
 	if err != nil {
-		return nil, nil, fmt.Errorf("segment %s: %w", seg.Name, err)
+		return nil, nil, nil, err
 	}
-	if spec == nil {
-		return nil, nil, fmt.Errorf("segment %s selects no complete portfolio", seg.Name)
-	}
-	sh.stressPool.over(spec, block)
-	opts := sh.assetOptions()
-	opts.Pool = spec
-	cfg, err := assets.LoadPool(*spec, opts)
-	if err != nil {
-		return nil, nil, fmt.Errorf("segment %s: %w", seg.Name, err)
-	}
-	cfg, err = selectSegmentHoldings(cfg, *seg, seg.Portfolios)
-	if err != nil {
-		return nil, nil, err
-	}
-	return cfg, seg, nil
+	return cfg, seg, e, nil
 }
 
 // stressPool is a stress's asset pool (sensitivityRun.pool) as a block
@@ -275,6 +305,9 @@ type blockSolveResult struct {
 	// on, by scenario (in Scenarios' order) then line: the values the
 	// block's assets were solved against. Nil without coupled lines.
 	Coupled []map[string]*lineResult
+	// CoupledKeys are, as Coupled, each value's entry in the LCF store on
+	// disk, "" for one not on disk (no disk store, or not stored).
+	CoupledKeys []map[string]store.Hash
 	// Stored are the LCF store's entries the coupled lines' passes read or
 	// wrote on disk, in the order first used (projectCoupled): what a
 	// re-run of the solve reads again, which a close names so retention
@@ -397,6 +430,14 @@ func solveBlocks(ctx context.Context, o Options, sh shared, parts []blockPart, b
 		}
 		anyCoupled = anyCoupled || len(p.coupled) > 0
 	}
+	if col, ok := bs.Target.(*assets.Collar); ok && anyCoupled && !col.KeepResults {
+		// The coupled lines' earned paths read each scenario's projection
+		// at the answer: keep them (a copy: the caller's collar is not
+		// written).
+		keep := *col
+		keep.KeepResults = true
+		bs.Target = &keep
+	}
 	months := sh.settings.RunConfig().HorizonMonths
 	cfgs := make([][]*assets.Config, len(parts))
 	var overlayNotes []string // the first scenario's, block by block
@@ -451,10 +492,13 @@ func solveBlocks(ctx context.Context, o Options, sh shared, parts []blockPart, b
 	out := blockSolveResult{Scenarios: bs.Scenarios, Held: bs.Target == nil, Told: toldTolerance(bs.Target), OverlayNotes: overlayNotes}
 	stored := map[store.Hash]bool{}
 	lines := make([][]map[string]*lineResult, len(parts))
+	keys := make([][]map[string]store.Hash, len(parts)) // the coupled values' entries on disk, as lines
 	project := func() error {
 		for b, p := range parts {
 			lines[b] = make([]map[string]*lineResult, len(p.results))
+			keys[b] = make([]map[string]store.Hash, len(p.results))
 			for i, sc := range bs.Scenarios {
+				keys[b][i] = map[string]store.Hash{}
 				lines[b][i] = maps.Clone(p.results[i])
 				if lines[b][i] == nil { // a block of coupled lines only
 					lines[b][i] = map[string]*lineResult{}
@@ -473,6 +517,7 @@ func solveBlocks(ctx context.Context, o Options, sh shared, parts []blockPart, b
 						out.Stored = append(out.Stored, h)
 					}
 					lines[b][i][pl.line.Name] = lr
+					keys[b][i][pl.line.Name] = h
 				}
 			}
 		}
@@ -490,6 +535,11 @@ func solveBlocks(ctx context.Context, o Options, sh shared, parts []blockPart, b
 			result.Notes = assets.ConfigNotes(all)
 		}
 	}()
+	// start is each scenario's answer from the previous pass, which a
+	// run-off solve under a tolerance above a cent keeps while it still
+	// meets the target (assets.RunOffSet.Start), so the earned path is not
+	// moved by the answer changing within the tolerance from pass to pass.
+	var start []float64
 	for {
 		segs := make([]assets.Segment, len(parts))
 		for b, p := range parts {
@@ -506,13 +556,18 @@ func solveBlocks(ctx context.Context, o Options, sh shared, parts []blockPart, b
 		var res assets.SetResult
 		var err error
 		// The run's worker count bounds the scenarios solved at once (PF2);
-		// cancelling the run stops the solve at its next trial.
+		// canceling the run stops the solve at its next trial.
 		run := assets.SolveRun{Context: ctx, Workers: o.Workers}
 		switch {
 		case bs.Target == nil:
 			res, err = projectHeld(segs[0].Configs, segs[0].Options)
 		case len(segs) == 1:
-			res, err = run.SolveSet(segs[0].Configs, segs[0].Options, bs.Target)
+			target := bs.Target
+			if t, ok := target.(assets.RunOffSet); ok && start != nil {
+				t.Start = start
+				target = t
+			}
+			res, err = run.SolveSet(segs[0].Configs, segs[0].Options, target)
 		default:
 			res, err = run.SolveSegments(segs, bs.Target)
 		}
@@ -520,13 +575,24 @@ func solveBlocks(ctx context.Context, o Options, sh shared, parts []blockPart, b
 			return fail("%w", err)
 		}
 		out.Passes++
+		if _, ok := bs.Target.(assets.RunOffSet); ok && anyCoupled && len(segs) == 1 && len(res.Results) == len(bs.Scenarios) {
+			start = make([]float64, len(res.Results))
+			for i, r := range res.Results {
+				if r != nil {
+					start[i] = r.SolvedScale()
+				}
+			}
+		}
 		if anyCoupled {
 			out.Coupled = make([]map[string]*lineResult, len(bs.Scenarios))
+			out.CoupledKeys = make([]map[string]store.Hash, len(bs.Scenarios))
 			for i := range bs.Scenarios {
 				out.Coupled[i] = map[string]*lineResult{}
+				out.CoupledKeys[i] = map[string]store.Hash{}
 				for b, p := range parts {
 					for _, pl := range p.coupled {
 						out.Coupled[i][pl.line.Name] = lines[b][i][pl.line.Name]
+						out.CoupledKeys[i][pl.line.Name] = keys[b][i][pl.line.Name]
 					}
 				}
 			}

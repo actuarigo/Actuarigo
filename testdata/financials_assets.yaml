@@ -2,8 +2,8 @@
 #
 # Statements with investment income from the in-force asset portfolio.
 
-format_version: 2
+format_version: 3
 
 investment_income: asset_portfolio
-assets: assets/assets.yaml
+opening_assets: {scale_to: liabilities_plus_surplus}
 initial_surplus: 100000

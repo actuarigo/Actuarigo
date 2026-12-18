@@ -1,0 +1,12 @@
+# TEST FIXTURE (valuation index scenarios): one path of constant levels. EVERY VALUE IS MADE UP FOR TESTING.
+name: "one path of constant levels"
+
+file:
+  path: index_flat.csv
+
+scenario: {column: scenario}
+time:     {column: month}
+
+indices:
+  - {index: SP500, column: SP500}
+  - {index: NDX, column: NDX}

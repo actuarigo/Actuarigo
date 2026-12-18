@@ -1,0 +1,23 @@
+# The program's defaults for IFRS 17 by product type: the blanks of the
+# valuation file's ifrs17: lines keys coverage_units and
+# investment_component. These are the program's defaults, not the
+# Standard's: each is a judgment the user may change per line.
+#
+# coverage_units: death_benefit (the death benefit in force), annuity_payment
+# (the payment in force), account_value (the account value in force),
+# policies, premium.
+# investment_component: cash_value (the cash surrender value of every
+# contract that leaves in the month, capped at what is paid on that exit),
+# account_value (the same with the account value less surrender charges, and
+# partial withdrawals and annuitized account values whole), none.
+product,coverage_units,investment_component
+preneed,death_benefit,cash_value
+whole_life,death_benefit,cash_value
+term,death_benefit,none
+endowment,death_benefit,cash_value
+spia,annuity_payment,none
+fda,account_value,account_value
+ul,death_benefit,account_value
+fia,account_value,account_value
+iswl,death_benefit,account_value
+iul,death_benefit,account_value

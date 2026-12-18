@@ -71,8 +71,8 @@ asset_strategies:
 	return dir
 }
 
-func poolOptions(dir string) Options {
-	return Options{Projection: filepath.Join(dir, "projection.yaml"), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+func poolOptions(t testing.TB, dir string) Options {
+	return Options{Projection: withPVReserves(t, filepath.Join(dir, "projection.yaml")), Nonforfeiture: "none",
 		Financials: filepath.Join(dir, "financials.yaml"), Strategy: "core", Workers: 1}
 }
 
@@ -82,7 +82,7 @@ func poolOptions(dir string) Options {
 // tags and files, the strategy and the pooled count.
 func TestPoolRun(t *testing.T) {
 	dir := poolModel(t)
-	o := poolOptions(dir)
+	o := poolOptions(t, dir)
 	o.Out = t.TempDir()
 	var log bytes.Buffer
 	o.Log = &log
@@ -115,7 +115,7 @@ func TestPoolRun(t *testing.T) {
 
 	// Named: in model order whatever the order given; one portfolio has
 	// no portfolio columns.
-	one := poolOptions(dir)
+	one := poolOptions(t, dir)
 	one.Portfolios, one.Out = "treaty_b_fw", t.TempDir()
 	if err := Run(context.Background(), one); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestPoolRun(t *testing.T) {
 }
 
 // With sale_priority the asset load report gains a row per portfolio
-// summarising its tiers (AM0c).
+// summarizing its tiers (AM0c).
 func TestPoolLoadReportSaleTiers(t *testing.T) {
 	dir := poolModel(t)
 	edit := func(name, old, new string) {
@@ -141,7 +141,7 @@ func TestPoolLoadReportSaleTiers(t *testing.T) {
 	}
 	edit("assumptions.yaml", "defaults:", "sale_priority: [{rating: [BB, B], value: never}, {rating: BBB, value: 2}, {value: 1}]\ndefaults:")
 	edit("core.yaml", "bought_assets: {", "bought_assets: {sale_priority: 1, ")
-	o := poolOptions(dir)
+	o := poolOptions(t, dir)
 	o.Out = t.TempDir()
 	var log bytes.Buffer
 	o.Log = &log
@@ -186,7 +186,7 @@ func TestPoolSelectionErrors(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			o := poolOptions(dir)
+			o := poolOptions(t, dir)
 			c.edit(&o)
 			if err := Check(o); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
@@ -218,7 +218,7 @@ func TestAssetSensitivities(t *testing.T) {
   - name: none
     strategy: none
 `)
-	o := poolOptions(dir)
+	o := poolOptions(t, dir)
 	o.Sensitivities, o.Out = filepath.Join(dir, "sens.yaml"), t.TempDir()
 	var log bytes.Buffer
 	o.Log = &log

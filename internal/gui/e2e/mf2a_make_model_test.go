@@ -3,6 +3,8 @@
 package e2e
 
 import (
+	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/internal/gui"
+	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 )
@@ -36,7 +39,7 @@ func mf2aFiles(dir string) []string {
 }
 
 // mf2aStart starts a server on the model whose projection file is proj
-// (opened as a model when open, else as start-up finds it from the
+// (opened as a model when open, else on the start screen, CL3, with the
 // preferences in dir/prefs), in the window (its Open dialog native).
 func mf2aStart(t *testing.T, dir, proj string, native *nativePicker, open bool) (*env, *gui.Server) {
 	t.Helper()
@@ -46,7 +49,7 @@ func mf2aStart(t *testing.T, dir, proj string, native *nativePicker, open bool) 
 		if open {
 			s.OpenModel(proj)
 		} else {
-			s.OpenAtStart("", nil)
+			s.OpenAtStart("", "", nil)
 		}
 		if native != nil {
 			s.SetPicker(native)
@@ -69,8 +72,9 @@ func (e *env) fillModelDialog(native *nativePicker, name, where string) {
 }
 
 // New model… makes a model of one file and opens it on Home ("Add your
-// first product", no projection, the menu naming it); started again, the
-// same model opens (D4), its file byte for byte emptyModelFile (D2). A
+// first product", no projection, the menu naming it, the title too);
+// started again, the start screen lists it first in Recent and its row
+// opens it (CL3), its file byte for byte emptyModelFile (D2). A
 // product added and saved: the model file holds that line and nothing else
 // new, and still no run file (D6).
 func TestNewModel(t *testing.T) {
@@ -94,7 +98,7 @@ func TestNewModel(t *testing.T) {
 		t.Errorf("New model's dialog starts %+v, want no name, Where the model's folder's parent %s", start, dir)
 	}
 	e.fillModelDialog(native, "Fresh", where)
-	e.wait(`location.hash === "#/home" && ` + modelBtn("Fresh") + ` && !!document.getElementById("home-first-product") && !document.querySelector("[data-projection]")`)
+	e.wait(`location.hash === "#/home" && ` + modelBtn("Fresh") + ` && !!document.getElementById("home-first-product") && !document.querySelector("[data-projection]") && document.title === "Fresh — Actuarigo"`)
 	fresh := filepath.Join(where, "Fresh")
 	model := filepath.Join(fresh, "config", "projection.yaml")
 	want := strings.Replace(emptyModel(t), `"fixture"`, `"e2e"`, 1)
@@ -113,9 +117,12 @@ func TestNewModel(t *testing.T) {
 	}
 	e.noErrors("New model")
 
-	// Started again: the new model opens, still with no projection.
+	// Started again: the start screen, the new model first in Recent; its
+	// row opens it, still with no projection.
 	r, _ := mf2aStart(t, dir, filepath.Join(cfg, "projection.yaml"), nil, false)
 	r.open("/home")
+	r.wait(`!!document.getElementById("home-start") && document.querySelector('[data-col="recent"] [data-recent]').dataset.recent === "Fresh"`)
+	r.clickSel(`[data-col="recent"] [data-recent="Fresh"]`)
 	r.wait(modelBtn("Fresh") + ` && !!document.getElementById("home-first-product") && !document.querySelector("[data-projection]")`)
 	if raw, _ := os.ReadFile(model); string(raw) != want {
 		t.Errorf("after a restart the model's file:\n%s", raw)
@@ -154,7 +161,7 @@ func TestSaveModelAs(t *testing.T) {
 	os.MkdirAll(filepath.Join(cfg, "store"), 0o755)
 	os.WriteFile(filepath.Join(cfg, "store", "blob"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(cfg, "projection.yaml"), []byte(emptyModel(t)), 0o644)
-	os.WriteFile(filepath.Join(cfg, "base.yaml"), []byte("projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: ../output/base\n"), 0o644)
+	os.WriteFile(filepath.Join(cfg, "base.yaml"), []byte("projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: ../output/base\n"), 0o644)
 	shared := filepath.Join(dir, "shared", "lapse.csv")
 	os.MkdirAll(filepath.Dir(shared), 0o755)
 	os.WriteFile(shared, []byte("year,rate\n"), 0o644)
@@ -219,6 +226,68 @@ func TestSaveModelAs(t *testing.T) {
 		t.Errorf("the original's outputs: %s", got)
 	}
 	e.noErrors("Save model as")
+}
+
+// Save model as opens a usable copy even when the completed run wrote
+// beside the configuration, and does not bring its run record along.
+func TestSaveModelAsWithMixedOutput(t *testing.T) {
+	parallel(t)
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "Mixed", "config")
+	if err := os.MkdirAll(cfg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(cfg, "projection.yaml")
+	run := filepath.Join(cfg, "run.yaml")
+	for path, contents := range map[string]string{
+		proj: emptyModel(t),
+		run:  "projection: projection.yaml\nout: .\nnonforfeiture: none\nfinancials: none\n",
+		filepath.Join(cfg, "scenario_summary.csv"): "year,rate\n1,0.05\n",
+	} {
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rf, err := runner.LoadRunFile(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt := rf.Options(run)
+	opt.Log = io.Discard
+	if err := runner.Run(context.Background(), opt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg, runner.ManifestFile)); err != nil {
+		t.Fatal(err)
+	}
+
+	native := &nativePicker{}
+	e, srv := mf2aStart(t, dir, proj, native, true)
+	e.open("/home")
+	e.wait(modelBtn("Mixed"))
+	e.modelMenuPick("Save model as…")
+	where := filepath.Join(dir, "copies")
+	if err := os.MkdirAll(where, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.fillModelDialog(native, "Mixed copy", where)
+	e.wait(modelBtn("Mixed copy") + ` && !!document.querySelector("[data-projection='run']")`)
+	copyDir := filepath.Join(where, "Mixed copy")
+	if got, want := srv.RunFile(), filepath.Join(copyDir, "config", "run.yaml"); got != want {
+		t.Errorf("open on %s, want %s", got, want)
+	}
+	cfgCopy := filepath.Join(copyDir, "config")
+	for _, name := range []string{"projection.yaml", "run.yaml", "scenario_summary.csv"} {
+		if _, err := os.Stat(filepath.Join(cfgCopy, name)); err != nil {
+			t.Errorf("copy is missing %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{runner.ManifestFile, "run_inputs.csv", "aggregate_cashflows.csv", "aggregate_summary.csv"} {
+		if _, err := os.Stat(filepath.Join(cfgCopy, name)); !os.IsNotExist(err) {
+			t.Errorf("run record %s should not be copied: %v", name, err)
+		}
+	}
+	e.noErrors("Save model as with mixed output")
 }
 
 // Make a new model here, from a folder with no model: New model's dialog,

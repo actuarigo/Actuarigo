@@ -71,7 +71,7 @@ func rowOf(s *xlsx.SheetContents, label string) int {
 	return 0
 }
 
-// amountsOf are the amounts of the row labelled label from column B on,
+// amountsOf are the amounts of the row labeled label from column B on,
 // one per column of cols (NaN where blank).
 func amountsOf(t *testing.T, s *xlsx.SheetContents, label string, cols int) []float64 {
 	t.Helper()
@@ -196,7 +196,7 @@ func checkAllWorkbooks(t *testing.T, out string) int {
 // out.
 func goldenOptions(projection, fin, out string) Options {
 	in := "../../testdata/golden/inputs/"
-	return Options{Projection: in + projection, Reserves: in + "reserves/reserves.yaml", Nonforfeiture: in + "nonforfeiture/preneed_us_snfl.yaml",
+	return Options{Projection: in + projection, Nonforfeiture: in + "nonforfeiture/preneed_us_snfl.yaml",
 		Financials: in + fin, Out: out, Workers: 1, Batch: 100}
 }
 
@@ -248,7 +248,13 @@ func TestStatementWorkbookMain(t *testing.T) {
 	// Added to the prior fixture checkpoints; no workbook/statement output
 	// supplies either expectation (derivation in AF1g report).
 	check(bal, labelOf(bsRows, "total_assets"), 1, 340587542.4475876, xlsx.TotalAmount) // the GLWB lines' two pools (SPEC_40a); the preneed line's ceded reserve on its loans (SPEC_40c); the valuation-date records in force (SPEC_42); the preneed line's new loans gone (SPEC_V14); the term and fda lines' ceded reserve on their flows (SPEC_G2b)
-	check(bal, labelOf(bsRows, "total_cs"), 2, -8096715.817790413, xlsx.SubtotalAmount) // UL, IUL and ISWL steps at the monthiversary (USL02_1 Phase 2); with the WP claims ceded (SPEC_30e); reserves at each line's rate (SPEC_31b); the FDA and ISWL MVAs on the crediting rate, no FIA MVA (SPEC_40b); the preneed line's ceded reserve on its loans (SPEC_40c); the FIA line's exits at least its minimum cash value (SPEC_41); the valuation-date records in force (SPEC_42); the preneed line's new loans gone (SPEC_V14); the term, term_nb and fda lines' ceded reserve on their flows (SPEC_G2b)
+	// The four ULSG records with opening loans recover another 13.666397939992343
+	// over the 11 months of 2026 (raw ULSG replay on the golden inputs, accruing
+	// each exit to mid-month and capping recovery at its benefit). Reserves
+	// and the ending loan offset are unchanged. Apply the 5% NIER for the
+	// remaining half-month to the extra recoveries.
+	loanSurplus := 13.666397939992343 * math.Pow(1.05, 0.5/12)
+	check(bal, labelOf(bsRows, "total_cs"), 2, -8096715.817790413+loanSurplus, xlsx.SubtotalAmount) // UL, IUL and ISWL steps at the monthiversary (USL02_1 Phase 2); with the WP claims ceded (SPEC_30e); reserves at each line's rate (SPEC_31b); the FDA and ISWL MVAs on the crediting rate, no FIA MVA (SPEC_40b); the preneed line's ceded reserve on its loans (SPEC_40c); the FIA line's exits at least its minimum cash value (SPEC_41); the valuation-date records in force (SPEC_42); the preneed line's new loans gone (SPEC_V14); the term, term_nb and fda lines' ceded reserve on their flows (SPEC_G2b)
 	if c := cellOf(t, wb, "Balance sheet", xlsx.Ref(rowOf(bal, labelOf(bsRows, "total_assets"))-1, 1)); c.Formula == "" {
 		t.Error("total assets hold no formula")
 	}
@@ -321,7 +327,7 @@ func TestStatementWorkbookCompanyAndUnits(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	o := goldenOptions("projection.yaml", "financials.yaml", out)
 	o.Financials, o.Lines = fin, "preneed,fda"
-	o.Projection = filepath.Join(in, "projection.yaml")
+	o.Projection = withFixtureScenarios(t, filepath.Join(in, "projection.yaml"))
 	runOK(t, o)
 	wb := checkWorkbook(t, out)
 	if c := cellOf(t, wb, "Income statement", "A1"); c.Text != "COMPANY A" || c.Style != xlsx.Company {
@@ -357,11 +363,13 @@ func TestStatementWorkbookCompanyAndUnits(t *testing.T) {
 }
 
 // The alm run: the asset portfolio's lines (bonds, accrued interest, cash,
-// borrowings, realised gains, the market value memo), in each scenario's
+// borrowings, realized gains, the market value memo), in each scenario's
 // folder, headed by its scenario.
 func TestStatementWorkbookPortfolio(t *testing.T) {
 	out := t.TempDir()
-	runOK(t, goldenOptions("projection_alm.yaml", "financials_alm.yaml", out))
+	o := goldenOptions("projection_alm.yaml", "financials_alm.yaml", out)
+	o.Strategy = "assets_external" // the golden alm run's (internal/drift)
+	runOK(t, o)
 	if n := checkAllWorkbooks(t, out); n == 0 {
 		t.Fatal("no workbooks")
 	}
@@ -386,8 +394,8 @@ func TestStatementWorkbookPortfolio(t *testing.T) {
 	if rowOf(wb.Sheet("Balance sheet"), labelOf(bsRows, "invested")) != 0 {
 		t.Error("cash and invested assets shown with a portfolio")
 	}
-	if rowOf(wb.Sheet("Income statement"), labelOf(isRows, "realised_gains")) == 0 {
-		t.Error("no realised gains with a trading strategy")
+	if rowOf(wb.Sheet("Income statement"), labelOf(isRows, "realized_gains")) == 0 {
+		t.Error("no realized gains with a trading strategy")
 	}
 	if !strings.Contains(wb.Dump(), "Net investment income is from the projected asset portfolio.") {
 		t.Error("no portfolio basis footnote")
@@ -399,7 +407,7 @@ func TestStatementWorkbookPortfolio(t *testing.T) {
 // dividends, and the sensitivity's folder headed by its name.
 func TestStatementWorkbookPar(t *testing.T) {
 	out := t.TempDir()
-	runOK(t, Options{Projection: writeParStatementsProjection(t), Reserves: "../../testdata/reserves/cash_value.yaml",
+	runOK(t, Options{Projection: withReserveKeys(t, withFixtureScenarios(t, writeParStatementsProjection(t)), "reserve_method: cash_value"),
 		Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: "../../testdata/financials.yaml", Out: out})
 	if n := checkAllWorkbooks(t, out); n != 6 {
 		t.Errorf("%d workbooks, want 6", n)
@@ -420,7 +428,7 @@ func TestStatementWorkbookPar(t *testing.T) {
 
 	out = t.TempDir()
 	sens, _ := filepath.Abs("../../testdata/sensitivities_bonus.yaml")
-	runOK(t, Options{Projection: writeBonusProjection(t, ""), Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
+	runOK(t, Options{Projection: withPVReserves(t, withFixtureScenarios(t, writeBonusProjection(t, ""))), Nonforfeiture: "none",
 		Financials: "../../testdata/financials.yaml", Sensitivities: sens, Out: out})
 	checkAllWorkbooks(t, out)
 	dirs, _ := filepath.Glob(filepath.Join(out, "sensitivities", "*"))
@@ -474,7 +482,7 @@ func TestStatementWorkbookLoansAndSettlements(t *testing.T) {
 		"  - {name: x, product: preneed, inforce: "+td+"/modelpoints.csv, inforce_layout: "+td+"/inforce/actuarigo_standard.yaml, assumptions: "+
 		td+"/liability_assumptions.yaml, reinsurance: "+re+"}\n"), 0o644)
 	out = filepath.Join(dir, "out")
-	runOK(t, Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
+	runOK(t, Options{Projection: withPVReserves(t, withFixtureScenarios(t, proj)), Nonforfeiture: td + "/nonforfeiture/preneed_us_snfl.yaml",
 		Financials: td + "/financials.yaml", Out: out, Workers: 1})
 	checkAllWorkbooks(t, out)
 	wb, err = xlsx.ReadFile(filepath.Join(out, statementWorkbook))

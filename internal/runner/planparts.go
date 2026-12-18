@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/actuarigo/actuarigo/projection"
 )
 
 // PlanParts is a sales plan's keys.
@@ -111,61 +110,71 @@ type PlanPreview struct {
 	Warnings []string   `json:"warnings"`
 }
 
-// Preview lays the plan on the months of a projection starting the day
-// after valuation, for months months: what each calendar year issues, and
-// the warnings a run would give (months before the start or past the
-// horizon).
-func (p *Plan) Preview(valuation time.Time, months int) PlanPreview {
-	start := projection.Config{ValuationDate: valuation}.ProjectionStart()
-	starts := make([]time.Time, months)
-	for t := range starts {
-		starts[t] = projection.AddMonths(start, t)
-	}
+// tally lays the plan on the months starting at starts and totals what it
+// issues in each bucket, key of the issue date (amount in the plan's unit,
+// policies from its model points); year names a bucket's PlanYear.Year. It
+// returns the buckets, the issues and the schedule's warnings.
+func (p *Plan) tally(starts []time.Time, key func(time.Time) int, year func(int) int) (map[int]*PlanYear, []planIssue, []string) {
 	issues, warns, _ := p.schedule(starts)
-	out := PlanPreview{Years: []PlanYear{}, Warnings: warns}
-	if out.Warnings == nil {
-		out.Warnings = []string{}
-	}
-	byYear := map[int]*PlanYear{}
-	monthsIn := map[int]map[int]bool{}
-	mps := p.modelPoints(issues, starts)
+	by := map[int]*PlanYear{}
 	for _, is := range issues {
-		y := starts[is.month].Year()
-		py := byYear[y]
+		k := key(starts[is.month])
+		py := by[k]
 		if py == nil {
-			py = &PlanYear{Year: y}
-			byYear[y] = py
-			monthsIn[y] = map[int]bool{}
-			out.Years = append(out.Years, PlanYear{})
+			py = &PlanYear{Year: year(k)}
+			by[k] = py
 		}
 		py.Amount += is.total
-		monthsIn[y][int(starts[is.month].Month())] = true
 	}
-	for _, mp := range mps {
-		byYear[mp.IssueDate.Year()].Policies += mp.PolicyCount
+	for _, mp := range p.modelPoints(issues, starts) {
+		if py := by[key(mp.IssueDate)]; py != nil {
+			py.Policies += mp.PolicyCount
+		}
 	}
-	i := 0
-	for y := range 3000 {
-		py := byYear[y]
+	return by, issues, warns
+}
+
+// PreviewOwn lays the plan on its own months, from its first issue month
+// to its last, with no projection's date or horizon: what each plan year
+// issues (year 1 its first 12 months), labeled generically ("Year 1",
+// "Year 2"; a last part year "Months 13–14"). It has no warnings of months
+// outside a projection: it reads none.
+func (p *Plan) PreviewOwn() PlanPreview {
+	out := PlanPreview{Years: []PlanYear{}, Warnings: []string{}}
+	if len(p.Periods) == 0 {
+		return out
+	}
+	first, last := p.Periods[0].From, p.Periods[0].To
+	for _, pp := range p.Periods {
+		if pp.From.Before(first) {
+			first = pp.From
+		}
+		if pp.To.After(last) {
+			last = pp.To
+		}
+	}
+	first = time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, time.UTC)
+	months := (last.Year()-first.Year())*12 + int(last.Month()) - int(first.Month()) + 1
+	if months <= 0 || months > yamlx.MaxHorizonYears*12 {
+		return out
+	}
+	starts := make([]time.Time, months)
+	for t := range starts {
+		starts[t] = first.AddDate(0, t, 0)
+	}
+	monthIndex := func(d time.Time) int { return (d.Year()-first.Year())*12 + int(d.Month()) - int(first.Month()) }
+	byYear, _, _ := p.tally(starts, func(d time.Time) int { return monthIndex(d) / 12 }, func(k int) int { return k + 1 })
+	for k := 0; k*12 < months; k++ {
+		py := byYear[k]
 		if py == nil {
 			continue
 		}
-		py.Months = len(monthsIn[y])
-		py.Label = fmt.Sprint(y)
+		py.Months = min(12, months-k*12)
+		py.Label = fmt.Sprintf("Year %d", k+1)
 		if py.Months < 12 {
-			lo, hi := 13, 0
-			for m := range monthsIn[y] {
-				lo, hi = min(lo, m), max(hi, m)
-			}
-			f := func(m int) string { return time.Month(m).String()[:3] }
-			if lo == hi {
-				py.Label = fmt.Sprintf("%s %d", f(lo), y)
-			} else {
-				py.Label = fmt.Sprintf("%s–%s %d", f(lo), f(hi), y)
-			}
+			py.Label = fmt.Sprintf("Months %d–%d", k*12+1, k*12+py.Months)
 		}
-		out.Years[i] = *py
-		i++
+		out.Years = append(out.Years, *py)
 	}
 	return out
 }

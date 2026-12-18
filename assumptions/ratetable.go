@@ -163,6 +163,9 @@ type rateTable struct {
 	index2   string
 	interp   bool
 	scheds   []*IndexSchedule
+	// textRows are a holdings table of text along an index: each
+	// schedule's texts, its Values their positions (loadHoldingTable).
+	textRows [][]string
 	// valueColumn is the value column's header when a caller names it
 	// (LoadHoldingTable); "" for the usual one (valueName).
 	valueColumn string
@@ -462,6 +465,11 @@ func tableCombos(tab *rateTable, columns map[string]string, recs [][]string, lin
 	if rate < 0 {
 		errs = append(errs, fmt.Errorf("%s: no %s column", label, tab.valueName()))
 	}
+	if tab.holdings && tab.text && tab.index2 != "" {
+		// A holdings field's text table (FieldRules) steps along one index
+		// at most: its rows' positions are the schedule (loadHoldingTable).
+		errs = append(errs, fmt.Errorf("%s: a table of text steps along one index: remove its %s column", label, strings.ReplaceAll(tab.index2, "_", " ")))
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
@@ -608,6 +616,11 @@ func tableCombos(tab *rateTable, columns map[string]string, recs [][]string, lin
 		}
 		if tab.text {
 			c.texts = append(c.texts, strings.TrimSpace(row[rate]))
+			if tab.holdings && tab.index != "" {
+				// A text along an index: its row's position, which the index
+				// schedule steps along (loadHoldingTable takes the text).
+				c.rates = append(c.rates, float64(len(c.texts)-1))
+			}
 		} else {
 			c.rates = append(c.rates, x)
 		}
@@ -642,42 +655,74 @@ func tableCombos(tab *rateTable, columns map[string]string, recs [][]string, lin
 	return combos, nil
 }
 
-// checkResidual refuses a table holding one combination twice, once with
-// class standard and once with residual standard (read as standard): the
-// second could never match.
+// checkResidual refuses a table holding one combination twice under two
+// spellings of a characteristic the matcher reads as one (M and male,
+// "standard plus" and standard_plus, S and smoker; class standard and
+// residual standard, read as standard): the second could never match.
 func (t *rateTable) checkResidual(combos []*tableCombo) []error {
-	class := -1
-	for k, c := range t.cols {
-		if c.name == "uw_class" {
-			class = k
-		}
-	}
-	if class < 0 {
+	if t.holdings { // every key column matches as written
 		return nil
 	}
-	type first struct {
-		combo    *tableCombo
-		residual bool
+	class := -1
+	var aliased []int // the columns read through a characteristic's spellings
+	for k, c := range t.cols {
+		switch c.name {
+		case "uw_class":
+			class = k
+			aliased = append(aliased, k)
+		case "sex", "smoker":
+			aliased = append(aliased, k)
+		}
 	}
-	seen := map[string]first{}
+	if len(aliased) == 0 {
+		return nil
+	}
+	seen := map[string]*tableCombo{}
 	var errs []error
 	for _, c := range combos {
 		cells := slices.Clone(c.cells)
-		uc, _ := ParseUWClass(cells[class])
-		cells[class] = string(uc)
+		for _, k := range aliased {
+			cells[k] = canonicalTextKey(t.cols[k].name, cells[k])
+		}
 		id := strings.Join(cells, "\x00")
-		residual := isResidualStandard(c.cells[class])
 		f, ok := seen[id]
 		if !ok {
-			seen[id] = first{c, residual}
+			seen[id] = c
 			continue
 		}
-		if f.residual != residual {
+		if class >= 0 && isResidualStandard(f.cells[class]) != isResidualStandard(c.cells[class]) {
 			errs = append(errs, fmt.Errorf("%s lines %d and %d: %s and %s are the same combination: residual standard is read as standard, so the table holds the same class twice",
-				t.label(), slices.Min(f.combo.lines), slices.Min(c.lines), t.comboText(f.combo.cells), t.comboText(c.cells)))
+				t.label(), slices.Min(f.lines), slices.Min(c.lines), t.comboText(f.cells), t.comboText(c.cells)))
+			continue
 		}
+		errs = append(errs, fmt.Errorf("%s lines %d and %d: %s and %s are the same combination spelled two ways, so the table holds it twice",
+			t.label(), slices.Min(f.lines), slices.Min(c.lines), t.comboText(f.cells), t.comboText(c.cells)))
 	}
 	return errs
+}
+
+// canonicalTextKey is a built-in text key cell as the matcher reads it
+// (checkTextKey): one spelling for each sex, class and smoker status. A
+// blank cell (any value) stays blank.
+func canonicalTextKey(name, s string) string {
+	if s == "" {
+		return s
+	}
+	switch name {
+	case "sex":
+		if x, err := ParseSex(s); err == nil {
+			return x.String()
+		}
+	case "uw_class":
+		if x, err := ParseUWClass(s); err == nil {
+			return string(x)
+		}
+	case "smoker":
+		if x, err := ParseSmokerStatus(s); err == nil {
+			return string(x)
+		}
+	}
+	return s
 }
 
 // capErrors keeps the first MaxDecodeErrors of a table's errors, then a
@@ -1006,10 +1051,27 @@ func (v Varying[T]) matchesAny(p Policy) bool {
 
 // TableMisses tallies the records that find no row in a rate table, for
 // one note per table at the end of the read (Notes).
+//
+// It also counts, for a list item's leaf left out when blank
+// (ItemReads.LeaveOut), the records its read gives no value (leftOut), for
+// one note per leaf: such a record runs at the item's blank meaning.
 type TableMisses struct {
 	tables []tabled
 	tally  []*tableMiss
+	left   []leftOutSource
+	nLeft  []int
 }
+
+// leftOutSource is a leaf left out when blank: its words (naming the leaf
+// and its item), what that means, and whether a policy's read gives none.
+type leftOutSource struct {
+	key, meaning string
+	of           func(Policy) bool
+}
+
+// leftOutHolder is an assumption with leaves left out when blank (an item
+// read per policy: ItemPolicy), as the attribute walk collects them.
+type leftOutHolder interface{ leftOutSources() []leftOutSource }
 
 // tableMiss is one table's records without a row, by combination in the
 // order first seen.
@@ -1030,10 +1092,10 @@ const (
 // TableMisses is the tally for the attributes' rate tables; nil when they
 // read none.
 func (a Attributes) TableMisses() *TableMisses {
-	if len(a.tables) == 0 {
+	if len(a.tables) == 0 && len(a.leftOut) == 0 {
 		return nil
 	}
-	m := &TableMisses{}
+	m := &TableMisses{left: a.leftOut, nLeft: make([]int, len(a.leftOut))}
 	for _, t := range a.tables {
 		if !slices.ContainsFunc(m.tables, func(x tabled) bool { return x.rateTable() == t.rateTable() }) {
 			m.tables = append(m.tables, t)
@@ -1053,6 +1115,11 @@ func (m *TableMisses) Add(p Policy, id string) bool {
 		}
 		missed = true
 		m.tally[i].add(t.rateTable().recordCombo(p), id)
+	}
+	for i, l := range m.left {
+		if l.of(p) {
+			m.nLeft[i]++
+		}
 	}
 	return missed
 }
@@ -1087,6 +1154,11 @@ func (m *TableMisses) Notes() []string {
 			continue
 		}
 		out = append(out, x.note(t.rateTable().file, "record", "records"))
+	}
+	for i, l := range m.left {
+		if n := m.nLeft[i]; n > 0 {
+			out = append(out, fmt.Sprintf("%s: %d %s give none (a blank cell, no rule that matches, no table row, or 0): %s", l.key, n, plural(n, "record", "records"), l.meaning))
+		}
 	}
 	return out
 }

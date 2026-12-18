@@ -15,12 +15,12 @@ var assetFiles = []string{"asset_cashflows.csv", "asset_trades.csv", "asset_hold
 // TestRunAssetTrading runs both strategies on a whole life and an FDA line
 // in three scenarios: each scenario's folder has the asset files, its
 // portfolio is projected on that scenario's curve, and scenario 1 is the
-// single run on the asset file's own scenario (1).
+// single run on the projection's scenario (1).
 func TestRunAssetTrading(t *testing.T) {
-	proj := writeScenarioProjection(t, "fda_trading_scenarios.yaml")
+	proj := writeAssetProjection(t, "trading", "fda_trading_scenarios.yaml")
 	for _, kind := range []string{"trading", "mix"} {
-		base := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
-			Financials: "../../testdata/financials_assets_" + kind + ".yaml"}
+		base := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none",
+			Financials: "../../testdata/financials_assets_" + kind + ".yaml", Portfolios: "asset_inforce_rated", Strategy: "assets_" + kind}
 		single := base
 		single.Out = t.TempDir()
 		if err := Run(context.Background(), single); err != nil {
@@ -59,7 +59,7 @@ func TestRunAssetTrading(t *testing.T) {
 
 		rows := readCSV(t, filepath.Join(multi.Out, "scenario_summary.csv"))
 		head := rows[0]
-		if strings.Join(head[len(head)-4:], ",") != "end_market_value,end_cash,realised_gains_total,duration_gap_t0" {
+		if strings.Join(head[len(head)-4:], ",") != "end_market_value,end_cash,realized_gains_total,duration_gap_t0" {
 			t.Fatalf("%s: summary header %v", kind, head)
 		}
 		for _, r := range rows[1:] {
@@ -71,67 +71,17 @@ func TestRunAssetTrading(t *testing.T) {
 	}
 }
 
-// TestStrategyNoneForms: strategy: {kind: none} is the old strategy: none.
-func TestStrategyNoneForms(t *testing.T) {
-	td, _ := filepath.Abs("../../testdata")
-	dir := t.TempDir()
-	body, err := os.ReadFile(filepath.Join(td, "assets/assets.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// This projection's liabilities are below the bonds: opening cash is
-	// negative, so it must cost something (a borrowing rate).
-	old := strings.Replace(string(body), "inforce: asset_inforce.csv", "inforce: "+filepath.Join(td, "assets/asset_inforce.csv"), 1)
-	old = strings.Replace(old, "interest_scenarios: interest_scenarios.yaml", "interest_scenarios: "+filepath.Join(td, "assets/interest_scenarios.yaml"), 1)
-	old = strings.Replace(old, "opening_assets: {scale_to: liabilities_plus_surplus}", "", 1)
-	old += "cash: {borrowing_rate: 0.06}\n"
-	s := strings.Replace(old, "strategy: none", "strategy: {kind: none}", 1)
-	// The same file name in its own folder: the name of the portfolio it holds.
-	os.Mkdir(filepath.Join(dir, "old"), 0o755)
-	os.WriteFile(filepath.Join(dir, "old", "assets.yaml"), []byte(old), 0o644)
-	os.WriteFile(filepath.Join(dir, "assets.yaml"), []byte(s), 0o644)
-	os.WriteFile(filepath.Join(dir, "financials_old.yaml"), []byte("investment_income: asset_portfolio\nassets: old/assets.yaml\ninitial_surplus: 100000\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "financials.yaml"), []byte("investment_income: asset_portfolio\nassets: assets.yaml\ninitial_surplus: 100000\n"), 0o644)
-	proj := writeScenarioProjection(t)
-	var outs []string
-	for _, fin := range []string{filepath.Join(dir, "financials_old.yaml"), filepath.Join(dir, "financials.yaml")} {
-		o := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: fin, Out: t.TempDir()}
-		if err := Run(context.Background(), o); err != nil {
-			t.Fatal(err)
-		}
-		outs = append(outs, o.Out)
-	}
-	for _, f := range append([]string{"income_statement_monthly.csv", "balance_sheet_monthly.csv"}, assetFiles...) {
-		x, _ := os.ReadFile(filepath.Join(outs[0], f))
-		y, _ := os.ReadFile(filepath.Join(outs[1], f))
-		if len(x) == 0 || !bytes.Equal(x, y) {
-			t.Errorf("%s differs", f)
-		}
-	}
-}
-
-// TestAssetScenariosMustMatchTheLines: a multi-scenario run whose asset
-// portfolio reads a different scenario file from a line's is an error, as
-// scenario n would be a different rate path on each side.
-func TestAssetScenariosMustMatchTheLines(t *testing.T) {
-	o := Options{Projection: writeScenarioProjection(t, "fda_three_scenarios.yaml"), Reserves: "../../testdata/reserves/reserves.yaml",
-		Nonforfeiture: "none", Financials: "../../testdata/financials_assets_trading.yaml", Scenarios: "1-3", Out: t.TempDir()}
-	err := Run(context.Background(), o)
-	if err == nil || !strings.Contains(err.Error(), "line fda1 reads the interest rate scenarios") || !strings.Contains(err.Error(), "same scenario file") {
-		t.Fatalf("got %v", err)
-	}
-}
-
 // TestRunExternalAssets runs the trading portfolio with two external assets
 // (RMBS1 with a path per scenario, PP1 with one) in three scenarios: the log
 // says PP1's path is used in every scenario, the holdings and ALM files
 // carry the external columns, RMBS1 follows each scenario's path, and no
 // external asset is traded. With require_scenario_cashflows the run stops.
 func TestRunExternalAssets(t *testing.T) {
-	proj := writeScenarioProjection(t, "fda_trading_scenarios.yaml")
+	proj := writeAssetProjection(t, "trading", "fda_trading_scenarios.yaml")
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none",
-		Financials: "../../testdata/financials_assets_external.yaml", Scenarios: "1-3", Out: t.TempDir(), Log: &log}
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none",
+		Financials: "../../testdata/financials_assets_external.yaml", Portfolios: "asset_inforce_external", Strategy: "assets_external",
+		Scenarios: "1-3", Out: t.TempDir(), Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +91,8 @@ func TestRunExternalAssets(t *testing.T) {
 		}
 	}
 	trading := t.TempDir()
-	if err := Run(context.Background(), Options{Projection: proj, Reserves: o.Reserves, Nonforfeiture: "none",
-		Financials: "../../testdata/financials_assets_trading.yaml", Out: trading}); err != nil {
+	if err := Run(context.Background(), Options{Projection: proj, Nonforfeiture: "none",
+		Financials: "../../testdata/financials_assets_trading.yaml", Portfolios: "asset_inforce_rated", Strategy: "assets_trading", Out: trading}); err != nil {
 		t.Fatal(err)
 	}
 	par := map[int]map[string]string{}
@@ -185,17 +135,19 @@ func TestRunExternalAssets(t *testing.T) {
 
 	// require_scenario_cashflows: true stops a multi-scenario run; a single
 	// run is fine.
+	// The portfolio's class requires them: its class assumptions with the
+	// key, the projection's portfolio on that class file.
 	td, _ := filepath.Abs("../../testdata/assets")
 	dir := t.TempDir()
-	body, _ := os.ReadFile(filepath.Join(td, "assets_external.yaml"))
-	s := strings.Replace(string(body), "{file: external_cashflows.csv}", "{file: external_cashflows.csv, require_scenario_cashflows: true}", 1)
-	for _, f := range []string{"asset_inforce_external.csv", "external_cashflows.csv", "interest_scenarios_trading.yaml", "spreads_by_rating_term.csv"} {
-		s = strings.Replace(s, " "+f, " "+filepath.Join(td, f), 1)
-	}
-	os.WriteFile(filepath.Join(dir, "assets.yaml"), []byte(s), 0o644)
-	os.WriteFile(filepath.Join(dir, "financials.yaml"), []byte("investment_income: asset_portfolio\nassets: assets.yaml\ninitial_surplus: 500000\n"), 0o644)
+	body, _ := os.ReadFile(filepath.Join(td, "asset_inforce_external_class_assumptions.yaml"))
+	os.WriteFile(filepath.Join(dir, "class.yaml"), append(body, []byte("require_scenario_cashflows: true\n")...), 0o644)
+	raw, _ := os.ReadFile(proj)
+	required := filepath.Join(dir, "projection.yaml")
+	os.WriteFile(required, append(raw, []byte("asset_portfolios:\n  - name: asset_inforce_external\n    assumptions: "+filepath.Join(td, "asset_inforce_external_assumptions.yaml")+
+		"\n    classes:\n      - {name: asset_inforce_external, file: "+filepath.Join(td, "asset_inforce_external.csv")+", layout: builtin:legacy_holdings, assumptions: "+filepath.Join(dir, "class.yaml")+
+		",\n         cashflows: [{file: "+filepath.Join(td, "external_cashflows.csv")+", layout: builtin:legacy_external_cashflows}]}\n")...), 0o644)
 	req := o
-	req.Financials, req.Out, req.Log = filepath.Join(dir, "financials.yaml"), t.TempDir(), nil
+	req.Projection, req.Out, req.Log = required, t.TempDir(), nil
 	if err := Run(context.Background(), req); err == nil || !strings.Contains(err.Error(), "require_scenario_cashflows is true, but external assets PP1 have one path") {
 		t.Fatalf("require_scenario_cashflows: %v", err)
 	}

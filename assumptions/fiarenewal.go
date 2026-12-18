@@ -109,7 +109,7 @@ func (r *FIARenewal) For(p Policy, key string) (*PolicyRenewal, error) {
 	get(r.Guaranteed, &out.Guaranteed)
 	get(r.Volatility, &out.Volatility)
 	get(r.DividendYield, &out.DividendYield)
-	if r.Limit.IsSet() {
+	if r.Limit.IsSet() && !r.Limit.noValueFor(p) { // a rule with no value: no limit for its policies
 		var x float64
 		get(r.Limit, &x)
 		out.Limit = &x
@@ -337,7 +337,7 @@ func (r *FIARenewal) budgetErrs(blockKey, key string, rates *scenarios.InterestR
 		if b.Source == BudgetSpecified {
 			return nil
 		}
-		return checkTenor(blockKey, rates, fmt.Sprintf("%s.budget.%s", key, b.Source), b.Rate)
+		return checkTenor(rates, fmt.Sprintf("%s.budget.%s", key, b.Source), b.Rate)
 	})
 }
 
@@ -370,7 +370,7 @@ func (r *FIARenewal) validate(blockKey, key string, floor float64, rates *scenar
 		if !s.ReadsScenario() {
 			return yamlx.AboveMinusOne(key+".pricing.risk_free", s.Rate)
 		}
-		return checkTenor(blockKey, rates, key+".pricing.risk_free", s)
+		return checkTenor(rates, key+".pricing.risk_free", s)
 	})...)
 	errs = append(errs, r.budgetErrs(blockKey, key, rates)...)
 	if r.Solve == SolveCap {

@@ -1,0 +1,11 @@
+# Portfolio assumptions upgraded from assets_external.yaml by actuarigo upgrade: the
+# rating scheme and default method. The holdings are the model's
+# (asset_portfolios), what they cost and how they default their class's
+# (asset_inforce_external_class_assumptions.yaml); the strategy, cash and trading are its
+# strategy file's.
+format_version: 3
+
+ratings: {scheme: letters}
+
+defaults:
+  method: par_decrement

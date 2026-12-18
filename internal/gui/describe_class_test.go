@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -85,26 +84,23 @@ func TestCMLClassLayout(t *testing.T) {
 	}
 }
 
-// The balloon a level-payment loan leaves at maturity on its schedule: an
-// interest-only loan leaves its par; one amortising fully by maturity
-// leaves none; a 30-year schedule over 10 years leaves the closed-form
-// balance.
-func TestScheduledBalloon(t *testing.T) {
-	val := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
-	loan := func(amort, io int, rate float64) *assets.Bond {
-		return &assets.Bond{Par: 1e6, CouponRate: rate, Frequency: 12, Maturity: time.Date(2036, 1, 31, 0, 0, 0, 0, time.UTC),
+// Whether a level-payment loan's schedule leaves a balloon at maturity,
+// from its own dates and terms: an interest-only loan does; one amortizing
+// fully by maturity does not; a 30-year schedule over 10 years does. (Its
+// amount is a run's: PJ1a §5.)
+func TestHasBalloon(t *testing.T) {
+	loan := func(amort, io int) *assets.Bond {
+		return &assets.Bond{Par: 1e6, CouponRate: 0.06, Frequency: 12, Maturity: time.Date(2036, 1, 31, 0, 0, 0, 0, time.UTC),
 			Mortgage: &assets.MortgageTerms{Origination: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), AmortizationMonths: amort, IOMonths: io}}
 	}
-	if b := scheduledBalloon(loan(0, 0, 0.06), val); math.Abs(b-1e6) > 1e-6 {
-		t.Errorf("interest only to maturity: %v", b)
+	if !hasBalloon(loan(0, 0)) {
+		t.Error("interest only to maturity: no balloon")
 	}
-	if b := scheduledBalloon(loan(120, 0, 0.06), val); math.Abs(b) > 1e-6 {
-		t.Errorf("fully amortising: %v", b)
+	if hasBalloon(loan(120, 0)) {
+		t.Error("fully amortizing: a balloon")
 	}
-	i := 0.06 / 12
-	want := 1e6 * (math.Pow(1+i, 360) - math.Pow(1+i, 120)) / (math.Pow(1+i, 360) - 1)
-	if b := scheduledBalloon(loan(360, 0, 0.06), val); math.Abs(b-want) > 1e-3 {
-		t.Errorf("30-year schedule over 10 years: %v, want %v", b, want)
+	if !hasBalloon(loan(360, 0)) {
+		t.Error("30-year schedule over 10 years: no balloon")
 	}
 }
 

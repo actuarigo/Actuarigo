@@ -62,11 +62,12 @@ func TestNewSalesLinesRoundTrip(t *testing.T) {
 func recentServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	td := copyTree(t)
-	proj := "valuation_date: 2026-10-31\nhorizon_years: 10\ntime_step: monthly\nlines_of_business:\n" +
+	// The scenario file the FDA plans checked on it read (the FDA fixture's).
+	proj := "valuation_date: 2026-10-31\nhorizon_years: 10\ntime_step: monthly\nscenarios: {interest: interest_scenarios.yaml}\nlines_of_business:\n" +
 		"  - {name: term, product: term, inforce: modelpoints_term_recent.csv, inforce_layout: inforce/actuarigo_standard.yaml, assumptions: liability_assumptions_term.yaml}\n"
 	os.WriteFile(filepath.Join(td, "recent_projection.yaml"), []byte(proj), 0o644)
 	run := filepath.Join(td, "recent_run.yaml")
-	os.WriteFile(run, []byte("projection: recent_projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644)
+	os.WriteFile(run, []byte("projection: recent_projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0o644)
 	s := &Server{}
 	s.prefs.RunFile = run
 	return s, td
@@ -281,8 +282,8 @@ func TestPlanSavedFromSteps(t *testing.T) {
 }
 
 // POST /api/newsales/check: a plan not yet written through the engine's
-// checks, with what each calendar year issues and the months the current
-// projection leaves out; nothing is written in the model.
+// checks, with what each of its own years issues; nothing is written in
+// the model.
 func TestSalesCheck(t *testing.T) {
 	s, td := recentServer(t)
 	before, _ := os.ReadDir(td)
@@ -299,13 +300,16 @@ func TestSalesCheck(t *testing.T) {
 	v := planValues()
 	v["issues"] = []any{map[string]any{"from": "2026-09", "to": "2027-12", "policies_per_year": 1200000.0}}
 	r := check(salesCheckReq{Line: "fda_new_sales", Product: projection.ProductFDA, Assumptions: "liability_assumptions_fda.yaml", Values: v})
-	if !r.OK || r.Cells != 20 || len(r.Years) != 2 || r.Years[0].Label != "Nov–Dec 2026" || math.Abs(r.Years[0].Amount-200000) > 1e-6 || r.Years[1].Amount != 1200000 {
+	// Laid on the plan's own 16 months (no projection's date or horizon is
+	// read, PJ1a §5): year 1, then months 13 to 16; nothing left out.
+	if !r.OK || r.Cells != 20 || len(r.Years) != 2 || r.Years[0].Label != "Year 1" || math.Abs(r.Years[0].Amount-1200000) > 1e-6 ||
+		r.Years[1].Label != "Months 13–16" || math.Abs(r.Years[1].Amount-400000) > 1e-6 || r.Years[1].Months != 4 {
 		t.Fatalf("%+v", r)
 	}
-	if len(r.Warnings) != 1 || r.Warnings[0] != "fda_new_sales: the sales plan's months Sep 2026 – Oct 2026 are before the projection's first month, Nov 2026; they are left out" {
+	if len(r.Warnings) != 0 {
 		t.Errorf("warnings %q", r.Warnings)
 	}
-	if r.Years[1].Policies <= 0 || r.First != "2026-11" || r.Projection != "recent_run" {
+	if r.Years[1].Policies <= 0 {
 		t.Errorf("%+v", r)
 	}
 	// A cells table, and an error in it.
@@ -317,5 +321,53 @@ func TestSalesCheck(t *testing.T) {
 	}
 	if after, _ := os.ReadDir(td); len(after) != len(before) {
 		t.Errorf("the check wrote in the model: %d entries, was %d", len(after), len(before))
+	}
+}
+
+// A canceled provisional sale can remove only the new files it made.
+// A lost response is retryable. A changed file or persisted link prevents
+// removal of the entire set, including its cells.
+func TestProvisionalSalesCancellation(t *testing.T) {
+	for _, mode := range []string{"cancel", "changed", "linked", "confirmed"} {
+		t.Run(mode, func(t *testing.T) {
+			s, td := recentServer(t)
+			plan := filepath.Join(td, "sales_term_nb.yaml")
+			cells := filepath.Join(td, "sales_term_nb_cells.csv")
+			asm := filepath.Join(td, "liability_assumptions_term_nb.yaml")
+			req := salesSaveReq{Line: "term_nb", Path: plan, Provisional: true, Create: &productsReq{Parent: "term"}, Cells: auditCells, Values: map[string]any{"cells_layout": "builtin:standard", "issues": []any{map[string]any{"from": "2027-01", "to": "2027-12", "policies_per_month": 10}}}}
+			out := auditSaveSales(t, s, req)
+			receipt, _ := out["receipt"].(string)
+			if receipt == "" {
+				t.Fatalf("no receipt: %v", out)
+			}
+			before := map[string]string{plan: read(t, plan), cells: read(t, cells), asm: read(t, asm)}
+			switch mode {
+			case "changed":
+				before[cells] += "outside edit\n"
+				salesAuditFile(t, cells, before[cells])
+			case "linked":
+				p := s.modelPath()
+				salesAuditFile(t, p, read(t, p)+"  - {name: term_nb, new_sales_of: term, new_business: sales_term_nb.yaml, assumptions: liability_assumptions_term_nb.yaml}\n")
+			case "confirmed":
+				if got := auditSaveSales(t, s, salesSaveReq{Confirm: receipt}); got["ok"] != true {
+					t.Fatal(got)
+				}
+			}
+			for range 2 {
+				got := auditSaveSales(t, s, salesSaveReq{Cancel: receipt})
+				if got["ok"] != (mode == "cancel" || mode == "confirmed") {
+					t.Fatalf("cancel: %v", got)
+				}
+			}
+			for path, original := range before {
+				if mode == "cancel" {
+					if _, err := os.Stat(path); !os.IsNotExist(err) {
+						t.Errorf("after cancellation %s: %v", path, err)
+					}
+				} else if read(t, path) != original {
+					t.Errorf("changed %s", path)
+				}
+			}
+		})
 	}
 }

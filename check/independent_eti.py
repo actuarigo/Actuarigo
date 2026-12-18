@@ -94,7 +94,7 @@ monthly = lambda a: 1 - (1 - a) ** (1 / 12)
 def snfl(mp):
     """The SNFL minimum cash value at policy month k, and the NSP of term insurance of 1 from
     policy month k for n months, on 1980 CSO ALB at 4.5%, UDD, mid-month deaths."""
-    x = int(mp["issue_age"]); sex = mp["sex"]; g = float(mp["face_growth"]); P = float(mp["modal_premium"])
+    x = int(mp["issue_age"]); sex = mp["sex"]; g = float(mp["face_growth"] or 0); P = float(mp["modal_premium"])
     pay = int(mp["pay_years"]); step = STEP[mp["premium_mode"]]; per_year = 12 // step
     single = mp["premium_mode"] == "single" or pay <= 1
     rop = mp["rop"] == "Y"; ry = int(mp["rop_years"] or 0); ri = 0.0  # no interest: the limited death benefit's
@@ -130,7 +130,7 @@ def snfl(mp):
         if k not in cvs:
             cvs[k] = max(0.0, pvb(k, db) - (0.0 if single else ap * pvp(k)))
         return cvs[k]
-    def cv_after(k):  # just after policy month k's premium: its adjusted premium instalment is paid
+    def cv_after(k):  # just after policy month k's premium: its adjusted premium installment is paid
         if k >= K or single or not due(k): return cv(k)
         return max(0.0, pvb(k, db) - ap * pvp(k) + ap / per_year)
     # Term NSP from month k for n months of a benefit following the face pattern (face(k) / face at
@@ -163,7 +163,7 @@ def check(mp, det, n, months=600, horizon=False):
     """Recalculates one record (n policies) over months months and returns (largest difference from
     Go, values checked, ETI at the end); with horizon, every policy left at the end lapses then."""
     V = snfl(mp); cv, term = V["cv"], V["term"]
-    sel, ult = EXP[mp["sex"]]; x = int(mp["issue_age"]); dur0 = V["dur0"]; g = float(mp["face_growth"])
+    sel, ult = EXP[mp["sex"]]; x = int(mp["issue_age"]); dur0 = V["dur0"]; g = float(mp["face_growth"] or 0)
     lives = 1.0
     groups = {}  # expiry policy month -> [lives, amount]
     worst = 0.0; checks = 0

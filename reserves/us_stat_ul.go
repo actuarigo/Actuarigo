@@ -85,7 +85,7 @@ func (usStatUL) vm20Fund(s *projection.Summary, pb *usStatPolicyBasis, i, claims
 		net[y] = u.vnp
 	}
 	net[1] -= u.ea
-	return &vm20Fund{face: u.f, increasingBenefit: u.increasingBenefit(), q: u.vq, reserve: func(t int, pv float64) float64 { return u.reserve(t, pv).reserve },
+	return &vm20Fund{face: u.f, deathBenefit: u.increasingBenefit(), q: u.vq, reserve: func(t int, pv float64) float64 { return u.reserve(t, pv).reserve },
 		net: net, gross: ulDETGross(&s.ModelPoint, u.n, u.gmp)}, nil
 }
 
@@ -262,6 +262,8 @@ func ulGuaranteeYears(g assumptions.PolicySecondaryGuarantee, issueAge, maturity
 		return min(maturityYears, g.ToPolicyYear)
 	case g.ToAge > 0:
 		return min(maturityYears, g.ToAge-issueAge)
+	case !g.HasEnd(): // its end read per policy gives this one none: no guarantee, as the projection (EndMonth)
+		return 0
 	}
 	return maturityYears
 }
@@ -422,8 +424,18 @@ func ulGuaranteedBasis(ul *assumptions.PolicyUniversalLife, mp *projection.Model
 	}
 	gc := &ul.Guaranteed
 	load, fee, per1000, pct := ul.PremiumLoad, ul.PolicyFeeMonthly, ul.Per1000FaceMonthly, ul.PctOfAVAnnual
-	if gc.Set&assumptions.MaxPremiumLoad != 0 {
+	// The premium load split at the record's target premium: each part's
+	// maximum (a part the contract gives none: its current rate), or the
+	// current load's parts where no maximum is given; a single maximum caps
+	// the whole load, split or not.
+	var split *projection.TargetCommissions
+	switch {
+	case gc.Set&assumptions.MaxPremiumLoad != 0 && gc.Split:
+		split = &projection.TargetCommissions{Target: mp.UniversalLife.TargetPremium, UpToTarget: gc.PremiumLoadUpToTarget, Excess: gc.PremiumLoadExcess}
+	case gc.Set&assumptions.MaxPremiumLoad != 0:
 		load = gc.PremiumLoad
+	case ul.UniversalLife.HasLoadSplit:
+		split = &projection.TargetCommissions{Target: mp.UniversalLife.TargetPremium, UpToTarget: ul.PremiumLoadUpToTarget, Excess: ul.PremiumLoadExcess}
 	}
 	if gc.Set&assumptions.MaxPolicyFee != 0 {
 		fee = gc.PolicyFeeMonthly
@@ -434,7 +446,7 @@ func ulGuaranteedBasis(ul *assumptions.PolicyUniversalLife, mp *projection.Model
 	if gc.Set&assumptions.MaxPctOfAV != 0 {
 		pct = gc.PctOfAVAnnual
 	}
-	g := &ul585Guaranteed{q: make([]float64, n), i: ul.Crediting.Floor, load: make([]float64, n), fee: make([]float64, n), pctAV: pct, f: face, increasing: mp.UniversalLife.DBOption == projection.DBIncreasing}
+	g := &ul585Guaranteed{q: make([]float64, n), i: ul.Crediting.Floor, load: make([]float64, n), split: split, fee: make([]float64, n), pctAV: pct, f: face, increasing: mp.UniversalLife.DBOption == projection.DBIncreasing}
 	if ul.Corridor.Kind != assumptions.CorridorNone && ul.Corridor.Kind != "" {
 		b := projection.DeathBenefitBasis{Corridor: projection.ULCorridor(ul.Corridor)}
 		g.corridor = make([]float64, n)

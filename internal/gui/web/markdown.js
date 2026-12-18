@@ -1,7 +1,7 @@
 // markdown.js: the Help pages' Markdown, the subset the documentation uses
 // and nothing more: ATX headings with GitHub-style ids, paragraphs,
 // emphasis, inline code, fenced code blocks (a ```math block is shown as
-// its LaTeX source, labelled), ordered and unordered lists nested by
+// its LaTeX source, labeled), ordered and unordered lists nested by
 // indent, pipe tables with alignment, block quotes, links, horizontal
 // rules, images and backslash escapes. HTML comments are dropped; the one HTML tag
 // read is an empty anchor, <a id="name"></a> (the notation tables' link

@@ -37,7 +37,7 @@ func scopeThinSlice(t *testing.T) (*env, string, string) {
 		"projection.yaml": string(raw) + "structure: {entities: entities.yaml, blocks: blocks.yaml}\n",
 		"entities.yaml":   "entities:\n  - {name: bermuda, label: Reinsurer A}\n",
 		"blocks.yaml":     "blocks:\n  - {name: life, entity: bermuda, fungibility: pooled, lines: [term]}\n  - {name: wl_block, entity: bermuda, fungibility: pooled, lines: [wl]}\n",
-		"run.yaml":        "projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n",
+		"run.yaml":        "projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -61,6 +61,7 @@ func scopeThinSlice(t *testing.T) (*env, string, string) {
 // for a divider).
 func (e *env) openRuns() []runsEntry {
 	e.t.Helper()
+	e.projOn("liabilities", "scope-menu")
 	e.wait(`!!document.querySelector("#scope-menu") && ` + quiet)
 	e.clickSel("#scope-menu")
 	e.wait(`!!document.querySelector('.kmenu[data-menu="runs"]')`)
@@ -94,7 +95,7 @@ func (e *env) pickRuns(value string) {
 // runsLine is a JS test that the projection page runs line: its row
 // under Everything, an entity or a block, or its box ticked under Custom….
 func runsLine(line string) string {
-	return `(!!document.querySelector("#scope-lines tr[data-scope-line='` + line + `']") || !!document.querySelector("input[aria-label='Include ` + line + `']:checked"))`
+	return `(!!document.querySelector("#scope-lines [data-scope-line='` + line + `']") || !!document.querySelector("input[aria-label='Include ` + line + `']:checked"))`
 }
 
 // scopeState is what the Products card shows.
@@ -112,7 +113,7 @@ func (e *env) scopeState() scopeState {
 		Value: s.dataset.value, Closed: s.textContent,
 		Readback: document.getElementById("scope-readback").textContent,
 		Note: document.getElementById("scope-note").classList.contains("hidden") ? "" : document.getElementById("scope-note").textContent,
-		Rows: [...document.querySelectorAll("#scope-lines tr[data-scope-line]")].map(r => r.dataset.scopeLine),
+		Rows: [...document.querySelectorAll("#scope-lines [data-scope-line]")].map(r => r.dataset.scopeLine),
 		Ticked: [...document.querySelectorAll("#scope-lines input[aria-label^='Include ']")].filter(b => b.checked).map(b => b.getAttribute("aria-label").slice(8)),
 		Boxes: document.querySelectorAll("#scope-lines input[type=checkbox]").length,
 	}; })()`, &s)
@@ -159,7 +160,7 @@ const (
 // UI02 rule on the card.
 func TestProjectionScopeMenu(t *testing.T) {
 	e, run, _ := scopeThinSlice(t)
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	s := e.waitScope(everythingSentence)
 	if s.Closed != "Everything in the model" || !slices.Equal(s.Rows, []string{"term", "wl"}) || s.Boxes != 0 ||
 		!slices.Equal(s.Options, []string{"all", "entity:bermuda", "block:life", "block:wl_block", "custom"}) {
@@ -256,10 +257,11 @@ func lineFiles(t *testing.T, dir string) map[string][]byte {
 // includes the product.
 func TestProjectionScopeRunsAndFollowsMapping(t *testing.T) {
 	e, _, out := scopeThinSlice(t)
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.waitScope(everythingSentence)
 	e.pickRuns("block:wl_block")
 	e.waitScope(wlBlockSentence)
+	e.projGo("summary")
 	e.pressRun()
 	byBlock := lineFiles(t, filepath.Join(out, "wl"))
 	if _, err := os.Stat(filepath.Join(out, "term")); err == nil {
@@ -276,10 +278,11 @@ func TestProjectionScopeRunsAndFollowsMapping(t *testing.T) {
 	e.screenshot("ST3b_home_block")
 	e.wait(`document.querySelector("[data-projection='run'] .hfresh")?.dataset.state === "up_to_date"`)
 
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.waitScope(wlBlockSentence)
 	e.pickRuns("custom")
 	e.waitScope(customOneSentence)
+	e.projGo("summary")
 	e.pressRun()
 	byList := lineFiles(t, filepath.Join(out, "wl"))
 	for f, b := range byBlock {
@@ -292,10 +295,11 @@ func TestProjectionScopeRunsAndFollowsMapping(t *testing.T) {
 	}
 
 	// Back on the block, run; then Mapping moves term into it.
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.waitScope(customOneSentence)
 	e.pickRuns("block:wl_block")
 	e.waitScope(wlBlockSentence)
+	e.projGo("summary")
 	e.pressRun()
 	os.RemoveAll(filepath.Join(out, "term"))
 	e.open("/home")
@@ -312,11 +316,12 @@ func TestProjectionScopeRunsAndFollowsMapping(t *testing.T) {
 	if fresh != "Out of date · the products in wl_block changed (1 of 1 line and the company statements)" {
 		t.Errorf("Home's freshness: %q", fresh)
 	}
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	s := e.waitScope("Runs everything in wl_block: 2 products and no portfolios. A product added to wl_block later is included without changing this projection.")
 	if !slices.Equal(s.Rows, []string{"term", "wl"}) {
 		t.Errorf("after Mapping: %+v", s)
 	}
+	e.projGo("summary")
 	e.pressRun()
 	if _, err := os.Stat(filepath.Join(out, "term")); err != nil {
 		t.Errorf("the run after Mapping did not write term: %v", err)
@@ -331,11 +336,11 @@ func TestProjectionScopeRunsAndFollowsMapping(t *testing.T) {
 // something is picked.
 func TestProjectionScopeHandWritten(t *testing.T) {
 	e, run, _ := scopeThinSlice(t)
-	text := "projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\nblocks: [life, wl_block]\n"
+	text := "projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\nblocks: [life, wl_block]\n"
 	if err := os.WriteFile(run, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	s := e.waitScope("Runs 2 products and no portfolios.")
 	if s.Closed != "Custom" || s.Value != "file" || !slices.Equal(s.Rows, []string{"term", "wl"}) || s.Boxes != 0 ||
 		s.Note != "This projection's file selects life and wl_block. Picking anything here replaces that." {
@@ -361,7 +366,7 @@ func TestProjectionScopeHandWritten(t *testing.T) {
 func TestProjectionScopeNoStructure(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
-	e.open("/projection")
+	e.open("/projection?s=liabilities")
 	e.wait(`!!document.querySelector("#scope-menu") && /^Runs every product in the model: \d+ products\.$/.test(document.getElementById("scope-readback").textContent)`)
 	s := e.scopeState()
 	if !slices.Equal(s.Options, []string{"all", "custom"}) || s.Closed != "Everything in the model" || s.Boxes != 0 || len(s.Rows) == 0 {

@@ -32,8 +32,8 @@ package runner
 // index 0 (a term or policy year starting in projection month 1), the
 // pool's book yield at the valuation date (assets.Config.BookYield), and at
 // t ≥ 1 the pool's earned rate in projection month t, the month before,
-// annualised: net (net investment income plus recognised realised gains
-// and losses) or gross (interest income, amortisation and cash interest
+// annualized: net (net investment income plus recognized realized gains
+// and losses) or gross (interest income, amortization and cash interest
 // less borrowing cost), each over the bonds' book value plus accrued
 // interest plus positive cash at the start of the month
 // (assets.Result.CreditingRate). Both come from the same pool result; the
@@ -430,7 +430,7 @@ func earnedPath(a *assets.Config, r *assets.Result, months int) (net, gross []fl
 // earnedPathOf is the net and gross earned rate paths of the asset
 // projection r over months (r runs at least months−1 months): bookYield,
 // the portfolio's book yield at the valuation date, at time index 0, and at
-// t ≥ 1 r's crediting rate in projection month t, annualised. earnedPath
+// t ≥ 1 r's crediting rate in projection month t, annualized. earnedPath
 // reads it from the pool behind the statements; a block's solve
 // (assetsolve.go) from its segment's projection.
 func earnedPathOf(r *assets.Result, bookYield float64, months int) (net, gross []float64) {
@@ -481,7 +481,7 @@ func checkPortfolioSource(sh shared, basis *assumptions.Basis) error {
 	fin := sh.finCfg
 	switch {
 	case fin == nil:
-		return fmt.Errorf("%s, so give financials with investment_income: %s (not -financials none)", what, financials.IncomeAssetPortfolio)
+		return fmt.Errorf("%s, so give financials with investment_income: %s", what, financials.IncomeAssetPortfolio)
 	case fin.InvestmentIncome != financials.IncomeAssetPortfolio:
 		return fmt.Errorf("%s, but the financials' investment_income is %s: use %s, on the projection's asset pool", what, fin.InvestmentIncome, financials.IncomeAssetPortfolio)
 	case fin.Assets == nil:

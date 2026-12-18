@@ -4,7 +4,6 @@
 # The results go to output/starter_iul/ (the line's files in output/starter_iul/iul/).
 
 projection: projection.yaml
-reserves: none                 # the line sets its own (reserves.yaml)
 nonforfeiture: none
 financials: financials.yaml
 out: ../../../output/starter_iul

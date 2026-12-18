@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/financials"
 	"github.com/actuarigo/actuarigo/internal/runner"
@@ -398,7 +397,7 @@ func TestDocumentOptionsMatchLoaders(t *testing.T) {
 	metas := []struct {
 		kind docKind
 		m    map[string]meta
-	}{{docReinsurance, treatyMeta}, {docAssets, assetMeta}, {docSensitivities, sensitivityMeta},
+	}{{docReinsurance, treatyMeta}, {docSensitivities, sensitivityMeta},
 		{docFinancials, financialsMeta}, {docProjection, projectionMeta}, {docRun, runMeta}, {docLiability, liabilityItemMeta}}
 	n := 0
 	for _, mk := range metas {
@@ -465,6 +464,10 @@ func (s *docSite) load(t *testing.T, kind docKind, key string, v any) error {
 		setKey(item, inner, v)
 	}
 	p := writeDoc(t, filepath.Dir(s.path), "zz_option_"+filepath.Base(s.path), doc)
+	if kind == docLiability { // on the scenario files its projection names
+		_, err := assumptions.LoadBasisWith(p, fixtureOptions(t, s.path))
+		return err
+	}
 	return checkDoc(nil, kind, p)
 }
 
@@ -490,7 +493,15 @@ func loadsWith(t *testing.T, kind docKind, paths []string, key string, m meta, v
 			continue
 		}
 		_, inner, _ := strings.Cut(key, "[].")
-		for _, items := range findLists(doc, list) {
+		lists := findLists(doc, list)
+		if strings.Contains(list, ".") { // a list at a dotted key (expenses.items)
+			if l, ok := lookupRaw(doc, list); ok {
+				if items, ok := l.([]any); ok {
+					lists = [][]any{items}
+				}
+			}
+		}
+		for _, items := range lists {
 			for _, it := range items {
 				item, ok := it.(map[string]any)
 				if !ok {
@@ -746,8 +757,6 @@ func loadDocValue(kind docKind, path string) (any, error) {
 	switch kind {
 	case docReinsurance:
 		return reinsurance.Load(path)
-	case docAssets:
-		return assets.LoadConfig(path)
 	case docSensitivities:
 		return runner.LoadSensitivities(path)
 	case docFinancials:
@@ -766,7 +775,7 @@ func loadDocValue(kind docKind, path string) (any, error) {
 func TestDocumentDefaultsMatchLoaders(t *testing.T) {
 	td := copyTree(t)
 	fx := fixtures(t, td)
-	metas := map[docKind]map[string]meta{docReinsurance: treatyMeta, docAssets: assetMeta, docSensitivities: sensitivityMeta,
+	metas := map[docKind]map[string]meta{docReinsurance: treatyMeta, docSensitivities: sensitivityMeta,
 		docFinancials: financialsMeta, docProjection: projectionMeta, docRun: runMeta}
 	n := 0
 	for _, p := range slices.Sorted(maps.Keys(fx)) {

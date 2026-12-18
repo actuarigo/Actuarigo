@@ -45,6 +45,27 @@ func keyLabel(key string) string {
 	return "some of its inputs"
 }
 
+// sensChangeLabel is a changed input's label as its page writes it
+// (plainName: the Mortality page's "Scale", not "Mortality scalar"); its
+// row names the section beside it (12-01 section 4).
+func sensChangeLabel(f assumptionField) string {
+	if f.Name != "" {
+		return f.Name
+	}
+	return keyLabel(f.Key)
+}
+
+// sensChangeWords is a change's label in a sentence with no section beside
+// it (the All sensitivities summary): the page's label, led by its
+// section where the label alone does not name the input ("Mortality ›
+// Scale").
+func sensChangeWords(r changeRow) string {
+	if f, ok := fieldByKey(r.Key); ok && r.Section != "" && f.Name != f.Label && r.Label == f.Name {
+		return r.Section + " › " + r.Label
+	}
+	return r.Label
+}
+
 // blockSection is the section of the product page a block's inputs are
 // on: its decrement's (the field whose composite it is), else the one
 // most of its keys are on ("" when none is placed).
@@ -173,7 +194,7 @@ func docChanges(d *docResp, name, line, product string, base map[string]any) []c
 			text = valueText(f, product, d.Path, base[k]) + " → " + valueText(f, product, d.Path, d.Values[k])
 		}
 		section, href := changeHref(name, route, k)
-		out = append(out, changeRow{Where: where, Section: section, Key: k, Label: keyLabel(k), Text: text, Href: href})
+		out = append(out, changeRow{Where: where, Section: section, Key: k, Label: sensChangeLabel(f), Text: text, Href: href})
 	}
 	return out
 }

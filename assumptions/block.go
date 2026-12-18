@@ -133,7 +133,7 @@ func optionalChoice[T ~string](p *string, name string, def T, allowed ...T) (T, 
 	return T(v), nil
 }
 
-// cached memoises load by resolved path: the returned func trims the path,
+// cached memoizes load by resolved path: the returned func trims the path,
 // resolves it against base (TablePath: a flat rate is kept as written) and
 // loads each file once, however
 // many rules name it. A file that failed is reported once, for the first

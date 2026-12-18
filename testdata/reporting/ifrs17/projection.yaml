@@ -1,0 +1,35 @@
+# TEST FIXTURE (IF1a): the mixed IFRS 17 model. One entity, a pooled block of
+# term, whole life and a payout annuity, and a block for a coinsured term deal
+# (IF6a values it; until then its records are measured gross). A 15-year
+# horizon keeps the suite quick. Paths are relative to this file. EVERY VALUE
+# IS MADE UP FOR TESTING: synthetic inputs, not assumptions.
+valuation_date: 2026-01-31
+horizon_years: 15
+time_step: monthly
+scenarios: {interest: ../../interest_scenarios.yaml, run: 1}
+cash_flow_timing: 0.5
+valuations: [{name: ifrs17, file: valuations/ifrs17.yaml}]
+structure: {entities: entities.yaml, blocks: blocks.yaml}
+lines_of_business:
+  - name: term
+    product: term
+    inforce: inforce/term.csv
+    inforce_layout: inforce/life_layout.yaml
+    assumptions: assumptions/term.yaml
+  - name: wl
+    product: whole_life
+    inforce: inforce/wl.csv
+    inforce_layout: inforce/life_layout.yaml
+    assumptions: assumptions/wl.yaml
+  - name: spia
+    product: spia
+    inforce: inforce/spia.csv
+    inforce_layout: inforce/spia_layout.yaml
+    assumptions: assumptions/spia.yaml
+  - name: term_coins
+    product: term
+    inforce: inforce/term_coins.csv
+    inforce_layout: inforce/life_layout.yaml
+    assumptions: assumptions/term.yaml
+    reinsurance: reinsurance/coins_50.yaml
+    reserve_method: pv_cash_flows

@@ -7,14 +7,31 @@ basis_name: perf_profile
 lapse:
   rates_by_policy_year: [0.08, 0.06, 0.05, 0.04, 0.03]
 expenses:
-  per_policy_annual: 24.00
-  pct_of_premium: 0.02
-  inflation: 0.025
-  acquisition:
-    per_policy: 50.00
+  items:
+    - name: Acquisition per policy
+      counts_as: acquisition
+      charged_on: per_policy
+      rate: 50.00
+      inflation: 0.025
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 24.00
+      inflation: 0.025
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.02
 commissions:
-  upfront_pct_of_premium: 0.10
-  trail_pct_of_premium_by_policy_year: [0.02]
+  items:
+    - name: First-year commission
+      charged_on: premium
+      rate: 0.10
+      to_policy_year: 1
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02]
+      from_policy_year: 2
 mortality:
   improvement:
     rate: 0.01

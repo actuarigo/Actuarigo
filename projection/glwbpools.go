@@ -1,19 +1,19 @@
 package projection
 
-// GLWB pools: a GLWB cell (glwb.go) whose utilisation is partial, some of
+// GLWB pools: a GLWB cell (glwb.go) whose utilization is partial, some of
 // its contracts withdrawing and some not, is projected as two account value
 // pools, so that the withdrawers' withdrawals and fee come out of their own
 // account value only:
 //
 //   - not withdrawing: every contract at the projection start (a record
 //     whose withdrawals had started is all withdrawing, and a cell whose
-//     utilisation is only ever 0 or 1 is one pool at a time: both are
+//     utilization is only ever 0 or 1 is one pool at a time: both are
 //     projected as one, as before);
 //   - withdrawing: the contracts that have started.
 //
-// Each month the new starters, the utilisation increase, leave the
+// Each month the new starters, the utilization increase, leave the
 // not-withdrawing pool at the start of the month, a share Δu ÷ (1 − u) of
-// its policies (u the utilisation they have reached), and join the
+// its policies (u the utilization they have reached), and join the
 // withdrawing pool with their account value (each account's), their
 // benefit base and roll-up base after the month's anniversary and premium,
 // their guaranteed amount (the withdrawal percentage at their attained age
@@ -24,9 +24,9 @@ package projection
 //
 // Each pool is then projected as a contract of its own, with the line's
 // assumptions: the not-withdrawing pool as a contract nobody in which
-// withdraws (utilisation 0: the fee on its own base, its moneyness its base
+// withdraws (utilization 0: the fee on its own base, its moneyness its base
 // over its own value, its ratchet on its own value), the withdrawing pool
-// as one in which every contract withdraws (utilisation 1). Crediting, the
+// as one in which every contract withdraws (utilization 1). Crediting, the
 // basis' charges and partial withdrawals and the index strategies apply to
 // each pool's own accounts. Deaths and surrenders in each pool are paid that
 // pool's value. Exhaustion is tested on the withdrawing pool alone: when it
@@ -53,7 +53,7 @@ import (
 	"github.com/actuarigo/actuarigo/assumptions"
 )
 
-// glwbPool is one pool of a partially utilised GLWB cell: which, and the
+// glwbPool is one pool of a partially utilized GLWB cell: which, and the
 // transfer between them.
 type glwbPool struct {
 	withdrawing bool
@@ -280,14 +280,14 @@ func (x *glwbPool) recordCash(res *CashValueResult) {
 }
 
 // starting is the share of the not-withdrawing pool's policies that start
-// their withdrawals in policy month dur: the utilisation's increase over
+// their withdrawals in policy month dur: the utilization's increase over
 // what has started, of those not started.
 func (r *GLWB) starting(dur int) float64 {
 	if dur == r.start {
-		r.uMoved = r.utilised0 // the share started before the projection start (glwb_utilisation_reached)
+		r.uMoved = r.utilized0 // the share started before the projection start (glwb_utilization_reached)
 	}
 	r.uBefore = r.uMoved // before the month's starters: a rolled snapshot's (GLWB.snapshot)
-	u := r.utilisation(dur)
+	u := r.utilization(dur)
 	if u <= r.uMoved {
 		return 0
 	}
@@ -300,14 +300,14 @@ func (r *GLWB) starting(dur int) float64 {
 }
 
 // partial reports whether the cell is projected as two pools: its
-// withdrawals have not started and its utilisation is strictly between 0
+// withdrawals have not started and its utilization is strictly between 0
 // and 1 in some month of the projection.
 func (r *GLWB) partial() bool {
 	if r.started {
 		return false
 	}
 	for t := range r.n {
-		if u := r.utilisation(r.start + t); u > 0 && u < 1 {
+		if u := r.utilization(r.start + t); u > 0 && u < 1 {
 			return true
 		}
 	}
@@ -327,7 +327,7 @@ func (r *GLWB) forPool(p *glwbPool) *GLWB {
 
 // projectGLWBCell projects a deferred annuity (FDA or FIA) into cf, and its
 // summary into sum: as one contract (projectDeferred), or, for a partially
-// utilised GLWB cell, as its pools (see the top of this file), merged into
+// utilized GLWB cell, as its pools (see the top of this file), merged into
 // cf. set, for an FIA, writes its strategies' results (writeStrategies) for
 // each pool; nil for an FDA.
 func (e *Engine) projectGLWBCell(mp *ModelPoint, pb *assumptions.PolicyBasis, d deferredTerms, avb *AccountValueBasis, cvb CashValueBasis,
@@ -472,9 +472,9 @@ func seededPool(mp *ModelPoint, g *GLWB, avb *AccountValueBasis, values map[stri
 	m.PolicyCount, m.AccountValue.Value, m.AccountValue.MinimumCashValue = w.Policies, av, w.MinimumCashValue
 	base, amount := w.Base, w.Amount
 	gt := &m.AccountValue.GLWB
-	gt.BenefitBase, gt.WithdrawalsStarted, gt.StartAge, gt.GuaranteedAmount, gt.Utilised, gt.RollUpBase, gt.Withdrawing = &base, true, nil, &amount, 0, w.RollUpBase, nil
+	gt.BenefitBase, gt.WithdrawalsStarted, gt.StartAge, gt.GuaranteedAmount, gt.Utilized, gt.RollUpBase, gt.Withdrawing = &base, true, nil, &amount, 0, w.RollUpBase, nil
 	r := *g
-	r.started, r.base0, r.amount0, r.rollUpBase0, r.utilised0, r.paysFromStart = true, base, &amount, w.RollUpBase, 0, false
+	r.started, r.base0, r.amount0, r.rollUpBase0, r.utilized0, r.paysFromStart = true, base, &amount, w.RollUpBase, 0, false
 	out := &seeded{mp: m, rider: &r, values: vals}
 	if set != nil {
 		s := *set
@@ -511,7 +511,7 @@ const (
 	poolInForce                      // per policy in force at the start of the month (or at τ): weighted by them
 	poolExposed                      // a surrender rate: weighted by the policies it applies to, in force less deaths
 	poolStaying                      // per policy staying at the month-end: weighted by them
-	poolWithdrawing                  // per contract withdrawing: weighted by them (in force × utilisation)
+	poolWithdrawing                  // per contract withdrawing: weighted by them (in force × utilization)
 	poolShifted                      // per policy at the start of the month, from the month before's end: CashValueEOM a month on
 )
 
@@ -532,7 +532,7 @@ var poolMerges = map[string]poolMerge{
 	"MaintenanceExpenses": poolAdd, "PremiumExpenses": poolAdd, "CommissionsUpfront": poolAdd, "CommissionsTrail": poolAdd,
 	"ChargebackRateDeath": poolSame, "ChargebackRateLapse": poolSame, "CommissionBasePerPolicy": poolStaying,
 	// GLWBFlows
-	"BenefitBase": poolInForce, "Utilisation": poolInForce, "Moneyness": poolInForce, "GuaranteedAmount": poolWithdrawing,
+	"BenefitBase": poolInForce, "Utilization": poolInForce, "Moneyness": poolInForce, "GuaranteedAmount": poolWithdrawing,
 	"AVNotWithdrawing": poolAdd, "AVWithdrawing": poolAdd,
 }
 
@@ -548,7 +548,7 @@ func newPoolWeights(cf *CashFlows) poolWeights {
 		w.exposed[t] = cf.InForce[t] - cf.Deaths[t]
 		w.staying[t] = staying(cf, t)
 		if g := cf.GLWB; g != nil {
-			w.withdrawing[t] = cf.InForce[t] * g.Utilisation[t]
+			w.withdrawing[t] = cf.InForce[t] * g.Utilization[t]
 		}
 	}
 	return w
@@ -597,6 +597,7 @@ func mergePool(dst, src *CashFlows) {
 				for _, ec := range expenseCols {
 					merge(ec.name, *ec.get(&dst.ExpenseFlows), *ec.get(&src.ExpenseFlows))
 				}
+				dst.Items = addItems(dst.Items, src.Items, -1) // each item's amounts: added, as the totals
 			}
 		}
 	}
@@ -613,6 +614,11 @@ func mergePool(dst, src *CashFlows) {
 		dst.CashValueBOM[t] = dst.CashValueEOM[t-1]
 	}
 	dst.written = written
+	if dst.deathCash != nil && src.deathCash != nil { // an amount: each pool's own (min is not linear in the pools)
+		for t := range dst.deathCash {
+			dst.deathCash[t] += src.deathCash[t]
+		}
+	}
 	if g, o := dst.GLWB, src.GLWB; g != nil && o != nil {
 		for _, c := range glwbFlowCols {
 			merge(c.name, *c.get(g), *c.get(o))

@@ -4,7 +4,6 @@
 # The results go to output/starter_preneed/ (the line's files in output/starter_preneed/preneed/).
 
 projection: projection.yaml
-reserves: reserves.yaml
 nonforfeiture: none
 financials: financials.yaml
 sensitivities: sensitivities.yaml

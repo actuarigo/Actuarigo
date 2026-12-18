@@ -13,7 +13,8 @@ import (
 // up4EBSPages is where TestUSStatSweepEBSUnchanged's expectation is kept:
 // the EBS fixture's Home and valuation pages as main at aeda6ba (before
 // the UP series) drew them, recorded with UP4_RECORD=1 on that commit;
-// recorded again for PF3, whose Solve tolerance row is Assets' one change.
+// recorded again for PF3, whose Solve tolerance row is Assets' one change,
+// and for CL1b, whose rail gains the Analysis of change (no other change).
 const up4EBSPages = "testdata/up4_ebs_pages.json"
 
 // up4Page is one page as drawn: its title, the rail, and its words (the

@@ -1,0 +1,254 @@
+# Product: every in-scope life and annuity line. Valuation basis: IFRS 17,
+# general model. Regime: IFRS Accounting Standards, IFRS 17 (IFRS 2026
+# volume). Paragraphs are cited by number only (IFRS 17 B96); no text of the
+# Standard is in this folder.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+# These are not IFRS 17 financial statements.
+#
+# This version groups the contracts (groups.yaml) and values each group's
+# fulfillment cash flows and its risk adjustment for non-financial risk
+# (37): each in-scope record is projected in its group and its cash flows
+# are valued at the current curve and at the group's locked-in curve; a
+# contract recognized at the close is projected once more, on its own, to
+# decide its group. The risk adjustment is found by the stresses on the
+# group's cash flows, by their cost of capital, or from the amount or share
+# the user supplies. Each group's contractual service margin (or loss
+# component) is measured at initial recognition and rolled forward at each
+# later close through the analysis of change, which is part of the close.
+format_version: 1
+regime: ifrs17
+label: IFRS 17
+vetting: {status: unvetted, note: "These are not IFRS 17 financial statements."}
+ladder: in_close
+# The risk adjustment's non-financial stresses (IFRS 17 37, B86-B92): the
+# engine multiplies an assumption by 1 + the entity's shock (up) or 1 - its
+# shock (down). No shock ships: a stress whose shock is blank is not run and
+# adds nothing, said once. Expenses are the maintenance expense items (each
+# item counting as maintenance: per policy, per premium and per account
+# value; acquisition items and premium tax as they are); longevity is
+# mortality down.
+stresses:
+  - {name: mortality_up, shock_setting: ra_mortality_shock, change: {target: mortality.scalar, operator: times, direction: up}}
+  - {name: longevity, shock_setting: ra_longevity_shock, change: {target: mortality.scalar, operator: times, direction: down}}
+  - {name: lapse_up, shock_setting: ra_lapse_up_shock, change: {target: lapse.scalar, operator: times, direction: up}}
+  - {name: lapse_down, shock_setting: ra_lapse_down_shock, change: {target: lapse.scalar, operator: times, direction: down}}
+  - {name: expense_up, shock_setting: ra_expense_shock, change: {target: expenses.items, operator: times, direction: up}}
+settings:
+  # The current discount curve: a curve of each close's curves file (a
+  # blank holds sign-off: nothing can be measured without it). Each line's
+  # illiquidity premium (the valuation file's ifrs17: lines) is added to it.
+  - {name: current_curve, kind: text, values_from: market.curves, label: Current discount curve,
+     blank: "None: the close has no current discount curve, and sign-off waits until one is chosen"}
+  # The risk adjustment for non-financial risk: by the PV of stressed less
+  # base outflows, by cost of capital, or supplied per line. Per entity; a
+  # line's own value wins over its entity's.
+  - {name: ra_method, kind: choice, per: line, values: [stressed_pv, cost_of_capital, supplied], default: stressed_pv, label: Risk adjustment method,
+     blank: "By the present value of the stressed less the base outflows"}
+  # A supplied risk adjustment, per line: {share: <rate>} of the present
+  # value of outflows at the current curve, or {amount: <number>}. Read
+  # under the supplied method only.
+  - {name: ra_supplied, kind: share_or_amount, per: line, label: Supplied risk adjustment,
+     blank: "None: under the supplied method a line given neither a share nor an amount has no risk adjustment, said once for the line"}
+  # The attributable expense shares (applied to projected expenses only;
+  # commissions and premium tax always count in full; the actuals' amounts
+  # are never multiplied). Per entity; a line's own value wins.
+  - {name: maintenance_expense_share, kind: rate, per: line, min: 0, max: 1, default: 1, label: Share of maintenance expenses that counts,
+     blank: "All of them"}
+  - {name: acquisition_expense_share, kind: rate, per: line, min: 0, max: 1, default: 1, label: Share of acquisition expenses that counts,
+     blank: "All of them"}
+  # The stresses' shocks, per entity (the user's sizes, S6): blank, the
+  # stress is not run and adds nothing.
+  - {name: ra_mortality_shock, kind: rate, per: entity, min: 0, label: Mortality increase shock,
+     blank: "None: the mortality increase stress is not run and adds nothing to the risk adjustment"}
+  - {name: ra_longevity_shock, kind: rate, per: entity, min: 0, max: 1, label: Longevity (mortality decrease) shock,
+     blank: "None: the longevity stress is not run and adds nothing to the risk adjustment"}
+  - {name: ra_lapse_up_shock, kind: rate, per: entity, min: 0, label: Lapse increase shock,
+     blank: "None: the lapse increase stress is not run and adds nothing to the risk adjustment"}
+  - {name: ra_lapse_down_shock, kind: rate, per: entity, min: 0, max: 1, label: Lapse decrease shock,
+     blank: "None: the lapse decrease stress is not run and adds nothing to the risk adjustment"}
+  - {name: ra_expense_shock, kind: rate, per: entity, min: 0, label: Expense increase shock,
+     blank: "None: the expense increase stress is not run and adds nothing to the risk adjustment"}
+  # The correlations between the stresses' losses: a CSV matrix over the
+  # five stress names (symmetric, a unit diagonal, entries from -1 to 1).
+  # Blank: the larger of the two lapse losses, plus the larger of the
+  # mortality and longevity losses, plus the expense loss.
+  - {name: ra_correlation, kind: file, per: entity, label: Risk adjustment correlation matrix,
+     blank: "None: the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses"}
+  # The cost-of-capital rate, read under the cost of capital method only.
+  - {name: ra_coc_rate, kind: rate, label: Risk adjustment cost of capital rate,
+     blank: "None: under the cost of capital method the risk adjustment cannot be calculated, and sign-off waits until it is given"}
+  # The confidence level the risk adjustment corresponds to: given by the
+  # user for the disclosure (IFRS 17 119), never computed.
+  - {name: ra_confidence_level, kind: rate, label: Risk adjustment confidence level,
+     blank: "None: the disclosure says it is not given"}
+  # Premiums received that differ from those expected: whether the
+  # difference relates to future service (it adjusts the contractual
+  # service margin) or to current or past service.
+  - {name: premium_experience, kind: choice, values: [future_service, current_service], default: future_service, label: Premium experience relates to,
+     blank: "Future service: the difference adjusts the contractual service margin"}
+  # Coverage units: discounted at the locked-in curve, or not discounted.
+  - {name: coverage_units_discount, kind: choice, values: [locked_in, none], default: locked_in, label: Coverage units discounted,
+     blank: "At the locked-in curve"}
+steps:
+  - {id: inforce, label: In-force, kind: snapshot, source: inforce}
+  # ifrs17_stochastic: the current curve on its own forwards (one
+  # scenario), or the scenario file the close's curves file gives under
+  # the set's name (then each component is the mean over its scenarios).
+  - {id: market, label: Market data, kind: snapshot, source: market, curves: [setting.current_curve],
+     shock_sets: {ifrs17_stochastic: {curve: setting.current_curve, deterministic: forward}}}
+  - {id: scope, label: In scope, kind: derived, fn: ifrs17_scope, of: [inforce]}
+  # The contracts recognized at this close (none carried from a prior
+  # close), each projected on its own and its cash flows discounted
+  # afterwards at the current curve plus its line's illiquidity premium:
+  # the recognition ratio the groups band (IFRS 17 16, 47). This step runs
+  # no projection of its own: the groups step projects each contract for
+  # it, so a new contract is projected twice (here and in its group's
+  # cash flows), a carried one once.
+  - {id: recognition, label: Initial recognition, kind: run, scope: {new_this_period: true}, scenarios: market.ifrs17_stochastic,
+     discount: {curve: market.setting.current_curve, spread: line.illiquidity_premium}}
+  # The groups (groups.yaml): a record keeps its group at every later close.
+  - {id: groups, label: Cohorts, kind: derived, fn: group, of: [scope], uses: [recognition], sticky: true, args: {rules: groups.yaml}}
+  # Each group's locked-in curve (IFRS 17 B72): a group recognized at this
+  # close takes the current curve plus its first line's illiquidity
+  # premium; a group with a curve keeps it, rolled forward to this close's
+  # date on its own forward rates (never re-set from a later market).
+  - {id: locked, label: Locked-in curve, kind: balances, per: "unit:groups", read: [locked_in_curve], opening: {locked_in_curve: absent_is_new}}
+  # The cash flows, each record projected once in its group, and their components at
+  # the current curve plus each line's illiquidity premium, and at the
+  # group's locked-in curve.
+  - {id: base, label: Cash flows, kind: run, per: "unit:groups", scenarios: market.ifrs17_stochastic}
+  - {id: fcf_current, label: Fulfillment cash flows at current rates, kind: derived, per: "unit:groups", fn: ifrs17_fcf, of: [base],
+     args: {curve: market.setting.current_curve, spread: line.illiquidity_premium}}
+  - {id: fcf_locked, label: Fulfillment cash flows at locked-in rates, kind: derived, per: "unit:groups", fn: ifrs17_fcf, of: [base, locked],
+     args: {curve: locked.locked_in_curve}}
+  - {id: fcf_current_entity, label: Fulfillment cash flows at current rates, kind: compose, per: entity, fn: sum, level: entity, of: [fcf_current]}
+  # The risk adjustment (IF2c). The stressed cash flows: each stress a cell
+  # of one run over the lines whose risk adjustment is computed (a blank
+  # shock, or a stress a line's product does not have, is the base run by
+  # key). Per group, like the cash flows.
+  - {id: stressed, label: Stressed cash flows, kind: run, per: "unit:groups", scenarios: market.ifrs17_stochastic,
+     assumption_cells: [mortality_up, longevity, lapse_up, lapse_down, expense_up],
+     scope: {line_setting: {ra_method: [stressed_pv, cost_of_capital]}}}
+  # The supplied amounts' opening (read on the steps of the analysis of
+  # change before the non-financial assumptions step).
+  - {id: opening_ra, label: Opening supplied risk adjustment, kind: balances, per: "unit:groups", read: [ra_supplied, ra_supplied_outflows],
+     opening: {ra_supplied: zero_if_absent, ra_supplied_outflows: zero_if_absent}}
+  - {id: ra, label: Risk adjustment, kind: derived, per: "unit:groups", fn: ifrs17_ra, of: [base, stressed, opening_ra],
+     args: {curve: market.setting.current_curve, spread: line.illiquidity_premium}}
+  - {id: ra_entity, label: Risk adjustment, kind: compose, per: entity, fn: sum, level: entity, of: [ra]}
+  # Each line's risk adjustment over its PV of outflows, which the next
+  # close can read (as ra_ratio@opening, with a ladder); the onerous test
+  # at initial recognition does not read it yet.
+  - {id: ra_ratio, label: Risk adjustment ratio, kind: derived, fn: ifrs17_ra_ratio, of: [ra]}
+  # With the analysis of change in the close (ladder: in_close), each
+  # line's supplied risk adjustment amount is said at the close with its
+  # change split over its steps by these two steps (a plan with no ladder
+  # refuses a read on a step of the analysis of change):
+  - {id: ra_amount, label: Supplied risk adjustment amounts, kind: derived, fn: ifrs17_ra_amount, of: [ra]}
+  - {id: ra_split, label: Supplied risk adjustment amounts' change, kind: compose, fn: ifrs17_ra_split,
+     of: [ra_amount@opening, ra_amount@model_setup, ra_amount@expected, ra_amount@new_business, ra_amount@experience_liability, ra_amount@experience_asset, ra_amount@non_economic, ra_amount@economic, ra_amount]}
+  # The actual cash flows of the period (the close's actuals file; blank:
+  # expected).
+  - {id: actuals, label: Actuals, kind: snapshot, source: actuals}
+  # A group's opening from imported balances (the first close of a block
+  # opened by import, with no prior close): absent, the group is new.
+  - {id: opening_csm, label: Opening CSM, kind: balances, per: "unit:groups", read: [csm, loss_component, coverage_units_total],
+     opening: {csm: absent_is_new, loss_component: absent_is_new, coverage_units_total: absent_is_new}}
+  # The contractual service margin and the loss component per group (IFRS
+  # 17 38, 43-52, B96-B100, B119): measured at initial recognition, then
+  # rolled forward from the prior close by the steps of the analysis of
+  # change that relate to future service (the economic step never adjusts
+  # it). Its parts are the two balances and the items of the roll-forward,
+  # and what the statements add (IFRS 17 B125, B131): the acquisition cash
+  # flows not yet recovered and those recovered in the period, the
+  # accumulated other comprehensive income, and the risk adjustment's share
+  # of the loss component's allocation. The step also gives each group's
+  # statement items: the close writes ifrs17_statement.csv,
+  # ifrs17_reconciliation.csv and ifrs17_disclosures.csv from them.
+  - {id: csm, label: CSM, kind: compose, per: "unit:groups", fn: ifrs17_csm,
+     of: [fcf_locked, ra, fcf_locked@opening, ra@opening, fcf_locked@model_setup, ra@model_setup,
+          fcf_locked@expected, ra@expected, fcf_locked@new_business, ra@new_business,
+          fcf_locked@experience_liability, ra@experience_liability, fcf_locked@experience_asset, ra@experience_asset,
+          fcf_locked@non_economic, ra@non_economic, csm@opening, csm.loss_component@opening, actuals,
+          fcf_locked.cu_future, fcf_locked.premiums@opening, fcf_locked.claims@opening, fcf_locked.expenses@opening,
+          fcf_locked.investment_component@opening, fcf_locked.cu_future@opening, locked, opening_csm,
+          fcf_current, fcf_current@opening, fcf_locked.acquisition, fcf_locked.premiums, fcf_locked.outflows,
+          fcf_locked.acquisition@opening, fcf_locked.loans@opening, fcf_locked.acquisition@expected, fcf_locked.acquisition@new_business,
+          fcf_locked.premiums@expected, fcf_locked.premiums@new_business, csm.acquisition_unrecovered@opening, csm.oci_accumulated@opening, csm.outstanding_claims@opening,
+          fcf_locked.cu_band_1, fcf_locked.cu_band_2, fcf_locked.cu_band_3, fcf_locked.cu_band_4, fcf_locked.cu_band_5,
+          fcf_locked.cu_band_6, fcf_locked.cu_band_7]}
+  # The liability for remaining coverage per cohort: the fulfillment cash
+  # flows at current rates, the risk adjustment and the CSM; the block's
+  # and the entity's are the sums (no offset between cohorts here; every
+  # cohort is in one block, or, in no block, its entity).
+  - {id: lrc, label: Liability for remaining coverage, kind: compose, per: "unit:groups", fn: sum, of: [fcf_current, ra, csm.csm]}
+  - {id: lrc_line, label: Liability for remaining coverage, kind: compose, per: line, fn: sum, level: product, of: [lrc]}
+  - {id: lrc_block, label: Liability for remaining coverage, kind: compose, per: block, fn: sum, level: block, of: [lrc]}
+  - {id: lrc_entity, label: Liability for remaining coverage, kind: compose, per: entity, fn: sum, level: entity, of: [lrc]}
+  # Reinsurance contracts held (IFRS 17 60-70A, B119C-B119F): one group per
+  # treaty, cohort and entity (held_groups.yaml), measured
+  # from the ceded columns of the same projections the underlying groups
+  # read: nothing is projected again. A held group's amounts are an
+  # asset's: what the reinsurer is expected to pay less the premiums paid
+  # to it. The collector reads the underlying groups' runs and risk
+  # adjustments (a step per held group reads no step per underlying group).
+  - {id: held_groups, label: Cohorts of reinsurance held by treaty, kind: derived, fn: group, of: [scope], scope: {ceded: true}, sticky: true, args: {rules: held_groups.yaml}}
+  - {id: held_locked, label: Locked-in curve of reinsurance held, kind: balances, per: "unit:held_groups", read: [locked_in_curve], opening: {locked_in_curve: absent_is_new}}
+  - {id: ceded, label: Ceded cash flows, kind: derived, fn: ifrs17_ceded, of: [base, ra]}
+  # The reinsurer's cash flows (63: less the non-performance share of the
+  # recoveries) at current rates and at the held group's locked-in curve.
+  - {id: held_fcf_current, label: Fulfillment cash flows of reinsurance held at current rates, kind: derived, per: "unit:held_groups", fn: ifrs17_fcf, of: [ceded],
+     args: {curve: market.setting.current_curve, spread: line.illiquidity_premium, side: ceded}}
+  - {id: held_fcf_locked, label: Fulfillment cash flows of reinsurance held at locked-in rates, kind: derived, per: "unit:held_groups", fn: ifrs17_fcf, of: [ceded, held_locked],
+     args: {curve: held_locked.locked_in_curve, side: ceded}}
+  # The risk transferred (64): each underlying group's risk adjustment of
+  # the treaty's lines gross less net of the treaty, on the same stressed
+  # runs, combined the same way.
+  - {id: held_ra, label: Risk adjustment of reinsurance held, kind: derived, per: "unit:held_groups", fn: ifrs17_ra, of: [ceded],
+     args: {curve: market.setting.current_curve, spread: line.illiquidity_premium, held: true}}
+  # What the underlying groups' losses on onerous contracts give the held
+  # groups covering them (66A, 66B, 66(c)(ii)).
+  - {id: held_underlying, label: Underlying losses recovered, kind: derived, fn: ifrs17_ceded, of: [csm]}
+  # The held group's CSM (65, 66): -(F + R) at initial recognition, with no
+  # floor and no loss component of its own; its loss-recovery component
+  # (loss_recovery) follows the underlying loss components.
+  - {id: held_csm, label: CSM of reinsurance held, kind: compose, per: "unit:held_groups", fn: ifrs17_csm, args: {held: true},
+     of: [held_fcf_locked, held_ra, held_fcf_locked@opening, held_ra@opening, held_fcf_locked@model_setup, held_ra@model_setup,
+          held_fcf_locked@expected, held_ra@expected, held_fcf_locked@new_business, held_ra@new_business,
+          held_fcf_locked@experience_liability, held_ra@experience_liability, held_fcf_locked@experience_asset, held_ra@experience_asset,
+          held_fcf_locked@non_economic, held_ra@non_economic, held_csm@opening, held_csm.loss_component@opening,
+          held_fcf_locked.cu_future, held_fcf_locked.premiums@opening, held_fcf_locked.claims@opening, held_fcf_locked.expenses@opening,
+          held_fcf_locked.investment_component@opening, held_fcf_locked.cu_future@opening, held_locked,
+          held_fcf_current, held_fcf_current@opening, held_fcf_locked.acquisition, held_fcf_locked.premiums, held_fcf_locked.outflows,
+          held_fcf_locked.acquisition@opening, held_fcf_locked.loans@opening, held_fcf_locked.acquisition@expected, held_fcf_locked.acquisition@new_business,
+          held_fcf_locked.premiums@expected, held_fcf_locked.premiums@new_business, held_csm.oci_accumulated@opening, held_underlying,
+          held_fcf_locked.cu_band_1, held_fcf_locked.cu_band_2, held_fcf_locked.cu_band_3, held_fcf_locked.cu_band_4, held_fcf_locked.cu_band_5,
+          held_fcf_locked.cu_band_6, held_fcf_locked.cu_band_7]}
+  # The asset for remaining coverage per held group, and its sums (a held
+  # group over several blocks is in the entity's sum only).
+  - {id: held_lrc, label: Reinsurance held for remaining coverage, kind: compose, per: "unit:held_groups", fn: sum, of: [held_fcf_current, held_ra, held_csm.csm]}
+  - {id: held_lrc_block, label: Reinsurance held for remaining coverage, kind: compose, per: block, fn: sum, level: block, of: [held_lrc]}
+  - {id: held_lrc_entity, label: Reinsurance held for remaining coverage, kind: compose, per: entity, fn: sum, level: entity, of: [held_lrc]}
+  # The balances the next close opens with, one writer each: each group's
+  # CSM and loss component, its acquisition cash flows not yet recovered
+  # and accumulated other comprehensive income, its locked-in curve
+  # (rolled to this close's date), the supplied risk adjustment
+  # amounts' opening, and its liability for remaining coverage (a group
+  # whose contracts have all left is valued once more while it is not 0:
+  # a fresh start's cohort opens with no CSM and no loss component).
+  - {id: close, kind: balances, of: [csm.csm, csm.loss_component, csm.acquisition_unrecovered, csm.oci_accumulated, csm.outstanding_claims, locked, ra.ra_supplied, ra.ra_supplied_outflows, lrc],
+     write: [csm, loss_component, acquisition_unrecovered, oci_accumulated, outstanding_claims, {name: locked_in_curve, kind: curve}, ra_supplied, ra_supplied_outflows, lrc]}
+  # The held groups' CSM, loss-recovery component, accumulated other
+  # comprehensive income and locked-in curve (nothing when no line cedes).
+  - {id: held_close, kind: balances, of: [held_csm.csm, held_csm.loss_recovery, held_csm.oci_accumulated, held_locked],
+     write: [held_csm, loss_recovery, oci_accumulated, {name: locked_in_curve, kind: curve}]}
+output: matrix
+# The analysis of change's rows in IFRS 17's words (experience_asset keeps
+# its canonical row: it moves nothing for IFRS 17).
+movements:
+  - {name: Changes in methodology, row: model_setup}
+  - {name: Expected movement (release and unwind), row: expected}
+  - {name: Contracts initially recognized in the period, row: new_business}
+  - {name: Experience, row: experience_liability}
+  - {name: Changes in non-financial assumptions, row: non_economic}
+  - {name: Changes in discount rates and financial assumptions, row: economic}

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ sensitivities:
 // up2bEnv is the two-entity fixture with the model's sensitivities, entity
 // a's valuation at a 3-year horizon (a close runs in seconds).
 func up2bEnv(t *testing.T) (*env, string) {
-	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/us_stat_two_entities/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(td string) {
 		if err := os.WriteFile(filepath.Join(td, "sensitivities.yaml"), []byte(up2bSensitivities), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +104,8 @@ func TestUSStatLiabilities(t *testing.T) {
 	if strings.Join(got.Heads, "|") != "Starting year|10 years or less|Over 10, up to 20 years|Over 20 years" || strings.Join(got.Cells, "|") != "2020|0.035|0.035|0.0325" {
 		t.Errorf("the starting rates: %q %q", got.Heads, got.Cells)
 	}
-	if got.PE != "prudent_estimate" || got.Open != "#/sensitivity/prudent_estimate" {
+	wantLink := "#/sensitivity/prudent_estimate?" + url.Values{"in": {filepath.Join(dir, "a", "pe.yaml")}}.Encode()
+	if got.PE != "prudent_estimate@pe.yaml" || got.Open != wantLink {
 		t.Errorf("the prudent estimate: %q, open %q", got.PE, got.Open)
 	}
 	if got.Basis != "3 products" || strings.Join(got.Groups3, "|") != "Each reserving category in each block|a_ulsg with a_wl|None" {
@@ -231,7 +233,7 @@ func TestUSStatLiabilities(t *testing.T) {
 	e.wait(`!!document.querySelector("[data-used-by]")`)
 	var used string
 	e.js(`document.querySelector("[data-used-by]").textContent`, &used)
-	if !strings.Contains(used, "Used by the valuation A Stat as its prudent estimate") {
+	if !strings.Contains(used, "Used by the valuation a_stat as its prudent estimate") {
 		t.Errorf("the sensitivity's page says %q", used)
 	}
 	e.upShot("sensitivity_used_by")

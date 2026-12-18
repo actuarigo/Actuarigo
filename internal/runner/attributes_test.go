@@ -28,7 +28,7 @@ func writeAttributeProjection(t *testing.T, basis, extra string) string {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return withFixtureScenarios(t, p)
 }
 
 // attributeBasis writes a basis extending a testdata fixture.
@@ -45,23 +45,23 @@ func attributeBasis(t *testing.T, fixture, body string) string {
 	return p
 }
 
-func attributeOptions(projection, out string) Options {
-	return Options{Projection: projection, Reserves: "../../testdata/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Out: out,
+func attributeOptions(t testing.TB, projection, out string) Options {
+	return Options{Projection: withPVReserves(t, projection), Nonforfeiture: "none", Financials: "none", Out: out,
 		PolicySummary: true, LoadReport: true, Log: &bytes.Buffer{}}
 }
 
 // The run-start check: every attribute a line's basis or treaties use is
 // one its layout declares.
 func TestCheckAttributesDeclared(t *testing.T) {
-	if err := Check(attributeOptions(writeAttributeProjection(t, "liability_assumptions_attributes_values.yaml", ""), "")); err != nil {
+	if err := Check(attributeOptions(t, writeAttributeProjection(t, "liability_assumptions_attributes_values.yaml", ""), "")); err != nil {
 		t.Fatalf("declared attributes: %v", err)
 	}
 	for name, c := range map[string]struct {
 		basis, extra string
 		want         []string
 	}{
-		"rule": {attributeBasis(t, "liability_assumptions_attributes.yaml", "expenses:\n  per_policy_annual:\n    - {smokr: smoker, value: 50}\n    - {value: 60}\n"), "",
-			[]string{"expenses.per_policy_annual matches on in-force attribute smokr, which layout \"Actuarigo standard model point CSV with attributes\"",
+		"rule": {attributeBasis(t, "liability_assumptions_attributes.yaml", "expenses:\n  items:\n    - name: Maintenance per policy\n      rate:\n        - {smokr: smoker, value: 50}\n        - {value: 60}\n"), "",
+			[]string{"expenses.items[0].rate matches on in-force attribute smokr, which layout \"Actuarigo standard model point CSV with attributes\"",
 				"does not declare (its attributes are channel, lapse_adj, mort_adj, mort_table; did you mean smoker?)"}},
 		"from_inforce": {attributeBasis(t, "liability_assumptions_attributes.yaml", "mortality:\n  scalar: {from_inforce: mort_adjust}\n"), "",
 			[]string{"mortality.scalar reads a value from in-force attribute mort_adjust", "did you mean mort_adj?"}},
@@ -70,7 +70,7 @@ func TestCheckAttributesDeclared(t *testing.T) {
 		"treaty": {"liability_assumptions_attributes.yaml", "    reinsurance: " + treatyFile(t, "  - {name: q, form: coinsurance, quota_share: [{agent: X, value: 0.5}, {value: 0.2}], allowance_pct_of_premium_by_policy_year: []}\n"),
 			[]string{"quota_share matches on in-force attribute agent", "does not declare"}},
 	} {
-		o := attributeOptions(writeAttributeProjection(t, c.basis, c.extra), "")
+		o := attributeOptions(t, writeAttributeProjection(t, c.basis, c.extra), "")
 		for _, err := range []error{Check(o), Run(context.Background(), o)} {
 			if err == nil {
 				t.Errorf("%s: no error", name)
@@ -101,7 +101,7 @@ func treatyFile(t *testing.T, treaties string) string {
 // under reject_rows.
 func TestRunAttributes(t *testing.T) {
 	out := t.TempDir()
-	o := attributeOptions(writeAttributeProjection(t, "liability_assumptions_attributes_values.yaml",
+	o := attributeOptions(t, writeAttributeProjection(t, "liability_assumptions_attributes_values.yaml",
 		"    reinsurance: "+treatyFile(t, "  - {name: q, form: coinsurance, quota_share: [{channel: bank, value: 0.5}, {value: 0.2}], allowance_pct_of_premium_by_policy_year: []}\n")), out)
 	log := o.Log.(*bytes.Buffer)
 	if err := Run(context.Background(), o); err != nil {
@@ -141,7 +141,7 @@ func TestRunAttributes(t *testing.T) {
 	}
 
 	// A code no rule takes: rejected with reject_rows, a stop without.
-	o = attributeOptions(writeAttributeProjection(t, attributeBasis(t, "liability_assumptions_attributes.yaml",
+	o = attributeOptions(t, writeAttributeProjection(t, attributeBasis(t, "liability_assumptions_attributes.yaml",
 		"lapse:\n  scalar: {from_inforce: mort_table, codes: {GI: 1.0, SI: 1.1}}\n"), ""), t.TempDir())
 	if err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), `mort_table = "FU" is not in codes`) {
 		t.Errorf("without reject_rows: %v", err)
@@ -164,7 +164,7 @@ func TestRunNoAttributes(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "projection.yaml")
 	os.WriteFile(p, []byte("valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n  - name: term\n    product: term\n    inforce: "+
 		filepath.Join(td, "modelpoints_term.csv")+"\n    inforce_layout: "+filepath.Join(td, "golden/inputs/inforce/actuarigo_standard.yaml")+"\n    assumptions: "+filepath.Join(td, "liability_assumptions_term.yaml")+"\n"), 0o644)
-	if err := Run(context.Background(), attributeOptions(p, out)); err != nil {
+	if err := Run(context.Background(), attributeOptions(t, p, out)); err != nil {
 		t.Fatal(err)
 	}
 	ps := readCSV(t, filepath.Join(out, "term", "policy_summary.csv"))
@@ -190,7 +190,7 @@ func TestRunUnmappedCharacteristic(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	o := attributeOptions(proj, out)
+	o := attributeOptions(t, proj, out)
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

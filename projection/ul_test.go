@@ -67,18 +67,18 @@ func ulTestBasis(t *testing.T, q, w float64) *assumptions.Basis {
 	}
 	src := scenarios.RateSource{Rate: 0.04, Scalar: 1}
 	b.UniversalLife = &assumptions.UniversalLife{Scenario: 1,
-		Crediting:            assumptions.Flat(assumptions.AVCrediting{GuaranteeMonths: 12, Stub: src, Issue: src, Renewal: src}),
-		COITable:             assumptions.Flat(ulCOITable(t)),
-		COIScalar:            assumptions.Flat(1.0),
-		PremiumLoad:          assumptions.Flat([]float64{0.06}),
-		PolicyFeeMonthly:     assumptions.Flat(10.0),
-		Per1000FaceMonthly:   assumptions.Flat([]float64{0.08, 0}),
-		SurrenderCharge:      assumptions.Flat(ulSCTable(t)),
-		PremiumPersistency:   assumptions.Flat([]float64{1}),
-		Corridor:             assumptions.Corridor{Kind: assumptions.CorridorGPT},
-		CommissionUpToTarget: assumptions.Flat([]float64{0.9, 0.05}),
-		CommissionExcess:     assumptions.Flat([]float64{0.03}),
+		Crediting:          assumptions.Flat(assumptions.AVCrediting{GuaranteeMonths: 12, Stub: src, Issue: src, Renewal: src}),
+		COITable:           assumptions.Flat(ulCOITable(t)),
+		COIScalar:          assumptions.Flat(1.0),
+		PremiumLoad:        assumptions.Flat([]float64{0.06}),
+		PolicyFeeMonthly:   assumptions.Flat(10.0),
+		Per1000FaceMonthly: assumptions.Flat([]float64{0.08, 0}),
+		SurrenderCharge:    assumptions.Flat(ulSCTable(t)),
+		PremiumPersistency: assumptions.Flat([]float64{1}),
+		Corridor:           assumptions.Corridor{Kind: assumptions.CorridorGPT},
 	}
+	setCost(b, commUpToTarget, []float64{0.9, 0.05})
+	setCost(b, commExcessTarget, []float64{0.03})
 	return b
 }
 
@@ -335,7 +335,7 @@ type zeroLoans struct{}
 
 func (zeroLoans) Available(_ int, av float64) float64       { return av }
 func (zeroLoans) Gross(_ int, av float64) float64           { return av }
-func (zeroLoans) Utilisation(int, float64, float64) float64 { return 0 }
+func (zeroLoans) Utilization(int, float64, float64) float64 { return 0 }
 func (zeroLoans) ChargedRate(int) float64                   { return 0.08 }
 func (zeroLoans) CreditedRate(int) float64                  { return 0.06 }
 func (zeroLoans) Repayment(int, float64) float64            { return 0 }
@@ -344,7 +344,7 @@ func (zeroLoans) OverloanLapse() bool                       { return false }
 // fixedLoan lends 1,000 per policy in policy month 40 and never repays.
 type fixedLoan struct{ zeroLoans }
 
-func (fixedLoan) Utilisation(m int, _, _ float64) float64 {
+func (fixedLoan) Utilization(m int, _, _ float64) float64 {
 	if m == 40 {
 		return 1000
 	}
@@ -363,9 +363,7 @@ func TestULLoanHook(t *testing.T) {
 	}
 	mp := ulPoint(36, 20000)
 	pb, _ := b.For(mp.Policy())
-	if mp.Premium, err = ulPremium(pb.UniversalLife, &mp); err != nil {
-		t.Fatal(err)
-	}
+	mp.Premium = ulPremium(pb.UniversalLife, &mp)
 	avb, _ := ulBases(pb.UniversalLife, &mp, DefaultCashFlowTiming)
 	c := AccountValueContract{ModelPoint: mp, AccountValues: map[string]float64{ulAccount: 20000}, DBOption: DBLevel}
 	base, err := e.ProjectAccountValue(c, avb)

@@ -14,10 +14,12 @@ lines_of_business:
     inforce: fixture_vm20_wl.csv
     inforce_layout: ../inforce/actuarigo_standard.yaml
     assumptions: ../liability_assumptions_wl.yaml
-    reserves: fixture_vm20_other_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_vm20_other_basis.yaml
   - name: us_vm20_endowment
     product: endowment
     inforce: fixture_vm20_endowment.csv
     inforce_layout: ../inforce/actuarigo_standard.yaml
     assumptions: ../liability_assumptions_endowment.yaml
-    reserves: fixture_vm20_other_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: fixture_vm20_other_basis.yaml

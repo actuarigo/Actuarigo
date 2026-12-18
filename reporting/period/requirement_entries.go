@@ -23,10 +23,13 @@ type RequirementEntry struct {
 	Source      string   `yaml:"source,omitempty" json:"source,omitempty"`
 	File        string   `yaml:"file,omitempty" json:"file,omitempty"`
 	Nodes       []string `yaml:"nodes,omitempty" json:"nodes,omitempty"`
+	// Plain: the line is already in the pages' words (an IFRS 17 close's
+	// one line when it formed no cohorts), said as written.
+	Plain bool `yaml:"plain,omitempty" json:"plain,omitempty"`
 }
 
 func inputEntry(in compile.MissingInput, text string) RequirementEntry {
-	return RequirementEntry{Category: "open", Text: text, Consequence: in.What, Basis: in.Basis, Kind: in.Kind, Ref: in.Ref, Member: in.Member, Source: in.Source, File: in.File, Nodes: in.Nodes}
+	return RequirementEntry{Category: "open", Text: text, Consequence: in.What, Basis: in.Basis, Kind: in.Kind, Ref: in.Ref, Member: in.Member, Source: in.Source, File: in.File, Nodes: in.Nodes, Plain: in.Plain}
 }
 
 // RequirementEntries returns entries in the same order as the legacy arrays.
@@ -78,7 +81,7 @@ func DecodeRequirementEntries(raw []byte) ([]RequirementEntry, error) {
 }
 
 // restoreRequirementPaths maps snapshot work paths back to the input identities
-// the GUI can edit. The temporary materialisation is never exposed as a link.
+// the GUI can edit. The temporary materialization is never exposed as a link.
 func restoreRequirementPaths(entries []RequirementEntry, w work) {
 	for i := range entries {
 		restore := func(path string) string {

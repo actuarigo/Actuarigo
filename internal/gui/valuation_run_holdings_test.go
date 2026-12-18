@@ -50,7 +50,7 @@ func TestValuationRunUnreadPortfolioMissing(t *testing.T) {
 func TestValuationRunStandaloneHoldingsMissing(t *testing.T) {
 	_, dir := valuationServer(t, false)
 	model := filepath.Join(dir, "projection.yaml")
-	m, err := runner.LoadModel(runner.Options{Projection: model, Reserves: "none", Nonforfeiture: "none", Financials: "none"})
+	m, err := runner.LoadModel(runner.Options{Projection: model, Nonforfeiture: "none", Financials: "none"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +59,10 @@ func TestValuationRunStandaloneHoldingsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stop *runFileStop
-	if err := missingHoldings(st, model, nil, []string{"deal_7", "general"}); !errors.As(err, &stop) {
+	if err := missingHoldings(st, model, nil, []string{"deal_7", "general"}, nil); !errors.As(err, &stop) {
 		t.Fatalf("the standalone block's holdings missing: %v", err)
 	}
-	if err := missingHoldings(st, model, nil, []string{"general"}); err != nil {
+	if err := missingHoldings(st, model, nil, []string{"general"}, nil); err != nil {
 		t.Fatalf("a pooled block alone stopped the run: %v", err)
 	}
 }

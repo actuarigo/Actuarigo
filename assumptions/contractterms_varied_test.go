@@ -40,7 +40,7 @@ func TestFDAContractTermsVaryByPolicy(t *testing.T) {
 	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := LoadBasis(p)
+	b, err := loadFixture(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestFDAContractTermsVaryByPolicy(t *testing.T) {
 			"present_value_test.maturity_years = 0.5 must be a whole number"},
 		{"    minimum_cash_value:\n      premium_pct: 0.875\n      rate: [{sex: M, value: 0.02}, {value: -2}]\n", "account_value.contract.minimum_cash_value.rate"},
 	} {
-		if _, err := LoadBasis(fdaWithMinimum(t, tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := loadFixture(t, fdaWithMinimum(t, tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q: error %v, want one naming %q", tc.body, err, tc.want)
 		}
 	}
@@ -113,7 +113,7 @@ func TestFIAContractTermsVaryByPolicy(t *testing.T) {
 		"    minimum_cash_value: {premium_pct: 0.875, rate: 0.01, annual_fee: 0.0}\n", "    minimum_cash_value: {premium_pct: 0.875, rate: {from_inforce: mcv_rate, default: 0.01}, annual_fee: 0.0}\n").Replace(string(raw))
 	path := filepath.Join(t.TempDir(), "fia.yaml")
 	os.WriteFile(path, []byte(text), 0o644)
-	b, err := LoadBasis(path)
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}

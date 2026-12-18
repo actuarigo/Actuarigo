@@ -25,7 +25,7 @@ func overBasis(t *testing.T, base, child string) (*Basis, error) {
 
 func TestOperatorOnANumber(t *testing.T) {
 	base := strings.Replace(validYAML, "  scalar: 1.00\n", "  scalar: 0.65\n", 1)
-	b, err := overBasis(t, base, "mortality:\n  scalar: {times: 1.2}\nexpenses:\n  per_policy_annual: {plus: 5}\n")
+	b, err := overBasis(t, base, "mortality:\n  scalar: {times: 1.2}\nexpenses:\n  premium_tax: {plus: 0.02}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,10 +33,10 @@ func TestOperatorOnANumber(t *testing.T) {
 	if got, _ := b.MortalityScalar.For(p); got != 0.65*1.2 {
 		t.Errorf("mortality.scalar = %v, want 0.65 × 1.2", got)
 	}
-	if got, _ := b.ExpensePerPolicyPA.For(p); got != 15 {
-		t.Errorf("per_policy_annual = %v, want 15", got)
+	if got, _ := b.PremiumTax.For(p); got != 0.02 {
+		t.Errorf("premium_tax = %v, want 0.02", got)
 	}
-	if !slices.Equal(b.Operators, []string{"mortality.scalar 0.65 × 1.2 = 0.78", "expenses.per_policy_annual 10 + 5 = 15"}) {
+	if !slices.Equal(b.Operators, []string{"mortality.scalar 0.65 × 1.2 = 0.78", "expenses.premium_tax 0 + 0.02 = 0.02 (the default; the base does not set it)"}) {
 		t.Errorf("Operators %q", b.Operators)
 	}
 }
@@ -144,12 +144,12 @@ func TestOperatorNeutral(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := overBasis(t, base, "mortality:\n  scalar: {times: 1}\nexpenses:\n  pct_of_premium: {plus: 0}\ncommissions:\n  trail_pct_of_premium_by_policy_year: {times: 1}\n")
+	b, err := overBasis(t, base, "mortality:\n  scalar: {times: 1}\nexpenses:\n  premium_tax: {plus: 0}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(plain.MortalityScalar, b.MortalityScalar) || !reflect.DeepEqual(plain.ExpensePctPremium, b.ExpensePctPremium) ||
-		!reflect.DeepEqual(plain.CommissionTrail, b.CommissionTrail) {
+	if !reflect.DeepEqual(plain.MortalityScalar, b.MortalityScalar) || !reflect.DeepEqual(plain.ExpenseItems, b.ExpenseItems) ||
+		!reflect.DeepEqual(plain.CommissionItems, b.CommissionItems) {
 		t.Errorf("neutral operators changed the basis")
 	}
 }
@@ -163,7 +163,7 @@ func TestNumericKeysTakeOperators(t *testing.T) {
 		keys = append(keys, k.Key)
 	}
 	if len(keys) < 50 || !slices.Contains(keys, "lapse.scalar") || !slices.Contains(keys, "discount_rate") ||
-		!slices.Contains(keys, "commissions.trail_pct_of_premium_by_policy_year") {
+		!slices.Contains(keys, "commissions.items[].rate_by_policy_year") {
 		t.Fatalf("NumericKeys() = %v", keys)
 	}
 	for _, nk := range NumericKeys() {

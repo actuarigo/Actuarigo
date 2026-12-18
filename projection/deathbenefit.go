@@ -44,7 +44,7 @@ package projection
 // It leaves out the GMDB, which is paid for by a rider fee. A shadow
 // account's NAR is the same with its own value as the AV, and no corridor.
 //
-// Not modelled: death benefit option changes, face decreases requested by the
+// Not modeled: death benefit option changes, face decreases requested by the
 // policyholder, and the CVAT corridor (net single premiums). The death
 // benefit is gross of policy loans: loans.go settles the balance beside it.
 
@@ -255,6 +255,21 @@ func (mp *ModelPoint) GradeFactor(policyYear int) float64 {
 		return mp.Traditional.GradedPcts[policyYear-1]
 	}
 	return 1
+}
+
+// DeathGrade is the share of the face paid on death in policy month dur
+// (from 0): a limited death benefit's period's face_share, 1 after the last
+// (limiteddeathbenefit.go), else GradeFactor. The grade_factor column, what
+// a participating policy's attached bonus paid on death is graded by, and
+// what the statutory reserve on that bonus reads.
+func (mp *ModelPoint) DeathGrade(dur int) float64 {
+	if l := mp.Traditional.Limit; l != nil {
+		if p := l.Period(dur + 1); p != nil {
+			return p.FaceShare
+		}
+		return 1
+	}
+	return mp.GradeFactor(dur/12 + 1)
 }
 
 // ROPPaidOn is when a traditional policy's return of premium is paid.

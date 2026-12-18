@@ -83,6 +83,10 @@ func (f templateFile) build(i int, scheme string, spreads *SpreadTable, floaters
 	}
 	if f.Rating == nil {
 		errs.addf("rating is missing")
+	} else if n, ok := pbrOfKey(*f.Rating); ok {
+		// A PBR credit rating (PBR1 to PBR21), whatever the scheme: what it
+		// buys carries it for VM-20's default costs and spreads.
+		t.Rating, t.pbr = pbrKey(n), uint8(n)
 	} else if t.Rating = strings.TrimSpace(*f.Rating); scheme == "" {
 		errs.addf("rating %s needs ratings.scheme", t.Rating)
 	} else if r, err := checkRating(scheme, t.Rating); err != nil {
@@ -113,7 +117,7 @@ func (f templateFile) build(i int, scheme string, spreads *SpreadTable, floaters
 			t.Index, t.IndexMonths = tn.Label, tn.Months
 		}
 		if !floatersOK {
-			errs.addf("a floater needs the interest rate scenarios: give %s (or the deprecated interest_scenarios)", projectionInterestKey)
+			errs.addf("a floater needs the interest rate scenarios: give %s", projectionInterestKey)
 		}
 	}
 	if f.SBACategory != nil {

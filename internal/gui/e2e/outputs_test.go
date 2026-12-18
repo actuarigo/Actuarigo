@@ -48,7 +48,7 @@ func TestOutputsPages(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	out1, out2 := filepath.Join(filepath.Dir(e.td), "out"), filepath.Join(filepath.Dir(e.td), "out_scenarios")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out1+"\nlines: [preneed, term]\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out1+"\nlines: [preneed, term]\n"), 0o644)
 
 	e.open("/outputs/latest")
 	var text string
@@ -82,7 +82,7 @@ func TestOutputsPages(t *testing.T) {
 	e.screenshot("outputs_latest")
 
 	// A scenario run to another folder.
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out2+"\nlines: [fda]\nscenarios: \"1\"\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out2+"\nlines: [fda]\nscenarios: \"1\"\n"), 0o644)
 	e.runFromPage(out2)
 	e.open("/outputs/latest")
 	e.wait(`document.querySelector(".outgroup") !== null`)
@@ -125,7 +125,7 @@ func TestOutputsWorkbook(t *testing.T) {
 	e := newEnv(t)
 	run := filepath.Join(e.td, "e2e_run.yaml")
 	out := filepath.Join(filepath.Dir(e.td), "out")
-	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nreserves: reserves/reserves.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [preneed]\n"), 0o644)
+	os.WriteFile(run, []byte("projection: e2e_projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nout: "+out+"\nlines: [preneed]\n"), 0o644)
 	e.runFromPage(out)
 	e.open("/outputs/latest")
 	e.wait(`document.querySelector(".outgroup") !== null`)

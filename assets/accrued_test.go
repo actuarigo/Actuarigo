@@ -16,7 +16,7 @@ func accruedFixture(t *testing.T, accrued string) *Config {
 	os.WriteFile(filepath.Join(dir, "h.csv"), []byte("asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,accrued_interest\n"+
 		"A,fixed,1000000,1010000,1005000,0.06,2,2031-03-15,,,"+accrued+"\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("inforce: h.csv\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0\ndefaults: {rate: 0, method: par_decrement}\nstrategy: none\n"), 0o644)
-	c, err := LoadConfig(filepath.Join(dir, "a.yaml"))
+	c, err := legacyPool(filepath.Join(dir, "a.yaml"), LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestBondAccruedInterestColumn(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "h.csv"), []byte("asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,accrued_interest\nA,fixed,1000000,1010000,1005000,0.06,2,2031-03-15,,,40000\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("inforce: h.csv\nvaluation_date: \"2026-01-31\"\ninvestment_expense: 0\ndefaults: {rate: 0, method: par_decrement}\nstrategy: none\n"), 0o644)
-	if _, err := LoadConfig(filepath.Join(dir, "a.yaml")); err == nil || !strings.Contains(err.Error(), "more than the first coupon") {
+	if _, err := legacyPool(filepath.Join(dir, "a.yaml"), LoadOptions{}); err == nil || !strings.Contains(err.Error(), "more than the first coupon") {
 		t.Fatalf("accrued above the coupon: %v", err)
 	}
 }

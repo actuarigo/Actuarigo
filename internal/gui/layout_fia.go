@@ -29,11 +29,7 @@ var fiaLayout = pageLayout{
 		deferredValuationSection(fiaContract),
 		section(secModeling, modelingBlock()),
 	),
-	NotOnPage: append([]notOnPage{
-		{"fixed_indexed_annuity.interest_scenarios", "legacy: the scenario files are named in the projection"},
-		{"fixed_indexed_annuity.index_scenarios", "legacy: the scenario files are named in the projection"},
-		{"fixed_indexed_annuity.scenario", "legacy: the projection picks the scenarios"},
-	}, towardNotOnPage(projection.ProductFIA)...),
+	NotOnPage: towardNotOnPage(projection.ProductFIA),
 }
 
 // fixedAccountSection is the Fixed account (UI01_3b): the method: fixed

@@ -182,7 +182,11 @@ func (o *NodeOutput) check(id string) error {
 	}
 	for _, s := range o.Scalars {
 		if math.IsNaN(s.Value) || math.IsInf(s.Value, 0) {
-			return fmt.Errorf("node %s: scalar %s of %s is not a finite number", id, s.Name, s.Owner)
+			what := fmt.Sprintf("scalar %s of %s", s.Name, s.Owner)
+			if s.Scenario > 0 {
+				what += fmt.Sprintf(", scenario %d", s.Scenario)
+			}
+			return o.notFinite(id, what, s.Value)
 		}
 	}
 	if err := checkSolverReadback(o.SolverReadback); err != nil {
@@ -216,14 +220,47 @@ func (o *NodeOutput) check(id string) error {
 			if len(r.Values) != len(t.Columns) {
 				return fmt.Errorf("node %s: scenario %d has %d values for %d columns", id, r.Scenario, len(r.Values), len(t.Columns))
 			}
-			for _, v := range r.Values {
+			for i, v := range r.Values {
 				if math.IsNaN(v) || math.IsInf(v, 0) {
-					return fmt.Errorf("node %s: a value of scenario %d is not a finite number", id, r.Scenario)
+					what := fmt.Sprintf("scenario %d", r.Scenario)
+					if r.Name != "" {
+						what += " (" + r.Name + ")"
+					}
+					return o.notFinite(id, what+", column "+t.Columns[i], v)
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// notFinite is the refusal of a node's value that is not a finite number
+// (what it is: the scalar or the scenario's column): the node in words, as
+// the run log's tree reads it (NodeWords), and its ID; then the notes the
+// node holds that name a curve or a rate, the inputs it read.
+func (o *NodeOutput) notFinite(id, what string, v float64) error {
+	msg := fmt.Sprintf("%s (node %s): %s = %s %s", NodeWords(id), id, what, strconv.FormatFloat(v, 'g', -1, 64), yamlx.ErrNotFinite)
+	var inputs []string
+	for _, n := range o.Notes {
+		if l := strings.ToLower(n); strings.Contains(l, "curve") || strings.Contains(l, "rate") {
+			inputs = append(inputs, n)
+		}
+	}
+	if len(inputs) > 0 {
+		msg += "; it read " + strings.Join(inputs, "; ")
+	}
+	return errors.New(msg)
+}
+
+// NodeWords is a node ID in words, its segments as the run log's tree
+// names them: "ebs/bel_sa/block=bm_fia/scenario=3" is
+// "ebs › bel_sa › bm_fia › scenario 3".
+func NodeWords(id string) string {
+	segs := strings.Split(id, "/")
+	for i, s := range segs {
+		segs[i] = segmentName(s)
+	}
+	return strings.Join(segs, " › ")
 }
 
 // WriteOutput writes a node's output into the results folder dir, in

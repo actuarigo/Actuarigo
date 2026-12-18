@@ -7,14 +7,12 @@ import (
 	"os"
 	"sync"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // testBlock reads the shipped 29 test records and basis.
 func testBlock(t testing.TB) ([]ModelPoint, *Engine) {
 	t.Helper()
-	b, err := assumptions.LoadBasis("../testdata/liability_assumptions.yaml")
+	b, err := loadFixture(t, "../testdata/liability_assumptions.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +29,7 @@ func testBlock(t testing.TB) ([]ModelPoint, *Engine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(b, s.Config(Line{Product: ProductPreneed}))
+	e, err := NewEngine(b, s.Config(&Line{Product: ProductPreneed}))
 	if err != nil {
 		t.Fatal(err)
 	}

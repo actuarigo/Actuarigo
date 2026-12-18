@@ -31,7 +31,7 @@ func TestRunLogProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	o := Options{Projection: proj, Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Log: &log}
+	o := Options{Projection: withPVReserves(t, proj), Nonforfeiture: "none", Financials: "none", Log: &log}
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

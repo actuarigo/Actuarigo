@@ -291,16 +291,19 @@ func lapseWords(l *assumptions.LapseBlock, vals map[string]any, product string, 
 	var parts []string
 	ws := l.Rates.Values()
 	rules, _ := decodeRules(vals[lapseRatesKey])
+	// A zero schedule still lapses when an addition is given (the engine's
+	// rate is the schedule × the scale + the addition).
+	added := !l.Additive.IsFlat() || firstOr0(l.Additive.Values()) != 0
 	switch {
 	case l.Rates.IsFlat():
-		parts = append(parts, ratesWords(noun, verb, listAt(ws, 0)))
+		parts = append(parts, ratesWords(noun, verb, listAt(ws, 0), added))
 	case len(ws) == len(rules):
 		for i, r := range rules {
 			cond, err := emitWhen(r.When)
 			if err != nil {
 				cond = ""
 			}
-			parts = append(parts, whenWords(cond)+": "+lowerLead(ratesWords(noun, verb, ws[i])))
+			parts = append(parts, whenWords(cond)+": "+lowerLead(ratesWords(noun, verb, ws[i], added)))
 		}
 	default:
 		parts = append(parts, noun+" vary by policy, on rules of their own.")
@@ -480,9 +483,13 @@ func lowerLead(s string) string {
 
 // ratesWords are the rates by policy year in words ("Surrenders run at
 // 0.02 per year in years 1–7, then 0.08 per year."); blank or all 0 is "No
-// policy lapses or surrenders." (SPEC_E1b).
-func ratesWords(noun, verb string, w []float64) string {
-	if allZeros(w) {
+// policy lapses or surrenders." (SPEC_E1b), or a 0% base when an addition
+// is given (added).
+func ratesWords(noun, verb string, w []float64, added bool) string {
+	switch {
+	case allZeros(w) && added:
+		return noun + " run at 0% per year before the addition."
+	case allZeros(w):
 		return "No policy lapses or surrenders."
 	}
 	return noun + " run at " + yearRuns(w) + "."
@@ -592,17 +599,7 @@ func dynamicWords(d assumptions.Varying[*assumptions.DynamicLapse], noun string)
 	text := "Dynamic lapse is on: " + noun + " rise when market rates are higher than the credited rate"
 	if ds := d.Values(); d.IsFlat() && len(ds) == 1 && ds[0] != nil {
 		x := ds[0]
-		market := "the market rate"
-		switch {
-		case x.Market.Tenor != "":
-			market = "the " + x.Market.Tenor + " scenario rate"
-			if x.Market.Spread != 0 {
-				market += " + " + shareWord(x.Market.Spread)
-			}
-		default:
-			market = shareWord(x.Market.Rate)
-		}
-		return text + " (the market rate is " + market + "), by a multiple kept between " + lapseNum(x.Floor) + " and " + lapseNum(x.Cap) + "."
+		return text + " (the market rate is " + creditWords(x.Market) + "), by a multiple kept between " + lapseNum(x.Floor) + " and " + lapseNum(x.Cap) + "."
 	}
 	return text + ", by rules that vary by policy."
 }

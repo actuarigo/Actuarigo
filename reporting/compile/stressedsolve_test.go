@@ -90,7 +90,7 @@ lines_of_business:
     inforce: `+filepath.Join(ef, "fda_inforce.csv")+`
     inforce_layout: `+filepath.Join(td, "inforce", "actuarigo_fda.yaml")+`
     assumptions: `+filepath.Join(ef, "fda.yaml")+`
-    reserves: `+filepath.Join(ef, "reserves.yaml")+`
+    reserve_method: account_value
 `+fdaExtra+`  - name: whole_life
     product: whole_life
     inforce: `+filepath.Join(td, "modelpoints_wl.csv")+`
@@ -111,7 +111,7 @@ structure: {blocks: blocks.yaml, segments: segments.yaml}
 	write(t, dir, "fda_lapse_up.yaml", "format_version: 2\nextends: "+filepath.Join(ef, "fda.yaml")+"\nbasis_name: fda lapse up 50\nlapse:\n  scalar:\n    - {value: 1.5}\n")
 	stress := write(t, dir, "lapse.yaml", "format_version: 2\nsensitivities:\n  - name: lapse\n    lines:\n      fda: fda_lapse_up.yaml\n      whole_life: "+filepath.Join(td, "sens", "whole_life_lapse_down_20.yaml")+"\n")
 	return runner.Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(ef, "financials.yaml"),
-		Reserves: "none", Nonforfeiture: "none", Workers: 1, Store: storeDir}, stress
+		Nonforfeiture: "none", Workers: 1, Store: storeDir}, stress
 }
 
 func coupledModel(t *testing.T, o runner.Options) *runner.Model {
@@ -542,10 +542,9 @@ func TestGrossStepOverCoupledLine(t *testing.T) {
 // solve's factors (runner's TestSolveBlockAnchoredUnderStress checks which).
 func TestAnchoredCoupledUnderStress(t *testing.T) {
 	dir := t.TempDir()
-	res := write(t, dir, "pv_anchored.yaml", "method: pv_cash_flows\nanchor: ledger\n")
 	led := write(t, dir, "ledger_fda.csv", "group,policies,face,reserve,cash_value\nSPDA5,1,0,1200000.00,0\nSPDA7,1,0,900000.00,0\n")
 	o, stress := coupledFixtureWith(t, t.TempDir(), generalBlock, "    ledger: "+led+"\n")
-	o.Projection = rewrite(t, o.Projection, "reserves: "+filepath.Join(filepath.Dir(filepath.Dir(stressDir)), "earned_strong_feedback", "reserves.yaml"), "reserves: "+res)
+	o.Projection = rewrite(t, o.Projection, "reserve_method: account_value\n", "reserve_method: pv_cash_flows\n    reserve_anchor: ledger\n")
 	m := coupledModel(t, o)
 	_, req, rep := runPlan(t, m, "format_version: 1\nregime: s\nsteps:\n  - {id: held, kind: run, per: stress, stresses: [up]}\n",
 		Inputs{Stresses: map[string]map[string]string{"s": {"up": stress}}})

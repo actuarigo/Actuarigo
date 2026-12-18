@@ -1,0 +1,19 @@
+# TEST FIXTURE (IF5): the December entity's IFRS 17 valuation, closing
+# quarterly. Made up. Only the current curve and the line choices that
+# differ from their blanks are given: the program supplies the rest.
+format_version: 1
+basis: ifrs17
+first_valuation_date: 2026-03-31
+entities: [dec_co]
+horizon_years: 15
+closes: dec_closes
+settings:
+  current_curve: ifrs_rf
+at_close:
+  2026-03-31: {market: ../market/2026-03-31.yaml}
+  2026-06-30: {market: ../market/2026-06-30.yaml, actuals: ../actuals/2026-06-30.csv}
+  2026-09-30: {market: ../market/2026-09-30.yaml}
+  2026-12-31: {market: ../market/2026-12-31.yaml}
+ifrs17:
+  lines:
+    wl: {finance_income: oci}

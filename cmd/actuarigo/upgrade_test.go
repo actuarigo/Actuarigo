@@ -69,3 +69,36 @@ func TestUpgradeFollowsExtends(t *testing.T) {
 	}
 	wantUpgraded(t, dir, "basis.yaml", "a.yaml")
 }
+
+// upgrade-scenarios with -financials moves the scenario keys of the asset
+// file an old financials file names (assets:) too, read from its text.
+func TestUpgradeScenariosMovesTheAssetFilesKeys(t *testing.T) {
+	dir := t.TempDir()
+	scen, err := filepath.Abs("../../testdata/interest_scenarios.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{
+		"projection.yaml": "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\n" +
+			"lines_of_business:\n  - name: fda\n    product: fda\n    inforce: inforce.csv\n    inforce_layout: builtin:standard\n    assumptions: basis.yaml\n",
+		"basis.yaml":      "account_value:\n  interest_scenarios: " + scen + "\n  scenario: 1\n",
+		"financials.yaml": "investment_income: asset_portfolio\nassets: assets.yaml\ninitial_surplus: 0\n",
+		"assets.yaml":     "inforce: holdings.csv\ninterest_scenarios: " + scen + "\nscenario: 1\n",
+	})
+	if err := upgradeScenarios([]string{"-financials", filepath.Join(dir, "financials.yaml"), filepath.Join(dir, "projection.yaml")}); err != nil {
+		t.Fatal(err)
+	}
+	for name, gone := range map[string]string{"assets.yaml": "interest_scenarios", "basis.yaml": "interest_scenarios"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), gone) {
+			t.Errorf("%s still names %s:\n%s", name, gone, raw)
+		}
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "projection.yaml"))
+	if !strings.Contains(string(raw), "scenarios:") {
+		t.Errorf("projection has no scenarios block:\n%s", raw)
+	}
+}

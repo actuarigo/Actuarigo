@@ -7,18 +7,22 @@ horizon_years: 50            # 600 monthly steps
 time_step: monthly           # only monthly is supported
 cash_flow_timing: 0.5        # share of the month gone when every cash flow is paid (0 to 1; default 0.5)
 
+scenarios: {interest: interest_scenarios_3.yaml, run: 1}
 lines_of_business:
   - name: preneed
+    reserve_method: pv_cash_flows
     product: preneed           # required: preneed, whole_life, term, spia, fda or ul
     inforce: modelpoints.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions.yaml
   - name: whole_life
+    reserve_method: pv_cash_flows
     product: whole_life
     inforce: modelpoints_wl.csv
     inforce_layout: inforce/actuarigo_standard.yaml
     assumptions: liability_assumptions_wl.yaml
   - name: term
+    reserve_method: pv_cash_flows
     product: term
     inforce: modelpoints_term.csv
     inforce_layout: inforce/actuarigo_standard.yaml
@@ -26,6 +30,7 @@ lines_of_business:
   # Reinsured test lines: the preneed line with coinsurance and YRT, and the three-scenario FDA
   # with modco. They are new lines, so the lines above are projected as before.
   - name: preneed_re
+    reserve_method: pv_cash_flows
     product: preneed
     inforce: modelpoints.csv
     inforce_layout: inforce/actuarigo_standard.yaml
@@ -36,5 +41,5 @@ lines_of_business:
     inforce: modelpoints_fda.csv
     inforce_layout: inforce/actuarigo_fda.yaml
     assumptions: fda_three_scenarios.yaml
-    reserves: reserves/reserves.yaml
+    reserve_method: pv_cash_flows
     reinsurance: reinsurance_fda.yaml

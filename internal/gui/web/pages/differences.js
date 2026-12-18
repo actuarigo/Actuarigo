@@ -98,7 +98,7 @@ export async function openDifferences(m, line) {
     return m.schema.features.filter((ft) => !ft.page && theirs.featureOn(ft.name) && !mine.featureOn(ft.name) && (ft.keys || []).some((k) => rows.includes(k) || k.startsWith && rows.some((r) => r.startsWith(k + "."))));
   };
   let dirty = false;
-  const touch = () => { if (!dirty) { dirty = true; shell.setDirty(true); } };
+  const touch = () => { dirty = true; shell.setDirty(true); };
   // The parent's in-force file feeds the varies-by choices.
   const summary = parent.inforce ? await api.summary({ line: parent.name }).catch(() => null) : null;
   const ctx = { dir: m.dir, choices: m.schema.scenario_choices, schema: m.schema, summary, docPath: path, line: line.name, product: line.product, newBusiness: true };
@@ -111,7 +111,7 @@ export async function openDifferences(m, line) {
     const shown = rows.filter((k) => !offKeys.has(k));
     const n = shown.length + off.length;
     heading.textContent = `Differences from ${parent.name}` + (n ? ` · ${n} input${n === 1 ? "" : "s"}` : "");
-    const chip = (k) => h("span", { class: "tag grey cat", text: category(k) });
+    const chip = (k) => h("span", { class: "tag gray cat", text: category(k) });
     fill(list, n === 0 ? h("p", { class: "muted", id: "no-diffs", text: `No differences: new sales use ${parent.name}'s assumptions.` }) : [
       ...off.map((ft) => h("div", { class: "diff off", "data-feature": ft.name },
         h("div", { class: "dname" }, h("strong", { text: ft.label }), chip((ft.keys || [])[0] || "")),
@@ -161,7 +161,7 @@ export async function openDifferences(m, line) {
       if (!ws.length) { fill(results); return; }
       const hits = fields.filter((f) => !rows.includes(f.key) && f.key !== "basis_name" && !f.item && matchesAll(ws, s.haystack(f))).slice(0, 12);
       fill(results, hits.length ? hits.map((f) => h("button", { type: "button", class: "diff-hit", "data-hit": f.key, onclick: () => add(f.key) },
-        h("strong", { text: f.name || f.label }), h("span", { class: "tag grey cat", text: category(f.key) }), h("span", { class: "muted small", text: `${parent.name}: ${shownValue(f, base[f.key])}` })))
+        h("strong", { text: f.name || f.label }), h("span", { class: "tag gray cat", text: category(f.key) }), h("span", { class: "muted small", text: `${parent.name}: ${shownValue(f, base[f.key])}` })))
         : h("p", { class: "muted small", text: "No input matches." }));
     } });
   const add = (k) => {
@@ -175,13 +175,15 @@ export async function openDifferences(m, line) {
     if (el) el.scrollIntoView({ block: "center" });
   };
 
-  const save = async () => {
+  const save = () => shell.queueSave(async () => {
+    const generation = shell.editGeneration;
     // A row set back to the parent's value is not an override.
     const own = rows.filter((k) => !same(values[k], base[k]) || ops[k]);
     const overrides = [...extra, ...own];
     const operators = Object.fromEntries(Object.entries(ops).filter(([k]) => own.includes(k)));
     const r = await api.saveDoc({ kind: "liability", path, product: line.product, extends: doc.extends_path, overrides, operators, values });
     if (!r.saved) { shell.banner("bad", "Not saved:", r.errors); return false; }
+    if (generation !== shell.editGeneration) return false;
     rows = own;
     dirty = false;
     shell.setDirty(false);
@@ -190,8 +192,8 @@ export async function openDifferences(m, line) {
     toast("Saved " + basename(path));
     draw();
     return true;
-  };
-  const cancel = () => { shell.setDirty(false); location.hash = "#/liabilities/products"; };
+  });
+  const cancel = () => shell.queueSave(() => { shell.setDirty(false); location.hash = "#/liabilities/products"; });
 
   const ready = readiness(m, line, () => {});
   ready.set({ errors: doc.messages || doc.errors || [], values: doc.values });

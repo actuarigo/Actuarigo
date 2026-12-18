@@ -446,11 +446,11 @@ func basePremiums(cf *CashFlows, mp *ModelPoint) []float64 {
 // accelerated × the face for accelerated CI (whose claims traditional.go
 // writes). A secondary life term rider's premium is paid on N × S. The
 // commissions on rider premiums are commission_pct_of_premium, else the
-// base's rate on premium for the policy year (commissions upfront and trail;
-// none for UL and IUL, whose commissions are split at the target premium);
-// the premium expense expense_pct_of_premium, else the base's
-// expenses.pct_of_premium; premium tax the base's; and the acquisition
-// expense on policy year 1 premiums the base's pct_of_first_year_premium
+// base's commission items on premium for the policy year (none for UL and
+// IUL, whose commissions are split at the target premium); the premium
+// expense expense_pct_of_premium, else the base's maintenance items on
+// premium; premium tax the base's; and the acquisition expense on policy
+// year 1 premiums the base's acquisition items on premium
 // (expenseBasis.onPremium). With commission chargebacks, the rider
 // commissions on the chargeback base join the base commission per policy
 // and are charged back on the base policy's deaths and lapses, on its
@@ -459,6 +459,10 @@ func basePremiums(cf *CashFlows, mp *ModelPoint) []float64 {
 func (e *Engine) applyRiders(cf *CashFlows, mp *ModelPoint, pb *assumptions.PolicyBasis) error {
 	rf := cf.Riders
 	rp := rf.policy
+	// The riders add to the legacy totals below: an item column reading
+	// months from a total (segments, lazy flows) takes them now, as they
+	// were before the riders, as a copy.
+	cf.ExpenseFlows.fixSegments()
 	n, dur0 := cf.Len(), mp.DurationMonths
 	base := basePremiums(cf, mp)
 	annual := map[int]float64{}
@@ -478,6 +482,7 @@ func (e *Engine) applyRiders(cf *CashFlows, mp *ModelPoint, pb *assumptions.Poli
 		return x
 	}
 	atTarget := !productTakesCommissionsOnPremium(e.cfg.Product)                       // UL and IUL: commissions split at the target premium
+	var inflation riderInflation                                                       // an item's inflation index not the line's (riderItems)
 	cbAll := pb.Chargebacks != nil && pb.Chargebacks.Base == assumptions.ChargebackAll // trail commissions on the chargeback base too
 	for i := range rp.riders {
 		r := &rp.riders[i]
@@ -506,7 +511,7 @@ func (e *Engine) applyRiders(cf *CashFlows, mp *ModelPoint, pb *assumptions.Poli
 		// premium expense if it gives one.
 		exp := newExpenseBasis(pb)
 		if r.Expense != nil {
-			exp.maintPctPremium = *r.Expense
+			exp.premiumExpense = r.Expense
 		}
 		comm := 0.0
 		monthly := func(q float64, dur int) float64 { return pb.Mortality.MonthlyQ(math.Max(0, math.Min(1, q)), dur%12) }
@@ -587,6 +592,16 @@ func (e *Engine) applyRiders(cf *CashFlows, mp *ModelPoint, pb *assumptions.Poli
 				comm = exp.commissionRate(y)
 			}
 			ch := exp.onPremium(premium, y, comm)
+			// Each item's amount on the premium in its column, and the
+			// items outside the legacy rates (riderItems).
+			extraComm, extraPrem, extraAcq := exp.riderItems(e, &inflation, premium, t, y, r.Commission != nil || atTarget, r.Expense != nil, cf.Items)
+			ch.premium += extraPrem
+			ch.acquisition += extraAcq
+			if y <= 1 {
+				ch.upfront += extraComm
+			} else {
+				ch.trail += extraComm
+			}
 			if y <= 1 {
 				cf.Commissions[t] += ch.upfront
 				cf.CommissionsUpfront[t] += ch.upfront
@@ -917,6 +932,16 @@ func (c *ciStep) loanExits(x *tradExits, end float64) {
 	x.resDeath, x.resEnd = (1-c.amount)*x.death, (1-c.amount)*end
 }
 
+// residualSurvival is the survival benefit each member of the residual
+// group is paid at the month-end, its residual share of paid, the base's
+// per policy (endowed); 0 on a nil step.
+func (c *ciStep) residualSurvival(paid float64) float64 {
+	if c == nil {
+		return 0
+	}
+	return (1 - c.amount) * paid
+}
+
 // cashValueInForce is the cash value held at the month-end with the
 // residual group's (its residual face's cash value per policy cashValue)
 // added.
@@ -1017,9 +1042,10 @@ func HeldRiderNames(riders, amounts string, perItem bool) []string {
 //  1. a position whose rider is blank is skipped, its amount with it; one
 //     whose amount is held (not blank, 0 or N) rejects the record ("pair
 //     k holds 100 with no rider");
-//  2. with one column per rider (perItem: the riders a constant list), a
-//     blank or 0 amount is a rider not held (N), and Y one held with no
-//     amount.
+//  2. with one column per rider (perItem: the riders a constant list and
+//     rider_amounts mapped), a blank or 0 amount is a rider not held (N),
+//     and Y one held with no amount. A constant list with no rider_amounts
+//     mapped is not perItem: every record holds its riders with no amount.
 //
 // Lists of different lengths are left as they are, for readRiders' count
 // check.

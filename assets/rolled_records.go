@@ -245,7 +245,7 @@ func (r *rolledRecords) mortgage(h *HoldingRow) error {
 
 // extendedAmortization is the amortization_months of an extended loan b
 // (its final date mat) for which planLevel, counting back from mat at the
-// rolled valuation date, gives its first payment left the amortising
+// rolled valuation date, gives its first payment left the amortizing
 // payments its continuing schedule has (levelN): 0 when it is interest
 // only.
 func (r *rolledRecords) extendedAmortization(b *Bond, mat time.Time) int {
@@ -303,14 +303,15 @@ func (r *rolledRecords) structuredRow(h *HoldingRow) error {
 	return nil
 }
 
-// files are the record files with rows, in RolledRecordFiles' order.
-func (r *rolledRecords) files() ([]RolledFile, error) {
+// files are the nonempty records (and includeRecord even when empty),
+// in RolledRecordFiles' order.
+func (r *rolledRecords) files(includeRecord string) ([]RolledFile, error) {
 	var out []RolledFile
 	for i, f := range RolledRecordFiles(r.t) {
 		rows, cols, name := [][][]string{r.schedule, r.calls, r.mortgages, r.penalties, r.structured}[i],
 			[][]string{rolledScheduleColumns, rolledCallColumns, rolledMortgageColumns, rolledPenaltyColumns, rolledStructuredColumn}[i],
 			[]string{"Rolled principal schedule", "Rolled call schedule", "Rolled mortgage holdings", "Rolled mortgage penalties", "Rolled structured holdings"}[i]
-		if len(rows) == 0 {
+		if len(rows) == 0 && f.Record != includeRecord {
 			continue
 		}
 		var b bytes.Buffer

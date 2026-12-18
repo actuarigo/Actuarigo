@@ -1,0 +1,19 @@
+# What IFRS 17 does not cover in this version, by product type (IF5, D1):
+# one row per product type of the engine, and the row "common" for what
+# every product shares. A close says the common row once and, once for
+# each line it values, its product's row. Plain words only; these are the
+# program's limitations, not the Standard's text. The basis's read-me
+# (README.md) repeats every row.
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+product,label,missing
+common,every product,"Whether a contract transfers significant insurance risk is the user's call. The contract boundary is the projection's own terms. The cash flows are one forward path unless the close gives scenarios, so there is no time value of options and guarantees. Distinct components are not separated under other standards. Incurred claims are only the outstanding claims the user gives, with no risk adjustment on them. Contracts are recognized at the first close whose in-force holds them. No transition approach is calculated: opening balances are imported or start fresh. There is no asset for acquisition cash flows paid before recognition. The risk adjustment's change is not split between service and finance. The discount rates used and the link between finance results and asset returns are not disclosed. There is no premium allocation approach or variable fee approach."
+preneed,preneed,"Linked funeral or service promises are not modeled (cash death benefit only). Graded, refund and escalating benefits are as the projection gives them. Reduced paid-up and other continuation elections are not projected. New loans and loan repayments are not projected. Discretionary benefits are not separated from financial changes."
+whole_life,whole life,"The investment component is the cash value as projected, not a minimum repayable in every outcome. Continuation elections, new loans and loan repayments are not projected. Dividends are not separated from financial changes."
+term,term,Nothing more.
+endowment,endowment,"The investment component is the cash value as projected. Extended term and other continuation elections, new loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added."
+spia,payout annuity,"Indexed increases and commutation are not projected. Certain periods and refunds are not separated as an investment component: by default a payout annuity has none. This is the first product the basis is checked on."
+fda,fixed deferred annuity,"Life payments after a guaranteed conversion are not projected: the account value is paid at conversion. Coverage units are the account value in force. The other comprehensive income option is not available. Declared crediting is not separated from financial changes."
+ul,universal life,"Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. Coverage units are the death benefit only; an investment-return service is not added. The other comprehensive income option is not available."
+fia,fixed indexed annuity,"Life payments after a guaranteed conversion are not projected. Coverage units are the account value in force. The option budget's hedge is the company's asset, not a contract cash flow. The other comprehensive income option is not available."
+iswl,interest-sensitive whole life,"Continuation elections, new loans and repayments are not projected. Declared crediting is not separated from financial changes. The other comprehensive income option is not available."
+iul,indexed universal life,"Flexible premium behavior is the projection's schedule. New loans and repayments are not projected. The option budget's hedge is not a contract cash flow. The other comprehensive income option is not available."

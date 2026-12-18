@@ -9,7 +9,7 @@
 // the pages and starts the router.
 
 import { api, setErrorHandler } from "./api.js";
-import { h, switchInput, fill, modal, button } from "./ui.js";
+import { h, switchInput, fill, modal, button, closeModals } from "./ui.js";
 import { menus } from "./menus.js";
 import { shortcuts } from "./shortcuts.js";
 import { menuAt } from "./kit.js";
@@ -40,6 +40,35 @@ function banner(kind, title, items, opts) {
 }
 setErrorHandler((e) => banner("bad", e.message));
 
+// fileBanner(kind, path, title, items, refused): a save's banner about
+// one file (the document kind and path it names), in place of any earlier
+// one about that file. It lasts until that file next saves and loads
+// (clearFile); one saying the file does not load also goes when the page
+// moves and the file loads (recheckFiles). refused: the save was not made,
+// so the banner stays until a save is.
+function fileBanner(kind, path, title, items, refused) {
+  clearFile(path);
+  const box = banner("bad", title, items);
+  box.dataset.saveFile = path;
+  box.dataset.saveKind = kind;
+  if (refused) box.dataset.saveRefused = "1";
+  return box;
+}
+
+// clearFile takes away the banners about the file at path.
+function clearFile(path) {
+  for (const b of $("banners").querySelectorAll("[data-save-file]")) if (b.dataset.saveFile === path) b.remove();
+}
+
+// recheckFiles reads each file a banner is about again and takes the
+// banner away when the file loads now.
+async function recheckFiles() {
+  for (const b of [...$("banners").querySelectorAll("[data-save-file]:not([data-save-refused])")]) {
+    const d = await api.doc(b.dataset.saveKind, b.dataset.saveFile, "", true).catch(() => null);
+    if (d && d.exists && !(d.errors && d.errors.length)) b.remove();
+  }
+}
+
 // ---- the run panel -------------------------------------------------------
 // #runpanel, along the bottom of every page (index.html, after the main
 // area, so its buttons come after it in the tab order; sticky, so no
@@ -47,7 +76,8 @@ setErrorHandler((e) => banner("bad", e.message));
 // one poller of the run status (api.runStatus) follows it while a run is in
 // progress. One line: "Running <projection> · <progress> · <elapsed>", with
 // a queue's "Queue: A, then B", Stop and Show log; or how the last run
-// ended (done in, with Open results, and a valuation's "with <n> things
+// ended (done in, with Open results and the server's run line, the build
+// that made the run and when, CL2a; a valuation's "with <n> things
 // not calculated"; stopped; didn't finish; a queue's runs
 // that didn't run), with Show log and ✕ (hidden until the next run). Show
 // log opens the log under it, 200 px, following its end while it grows;
@@ -125,7 +155,9 @@ function drawPanel() {
   const q = st.queue;
   let line, extra = [];
   if (st.running) {
-    const progress = progressOf(rp.log);
+    // A valuation's job: its step in the page's words, from the server
+    // (12-01 N09); the log keeps the detail.
+    const progress = reportingJob ? st.step || "" : progressOf(rp.log);
     const rest = q && q.active ? q.runs.slice(q.done).map(runName) : [];
     const meter = runMeter(rp.log, st.elapsed);
     line = [h("strong", { class: "rprun", text: "Running " + name }),
@@ -158,7 +190,9 @@ function drawPanel() {
     // the server's words for them (VP3a, P10: not a failure, not red).
     else if (st.out) state = [h("span", { class: "rpdot", "aria-hidden": "true" }), h("span", { "data-state": "done" }, h("strong", { text: name }), ` done in ${st.elapsed}`,
       st.done_note ? h("span", { "data-done-note": "", text: ", " + st.done_note }) : null),
-      h("a", { href: st.result_href || "#/outputs/run/" + encodeURIComponent(st.out), id: "runpanel-results", text: "Open results" })];
+      h("a", { href: st.result_href || "#/outputs/run/" + encodeURIComponent(st.out), id: "runpanel-results", text: "Open results" }),
+      // The build that made the run and when, in the server's words (CL2a).
+      st.ran_with ? h("span", { class: "muted", id: "runpanel-ran-with", text: st.ran_with }) : null];
     else state = h("span", { class: "rpbad", "data-state": "failed", text: `${name} didn't run` });
     line = [state, h("span", { class: "grow" }), toggle, close];
     // A queue's runs that failed, but the last, which the line says.
@@ -259,12 +293,18 @@ rp.first = readStatus().then((st) => { if (st && st.running) runPanel.follow(); 
 
 // ---- dirty state --------------------------------------------------------
 let dirty = false;
+let editGeneration = 0;
 let dirtySent = null; // the mark last sent to the server (api.unsaved), null before the first
+// title is the page's title, the server's (GET /api/state's title, CL3
+// item 1): "<model> — Actuarigo", or "Actuarigo" with no model open; read
+// on each route, so it follows the model through open, new and switch.
+let title = "Actuarigo";
 function setDirty(on) {
+  if (on) editGeneration++;
   dirty = !!on;
   if (dirtySent !== dirty) { dirtySent = dirty; api.unsaved(dirty).catch(() => {}); }
   $("unsaved").classList.toggle("hidden", !dirty);
-  document.title = (dirty ? "• " : "") + "Actuarigo";
+  document.title = (dirty ? "• " : "") + title;
 }
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
@@ -308,7 +348,7 @@ function drawNav() {
   navHalves.back?.classList.toggle("on", !navHalves.back.classList.contains("dis"));
   navHalves.fwd?.classList.toggle("on", !navHalves.fwd.classList.contains("dis"));
 }
-// navControl is D1: one grey well, the live half raised; back goes to the
+// navControl is D1: one gray well, the live half raised; back goes to the
 // previous page in the history, forward is dimmed when there is none.
 function navControl() {
   const half = (dir, path, label) => h("button", { type: "button", class: "navh", "aria-label": label, "data-nav": dir,
@@ -337,20 +377,48 @@ function unframe() {
 // saveFn saves the page (true once saved); docName names what it saves,
 // for the question asked on leaving.
 let saveFn = null, doneFn = null, docName = "";
+
+// Serialize the open document's whole save, including table writes. Each
+// caller gets its own result. A failure must not poison the next request.
+let pendingSave = null;
+function queueSave(write) {
+  const result = (pendingSave || Promise.resolve()).then(write);
+  const clear = () => { if (pendingSave === done) pendingSave = null; };
+  const done = result.then(clear, clear);
+  pendingSave = done;
+  return result;
+}
+// Numeric controls keep unparseable text in the input until it is
+// corrected. Their page values still hold the last valid edit. Do not
+// save those values and redraw the page over that text.
+function canSave() {
+  const invalid = /^(Must be a number\b|Not a number: this value is not saved\.)/;
+  const notes = $("main").querySelectorAll(".errtext, [data-sens-result], input.invalid[title]");
+  return ![...notes].some((el) => el.getClientRects().length &&
+    invalid.test(el.matches("input") ? el.title : el.textContent.trim()));
+}
 const changeListeners = new Set();
 $("btnSave").addEventListener("click", () => saveFn && saveFn());
 $("btnDone").addEventListener("click", () => doneFn && doneFn());
 
 export const shell = {
   get advanced() { return advanced; },
+  // land(): the route's ?s= brought into view again, for a page whose
+  // rows arrive after it is drawn (the product's reserve rows).
+  land,
   onAdvanced(fn) { advListeners.add(fn); return () => advListeners.delete(fn); },
   banner,
+  fileBanner,
+  clearFile,
+  recheckFiles,
   clearBanners() { $("banners").replaceChildren(); },
   setDirty,
   // askToLeave(): the unsaved-changes question (Save, Discard, Cancel), for
   // a page action that would leave its edits (true: go on).
   askToLeave,
   get dirty() { return dirty; },
+  get editGeneration() { return editGeneration; },
+  queueSave,
   // crumbs: [{label, href}], the page's own part when it is deeper than
   // its menu item, the last the page itself, or {node} (a tag after it);
   // file: a file name. The shell puts the owning menu (plain) and item (a
@@ -370,8 +438,9 @@ export const shell = {
   offerAdvanced() { $("advSwitch").classList.remove("hidden"); },
   // setSave(fn, label, name): fn saves and resolves to true once saved;
   // name is what the leave question calls it.
+  canSave,
   setSave(fn, label, name) {
-    saveFn = fn;
+    saveFn = fn ? (...args) => canSave() && fn(...args) : null;
     docName = name || "";
     $("btnSave").classList.toggle("hidden", !fn);
     $("btnSave").textContent = label || "Save";
@@ -487,6 +556,7 @@ shell.switchProjection = switchProjection;
 // mayLeave is the unsaved-changes guard switching projection or model
 // runs first: with unsaved changes, askToLeave (false: the user stayed).
 async function mayLeave() {
+  while (pendingSave) await pendingSave;
   if (!dirty) return true;
   if (asking) return false;
   asking = true;
@@ -719,7 +789,13 @@ function page(path) {
   return { name: parts[0], args: [] };
 }
 
+// routeSeq counts route() calls: one overtaken by a newer while it read
+// the state draws nothing (CL3: the read sits between clearing the page
+// left and drawing the next).
+let routeSeq = 0;
+
 export async function route() {
+  const seq = ++routeSeq;
   let path = redirect();
   for (const fn of lateRedirects) {
     const to = await Promise.resolve(fn(path)).catch(() => null);
@@ -729,13 +805,9 @@ export async function route() {
     path = to.split("?")[0];
     break;
   }
-  const routed = location.hash.split("?")[0];
-  const { name, args } = page(path);
-  const render = registry[name];
-  ownerNow = menus.owner(name, path);
-  menus.mark(ownerNow);
-  markHome(name === "home");
   if (current && current.leave) current.leave();
+  // A question the page left was asking goes with it (as Cancel).
+  closeModals();
   unframe();
   shell.clearBanners();
   shell.setSave(null);
@@ -746,6 +818,27 @@ export async function route() {
   $("advSwitch").classList.add("hidden");
   shell.setCrumbs([]);
   $("main").replaceChildren();
+  // With no model open (CL3 item 0) the top bar shows the name, the model
+  // button and Help only (body.nomodel), and every page but Help lands on
+  // Home, the start screen: a model removed on the disk ends there too.
+  // (Read once the page left is cleared, so nothing of it shows meanwhile.)
+  const st = await api.state().catch(() => null);
+  if (seq !== routeSeq) return;
+  const open = !st || st.model_open !== false;
+  document.body.classList.toggle("nomodel", !open);
+  if (st && st.title) title = st.title;
+  shell.setDirty(false);
+  if (!open && path.split("/")[0] !== "home" && path.split("/")[0] !== "help") {
+    history.replaceState(history.state, "", "#/home");
+    lastHash = location.hash;
+    path = "home";
+  }
+  const routed = location.hash.split("?")[0];
+  const { name, args } = page(path);
+  const render = registry[name];
+  ownerNow = menus.owner(name, path);
+  menus.mark(ownerNow);
+  markHome(name === "home");
   if (!render) {
     $("main").append(h("p", { class: "muted", text: "No such page." }));
     return;
@@ -768,7 +861,7 @@ export async function route() {
   land();
 }
 
-// land brings the route's ?s= (an element id) into view, centred, and
+// land brings the route's ?s= (an element id) into view, centered, and
 // outlines it briefly. A field the page does not draw (its feature off)
 // lands on what owns its place (data-owns: the feature's switch). A
 // route's ?field=<key> (a sensitivity's change row, SN3b §1.1) lands on
@@ -780,6 +873,8 @@ function land() {
   if (!s) return;
   let el = document.getElementById(s);
   if (!el && s.startsWith("field-")) el = [...$("main").querySelectorAll("[data-owns]")].find((x) => x.dataset.owns.split(" ").includes(s.slice(6)));
+  // A kit row keyed by its input (kit.js row's key: a valuation's rows).
+  if (!el && field) el = $("main").querySelector(`[data-row="${CSS.escape(field)}"]`);
   if (!el) return;
   // Taller than the window (a section), its top under the bar instead.
   el.scrollIntoView({ block: el.getBoundingClientRect().height > innerHeight * 0.6 ? "start" : "center" });
@@ -800,12 +895,21 @@ async function askToLeave() {
     body: h("p", { text: "You have changes that are not saved." }),
     actions: [{ label: "Cancel" }, { label: "Discard", value: "discard" }, { label: "Save", primary: true, value: "save" }] });
   if (answer === "discard") return true;
-  if (answer === "save" && saveFn) return (await saveFn()) === true && !dirty;
+  if (answer === "save" && saveFn) {
+    const saved = await saveFn();
+    while (pendingSave) await pendingSave;
+    return saved === true && !dirty;
+  }
   return false;
 }
 
 let asking = false;
 window.addEventListener("hashchange", async (ev) => {
+  // A section change can tear down the table and its save hook. Drain
+  // queued writes before deciding whether there are still edits to leave.
+  const destination = location.hash;
+  while (pendingSave) await pendingSave;
+  if (location.hash !== destination) return;
   // The route left: the event's (a page may have replaced its own hash,
   // as Holdings files does after adding a file), else the one last routed.
   const from = ev.oldURL ? new URL(ev.oldURL).hash : lastHash;

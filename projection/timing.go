@@ -77,13 +77,13 @@ func (c *CashFlows) discountAt(tau float64) []float64 {
 	return c.DiscountEOM
 }
 
-// timedFlow is one month's flow and the τ it is paid at.
-type timedFlow struct{ amount, tau float64 }
+// TimedFlow is one month's flow and the τ it is paid at.
+type TimedFlow struct{ Amount, Tau float64 }
 
-// atTiming adds up the flows paid at each τ, in order, and values each total
+// AtTiming adds up the flows paid at each τ, in order, and values each total
 // at its τ, in the order each τ first appears: Σ (total at τ) × value(τ).
 // There are at most 32 flows.
-func atTiming(flows []timedFlow, value func(tau float64) float64) float64 {
+func AtTiming(flows []TimedFlow, value func(tau float64) float64) float64 {
 	total := 0.0
 	var done uint32
 	for i := range flows {
@@ -92,12 +92,12 @@ func atTiming(flows []timedFlow, value func(tau float64) float64) float64 {
 		}
 		run := 0.0
 		for j := i; j < len(flows); j++ {
-			if done&(1<<j) == 0 && flows[j].tau == flows[i].tau {
-				run += flows[j].amount
+			if done&(1<<j) == 0 && flows[j].Tau == flows[i].Tau {
+				run += flows[j].Amount
 				done |= 1 << j
 			}
 		}
-		total += run * value(flows[i].tau)
+		total += run * value(flows[i].Tau)
 	}
 	return total
 }

@@ -17,11 +17,11 @@
 //
 //	use it carry their own regime)
 //
-// CONFIG:             external_cashflows: in assets.yaml; holdings rows with
+// CONFIG:             an external class of a portfolio: its holdings file
 //
-//	source external; a long-format cash flow CSV (or an
-//	external holdings file and a cash flow file, each
-//	through its layout: LoadOptions.Files)
+//	and its cash flow files, each through its layout (or
+//	the built-in columns: holdings rows with source
+//	external, a long-format cash flow CSV by cashflow_id)
 //
 // STATUS:             First draft for review.
 // =============================================================================
@@ -34,14 +34,16 @@
 //
 // read through the built-in layout legacy_external_cashflows.yaml; or a row
 // of an external holdings file, whose cash flows, by asset_id, are read
-// through an external_cashflows layout (catalogue.go), which may also map
+// through an external_cashflows layout (catalog.go), which may also map
 // principal as scheduled_principal + prepayment, recovery (cash on
 // defaulted par) and the vendor's balances (reconcile.go). A field not
 // mapped is 0. Below, P_t is principal (either form) + recovery: it is
 // principal-like cash, which reduces par and book value, not income. The
 // legacy file's par is its flows' P + L; a holdings file's par is the
-// opening par, which the flows' P + L must reach within 0.01%, the
-// difference written off with the last flow.
+// opening par, which the flows' P + L must reach within 0.01%: a shortfall
+// is written off with the last flow (a default loss), an overage is the
+// last flow's principal rounding (Result.PrincipalRounding: principal cash
+// above the par, income, never a negative default loss).
 //
 // date (YYYY-MM-DD, after the valuation date) is mapped to the projection
 // month holding it; month is that month (1, 2, ...). Rows of the same asset,
@@ -60,10 +62,10 @@
 //	              (straight-line, with a warning, when no j in [−4%, 10%] a
 //	              month does, or some month's accrual + P + L is negative)
 //	par         = Σ of the remaining P + L, falling as principal is paid
-//	amortisation = book value × j − accrual_t  (straight-line: (par − book
+//	amortization = book value × j − accrual_t  (straight-line: (par − book
 //	              value) / months to the last flow); in the last month
 //	              par − book value
-//	book value  += amortisation − P_t − L_t
+//	book value  += amortization − P_t − L_t
 //	accrued     += accrual_t − I_t
 //	cash        += (I_t + P_t) × survival − investment expense
 //
@@ -126,6 +128,9 @@ type Path struct {
 	DefaultLoss []float64 // par written off with no cash
 	Prepayment  []float64 // the prepaid part of Principal (the split mapped)
 	Recovery    []float64 // cash received on defaulted par
+	// Rounding is the part of Principal above the holding's opening par
+	// (writeOffToPar): cash that repays no par; nil when none.
+	Rounding []float64
 	// The file's balances at the end of the month, a reconciliation check
 	// only: NaN in a month the file gives none.
 	ParBalance, BookBalance, MarketBalance []float64
@@ -136,7 +141,7 @@ func (p *Path) Len() int { return len(p.Interest) }
 
 // fields are the path's slices, for what every field shares.
 func (p *Path) fields() []*[]float64 {
-	return []*[]float64{&p.Principal, &p.Interest, &p.DefaultLoss, &p.Prepayment, &p.Recovery, &p.ParBalance, &p.BookBalance, &p.MarketBalance}
+	return []*[]float64{&p.Principal, &p.Interest, &p.DefaultLoss, &p.Prepayment, &p.Recovery, &p.Rounding, &p.ParBalance, &p.BookBalance, &p.MarketBalance}
 }
 
 // balance reports whether s is one of the balance slices (NaN when none).
@@ -190,8 +195,8 @@ func at(xs []float64, t int) float64 {
 }
 
 // out is the par leaving in month index t: principal, recovery and default
-// loss. A field not mapped adds nothing, so a legacy file's arithmetic is
-// exactly principal + default loss.
+// loss, less any principal rounding. A field not mapped adds nothing, so a
+// legacy file's arithmetic is exactly principal + default loss.
 func (p *Path) out(t int) float64 {
 	v := p.Principal[t]
 	if p.Recovery != nil {
@@ -199,6 +204,9 @@ func (p *Path) out(t int) float64 {
 	}
 	if p.DefaultLoss != nil {
 		v += p.DefaultLoss[t]
+	}
+	if p.Rounding != nil {
+		v -= p.Rounding[t]
 	}
 	return v
 }
@@ -225,8 +233,11 @@ type ExternalAsset struct {
 	Paths          map[int]*Path // by scenario (1..N), or 0 for the one path
 	HasScenarios   bool          // a path per scenario
 	HasDefaultLoss bool          // some row gives a default_loss
-	ApplyDefaults  bool          // the holding's apply_defaults
-	VendorDuration *float64      // the holding's vendor_duration, or nil
+	// HasRounding reports a path whose principal adds up to more than the
+	// opening par (Path.Rounding).
+	HasRounding    bool
+	ApplyDefaults  bool     // the holding's apply_defaults
+	VendorDuration *float64 // the holding's vendor_duration, or nil
 	// HasPrepayment and HasRecovery report whether the cash flow file maps
 	// the principal split and recovery; HasBalances some balance.
 	HasPrepayment, HasRecovery, HasBalances bool
@@ -242,25 +253,20 @@ type ExternalAsset struct {
 	accrual   []float64 // interest accrued in each month
 	last      int       // the last month with a flow
 	bookYield float64   // monthly j (0 when straight)
-	straight  bool      // straight-line amortisation: no book yield solves
+	straight  bool      // straight-line amortization: no book yield solves
 }
 
-// externalFile is external_cashflows: in assets.yaml, and what it loaded.
+// externalFile is a portfolio's external cash flow files as loaded
+// (pool.go), or the pool's, merged.
 type externalFile struct {
-	File                     *string `yaml:"file"`
-	RequireScenarioCashflows *bool   `yaml:"require_scenario_cashflows"` // optional; default false
-
 	path, sha256 string
 	require      bool
 	assets       map[string]*ExternalAsset // by cashflow_id, as read
 	warnings     []string
-	// strict: a portfolio's files (pool.go), where an external holding
-	// with no cash flows and cash flows of no holding are errors (each
-	// listing up to maxListed IDs), or with reject_rows the holding's
-	// rejection and, for the flows, orphans; not strict, the legacy file's
-	// unused flows are a warning.
-	strict  bool
-	orphans []string // with strict and reject: the cash flow IDs no holding has, sorted
+	// An external holding with no cash flows and cash flows of no holding
+	// are errors (each listing up to maxListed IDs), or with reject_rows
+	// the holding's rejection and, for the flows, orphans.
+	orphans []string // with reject: the cash flow IDs no holding has, sorted
 }
 
 // maxListed is how many IDs an error on missing or orphan cash flows lists.
@@ -352,7 +358,8 @@ func parseExternal(get func(string) string) (Bond, error) {
 }
 
 // loadExternal gives each external holding its cash flows, read from f's
-// file: a file the holdings do not match is an error, and so is a path that
+// files (a pool's portfolio has both, pool.go): a file the holdings do not
+// match is an error, and so is a path that
 // cannot be calibrated. Book yields that fall back to straight-line, cash
 // flow ids no holding uses and a par that is not the file's principal are
 // warnings (ExternalNotes). On a holding whose par is the opening par (a
@@ -364,15 +371,6 @@ func (c *Config) loadExternal(f *externalFile, reject func(b *Bond, reason strin
 		if c.Bonds[i].ext != nil {
 			ext = append(ext, &c.Bonds[i])
 		}
-	}
-	if f == nil {
-		if len(ext) > 0 {
-			return fmt.Errorf("holding %s has source external, so give external_cashflows: {file: ...}", ext[0].ID)
-		}
-		return nil
-	}
-	if len(ext) == 0 {
-		return fmt.Errorf("external_cashflows is set, but no holding in %s has source external", c.InforceFile)
 	}
 	c.External = f
 
@@ -386,16 +384,12 @@ func (c *Config) loadExternal(f *externalFile, reject func(b *Bond, reason strin
 	for _, b := range ext {
 		x := b.ext
 		a := f.assets[x.ID]
-		if a == nil && f.strict {
+		if a == nil {
 			if reject != nil {
 				reject(b, "no cash flows in "+f.path)
 			} else {
 				missing = append(missing, b.ID)
 			}
-			continue
-		}
-		if a == nil {
-			errs.addf("asset %s: cashflow_id %s has no cash flows in %s", b.ID, x.ID, f.path)
 			continue
 		}
 		if other, dup := used[x.ID]; dup {
@@ -455,7 +449,7 @@ func (c *Config) loadExternal(f *externalFile, reject func(b *Bond, reason strin
 			}
 		}
 		if len(straight) > 0 {
-			f.warnings = append(f.warnings, fmt.Sprintf("asset %s: no book yield reproduces book_value (%s), so it amortises straight-line", b.ID, strings.Join(straight, ", ")))
+			f.warnings = append(f.warnings, fmt.Sprintf("asset %s: no book yield reproduces book_value (%s), so it amortizes straight-line", b.ID, strings.Join(straight, ", ")))
 		}
 	}
 	if len(missing) > 0 {
@@ -467,7 +461,7 @@ func (c *Config) loadExternal(f *externalFile, reject func(b *Bond, reason strin
 			unused = append(unused, id)
 		}
 	}
-	if len(unused) > 0 && f.strict {
+	if len(unused) > 0 {
 		sort.Strings(unused)
 		if reject == nil {
 			errs.addf("cash flows of %s in %s are for no holding of the portfolio: every asset_id in a cash flow file must be a holding of its portfolio", listIDs(unused), f.path)
@@ -475,14 +469,6 @@ func (c *Config) loadExternal(f *externalFile, reject func(b *Bond, reason strin
 			f.orphans = unused
 			f.warnings = append(f.warnings, fmt.Sprintf("%s: cash flows of %s match no holding of the portfolio and are left out (the load report lists them)", f.path, listIDs(unused)))
 		}
-	} else if len(unused) > 0 {
-		sort.Strings(unused)
-		more := ""
-		if len(unused) > 5 {
-			more = fmt.Sprintf(" and %d more", len(unused)-5)
-			unused = unused[:5]
-		}
-		f.warnings = append(f.warnings, fmt.Sprintf("%s: cash flows of %s%s match no holding and are ignored", f.path, strings.Join(unused, ", "), more))
 	}
 	return errors.Join(errs...)
 }
@@ -523,8 +509,9 @@ func (x *ExternalAsset) scale(f float64) *ExternalAsset {
 }
 
 // writeOffToPar checks each path's par out (principal, recovery and default
-// loss) adds up to the holding's opening par within 0.01% of it, and writes
-// the difference off with the path's last flow (as a default loss); why says
+// loss) adds up to the holding's opening par within 0.01% of it, and puts
+// the difference on the path's last flow: a shortfall written off (a
+// default loss), an overage as principal rounding (Path.Rounding); why says
 // why a path misses. It changes x's paths: call it once, as they load.
 func (x *ExternalAsset) writeOffToPar(paths []int, par float64) (why string) {
 	for _, sc := range paths {
@@ -539,11 +526,19 @@ func (x *ExternalAsset) writeOffToPar(paths []int, par float64) (why string) {
 		if math.Abs(sum-par) > 1e-4*par {
 			return fmt.Sprintf("par %v, but the principal, recovery and default loss in its cash flows%s add up to %v (more than 0.01%% apart)", par, scenarioLabel(sc), sum)
 		}
-		if d := par - sum; d != 0 && last >= 0 {
+		switch d := par - sum; {
+		case last < 0 || d == 0:
+		case d > 0:
 			if p.DefaultLoss == nil {
 				p.DefaultLoss = make([]float64, p.Len())
 			}
 			p.DefaultLoss[last] += d
+		default:
+			if p.Rounding == nil {
+				p.Rounding = make([]float64, p.Len())
+			}
+			p.Rounding[last] -= d
+			x.HasRounding = true
 		}
 	}
 	return ""
@@ -582,6 +577,10 @@ func (x *ExternalAsset) path(sc int) (*ExternalAsset, error) {
 		i := p.flows.Interest[t-1]
 		if i == 0 {
 			continue
+		}
+		if i < 0 {
+			return nil, fmt.Errorf("cashflow_id %s%s: interest %v in month %d is negative: an interest payment below 0 (a net interest adjustment) is not supported",
+				x.ID, scenarioLabel(sc), i, t)
 		}
 		if carried > i {
 			return nil, fmt.Errorf("accrued_interest %v is more than the first interest payment, %v in month %d", carried, i, t)
@@ -631,8 +630,9 @@ func (x *ExternalAsset) solveBookYield(book float64) (j float64, ok bool, why st
 	return j, true, ""
 }
 
-// parIn is month index t's accrual + principal + recovery + default loss,
-// added in that order (a legacy file's exactly as before recovery).
+// parIn is month index t's accrual + principal + recovery + default loss
+// − principal rounding, added in that order (a legacy file's exactly as
+// before recovery).
 func (x *ExternalAsset) parIn(t int) float64 {
 	p := x.flows
 	v := x.accrual[t] + p.Principal[t]
@@ -641,6 +641,9 @@ func (x *ExternalAsset) parIn(t int) float64 {
 	}
 	if p.DefaultLoss != nil {
 		v += p.DefaultLoss[t]
+	}
+	if p.Rounding != nil {
+		v -= p.Rounding[t]
 	}
 	return v
 }
@@ -780,7 +783,7 @@ func (x *ExternalAsset) step(h *Holding, t int, c *Config, r *Result, s *State, 
 	month := t + 1
 	f, k, accrual := x.flows, month-1, x.accrual[month-1]
 	principal, interest, defaultLoss := f.Principal[k], f.Interest[k], at(f.DefaultLoss, k)
-	recovery := at(f.Recovery, k)
+	recovery, rounding := at(f.Recovery, k), at(f.Rounding, k)
 	expense := c.expenseAt(h.Bond, month) / 12 * h.BookValue
 
 	var amort float64
@@ -796,7 +799,7 @@ func (x *ExternalAsset) step(h *Holding, t int, c *Config, r *Result, s *State, 
 	if f.Recovery != nil {
 		out -= recovery
 	}
-	h.BookValue += out - defaultLoss
+	h.BookValue += out - defaultLoss + rounding
 	h.Par -= f.out(k)
 	h.AccruedInterest += accrual
 	if interest != 0 {
@@ -833,6 +836,9 @@ func (x *ExternalAsset) step(h *Holding, t int, c *Config, r *Result, s *State, 
 	r.Amortization[t] += amort
 	r.InvestmentExpenses[t] += expense
 	r.DefaultLosses[t] += loss
+	if f.Rounding != nil {
+		r.PrincipalRounding[t] += rounding
+	}
 	s.Cash += received - expense
 
 	h.MarketValue = 0
@@ -893,7 +899,7 @@ func externalALM(month int, s *State, cv Curve, tenors []int) *ExternalALM {
 	if len(fl) == 0 {
 		return nil
 	}
-	a := &ExternalALM{Analytics: Analyse(month, cv, tenors, DefaultBump, fl...)}
+	a := &ExternalALM{Analytics: Analyze(month, cv, tenors, DefaultBump, fl...)}
 	if month == 0 && every && weight > 0 {
 		a.VendorDuration, a.HasVendor = vendor/weight, true
 	}

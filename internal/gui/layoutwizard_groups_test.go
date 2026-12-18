@@ -12,7 +12,7 @@ import (
 // records is in one mapping page group (AM5a), and every group names only
 // the record's own optional fields.
 func TestAssetFieldGroups(t *testing.T) {
-	for _, cat := range []*layout.Catalogue{assets.BondHoldingsCatalogue(), assets.MortgageHoldingsCatalogue(), assets.StructuredHoldingsCatalogue()} {
+	for _, cat := range []*layout.Catalog{assets.BondHoldingsCatalog(), assets.MortgageHoldingsCatalog(), assets.StructuredHoldingsCatalog()} {
 		rec := cat.RecordName()
 		optional := map[string]bool{}
 		for _, f := range cat.Fields {

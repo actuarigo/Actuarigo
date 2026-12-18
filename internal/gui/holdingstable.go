@@ -1,11 +1,10 @@
 package gui
 
-// The portfolio's holdings table (AM5a): every holding of one portfolio at
-// the valuation date, as a run loads it (the portfolio alone as a pool,
-// loadPortfolioAlone), with its record, principal shape, rating, par and
-// the trace fields the engine writes to asset_holdings_eoy.csv (final
-// principal, WAL, extended; assets.ValuationHoldings). Nothing here
-// computes a value: the rows are the engine's month-0 snapshot.
+// The portfolio's holdings table (AM5a): every holding of one portfolio as
+// its files give it, read as a run reads them but undated (the portfolio
+// alone as a pool, loadPortfolioAlone), with its record, principal shape,
+// rating, par and maturity date. No projection's date is read (PJ1a §5):
+// WAL, final principal and extensions are a run's (asset_holdings_eoy.csv).
 //
 //	GET /api/portfolios/holdings?name=   {rows, total, yellow_line_text, error}
 
@@ -15,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -33,14 +33,9 @@ type holdingsTableRow struct {
 	Structure    string  `json:"structure,omitempty"` // cmbs, clo, abs
 	Rating       string  `json:"rating"`
 	Par          float64 `json:"par"`
-	WAL          float64 `json:"wal"`
-	HasWAL       bool    `json:"has_wal"`
-	Final        string  `json:"final"`
-	// Extendable reports a holding a balloon extension can apply to (a
-	// mortgage loan or a CMBS tranche), so its Extended reads "no" or
-	// "yes"; any other reads "—".
-	Extendable bool `json:"extendable"`
-	Extended   bool `json:"extended"`
+	// Maturity is the maturity (a structured holding's window end) as the
+	// file gives it; "" for an external asset, whose flows end it.
+	Maturity string `json:"maturity"`
 	// BelowLine: a structured holding rated below A (AM3d's yellow line).
 	BelowLine   bool     `json:"below_line,omitempty"`
 	Blocks      []string `json:"blocks,omitempty"`
@@ -58,22 +53,19 @@ type holdingsTableResp struct {
 	SBACategoryMapped bool               `json:"sba_category_mapped,omitempty"`
 }
 
-// portfolioRead is one portfolio's holdings as a run loads them: the
-// portfolio, the settings and folder it was read against, the loaded
-// config and every holding at the valuation date. Problem is why the
-// holdings were not read ("" when they were).
+// portfolioRead is one portfolio's holdings as its files give them: the
+// portfolio, the folder it was read in, the undated load and its holdings.
+// Problem is why the holdings were not read ("" when they were).
 type portfolioRead struct {
 	Portfolio *portfolioForm
 	Dir       string
-	Settings  *projection.Settings
 	Config    *assets.Config
-	Rows      []assets.HoldingRow
 	Problem   string
 }
 
 // readHoldings reads the holdings of the model's portfolio name as the
-// holdings table does (loadPortfolioAlone, assets.ValuationHoldings); the
-// holdings table and the block view (ST3a) draw from it.
+// holdings table does (loadPortfolioAlone, undated); the holdings table and
+// the block view (ST3a) draw from it.
 func (s *Server) readHoldings(name string) (*portfolioRead, error) {
 	model := s.modelPath()
 	if model == "" {
@@ -92,26 +84,18 @@ func (s *Server) readHoldings(name string) (*portfolioRead, error) {
 	}
 	dir := filepath.Dir(model)
 	read := &portfolioRead{Portfolio: p, Dir: dir}
-	switch set := s.runSettings(); {
+	switch {
 	case p == nil:
 		return nil, errors.New("the model has no portfolio " + name)
 	case p.Assumptions == "":
 		read.Problem = "it has no assumptions file"
-	case set == nil:
-		read.Problem = "the projection does not load, so the holdings are not read as a run reads them"
 	default:
-		read.Settings = set
-		c, err := loadPortfolioAlone(dir, *p, resolve(dir, p.Assumptions), set)
+		c, err := loadPortfolioAlone(dir, *p, resolve(dir, p.Assumptions), s.holdingsDate())
 		if err != nil {
 			read.Problem = "as a run reads it, it does not load: " + uiErr(err)
 			break
 		}
-		rows, err := assets.ValuationHoldings(c)
-		if err != nil {
-			read.Problem = uiErr(err)
-			break
-		}
-		read.Config, read.Rows = c, rows
+		read.Config = c
 	}
 	return read, nil
 }
@@ -131,18 +115,19 @@ func (s *Server) getHoldingsTable(r *http.Request) (any, error) {
 	if _, inspected, _ := s.inspectStructure(); inspected != nil {
 		structure = inspected.Structure
 	}
-	p, dir, set, c, rows := read.Portfolio, read.Dir, read.Settings, read.Config, read.Rows
+	p, dir, c := read.Portfolio, read.Dir, read.Config
 	if read.Problem != "" {
 		out.Error = read.Problem
 		return out, nil
 	}
 	{
+		rows := c.Bonds
 		out.Total = len(rows)
 		below := map[string]bool{}
 		for _, id := range c.Pool.YellowLine {
 			below[id] = true
 		}
-		fromFile := scheduleFileIDs(files, dir, *p, set)
+		fromFile := scheduleFileIDs(files, dir, *p)
 		if out.Reporting {
 			for _, f := range p.holdings() {
 				if !strings.HasPrefix(f.Layout, projection.BuiltinPrefix) {
@@ -152,12 +137,14 @@ func (s *Server) getHoldingsTable(r *http.Request) (any, error) {
 				}
 			}
 		}
-		for _, h := range rows[:min(len(rows), yamlx.MaxHoldingsTableRows)] {
-			row := holdingsTableRow{ID: h.ID, Rating: h.Rating, Par: h.Par, Structure: h.Structure, BelowLine: below[h.ID],
-				Extendable: h.Mortgage || h.Structure == "cmbs"}
-			if tr := h.Trace; tr != nil {
-				row.Record, row.Shape, row.WAL, row.HasWAL, row.Extended = tr.Record, tr.Shape, tr.WAL, tr.HasWAL, tr.Extended
-				row.Final = tr.FinalPrincipal.Format(yamlx.DateLayout)
+		for i := range rows[:min(len(rows), yamlx.MaxHoldingsTableRows)] {
+			h := &rows[i]
+			row := holdingsTableRow{ID: h.ID, Rating: h.Rating, Par: h.Par, BelowLine: below[h.ID], Record: h.Kind(), Shape: h.FileShape()}
+			if h.Structured != nil {
+				row.Structure = h.Structured.Structure
+			}
+			if !h.IsExternal() && !h.Maturity.IsZero() {
+				row.Maturity = h.Maturity.Format(yamlx.DateLayout)
 			}
 			row.ScheduleFile = row.Shape == assets.ShapeSchedule && fromFile[h.ID]
 			row.Blocks = holdingBlocks(structure, name, h.Segment)
@@ -174,10 +161,10 @@ func (s *Server) getHoldingsTable(r *http.Request) (any, error) {
 }
 
 // scheduleFileIDs are the assets p's principal schedule files name.
-func scheduleFileIDs(files Files, dir string, p portfolioForm, set *projection.Settings) map[string]bool {
+func scheduleFileIDs(files Files, dir string, p portfolioForm) map[string]bool {
 	ids := map[string]bool{}
 	for _, f := range p.holdings() {
-		fr := readAssetFile(files, dir, "holdings", f, set.ValuationDate)
+		fr := readAssetFile(files, dir, "holdings", f, time.Time{}) // the schedule files name assets: no field read from a table
 		if fr.Record == assets.RecordPrincipalSchedule {
 			for _, id := range fr.ids {
 				ids[id] = true

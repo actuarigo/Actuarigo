@@ -99,8 +99,10 @@ func TestStoreOffSaidOnce(t *testing.T) {
 			t.Errorf("%s says a build with no version has local changes:\n%s", name, log)
 		}
 	}
-	if !strings.HasPrefix(offRunLog, storeOffNoStamp+"\n") {
-		t.Errorf("%s does not open with the sentence:\n%s", RunLogFile, offRunLog)
+	// The sentence opens the log after its first line, the build's stamp
+	// and when the run started (CL2a).
+	if !strings.HasPrefix(offRunLog, "actuarigo test (rev unknown), started 2026-02-03T09:12:00Z\n"+storeOffNoStamp+"\n") {
+		t.Errorf("%s does not open with the stamp line and the sentence:\n%s", RunLogFile, offRunLog)
 	}
 	onLog, onRunLog := storeNoticeRun(t, true)
 	for name, log := range map[string]string{"the period's log": onLog, RunLogFile: onRunLog} {

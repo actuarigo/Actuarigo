@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/regimes"
 	"github.com/actuarigo/actuarigo/reporting"
@@ -62,7 +64,7 @@ func LoadValuation(set projection.Settings, name string) (reporting.Setup, error
 // named after a built-in basis, on that basis or on one not known yet
 // (regime ""), is the basis's label (regimes.Label: "us_stat" is "US
 // statutory"). Any other name is its words split at _ and -, each
-// capitalised, a word that is the basis's regime in capitals
+// capitalized, a word that is the basis's regime in capitals
 // ("reinsurer_a_ebs" on EBS: "Reinsurer A EBS").
 func ValuationLabel(name, regime string) string {
 	if regime == "" || regime == name {
@@ -96,6 +98,52 @@ func withMarket(files map[string][]string, setup reporting.Setup, date string) m
 	return out
 }
 
+// withActuals are the snapshot sources with the close's actuals file: the
+// valuation's at_close entry for date only, never an earlier one (IF1c:
+// actuals are never carried, the next close's period is another period);
+// none when the entry gives none.
+func withActuals(files map[string][]string, setup reporting.Setup, date string) map[string][]string {
+	out := maps.Clone(files)
+	if out == nil {
+		out = map[string][]string{}
+	}
+	delete(out, reporting.ActualsKey)
+	if p := setup.Actuals(date); p != "" {
+		out[reporting.ActualsKey] = []string{p}
+	}
+	return out
+}
+
+// readActualsFile checks a close's actuals file against the model's lines
+// (compile.ReadActuals): a file that cannot be found or read, or holds what
+// the program does not understand, stops the close, naming its path.
+func readActualsFile(path string, lines []projection.Line, st *projection.Structure) ([]compile.ActualsRow, error) {
+	names := make([]string, 0, len(lines))
+	for _, l := range lines {
+		names = append(names, l.Name)
+	}
+	fh, err := yamlx.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("actuals file %s cannot be read: %w", path, err)
+	}
+	defer fh.Close()
+	rows, _, err := compile.ReadActualsCohorts(fh, "actuals file "+path, names, compile.ActualsCohorts(st))
+	return rows, err
+}
+
+// writeActuals keeps a close's actuals as actuals.csv in its folder
+// (compile.ActualsBytes); none removes it.
+func writeActuals(dir string, rows []compile.ActualsRow, given bool) error {
+	path := filepath.Join(dir, ActualsFile)
+	if !given {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return yamlx.WriteFileAtomic(path, compile.ActualsBytes(rows), 0o644)
+}
+
 // recordMarket writes a curves file given to New or Refresh (files'
 // market, one file) into the valuation's at_close entry for date (EB2a
 // §3.7), unless the entry already names it; an empty market given where the
@@ -103,19 +151,26 @@ func withMarket(files map[string][]string, setup reporting.Setup, date string) m
 // out of the date's entry. The files are returned without market: the
 // snapshot reads it from the entry.
 func (f *Folder) recordMarket(projectionFile string, files map[string][]string, date string, was ...string) (map[string][]string, error) {
-	given, present := files[reporting.MarketKey]
+	return f.recordCloseFile(reporting.MarketKey, "curves file", projectionFile, files, date, was...)
+}
+
+// recordCloseFile is recordMarket for the at_close value key: a file given
+// to New or Refresh as files[key] (one file, what names it in messages)
+// written into the valuation's at_close entry for date, or taken out of it.
+func (f *Folder) recordCloseFile(key, what, projectionFile string, files map[string][]string, date string, was ...string) (map[string][]string, error) {
+	given, present := files[key]
 	if !present {
 		return files, nil
 	}
 	out := maps.Clone(files)
-	delete(out, reporting.MarketKey)
+	delete(out, key)
 	if slices.Equal(given, was) || len(given) == 0 && len(was) == 0 {
 		return out, nil
 	}
 	if len(given) > 1 {
-		return nil, fmt.Errorf("a close reads one curves file, not %d", len(given))
+		return nil, fmt.Errorf("a close reads one %s, not %d", what, len(given))
 	}
-	set, err := projection.LoadSettings(projectionFile)
+	set, err := compile.ModelSettings(projectionFile)
 	if err != nil {
 		return nil, err
 	}
@@ -124,14 +179,14 @@ func (f *Folder) recordMarket(projectionFile string, files map[string][]string, 
 		return nil, err
 	}
 	if len(given) == 0 {
-		return out, reporting.ClearCloseMarket(setup.File, date)
+		return out, reporting.ClearCloseFile(setup.File, date, key)
 	}
 	file, err := filepath.Abs(given[0])
 	if err != nil {
 		return nil, err
 	}
-	if p, ok := setup.AtClose[date][reporting.MarketKey].(string); !ok || p != file {
-		if err := reporting.SetCloseMarket(setup.File, date, file); err != nil {
+	if p, ok := setup.AtClose[date][key].(string); !ok || p != file {
+		if err := reporting.SetCloseFile(setup.File, date, key, file); err != nil {
 			return nil, err
 		}
 	}

@@ -8,9 +8,6 @@ The section and input columns identify the declaration without renaming any file
 
 | Product or asset class | Section | Input key | Current blank result | Class | Proposed default | Fixture results move |
 | --- | --- | --- | --- | --- | --- | --- |
-| Asset classes sharing this block | configFile in assets/assets.go | investment_expense | 0 | Additive | 0 | N |
-| Asset classes sharing this block | configFile in assets/assets.go | scenario | 1 | Feature switch proxies | 1 | N |
-| Asset classes sharing this block | configFile in assets/assets.go | transaction_costs_bps | 0 | Feature switch proxies | 0 | N |
 | Asset classes sharing this block | defaultsFile in assets/assets.go | rate | 0 | Rate that must exist | 0 | N |
 | Asset classes sharing this block | defaultsFile in assets/assets.go | by_rating | 0 | Feature switch proxies | 0 | N |
 | Asset classes sharing this block | defaultsFile in assets/assets.go | scalar_by_projection_year | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
@@ -73,8 +70,6 @@ The section and input columns identify the declaration without renaming any file
 | Asset classes sharing this block | templateFile in assets/templates.go | term_years | 0 | Feature switch proxies | 0 | N |
 | Asset classes sharing this block | templateFile in assets/templates.go | frequency | 0 | Feature switch proxies | 0 | N |
 | Asset classes sharing this block | templateFile in assets/templates.go | spread | 0 | Additive | 0 | N |
-| Liability products sharing this block | accountValueFile in assumptions/accountvalue.go | scenario | 1 | Feature switch proxies | 1 | N |
-| Liability products sharing this block | accountValueFile in assumptions/accountvalue.go | timing | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | contractFile in assumptions/accountvalue.go | surrender_charge_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | contractFile in assumptions/accountvalue.go | free_withdrawal | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | contractFile in assumptions/accountvalue.go | annuitization_rate | 0.0 | Rate that must exist | 0.0 | N |
@@ -110,21 +105,21 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | paidUpLapseFile in assumptions/assumptions.go | rates_by_policy_year | 0 | Rate that must exist | 0 | N |
 | Liability products sharing this block | paidUpLapseFile in assumptions/assumptions.go | scalar | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
 | Liability products sharing this block | paidUpLapseFile in assumptions/assumptions.go | additive | 0 | Additive | 0 | N |
-| Liability products sharing this block | expensesFile in assumptions/assumptions.go | per_policy_annual | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | expensesFile in assumptions/assumptions.go | pct_of_premium | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | expensesFile in assumptions/assumptions.go | pct_of_av | 0 | Additive | 0 | N |
 | Liability products sharing this block | expensesFile in assumptions/assumptions.go | premium_tax | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | expensesFile in assumptions/assumptions.go | inflation | 0 | Additive | 0 | N |
-| Liability products sharing this block | acquisitionFile in assumptions/assumptions.go | per_policy | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | acquisitionFile in assumptions/assumptions.go | per_1000_face | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | acquisitionFile in assumptions/assumptions.go | pct_of_first_year_premium | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | commissionsFile in assumptions/assumptions.go | upfront_pct_of_premium | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | commissionsFile in assumptions/assumptions.go | trail_pct_of_premium_by_policy_year | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | commissionsFile in assumptions/assumptions.go | upfront_pct_of_av | 0 | Additive | 0 | N |
-| Liability products sharing this block | commissionsFile in assumptions/assumptions.go | trail_pct_of_av_by_policy_year | 0 | Additive | 0 | N |
+| Liability products sharing this block | expensesFile in assumptions/assumptions.go | scale | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
 | Liability products sharing this block | cashValueFile in assumptions/cashvalue.go | by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | chargebacksFile in assumptions/chargebacks.go | death_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | chargebacksFile in assumptions/chargebacks.go | lapse_by_policy_year | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | expenseItemFile in assumptions/costitems.go | rate | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | expenseItemFile in assumptions/costitems.go | rate_by_policy_year | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | expenseItemFile in assumptions/costitems.go | inflation | 0 | Additive | 0 | N |
+| Liability products sharing this block | expenseItemFile in assumptions/costitems.go | from_policy_year | 1 | Feature switch proxies | 1 (from issue) | N |
+| Liability products sharing this block | expenseItemFile in assumptions/costitems.go | to_policy_year | for life | Feature switch proxies | for life | N |
+| Liability products sharing this block | commissionItemFile in assumptions/costitems.go | rate | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | commissionItemFile in assumptions/costitems.go | rate_by_policy_year | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | commissionItemFile in assumptions/costitems.go | inflation | 0 | Additive | 0 | N |
+| Liability products sharing this block | commissionItemFile in assumptions/costitems.go | from_policy_year | 1 | Feature switch proxies | 1 (from issue) | N |
+| Liability products sharing this block | commissionItemFile in assumptions/costitems.go | to_policy_year | for life | Feature switch proxies | for life | N |
 | Liability products sharing this block | deathBenefitFile in assumptions/deathbenefit.go | to_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | deathBenefitFile in assumptions/deathbenefit.go | max_multiple | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | deathBenefitFile in assumptions/deathbenefit.go | face_by_policy_year | 0 | Feature switch proxies | 0 | N |
@@ -132,7 +127,6 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | dividendsFile in assumptions/dividends.go | first_dividend_year | 2 | Feature switch proxies | 2 | N |
 | Liability products sharing this block | dividendsFile in assumptions/dividends.go | terminal_dividend_scalar | dividend scale scalar, then 1 when absent; blank rules could be zero | Multiplicative | dividend scale scalar, then 1 | N |
 | Liability products sharing this block | dividendsFile in assumptions/dividends.go | scale_scalar_by_calendar_year | dividend scale scalar, then 1 when absent; blank rules could be zero | Multiplicative | dividend scale scalar, then 1 | N |
-| Liability products sharing this block | dividendsFile in assumptions/dividends.go | scenario | 1 | Feature switch proxies | 1 | N |
 | Liability products sharing this block | dividendsFile in assumptions/dividends.go | accumulation_withdrawal_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | dividendsFile in assumptions/dividends.go | terminal_dividend_per_1000_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | dividendsFile in assumptions/dividends.go | terminal_dividend_from_year | 1 | Feature switch proxies | 1 | N |
@@ -150,7 +144,6 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | survivalBenefitFile in assumptions/endowment.go | policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | survivalBenefitFile in assumptions/endowment.go | pct_of_face | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | endowmentFile in assumptions/endowment.go | maturity_pct_of_face | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
-| Liability products sharing this block | fiaFile in assumptions/fia.go | scenario | 1 | Feature switch proxies | 1 | N |
 | Liability products sharing this block | fiaFile in assumptions/fia.go | rider_fee_pct_of_av | 0.0 | Additive | 0.0 | N |
 | Liability products sharing this block | fiaFile in assumptions/fia.go | default_premium_allocation | strategy values shares, then equal shares | Shares that split a whole | strategy values shares, then equal shares | N |
 | Liability products sharing this block | fiaMVAFile in assumptions/fia.go | reference_rate | The fixed account’s guaranteed rate, or no adjustment when there is no fixed account. | Rate that must exist | The fixed account’s guaranteed rate, or no adjustment when there is no fixed account. | N |
@@ -177,7 +170,7 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | renewalPricingFile in assumptions/fiarenewal.go | dividend_yield | 0.0 | Rate that must exist | 0.0 | N |
 | Liability products sharing this block | renewalBudgetFile in assumptions/fiarenewal.go | target_spread | 0 | Additive | 0 | N |
 | Liability products sharing this block | flooredRateMap in assumptions/flooredrate.go | floor | 0 | Rate that must exist | 0 | N |
-| Liability products sharing this block | glwbFile in assumptions/glwb.go | utilisation_by_policy_year | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | glwbFile in assumptions/glwb.go | utilization_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | glwbFile in assumptions/glwb.go | efficiency | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
 | Liability products sharing this block | glwbFile in assumptions/glwb.go | fee_pct | 0 | Additive | 0 | N |
 | Liability products sharing this block | glwbFile in assumptions/glwb.go | fee_pct_of_benefit_base | 0 | Additive | 0 | N |
@@ -187,7 +180,7 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | incomeAvailableFile in assumptions/glwb.go | after_policy_years | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | incomeAvailableFile in assumptions/glwb.go | min_age | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | rollUpFile in assumptions/glwb.go | rate | 0 | Rate that must exist | 0 | N |
-| Liability products sharing this block | rollUpFile in assumptions/glwb.go | multiplier | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
+| Liability products sharing this block | rollUpFile in assumptions/glwb.go | multiplier | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | rollUpFile in assumptions/glwb.go | years | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | ageStepFile in assumptions/glwb.go | age | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | ageStepFile in assumptions/glwb.go | value | 0 | Feature switch proxies | 0 | N |
@@ -197,8 +190,7 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | improvementFile in assumptions/improvement.go | base_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | improvementFile in assumptions/improvement.go | last_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | improvementFile in assumptions/improvement.go | years | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | iswlFile in assumptions/iswl.go | scenario | 1 | Feature switch proxies | 1 | N |
-| Liability products sharing this block | iswlFile in assumptions/iswl.go | guaranteed_rate | 0 | Rate that must exist | 0 | N |
+| Liability products sharing this block | iswlFile in assumptions/iswl.go | guaranteed_rate | The common accumulation rate floor, or 0 for policy-dependent floors. | Rate that must exist | The common accumulation rate floor, or 0 for policy-dependent floors. | N |
 | Liability products sharing this block | iswlFile in assumptions/iswl.go | scalar | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
 | Liability products sharing this block | iswlFile in assumptions/iswl.go | additive | 0 | Additive | 0 | N |
 | Liability products sharing this block | iswlFile in assumptions/iswl.go | premium_load_by_policy_year | 0 | Additive | 0 | N |
@@ -213,12 +205,11 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | limitedDeathBenefitFile in assumptions/limiteddeathbenefit.go | premiums_multiple | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | accidentalShareFile in assumptions/limiteddeathbenefit.go | to_age | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | accidentalShareFile in assumptions/limiteddeathbenefit.go | share | 0 | Shares that split a whole | 0 | N |
-| Liability products sharing this block | policyLoansFile in assumptions/loans.go | utilisation_by_policy_year | 0 | Feature switch proxies | 0 | N |
+| Liability products sharing this block | policyLoansFile in assumptions/loans.go | utilization_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | policyLoansFile in assumptions/loans.go | max_loan_pct_of_available | 0.9 | Rate that must exist | 0.9 | N |
 | Liability products sharing this block | policyLoansFile in assumptions/loans.go | charged_rate_by_policy_year | 0 | Rate that must exist | 0 | N |
 | Liability products sharing this block | policyLoansFile in assumptions/loans.go | credited_rate_on_collateral | 0 | Rate that must exist | 0 | N |
 | Liability products sharing this block | policyLoansFile in assumptions/loans.go | credited_rate_on_collateral_by_policy_year | 0 | Rate that must exist | 0 | N |
-| Liability products sharing this block | policyLoansFile in assumptions/loans.go | scenario | 1 | Feature switch proxies | 1 | N |
 | Liability products sharing this block | model805File in assumptions/model805.go | floor | 0 | Rate that must exist | 0 | N |
 | Liability products sharing this block | model805File in assumptions/model805.go | indexed_extra_reduction | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | cmtFile in assumptions/model805.go | months_before_issue | 0 | Feature switch proxies | 0 | N |
@@ -289,8 +280,6 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | guaranteesFile in assumptions/secondaryguarantee.go | scalar_while_guaranteed | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
 | Liability products sharing this block | sgCOIFile in assumptions/secondaryguarantee.go | scalar | 1 when absent; blank rules could be zero | Multiplicative | 1 | N |
 | Liability products sharing this block | sgCOIFile in assumptions/secondaryguarantee.go | additive | 0 | Additive | 0 | N |
-| Liability products sharing this block | universalLifeFile in assumptions/universallife.go | scenario | 1 | Feature switch proxies | 1 | N |
-| Liability products sharing this block | universalLifeFile in assumptions/universallife.go | timing | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | universalLifeFile in assumptions/universallife.go | nar_discount_rate | 0 | Rate that must exist | 0 | N |
 | Liability products sharing this block | universalLifeFile in assumptions/universallife.go | partial_withdrawal_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | universalLifeFile in assumptions/universallife.go | account_value_bonus_pct_by_policy_year | 0 | Additive | 0 | N |
@@ -319,8 +308,6 @@ The section and input columns identify the declaration without renaming any file
 | Liability products sharing this block | ulChargesFile in assumptions/universallife.go | policy_fee_monthly | 0 | Additive | 0 | N |
 | Liability products sharing this block | ulChargesFile in assumptions/universallife.go | per_1000_face_monthly_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | ulChargesFile in assumptions/universallife.go | pct_of_av_annual | 0 | Additive | 0 | N |
-| Liability products sharing this block | ulCommissionsFile in assumptions/universallife.go | up_to_target_by_policy_year | 0 | Feature switch proxies | 0 | N |
-| Liability products sharing this block | ulCommissionsFile in assumptions/universallife.go | excess_by_policy_year | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | dynamicLapseFile in assumptions/wx.go | sensitivity | 0 | Feature switch proxies | 0 | N |
 | Liability products sharing this block | dynamicLapseFile in assumptions/wx.go | floor | 0 | Rate that must exist | 0 | N |
 | Liability products sharing this block | dynamicLapseFile in assumptions/wx.go | cap | no cap | Rate that must exist | no cap | N |
@@ -432,7 +419,10 @@ The section and input columns identify the declaration without renaming any file
 | Reporting bases and aggregation | OptionPricing in reporting/setup_close_option_pricing.go | risk_free | The floor reserve with no option cost | Rate that must exist | The floor reserve with no option cost | N |
 | Reporting bases and aggregation | IndexOptionRates in reporting/setup_close_option_pricing.go | volatility | The floor reserve with no option cost | Rate that must exist | The floor reserve with no option cost | N |
 | Reporting bases and aggregation | IndexOptionRates in reporting/setup_close_option_pricing.go | dividend_yield | The floor reserve with no option cost | Rate that must exist | The floor reserve with no option cost | N |
-| Liability valuation bases | file in reserves/reserves.go | discount_rate | 0 | Rate that must exist | 0 | N |
+| Reporting bases and aggregation | ifrs17TreatyFile in reporting/setup_ifrs17.go | non_performance | 0 | Additive | 0 | N |
+| Reporting bases and aggregation | ifrs17GroupsFile in reporting/setup_ifrs17.go | no_significant_risk_margin | no contract is put in that profitability | Feature switch proxies | no contract is put in that profitability | N |
+| Reporting bases and aggregation | ifrs17LineFile in reporting/setup_ifrs17.go | illiquidity_premium | 0 | Additive | 0 | N |
+| Reporting bases and aggregation | ifrs17LineFile in reporting/setup_ifrs17.go | onerous_ra_load | the product's ratio of risk adjustment to the present value of outflows at the prior close; at a first close, or with no ratio there, no load | Feature switch proxies | the product's ratio of risk adjustment to the present value of outflows at the prior close; at a first close, or with no ratio there, no load | N |
 | Liability valuation bases | snflFile in reserves/us_snfl_nonforfeiture.go | pct_of_average_amount | 0 | Additive | 0 | N |
 | Liability valuation bases | snflFile in reserves/us_snfl_nonforfeiture.go | pct_of_nonforfeiture_premium | 0 | Feature switch proxies | 0 | N |
 | Liability valuation bases | snflFile in reserves/us_snfl_nonforfeiture.go | nonforfeiture_premium_cap_pct_of_amount | 0 | Rate that must exist | 0 | N |
@@ -654,7 +644,7 @@ The section and input columns identify the declaration without renaming any file
 | in_force | Record mapping | grace_arrears_fees | 0 | Feature switch proxies | 0 | N |
 | in_force | Record mapping | grace_arrears_coi | 0 | Feature switch proxies | 0 | N |
 | in_force | Record mapping | glwb_guaranteed_amount | the withdrawal percentage at the start age on the benefit base | Feature switch proxies | the withdrawal percentage at the start age on the benefit base | N |
-| in_force | Record mapping | glwb_utilisation_reached | 0 | Feature switch proxies | 0 | N |
+| in_force | Record mapping | glwb_utilization_reached | 0 | Feature switch proxies | 0 | N |
 | in_force | Record mapping | glwb_roll_up_base | rebuilt from the benefit base | Feature switch proxies | rebuilt from the benefit base | N |
 | in_force | Record mapping | premium_face | the face | Feature switch proxies | the face | N |
 | in_force | Record mapping | strategy_average_sum | none | Rate that must exist | none | N |

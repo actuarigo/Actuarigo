@@ -67,7 +67,7 @@ func TestValuationFirstSections(t *testing.T) {
 	}
 	nc := page["new_close"].(map[string]any)
 	if nc["date"] != "2026-03-31" || nc["small"] != "The last close was 2026-01-31" || nc["title"] != "New close · Bermuda EBS" ||
-		nc["sentence"] != "The new close starts with the 2026-01-31 close's scenarios, curves and modified ECR. Replace them for the new date. The 2026-01-31 close and its results are kept." {
+		nc["sentence"] != "The new close starts with the 2026-01-31 close's scenarios, index scenarios, curves and modified ECR. Replace them for the new date. The 2026-01-31 close and its results are kept." {
 		t.Fatalf("the dialog: %v", nc)
 	}
 	bel := valuationMembers(valuationRowOf(page, "setting:bel_method"))
@@ -118,10 +118,10 @@ func TestValuationEntityMoves(t *testing.T) {
 	s, dir := valuationServer(t, true)
 	life := valuationMembers(valuationRowOf(reportingOK(t, s, "GET", "/api/valuation?name=life", nil), "file:entities"))
 	re := valuationMembers(valuationRowOf(reportingOK(t, s, "GET", "/api/valuation?name=re", nil), "file:entities"))
-	if life["company_b"]["covered"] != true || life["reinsurer_a"]["covered"] == true || life["reinsurer_a"]["small"] != "In Re" {
+	if life["company_b"]["covered"] != true || life["reinsurer_a"]["covered"] == true || life["reinsurer_a"]["small"] != "In re" {
 		t.Fatalf("life's page: %v", life)
 	}
-	if re["reinsurer_a"]["covered"] != true || re["company_b"]["covered"] == true || re["company_b"]["small"] != "In Life" {
+	if re["reinsurer_a"]["covered"] != true || re["company_b"]["covered"] == true || re["company_b"]["small"] != "In life" {
 		t.Fatalf("re's page: %v", re)
 	}
 	if b := life["company_b"]["blocks"].([]any); len(b) != 1 {
@@ -147,7 +147,7 @@ func TestValuationEntityMoves(t *testing.T) {
 		t.Fatalf("re's comments lost:\n%s", raw)
 	}
 	re = valuationMembers(valuationRowOf(reportingOK(t, s, "GET", "/api/valuation?name=re", nil), "file:entities"))
-	if re["reinsurer_a"]["covered"] == true || re["reinsurer_a"]["small"] != "In Life" || re["company_b"]["small"] != "In Life" {
+	if re["reinsurer_a"]["covered"] == true || re["reinsurer_a"]["small"] != "In life" || re["company_b"]["small"] != "In life" {
 		t.Fatalf("re's page after the move: %v", re)
 	}
 	// And back: re takes its entity again; life's file no longer lists it.
@@ -280,12 +280,21 @@ func TestValuationCoveredEdges(t *testing.T) {
 	}
 }
 
-// The close the page shows before a first close, the model's own date,
-// counts in the history: a model valued 2026-02-28, then a close on
-// 2026-03-31, pre-fills the month end after (D11).
-func TestValuationNewCloseAfterModelDate(t *testing.T) {
+// The close the page shows before a first close, the valuation's own
+// first_valuation_date (PJ1a: never the model's), counts in the history: a
+// valuation dated 2026-02-28, then a close on 2026-03-31, pre-fills the
+// month end after (D11).
+func TestValuationNewCloseAfterOwnDate(t *testing.T) {
 	s, dir := valuationServer(t, false)
-	valuationModelLists(t, dir, "valuation_date: 2026-01-31", "valuation_date: 2026-02-28")
+	setup := filepath.Join(dir, "reporting", "setup.yaml")
+	raw, _ := os.ReadFile(setup)
+	next := strings.Replace(string(raw), "first_valuation_date: 2026-01-31", "first_valuation_date: 2026-02-28", 1)
+	if next == string(raw) {
+		t.Fatal("the valuation's date line moved")
+	}
+	if err := os.WriteFile(setup, []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	page := reportingOK(t, s, "GET", "/api/valuation?name=ebs", nil)
 	if nc := page["new_close"].(map[string]any); page["date"] != "2026-02-28" || nc["date"] != "2026-03-31" {
 		t.Fatalf("before a first close: %v, %v", page["date"], nc)

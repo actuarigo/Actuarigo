@@ -71,42 +71,21 @@ eti_amount: face_less_debt
 eti_mortality_scalar: 1
 
 expenses:
-  # Per policy in force, per year, paid monthly.
-  per_policy_annual: 60
-  # Share of each premium.
-  pct_of_premium: 0.02
-  # Annual share of the account value, charged monthly. FDA and UL.
-  pct_of_av: 0.0005
+  # The expenses, each a named item with its own output column: what it counts as (acquisition or maintenance), what it is charged on and its rate (one rate, or a rate by policy year from its first year), its inflation, and for a maintenance item the policy years it is charged in. Per policy and per 1,000 of face: an amount a year, paid monthly (an acquisition item: once, at issue); premium: a share of each premium (an acquisition item: of policy year 1 premiums); premium up to or in excess of target: a share of the premium up to, or above, the target premium; premiums paid to date, account value, indexed and fixed account value: an annual share, charged monthly. Inflation grows the item's amount on any base, compounded monthly from the projection start. The expense scale multiplies every item.
+  items: [{"charged_on":"per_policy","counts_as":"acquisition","inflation":0.02,"name":"Acquisition per policy","rate":250},{"charged_on":"per_1000_face","counts_as":"acquisition","name":"Acquisition per 1,000 of face","rate":1.5},{"charged_on":"premium","counts_as":"acquisition","name":"Acquisition share of first-year premium","rate":0.15},{"charged_on":"per_policy","counts_as":"maintenance","inflation":0.02,"name":"Maintenance per policy","rate":60},{"charged_on":"premium","counts_as":"maintenance","name":"Maintenance share of premium","rate":0.02},{"charged_on":"account_value","counts_as":"maintenance","name":"Maintenance share of account value","rate":0.0005}]
   # Share of each premium, paid with the premium.
   premium_tax: 0.0225
-  # Applies to per-policy amounts, compounded monthly from the projection start.
-  inflation: 0.02
-  acquisition:
-    # Incurred in the issue month only.
-    per_policy: 250
-    # Incurred in the issue month only.
-    per_1000_face: 1.5
-    # Share of each premium received in policy year 1.
-    pct_of_first_year_premium: 0.15
+  # Multiplies every expense item's amount (1.00 = as given): acquisition and maintenance, on every base. Premium tax and commissions are not scaled.
+  scale: 1
 
 commissions:
-  # Share of each premium received in policy year 1.
-  upfront_pct_of_premium: 0
-  # Share of each premium, by policy year, from year 2.
-  trail_pct_of_premium_by_policy_year: []
-  # Annual share of the account value in policy year 1, paid monthly. FDA and UL.
-  upfront_pct_of_av: 0
-  # Annual share of the account value by policy year, from year 2, paid monthly. FDA and UL.
-  trail_pct_of_av_by_policy_year: [0, 0.001]
+  # The commissions, each a named item with its own output column: what it is charged on, its rate (one rate, or a rate by policy year from its first year), its inflation, the policy years it is paid in, whether it is heaped or renewal (blank: heaped in policy year 1, renewal after) and whether it is charged back (blank: yes). Premium: a share of each premium; premium up to or in excess of target: a share of the premium up to, or above, the target premium; per policy and per 1,000 of face: an amount a year, paid monthly; premiums paid to date, account value, indexed and fixed account value: an annual share, paid monthly.
+  items: [{"charged_on":"account_value","from_policy_year":2,"name":"Renewal commission on account value","rate_by_policy_year":[0,0.001]},{"charged_on":"premium_up_to_target","name":"Commission up to target","rate_by_policy_year":[0.85,0.05,0.05,0.05,0.05,0.02]},{"charged_on":"premium_excess_of_target","name":"Commission in excess of target","rate_by_policy_year":[0.03,0.02]}]
 
 # Attained age at whose policy anniversary a policy matures: a whole life or preneed policy is paid its face (100 on older tables, for example), an annuity its account value. 0: no maturity; a life policy runs to the end of the mortality table.
 maturity_age: 0
 
 universal_life:
-  # An older file names its own scenario file here; Projections › Settings names them for every product now.
-  interest_scenarios: interest_scenarios_3.yaml
-  # An older file picks its own scenario here; Projections › Settings picks the scenarios to run for every product now.
-  scenario: 1
   # The credited rate, declared each guarantee period from issue. Current (stub) rate: the period in progress at the valuation date. Renewal rate: every later period. New business (issue) rate: a policy issued in the projection's first period; blank: the renewal rate. Each rate is declared, a tenor of the interest rate scenarios, or (renewal and new business) the portfolio's earned rate, scaled, plus a spread.
   crediting: {guarantee_months: 12, stub: {rate: 0.04}, issue: {rate: 0.04}, renewal: {tenor: 5y, scalar: 1, spread: -0.0125}, floor: 0.02, ceiling: 0.2}
   coi:
@@ -165,7 +144,7 @@ universal_life:
   premium_stop_age: 95
   # Least death benefit as a multiple of the account value, by attained age. GPT: the guideline premium test corridor. None: at least the account value. Table: factors by attained age (the nearest age outside the table).
   corridor: gpt
-  # Attained age at which the contract matures and pays its account value. 0 (the default) is the COI table's last age.
+  # Attained age at which the contract matures and pays its account value. 0 (the default) is one year past the last age of the COI table (121 for a table that ends at 120).
   maturity_age: 0
   # What running out puts a policy in default. 'account value': the account value. 'net cash value': the account value less the surrender charge and loans. Most contracts lapse when the net cash value runs out, after a 61-day grace period (2 months).
   lapse_trigger: account_value
@@ -173,11 +152,6 @@ universal_life:
   grace_period_months: 0
   # With lapse on 'net cash value': the first policy year tested on it; before it, only an empty account value is a default. 1 tests from issue, defaulting a new sale whose surrender charge exceeds its account value; 11, for example, gives a no-lapse period.
   net_cash_value_trigger_from_policy_year: 1
-  commissions_on_premium:
-    # Share of each policy year's premium up to the record's target premium, by policy year. For universal life these replace the commission % of premium.
-    up_to_target_by_policy_year: [0.85, 0.05, 0.05, 0.05, 0.05, 0.02]
-    # Share of each policy year's premium above the record's target premium, by policy year.
-    excess_by_policy_year: [0.03, 0.02]
   # No-lapse guarantees: a policy whose account value runs out stays in force while a guarantee still in its term passes its test. Add each guarantee below: its kind, its term, catch-up and its kind's terms.
   secondary_guarantees: [{"catch_up":"allowed","coi":{"scalar":1,"table":"ulsg_coi.csv"},"credited_rate_by_policy_year":[{"plan":"SGRS","value":{"scalar":1,"spread":0.01,"tenor":"5y"}},{"value":[0.05]}],"interest_bonus":0.005,"interest_bonus_from_year":11,"kind":"shadow_account","name":"nlg","pct_of_av_annual":0.001,"per_1000_face_monthly_by_policy_year":[0.05,0.05,0.05,0.05,0.05,0.02],"policy_fee_monthly":7.5,"premium_load_by_policy_year":[0.1,0.05],"to_age":100},{"accrual":"monthly","catch_up":"allowed","interest_rate":0.02,"kind":"cumulative_premium","minimum_premium_annual":{"table":"ulsg_min_prem.csv"},"name":"min85","to_age":85,"withdrawals_reduce_premiums_paid":true},{"catch_up":"not_allowed","kind":"specified_premium","name":"spec","specified_premium_annual":[{"sex":"female","value":1800},{"value":2400}],"to_age":121}]
   # 'monthly': every guarantee is tested each month. 'annual': on policy anniversaries only, the result holding for the policy year.

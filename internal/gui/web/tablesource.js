@@ -17,7 +17,7 @@ import { attrReading, attrColumn, declareColumnAs } from "./widgets.js";
 tableHooks.atRest = tableAtRest;
 
 // columns are the in-force file's columns by header, a column blank in
-// every record greyed (codes are text, so a column of no numbers is one).
+// every record grayed (codes are text, so a column of no numbers is one).
 tableHooks.columns = (ctx) => {
   const s = ctx.summary;
   if (!ctx.line || !s || s.error || !Array.isArray(s.columns)) return [];
@@ -45,7 +45,7 @@ const relative = (dir, p) => (dir && p.startsWith(dir) ? p.slice(dir.length).rep
 // codes asks which table each code of the column reads: a row per code
 // the file holds (and per code already mapped), each a table file or a
 // flat rate, and the table of any other code (blank: such a record stops
-// the run). Resolves to the read, or undefined when cancelled.
+// the run). Resolves to the read, or undefined when canceled.
 tableHooks.codes = async (ctx, header, raw) => {
   const s = ctx.summary;
   let attr = attrReading(s, header) || ((s && s.attr_names) || []).find((a) => a === header);

@@ -125,6 +125,11 @@ type Graph struct {
 	// Lookup, when set, says whether a key already has a stored output: a
 	// node whose key it finds is cached and does not run.
 	Lookup func(store.Hash) (Output, bool)
+	// LateLookup, when set, is the Lookup of the nodes an expansion adds
+	// under a key, asked when such a node is ready (its dependencies
+	// finished, its gates decided): a node whose key it finds is cached
+	// and does not run. Nil: an expanded node always runs.
+	LateLookup func(store.Hash) (Output, bool)
 
 	clock func() time.Time // a test's clock in place of time.Now; safe for concurrent use
 	// mu guards the maps below and the fields of their nodes that change
@@ -137,6 +142,14 @@ type Graph struct {
 	// regated are the nodes whose gates changed after they were added (a
 	// reader of a shared node added later), for an execution under way.
 	regated map[string]bool
+	// expanded are the nodes Expand added under a key, by the ID each was
+	// added with (a node or an alias), as added. Expansions are added as
+	// their expanders finish, concurrently, so which of two expansions
+	// that add one key comes first, and so which ID (and which of their
+	// dependencies) the node keeps, varies from run to run; canonicalize
+	// settles it once an execution is complete, before anything reads the
+	// report.
+	expanded map[string]Node
 }
 
 // Add adds a node and returns its ID. A node whose key is already in the
@@ -340,6 +353,12 @@ func (g *Graph) Expand(x Expansion) ([]string, error) {
 		if err != nil {
 			return ids, err
 		}
+		if _, seen := g.expanded[n.ID]; n.Key != "" && !seen {
+			if g.expanded == nil {
+				g.expanded = map[string]Node{}
+			}
+			g.expanded[n.ID] = Node{ID: n.ID, Deps: slices.Clone(n.Deps), Bytes: n.Bytes, Workers: n.Workers, Run: n.Run}
+		}
 		ids = append(ids, id)
 	}
 	feed := make([]string, 0, len(x.Feed))
@@ -364,6 +383,81 @@ func (g *Graph) Expand(x Expansion) ([]string, error) {
 		}
 	}
 	return ids, nil
+}
+
+// canonicalize gives each node that Expand added, and that has aliases
+// Expand added, the first of those IDs in name order (nameBefore) as its
+// ID, whatever order the expansions came in, and returns the renames (old
+// ID → new). The node becomes the one added under that ID (its Deps,
+// Run, Bytes and Workers; dependencies an expansion fed it stay), as if
+// it had been added first, and the old ID becomes an alias. A node an Add
+// outside an expansion added keeps its ID: those are added in a fixed
+// order. The caller holds g.mu.
+func (g *Graph) canonicalize() map[string]string {
+	if len(g.expanded) == 0 {
+		return nil
+	}
+	renames := map[string]string{}
+	for alias, to := range g.aliases {
+		if _, ok := g.expanded[alias]; !ok {
+			continue
+		}
+		if _, ok := g.expanded[to]; !ok {
+			continue
+		}
+		best, ok := renames[to]
+		if !ok {
+			best = to
+		}
+		if nameBefore(alias, best) {
+			renames[to] = alias
+		}
+	}
+	for old, id := range renames {
+		n := g.nodes[old]
+		was, won := g.expanded[old], g.expanded[id]
+		delete(g.nodes, old)
+		n.ID = id
+		g.nodes[id] = n
+		delete(g.aliases, id)
+		for alias, to := range g.aliases {
+			if to == old {
+				g.aliases[alias] = id
+			}
+		}
+		g.aliases[old] = id
+		if n.Key != "" {
+			g.byKey[n.Key] = id
+		}
+		if g.regated[old] {
+			delete(g.regated, old)
+			g.regated[id] = true
+		}
+		deps := slices.Clone(won.Deps)
+		for _, d := range n.Deps {
+			if !slices.Contains(was.Deps, d) && !slices.Contains(deps, d) {
+				deps = append(deps, d) // fed by an expansion
+			}
+		}
+		prior := n.Deps
+		n.Deps = deps
+		if g.cycleThrough(id) != nil {
+			n.Deps = prior // the winner's own dependencies would make a cycle: keep these
+			continue
+		}
+		n.Run, n.Bytes, n.Workers = won.Run, won.Bytes, won.Workers
+	}
+	return renames
+}
+
+// nameBefore orders the IDs of one node for canonicalize: the shorter
+// first (a close's own node before a movement's, whose ID is the same
+// under a prefix), then in byte order.
+func nameBefore(a, b string) bool {
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	return a < b
 }
 
 // Nodes are the graph's nodes in ID order (copies: changing one changes

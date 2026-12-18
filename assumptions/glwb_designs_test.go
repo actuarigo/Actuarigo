@@ -34,12 +34,12 @@ func glwbBasis(t *testing.T, glwb string, extra map[string]string) string {
 	return path
 }
 
-const glwbTerms = "withdrawal_pct_by_age: [{age: 65, value: 0.05}]\nutilisation_by_age: [{age: 65, value: 1}]\n"
+const glwbTerms = "withdrawal_pct_by_age: [{age: 65, value: 0.05}]\nutilization_by_age: [{age: 65, value: 1}]\n"
 
 // A list of designs loads each by its name, none of them the one block;
 // one block, as before, has no name and every policy holds it.
 func TestLoadGLWBDesigns(t *testing.T) {
-	b, err := LoadBasis(glwbBasis(t, "- name: INC5\n  fee_pct: 0.01\n  "+strings.ReplaceAll(glwbTerms, "\n", "\n  ")+
+	b, err := loadFixture(t, glwbBasis(t, "- name: INC5\n  fee_pct: 0.01\n  "+strings.ReplaceAll(glwbTerms, "\n", "\n  ")+
 		"\n- name: INC7\n  fee_pct: 0.015\n  fee_base: account_value\n  fee_years: 10\n  "+strings.ReplaceAll(glwbTerms, "\n", "\n  "), nil))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestLoadGLWBDesigns(t *testing.T) {
 	if five.FeePct != 0.01 || five.FeeOnAV || five.FeeYears != 0 || seven.FeePct != 0.015 || !seven.FeeOnAV || seven.FeeYears != 10 {
 		t.Fatalf("fees %+v %+v", five, seven)
 	}
-	b, err = LoadBasis(glwbBasis(t, glwbTerms, nil))
+	b, err = loadFixture(t, glwbBasis(t, glwbTerms, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestLoadGLWBDesigns(t *testing.T) {
 // error. The loader reads it itself (a deprecated field), so the document,
 // and the basis hash, are as written; actuarigo upgrade renames it.
 func TestGLWBOldFeeName(t *testing.T) {
-	b, err := LoadBasis(glwbBasis(t, glwbTerms+"fee_pct_of_benefit_base: 0.0095\n", nil))
+	b, err := loadFixture(t, glwbBasis(t, glwbTerms+"fee_pct_of_benefit_base: 0.0095\n", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +80,11 @@ func TestGLWBOldFeeName(t *testing.T) {
 	}) {
 		t.Errorf("warnings %q", b.Warnings)
 	}
-	_, err = LoadBasis(glwbBasis(t, glwbTerms+"fee_pct_of_benefit_base: 0.0095\nfee_pct: 0.01\n", nil))
+	_, err = loadFixture(t, glwbBasis(t, glwbTerms+"fee_pct_of_benefit_base: 0.0095\nfee_pct: 0.01\n", nil))
 	if err == nil || !strings.Contains(err.Error(), "fee_pct_of_benefit_base is the deprecated name of fee_pct: give one of them") {
 		t.Errorf("both: %v", err)
 	}
-	b, err = LoadBasis(glwbBasis(t, "- name: A\n  fee_pct_of_benefit_base: 0.02\n  "+strings.ReplaceAll(glwbTerms, "\n", "\n  "), nil))
+	b, err = loadFixture(t, glwbBasis(t, "- name: A\n  fee_pct_of_benefit_base: 0.02\n  "+strings.ReplaceAll(glwbTerms, "\n", "\n  "), nil))
 	if err != nil || b.FixedIndexedAnnuity.GLWBDesigns[0].FeePct != 0.02 ||
 		!slices.ContainsFunc(b.Warnings, func(w string) bool { return strings.Contains(w, "glwb[0].fee_pct_of_benefit_base is deprecated") }) {
 		t.Errorf("a design's: %v %q", err, b.Warnings)
@@ -110,13 +110,13 @@ func TestLoadGLWBDesignsRejected(t *testing.T) {
 		{glwbTerms + "withdrawal_pct_table: wd.csv\n", table, key + ": give withdrawal_pct_by_age or withdrawal_pct_table, not both"},
 		{glwbTerms + "fee_base: premium\n", nil, key + `.fee_base "premium" must be benefit_base or account_value`},
 		{glwbTerms + "fee_years: 0\n", nil, key + ".fee_years = 0 must be at least 1"},
-		{"withdrawal_pct_table: wd.csv\nutilisation_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "age,0,2\n65,0.05,0.06\n"},
+		{"withdrawal_pct_table: wd.csv\nutilization_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "age,0,2\n65,0.05,0.06\n"},
 			"uses the old layout: give its rows as attained_age, years_waited and rate columns"},
-		{"withdrawal_pct_table: wd.csv\nutilisation_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "attained_age,years_waited,rate\n65,y0,0.05\n"},
+		{"withdrawal_pct_table: wd.csv\nutilization_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "attained_age,years_waited,rate\n65,y0,0.05\n"},
 			`years_waited "y0" is not a whole number`},
-		{"withdrawal_pct_table: wd.csv\nutilisation_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "attained_age,years_waited,rate\n65,0,1.5\n"}, `rate 1.5 is outside the table's bounds (from 0 to 1)`},
-		{"withdrawal_pct_table: wd.csv\nutilisation_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "attained_age,years_waited,rate\n65,0,0.05\n65,1,0.05\n67,0,0.05\n"}, "no row for attained_age 67, years_waited 1: the index columns must form a full grid"},
-		{"withdrawal_pct_table: none.csv\nutilisation_by_age: [{age: 65, value: 1}]\n", nil, "none.csv"},
+		{"withdrawal_pct_table: wd.csv\nutilization_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "attained_age,years_waited,rate\n65,0,1.5\n"}, `rate 1.5 is outside the table's bounds (from 0 to 1)`},
+		{"withdrawal_pct_table: wd.csv\nutilization_by_age: [{age: 65, value: 1}]\n", map[string]string{"wd.csv": "attained_age,years_waited,rate\n65,0,0.05\n65,1,0.05\n67,0,0.05\n"}, "no row for attained_age 67, years_waited 1: the index columns must form a full grid"},
+		{"withdrawal_pct_table: none.csv\nutilization_by_age: [{age: 65, value: 1}]\n", nil, "none.csv"},
 	} {
 		_, err := LoadBasis(glwbBasis(t, c.glwb, c.extra))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -129,7 +129,7 @@ func TestLoadGLWBDesignsRejected(t *testing.T) {
 // waited (columns from the header's first), held flat outside both; keyed
 // by sex, each policy reads its own block.
 func TestGLWBWithdrawalTableRead(t *testing.T) {
-	b, err := LoadBasis(glwbBasis(t, "withdrawal_pct_table: wd.csv\nutilisation_by_age: [{age: 65, value: 1}]\n",
+	b, err := loadFixture(t, glwbBasis(t, "withdrawal_pct_table: wd.csv\nutilization_by_age: [{age: 65, value: 1}]\n",
 		map[string]string{"wd.csv": "sex,attained_age,years_waited,rate\nF,65,2,0.040\nF,65,3,0.045\nF,65,4,0.050\nF,66,2,0.041\nF,66,3,0.046\nF,66,4,0.051\nM,65,2,0.050\nM,65,3,0.055\nM,65,4,0.060\nM,66,2,0.051\nM,66,3,0.056\nM,66,4,0.061\n"}))
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestGLWBWithdrawalTableRead(t *testing.T) {
 		t.Fatalf("male: %v", err)
 	}
 	// Without the table, withdrawal_pct_by_age at the age, whatever the wait.
-	b, err = LoadBasis(glwbBasis(t, glwbTerms, nil))
+	b, err = loadFixture(t, glwbBasis(t, glwbTerms, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

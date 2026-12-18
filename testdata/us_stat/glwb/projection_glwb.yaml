@@ -12,4 +12,5 @@ lines_of_business:
     inforce: glwb.csv
     inforce_layout: glwb_layout.yaml
     assumptions: glwb_fda.yaml
-    reserves: ../fixture_reserves.yaml
+    reserve_method: us_stat
+    statutory_basis: ../fixture_basis.yaml

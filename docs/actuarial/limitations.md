@@ -1,138 +1,144 @@
 # Limitations
 
-This page lists what Actuarigo does not do, and the simplifications it makes, for a reader deciding whether it fits a piece of work. Each product's overview describes what the product does: the [fixed deferred annuity](products/fixed_deferred_annuity.md), [fixed indexed annuity](products/fixed_indexed_annuity.md), [payout annuity](products/payout_annuity.md), [term life](products/term.md), [whole life](products/whole_life.md), [preneed](products/preneed.md), [endowment](products/endowment.md), [universal life](products/universal_life.md), [indexed universal life](products/indexed_universal_life.md) and [interest-sensitive whole life](products/interest_sensitive_whole_life.md). The [asset classes](asset_classes.md), [EBS](ebs.md) and [US statutory](us_statutory.md) documents describe the rest.
+This page covers limits shared across products and valuations, inputs the model refuses and open audit findings. Under Limitations by page, follow the links to each product or valuation basis for its own limits. See [Known issues](known_issues.md) for workarounds and open IFRS 17 measurement findings.
 
 ## The whole model
 
-- These calculations have not been vetted. Do not rely on them for valuation reporting. Cash flows are projected and valued on projection bases, the US statutory bases and the Bermuda EBS bases. Every US statutory and EBS basis is unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. Their amounts are for projection and analysis, not for a statutory filing or a regulatory return.
+- These calculations have not been vetted. Do not rely on them for valuation reporting. Cash flows are projected and valued on projection bases, the US statutory bases, the Bermuda EBS bases and the IFRS 17 basis. Every US statutory, EBS and IFRS 17 basis is unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation.
 - The minimum cash values of the US standard nonforfeiture basis are unvetted in the same sense.
+- These are unvetted in the same sense, in a projection as in a valuation: the Model 805 minimum cash value of a fixed deferred or fixed indexed annuity; the VM-20 asset assumptions (the default costs, the spreads and the conversion of ratings to VM-20 credit ratings); VM-20 prudent-estimate mortality; the VM-20 net premium reserve's shock lapse table; the BMA scenario-based approach's scenario definition; and the Smith-Wilson extrapolation of a curve past its last given term.
 - A run has one currency. Amounts are never converted, and there are no exchange rate scenarios.
 - Separate account products are not covered: no variable annuities, variable universal life or unit-linked contracts.
-- There are no tests of tax qualification. Premiums are not tested against guideline premium or seven-pay limits, and no contract is classed as a modified endowment. A universal life death benefit is held at least at the account value times a corridor factor, from the guideline premium test's factors, a table, or a factor of 1.
-- Inputs are checked for form and range, not for plausibility. Rates are decimals (0.05 is 5%) and shares lie between 0 and 1. A credited rate far above the discount rate, or a lapse rate far above experience, runs without comment.
-- No input is required. A blank is a value: it loads as zero or as none, and each field states what its blank means.
+- There are no tests of tax qualification. Premiums are not tested against guideline premium or seven-pay limits, and no contract is classed as a modified endowment. Premiums above those limits are projected as paid. A blank universal life Corridor is no corridor: on a heavily funded policy the death benefit, the net amount at risk, the cost of insurance and the death claims are then lower than with a corridor.
 - Deaths, surrenders and other exits are expected numbers of contracts, fractional, never simulated. Each interest rate scenario is one deterministic path. A stochastic result is a set of scenario runs.
-- The time step is a month, and the valuation date is a month-end. Issue dates move to the first of their month, so policy years and anniversaries start on the first of a month, up to a month before the real dates.
-- Every cash flow in a month is paid at one point, the cash flow timing, a fraction of the month set once for the projection.
+- Issue dates move to the first of their month, so policy years and anniversaries start on the first of a month, up to a month before the real dates. Anniversary events (surrender charge steps, premium changes, dividends, the end of a select period or a level term) happen up to a month early. The effect is small on level business and larger at a step such as the end of a level term.
 - A liability rate read from an interest rate scenario (a credited rate, or the market rate of a market value adjustment or of dynamic lapse) is read at a tenor the scenario file holds, as given. A tenor the file does not hold is an error, not interpolated from the tenors around it.
-- Cash flows after the projection horizon are not projected. Contracts still in force at the horizon either stay in force, with nothing after it counted, or are paid their account value or cash value at the end of the last month. The run warns when a material amount is still in force.
-- Published mortality tables and improvement scales ship with the model, each labeled with its source, as do the EBS default and downgrade cost tables and lapse shocks. Every other assumption is an input.
+- Cash flows after the projection horizon are not projected. Contracts still in force at the horizon either stay in force, with nothing after it counted, or, with the horizon setting on the product page, are paid their account value or cash value at the end of the last month. A payout annuity is paid nothing at the horizon: its payments after it are left out. Staying in force understates a present value of liability cash flows, or a reserve built on them, for long-tailed business. A longer horizon avoids it. A note is shown if at least 1% of opening contracts plus new issues are still in force at the horizon.
+- An AIRG scenario generated from a seed does not reproduce the same-numbered scenario in the regulator's workbook. The workbook's scenario output can be loaded when those exact paths are needed.
+
+## What a run refuses, and what follows
+
+Inputs are checked for form and range, not for plausibility. Rates are decimals (0.05 is 5%) and shares lie between 0 and 1. Lapse rates are not compared with experience.
+
+Choosing a different in-force or holdings file keeps its format. A missing column alone does not stop the run. If a column named in the format is missing, the app looks for a single unused column with the input's own name. If it finds none, it uses the format's value for a blank, or reads a blank if no value is set. Check the run log after switching files to see what each affected input used. A missing column in a sales plan's cells file still stops the run.
+
+| When | What is refused | What follows |
+|---|---|---|
+| Save, on a page | A value outside its allowed range, such as a negative mortality scale or a cost of capital rate above 1 | Not saved. The message is at the field, and the file stays as it was. Some ranges are checked only when a run reads the file, which then stops as in the next row. |
+| A run reads a file | A file that cannot be found or read, or one that holds something the program does not understand or a value outside its range | The run stops, naming the file |
+| A run reads a file | A rate at or below −1, wherever it is used to discount or accumulate | The run stops, naming the rate |
+| Before any record of a projection run is projected | A rate built from the interest rate scenarios, a scenario rate times a multiplier plus a spread, at or below −1 in any month of any scenario the run projects | The run stops, listing every rate and scenario that fails. Nothing is projected. |
+| A record is read | A value of an attribute that is not in the attribute's list of allowed values, where the in-force layout gives one | The record is refused like any record that does not load: skipped and listed in the rejected records file with Skip bad records on, else the run stops at it. A blank is not checked. |
+| A result is written | A value that is not a finite number | The run stops, naming the line, the record, the first month and the column. It names the scenario for a scenario run. No file with the value is written. |
+| A close runs | A calculation that fails, or that needs one that failed | The close ends failed, with the number of failed calculations and the first failure. A blank input leaves the results that need it not calculated, and the close says which input is blank. |
+
+A rate just above −1 runs. If what it builds overflows, the result is not a finite number and the run stops. In a close, and in each sensitivity, a built rate at or below −1 is refused when its line is set up, naming the first scenario and month that fail. A credited rate taken from the asset portfolio's earned rate exists only once the projection runs, so it is checked where it is used, before the floor.
+
+A sensitivity that fails while it runs fails alone. The base run and the other sensitivities keep their results. The failed sensitivity has no rows in the summary. If a result file cannot be replaced on a rerun, the earlier copy stays in place. The run still ends failed, naming each failed sensitivity with the first line of its error. A sensitivity whose file does not load stops the run before the base run.
 
 ## Across products
 
-- An annuitization on a fixed deferred annuity or a fixed indexed annuity pays the account value out in the month it happens. The payout annuity that follows is not projected. A payout annuity is projected only as a payout annuity line of its own.
-- Indexed accounts on fixed indexed annuities and indexed universal life are one account per strategy on one term clock, not a segment per premium. A premium paid during a term earns the whole term's credit. This is exact for a single premium and an approximation for flexible premiums, which can overstate or understate the credit.
-- The hedge of an index strategy on a fixed indexed annuity or indexed universal life is optional and off when blank. With it off, the option budget is reported and is not a cash flow.
-- With the hedge on, each index strategy pays its option budget when a term starts and receives a payoff when the term ends. These two cash flows are the whole hedge. No option is carried as an asset or valued between them.
-- The hedge payoff is on the strategy's whole account value at the term's start. Contracts that leave during the term receive no credit, so their share of the payoff stays with the company, and no allowance is made for them when the options are bought. A premium paid during a term is not hedged.
-- The hedge is not ceded under any reinsurance. Of the reserves, only the present value of cash flows includes it. The US statutory reserves do not.
-- Policy loans project only each contract's loan balance at the valuation date, grown at the loan rate. There are no new loans, no repayments, no automatic premium loans and no direct recognition, and interest is added to the balance. The one exception is an endowment's survival benefits, which repay the balance.
-- Reduced paid-up is not available on any product. A lapse takes the cash value, or extended term on whole life, preneed and term during the premium-paying period.
-- A waiver of premium, or any other rider paid as a claim cost, has no disabled-lives state. A policy has at most one secondary life for its riders. Accelerated critical illness is available on preneed, whole life, term and endowment lines, and not on a participating line.
-- Reinsurance is coinsurance, modified coinsurance or yearly renewable term. Funds withheld is modified coinsurance with the assets kept by the cedant. Yearly renewable term can apply to what coinsurance and modified coinsurance leave, but coinsurance and modified coinsurance cannot be ceded net of a yearly renewable term treaty. Experience refunds, counterparty haircuts and reinsurer expense charges are not modeled.
+- An annuitization on a fixed deferred annuity or a fixed indexed annuity pays the account value out in the month it happens. The payout annuity that follows is not projected. A payout annuity is projected only as a payout annuity line of its own, which is not linked to the annuitizations.
+- Indexed accounts on fixed indexed annuities and indexed universal life are one account per strategy on one term clock, not a segment per premium. A premium paid during a term earns the whole term's credit. This is exact for a single premium and an approximation for flexible premiums: a premium paid after the index has risen in the term earns credit for a rise it did not have, and one paid after a fall loses credit, by up to one term's credit on that premium.
+- The options held at the valuation date for the term in progress have no payoff in the projection unless Payoff of options held at the valuation date is on. With it off (the blank), the credit for the term in progress is paid and no payoff comes back.
+- The hedge is not ceded under any reinsurance: under coinsurance or modified coinsurance the index credits are ceded and the company keeps all of the hedge's cost and payoff. The hedge is in the present value of cash flows, the VM-20 deterministic and stochastic reserves and the EBS scenario-based approach. It is not in the US statutory formula reserves, and IFRS 17 leaves it out of the fulfillment cash flows.
+- In the analysis of change, the step Expected run-off (incl. unwind) leaves out the option cost of the term in progress at the later close's date.
+- An option budget read from a scenario rate, or from an earned rate less a target spread, is one annual rate whatever the term's length. A term longer than 12 months takes it as the whole term's budget, so the budget of a multi-year term is understated, by about its length in years.
+- A strategy that credits its option budget grown over the term is not valued under Actuarial Guidelines 35 and 36. A contract holding one is counted among the records not valued.
+- Policy loans project only each contract's loan balance at the valuation date, grown at the loan rate. There are no new loans, no repayments, no automatic premium loans and no direct recognition. The one repayment is on an endowment: by default a survival benefit repays the balance up to the benefit amount, and this can be turned off.
+- Reduced paid-up is not available on any product. A lapse takes the cash value, or can elect extended term on whole life, preneed and term.
+- A waiver of premium, or any other rider paid as a claim cost, has no disabled-lives state: a claim is a cost by incidence, with no disabled-life reserve and no recovery or termination of disability. A policy has at most one secondary life for its riders.
+- Coinsurance and modified coinsurance cannot be ceded net of a yearly renewable term treaty. Experience refunds, counterparty haircuts and reinsurer expense charges are not modeled.
 - Yearly renewable term cedes the base policy's deaths. It does not cede accelerated critical illness claims or the deaths of the policies left after an acceleration.
-- In the app, a valuation has no sign-off and no analysis of change in this release.
+- An acquisition expense item is charged at issue on a per policy or per 1,000 of face base, and in policy year 1 on the other bases. Its From and To policy years are not read, so a cost given for later years is charged at issue. A cost for later years entered as a maintenance item is charged in those years, as a maintenance expense.
+- The item columns of the output add up to the totals except for a rider's own commission or expense rate on premium, which replaces the items on premium for that rider, and premium tax. Those amounts are in the totals and in no item column.
+- A policy in force at the projection start rebuilds the commission paid before the start, the base its chargebacks are taken from, only from the commission items on premium (and on the target splits) that are charged back. Items per policy, per 1,000 of face, on premiums paid to date or on account value are left out of that base, so chargebacks on in-force policies can be understated, in a projection and in every valuation. A Commission paid value in the in-force file replaces the rebuilt amount.
+- The holdings of a projection follow one investment strategy, whatever portfolio they belong to. A projection file for each strategy runs them apart.
 
-## By product
+## Interest-sensitive whole life, rolled forward
 
-### Fixed deferred annuity
+- A policy whose fund equals its monthly deduction to the last digit can run out of fund a month earlier or later in a rolled-forward run than in a continuous run from the earlier date. The round-off of the fund carried in the rolled in-force file decides it. Only such policies differ, by one month of one policy's lapse timing.
+- With a standard loan, a policy whose loan balance exceeds its fund but not its total cash value (the fund plus the increased sum assured's cash value) is refused when the rolled in-force file is read, like any record that does not load: the run stops naming it, or skips and lists it with Skip bad records on. A participating loan is not refused. A continuous run from the earlier date projects the policy.
 
-- A contract has one credited rate. Premiums paid at different times do not carry separate rate guarantees.
-- Scheduled flexible premiums are paid in full while the contract is in force. There is no assumption for premiums that stop or reduce.
-- A partial withdrawal takes no surrender charge and no market value adjustment, including the part above the free amount. The free amount is a share of the account value from the first policy year, and is not reduced by withdrawals already taken in the year.
-- Surrender charges run from issue and do not start again when a guarantee period renews. There are no bailout provisions, required minimum distributions, or waivers for nursing home care or terminal illness.
-- The death benefit is the account value, or the minimum cash value if greater, with no return of premium and no guaranteed minimum death benefit. Yearly renewable term reinsurance is refused, as there is no amount at risk.
-- The market rate of the market value adjustment is read at one named tenor for the whole period. Dynamic lapse is linear in the gap between one market rate and the credited rate.
+## Valuations
 
-### Fixed indexed annuity
+- A close runs on the valuation date and horizon its valuation gives. It always runs on monthly steps with cash flows at midmonth. A time step or cash flow timing in the model's own projection file or in a projection's file is not read, so a close's cash flows can differ from a projection's for the same business.
+- A results workbook holds at most 2,000,000 cells. Over that, its Cohorts tab holds one line saying the cohorts are left out, and the cover names it. The cohort figures are in the close's cohort results file in its folder.
+- A close that read the model's index scenarios before 0.3.0 runs on a flat index until an index scenario set is chosen on its valuation.
+- The check that an index scenario set has as many paths as the close's scenarios looks at the products' strategies, not at the contracts: a product with an index strategy is checked even if no contract holds one.
 
-- A partial withdrawal takes no surrender charge. Above the free amount, it takes the market value adjustment. The free amount, surrender charges and flexible premiums work as on the fixed deferred annuity, with the same limits.
-- Nothing is moved between strategies at the end of a term.
-- As on the fixed deferred annuity, yearly renewable term reinsurance is refused: there is no amount at risk.
-- Dynamic lapse compares the market rate with the declared rate of the fixed strategies only, weighted by value. A contract with no fixed strategy cannot take it.
-- The lifetime income rider, also available on the fixed deferred annuity, is single life only. There is no spousal continuation, step-up election, income doubler or death benefit on the benefit base. A maturity age cannot be set with the rider.
-- The contracts of a record that have started withdrawals are one pool, whatever age they started at. They share one account value per contract and run out together.
+## Limitations by page
 
-### Payout annuity
+Each page lists what it does not do:
 
-- A contract covers two lives at most, and their deaths are independent. Both lives are on the line's one mortality basis, and the second life takes the record's class, smoker status and plan.
-- There is no surrender, lapse or commutation of the payments, and no cash value.
-- A payment is paid at the cash flow timing of the month it falls due in, not on its date.
-- Reinsurance is coinsurance or modified coinsurance only.
+- Products: [fixed deferred annuity](products/fixed_deferred_annuity.md#6-what-it-does-not-do), [fixed indexed annuity](products/fixed_indexed_annuity.md#6-what-it-does-not-do), [payout annuity](products/payout_annuity.md#6-what-it-does-not-do), [term life](products/term.md#6-what-it-does-not-do), [whole life](products/whole_life.md#6-what-it-does-not-do), [preneed](products/preneed.md#6-what-it-does-not-do), [endowment](products/endowment.md#6-what-it-does-not-do), [universal life](products/universal_life.md#6-what-it-does-not-do), [indexed universal life](products/indexed_universal_life.md#6-what-it-does-not-do) and [interest-sensitive whole life](products/interest_sensitive_whole_life.md#6-what-it-does-not-do).
+- Valuation bases: [EBS](ebs.md#10-what-it-does-not-do), [US statutory](us_statutory.md#8-what-it-does-not-do) and [IFRS 17](ifrs17.md#12-what-it-does-not-do).
+- [Asset classes](asset_classes.md#8-what-it-does-not-do) and [tables](table_library.md#8-what-it-does-not-do).
 
-### Term life
+## Known open findings
 
-- There is no conversion to permanent insurance.
-- After the level period, the one design is renewal at yearly renewable term premiums. It needs a level face with no return of premium or grading, level premiums for the whole level period and a periodic premium mode.
-- A return of premium is paid on death in its years, or at the end of cover to the policies then in force. A lapse is not paid the premiums back. It is paid the cash value, which on the US minimum basis includes the value of a return at expiry.
-- Premiums are paid in full while a policy is in force. There is no premium persistency assumption.
+Each of these is a fault found and not fixed in 0.3.0. A line that names a product page is also on that page's list of what it does not do.
 
-### Whole life
+### Products
 
-- Dividends come from a dividend scale, or bonuses from bonus rates, given as inputs. They are not calculated from experience, and the contribution method is not available.
-- Dividends and bonuses are declared at policy anniversaries, never at a calendar year end.
-- The dividend options are cash, paid-up additions, premium reduction and accumulation. There is no one-year term option.
-- Extended term is not available on a participating line.
-- Coinsurance and modified coinsurance are refused on a line that pays dividends from a scale or bonuses in cash. Yearly renewable term is allowed.
+- Increases to the original sum assured are included in yearly renewable term coverage on interest-sensitive whole life. Original-cover-only cession is not supported, so the amount ceded, the yearly renewable term premiums and the recoveries include the increases. <!-- open: LIM-ISWL-002 -->
+- The portion of a fixed deferred annuity withdrawal above the free amount is paid without a partial-withdrawal surrender charge (also on the [fixed deferred annuity](products/fixed_deferred_annuity.md#6-what-it-does-not-do) page), so withdrawal outflows are overstated. <!-- open: LIM-FDA-002 -->
+- If a dividend intended to reduce premium buys paid-up additions instead, the retention chosen automatically under an excess-of-retention yearly renewable term treaty can cede too little of the net amount at risk as the additions grow. A constant retention given on the treaty avoids it. <!-- open: LIM-WL-005 -->
+- If recapture is due at the end of the last projected month, the settlement can be omitted and a reserve credit can remain, so the credit is overstated at the horizon. <!-- open: LIM-REINS-003 -->
+- Past premiums set as a share of account value are not reconstructed when an opening secondary guarantee balance is missing. The guarantee can start out failed, and then lapses and reserves are lower. Guarantee premiums paid, and Guarantee premiums due, given on the in-force record avoid it. <!-- open: LIM-SHARED-001 -->
+- Declared dividends left unpaid and dividends payable in the following year are not accrued separately for participating whole life. <!-- open: December-audit 2 -->
+- The minimum cash value of a single premium fixed deferred annuity, rebuilt at the valuation date when the in-force record gives none, can include more interest than the minimum projected continuously from issue, so it can be higher. Minimum cash value given on the in-force record avoids it. <!-- open: LIM-FDA-001 -->
+- A cumulative minimum credit over several indexed universal life terms is not supported (also on the [indexed universal life](products/indexed_universal_life.md#6-what-it-does-not-do) page). <!-- open: LIM-IUL-002 -->
+- An endowment with scheduled survival payments is refused on a line with the standard nonforfeiture basis (also on the [endowment](products/endowment.md#6-what-it-does-not-do) page). <!-- open: LIM-ENDOW-002 -->
+- A reserve-based yearly renewable term treaty can deduct reserves on lives it does not cover. The resulting amount at risk can be understated. <!-- open: LIM-REINS-004 -->
+- A yearly renewable term recapture fee is not paid if no positive cession is projected, even if the policy was ceded before the valuation date. <!-- open: LIM-REINS-005 -->
 
-### Preneed
+### Valuation bases
 
-- Preneed is projected as whole life, with the same limits, including those on dividends.
-- The face grows at the record's fixed annual rate, shaped by its face pattern. Growth linked to a funeral price index, inflation or a scenario is not modeled.
-- A lapse is paid the cash value or takes extended term. There is no trust-funded preneed and no refund of premiums on cancellation.
+#### Bermuda EBS
 
-### Endowment
+- Under the Bermuda scenario-based approach, external asset cash flows whose class leaves Apply defaults blank are treated as net of default costs. If they are gross, no expected loss is deducted, the assets are overvalued and the best estimate liability is understated. Apply defaults set to Yes for gross cash flows avoids it. <!-- open: LIM-EBS-014 -->
+- A Bermuda solve that has an answer can be refused if the opening assets it needs are beyond the search range. <!-- open: LIM-EBS-012 -->
 
-- There is no reduced paid-up and no extended term. A lapse is paid the cash value.
-- Survival benefits are a schedule of shares of the face, paid at policy anniversaries before the end of the term.
-- The share of the face paid at maturity is an input. It is not worked out from the survival benefits already paid.
-- A record with survival benefits cannot be on a line with a nonforfeiture basis.
-- There is no cover after the term. With-profits endowments have the whole life limits on dividends.
+#### US statutory and nonforfeiture
 
-### Universal life
+- Reserve credits are calculated from the modeled treaty terms. The legal admissibility of the treaty or reinsurer is not determined. <!-- open: LIM-REINS-006 -->
+- Increasing-death-benefit universal life with a legacy secondary guarantee is not valued under the legacy statutory method. <!-- open: LIM-UL-002 -->
+- If the indexed universal life option values at issue are not given, they are rebuilt from current market assumptions, so values that should stay fixed from issue, and the reserve, move when those assumptions change. <!-- open: LIM-IUL-004 -->
+- The fixed deferred annuity reserve tests a set withdrawal pattern, rather than every possible sequence of withdrawals and annuitization. <!-- open: LIM-FDA-004 -->
+- The indexed annuity statutory reserve is interpolated between annual values. Options are not repriced at each month-end. <!-- open: LIM-FIA-001 -->
+- A refund on a joint payout annuity is not valued on the US statutory basis when the survivor payment is reduced. <!-- open: LIM-SPIA-003 -->
+- A payout annuity in VM-V's jumbo category, which takes a daily rate, is not valued under the legacy statutory method: it is counted among the records not valued. <!-- open: LIM-SPIA-004 -->
+- Accidental death rider benefits paid in the projection can be left out of the whole life base reserve. An attached term rider is refused explicitly. <!-- open: LIM-WL-002 -->
+- Under Model 830 and the VM-20 term net premium reserve, a return of premium is valued on scheduled premiums even when actual premiums paid differ. <!-- open: LIM-TERM-003 -->
+- The supplied valuation mortality is used for the term net premium reserve. A separate allowance or comparison is needed if substandard or higher anticipated mortality applies. <!-- open: LIM-TERM-002 -->
+- A structured holding's rate tied to collateral yield can be held at its opening level as the collateral mix changes. <!-- open: LIM-CMBS-001 -->
+- For VM-20, vendor cash flow default costs are applied as a haircut on payments. Costs are not charged against the outstanding exposure between payments. <!-- open: LIM-EXT-004 -->
+- Only the full secondary-guarantee period is tested for the VM-20 net premium reserve, even when a shorter period would give a higher reserve. <!-- open: LIM-UL-003 -->
+- Money-back endowments and endowments whose death benefit falls as survival benefits are paid are refused on the legacy statutory basis. <!-- open: LIM-ENDOW-003 -->
+- Structured asset book values are projected. Statutory carrying values are not calculated. <!-- open: LIM-CMBS-003 -->
+- Where an issue age is below the first age in a nonforfeiture table, the rate for the youngest listed age can be used without a note. <!-- open: LIM-SHARED-002 -->
 
-- The death benefit is option A (level) or option B (increasing). Option C is not available.
-- Premiums are the scheduled premium times a share of policies paying by policy year: an expected value, not a group of policies that stop paying.
-- At the maturity age the contracts left are paid their account value. Cover does not continue past maturity.
+#### Financial statements
 
-### Indexed universal life
+- Tax losses are credited in cash immediately, and tax reserves are approximated as a share of book reserves. A loss-making block can show tax receipts early. <!-- open: LIM-FIN-002 -->
+- With Investment income on Net investment earned rate, surplus assets earn nothing, so investment income and earnings are understated. Projecting the asset portfolio avoids it. <!-- open: LIM-FIN-003 -->
 
-- A death or surrender during a term forfeits that term's index credit. There are no partial-term credits.
-- There is no cumulative or alternate minimum credit over several terms.
-- There is no overloan protection.
-- Dynamic lapse compares the market rate with the fixed strategies' declared rate only. A policy with no fixed strategy cannot take it.
-- Option C is not available, and there are no illustration calculations under Actuarial Guideline 49-A.
+### Assets, files and inputs
 
-### Interest-sensitive whole life
+- Bond yield and accrued interest are calculated on a monthly convention. Security-specific day count and compounding are not used. <!-- open: LIM-BOND-002 -->
+- A mortgage's price before maturity assumes the contractual balloon. A projected extension does not change that price. <!-- open: LIM-MTG-002 -->
+- External asset cash flows cannot be sold to fund a shortfall, even when a market value is supplied. <!-- open: LIM-EXT-001 -->
+- When an external cash flow path is used across rate scenarios, its calls, prepayments and other options do not change by scenario. <!-- open: LIM-EXT-002 -->
+- A replacement treaty or a treaty only for new business can be refused when its share is added to a treaty that does not overlap it. <!-- open: LIM-REINS-001 -->
+- Collateralized loan obligation calls and reinvestment ends are set by the supplied dates. Economic calls, refinancing, resets and extensions are not projected. <!-- open: December-audit 3 -->
+- Mortgage defeasance is treated as a ban on prepayment. Cash flows of the replacement collateral are not projected. <!-- open: LIM-MTG-001 -->
+- A mortgage default rate does not calculate nonaccrual, collateral impairment, foreclosure or real estate owned. <!-- open: LIM-MTG-003 -->
+- Duration and key-rate gaps are reported. Trades cannot be selected by a strategy that targets those gaps. <!-- open: LIM-ALM-001 -->
+- The reported liquidity gap uses contractual cash flows. Future default losses are not reflected. <!-- open: LIM-ALM-002 -->
 
-- There are no dividends, no reduced paid-up and no death benefit option C.
-- Premiums are paid in full while a policy is in force, and there is no dynamic lapse.
-- The increased sum assured is not charged a cost of insurance. Its purchase rate pays for its mortality.
-- The paying-period factor and the market value adjustment apply to the fund's surrender value only, not to the increased sum assured.
-- A market value adjustment cannot be combined with a surrender charge per 1,000 of sum assured.
+## Known bugs in 0.3.0
 
-## Asset classes
+The known bugs of release 0.3.0, each with a way to avoid it, are on the [known issues](known_issues.md) page.
 
-- A callable bond is tested for a call on its coupon dates only, against a value trigger, and notice periods are ignored. Market values and analytics ignore the call and are not option-adjusted. Make-whole calls are not modeled.
-- Default rates are annual rates net of recoveries, for each asset or by rating. There is no rating migration and no separate loss severity.
-- Mortgage loan prepayment is an annual rate set by loan year or by a table. It does not respond to interest rates.
-- A CMBS, CLO or ABS tranche repays its principal straight-line over its own payment window. The deal's collateral and other tranches are not modeled, and a CLO has no extension, refinancing or reset beyond an expected call date.
-- Equity and equity-like assets, agency and non-agency RMBS and CMOs, residual tranches and esoteric ABS are not held as records. They enter as external asset cash flows.
-- Realized gains are recognized at once. There is no interest maintenance reserve and no asset valuation reserve. The holdings of a projection follow one investment strategy, whatever portfolio they belong to.
-
-## EBS
-
-- The Bermuda Solvency Capital Requirement, mass lapse, regions, the economic balance sheet and the regulatory packs are not calculated. The limited-asset caps, fungibility between standalone blocks and the long-term investment credit are not supported.
-- The lapse stresses move the main lapse rates only, not lapses under a secondary guarantee, extended term lapses, partial withdrawals or annuitization.
-- In the standard approach every liability cash flow is discounted from the end of its month, so a premium due at the start of a month is discounted a month too long.
-- The standard approach is one path, with no time value of options and guarantees.
-- The risk margin needs the modified capital requirement as an input, and none is calculated. A pooled block has no check that its assets are sufficient: only standalone blocks have a deficit.
-
-## US statutory
-
-- VM-22 is not available. Fixed deferred annuities, fixed indexed annuities and payout annuities issued before 2029 are valued on the legacy methods, as the VM-22 transition allows. A contract issued from 2029, or from 2026 where the entity elects VM-22 early, is counted and reported, not valued.
-- Some designs are left out of the valuation and counted by reason: Actuarial Guideline 38 Method II, universal life death benefit option C, a joint-life lifetime income rider and several indexed strategy designs.
-- Asset adequacy analysis (VM-30), the asset valuation and interest maintenance reserves, risk-based capital, tax reserves, the annual statement, the principle-based reserving report and VM-31 are not available.
-- Scenarios from the Generator of Economic Scenarios are imported, never generated. Scenario reduction, hedging programs and revenue sharing are not built, and no state's departures from VM-20 are modeled.
-
-Last reviewed: 2026-11-25, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

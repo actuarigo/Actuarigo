@@ -13,7 +13,7 @@
 
 import { api } from "../api.js";
 import { askName } from "../model.js";
-import { h, button, field, modal, toast, basename, dirname, fill } from "../ui.js";
+import { h, button, field, modal, toast, basename, dirname, fill, clone } from "../ui.js";
 import { pages, shell } from "../shell.js";
 import { openDocument } from "./doc.js";
 import { useScenarioSets, setName } from "./projection_model.js";
@@ -30,21 +30,30 @@ const scenariosDir = (st) => dirname(st.projection) + "/scenarios";
 
 const size = (b) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " kB");
 
-// defaults are a new config's values for a generator, named stem.
-async function defaults(st, generator, stem) {
-  const proj = await api.doc("projection", st.projection, "", true).catch(() => null);
-  const date = (proj && proj.values.valuation_date) || new Date().toISOString().slice(0, 10);
+// defaults are a new config's values for a generator, named stem, and a
+// config's values when its Generator is changed to another (retype). Its
+// date is the generator's own input, pre-filled with today's: no
+// projection's or model's date is read (PJ1a §5). A GOES import starts on
+// its file's date and curve: only its output is named.
+function defaults(generator, stem) {
+  if (generator === "goes_import") return { generator, "output.interest": stem + "_interest.yaml" };
+  const date = new Date().toISOString().slice(0, 10);
   const v = {
     generator, months: 600, valuation_date: date,
     "starting_curve.rates.type": "par", "starting_curve.rates.compounding": "semiannual", "starting_curve.values": { ...DEFAULT_CURVE },
     "output.interest": stem + "_interest.yaml",
   };
   if (generator === "airg") {
-    Object.assign(v, { seed: Number(date.replace(/-/g, "")) || 1, scenarios: 1000, "airg.parameters": "default", "airg.mean_reversion_point.value": 0.0375,
+    Object.assign(v, { seed: date.replace(/-/g, "") || "1", scenarios: 1000, "airg.parameters": "default", "airg.mean_reversion_point.value": 0.0375,
       "output.index": stem + "_index.yaml", "output.stats": stem + "_stats.csv" });
   }
   if (generator === "ny7" || generator === "bma_sba") v["deterministic.definition"] = "default";
-  if (generator === "deterministic") v["deterministic.definition"] = stem + "_definition.yaml";
+  if (generator === "bma_sba") {
+    // An illustrative flat spot curve, not Treasury par yields or prescribed inputs.
+    v["starting_curve.rates.type"] = "spot";
+    v["starting_curve.rates.compounding"] = "annual";
+    v["starting_curve.values"] = Object.fromEntries(Object.keys(DEFAULT_CURVE).map((tenor) => [tenor, 0.04]));
+  }
   if (generator === "forward") v["forward.shifts"] = [0, 0.01, -0.01];
   return v;
 }
@@ -76,7 +85,7 @@ async function newConfig(st, gens, used) {
   const stem = await askName({ title: "New scenario generator", taken: used, placeholder: "airg_2026q1", before });
   if (!stem) return;
   const path = scenariosDir(st) + "/" + stem + ".yaml";
-  const r = await api.saveDoc({ kind: "generator", path, values: await defaults(st, gen, stem), new: true });
+  const r = await api.saveDoc({ kind: "generator", path, values: defaults(gen, stem), new: true });
   if (!r.saved) { shell.banner("bad", "Not created:", r.errors); return; }
   shell.changed();
   toast("Created " + stem);
@@ -124,6 +133,7 @@ async function list() {
 function panel(path, page) {
   const box = h("section", { class: "card section", id: "generate-panel" });
   let timer = null;
+  let mode, revision = 0, errorBanner, unsavedMode = false;
   const stop = () => { if (timer) clearTimeout(timer); timer = null; };
 
   // The current projection's name, for the Use in button.
@@ -140,19 +150,21 @@ function panel(path, page) {
     s.stats ? h("div", { class: "small" }, "Statistics: ", h("code", { text: s.stats })) : null,
     h("div", { class: "row" }, useButton(s), button("Open folder", () => api.reveal(dirname(s.interest)), "small")));
 
-  const poll = async () => {
+  const refused = (r) => shell.banner(r.name_in_use ? "info" : "bad", "Not generated:", r.errors && r.errors.length ? r.errors : [r.error]);
+
+  const poll = async (current, fromClick = false) => {
     const st = await api.generateStatus().catch(() => null);
-    if (!st || st.path !== path) return;
+    if (current !== revision || !st || st.path !== path || st.generator !== mode) return;
     if (st.running) {
       const pct = st.total ? Math.round((100 * st.done) / st.total) : 0;
       fill(status, h("div", { class: "small", text: `Generating: ${st.done} of ${st.total} scenarios (${pct}%)` }),
         h("progress", { max: st.total || 1, value: st.done, "aria-label": "Progress", class: "genprogress" }));
-      timer = setTimeout(poll, 400);
+      timer = setTimeout(() => poll(current, fromClick), 400);
       return;
     }
     if (st.error) {
       fill(status);
-      shell.banner("bad", "Not generated:", st.errors && st.errors.length ? st.errors : [st.error]);
+      if (!st.name_in_use || fromClick) errorBanner = refused(st);
     } else if (st.summary && !st.summary.nothing && !nothing) fill(status, done(st.summary));
   };
 
@@ -163,9 +175,13 @@ function panel(path, page) {
   let nothing = false; // the config imports nothing: no Generate, no set to use
 
   const describe = async () => {
+    const current = revision;
     const r = await api.generate({ path, dry: true });
+    if (current !== revision) return null;
     if (!r.ok) { fill(plan, "The generator does not load yet: save it and see the errors above."); return null; }
     const p = r.plan;
+    if (p.generator !== mode) return null;
+    unsavedMode = false;
     // Nothing to import (a GOES file not named, or with no start date): one
     // plain line, and nothing to generate or to use in the projection.
     nothing = !!p.nothing;
@@ -184,27 +200,59 @@ function panel(path, page) {
   };
 
   const generate = async () => {
+    const current = revision;
     if (shell.dirty && !(await page.save(false))) return;
+    if (current !== revision) return;
     shell.clearBanners();
     const r0 = await api.generate({ path, dry: true });
-    if (!r0.ok) { shell.banner("bad", "Not generated:", r0.errors); return; }
+    if (current !== revision) return;
+    if (!r0.ok) { errorBanner = refused(r0); return; }
     const p = r0.plan;
     if (p.nothing) { describe(); return; }
     if (p.scenarios > 1000) {
       const go = await modal({ title: `Generate ${p.scenarios} scenarios?`, body: h("p", { text: `This writes about ${size(p.estimated_bytes)} and may take a few minutes.` }),
         actions: [{ label: "Cancel" }, { label: "Generate", primary: true, value: true }] });
-      if (!go) return;
+      if (!go || current !== revision) return;
     }
     const r = await api.generate({ path });
-    if (!r.ok) { shell.banner("bad", "Not generated:", r.errors); return; }
+    if (current !== revision) return;
+    if (!r.ok) { errorBanner = refused(r); return; }
     stop();
-    poll();
+    poll(current, true);
   };
 
   fill(box, h("header", {}, h("h2", { text: "Generate" })), plan, go, status);
-  describe();
-  poll();
-  return { box, leave: stop, refresh: describe };
+  // A result belongs to the choice that produced it, not just the file.
+  // Invalidate both the visible panel and any in-flight replies on a switch.
+  const invalidate = () => {
+    revision++;
+    stop();
+    errorBanner?.remove();
+    fill(status);
+    fill(plan);
+  };
+  const update = (values, opening = false) => {
+    if (opening) {
+      mode = values.generator;
+      const current = revision;
+      describe().then(() => poll(current));
+      return;
+    }
+    if (values.generator !== mode) {
+      mode = values.generator;
+      invalidate();
+      unsavedMode = true;
+      nothing = false;
+      go.classList.remove("hidden");
+    }
+    if (unsavedMode && mode === "goes_import") {
+      const blank = !values.file;
+      go.classList.toggle("hidden", blank);
+      if (blank) fill(plan, h("div", { id: "generate-nothing", text: "No GOES file is named, so nothing is imported or written." }));
+      else if (plan.querySelector("#generate-nothing")) fill(plan);
+    }
+  };
+  return { box, leave: invalidate, refresh: describe, update };
 }
 
 // useInProjection names a generated set as the current projection's
@@ -241,14 +289,33 @@ pages.register("economics/generators", async ({ args }) => {
     note.textContent = text || "";
     note.classList.toggle("hidden", !text);
   };
+  // Changing the Generator starts the new one from its own defaults, every
+  // field, shared ones (the starting curve) included: nothing typed under
+  // another generator is carried into it, and the previous one's settings
+  // leave the file on Save (owner's decision). Back to the generator the
+  // file holds, the file's values return.
+  const stem = basename(path).replace(/\.ya?ml$/i, "");
+  let saved = null, shown = null;
+  const retype = () => {
+    const v = page.form.values();
+    if (v.generator === shown) return;
+    shown = v.generator;
+    const fresh = shown === saved.generator ? clone(saved) : defaults(shown, stem);
+    for (const k of Object.keys(v)) v[k] = null;
+    Object.assign(v, fresh);
+  };
   page = await openDocument({
     kind: "generator", path, crumbs: [], name: basename(path),
     back: { href: "#/economics/generators", label: "Generators" },
     above: note,
     below: (p = panel(path, { save: (x) => page.save(x) })).box,
+    onPersisted: (submitted) => { saved = submitted; },
     afterSave: () => p.refresh(),
-    onChange: showNote,
+    onChange: () => { if (page) retype(); showNote(); if (page) p.update(page.form.values()); },
   });
+  saved = clone(page.form.values());
+  shown = saved.generator;
   showNote();
+  p.update(page.form.values(), true);
   return { ...page, leave: () => { page.leave(); p.leave(); } };
 });

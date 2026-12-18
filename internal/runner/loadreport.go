@@ -13,7 +13,7 @@ package runner
 //	              (a rider code the projection does not read), counted over
 //	              the records accepted, by field and code as the file writes
 //	              it; only when there are any
-//	totals        policies, face, annualised premium, single premium and
+//	totals        policies, face, annualized premium, single premium and
 //	              (fda, ul) account value; when a record gives premiums_paid,
 //	              premiums_paid (the total given) and premiums_paid_blank
 //	              (the records leaving it blank: rebuilt)
@@ -44,7 +44,7 @@ package runner
 //
 // It counts in-force records as read, before records are grouped into
 // model points. Policies are the policy_count sums; face, premium and
-// account value are per policy × policy_count. The annualised premium is
+// account value are per policy × policy_count. The annualized premium is
 // the first projected year's premiums (from paid_months) of the records
 // paying periodic premiums, from the premium module (projection.FirstYearPremium: the
 // premium scale by policy year and a fixed_pct premium applied), with no
@@ -189,19 +189,15 @@ func (t *loadTotals) add(mp *projection.ModelPoint, valuationDate time.Time, bas
 // the projection start, as the engine works them out: the next premium
 // projected is from that policy month.
 func paidMonths(mp *projection.ModelPoint, valuationDate time.Time) int {
-	if mp.IssueDate.IsZero() {
-		return mp.DurationMonths
-	}
-	return projection.ValuationPaidMonths(mp.IssueDate, valuationDate)
+	_, paid := projection.ValuationMonths(mp, valuationDate)
+	return paid
 }
 
 // durationMonths is the record's months since issue at the projection
 // start, as the engine works it out.
 func durationMonths(mp *projection.ModelPoint, valuationDate time.Time) int {
-	if mp.IssueDate.IsZero() {
-		return mp.DurationMonths
-	}
-	return projection.ValuationDuration(mp.IssueDate, valuationDate)
+	duration, _ := projection.ValuationMonths(mp, valuationDate)
+	return duration
 }
 
 // loadReport accumulates a line's load report as its records pass.
@@ -242,7 +238,7 @@ type loadReport struct {
 	// run's workers, which a line's stored result does not.
 	warnings [][2]string
 	// basis is the line's liability basis, whose premium module sets the
-	// annualised premium (nil: modal premium × payments a year).
+	// annualized premium (nil: modal premium × payments a year).
 	basis *assumptions.Basis
 	// An ISWL line's records with a blank guaranteed_fund (it starts at
 	// the fund) and, converting to paid-up additions, with a guaranteed
@@ -492,7 +488,7 @@ func (r *loadReport) rows(w *csv.Writer, grouped bool, groupsRow string, notAppl
 		}
 		row(section, "policies", ff6(t.policies))
 		row(section, "face", ff6(t.face))
-		row(section, "annualised_premium", ff6(t.annualPrem))
+		row(section, "annualized_premium", ff6(t.annualPrem))
 		row(section, "single_premium", ff6(t.singlePrem))
 		if r.av {
 			row(section, "account_value", ff6(t.av))
@@ -659,7 +655,7 @@ func rejectedByLine(info map[string]*lineInfo) func(group string) int {
 
 // writePlan writes a new business line's plan: its settings, each period
 // (and the policies it issued within the horizon) and each cell (its
-// weight, normalised, and the policies issued).
+// weight, normalized, and the policies issued).
 func (r *loadReport) writePlan(row func(section, key, value string)) {
 	p := r.plan
 	row("plan", "sha256", p.SHA256)

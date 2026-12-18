@@ -19,7 +19,7 @@ func reportingStressServer(t *testing.T) (*Server, string) {
 		}
 	}
 	run := filepath.Join(root, "run.yaml")
-	if err := os.WriteFile(run, []byte("projection: testdata/reporting/ebs/projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0644); err != nil {
+	if err := os.WriteFile(run, []byte("projection: testdata/reporting/ebs/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	s, err := New(run, Options{ConfigDir: t.TempDir(), HomeDir: root})

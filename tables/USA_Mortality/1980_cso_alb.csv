@@ -1,5 +1,7 @@
 # actuarigo table: 1
-# name: 1980 cso alb
+# name: 1980 CSO, age last birthday
+# kind: mortality
+# for: life
 # source: Society of Actuaries mortality table collection
 # units: rate
 # between rows: step

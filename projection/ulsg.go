@@ -50,8 +50,9 @@ package projection
 // assuming every planned premium (the premium module's, with persistency;
 // the minimum, exactly, for a record paying the minimum) was paid and
 // nothing withdrawn, with the face at the valuation date and, for a shadow
-// account credited from a rate source, its rate at time 0 of the basis' own
-// scenario (universal_life.scenario) for every month before it, so the
+// account credited from a rate source, its rate at time 0 of the basis'
+// scenario (UniversalLife.Scenario: scenario 1 of the projection's interest
+// rate scenarios) for every month before it, so the
 // opening is the same in every scenario of a multi-scenario run.
 //
 // Tiers, durations and catch-up. A guarantee counts in policy months below
@@ -111,7 +112,7 @@ package projection
 // the same way, and the NAR on max(S, 0).
 //
 // The us_stat reserve basis values supported AG38 designs separately.
-// Not modelled here: VM-20 reserves, premium timing within a grace
+// Not modeled here: VM-20 reserves, premium timing within a grace
 // period, catch-up windows or interest on a shortfall, rider-based
 // guarantees, and the review's other carrier conventions (the old manual, Secondary
 // guarantees).
@@ -669,11 +670,7 @@ func ulGuarantees(ul *assumptions.PolicyUniversalLife, mp *ModelPoint, lapse ass
 		subtract := g.Loans == assumptions.SGLoansSubtract
 		switch g.Kind {
 		case assumptions.SGShadowAccount:
-			acct, err := shadowAccount(g, mp, ul.COIRating, ul.COIFlatExtra, ul.COIRateBasis)
-			if err != nil {
-				errs = append(errs, err)
-				break
-			}
+			acct := shadowAccount(g, mp, ul.COIRating, ul.COIFlatExtra, ul.COIRateBasis)
 			if end >= 0 { // the account stops with its guarantee
 				acct.Shadow.Stops, acct.Shadow.StopMonth = true, end
 			}
@@ -766,15 +763,10 @@ func ulGuarantees(ul *assumptions.PolicyUniversalLife, mp *ModelPoint, lapse ass
 }
 
 // sgEndMonth is the policy month a guarantee ends at: 12 × to_policy_year,
-// the anniversary at to_age, or -1 for life.
+// the anniversary at to_age, or -1 for life; 0 when its end is read per
+// policy and gives this one none (assumptions.SecondaryGuarantee.EndMonth).
 func sgEndMonth(g assumptions.PolicySecondaryGuarantee, mp *ModelPoint) int {
-	switch {
-	case g.ToPolicyYear > 0:
-		return 12 * g.ToPolicyYear
-	case g.ToAge > 0: // at or past to_age at issue: ended from the start (-1 would be for life)
-		return max(12*(g.ToAge-mp.IssueAge), 0)
-	}
-	return -1
+	return g.EndMonth(mp.IssueAge) // at or past to_age at issue, or no end for this policy: ended from the start
 }
 
 // shadowAccount is a shadow account guarantee's account, named after it,
@@ -783,7 +775,7 @@ func sgEndMonth(g assumptions.PolicySecondaryGuarantee, mp *ModelPoint) int {
 // coi.flat_extra, annual per 1,000): a COI table as the policy's, on the
 // guarantee's coi.rate_basis, or the policy's (basis) when it gives none;
 // rates by attained age (annual per 1,000) as rate × rating + flat extra.
-func shadowAccount(g assumptions.PolicySecondaryGuarantee, mp *ModelPoint, rating, flatExtra float64, basis assumptions.COIRateBasis) (Account, error) {
+func shadowAccount(g assumptions.PolicySecondaryGuarantee, mp *ModelPoint, rating, flatExtra float64, basis assumptions.COIRateBasis) Account {
 	var cr Crediting = FixedRate{ByPolicyYear: g.CreditedRate.ByPolicyYear}
 	if s := g.CreditedRate.Source; s != nil {
 		cr = RateSourceCrediting{Source: *s}
@@ -807,17 +799,13 @@ func shadowAccount(g assumptions.PolicySecondaryGuarantee, mp *ModelPoint, ratin
 		sc.COIPer1000.Rates = rated
 	}
 	if g.HasLoadSplit {
-		target := mp.UniversalLife.TargetPremium
-		if !(target > 0) {
-			return Account{}, fmt.Errorf("%s: guarantee %s splits its shadow premium load at the target premium; give the record a target_premium", mp.ID, g.Name)
-		}
-		sc.LoadSplit = &TargetCommissions{Target: target, UpToTarget: g.PremiumLoadUpToTarget, Excess: g.PremiumLoadExcess}
+		sc.LoadSplit = &TargetCommissions{Target: mp.UniversalLife.TargetPremium, UpToTarget: g.PremiumLoadUpToTarget, Excess: g.PremiumLoadExcess}
 	}
 	if g.HasNegativeBalanceRate {
 		r := g.NegativeBalanceRate
 		sc.NegativeRate = &r
 	}
-	return Account{Name: g.Name, Kind: ShadowAccount, PremiumAllocation: 1, Crediting: cr, Shadow: sc}, nil
+	return Account{Name: g.Name, Kind: ShadowAccount, PremiumAllocation: 1, Crediting: cr, Shadow: sc}
 }
 
 // sgMinimum is a premium-based guarantee's annual minimum (or specified)
@@ -1838,11 +1826,7 @@ func ShadowGuaranteeReserveRoll(g assumptions.PolicySecondaryGuarantee, ul *assu
 	if g.HasLoadSplit || g.CreditedRate.Source != nil || g.HasNegativeBalanceRate {
 		return nil, fmt.Errorf("shadow %s: reserve roll requires a single stateless charge/credit set", g.Name)
 	}
-	a, err := shadowAccount(g, mp, ul.COIRating, ul.COIFlatExtra, ul.COIRateBasis)
-	if err != nil {
-		return nil, err
-	}
-	sc := a.Shadow
+	sc := shadowAccount(g, mp, ul.COIRating, ul.COIFlatExtra, ul.COIRateBasis).Shadow
 	v := math.Pow(1+ul.NARDiscountRate, -1.0/12)
 	return func(av, prem float64, m int) (float64, error) {
 		py := m/12 + 1

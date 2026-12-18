@@ -33,7 +33,6 @@ package gui
 // cannot be saved (a percent typed for a decimal, refused in words) come
 // from here (shapeCheck), never from the page.
 //
-//	GET  /api/table/shaped?key=&dir=   the model's tables of the key's shape, for the drawer
 //	POST /api/table/check {path, key, header, rows}   a table about to be written, read through its shape's reader
 
 import (
@@ -52,6 +51,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/modeltables"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reserves"
 )
@@ -385,21 +385,19 @@ type shapedTableFile struct {
 // The model's folder is looked through at most this deep, and at most
 // this many table files are opened.
 const (
-	shapedMaxDepth = 6
+	shapedMaxDepth = modeltables.MaxFolderDepth
 	shapedMaxFiles = 5000
 )
 
-// tableShaped answers GET /api/table/shaped?key=&dir=: for a key of one of
-// the three shapes, the model's tables of that shape (each CSV under the
-// model's folder, and in dir, the folder the field reads from, whose
-// header is the shape's: the drawer's list); {listed: false} for any other
-// key (the drawer lists its folder, as before).
-func (s *Server) tableShaped(r *http.Request) (any, error) {
-	key := strings.TrimSpace(r.URL.Query().Get("key"))
+// shapedFiles are the model's tables of the shape key declares (and dir's,
+// the folder the field reads from), by folder then name: the table
+// browser's "Tables of this kind" (CL4b); ok false for a key of no
+// declared shape.
+func (s *Server) shapedFiles(key, dir string) ([]shapedTableFile, bool) {
 	shape := tableShapeOf(key)
 	st, ok := shapedTables[shape]
 	if !ok {
-		return map[string]any{"listed": false}, nil
+		return nil, false
 	}
 	root := ""
 	if m := s.modelPath(); m != "" {
@@ -453,7 +451,7 @@ func (s *Server) tableShaped(r *http.Request) (any, error) {
 	if root != "" {
 		walk(root, 0)
 	}
-	if dir := strings.TrimSpace(r.URL.Query().Get("dir")); dir != "" && filepath.IsAbs(dir) {
+	if dir != "" && filepath.IsAbs(dir) {
 		if des, err := disk.ReadDir(dir); err == nil {
 			for _, d := range des {
 				if !d.IsDir() && strings.EqualFold(filepath.Ext(d.Name()), ".csv") {
@@ -468,7 +466,7 @@ func (s *Server) tableShaped(r *http.Request) (any, error) {
 		}
 		return out[i].Name < out[j].Name
 	})
-	return map[string]any{"listed": true, "tables": out}, nil
+	return out, true
 }
 
 // headerOfShape reports whether the table file at p has the shape's

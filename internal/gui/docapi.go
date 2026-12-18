@@ -6,11 +6,14 @@ package gui
 // kind's loader) and POST /api/doc/preview (the text a save would write).
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +26,6 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
 	"github.com/actuarigo/actuarigo/scenarios"
-	"github.com/actuarigo/actuarigo/scenarios/generate"
 )
 
 // files is the server's Files (the local disk unless set).
@@ -50,6 +52,12 @@ type docResp struct {
 	// {plus: x}) instead of replacing, of Overrides; Values hold the
 	// result (overrides mode) or the operand (an all-lines file).
 	Operators map[string]fieldOp `json:"operators,omitempty"`
+	// First is a product's file as this session first found it on disk
+	// (savehistory.go firstOwn: the earliest text remembered while the
+	// file is as this app last wrote it, else the file now): the keys it
+	// set itself then. A page control that puts a value back (the
+	// premium's type) follows it; nil when not known.
+	First *firstState `json:"first,omitempty"`
 	// Sources name, in overrides mode, the file of the chain each
 	// inherited field comes from (its nearest base that sets it), by key.
 	Sources map[string]string `json:"sources,omitempty"`
@@ -66,6 +74,8 @@ type docResp struct {
 	// Messages are Errors with the inputs each names (uiMessages), in the
 	// same order: the page links each message to its field by them.
 	Messages []message `json:"messages"`
+	// RunError is a more precise preflight reason, shown only on Run or Check.
+	RunError string `json:"run_error,omitempty"`
 	// NotApplicable lists the liability fields the file sets that the
 	// product does not take (they are kept in the file).
 	NotApplicable []string `json:"not_applicable,omitempty"`
@@ -119,8 +129,8 @@ type docReq struct {
 	// Rewrite writes the file whole, in the standard layout, instead of
 	// patching the keys that changed.
 	Rewrite bool `json:"rewrite,omitempty"`
-	// New creates the file: refused when a file is already at the path
-	// (a new generator config never writes over one).
+	// New creates the file, as for Save as or a new generator config.
+	// A name already in use is refused.
 	New bool `json:"new,omitempty"`
 	// AllLines saves a sensitivity's all-lines file: only the keys in
 	// Overrides, with no extends and no basis_name (emitAllLines).
@@ -135,6 +145,106 @@ type docReq struct {
 	// On are the features switched on (a liability file's): one whose
 	// fields are all blank is written as its block, empty, so it stays on.
 	On []string `json:"on,omitempty"`
+	// Line is the product page's line (a liability file's): Save and check
+	// reads its in-force records where the file reads a value per policy
+	// that a record can refuse (a guarantee's end, guaranteeEnds).
+	Line string `json:"line,omitempty"`
+}
+
+// UnmarshalJSON keeps digits for whole-number settings when a client
+// sends a JSON integer that cannot safely pass through float64.
+func (r *docReq) UnmarshalJSON(raw []byte) error {
+	type request docReq
+	var wire struct {
+		*request
+		Values map[string]json.RawMessage `json:"values"`
+	}
+	wire.request = (*request)(r)
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	if wire.Values == nil {
+		r.Values = nil
+		return nil
+	}
+	sch, _ := schemaFor(r.Kind) // an unknown kind is handled by the requested action
+	var err error
+	r.Values, err = decodeDocValues(wire.Values, sch.Fields)
+	return err
+}
+
+// decodeDocValues preserves raw digits at schema-defined integer places,
+// including the rows of an item list. Other values keep their JSON types.
+func decodeDocValues(raw map[string]json.RawMessage, fields []assumptionField) (map[string]any, error) {
+	out := make(map[string]any, len(raw))
+	byKey := make(map[string]assumptionField, len(fields))
+	for _, f := range fields {
+		if f.Kind == kindInteger || f.WholeScalar || f.Kind == kindList && len(f.Item) > 0 {
+			byKey[f.Key] = f
+		}
+	}
+	for k, data := range raw {
+		f := byKey[k]
+		if f.Kind == kindInteger || f.WholeScalar {
+			if text, ok := docIntegerText(data, f.ExactInteger); ok {
+				out[k] = text
+				continue
+			}
+		}
+		if f.WholeScalar && data[0] == '[' {
+			var rules []struct {
+				When  map[string]json.RawMessage `json:"when"`
+				Value json.RawMessage            `json:"value"`
+				Raw   json.RawMessage            `json:"raw"`
+			}
+			if err := json.Unmarshal(data, &rules); err == nil && len(rules) == 1 && len(rules[0].When) == 0 &&
+				(len(rules[0].Raw) == 0 || string(rules[0].Raw) == "null") {
+				if text, ok := docIntegerText(rules[0].Value, false); ok {
+					out[k] = []any{map[string]any{"when": map[string]any{}, "value": text}}
+					continue
+				}
+			}
+		}
+		if f.Kind == kindList && data[0] == '[' {
+			var items []map[string]json.RawMessage
+			if err := json.Unmarshal(data, &items); err == nil {
+				list := make([]any, 0, len(items))
+				for _, item := range items {
+					if item == nil {
+						list = append(list, nil)
+						continue
+					}
+					v, err := decodeDocValues(item, f.Item)
+					if err != nil {
+						return nil, err
+					}
+					list = append(list, v)
+				}
+				out[k] = list
+				continue
+			}
+		}
+		var v any
+		if err := json.Unmarshal(data, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// docIntegerText handles JSON numbers, leaving strings and other values to
+// the usual decoder. A per-policy rule still uses the engine's float values.
+func docIntegerText(raw json.RawMessage, exact bool) (string, bool) {
+	if len(raw) == 0 || (raw[0] != '-' && (raw[0] < '0' || raw[0] > '9')) {
+		return "", false
+	}
+	text, err := exactIntegerText(string(raw))
+	if err != nil {
+		return "", false
+	}
+	n, _ := strconv.ParseInt(text, 10, 64)
+	return text, exact || !safePageInteger(n)
 }
 
 // listFields are the liability fields whose values are items.
@@ -308,6 +418,7 @@ func (s *Server) loadDoc(kind docKind, path, product string) (*docResp, error) {
 	if exists {
 		_, lerr := s.parsed.runBasis(s.runProjectionPath(), path)
 		resp.addErr(lerr)
+		resp.RunError = tableRateRunWords(lerr)
 		if model := s.modelPath(); model != "" {
 			resp.ExtendedBy, resp.BaseLine = extendsUsers(&s.parsed, model, path, resp.ExtendsPath)
 		}
@@ -392,6 +503,11 @@ func (s *Server) loadOwnKeys(path string) (*docResp, error) {
 	for _, f := range assumptionFields {
 		if childSets(own, f.Key) {
 			resp.Overrides = append(resp.Overrides, f.Key)
+			// Set to ~, or under a block set to ~ (switchedoff.go): none,
+			// not the default the reader fills in.
+			if offAt(own, f.Key) {
+				values[f.Key] = nil
+			}
 		} else {
 			values[f.Key] = nil
 		}
@@ -412,8 +528,6 @@ func checkDoc(c *parseCache, kind docKind, path string) error {
 		_, err = c.basisWith(path, "", assumptions.LoadOptions{})
 	case docReinsurance:
 		_, err = reinsurance.Load(path)
-	case docAssets:
-		_, err = assets.LoadConfig(path)
 	case docSensitivities:
 		_, err = runner.LoadSensitivities(path)
 	case docFinancials:
@@ -423,7 +537,7 @@ func checkDoc(c *parseCache, kind docKind, path string) error {
 	case docRun:
 		_, err = runner.LoadRunFile(path)
 	case docGenerator:
-		_, err = generate.Load(path)
+		_, _, err = loadGeneratorDraft(path)
 	case docPortfolio:
 		_, err = assets.LoadPortfolioAssumptions(path, nil)
 	case docAssetClass:
@@ -440,19 +554,6 @@ func checkDoc(c *parseCache, kind docKind, path string) error {
 		err = projection.CheckStructureFile(string(kind), path)
 	}
 	return err
-}
-
-// legacyAssetFile is the legacy asset file a financials file names
-// (assets:, through its extends chain), or "".
-func legacyAssetFile(fin string) string {
-	doc, _, _, err := yamlx.LoadMerged(fin, financials.PathKeys)
-	if err != nil {
-		return ""
-	}
-	if a := doc.Get("assets"); a != nil && a.IsStr && strings.TrimSpace(a.Str) != "" {
-		return yamlx.Rel(fin, strings.TrimSpace(a.Str))
-	}
-	return ""
 }
 
 // runSettings are the run's projection's settings; nil when there is no
@@ -472,7 +573,7 @@ func (s *Server) runSettings() *projection.Settings {
 // scenario) loads only with them, as the run loads it.
 func (s *Server) runLiabilityOptions() assumptions.LoadOptions {
 	if set := s.runSettings(); set != nil && set.HasScenarios() {
-		return assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels, ScenarioFromProjection: true}
+		return assumptions.LoadOptions{InterestRates: set.InterestRates, IndexLevels: set.IndexLevels}
 	}
 	return assumptions.LoadOptions{}
 }
@@ -481,20 +582,16 @@ func (s *Server) runLiabilityOptions() assumptions.LoadOptions {
 // projection's interest rate scenarios, when it names the scenarios.
 func (s *Server) runAssetOptions() assets.LoadOptions {
 	if set := s.runSettings(); set != nil && set.HasScenarios() {
-		return assets.LoadOptions{InterestRates: set.InterestRates, ScenarioFromProjection: true}
+		return assets.LoadOptions{InterestRates: set.InterestRates}
 	}
 	return assets.LoadOptions{}
 }
 
-// checkInRun is checkDoc as the run reads the file: an asset portfolio,
-// and financials (which load theirs), on the run's projection's scenario
-// files. Financials whose asset file does not load say so first, naming
-// it, with its first errors and how to get one.
+// checkInRun is checkDoc as the run reads the file: a portfolio, its
+// override, a strategy and financials, on the run's projection's scenario
+// files.
 func (s *Server) checkInRun(kind docKind, path string) error {
 	switch kind {
-	case docAssets:
-		_, err := assets.LoadConfigWith(path, s.runAssetOptions())
-		return err
 	case docPortfolio:
 		return s.checkPortfolioInRun(path)
 	case docPortfolioStress:
@@ -502,20 +599,7 @@ func (s *Server) checkInRun(kind docKind, path string) error {
 	case docStrategy:
 		return s.checkStrategyInRun(path)
 	case docFinancials:
-		opts := s.runAssetOptions()
-		if a := legacyAssetFile(path); a != "" {
-			if _, err := assets.LoadConfigWith(a, opts); err != nil {
-				errs := []error{fmt.Errorf("the asset file %s does not load", a)}
-				for i, msg := range splitErr(err) {
-					if i == 3 {
-						break
-					}
-					errs = append(errs, errors.New(msg))
-				}
-				return errors.Join(append(errs, errors.New("fix it, or run actuarigo upgrade to move it into the model's asset portfolios"))...)
-			}
-		}
-		_, err := financials.LoadConfigWith(path, opts)
+		_, err := financials.LoadConfigWith(path, s.runAssetOptions())
 		return err
 	}
 	return checkDoc(&s.parsed, kind, path)
@@ -595,9 +679,13 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		return nil, "", errors.New("internal error: path must be absolute")
 	}
 	dir := docDir(req.Path)
-	raw, exists, err := readDoc(s.files(), req.Path)
-	if err != nil {
-		return nil, "", err
+	var raw []byte
+	var exists bool
+	if !req.New {
+		raw, exists, err = readDoc(s.files(), req.Path)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	// A file in an older format is saved in the current one: its moved
 	// keys at their new places and format_version written, then patched.
@@ -611,10 +699,14 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		// run's own financials file that extends another is saved by its
 		// values, whatever the page sends.
 		overriding := s.overridesMode(req.Kind, req.Path) && req.Extends != ""
+		var unedited, reverted map[string]bool
 		if overriding || req.AllLines {
 			own, err := ownValues(sch, req)
 			if err != nil {
 				return nil, "", patchError{err}
+			}
+			if overriding && req.Kind != docFinancials {
+				unedited, reverted = s.assetRemovalOverrides(sch, req, raw, own)
 			}
 			req.Values = own
 		}
@@ -639,7 +731,7 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		for _, f := range sch.Fields {
 			byKey[f.Key] = f
 			keys = append(keys, f.Key)
-			if !sameValue(orig[f.Key], req.Values[f.Key]) {
+			if reverted[f.Key] || !unedited[f.Key] && !sameValue(orig[f.Key], req.Values[f.Key]) {
 				changed[f.Key] = true
 			}
 		}
@@ -660,12 +752,30 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		return text, "patched", nil
 	}
 
+	// A block the file sets to ~ (a feature switched off, switchedoff.go):
+	// a key of one the save keeps off is its none, written as the block's
+	// ~, not blanked on its own.
+	var off offBlocks
+	if exists {
+		var fieldKeys []string
+		for _, f := range sch.Fields {
+			fieldKeys = append(fieldKeys, f.Key)
+		}
+		off = offBlocksOf(raw, fieldKeys, req)
+		req.Blanked = slices.DeleteFunc(slices.Clone(req.Blanked), func(k string) bool { return off.keptOff(k) || off.implied[k] })
+		req.Overrides = slices.DeleteFunc(slices.Clone(req.Overrides), func(k string) bool { return off.implied[k] })
+	}
 	values, err := liabilityToOld(sch, req.Values)
 	if err != nil {
 		return nil, "", err
 	}
 	for _, k := range req.Blanked {
 		values[k] = blankedValue{}
+	}
+	for k := range values {
+		if off.keptOff(k) {
+			values[k] = nil
+		}
 	}
 	byKey := map[string]assumptionField{}
 	var keys []string
@@ -720,9 +830,6 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		was := setOf(ov.overrides)
 		changed := map[string]bool{}
 		for _, k := range keys {
-			if k == "basis_name" && !set[k] {
-				continue
-			}
 			opNow, isOp := req.Operators[k]
 			opWas, wasOp := ov.operators[k]
 			switch {
@@ -734,10 +841,60 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 				changed[k] = true
 			}
 		}
+		// A key the file holds now but did not when this session first
+		// found it on disk (made the file's own in the session: rules
+		// entered and saved), changed back to the base's value, is the
+		// base's again: left out, as the file was. A key the file held
+		// then stays its own, at the base's value too (a pin), as does a
+		// key it newly sets to the base's value; with no memory of the
+		// file (a new session) every key it holds stays. (A sensitivity's
+		// save leaves out every key equal to its base's before this:
+		// leaveOut.)
+		first := s.firstOwn(req.Path, raw)
+		if bv := s.baseForSave(req); bv != nil {
+			for k := range changed {
+				if _, op := req.Operators[k]; op || !was[k] || childSets(first, k) || !set[k] || req.Values[k] == nil || slices.Contains(req.Blanked, k) {
+					continue
+				}
+				if equalToBase(byKey[k], req.Values[k], bv[k], dir) {
+					set[k] = false
+				}
+			}
+		}
 		removed := map[string]bool{}
+		baseDoc, _, _, _ := yamlx.LoadMergedWith(req.Extends, assumptions.Options(nil))
 		blanked := setOf(req.Blanked)
+		for k := range changed {
+			f := byKey[k]
+			if _, op := req.Operators[k]; !op && set[k] && baseDoc.At(k) != nil &&
+				(req.Values[k] == nil && f.Group == "" || omitted(f, values[k], dir)) {
+				blanked[k] = true
+			}
+		}
 		for k := range blanked {
 			changed[k] = true
+		}
+		// A block the file sets to ~: kept, its keys stay as they are;
+		// else the ~ goes first, and the keys the save sets are written.
+		for _, k := range keys {
+			switch {
+			case off.keptOff(k):
+				changed[k] = false
+				removed[off.of[k]] = true
+			case off.reopened(k) && set[k] && !blanked[k] && req.Values[k] == nil && byKey[k].Group != "" && groupOff(byKey[k].Group, values):
+				// A block inside it switched off on its own: written again.
+				changed[k] = true
+			case off.reopened(k) && set[k] && !blanked[k] && req.Values[k] == nil && inherited(baseDoc, k):
+				// Switched on again: a key the page leaves out (hidden by
+				// a choice) that the base sets is removed from the base
+				// (key: ~), so the run takes what the page shows and
+				// nothing of the base's block comes back with the ~ gone.
+				changed[k] = true
+			}
+		}
+		raw, err := off.reopen(raw)
+		if err != nil {
+			return whole, "rewritten", nil
 		}
 		text, err := patchFields(raw, keys, changed, func(k, ind string) (string, error) {
 			f := byKey[k]
@@ -748,10 +905,21 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 				return " ~", nil
 			}
 			if rules, rerr := decodeRules(values[k]); mapKinds[f.Kind] && rerr == nil && len(rules) == 1 && len(rules[0].When) == 0 {
+				// Plainly when that says the same (the parts that differ
+				// from the base's: rules folded back to one value return
+				// to the form they had); else a one-rule list, which
+				// replaces the base's value whole.
+				if text, ok := ownMapText(f.Kind, rules[0].Value, baseDoc.At(k), firstAt(first, k), dir); ok {
+					return text, nil
+				}
 				s, err := emitValue(f.Kind, rules[0].Value, dir)
 				return fmt.Sprintf("\n%s  - {value: %s}", ind, s), err
 			}
-			return render(k, ind)
+			text, err := render(k, ind)
+			if err == nil && liabilityMapRemoval(f) {
+				text = withMapRemovals(text, baseDoc.At(k))
+			}
+			return text, err
 		}, func(k string) bool {
 			if _, ok := req.Operators[k]; ok && set[k] || blanked[k] {
 				return false
@@ -783,6 +951,17 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			if off {
 				removed[f.Group] = true
 				target = f.Group
+			}
+			// A block switched off that the base does not set leaves the
+			// file whole, no ~ written (owner, 2026-12-11: off removes the
+			// settings; a stated off only where the feature is
+			// inherited). A key alone at none keeps its ~: it is the
+			// file's own blank (a loan rate left out), its block still on.
+			if off && !inherited(baseDoc, target) {
+				if err := p.Delete(target); err != nil {
+					return whole, "rewritten", nil
+				}
+				continue
 			}
 			if err := p.Set(target, func(string) string { return " ~" }, nil); err != nil {
 				return whole, "rewritten", nil
@@ -828,9 +1007,30 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			changed[k] = true
 		}
 	}
-	text, err := patchFields(raw, keys, changed, render, func(k string) bool {
-		return req.Values[k] == nil || omitted(byKey[k], values[k], dir)
-	})
+	del := func(k string) bool { return req.Values[k] == nil || omitted(byKey[k], values[k], dir) }
+	// An item list that changed (the secondary guarantees, the index
+	// strategies, …) keeps the file's own text for the items and fields
+	// the page left as they were: only what changed is written
+	// (yamlx.PatchSourceValues), so a value put back leaves the file as
+	// it was. Where that cannot be done, the list is written whole.
+	base := raw
+	lists := map[string]bool{}
+	for k := range changed {
+		if byKey[k].Item != nil {
+			lists[k] = true
+		}
+	}
+	if len(lists) > 0 {
+		if listed, err := patchFields(raw, keys, lists, render, del); err == nil {
+			if kept, err := yamlx.PatchSourceValues(raw, listed); err == nil {
+				base = kept
+				for k := range lists {
+					delete(changed, k)
+				}
+			}
+		}
+	}
+	text, err := patchFields(base, keys, changed, render, del)
 	if err != nil {
 		var pe patchError
 		if errors.As(err, &pe) {
@@ -879,6 +1079,7 @@ func (s *Server) getSchema(r *http.Request) (any, error) {
 		"product_types":           productTypeList(),
 		"reinsurance_products":    reinsuranceProducts(),
 		"new_product_types":       pickerProducts(),
+		"traditional_life":        traditionalLifeProducts(),
 		"kinds":                   kinds,
 		"rule_dims":               ruleDims,
 		"rule_dim_fields":         ruleDimFields,
@@ -908,6 +1109,18 @@ func (s *Server) getDoc(r *http.Request) (any, error) {
 		resp, err = s.loadTemplateDoc(q.Get("path"))
 	default:
 		resp, err = s.loadDoc(docKind(q.Get("kind")), q.Get("path"), q.Get("product"))
+		if err == nil && resp.Kind == docLiability && resp.Exists {
+			if raw, ok, rerr := readDoc(s.files(), resp.Path); rerr == nil && ok {
+				first := s.firstOwn(resp.Path, raw)
+				own := []string{}
+				for _, f := range assumptionFields {
+					if childSets(first, f.Key) {
+						own = append(own, f.Key)
+					}
+				}
+				resp.First = &firstState{Own: own}
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -925,8 +1138,20 @@ func (s *Server) saveDoc(r *http.Request) (any, error) {
 
 // save writes a document ({ok, saved, mode, errors}), as saveDoc answers.
 func (s *Server) save(req docReq) map[string]any {
-	if req.New && s.files().Exists(req.Path) {
-		return map[string]any{"ok": false, "saved": false, "errors": []string{fmt.Sprintf("%s already exists: choose another name", filepath.Base(req.Path))}}
+	files := s.files()
+	write := files.Write
+	saveFailure := func(err error) map[string]any {
+		if req.New && !req.Rewrite && (req.Kind == docGenerator || req.Template) && errors.Is(err, fs.ErrExist) {
+			// Keep the existing wording on New generator and New template.
+			err = fmt.Errorf("%s already exists: choose another name", filepath.Base(req.Path))
+		}
+		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	}
+	if req.New {
+		if err := checkDestination(files, req.Path); err != nil {
+			return saveFailure(err)
+		}
+		write = files.WriteNew
 	}
 	if req.Kind == docRun {
 		// A projection's run file is made only by adding a projection
@@ -946,10 +1171,15 @@ func (s *Server) save(req docReq) map[string]any {
 	// it is always written, what keeps it from loading is listed, and the
 	// product shows as incomplete and is left out of runs. Other documents
 	// (portfolios, strategies, scenarios, templates, all-lines files) keep
-	// the refusal.
-	before, existed, err := readDoc(s.files(), req.Path)
-	if err != nil {
-		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	// the refusal. None of the exceptions writes a value of the save's
+	// that breaks its range (refusedValues).
+	var before []byte
+	var existed bool
+	if !req.New {
+		before, existed, err = readDoc(files, req.Path)
+		if err != nil {
+			return saveFailure(err)
+		}
 	}
 	product := req.Kind == docLiability && !req.Template && !req.AllLines
 	if existed && (req.Kind == docEntities || req.Kind == docBlocks || req.Kind == docSegments) {
@@ -964,11 +1194,28 @@ func (s *Server) save(req docReq) map[string]any {
 		}
 		text = patched
 	}
-	strict := !req.Draft && (!existed || (!product && s.saveCheck(req) == nil))
-	if err := s.files().Write(req.Path, text); err != nil {
-		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	// The file as it was, checked: what the save's own values add to it.
+	var was error
+	if existed {
+		was = s.saveCheck(req)
 	}
+	strict := !req.Draft && (!existed || (!product && was == nil))
+	if existed {
+		// Back to what it was earlier in this session: as it was then.
+		text = s.earlierText(req, before, text)
+	}
+	if err := write(req.Path, text); err != nil {
+		return saveFailure(err)
+	}
+	s.wrote(req.Path, text)
 	err = s.saveCheck(req)
+	// A value the save set that breaks its range is never written, on any
+	// file (IV1f): it is said at its field, the file left as it was.
+	rangeOnly := false
+	if refused := refusedValues(was, err); refused != nil && !strict {
+		err = refused
+		strict, rangeOnly = true, true
+	}
 	// A blank is never a reason to refuse a save: it loads as none. A file
 	// the loader refuses for another reason is put back.
 	if err != nil && strict {
@@ -976,16 +1223,78 @@ func (s *Server) save(req docReq) map[string]any {
 		var rerr error
 		if existed {
 			rerr = s.files().Write(req.Path, before)
+			s.wrote(req.Path, before)
 		} else {
 			rerr = s.files().Remove(req.Path)
 		}
-		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(errors.Join(err, rerr)), "messages": uiMessages(errors.Join(err, rerr))}
+		out := map[string]any{"ok": false, "saved": false, "errors": uiTexts(errors.Join(err, rerr)), "messages": uiMessages(errors.Join(err, rerr))}
+		if rangeOnly && rerr == nil {
+			// Only values outside their range: the page keeps its draft
+			// and says the range at each field, quietly.
+			out["refused"] = true
+		}
+		return out
 	}
 	out := map[string]any{"ok": err == nil, "saved": true, "mode": mode, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
 	if len(dropped) > 0 {
 		out["dropped"] = dropped
 	}
+	if req.Kind == docLiability && !req.New {
+		if users := s.assumptionsUsers(req.Path); len(users) > 1 {
+			out["shared_with"] = users
+		}
+	}
 	return out
+}
+
+// assumptionsUsers are the open model's products whose assumptions file is
+// the file at path, by its name or through a symbolic link (the same file
+// once links are followed), in the model's order: a save of a shared file
+// changes it for each of them (owner, group 171), and the page says so.
+func (s *Server) assumptionsUsers(path string) []string {
+	proj := s.modelPath()
+	if proj == "" {
+		return nil
+	}
+	want, err := resolvedPath(path)
+	if err != nil {
+		return nil
+	}
+	lines, err := projectionLines(proj)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, l := range lines {
+		if l.Assumptions == "" {
+			continue
+		}
+		if p, err := resolvedPath(resolve(filepath.Dir(proj), l.Assumptions)); err == nil && p == want {
+			out = append(out, l.Name)
+		}
+	}
+	return out
+}
+
+// refusedValues are the range errors (yamlx.ValueError) in after, the
+// check of a file a save wrote, that before, the check of the file as it
+// was (nil: a new file), did not have: values the save set that break
+// their range. A range error the file already had is not the save's, and
+// does not stop it. nil when there are none.
+func refusedValues(before, after error) error {
+	had := map[string]int{}
+	for _, m := range yamlx.ValueMessages(before) {
+		had[m]++
+	}
+	var out []error
+	for _, m := range yamlx.ValueMessages(after) {
+		if had[m] > 0 {
+			had[m]--
+			continue
+		}
+		out = append(out, errors.New(m))
+	}
+	return errors.Join(out...)
 }
 
 // saveCheck loads a saved document with its kind's loader, the way a run
@@ -1007,6 +1316,9 @@ func (s *Server) saveCheck(req docReq) error {
 	b, err := assumptions.LoadBasisWith(req.Path, opts)
 	if err == nil && req.Product != "" {
 		err = projection.CheckBasis(req.Product, b)
+	}
+	if err == nil && req.Line != "" { // a guarantee's end read per policy, on the line's records, as the run reads them
+		err = s.guaranteeEnds(req.Line, guaranteesOf(b)).err
 	}
 	return err
 }
@@ -1058,7 +1370,7 @@ var holdingRuleDimFields = map[string]map[string]string{
 }
 
 // layoutFields lists, for each in-force layout next to the projection, the
-// catalogue fields it maps.
+// catalog fields it maps.
 func (s *Server) layoutFields() map[string][]string {
 	out := map[string][]string{}
 	p := s.modelPath()

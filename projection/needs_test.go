@@ -43,7 +43,7 @@ func withConstants(t *testing.T, l *InforceLayout, kv ...string) *InforceLayout 
 }
 
 // Which in-force fields a layout must map is declared per product (needs);
-// the three fields every product needs are the catalogue's required fields.
+// the three fields every product needs are the catalog's required fields.
 func TestProductNeeds(t *testing.T) {
 	every := []string{"sex", "issue_age", "issue_date"}
 	life := append(slices.Clone(every), "face", "policy_count", "premium_mode", "pay_years", "modal_premium")
@@ -67,13 +67,13 @@ func TestProductNeeds(t *testing.T) {
 	// No in-force field is required: the three every product needs run at
 	// their blank meaning (decided 2026-11-05).
 	var required []string
-	for _, f := range Catalogue() {
+	for _, f := range Catalog() {
 		if f.Required {
 			required = append(required, f.Name)
 		}
 	}
 	if len(required) != 0 || !slices.Equal(everyProductNeeds, every) {
-		t.Errorf("catalogue requires %v, every product needs %v", required, everyProductNeeds)
+		t.Errorf("catalog requires %v, every product needs %v", required, everyProductNeeds)
 	}
 	for _, f := range every {
 		if !HasBlankMeaning(ProductTerm, f) {
@@ -95,7 +95,7 @@ func TestProductNeeds(t *testing.T) {
 	}
 }
 
-// The drift guard: every field the catalogue required before needs were
+// The drift guard: every field the catalog required before needs were
 // declared per product is still needed by every product, but FDA's and
 // FIA's premium fields (defaulted, or blank = 0) and the face of a product
 // that takes none. id is optional since SPEC_I1b (unmapped, each policy is
@@ -125,7 +125,7 @@ func TestProductNeedsDrift(t *testing.T) {
 // single premium deferred annuities.
 func TestProductDefaultsInHelp(t *testing.T) {
 	help := map[string]string{}
-	for _, f := range Catalogue() {
+	for _, f := range Catalog() {
 		help[f.Name] = f.Help
 	}
 	// The words the help uses for a product that declares defaults.
@@ -152,7 +152,7 @@ func TestProductDefaultsInHelp(t *testing.T) {
 }
 
 // A layout without the five fields every product needed loads; the check
-// against a product names the ones it needs (in catalogue order).
+// against a product names the ones it needs (in catalog order).
 func TestLayoutNeeds(t *testing.T) {
 	const base = "name: annuity extract\nfile: {type: delimited, header: true}\nfields:\n  id: {column: id}\n  sex: {column: sex}\n" +
 		"  issue_age: {column: age}\n  issue_date: {column: date, date_format: YYYY-MM-DD}\n"
@@ -379,8 +379,8 @@ func TestFDACellsNeeds(t *testing.T) {
 	}
 }
 
-// A flexible premium FDA record leaving its mode blank is single premium,
-// which the flexible product refuses with its message, naming the field.
+// A flexible premium FDA still refuses an explicitly incompatible mode,
+// naming the field.
 func TestCheckPremiumTypeFields(t *testing.T) {
 	mp := ModelPoint{ID: "X", PremiumMode: Single, PayYears: 1}
 	var fe *FieldError

@@ -31,6 +31,12 @@
 //     endowment line's maturity benefit (maturity_pct_of_face × the face) is
 //     a pure endowment at the end of its term. Deaths are paid at
 //     death_benefit_timing (default end_of_policy_year: curtate).
+//   - A record's premiums paid (premiums_paid) move the return of premium
+//     and a limited death benefit's refund from the valuation month on, as
+//     the projection pays them (paidHistory); PVFB_t reads those benefits,
+//     and the net premiums and the allowance stay the issue date's, on the
+//     premium schedule. Model 830 and the VM-20 Term NPR still value the
+//     schedule's (guaranteedSchedule, us_stat_xxx.go).
 //   - Premiums are annual: the gross premium of policy year y, G_y, is the
 //     sum of PremiumAt over its months, paid on the anniversary. A schedule
 //     whose G_y are all equal over the premium-paying years is level and is
@@ -173,6 +179,10 @@ type usStatLifeOptions struct {
 	// npr is a vm20_npr band's VM-20 reserving category (us_stat_vm20_npr.go):
 	// "" Term, nprAllOther, nprULSG.
 	npr string
+	// indexedBasic is a vm20_npr band's indexed_guarantee: basic: an
+	// indexed record with a secondary guarantee takes the All Other route
+	// (3.B.6) in place of 3.B.5 (us_stat_vm20_npr.go).
+	indexedBasic bool
 	// converted is each table block converted to the policies' age basis,
 	// by the block it converts; nil when the bases agree.
 	converted map[*assumptions.SelectUltimateTable]*assumptions.SelectUltimateTable
@@ -190,7 +200,7 @@ const (
 var agXXIDate = time.Date(1987, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // lifeOptionKeys are the options a life band takes.
-var lifeOptionKeys = append(append([]string{"method", "death_benefit_timing", "crvm_cap_amount", "negative_allowance", "table_age_basis", "policy_age_basis"}, adjustOptionKeys...), append(xxxOptionKeys, ag38OptionKeys...)...)
+var lifeOptionKeys = append(append([]string{"method", "death_benefit_timing", "crvm_cap_amount", "negative_allowance", "table_age_basis", "policy_age_basis", indexedGuaranteeKey}, adjustOptionKeys...), append(xxxOptionKeys, ag38OptionKeys...)...)
 
 // parseOptions reads a life band's options (method and the age bases
 // required); a product with no method options refuses every key. A spia
@@ -437,6 +447,11 @@ func monthlyValues(mp *projection.ModelPoint, st *stream, V []float64, last int,
 // (yrtCreditPerUnit, us_stat_yrt_credit.go; OT2a): a one year term reserve
 // needs no net premium method nor the band's adjustments.
 func (usStatLife) creditValuation(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumptions.PolicyEndowment) (*lifeValues, *stream, error) {
+	if mp.Traditional.PLTToAge > 0 {
+		mpX := *mp
+		setGuaranteedTermEnd(&mpX)
+		mp = &mpX
+	}
 	st, _, err := lifeStream(mp, pb, end)
 	if err != nil {
 		return nil, nil, err
@@ -457,17 +472,31 @@ func lifeValuationWith(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *as
 	if err != nil {
 		return nil, nil, err
 	}
-	lv := annualValues(mp, st)
-	if lv.single {
-		lv.V = append(lv.V[:0], lv.pvfb...)
-		lv.formulaV = lv.V
-	} else {
+	// The net premiums are the issue date's, on the premium schedule; the
+	// benefits valued from the valuation date on read the record's premiums
+	// paid (lifeStream).
+	issue := st
+	if st.history {
+		if issue, _, err = lifeScheduledStream(mp, pb, end); err != nil {
+			return nil, nil, err
+		}
+	}
+	lv := annualValues(mp, issue)
+	if !lv.single {
 		switch o.method {
 		case methodNetLevel:
 			lv.kappa = lv.P
 		default:
-			lv.crvm(mp, st, tbl, o)
+			lv.crvm(mp, issue, tbl, o)
 		}
+	}
+	if issue != st {
+		lv.pvfb = annualValues(mp, st).pvfb
+	}
+	if lv.single {
+		lv.V = append(lv.V[:0], lv.pvfb...)
+		lv.formulaV = lv.V
+	} else {
 		lv.reserves()
 	}
 	if st.tableEnd && lv.n > 0 {
@@ -482,8 +511,24 @@ func lifeValuationWith(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *as
 // lifeStream builds a policy's guaranteed benefit stream on its band's
 // table (converted to the policies' age basis) and valuation rate, with the
 // immediate claims scaling and an endowment line's maturity benefit, and
-// returns the table block it read.
+// returns the table block it read. From the valuation month on its
+// benefits read the record's premiums paid where it gives them
+// (premiums_paid: a return of premium, a limited death benefit's refund),
+// as the projection pays them (paidHistory).
 func lifeStream(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumptions.PolicyEndowment) (*stream, *assumptions.SelectUltimateTable, error) {
+	return lifeStreamOn(mp, pb, end, true)
+}
+
+// lifeScheduledStream is lifeStream on the premium schedule from issue,
+// whatever the record's premiums paid: the benefits the issue-date net
+// premiums are calibrated to.
+func lifeScheduledStream(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumptions.PolicyEndowment) (*stream, *assumptions.SelectUltimateTable, error) {
+	return lifeStreamOn(mp, pb, end, false)
+}
+
+// lifeStreamOn is lifeStream, its benefits on the record's premiums paid
+// when history.
+func lifeStreamOn(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumptions.PolicyEndowment, history bool) (*stream, *assumptions.SelectUltimateTable, error) {
 	o := pb.band.life
 	if o == nil {
 		return nil, nil, fmt.Errorf("band %s has no method options", pb.band.name)
@@ -493,7 +538,7 @@ func lifeStream(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumptio
 		return nil, nil, err
 	}
 	b := &band{table: tbl, tableKey: pb.band.tableKey, rate: pb.valuationRate}
-	st, err := buildStreamWithFace(mp, b, 0, false, o.timing, true)
+	st, err := buildStreamWithFace(mp, b, 0, false, o.timing, true, history)
 	if err != nil {
 		return nil, nil, err
 	}

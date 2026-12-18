@@ -34,7 +34,7 @@ lines_of_business:
   - {name: b, product: spia, inforce: b.csv, inforce_layout: inforce/used.yaml, assumptions: b.yaml, reinsurance: treaty.yaml}
   - {name: c, product: term, inforce: c.csv, inforce_layout: inforce/used.yaml, assumptions: c.yaml}
 `,
-		"run.yaml":            "# The model's own run.\nprojection: projection.yaml\nreserves: none\nout: ../output\nlines: []\nsensitivities: sens.yaml\n",
+		"run.yaml":            "# The model's own run.\nprojection: projection.yaml\nout: ../output\nlines: []\nsensitivities: sens.yaml\n",
 		"projections/p2.yaml": "projection: ../projection.yaml\nlines: [a, b]\nout: ../../output/p2\n",
 		"sens.yaml": `format_version: 2
 

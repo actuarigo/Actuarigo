@@ -221,11 +221,13 @@ func (r *Rider) For(p Policy) (*PolicyRider, error) {
 	out.Premium, errs[4] = r.Premium.For(p)
 	out.Premium, errs[4] = out.Premium.forPolicy(p, errs[4])
 	out.PremiumPctOfBase, errs[5] = r.PremiumPctOfBase.For(p)
-	if r.Commission != nil {
+	// A rule with no value is the key left out for its policies: the
+	// base's commission or premium expense items.
+	if r.Commission != nil && !r.Commission.noValueFor(p) {
 		c, err := r.Commission.For(p)
 		out.Commission, errs[6] = &c, err
 	}
-	if r.Expense != nil {
+	if r.Expense != nil && !r.Expense.noValueFor(p) {
 		x, err := r.Expense.For(p)
 		out.Expense, errs[7] = &x, err
 	}

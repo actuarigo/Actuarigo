@@ -2,7 +2,7 @@
 
 A strategy is what a projection does with its cash: what it buys with spare cash, what it sells when cash
 runs short, and what its cash earns. Set strategies up under **Assets › Reinvestment strategies**; a
-projection runs one, chosen on **Projections › Settings**, or none.
+projection runs one, chosen under **Assets** on its page, or none.
 
 ## Three kinds
 
@@ -16,7 +16,7 @@ projection runs one, chosen on **Projections › Settings**, or none.
 A fixed mix steers only new money: the portfolio as a whole drifts as bonds mature, default and change in
 value, and nothing is ever sold to correct it. A target mix is worth its extra trading when the shape of
 the whole portfolio matters (a duration or rating profile to hold through the projection), not just where
-new money goes. It costs realised gains and losses and trading costs at each rebalancing.
+new money goes. It costs realized gains and losses and trading costs at each rebalancing.
 
 When new money and the targets disagree, the page says so: in the months between rebalancings the
 portfolio drifts toward What it buys, and each rebalancing pulls it back, so a bucket's share moves in a

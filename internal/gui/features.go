@@ -63,7 +63,7 @@ func ulFeaturesBlocks(p string) []layoutBlock {
 			field(p + "nar_on").label("Net amount at risk taken").options(narOnOptions...).dropdown(),
 		}},
 		layoutBlock{Heading: "Maturity", Items: []layoutItem{
-			blankStart(p + "maturity_age").help("The attained age at which the contract matures and pays its account value. Blank: the COI table's last age.").varied(),
+			blankStart(p + "maturity_age").help("The attained age at which the contract matures and pays its account value. Blank: one year past the last age of the COI table (121 for a table that ends at 120).").varied(),
 		}},
 		readBackBlock(featureSummaryKey(p, "death_benefit_words"), ulDeathBenefitKeys(p)...))...)
 	out = append(out, subPage("surrender", "Surrender charges", featureSummaryKey(p, "surrender"), "",
@@ -483,8 +483,8 @@ func corridorOf(r *blockReader, p string) (short, words string) {
 	}
 }
 
-// ulMaturityOf is a UL maturity age in words ("121", or the COI table's
-// last age).
+// ulMaturityOf is a UL maturity age in words ("121", or the age after the
+// COI table's last age, PolicyUniversalLife.MaturityAge).
 func ulMaturityOf(r *blockReader, p string) string {
 	switch x, err := r.number(p + "maturity_age"); {
 	case errors.Is(err, errVaries):
@@ -492,7 +492,7 @@ func ulMaturityOf(r *blockReader, p string) string {
 	case err == nil && x > 0:
 		return "age " + strconv.FormatFloat(x, 'f', -1, 64)
 	}
-	return "the COI table's last age"
+	return "one year past the last age of the COI table"
 }
 
 // ulDeathBenefitSummary: "Option from the in-force file · corridor GPT ·

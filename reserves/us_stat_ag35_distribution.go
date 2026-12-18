@@ -9,10 +9,17 @@ package reserves
 // probability cells and a compressed one-dimensional distribution: this is
 // numerical integration, not an exact multi-reset solution. Check convergence
 // by increasing grid_points and integration_points for the contract valued.
+// Several strategies on one index keep each account value point's own mix
+// of the strategies (ag35Mix): each reset credits every strategy its own
+// credit on the one index outcome, so strategies whose credits differ drift
+// apart along each path; compression keeps each bucket's balance-weighted
+// mix.
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/actuarigo/actuarigo/internal/numeric"
 	"github.com/actuarigo/actuarigo/projection"
@@ -112,6 +119,39 @@ func (t *ag35Transition) call(principal, cost, strike float64) float64 {
 	return principal * t.option.CallValue(k) / t.discount
 }
 
+// callMix is call on a combined transition at the strategies' mix w (the
+// shares of the account point's indexed accounts) in place of the
+// transition's own weights.
+func (t *ag35Transition) callMix(w []float64, principal, cost, strike float64) float64 {
+	if principal <= 0 {
+		return 0
+	}
+	c := ag35CombinedCredit{options: t.combined.options, weights: w}
+	mean := c.value() / t.discount
+	k := (cost+strike)/principal - 1
+	if k <= c.least() {
+		return max(principal*(1+mean)-cost-strike, 0)
+	}
+	if k >= c.most() {
+		return 0
+	}
+	return principal * c.callValue(k) / t.discount
+}
+
+// ag35Mix is each account point's mix of several strategies on one index
+// (the strategies' shares of the point's indexed accounts), parallel to
+// the distribution's points (work: to its work).
+type ag35Mix struct{ points, work [][]float64 }
+
+// pointCall is the transition's call on the distribution's point i (its
+// mix, with several strategies).
+func (d *ag35Distribution) pointCall(t *ag35Transition, i int, principal, cost, strike float64) float64 {
+	if d.mix != nil && t.combined != nil {
+		return t.callMix(d.mix.points[i], principal, cost, strike)
+	}
+	return t.call(principal, cost, strike)
+}
+
 type ag35Symbolic struct {
 	principal, cost float64
 	transition      *ag35Transition
@@ -128,6 +168,7 @@ type ag35Distribution struct {
 	merge        []ag35MergeCursor
 	points, work []ag35Point
 	minimum      *ag35MinimumPoints
+	mix          *ag35Mix // nil: one strategy, or one mix throughout
 	grid         int
 	// Until a second random reset, retain the original call representation.
 	// Deterministic fees and withdrawals between elections remain affine,
@@ -154,11 +195,11 @@ func (d *ag35Distribution) callWithFee(t *ag35Transition, before, after, scale, 
 		return x.transition.call(x.principal*scale, x.cost*scale+before+after, strike)
 	}
 	sum := 0.0
-	for _, p := range d.points {
+	for i, p := range d.points {
 		a := max(p.value*scale-before, 0)
 		v := max(a-after-strike, 0)
 		if t != nil {
-			v = t.call(a, after, strike)
+			v = d.pointCall(t, i, a, after, strike)
 		}
 		sum += p.probability * v
 	}
@@ -201,6 +242,11 @@ func (d *ag35Distribution) stepWithFee(t *ag35Transition, before, after, scale f
 	d.work = d.work[:0]
 	if d.minimum != nil {
 		d.minimum.work = d.minimum.work[:0]
+	}
+	if d.mix != nil && t.combined != nil {
+		d.stepMix(t, after)
+		d.compress()
+		return
 	}
 	d.merge = d.merge[:0]
 	// Each credit cell maps the ordered account grid monotonically. Merge
@@ -266,6 +312,55 @@ func (d *ag35Distribution) stepWithFee(t *ag35Transition, before, after, scale f
 	d.compress()
 }
 
+// stepMix is the reset of stepWithFee on several strategies' mixes: each
+// point's credit on each outcome is its own mix of the strategies' credits
+// there, after which the strategies' shares move with their credits. The
+// credited points are no longer in order on each outcome, so they are
+// sorted (stably, by value).
+func (d *ag35Distribution) stepMix(t *ag35Transition, after float64) {
+	d.mix.work = d.mix.work[:0]
+	type entry struct {
+		point   ag35Point
+		mix     []float64
+		minimum float64
+	}
+	entries := make([]entry, 0, len(d.points)*len(t.outcomes))
+	for parent, p := range d.points {
+		w := d.mix.points[parent]
+		for cell, c := range t.outcomes {
+			if c.Probability <= 0 {
+				continue
+			}
+			credits := t.combined.parts[cell]
+			combined := 0.0
+			for i, x := range credits {
+				combined += w[i] * x
+			}
+			next := make([]float64, len(w))
+			if g := 1 + combined; g > 0 {
+				for i, x := range credits {
+					next[i] = w[i] * (1 + x) / g
+				}
+			} else {
+				copy(next, w)
+			}
+			e := entry{point: ag35Point{max(p.value*(1+combined)-after, 0), p.probability * c.Probability}, mix: next}
+			if d.minimum != nil {
+				e.minimum = d.minimum.points[parent]
+			}
+			entries = append(entries, e)
+		}
+	}
+	slices.SortStableFunc(entries, func(a, b entry) int { return cmp.Compare(a.point.value, b.point.value) })
+	for _, e := range entries {
+		d.work = append(d.work, e.point)
+		d.mix.work = append(d.mix.work, e.mix)
+		if d.minimum != nil {
+			d.minimum.work = append(d.minimum.work, e.minimum)
+		}
+	}
+}
+
 // compress stores two moment-matched nodes per probability cell. It
 // preserves mass, mean and variance, including atoms, and bounds work at
 // grid*integration_points. It does not collapse an already-small grid.
@@ -274,6 +369,9 @@ func (d *ag35Distribution) compress() {
 		d.points = append(d.points[:0], d.work...)
 		if d.minimum != nil {
 			d.minimum.points = append(d.minimum.points[:0], d.minimum.work...)
+		}
+		if d.mix != nil {
+			d.mix.points = append(d.mix.points[:0], d.mix.work...)
 		}
 		total := 0.0
 		for _, p := range d.points {
@@ -293,6 +391,9 @@ func (d *ag35Distribution) compress() {
 	if d.minimum != nil {
 		d.minimum.points = d.minimum.points[:0]
 	}
+	if d.mix != nil {
+		d.mix.points = d.mix.points[:0]
+	}
 	if total == 0 {
 		return
 	}
@@ -302,6 +403,11 @@ func (d *ag35Distribution) compress() {
 	left := d.work[0].probability
 	for bucket := 0; bucket < buckets && i < len(d.work); bucket++ {
 		mass, moment, second, minimum := 0.0, 0.0, 0.0, 0.0
+		var mixed []float64 // the bucket's balance-weighted mix
+		balance := 0.0
+		if d.mix != nil {
+			mixed = make([]float64, len(d.mix.work[i]))
+		}
 		lo, hi := d.work[i].value, d.work[i].value
 		for mass < target && i < len(d.work) {
 			take := left
@@ -311,6 +417,13 @@ func (d *ag35Distribution) compress() {
 			mass += take
 			if d.minimum != nil {
 				minimum += take * d.minimum.work[i]
+			}
+			if d.mix != nil {
+				b := take * d.work[i].value
+				balance += b
+				for m, x := range d.mix.work[i] {
+					mixed[m] += b * x
+				}
 			}
 			delta := d.work[i].value - lo
 			moment += take * delta
@@ -331,6 +444,15 @@ func (d *ag35Distribution) compress() {
 			continue
 		}
 		mean := lo + moment/mass
+		if d.mix != nil {
+			if balance > 0 {
+				for m := range mixed {
+					mixed[m] /= balance
+				}
+			} else {
+				copy(mixed, d.mix.work[max(i-1, 0)])
+			}
+		}
 		low, high, w := numeric.TwoMomentPoints(lo, hi, mean, max(second/mass-math.Pow(moment/mass, 2), 0))
 		appendPoint := func(value, prob float64) {
 			if prob <= 0 {
@@ -338,15 +460,25 @@ func (d *ag35Distribution) compress() {
 			}
 			n := len(d.points)
 			if n > 0 && d.points[n-1].value == value {
+				last := d.points[n-1].probability
 				if d.minimum != nil {
-					last := d.points[n-1].probability
 					d.minimum.points[n-1] = (d.minimum.points[n-1]*last + minimum/mass*prob) / (last + prob)
+				}
+				if d.mix != nil {
+					merged := slices.Clone(d.mix.points[n-1])
+					for m := range merged {
+						merged[m] = (merged[m]*last + mixed[m]*prob) / (last + prob)
+					}
+					d.mix.points[n-1] = merged
 				}
 				d.points[n-1].probability += prob
 			} else {
 				d.points = append(d.points, ag35Point{value, prob})
 				if d.minimum != nil {
 					d.minimum.points = append(d.minimum.points, minimum/mass)
+				}
+				if d.mix != nil {
+					d.mix.points = append(d.mix.points, mixed)
 				}
 			}
 		}

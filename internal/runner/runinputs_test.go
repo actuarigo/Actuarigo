@@ -27,8 +27,12 @@ func readInputs(t *testing.T, out string) ([][]string, map[string]string) {
 		t.Fatalf("header %q", got)
 	}
 	rows = rows[1:]
+	// The program, then when the run started and finished (CL2a).
+	if len(rows) < 3 || rows[1][0] != "started" || rows[2][0] != "finished" || rows[1][2] != "" || rows[2][2] != "" {
+		t.Fatalf("no started and finished rows after the program: %q", rows[:min(3, len(rows))])
+	}
 	roles := map[string]string{}
-	for _, r := range rows[1:] {
+	for _, r := range rows[3:] {
 		role, file := r[0], r[1]
 		if _, dup := roles[file]; dup {
 			t.Errorf("%s is listed twice", file)
@@ -71,7 +75,7 @@ func wantRoles(t *testing.T, roles map[string]string, dir string, want map[strin
 // size, time and full hash, after the program: the run and projection
 // files, the scenario set and its data, an assumptions file and the base it
 // extends, the tables (mortality, improvement, YRT, the nonforfeiture
-// basis'), the in-force files and their layouts, a treaty, the reserve,
+// basis'), the in-force files and their layouts, a treaty, the
 // nonforfeiture and financials bases, and a sensitivity's files and its
 // override. (Every run of the package's tests also checks that the record
 // lists exactly the files the run opened: verifyInputs.)
@@ -89,11 +93,11 @@ func TestRunInputsRecord(t *testing.T) {
 		"scenarios:\n  interest: "+td+"/interest_scenarios.yaml\n  run: 1\n"+
 		"lines_of_business:\n"+
 		"  - name: preneed\n    product: preneed\n    inforce: "+td+"/modelpoints.csv\n    inforce_layout: "+td+"/inforce/actuarigo_standard.yaml\n"+
-		"    assumptions: "+td+"/liability_assumptions.yaml\n    reinsurance: "+td+"/reinsurance_preneed.yaml\n"+
+		"    assumptions: "+td+"/liability_assumptions.yaml\n    reinsurance: "+td+"/reinsurance_preneed.yaml\n    reserve_method: pv_cash_flows\n"+
 		"  - name: fda_glwb\n    product: fda\n    inforce: "+td+"/modelpoints_fda_glwb.csv\n    inforce_layout: "+td+"/inforce/actuarigo_fda_glwb.yaml\n"+
-		"    assumptions: "+td+"/fda_glwb.yaml\n    nonforfeiture: none\n")
+		"    assumptions: "+td+"/fda_glwb.yaml\n    nonforfeiture: none\n    reserve_method: pv_cash_flows\n")
 	write("sensitivities.yaml", "sensitivities:\n  - name: mort_up_10\n    lines:\n      preneed: "+td+"/sens/preneed_mort_up_10.yaml\n")
-	run := write("run.yaml", "projection: projection.yaml\nreserves: "+td+"/reserves/reserves.yaml\nnonforfeiture: "+td+"/nonforfeiture/preneed_us_snfl.yaml\n"+
+	run := write("run.yaml", "projection: projection.yaml\nnonforfeiture: "+td+"/nonforfeiture/preneed_us_snfl.yaml\n"+
 		"financials: "+td+"/financials.yaml\nsensitivities: sensitivities.yaml\nout: out\nworkers: 1\n")
 	rf, err := LoadRunFile(run)
 	if err != nil {
@@ -107,11 +111,27 @@ func TestRunInputsRecord(t *testing.T) {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
 	rows, roles := readInputs(t, o.Out)
-	if p := rows[0]; len(p) != 5 || p[0] != "program" || p[1] != "actuarigo 9.9.9" || p[2]+p[3]+p[4] != "" {
+	// The build's stamp (CL2a): under go test no commit is recorded, and
+	// the run's clock is the tests' (TestMain).
+	const stamp = "actuarigo 9.9.9 (rev unknown)"
+	if p := rows[0]; len(p) != 5 || p[0] != "program" || p[1] != stamp || p[2]+p[3]+p[4] != "" {
 		t.Errorf("first row %q, want the program", p)
 	}
-	if r := rows[1]; r[0] != "run" || r[1] != run {
-		t.Errorf("second row %q, want the run file", r)
+	if s, f := rows[1], rows[2]; s[1] != testRunTime || f[1] != testRunTime || s[3]+s[4]+f[3]+f[4] != "" {
+		t.Errorf("started and finished rows %q %q, want %s", s, f, testRunTime)
+	}
+	if r := rows[3]; r[0] != "run" || r[1] != run {
+		t.Errorf("fourth row %q, want the run file", r)
+	}
+	if first, _, _ := strings.Cut(log.String(), "\n"); first != stamp+", started "+testRunTime {
+		t.Errorf("the log's first line %q, want the stamp and the start", first)
+	}
+	m, err := ReadManifest(o.Out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Program != stamp || m.Started != testRunTime || m.Finished != testRunTime {
+		t.Errorf("manifest program %q, started %q, finished %q", m.Program, m.Started, m.Finished)
 	}
 	wantRoles(t, roles, dir, map[string]string{"run.yaml": "run", "projection.yaml": "projection", "sensitivities.yaml": "sensitivities"})
 	wantRoles(t, roles, td, map[string]string{
@@ -129,7 +149,6 @@ func TestRunInputsRecord(t *testing.T) {
 		"inforce/actuarigo_standard.yaml":                    "layout",
 		"inforce/actuarigo_fda_glwb.yaml":                    "layout",
 		"reinsurance_preneed.yaml":                           "reinsurance",
-		"reserves/reserves.yaml":                             "reserves",
 		"nonforfeiture/preneed_us_snfl.yaml":                 "nonforfeiture",
 		"financials.yaml":                                    "financials",
 		"sens/preneed_mort_up_10.yaml":                       "override",
@@ -140,14 +159,14 @@ func TestRunInputsRecord(t *testing.T) {
 // layouts, the strategy with the base it extends, and its spread table.
 func TestRunInputsPool(t *testing.T) {
 	dir := poolModel(t)
-	o := poolOptions(dir)
+	o := poolOptions(t, dir)
 	o.Strategy = "short" // extends core.yaml
 	o.Out = t.TempDir()
 	if err := Run(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	rows, roles := readInputs(t, o.Out)
-	if rows[0][0] != "program" || rows[0][1] != "actuarigo dev" {
+	if rows[0][0] != "program" || rows[0][1] != "actuarigo dev (rev unknown)" {
 		t.Errorf("first row %q, want the program at version dev", rows[0])
 	}
 	wantRoles(t, roles, dir, map[string]string{"projection.yaml": "projection", "financials.yaml": "financials", "assumptions.yaml": "portfolio",
@@ -158,7 +177,7 @@ func TestRunInputsPool(t *testing.T) {
 // A run that fails, or is stopped, writes no run_inputs.csv.
 func TestRunInputsNotOnFailure(t *testing.T) {
 	td := "../../testdata"
-	base := Options{Projection: td + "/projection.yaml", Lines: "preneed", Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none", Workers: 1}
+	base := Options{Projection: td + "/projection.yaml", Lines: "preneed", Nonforfeiture: "none", Financials: "none", Workers: 1}
 	missing := base
 	missing.Out, missing.Financials = t.TempDir(), td+"/no_such_financials.yaml"
 	stopped := base
@@ -202,7 +221,7 @@ func TestRunInputsLeaveOutOtherReads(t *testing.T) {
 			}
 		}
 	}()
-	o := Options{Projection: td + "/projection.yaml", Lines: "preneed", Reserves: td + "/reserves/reserves.yaml", Nonforfeiture: "none", Financials: "none",
+	o := Options{Projection: td + "/projection.yaml", Lines: "preneed", Nonforfeiture: "none", Financials: "none",
 		Workers: 1, Out: t.TempDir()}
 	err := Run(context.Background(), o)
 	close(stop)
@@ -238,7 +257,6 @@ func TestRunInputsFlatCOIRate(t *testing.T) {
 			{"    table: ul_coi_select_ultimate.csv\n", "    table: " + rate + "\n"},
 			{"table: ul_sc_per_1000.csv", "table: " + td + "/ul_sc_per_1000.csv"},
 			{"table: ../tables/", "table: " + td + "/../tables/"},
-			{"interest_scenarios: interest_scenarios.yaml", "interest_scenarios: " + td + "/interest_scenarios.yaml"},
 		} {
 			if !strings.Contains(s, r[0]) {
 				t.Fatalf("the UL fixture no longer has %q", r[0])
@@ -254,7 +272,7 @@ func TestRunInputsFlatCOIRate(t *testing.T) {
 			"  - {name: ul, product: ul, inforce: "+td+"/modelpoints_ul.csv, inforce_layout: "+td+"/inforce/actuarigo_ul.yaml, assumptions: "+basis+"}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out")}
+		o := Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: filepath.Join(dir, "out")}
 		var log bytes.Buffer
 		o.Log = &log
 		if err := Run(context.Background(), o); err != nil {
@@ -271,4 +289,25 @@ func TestRunInputsFlatCOIRate(t *testing.T) {
 		}
 		wantRoles(t, roles, td, map[string]string{"ul_sc_per_1000.csv": "table", "modelpoints_ul.csv": "inforce"})
 	}
+}
+
+// A statements file whose fixed earned rate is a table by projection year
+// (PJ1c) records the table it read, as a table, beside the file (and
+// verifyInputs checks the record lists exactly the files the run opened).
+func TestRunInputsNIERTable(t *testing.T) {
+	td := "../../testdata"
+	dir := t.TempDir()
+	fin := filepath.Join(dir, "financials.yaml")
+	if err := os.WriteFile(fin, []byte("nier: {from_table: nier.csv}\ninitial_surplus: 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nier.csv"), []byte("projection_year,value\n1,0.04\n2,0.05\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Projection: td + "/projection.yaml", Lines: "preneed", Nonforfeiture: "none", Financials: fin, Workers: 1, Out: t.TempDir()}
+	if err := Run(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	_, roles := readInputs(t, o.Out)
+	wantRoles(t, roles, dir, map[string]string{"financials.yaml": "financials", "nier.csv": "table"})
 }

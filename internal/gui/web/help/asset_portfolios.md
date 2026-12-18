@@ -2,9 +2,8 @@
 
 An asset portfolio is a set of assets held at the valuation date and the assumptions they are valued
 on. Set them up under **Assets › Portfolios and assumptions**. A model may hold any number of
-portfolios: one per treaty, per legal entity, per fund. A projection pools the ones it selects (on
-**Projections › Settings**) and earns their projected income when its investment income is **From the
-asset portfolios**.
+portfolios: one per treaty, per legal entity, per fund. A projection pools the ones it selects (under
+**Assets** on its page) and earns their projected income when its **Asset selection** is **Portfolio**.
 
 ## What a portfolio is
 

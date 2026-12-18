@@ -253,8 +253,8 @@ func describeMortality(_ string, value map[string]any, dir string) described {
 }
 
 // improvementWords is an improvement in words: "improving 0.01 per year
-// from 2017 for 20 years from the valuation date", "improving by the
-// scale mp2021.csv from 2019, frozen at the valuation year"; "" for none
+// from 2017 for 20 years from the valuation date", "improving by
+// mp2021.csv's rates by attained age from 2019, frozen at the valuation year"; "" for none
 // (a flat rate of 0).
 func improvementWords(mi assumptions.MortalityImprovement, raw any) string {
 	if mi.IsZero() {
@@ -262,13 +262,15 @@ func improvementWords(mi assumptions.MortalityImprovement, raw any) string {
 	}
 	var w string
 	if mi.Scale != nil {
-		name := "the scale"
+		// The scale is read at each policy's attained age (and calendar
+		// year): MortalityImprovement.Factor.
+		name := "an improvement scale's rates"
 		if m, ok := raw.(map[string]any); ok {
 			if p := strings.TrimSpace(stringOf(m["scale"])); p != "" {
-				name += " " + filepath.Base(p)
+				name = filepath.Base(p) + "'s rates"
 			}
 		}
-		w = "improving by " + name + " from " + strconv.Itoa(mi.BaseYear)
+		w = "improving by " + name + " by attained age from " + strconv.Itoa(mi.BaseYear)
 	} else {
 		w = "improving " + shareWord(mi.Rate) + " per year from " + strconv.Itoa(mi.BaseYear)
 	}

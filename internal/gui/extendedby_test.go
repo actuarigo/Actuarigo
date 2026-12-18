@@ -76,7 +76,7 @@ func TestExtendSaveAndSources(t *testing.T) {
 	base := filepath.Join(dir, "base.yaml")
 	os.WriteFile(base, []byte("extends: "+td+"/liability_assumptions_wl.yaml\nlapse:\n  scalar: 0.65\n"), 0o644)
 	child := filepath.Join(dir, "child.yaml")
-	req := docReq{Kind: docLiability, Path: child, Product: "whole_life", Extends: base, Overrides: []string{}, Values: map[string]any{"basis_name": "child"}}
+	req := docReq{Kind: docLiability, Path: child, Product: "whole_life", Extends: base, Overrides: []string{"basis_name"}, Values: map[string]any{"basis_name": "child"}}
 	if out := apiSaveDoc(t, &Server{}, req); out["ok"] != true || out["saved"] != true {
 		t.Fatalf("save: %v", out)
 	}

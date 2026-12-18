@@ -38,7 +38,7 @@ func mixedBlocks(s *Server, vc *valuationCtx) bool {
 	}
 	byBlock, counted := s.closeMethods(vc)
 	if !counted {
-		model, err := compile.PreviewModel(runner.Options{Projection: s.modelPath(), Reserves: "none", Nonforfeiture: "none", Financials: "none"}, vc.date, vc.setup.HorizonYears)
+		model, err := s.valuationPreview(vc, runner.Options{Nonforfeiture: "none", Financials: "none"})
 		if err != nil {
 			return false
 		}

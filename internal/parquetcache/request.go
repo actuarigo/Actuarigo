@@ -16,7 +16,7 @@ import (
 )
 
 // Version changes whenever conversion semantics or the on-disk schema change.
-const Version = 2
+const Version = 3
 
 type column struct {
 	Name      string
@@ -37,7 +37,7 @@ type Request struct {
 
 // FromLayout supports in-force, holdings, external/fixed asset cash flows and
 // user tables using the common record layout. nil fields selects all mapped
-// fields and declared attributes. Explicit fields may also select catalogue
+// fields and declared attributes. Explicit fields may also select catalog
 // defaults. Layout conversion precedes typing; product-specific validation,
 // filtering and row rejection remain the original loader's responsibility.
 func FromLayout(source string, l *layout.Layout, fields []string) (Request, error) {
@@ -45,7 +45,7 @@ func FromLayout(source string, l *layout.Layout, fields []string) (Request, erro
 }
 
 func fromLayout(source string, l *layout.Layout, fields []string, options layout.ReaderOptions) (Request, error) {
-	if source == "" || l == nil || l.Catalogue() == nil {
+	if source == "" || l == nil || l.Catalog() == nil {
 		return Request{}, errors.New("parquetcache: source and layout are required")
 	}
 	path, err := filepath.Abs(source)
@@ -67,9 +67,9 @@ func fromLayout(source string, l *layout.Layout, fields []string, options layout
 		if name == "" || (i > 0 && fields[i-1] == name) {
 			return Request{}, fmt.Errorf("parquetcache: empty or duplicate field %q", name)
 		}
-		c := column{Name: name, Index: l.Catalogue().Field(name)}
+		c := column{Name: name, Index: l.Catalog().Field(name)}
 		if c.Index >= 0 {
-			c.Kind = l.Catalogue().Fields[c.Index].Kind
+			c.Kind = l.Catalog().Fields[c.Index].Kind
 		} else if slices.Contains(l.Attributes(), name) {
 			c.Attribute = true
 			c.Kind = layout.Text
@@ -86,8 +86,8 @@ func fromLayout(source string, l *layout.Layout, fields []string, options layout
 	}
 	// Include the effective mappings, not only SourceSHA256: built-in layouts
 	// and in-memory changes (SetBlank, SetConstant, Without) also affect data.
-	// Catalogue defaults and alignment affect fields even when not mapped.
-	cat := l.Catalogue()
+	// Catalog defaults and alignment affect fields even when not mapped.
+	cat := l.Catalog()
 	var flexibleDates []string
 	for _, name := range l.FieldNames() {
 		if l.UsesDefaultDateFormat(name) {
@@ -128,7 +128,7 @@ type CSVColumn struct {
 	Scale    *float64
 }
 
-// FromCSV adapts tabular inputs whose layouts use a separate catalogue, such as
+// FromCSV adapts tabular inputs whose layouts use a separate catalog, such as
 // interest/index scenarios (scenario, month, tenor/index columns) and user tables.
 // It preserves rows and applies the given column mappings and scales; it does
 // not interpolate scenarios or perform their domain validation.
@@ -136,7 +136,7 @@ func FromCSV(source string, spec layout.CSVSpec, columns []CSVColumn) (Request, 
 	if len(columns) == 0 {
 		return Request{}, errors.New("parquetcache: select at least one column")
 	}
-	cat := &layout.Catalogue{Record: "parquet_table", Records: "table", Name: "table field"}
+	cat := &layout.Catalog{Record: "parquet_table", Records: "table", Name: "table field"}
 	fields := make(map[string]map[string]any, len(columns))
 	for _, c := range columns {
 		if _, exists := fields[c.Name]; exists || c.Name == "" {

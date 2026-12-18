@@ -14,7 +14,7 @@ lapse:
     - {value: {market_rate: {tenor: 5y, scalar: 1, spread: -0.01}, sensitivity: 10, floor: 0.5, cap: 3}}
 
 commissions:
-  trail_pct_of_premium_by_policy_year: [0.02]
+  items: [{"charged_on":"premium","name":"First-year commission","rate":0.06,"to_policy_year":1},{"charged_on":"premium","from_policy_year":2,"name":"Renewal commission","rate_by_policy_year":[0.02]},{"charged_on":"account_value","from_policy_year":2,"name":"Renewal commission on account value","rate_by_policy_year":[0.0025]}]
 
 premium:
   type: fixed_amount

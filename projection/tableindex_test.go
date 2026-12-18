@@ -76,7 +76,7 @@ func TestTableIndexesInTheEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: ProductTerm}))
+		e, err := NewEngine(b, s.Config(&Line{Product: ProductTerm}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,11 +166,11 @@ func TestTableCalendarAndProjectionYearInTheEngine(t *testing.T) {
 	}
 	engine := func(path string) *Engine {
 		t.Helper()
-		b, err := assumptions.LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: ProductFDA}))
+		e, err := NewEngine(b, s.Config(&Line{Product: ProductFDA}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,11 +259,11 @@ func TestTableAttainedAgeByCalendarYearInTheEngine(t *testing.T) {
 	}
 	engine := func(path string) *Engine {
 		t.Helper()
-		b, err := assumptions.LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: ProductFDA}))
+		e, err := NewEngine(b, s.Config(&Line{Product: ProductFDA}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -337,7 +337,7 @@ func TestRuleTableInTheEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: ProductTerm}))
+		e, err := NewEngine(b, s.Config(&Line{Product: ProductTerm}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,11 +421,11 @@ func TestAnniversaryTablesInTheEngine(t *testing.T) {
 	}
 	engine := func(product, path string) *Engine {
 		t.Helper()
-		b, err := assumptions.LoadBasis(path)
+		b, err := loadFixture(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: product}))
+		e, err := NewEngine(b, s.Config(&Line{Product: product}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -567,7 +567,7 @@ func TestOffsetListTablesInTheEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := NewEngine(b, s.Config(Line{Product: product}))
+		e, err := NewEngine(b, s.Config(&Line{Product: product}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -636,8 +636,10 @@ var offsetCases = []struct {
 		annivRows{[][2]int{{30, 0}, {36, 0}, {46, 0}, {60, 0}}, []float64{0.05, 0.03, 0.02, 0}},
 		func(ModelPoint) int { return 2 },
 		func(mp ModelPoint, py int) int { return mp.IssueAge + py - 1 },
-		func(pb *assumptions.PolicyBasis, i int) float64 { return pb.CommissionTrail.At(i) },
-		func(l string) string { return "commissions:\n  trail_pct_of_premium_by_policy_year: [" + l + "]\n" }},
+		func(pb *assumptions.PolicyBasis, i int) float64 { return pb.CommissionItems[1].ByYear.At(i) },
+		func(l string) string {
+			return "commissions:\n  items:\n    - {name: First-year commission, charged_on: premium, rate: 0.8, to_policy_year: 1}\n    - {name: Renewal commission, charged_on: premium, rate_by_policy_year: [" + l + "], from_policy_year: 2}\n"
+		}},
 	{"term_plt_excess_ref_calendar_year.yaml", "liability_assumptions_term_plt.yaml", ProductTerm, "actuarigo_term_plt.yaml", "modelpoints_term_plt.csv",
 		annivRows{[][2]int{{2026, 0}, {2029, 0}, {2032, 0}}, []float64{0.02, 0.03, 0.05}},
 		func(mp ModelPoint) int { return mp.CoverageMonths()/12 + 1 },

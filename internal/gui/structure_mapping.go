@@ -90,7 +90,7 @@ type mappingModel struct {
 	derivedSeg []string              // the deal segments' names
 	implicit   bool
 	// entitiesFile is whether the entities file exists (else the one
-	// built entity, labelled Company).
+	// built entity, labeled Company).
 	entitiesFile bool
 	segmentsFile string
 }

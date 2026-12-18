@@ -1,0 +1,32 @@
+# TEST FIXTURE: the asset side of the trading models, for a projection to extend: the asset
+# trading curves as the projection's interest rate scenarios, and the portfolios and strategies
+# actuarigo upgrade wrote from the old single asset files assets/assets_trading.yaml,
+# assets_mix.yaml and assets_external.yaml (TD1c). The lines are the extending projection's.
+scenarios:
+  interest: ../assets/interest_scenarios_trading.yaml
+
+asset_portfolios:
+  - name: asset_inforce_rated
+    assumptions: ../assets/asset_inforce_rated_assumptions.yaml
+    classes:
+      - name: asset_inforce_rated
+        file: ../assets/asset_inforce_rated.csv
+        layout: builtin:legacy_holdings
+        assumptions: ../assets/asset_inforce_rated_class_assumptions.yaml
+  - name: asset_inforce_external
+    assumptions: ../assets/asset_inforce_external_assumptions.yaml
+    classes:
+      - name: asset_inforce_external
+        file: ../assets/asset_inforce_external.csv
+        layout: builtin:legacy_holdings
+        assumptions: ../assets/asset_inforce_external_class_assumptions.yaml
+        cashflows:
+          - {file: ../assets/external_cashflows.csv, layout: builtin:legacy_external_cashflows}
+
+asset_strategies:
+  - name: assets_trading
+    file: ../strategies/assets_trading.yaml
+  - name: assets_mix
+    file: ../strategies/assets_mix.yaml
+  - name: assets_external
+    file: ../strategies/assets_external.yaml

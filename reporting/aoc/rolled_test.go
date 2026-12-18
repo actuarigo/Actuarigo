@@ -76,8 +76,8 @@ func holdingsChainWith(t *testing.T, upward, date string, drop []string, over ma
 		return string(b)
 	}
 	files := map[string]string{
-		"assets/holdings.csv": read("earned_portfolio/assets/holdings.csv"),
-		"assets/layout.yaml":  read("earned_portfolio/formats/assets/starter_bonds.yaml"),
+		"assets/holdings.csv":   read("earned_portfolio/assets/holdings.csv"),
+		"assets/layout.yaml":    read("earned_portfolio/formats/assets/starter_bonds.yaml"),
 		"assets/portfolio.yaml": "# TEST FIXTURE (VB01_12b): made-up numbers.\nformat_version: 3\nratings: {scheme: letters}\ndefaults:\n  method: par_decrement\n",
 		"assets/class.yaml": "# TEST FIXTURE (VB01_12b): made-up numbers.\nformat_version: 3\ninvestment_expense: 0.0010\n" +
 			"defaults:\n  rate: 0.0020\n  scalar_by_projection_year: [1.0, 1.5, 1.2]\n",
@@ -114,14 +114,13 @@ func blob(t *testing.T, base *Compiled, set InputSet, path string) []byte {
 	return b
 }
 
-// The expected rung rolls the holdings and the curve (VB01_12b): its
-// holdings are RollSnapshot's, its market snapshot's curve is
-// RollForward(t) of the prior's, its scenarios are written again from that
-// curve; the holdings' layout moves with the holdings (experience_asset),
+// The expected rung rolls the holdings (VB01_12b) and keeps the curve
+// (CL6): its holdings are RollSnapshot's, its market snapshot and
+// scenarios the prior's as they are; the holdings' layout moves with the holdings (experience_asset),
 // not the in-force layouts; the expected value does not move when only the
 // closing curve does (the economic rung carries it); the notes name every
 // role.
-func TestExpectedRollsHoldingsAndCurve(t *testing.T) {
+func TestExpectedRollsHoldingsKeepsCurve(t *testing.T) {
 	c := holdingsChain(t, "{1y: 0.025, 5y: 0.035, 10y: 0.045}")
 	base, rungs, rep := c.ladder(t)
 	exp := rung(t, rungs, Expected)
@@ -141,7 +140,7 @@ func TestExpectedRollsHoldingsAndCurve(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := pset.materialise(base.st, filepath.Join(dir, "in")); err != nil {
+	if err := pset.materialize(base.st, filepath.Join(dir, "in")); err != nil {
 		t.Fatal(err)
 	}
 	o := modelFiles(c.prior.Meta.Model, proot).at(filepath.Join(dir, "in"))
@@ -173,49 +172,19 @@ func TestExpectedRollsHoldingsAndCurve(t *testing.T) {
 		}
 	}
 
-	// The curve: RollForward(3) of the prior's upward_test.
-	md := t.TempDir()
-	mp := filepath.Join(md, "snapshot.yaml")
-	if err := os.WriteFile(mp, blob(t, base, exp.Inputs, "model/market/snapshot.yaml"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rs, err := scenarios.LoadSnapshot(mp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ps, err := scenarios.LoadSnapshot(filepath.Join(dir, "in", "model", "market", "snapshot.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, _ := ps.Curve("upward_test")
-	spots, _ := pc.Spots()
-	want := scenarios.RollForward(spots, 3)
-	rc, err := rs.Curve("upward_test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, _ := rc.Spots()
-	if len(got) != len(want) {
-		t.Fatalf("rolled curve %d terms, want %d", len(got), len(want))
-	}
-	for m := range want {
-		if got[m] != want[m] {
-			t.Fatalf("rolled curve month %d: %v, RollForward %v", m, got[m], want[m])
+	// The curve and the scenarios: the prior's as they are, its curves as
+	// quoted, read at the period's date (CL6); they move on the economic
+	// rung.
+	for _, p := range []string{"model/market/snapshot.yaml", "model/scenarios/rates.yaml"} {
+		if exp.Inputs.files[p].hash != pset.files[p].hash {
+			t.Errorf("expected's %s is not the prior's", p)
 		}
 	}
-	if rs.ValuationDate.Format("2006-01-02") != "2026-04-30" {
-		t.Errorf("rolled snapshot dated %v", rs.ValuationDate)
-	}
-	// The scenarios: written again from the rolled curve.
-	if h, ok := scenarios.ReadSetHeader(blob(t, base, exp.Inputs, "model/scenarios/rates.yaml")); !ok || h.Date != "2026-04-30" {
-		t.Errorf("expected's scenarios are not written from the rolled snapshot: %+v %v", h, ok)
-	}
-
 	notes := strings.Join(exp.Notes, "\n")
 	for _, w := range []string{
 		"inforce, layout: lines term, term_b rolled 3 months to 2026-04-30",
-		"input:market: model/market/snapshot.yaml's curves (flat_test, upward_test) rolled forward 3 months",
-		"scenarios: model/scenarios/rates.yaml written again from the market snapshot's curves rolled forward 3 months",
+		"input:market: kept the prior's model/market/snapshot.yaml: its curves as quoted, read at 2026-04-30; they move on the economic steps",
+		"scenarios: kept the prior's model/scenarios/rates.yaml from its month 0, read at 2026-04-30; they move on the economic steps",
 		"holdings: model/assets/holdings.csv and its layout model/assets/layout.yaml replaced by the company's holdings at month 3",
 		"cash: not applied: the model reads no cash file",
 		"portfolio: model/assets/class.yaml's defaults.scalar_by_projection_year kept: a by-year vector shifts by whole years and month 3 is not one",
@@ -282,7 +251,7 @@ func TestPeriodLadderRollsHoldings(t *testing.T) {
 	}
 	for _, w := range []string{
 		"  expected: 2 line projections",
-		"    note: input:market: model/market/snapshot.yaml's curves (flat_test, upward_test) rolled forward 3 months to 2026-04-30",
+		"    note: input:market: kept the prior's model/market/snapshot.yaml: its curves as quoted, read at 2026-04-30; they move on the economic steps",
 		"    note: holdings: model/assets/holdings.csv and its layout model/assets/layout.yaml replaced by the company's holdings at month 3",
 		"    note: 10 records issued after 2026-01-31 added to the rolled in-force",
 	} {
@@ -375,7 +344,7 @@ func TestExpectedRefusedHoldings(t *testing.T) {
 	if !strings.Contains(notes, "holdings: kept the prior's model/assets/asset_inforce_external.csv: the pool reads external cash flows: the rolled external holdings and their cash flows (rolled/assets/external_*) are not mapped onto the model's files yet") {
 		t.Errorf("expected notes:\n%s", notes)
 	}
-	if !strings.Contains(notes, "scenarios: model/assets/interest_scenarios_trading.yaml seen from month 3 (scenarios.InterestRates.Shift), not rolled from a curve: it is a scenario file") {
+	if !strings.Contains(notes, "scenarios: kept the prior's model/assets/interest_scenarios_trading.yaml from its month 0, read at 2026-04-30; they move on the economic steps") {
 		t.Errorf("expected notes:\n%s", notes)
 	}
 	total(t, exp, rep) // computed

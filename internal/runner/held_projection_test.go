@@ -20,11 +20,11 @@ func heldFixtureOptions(t *testing.T) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Reserves: "none", Nonforfeiture: "none", Workers: 1, Log: io.Discard}
+	return Options{Projection: filepath.Join(dir, "projection.yaml"), Financials: filepath.Join(dir, "financials.yaml"), Nonforfeiture: "none", Workers: 1, Log: io.Discard}
 }
 
 // A standard-only caller needs the full actual account, even when an SBA
-// filter would exclude uncategorised and ineligible assets.
+// filter would exclude uncategorized and ineligible assets.
 func TestHeldAssetsReadsActualStandaloneAccount(t *testing.T) {
 	m, err := LoadModel(heldFixtureOptions(t))
 	if err != nil {
@@ -283,10 +283,13 @@ func TestHeldAssetsIncludesActualAccruedInterest(t *testing.T) {
 }
 
 func TestSegmentHoldingsSelectionUsesEngineExternalRefusal(t *testing.T) {
-	cfg, err := assets.LoadConfig("../../testdata/assets/assets_external.yaml")
+	// The trading model's portfolio with external assets (TD1c).
+	sh, _, err := load(Options{Projection: writeAssetProjection(t, "trading"), Financials: "../../testdata/financials_assets_external.yaml",
+		Portfolios: "asset_inforce_external", Strategy: "assets_external", Nonforfeiture: "none"}, newRunInputs())
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg := sh.finCfg.Assets
 	g := projection.Segment{Name: "account", Where: map[string]string{"segment": "owned"}}
 	_, err = selectSegmentHoldings(cfg, g, []string{"mixed"})
 	want := "structure: segment account selects holdings with where:, and its portfolios mixed hold external assets, which where does not split: give the account its own portfolio"

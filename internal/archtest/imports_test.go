@@ -35,6 +35,23 @@ var allowedImports = map[string][]string{
 	// Root finder and tail statistics: a leaf, standard library only.
 	// Anything may import it (assets: bond calibration's bisection).
 	"internal/numeric": {},
+	// The model's tables (XL1b, P4): the shipped library, putting a table
+	// into a model, adding CSVs and the tags a folder fills in, shared by
+	// the GUI and the command line. XL2a: the Used-by walk (which table
+	// files a model's documents name) moved here from internal/gui, so the
+	// command line's export reads the same places: projection for a linked
+	// line's inherited files, internal/runner for run files and
+	// sensitivities, reporting for the run store's folder and the
+	// valuations' setups. The export (XL2a): internal/tablebook and
+	// internal/xlsx write the workbook; assumptions, assets and
+	// reporting/compile say which prescribed tables a model's runs read
+	// (the functions beside each read of tables.Prescribed).
+	"internal/modeltables": {"assets", "assumptions", "internal/runner", "internal/tablebook", "internal/xlsx", "internal/yamlx", "projection", "reporting", "reporting/compile", "tables"},
+	// The build's stamp (CL2a): the one reader of the binary's build
+	// information and the one maker of "actuarigo <version> (rev <commit>)";
+	// standard library only. The runner, reporting/period, the GUI and the
+	// commands import it.
+	"internal/buildstamp": {},
 	// The record files' layouts and reader: the in-force file's and the
 	// asset files' (assets imports it, never projection).
 	"internal/layout": {"internal/yamlx"},
@@ -62,19 +79,25 @@ var allowedImports = map[string][]string{
 	"projection":         {"assumptions", "internal/layout", "internal/yamlx", "reinsurance", "scenarios"},
 	// reserves: internal/numeric's root finder solves Model 585's guaranteed
 	// maturity premium and a shadow account's minimum premium (us_stat_ul.go).
-	"reserves":   {"assumptions", "internal/numeric", "internal/yamlx", "projection"},
-	"financials": {"assets", "internal/yamlx", "projection"},
+	"reserves": {"assumptions", "internal/numeric", "internal/yamlx", "projection"},
+	// assumptions: the fixed earned rate's table by projection year is read
+	// through the shared table reader (PJ1c, assumptions.HoldingRules).
+	"financials": {"assets", "assumptions", "internal/yamlx", "projection"},
 	// internal/store: the LCF store files a line's result under its key's hash (lcfstore.go).
 	// internal/layout: the rolled snapshot (rolled.go, VB01_3e) writes a line's rolled records through
 	// the line's own in-force layout in reverse (layout.WriteRecords) and reads its raw rows by the
 	// layout's delimiter and skip_rows; the layout package imports neither runner nor projection.
-	"internal/runner": {"assets", "assumptions", "financials", "internal/layout", "internal/numeric", "internal/store", "internal/xlsx", "internal/yamlx", "projection", "reinsurance", "reserves", "scenarios"},
+	"internal/runner": {"assets", "assumptions", "financials", "internal/buildstamp", "internal/layout", "internal/numeric", "internal/store", "internal/xlsx", "internal/yamlx", "projection", "reinsurance", "reserves", "scenarios"},
 	// projection: payment_timing's deprecated values, rewritten in an
 	// in-force layout (upgrade.layoutValues).
 	"internal/upgrade": {"assumptions", "internal/yamlx", "projection"},
 	// The statements workbook's writer: the standard library, and yamlx's
 	// number parser to read its own output back (tests, the golden dump).
 	"internal/xlsx": {"internal/yamlx"},
+	// The table tab format (XL1a): a table file as a workbook tab and back,
+	// on the workbook reader and writer; assumptions for its index columns.
+	// No model, no run: XL2a's export and XL2b's import call it.
+	"internal/tablebook": {"assumptions", "internal/xlsx", "internal/yamlx"},
 	// The content-addressed blob store: opens files through yamlx.Open and
 	// writes through yamlx.CreateAtomic.
 	"internal/store": {"internal/yamlx"},
@@ -83,12 +106,19 @@ var allowedImports = map[string][]string{
 	// reporting tree builds graphs whose nodes call the runner.
 	"internal/rungraph": {"internal/store", "internal/yamlx"},
 	// scenarios: Economics › Scenario sets reads each scenario layout's
-	// count and tenors or indices (scenariosets.go).
-	"internal/gui":      {"internal/rungraph", "reporting/compile", "reporting/period", "reporting/plan", "reporting/session", "assets", "assumptions", "financials", "internal/layout", "internal/runner", "internal/store", "internal/upgrade", "internal/yamlx", "projection", "regimes", "reinsurance", "reporting", "reserves", "scenarios", "scenarios/generate"},
-	"cmd/actuarigo":     {"reporting/session", "financials", "internal/runner", "internal/upgrade", "internal/yamlx", "projection", "reporting", "reporting/aoc", "reporting/period", "scenarios", "scenarios/generate"},
-	"cmd/actuarigo-gui": {".", "internal/gui"}, // ".": the module root's embedded documentation, for Help
+	// count and tenors or indices (scenariosets.go). tables: the table
+	// library (CL4a, library.go), every shipped table, copied into a model.
+	// internal/xlsx: a close's results workbook (VX, valuation_workbook.go).
+	"internal/gui": {"internal/buildstamp", "internal/modeltables", "internal/rungraph", "internal/xlsx", "reporting/compile", "reporting/period", "reporting/plan", "reporting/session", "assets", "assumptions", "financials", "internal/layout", "internal/runner", "internal/store", "internal/upgrade", "internal/yamlx", "projection", "regimes", "reinsurance", "reporting", "reserves", "scenarios", "scenarios/generate", "tables"},
+	// internal/gui: a close's results workbook is built from the valuation
+	// pages' own exhibits (VX, gui.Workbooks), as the GUI builds it.
+	"cmd/actuarigo":     {"internal/gui", "reporting/session", "financials", "internal/buildstamp", "internal/modeltables", "internal/runner", "internal/upgrade", "internal/yamlx", "projection", "reporting", "reporting/aoc", "reporting/period", "scenarios", "scenarios/generate"},
+	"cmd/actuarigo-gui": {".", "internal/buildstamp", "internal/gui"}, // ".": the module root's embedded documentation, for Help
 	// The standalone CSV migration tool shares the table metadata codec.
 	"tools/convert_select_ultimate": {"internal/yamlx"},
+	// The expense and commission list converter (EC1) writes through the
+	// atomic writer.
+	"tools/ecconvert": {"internal/yamlx"},
 	// The module root only embeds the actuarial documentation (helpdocs.go);
 	// cmd/actuarigo-gui hands it to the server, so internal/gui never
 	// imports the root and its tests pass their own files.
@@ -116,7 +146,7 @@ var allowedImports = map[string][]string{
 	// scenarios for the files a market snapshot names (VB01_12a, namedBy).
 	// VB02_2c: assumptions supplies the canonical liability basis/overlay
 	// loader for engine-owned stress readbacks, moved intact out of the GUI.
-	"reporting/period": {"assumptions", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "regimes", "reporting", "reporting/compile", "reporting/plan", "scenarios"},
+	"reporting/period": {"assumptions", "internal/buildstamp", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "regimes", "reporting", "reporting/compile", "reporting/plan", "scenarios"},
 	// The analysis of change's ladder (VB01_8a): each rung a period's
 	// inputs with roles replaced (the store's blobs; the rolled snapshot and
 	// the new issues through the runner and the in-force reader), compiled
@@ -132,6 +162,7 @@ var allowedImports = map[string][]string{
 	"internal/invariants": {}, // the invariant suite (SPEC_40i)
 	"internal/docscheck":  {}, // the documentation checks (DC1): links, layout, worked examples
 	"internal/stress":     {},
+	"tools/audit":         {}, // starter workbook regression checks
 }
 
 // engine are the packages that must never reach the runner or the GUI,
@@ -336,14 +367,14 @@ func TestThirdPartyModules(t *testing.T) {
 // productComparisons are the == and != comparisons with a product type
 // (ProductX, projection.ProductX) in non-test files outside
 // projection/products.go, by file and function, and how many each has. The
-// count can only go down: behaviour flags belong in the feature table
+// count can only go down: behavior flags belong in the feature table
 // (projection/products.go). When a refactor removes one, lower its count
 // here (or delete the entry) so that the slot is not reused.
 var productComparisons = map[string]int{
-	"internal/runner/load.go:load":   1,
-	"projection/group.go:groupBy":    2,
-	"projection/inforce.go:accept":   1,
-	"projection/stream.go:AddPolicy": 1,
+	"internal/runner/load.go:loadWithAssetState": 1,
+	"projection/group.go:groupBy":                2,
+	"projection/inforce.go:accept":               1,
+	"projection/stream.go:AddPolicy":             1,
 }
 
 func TestProductComparisons(t *testing.T) {
@@ -379,7 +410,7 @@ func TestProductComparisons(t *testing.T) {
 	}
 	for _, site := range slices.Sorted(maps.Keys(got)) {
 		if n, want := got[site], productComparisons[site]; n > want {
-			t.Errorf("%s: %d product-type comparisons, %d allowed: put the behaviour in the feature table (projection/products.go), not in a new == Product branch", site, n, want)
+			t.Errorf("%s: %d product-type comparisons, %d allowed: put the behavior in the feature table (projection/products.go), not in a new == Product branch", site, n, want)
 		}
 	}
 	for _, site := range slices.Sorted(maps.Keys(productComparisons)) {

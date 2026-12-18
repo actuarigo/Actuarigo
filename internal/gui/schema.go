@@ -125,7 +125,7 @@ type feature struct {
 	// Products take the feature: filled from the feature table.
 	Products []string `json:"products,omitempty"`
 	// Fields are the in-force fields read only while the feature is on
-	// (projection.FieldKeys under a key it owns), in catalogue order:
+	// (projection.FieldKeys under a key it owns), in catalog order:
 	// filled from the feature table.
 	Fields []string `json:"fields,omitempty"`
 	// Home is the section whose toggle switches the feature, when not the
@@ -210,8 +210,6 @@ var features = []feature{
 		Description: "Benefits a record attaches by name: accidental death, term on the insured or a second life, claim cost riders (waiver of premium) and accelerated critical illness."},
 	{Name: "policy_loans", Label: "Policy loans", Keys: []string{"policy_loans"},
 		Description: "The loans policies hold at the valuation date: the rate they grow at, what the collateral earns, and what happens when a loan reaches the cash value. No new loans are taken."},
-	{Name: "commissions_on_av", Label: "Commission on account value", Keys: []string{"commissions.upfront_pct_of_av", "commissions.trail_pct_of_av_by_policy_year"}, Pick: "on_av",
-		Description: "A commission on the account value: an upfront share in policy year 1 and a trail by policy year."},
 	{Name: "chargebacks", Label: "Commission chargebacks", Keys: []string{"commissions.chargebacks"}, Pick: "chargebacks",
 		Description: "A share of the commission paid back to the company on an early death or lapse."},
 }
@@ -405,22 +403,8 @@ type pick struct {
 
 // picks is the checklist, in the page's order.
 var picks = []pick{
-	{ID: "acq_per_policy", List: "expenses", Group: "Acquisition", Label: "Per policy", Per: "per policy", Keys: []string{"expenses.acquisition.per_policy"}},
-	{ID: "acq_per_1000_face", List: "expenses", Group: "Acquisition", Label: "Per 1,000 of face", Per: "per 1,000 of face", Keys: []string{"expenses.acquisition.per_1000_face"},
-		NotFor: []string{projection.ProductSPIA, projection.ProductFDA, projection.ProductFIA}},
-	{ID: "acq_pct_of_first_year_premium", List: "expenses", Group: "Acquisition", Label: "Share of first-year premium", Per: "of first-year premium", Keys: []string{"expenses.acquisition.pct_of_first_year_premium"}},
-	{ID: "per_policy", List: "expenses", Group: "Each year", Label: "Per policy per year", Per: "per year", Keys: []string{"expenses.per_policy_annual"}},
-	{ID: "pct_of_premium", List: "expenses", Group: "Each year", Label: "Share of each premium", Per: "of each premium", Keys: []string{"expenses.pct_of_premium"}},
-	{ID: "pct_of_av", List: "expenses", Group: "Each year", Label: "Share of account value per year", Per: "of account value per year", Keys: []string{"expenses.pct_of_av"}},
 	{ID: "premium_tax", List: "expenses", Group: "Each year", Label: "Premium tax", Per: "of each premium", Keys: []string{"expenses.premium_tax"}},
-	{ID: "inflation", List: "expenses", Group: "Inflation", Label: "Expense inflation", Per: "per year", Keys: []string{"expenses.inflation"}, With: []string{"per_policy", "acq_per_policy"}},
-	{ID: "upfront", List: "commissions", Label: "Upfront % of premium", Keys: []string{"commissions.upfront_pct_of_premium"}},
-	{ID: "trail", List: "commissions", Label: "Trail % of premium by policy year", Keys: []string{"commissions.trail_pct_of_premium_by_policy_year"}},
-	{ID: "on_av", List: "commissions", Label: "% of account value (upfront, trail)", Keys: []string{"commissions.upfront_pct_of_av", "commissions.trail_pct_of_av_by_policy_year"}},
-	{ID: "up_to_target", List: "commissions", Label: "On premium up to target, by policy year",
-		Keys: []string{"universal_life.commissions_on_premium.up_to_target_by_policy_year", "indexed_universal_life.commissions_on_premium.up_to_target_by_policy_year"}},
-	{ID: "excess", List: "commissions", Label: "On premium above target, by policy year",
-		Keys: []string{"universal_life.commissions_on_premium.excess_by_policy_year", "indexed_universal_life.commissions_on_premium.excess_by_policy_year"}},
+	{ID: "expense_scale", List: "expenses", Group: "Each year", Label: "Expense scale", Per: "× every expense item", Keys: []string{"expenses.scale"}},
 	{ID: "chargebacks", List: "commissions", Label: "Chargebacks", Feature: "chargebacks"},
 }
 
@@ -494,10 +478,10 @@ func init() {
 }
 
 // featureFields are the in-force fields read under a key the feature owns
-// (projection.FieldKeys, featureOf), in catalogue order.
+// (projection.FieldKeys, featureOf), in catalog order.
 func featureFields(name string) []string {
 	var out []string
-	for _, c := range projection.InforceCatalogue().Fields {
+	for _, c := range projection.InforceCatalog().Fields {
 		if slices.ContainsFunc(projection.FieldKeys(c.Name), func(k string) bool { return featureOf(k) == name }) {
 			out = append(out, c.Name)
 		}

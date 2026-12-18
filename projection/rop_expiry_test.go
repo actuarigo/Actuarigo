@@ -70,7 +70,7 @@ func TestROPAtExpiry(t *testing.T) {
 		t.Fatalf("death benefit %v with rop_interest", ci.DeathBenefit[100])
 	}
 
-	// rop_paid_on death is the preneed behaviour: the accumulated premiums
+	// rop_paid_on death is the preneed behavior: the accumulated premiums
 	// on death in the ROP years and nothing at expiry, as a product whose
 	// default it is (preneed) projects the same policy.
 	death := ropTerm

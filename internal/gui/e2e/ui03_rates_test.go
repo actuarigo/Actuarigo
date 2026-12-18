@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // sourcesAt opens the source menu of the standard field at sel (a .num
@@ -78,7 +76,7 @@ func TestUI03DividendRates(t *testing.T) {
 	if raw := e.readFile("liability_assumptions_wl_par.yaml"); !saved || !strings.Contains(raw, "accumulation_rate: {rate: 0.035, floor: 0.02}") {
 		t.Errorf("saved %v without the floor:\n%s", saved, raw)
 	}
-	b, err := assumptions.LoadBasis(path)
+	b, err := loadBasis(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +95,7 @@ func TestUI03DividendRates(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^  accumulation_rate:\n    - \{`).MatchString(raw) {
 		t.Errorf("varied by %s: the rate is not saved as rules:\n%s", dim, raw)
 	}
-	if b, err := assumptions.LoadBasis(path); err != nil || b.Dividends.AccumulationRate.IsFlat() {
+	if b, err := loadBasis(path); err != nil || b.Dividends.AccumulationRate.IsFlat() {
 		t.Errorf("varied by %s: %v", dim, err)
 	}
 	e.open("/product/wl/modeling")
@@ -148,7 +146,7 @@ func TestUI03LoanRate(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^  charged_rate:\n    - \{`).MatchString(raw) {
 		t.Errorf("varied by %s: the loan rate is not saved as rules:\n%s", dim, raw)
 	}
-	if b, err := assumptions.LoadBasis(path); err != nil || b.PolicyLoans.ChargedRate.IsFlat() {
+	if b, err := loadBasis(path); err != nil || b.PolicyLoans.ChargedRate.IsFlat() {
 		t.Errorf("varied by %s: %v", dim, err)
 	}
 	e.open("/product/wl_loans/modeling")

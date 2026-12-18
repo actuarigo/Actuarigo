@@ -10,6 +10,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/scenarios"
 )
 
 func near(a, b, tol float64) bool { return math.Abs(a-b) <= tol*math.Max(1, math.Abs(b)) }
@@ -132,9 +133,8 @@ func TestZeroNIERAndNoReserves(t *testing.T) {
 func TestConfigValidation(t *testing.T) {
 	base, _ := os.ReadFile("../testdata/financials.yaml")
 	cases := map[string]struct{ from, to, want string }{
-		"typo":         {"nier:", "neir:", "neir"},
-		"percent":      {"nier: 0.05", "nier: 5", "looks wrong"},
-		"missing seed": {"initial_surplus: 0", "", "initial_surplus"},
+		"typo":    {"nier:", "neir:", "neir"},
+		"percent": {"nier: 0.05", "nier: 5", "looks wrong"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -144,6 +144,28 @@ func TestConfigValidation(t *testing.T) {
 				t.Fatalf("err %v, want mention of %q", err, c.want)
 			}
 		})
+	}
+}
+
+// ACT-75: a blank initial surplus is 0, the key absent or empty, an
+// entity's amount blank or a map naming no entity; the run's statements
+// are the same as with initial_surplus: 0.
+func TestBlankInitialSurplusIsZero(t *testing.T) {
+	base, _ := os.ReadFile("../testdata/financials.yaml")
+	load := func(line string) (*Config, error) {
+		p := filepath.Join(t.TempDir(), "f.yaml")
+		os.WriteFile(p, []byte(strings.Replace(string(base), "initial_surplus: 0", line, 1)), 0o644)
+		return LoadConfig(p)
+	}
+	for _, line := range []string{"", "initial_surplus:", "initial_surplus: ~", "initial_surplus: {}"} {
+		c, err := load(line)
+		if err != nil || c.InitialSurplus != 0 || c.InitialSurplusByEntity != nil {
+			t.Errorf("%q: %v %v", line, err, c)
+		}
+	}
+	c, err := load("initial_surplus: {cedant: , re_bm: 250}")
+	if err != nil || c.InitialSurplus != 250 || len(c.InitialSurplusByEntity) != 2 || c.InitialSurplusByEntity["cedant"] != 0 {
+		t.Errorf("an entity's blank amount: %v %+v", err, c)
 	}
 }
 
@@ -166,7 +188,7 @@ func TestInitialSurplusByEntity(t *testing.T) {
 	if c, err = load("300"); err != nil || c.InitialSurplus != 300 || c.InitialSurplusByEntity != nil {
 		t.Errorf("scalar: %v %v %v", c, err, c.InitialSurplusByEntity)
 	}
-	for _, bad := range []string{"{cedant: x}", "{}", "[1, 2]"} {
+	for _, bad := range []string{"{cedant: x}", "[1, 2]"} {
 		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "initial_surplus") {
 			t.Errorf("%s: err %v", bad, err)
 		}
@@ -174,7 +196,7 @@ func TestInitialSurplusByEntity(t *testing.T) {
 }
 
 func TestAssetPortfolioStatements(t *testing.T) {
-	cfg, err := LoadConfig("../testdata/financials_assets.yaml")
+	cfg, err := loadAssets("../testdata/financials_assets.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +259,7 @@ func TestAssetPortfolioStatements(t *testing.T) {
 		late[k] = starts[k].AddDate(0, 1, 0)
 	}
 	for _, group := range []string{projection.TotalGroup, "P1"} {
-		if cfg, err = LoadConfig("../testdata/financials_assets.yaml"); err != nil {
+		if cfg, err = loadAssets("../testdata/financials_assets.yaml"); err != nil {
 			t.Fatal(err)
 		}
 		surplus := 0.0
@@ -261,12 +283,48 @@ func mustBuild(t *testing.T, group string, a *projection.Aggregate, starts []tim
 	return s
 }
 
+// assetFixtures are the asset fixtures' financials files (testdata/financials_assets*.yaml) and
+// the pool each is run on, as actuarigo upgrade converted the old single asset file it named
+// (TD1c): its portfolio (testdata/assets/<portfolio>.csv through the built-in columns, its
+// portfolio and class assumptions beside it), its strategy (testdata/strategies/) and the
+// interest rate scenario file the model names (testdata/asset_models/).
+var assetFixtures = map[string][3]string{
+	"financials_assets.yaml":          {"asset_inforce", "assets", "interest_scenarios.yaml"},
+	"financials_assets_trading.yaml":  {"asset_inforce_rated", "assets_trading", "interest_scenarios_trading.yaml"},
+	"financials_assets_mix.yaml":      {"asset_inforce_rated", "assets_mix", "interest_scenarios_trading.yaml"},
+	"financials_assets_external.yaml": {"asset_inforce_external", "assets_external", "interest_scenarios_trading.yaml"},
+}
+
+// loadAssets loads a financials file as a run of its asset fixture's model does: on the pool
+// assetFixtures names for it (any other file loads alone, LoadConfig).
+func loadAssets(path string) (*Config, error) {
+	fx, ok := assetFixtures[filepath.Base(path)]
+	if !ok {
+		return LoadConfig(path)
+	}
+	td := filepath.Join(filepath.Dir(path), "assets")
+	rates, err := scenarios.LoadInterestRates(filepath.Join(td, fx[2]))
+	if err != nil {
+		return nil, err
+	}
+	class := assets.ClassSpec{Name: fx[0], Holdings: assets.FileRef{File: filepath.Join(td, fx[0]+".csv"), Layout: assets.BuiltinLegacyHoldings},
+		Assumptions: filepath.Join(td, fx[0]+"_class_assumptions.yaml")}
+	if fx[0] == "asset_inforce_external" {
+		class.Cashflows = []assets.FileRef{{File: filepath.Join(td, "external_cashflows.csv"), Layout: assets.BuiltinLegacyCashflows}}
+	}
+	val, _ := time.Parse(time.DateOnly, "2026-01-31")
+	pool := &assets.PoolSpec{Source: path, ValuationDate: val,
+		Portfolios: []assets.PortfolioSpec{{Name: fx[0], Assumptions: filepath.Join(td, fx[0]+"_assumptions.yaml"), Classes: []assets.ClassSpec{class}}},
+		Strategy:   &assets.StrategyRef{Name: fx[1], File: filepath.Join(filepath.Dir(path), "strategies", fx[1]+".yaml")}}
+	return LoadConfigWith(path, assets.LoadOptions{InterestRates: &rates, Pool: pool})
+}
+
 // TestTradingPortfolioStatements: with a strategy that trades, the balance
 // sheet's assets are still the portfolio (bonds, accrued interest, cash),
-// with realised gains an income line of their own.
+// with realized gains an income line of their own.
 func TestTradingPortfolioStatements(t *testing.T) {
 	for _, kind := range []string{"trading", "mix"} {
-		cfg, err := LoadConfig("../testdata/financials_assets_" + kind + ".yaml")
+		cfg, err := loadAssets("../testdata/financials_assets_" + kind + ".yaml")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,10 +339,10 @@ func TestTradingPortfolioStatements(t *testing.T) {
 		gains, trades := 0.0, len(p.Trades)
 		prevSurplus := s.OpeningSurplus
 		for k := 0; k < s.Len(); k++ {
-			if s.InvestmentIncome[k] != p.NetInvestmentIncome[k] || s.RealisedGains[k] != p.RealisedGains[k] {
-				t.Fatalf("%s month %d: income %v, gains %v", kind, k+1, s.InvestmentIncome[k], s.RealisedGains[k])
+			if s.InvestmentIncome[k] != p.NetInvestmentIncome[k] || s.RealizedGains[k] != p.RealizedGains[k] {
+				t.Fatalf("%s month %d: income %v, gains %v", kind, k+1, s.InvestmentIncome[k], s.RealizedGains[k])
 			}
-			gains += math.Abs(s.RealisedGains[k])
+			gains += math.Abs(s.RealizedGains[k])
 			if !near(s.Assets[k], p.TotalAssets(k), 1e-9) {
 				t.Fatalf("%s month %d: assets %v, portfolio %v", kind, k+1, s.Assets[k], p.TotalAssets(k))
 			}
@@ -309,16 +367,18 @@ func TestTradingPortfolioStatements(t *testing.T) {
 func TestInvestmentIncomeSwitchValidation(t *testing.T) {
 	base, _ := os.ReadFile("../testdata/financials_assets.yaml")
 	nier, _ := os.ReadFile("../testdata/financials.yaml")
+	// The fixture as it named the old single asset file, before actuarigo upgrade converted it (TD1c).
+	legacy := []byte("format_version: 2\n\ninvestment_income: asset_portfolio\nassets: assets/assets.yaml\ninitial_surplus: 100000\n")
 	cases := map[string]struct {
 		base           []byte
 		from, to, want string
 	}{
-		"unknown basis":                     {base, "asset_portfolio", "bonds", "must be nier or asset_portfolio"},
-		"assets at v3":                      {base, "format_version: 2", "format_version: 3", "run actuarigo upgrade"},
-		"opening_assets with a legacy file": {base, "initial_surplus", "opening_assets: {scale_to: liabilities}\ninitial_surplus", "opening_assets"},
-		"nier with assets":                  {base, "initial_surplus", "nier: 0.05\ninitial_surplus", `"nier" is for`},
-		"assets with nier":                  {nier, "initial_surplus", "assets: x.yaml\ninitial_surplus", `"assets" is for`},
-		"bad assets file":                   {base, "assets/assets.yaml", "assets/missing.yaml", "missing.yaml"},
+		"unknown basis":    {base, "asset_portfolio", "bonds", "must be nier or asset_portfolio"},
+		"nier with assets": {base, "initial_surplus", "nier: 0.05\ninitial_surplus", `"nier" is for`},
+		// The old single asset file is no longer read (TD1c): assets: is an
+		// unknown key, at any format version and on either basis.
+		"assets with nier":   {nier, "initial_surplus", "assets: x.yaml\ninitial_surplus", `unknown field "assets"`},
+		"assets on the pool": {legacy, "format_version: 2", "format_version: 2", `unknown field "assets"`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -619,7 +679,7 @@ func TestPolicyLoansConfig(t *testing.T) {
 }
 
 func TestOpeningCashChecks(t *testing.T) {
-	cfg, err := LoadConfig("../testdata/financials_assets.yaml")
+	cfg, err := loadAssets("../testdata/financials_assets.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -646,7 +706,7 @@ func TestOpeningCashChecks(t *testing.T) {
 }
 
 func TestOpeningAssetScaling(t *testing.T) {
-	cfg, err := LoadConfig("../testdata/financials_assets.yaml")
+	cfg, err := loadAssets("../testdata/financials_assets.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

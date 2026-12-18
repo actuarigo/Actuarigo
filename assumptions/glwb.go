@@ -12,7 +12,7 @@ package assumptions
 //	  withdrawal_pct_by_age:              # vary; attained age at first withdrawal -> annual %
 //	    - {age: 55, value: 0.040}
 //	    - {age: 65, value: 0.050}
-//	  utilisation_by_age: [{age: 60, value: 0.10}, {age: 70, value: 0.80}]   # vary; or utilisation_by_policy_year: [...]
+//	  utilization_by_age: [{age: 60, value: 0.10}, {age: 70, value: 0.80}]   # vary; or utilization_by_policy_year: [...]
 //	  efficiency: 1.0                     # optional; default 1
 //	  excess_treatment: pro_rata          # optional; or dollar_for_dollar
 //	  fee_pct_of_benefit_base: 0.0095     # optional; default 0
@@ -43,8 +43,8 @@ package assumptions
 // Step tables (by age or moneyness) give the value at the largest point at
 // or below the one looked up, held flat outside the table: below its first
 // point the first value applies. Points must increase.
-// utilisation_by_policy_year is a vector by policy year (the last repeats).
-// Utilisation is cumulative, so its values may not decrease.
+// utilization_by_policy_year is a vector by policy year (the last repeats).
+// Utilization is cumulative, so its values may not decrease.
 
 import (
 	"errors"
@@ -157,12 +157,12 @@ type GLWB struct {
 	// share by attained age at the first withdrawal and years waited, in
 	// place of WithdrawalPct.
 	WithdrawalTable *GLWBWithdrawalTable
-	// Utilisation is the cumulative share of contracts withdrawing: by
-	// attained age (UtilisationByAge), or else by policy year
-	// (UtilisationByPolicyYear, a vector).
-	UtilisationByAge        Varying[[]Step]
-	UtilisationByPolicyYear Varying[[]float64]
-	ByPolicyYear            bool // utilisation is by policy year
+	// Utilization is the cumulative share of contracts withdrawing: by
+	// attained age (UtilizationByAge), or else by policy year
+	// (UtilizationByPolicyYear, a vector).
+	UtilizationByAge        Varying[[]Step]
+	UtilizationByPolicyYear Varying[[]float64]
+	ByPolicyYear            bool // utilization is by policy year
 	// Efficiency is the share of the guaranteed amount a withdrawing
 	// contract takes.
 	Efficiency      float64
@@ -215,11 +215,11 @@ type PolicyGLWB struct {
 	withdrawals       *stdGrid
 	withdrawalRates   RepeatingVector
 	withdrawalsAnnual *stdAnnual
-	// Utilisation is by attained age (UtilisationByAge) or by policy year
-	// (UtilisationByPolicyYear), as GLWB.ByPolicyYear says.
-	UtilisationByAge        []Step
-	UtilisationByPolicyYear RepeatingVector
-	UtilisationIndex        ListIndex // where the policy's months fall in UtilisationByPolicyYear
+	// Utilization is by attained age (UtilizationByAge) or by policy year
+	// (UtilizationByPolicyYear), as GLWB.ByPolicyYear says.
+	UtilizationByAge        []Step
+	UtilizationByPolicyYear RepeatingVector
+	UtilizationIndex        ListIndex // where the policy's months fall in UtilizationByPolicyYear
 }
 
 // For resolves the rider for a policy; nil for no rider.
@@ -238,9 +238,9 @@ func (g *GLWB) For(p Policy) (*PolicyGLWB, error) {
 	var e1, e2, e3, e5 error
 	out.WithdrawalPct, e1 = g.WithdrawalPct.For(p)
 	out.withdrawalRates, e5 = g.WithdrawalRates.For(p)
-	out.UtilisationByAge, e2 = g.UtilisationByAge.For(p)
-	out.UtilisationByPolicyYear, e3 = g.UtilisationByPolicyYear.For(p)
-	out.UtilisationIndex = ListIndexFor(g.UtilisationByPolicyYear, p)
+	out.UtilizationByAge, e2 = g.UtilizationByAge.For(p)
+	out.UtilizationByPolicyYear, e3 = g.UtilizationByPolicyYear.For(p)
+	out.UtilizationIndex = ListIndexFor(g.UtilizationByPolicyYear, p)
 	var e4 error
 	if g.WithdrawalTable != nil {
 		out.withdrawals, e4 = g.WithdrawalTable.block(p) // the error names the input
@@ -331,8 +331,8 @@ type glwbFile struct {
 	RatchetAfterWithdrawals *bool                `yaml:"ratchet_after_withdrawals"`                                                     // optional; default true
 	WithdrawalPct           *stepTableFile       `yaml:"withdrawal_pct_by_age" indexes:"attained_age" index_scope:"policy"`             // or withdrawal_pct_table
 	WithdrawalTable         *tableRef            `yaml:"withdrawal_pct_table" indexes:"attained_age,years_waited" index_scope:"policy"` // or withdrawal_pct_by_age; each index holds outside the rows
-	UtilisationByAge        *stepTableFile       `yaml:"utilisation_by_age" indexes:"attained_age" index_scope:"policy" read:"monthly"` // one of the two utilisation keys
-	UtilisationByPolicyYear *Varying[[]float64]  `yaml:"utilisation_by_policy_year" read:"monthly" blank:"0" blankclass:"feature"`      // one of the two utilisation keys
+	UtilizationByAge        *stepTableFile       `yaml:"utilization_by_age" indexes:"attained_age" index_scope:"policy" read:"monthly"` // one of the two utilization keys
+	UtilizationByPolicyYear *Varying[[]float64]  `yaml:"utilization_by_policy_year" read:"monthly" blank:"0" blankclass:"feature"`      // one of the two utilization keys
 	Efficiency              *float64             `yaml:"efficiency" blank:"1" blankclass:"multiplicative"`                              // optional; default 1
 	ExcessTreatment         *string              `yaml:"excess_treatment"`                                                              // optional; default pro_rata
 	FeePct                  *float64             `yaml:"fee_pct" blank:"0" blankclass:"additive"`                                       // optional; default 0
@@ -372,8 +372,8 @@ type incomeAvailableFile struct {
 
 type rollUpFile struct {
 	Rate                 *float64 `yaml:"rate" blank:"0" blankclass:"rate"`
-	Type                 *string  `yaml:"type"`                                             // optional; default compound
-	Multiplier           *float64 `yaml:"multiplier" blank:"1" blankclass:"multiplicative"` // credited_interest_multiple only, and required there
+	Type                 *string  `yaml:"type"`                                      // optional; default compound
+	Multiplier           *float64 `yaml:"multiplier" blank:"0" blankclass:"feature"` // credited_interest_multiple only; blank: 0, as the rider runs it (no multiple of the credited rate)
 	Years                *int     `yaml:"years" blank:"0" blankclass:"feature"`
 	UntilFirstWithdrawal *bool    `yaml:"until_first_withdrawal"` // optional; default true
 	From                 *string  `yaml:"from"`                   // optional; default issue
@@ -427,7 +427,7 @@ func (s *stepTableFile) rateSchedule(key string, cumulative bool) (Varying[[]flo
 				return v, err
 			}
 			if cumulative && i > 0 && x < run.Values[i-1] {
-				return v, fmt.Errorf("%s: %v is below %v: utilisation is cumulative", key, x, run.Values[i-1])
+				return v, fmt.Errorf("%s: %v is below %v: utilization is cumulative", key, x, run.Values[i-1])
 			}
 		}
 	}
@@ -500,7 +500,7 @@ func (s *stepTableFile) build(key string, cumulative bool) (Varying[[]Step], err
 					errs = append(errs, fmt.Errorf("%s.age = %d must be above the age before it (%d)", at, *r.Age, *rows[i-1].Age))
 				}
 				if cumulative && i > 0 && rows[i-1].Value != nil && *r.Value < *rows[i-1].Value {
-					errs = append(errs, fmt.Errorf("%s.value = %v is below the value before it (%v): utilisation is cumulative", at, *r.Value, *rows[i-1].Value))
+					errs = append(errs, fmt.Errorf("%s.value = %v is below the value before it (%v): utilization is cumulative", at, *r.Value, *rows[i-1].Value))
 				}
 			}
 		}
@@ -673,25 +673,26 @@ func (f *glwbFile) buildOnce(key string) (*GLWB, []error) {
 		g.WithdrawalPct = Flat([]Step{{At: 0, Value: 0}}).Named(b.at("withdrawal_pct_by_age"))
 	}
 	switch {
-	case f.UtilisationByAge != nil && f.UtilisationByPolicyYear != nil:
-		b.errorf("give utilisation_by_age or utilisation_by_policy_year, not both")
-	case f.UtilisationByAge != nil && f.UtilisationByAge.rates.IsSet():
+	case f.UtilizationByAge != nil && f.UtilizationByPolicyYear != nil:
+		b.errorf("give utilization_by_age or utilization_by_policy_year, not both")
+	case f.UtilizationByAge != nil && f.UtilizationByAge.rates.IsSet():
 		var err error
 		g.ByPolicyYear = true
-		g.UtilisationByPolicyYear, err = f.UtilisationByAge.rateSchedule(b.at("utilisation_by_age"), true)
+		g.UtilizationByPolicyYear, err = f.UtilizationByAge.rateSchedule(b.at("utilization_by_age"), true)
 		b.add(err)
-	case f.UtilisationByAge != nil:
+	case f.UtilizationByAge != nil:
 		var err error
-		g.UtilisationByAge, err = f.UtilisationByAge.build(b.at("utilisation_by_age"), true)
+		g.UtilizationByAge, err = f.UtilizationByAge.build(b.at("utilization_by_age"), true)
 		b.add(err)
-	case f.UtilisationByPolicyYear != nil:
-		g.ByPolicyYear, g.UtilisationByPolicyYear = true, f.UtilisationByPolicyYear.Named(b.at("utilisation_by_policy_year"))
-		for _, xs := range g.UtilisationByPolicyYear.Values() {
+	case f.UtilizationByPolicyYear != nil:
+		g.ByPolicyYear, g.UtilizationByPolicyYear = true, f.UtilizationByPolicyYear.Named(b.at("utilization_by_policy_year"))
+		g.UtilizationByPolicyYear.blankRulesAs([]float64{0}) // a rule with no value: no withdrawals start, as left out
+		for _, xs := range g.UtilizationByPolicyYear.Values() {
 			if len(xs) == 0 {
-				b.addf("utilisation_by_policy_year: give at least one rate")
+				b.addf("utilization_by_policy_year: give at least one rate")
 			}
 			for i, x := range xs {
-				if err := yamlx.Unit(fmt.Sprintf("%s[%d]", b.at("utilisation_by_policy_year"), i), x); err != nil {
+				if err := yamlx.Unit(fmt.Sprintf("%s[%d]", b.at("utilization_by_policy_year"), i), x); err != nil {
 					b.add(err)
 				}
 			}
@@ -699,20 +700,20 @@ func (f *glwbFile) buildOnce(key string) (*GLWB, []error) {
 		// Cumulative along time: a list by year as it runs; a table by two
 		// indexes along each of its axes (ListRuns), as every index
 		// advances with the policy, not across its cells in file order.
-		for _, run := range ListRuns(g.UtilisationByPolicyYear) {
+		for _, run := range ListRuns(g.UtilizationByPolicyYear) {
 			xs := run.Values
 			for i := 1; i < len(xs); i++ {
 				if x := xs[i]; x < xs[i-1] && yamlx.Unit("", x) == nil {
 					if run.Along == "" {
-						b.addf("utilisation_by_policy_year[%d] = %v is below the year before (%v): utilisation is cumulative", i, x, xs[i-1])
+						b.addf("utilization_by_policy_year[%d] = %v is below the year before (%v): utilization is cumulative", i, x, xs[i-1])
 					} else {
-						b.addf("utilisation_by_policy_year: the table's %v is below the %v before it along %s: utilisation is cumulative", x, xs[i-1], run.Along)
+						b.addf("utilization_by_policy_year: the table's %v is below the %v before it along %s: utilization is cumulative", x, xs[i-1], run.Along)
 					}
 				}
 			}
 		}
 	default: // blank: no policy starts its withdrawals
-		g.UtilisationByAge = Flat([]Step{{At: 0, Value: 0}}).Named(b.at("utilisation_by_age"))
+		g.UtilizationByAge = Flat([]Step{{At: 0, Value: 0}}).Named(b.at("utilization_by_age"))
 	}
 	if f.Efficiency != nil {
 		g.Efficiency = checked(b, f.Efficiency, "efficiency", yamlx.Unit)

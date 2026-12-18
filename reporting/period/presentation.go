@@ -189,7 +189,7 @@ func InactiveWaterfall(pl *plan.Plan, groups []any, inactive []compile.InactiveS
 			}
 			for _, closed := range inactive {
 				if closed.Basis == pl.Regime && closed.Step == component && (closed.Member == "block="+member || closed.Member == "") {
-					rows = append(rows, map[string]any{"step": component, "label": label(component), "level": "block", "member": member, "node": closed.Node, "computed": false, "value": nil, "note": closed.Reason, "tag": map[string]any{"kind": "grey", "text": "not applicable"}})
+					rows = append(rows, map[string]any{"step": component, "label": label(component), "level": "block", "member": member, "node": closed.Node, "computed": false, "value": nil, "note": closed.Reason, "tag": map[string]any{"kind": "gray", "text": "not applicable"}})
 					break
 				}
 			}
@@ -631,11 +631,16 @@ func isDeficitStep(p *plan.Plan, id string) bool {
 }
 
 // MemberWords is a member as the pages name it: "block=deal_7" reads
-// "block deal_7", "scenario=3" "scenario 3".
+// "block deal_7", "scenario=3" "scenario 3", a unit an IFRS 17 cohort in
+// words ("unit=general/term/2026/other/co" reads "cohort Term 2026 ·
+// Other, General", compile.GroupLabelWords).
 func MemberWords(member string) string {
 	k, v, ok := strings.Cut(member, "=")
 	if !ok {
 		return member
+	}
+	if k == "unit" {
+		return compile.GroupLabelWords(v) // a unit is a cohort to the user
 	}
 	return k + " " + v
 }
@@ -654,7 +659,7 @@ func NodeTitle(label, member string) string {
 var rungTitles = map[string]string{
 	"opening": "Opening", "model_setup": "Model and setup changes", "expected": "Expected", "new_business": "New business",
 	"experience_liability": "Liability experience", "experience_asset": "Asset experience", "non_economic": "Non-economic assumptions",
-	"economic": "Economic", "closing": "Closing", "unwind": "Unwind", "other_endpoint": "Other changes at the endpoints",
+	"economic": "Economic", "economic_risk_free": "Risk-free rate update", "economic_spreads": "Spread update", "closing": "Closing", "unwind": "Unwind", "other_endpoint": "Other changes at the endpoints",
 }
 
 // RungTitle is a ladder row's name on the page: the plan's movement name,

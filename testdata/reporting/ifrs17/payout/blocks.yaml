@@ -1,0 +1,4 @@
+# TEST FIXTURE (IF1a): a made-up block.
+format_version: 1
+blocks:
+  - {name: payout, entity: payout_co, fungibility: pooled, lines: [spia]}

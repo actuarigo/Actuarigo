@@ -48,7 +48,7 @@ func runServer(t *testing.T) (s *Server, runFile, out string) {
 	basis := "extends: " + filepath.Join(td, "liability_assumptions.yaml") + "\nmaturity_age: 121\nlapse:\n  rates_by_policy_year: [0.0]\n"
 	proj := "valuation_date: 2026-01-31\nhorizon_years: 50\ntime_step: monthly\nlines_of_business:\n  - name: preneed\n    product: preneed\n" +
 		"    inforce: " + filepath.Join(td, "modelpoints.csv") + "\n    inforce_layout: " + filepath.Join(td, "inforce", "actuarigo_standard.yaml") + "\n    assumptions: basis.yaml\n"
-	raw := "projection: projection.yaml\nreserves: none\nnonforfeiture: none\nfinancials: none\nout: out\nlines: [preneed]\nseriatim: true\nworkers: 2\n"
+	raw := "projection: projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\nlines: [preneed]\nseriatim: true\nworkers: 2\n"
 	for name, text := range map[string]string{"basis.yaml": basis, "projection.yaml": proj, "run.yaml": raw} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -135,7 +135,7 @@ func TestRunStopIsStopped(t *testing.T) {
 	stopped := make(chan struct{})
 	defer func(f func(context.Context, runner.Options) error) { runProjection = f }(runProjection)
 	runProjection = func(ctx context.Context, opt runner.Options) error {
-		<-stopped // the run goes on after Stop: the projection sees a cancelled context
+		<-stopped // the run goes on after Stop: the projection sees a canceled context
 		return runner.Run(ctx, opt)
 	}
 	if rec := s.call("POST", "/api/run", map[string]any{"path": runFile}); rec.Code != http.StatusOK {

@@ -9,7 +9,18 @@ lapse:
   rates_by_policy_year:
     - {value: [0.05]}
 expenses:
-  per_policy_annual: 60.00
-  pct_of_premium: 0.025
+  items:
+    - name: Maintenance per policy
+      counts_as: maintenance
+      charged_on: per_policy
+      rate: 60.00
+    - name: Maintenance share of premium
+      counts_as: maintenance
+      charged_on: premium
+      rate: 0.025
 commissions:
-  trail_pct_of_premium_by_policy_year: [0.02]
+  items:
+    - name: Renewal commission
+      charged_on: premium
+      rate_by_policy_year: [0.02]
+      from_policy_year: 2

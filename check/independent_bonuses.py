@@ -155,7 +155,7 @@ def run(case):
             continue
         open(proj, "w").write(f"valuation_date: 2026-01-31\nhorizon_years: {horizon}\ntime_step: monthly\ncash_flow_timing: {tau}\n"
                               "lines_of_business:\n" + "".join(group))
-        subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", proj, "-reserves", "none", "-financials", "none",
+        subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", proj, "-financials", "none",
                         "-nonforfeiture", f"{td}/nonforfeiture/preneed_us_snfl.yaml", "-detail", "all", "-out", out]),
                        cwd=root, check=True, capture_output=True)
     bases = {name: (load(f"{td}/{basis}") if case == "base" else load(f"{tmp}/{name}.yaml")) for name, _, _, basis, _ in LINES}
@@ -211,7 +211,8 @@ for case in ("base", "stress", "declared", "horizon"):
         summary = {r["id"]: r for r in rows(f"{out}/{name}/policy_summary.csv")}
         for rec in rows(f"{td}/{inforce}"):
             pid, plan = rec["id"], rec["plan_code"]
-            cv_by, cv = table(os.path.join(td, vary(bonus["cash_value_rate"]["table"], plan)))
+            cv_path = (vary((bonus.get("cash_value_rate") or {}).get("table"), plan) or "").strip()
+            cv_by, cv = table(os.path.join(td, cv_path)) if cv_path else (None, {})
             rate = vary(bonus["rate_by_policy_year"], plan)
             rob = vary(bonus.get("rate_on_bonuses_by_policy_year", []), plan)
             tpct = vary(term["per_1000_of_sa_by_policy_year" if per1000 else "pct_of_total_by_policy_year"], plan) if term else []
@@ -251,7 +252,7 @@ for case in ("base", "stress", "declared", "horizon"):
                 return x * {"sa": sa, "attached": att}.get(t_base, sa + att)
 
             def cvr(age):
-                return nearest(cv, mat_age - age if cv_by == "years_to_maturity" else age)
+                return nearest(cv, mat_age - age if cv_by == "years_to_maturity" else age) if cv else 0.0
 
             def cv_at(s):  # the rate s months from issue: linear within the policy year
                 a, m = x0 + s // 12, s % 12

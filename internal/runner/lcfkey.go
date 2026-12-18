@@ -14,6 +14,8 @@ import (
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reserves"
+	"github.com/actuarigo/actuarigo/scenarios"
 )
 
 // reportingProjectionKeys is cold, immutable model metadata shared by its
@@ -44,9 +46,11 @@ type lcfKey struct {
 	// order.
 	Basis       string
 	BasisInputs []lcfFile
-	// Reserve, Nonforfeiture and Reinsurance are the line's bases' SHA-256s
-	// as aggregate_summary.csv echoes them ("" for none); Ledger the
-	// ledger's, when the line anchors its reserves to it.
+	// Reserve is the line's reserve (reserveKey: us_stat's settings file's
+	// SHA-256, another method's settings hashed; "" for none);
+	// Nonforfeiture and Reinsurance are the line's bases' SHA-256s as
+	// aggregate_summary.csv echoes them ("" for none); Ledger the ledger's,
+	// when the line anchors its reserves to it.
 	Reserve, Nonforfeiture, Reinsurance, Ledger string
 	// Inputs are the other files the line's result reads (VB01_11a): what
 	// run_inputs.csv records for the line (recordFiles, lineFiles: the
@@ -99,6 +103,10 @@ type lcfKey struct {
 	// listed only when set, so a key without them is VB01_1c's.
 	Scope string
 	Gross bool
+	// Year1 is set when the line's aggregates total the commissions of
+	// policy year 1, the cash value at death and the death benefit in force
+	// (Options.CommissionYear1); listed only when set.
+	Year1 bool
 	// ReserveOverride is the SHA-256 of a reserve basis the line is
 	// projected on in place of its own (a run graph's formula_reserve,
 	// LineRun.ReserveBasis), "" for none; listed only when set.
@@ -188,6 +196,9 @@ func (k lcfKey) String() string {
 	if k.Gross {
 		item("reinsurance_run", "gross")
 	}
+	if k.Year1 {
+		item("commission_year1", "true")
+	}
 	if k.ReserveOverride != "" {
 		item("reserve_override", k.ReserveOverride)
 	}
@@ -237,6 +248,7 @@ func (pl *preparedLine) lcfKey(o Options, sh shared, overlay string, earned []fl
 	if o.Gross {
 		k.Gross = true
 	}
+	k.Year1 = o.CommissionYear1
 	if pl.plan != nil {
 		k.Plan = pl.plan.SHA256
 		if pl.plan.CellsFile != "" {
@@ -280,7 +292,7 @@ func (pl *preparedLine) lcfKey(o Options, sh shared, overlay string, earned []fl
 		k.BasisInputs = append(k.BasisInputs, lcfFile{Key: f.Key, SHA256: sha})
 	}
 	lb := sh.labelsFor(pl.line.Name)
-	k.Reserve, k.Nonforfeiture, k.Reinsurance = lb.reserveSHA, lb.nonforfSHA, lb.reinsuranceSHA
+	k.Reserve, k.Nonforfeiture, k.Reinsurance = reserveKey(sh.resBasis[pl.line.Name]), lb.nonforfSHA, lb.reinsuranceSHA
 	if o.Gross {
 		k.Reinsurance = "" // projected without its treaties
 	}
@@ -323,9 +335,9 @@ func (pl *preparedLine) lcfKey(o Options, sh shared, overlay string, earned []fl
 		k.Interest = r.LayoutSHA256 + " " + r.DataSHA256
 	}
 	if l, _ := pl.basis.IndexScenarios(); l != nil && pl.engine.UsesIndexScenarios() {
-		k.Index = l.LayoutSHA256 + " " + l.DataSHA256
+		k.Index = indexKey(l)
 	} else if l := set.IndexLevels; l != nil && pl.engine.UsesIndexScenarios() {
-		k.Index = l.LayoutSHA256 + " " + l.DataSHA256
+		k.Index = indexKey(l)
 	}
 	if !readsScenarios(pl) {
 		k.Scenario = 0 // the same result in every scenario (VB01_1c lists the scenario only for a line reading one)
@@ -361,6 +373,20 @@ func (pl *preparedLine) lcfKey(o Options, sh shared, overlay string, earned []fl
 		k.Anchor = hex.EncodeToString(h.Sum(nil))
 	}
 	return k, nil
+}
+
+// reserveKey is a line's reserve in its key: us_stat's legacy settings
+// file's SHA-256 (the file it reads, as aggregate_summary.csv echoes it);
+// another method's keys, hashed (it reads no file); "" for none.
+func reserveKey(rb *reserves.Basis) string {
+	switch {
+	case rb == nil:
+		return ""
+	case rb.SourceSHA256 != "":
+		return rb.SourceSHA256
+	}
+	h := sha256.Sum256([]byte(fmt.Sprintf("reserve_method %s\nreserve_anchor %t\nreserve_anchor_missing_groups unscaled %t\n", rb.Method, rb.Anchor, rb.AnchorMissingUnscaled)))
+	return hex.EncodeToString(h[:])
 }
 
 // addInputs adds the files the line's result reads that no item of k
@@ -471,4 +497,15 @@ func reportingStructureKey(st *projection.Structure) (string, error) {
 	}
 	h := sha256.Sum256(body)
 	return hex.EncodeToString(h[:]), nil
+}
+
+// indexKey is an index scenario set in a line's key: its files' hashes,
+// and for a valuation's flat index (scenarios.IndexLevels.Flat) its paths
+// and that indices it does not have read flat.
+func indexKey(l *scenarios.IndexLevels) string {
+	k := l.LayoutSHA256 + " " + l.DataSHA256
+	if l.Flat {
+		k += fmt.Sprintf(" flat %d", len(l.Scenarios))
+	}
+	return k
 }

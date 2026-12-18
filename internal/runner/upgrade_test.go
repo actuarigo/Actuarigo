@@ -2,13 +2,17 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
-	"github.com/actuarigo/actuarigo/financials"
+	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
@@ -56,11 +60,13 @@ func upgradeTree(t *testing.T, proj, fin string) []string {
 		products = append(products, l.Assumptions)
 	}
 	if fin != "" {
-		c, err := financials.LoadConfig(fin)
+		// The old single asset file the financials name (no loader reads it
+		// now: the upgrade works on the text).
+		doc, _, err := yamlx.ParseFile(fin)
 		if err != nil {
 			t.Fatal(err)
 		}
-		assets = append(assets, c.Assets.SourceFile)
+		assets = append(assets, yamlx.Rel(fin, doc.Get("assets").Str))
 	}
 	changed, err := scenarios.UpgradeProjectionTree(proj, products, assets)
 	if err != nil {
@@ -112,43 +118,132 @@ func TestUpgradeScenarios(t *testing.T) {
 		t.Errorf("upgrading the moved tree again: %d files, %v", len(again), err)
 	}
 
-	// The same results, single and multi-scenario.
-	old, _ := filepath.Abs("../../testdata/legacy_scenarios")
+	// The same results, single and multi-scenario, as the legacy fixtures'
+	// own run, which no run reads now (TD1b: a product file names no
+	// scenario file of its own), saved from it on the code before
+	// (run_scenarios/legacy_outputs.sha256).
+	sums := savedSums(t, filepath.Join(moved, "legacy_outputs.sha256"))
 	run := func(proj, fin, sc string) Options {
 		// The whole life line elects reduced paid-up: the SNFL nonforfeiture basis.
-		o := Options{Projection: proj, Reserves: "none", Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: fin, Out: t.TempDir(), PolicySummary: true, Scenarios: sc}
+		o := Options{Projection: proj, Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml", Financials: fin, Out: t.TempDir(), PolicySummary: true, Scenarios: sc}
 		if err := Run(context.Background(), o); err != nil {
 			t.Fatal(err)
 		}
 		return o
 	}
-	a, b := run(filepath.Join(old, "projection.yaml"), "none", ""), run(filepath.Join(moved, "projection.yaml"), "none", "")
+	b := run(filepath.Join(moved, "projection.yaml"), "none", "")
 	for _, line := range []string{"fda", "fia", "iul", "whole_life"} {
-		sameFile(t, filepath.Join(a.Out, line, "aggregate_cashflows.csv"), filepath.Join(b.Out, line, "aggregate_cashflows.csv"))
-		sameFile(t, filepath.Join(a.Out, line, "policy_summary.csv"), filepath.Join(b.Out, line, "policy_summary.csv"))
+		for _, f := range []string{"aggregate_cashflows.csv", "policy_summary.csv"} {
+			sameSum(t, sums, line+"/"+f, fileSum(t, filepath.Join(b.Out, line, f)))
+		}
 	}
-	sameSummary(t, filepath.Join(a.Out, "aggregate_summary.csv"), filepath.Join(b.Out, "aggregate_summary.csv"))
-	a, b = run(filepath.Join(old, "projection.yaml"), "none", "all"), run(filepath.Join(moved, "projection.yaml"), "none", "all")
-	sameFile(t, filepath.Join(a.Out, "scenario_summary.csv"), filepath.Join(b.Out, "scenario_summary.csv"))
-	a, b = run(filepath.Join(old, "projection_trading.yaml"), filepath.Join(old, "financials_trading.yaml"), "1-3"),
-		run(filepath.Join(moved, "projection_trading.yaml"), filepath.Join(moved, "financials_trading.yaml"), "1-3")
-	sameFile(t, filepath.Join(a.Out, "scenario_summary.csv"), filepath.Join(b.Out, "scenario_summary.csv"))
-	for _, f := range []string{"income_statement_monthly.csv", "asset_cashflows.csv", "alm_metrics.csv"} {
-		sameFile(t, filepath.Join(a.Out, "scenario_3", f), filepath.Join(b.Out, "scenario_3", f))
+	sameSum(t, sums, "aggregate_summary.csv (but the columns naming the files read)", summaryDigest(t, filepath.Join(b.Out, "aggregate_summary.csv")))
+	b = run(filepath.Join(moved, "projection.yaml"), "none", "all")
+	sameSum(t, sums, "all/scenario_summary.csv", fileSum(t, filepath.Join(b.Out, "scenario_summary.csv")))
+	// The trading model: its moved files still name the old single asset
+	// file, which no run reads now (TD1c), so it is converted as actuarigo
+	// upgrade's cross-file step does, and run on its portfolio and strategy:
+	// the same results as the old file's run on the legacy fixtures, saved
+	// from it (run_scenarios/legacy_trading_outputs.sha256).
+	root3 := copyTree(t)
+	moved3 := filepath.Join(root3, "testdata", "run_scenarios")
+	changes, err := upgrade.SplitAssets(upgrade.ModelAssets{Model: filepath.Join(moved3, "projection_trading.yaml"), Financials: []string{filepath.Join(moved3, "financials_trading.yaml")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changes {
+		if err := c.WriteNew(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b = Options{Projection: filepath.Join(moved3, "projection_trading.yaml"), Nonforfeiture: "../../testdata/nonforfeiture/preneed_us_snfl.yaml",
+		Financials: filepath.Join(moved3, "financials_trading.yaml"), Strategy: upgrade.LegacyName("assets_trading.yaml"), Out: t.TempDir(), PolicySummary: true, Scenarios: "1-3"}
+	if err := Run(context.Background(), b); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(filepath.Join(moved, "legacy_trading_outputs.sha256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(strings.TrimSpace(string(saved)), "\n") {
+		f, want, _ := strings.Cut(l, "  ")
+		raw, err := os.ReadFile(filepath.Join(b.Out, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sha256.Sum256(withoutItemColumns(raw)); hex.EncodeToString(got[:]) != want { // as saved: before the items had columns
+			t.Errorf("%s differs from the old file's run", f)
+		}
 	}
 
 	// The three-scenario FDA as a projection: every scenario, as the old
-	// file run with -scenarios all.
+	// file run on its own keys with -scenarios all (saved, as above).
 	td, _ := filepath.Abs("../../testdata")
 	three := run(filepath.Join(td, "projection_three_scenarios.yaml"), "none", "")
-	legacyThree := filepath.Join(t.TempDir(), "p.yaml")
-	if err := os.WriteFile(legacyThree, []byte("valuation_date: 2026-01-31\nhorizon_years: 30\ntime_step: monthly\nlines_of_business:\n"+
-		"  - {name: fda_3, product: fda, inforce: "+filepath.Join(td, "modelpoints_fda.csv")+", inforce_layout: "+filepath.Join(td, "inforce/actuarigo_fda.yaml")+
-		", assumptions: "+filepath.Join(td, "fda_three_scenarios.yaml")+"}\n"), 0o644); err != nil {
+	sameSum(t, sums, "three/scenario_summary.csv", fileSum(t, filepath.Join(three.Out, "scenario_summary.csv")))
+}
+
+// savedSums reads a list of "name  sha256" lines.
+func savedSums(t *testing.T, path string) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	old3 := run(legacyThree, "none", "all")
-	sameFile(t, filepath.Join(old3.Out, "scenario_summary.csv"), filepath.Join(three.Out, "scenario_summary.csv"))
+	sums := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		i := strings.LastIndex(l, "  ")
+		sums[l[:i]] = l[i+2:]
+	}
+	return sums
+}
+
+// sameSum reports a file whose SHA-256 is not the one saved under name.
+func sameSum(t *testing.T, sums map[string]string, name, got string) {
+	t.Helper()
+	if want, ok := sums[name]; !ok || got != want {
+		t.Errorf("%s differs from the legacy fixtures' run (%s, saved %s)", name, got, want)
+	}
+}
+
+// fileSum is a file's SHA-256 with the checkout's own path (a table named
+// by an absolute path, as policy_summary.csv writes it) read as <root>, so
+// the sums saved from one checkout hold in another, and without the
+// expense and commission items' columns (withoutItemColumns), so the sums
+// saved before the items had columns hold.
+func fileSum(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rootedSum(withoutItemColumns(raw))
+}
+
+func rootedSum(raw []byte) string {
+	root, _ := filepath.Abs("../..")
+	s := sha256.Sum256([]byte(strings.ReplaceAll(string(raw), root+string(filepath.Separator), "<root>/")))
+	return hex.EncodeToString(s[:])
+}
+
+// summaryDigest is the SHA-256 of an aggregate_summary.csv with the columns
+// that name the files read blanked, as sameSummary compares it.
+func summaryDigest(t *testing.T, path string) string {
+	t.Helper()
+	rows := readCSV(t, path)
+	skip := map[string]bool{"basis_sha256": true, "projection_sha256": true, "basis_sources": true,
+		"scenario_interest_file": true, "scenario_index_file": true, "basis_format_version": true}
+	var b strings.Builder
+	head := slices.Clone(rows[0])
+	for _, r := range rows {
+		for j, col := range head {
+			if skip[col] {
+				r[j] = ""
+			}
+		}
+		b.WriteString(strings.Join(r, ",") + "\n")
+	}
+	return rootedSum([]byte(b.String()))
 }
 
 // Files that name different worlds are an error listing every key, and
@@ -166,6 +261,24 @@ func TestUpgradeScenariosDisagree(t *testing.T) {
 			t.Fatal(err)
 		}
 		return p
+	}
+	// The converter's input: the product files as they named their own
+	// scenarios, the shape no loader reads now (TD1b), in the copy.
+	for name, keys := range map[string][2]string{
+		"liability_assumptions_fda.yaml": {"  premium_type: single", "  interest_scenarios: interest_scenarios.yaml\n  scenario: 1\n"},
+		"fda_three_scenarios.yaml":       {"  premium_type: single", "  interest_scenarios: interest_scenarios_3.yaml\n  scenario: 1\n"},
+		"wl_loans_variable.yaml":         {"  charged_rate: {tenor: 5y", "  interest_scenarios: interest_scenarios_3.yaml\n  scenario: 3\n"},
+	} {
+		p := filepath.Join(td, name)
+		raw, err := os.ReadFile(p)
+		i := strings.Index(string(raw), keys[0])
+		if err != nil || i < 0 {
+			t.Fatalf("%s: %v, no %q", name, err, keys[0])
+		}
+		i += strings.IndexByte(string(raw[i:]), '\n') + 1
+		if err := os.WriteFile(p, []byte(string(raw[:i])+keys[1]+string(raw[i:])), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	files := func(names ...string) []string {
 		var out []string

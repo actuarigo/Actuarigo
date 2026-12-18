@@ -240,5 +240,5 @@ func emitTemplate(values map[string]any, overrides map[string]bool, dir string) 
 # only keys every product takes. Paths are relative to this file.
 `)
 	fmt.Fprintf(&b, "\n%s: %d\n", yamlx.FormatVersionKey, upgrade.Current(upgrade.KindLiability))
-	return emitOwnKeys(&b, values, overrides, nil, dir, false)
+	return emitOwnKeys(&b, values, overrides, nil, dir, nil)
 }

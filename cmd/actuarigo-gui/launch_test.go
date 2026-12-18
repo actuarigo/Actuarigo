@@ -25,6 +25,8 @@ type fakeServer struct {
 	onRecent         func([]gui.RecentModel)
 	recent           []gui.RecentModel
 	forgot           []string
+	cleared          int // ClearRecent calls
+	refreshed        int // RefreshRecent calls
 }
 
 func newFakeServer() *fakeServer { return &fakeServer{pinged: make(chan struct{})} }
@@ -55,6 +57,8 @@ func (f *fakeServer) OnRecent(fn func([]gui.RecentModel)) {
 	fn(f.recent)
 }
 func (f *fakeServer) ForgetRecent(p string) { f.forgot = append(f.forgot, p) }
+func (f *fakeServer) ClearRecent()          { f.cleared++ }
+func (f *fakeServer) RefreshRecent()        { f.refreshed++ }
 
 // fakeWindow is the window: run does what the test says, ask answers in turn.
 type fakeWindow struct {
@@ -204,8 +208,49 @@ func TestWindowNoIdle(t *testing.T) {
 	if tl.srv.idles != 0 || len(tl.browsers) != 0 || tl.srv.fallback {
 		t.Errorf("in the window: idle rules started %d times, browsers %v, fallback note %v", tl.srv.idles, tl.browsers, tl.srv.fallback)
 	}
-	if got := strings.Join(tl.win.titles, "|"); got != "• Actuarigo|Actuarigo" {
+	if got := strings.Join(tl.win.titles, "|"); got != "Actuarigo|• Actuarigo|Actuarigo" {
 		t.Errorf("titles %q", got)
+	}
+}
+
+// The window's title names the open model (CL3 item 1), "Actuarigo" with
+// none, marked while the page has changes not saved, and changes when the
+// model does (Recent models' Current row, as the server tells it).
+func TestWindowTitleFollowsModel(t *testing.T) {
+	tl := newTestLauncher(false)
+	tl.srv.recent = []gui.RecentModel{alpha, beta}
+	tl.win.run_ = func(l *launcher) error {
+		tl.srv.onUnsaved(true)
+		tl.srv.onRecent([]gui.RecentModel{{Name: "Beta", Projection: beta.Projection, Current: true}, {Name: "Alpha", Projection: alpha.Projection}})
+		tl.srv.onUnsaved(false)
+		tl.srv.onRecent([]gui.RecentModel{{Name: "Alpha", Projection: alpha.Projection}})
+		return nil
+	}
+	if code := tl.start(); code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	want := "Alpha — Actuarigo|• Alpha — Actuarigo|• Beta — Actuarigo|Beta — Actuarigo|Actuarigo"
+	if got := strings.Join(tl.win.titles, "|"); got != want {
+		t.Errorf("titles %q, want %q", got, want)
+	}
+}
+
+// windowTitle: "<model> — Actuarigo", "Actuarigo" with no model, "• "
+// before it while unsaved.
+func TestWindowTitle(t *testing.T) {
+	for _, c := range []struct {
+		model   string
+		unsaved bool
+		want    string
+	}{
+		{"", false, "Actuarigo"},
+		{"", true, "• Actuarigo"},
+		{"Pricing 2026", false, "Pricing 2026 — Actuarigo"},
+		{"Pricing 2026", true, "• Pricing 2026 — Actuarigo"},
+	} {
+		if got := windowTitle(c.model, c.unsaved); got != c.want {
+			t.Errorf("windowTitle(%q, %v) = %q, want %q", c.model, c.unsaved, got, c.want)
+		}
 	}
 }
 

@@ -54,13 +54,25 @@ const valuationsFolder = "valuations"
 // its plan whose entity values the row adds up, and the result's label. A
 // basis with none shows a dash. sum: the entities' values added up (P10:
 // US statutory's statutory reserve after reinsurance, UP3); else a single
-// entity's alone.
+// entity's alone. block: the same result's step for a block, the total
+// the Analysis of change follows for one (CL1b). (IP2a) file: the result
+// is read from the close's file of that name instead of a step, the sum of
+// its columns over its rows that hold rows' values (a basis whose close
+// writes its total in a file, by block: D7, IFRS 17's insurance contract
+// liabilities, the liability for remaining coverage and for incurred
+// claims of contracts issued, over the valuation's entities).
 var valuationHeadlines = map[string]struct {
-	step, label string
-	sum         bool
+	step, block, label string
+	sum                bool
+	file               string
+	rows               map[string]string
+	columns            []string
 }{
-	"ebs":     {step: "tp_entity", label: "Technical provisions"},
-	"us_stat": {step: "reserve_entity", label: "Statutory reserve", sum: true},
+	"ebs":     {step: "tp_entity", block: "tp", label: "Technical provisions"},
+	"us_stat": {step: "reserve_entity", block: "reserve", label: "Statutory reserve", sum: true},
+	"ifrs17": {label: "Insurance contract liabilities", sum: true, file: compile.IFRS17StatementFile,
+		rows:    map[string]string{"row": compile.IFRS17LevelBlock, "coverage": compile.IFRS17CoverageIssue},
+		columns: []string{"liability_for_remaining_coverage", "liability_for_incurred_claims"}},
 }
 
 // The states of a valuation's row, in the words projections use.
@@ -69,7 +81,19 @@ const (
 	valRunning   = "running"
 	valUpToDate  = "up_to_date"
 	valOutOfDate = "out_of_date"
+	// valSignedOff: the current close is signed off (CL1a, P7).
+	valSignedOff = "signed_off"
+	// valFailed: the current close's last run had a calculation that
+	// failed (IV1a, D1).
+	valFailed = "failed"
 )
+
+// statusSignedOff is a signed close's status.
+const statusSignedOff = "Signed off"
+
+// newValuationNoDate is New valuation's answer to a blank first valuation
+// date (a model holds none: a valuation's dates are its own).
+const newValuationNoDate = "Type the first valuation date: a valuation's dates are its own."
 
 // homeValuation is one row of Home's Valuations section.
 type homeValuation struct {
@@ -82,11 +106,22 @@ type homeValuation struct {
 	// "previous <date>", "first close" or "No close yet".
 	Date    string `json:"date,omitempty"`
 	DateSub string `json:"date_sub"`
-	// State is not_run, running, up_to_date or out_of_date; Status its
-	// words, Why the hover text.
-	State  string `json:"state"`
-	Status string `json:"status"`
-	Why    string `json:"why,omitempty"`
+	// State is not_run, running, up_to_date, out_of_date or signed_off;
+	// Status its words, Why the hover text. NewClose is where a signed
+	// off row's New close… leads (its Results, the dialog open), offered
+	// in place of Run (CL1a, P7).
+	State         string `json:"state"`
+	Status        string `json:"status"`
+	Why           string `json:"why,omitempty"`
+	NewClose      string `json:"new_close,omitempty"`
+	NewCloseLabel string `json:"new_close_label,omitempty"`
+	// Reopen is where a signed off row that needs to run again leads (its
+	// Results, the close chosen, where Re-open… is; or, with an earlier
+	// close re-opened, that close's Results, where Run is), ReopenLabel the
+	// way on in words; offered in place of Run, which the engine refuses
+	// on a signed close (CL1a 2).
+	Reopen      string `json:"reopen,omitempty"`
+	ReopenLabel string `json:"reopen_label,omitempty"`
 	// Headline is the basis's headline result with its label, "" for a
 	// dash; Results the page it opens.
 	Headline string `json:"headline,omitempty"`
@@ -99,6 +134,12 @@ type homeValuation struct {
 	basis     string // the basis's label, for the note's line
 	note      string // the basis's unvetted note (yamlx.UnvettedNote)
 	ran       string // when the close's last complete run finished (Results' line, VP3b)
+	// ranWith is the build the close recorded, in Results' words after
+	// ran ("with Actuarigo 0.2.0 (abc123def456)", CL2a); "" when unknown.
+	ranWith string
+	// waits: the current close ran and measured nothing, waiting for the
+	// earlier close's sign-off (closeWaits); its counts stand.
+	waits bool
 }
 
 // homeValuations are the model's valuations as Home's rows, in the model's
@@ -109,7 +150,7 @@ func (s *Server) homeValuations() ([]homeValuation, string) {
 	if model == "" || !s.reportingOn() {
 		return nil, ""
 	}
-	st, err := projection.LoadSettings(model)
+	st, err := valuationModelSettings(model)
 	if err != nil {
 		rows := s.unloadedValuations(model, err)
 		return rows, valuationNotes(rows)
@@ -117,7 +158,7 @@ func (s *Server) homeValuations() ([]homeValuation, string) {
 	runningName := s.runningValuation()
 	out := []homeValuation{}
 	for _, v := range st.Reporting {
-		out = append(out, s.homeValuationOf(&st, v, runningName))
+		out = append(out, s.homeValuationOf(&st, v, runningName, nil))
 	}
 	return out, valuationNotes(out)
 }
@@ -160,7 +201,7 @@ func (s *Server) unloadedValuations(model string, err error) []homeValuation {
 	if !file {
 		return nil
 	}
-	view, _ := projection.InspectSettings(model)
+	view, _ := valuationModelView(model)
 	if view == nil {
 		return nil
 	}
@@ -177,7 +218,7 @@ func (s *Server) unloadedValuations(model string, err error) []homeValuation {
 // one red; what needs the model (its status, its headline) is not said
 // rather than said wrongly.
 func (s *Server) unloadedRow(model string, view *projection.Settings, v projection.Valuation, text string) homeValuation {
-	row := homeValuation{Name: v.Name, Label: period.ValuationLabel(v.Name, ""), Href: "#/valuation/" + v.Name, Error: text, FileError: true}
+	row := homeValuation{Name: v.Name, Label: valuationLabel(v.Name, ""), Href: "#/valuation/" + v.Name, Error: text, FileError: true}
 	setup, err := reporting.LoadSetupOrTemplate(v.File, v.Name)
 	if err != nil {
 		return row
@@ -198,7 +239,7 @@ func (s *Server) unloadedRow(model string, view *projection.Settings, v projecti
 			}
 		}
 	}
-	row.Label = period.ValuationLabel(v.Name, regime)
+	row.Label = valuationLabel(v.Name, regime)
 	row.Sub = valuationSubLine(view, setup, regime, row.basis, blocks, known)
 	if idx, err := period.Scan(setup.Periods); err == nil {
 		row.DateSub = "No close yet"
@@ -242,26 +283,31 @@ func valuationNotes(rows []homeValuation) string {
 	return strings.Join(parts, " ")
 }
 
-func (s *Server) homeValuationOf(st *projection.Settings, v projection.Valuation, runningName string) homeValuation {
+// homeValuationOf is valuation v's row on Home. reads are the closes'
+// results the caller's request has already read (nil for none yet).
+func (s *Server) homeValuationOf(st *projection.Settings, v projection.Valuation, runningName string, reads *period.ReadCache) homeValuation {
 	// The label its own file's basis gives it, the name's alone until then
 	// (one label for the row, the panel and the messages, QA 3).
-	row := homeValuation{Name: v.Name, Label: period.ValuationLabel(v.Name, ""), Href: "#/valuation/" + v.Name, State: valNotRun, Status: "Not run", DateSub: "No close yet"}
+	row := homeValuation{Name: v.Name, Label: valuationLabel(v.Name, ""), Href: "#/valuation/" + v.Name, State: valNotRun, Status: "Not run", DateSub: "No close yet"}
 	// A file the model's list names that cannot be found: the one thing
 	// said, as a file (the kit's file note).
 	if !s.files().Exists(v.File) {
-		row.Error, row.FileError = "The file for valuation "+period.ValuationLabel(v.Name, "")+" cannot be found", true
+		row.Error, row.FileError = "The file for valuation "+valuationLabel(v.Name, "")+" cannot be found", true
 		// Its closes and status cannot be read: not said (VP3a QA 2).
 		row.State, row.Status, row.DateSub = "", "", ""
 		return row
 	}
 	vc, err := s.valuationContext(v.Name)
+	if err == nil && reads != nil {
+		vc.reads = reads
+	}
 	if err != nil {
 		row.Error, row.FileError = uiErr(err), true
 		// Its closes and status cannot be read: not said (VP3a QA 2).
 		row.State, row.Status, row.DateSub = "", "", ""
 		return row
 	}
-	row.Label = period.ValuationLabel(v.Name, vc.regime)
+	row.Label = valuationLabel(v.Name, vc.regime)
 	row.basis = "No basis"
 	if vc.plan != nil {
 		row.basis = vc.plan.Label
@@ -288,6 +334,10 @@ func (s *Server) homeValuationOf(st *projection.Settings, v projection.Valuation
 	}
 	return row
 }
+
+// ranAt is when a run ran, as the pages say it: local time, to the minute
+// ("2026-11-14 10:31").
+func ranAt(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
 
 // valuationStatus sets a row's status and headline from its current close:
 // not run while it has no results; else up to date, ran at the time its
@@ -316,7 +366,7 @@ func (s *Server) valuationStatus(row *homeValuation, vc *valuationCtx, cur perio
 		row.State, row.Status, row.Why = valOutOfDate, "Out of date · "+why, why
 		return
 	}
-	ran := fi.ModTime().Local().Format("2006-01-02 15:04")
+	ran := ranAt(fi.ModTime())
 	row.State, row.Status, row.ran = valUpToDate, "Up to date · ran "+ran, ran
 	if cur.State == period.StateInterrupted {
 		row.State, row.Status, row.Why = valOutOfDate, "Out of date · "+cur.Note, cur.Note
@@ -330,46 +380,221 @@ func (s *Server) valuationStatus(row *homeValuation, vc *valuationCtx, cur perio
 	if err != nil {
 		return
 	}
+	row.ranWith = ranWithBuild(p.Meta.Engine)
 	switch {
+	case cur.State == period.StateSigned:
+		// Signed off (P7): its results stay as they are; the way on is a
+		// new close, not Run.
+		row.State, row.Status, row.Why = valSignedOff, statusSignedOff, ""
+		row.NewClose, row.NewCloseLabel = row.Href+"/"+vsecResults+"?new_close=1", newCloseLink
+	case cur.State == period.StateNeedsRerun && cur.Signed != "":
+		// Signed off and needing to run again: Results' state and its way
+		// on, not Run: with an earlier close re-opened, that close (Run on
+		// its Results, then Sign off…); else re-open this one first.
+		why := rerunWords(cur.Note)
+		row.State, row.Status, row.Why = valOutOfDate, closeNeedsRerun+" · "+why, why
+		row.Reopen, row.ReopenLabel = row.Href+"/"+vsecResults+"?close="+cur.Date, closeReopenToRun
+		if d, label, ok := s.reopenedAdvice(vc, f, cur); ok {
+			row.Reopen, row.ReopenLabel = row.Href+"/"+vsecResults+"?close="+d, label
+		}
 	case cur.State == period.StateNeedsRerun:
-		row.State, row.Status, row.Why = valOutOfDate, "Out of date · "+cur.Note, cur.Note
+		why := rerunWords(cur.Note)
+		row.State, row.Status, row.Why = valOutOfDate, "Out of date · "+why, why
+	case s.closeWaits(vc, cur, p) != "":
+		// Its run measured nothing, waiting for the earlier close's
+		// sign-off: not run, never up to date; Run stays offered.
+		why := fmt.Sprintf(closeWaitsNote, cur.Prior)
+		row.State, row.Status, row.Why, row.waits = valNotRun, "Not run", why, true
+		return
 	default:
 		if words := s.closeChangeWords(vc, p, cur.Date); words != "" {
 			row.State, row.Status, row.Why = valOutOfDate, "Out of date · "+words, words
+		} else if cur.Failed > 0 {
+			// A close with a failure is failed, with its count (IV1a).
+			why := failedCalculations(cur.Failed)
+			row.State, row.Status, row.Why = valFailed, "Failed · "+why, why
 		}
 	}
 	if head, ok := valuationHeadlines[vc.regime]; ok {
-		if results, err := p.ReadResults(period.ReadbackOptions{ReadFile: s.files().Read}); err == nil {
-			// Only a single read-back is shown, as the engine wrote it: a
-			// valuation of several entities has one figure per entity and
-			// no total of its own (that needs the engine), so a dash.
-			var found []float64
-			whole := true
-			for _, b := range results {
-				for _, r := range b.Rows {
-					if r.Step != head.step {
-						continue
-					}
-					if r.Computed && r.Value != nil {
-						found = append(found, *r.Value)
-					} else {
-						whole = false
-					}
-				}
-			}
-			if whole && head.sum && len(found) > 1 {
-				total := 0.0
-				for _, x := range found {
-					total += x
-				}
-				found = []float64{total}
-			}
-			if whole && len(found) == 1 {
-				row.Headline = head.label + " " + amountText(found[0])
-				row.Results = row.Href + "/results"
-			}
+		if total, ok := s.closeTotal(vc, p); ok {
+			row.Headline = head.label + " " + amountText(total)
+			row.Results = row.Href + "/results"
 		}
 	}
+}
+
+// failedCalculations is a close's count of failed calculations in words.
+func failedCalculations(n int) string {
+	if n == 1 {
+		return "1 calculation failed"
+	}
+	return fmt.Sprintf("%d calculations failed", n)
+}
+
+// closeTotal is a close's headline result as its run wrote it (the
+// basis's step in valuationHeadlines): false when the basis has none or
+// it is not a single read-back. Only the step's own results are read
+// (ReadStepRows), not the whole close.
+func (s *Server) closeTotal(vc *valuationCtx, p *period.Period) (float64, bool) {
+	head, ok := valuationHeadlines[vc.regime]
+	if !ok {
+		return 0, false
+	}
+	if head.file != "" {
+		t, err := s.readCloseTable(p.Dir, head.file)
+		if err != nil {
+			return 0, false
+		}
+		v := sumCells(t, t.where(head.rows), head.columns)
+		if v == nil {
+			return 0, false
+		}
+		return *v, true
+	}
+	h, read := s.stepHeadline(vc, p, head.step, head.sum)
+	return h.total, read && h.ok
+}
+
+// stepHeadline is a close's headline step read back (ReadStepRows), from
+// headlineCache while the close's files are as they were; false when its
+// results cannot be read.
+func (s *Server) stepHeadline(vc *valuationCtx, p *period.Period, step string, sum bool) (headlineCached, bool) {
+	key := headlineKey{p.Dir, step, sum}
+	before, stamped := s.closeStamps(p.Dir)
+	if c, ok := headlineCache.get(key); ok && stamped && c.stamps == before {
+		return c, true
+	}
+	rows, err := p.ReadStepRows(period.ReadbackOptions{ReadFile: s.files().Read, Cache: vc.reads}, step)
+	if err != nil {
+		return headlineCached{}, false
+	}
+	h := headlineCached{stamps: before}
+	h.total, h.ok = stepTotal(rows, sum)
+	h.measured = slices.ContainsFunc(rows, func(r period.DisplayScalar) bool { return r.Computed && r.Value != nil })
+	if stamped {
+		s.cacheHeadline(key, h)
+	}
+	return h, true
+}
+
+// headlineKey is a close's headline step: the close's folder, the step and
+// whether its entities' values are added up.
+type headlineKey struct {
+	dir, step string
+	sum       bool
+}
+
+// headlineCached is a close's headline step read back (stepHeadline): its
+// figure (ok: a single read-back, closeTotal), whether any value of it was
+// computed (closeMeasuredNothing), and the stamps of the close's files it
+// was read with (closeStamps).
+type headlineCached struct {
+	stamps   [3]fileStamp
+	total    float64
+	ok       bool
+	measured bool
+}
+
+// headlineCache holds the closes' headlines that are read from a step
+// (stepHeadline). Reading one compiles the close (ReadStepRows), seconds on
+// the starter model, and Home shows one for each valuation on every open,
+// so each is kept with the stamps of the close's files it depends on:
+// its sentence and its snapshot of inputs, the whole of what it compiles,
+// and its requirements, the file a run writes last and a refresh or a run
+// removes. A lookup stats the three, never reads them. Shared by the
+// process's servers and bounded (headlineCacheEntries, the least recently
+// used dropped), as summaryCache is.
+var headlineCache = newLRU[headlineKey, headlineCached](headlineCacheEntries)
+
+// headlineCacheEntries bounds headlineCache.
+const headlineCacheEntries = 64
+
+// closeStamps are the stamps of a close's sentence, inputs and
+// requirements (headlineCache); false when any cannot be read (a close
+// not run, or a run going on): nothing is cached then.
+func (s *Server) closeStamps(dir string) ([3]fileStamp, bool) {
+	var out [3]fileStamp
+	for i, name := range []string{period.PeriodFile, period.InputsFile, period.RequirementsFile} {
+		fi, err := s.files().Stat(filepath.Join(dir, name))
+		if err != nil {
+			return out, false
+		}
+		out[i] = stampOf(fi)
+	}
+	return out, true
+}
+
+// cacheHeadline keeps a headline read with the close's files at h.stamps
+// when it is confirmed, as cacheSummary does: the stamps the same again
+// now (no run wrote the close while it was read) and settled.
+func (s *Server) cacheHeadline(key headlineKey, h headlineCached) {
+	after, stamped := s.closeStamps(key.dir)
+	if !stamped || after != h.stamps {
+		return
+	}
+	now := time.Now()
+	for _, st := range after {
+		if !st.settled(now) {
+			return
+		}
+	}
+	headlineCache.put(key, h)
+}
+
+// stepTotal is a headline step's figure from its rows: false when it is
+// not a single read-back (sum: the entities' values added up).
+func stepTotal(rows []period.DisplayScalar, sum bool) (float64, bool) {
+	// Only a single read-back is shown, as the engine wrote it: a
+	// valuation of several entities has one figure per entity and
+	// no total of its own (that needs the engine), so a dash.
+	var found []float64
+	whole := true
+	for _, r := range rows {
+		if r.Computed && r.Value != nil {
+			found = append(found, *r.Value)
+		} else {
+			whole = false
+		}
+	}
+	if whole && sum && len(found) > 1 {
+		total := 0.0
+		for _, x := range found {
+			total += x
+		}
+		found = []float64{total}
+	}
+	if whole && len(found) == 1 {
+		return found[0], true
+	}
+	return 0, false
+}
+
+// closeMeasuredNothing says a close's run computed no value of the
+// basis's headline at all: no headline step row computed, or no cell of
+// the headline file's rows. Several entities with no single total is not
+// nothing; a basis with no headline, or results that cannot be read, is
+// never said to measure nothing.
+func (s *Server) closeMeasuredNothing(vc *valuationCtx, p *period.Period) bool {
+	head, ok := valuationHeadlines[vc.regime]
+	if !ok {
+		return false
+	}
+	if head.file != "" {
+		t, err := s.readCloseTable(p.Dir, head.file)
+		if err != nil {
+			return false
+		}
+		for _, r := range t.where(head.rows) {
+			for _, c := range head.columns {
+				if cellValue(t.get(r, c)) != nil {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	h, read := s.stepHeadline(vc, p, head.step, head.sum)
+	return read && !h.measured
 }
 
 // closeChangeWords are the close's input changes since it took its
@@ -440,7 +665,7 @@ func homeSummary(projections []homeProjection, valuations []homeValuation) strin
 	vStale, vNotRun, vRunning, vUnread := 0, 0, 0, 0
 	for _, v := range valuations {
 		switch v.State {
-		case valOutOfDate:
+		case valOutOfDate, valFailed:
 			vStale++
 		case valNotRun:
 			vNotRun++
@@ -505,6 +730,10 @@ type valuationBasis struct {
 	// NoneTicked is what Create covers on this basis with no entity
 	// ticked, in words.
 	NoneTicked string `json:"none_ticked"`
+	// Note is the basis's unvetted note (its plan's vetting:,
+	// yamlx.UnvettedNote), said beneath the dialog's rows while the basis
+	// is chosen; "" for a basis signed off.
+	Note string `json:"note,omitempty"`
 }
 
 // offerRow is one of the dialog's rows: its label, small print and what a
@@ -528,7 +757,6 @@ type valuationOffer struct {
 	// Implied is a model declaring no legal entity: its one implied entity
 	// is shown ticked, and a valuation of it lists none.
 	Implied bool     `json:"implied"`
-	Date    string   `json:"date"`
 	Taken   []string `json:"taken"`
 	// Rows are the dialog's rows' words: name, basis, entities, date.
 	Rows map[string]offerRow `json:"rows"`
@@ -564,14 +792,15 @@ func (s *Server) newValuationOffer(_ *http.Request) (any, error) {
 	if model == "" {
 		return nil, errNoModel
 	}
-	st, err := projection.LoadSettings(model)
+	st, err := valuationModelSettings(model)
 	if err != nil {
 		return nil, err
 	}
-	out := valuationOffer{Bases: []valuationBasis{}, Entities: []valuationEntity{}, Taken: []string{}, Date: modelDate(st.ValuationDate)}
+	// No date is offered: a valuation's dates are its own, and a page
+	// outside a projection reads no projection's or model's date.
+	out := valuationOffer{Bases: []valuationBasis{}, Entities: []valuationEntity{}, Taken: []string{}}
 	out.Implied = impliedEntity(&st)
 	date := askRow(declaredHome(vinClose, "date"))
-	date.Blank = fmt.Sprintf(date.Blank, out.Date) // the model's own date, filled in
 	out.Rows = map[string]offerRow{
 		"name":     askRow(declaredHome(vinList, "name")),
 		"basis":    askRow(declaredHome(vinFile, "basis")),
@@ -592,6 +821,9 @@ func (s *Server) newValuationOffer(_ *http.Request) (any, error) {
 	}
 	for _, p := range s.builtinBases() {
 		b := valuationBasis{ID: p.name, Label: p.plan.Label, Held: map[string]string{}, Ticked: []string{}}
+		if on, text := reportingNotice(p.plan); on {
+			b.Note = sentenceStart(text)
+		}
 		held := s.heldOn(&st, p.name)
 		for _, e := range out.Entities {
 			if other, ok := held[e.Name]; ok {
@@ -681,7 +913,7 @@ func (s *Server) heldOn(st *projection.Settings, basis string) map[string]string
 		}
 		for _, e := range listed {
 			if _, ok := out[e]; !ok {
-				out[e] = period.ValuationLabel(v.Name, regime)
+				out[e] = valuationLabel(v.Name, regime)
 			}
 		}
 	}
@@ -1056,7 +1288,7 @@ func (s *Server) setupMoved(model string, c period.Change) bool {
 	if !ok {
 		return false
 	}
-	st, err := projection.LoadSettings(model)
+	st, err := valuationModelSettings(model)
 	if err != nil {
 		return false
 	}
@@ -1123,14 +1355,15 @@ func (s *Server) freeValuationStem(st *projection.Settings, dir, name string) st
 // createValuation writes the valuation's file, adds it to the model's
 // valuations: list and makes its first close for date. Nothing is
 // required: a blank name takes the basis's label, a blank basis the first
-// offered, no entity every entity (the engine's blank), a blank date the
-// model's own valuation date.
+// offered, no entity every entity (the engine's blank); a blank date is
+// asked for in words, never taken from the model or a projection (a
+// valuation's dates are its own), never the zero date.
 func (s *Server) createValuation(model string, req valuationsReq) (any, error) {
 	raw, list, err := s.modelValuations(model)
 	if err != nil {
 		return nil, err
 	}
-	st, err := projection.LoadSettings(model)
+	st, err := valuationModelSettings(model)
 	if err != nil {
 		return nil, err
 	}
@@ -1162,7 +1395,7 @@ func (s *Server) createValuation(model string, req valuationsReq) (any, error) {
 	}
 	date := strings.TrimSpace(req.Date)
 	if date == "" {
-		date = st.ValuationDate.Format(time.DateOnly)
+		return nil, errors.New(newValuationNoDate)
 	}
 	d, err := time.Parse(time.DateOnly, date)
 	if err != nil {
@@ -1201,14 +1434,16 @@ func (s *Server) createValuation(model string, req valuationsReq) (any, error) {
 	if err := s.writeValuationFiles(model, raw, []yamlx.FileChange{{Path: file, Data: []byte(text)}, {Path: model, Data: next}}); err != nil {
 		return nil, err
 	}
-	out := map[string]any{"name": name, "href": "#/valuation/" + name + "/covered"}
+	// label: the valuation as its pages name it (valuationLabel: a blank
+	// name's "IFRS_17" is "IFRS 17"), for the toast when no name was typed.
+	out := map[string]any{"name": name, "label": valuationLabel(name, chosen.plan.Regime), "href": "#/valuation/" + name + "/covered"}
 	if err := s.firstClose(model, name, date); err != nil {
 		out["note"] = "The first close could not be made: " + uiErr(err)
 	}
 	return out, nil
 }
 
-// runChoicesText are a new valuation file's run choices (its reserves,
+// runChoicesText are a new valuation file's run choices (its
 // nonforfeiture and financial statements, the close's runner defaults):
 // those the model's open projection runs with, each relative to the
 // valuation's folder dir, so its closes run as the projection does (open
@@ -1224,7 +1459,7 @@ func (s *Server) runChoicesText(dir string) string {
 		return ""
 	}
 	out := ""
-	for _, c := range [][2]string{{"reserves", rf.Reserves}, {"nonforfeiture", rf.Nonforfeiture}, {"financials", rf.Financials}} {
+	for _, c := range [][2]string{{"nonforfeiture", rf.Nonforfeiture}, {"financials", rf.Financials}} {
 		v := strings.TrimSpace(c[1])
 		if v == "" || v == "none" {
 			continue
@@ -1251,7 +1486,7 @@ func (s *Server) writeValuationFiles(model string, raw []byte, changes []yamlx.F
 	if err := yamlx.WriteFileSet(s.files(), changes); err != nil {
 		return err
 	}
-	if _, err := projection.LoadSettings(model); err != nil {
+	if _, err := valuationModelSettings(model); err != nil {
 		_ = s.files().Write(model, raw)
 		for _, p := range added {
 			_ = s.files().Remove(p)
@@ -1269,7 +1504,7 @@ func (s *Server) writeValuationFiles(model string, raw []byte, changes []yamlx.F
 // firstClose makes the valuation's first close for date (period.New, no
 // prior).
 func (s *Server) firstClose(model, name, date string) error {
-	st, err := projection.LoadSettings(model)
+	st, err := valuationModelSettings(model)
 	if err != nil {
 		return err
 	}

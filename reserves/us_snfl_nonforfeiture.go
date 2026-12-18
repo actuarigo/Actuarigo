@@ -32,10 +32,10 @@
 //     anniversary a premium falls due (a single premium is one payment at
 //     issue). With annual, the adjusted premium is paid on the anniversaries;
 //     for a policy paying more often than once a year, within a policy year
-//     the value allows for the instalments of the year's adjusted premium
+//     the value allows for the installments of the year's adjusted premium
 //     paid to date (the modal fraction): at month k of a premium year,
 //     the anniversary value's recursion less AP × the share of the year's
-//     instalments due from k to the year's end (unpaidShare). The
+//     installments due from k to the year's end (unpaidShare). The
 //     anniversary values are the law's.
 //     Avg  = average face at the start of each of the first 10 policy years
 //     (or of every policy year of cover, for term shorter than 10 years).
@@ -70,7 +70,7 @@
 //     premium due k × the gross premium due; E is unchanged (the NLP on
 //     the level annuity). The reported adjusted premium is the first policy
 //     year's. With premium_annuity: annual a modal payer's year is paid in
-//     equal instalments of that year's adjusted premium.
+//     equal installments of that year's adjusted premium.
 //   - benefit_change: allowance (optional; absent values a face schedule
 //     from issue, as before): a change in benefits marked in the in-force
 //     record (face_change_policy_year, face_before_change) is valued from
@@ -124,7 +124,7 @@
 //     basis; between anniversaries the values stay the monthly prospective
 //     value on those timings (NY Reg. 149 §42-2.9(c)). Contract cash values
 //     above the minimum (and any surrender charges or loans) are not
-//     modelled.
+//     modeled.
 //   - Extended term insurance (a line's eti_election, projection/eti.go):
 //     the term NSPs are on the band's eti_mortality (default its mortality)
 //     at the band's rate and the death benefit timing above, on a death
@@ -497,7 +497,7 @@ type adjusted struct {
 }
 
 // due is the adjusted premium paid at policy month k when one falls due:
-// the instalment in the policy's mode, or with annual the whole year's on
+// the installment in the policy's mode, or with annual the whole year's on
 // the anniversary.
 func (a adjusted) due(st *stream, k int, annual bool) float64 {
 	switch {
@@ -510,7 +510,7 @@ func (a adjusted) due(st *stream, k int, annual bool) float64 {
 }
 
 // year is the adjusted premium of the policy year containing month k (a
-// modal payer on the annual premium annuity pays it in instalments).
+// modal payer on the annual premium annuity pays it in installments).
 func (a adjusted) year(k int) float64 {
 	if a.gross != nil {
 		return a.k * a.gross[k-k%12]
@@ -559,7 +559,7 @@ func (r *USSNFL) writeValues(mp *projection.ModelPoint, st *stream, s *projectio
 	K, dur0, n := st.K, mp.DurationMonths, len(s.CashValue)-1
 	// Backward recursion for values at the start of each policy month
 	// (before that month's premium), and just after it (pvb − pvp + the
-	// month's adjusted premium instalment).
+	// month's adjusted premium installment).
 	pvb, pvp := st.endow+st.ropEndow, 0.0                          // a maturity age's pure endowment at K, or a return of premium at expiry
 	modalAnnual := r.annualAnnuity && !st.single && st.perYear > 1 // a modal payer on the annual premium annuity
 	for k := K - 1; k >= 0; k-- {
@@ -573,13 +573,13 @@ func (r *USSNFL) writeValues(mp *projection.ModelPoint, st *stream, s *projectio
 		if i := k - dur0; i >= 0 && i <= n {
 			// pvp holds the anniversary's whole adjusted premium to its
 			// month and none of it after. A modal payer on the annual
-			// annuity pays it in instalments: within the year, the part
+			// annuity pays it in installments: within the year, the part
 			// not yet paid (unpaid × ap) is still to come, and its month's
-			// instalment is what is paid just after the start (paid).
+			// installment is what is paid just after the start (paid).
 			owed, paid := 0.0, prem
 			if modalAnnual {
 				ap := adj.year(k)
-				owed, paid = st.unpaidShare(mp, k, payYears)*ap, st.instalment(mp, k, payYears)*ap
+				owed, paid = st.unpaidShare(mp, k, payYears)*ap, st.installment(mp, k, payYears)*ap
 			}
 			cv, cvAfter := math.Max(0, pvb-pvp-owed), math.Max(0, pvb-pvp-owed+paid)
 			if k < r.cashFromMonth {
@@ -775,15 +775,63 @@ type stream struct {
 	// tableEnd is set when K is the table's end (not the end of cover or a
 	// maturity age): nobody survives to it.
 	tableEnd bool
+	// history is set when the benefits from the valuation month on read the
+	// record's premiums paid (premiums_paid) in place of the schedule's
+	// (paidHistory), so they can differ from those the issue-date net
+	// premiums are calibrated to.
+	history bool
+}
+
+// paidHistory is how a record's premiums paid before the projection start
+// (premiums_paid) move the premiums a statutory stream's benefits read from
+// the valuation month on, as the projection moves them (traditional.go's
+// return of premium, limiteddeathbenefit.go's limitStep.start): shift is
+// added to the premiums paid to date (premiums_paid less the premiums the
+// schedule rebuilds); the return of premium's accumulation at the valuation
+// month is scaled by scale (premiums_paid ÷ the rebuilt premiums), its
+// month's premium too where it was paid before the start (first), or with
+// none rebuilt set to premiums_paid (set). ok is false without
+// premiums_paid.
+type paidHistory struct {
+	ok, set     bool
+	at          int
+	shift       float64
+	scale       float64
+	first, paid float64
+}
+
+// newPaidHistory is the record's premium history at the valuation month.
+func newPaidHistory(mp *projection.ModelPoint) paidHistory {
+	if mp.PremiumsPaid == nil {
+		return paidHistory{}
+	}
+	rebuilt := 0.0
+	for m := 0; m < mp.PaidMonths; m++ {
+		rebuilt += mp.PremiumAt(m, 0)
+	}
+	h := paidHistory{ok: true, at: mp.DurationMonths, paid: *mp.PremiumsPaid, shift: *mp.PremiumsPaid - rebuilt, scale: 1, first: 1}
+	if rebuilt > 0 {
+		h.scale = *mp.PremiumsPaid / rebuilt
+		if mp.PaidMonths > mp.DurationMonths {
+			h.first = h.scale
+		}
+	} else {
+		h.set = true
+	}
+	return h
 }
 
 // buildStream lays out the guaranteed benefit stream for a policy.
 func buildStream(mp *projection.ModelPoint, b *band, issueAgeAdjust int, includeFaceGrowth bool, timing deathTiming) (*stream, error) {
-	return buildStreamWithFace(mp, b, issueAgeAdjust, includeFaceGrowth, timing, false)
+	return buildStreamWithFace(mp, b, issueAgeAdjust, includeFaceGrowth, timing, false, false)
 }
 
-// buildStreamWithFace distinguishes the statutory current face from the SNFL issue face.
-func buildStreamWithFace(mp *projection.ModelPoint, b *band, issueAgeAdjust int, includeFaceGrowth bool, timing deathTiming, currentFace bool) (*stream, error) {
+// buildStreamWithFace distinguishes the statutory current face from the SNFL
+// issue face; with history, the benefits from the valuation month on read
+// the record's premiums paid (paidHistory), as the statutory reserve's
+// prospective benefits do; without, the schedule's from issue, as the SNFL
+// cash values and the issue-date net premiums do.
+func buildStreamWithFace(mp *projection.ModelPoint, b *band, issueAgeAdjust int, includeFaceGrowth bool, timing deathTiming, currentFace, history bool) (*stream, error) {
 	if mp.IssueDate.IsZero() {
 		return nil, errors.New("needs an issue date")
 	}
@@ -845,20 +893,40 @@ func buildStreamWithFace(mp *projection.ModelPoint, b *band, issueAgeAdjust int,
 	// A limited death benefit (projection's limiteddeathbenefit.go) reads
 	// the premiums paid on schedule from issue, through month k, with no
 	// interest: the cash values are contractual, so a record's actual
-	// premiums paid do not enter them.
+	// premiums paid do not enter them. With history, the benefits from the
+	// valuation month on read them, as the projection pays them.
 	limit := mp.Traditional.Limit != nil
+	var h paidHistory
+	if history && (limit || mp.Traditional.ROP) {
+		h = newPaidHistory(mp)
+		s.history = h.ok
+	}
 	paid := 0.0
 	for k := 0; k < s.K; k++ {
 		s.q[k] = uddQ(tbl.Qx(x, k/12+1), k%12) // at (issue age, policy year), as the experience tables are read
+		later := h.ok && k >= h.at
 		if limit {
 			paid += mp.PremiumAt(k, 0)
-			s.db[k] = mp.LimitedDeathBenefit(k, s.face[k], paid)
+			p := paid
+			if later {
+				p += h.shift
+			}
+			s.db[k] = mp.LimitedDeathBenefit(k, s.face[k], p)
 			continue
 		}
 		ropAmount := 0.0
 		if mp.Traditional.ROP {
+			prem, first := mp.PremiumAt(k, 0), 1.0
+			if h.ok && k == h.at {
+				if h.set {
+					ropAcc = h.paid
+				} else {
+					ropAcc *= h.scale
+					first = h.first
+				}
+			}
 			ropAcc *= ropGrowth
-			ropAcc += mp.PremiumAt(k, 0)
+			ropAcc += first * prem
 			ropAmount = ropAcc * ropMid
 		}
 		s.db[k] = mp.DeathBenefit(k/12+1, s.face[k], ropAmount)
@@ -1024,7 +1092,7 @@ func (s *stream) premiumIn(mp *projection.ModelPoint, k int, annual bool) bool {
 
 // unpaidShare is, for a modal payer on the annual premium annuity, the share
 // of the adjusted premium of the policy year containing month k that its
-// instalments due from k to the year's end still owe (the modal fraction):
+// installments due from k to the year's end still owe (the modal fraction):
 // 0 at an anniversary, whose premium the recursion holds whole, and in a
 // year without a premium.
 func (s *stream) unpaidShare(mp *projection.ModelPoint, k, payYears int) float64 {
@@ -1041,10 +1109,10 @@ func (s *stream) unpaidShare(mp *projection.ModelPoint, k, payYears int) float64
 	return float64(due) / float64(s.perYear)
 }
 
-// instalment is the share of the year's adjusted premium paid at the start
+// installment is the share of the year's adjusted premium paid at the start
 // of month k by a modal payer on the annual premium annuity: 1/perYear on a
 // due date of a year with a premium, else 0.
-func (s *stream) instalment(mp *projection.ModelPoint, k, payYears int) float64 {
+func (s *stream) installment(mp *projection.ModelPoint, k, payYears int) float64 {
 	y0 := k - k%12
 	if y0 >= payYears*12 || !s.premiumIn(mp, y0, true) || !mp.PremiumDue(k) {
 		return 0

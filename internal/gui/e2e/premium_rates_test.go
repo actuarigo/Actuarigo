@@ -129,6 +129,19 @@ func TestPremiumComesFrom(t *testing.T) {
 			t.Errorf("saved with a share of face, the file keeps %s:\n%s", s, raw)
 		}
 	}
+
+	// Back to the in-force file: Share of goes with the share (a fixed
+	// amount naming it is refused at load), so the save drops it.
+	e.segIn(premiumSource, "The premium comes from", "In-force file")
+	e.wait(`!document.querySelector("[data-premium-of]")`)
+	e.js(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), true)`, nil)
+	e.save()
+	raw, _ = os.ReadFile(file)
+	for _, s := range []string{"fixed_pct", "pct_of"} {
+		if strings.Contains(string(raw), s) {
+			t.Errorf("saved with the in-force premium, the file keeps %s:\n%s", s, raw)
+		}
+	}
 	e.noErrors("premium comes from")
 }
 

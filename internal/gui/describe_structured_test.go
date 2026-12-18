@@ -143,8 +143,8 @@ func TestStructuredWords(t *testing.T) {
 		return b
 	}
 	bonds := []assets.Bond{tr("aaa", "2030-01-31", ""), tr("BBB", "2032-06-30", "2029-01-31"), tr("", "2031-01-31", "2026-01-31")}
-	got := describeWindows(&classContext{typ: assets.ClassCLO, bonds: bonds, val: d("2026-06-30")}, nil).Text
-	if !strings.Contains(got, "3 tranches: the window ends run from 2030-01-31 to 2032-06-30") || !strings.Contains(got, "1 of 2 still reinvesting") {
+	got := describeWindows(&classContext{typ: assets.ClassCLO, bonds: bonds}, nil).Text
+	if !strings.Contains(got, "3 tranches: the window ends run from 2030-01-31 to 2032-06-30") || !strings.Contains(got, "2 have a reinvestment end, the latest 2029-01-31: no principal is paid on them before it.") {
 		t.Errorf("windows: %q", got)
 	}
 	f := describeExtensionFormula(&classContext{typ: assets.ClassCMBS}, map[string]any{}).Text

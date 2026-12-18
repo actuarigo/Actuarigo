@@ -57,22 +57,14 @@ import (
 //	  lapse_trigger: account_value                  # optional; or net_cash_value
 //	  net_cash_value_trigger_from_policy_year: 1    # optional; with net_cash_value, the account value's test before this year
 //	  grace_period_months: 0                        # optional; whole months (a 61-day grace is 2)
-//	  commissions_on_premium:
-//	    up_to_target_by_policy_year: [0.90, 0.05]
-//	    excess_by_policy_year: [0.03]
 //
 // The crediting rules, COI table and scalar, charges, surrender charge
-// table, partial withdrawals, premium persistency and commissions can vary
-// by policy like any other assumption; the rest is one value for the line.
+// table, partial withdrawals and premium persistency can vary by policy like any other assumption; the rest is one value for the line.
 // Rates by policy year repeat their last value, and an empty list is none.
 //
 // A rate that reads a tenor reads the projection's interest rate scenario
 // file (projection.scenarios.interest), and the run picks the scenarios
-// (projection.scenarios.run). The block's own interest_scenarios and
-// scenario keys are deprecated: read, with a warning, only when the basis is
-// not loaded with the projection's files; with them, ignored with a warning,
-// and a file other than the projection's is an error (loadInterestScenarios,
-// accountvalue.go).
+// (projection.scenarios.run) (loadInterestScenarios, accountvalue.go).
 //
 // Guaranteed maximums (coi.guaranteed_table, charges.guaranteed) cap the
 // charges: each charge taken is the lesser of the current one (after its
@@ -90,12 +82,7 @@ type UniversalLife struct {
 	// from 1.
 	InterestRates *scenarios.InterestRates
 	Scenario      int
-	// Timing is the deprecated universal_life.timing as the file gives it, nil when
-	// it leaves it out. Every product now pays every flow at the run's
-	// cash_flow_timing (projection.yaml); the key is accepted for one
-	// release when it equals that setting (projection.NewEngine).
-	Timing    *float64
-	Crediting Varying[AVCrediting]
+	Crediting     Varying[AVCrediting]
 	// COITable holds the cost of insurance rates, annual per 1,000 of net
 	// amount at risk, by issue age and policy year (select) and attained age
 	// (ultimate); COIScalar multiplies them.
@@ -199,18 +186,11 @@ type UniversalLife struct {
 	LapseTrigger                      LapseTrigger
 	GracePeriodMonths                 Varying[float64]
 	NetCashValueTriggerFromPolicyYear Varying[float64]
-	// Commissions on premium paid, by policy year: up to the record's
-	// target premium in the policy year, and on the excess.
-	CommissionUpToTarget Varying[[]float64]
-	CommissionExcess     Varying[[]float64]
 	// SecondaryGuarantees are the no-lapse guarantees
 	// (secondary_guarantees, secondaryguarantee.go); none means none. A
 	// policy whose account value is exhausted stays in force while any of
 	// them whose duration has not ended passes its funding test.
-	// DeprecatedSecondaryGuarantee says the file gave one with the singular
-	// secondary_guarantee key (accepted for one release).
-	SecondaryGuarantees          []SecondaryGuarantee
-	DeprecatedSecondaryGuarantee bool
+	SecondaryGuarantees []SecondaryGuarantee
 	// SGTestFrequency is how often the guarantees are tested (monthly, or
 	// annual on policy anniversaries).
 	SGTestFrequency SGTestFrequency
@@ -237,8 +217,10 @@ type UniversalLife struct {
 // name, in its unit and shape. A key the file leaves out is the zero
 // Varying (IsSet false): no maximum for that charge; [] is a maximum of 0.
 // PremiumLoad caps the premium load, or both parts of a load split at
-// target; PremiumLoadUpToTarget and PremiumLoadExcess, given together and
-// only with a split current load, cap its parts one each.
+// target; PremiumLoadUpToTarget and PremiumLoadExcess cap the parts of a
+// load split at target one each (a part left out has no maximum), or a
+// single current load on each share of the premium (read as split, both
+// parts the single load).
 type GuaranteedCharges struct {
 	PremiumLoad           Varying[[]float64]
 	PremiumLoadUpToTarget Varying[[]float64]
@@ -251,7 +233,7 @@ type GuaranteedCharges struct {
 
 // Any reports whether any maximum charge is given.
 func (g *GuaranteedCharges) Any() bool {
-	return g.PremiumLoad.IsSet() || g.PremiumLoadUpToTarget.IsSet() || g.PerPremiumCharge.IsSet() || g.PolicyFeeMonthly.IsSet() ||
+	return g.PremiumLoad.IsSet() || g.PremiumLoadUpToTarget.IsSet() || g.PremiumLoadExcess.IsSet() || g.PerPremiumCharge.IsSet() || g.PolicyFeeMonthly.IsSet() ||
 		g.Per1000FaceMonthly.IsSet() || g.PctOfAVAnnual.IsSet()
 }
 
@@ -534,8 +516,6 @@ type PolicyUniversalLife struct {
 	// Where the policy's months fall in PartialWithdrawal, AVBonus and
 	// PremiumPersistency (read with AtMonth).
 	PartialWithdrawalIndex, AVBonusIndex, PremiumPersistencyIndex ListIndex
-	CommissionUpToTarget                                          RepeatingVector
-	CommissionExcess                                              RepeatingVector
 	// Corridor is the policy's block of a keyed corridor table, else the
 	// basis' corridor; it stands in for UniversalLife.Corridor.
 	Corridor Corridor
@@ -591,8 +571,6 @@ func (u *UniversalLife) For(p Policy) (*PolicyUniversalLife, error) {
 	out.PartialWithdrawal, errs[8] = u.PartialWithdrawal.For(p)
 	out.PremiumPersistency, errs[9] = u.PremiumPersistency.For(p)
 	out.PartialWithdrawalIndex, out.PremiumPersistencyIndex = ListIndexFor(u.PartialWithdrawal, p), ListIndexFor(u.PremiumPersistency, p)
-	out.CommissionUpToTarget, errs[10] = u.CommissionUpToTarget.For(p)
-	out.CommissionExcess, errs[11] = u.CommissionExcess.For(p)
 	var errLoad [3]error
 	if u.HasLoadSplit {
 		out.PremiumLoadUpToTarget, errLoad[0] = u.PremiumLoadUpToTarget.For(p)
@@ -669,21 +647,26 @@ func (u *UniversalLife) resolveGuaranteed(p Policy, out *PolicyUniversalLife) er
 			}
 		}
 	}
+	// A maximum whose rules give p none (no rule matches, or one with no
+	// value) is no maximum for p: blank, as the key left out.
 	vec := func(v Varying[[]float64], bit ChargeMaximum, dst *RepeatingVector, i int) {
-		if v.IsSet() {
+		if v.IsSet() && !v.unmatched(p) && !v.noValueFor(p) {
 			*dst, errs[i] = v.For(p)
 			pg.Set |= bit
 		}
 	}
 	num := func(v Varying[float64], bit ChargeMaximum, dst *float64, i int) {
-		if v.IsSet() {
+		if v.IsSet() && !v.unmatched(p) && !v.noValueFor(p) {
 			*dst, errs[i] = v.For(p)
 			pg.Set |= bit
 		}
 	}
 	vec(g.PremiumLoad, MaxPremiumLoad, &pg.PremiumLoad, 1)
-	if g.PremiumLoadUpToTarget.IsSet() {
+	if g.PremiumLoadUpToTarget.IsSet() || g.PremiumLoadExcess.IsSet() {
+		// A part left blank has no maximum: it is capped at its own
+		// current load, which never cuts it.
 		pg.Split = true
+		pg.PremiumLoadUpToTarget, pg.PremiumLoadExcess = slices.Clone(out.PremiumLoadUpToTarget), slices.Clone(out.PremiumLoadExcess)
 		vec(g.PremiumLoadUpToTarget, MaxPremiumLoad, &pg.PremiumLoadUpToTarget, 2)
 		vec(g.PremiumLoadExcess, MaxPremiumLoad, &pg.PremiumLoadExcess, 3)
 	}
@@ -705,9 +688,6 @@ func (u *PolicyUniversalLife) MaturityAge() int {
 }
 
 type universalLifeFile struct {
-	InterestScenarios *string                 `yaml:"interest_scenarios"`                                                  // optional
-	Scenario          *int                    `yaml:"scenario" blank:"1" blankclass:"feature"`                             // optional; default 1
-	Timing            *float64                `yaml:"timing" deprecated:"cash_flow_timing" blank:"0" blankclass:"feature"` // accepted for one release; cash_flow_timing in projection.yaml
 	Crediting         *Varying[creditingFile] `yaml:"crediting"`
 	COI               *ulCOIFile              `yaml:"coi"`
 	NARDiscountRate   *Varying[float64]       `yaml:"nar_discount_rate" blank:"0" blankclass:"rate"`
@@ -728,14 +708,12 @@ type universalLifeFile struct {
 	LapseTrigger           *string             `yaml:"lapse_trigger"`                                                                                                                   // optional; default account_value
 	GracePeriodMonths      *Varying[float64]   `yaml:"grace_period_months" blank:"0" blankclass:"feature"`                                                                              // optional; default 0
 	NCVTriggerFromYear     *Varying[float64]   `yaml:"net_cash_value_trigger_from_policy_year" blank:"1" blankclass:"feature"`                                                          // optional; default 1
-	CommissionsOnPremium   *ulCommissionsFile  `yaml:"commissions_on_premium"`
-	SecondaryGuarantees    []sgFile            `yaml:"secondary_guarantees"`                                  // optional
-	SecondaryGuarantee     *sgFile             `yaml:"secondary_guarantee" deprecated:"secondary_guarantees"` // accepted for one release
-	SGTestFrequency        *string             `yaml:"test_frequency"`                                        // optional; default monthly
-	ZeroAVLapse            *Varying[[]float64] `yaml:"-"`                                                     // lapse.when_guaranteed_zero_av_by_policy_year (LoadBasis)
-	LapseScalarWhileHeld   *Varying[float64]   `yaml:"-"`                                                     // lapse.scalar_while_guaranteed (LoadBasis)
-	ZeroAVCharges          *string             `yaml:"zero_av_charges"`                                       // optional; default waive
-	DeficitInterestRate    *Varying[float64]   `yaml:"deficit_interest_rate" blank:"0" blankclass:"rate"`     // optional, with deficit; default 0
+	SecondaryGuarantees    []sgFile            `yaml:"secondary_guarantees"`                                                                                                            // optional
+	SGTestFrequency        *string             `yaml:"test_frequency"`                                                                                                                  // optional; default monthly
+	ZeroAVLapse            *Varying[[]float64] `yaml:"-"`                                                                                                                               // lapse.when_guaranteed_zero_av_by_policy_year (LoadBasis)
+	LapseScalarWhileHeld   *Varying[float64]   `yaml:"-"`                                                                                                                               // lapse.scalar_while_guaranteed (LoadBasis)
+	ZeroAVCharges          *string             `yaml:"zero_av_charges"`                                                                                                                 // optional; default waive
+	DeficitInterestRate    *Varying[float64]   `yaml:"deficit_interest_rate" blank:"0" blankclass:"rate"`                                                                               // optional, with deficit; default 0
 }
 
 // UnmarshalYAML rejects the keys of features that are hooks only, with a
@@ -761,11 +739,15 @@ func (f *universalLifeFile) UnmarshalYAML(unmarshal func(any) error) error {
 // block (charges, charges.guaranteed, or the block itself for ""): the
 // whole load (premium_load_by_policy_year) or the split at target
 // (premium_load_up_to_target_by_policy_year and
-// premium_load_excess_by_policy_year, both), not both. With emptyIsNone a
-// whole load of [] (for every rule) beside the split is none, as the key
-// left out; without, any whole load is refused there. It reports whether the
-// load is split (both parts, and no whole load refused).
-func loadSplit(b *block, pre string, whole, upTo, excess *Varying[[]float64], emptyIsNone bool) bool {
+// premium_load_excess_by_policy_year), not both. With partBlank one part
+// given alone is the split, the other part blank, run as its blank meaning
+// (the caller's: a current part a load of 0, a maximum's part no maximum;
+// a blank never stops a run); without, both parts are required. With
+// emptyIsNone a whole load of [] (for every rule) beside the split is
+// none, as the key left out; without, any whole load is refused there. It
+// reports whether the load is split (a part given, and no whole load
+// refused).
+func loadSplit(b *block, pre string, whole, upTo, excess *Varying[[]float64], emptyIsNone, partBlank bool) bool {
 	at := func(k string) string {
 		if pre == "" {
 			return k
@@ -773,10 +755,10 @@ func loadSplit(b *block, pre string, whole, upTo, excess *Varying[[]float64], em
 		return pre + "." + k
 	}
 	switch up, ex := upTo != nil, excess != nil; {
-	case up != ex:
+	case up != ex && !partBlank:
 		b.addf("%s and premium_load_excess_by_policy_year: give both or neither", at("premium_load_up_to_target_by_policy_year"))
 		return false
-	case !up:
+	case !up && !ex:
 		return false
 	}
 	if whole != nil && (!emptyIsNone || slices.ContainsFunc(whole.Values(), func(xs []float64) bool { return len(xs) > 0 })) {
@@ -797,8 +779,6 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 	const key = "universal_life"
 	u := &UniversalLife{Scenario: 1}
 	b := &block{key: key}
-	u.Scenario = yamlx.DeclaredValue(f, "Scenario", f.Scenario, u.Scenario)
-	u.Timing = f.Timing
 	if f.Crediting == nil { // blank: every key of it blank
 		f.Crediting = &Varying[creditingFile]{}
 		*f.Crediting = Flat(creditingFile{})
@@ -836,9 +816,12 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 	if c := f.Charges; c != nil {
 		// The load split at target, in place of premium_load_by_policy_year
 		// (which may then be left out, or [] for none).
-		if u.HasLoadSplit = loadSplit(b, "charges", c.PremiumLoad, c.LoadUpToTarget, c.LoadExcess, true); u.HasLoadSplit {
+		if u.HasLoadSplit = loadSplit(b, "charges", c.PremiumLoad, c.LoadUpToTarget, c.LoadExcess, true, true); u.HasLoadSplit {
 			u.PremiumLoadUpToTarget = orNone(b, c.LoadUpToTarget, "charges.premium_load_up_to_target_by_policy_year", []float64{})
 			u.PremiumLoadExcess = orNone(b, c.LoadExcess, "charges.premium_load_excess_by_policy_year", []float64{})
+			// A part's rules giving some policies none: a load of 0 for them.
+			u.PremiumLoadUpToTarget.blankWhenUnmatched([]float64{})
+			u.PremiumLoadExcess.blankWhenUnmatched([]float64{})
 			u.PremiumLoad = Flat([]float64{}).Named(b.at("charges.premium_load_by_policy_year"))
 		} else {
 			u.PremiumLoad = orNone(b, c.PremiumLoad, "charges.premium_load_by_policy_year", []float64{})
@@ -854,10 +837,17 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 			m.PremiumLoad = given(b, g.PremiumLoad, at+"premium_load_by_policy_year")
 			// A maximum whole load is refused beside the split, even []: here
 			// [] is a maximum of 0, not none.
-			switch split := loadSplit(b, "charges.guaranteed", g.PremiumLoad, g.LoadUpToTarget, g.LoadExcess, false); {
-			case split && !u.HasLoadSplit:
-				b.addf("%s", at+"premium_load_up_to_target_by_policy_year and premium_load_excess_by_policy_year cap a load split at target, and charges.premium_load_by_policy_year is not split; give charges.guaranteed.premium_load_by_policy_year")
-			case split:
+			if split := loadSplit(b, "charges.guaranteed", g.PremiumLoad, g.LoadUpToTarget, g.LoadExcess, false, true); split {
+				// A maximum split at target over a single current load caps
+				// that load on each share of the premium: the load is read as
+				// split at target, both parts the single load (the same rate
+				// on every premium: targetSplit.rate gives it exactly while
+				// the parts are equal, so an uncut load is unchanged).
+				if !u.HasLoadSplit {
+					u.HasLoadSplit = true
+					u.PremiumLoadUpToTarget, u.PremiumLoadExcess = u.PremiumLoad, u.PremiumLoad
+					u.PremiumLoad = Flat([]float64{}).Named(b.at("charges.premium_load_by_policy_year"))
+				}
 				m.PremiumLoadUpToTarget = given(b, g.LoadUpToTarget, at+"premium_load_up_to_target_by_policy_year")
 				m.PremiumLoadExcess = given(b, g.LoadExcess, at+"premium_load_excess_by_policy_year")
 			}
@@ -888,14 +878,6 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 	u.LapseTrigger = choice(b, f.LapseTrigger, "lapse_trigger", LapseOnAccountValue, LapseOnAccountValue, LapseOnNetCashValue)
 	u.GracePeriodMonths = optional(b, f.GracePeriodMonths, "grace_period_months", 0).Named(b.at("grace_period_months"))
 	u.NetCashValueTriggerFromPolicyYear = optional(b, f.NCVTriggerFromYear, "net_cash_value_trigger_from_policy_year", 1).Named(b.at("net_cash_value_trigger_from_policy_year"))
-	{ // blank: none
-		c := f.CommissionsOnPremium
-		if c == nil {
-			c = &ulCommissionsFile{}
-		}
-		u.CommissionUpToTarget = orNone(b, c.UpToTarget, "commissions_on_premium.up_to_target_by_policy_year", []float64{})
-		u.CommissionExcess = orNone(b, c.Excess, "commissions_on_premium.excess_by_policy_year", []float64{})
-	}
 	if err := errors.Join(b.errs...); err != nil {
 		return nil, err
 	}
@@ -932,10 +914,8 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 		}
 		u.Corridor.key = key + ".corridor"
 	}
-	if u.InterestRates, err = loadInterestScenarios(src, base, key, f.InterestScenarios, f.Scenario, &u.Scenario); err != nil {
-		return nil, err
-	}
-	if err := u.buildSecondaryGuarantees(sgBlock{Guarantees: f.SecondaryGuarantees, Singular: f.SecondaryGuarantee,
+	u.InterestRates = loadInterestScenarios(src, &u.Scenario)
+	if err := u.buildSecondaryGuarantees(sgBlock{Guarantees: f.SecondaryGuarantees,
 		TestFrequency: f.SGTestFrequency, ZeroAVLapse: f.ZeroAVLapse, ScalarWhileHeld: f.LapseScalarWhileHeld,
 		ZeroAVCharges: f.ZeroAVCharges, DeficitRate: f.DeficitInterestRate}, base); err != nil {
 		return nil, err
@@ -946,9 +926,6 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 func (u *UniversalLife) validate() error {
 	const key = "universal_life"
 	errs := validateFixedAccount(key, key+".crediting", u.InterestRates, u.Scenario, &u.Crediting, nil)
-	if t := u.Timing; t != nil {
-		errs = append(errs, checkTiming(key, *t))
-	}
 	errs = append(errs, NonNegative(&u.COIScalar, key+".coi.scalar")...)
 	errs = append(errs, u.COIAdditive.Validate(func(a float64) error {
 		if math.IsNaN(a) || math.IsInf(a, 0) {
@@ -984,8 +961,6 @@ func (u *UniversalLife) validate() error {
 		{u.PartialWithdrawal, "partial_withdrawal_by_policy_year", 0, 1, ""},
 		{u.AVBonus, "account_value_bonus_pct_by_policy_year", 0, 1, "an annual rate: 0.0025 = 25 bp"},
 		{u.PremiumPersistency, "premium_persistency_by_policy_year", 0, 1, ""},
-		{u.CommissionUpToTarget, "commissions_on_premium.up_to_target_by_policy_year", 0, 2, "use a decimal: 0.9 = 90%"},
-		{u.CommissionExcess, "commissions_on_premium.excess_by_policy_year", 0, 2, "use a decimal: 0.9 = 90%"},
 	} {
 		for _, xs := range c.v.Values() {
 			errs = append(errs, yamlx.Hint(yamlx.Withins(key+"."+c.name, xs, c.lo, c.hi), c.hint))
@@ -1103,10 +1078,4 @@ type ulChargesFile struct {
 		Per1000FaceMonthly *Varying[[]float64] `yaml:"per_1000_face_monthly_by_policy_year" blank:"0" blankclass:"feature"` // optional
 		PctOfAVAnnual      *Varying[float64]   `yaml:"pct_of_av_annual" blank:"0" blankclass:"additive"`                    // optional
 	} `yaml:"guaranteed"` // optional; default no maximums
-}
-
-// ulCommissionsFile is the universal_life block's commissions_on_premium key.
-type ulCommissionsFile struct {
-	UpToTarget *Varying[[]float64] `yaml:"up_to_target_by_policy_year" blank:"0" blankclass:"feature"`
-	Excess     *Varying[[]float64] `yaml:"excess_by_policy_year" blank:"0" blankclass:"feature"`
 }

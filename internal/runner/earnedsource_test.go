@@ -48,7 +48,7 @@ func fdaEarnedModel(t *testing.T, crediting string, scale float64, edits map[str
     inforce: fda_inforce.csv
     inforce_layout: `+filepath.Join(td, "inforce/actuarigo_fda.yaml")+`
     assumptions: `+basis+`
-    reserves: reserves.yaml
+    reserve_method: account_value
 
 asset_portfolios:`, 1)
 	return earnedModel(t, edits)
@@ -57,9 +57,9 @@ asset_portfolios:`, 1)
 // poolPath is the earned rate path crediting reads, recomputed from
 // asset_cashflows.csv's columns (time index t, month 0 first; path[0] is
 // left 0, the book yield): month t's net (net investment income plus
-// realised gains) or gross (interest income, amortisation, cash interest
+// realized gains) or gross (interest income, amortization, cash interest
 // less borrowing cost) income over month t−1's book value, accrued
-// interest and positive cash, annualised.
+// interest and positive cash, annualized.
 func poolPath(t *testing.T, assetsCSV string, gross bool) []float64 {
 	t.Helper()
 	col := func(name string) []float64 { return colValues(t, assetsCSV, "", name) }
@@ -71,7 +71,7 @@ func poolPath(t *testing.T, assetsCSV string, gross bool) []float64 {
 			num = append(num, ii[i]+am[i]+ci[i]-bc[i])
 		}
 	} else {
-		nii, g := col("net_investment_income"), col("realised_gains")
+		nii, g := col("net_investment_income"), col("realized_gains")
 		for i := range nii {
 			num = append(num, nii[i]+g[i])
 		}
@@ -220,7 +220,7 @@ func fixedDeclared(t *testing.T, out string) []float64 {
 
 // income: gross on the FIA's fixed strategy reads the pool's gross path:
 // its declared rate exceeds the net's by the deductions (expenses, defaults,
-// transaction costs, realised G/L) over the base.
+// transaction costs, realized G/L) over the base.
 func TestEarnedIncomeGrossFIA(t *testing.T) {
 	gross := fiaRun(t, map[string]string{"fia.yaml": fileText(t, "fia.yaml",
 		"declared_rate_by_policy_year: {earned_rate: portfolio, target_spread: 0.01}",
@@ -284,7 +284,7 @@ func TestEarnedIncomeErrors(t *testing.T) {
 		{"{income: bogus}", "income"},
 	} {
 		path := writeFDABasis(t, raw, start, end, "  crediting: {guarantee_months: 12, stub: {rate: 0.04}, renewal: {earned_rate: "+c.earned+"}, floor: 0.01}\n")
-		o := Options{Projection: writeProjection(t, "fda", path), Reserves: "none", Nonforfeiture: "none", Financials: "../../testdata/financials.yaml"}
+		o := Options{Projection: writeProjection(t, "fda", path), Nonforfeiture: "none", Financials: "../../testdata/financials.yaml"}
 		if err := Check(o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v", c.earned, err)
 		}
@@ -364,7 +364,7 @@ func TestEarnedIssueNewBusiness(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "cells.csv"), []byte("plan_code,sex,issue_age,premium_mode,pay_years,modal_premium,cohort,weight\nSPDA7,M,60,single,1,100000.00,,1\n"), 0o644)
 		os.WriteFile(filepath.Join(dir, "plan.yaml"), []byte("cells: cells.csv\nissues: [{from: 2027-02, to: 2027-02, policies_per_month: 10}]\n"), 0o644)
 		p := filepath.Join(dir, "projection.yaml")
-		text := strings.Replace(readFile(t, p), "    reserves: reserves.yaml\n\nasset_portfolios:", "    reserves: reserves.yaml\n    new_business: plan.yaml\n\nasset_portfolios:", 1)
+		text := strings.Replace(readFile(t, p), "    reserve_method: account_value\n\nasset_portfolios:", "    reserve_method: account_value\n    new_business: plan.yaml\n\nasset_portfolios:", 1)
 		os.WriteFile(p, []byte(text), 0o644)
 		o := earnedOptions(dir, t.TempDir())
 		runLogged(t, o)
@@ -381,7 +381,7 @@ func TestEarnedIssueNewBusiness(t *testing.T) {
 	with := monthly(strings.Replace(fdaEarnedCrediting, "    floor: 0.0\n", "    issue: {rate: 0.03}\n    floor: 0.0\n", 1))
 	without := monthly(fdaEarnedCrediting)
 	// Interest credited over the account value at the start of the month,
-	// annualised: the credited rate to within the month's exits (month 13,
+	// annualized: the credited rate to within the month's exits (month 13,
 	// the issue month, opens with no account value).
 	for m := 14; m <= 24; m++ {
 		if math.Abs(with[m-1]-0.03) > 1e-4 {
@@ -501,7 +501,7 @@ func TestEarnedCeilingOnPool(t *testing.T) {
 			"assets/holdings.csv": "asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate\n" +
 				"B1,fixed,1000000,1000000,1000000,0.30,12,2040-01-31,,,AA,\n",
 			"assets/bonds_assumptions.yaml": "format_version: 3\ninvestment_expense: 0\ndefaults: {rate: 0}\n",
-			"strategies/hold.yaml":              "format_version: 3\nkind: none\ncash: {rate: 0.03, borrowing_rate: 0.04}\n",
+			"strategies/hold.yaml":          "format_version: 3\nkind: none\ncash: {rate: 0.03, borrowing_rate: 0.04}\n",
 			"projection.yaml": fileText(t, "projection.yaml", "    file: strategies/starter_fixed.yaml\n",
 				"    file: strategies/starter_fixed.yaml\n  - name: hold\n    file: strategies/hold.yaml\n"),
 		}

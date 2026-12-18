@@ -5,7 +5,7 @@
 #
 #   actuarigo.icns       the Mac icon set, 16 to 1024 pixels (Actuarigo.app's icon), the artwork
 #                        inset on Apple's icon grid (its square drawn at 824 of 1024 pixels,
-#                        centred on a transparent canvas), so it sits at the size of other apps in
+#                        centered on a transparent canvas), so it sits at the size of other apps in
 #                        the Dock; the artwork itself is drawn as it is
 #   actuarigo.ico        the Windows icon, 16, 32, 48 and 256 pixels (actuarigo.exe's icon)
 #   actuarigo-1024.png   1024 pixels
@@ -53,7 +53,7 @@ for size in 16 32 48 64 128 256 512 1024; do
 done
 
 # mac SIZE: the SVG drawn at Apple's body size for a SIZE-pixel icon (824/1024 of it, rounded to
-# an even number so the margin is equal on each side) and centred on a transparent SIZE by SIZE
+# an even number so the margin is equal on each side) and centered on a transparent SIZE by SIZE
 # canvas, $WORK/mac-SIZE.png.
 mac() {
 	body=$((($1 * 824 + 1024) / 2048 * 2))

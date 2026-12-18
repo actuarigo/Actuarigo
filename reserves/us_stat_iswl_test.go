@@ -69,7 +69,7 @@ func iswlCase(t *testing.T, contract, table, rate, method, opts string, mp proje
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pb.pricing, err = assumptions.LoadBasis(contract); err != nil {
+	if pb.pricing, err = loadFixture(t, contract); err != nil {
 		t.Fatal(err)
 	}
 	v, err := newISWLValuation(&projection.Summary{ModelPoint: mp}, pb, pb.valuationRate, claims, crvm)
@@ -438,7 +438,7 @@ func TestISWLVM20Route(t *testing.T) {
 	if m := recordBandMethod(projection.ProductISWL, pb.band, &projection.Summary{ModelPoint: mp}); m == nil || !strings.Contains(m.label(pb), "VM-20 NPR, All Other (Model 585 fixed premium") || !strings.Contains(m.label(pb), "unvetted") {
 		t.Fatalf("VM-20 band's method %T", m)
 	}
-	pb.pricing, _ = assumptions.LoadBasis(contract)
+	pb.pricing, _ = loadFixture(t, contract)
 	f, err := usStatISWL{}.vm20Fund(&projection.Summary{ModelPoint: mp}, pb, i, c)
 	if err != nil {
 		t.Fatal(err)
@@ -510,15 +510,12 @@ func TestISWLRefusals(t *testing.T) {
 func TestISWLThroughTheEngine(t *testing.T) {
 	const x, face = 45, 100000.0
 	contract, q, gq, tbl := iswlLoaded(t, x)
-	exp, err := assumptions.LoadBasis(contract)
+	exp, err := loadFixture(t, contract)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+lifeBasisFile(t, projection.ProductISWL, cso80, "0.045", "crvm", "")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rb, err := Load(cfg)
+	cfg := lifeBasisFile(t, projection.ProductISWL, cso80, "0.045", "crvm", "")
+	rb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

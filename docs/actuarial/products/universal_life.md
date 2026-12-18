@@ -18,9 +18,9 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 | Running out | The policy is in default when its account value, or its net cash value, runs out, and lapses after a grace period of whole months |
 | Maturity | At an attained age; the account value is paid |
 | Secondary guarantees | Any number of no-lapse guarantees, each tested by a shadow account, a cumulative premium test or a specified premium test |
-| Policy loans | The loan balance at the valuation date, grown at the loan rate, with a collateral account inside the account value |
+| Policy loans | The loan balance at the valuation date grows at the loan rate. A standard loan holds collateral inside the account value. A participating loan leaves the loaned value in the earning account. |
 | Surrenders | By policy year, with a shock at an anniversary, a scale while a guarantee holds, and an optional dynamic lapse adjustment for the gap between a market rate and the credited rate |
-| Expenses and commissions | Per policy, per 1,000 of face, share of premium and share of account value; commissions on premium split at the target premium, commissions on account value, and chargebacks on death and surrender |
+| Expenses and commissions | Two lists of named items. An expense counts as acquisition or maintenance. Each item is charged per policy, per 1,000 of face, on premium, on premium up to or in excess of the target premium, on premiums paid to date or on account value, for the policy years given. Commissions on premium are split at the target premium. Commission chargebacks on death and surrender. |
 | Riders | Accidental death, term on the insured or on a second life, and claim cost riders, each with its own premium |
 | Reinsurance | Yearly renewable term, coinsurance and modified coinsurance. Funds withheld is projected as modified coinsurance. |
 
@@ -41,7 +41,7 @@ One record per policy, or per group of identical policies. The file is the posit
 | Surrender charge face | Optional. The face the surrender charge per 1,000 applies to. Blank: the face. |
 | Death benefit option | A or B. Blank: A. |
 | Account value | Per policy, at the valuation date, including any loan collateral |
-| Credited rate | Optional. The rate declared for the rest of the guarantee period in progress. Blank: set from the crediting assumptions. |
+| Credited rate | Optional. The rate declared for the rest of the guarantee period in progress, held between the floor and ceiling. Blank: set from the crediting assumptions. |
 | Premium, premium mode and premium-paying years | The scheduled premium per payment, per policy. Blank mode: annual. Blank years: to maturity. |
 | Premium by policy year | Optional. The premium per payment in each policy year, the last repeating |
 | Target premium | Annual, per policy, for the commission and load split. Blank: 0, all premium above target. |
@@ -64,14 +64,15 @@ The valuation date is the last day of a month. A valuation date on any other day
 | Lapse | Rates by policy year or a table, scale and addition; a shock at an anniversary; what puts a policy in default (the account value, or the net cash value from a policy year); the grace period in months; lapses within the year at a constant rate or spread evenly; dynamic lapse (market rate, sensitivity, floor, cap) |
 | Partial withdrawals | Share of account value by policy year, or a table |
 | Loans | The loan rate charged; the rate the collateral earns; whether a policy lapses when its loan reaches its value |
-| Commissions | On premium up to and above target, by policy year; on account value, upfront and by policy year; chargebacks on death and on lapse, by policy year |
-| Expenses | Acquisition per policy, per 1,000 of face and as a share of first-year premium; per policy per year, share of each premium, share of account value; inflation on the per-policy amounts |
+| Commissions | A list of commissions (3.7), each with its name, what it is charged on, a rate or a rate by policy year, From and To policy years, heaped or renewal, and whether it is charged back; chargebacks on death and on lapse, by policy year |
+| Expenses | A list of expenses (3.7), each with its name, whether it counts as acquisition or maintenance, what it is charged on, a rate or a rate by policy year, inflation, and From and To policy years; a scale on every expense |
 | Riders | Each rider's kind, rates, premium, term and ages |
+| Valuation settings | The reserve method a projection holds (4); the legacy US statutory settings file |
 | Modeling | Discount rate; lapse everything at the horizon |
 
-An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code. Rates by policy year repeat their last value.
+An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code. Most rates by policy year repeat their last value. The anniversary shock is zero after its last specified year.
 
-No input is required. A blank COI table charges no cost of insurance. A blank corridor is no corridor: the death benefit is at least the account value. A blank surrender charge, policy fee, load, withdrawal or commission is zero. A blank maturity age is the age after the COI table's last age. A blank share of policies paying is every premium paid. A blank guarantee period is one month.
+No input is required. A blank COI table charges no cost of insurance. A blank corridor is no corridor: the death benefit is at least the account value. A blank surrender charge, policy fee, load, withdrawal, expense, commission or premium tax is zero. An expense item with no base is charged per policy. A commission with no base is on premium, which universal life refuses: its commissions on premium are charged on premium up to target or in excess of target. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank new business rate is the renewal rate. If the maturity age is blank, the policy matures at the age after the last age in the current COI table. Without that table, a blank sets no maturity age. If the load is split and the target premium is blank or zero, all premium takes the above-target rate. The same applies to a split load in a shadow account. A blank share of policies paying is every premium paid. A blank guarantee period is one month.
 
 ## 3. The month, in order
 
@@ -86,7 +87,7 @@ The projection runs month by month from the day after the valuation date. Policy
 
 A shock at an anniversary puts the shock's share of the year's surrender rate in the first month of the policy year and spreads the rest over the other eleven.
 
-The policy's own transactions happen at the start of the month, the monthiversary. Every cash flow in the month is paid at one point, the cash flow timing. It is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
+The policy's own transactions happen at the start of the month, the monthiversary. Regular liability cash flows are paid and discounted at the cash flow timing. A forced lapse at the horizon is paid and discounted at the end of the last month. The cash flow timing is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
 
 | Point in the month | What happens |
 |---|---|
@@ -96,9 +97,9 @@ The policy's own transactions happen at the start of the month, the monthiversar
 
 For one group of policies, each month:
 
-1. The credited rate is set. At the start of the projection it is the in-force credited rate, to the end of the guarantee period in progress. If that field is blank, it is the current rate for a policy part-way through a guarantee period, and the renewal rate for one whose period starts on the first projected day. At the start of each later guarantee period the rate is reset: to the new business rate in a policy's first month, and to the renewal rate otherwise, held between the floor and the ceiling. With the current rate kept, it is never reset.
+1. The credited rate is set. The in-force credited rate applies through the guarantee period in progress, held between the floor and ceiling. If the in-force rate is blank, the current assumption applies partway through a period or when the current rate is kept. Otherwise an existing policy whose period starts on the first projected day uses the renewal rate. At the start of each later guarantee period the rate is reset: to the new business rate in a policy's first month, and to the renewal rate otherwise, held between the floor and the ceiling. With the current rate kept, it is never reset. If the renewal rate comes from a scenario, the most recent quote at or before the start of the reset month applies.
 2. A scheduled premium due this month is added, times the share of policies paying for the policy year. A premium is due on each scheduled date within the paying years and before the stop age. The premium load and the charge per premium are taken from it, and the premium bonus is added.
-3. The partial withdrawal is the account value at the start of the month, times the policy year's share, divided by 12. It is at most the cash value at the start of the month. Under option A the face falls by the withdrawal.
+3. The partial withdrawal is the account value at the start of the month, times the policy year's share, divided by 12. It is capped at the opening cash value, already net of any applicable guarantee deficit, less the outstanding loan. The cap is at least zero. Under option A the face falls by the withdrawal.
 4. The policy fee, the charge per 1,000 of face, the charge on the account value and the cost of insurance (3.1) are calculated and deducted with the withdrawal.
 5. If those deductions are at least the account value after the premium, they are cut back in proportion to what is there, and the account value is zero. The policies are in default. They lapse this month, unless a grace period (3.3) or a secondary guarantee (3.4) keeps them in force.
 6. Interest is credited on the account value from the start of the month to the cash flow timing.
@@ -107,14 +108,7 @@ For one group of policies, each month:
 9. A surrender is paid the account value at the cash flow timing, less the surrender charge per 1,000 times the surrender charge face divided by 1,000, and not less than zero.
 10. The policies still in force in the last month before the policy anniversary at the maturity age mature, after that month's deaths and surrenders. Each is paid the account value at the cash flow timing.
 11. Interest is credited on the account value after the charges for the whole month, for the policies that stay.
-12. Expenses and commissions are calculated on the policies and account value at the start of the month and on the month's premium:
-    - maintenance per policy: the annual amount times the inflation index, divided by 12, times the policies in force. The index is 1 in the first projected month and grows monthly at the inflation rate;
-    - maintenance on account value: the annual share, divided by 12, times the account value;
-    - premium expense and premium tax: their shares of the month's premium;
-    - acquisition: per policy and per 1,000 of face in the issue month of a new policy, and the share of premium on first-year premiums;
-    - commissions on premium: the up-to-target rate on the premium paid in the policy year up to the target premium, and the above-target rate on the rest, at the policy year's rates;
-    - commissions on account value: one twelfth of the annual share, upfront in policy year 1, and after it the trail rate, whose first entry is for policy year 2;
-    - chargebacks: the commission paid per policy since issue (the upfront commission only, or all), times the deaths and the surrenders, times their rates for the policy year.
+12. Expenses and commissions are calculated item by item on the policies and account value at the start of the month and on the month's premium (3.7).
 13. The net cash flow is premiums, less death benefits, surrenders, partial withdrawals, maturities, expenses, and commissions net of chargebacks, plus the loans settled by the policies leaving (3.5). It is discounted from the cash flow timing at the discount rate.
 14. With lapse everything at the horizon, the policies still in force at the end of the last month leave then. Each is paid its month-end account value, with no surrender charge, discounted from the month-end.
 
@@ -128,7 +122,7 @@ The net amount at risk per policy is `death benefit at the start of the month ×
 |---|---|
 | At the start of the month (blank) | Before the premium |
 | After the premium | After the premium and its load |
-| After the premium and charges | After the premium, policy fee, charge per 1,000, charge on account value and withdrawal |
+| After the premium and charges | After the premium, policy fee, charge per 1,000, withdrawal and any account value charge taken before the cost of insurance |
 
 The charge on the account value is on the value at the start of the month (blank), after the premium, or after the premium, policy fee, charge per 1,000 and cost of insurance.
 
@@ -153,17 +147,19 @@ The corridor factor is read at the attained age. The guideline premium test fact
 
 ### 3.3 Running out and the grace period
 
-A policy is in default when its account value runs out. With the net cash value trigger, from the chosen policy year, it is also in default when the account value after the month's charges, less the surrender charge, the loan and any guarantee deficit, is zero or below. With no grace period, the policies in default lapse in that month and are counted with the surrenders, paid nothing. With a grace period, they stay in force for its whole months. The charges the account value cannot cover are carried as arrears and taken the next month. A death in grace is paid the death benefit less the arrears. A policy still in default at the end of the grace period lapses.
+A policy is in default when its account value runs out. With the net cash value trigger, from the chosen policy year, it is also in default when the account value after the month's charges, less the surrender charge, the loan and any guarantee deficit, is zero or below. With no grace period, deaths and voluntary surrenders are counted first. The remaining defaults lapse that month with nothing paid and are included in total lapses. With a grace period, they stay in force for its whole months. The charges the account value cannot cover are carried as arrears and taken the next month. A death in grace is paid the death benefit less the arrears. A policy still in default at the end of the grace period lapses.
 
 ### 3.4 Secondary guarantees
 
 A guarantee keeps a policy in force while its account value is zero, as long as its test passes and its period (to a policy year, to an attained age, or for life) has not ended. With several guarantees, any one that passes holds the policy.
 
+A guarantee's To age or Policy years can be read for each policy from an in-force column, a table or rules by a column such as plan code. A policy whose read gives a blank, no matching rule or table row, or 0, has no guarantee, in the projection and in the US statutory reserve alike. Such policies are counted once in the read-back and the run log. A value that is not a whole number stops the run.
+
 | Test | Passes while |
 |---|---|
 | Shadow account | The shadow account, after the month's charges at the start of the month, is at least zero. It runs as the account value does, on its own credited rate (by policy year, or from the scenario), an interest bonus from a policy year, its own premium load (or one split at target), policy fee, charge per 1,000, charge on its value, and COI from its own table on its own net amount at risk. A negative value is taken as zero for the COI, and may grow at its own rate. |
 | Cumulative premium | The premiums paid less withdrawals, accumulated at an interest rate, are at least the minimum premiums due, accumulated the same way. The minimum premium is an annual amount, or a rate per 1,000 of face by issue age and policy year. It falls due monthly (one twelfth) or at each anniversary, to the end of the guarantee, whether or not premiums are still payable. |
-| Specified premium | The premiums paid are at least a flat annual specified premium, due monthly, with no interest |
+| Specified premium | The premiums paid are at least a flat annual specified premium, due monthly with no interest. The minimum due stops at expiry, but the premium memo continues while the policy stays in force. |
 
 Each guarantee is tested monthly, or at each anniversary with the result held for the policy year. A guarantee that does not allow catch-up is lost for good the first time its test fails. A policy whose status is lost has no test. While a guarantee passes and the account value is above zero, the surrender rate is scaled by the lapse scale while guaranteed. While a guarantee holds a policy at a zero account value, the lapse rate at zero account value applies, or the base rate if that is blank.
 
@@ -175,7 +171,7 @@ With the premium pattern set to minimum, a record pays the minimum or specified 
 
 Only the loan balance at the valuation date is projected. It grows at the loan rate: the record's own, or the rate in the assumptions, a fixed rate or a point on the interest rate scenario. A standard loan's collateral is held inside the account value in its own account, credited at the collateral rate. At each monthiversary the collateral is moved up to the balance, as far as the rest of the account value holds it.
 
-With lapse when the loan reaches its value switched on, a policy whose balance reaches its account value, before the surrender charge, leaves that month as a surrender. No secondary guarantee holds it. Each policy that leaves settles its balance against what it is paid, up to that amount. The rest is written off.
+With overloan lapse on, a policy surrenders when its loan reaches the account value before the surrender charge, unless the net cash value grace period applies. No secondary guarantee holds the overloaned policy. The balance for a policy that dies, surrenders or matures accrues interest to the cash flow timing. For a policy that stays, it accrues to month-end. Reported interest includes the interest charged before exit. The balance is settled against the benefit, up to the amount of the benefit. The rest is written off.
 
 Each guarantee treats a loan in one of three ways: its test subtracts the balance from the shadow account or the premiums paid, the guarantee is lost for good once a loan is outstanding, or the test ignores the loan.
 
@@ -183,18 +179,42 @@ Each guarantee treats a loan in one of three ways: its test subtracts the balanc
 
 With the adjustment switched on, the month's annual surrender rate is the rate for the policy year times a factor, held between 0 and 1, before it is made monthly. The factor is `1 + sensitivity × (market rate − credited rate)`, held between its floor and its cap.
 
+### 3.7 Expenses and commissions
+
+Each item's amount in a month, in total:
+
+| Charged on | Maintenance expense or commission | Acquisition expense |
+|---|---|---|
+| Per policy | `annual amount × policies / 12` | `amount × policies`, in the issue month |
+| Per 1,000 of face | `annual amount × face / 1,000 × policies / 12` | `amount × face / 1,000 × policies`, in the issue month |
+| Premium, expenses only | `share × the month's premiums` | The same, on premiums in policy year 1 |
+| Premium up to target, premium in excess of target | `share × the month's premiums up to, or in excess of, what is left of the policy year's target premium` | The same, in policy year 1 |
+| Premiums paid to date | `annual share × premiums paid to date per policy × policies / 12` | The same, in policy year 1 |
+| Account value | `annual share × account value / 12` | The same, in policy year 1 |
+
+The policies in force and the account value are those at the start of the month. The rate is the one for the policy year: a single rate, or a rate for each policy year from the item's From policy year, the last repeating. An item is charged from its From to its To policy year and not outside them. An acquisition item is charged in the issue month or in policy year 1, whatever its From and To. A policy issued before the projection start has no issue month in the projection, so it takes no acquisition expense per policy or per 1,000 of face.
+
+Premiums paid to date per policy are the record's, or rebuilt from the premium schedule since issue, plus each premium paid in the projection. Each amount is multiplied by the item's inflation index, `(1 + inflation rate)^(months since the start of the first projected month / 12)`, which is 1 in the first projected month. Each expense item is also multiplied by the expense scale. Premium tax is its share of the month's premiums, with no scale.
+
+A commission is heaped in policy year 1 and renewal after, unless it is set to heaped or to renewal in every year. Heaped amounts are reported as upfront commissions and renewal amounts as trail commissions. A chargeback is the commission paid per policy since issue on the items charged back, the upfront commissions only or all, times the deaths and the surrenders, times their shares for the policy year, 0 after the last year given. A commission set not to be charged back is paid but stays out of that base. For a policy in force at the projection start, the premiums already paid in the policy year in progress are rebuilt from its schedule, for the split at the target premium.
+
+Each item has its own column, named from its name, in each policy's monthly detail and in the aggregate cash flows. The item columns add up to the expense and commission totals, except for premium tax and a rider's own commission and expense rates.
+
 ## 4. Reserves and valuation
 
 | Basis | Method | Status |
 |---|---|---|
-| Projection | One of three: the present value of future benefits, expenses and commissions less premiums, at the discount rate, with no floor; the account value; the cash value. The account value and cash value reserves are labelled as not statutory reserves. | Projection items, not statutory reserves |
+| Projection | One of three: the present value of future benefits, expenses and commissions less premiums, at the discount rate, with no floor; the account value; the cash value. The account value and cash value reserves are labeled as not statutory reserves. | Projection items, not statutory reserves |
 | US statutory, legacy | Model 585: the guaranteed fund rolled annually on the guaranteed charges and credits, with deaths at the end of the year, a solved guaranteed maturity premium, and a funding ratio of the account value over the guaranteed maturity fund, at most 1. The reserve is the prorated net level reserve less the prorated CRVM allowance, and not less than the Section 5B alternative minimum. Month-ends between anniversaries are interpolated on the month-end account value. For issues from 1 January 2000, unless the band gives another adoption date, a secondary guarantee adds Model 830 Section 7 with Actuarial Guideline 38 Method I. Each guarantee is valued on its own and the greatest is held, and the reserve is the greater of that and Model 585. A record with no guaranteed COI table, a guarantee test that includes loans, a shadow account design the guideline does not support, or Method II is left out and counted. | Unvetted |
 | US statutory, VM-20 | With a secondary guarantee, the ULSG category: the net premium reserve is the greater, while the guarantee is in effect, of the reserve with no guarantee (Section 3.B.5.d) and the reserve for the guarantee (Section 3.B.5.c). Without one, All Other: Model 585 on VM-20's mortality table and rate. The floors are a month's COI on the net amount at risk and the cash surrender value. A group with a material secondary guarantee fails the deterministic exclusion test. The deterministic and stochastic reserves are calculated where the tests require them. | Unvetted |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the policy's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender pays, a maturity up to its account value, and partial withdrawals whole. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid. | Unvetted |
 
-Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. The amounts are for projection and analysis, not for a statutory filing.
+Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
-The [US statutory](../us_statutory.md) and [EBS](../ebs.md) documents describe each basis.
+The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's policies as not valued.
+
+The [US statutory](../us_statutory.md), [EBS](../ebs.md) and [IFRS 17](../ifrs17.md) documents describe each basis.
 
 ## 5. A worked example
 
@@ -218,6 +238,7 @@ The in-force file is the position at the last moment of the valuation date, so e
 | Commission on premium | 0.50 up to target in policy year 1 and 0.05 after; 0.02 above target |
 | Discount rate | 0.045 |
 | Cash flow timing | 0.5 |
+| Premium-paying years | 40. The period does not change the illustrated month. |
 | Everything else | Blank |
 
 The monthly interest factor is `1.04^(1/12)`, which is 1.0032737398. To mid-month it is `1.04^(0.5/12)`, which is 1.0016355324.
@@ -259,7 +280,7 @@ The monthly interest factor is `1.04^(1/12)`, which is 1.0032737398. To mid-mont
 
 The corridor binds in both death benefit rows: 1.30 times the account value is above the face. The interest credited is a whole month on the policies that stay and half a month on the 0.46294936 policies that die or surrender. The premium of 1,000 is below the target premium still unpaid in the policy year, so all of it takes the up-to-target commission rate. The second month starts from 99.53705064 policies and an account value of 8,081,207.27 <!-- check: account_value_bom month=2 -->.
 
-Each figure in this section that is one of the engine's outputs is compared with a fresh run of the example by the documentation tests.
+The documentation tests compare the tagged figures in this section with a fresh run of the example.
 
 ## 6. What it does not do
 
@@ -288,6 +309,8 @@ An independent calculation recomputes the projection month by month from the in-
 
 A second independent calculation covers secondary guarantees: a shadow account, a cumulative premium test to age 85 and a specified premium test. It runs them tested monthly and annually, on a rising rate scenario, with loans treated each of the three ways, with a deficit, with a shadow account that has a split load and a negative balance rate, and with COI floors, ratings and lapse everything at the horizon. It checks that the guarantee costs add up to the charges the account value did not cover.
 
+A further check recomputes the expense and commission items on every base universal life takes, for policies in force and for new sales: each item's column, the totals, premium tax and the chargebacks, by policy and in aggregate, and the commissions of policy year 1 that an IFRS 17 close counts as acquisition cash flows.
+
 Separate independent checks cover policy loans on universal life (on the cash value and the account value, participating loans, and the horizon), commission chargebacks split at the target, an accidental death rider, and the statements of a loan line on the account value reserve. Further checks recompute the Model 585 components of the legacy reserve on the shipped test records, Actuarial Guideline 38 Method I on synthetic guarantees at every month, and the VM-20 net premium reserve for universal life with and without a secondary guarantee. A VM-20 check on a shipped close checks the secondary guarantee group's excluded assets and exclusion test threshold, but not its reserve amounts.
 
 No independent calculation covers these, among the features no check runs:
@@ -296,8 +319,8 @@ No independent calculation covers these, among the features no check runs:
 - deaths or surrenders spread evenly within the year, and a shock at an anniversary;
 - partial withdrawals from a table, and the upfront commission on account value;
 - a deficit and policy loans on the same policy;
-- acquisition expenses per policy and per 1,000 of face, which apply only to new policies;
-- reinsurance of this product;
-- the VM-20 deterministic and stochastic reserves, and the EBS valuation of this product.
+- projected reinsurance cash flows for this product. A separate VM-20 check covers the yearly renewable term reserve credit on a universal life policy with a secondary guarantee;
+- the VM-20 deterministic and stochastic reserves, and the EBS valuation of this product;
+- the IFRS 17 measurement of this product, beyond the commissions of policy year 1 that it counts as acquisition cash flows.
 
-Last reviewed: 2026-11-23, 0.1.0.
+Last reviewed: 2026-12-15, 0.3.0.

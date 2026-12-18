@@ -23,7 +23,7 @@ func writeSource(t *testing.T, path, body string) {
 
 func testLayout(t *testing.T, body string) *layout.Layout {
 	t.Helper()
-	cat := &layout.Catalogue{Records: "test", Name: "test field", Fields: []layout.Field{
+	cat := &layout.Catalog{Records: "test", Name: "test field", Fields: []layout.Field{
 		{Name: "id", Kind: layout.Text}, {Name: "amount", Kind: layout.Number},
 		{Name: "count", Kind: layout.Integer}, {Name: "date", Kind: layout.Date},
 		{Name: "flag", Kind: layout.Switch}, {Name: "items", Kind: layout.List},
@@ -196,7 +196,7 @@ func TestRequestFreezesLayoutBeforeBackgroundWork(t *testing.T) {
 	frozen := request(t, source, l, fields)
 	// Both are exposed by the layout API and can be edited by a future caller
 	// after scheduling. Neither may change bytes written under the old key.
-	l.Catalogue().Fields[6].Default = "99"
+	l.Catalog().Fields[6].Default = "99"
 	for _, m := range l.Mappings() {
 		if m.Field == "flag" {
 			m.Values["yes"] = "N"

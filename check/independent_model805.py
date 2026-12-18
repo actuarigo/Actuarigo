@@ -120,7 +120,7 @@ def minimum_block(v, d):
 
 def basis_text(v, d):
     src = open(f"{MODEL}/liability_assumptions_fda.yaml").read()
-    src = src.replace("../tables/", f"{root}/tables/").replace("interest_scenarios: interest_scenarios", f"interest_scenarios: {MODEL}/interest_scenarios")
+    src = src.replace("../tables/", f"{root}/tables/")
     src = src.replace("    free_withdrawal: 0.10\n", "")  # the fixture's own; the contract below gives 0
     lines = src.split("\n")
     i = next(k for k, l in enumerate(lines) if l.strip() == "surrender_charge_by_policy_year:")
@@ -197,10 +197,11 @@ def run(name, v, tmp, q):
     open(f"{d}/basis.yaml", "w").write(basis_text(v, d))
     mps, layout = f"{MODEL}/modelpoints_fda.csv", f"{MODEL}/inforce/actuarigo_fda.yaml"
     open(f"{d}/projection.yaml", "w").write(
-        f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\ncash_flow_timing: {TAU}\nlines_of_business:\n"
+        f"valuation_date: {VAL}\nhorizon_years: {N // 12}\ntime_step: monthly\ncash_flow_timing: {TAU}\n"
+        f"scenarios: {{interest: {MODEL}/interest_scenarios.yaml, run: 1}}\nlines_of_business:\n"
         f"  - {{name: fda805, product: fda, inforce: {mps}, inforce_layout: {layout}, assumptions: {d}/basis.yaml}}\n")
     p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none",
-                                          "-nonforfeiture", "none", "-reserves", "none", "-seriatim", "-detail", "all", "-out", f"{d}/out"]),
+                                          "-nonforfeiture", "none", "-seriatim", "-detail", "all", "-out", f"{d}/out"]),
                        cwd=root, capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"{name}: the engine failed:\n{p.stderr}")

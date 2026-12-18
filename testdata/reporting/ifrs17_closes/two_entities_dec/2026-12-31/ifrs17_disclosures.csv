@@ -1,0 +1,85 @@
+# IFRS 17 contracts issued: the analysis of revenue, contracts initially recognized in the period, the contractual service margin's expected release and the risk adjustment, by block and legal entity
+# These calculations have not been vetted. Do not rely on them for valuation reporting. These are not IFRS 17 financial statements.
+level,entity,block,coverage,section,item,value,note
+block,dec_co,dec_deal,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",5229.259597,
+block,dec_co,dec_deal,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,dec_co,dec_deal,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,0.000000,
+block,dec_co,dec_deal,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,dec_co,dec_deal,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,0.000000,
+block,dec_co,dec_deal,issued,Insurance revenue (106),Insurance revenue,5229.259597,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,0.000000,
+block,dec_co,dec_deal,issued,Expected recognition of the CSM in profit or loss (109),Total,0.000000,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,dec_co,dec_deal,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_coins,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,dec_co,dec_deal,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,dec_co,dec_deal,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+block,dec_co,dec_life,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",22701.006234,
+block,dec_co,dec_life,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+block,dec_co,dec_life,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,10400.596041,
+block,dec_co,dec_life,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+block,dec_co,dec_life,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,62.145512,
+block,dec_co,dec_life,issued,Insurance revenue (106),Insurance revenue,33163.747788,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,40122.011918,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,36806.503903,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,33972.296999,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,31466.369361,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,29163.800861,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,115720.933493,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,76900.142161,
+block,dec_co,dec_life,issued,Expected recognition of the CSM in profit or loss (109),Total,364152.058695,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+block,dec_co,dec_life,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,dec_co,dec_life,issued,"Risk adjustment for non-financial risk (117, 119)",Method for wl,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+block,dec_co,dec_life,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+block,dec_co,dec_life,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+block,dec_co,dec_life,issued,"Insurance finance income or expenses (88, 89)",Other comprehensive income,,Insurance finance income or expenses are split: profit or loss takes the unwind at the locked-in curve and the CSM's accretion; other comprehensive income takes the rest.
+entity,dec_co,,issued,Insurance revenue (106),"Expected claims and other insurance service expenses, less the loss component's share",27930.265831,
+entity,dec_co,,issued,Insurance revenue (106),"Change in the risk adjustment for non-financial risk, less the loss component's share",0.000000,
+entity,dec_co,,issued,Insurance revenue (106),Contractual service margin recognized for the services provided,10400.596041,
+entity,dec_co,,issued,Insurance revenue (106),Premium experience for current or past service,0.000000,
+entity,dec_co,,issued,Insurance revenue (106),Recovery of insurance acquisition cash flows,62.145512,
+entity,dec_co,,issued,Insurance revenue (106),Insurance revenue,38393.007385,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),Within 1 year,40122.011918,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),1 to 2 years,36806.503903,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),2 to 3 years,33972.296999,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),3 to 4 years,31466.369361,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),4 to 5 years,29163.800861,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),5 to 10 years,115720.933493,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),Over 10 years,76900.142161,
+entity,dec_co,,issued,Expected recognition of the CSM in profit or loss (109),Total,364152.058695,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,dec_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,dec_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for term_coins,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,dec_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Method for wl,,"The present value of the stressed less the base net cash flows, combined as the larger of lapse up and down, plus the larger of mortality and longevity, plus expenses."
+entity,dec_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Confidence level,,Not given.
+entity,dec_co,,issued,"Risk adjustment for non-financial risk (117, 119)",Change in the risk adjustment,,The whole change in the risk adjustment is in the insurance service result: splitting out its insurance finance part (paragraph 81) is not offered in this version.
+entity,dec_co,,issued,"Insurance finance income or expenses (88, 89)",Other comprehensive income,,Insurance finance income or expenses are split: profit or loss takes the unwind at the locked-in curve and the CSM's accretion; other comprehensive income takes the rest.
+treaty,dec_co,coins_term_50,held,Reinsurance result (86),Allocation of the premiums paid,2177.982971,"The expected recoveries and other amounts from the reinsurer, the risk adjustment's change and the contractual service margin recognized."
+treaty,dec_co,coins_term_50,held,Reinsurance result (86),Amounts recovered from the reinsurer,2766.237343,Including the loss-recovery component's changes.
+treaty,dec_co,coins_term_50,held,Reinsurance result (86),Recoveries of losses on onerous underlying contracts and their reversals,325.673584,
+treaty,dec_co,coins_term_50,held,Reinsurance result (86),Reinsurance result,588.254372,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Within 1 year,-1013.590466,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),1 to 2 years,-929.117277,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),2 to 3 years,-856.008573,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),3 to 4 years,-789.265757,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),4 to 5 years,-726.534676,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),5 to 10 years,-2479.003910,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Over 10 years,-1224.282634,
+treaty,dec_co,coins_term_50,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Total,-8017.803294,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+treaty,dec_co,coins_term_50,held,"Risk adjustment for non-financial risk (117, 119)",Method,,"The risk transferred: each underlying cohort's risk adjustment of the treaty's products gross less net of the treaty, on the same stresses, combined the same way."
+entity,dec_co,,held,Reinsurance result (86),Allocation of the premiums paid,2177.982971,"The expected recoveries and other amounts from the reinsurer, the risk adjustment's change and the contractual service margin recognized."
+entity,dec_co,,held,Reinsurance result (86),Amounts recovered from the reinsurer,2766.237343,Including the loss-recovery component's changes.
+entity,dec_co,,held,Reinsurance result (86),Recoveries of losses on onerous underlying contracts and their reversals,325.673584,
+entity,dec_co,,held,Reinsurance result (86),Reinsurance result,588.254372,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Within 1 year,-1013.590466,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),1 to 2 years,-929.117277,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),2 to 3 years,-856.008573,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),3 to 4 years,-789.265757,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),4 to 5 years,-726.534676,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),5 to 10 years,-2479.003910,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Over 10 years,-1224.282634,
+entity,dec_co,,held,Expected recognition of the CSM of reinsurance held in profit or loss (109),Total,-8017.803294,The closing contractual service margin by each band's share of the cohort's discounted future coverage units: no future accretion and no contracts recognized later.
+entity,dec_co,,held,"Risk adjustment for non-financial risk (117, 119)",Method,,"The risk transferred: each underlying cohort's risk adjustment of the treaty's products gross less net of the treaty, on the same stresses, combined the same way."

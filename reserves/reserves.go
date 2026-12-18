@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"sync/atomic"
 
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -15,45 +14,55 @@ import (
 	"github.com/actuarigo/actuarigo/projection"
 )
 
-// Basis is a reserve method loaded from a config file.
+// Basis is a product's reserve method, built from its settings
+// (projection.ReserveSetting: reserve_method and the keys that go with it).
 type Basis struct {
 	projection.ReserveBasis
-	Method string // the config's method key
+	Method string // the product's reserve_method
 	// Anchor scales the line's aggregate reserve path, per group, so the
-	// opening reserve equals the line's ledger (anchor: ledger;
+	// opening reserve equals the line's ledger (reserve_anchor: ledger;
 	// pv_cash_flows only). The runner does the scaling (anchor.go there).
 	Anchor bool
 	// AnchorMissingUnscaled leaves a group the ledger lacks unscaled
-	// (anchor_missing_groups: unscaled); otherwise such a group is an error.
+	// (reserve_anchor_missing_groups: unscaled); otherwise such a group is
+	// an error.
 	AnchorMissingUnscaled bool
-	SourceFile            string
-	SourceSHA256          string
+	// SourceFile and SourceSHA256 are us_stat's legacy settings file
+	// (statutory_basis) and its SHA-256; "" for the other methods, which
+	// read no file.
+	SourceFile   string
+	SourceSHA256 string
 }
 
-// file is the YAML form of a reserve config: the method, and the keys the
-// methods take. A method that needs a new key adds it here.
-type file struct {
-	Method              *string  `yaml:"method"`
-	DiscountRate        *float64 `yaml:"discount_rate" blank:"0" blankclass:"rate"` // no method takes it: pv_cash_flows reads the line's
-	Anchor              *string  `yaml:"anchor"`                                    // pv_cash_flows: "ledger"
-	AnchorMissingGroups *string  `yaml:"anchor_missing_groups"`                     // pv_cash_flows with anchor: "error" (default) or "unscaled"
-	ValuationBasis      *string  `yaml:"valuation_basis"`                           // us_stat: the valuation-basis file, relative to the config
+// settings are a product's reserve keys as the method constructors read
+// them. A method that needs a new key adds it here and to
+// projection.ReserveSetting.
+type settings struct {
+	Anchor              *string // pv_cash_flows: "ledger"
+	AnchorMissingGroups *string // pv_cash_flows with an anchor: "error" (default) or "unscaled"
+	StatutoryBasis      string  // us_stat: the legacy settings file
 
 	allowAG38MethodII bool
-	path              string // the config's path, for paths relative to it
 }
 
-// methods are the reserve methods a config can name. To add one, write it in
-// its own file as a projection.ReserveBasis and register its constructor
+// Setting keys, as the model's file names them.
+const (
+	keyMethod              = "reserve_method"
+	keyAnchor              = "reserve_anchor"
+	keyAnchorMissingGroups = "reserve_anchor_missing_groups"
+)
+
+// methods are the reserve methods a product can name. To add one, write it
+// in its own file as a projection.ReserveBasis and register its constructor
 // here; the constructor checks the keys it takes and rejects the others.
-var methods = map[string]func(f *file) (projection.ReserveBasis, []error){
+var methods = map[string]func(f *settings) (projection.ReserveBasis, []error){
 	"pv_cash_flows": newPVCashFlows,
 	"account_value": newAccountValue,
 	"cash_value":    newCashValue,
 	"us_stat":       newUSStat,
 }
 
-// Methods lists the method keys a config can name.
+// Methods lists the method keys a product can name.
 func Methods() []string {
 	out := make([]string, 0, len(methods))
 	for k := range methods {
@@ -63,42 +72,57 @@ func Methods() []string {
 	return out
 }
 
-// Load reads a reserve config. Unknown or missing keys are errors.
-func Load(path string) (*Basis, error) {
-	return load(path, false)
-}
-
-// LoadForValuation accepts an AG 38 Method II band so a statutory close
-// can count its records as not valued.
-func LoadForValuation(path string) (*Basis, error) {
-	return load(path, true)
-}
-
-func load(path string, allowAG38MethodII bool) (*Basis, error) {
-	f := file{allowAG38MethodII: allowAG38MethodII}
-	yf, err := yamlx.Load(path, &f)
+// New builds a product's reserve basis from its settings: nil for no
+// reserve_method, and nil for us_stat with no statutory_basis (the
+// product has no reserve: NoStatutoryBasis says so). allowAG38MethodII
+// accepts an AG 38 Method II band so a statutory valuation can count its
+// records as not valued. A key that does not go with the method is an
+// error.
+func New(s projection.ReserveSetting, allowAG38MethodII bool) (*Basis, error) {
+	f := settings{StatutoryBasis: s.StatutoryBasis, allowAG38MethodII: allowAG38MethodII}
+	if s.Anchor != "" {
+		f.Anchor = &s.Anchor
+	}
+	if s.AnchorMissingGroups != "" {
+		f.AnchorMissingGroups = &s.AnchorMissingGroups
+	}
+	if s.Method == "" {
+		return nil, errors.Join(noKeys("blank", map[string]bool{keyAnchor: f.Anchor != nil, keyAnchorMissingGroups: f.AnchorMissingGroups != nil})...)
+	}
+	method, err := yamlx.Choice(keyMethod, s.Method, Methods()...)
 	if err != nil {
 		return nil, err
 	}
-	f.path = path
-	if f.Method == nil {
-		return nil, fmt.Errorf("%s: %w", path, yamlx.Missing("method", "one of "+strings.Join(Methods(), ", ")))
-	}
-	method, err := yamlx.Choice("method", *f.Method, Methods()...)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if NoStatutoryBasis(s) {
+		return nil, errors.Join(noKeys("us_stat", map[string]bool{keyAnchor: f.Anchor != nil, keyAnchorMissingGroups: f.AnchorMissingGroups != nil})...)
 	}
 	rb, errs := methods[method](&f)
 	if err := errors.Join(errs...); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
-	return &Basis{ReserveBasis: rb, Method: method, SourceFile: path, SourceSHA256: yf.SHA256,
-		Anchor: f.Anchor != nil, AnchorMissingUnscaled: f.AnchorMissingGroups != nil && *f.AnchorMissingGroups == "unscaled"}, nil
+	b := &Basis{ReserveBasis: rb, Method: method, Anchor: f.Anchor != nil, AnchorMissingUnscaled: f.AnchorMissingGroups != nil && *f.AnchorMissingGroups == "unscaled"}
+	if u, ok := rb.(*USStat); ok {
+		b.SourceFile, b.SourceSHA256 = u.basis.SourceFile, u.basis.SourceSHA256
+	}
+	return b, nil
+}
+
+// NewStatutory is the legacy US statutory method (us_stat) on the settings
+// file path: what a US statutory valuation values a product on whatever its
+// reserve_method is, and the basis a valuation's reserve override names.
+func NewStatutory(path string, allowAG38MethodII bool) (*Basis, error) {
+	return New(projection.ReserveSetting{Method: "us_stat", StatutoryBasis: path}, allowAG38MethodII)
+}
+
+// NoStatutoryBasis reports a product on us_stat with no statutory_basis:
+// it loads, with no reserve, and the run's information says so once.
+func NoStatutoryBasis(s projection.ReserveSetting) bool {
+	return s.Method == "us_stat" && s.StatutoryBasis == ""
 }
 
 // ForLine returns the basis for a line whose liability discount_rate is
 // rate: pv_cash_flows at that rate, as a copy, so that lines sharing one
-// reserve file each have their own; the other methods as they are. Nil
+// basis each have their own; the other methods as they are. Nil
 // stays nil.
 func (b *Basis) ForLine(rate float64) *Basis {
 	if b == nil {
@@ -134,8 +158,8 @@ func (b *Basis) ReserveCredit(s *projection.Summary, cf *projection.CashFlows) e
 
 // ForProduct returns the basis for a line of product: us_stat bound to the
 // product, as a copy, so that lines of different products sharing one
-// reserve file each route their own; account_value and cash_value on a UL
-// or IUL line labelled "(not a statutory reserve)"; the other methods as
+// statutory basis each route their own; account_value and cash_value on a UL
+// or IUL line labeled "(not a statutory reserve)"; the other methods as
 // they are. Nil stays nil.
 func (b *Basis) ForProduct(product string) *Basis {
 	if b == nil {
@@ -305,11 +329,11 @@ func (b *Basis) CheckLine(product string, cashValues bool) error {
 			return fmt.Errorf("%s: %w", b.SourceFile, err)
 		}
 	case b.Method == "account_value" && !projection.ProductTakesAccountValue(product):
-		return fmt.Errorf("%s: method account_value is for products fda, fia, ul, iswl and iul, which have an account value; product %s has none", b.SourceFile, product)
+		return fmt.Errorf("reserve_method account_value is for products fda, fia, ul, iswl and iul, which have an account value; product %s has none", product)
 	case b.Method == "cash_value" && !projection.ProductHasCashValues(product):
-		return fmt.Errorf("%s: method cash_value needs cash values, which product spia does not have", b.SourceFile)
+		return fmt.Errorf("reserve_method cash_value needs cash values, which product spia does not have")
 	case b.Method == "cash_value" && !cashValues:
-		return fmt.Errorf("%s: method cash_value needs cash values: give the line a nonforfeiture basis or its assumptions a cash_values block", b.SourceFile)
+		return fmt.Errorf("reserve_method cash_value needs cash values: give the line a nonforfeiture basis or its assumptions a cash_values block")
 	}
 	return nil
 }
@@ -319,7 +343,7 @@ func noKeys(method string, keys map[string]bool) []error {
 	var errs []error
 	for _, k := range sortedKeys(keys) {
 		if keys[k] {
-			errs = append(errs, fmt.Errorf("method %s takes no %q", method, k))
+			errs = append(errs, fmt.Errorf("reserve_method %s takes no %s", method, k))
 		}
 	}
 	return errs

@@ -1,9 +1,9 @@
 package projection
 
 // Policy loans: each policy's balance at the valuation date (the in-force
-// loan_balance) accrues at the charged rate, interest capitalised, and is
+// loan_balance) accrues at the charged rate, interest capitalized, and is
 // never repaid. No new loans are taken from YAML (the loader refuses a
-// utilisation above 0): the new-loan model below (utilisation, the maximum)
+// utilization above 0): the new-loan model below (utilization, the maximum)
 // is a Go hook, set in code only. The balance is settled when the policy leaves: the death
 // benefit, cash value or maturity value is paid net of it. Products
 // whole_life, preneed, endowment (traditional: this file, called once from
@@ -11,7 +11,8 @@ package projection
 // block of accountvalue.go, set up here) take a policy_loans block
 // (assumptions/loans.go).
 //
-// Per policy, each month, at τ (the run's cash_flow_timing):
+// Per policy, each month at the contract's loan step (the monthiversary for
+// UL, IUL and ISWL, otherwise the run's cash_flow_timing τ):
 //   - The balance accrues at the charged rate: the record's loan_rate, else
 //     the basis' charged_rate (a specified rate, or a scenario tenor ×
 //     scalar + spread). Loan rates are constant: the loader reads a
@@ -32,7 +33,7 @@ package projection
 //     instead (its net cash value is at most 0): it stays in force through
 //     the grace period, charged as in any month, and lapses at its end.
 //     The test reads the available value on a traditional policy; on an account value product it reads the gross
-//     value (LoanModel.Gross): the account value at τ, before surrender
+//     value (LoanModel.Gross): the account value at the loan step, before surrender
 //     charges, a guarantee deficit, an MVA and a low cash value factor
 //     (with an ISWL's increased sum assured's cash value), so that none of
 //     those alone lapses the policy. A secondary guarantee does not hold an
@@ -40,11 +41,11 @@ package projection
 //     the balance does to the guarantee's own test): the overloan lapse
 //     ends it, as above. In a grace period the balance accrues on, with no
 //     new loan.
-//   - Otherwise the new loan is utilisation(policy year) / 12 × available,
+//   - Otherwise the new loan is utilization(policy year) / 12 × available,
 //     capped so the balance stays at most max_loan_pct_of_available ×
 //     available.
 //   - Every policy leaving (death, surrender, maturity, the end of cover, an
-//     overloan lapse) settles the balance at τ: the benefit columns
+//     overloan lapse) settles the balance accrued to τ: the benefit columns
 //     (DeathBenefits, Surrenders, Maturities) stay gross, and
 //     LoanFlows.Netting is the balance the company recovers by paying that
 //     much less, at most the benefit each policy is paid (with a
@@ -59,16 +60,18 @@ package projection
 //     (repay_from_survival_benefits, the default): the repayment is in
 //     Netting and the policyholder is paid the rest. With false the benefit
 //     is paid in full and the balance stays.
-//   - The balance accrues to the month-end for the policies staying.
+//   - After the loan step the balance accrues to τ for the policies leaving
+//     and to the month-end for the policies staying.
 //
 // Account value products also move each new loan from the earning accounts
 // into a collateral account credited at credited_rate_on_collateral (or
 // credited_rate_on_collateral_by_policy_year, by policy year) (see Policy
-// loans in accountvalue.go): a standard loan. Each month at τ they also
+// loans in accountvalue.go): a standard loan. At the loan step they also
 // sweep into it the collateral's shortfall below the balance (the interest
 // charged beyond the interest credited), as far as the earning accounts
-// hold it, so the collateral is the balance at τ while they cover it. A
-// participating loan (policy_loans.type participating, account value products only) has no
+// hold it. The collateral equals the balance at the loan step while the
+// earning accounts cover it. A participating loan (policy_loans.type
+// participating, account value products only) has no
 // collateral account: a new loan is a balance only, and the loaned value
 // stays in the earning accounts (every strategy), credited at their rates;
 // its net cost is the charged rate less those credits. Everything else
@@ -76,8 +79,8 @@ package projection
 // standard loan's, and collateral_value_eom stays 0. The account value, death benefit, net
 // amount at risk, COI and cash value are all gross of the loan; the opening
 // account_value includes the collateral (loan_balance of it), as admin
-// systems report it. A UL secondary guarantee's test sees the balance at τ
-// (GuaranteeState.Debt), and its loans key says what it does with it
+// systems report it. A UL secondary guarantee's test sees the balance at
+// the loan step (GuaranteeState.Debt), and its loans key says what it does with it
 // (ulsg.go).
 //
 // Traditional products have no collateral account: the reserve basis and
@@ -88,13 +91,13 @@ package projection
 // (LoanFlows.PaidUpConversion, no cash). Dividends are unchanged by loans (direct recognition is a hook).
 //
 // Company cash flows: a new loan is outgo and the netting is income
-// (CashFlows.Net), at the surrender timing; capitalised interest and the
+// (CashFlows.Net), at the surrender timing; capitalized interest and the
 // write-off are not cash. The reserve methods are gross of the loan, except pv_cash_flows,
 // which values the future loan flows with the rest (LoanFlows.InReserve);
 // the statements carry the loan as an offset to the reserve or as an asset
 // (financials/statements.go).
 //
-// Not modelled: repayments, interest paid in cash, automatic premium loans,
+// Not modeled: repayments, interest paid in cash, automatic premium loans,
 // direct recognition, overloan protection riders, the collateral interest
 // bonus on participating loans, tax on loans.
 
@@ -110,7 +113,7 @@ import (
 // LoanTerms are a policy's loan at the valuation date: the in-force fields
 // loan_balance and loan_rate.
 type LoanTerms struct {
-	// Balance is the loan balance per policy, interest capitalised. On an
+	// Balance is the loan balance per policy, interest capitalized. On an
 	// account value product (ul, iul, iswl) the collateral is inside the
 	// account value.
 	Balance float64
@@ -135,7 +138,7 @@ const loanCollateral = "loan collateral"
 type LoanFlows struct {
 	BalanceBOM      []float64 // the balance at the start of the month
 	NewLoans        []float64 // taken at τ: cash out
-	InterestAccrued []float64 // charged over the month, capitalised: not cash
+	InterestAccrued []float64 // charged over the month, capitalized: not cash
 	// Netting is the balance settled by the policies leaving at τ, recovered
 	// by paying their benefits net of it, at most each one's benefit: cash
 	// in. With repay_from_survival_benefits it also holds the balance a
@@ -312,14 +315,14 @@ func (e *Engine) chargedRates(mp *ModelPoint, pl *assumptions.PolicyLoanTerms) (
 	return path, nil
 }
 
-// NoRepaymentLoans is the LoanModel the YAML builds: utilisation as a share
+// NoRepaymentLoans is the LoanModel the YAML builds: utilization as a share
 // of the available value by policy year, up to a maximum share, no
 // repayments.
 type NoRepaymentLoans struct {
 	dur0        int                         // policy month at the projection start
 	charged     []float64                   // by projection month
 	credited    assumptions.RepeatingVector // by policy year, the last repeating; nil for none (participating)
-	utilisation assumptions.RepeatingVector // annual, by policy year
+	utilization assumptions.RepeatingVector // annual, by policy year
 	max         float64
 	overloan    bool
 	available   func(policyMonth int, av float64) float64
@@ -348,8 +351,8 @@ func (l *NoRepaymentLoans) Gross(policyMonth int, av float64) float64 {
 // τ of each policy month (an ISWL's increased sum assured's cash value).
 func (l *NoRepaymentLoans) SetMore(more func(policyMonth int) float64) { l.more = more }
 
-func (l *NoRepaymentLoans) Utilisation(policyMonth int, available, balance float64) float64 {
-	u := l.utilisation.At(policyMonth/12+1) / 12 * available
+func (l *NoRepaymentLoans) Utilization(policyMonth int, available, balance float64) float64 {
+	u := l.utilization.At(policyMonth/12+1) / 12 * available
 	return math.Max(math.Min(u, l.max*available-balance), 0)
 }
 
@@ -399,8 +402,10 @@ func pointCashValue(cv CashValue, issueAge, dur int, av float64) (float64, error
 // at the record's loan_balance, taken out of the earning accounts' opening
 // values (values, by account name, changed in place) in proportion. A
 // participating loan has no collateral account: the earning accounts keep
-// the loaned value. A no-op without a policy_loans block.
-func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb *AccountValueBasis, cvb CashValueBasis, values map[string]float64) error {
+// the loaned value, and its opening balance may also be against more, the
+// opening value loanable beyond the accounts (ISWL's increased SA's cash
+// value; 0 for the others). A no-op without a policy_loans block.
+func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb *AccountValueBasis, cvb CashValueBasis, values map[string]float64, more float64) error {
 	if err := checkLoanRecord(mp, pl); err != nil || pl == nil {
 		return err
 	}
@@ -412,7 +417,7 @@ func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb
 	if err != nil {
 		return err
 	}
-	l := &NoRepaymentLoans{dur0: mp.DurationMonths, charged: charged, credited: pl.Credited, utilisation: pl.Utilisation,
+	l := &NoRepaymentLoans{dur0: mp.DurationMonths, charged: charged, credited: pl.Credited, utilization: pl.Utilization,
 		max: pl.MaxLoanPct, overloan: pl.OverloanLapse, available: func(_ int, av float64) float64 { return av }}
 	if pl.LoanBasis == assumptions.LoanBasisCashValue {
 		paid, age := cvb.Paid, mp.IssueAge
@@ -435,11 +440,17 @@ func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb
 		}
 	}
 	b := mp.Loans.Balance
+	if participating {
+		if limit := earning + more; b > limit*(1+1e-12) {
+			if more > 0 {
+				return fmt.Errorf("%s: loan_balance %v is more than the account value %v and the paid-up additions' cash value %v", mp.ID, b, earning, more)
+			}
+			return fmt.Errorf("%s: loan_balance %v is more than the account value %v", mp.ID, b, earning)
+		}
+		return nil
+	}
 	if b > earning*(1+1e-12) {
 		return fmt.Errorf("%s: loan_balance %v is more than the account value %v (which includes the loan's collateral)", mp.ID, b, earning)
-	}
-	if participating {
-		return nil
 	}
 	if c := mp.Loans.Collateral; c != nil { // the collateral account apart from the balance (loan_collateral)
 		if b = *c; b > earning*(1+1e-12) {
@@ -463,8 +474,8 @@ func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb
 
 // writeAVLoans writes an account value contract's loan columns from its
 // projection, once cf's timing, death benefit and cash value per policy are
-// set; a no-op without policy loans. The netting is floored at each exit's
-// benefit (avNetting).
+// set. A no-op without policy loans. Netting is capped at the amount paid
+// at each exit (avNetting).
 func (e *Engine) writeAVLoans(cf *CashFlows, f *AccountValueFlows, mp *ModelPoint, pl *assumptions.PolicyLoanTerms) {
 	if pl == nil {
 		return
@@ -531,7 +542,7 @@ func avNetting(cf *CashFlows, f *AccountValueFlows, t int) (netting, writeOff fl
 // method then leaves the projection as it is.
 type tradLoans struct {
 	tau, max    float64
-	utilisation assumptions.RepeatingVector
+	utilization assumptions.RepeatingVector
 	charged     []float64 // by projection month
 	overloan    bool
 	repaySB     bool // survival benefits repay the balance (repay_from_survival_benefits)
@@ -556,7 +567,7 @@ type tradLoans struct {
 // a participating policy's paid-up additions' cash value and
 // accumulations, par), a policy already overloaned at the valuation date,
 // is an error. max_loan_pct limits new loans only: a balance between it and
-// the cash value (grown past it by capitalised interest) loads, and takes
+// the cash value (grown past it by capitalized interest) loads, and takes
 // no new loan while it is at or above the loanable value (month).
 func (e *Engine) newTraditionalLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, cashValues, startValues []float64, par *parPolicy, cf *CashFlows) (*tradLoans, error) {
 	if pl == nil {
@@ -577,7 +588,7 @@ func (e *Engine) newTraditionalLoans(mp *ModelPoint, pl *assumptions.PolicyLoanT
 	if err != nil {
 		return nil, err
 	}
-	l := &tradLoans{tau: e.tau, max: pl.MaxLoanPct, utilisation: pl.Utilisation, charged: charged, overloan: pl.OverloanLapse,
+	l := &tradLoans{tau: e.tau, max: pl.MaxLoanPct, utilization: pl.Utilization, charged: charged, overloan: pl.OverloanLapse,
 		repaySB: pl.RepayFromSurvival, dur0: mp.DurationMonths, cashValues: cashValues, startValues: startValues, out: e.loanFlowsFor(cf), loan: mp.Loans.Balance}
 	l.out.OpeningBalance = mp.PolicyCount * mp.Loans.Balance
 	return l, nil
@@ -606,7 +617,7 @@ func (l *tradLoans) month(t int, wm float64, maturing bool, lapseValue float64, 
 	l.overloaned = l.overloan && !maturing && l.accrued > 0 && l.accrued >= lapseValue+loanable
 	l.newLoan = 0
 	if !l.overloaned && !maturing {
-		u := l.utilisation.At((l.dur0+t)/12+1) / 12 * avail
+		u := l.utilization.At((l.dur0+t)/12+1) / 12 * avail
 		l.newLoan = math.Max(math.Min(u, l.max*avail-l.accrued), 0)
 	}
 	l.atTau = l.accrued + l.newLoan
@@ -639,7 +650,8 @@ func (l *tradLoans) endBalance() float64 {
 // is written off); resLives the group at the start of the month, resDeaths
 // its deaths and resDeath what each is paid, resJoined the claimants
 // joining it, resEnded those whose cover ends with it and resEnd what each
-// is paid then.
+// is paid then, and resSurvival the survival benefit each member staying
+// is paid.
 type tradExits struct {
 	lives, stay, elect, lapses           float64
 	deaths, cashLapses, claimants, ended float64
@@ -649,6 +661,9 @@ type tradExits struct {
 	carry                          bool
 	resLives, resDeaths, resJoined float64
 	resEnded, resDeath, resEnd     float64
+	// resSurvival is the survival benefit each member of the residual group
+	// staying is paid at the month-end (its residual share of the base's).
+	resSurvival float64
 }
 
 // monthEnd writes month t's loan columns. The policies leaving settle the
@@ -658,7 +673,8 @@ type tradExits struct {
 // but the claimants' with a residual death benefit, which goes on as the
 // residual group's balance (residual). With repay_from_survival_benefits a
 // survival benefit repays the balance of the policies staying, up to the
-// benefit.
+// benefit: the base's, and the residual group's members' from what each is
+// paid on the residual face.
 func (l *tradLoans) monthEnd(t int, x *tradExits) {
 	if l == nil {
 		return
@@ -673,7 +689,7 @@ func (l *tradLoans) monthEnd(t int, x *tradExits) {
 		o.WriteOff[t] += excess
 		excess = 0
 	}
-	resNet, resOff, resInterest := l.residual(t, x, excess)
+	resNet, resOff, resInterest := l.residual(t, x, excess, l.repaySB)
 	o.Netting[t] += resNet
 	o.WriteOff[t] += resOff
 	o.InterestAccrued[t] += resInterest
@@ -699,9 +715,11 @@ func (l *tradLoans) monthEnd(t int, x *tradExits) {
 // excess, the claimants' balance their claims did not settle, joining it
 // at τ: the group's deaths, then those whose cover ends, each settle their
 // share of the balance at τ against what each is paid, at most that, the
-// rest written off; what is left grows to the month-end. It returns the
-// netting, the write-off and the interest accrued.
-func (l *tradLoans) residual(t int, x *tradExits, excess float64) (netting, writeOff, interest float64) {
+// rest written off; what is left grows to the month-end, where, with
+// repaySB, the survival benefit each member staying is paid repays its
+// share, up to the benefit. It returns the netting, the write-off and the
+// interest accrued.
+func (l *tradLoans) residual(t int, x *tradExits, excess float64, repaySB bool) (netting, writeOff, interest float64) {
 	if l.res == 0 && excess == 0 {
 		return 0, 0, 0
 	}
@@ -729,6 +747,11 @@ func (l *tradLoans) residual(t int, x *tradExits, excess float64) (netting, writ
 	}
 	l.res = pool * math.Pow(1+l.charged[t], (1-l.tau)/12)
 	interest += l.res - pool
+	if staying := members - x.resEnded; repaySB && x.resSurvival > 0 && staying > 0 && l.res > 0 {
+		repaid := staying * math.Min(l.res/staying, x.resSurvival)
+		netting += repaid
+		l.res -= repaid
+	}
 	return netting, writeOff, interest
 }
 
@@ -759,6 +782,7 @@ func (st *tradSteps) loanMonthEnd(mp *ModelPoint, t, dur, endMonths int, face, r
 		x.end = end + base
 	}
 	x.survivalPaid = st.endow.survivalPaid()
+	x.resSurvival = st.ci.residualSurvival(x.survivalPaid)
 	st.loans.monthEnd(t, &x)
 }
 
@@ -898,7 +922,8 @@ type loanStep struct {
 	model   LoanModel
 	coll    *accountState // the collateral account; nil for participating loans
 	collIdx int           // its index among the accounts
-	tau     float64
+	tau     float64       // contract step
+	exitGap float64       // months from the contract step to settlement
 	// balance is the loan per policy at the start of the month.
 	balance float64
 	// The month's new loan and repayment per policy at τ, the balance at
@@ -906,12 +931,13 @@ type loanStep struct {
 	// overloaned in a grace period (graced: in default, not surrendering).
 	newLoan, repaid, atTau, end float64
 	overloan, graced            bool
+	rateBase                    float64 // one plus the charged annual effective rate this month
 }
 
 // start readies the step for a policy: its opening balance, and the
 // collateral account (collIdx −1 for none).
-func (l *loanStep) start(model LoanModel, accts []accountState, collIdx int, tau, balance float64) {
-	*l = loanStep{model: model, collIdx: collIdx, tau: tau, balance: balance}
+func (l *loanStep) start(model LoanModel, accts []accountState, collIdx int, tau, settlement, balance float64) {
+	*l = loanStep{model: model, collIdx: collIdx, tau: tau, exitGap: settlement - tau, balance: balance}
 	if collIdx >= 0 {
 		l.coll = &accts[collIdx]
 	}
@@ -979,15 +1005,15 @@ func (l *loanStep) month(dur int, lendOn, gross float64, accts []accountState, r
 		return
 	}
 	l.newLoan, l.repaid, l.atTau, l.end, l.overloan, l.graced = 0, 0, 0, 0, false, false
-	ch := l.model.ChargedRate(dur)
-	accrued := l.balance * math.Pow(1+ch, l.tau/12)
+	l.rateBase = 1 + l.model.ChargedRate(dur)
+	accrued := l.balance * math.Pow(l.rateBase, l.tau/12)
 	l.overloan = l.model.OverloanLapse() && accrued > 0 && accrued >= l.model.Gross(dur, gross)
 	if !l.overloan {
 		free := 0.0 // what the earning accounts hold at τ
 		for _, k := range realIdx {
 			free += math.Max(accts[k].avTau, 0)
 		}
-		l.newLoan = math.Min(math.Max(l.model.Utilisation(dur, l.model.Available(dur, lendOn), accrued), 0), free)
+		l.newLoan = math.Min(math.Max(l.model.Utilization(dur, l.model.Available(dur, lendOn), accrued), 0), free)
 		if l.coll != nil {
 			// The new loan and the sweep: the collateral at τ (before the new
 			// loan) brought up to the balance then (the interest charged
@@ -1007,7 +1033,7 @@ func (l *loanStep) month(dur int, lendOn, gross float64, accts []accountState, r
 	}
 	l.repaid = l.model.Repayment(dur, accrued+l.newLoan)
 	l.atTau = accrued + l.newLoan - l.repaid
-	l.end = l.atTau * math.Pow(1+ch, (1-l.tau)/12)
+	l.end = l.atTau * math.Pow(l.rateBase, (1-l.tau)/12)
 }
 
 // startBalance is the balance per policy at the start of the month: 0
@@ -1067,8 +1093,8 @@ func (l *loanStep) exits(surrenders, exits, zeroLapses float64) (float64, float6
 }
 
 // write writes month t's loan columns: the opening balance, the new loans
-// and repayments, the overloan lapses; the balance settled by the policies
-// leaving at τ, the interest charged and credited (the collateral
+// and repayments, the overloan lapses; the balance accrued to settlement
+// for the policies leaving, the interest charged and credited (the collateral
 // account's interest, or a participating loan's credited rate on the
 // balance); and the balance at the month-end, which it rolls forward.
 func (l *loanStep) write(f *AccountValueFlows, t, dur int, lives, stay, overloaned float64) {
@@ -1079,8 +1105,12 @@ func (l *loanStep) write(f *AccountValueFlows, t, dur int, lives, stay, overloan
 	f.NewLoans[t], f.LoanRepayments[t] = lives*l.newLoan, lives*l.repaid
 	f.OverloanLapses[t] = overloaned
 	leaving := lives - stay
-	f.LoanNetting[t] = leaving * l.atTau
-	f.LoanInterestCharged[t] = lives*(l.atTau-l.balance-l.newLoan+l.repaid) + stay*(l.end-l.atTau)
+	atExit := l.atTau
+	if leaving > 0 && atExit != 0 && l.exitGap != 0 {
+		atExit *= math.Pow(l.rateBase, l.exitGap/12)
+	}
+	f.LoanNetting[t] = leaving * atExit
+	f.LoanInterestCharged[t] = lives*(l.atTau-l.balance-l.newLoan+l.repaid) + stay*(l.end-l.atTau) + leaving*(atExit-l.atTau)
 	if l.coll != nil {
 		f.LoanInterestCredited[t] = f.Accounts[l.collIdx].Interest[t]
 	} else {

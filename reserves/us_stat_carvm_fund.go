@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
@@ -363,14 +364,14 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 	charge := p.streamsHook().fundCharge(p)
 	proportionalCharge, _ := charge.(indexedChargeParts)
 	h := p.band.horizonYears
-	if p.maturityMonths > 0 {
-		h = min(h, max(p.maturityMonths/12-k/12, 0))
+	if p.maturityMonths > 0 { // to mandatory maturity, past the horizon when it is later
+		h = max(p.maturityMonths/12-k/12, 0)
 	}
 	g := grid{n: h + 1}
 	g.alloc()
 	g.cv[0] = cash
 	g.p[0] = 1
-	g.av[0], g.avw[0] = av, av
+	g.av[0], g.avw[0], g.m[0] = av, av, mcv
 	// The indexed accounts' value and fee (the whole contract's with no
 	// fixed accounts) and the fixed accounts (fixedAccounts).
 	avI, feeI := av, p.fee
@@ -397,6 +398,12 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 	if pricing.accountValueFee != 0 || proportionalCharge != nil {
 		fees, feesW = make([]indexedFees, h+1), make([]indexedFees, h+1)
 	}
+	// The indexed strategies' mix on the floor path: the lowest index
+	// return credits each strategy its own floor, so their shares drift.
+	var floorMix []float64
+	if parts != nil {
+		floorMix = slices.Clone(parts.weights)
+	}
 	indexedShare := 1.0 // the indexed accounts' share of the rider's charge, as of the policy fee
 	if fixed != nil {
 		indexedShare = 1 - fixed.share
@@ -420,7 +427,7 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 				}
 				credit = indexedCredit(s, max(termStart, 0)/12+1, r, override)
 				if parts != nil {
-					credit = parts.floorCredit(credit, max(termStart, 0)/12+1, r, termStart <= k)
+					credit = parts.floorCredit(floorMix, credit, max(termStart, 0)/12+1, r, termStart <= k)
 				}
 			}
 		}
@@ -501,10 +508,10 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 		g.p[j] = g.p[j-1] * (1 - q)
 		st := advanceFloor(floors[j-1], j)
 		floors[j] = st
-		g.cv[j] = p.cashValue(st.a+st.f, st.m, end)
-		g.db[j] = max(st.a+st.f, st.m)
+		g.cv[j] = p.gridCashValue(st.a+st.f, st.m, end)
+		g.db[j], g.m[j] = max(st.a+st.f, st.m), st.m
 		g.av[j] = st.a + st.f
-		g.cvw[j] = p.cashValue(st.aw+st.fw, st.mw, end)
+		g.cvw[j] = p.gridCashValue(st.aw+st.fw, st.mw, end)
 		g.dbw[j] = max(st.aw+st.fw, st.mw)
 		g.avw[j] = st.aw + st.fw
 		g.w[j] = p.pwShare * (st.aw + st.fw)
@@ -533,9 +540,11 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 			cells = 32
 		}
 		base := newAG35Distribution(avI, gridPoints, cells)
+		base.mix = parts.newMix()
 		var free *ag35Distribution
 		if p.pwShare > 0 {
 			free = newAG35Distribution(avI, gridPoints, cells)
+			free.mix = parts.newMix()
 			if p.mcv != nil {
 				free.minimum = &ag35MinimumPoints{points: []float64{mcv}}
 			}
@@ -632,7 +641,7 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 			if fixed != nil {
 				fj, fwj = fixed.at[j], fixed.atW[j]
 			}
-			factor := p.surrenderFactor(end)
+			factor := p.gridSurrenderFactor(end)
 			if factor > 0 {
 				baseCV[j] = factor * base.callWithFee(tr, baseFee.before, baseFee.after, baseFee.scale, max(g.av[j], floors[j].m/factor)-fj)
 			}
@@ -644,7 +653,7 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 						freeMinimum = minimum.Month(freeMinimum, mm, 0)
 					}
 					floors[j].mw = freeMinimum
-					g.cvw[j] = p.cashValue(g.avw[j], freeMinimum, end)
+					g.cvw[j] = p.gridCashValue(g.avw[j], freeMinimum, end)
 					g.dbw[j] = max(g.avw[j], freeMinimum)
 					for i := range free.points {
 						for mm := prev; mm < end; mm++ {
@@ -661,7 +670,7 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 						freeCV[j] = factor * free.callWithFee(tr, freeFee.before, freeFee.after, freeFee.scale, max(g.avw[j], floors[j].mw/factor)-fwj)
 					}
 					freeDB[j] = free.callWithFee(tr, freeFee.before, freeFee.after, freeFee.scale, max(g.avw[j], floors[j].mw)-fwj)
-					cashFloor, deathFloor := p.cashValue(g.avw[j], floors[j].mw, end), max(g.avw[j], floors[j].mw)
+					cashFloor, deathFloor := p.gridCashValue(g.avw[j], floors[j].mw, end), max(g.avw[j], floors[j].mw)
 					for i, pt := range free.points {
 						pointMinimum := free.minimum.points[i]
 						if pointMinimum <= floors[j].mw {
@@ -675,7 +684,7 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 							if tr == nil {
 								return max(scale*max(principal-freeFee.after, 0)+scale*fwj, strike)
 							}
-							return max(scale*fwj, strike) + scale*tr.call(principal, freeFee.after, max(strike/scale-fwj, 0))
+							return max(scale*fwj, strike) + scale*free.pointCall(tr, i, principal, freeFee.after, max(strike/scale-fwj, 0))
 						}
 						freeCV[j] += pt.probability * (expect(factor, max(cashFloor, pointMinimum)) - expect(factor, cashFloor))
 						freeDB[j] += pt.probability * (expect(1, max(deathFloor, pointMinimum)) - expect(1, deathFloor))
@@ -729,6 +738,25 @@ func (p *carvmPolicy) indexedGrid(k int, av, mcv, cash float64, s *assumptions.P
 		}
 	}
 	return g, nil
+}
+
+// gridCashValue is the cash value the indexed grid pays at policy month
+// end: at mandatory maturity the contractual maturity benefit, the account
+// or the minimum with no surrender charge (as fixedValue pays it).
+func (p *carvmPolicy) gridCashValue(av, mcv float64, end int) float64 {
+	if p.maturityMonths > 0 && end == p.maturityMonths {
+		return max(av, mcv, 0)
+	}
+	return p.cashValue(av, mcv, end)
+}
+
+// gridSurrenderFactor is the share of the fund the indexed grid's cash
+// value pays at policy month end: all of it at mandatory maturity.
+func (p *carvmPolicy) gridSurrenderFactor(end int) float64 {
+	if p.maturityMonths > 0 && end == p.maturityMonths {
+		return 1
+	}
+	return p.surrenderFactor(end)
 }
 
 // fixedRoll rolls a fixed account without (a) and with (aw) withdrawals

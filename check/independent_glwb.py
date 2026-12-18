@@ -3,8 +3,8 @@
 Runs the Go engine on the GLWB test fixtures (testdata/fia_glwb.yaml and
 testdata/fda_glwb.yaml, with their model points) and recomputes every
 policy's rider month by month from the engine's method (the two account value pools included),
-with no code shared with the engine: utilisation as two pools, the contracts not
-withdrawing and those withdrawing (each month's starters, the utilisation's
+with no code shared with the engine: utilization as two pools, the contracts not
+withdrawing and those withdrawing (each month's starters, the utilization's
 increase over what has started, of those not started, leaving the first and
 joining the second with their account value, their bases after the month's
 anniversary and premium and the percentage at their attained age; the
@@ -46,7 +46,7 @@ value at the month-end (the month's credited rate is the interest per
 contract staying, its account value at the month-end less what it held at
 τ, over what it held at τ: the account value at the start of the month with
 the premium, less the withdrawals and fees taken). It then checks against the engine the
-benefit base, guaranteed amount, utilisation, moneyness (the point the
+benefit base, guaranteed amount, utilization, moneyness (the point the
 factor is read at), the rider's
 withdrawals and fee, the partial withdrawals (the basis' plus the rider's),
 the monthly surrender rate, the in force, the lapses (nobody withdrawing lapses at a pool's exhaustion),
@@ -71,7 +71,7 @@ python3 check/independent_glwb.py ."""
 import copy, csv, sys, os, subprocess, tempfile, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _lib.paid import effective_issue, paid_months  # noqa: E402
-from _lib.model import engine as engine_cmd, paths as model_paths  # noqa: E402
+from _lib.model import engine as engine_cmd, paths as model_paths, write_with_reserve_method  # noqa: E402
 root, MODEL = model_paths()
 td = MODEL
 VAL = dt.date(2026, 1, 31)
@@ -127,7 +127,9 @@ def run_engine(d, horizon=False):
              ("fda_glwb", "fda", "modelpoints_fda_glwb.csv", "actuarigo_fda_glwb.yaml", "fda_glwb.yaml"),
              ("fia_glwb_income", "fia", "modelpoints_fia_glwb_income.csv", "actuarigo_fia_glwb.yaml", "fia_glwb_income.yaml")]
     with open(f"{d}/projection.yaml", "w") as f:
-        f.write(f"valuation_date: {VAL}\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: {TAU}\nlines_of_business:\n")
+        # The FIA lines' scenario files; the FDA line's one-scenario level path is scenario 1 of the three.
+        f.write(f"valuation_date: {VAL}\nhorizon_years: 50\ntime_step: monthly\ncash_flow_timing: {TAU}\n"
+                f"scenarios: {{interest: {td}/interest_scenarios_3.yaml, index: {td}/index_scenarios.yaml, run: 1}}\nlines_of_business:\n")
         for name, prod, mp, lay, a in lines:
             if horizon:
                 open(f"{d}/{name}_basis.yaml", "w").write(f"extends: {td}/{a}\nlapse_at_horizon: true\n")
@@ -135,8 +137,8 @@ def run_engine(d, horizon=False):
             else:
                 a = f"{td}/{a}"
             f.write(f"  - name: {name}\n    product: {prod}\n    inforce: {td}/{mp}\n    inforce_layout: {td}/inforce/{lay}\n    assumptions: {a}\n")
-    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", f"{d}/projection.yaml", "-financials", "none", "-nonforfeiture", "none",
-                        "-reserves", f"{td}/reserves/reserves.yaml", "-detail", "all", "-workers", "1", "-out", f"{d}/out"]),
+    p = subprocess.run(engine_cmd(MODEL, ["go", "run", "./cmd/actuarigo", "-projection", write_with_reserve_method(f"{d}/projection.yaml"), "-financials", "none", "-nonforfeiture", "none",
+                        "-detail", "all", "-workers", "1", "-out", f"{d}/out"]),
                        cwd=root, capture_output=True, text=True)
     if p.returncode != 0:
         sys.exit("engine run failed:\n" + p.stdout + p.stderr)
@@ -241,7 +243,7 @@ class Pool:
 def check_policy(b, mp, rows, report, horizon=False):
     """Recomputes one record's rider, as the cell's two account value pools (the product
     documents' GLWB rider section, Two pools): the contracts not withdrawing, and those withdrawing, which
-    the month's starters join (the utilisation's increase over what has started, of those not
+    the month's starters join (the utilization's increase over what has started, of those not
     started) with their account value, their bases after the month's anniversary and premium
     and the guaranteed amount at their attained age; a fresh withdrawing pool once one runs
     out. Each pool's account value is the engine's (glwb_av_not_withdrawing and
@@ -279,7 +281,7 @@ def check_policy(b, mp, rows, report, horizon=False):
             paying[-1].stay = lives0
     else:
         notw.stay = lives0
-    u_moved = 0.0   # the utilisation the starters have reached
+    u_moved = 0.0   # the utilization the starters have reached
     available = lambda dur: dur >= b.get("after_years", 0) * 12 and issue_age + dur // 12 >= b.get("min_age", 0)
     pays, annz = [0.0] * N, [0.0] * N
     worst = 0.0
@@ -419,7 +421,7 @@ def check_policy(b, mp, rows, report, horizon=False):
             near("glwb_benefit_base", t, float(r["glwb_benefit_base"]), sum(x.bom * x.rider.base() for x in everyone) / lives)
             near("glwb_guaranteed_amount", t, float(r["glwb_guaranteed_amount"]),
                  sum(x.bom * x.rider.A for x in everyone if x.withdrawing) / w_in if w_in > 0 else 0.0)
-            near("glwb_utilisation", t, float(r["glwb_utilisation"]), w_in / lives, 1e-7)
+            near("glwb_utilization", t, float(r["glwb_utilization"]), w_in / lives, 1e-7)
             near("glwb_withdrawals", t, float(r["glwb_withdrawals"]), sum(x.bom * flows[id(x)][1] for x in pool_list))
             near("glwb_fee", t, float(r["glwb_fee"]), sum(x.bom * flows[id(x)][2] for x in pool_list))
             near("partial_withdrawals", t, float(r["partial_withdrawals"]), sum(x.bom * (flows[id(x)][0] + flows[id(x)][1]) for x in pool_list))

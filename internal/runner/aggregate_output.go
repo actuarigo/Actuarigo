@@ -34,7 +34,7 @@ func writeAggregates(dir string, res projection.RunResult, months int, basisFor 
 	ff := ff6
 	o := &outCtx{res: res, months: months, valuation: s.ValuationDate}
 
-	f, err := createOutput(filepath.Join(dir, "aggregate_cashflows.csv"))
+	f, err := createOutput(filepath.Join(dir, aggregateCashFlowsFile))
 	if err != nil {
 		return err
 	}
@@ -149,16 +149,17 @@ func writeAggregateCashFlows(f io.Writer, o *outCtx, s projection.Settings) erro
 	// After the columns below: the payout annuity's (annuity_output.go) and the participating
 	// columns (par_output.go), the in-force exits (inforce_output.go), the account value
 	// roll-forward (av_output.go), then the features' (featureOutputs).
-	w := newFIACSV(f, joinCols(annuityCashFlowCols(res, months), parCashFlowCols(res, months), inforceColumns(outCashFlows, o),
-		avColumns(outCashFlows, o), featureCols(outCashFlows, o)))
-	w.Write(append([]string{"group", "month", "period_start", "inforce_bom", "deaths", "lapses",
+	header := append([]string{"group", "month", "period_start", "inforce_bom", "deaths", "lapses",
 		"premiums", "death_benefits", "expenses", "net_cash_flow", "reserve_eom",
 		"surrenders", "expiries", "commissions", "acquisition_expenses", "shock_lapses",
 		"annuity_payments", "certain_inforce_bom", "premium_tax", "partial_withdrawals", "account_value_eom", "annuitizations", "annuitization_av",
 		"ceded_premiums", "allowances", "ceded_death_benefits", "ceded_surrenders", "ceded_annuity_payments", "ceded_annuitizations", "yrt_premiums", "modco_adjustment",
 		"ceded_reserves", "net_premiums", "net_death_benefits", "net_surrenders", "reserve_net_of_all_reinsurance", "modco_reserve_held",
 		"reserve_net_of_coinsurance"},
-		append(settlementHead, "net_cash_flow_after_reinsurance")...))
+		append(settlementHead, "net_cash_flow_after_reinsurance")...)
+	w := newMonthlyCSV(f, outCashFlows, o, header, annuityCashFlowCols(res, months), parCashFlowCols(res, months),
+		inforceColumns(outCashFlows, o), avColumns(outCashFlows, o))
+	w.Write(nil)
 	settlements := func(g *projection.Aggregate, t int) []string {
 		var out []string
 		if recaptures {

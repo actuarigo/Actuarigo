@@ -20,7 +20,7 @@ func TestLoadPolicyLoans(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := pb.PolicyLoans
-	if l == nil || len(l.Utilisation) != 0 || l.ChargedRate.Rate != 0.06 || l.NoChargedRate ||
+	if l == nil || len(l.Utilization) != 0 || l.ChargedRate.Rate != 0.06 || l.NoChargedRate ||
 		l.Credited != nil || l.LoanBasis != LoanBasisCashValue || !l.OverloanLapse || l.Type != LoanStandard || l.ChargedByPolicyYear != nil {
 		t.Fatalf("defaults %+v", l)
 	}
@@ -28,15 +28,15 @@ func TestLoadPolicyLoans(t *testing.T) {
 		t.Error("a specified charged rate reads no scenario")
 	}
 
-	// Every key, the hooks at their only values, utilisation all zeros
+	// Every key, the hooks at their only values, utilization all zeros
 	// (varying by policy).
 	b, err = LoadBasis(writeEndowmentBasis(t, `policy_loans:
-  utilisation_by_policy_year:
+  utilization_by_policy_year:
     - {plan: A, value: [0, 0]}
     - {value: [0]}
   charged_rate: {rate: 0.07}
   credited_rate_on_collateral: 0.05
-  interest: Capitalised
+  interest: Capitalized
   loan_basis: account_value
   overloan_lapse: "false"
   repayment: none
@@ -52,7 +52,7 @@ func TestLoadPolicyLoans(t *testing.T) {
 			t.Fatal(err)
 		}
 		l := pb.PolicyLoans
-		if slices.ContainsFunc(l.Utilisation, func(x float64) bool { return x != 0 }) || l.ChargedRate.Rate != 0.07 || !slices.Equal(l.Credited, []float64{0.05}) || l.LoanBasis != LoanBasisAccountValue || l.OverloanLapse {
+		if slices.ContainsFunc(l.Utilization, func(x float64) bool { return x != 0 }) || l.ChargedRate.Rate != 0.07 || !slices.Equal(l.Credited, []float64{0.05}) || l.LoanBasis != LoanBasisAccountValue || l.OverloanLapse {
 			t.Errorf("%s: %+v", plan, l)
 		}
 	}
@@ -71,7 +71,7 @@ func TestLoadPolicyLoans(t *testing.T) {
 // an empty list is the key left out; participating loans.
 func TestPolicyLoansByPolicyYear(t *testing.T) {
 	b, err := LoadBasis(writeEndowmentBasis(t, `policy_loans:
-  utilisation_by_policy_year: [0]
+  utilization_by_policy_year: [0]
   charged_rate_by_policy_year: [0.06, 0.06, 0.06]
   credited_rate_on_collateral_by_policy_year: [0.015]
 `))
@@ -96,11 +96,8 @@ func TestPolicyLoansByPolicyYear(t *testing.T) {
 }
 
 func TestPolicyLoansScenario(t *testing.T) {
-	scen, err := filepath.Abs("../testdata/interest_scenarios.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := LoadBasis(writeEndowmentBasis(t, "policy_loans:\n  utilisation_by_policy_year: [0]\n  charged_rate: {tenor: 5y, spread: 0.02}\n  interest_scenarios: "+scen+"\n"))
+	file := scenarioOptions(t, "interest_scenarios.yaml", "")
+	b, err := LoadBasisWith(writeEndowmentBasis(t, "policy_loans:\n  utilization_by_policy_year: [0]\n  charged_rate: {tenor: 5y, spread: 0.02}\n"), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,11 +105,14 @@ func TestPolicyLoansScenario(t *testing.T) {
 		t.Errorf("the loan block's scenario file: %v %d, reads %v", rates, n, b.ReadsScenario())
 	}
 	for name, c := range map[string]struct{ block, want string }{
-		"no file":     {"  charged_rate: {tenor: 5y}\n", "policy_loans.charged_rate reads tenor 5y, so give projection.scenarios.interest (or the deprecated policy_loans.interest_scenarios"},
-		"no tenor":    {"  charged_rate: {tenor: 7y}\n  interest_scenarios: " + scen + "\n", "policy_loans.charged_rate: tenor 7y is not in"},
-		"no scenario": {"  charged_rate: 0.06\n  interest_scenarios: " + scen + "\n  scenario: 9\n", "policy_loans.scenario 9 is not in"},
+		"no file":  {"  charged_rate: {tenor: 5y}\n", "policy_loans.charged_rate reads tenor 5y, so give projection.scenarios.interest"},
+		"no tenor": {"  charged_rate: {tenor: 7y}\n", "policy_loans.charged_rate: tenor 7y is not in"},
 	} {
-		_, err := LoadBasis(writeEndowmentBasis(t, "policy_loans:\n"+c.block))
+		opts := file // the projection's file, but where the case has none
+		if name == "no file" {
+			opts = LoadOptions{}
+		}
+		_, err := LoadBasisWith(writeEndowmentBasis(t, "policy_loans:\n"+c.block), opts)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %q", name, err, c.want)
 		}
@@ -121,15 +121,15 @@ func TestPolicyLoansScenario(t *testing.T) {
 
 func TestPolicyLoansRejected(t *testing.T) {
 	for name, c := range map[string]struct{ block, want string }{
-		"new loans":             {"  utilisation_by_policy_year: [0, 0.02]\n  charged_rate: 0.06\n", "policy_loans.utilisation_by_policy_year: " + NoNewLoans},
-		"new loans by plan":     {"  utilisation_by_policy_year:\n    - {plan: A, value: [0]}\n    - {value: [0, 0, 0.03]}\n  charged_rate: 0.06\n", "policy_loans.utilisation_by_policy_year: " + NoNewLoans},
+		"new loans":             {"  utilization_by_policy_year: [0, 0.02]\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
+		"new loans by plan":     {"  utilization_by_policy_year:\n    - {plan: A, value: [0]}\n    - {value: [0, 0, 0.03]}\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
 		"max":                   {"  max_loan_pct_of_available: 0.9\n  charged_rate: 0.06\n", "policy_loans.max_loan_pct_of_available: " + NoNewLoans},
 		"charged rates differ":  {"  charged_rate_by_policy_year: [0.06, 0.06, 0.015]\n", "policy_loans.charged_rate_by_policy_year: loan rates are constant: give charged_rate"},
 		"credited rates differ": {"  charged_rate: 0.06\n  credited_rate_on_collateral_by_policy_year: [0.04, 0.015]\n", "policy_loans.credited_rate_on_collateral_by_policy_year: loan rates are constant: give credited_rate_on_collateral"},
 		"negative rate":         {"  charged_rate: -0.01\n", "policy_loans.charged_rate = -0.01 must not be negative"},
 		"credited":              {"  charged_rate: 0.06\n  credited_rate_on_collateral: -1\n", "policy_loans.credited_rate_on_collateral = -1 must be greater than -1"},
 		"basis":                 {"  charged_rate: 0.06\n  loan_basis: face\n", `policy_loans.loan_basis "face" must be cash_value or account_value`},
-		"interest in cash":      {"  charged_rate: 0.06\n  interest: paid_in_cash\n", `policy_loans.interest "paid_in_cash" must be capitalised (loan interest paid in cash is not yet supported)`},
+		"interest in cash":      {"  charged_rate: 0.06\n  interest: paid_in_cash\n", `policy_loans.interest "paid_in_cash" must be capitalized (loan interest paid in cash is not yet supported)`},
 		"repayment":             {"  charged_rate: 0.06\n  repayment: scheduled\n", `policy_loans.repayment "scheduled" must be none (loan repayment is not yet supported)`},
 		"apl":                   {"  charged_rate: 0.06\n  automatic_premium_loan: true\n", "policy_loans.automatic_premium_loan: automatic premium loans are not yet supported"},
 		"direct recognition":    {"  charged_rate: 0.06\n  direct_recognition: dividends\n", `policy_loans.direct_recognition "dividends" must be none (direct recognition of loans in dividends is not yet supported)`},

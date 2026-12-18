@@ -13,5 +13,5 @@ account_value:
         - {age: 55, value: 0.040}
         - {age: 65, value: 0.050}
         - {age: 70, value: 0.055}
-      utilisation_by_age: [{age: 0, value: 0.0}]
+      utilization_by_age: [{age: 0, value: 0.0}]
       fee_pct_of_benefit_base: 0.01

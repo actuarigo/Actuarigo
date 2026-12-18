@@ -33,7 +33,7 @@ func writeCapsProjection(t *testing.T, keys string) string {
 	if err := os.WriteFile(proj, []byte(strings.Replace(string(src), "assumptions: basis.yaml", "assumptions: caps.yaml", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return proj
+	return withFixtureScenarios(t, proj)
 }
 
 // runCaps runs a projection with every record's detail, and returns the
@@ -42,7 +42,7 @@ func runCaps(t *testing.T, proj string) (string, string) {
 	t.Helper()
 	out := t.TempDir()
 	var log bytes.Buffer
-	if err := Run(context.Background(), Options{Projection: proj, Reserves: "none", Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", Log: &log}); err != nil {
+	if err := Run(context.Background(), Options{Projection: withFixtureScenarios(t, proj), Nonforfeiture: "none", Financials: "none", Out: out, Detail: "all", Log: &log}); err != nil {
 		t.Fatal(err)
 	}
 	return filepath.Join(out, "ul"), log.String()

@@ -165,7 +165,7 @@ func refusedBlock(t *testing.T, dir, product string) {
 		head := "id,plan_code,sex,issue_age,issue_date,face,policy_count,premium_mode,pay_years,modal_premium,account_value,credited_rate,db_option,target_premium,surrender_charge_face,uw_class,smoker,cohort\n"
 		name, rows, extra := "a_ul3", "YRT_M45,UL1,M,45,2021-03-01,250000,10,annual,2,60000,118000,,A,2400,,,nonsmoker,vm20\nYRT_F50,UL1,F,50,2022-06-01,300000,15,annual,50,2400,3800,,A,2400,,,nonsmoker,vm20\n", "reinsurance: ../../us_stat/fixture_vm20_reinsurance.yaml"
 		if product == "ul_db_b" {
-			name, rows, extra = "r_ul_db_b", "UL_B_M45,UL1,M,45,2015-06-01,250000,20,annual,55,3000,12000,,B,2400,,,nonsmoker,test\n", "reserves: ../../us_stat/fixture_reserves.yaml"
+			name, rows, extra = "r_ul_db_b", "UL_B_M45,UL1,M,45,2015-06-01,250000,20,annual,55,3000,12000,,B,2400,,,nonsmoker,test\n", "reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml"
 		}
 		put("inforce/"+name+".csv", head+rows)
 		edit("projection.yaml", func(s string) string {
@@ -188,7 +188,7 @@ func refusedBlock(t *testing.T, dir, product string) {
 		put("inforce/a_fda.csv", strings.Join(rows, "\n")+"\n")
 		put("fda_mva.yaml", "format_version: 2\nextends: ../../us_stat/d1_fda.yaml\nbasis_name: fda_mva\naccount_value:\n  contract:\n    market_value_adjustment:\n"+
 			"      period_months: 60\n      renews: true\n      market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}\n      floor: -0.10\n      cap: 0.10\n")
-		line = "  - {name: a_fda, product: fda, inforce: inforce/a_fda.csv, inforce_layout: ../../inforce/actuarigo_fda.yaml, assumptions: fda_mva.yaml, reserves: ../../us_stat/fixture_reserves.yaml}\n"
+		line = "  - {name: a_fda, product: fda, inforce: inforce/a_fda.csv, inforce_layout: ../../inforce/actuarigo_fda.yaml, assumptions: fda_mva.yaml, reserve_method: us_stat, statutory_basis: ../../us_stat/fixture_basis.yaml}\n"
 	}
 	edit("assets/holdings_a_ulsg.csv", func(s string) string {
 		put("assets/holdings_"+block+".csv", strings.ReplaceAll(s, "a_ulsg_", block+"_"))

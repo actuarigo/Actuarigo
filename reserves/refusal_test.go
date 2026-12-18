@@ -8,6 +8,7 @@ import (
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
+	"github.com/actuarigo/actuarigo/scenarios"
 )
 
 // UC1a: RecordRefusal, read on the record and its policy basis without
@@ -24,7 +25,7 @@ func TestRecordRefusalBeforeProjecting(t *testing.T) {
 	}
 	// CARVM.
 	basis := carvmBasisFile(t, "{fixed: 0.0425}", "{fixed: 0.05}", "issue_year", "")
-	rb, err := Load(filepath.Join(filepath.Dir(basis), "reserves.yaml"))
+	rb, err := NewStatutory(basis, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,11 @@ func TestRecordRefusalBeforeProjecting(t *testing.T) {
 	if r := fda.RecordRefusal(&mp, policy(assumptionsWith(t), mp)); r != nil {
 		t.Errorf("D1's contract refused: %v", r)
 	}
-	mva := assumptionsWith(t, "account_value:\n", "account_value:\n  interest_scenarios: "+mustAbs(t, "../testdata/interest_scenarios.yaml")+"\n", "  contract:\n", "  contract:\n    market_value_adjustment: {period_months: 60, renews: true, market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}, floor: -0.10, cap: 0.10}\n")
+	rates, err := scenarios.LoadInterestRates(mustAbs(t, "../testdata/interest_scenarios.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mva := assumptionsOn(t, assumptions.LoadOptions{InterestRates: &rates}, "  contract:\n", "  contract:\n    market_value_adjustment: {period_months: 60, renews: true, market_rate: {tenor: 5y, scalar: 1.0, spread: 0.0}, floor: -0.10, cap: 0.10}\n")
 	// A market value adjustment is valued since UC2e: no refusal, and the
 	// projection values it.
 	if r := fda.RecordRefusal(&mp, policy(mva, mp)); r != nil {
@@ -53,11 +58,8 @@ universal_life:
 	if err := os.WriteFile(two, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+mustAbs(t, vm20OtherBasis)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	vb, err := Load(cfg)
+	cfg := mustAbs(t, vm20OtherBasis)
+	vb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +69,7 @@ universal_life:
 		file    string
 		refused bool
 	}{"two guarantees": {two, false}, "one guarantee": {"../testdata/us_stat/fixture_ulsg.yaml", false}, "none": {"../testdata/liability_assumptions_ul_guaranteed.yaml", false}} {
-		exp, err := assumptions.LoadBasis(c.file)
+		exp, err := loadFixture(t, c.file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,16 +87,13 @@ universal_life:
 // UF3a: coinsurance and yearly renewable term are accepted by the VM-20
 // ULSG method.
 func TestRecordRefusalCedingYRT(t *testing.T) {
-	cfg := filepath.Join(t.TempDir(), "reserves.yaml")
-	if err := os.WriteFile(cfg, []byte("method: us_stat\nvaluation_basis: "+mustAbs(t, vm20OtherBasis)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	vb, err := Load(cfg)
+	cfg := mustAbs(t, vm20OtherBasis)
+	vb, err := NewStatutory(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ul := vb.ForProduct(projection.ProductUL)
-	exp, err := assumptions.LoadBasis("../testdata/us_stat/fixture_ulsg.yaml")
+	exp, err := loadFixture(t, "../testdata/us_stat/fixture_ulsg.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

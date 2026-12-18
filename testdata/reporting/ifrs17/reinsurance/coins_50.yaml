@@ -1,0 +1,7 @@
+# TEST FIXTURE (IF1a): a made-up 50% coinsurance of the coinsured term deal.
+format_version: 2
+treaties:
+  - name: coins_term_50
+    form: coinsurance
+    quota_share: 0.50
+    allowance_pct_of_premium_by_policy_year: [0.60, 0.05]
