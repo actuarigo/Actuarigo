@@ -13,7 +13,9 @@ package gui
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
@@ -90,13 +92,13 @@ func describeCrediting(f assumptionField, product string, value any, key string)
 		out.Text = fmt.Sprintf("The crediting varies by policy (%d rules): each rule's rates are set in its own row.", len(rules))
 		return out
 	}
-	one, floorRead := floorAsNumber(one)
+	one, reads := creditingReads(one)
 	text, err := emitCrediting(one)
 	if err == nil {
 		var c assumptions.AVCrediting
 		c, err = assumptions.ReadCrediting([]byte(text), f.Key)
 		if err == nil {
-			out.Text = creditingWords(c, values, product, floorRead)
+			out.Text = creditingWords(c, values, product, reads)
 			return out
 		}
 	}
@@ -106,67 +108,104 @@ func describeCrediting(f assumptionField, product string, value any, key string)
 	return out
 }
 
-// floorRead is a guaranteed minimum read per policy from an in-force
-// attribute: the attribute, and its blank cells' rate (has: one given).
-type floorRead struct {
-	attr string
-	def  float64
-	has  bool
-}
+// creditingLeaves are the numbers of a crediting block that a policy can have
+// its own of, by key (renewal.spread), as the loader declares them.
+var creditingLeaves = sync.OnceValue(func() []string {
+	var out []string
+	for _, n := range assumptions.BlockNumbers() {
+		if n.Block == assumptions.CreditingBlocks[0] {
+			out = append(out, n.Key)
+		}
+	}
+	return out
+})
 
-// floorAsNumber is the rules with a floor read per policy ({from_inforce:
-// a, default: d}, which ReadCrediting's plain decode does not take; the
-// loader reads it per record, assumptions/blockleaves.go) set to its
-// blank cells' rate (0 without one), for the words, and the read; the
-// rules as given and nil otherwise.
-func floorAsNumber(one any) (any, *floorRead) {
+// creditingReads is the rules with each number read per policy
+// ({from_inforce: a, default: d}, {from_table: f}, which ReadCrediting's
+// plain decode does not take; the loader reads it per record,
+// assumptions/blockleaves.go) set to its blank cells' number, else left out
+// (the loader's own blank; a rate 0, as a source with nothing in it is another
+// rate's), for the words, and the reads by key (renewal.spread); the rules as given without
+// one.
+func creditingReads(one any) (any, map[string]assumptions.ReadSource) {
 	m, ok := one.(map[string]any)
 	if !ok {
 		return one, nil
 	}
-	fl, ok := m["floor"].(map[string]any)
-	if !ok || fl["from_inforce"] == nil {
-		return one, nil
-	}
-	r := &floorRead{attr: strings.TrimSpace(fmt.Sprint(fl["from_inforce"]))}
 	m = maps.Clone(m)
-	m["floor"] = 0.0
-	if d, err := num(fl["default"]); fl["default"] != nil && err == nil {
-		r.def, r.has, m["floor"] = d, true, d
+	reads := map[string]assumptions.ReadSource{}
+	for _, key := range creditingLeaves() {
+		in, k := m, key
+		if src, part, nested := strings.Cut(key, "."); nested {
+			if in, ok = m[src].(map[string]any); !ok {
+				continue
+			}
+			in, k = maps.Clone(in), part
+			m[src] = in
+		}
+		r, _ := in[k].(map[string]any)
+		s := assumptions.ReadSource{Column: stringOf(r["from_inforce"]), Table: stringOf(r["from_table"])}
+		if s.Column == "" && s.Table == "" {
+			continue
+		}
+		delete(in, k)
+		if k == "rate" {
+			in[k] = 0.0
+		}
+		if d, err := num(r["default"]); r["default"] != nil && err == nil {
+			s.Default, s.HasDefault, in[k] = d, true, d
+		}
+		reads[key] = s
 	}
-	return m, r
+	if is, _ := m["issue"].(map[string]any); len(is) == 0 { // blank: the renewal rate's
+		for _, part := range []string{".rate", ".scalar", ".spread"} {
+			if s, ok := reads["renewal"+part]; ok {
+				reads["issue"+part] = s
+			}
+		}
+	}
+	return m, reads
 }
 
 // creditingWords is the crediting in words, with what the in-force file
-// holds of current rates (values' creditingCtx keys) and the floor read
-// per policy (floor, nil when the floor is one rate).
-func creditingWords(c assumptions.AVCrediting, values map[string]any, product string, floor *floorRead) string {
+// holds of current rates (values' creditingCtx keys) and the numbers read
+// per policy (reads, by key).
+func creditingWords(c assumptions.AVCrediting, values map[string]any, product string, reads map[string]assumptions.ReadSource) string {
 	column, _ := values[creditingCtxColumn].(string)
 	blanks, known := ctxCount(values[creditingCtxBlanks])
 	period := fmt.Sprintf("%d-month period", c.GuaranteeMonths)
+	if s, ok := reads["guarantee_months"]; ok {
+		period = "guarantee period (" + readWords(s, nil) + ")"
+	}
+	stub, renewal, issue := creditReadWords(c.Stub, reads, "stub"), creditReadWords(c.Renewal, reads, "renewal"), creditReadWords(c.Issue, reads, "issue")
 	var first string
 	switch {
 	case c.HoldStub && column != "" && known && blanks == 0:
 		first = "Policies keep their current rate from the in-force file for the whole projection"
 	case c.HoldStub && column != "":
-		first = "Policies keep their current rate from the in-force file (" + creditWords(c.Stub) + " where none is given) for the whole projection"
+		first = "Policies keep their current rate from the in-force file (" + stub + " where none is given) for the whole projection"
 	case c.HoldStub:
-		first = "Policies keep their current rate, " + creditWords(c.Stub) + ", for the whole projection"
+		first = "Policies keep their current rate, " + stub + ", for the whole projection"
 	case column != "" && known && blanks == 0:
-		first = "Policies keep their current rate from the in-force file to the end of their " + period + ", then " + creditWords(c.Renewal)
+		first = "Policies keep their current rate from the in-force file to the end of their " + period + ", then " + renewal
 	case column != "":
-		first = "Policies keep their current rate from the in-force file (" + creditWords(c.Stub) + " where none is given) to the end of their " + period + ", then " + creditWords(c.Renewal)
+		first = "Policies keep their current rate from the in-force file (" + stub + " where none is given) to the end of their " + period + ", then " + renewal
 	default:
-		first = "Policies earn " + creditWords(c.Stub) + " to the end of their " + period + ", then " + creditWords(c.Renewal)
+		first = "Policies earn " + stub + " to the end of their " + period + ", then " + renewal
 	}
 	bounds := ", never below the guaranteed " + shareWord(c.Floor)
-	switch {
-	case floor != nil && floor.has:
-		bounds = ", never below each policy's guaranteed minimum from the in-force file (" + shareWord(floor.def) + " where none is given)"
-	case floor != nil:
+	if floor, ok := reads["floor"]; ok {
 		bounds = ", never below each policy's guaranteed minimum from the in-force file"
+		if floor.Table != "" {
+			bounds = ", never below each policy's guaranteed minimum from the table " + filepath.Base(floor.Table)
+		}
+		if floor.HasDefault {
+			bounds += " (" + shareWord(floor.Default) + " where none is given)"
+		}
 	}
-	if c.Ceiling != nil {
+	if s, ok := reads["ceiling"]; ok {
+		bounds += " or above a ceiling " + readWords(s, shareWord)
+	} else if c.Ceiling != nil {
 		bounds += " or above " + shareWord(*c.Ceiling)
 	}
 	sentences := []string{first + bounds + "."}
@@ -181,16 +220,20 @@ func creditingWords(c assumptions.AVCrediting, values map[string]any, product st
 	case c.NoIssue:
 		sentences = append(sentences, "A policy issued in the projection has no first rate: give the at-issue rate.")
 	case c.HoldStub:
-		sentences = append(sentences, "New sales start at "+creditWords(c.Issue)+" and keep it.")
-	case c.Issue != c.Renewal:
-		sentences = append(sentences, "New sales start at "+creditWords(c.Issue)+".")
+		sentences = append(sentences, "New sales start at "+issue+" and keep it.")
+	case c.Issue != c.Renewal || issue != renewal:
+		sentences = append(sentences, "New sales start at "+issue+".")
 	}
 	return strings.Join(sentences, " ")
 }
 
 // creditWords is a crediting source in words: "0.0425", "the 5-year
 // scenario rate less 0.01", "0.9 × the net earned rate (NIER) plus 0.005".
-func creditWords(s scenarios.RateSource) string {
+func creditWords(s scenarios.RateSource) string { return creditReadWords(s, nil, "") }
+
+// creditReadWords is creditWords for the rules' source at key, the numbers
+// of it read per policy (reads) named with where they come from.
+func creditReadWords(s scenarios.RateSource, reads map[string]assumptions.ReadSource, key string) string {
 	var w string
 	switch {
 	case s.Portfolio && s.Gross:
@@ -200,12 +243,20 @@ func creditWords(s scenarios.RateSource) string {
 	case s.ReadsScenario():
 		w = "the " + tenorWords(s.Tenor) + " scenario rate"
 	default:
+		if r, ok := reads[key+".rate"]; ok {
+			return "a rate " + readWords(r, shareWord)
+		}
 		return shareWord(s.Rate)
 	}
-	if s.Scalar != 0 && s.Scalar != 1 {
+	if r, ok := reads[key+".scalar"]; ok {
+		w += " × a scale " + readWords(r, nil)
+	} else if s.Scalar != 0 && s.Scalar != 1 {
 		w = timesWord(s.Scalar) + " × " + w
 	}
+	r, ok := reads[key+".spread"]
 	switch {
+	case ok:
+		w += " plus a spread " + readWords(r, shareWord)
 	case s.Spread < 0:
 		w += " less " + shareWord(-s.Spread)
 	case s.Spread > 0:

@@ -144,10 +144,14 @@ The hedge of an indexed contract is not a contract cash flow and is left out, sa
 | Choice | Investment component |
 |---|---|
 | Cash value | Full surrenders, whole. Maturities, up to the account value released on a contract with an account value, whole otherwise. Deaths on a contract with an account value, as below. |
-| Account value | The same, and partial withdrawals and annuitized account values, whole |
+| Account value | Full surrenders less a positive market value adjustment. Maturities and deaths as for Cash value. Partial withdrawals and annuitized account values, whole. |
 | None | Nothing |
 
-On a contract with an account value, the investment component at death is the cash value a surrender would pay that month, before any market value adjustment, capped at the death benefit paid. The rest of the death payment is a claim. On whole life, endowment and preneed, nothing paid at death is an investment component. Survival benefits are claims.
+On a contract with an account value, the investment component at death is the cash value a surrender would pay that month, before any market value adjustment, capped at the death benefit paid. The rest of the death payment is a claim. There is one exception: on interest-sensitive whole life, the increased sum assured's cash value is left out at death and counted in claims. See [Known issues](known_issues.md#results-and-inputs-to-check). On whole life, endowment and preneed, nothing paid at death is an investment component. Survival benefits are claims.
+
+A terminal dividend paid on a surrender and not at maturity is a claim, not part of the cash value investment component. It stays in claims at a projected lapse at the horizon.
+
+With the Account value choice, a positive market value adjustment paid on a full surrender is a claim: `investment component = full surrenders paid − positive market value adjustments`. The adjustment is taken for each in-force record, so one record's negative adjustment does not reduce another's positive one. A negative adjustment stays in the investment component, which is the lower amount paid. This applies to fixed deferred annuities, fixed indexed annuities and interest-sensitive whole life. A surrender at the projection horizon pays no adjustment. The treatment is the program's choice: IFRS 17 does not mention market value adjustments, and the Cash value choice counts the whole surrender payment.
 
 | Choice | Coverage units of a month |
 |---|---|
@@ -173,9 +177,9 @@ The current discount curve is one curve of the close's curves file. Each product
 
 Each cohort's locked-in curve is the current curve at its initial recognition plus its first product's illiquidity premium. Each close rolls it forward on its own forward rates to the close's date and keeps it. A later market never resets it.
 
-Blank, the cash flows are projected on one path: the current curve rolled forward on its own forward rates. With Stochastic scenarios given, every amount is the mean over the file's scenarios: the first path plus the mean of each path's difference from it, so identical paths give the one-path figures exactly. The scenarios must be consistent with the current curve (paragraph B44), and that is the user's responsibility.
+Blank, the cash flows are projected on one path: the current curve rolled forward on its own forward rates. The expected position at a later close is an exception: it is rolled on the interest scenarios of the model's projection file, which matters where a declared rate renews between closes. See [Known issues](known_issues.md#results-and-inputs-to-check). With Stochastic scenarios given, every amount is the mean over the file's scenarios: the first path plus the mean of each path's difference from it, so identical paths give the one-path figures exactly. The scenarios must be consistent with the current curve (paragraph B44), and that is the user's responsibility.
 
-A valuation never takes index scenarios from the model's file or from a projection. Each close names its own on Scenarios and rates, under Index scenarios, and a new close carries the choice as it carries the curves.
+A valuation never takes index scenarios from the model's file or from a projection. Each close names its own on Scenarios and rates, under Index scenarios, and a new close carries the choice as it carries the curves. A later close that names a file the prior close did not name stops: see [Known issues](known_issues.md#ifrs-17).
 
 | Index scenarios | Effect |
 |---|---|
@@ -284,21 +288,26 @@ A close's actuals file is chosen on its Actuals page. It is read by that close o
 |---|---|
 | Product | A product of the model, by the name its product page shows |
 | Cohort | Optional: a cohort's name within the product's block. Blank: the product as a whole. |
-| Item | Premiums; claims, including any investment component; investment components, the part of claims that is one; expenses; acquisition; outstanding claims |
+| Item | Premiums; claims, including any investment component; investment components, the part of claims that is one; expenses; acquisition; outstanding claims. With the Account value choice, a positive market value adjustment paid on a full surrender is in claims only. |
 | Amount | The period's total. Amounts paid and received are both positive. |
 
-Commission on policies in their first policy year goes under acquisition, later commission under expenses. Amounts in the file are taken as given, never multiplied by the expense shares. An item given for a product and one of its cohorts, a repeated row, the same cohort under two names, an unknown product or an amount that is not a finite number is refused, naming the file's line. A row with an amount but no product or no item is left out, and the close says so once. A premiums row of zero is zero, not blank.
+Commission on policies in their first policy year goes under acquisition, later commission under expenses. Amounts in the file are taken as given, never multiplied by the expense shares. An item given for a product and one of its cohorts, a repeated row, the same cohort under two names, an unknown product or an amount that is not a finite number is refused, naming the file's line. A row with an amount but no product or no item is left out, and the close says so once. A premiums row of zero is zero, not blank. A row with no amount gives nothing, and a wholly blank row is skipped. On the command line, `actuarigo period new -input actuals=FILE` names the file for the close it makes.
 
 | Sharing | Rule |
 |---|---|
-| A product's row among its cohorts | By the cohorts' expected amounts of the item in the period |
+| A product's row among its cohorts | By the cohorts' expected amounts of the item in the period. Investment components go by the cohorts' expected claims, investment components included, as claims do. |
 | Outstanding claims | By the cohorts' expected claims of the period, equal shares where they expect none |
-| Contracts recognized in the period | First, by the premiums they paid before the close. They take at most the product's whole rows. |
+| Contracts recognized in the period | First, by the premiums they paid before the close. They take at most the product's whole rows, and the same share of investment components as of claims. |
 | An actual amount none of a product's earlier cohorts expected | Among those cohorts by their coverage units of the period, equal shares where they have none, in the statements only. The margin does not take it. |
+| An actual investment component none of a product's earlier cohorts expected | A product's only earlier cohort takes it: insurance claims are lower by it, and it adjusts the margin before its release, or the loss component where no margin is left. With several earlier cohorts, it stays in insurance claims and sign-off waits until the file gives it by cohort. |
+
+A file that gives investment components and leaves claims blank, for a product or a cohort, takes the claims as the investment components given, and the close says so. Where the row names a cohort the close does not have, the claims stay as expected. Sign-off waits where a product or cohort is given more investment components than claims, and where a cohort's own investment components are more than its share of the product's claims. Giving both amounts by cohort avoids the sharing. An investment components amount of 0 counts as given and never holds sign-off. Where a product of several cohorts gives claims and no investment components, a cohort's insurance claims can be below zero, because what it expected is taken out of its share. The close names those cohorts and can still be signed off.
+
+An investment component payable and not yet paid at the close has no row of its own. It is given in claims and in investment components in the period it becomes payable, and is then shown as paid. Given as an outstanding claim until it is paid, it counts in insurance service expenses, and the margin takes it a period late.
 
 ### A close with no actuals
 
-A close with no actuals file takes every amount of the period as expected, and Results says so with a link to Actuals. With some items missing, one sentence names them by product. New contracts are recognized with the premiums they paid before the close and no other cash flow before it, said once for each product.
+A close with no actuals file takes every amount of the period as expected, and Results says so with a link to Actuals. With some items missing, one sentence names them by product. New contracts are recognized with the premiums they paid before the close and no other cash flow before it, said once for each product. On several scenario paths, only the contracts of products that read the scenarios are projected once more on each path, and the close gives the two counts.
 
 Outstanding claims are only those the actuals file gives, with no risk adjustment on them. A close that gives none after a close that had some carries none, and says so.
 
@@ -312,12 +321,12 @@ A product with a reinsurance treaty has its contracts issued measured gross, and
 
 | Item | Rule |
 |---|---|
-| Cohorts | One per treaty, issue year and legal entity, over the contracts the treaty cedes. A contract ceded to two treaties is in a cohort of each. The issue year is the fiscal year of the treaty's effective date, else of the close at which the cohort is first measured. A held cohort is not split by profitability. |
+| Cohorts | One per treaty, issue year and legal entity, over the contracts the projection cedes to the treaty. A treaty limited to in-force or to new business with an effective date takes a contract by its issue date against that date, at every close alike. A signed close is not restated: a held cohort that a close made in 0.3.0 left out is initially recognized at the next close, at that close's date, unless the earlier close is re-opened. A contract ceded to two treaties is in a cohort of each. The issue year is the fiscal year of the treaty's effective date, else of the close at which the cohort is first measured. A held cohort is not split by profitability. |
 | Fulfillment cash flows, an asset | `recoveries of death benefits, rider claims, surrenders and annuity payments × (1 − non-performance) + allowances + modco adjustment + ceding commission + recapture payment − ceded premiums − yearly renewable term premiums − initial premium` |
 | Risk adjustment | The risk transferred: for each underlying cohort, its risk adjustment gross of the treaty less the same net of it, shared by the recoveries |
 | Contractual service margin at initial recognition | `−(fulfillment cash flows + risk adjustment)`, with no floor, plus the loss recovered |
 | Loss-recovery component | The treaty's share of each underlying cohort's loss on onerous contracts: `present value of the treaty's recoveries before non-performance ÷ present value of the cohort's claims`, or the quota share on coinsurance |
-| Coverage units | Yearly renewable term: the underlying units × `ceded amount at risk ÷ amount at risk`. Other treaties: the underlying units × the same share as the loss recovered. |
+| Coverage units | Yearly renewable term: the underlying units × `ceded amount at risk ÷ amount at risk`. Other treaties: the underlying units × the same share as the loss recovered. A treaty with an effective date or a recapture date has no coverage units, and releases no margin, in the months it cedes nothing. |
 
 The held margin is accreted at the held cohort's own locked-in curve, adjusted by its future-service changes and released by its coverage units. The loss-recovery component follows the underlying loss components' reversals and allocations and never exceeds their recoverable part. Each treaty has one statement row with the reinsurance result as one net amount, its finance income or expenses, and its remaining coverage in the liabilities' sign.
 
@@ -340,7 +349,7 @@ Each close measures its change from the signed close before it: its cohorts, bal
 
 The asset experience step keeps its own name and moves nothing an IFRS 17 close measures. An IFRS 17 close reads no asset holdings, so a holding that matured before the close date does not stop it.
 
-A close may be more than 12 months after the prior close. A prior close signed by an earlier version kept 12 months of expected amounts and is named as needing to be re-opened and signed again. A close may read a product's in-force file under a new name, such as a dated name each close, and its rolled in-force is placed at the new name. Products that share one in-force layout file run as if each had its own. An in-force record the reader rejects is left out of every close, counted and named with its reason. A payout annuity's states after the roll-forward, a guarantee still paying after the death or a joint survivor, keep the cohort of the contract they came from.
+A close may be more than 12 months after the prior close. A prior close signed by an earlier version kept 12 months of expected amounts and is named as needing to be re-opened and signed again. A close may read a product's in-force file under a new name, such as a dated name each close, and its rolled in-force is placed at the new name. Where a product's in-force file is the one an earlier close valued, Results says so first in This run. Products that share one in-force layout file run as if each had its own. An in-force record the reader rejects is left out of every close, counted and named with its reason. A payout annuity's states after the roll-forward, a guarantee still paying after the death or a joint survivor, keep the cohort of the contract they came from.
 
 ## 11. The starter's two closes
 
@@ -403,12 +412,12 @@ The second close tests its new contracts with each product's ratio at the first 
 
 | Result of the period | Amount |
 |---|---:|
-| Insurance revenue | 2,398,070.56 |
-| Insurance service expenses | 2,519,717.54 |
+| Insurance revenue | 2,400,046.35 |
+| Insurance service expenses | 2,521,693.33 |
 | Insurance service result | −121,646.98 |
 | Insurance finance income or expenses | 2,935,592.04 |
 
-Insurance revenue is the expected claims and expenses 2,393,092.26, less 3,863.90 for the change in the risk adjustment, plus the margin released 8,842.20. The cash flows are the premiums received 3,177,061.60 less claims 2,274,044.79, investment components 4,028,128.45 and expenses 133,422.04. With no actuals and in-force files rolled by the program's own projection, Experience moves nothing. The insurance contract liabilities are 307,230,396.23.
+Insurance revenue is the expected claims and expenses 2,395,074.77, less 3,870.62 for the change in the risk adjustment, plus the margin released 8,842.20. The cash flows are the premiums received 3,177,061.60 less claims 2,276,349.01, investment components 4,025,824.23 and expenses 133,422.04. With no actuals and in-force files rolled by the program's own projection, Experience moves nothing. The insurance contract liabilities are 307,230,396.23.
 
 Two points of the starter are its own. It ships no asset holdings at 2026-03-31, which the IFRS 17 close does not read. Some of the payout annuities issued in the first quarter of 2026 are in the onerous cohort because the second close tests new contracts with the prior close's ratio of risk adjustment, where the first close tested its new contracts with none.
 
@@ -427,10 +436,15 @@ Out of scope:
 
 Limitations of this version:
 
-- Actual cash that none of a product's cohorts expects is shared among the product's earlier cohorts by their coverage units of the period, in the statements only.
+- Actual cash that none of a product's cohorts expects is shared among the product's earlier cohorts by their coverage units of the period, in the statements only. An investment component is treated as section 8 says.
+- Claims and investment components given for a product of several cohorts are shared by one weight. A cohort can then show an experience difference when the product's actuals equal the forecast, and the margin, loss component, revenue and service result can differ from those with both amounts given by cohort.
+- Actual claims are not split by the program. A positive market value adjustment given under investment components is read as an investment component above the expected one and moves the margin or the loss component.
+- An investment component payable at a close and paid later is not in the liability for incurred claims.
+- A positive market value adjustment on a partial withdrawal stays in the investment component, unlike one on a full surrender.
 - The cash value paid at death on whole life, endowment and preneed is counted in claims, not as an investment component.
+- The loss component is not capped at the liability, and an onerous cohort's insurance revenue can be negative. On a universal life repayment test model, whose policies have no account value and which tests mechanics only, the July quarter opens with a loss component larger than the liability (93,042.49 against 92,413.64), and its insurance revenue is negative (−135.11). This is an open point of the unvetted basis. The cause is not proved.
 - Acquisition cash flows paid above or below those expected are a service expense of the period and do not adjust the margin.
-- Reinsurance held: nothing is counted as paid to the reinsurer before the close, the recovery share of a loss is measured before non-performance, and a held cohort takes no actuals and has no incurred claims. Its locked-in curve takes its first product's illiquidity premium, and it cannot take imported opening balances. Modco and funds withheld treaties are measured on their settlement cash flows only.
+- Reinsurance held: nothing is counted as paid to the reinsurer before the close, the recovery share of a loss is measured before non-performance, and a held cohort takes no actuals and has no incurred claims. Its locked-in curve takes its first product's illiquidity premium, and it cannot take imported opening balances. Modco and funds withheld treaties are measured on their settlement cash flows only. A treaty that starts and is recaptured between two closes has a held cohort at the later close with no cash flows and no margin: the cover given between the two dates is not measured.
 - When an in-force file gives no commission paid, a policy's chargeback base at the projection start counts only the charged-back commission items on premium and on the target premium split.
 - A fresh start with no opening balances: a cohort that would be a liability opens with no margin and no loss component, and a cohort that would be an asset opens at zero, with a margin equal to that asset. A user with the history supplies opening balances.
 - The change in the risk adjustment is shown whole in the insurance service result. Its split between release and interest (paragraph 81) is not offered.
@@ -441,13 +455,7 @@ Limitations of this version:
 - Policy year 1 stands for the upfront commission on every product. Riders follow their base policy's year.
 - When products share a cohort, the opening supplied risk adjustment amount is kept by cohort, so a product's step-by-step split is not right when its amount changes. Its closing amount and total change are.
 
-Findings open in this version, also listed in [Known issues](known_issues.md#ifrs-17-findings-open-in-030):
-
-- A terminal dividend paid on surrender is counted in the investment component, not in claims.
-- An actual investment component that no cohort expected is reported as a claim.
-- A close cannot be created after a dated treaty's effective date or recapture date has passed.
-- On the multi-year guaranteed annuity, a positive market value adjustment on surrender is counted in the investment component.
-- Before a coinsurance treaty's effective date, its held cohort has coverage units and releases margin.
+The first close made after updating from 0.3.0 or earlier still splits the period's expected surrenders the earlier way. The effect, and how to give the actuals of that close, are in [Known issues](known_issues.md#ifrs-17).
 
 By product, each close says these once:
 
@@ -471,8 +479,9 @@ By product, each close says these once:
 | Independent IFRS 17 check | The payout annuity case over three closes, from the raw inputs: each record's cohort, the present values by component at the current and locked-in curves, the risk adjustment by stressed present value, the margin at initial recognition, then accretion, experience, the loss component's allocation, release and insurance revenue. Term, whole life and coinsured term cohorts, measured gross, at two closes, the second with a lapse change. Relative tolerance 0.000000001. A shift in the curve must make it fail. |
 | Payout acceptance case | The same case tied by hand over three closes |
 | Two-entity acceptance model | A December and a March year end, term, whole life and payout products, one under other comprehensive income, a coinsured term block and a product out of scope. Re-opening one entity's close re-runs its later closes and never touches the other's. |
+| Dated treaties and terminal dividends | A whole life model with a terminal dividend paid on surrender only, and coinsurance with an effective and a recapture date: the split between claims and the investment component, and the held cohort's coverage units, margin and release, from the raw inputs at five closes. Treaties limited to in-force or to new business, at three closes. |
 | Reconciliation tests | Every reconciliation of the test chains and of the starter's two closes adds from the opening to the closing at every level |
 
-Not recomputed independently: reinsurance held, other comprehensive income, the loss-recovery component, the stochastic mean, the payout annuity in the mixed case, the statements other than revenue, the reconciliations and the disclosures.
+Not recomputed independently: reinsurance held other than the dated coinsurance case, other comprehensive income, the loss-recovery component, the stochastic mean, the payout annuity in the mixed case, the statements other than revenue, the reconciliations and the disclosures.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

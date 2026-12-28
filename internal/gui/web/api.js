@@ -18,6 +18,14 @@ let onError = (e) => console.error(e);
 
 // setErrorHandler sets who shows a failed request (the shell's banner).
 export function setErrorHandler(fn) { onError = fn; }
+// setCautionHandler sets who shows a choice the program could not take (the
+// shell's amber banner), sayCaution's text.
+let onCaution = (text) => console.warn(text);
+export function setCautionHandler(fn) { onCaution = fn; }
+export const sayCaution = (text) => onCaution(text);
+// sayFailed shows a quiet request's failure, for a caller that asks first
+// whether its page is still the one shown.
+export const sayFailed = (e) => onError(e);
 
 async function call(method, url, body, quiet) {
   let res;
@@ -141,6 +149,9 @@ export const api = {
   doc: (kind, path, product, quiet) => get("/api/doc", { kind, path, product }, quiet),
   saveDoc: (req) => post("/api/doc", req),
   previewDoc: (req) => post("/api/doc/preview", req, true),
+  // checkDocFirst: only the file's check as it is, before a save writes a
+  // table: {before}, its receipt.
+  checkDocFirst: (req) => post("/api/doc/preview", { ...req, check: true }),
   // createSensitivity({path, name, lines, financials, all_lines,
   // all_portfolios, portfolios, strategy, strategy_variant, from}): a new
   // sensitivity with an override file per line (or portfolio) it changes.
@@ -158,6 +169,11 @@ export const api = {
   sensitivityTarget: (req) => post("/api/sensitivities/target", req),
   // renameSensitivity({path, from, to, files}): its name, and its files
   // when asked.
+  // lostItem: a sensitivity's change to a list's item its product no longer
+  // has ({lost: {text, noun, key, name, item, names}}, or null), and its
+  // repair ({path, key, name, item, to}; to blank drops the change).
+  lostItem: (path) => get("/api/sensitivities/lost-item", { path }),
+  repairLostItem: (req) => post("/api/sensitivities/lost-item", req),
   renameSensitivity: (req) => post("/api/sensitivities/rename", req),
   // everyLayout: the every-product sensitivity's page, the union of the
   // run's products' layouts (SN2b §1.5); everyLayout(line) one product's
@@ -174,7 +190,7 @@ export const api = {
   // strategyLayout: a strategy variant's page in a sensitivity (SN3a §3.1).
   strategyLayout: () => get("/api/layout/strategy", {}, true),
   sensStrategy: (req) => post("/api/sensitivities/strategy", req),
-  // sensitivityResult({key, op, operand, base, every}): what a Scale or Add
+  // sensitivityResult({key, op, operand, base, every, path}): what a Scale or Add
   // being typed makes of the base, in the server's words ({text}; SN2a §3.2).
   sensitivityResult: (req) => post("/api/sensitivities/result", req, true),
   // A sensitivity's all-lines file (kind portfolio: its all-portfolios
@@ -240,7 +256,7 @@ export const api = {
   declareAttribute: (req) => post("/api/layouts/attribute", req, true),
   // startAssets(): the starter asset portfolio and strategy copied beside
   // the model and listed there ({ok, errors, portfolio, changed}).
-  startAssets: () => post("/api/assets/starter", {}),
+  startAssets: (req) => post("/api/assets/starter", req || {}),
   // portfolios(): the model's asset portfolios (what each holds, file by
   // file, the cross-file problems, who uses it) and strategies ({model,
   // portfolios, strategies, tags, line_tags, income}).
@@ -322,6 +338,11 @@ export const api = {
   // tableWrite: forSensitivity, the sensitivity's file, writes the
   // sensitivity's own copy of the table (SN1a §5); the answer names it.
   tableWrite: (path, key, header, rows, forSensitivity, metadata) => post("/api/table/write", { path, key, header, rows, metadata, ...(forSensitivity ? { for_sensitivity: forSensitivity } : {}) }),
+  // tableTakeBack(made): a save that wrote tables (made, their writes'
+  // receipts) ended without its document written: the files it created are
+  // removed, and those saveDoc found keep the document from loading are as
+  // they were ({undone}, their receipts).
+  tableTakeBack: (made) => post("/api/table/take-back", { made }),
   // tableCheck(path, key, header, rows, name): a table of a checked shape
   // (UP1c) read through its shape's reader before it is written: {problem}
   // in words ("" when it can be saved) and its read-back {words, summary,
@@ -335,6 +356,12 @@ export const api = {
   // {files: [{source, name, file, link, state: copied | renamed | in_model
   // | refused, reason, words}], words, refused}.
   tablesAdd: (files, folder) => post("/api/tables/add", { files, ...(folder ? { folder } : {}) }),
+  // tablePick(file): a table picked for an input (absolute): {file, root,
+  // words, refused}, the file itself inside the model's folder root, else its
+  // copy in the model's tables folder, words saying so; refused is why one
+  // was not copied for what it is (not a CSV, too large).
+  // Quiet: the picker says it (picker.js tableIntoModel).
+  tablePick: (file) => post("/api/tables/pick", { file }, true),
   // Export to Excel… (XL2a): where the folder browser opens and the name it
   // offers there ({dir, name}); the workbook written into dir as name (a
   // taken name gets " (2)"): {file, tabs, words, notes}.

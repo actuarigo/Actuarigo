@@ -61,8 +61,8 @@ const closedTolerance = 1e-6
 // income is 0 in every month (income_statement_monthly.csv, within
 // closedTolerance per policy in force), with policy loans and without them
 // (a loan line run again with its loans taken off). Under 100% coinsurance
-// the cedant's pre-tax income is 0 too. A participating line is left out:
-// the statements take no par line yet.
+// the cedant's pre-tax income is 0 too. Attached bonuses can be ceded,
+// but the engine refuses treaties on dividend scales and cash bonuses.
 func TestClosedBlock(t *testing.T) {
 	t.Parallel()
 	for _, tp := range templates(t) {
@@ -70,9 +70,6 @@ func TestClosedBlock(t *testing.T) {
 			t.Parallel()
 			m := newModel(t)
 			doc := mergedBasis(t, m, tp)
-			if doc.Get("dividends") != nil {
-				t.Skip("a participating line: the statements take no par line yet")
-			}
 			v := goldenValuation
 			g := generate(t, tp)
 			records := g.byVal[v]
@@ -114,7 +111,13 @@ func closedBlockDiff(t *testing.T, m *model, tp *template, records []record, v t
 	m.write(t, basis, basisText)
 	m.write(t, "inv_closed_financials.yaml", closedFinancials)
 	m.writeProjection(t, projectionSpec{file: stem + ".yaml", valuation: v, lines: []genLine{{tp: tp, records: records, basis: basis, reinsurance: treaty, reserveMethod: "pv_cash_flows"}}})
-	out := m.run(t, stem+".yaml", runOpts{financials: "inv_closed_financials.yaml"})
+	out, err := m.tryRun(t, stem+".yaml", runOpts{financials: "inv_closed_financials.yaml"})
+	if err != nil {
+		if tp.name == "wl_par" && strings.Contains(err.Error(), "do not yet cede policyholder dividends") {
+			t.Skipf("unsupported dividend treaty: %v", err)
+		}
+		t.Fatal(err)
+	}
 	d, err := closedDiff(out, tp.name)
 	if err != nil {
 		t.Fatal(err)

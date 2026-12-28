@@ -375,10 +375,20 @@ func entryHeader(path string) string {
 	return line
 }
 
+// racyFile is how long after a file's modification time a second change may
+// still get the same time (the coarsest file system's step, 2 seconds).
+const racyFile = 2 * time.Second
+
+// racy reports whether a file modified at mod may change again now without
+// its modification time showing it.
+func racy(mod time.Time) bool { return time.Since(mod) < racyFile }
+
 // sum is the file's SHA-256 (hex), as run_inputs.csv records it: the hash
 // the store recorded for the file while its size and modification time
 // are the same (the GUI's freshness rule), else the file hashed now and
-// recorded. With no disk store, the file is hashed.
+// recorded. A file changed within the last racyFile is hashed and not
+// recorded: a change right after it could leave both the same. With no disk
+// store, the file is hashed.
 func (s *lcfStore) sum(path string) (string, error) {
 	if s == nil || s.disk == nil {
 		return fileSHA256(path)
@@ -406,7 +416,7 @@ func (s *lcfStore) sum(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if os.MkdirAll(filepath.Dir(rec), 0o755) == nil {
+	if !racy(st.ModTime()) && os.MkdirAll(filepath.Dir(rec), 0o755) == nil {
 		yamlx.WriteFileAtomic(rec, []byte(want+sha+"\n"), 0o644) // a cache: a failed write hashes again next time
 	}
 	return sha, nil

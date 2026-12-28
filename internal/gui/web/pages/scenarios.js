@@ -10,6 +10,7 @@
 
 import { api } from "../api.js";
 import { h, button, toast, fill, dirname } from "../ui.js";
+import { relTo } from "../picker.js";
 import { pages, shell, routeShown } from "../shell.js";
 import { useScenarioSets } from "./projection_model.js";
 import { addSetFromFile, describeFile } from "../scenariosheet.js";
@@ -17,14 +18,15 @@ import { addSetFromFile, describeFile } from "../scenariosheet.js";
 const KIND = { interest: "Interest", index: "Index" };
 
 
-pages.register("economics/sets", async () => {
+pages.register("economics/sets", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   const draw = async () => {
     const [r, list, st] = await Promise.all([api.scenarioSets(), api.projections(true).catch(() => ({ projections: [] })), api.state()]);
+    if (!shown()) return;
     // A set's file as the page shows it: relative to the model's folder.
     const dir = dirname(st.projection || "") + "/";
-    const shown = (p) => (p.startsWith(dir) ? p.slice(dir.length) : p);
+    const fileText = (p) => relTo(dir, p);
     const cur = list.projections.find((p) => p.current);
     const use = async (s) => {
       const name = await useScenarioSets({ [s.kind === "interest" ? "scenarios.interest" : "scenarios.index"]: s.path });
@@ -51,7 +53,7 @@ pages.register("economics/sets", async () => {
     };
     const note = h("p", { class: "help", id: "sets-note" });
     const row = (s) => h("tr", { "data-set": s.name, "data-kind": s.kind, "data-path": s.path },
-      h("td", {}, h("strong", { text: s.name }), h("div", { class: "small muted mono", text: shown(s.path) })),
+      h("td", {}, h("strong", { text: s.name }), h("div", { class: "small muted mono", text: fileText(s.path) })),
       h("td", { text: KIND[s.kind] }),
       h("td", { class: "num", text: s.error ? "—" : s.count.toLocaleString() }),
       h("td", { class: "small" }, s.error ? h("span", { class: "errtext", text: s.error }) : s.labels.join(", ")),

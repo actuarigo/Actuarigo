@@ -207,14 +207,7 @@ func (sh shared) loadFinancials(path string) (*financials.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := cfg.CheckValuationDate(sh.settings.ValuationDate); err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, l := range sh.settings.Lines {
-		names = append(names, l.Name)
-	}
-	if err := cfg.CheckLines(names); err != nil {
+	if err := sh.checkFinancials(cfg); err != nil {
 		return nil, err
 	}
 	if noOwnedAssets && cfg.InvestmentIncome == financials.IncomeAssetPortfolio {
@@ -225,6 +218,19 @@ func (sh shared) loadFinancials(path string) (*financials.Config, error) {
 		return cfg.ForScenario(sh.scenario)
 	}
 	return cfg, nil
+}
+
+// checkFinancials checks a statements config against the projection: its
+// valuation date and its lines.
+func (sh shared) checkFinancials(cfg *financials.Config) error {
+	if err := cfg.CheckValuationDate(sh.settings.ValuationDate); err != nil {
+		return err
+	}
+	var names []string
+	for _, l := range sh.settings.Lines {
+		names = append(names, l.Name)
+	}
+	return cfg.CheckLines(names)
 }
 
 // loadOptions are the liability assumption loader's options for the run:

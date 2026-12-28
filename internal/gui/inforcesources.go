@@ -357,7 +357,7 @@ func variesOf(rules []string, tables []assumptions.KeyedTable) []string {
 // names) and the basis' strategy names (for one column per strategy).
 type attachReq struct {
 	Line       string   `json:"line"`
-	Inforce    string   `json:"inforce"`
+	Inforce    string   `json:"inforce" path:"file"`
 	Fields     []string `json:"fields"`
 	Strategies []string `json:"strategies"`
 }
@@ -493,7 +493,7 @@ func keptFormat(files Files, proj string, line lineForm) string {
 	switch lay := strings.TrimSpace(line.InforceLayout); {
 	case lay == "":
 		return ""
-	case strings.HasPrefix(lay, projection.BuiltinPrefix):
+	case layout.Builtin(lay):
 		return lay
 	}
 	cur := filepath.Clean(resolve(filepath.Dir(proj), line.InforceLayout))

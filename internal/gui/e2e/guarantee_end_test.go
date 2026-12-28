@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,9 +118,13 @@ func TestGuaranteeEndFromColumnSensitivity(t *testing.T) {
 }
 
 // A To age of 92.5 typed is never cut to 92: Save and check says the field
-// and the source in the page's words (decision 4).
+// and the source in the page's words (decision 4). It is a value the field
+// cannot take, so the save is refused: the file is kept byte for byte and
+// the page keeps the 92.5 typed (ACT-258).
 func TestGuaranteeEndTypedNotWhole(t *testing.T) {
 	e := newEnv(t)
+	path := filepath.Join(e.td, "liability_assumptions_ulsg.yaml")
+	before, _ := os.ReadFile(path)
 	e.open("/product/ulsg/features/secondary_guarantees")
 	e.wait(`!!document.querySelector(` + jsString(sgBlock) + `)`)
 	e.openGuarantee("nlg")
@@ -134,7 +139,20 @@ func TestGuaranteeEndTypedNotWhole(t *testing.T) {
 			t.Errorf("the page names the key %s", k)
 		}
 	}
-	if raw, _ := os.ReadFile(filepath.Join(e.td, "liability_assumptions_ulsg.yaml")); !strings.Contains(string(raw), "to_age: 92.5") {
-		t.Errorf("the file does not hold the 92.5 typed")
+	if raw, _ := os.ReadFile(path); !bytes.Equal(raw, before) || strings.Contains(string(raw), "to_age: 92\n") {
+		t.Errorf("the refused save changed the file:\n%s", raw)
+	}
+	// The edit is still the page's to save (the guarantee's form closed
+	// on the redraw): opened again, it shows the 92.5 typed.
+	var unsaved bool
+	e.js(`!document.getElementById("unsaved").classList.contains("hidden")`, &unsaved)
+	if !unsaved {
+		t.Error("the refused edit is no longer pending")
+	}
+	e.openGuarantee("nlg")
+	var kept string
+	e.js(`(document.querySelector(`+jsString(sgItem("nlg")+` [data-part='to_age'] input`)+`) || {}).value || ""`, &kept)
+	if kept != "92.5" {
+		t.Errorf("the page keeps %q, not the 92.5 typed", kept)
 	}
 }

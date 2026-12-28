@@ -168,7 +168,7 @@ func regimeIn(fsys fs.FS, path string, depth int) (string, error) {
 	if fsys != nil {
 		raw, err = fs.ReadFile(fsys, path)
 	} else {
-		raw, err = yamlx.ReadFile(path)
+		raw, err = yamlx.ReadYAML(path)
 	}
 	if err != nil {
 		return "", err
@@ -184,8 +184,8 @@ func regimeIn(fsys fs.FS, path string, depth int) (string, error) {
 		next := base
 		if fsys != nil {
 			next = filepath.ToSlash(filepath.Join(filepath.Dir(path), base))
-		} else if !filepath.IsAbs(base) {
-			next = filepath.Join(filepath.Dir(path), base)
+		} else {
+			next = yamlx.Rel(path, base)
 		}
 		return regimeIn(fsys, next, depth+1)
 	}

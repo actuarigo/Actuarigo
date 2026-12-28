@@ -96,9 +96,10 @@ func TestIFRS17NewValuationAndCurveTable(t *testing.T) {
 	}
 	e.save()
 	e.wait(`location.hash === "#/valuation/IFRS_17/scenarios/table:current_curve" && document.getElementById("unsaved").classList.contains("hidden")`)
-	e.wait(`/^Used by /.test(document.querySelector("[data-used-by]")?.textContent || "")`)
+	// The line is kept as the wait sees it: a redraw starts it empty and fills it later.
+	e.wait(`/^Used by /.test(window.usedBySeen = document.querySelector("[data-used-by]")?.textContent || "")`)
 	var used string
-	e.js(`document.querySelector("[data-used-by]").textContent`, &used)
+	e.js(`window.usedBySeen`, &used)
 	if used != "Used by IFRS 17 › the 2026-03-31 close › Current discount curve" {
 		t.Errorf("the curve table's Used by %q", used)
 	}

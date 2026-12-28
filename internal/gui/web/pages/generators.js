@@ -108,11 +108,13 @@ async function duplicate(c, used) {
 }
 
 async function list() {
+  const shown = shell.opened();
   const main = shell.main();
   shell.setCrumbs([]);
   const st = await api.state();
   const dir = scenariosDir(st);
   const res = await api.generators(dir);
+  if (!shown()) return;
   const rows = res.configs;
   fill(main,
     h("h1", { text: "Generators" }),
@@ -201,7 +203,7 @@ function panel(path, page) {
 
   const generate = async () => {
     const current = revision;
-    if (shell.dirty && !(await page.save(false))) return;
+    if (shell.unsaved && !(await page.save(false))) return;
     if (current !== revision) return;
     shell.clearBanners();
     const r0 = await api.generate({ path, dry: true });
@@ -313,6 +315,7 @@ pages.register("economics/generators", async ({ args }) => {
     afterSave: () => p.refresh(),
     onChange: () => { if (page) retype(); showNote(); if (page) p.update(page.form.values()); },
   });
+  if (!page) { p.leave(); return; } // left while it was read
   saved = clone(page.form.values());
   shown = saved.generator;
   showNote();

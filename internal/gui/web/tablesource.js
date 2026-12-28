@@ -7,12 +7,15 @@
 // column made an attribute (declared as text when nothing reads it), each
 // code mapped to a table file or a flat rate, and any other code to one
 // (assumptions/varying.go: {from_inforce: col, codes: {A: a.csv, B:
-// 0.002}, default: ...}).
+// 0.002}, default: ...}). A table given inside a block (a rider's rate,
+// {table, scalar}) takes no codes: its field writes the same mapping as a
+// rule per code (itempage.js tableRulesField).
 
-import { h, button, modal, tableHooks, isFlatRate, basename, browseTable } from "./ui.js";
+import { h, button, modal, num, tableHooks, isFlatRate, basename, browseTable, NO_FLAT_RATE } from "./ui.js";
 import { tableAtRest, flat } from "./form.js";
 import { varyBy, variesEditor } from "./varies.js";
 import { attrReading, attrColumn, declareColumnAs } from "./widgets.js";
+import { relTable } from "./kit.js";
 
 tableHooks.atRest = tableAtRest;
 
@@ -38,10 +41,6 @@ tableHooks.codesWords = (ctx, raw) => {
   return { header, text: parts.join(" · ") };
 };
 
-// relative is a picked file relative to the YAML's folder, as the file
-// names it.
-const relative = (dir, p) => (dir && p.startsWith(dir) ? p.slice(dir.length).replace(/^[\\/]+/, "") : p);
-
 // codes asks which table each code of the column reads: a row per code
 // the file holds (and per code already mapped), each a table file or a
 // flat rate, and the table of any other code (blank: such a record stops
@@ -60,18 +59,28 @@ tableHooks.codes = async (ctx, header, raw) => {
   const entry = (code, v) => {
     const codeIn = h("input", { type: "text", value: code, "aria-label": "Code", "data-code": "", placeholder: "code", spellcheck: false });
     const valIn = h("input", { type: "text", value: v === undefined || v === null ? "" : String(v), "aria-label": `Table for ${code || "the code"}`, "data-code-table": "",
-      placeholder: "a table file, or a flat rate", spellcheck: false });
-    const pick = button("Choose…", async () => { const p = await browseTable(dir, isFlatRate(valIn.value) ? "" : valIn.value, "Table for " + (codeIn.value || "the code")); if (p) valIn.value = relative(dir, p); }, "small");
+      placeholder: ctx.noFlatRate ? "a table file" : "a table file, or a flat rate", spellcheck: false });
+    const pick = button("Choose…", async () => { const p = await browseTable(dir, isFlatRate(valIn.value) ? "" : valIn.value, "Table for " + (codeIn.value || "the code")); if (p) valIn.value = relTable(dir, p); }, "small");
     return h("div", { class: "row", "data-code-row": "" }, codeIn, valIn, pick);
   };
   for (const c of names) rows.append(entry(c, now.codes[c]));
   const other = h("input", { type: "text", value: now.default ?? "", "aria-label": "Any other code", "data-code-default": "", placeholder: "blank: a record with another code stops the run", spellcheck: false });
-  const body = [h("p", { text: `Which table each code of ${header} reads: a table file, or one rate in place of the table.` }), rows,
+  // ctx.noFlatRate: the input takes only a table file (the bonus cash
+  // value table): a rate typed for a code is said, and the codes not used.
+  const flatNote = h("p", { class: "errtext", "data-codes-err": "", hidden: true });
+  const body = [h("p", { text: ctx.noFlatRate ? `Which table each code of ${header} reads: a table file.` : `Which table each code of ${header} reads: a table file, or one rate in place of the table.` }), rows,
     button("+ Add a code", () => rows.append(entry("", "")), "link small", { "data-code-add": "" }),
-    h("div", { class: "row" }, h("span", { text: "Any other code" }), other)];
-  const ok = await modal({ title: "Tables by " + header, wide: true, body, actions: [{ label: "Cancel" }, { label: "Use these", primary: true, value: true }] });
+    h("div", { class: "row" }, h("span", { text: "Any other code" }), other), flatNote];
+  const flatTyped = () => [...rows.querySelectorAll("[data-code-table]"), other].some((i) => isFlatRate(i.value.trim()));
+  const check = () => {
+    if (!ctx.noFlatRate || !flatTyped()) return true;
+    flatNote.hidden = false;
+    flatNote.textContent = NO_FLAT_RATE + " for each code.";
+    return false;
+  };
+  const ok = await modal({ title: "Tables by " + header, wide: true, body, actions: [{ label: "Cancel" }, { label: "Use these", primary: true, value: true, run: check }] });
   if (!ok) return undefined;
-  const val = (t) => (isFlatRate(t) ? Number(t) : t.trim());
+  const val = (t) => (isFlatRate(t) ? num(t) : t.trim());
   const codes = {};
   for (const r of rows.querySelectorAll("[data-code-row]")) {
     const c = r.querySelector("[data-code]").value.trim();

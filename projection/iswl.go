@@ -539,7 +539,7 @@ func (e *Engine) projectISWL(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cas
 	conv.carry = excessOver(mp.AccountValue.Value, guaranteed) // the excess at the valuation date is not the first month's
 	values := map[string]float64{iswlFund: mp.AccountValue.Value, iswlGuaranteed: guaranteed}
 	cv := func(age int) float64 { return rateUpTo(w.PUACashValueRate, age, lastAge) } // checked in checkISWLTables
-	// A participating loan's opening balance may be against the increased
+	// A policy loan's opening balance may be against the increased
 	// SA's cash value at the valuation date as well as the fund.
 	pua := 0.0
 	if conv.face > 0 {
@@ -572,6 +572,9 @@ func (e *Engine) projectISWL(mp ModelPoint, pb *assumptions.PolicyBasis, cf *Cas
 	inc[0] = mp.ISWL.IncreasedFace
 	for t := 0; t < n; t++ {
 		inc[t+1] = inc[t] + conv.bought[t]
+	}
+	if e.rollAt > 0 {
+		cf.RolledAV.IncreasedFace = inc[e.rollAt]
 	}
 	// The increased SA's cash value per policy at τ in month t (0 with none).
 	cvTau := func(t int) float64 {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
@@ -179,7 +180,7 @@ func (r *runInputs) addHashed(role, path, sha string) {
 // run is recorded as the run read it, so Home calls the run out of date.
 func (r *runInputs) addRead(role, path string) {
 	path = strings.TrimSpace(path)
-	if r == nil || path == "" || path == "none" || strings.HasPrefix(path, "builtin:") {
+	if r == nil || path == "" || path == "none" || layout.Builtin(path) {
 		return
 	}
 	if abs, err := filepath.Abs(path); err == nil {
@@ -209,7 +210,7 @@ func (r *runInputs) addRead(role, path string) {
 
 func (r *runInputs) addFile(role, path, sha string, read *fileRead) {
 	path = strings.TrimSpace(path)
-	if r == nil || path == "" || path == "none" || strings.HasPrefix(path, "builtin:") {
+	if r == nil || path == "" || path == "none" || layout.Builtin(path) {
 		return
 	}
 	if abs, err := filepath.Abs(path); err == nil {
@@ -436,8 +437,9 @@ type lineFile struct {
 // run_inputs.csv records them (recordLines): the files its reserve method
 // reads (us_stat: the legacy settings file and its tables), its
 // nonforfeiture basis and the tables it reads, each treaty file (every
-// joined file and the files each extends) and the tables it reads, and
-// its ledger. The line's LCF key holds each (lcfKey).
+// joined file and the files each extends) and the tables it reads, the
+// tables its allowance overrides read, and its ledger. The line's LCF key
+// holds each (lcfKey).
 func (sh shared) lineFiles(line string) []lineFile {
 	var out []lineFile
 	if rb := sh.resBasis[line]; rb != nil {
@@ -466,6 +468,9 @@ func (sh shared) lineFiles(line string) []lineFile {
 			for _, p := range f.TableFiles {
 				out = append(out, lineFile{role: "table", path: p, treaty: true})
 			}
+		}
+		for _, p := range ts.OverrideTables {
+			out = append(out, lineFile{role: "table", path: p, treaty: true})
 		}
 	}
 	if led := sh.ledgers[line]; led != nil {
@@ -515,11 +520,14 @@ func poolFiles(a *assets.Config, each func(role, path, sha string)) {
 		}
 		each(role, f.File, f.SHA256)
 		each("layout", f.Layout, "")
+		all("table", f.Tables)
 	}
 	for _, p := range a.Pool.Portfolios {
 		all("portfolio", p.Assumptions.SourceFiles)
+		all("table", p.Assumptions.TableFiles)
 		for _, c := range p.Classes { // the classes' files are the portfolio's assumptions too (the AoC's non_economic rung, its scalar shift)
 			all("portfolio", c.Assumptions.SourceFiles)
+			all("table", c.Assumptions.TableFiles)
 		}
 		for _, f := range p.Files {
 			file(f)
@@ -527,6 +535,7 @@ func poolFiles(a *assets.Config, each func(role, path, sha string)) {
 	}
 	if s := a.Pool.Strategy; s != nil {
 		all("strategy", s.SourceFiles)
+		all("table", s.TableFiles)
 		if s.Universe != nil {
 			file(*s.Universe)
 		}
@@ -541,7 +550,11 @@ func (sh shared) recordRecords(line projection.Line, layout *projection.InforceL
 		return
 	}
 	for _, f := range recordFiles(line, layout, plan) {
-		r.add(f.role, f.path)
+		if f.role == "table" {
+			r.addRead(f.role, f.path)
+		} else {
+			r.add(f.role, f.path)
+		}
 	}
 }
 
@@ -550,20 +563,26 @@ func (sh shared) recordRecords(line projection.Line, layout *projection.InforceL
 // sales plan's layout, the plan (with the files it extends), cells and
 // their layout. The line's LCF key holds each (lcfKey).
 func recordFiles(line projection.Line, layout *projection.InforceLayout, plan *Plan) []lineFile {
+	var out []lineFile
 	if plan == nil {
-		out := []lineFile{{role: "layout", path: layout.SourceFile}, {role: "inforce", path: line.Inforce}}
+		out = []lineFile{{role: "layout", path: layout.SourceFile}, {role: "inforce", path: line.Inforce}}
 		if line.FundByDepositYear != "" {
 			out = append(out, lineFile{role: "fund_by_deposit_year", path: line.FundByDepositYear})
 		}
-		return out
+	} else {
+		out = []lineFile{{role: "layout", path: line.InforceLayout}}
+		for _, p := range plan.Sources {
+			out = append(out, lineFile{role: "new_business", path: p})
+		}
+		out = append(out, lineFile{role: "new_business", path: plan.CellsFile}, lineFile{role: "layout", path: layout.SourceFile})
+		if plan.Inherited != "" {
+			out = append(out, lineFile{role: "inforce", path: plan.Inherited}) // what the cells inherit (inherit.go)
+		}
 	}
-	out := []lineFile{{role: "layout", path: line.InforceLayout}}
-	for _, p := range plan.Sources {
-		out = append(out, lineFile{role: "new_business", path: p})
-	}
-	out = append(out, lineFile{role: "new_business", path: plan.CellsFile}, lineFile{role: "layout", path: layout.SourceFile})
-	if plan.Inherited != "" {
-		out = append(out, lineFile{role: "inforce", path: plan.Inherited}) // what the cells inherit (inherit.go)
+	// The effective layout (including a sales plan's cells layout) has
+	// already dropped fields the basis overrides.
+	for _, path := range assets.DerivedFiles(layout.Layout) {
+		out = append(out, lineFile{role: "table", path: path})
 	}
 	return out
 }

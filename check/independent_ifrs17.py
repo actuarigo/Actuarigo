@@ -46,6 +46,11 @@ one path). Outside §3's list, also not recomputed: the statements other than
 revenue, the reconciliations and the disclosures; the cost-of-capital and
 supplied risk adjustment methods are not exercised.
 
+Run with --dated to select the raw ACT-216 contingent-dividend and dated
+coinsurance cases. The ordinary gate runs those cases alongside these IF5
+comparisons, with those of dated treaties limited to existing or new business.
+Adding --scope selects the latter alone.
+
 --perturb-curve-bp N shifts every quoted rate of the current curve by N basis
 points in the raw recomputation only: the check must then FAIL.
 
@@ -63,7 +68,7 @@ from pathlib import Path
 
 import yaml
 
-from _lib import payout_raw, term_raw, whole_life_raw
+from _lib import ifrs17_dated, payout_raw, term_raw, whole_life_raw
 from _lib.ebs_raw import compare
 from _lib.model import paths, engine
 from _lib.paid import paid_months
@@ -377,6 +382,9 @@ class Gate:
 
 def main():
     global PERTURB
+    if sys.argv[1:2] == ["--dated"]:
+        ifrs17_dated.main(sys.argv[2:], run_close)
+        return
     args = [a for a in sys.argv[1:]]
     if "--perturb-curve-bp" in args:
         i = args.index("--perturb-curve-bp")
@@ -402,6 +410,7 @@ def main():
     mixed(root, model, source, fixture, gate)
     if gate.changes == 0:
         raise ValueError("the lapse change moved no cohort: the assumption change is not exercised")
+    ifrs17_dated.check(root, model, run_close)
     print(f"PASS IFRS 17 raw-input gate: {gate.n} comparisons at 1e-9 relative; worst {gate.worst:.3g}. "
           "Payout case at its three closes: cohorts, PVs by component at both curves, risk adjustment, CSM at "
           "initial recognition, then at each later close accretion, experience, release, the loss component's "
@@ -641,6 +650,6 @@ def mixed(root, model, source, fixture, gate):
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, AssertionError, KeyError) as e:
+    except (ValueError, AssertionError, KeyError, OSError, TypeError, subprocess.CalledProcessError) as e:
         print(f"FAIL: {e}")
         sys.exit(1)

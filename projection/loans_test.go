@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"strings"
@@ -666,5 +667,36 @@ func TestULSGGuaranteeLapsesWithLoans(t *testing.T) {
 	}
 	if total == 0 {
 		t.Fatal("test setup: nothing lapsed")
+	}
+}
+
+// Standard loans on an account value product with no collateral rate are
+// refused with one typed error (the GUI refuses a save that would write
+// such a file before writing it); the message is the engine's as before.
+// Participating loans, a product without an account value and a rate given
+// (zero included) pass.
+func TestCheckLoanCollateral(t *testing.T) {
+	none := &assumptions.PolicyLoans{Type: assumptions.LoanStandard}
+	err := CheckLoanCollateral(ProductUL, none)
+	var m *MissingCollateralError
+	if !errors.As(err, &m) || err.Error() != "product ul needs policy_loans.credited_rate_on_collateral (the rate the collateral account is credited)" {
+		t.Errorf("standard UL loans with no rate: %v", err)
+	}
+	if !errors.As(checkLoanBasis(ProductIUL, none), &m) {
+		t.Error("checkLoanBasis does not carry the typed refusal")
+	}
+	zero := &assumptions.PolicyLoans{Type: assumptions.LoanStandard, CreditedRate: assumptions.Flat(0.0)}
+	for name, c := range map[string]struct {
+		product string
+		pl      *assumptions.PolicyLoans
+	}{
+		"no loans":      {ProductUL, nil},
+		"participating": {ProductUL, &assumptions.PolicyLoans{Type: assumptions.LoanParticipating}},
+		"whole life":    {ProductWholeLife, none},
+		"zero rate":     {ProductIUL, zero},
+	} {
+		if err := CheckLoanCollateral(c.product, c.pl); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

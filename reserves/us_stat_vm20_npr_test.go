@@ -376,6 +376,23 @@ func statEngineHorizon(t *testing.T, product, rate, method, opts, treaty string,
 
 func statEngineHorizonAt(t *testing.T, product, rate, method, opts, treaty string, years int, close time.Time, mp projection.ModelPoint) projection.Result {
 	t.Helper()
+	var ts *reinsurance.Treaties
+	if treaty != "" {
+		tp := filepath.Join(t.TempDir(), "treaties.yaml")
+		if err := os.WriteFile(tp, []byte(treaty), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if ts, err = reinsurance.Load(tp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return statEngineTreaties(t, product, rate, method, opts, ts, years, close, mp)
+}
+
+// statEngineTreaties is statEngineHorizonAt with the treaties loaded (nil: none).
+func statEngineTreaties(t *testing.T, product, rate, method, opts string, ts *reinsurance.Treaties, years int, close time.Time, mp projection.ModelPoint) projection.Result {
+	t.Helper()
 	body := "format_version: 2\nbasis_name: vm20\ndiscount_rate: 0.04\nmortality:\n  table: " + mustAbs(t, cso17) + "\n  scalar: 0.8\nlapse:\n  rates_by_policy_year: [0.05]\n" +
 		"expenses:\n  items: []\n  premium_tax: 0\n" +
 		"commissions:\n  items: []\n"
@@ -397,15 +414,7 @@ func statEngineHorizonAt(t *testing.T, product, rate, method, opts, treaty strin
 		t.Fatal(err)
 	}
 	e.SetReserveBasis(rb.ForProduct(product)) // the runner's: the *Basis, which forwards ReserveCredit
-	if treaty != "" {
-		tp := filepath.Join(t.TempDir(), "treaties.yaml")
-		if err := os.WriteFile(tp, []byte(treaty), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		ts, err := reinsurance.Load(tp)
-		if err != nil {
-			t.Fatal(err)
-		}
+	if ts != nil {
 		if err := e.SetTreaties(ts); err != nil {
 			t.Fatal(err)
 		}

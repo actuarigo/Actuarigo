@@ -84,7 +84,7 @@ var marketPlace = valuationPlace{
 	Save: func(sv *valuationSaving, h valuationHome, in string, v any) error {
 		p, _ := v.(string)
 		if p != "" && !filepath.IsAbs(p) {
-			p = filepath.Join(filepath.Dir(sv.vc.setup.File), p)
+			p = yamlx.Rel(sv.vc.setup.File, p)
 		}
 		switch {
 		case h.Kind == vkDatedScenarios:

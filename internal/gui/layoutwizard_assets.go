@@ -495,6 +495,15 @@ func (s *Server) previewAssetsAt(wc *wizardCatalog, raw []byte, req *previewReq,
 			return out
 		}
 		ap.Warnings = append(ap.Warnings, firstWarnings(warns)...)
+		// The rows the portfolio holding the file then leaves out, as its
+		// Holdings files card counts them. (The load names no field.)
+		later, dropped := s.portfolioRejects(raw, path, sample, bonds, val)
+		for _, rj := range later {
+			rj.Fields = nil
+			reject(rj.Rejection)
+		}
+		bonds = slices.DeleteFunc(bonds, func(b assets.Bond) bool { return dropped[b.ID] })
+		out.Rows = slices.DeleteFunc(out.Rows, func(r map[string]string) bool { return dropped[r["asset_id"]] })
 		out.Accepted = len(bonds)
 		ap.Holdings = holdingsSummary(bonds)
 		for i := range bonds {
@@ -864,8 +873,8 @@ func describeAssetLayout(raw []byte, source string) assetLayoutInfo {
 }
 
 type duplicateAssetLayoutReq struct {
-	Source string `json:"source"`
-	Path   string `json:"path"`
+	Source string `json:"source" path:"file"`
+	Path   string `json:"path" path:"file"`
 	Name   string `json:"name"`
 }
 

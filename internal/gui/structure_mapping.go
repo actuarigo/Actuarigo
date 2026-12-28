@@ -494,6 +494,57 @@ func (d docSet) named(kind, name string) map[string]any {
 	return nil
 }
 
+// dropLine takes a line out of every block's lines; the blocks that listed
+// it, by name.
+func (d docSet) dropLine(line string) []string {
+	var out []string
+	for _, b := range d.list("blocks") {
+		if lines := strs(b["lines"]); slices.Contains(lines, line) {
+			b["lines"] = anys(slices.DeleteFunc(lines, func(l string) bool { return l == line }))
+			out = append(out, str(b["name"]))
+		}
+	}
+	return out
+}
+
+// dropPortfolio takes a portfolio out of every segment: the segments that
+// held it, by name, and those it leaves with none (dropSegments).
+func (d docSet) dropPortfolio(portfolio string) (held []string, emptied map[string]bool) {
+	emptied = map[string]bool{}
+	for _, g := range d.list("segments") {
+		if ps := strs(g["portfolios"]); slices.Contains(ps, portfolio) {
+			ps = slices.DeleteFunc(ps, func(p string) bool { return p == portfolio })
+			g["portfolios"] = anys(ps)
+			held = append(held, str(g["name"]))
+			if len(ps) == 0 {
+				emptied[str(g["name"])] = true
+			}
+		}
+	}
+	return held, emptied
+}
+
+// dropSegments removes the segments left with no portfolios: the loader
+// reads an empty segment as an error. A block naming one is left with none
+// (it gets a new one when a portfolio is mapped to it again).
+func (d docSet) dropSegments(emptied map[string]bool) {
+	if len(emptied) == 0 {
+		return
+	}
+	kept := []any{}
+	for _, g := range d.list("segments") {
+		if !emptied[str(g["name"])] {
+			kept = append(kept, g)
+		}
+	}
+	d["segments"]["segments"] = kept
+	for _, b := range d.list("blocks") {
+		if emptied[str(b["segment"])] {
+			b["segment"] = ""
+		}
+	}
+}
+
 func (d docSet) blockListing(line string) map[string]any {
 	for _, b := range d.list("blocks") {
 		if slices.Contains(strs(b["lines"]), line) {
@@ -623,27 +674,14 @@ func (mm *mappingModel) apply(d docSet, ch mappingChange, base map[string]mappin
 		}
 	}
 	if kind == mapProduct {
-		for _, b := range d.list("blocks") {
-			if lines := strs(b["lines"]); slices.Contains(lines, ch.Item) {
-				b["lines"] = anys(slices.DeleteFunc(lines, func(l string) bool { return l == ch.Item }))
-			}
-		}
+		d.dropLine(ch.Item)
 		if target != nil {
 			target["lines"] = append(anys(strs(target["lines"])), ch.Item)
 		}
 		return ""
 	}
 	// A portfolio: out of every segment, into the block's.
-	emptied := map[string]bool{}
-	for _, g := range d.list("segments") {
-		if ps := strs(g["portfolios"]); slices.Contains(ps, ch.Item) {
-			ps = slices.DeleteFunc(ps, func(p string) bool { return p == ch.Item })
-			g["portfolios"] = anys(ps)
-			if len(ps) == 0 {
-				emptied[str(g["name"])] = true
-			}
-		}
-	}
+	_, emptied := d.dropPortfolio(ch.Item)
 	if target != nil {
 		segName := str(target["segment"])
 		g := d.named("segments", segName)
@@ -670,23 +708,7 @@ func (mm *mappingModel) apply(d docSet, ch mappingChange, base map[string]mappin
 		g["portfolios"] = append(anys(strs(g["portfolios"])), ch.Item)
 		delete(emptied, segName)
 	}
-	// A segment left with no portfolios goes: the loader reads an empty
-	// segment as an error. A block naming it is left with none (it gets a
-	// new one when a portfolio is mapped to it again).
-	if len(emptied) > 0 {
-		kept := []any{}
-		for _, g := range d.list("segments") {
-			if !emptied[str(g["name"])] {
-				kept = append(kept, g)
-			}
-		}
-		d["segments"]["segments"] = kept
-		for _, b := range d.list("blocks") {
-			if emptied[str(b["segment"])] {
-				b["segment"] = ""
-			}
-		}
-	}
+	d.dropSegments(emptied)
 	return ""
 }
 
@@ -746,7 +768,7 @@ func (s *Server) postStructureMapping(r *http.Request) (any, error) {
 	req, err := decode[struct {
 		Documents map[string]map[string]any `json:"documents"`
 		Changes   []mappingChange           `json:"changes"`
-		CSV       string                    `json:"csv"` // a file to import
+		CSV       string                    `json:"csv" path:"file"` // a file to import
 	}](r)
 	if err != nil {
 		return nil, err
@@ -918,7 +940,7 @@ const mappingExportName = "structure_mapping.csv"
 // window does not download. Answers {path}, the file written.
 func (s *Server) postStructureMappingExport(r *http.Request) (any, error) {
 	var req struct {
-		Dir string `json:"dir"`
+		Dir string `json:"dir" path:"file"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return nil, err

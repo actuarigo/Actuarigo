@@ -173,6 +173,124 @@ func IFRS17UnexpectedSharedText(line, what string, equal bool) string {
 	return fmt.Sprintf("%s: none of the product's cohorts expected the actual %s of the period, so the statements share them among the cohorts by %s; the contractual service margin does not take them.", line, what, by)
 }
 
+// IFRS17UnallocatedRepaymentText is the open item of a line whose actual
+// investment components none of its several cohorts forecast: nothing says
+// whose they are. They stay in insurance claims, which is wrong whoever
+// they belong to (85, B96(c)), so sign-off waits for them by cohort.
+func IFRS17UnallocatedRepaymentText(line string, amount float64, cohorts int) string {
+	return fmt.Sprintf("%s: the actuals give investment components of %s that none of the product's %d cohorts expected, so nothing says which cohort they belong to. They are shown in insurance claims, and no contractual service margin or loss component takes them. Give the product's claims and investment components by cohort in the actuals file and run the close again.", line, centsWord(amount), cohorts)
+}
+
+// IFRS17NegativeClaimsText is the open item of a cohort (in words) whose
+// share of a product's actual investment components is more than its share
+// of the claims they are part of; sole, a cohort no other shares them with,
+// which amounts by cohort would not help.
+func IFRS17NegativeClaimsText(cohort string, claims, investment float64, sole bool) string {
+	if sole {
+		return fmt.Sprintf("%s: its actual investment components, %s, are more than its claims, %s, which include them, so its insurance claims are below zero. Give the claims, or correct the amounts, in the actuals file and run the close again.", cohort, centsWord(investment), centsWord(claims))
+	}
+	return fmt.Sprintf("%s: its share of the actual investment components, %s, is more than its share of the claims, %s, which include them, so its insurance claims are below zero. Give the claims and the investment components by cohort in the actuals file and run the close again.", cohort, centsWord(investment), centsWord(claims))
+}
+
+// IFRS17ComponentsAboveClaimsText is the open item of a product or a cohort
+// (of, in words) whose actuals give more investment components than the
+// claims that contain them: the insurance claims are below zero (owner,
+// 2026-12-24).
+func IFRS17ComponentsAboveClaimsText(of string, claims, investment float64) string {
+	return fmt.Sprintf("%s: the actuals give investment components of %s and claims of %s. The claims include the investment components, so they should not be less. Correct the amounts in the actuals file and run the close again.", of, centsWord(investment), centsWord(claims))
+}
+
+// ifrs17Notes are the sentences a cohort can add to the close's one note on
+// expected amounts, each around the products or cohorts it is about, in the
+// order the note says them: IFRS17ZeroClaimsText's, IFRS17BlankComponentsText's
+// and IFRS17SharedByWeightText's two.
+var ifrs17Notes = [...]struct{ head, tail string }{
+	{"Insurance claims are taken as zero for ", ": the actuals give investment components and no claims, so the claims are taken as the investment components given."},
+	{"Insurance claims are below zero for ", ": the investment components expected are more than the claims given. Giving the investment components as well, or both by cohort, in the actuals file replaces them."},
+	{"The claims and investment components given for ", ifrs17SharedTail},
+	{"The investment components given for ", ifrs17SharedTail},
+}
+
+const ifrs17SharedTail = " are shared among the product's cohorts by the claims each expected; giving claims and investment components by cohort replaces that."
+
+// ifrs17NoteText is the k-th of ifrs17Notes about of.
+func ifrs17NoteText(k int, of []string) string {
+	return ifrs17Notes[k].head + listWords(of, "and") + ifrs17Notes[k].tail
+}
+
+// IFRS17BlankComponentsText is the close's note on cohorts (in words) whose
+// share of a product's actual claims is less than the investment components
+// they expected, taken because the actuals give none. A blank holds no
+// sign-off (blankComponents).
+func IFRS17BlankComponentsText(cohorts ...string) string {
+	return ifrs17NoteText(1, cohorts)
+}
+
+// IFRS17ZeroClaimsText is the close's note on the products and cohorts (in
+// words) whose actuals give investment components and leave the claims
+// blank: the one blank not taken as expected (owner, 2026-12-24).
+func IFRS17ZeroClaimsText(of ...string) string {
+	return ifrs17NoteText(0, of)
+}
+
+// IFRS17SharedByWeightText is the close's note on products whose actual
+// investment components, with the claims given for the product (claimsToo) or
+// alone, several cohorts share by the claims each expected (owner,
+// 2026-12-24): a cohort can then differ from its forecast where the product
+// does not.
+func IFRS17SharedByWeightText(claimsToo bool, products ...string) string {
+	if claimsToo {
+		return ifrs17NoteText(2, products)
+	}
+	return ifrs17NoteText(3, products)
+}
+
+// ifrs17FoldNotes adds the cohorts' sentences (ifrs17Notes) to the close's
+// note on expected amounts, each said once, so that it has one note (the
+// first one's place where it has none).
+func ifrs17FoldNotes(lines []string) []string {
+	at := -1
+	var of [len(ifrs17Notes)][]string
+	var out []string
+	for _, s := range lines {
+		k := slices.IndexFunc(ifrs17Notes[:], func(n struct{ head, tail string }) bool {
+			_, ok := cutAround(s, n.head, n.tail)
+			return ok
+		})
+		if k < 0 {
+			out = append(out, s)
+			continue
+		}
+		if at < 0 {
+			at = len(out)
+		}
+		name, _ := cutAround(s, ifrs17Notes[k].head, ifrs17Notes[k].tail)
+		of[k] = append(of[k], name)
+	}
+	if at < 0 {
+		return lines
+	}
+	var text []string
+	for k, names := range of {
+		if len(names) > 0 {
+			text = append(text, ifrs17NoteText(k, names))
+		}
+	}
+	note := strings.Join(text, " ")
+	if i := slices.IndexFunc(out, IFRS17ExpectedNoteLine.MatchString); i >= 0 {
+		out[i] += " " + note
+		return out
+	}
+	return slices.Insert(out, at, note)
+}
+
+// cutAround is s without the head and the tail, and whether it has both.
+func cutAround(s, head, tail string) (string, bool) {
+	s, a := strings.CutPrefix(s, head)
+	s, b := strings.CutSuffix(s, tail)
+	return s, a && b
+}
+
 // IFRS17AccountValueOCIText is the close's line for an account-value line
 // whose portfolio takes other comprehensive income (D16).
 func IFRS17AccountValueOCIText(line string) string {
@@ -268,12 +386,19 @@ func ifrs17Statement(in csmInputs, v *IFRS17CSMValues) []string {
 		cash := map[string]float64{}
 		p0 := 0.0
 		cashT := map[string][]float64{}
+		principal := 0.0 // the investment components in the claims paid
 		var p0T []float64
 		for _, t := range terms {
 			cash[t.item] += t.value
 			p0 += t.value
 			cashT[t.item] = append(cashT[t.item], t.value)
 			p0T = append(p0T, t.value)
+			principal += t.principal
+		}
+		if principal != 0 {
+			for _, of := range in.zeroClaims(0, true) {
+				info = append(info, IFRS17ZeroClaimsText(of))
+			}
 		}
 		loss := it[IFRS17CSMLossOnOnerous]
 		it[IFRS17AcqUnrecovered] = -cash["acquisition"] + pvAcq
@@ -289,9 +414,12 @@ func ifrs17Statement(in csmInputs, v *IFRS17CSMValues) []string {
 			{Row: RowFinance, Values: [3]float64{s.Finance, 0, 0}, Terms: [3][]float64{{FC, -FL}}},
 			{Row: RowPremiums, Values: [3]float64{cash["premiums"], 0, 0}, Terms: [3][]float64{cashT["premiums"]}},
 			{Row: RowAcqPaid, Values: [3]float64{cash["acquisition"], 0, 0}, Terms: [3][]float64{cashT["acquisition"]}},
-			{Row: RowClaimsPaid, Values: [3]float64{cash["claims"], 0, 0}, Terms: [3][]float64{cashT["claims"]}},
+			{Row: RowClaimsPaid, Values: [3]float64{cash["claims"] + principal, 0, 0}, Terms: [3][]float64{cat(cashT["claims"], []float64{principal})}},
 			{Row: RowExpensesPaid, Values: [3]float64{cash["expenses"], 0, 0}, Terms: [3][]float64{cashT["expenses"]}},
 			{Row: RowClosing, Values: [3]float64{FC + R + csm - lc, lc, 0}, Terms: [3][]float64{cat([]float64{FC, R}, margin)}},
+		}
+		if principal != 0 {
+			s.Recon100 = slices.Insert(s.Recon100, len(s.Recon100)-1, IFRS17Row{Row: RowInvCompPaid, Values: [3]float64{0 - principal, 0, 0}})
 		}
 		s.Recon101 = []IFRS17Row{
 			{Row: RowOpening},
@@ -351,8 +479,9 @@ func ifrs17Statement(in csmInputs, v *IFRS17CSMValues) []string {
 				info = append(info, IFRS17ExpectedPremiumsText(l))
 			}
 		}
-		_, Aic, lines = in.experience(IFRS17InvestmentComponent, "investment_components", false, n)
+		_, Aic, lines = in.investmentExperience(n)
 		note(lines, "investment components")
+		blankComponents := len(lines) > 0
 		of := func(parts ...string) func(string) float64 {
 			return func(unit string) float64 {
 				x := 0.0
@@ -362,7 +491,8 @@ func ifrs17Statement(in csmInputs, v *IFRS17CSMValues) []string {
 				return x
 			}
 		}
-		_, Ac, lines = in.experienceBy(of(IFRS17Claims, IFRS17InvestmentComponent), "claims", nil, lessNew)
+		grossClaims := of(IFRS17Claims, IFRS17InvestmentComponent)
+		_, Ac, lines = in.experienceBy(grossClaims, "claims", nil, lessNew)
 		note(lines, "claims")
 		_, Ae, lines = in.experienceBy(of(IFRS17Expenses), "expenses", nil, lessNew)
 		note(lines, "expenses")
@@ -373,20 +503,33 @@ func ifrs17Statement(in csmInputs, v *IFRS17CSMValues) []string {
 		// groups' coverage units of the period, equal shares where they
 		// have none; premiums the records took first, as experience does.
 		ApX = in.unexpected(of(IFRS17Premiums), "premiums", "premiums", n, in.lessJoinersPaid, &info)
-		Ac += in.unexpected(of(IFRS17Claims, IFRS17InvestmentComponent), "claims", "claims", n, lessNew, &info)
+		Ac += in.unexpected(grossClaims, "claims", "claims", n, lessNew, &info)
 		Ae += in.unexpected(of(IFRS17Expenses), "expenses", "expenses", n, lessNew, &info)
 		Aacq += in.unexpected(of(IFRS17Acquisition), "acquisition", "insurance acquisition cash flows", n, lessNewAcq, &info)
+		v.Open = append(in.unallocatedRepayments(n), in.negativeClaims(Ac, Aic)...)
+		if blankComponents && Ac-Aic < -0.005 && in.sharesClaims() {
+			info = append(info, IFRS17BlankComponentsText(GroupLabelWords(in.unit)))
+		}
+		for _, of := range in.zeroClaims(n, false) {
+			info = append(info, IFRS17ZeroClaimsText(of))
+		}
+		shared, claimsToo := in.sharedByWeight(n)
+		for i, l := range shared {
+			info = append(info, IFRS17SharedByWeightText(claimsToo[i], l))
+		}
 	}
 	Acx := Ac - Aic
 	// The joiners' cash before the close (in the CSM's new item).
 	J := map[string]float64{}
 	JT := map[string][]float64{}
 	var Jall []float64
+	Jic := 0.0 // the investment components in the joiners' claims
 	terms, _ := in.cashBeforeTerms(true)
 	for _, t := range terms {
 		J[t.item] += t.value
 		JT[t.item] = append(JT[t.item], t.value)
 		Jall = append(Jall, t.value)
+		Jic += t.principal
 	}
 	Jsum := J["premiums"] + J["acquisition"] + J["claims"] + J["expenses"]
 	PE, ICE := it[IFRS17CSMPremiumExp], it[IFRS17CSMInvCompExp]
@@ -486,8 +629,8 @@ func ifrs17Statement(in csmInputs, v *IFRS17CSMValues) []string {
 		{Row: RowInvComponents, Values: [3]float64{-Aic, 0, Aic}},
 		{Row: RowPremiums, Values: [3]float64{Ap + ApX + J["premiums"], 0, 0}, Terms: [3][]float64{cat([]float64{Ap, ApX}, JT["premiums"])}},
 		{Row: RowAcqPaid, Values: [3]float64{-Aacq + J["acquisition"], 0, 0}, Terms: [3][]float64{cat([]float64{-Aacq}, JT["acquisition"])}},
-		{Row: RowClaimsPaid, Values: [3]float64{J["claims"], 0, -Acx}, Terms: [3][]float64{JT["claims"], nil, neg(AcxT)}},
-		{Row: RowInvCompPaid, Values: [3]float64{0, 0, -Aic}},
+		{Row: RowClaimsPaid, Values: [3]float64{J["claims"] + Jic, 0, -Acx}, Terms: [3][]float64{cat(JT["claims"], []float64{Jic}), nil, neg(AcxT)}},
+		{Row: RowInvCompPaid, Values: [3]float64{0 - Jic, 0, -Aic}},
 		{Row: RowExpensesPaid, Values: [3]float64{J["expenses"], 0, -Ae}, Terms: [3][]float64{JT["expenses"]}},
 		{Row: RowLoans, Values: [3]float64{-El, 0, 0}},
 		{Row: RowClosing, Values: [3]float64{FC + R + csm - lc, lc, 0}, Terms: [3][]float64{cat([]float64{FC, R}, csmT, neg(lcT)), lcT}},
@@ -556,6 +699,89 @@ func (in csmInputs) joinerShares() (newShare, acqShare map[string]float64) {
 	return newShare, acqShare
 }
 
+// unallocatedRepayments are the open items of the group's lines whose
+// investment components investmentExperience gives to no group: a row, more
+// than the joining contracts' share, that none of several groups expected.
+func (in csmInputs) unallocatedRepayments(n int) []string {
+	_, _, rows := in.actual("investment_components")
+	var out []string
+	for _, l := range in.lines {
+		if in.unallocated(l, n) {
+			out = append(out, IFRS17UnallocatedRepaymentText(l, in.lessJoinersPrincipal(l, rows[l]), len(in.recognizedBefore(l))))
+		}
+	}
+	return out
+}
+
+// negativeClaims are the open items of a group whose actuals, both items
+// given, leave its insurance claims below zero (85; owner, 2026-12-24): the
+// rows that give more investment components than the claims containing them
+// (componentsAboveClaims), else the group left with less claims than the
+// investment components in them, one item given for it and the other for its
+// line (both given for the line are shared by one weight). Investment
+// components of 0 contradict no claims, a net reversal's included.
+func (in csmInputs) negativeClaims(claims, investment float64) []string {
+	if in.held {
+		return nil
+	}
+	if out := in.componentsAboveClaims(); len(out) > 0 {
+		return out
+	}
+	_, own, rows := in.actual("investment_components")
+	if (!own && len(rows) == 0) || investment <= 0 || investment-claims <= 0.005 {
+		return nil
+	}
+	sole := !slices.ContainsFunc(in.lines, func(l string) bool { return len(in.recognizedBefore(l)) > 1 })
+	return []string{IFRS17NegativeClaimsText(GroupLabelWords(in.unit), claims, investment, sole)}
+}
+
+// componentsAboveClaims are the open items of the actuals rows the group
+// takes that give investment components above zero and more than the claims:
+// its own two, or a line's two. A blank or a zero contradicts nothing.
+func (in csmInputs) componentsAboveClaims() []string {
+	investment, ownInvestment, rows := in.actual("investment_components")
+	claims, ownClaims, claimRows := in.actual("claims")
+	var out []string
+	switch {
+	case ownInvestment && ownClaims:
+		if investment > 0 && investment-claims > 0.005 {
+			out = append(out, IFRS17ComponentsAboveClaimsText(GroupLabelWords(in.unit), claims, investment))
+		}
+	case !ownInvestment && !ownClaims:
+		for _, l := range in.lines {
+			row, given := rows[l]
+			gross, both := claimRows[l]
+			if given && both && row > 0 && row-gross > 0.005 {
+				out = append(out, IFRS17ComponentsAboveClaimsText(l, gross, row))
+			}
+		}
+	}
+	return out
+}
+
+// sharesClaims reports whether the group takes its claims from a line's row
+// that several groups recognized before share.
+func (in csmInputs) sharesClaims() bool {
+	_, own, rows := in.actual("claims")
+	return !own && !in.held && slices.ContainsFunc(in.lines, func(l string) bool {
+		_, given := rows[l]
+		return given && len(in.recognizedBefore(l)) > 1
+	})
+}
+
+// recognizedBefore are the line l's groups recognized before this close (a
+// group with nothing at the prior close is new). The group itself counts
+// as one: it asks only when it was.
+func (in csmInputs) recognizedBefore(l string) []string {
+	var out []string
+	for _, o := range in.unitLines[l] {
+		if o == in.unit || in.opening[o] != nil {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // unexpected is the group's share of each of its lines' rows of item
 // (by lineRow) that none of the line's groups expects over the n months
 // (expectedOf; experienceBy gives such a row to no group): by the groups'
@@ -575,21 +801,21 @@ func (in csmInputs) unexpected(expectedOf func(unit string) float64, item, what 
 			continue
 		}
 		row = lineRow(l, row)
-		expected, units, count := 0.0, 0.0, 0
+		expected, units := 0.0, 0.0
 		for _, o := range in.unitLines[l] {
 			expected += expectedOf(o)
-			if o == in.unit || in.opening[o] != nil {
-				units += unitsOf(o)
-				count++
-			}
 		}
-		if expected != 0 || row == 0 || count == 0 {
+		before := in.recognizedBefore(l)
+		for _, o := range before {
+			units += unitsOf(o)
+		}
+		if expected != 0 || row == 0 || len(before) == 0 {
 			continue
 		}
 		if units != 0 {
 			x += row * unitsOf(in.unit) / units
 		} else {
-			x += row / float64(count)
+			x += row / float64(len(before))
 		}
 		if text := IFRS17UnexpectedSharedText(l, what, units == 0); !slices.Contains(*info, text) {
 			*info = append(*info, text)
@@ -617,10 +843,11 @@ const (
 // per treaty of reinsurance held; then each entity's total),
 // ifrs17_reconciliation.csv's (per cohort, per block or treaty and per
 // entity, each level checked to close) and ifrs17_disclosures.csv's (per
-// block or treaty and per entity), and the defects: a cohort, block,
-// treaty or entity whose reconciliation does not close (the program is
-// wrong, not an input). None when no cohort was valued.
-func IFRS17Statements(rep *rungraph.Report, place func(line string) (block, entity string)) (statement, reconciliation, disclosures [][]string, defects []MissingInput) {
+// block or treaty and per entity), and what sign-off waits for: the
+// cohorts' open items on their actual amounts (IFRS17CSMValues.Open), and
+// a cohort, block, treaty or entity whose reconciliation does not close
+// (the program is wrong, not an input). None when no cohort was valued.
+func IFRS17Statements(rep *rungraph.Report, place func(line string) (block, entity string)) (statement, reconciliation, disclosures [][]string, open []MissingInput) {
 	type group struct {
 		id                                               string
 		v                                                *IFRS17CSMValues
@@ -692,6 +919,12 @@ func IFRS17Statements(rep *rungraph.Report, place func(line string) (block, enti
 	f := vm20CSVText
 	for _, g := range groups {
 		s := g.v.Statement
+		for _, what := range g.v.Open {
+			// A product's, said by each of its cohorts, once.
+			if in := (MissingInput{Basis: basis(g.id), What: what}); !slices.ContainsFunc(open, func(x MissingInput) bool { return x.Basis == in.Basis && x.What == in.What }) {
+				open = append(open, in)
+			}
+		}
 		if IFRS17StatementHook != nil {
 			IFRS17StatementHook(g.v.Unit, s)
 		}
@@ -885,7 +1118,7 @@ func IFRS17Statements(rep *rungraph.Report, place func(line string) (block, enti
 				}
 				for col := range 3 {
 					if gap := closingGap(rows, col); gap != 0 {
-						defects = append(defects, MissingInput{Basis: p.basis, What: IFRS17ReconcileDefectText(subject(k, p), map[int]string{0: "100", 1: "101"}[i], gap)})
+						open = append(open, MissingInput{Basis: p.basis, What: IFRS17ReconcileDefectText(subject(k, p), map[int]string{0: "100", 1: "101"}[i], gap)})
 					}
 				}
 			}
@@ -1057,7 +1290,7 @@ func IFRS17Statements(rep *rungraph.Report, place func(line string) (block, enti
 				"Insurance finance income or expenses are split: profit or loss takes the unwind at the locked-in curve and the CSM's accretion; other comprehensive income takes the rest.")
 		}
 	}
-	return statement, reconciliation, disclosures, defects
+	return statement, reconciliation, disclosures, open
 }
 
 // IFRS17HeldSignText is the reconciliations' line for reinsurance held:

@@ -517,22 +517,22 @@ type strategyFile struct {
 	Method              *string                 `yaml:"method"`
 	TermMonths          *int                    `yaml:"term_months" blank:"12" blankclass:"feature"`
 	Index               *indexSourceFile        `yaml:"index"`
-	Cap                 *Varying[[]float64]     `yaml:"cap_by_policy_year" blank:"0" blankclass:"rate"`
-	Participation       *Varying[float64]       `yaml:"participation" blank:"1" blankclass:"multiplicative"`
-	ParticipationByYear *Varying[[]float64]     `yaml:"participation_by_policy_year" blank:"1" blankclass:"multiplicative"`
-	Spread              *Varying[float64]       `yaml:"spread" blank:"0" blankclass:"additive"`
-	SpreadByYear        *Varying[[]float64]     `yaml:"spread_by_policy_year" blank:"0" blankclass:"additive"`
+	Cap                 *Varying[[]float64]     `yaml:"cap_by_policy_year" blank:"no cap" blankclass:"rate" kindby:"method" meaning:"term_months"`
+	Participation       *Varying[float64]       `yaml:"participation" blank:"1" blankclass:"multiplicative" kindby:"method" meaning:"term_months"`
+	ParticipationByYear *Varying[[]float64]     `yaml:"participation_by_policy_year" blank:"1" blankclass:"multiplicative" kindby:"method" meaning:"term_months"`
+	Spread              *Varying[float64]       `yaml:"spread" blank:"0" blankclass:"additive" kindby:"method" meaning:"term_months,spread_applies"`
+	SpreadByYear        *Varying[[]float64]     `yaml:"spread_by_policy_year" blank:"0" blankclass:"additive" kindby:"method" meaning:"term_months,spread_applies"`
 	SpreadApplies       *string                 `yaml:"spread_applies"`
 	Floor               *float64                `yaml:"floor" blank:"0" blankclass:"rate"`
-	Ceiling             *float64                `yaml:"ceiling" blank:"0.20" blankclass:"rate"` // fixed: optional; default 0.20
-	TriggerRate         *Varying[[]float64]     `yaml:"trigger_rate_by_policy_year" blank:"0" blankclass:"rate"`
-	TriggerLevel        *float64                `yaml:"trigger_level" blank:"0" blankclass:"feature"`
-	DeclaredRate        *Varying[yearRatesFile] `yaml:"declared_rate_by_policy_year" blank:"0" blankclass:"rate"`
-	Credit              *Varying[[]float64]     `yaml:"credit_by_policy_year" blank:"0" blankclass:"rate"`
-	OptionBudget        *Varying[[]float64]     `yaml:"option_budget_pct_by_policy_year" blank:"0" blankclass:"feature"`
-	MonthlyCap          *Varying[[]float64]     `yaml:"monthly_cap_by_policy_year" blank:"0" blankclass:"rate"`
-	CreditMultiplier    *Varying[[]float64]     `yaml:"credit_multiplier_by_policy_year" blank:"1" blankclass:"multiplicative"` // optional, index strategies; default none (1)
-	Renewal             *renewalFile            `yaml:"renewal"`                                                                // optional, cap, participation and spread; default none
+	Ceiling             *float64                `yaml:"ceiling" blank:"0.20" blankclass:"rate" kindby:"method"` // fixed: optional; default 0.20
+	TriggerRate         *Varying[[]float64]     `yaml:"trigger_rate_by_policy_year" blank:"0" blankclass:"rate" kindby:"method" meaning:"term_months"`
+	TriggerLevel        *float64                `yaml:"trigger_level" blank:"0" blankclass:"feature" kindby:"method" meaning:"term_months"`
+	DeclaredRate        *Varying[yearRatesFile] `yaml:"declared_rate_by_policy_year" blank:"0" blankclass:"rate" kindby:"method"`
+	Credit              *Varying[[]float64]     `yaml:"credit_by_policy_year" blank:"0" blankclass:"rate" kindby:"method" meaning:"term_months"`
+	OptionBudget        *Varying[[]float64]     `yaml:"option_budget_pct_by_policy_year" blank:"0" blankclass:"feature" kindby:"method" meaning:"term_months"`
+	MonthlyCap          *Varying[[]float64]     `yaml:"monthly_cap_by_policy_year" blank:"0" blankclass:"rate" kindby:"method"`
+	CreditMultiplier    *Varying[[]float64]     `yaml:"credit_multiplier_by_policy_year" blank:"1" blankclass:"multiplicative" kindby:"method"` // optional, index strategies; default none (1)
+	Renewal             *renewalFile            `yaml:"renewal"`                                                                                // optional, cap, participation and spread; default none
 	// Reads are the strategy's numbers given per policy ({from_inforce},
 	// {from_table}, a rule list: items.go), built again per policy
 	// (FIAStrategy.PerPolicy).
@@ -652,6 +652,7 @@ func ReadStrategy(raw []byte, key string) (*FIAStrategy, error) {
 		return &FIAStrategy{}, fmt.Errorf("%s: %w", key, err)
 	}
 	s, errs := f.build(key)
+	s.PerPolicy = strategyPerPolicy(&FixedIndexedAnnuity{}, f, key, s.Name) // where its numbers per policy are read from
 	return &s, errors.Join(errs...)
 }
 
@@ -713,6 +714,11 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 		zero := 0.0
 		f.Index = &indexSourceFile{FixedGrowth: &zero}
 	}
+	if f.Index != nil && f.Index.FixedGrowth == nil && f.Reads.Has("index.fixed_growth") { // read per policy: given, and 0 for one its read gives none
+		x, zero := *f.Index, 0.0
+		x.FixedGrowth = &zero
+		f.Index = &x
+	}
 	if f.Participation != nil && f.ParticipationByYear != nil {
 		b.errorf("give participation or participation_by_policy_year, not both")
 	}
@@ -721,10 +727,10 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 	}
 	if f.TermMonths != nil && m.Indexed() {
 		switch s.TermMonths = *f.TermMonths; {
-		case m == FIAMonthlySum && s.TermMonths != 12:
+		case m == FIAMonthlySum && s.TermMonths > 12 && s.TermMonths%12 == 0: // right for another method
 			b.errorf("term_months = %d: monthly_sum takes a 12-month term only", s.TermMonths)
 		case s.TermMonths < 12 || s.TermMonths%12 != 0:
-			b.errorf("term_months = %d must be a multiple of 12 (12 for an annual term)", s.TermMonths)
+			b.add(yamlx.Worded(fmt.Sprintf("%s: term_months = %d must be a multiple of 12 (12 for an annual term)", b.key, s.TermMonths), &yamlx.ValueError{Key: b.at("term_months"), Value: s.TermMonths, Rule: "must be a multiple of 12 (12 for an annual term)"}))
 		}
 	}
 	// A rate given once, for every policy year.
@@ -754,7 +760,7 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 				b.errorf("index: fixed_growth is already the growth credited on, so it takes no dividend_yield")
 			}
 			if err := yamlx.AboveMinusOne(b.key+": index.fixed_growth", *x.FixedGrowth); err != nil {
-				b.add(err)
+				b.add(yamlx.Worded(err.Error(), &yamlx.ValueError{Key: b.at("index.fixed_growth"), Value: *x.FixedGrowth, Rule: "must be greater than -1"}))
 			} else {
 				s.IndexFixedGrowth = x.FixedGrowth
 			}
@@ -777,11 +783,11 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 			}
 		}
 		if y := x.DividendYield; y != nil && name != nil {
-			key := b.key + ": index.dividend_yield"
-			if err := yamlx.NonNegative(key, *y); err != nil {
-				b.add(fmt.Errorf("%w (%s)", err, indexDividendNote))
+			said, key := b.key+": index.dividend_yield", b.at("index.dividend_yield")
+			if err := yamlx.NonNegative(said, *y); err != nil {
+				b.add(yamlx.Worded(fmt.Sprintf("%v (%s)", err, indexDividendNote), &yamlx.ValueError{Key: key, Value: *y, Rule: "must not be negative (" + indexDividendNote + ")"}))
 			} else if *y >= 1 {
-				b.add(fmt.Errorf("%s = %v must be below 1 (%s)", key, *y, indexDividendNote))
+				b.add(yamlx.Worded(fmt.Sprintf("%s = %v must be below 1 (%s)", said, *y, indexDividendNote), &yamlx.ValueError{Key: key, Value: *y, Rule: "must be below 1 (" + indexDividendNote + ")"}))
 			} else {
 				s.IndexDividendYield = *y
 			}
@@ -866,9 +872,9 @@ func (f strategyFile) build(key string) (FIAStrategy, []error) {
 // numbers per policy (items.go): the file with the policy's values, built
 // and validated as the loader builds and validates the basis' strategy
 // (against a's scenario files, read at the call). nil when it gives none.
-func strategyPerPolicy(a *FixedIndexedAnnuity, sf strategyFile, at string) *ItemPolicy[*FIAStrategy] {
-	return NewItemPolicy(at, sf.Reads, func(p Policy) (*FIAStrategy, error) {
-		ff, err := ReadItem(sf, sf.Reads, p)
+func strategyPerPolicy(a *FixedIndexedAnnuity, sf strategyFile, at, name string) *ItemPolicy[*FIAStrategy] {
+	return NewItemPolicy(at, fmt.Sprintf("%s (%s)", at, name), sf.Reads, func(reads ItemReads, p Policy) (*FIAStrategy, error) {
+		ff, err := ReadItem(sf, reads, p)
 		if err != nil {
 			return nil, err
 		}
@@ -950,6 +956,9 @@ func (s *FIAStrategy) validate(key string, rates *scenarios.InterestRates, level
 	b.add(Check(&s.CreditMultiplier, key+".credit_multiplier_by_policy_year", s.checkFloorTimes)...)
 	b.add(Check(&s.OptionBudget, key+".option_budget_pct_by_policy_year", yamlx.Units)...)
 	b.add(yamlx.AboveMinusOne(key+".floor", s.Floor))
+	if s.Ceiling != nil && !(*s.Ceiling > -1) { // as the floor below it; no label built per policy otherwise
+		b.add(yamlx.AboveMinusOne(key+".ceiling", *s.Ceiling))
+	}
 	for _, xs := range s.Cap.Values() {
 		for i, x := range xs {
 			if x < s.Floor {
@@ -993,7 +1002,7 @@ func (f *fiaFile) build(src *scenarioSource, base string) (*FixedIndexedAnnuity,
 		s, serrs := sf.build(at)
 		b.add(serrs...)
 		b.add(names.twice(at, s.Name))
-		s.PerPolicy = strategyPerPolicy(a, sf, at)
+		s.PerPolicy = strategyPerPolicy(a, sf, at, s.Name)
 		a.Strategies = append(a.Strategies, s)
 	}
 	if !a.HasFixed() && slices.ContainsFunc(a.MVA.Values(), func(m *AVMarketValueAdjustment) bool {

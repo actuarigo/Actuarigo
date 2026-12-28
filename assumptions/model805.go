@@ -117,7 +117,7 @@ func (m *Model805Rate) RedeterminedAt(on time.Time) (float64, bool) {
 // guaranteed maturity value at the contract's accumulation rate plus at
 // most MaxRateOverContract. One policy's (PVTestTerms is the basis').
 type Model805PVTest struct {
-	MaturityYears       int
+	MaturityYears       int // 0: the deemed maturity
 	MaxRateOverContract float64
 }
 
@@ -206,7 +206,7 @@ func DeemedMaturityYears(issueAge int) int { return max(70-issueAge, 10) }
 // model805RateFile is minimum_cash_value.rate: a decimal, or
 // {model805: {...}}.
 type model805RateFile struct {
-	Value    *Varying[float64] `yaml:"-"` // scalar form, read by UnmarshalYAML
+	Value    *Varying[float64] `yaml:"-" form:"number"` // scalar form, read by UnmarshalYAML
 	Model805 *model805File     `yaml:"model805"`
 }
 
@@ -270,13 +270,13 @@ func (c *cmtFile) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 type redeterminationFile struct {
-	EveryYears *Varying[float64] `yaml:"every_years" blank:"0" blankclass:"feature"`
+	EveryYears *Varying[float64] `yaml:"every_years" blank:"no redetermination" blankclass:"feature"`
 	CMTSeries  *string           `yaml:"cmt_series"`
 }
 
 type pvTestFile struct {
-	MaturityYears       *Varying[float64] `yaml:"maturity_years" blank:"0" blankclass:"feature"`
-	MaxRateOverContract *Varying[float64] `yaml:"max_rate_over_contract" blank:"0.01" blankclass:"rate"` // optional; default 0.01
+	MaturityYears       *Varying[float64] `yaml:"maturity_years" blank:"the deemed maturity" blankclass:"feature"` // optional; default the deemed maturity
+	MaxRateOverContract *Varying[float64] `yaml:"max_rate_over_contract" blank:"0.01" blankclass:"rate"`           // optional; default 0.01
 }
 
 type maturityIncomeFile struct {
@@ -321,7 +321,7 @@ func optionalNumber(b *block, p *Varying[float64], name string, def float64) Var
 // says it.
 func wholeAtLeast(key string, x float64, min int) error {
 	if x != math.Trunc(x) || math.Abs(x) > 1<<53 {
-		return fmt.Errorf("%s = %v must be a whole number", key, x)
+		return yamlx.NotWhole(key, x, "")
 	}
 	return yamlx.AtLeastInt(key, int(x), min)
 }
@@ -335,7 +335,7 @@ const DefaultMaxRateOverContract = 0.01
 // 0.02755): the Model 805 rate is formed in integer basis points.
 func wholeBP(key string, x float64) error {
 	if s := x * 10000; math.Abs(s-math.Round(s)) > 1e-6 {
-		return fmt.Errorf("%s = %v is not a whole number of basis points (0.0275 for 2.75%%)", key, x)
+		return &yamlx.ValueError{Key: key, Value: x, Rule: "is not a whole number of basis points (0.0275 for 2.75%)"}
 	}
 	return nil
 }
@@ -375,8 +375,13 @@ func buildMinimum(b *block, ck string, f *minimumCashValueFile, m *MinimumCashVa
 		}
 	}
 	if p := f.PresentValueTest; p != nil {
-		// blank maturity_years: 0, the deemed maturity (DeemedMaturityYears)
-		m.PresentValueTest = &PVTestTerms{MaturityYears: optionalNumber(b, p.MaturityYears, at+"present_value_test.maturity_years", 0.0),
+		// blank maturity_years: 0, the deemed maturity (DeemedMaturityYears),
+		// known as not given: a 0 the file gives is still refused.
+		years := optionalNumber(b, p.MaturityYears, at+"present_value_test.maturity_years", 0.0)
+		if p.MaturityYears == nil {
+			years.rules[0].blankMeant = true
+		}
+		m.PresentValueTest = &PVTestTerms{MaturityYears: years,
 			MaxRateOverContract: optionalNumber(b, p.MaxRateOverContract, at+"present_value_test.max_rate_over_contract", DefaultMaxRateOverContract)}
 	}
 	if mi := f.MaturityIncome; mi != nil {
@@ -426,7 +431,7 @@ func (m *MinimumCashValueTerms) validateModel805(key string, pt PremiumType) []e
 				return err
 			}
 			if x > DefaultMaxRateOverContract {
-				return fmt.Errorf("%s.max_rate_over_contract = %v is above %v: Model 805 Section 6 discounts at not more than 1%% above the contract's rate, so a larger margin understates the minimum", pk, x, DefaultMaxRateOverContract)
+				return &yamlx.ValueError{Key: pk + ".max_rate_over_contract", Value: x, Rule: fmt.Sprintf("is above %v: Model 805 Section 6 discounts at not more than 1%% above the contract's rate, so a larger margin understates the minimum", DefaultMaxRateOverContract)}
 			}
 			return nil
 		})...)

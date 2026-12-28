@@ -4,7 +4,7 @@ package e2e
 
 // A sensitivity over a product whose field already varies by policy keeps
 // every row the page shows (kickback 1 of the item-source fix): rows left
-// on Base, or typed equal to the base, are written into the sensitivity's
+// on Base, or typed equal to the base, are written as links to the product's
 // rules, reopen and run as the base's value. Real clicks on the shipped
 // starter model, Save pressed with the mouse.
 
@@ -18,13 +18,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/chromedp/chromedp"
 	"github.com/goccy/go-yaml"
 )
 
 // mouseSave presses Save with the mouse (a real click, as a user does) and
-// waits for the page to be saved: no unsaved changes, nothing in flight.
+// waits for the page to be saved: no unsaved changes, nothing in flight. A
+// page that never says it has changes is a failure, not a page saved (ACT-430).
 // A first press the page did not take (a known fault, same on main) is
 // pressed again once, and logged.
 func (e *env) mouseSave() {
@@ -33,6 +36,11 @@ func (e *env) mouseSave() {
 		var ok bool
 		e.js(`(async () => { for (let i = 0; i < 100; i++) { if (document.getElementById("unsaved").classList.contains("hidden")) return true; if (document.querySelector(".banner.bad")) return false; await new Promise(r => setTimeout(r, 100)); } return false; })()`, &ok)
 		return ok
+	}
+	var marked bool
+	e.js(`(async () => { for (let i = 0; i < 100; i++) { if (!document.getElementById("unsaved").classList.contains("hidden")) return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`, &marked)
+	if !marked {
+		e.t.Fatal("Save: the page shows no unsaved changes, so there is nothing to wait for")
 	}
 	for i := 0; i < 2; i++ {
 		if err := chromedp.Run(e.ctx, chromedp.Click("#btnSave", chromedp.ByQuery)); err != nil {
@@ -125,7 +133,7 @@ func TestSensitivityRowsOnBaseKept(t *testing.T) {
 		e.mouseSave()
 		sensFile := findSensFile(t, model, "rows_on_base")
 		text, _ := os.ReadFile(sensFile)
-		for _, want := range []string{"{sex: female, value: 80}", "{sex: male, value: 50}", "{value: 0.6}"} {
+		for _, want := range []string{"{sex: female, value: 80}", "{sex: male, from_base: true}", "{value: 0.6}"} {
 			if !strings.Contains(string(text), want) {
 				t.Errorf("%s: the sensitivity's file has no %s:\n%s", round.name, want, text)
 			}
@@ -338,13 +346,16 @@ func TestSensitivityRowsOnBaseOtherField(t *testing.T) {
 		// plan B ahead of any other), never the base's any other (1).
 		var doc struct {
 			Expenses struct {
-				Items []struct {
-					Name string           `yaml:"name"`
-					Rate []map[string]any `yaml:"rate"`
-				} `yaml:"items"`
+				Items sensCostItems `yaml:"items"`
 			} `yaml:"expenses"`
 		}
-		if err := yaml.Unmarshal(text, &doc); err != nil {
+		// (As it runs: the rows left on Base are links to the product's.)
+		merged, _, _, err := yamlx.LoadMergedWith(sensFile, assumptions.Options(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs, _ := merged.Canonical()
+		if err := yaml.Unmarshal(runs, &doc); err != nil {
 			t.Fatalf("%s: %v\n%s", round.name, err, text)
 		}
 		var rules []map[string]any
@@ -449,4 +460,30 @@ func sensRunPlanBAsBase(t *testing.T, model string, planOf map[string]string, ro
 		t.Errorf("%s: %d plan B, %d of %d plan A moved: the run shows nothing", round, bAll, aMoved, aAll)
 	}
 	t.Logf("%s: %d of %d plan B policies run as the base, %d of %d plan A moved (80)", round, bSame, bAll, aMoved, aAll)
+}
+
+// sensCostItems are a sensitivity's expense items as saved: a whole list,
+// or the items it changes by name (change_by_name).
+type sensCostItems []struct {
+	Name string           `yaml:"name"`
+	Rate []map[string]any `yaml:"rate"`
+}
+
+func (s *sensCostItems) UnmarshalYAML(unmarshal func(any) error) error {
+	var list []struct {
+		Name string           `yaml:"name"`
+		Rate []map[string]any `yaml:"rate"`
+	}
+	if err := unmarshal(&list); err == nil {
+		*s = list
+		return nil
+	}
+	var named struct {
+		Items sensCostItems `yaml:"change_by_name"`
+	}
+	if err := unmarshal(&named); err != nil {
+		return err
+	}
+	*s = named.Items
+	return nil
 }

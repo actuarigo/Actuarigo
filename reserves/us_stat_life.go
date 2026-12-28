@@ -134,8 +134,8 @@
 //   - The last policy year's terminal reserve and the reserve past the
 //     table's end (q = 1) use the current face for a level face stream,
 //     or the scheduled face for a contractual face pattern.
-//   - An endowment's survival benefits and face_after_survival_benefit:
-//     reduced are refused (not valued yet).
+//   - An endowment's survival benefits above 0% of the face and
+//     face_after_survival_benefit: reduced are refused (not valued yet).
 //   - Age-basis conversion (table_age_basis ≠ policy_age_basis) averages
 //     (ALB → ANB) or uses the VM-22 ASPA form (ANB → ALB) on an ultimate
 //     table (assumptions.ConvertAgeBasis): approximations; a select table is
@@ -544,7 +544,7 @@ func lifeStreamOn(mp *projection.ModelPoint, pb *usStatPolicyBasis, end *assumpt
 	}
 	o.tm.scaleDeaths(st, pb.valuationRate) // immediate_claims half_year, i_over_delta (us_stat_timing.go)
 	if end != nil {
-		if len(end.SurvivalBenefits) > 0 || end.Reduced {
+		if end.PaysSurvival() || end.Reduced {
 			return nil, nil, errors.New("us_stat does not value an endowment's survival benefits (or face_after_survival_benefit: reduced) yet")
 		}
 		if cm := mp.CoverageMonths(); cm > 0 && cm == st.K {

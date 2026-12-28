@@ -93,7 +93,7 @@ func TestLapseRatesOnTablePage(t *testing.T) {
 	e.typeIn("[data-table-page-of] input[data-row='1'][data-col='0']", "0.09")
 	e.save()
 	raw, _ := os.ReadFile(file)
-	if !strings.Contains(string(raw), "{plan: T10, value: [0.1, 0.09, 0.06, 0.05]}") || !strings.Contains(string(raw), "{value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03]}") {
+	if !strings.Contains(string(raw), "{plan: T10, value: [0.10, 0.09, 0.06, 0.05]}") || !strings.Contains(string(raw), "{value: [0.08, 0.06, 0.05, 0.04, 0.035, 0.03]}") {
 		t.Errorf("saved:\n%s", raw)
 	}
 	if _, err := loadBasis(file); err != nil {

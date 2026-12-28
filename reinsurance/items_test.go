@@ -14,6 +14,15 @@ import (
 // its new one, written beside its rate table and extra files, loaded.
 func treatiesWith(t *testing.T, repl []string, extra map[string]string) *Treaties {
 	t.Helper()
+	ts, err := loadTreatiesWith(t, repl, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts
+}
+
+func loadTreatiesWith(t *testing.T, repl []string, extra map[string]string) (*Treaties, error) {
+	t.Helper()
 	raw, err := os.ReadFile("../testdata/reinsurance_preneed.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -40,11 +49,7 @@ func treatiesWith(t *testing.T, repl []string, extra map[string]string) *Treatie
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ts, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ts
+	return Load(path)
 }
 
 // A treaty's numbers per policy (UI03 items): the retention from the
@@ -140,12 +145,8 @@ func TestTreatyBlankRule(t *testing.T) {
 			t.Errorf("%v: band %v–%v recapture %d, want 600–%v recapture %d", c.p.Sex, yrt.Lower(), yrt.Upper(), yrt.RecaptureAfterPolicyYear, c.upper, c.recaptureAft)
 		}
 	}
-	zero := treatiesWith(t, []string{recap, "    recapture_after_policy_year: [{sex: female, value: 0}, {value: 4}]\n"}, map[string]string{})
-	if _, err := zero.For(female, 1000, true, ""); err == nil || !strings.Contains(err.Error(), "recapture_after_policy_year = 0 must be at least 1") {
-		t.Errorf("a recapture rule of 0: %v, want refused", err)
-	}
-	if got, err := zero.For(male, 1000, true, ""); err != nil || got[1].RecaptureAfterPolicyYear != 4 {
-		t.Errorf("male: %v %v", got, err)
+	if _, err := loadTreatiesWith(t, []string{recap, "    recapture_after_policy_year: [{sex: female, value: 0}, {value: 4}]\n"}, map[string]string{}); err == nil || !strings.Contains(err.Error(), "recapture_after_policy_year = 0 must be at least 1") || !strings.Contains(err.Error(), "(rule 1)") {
+		t.Errorf("a recapture rule of 0: %v, want refused at load, naming the rule", err)
 	}
 	// A layered treaty's share by a rule with no value is the share left
 	// out: all of the layer (decision 3), and the band ladder's largest
@@ -162,5 +163,35 @@ func TestTreatyBlankRule(t *testing.T) {
 	}
 	if m := share.Treaty("yrt_xs_600").MaxShare(); m != 1 {
 		t.Errorf("the largest share %v, want 1", m)
+	}
+}
+
+// How a treaty's number by rules goes with another input stops only a policy
+// it stands for, never the load or a save: the other may be the next thing
+// typed (ACT-425). A number wrong on its own is refused at load.
+func TestTreatyRuleBesideAnotherInput(t *testing.T) {
+	const layer = "    layer_limit: [{sex: female, value: 500}, {value: 5000}]\n"
+	const name = "  - name: yrt_xs_600\n"
+	head := "  - name: band\n    form: coinsurance\n    quota_share: 0.2\n    allowance_pct_of_premium_by_policy_year: []\n"
+	female, male := assumptions.Policy{Sex: assumptions.Female}, assumptions.Policy{Sex: assumptions.Male}
+	for _, c := range []struct{ name, keys, want string }{
+		{"a layer limit below the retention", "    excess_of_retention: 1000\n" + layer, "layer_limit (500) must be greater than excess_of_retention (1000)"},
+		{"a ceding commission with no date yet", "    initial_ceding_commission: [{sex: female, value: 40}, {}]\n", "needs effective (the date it is paid)"},
+	} {
+		ts, err := loadTreatiesWith(t, []string{name, head + c.keys + name}, map[string]string{})
+		if err != nil {
+			t.Errorf("%s: %v, want loaded", c.name, err)
+			continue
+		}
+		if _, err := ts.For(female, 1000, true, ""); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: female: %v, want %q", c.name, err, c.want)
+		}
+		if _, err := ts.For(male, 1000, true, ""); err != nil {
+			t.Errorf("%s: male: %v", c.name, err)
+		}
+	}
+	_, err := loadTreatiesWith(t, []string{name, head + "    layer_limit: [{sex: female, value: 0}, {value: 5000}]\n" + name}, map[string]string{})
+	if err == nil || !strings.Contains(err.Error(), "layer_limit (0) must be greater than excess_of_retention (0): it is the top of the layer (rule 1)") {
+		t.Errorf("a layer limit of 0: %v, want refused at load, naming the rule", err)
 	}
 }

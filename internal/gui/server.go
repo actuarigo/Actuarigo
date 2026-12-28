@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -32,7 +33,9 @@ var webFS embed.FS
 
 // Server is the GUI's HTTP server.
 type Server struct {
-	pendingSales sync.Map // temporary receipt -> *pendingSale, until the product confirms or cancels a link
+	treatyShares editorShareCache
+	tableSaves   tableSaves // the tables the pages' saves wrote, until each save ends (tableTakeBack)
+	pendingSales sync.Map   // temporary receipt -> *pendingSale, until the product confirms or cancels a link
 
 	token   string
 	mux     *http.ServeMux
@@ -153,6 +156,7 @@ func (s *Server) RunFile() string { return s.prefs.RunFile }
 //     screen lists them.
 func (s *Server) OpenAtStart(runFlag, modelFlag string, dirs []string) {
 	s.launchDirs = dirs
+	sweepTableChecks(time.Now())
 	switch {
 	case runFlag != "":
 		s.OpenRunFile(runFlag)
@@ -587,9 +591,11 @@ func writeErr(w http.ResponseWriter, err error, code int) {
 	json.NewEncoder(w).Encode(map[string]string{"error": uiErr(err)})
 }
 
+// readJSON reads the request's body into v, its paths as pagePath does.
 func readJSON(r *http.Request, v any) error {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		return errors.New("bad request: " + err.Error())
 	}
+	readBodyPaths(reflect.ValueOf(v))
 	return nil
 }

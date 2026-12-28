@@ -496,6 +496,9 @@ func evalMemberWhen(e *plan.Expr, settings map[string]any) (bool, bool) {
 // input cause. Missing gate decisions retain their separate branch
 // requirements, before either body is read.
 func (c *compiler) addSettingInput(in MissingInput, body bool) {
+	if c.built {
+		return
+	}
 	if body && in.Kind == "setting" {
 		if c.bodyInputRequirements == nil {
 			c.bodyInputRequirements = map[memberInputSource]int{}

@@ -22,6 +22,7 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/plan"
@@ -283,21 +284,8 @@ func (ch choice) upperValueOf(in rungraph.Inputs, ids []string, gross bool, kept
 		if r == nil {
 			continue
 		}
-		if kept != nil && len(r.Records) > 0 {
-			for _, v := range r.Records {
-				if !kept[v.Line][v.ID] {
-					continue
-				}
-				x := v.Gross
-				if basis == VM20Post {
-					x = v.Value
-				}
-				sum, read = sum+x-v.DPA, true
-			}
-			continue
-		}
 		if len(r.Records) > 0 || len(r.Lines) > 0 {
-			nprParts(r, basis, func(_ string, x float64, dpa *float64) {
+			keptNPR(r, basis, kept, func(_ string, x float64, dpa *float64) {
 				sum, read = sum+x, true
 				if dpa != nil {
 					sum -= *dpa
@@ -499,10 +487,12 @@ func (c *compiler) subgroupsOf(fs *fstep) map[string]reporting.BlockGroup {
 // block's lines' LCF nodes (cur's as given, the others' emitted here), one
 // solveRun across them, keyed on head (the solve's key parts before a
 // block's holdings) and each block's holdings and line keys in the
-// subgroup's order. why is the reason it cannot be solved: a block solved
-// on part of its lines. kept are the blocks solved (in g's order): a block
-// with no lines the step values is left out, and with fewer than two left
-// the block is solved alone (no node).
+// subgroup's order. A block is solved on the group's lines of it where it
+// may be (groupLines, leftOutLines); why is the reason it cannot be
+// solved: a block solved on part of its lines otherwise. kept are the
+// blocks solved (in g's order): a block with no lines the step values is
+// left out, and with fewer than two left the block is solved alone (no
+// node).
 func (c *compiler) subgroupNode(fs *fstep, u *unitCtx, g reporting.BlockGroup, cur string, curRun solveBlockRun, curKeys, head, extra, setDeps []string,
 	assetsHead func(string) []string, ov *assets.Overlay, stress string, emit emitter) (n rungraph.Node, kept []string, why string, err error) {
 	return c.subgroupNodeAt(fs, nodeID(fs, "")+"/subgroup="+g.Name, u, g, cur, curRun, curKeys, head, extra, setDeps, assetsHead, ov, stress, emit)
@@ -512,10 +502,17 @@ func (c *compiler) subgroupNode(fs *fstep, u *unitCtx, g reporting.BlockGroup, c
 func (c *compiler) subgroupNodeAt(fs *fstep, gid string, u *unitCtx, g reporting.BlockGroup, cur string, curRun solveBlockRun, curKeys, head, extra, setDeps []string,
 	assetsHead func(string) []string, ov *assets.Overlay, stress string, emit emitter) (n rungraph.Node, kept []string, why string, err error) {
 	parts := append([]string{"subgroup " + g.Name}, head...)
+	assetsRead := true
 	var blocks []solveBlockRun
 	deps := slices.Clone(extra)
 	var holes []string
 	st := c.model.Structure()
+	// Each block's own lines the solve is over (solveBlockRun.lines): the
+	// current block's are fs's, which would be read as the first block's.
+	curRun.lines = fs.solveLines
+	whole := *fs
+	whole.solveLines = nil
+	fs = &whole
 	for _, name := range g.Blocks {
 		br, keys := curRun, curKeys
 		if name != cur {
@@ -547,7 +544,12 @@ func (c *compiler) subgroupNodeAt(fs *fstep, gid string, u *unitCtx, g reporting
 				br.lcfIDs, br.runs = append(br.lcfIDs, lid), append(br.runs, lr)
 			}
 			if b := st.BlockOf(firstLine(runs)); b != nil {
-				if why := c.partialBlock(fs, *b, runs); why != "" {
+				// As the current block's (runNodes): the group's part of
+				// the block, or the block less the lines left out.
+				if br.lines = c.groupLines(fs, *b, runs, u); br.lines == nil {
+					br.lines = c.leftOutLines(fs, *b, runs)
+				}
+				if why := c.partialBlock(fs, *b, runs); why != "" && br.lines == nil {
 					return rungraph.Node{}, nil, why, nil
 				}
 			}
@@ -556,6 +558,8 @@ func (c *compiler) subgroupNodeAt(fs *fstep, gid string, u *unitCtx, g reporting
 		if fs.s.Run.Assets != "" {
 			parts = append(parts, assetsHead(name)...)
 		}
+		inputs, ok := c.assetInputs(name, stress)
+		parts, assetsRead = append(parts, inputs), assetsRead && ok
 		parts = append(append(parts, "block "+name), keys...)
 		deps = append(append(deps, br.lcfIDs...), br.reads()...)
 		blocks = append(blocks, br)
@@ -570,8 +574,11 @@ func (c *compiler) subgroupNodeAt(fs *fstep, gid string, u *unitCtx, g reporting
 		lcfIDs = append(lcfIDs, b.lcfIDs...)
 	}
 	reads, complete := c.readKeys(deps, heldKeys(parts), lcfIDs, holes, setDeps, fs.gates)
-	key := hashText(append(parts, reads...)...)
-	c.keyedSolve(key, complete)
+	var key store.Hash // none when a segment does not load (assetInputs)
+	if assetsRead {
+		key = hashText(append(parts, reads...)...)
+		c.keyedSolve(key, complete)
+	}
 	return rungraph.Node{ID: gid, Key: key, Deps: deps, Run: c.solveRun(fs, blocks, extra, holes, ov, stress)}, kept, "", nil
 }
 

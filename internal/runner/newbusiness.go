@@ -50,6 +50,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	recordlayout "github.com/actuarigo/actuarigo/internal/layout" // layout is a parameter here
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
@@ -122,9 +123,9 @@ type planFile struct {
 		PoliciesPerYear  *float64 `yaml:"policies_per_year" blank:"0" blankclass:"feature"`
 		GrowthPerYear    *float64 `yaml:"growth_per_year" blank:"0" blankclass:"feature"`
 	} `yaml:"issues"`
-	Seasonality []float64 `yaml:"seasonality" blank:"0" blankclass:"feature"`
-	IssueDay    *string   `yaml:"issue_day"`
-	Size        *string   `yaml:"size"`
+	Seasonality []*float64 `yaml:"seasonality" blank:"0" blankclass:"feature"`
+	IssueDay    *string    `yaml:"issue_day"`
+	Size        *string    `yaml:"size"`
 }
 
 // parsePlanMonth reads YYYY-MM as the first of that month.
@@ -250,20 +251,32 @@ func loadPlan(path string, text *planText, layout *projection.InforceLayout, pro
 		p.Periods = append(p.Periods, pp)
 	}
 	if f.Seasonality != nil {
-		if err := yamlx.NonNegatives("seasonality", f.Seasonality); err != nil {
+		// (Pointers, so that the New sales page can show a blank month to
+		// fill: here it is an error, as in any list of numbers.)
+		shares, blank := make([]float64, len(f.Seasonality)), 0
+		sum := 0.0
+		for i, x := range f.Seasonality {
+			if x == nil {
+				if blank == 0 {
+					blank = i + 1
+				}
+				continue
+			}
+			shares[i] = *x
+			sum += *x
+		}
+		if err := yamlx.NonNegatives("seasonality", shares); err != nil {
 			errs = append(errs, err)
 		}
-		sum := 0.0
-		for _, x := range f.Seasonality {
-			sum += x
-		}
 		switch {
+		case blank > 0:
+			errs = append(errs, yamlx.BlankItem("seasonality", blank))
 		case len(f.Seasonality) != 12:
 			fail("seasonality has %d shares: give 12, January first", len(f.Seasonality))
 		case math.Abs(sum-1) > seasonalityTolerance:
 			fail("seasonality shares sum to %v, not 1", sum)
 		}
-		p.Seasonality = f.Seasonality
+		p.Seasonality = shares
 	}
 	if f.IssueDay != nil {
 		if _, err := yamlx.Choice("issue_day", *f.IssueDay, "first"); err != nil {
@@ -282,7 +295,7 @@ func loadPlan(path string, text *planText, layout *projection.InforceLayout, pro
 		case lp == "":
 			fail("cells_layout is blank (give a layout YAML or %s, or leave the key out to use the line's in-force layout)", projection.BuiltinStandardLayout)
 		default:
-			if !strings.HasPrefix(lp, projection.BuiltinPrefix) {
+			if !recordlayout.Builtin(lp) {
 				lp = yamlx.Rel(path, lp)
 			}
 			if layout, err = projection.LoadInforceLayout(lp); err != nil {

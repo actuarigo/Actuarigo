@@ -215,7 +215,7 @@ type UniversalLife struct {
 // GuaranteedCharges are a UL contract's maximum charges
 // (charges.guaranteed): each the maximum of the current charge of the same
 // name, in its unit and shape. A key the file leaves out is the zero
-// Varying (IsSet false): no maximum for that charge; [] is a maximum of 0.
+// Varying (IsSet false): no maximum for that charge, as []; [0] is a maximum of 0.
 // PremiumLoad caps the premium load, or both parts of a load split at
 // target; PremiumLoadUpToTarget and PremiumLoadExcess cap the parts of a
 // load split at target one each (a part left out has no maximum), or a
@@ -647,16 +647,24 @@ func (u *UniversalLife) resolveGuaranteed(p Policy, out *PolicyUniversalLife) er
 			}
 		}
 	}
-	// A maximum whose rules give p none (no rule matches, or one with no
-	// value) is no maximum for p: blank, as the key left out.
+	// A maximum whose rules give p none (no rule matches, one with no value,
+	// or no row in its table) is no maximum for p: blank, as the key left out.
+	// So is an empty list by policy year, in a rule or for every policy
+	// (owner, 2026-12-22): a maximum of 0 is [0].
 	vec := func(v Varying[[]float64], bit ChargeMaximum, dst *RepeatingVector, i int) {
-		if v.IsSet() && !v.unmatched(p) && !v.noValueFor(p) {
-			*dst, errs[i] = v.For(p)
+		if !v.IsSet() || v.unmatched(p) {
+			return
+		}
+		x, err := v.For(p)
+		if err != nil {
+			errs[i] = err
+		} else if len(x) > 0 {
+			*dst = x
 			pg.Set |= bit
 		}
 	}
 	num := func(v Varying[float64], bit ChargeMaximum, dst *float64, i int) {
-		if v.IsSet() && !v.unmatched(p) && !v.noValueFor(p) {
+		if v.IsSet() && !v.unmatched(p) && !v.asLeftOut(p) {
 			*dst, errs[i] = v.For(p)
 			pg.Set |= bit
 		}
@@ -702,7 +710,7 @@ type universalLifeFile struct {
 	PartialWithdrawalTable *rateTableFile      `yaml:"partial_withdrawal_table" form:"block" read:"monthly"`
 	AVBonus                *Varying[[]float64] `yaml:"account_value_bonus_pct_by_policy_year" read:"monthly" blank:"0" blankclass:"additive"`                                           // optional; default none
 	PremiumPersistency     *Varying[[]float64] `yaml:"premium_persistency_by_policy_year" read:"monthly" blank:"1" blankclass:"multiplicative" blankhelp:"all scheduled premiums paid"` // optional; default [1], every premium paid
-	PremiumStopAge         *Varying[float64]   `yaml:"premium_stop_age" blank:"0" blankclass:"feature"`                                                                                 // optional; default none
+	PremiumStopAge         *Varying[float64]   `yaml:"premium_stop_age" blank:"premiums do not stop" blankclass:"feature"`                                                              // optional; default none
 	Corridor               *tableRef           `yaml:"corridor" indexes:"attained_age" index_scope:"policy"`                                                                            // gpt, none, or a table by attained age (holding the nearest row outside it)
 	MaturityAge            *Varying[float64]   `yaml:"maturity_age" blank:"COI table end" blankclass:"feature"`                                                                         // optional; default the COI table's end
 	LapseTrigger           *string             `yaml:"lapse_trigger"`                                                                                                                   // optional; default account_value
@@ -713,7 +721,7 @@ type universalLifeFile struct {
 	ZeroAVLapse            *Varying[[]float64] `yaml:"-"`                                                                                                                               // lapse.when_guaranteed_zero_av_by_policy_year (LoadBasis)
 	LapseScalarWhileHeld   *Varying[float64]   `yaml:"-"`                                                                                                                               // lapse.scalar_while_guaranteed (LoadBasis)
 	ZeroAVCharges          *string             `yaml:"zero_av_charges"`                                                                                                                 // optional; default waive
-	DeficitInterestRate    *Varying[float64]   `yaml:"deficit_interest_rate" blank:"0" blankclass:"rate"`                                                                               // optional, with deficit; default 0
+	DeficitInterestRate    *Varying[float64]   `yaml:"deficit_interest_rate" operator:"base" blank:"0" blankclass:"rate"`                                                               // optional, with deficit; default 0
 }
 
 // UnmarshalYAML rejects the keys of features that are hooks only, with a
@@ -742,12 +750,11 @@ func (f *universalLifeFile) UnmarshalYAML(unmarshal func(any) error) error {
 // premium_load_excess_by_policy_year), not both. With partBlank one part
 // given alone is the split, the other part blank, run as its blank meaning
 // (the caller's: a current part a load of 0, a maximum's part no maximum;
-// a blank never stops a run); without, both parts are required. With
-// emptyIsNone a whole load of [] (for every rule) beside the split is
-// none, as the key left out; without, any whole load is refused there. It
-// reports whether the load is split (a part given, and no whole load
+// a blank never stops a run); without, both parts are required. A whole
+// load of [] (for every rule) beside the split is none, as the key left
+// out. It reports whether the load is split (a part given, and no whole load
 // refused).
-func loadSplit(b *block, pre string, whole, upTo, excess *Varying[[]float64], emptyIsNone, partBlank bool) bool {
+func loadSplit(b *block, pre string, whole, upTo, excess *Varying[[]float64], partBlank bool) bool {
 	at := func(k string) string {
 		if pre == "" {
 			return k
@@ -761,7 +768,7 @@ func loadSplit(b *block, pre string, whole, upTo, excess *Varying[[]float64], em
 	case !up && !ex:
 		return false
 	}
-	if whole != nil && (!emptyIsNone || slices.ContainsFunc(whole.Values(), func(xs []float64) bool { return len(xs) > 0 })) {
+	if whole != nil && slices.ContainsFunc(whole.Values(), func(xs []float64) bool { return len(xs) > 0 }) {
 		const msg = "give premium_load_by_policy_year or the load split at target (premium_load_up_to_target_by_policy_year and premium_load_excess_by_policy_year), not both"
 		if pre == "" {
 			b.errorf("%s", msg)
@@ -816,7 +823,7 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 	if c := f.Charges; c != nil {
 		// The load split at target, in place of premium_load_by_policy_year
 		// (which may then be left out, or [] for none).
-		if u.HasLoadSplit = loadSplit(b, "charges", c.PremiumLoad, c.LoadUpToTarget, c.LoadExcess, true, true); u.HasLoadSplit {
+		if u.HasLoadSplit = loadSplit(b, "charges", c.PremiumLoad, c.LoadUpToTarget, c.LoadExcess, true); u.HasLoadSplit {
 			u.PremiumLoadUpToTarget = orNone(b, c.LoadUpToTarget, "charges.premium_load_up_to_target_by_policy_year", []float64{})
 			u.PremiumLoadExcess = orNone(b, c.LoadExcess, "charges.premium_load_excess_by_policy_year", []float64{})
 			// A part's rules giving some policies none: a load of 0 for them.
@@ -835,9 +842,7 @@ func (f *universalLifeFile) build(src *scenarioSource, base string) (*UniversalL
 			const at = "charges.guaranteed."
 			m := &u.Guaranteed
 			m.PremiumLoad = given(b, g.PremiumLoad, at+"premium_load_by_policy_year")
-			// A maximum whole load is refused beside the split, even []: here
-			// [] is a maximum of 0, not none.
-			if split := loadSplit(b, "charges.guaranteed", g.PremiumLoad, g.LoadUpToTarget, g.LoadExcess, false, true); split {
+			if split := loadSplit(b, "charges.guaranteed", g.PremiumLoad, g.LoadUpToTarget, g.LoadExcess, true); split {
 				// A maximum split at target over a single current load caps
 				// that load on each share of the premium: the load is read as
 				// split at target, both parts the single load (the same rate
@@ -984,7 +989,7 @@ const maxWholeNumber = 1 << 31
 func WholeNumber(v *Varying[float64], key string, check func(string, int) error, hint string) []error {
 	return v.Validate(func(x float64) error {
 		if math.IsNaN(x) || math.IsInf(x, 0) || x != math.Trunc(x) || math.Abs(x) >= maxWholeNumber {
-			return fmt.Errorf("%s = %v must be a whole number", key, x)
+			return yamlx.NotWhole(key, x, "")
 		}
 		return yamlx.Hint(check(key, int(x)), hint)
 	})
@@ -1070,12 +1075,12 @@ type ulChargesFile struct {
 	PctOfAVAnnual      *Varying[float64]   `yaml:"pct_of_av_annual" blank:"0" blankclass:"additive"`
 	Per1000On          *string             `yaml:"per_1000_on"` // optional; default current_face
 	Guaranteed         *struct {
-		PremiumLoad        *Varying[[]float64] `yaml:"premium_load_by_policy_year" blank:"0" blankclass:"additive"`              // optional; or the split parts
-		LoadUpToTarget     *Varying[[]float64] `yaml:"premium_load_up_to_target_by_policy_year" blank:"0" blankclass:"additive"` // optional, with excess and a split current load
-		LoadExcess         *Varying[[]float64] `yaml:"premium_load_excess_by_policy_year" blank:"0" blankclass:"additive"`
-		PerPremiumCharge   *Varying[float64]   `yaml:"per_premium_charge" blank:"0" blankclass:"feature"`                   // optional
-		PolicyFeeMonthly   *Varying[float64]   `yaml:"policy_fee_monthly" blank:"0" blankclass:"additive"`                  // optional
-		Per1000FaceMonthly *Varying[[]float64] `yaml:"per_1000_face_monthly_by_policy_year" blank:"0" blankclass:"feature"` // optional
-		PctOfAVAnnual      *Varying[float64]   `yaml:"pct_of_av_annual" blank:"0" blankclass:"additive"`                    // optional
+		PremiumLoad        *Varying[[]float64] `yaml:"premium_load_by_policy_year" blank:"no maximum" blankclass:"additive"`              // optional; or the split parts
+		LoadUpToTarget     *Varying[[]float64] `yaml:"premium_load_up_to_target_by_policy_year" blank:"no maximum" blankclass:"additive"` // optional, with excess and a split current load
+		LoadExcess         *Varying[[]float64] `yaml:"premium_load_excess_by_policy_year" blank:"no maximum" blankclass:"additive"`
+		PerPremiumCharge   *Varying[float64]   `yaml:"per_premium_charge" operator:"base" blank:"no maximum" blankclass:"feature"`   // optional
+		PolicyFeeMonthly   *Varying[float64]   `yaml:"policy_fee_monthly" operator:"base" blank:"no maximum" blankclass:"additive"`  // optional
+		Per1000FaceMonthly *Varying[[]float64] `yaml:"per_1000_face_monthly_by_policy_year" blank:"no maximum" blankclass:"feature"` // optional
+		PctOfAVAnnual      *Varying[float64]   `yaml:"pct_of_av_annual" operator:"base" blank:"no maximum" blankclass:"additive"`    // optional
 	} `yaml:"guaranteed"` // optional; default no maximums
 }

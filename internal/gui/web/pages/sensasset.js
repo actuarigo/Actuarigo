@@ -71,6 +71,26 @@ async function stressInforce(classes) {
   return { summary, inforce: readOnlyInforce(summary) };
 }
 
+// boughtSummary is what a strategy variant's Varies by… reads for the
+// costs of what it buys (bought_assets' rules on holdings): the fields a
+// bond it buys is matched on (assets/strategyfile.go applyBought), each
+// with its values: kind bonds, portfolio reinvestment, statement schedule
+// D, and each template's rating and asset class (sector; other when
+// blank), from the file's templates or else its purchase universe. A field
+// with one value is offered grayed, as a line's is (choices). Read only:
+// there is no holdings file to declare a column in.
+async function boughtSummary(file, doc) {
+  let rows = (doc && doc.values && doc.values.templates) || [];
+  if (!rows.length) rows = ((await api.strategyUniverse(file).catch(() => null)) || {}).rows || [];
+  const dim = (xs) => {
+    const values = [...new Set(xs.map((x) => String(x ?? "").trim()).filter(Boolean))].sort();
+    return { values, count: values.length, counts: {}, many: false, blanks: 0 };
+  };
+  return { holdings: true, columns: [], unused: [], unmapped: [], attr_names: [], attr_numbers: [], attr_columns: {},
+    dims: { kind: dim(["bonds"]), rating: dim(rows.map((r) => r.rating)), sector: dim(rows.map((r) => r.asset_class || "other")),
+      portfolio: dim(["reinvestment"]), statement_schedule: dim(["D"]) } };
+}
+
 // The old routes, by a file's path: a stress file's page (?all=1 the
 // every-portfolio file), a strategy variant's (#/sensitivities/strategy/),
 // and a sensitivity's financials override opened as a document
@@ -100,6 +120,7 @@ addRedirect(async (path) => {
 // stressPage draws #/sensitivity/<name>/portfolio[s]/… (args: the route
 // after #/sensitivity/).
 async function stressPage(args) {
+  const shown = shell.opened();
   const name = args[0] || "";
   const every = args[1] === "portfolios" || args[1] === "every-portfolio";
   const portfolio = every ? "" : args[2] || "";
@@ -109,6 +130,7 @@ async function stressPage(args) {
   const sens = await readSens(m, name, inFile);
   if (!sens) throw new Error("The run has no sensitivity " + name + ".");
   const r = await api.stressLayout(name, portfolio, inFile);
+  if (!shown()) return;
   const layout = r.layout;
   const types = r.types || [];
   const typeOfSec = (id) => types.find((t) => id.startsWith(t.id + ".")) || null;
@@ -127,6 +149,7 @@ async function stressPage(args) {
   q0.delete("field");
   const rest = args.slice(every ? 2 : 3);
   const doc = await (every ? api.allLinesDoc(r.file, true, "portfolio_stress") : api.doc("portfolio_stress", r.file, "", true)).catch(() => null);
+  if (!shown()) return;
   const first = !rest.length && !q0.get("s") ? firstChange(layout, doc) : null;
   if (first) rest.push(...routeOf(first.section).split("/"));
   const at = resolve(["x", ...rest], q0);
@@ -184,6 +207,7 @@ async function stressPage(args) {
     return to ? [i ? " · " : "", h("a", { href: to, text: p })] : [];
   }));
   const read = await stressInforce(types.flatMap((t) => t.classes));
+  if (!shown()) return;
   // A sale priority rule's sub-page: the holdings it applies to.
   const itemName = (sec, n, form) => {
     const rules = form ? form.values().sale_priority : null;
@@ -205,6 +229,7 @@ sensRoutes["every-portfolio"] = stressPage;
 // financials override on the financials file's sections, in sensitivity
 // mode.
 sensRoutes.financials = async (args) => {
+  const shown = shell.opened();
   const name = args[0] || "";
   const q0 = new URLSearchParams(location.hash.split("?")[1] || "");
   const m = await model();
@@ -213,12 +238,14 @@ sensRoutes.financials = async (args) => {
   if (!sens.item.financials) throw new Error(name + " does not change the financial statements.");
   const file = resolvePath(dirname(sens.path), sens.item.financials);
   const layout = (await api.financialsLayout()).layout;
+  if (!shown()) return;
   const href = (sec, sub) => "#/sensitivity/" + enc(name) + "/financials" + (sec ? "/" + sec + (sub ? "/" + sub : "") : "");
   const resolve = (parts, q) => resolveSection(layout, parts, q, {});
   if (q0.get("field") && !q0.get("s")) q0.set("s", "field-" + q0.get("field"));
   q0.delete("field");
   const rest = args.slice(2);
   const doc = await api.doc("financials", file, "", true).catch(() => null);
+  if (!shown()) return;
   const first = !rest.length && !q0.get("s") ? firstChange(layout, doc) : null;
   if (first) rest.push(first.section);
   const at = resolve(["financials", ...rest], q0);
@@ -285,6 +312,7 @@ export async function strategyRow(m, sens, done) {
 // frame (sensSections); another of the model's strategies, or none, the
 // row alone.
 sensRoutes.strategy = async (args) => {
+  const shown = shell.opened();
   const name = args[0] || "";
   const q0 = new URLSearchParams(location.hash.split("?")[1] || "");
   const m = await model();
@@ -293,6 +321,7 @@ sensRoutes.strategy = async (args) => {
   const row = await strategyRow(m, sens, () => { shell.replaceRoute("#/sensitivity/" + enc(name) + "/strategy"); reroute(); });
   const s = String(sens.item.strategy || "");
   const list = await api.portfolios();
+  if (!shown()) return;
   const variant = !!s && s !== "none" && !(list.strategies || []).some((x) => x.name === s);
   const href = (sec, sub) => "#/sensitivity/" + enc(name) + "/strategy" + (sec ? "/" + sec + (sub ? "/" + sub : "") : "");
   if (!variant) {
@@ -310,6 +339,8 @@ sensRoutes.strategy = async (args) => {
   q0.delete("field");
   const rest = args.slice(2);
   const doc = await api.doc("strategy", file, "", true).catch(() => null);
+  const summary = await boughtSummary(file, doc);
+  if (!shown()) return;
   const first = !rest.length && !q0.get("s") ? firstChange(layout, doc) : null;
   if (first) rest.push(first.section);
   const at = resolve(["strategy", ...rest], q0);
@@ -325,5 +356,5 @@ sensRoutes.strategy = async (args) => {
     itemName: (sec, n, form) => { const rules = form ? form.values()["bought_assets.sale_priority"] : null; return Array.isArray(rules) && rules[Number(n)] ? ruleWords(rules[Number(n)], { schema: m.schema }, Number(n) === rules.length - 1 && rules.length > 1) : ""; },
     index: (a, searching) => (layout.sections || []).filter(takes).map((x) => ({ id: x.id, label: x.title, href: href(x.id), active: !searching && x.id === a.section })),
     railTop: sensHead(name, { text: "Strategy · a variant of the projection's" }),
-    doc: () => ({ kind: "strategy", path: file }) });
+    doc: () => ({ kind: "strategy", path: file, summary }) });
 };

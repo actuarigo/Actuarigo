@@ -290,7 +290,7 @@ type spreadsFile struct {
 	Method        *string `yaml:"method"`
 	Table         *string `yaml:"table"`
 	LongTermTable *string `yaml:"long_term_table"`                             // optional
-	GradeMonths   *int    `yaml:"grade_months" blank:"0" blankclass:"feature"` // required with long_term_table
+	GradeMonths   *int    `yaml:"grade_months" blank:"1" blankclass:"feature"` // only with long_term_table
 	// method vm20's: Table K and which row a PBR credit rating reads.
 	PBRRatingTable *string `yaml:"pbr_rating_table"` // optional; blank: no rating reads the tables
 	RatingColumns  *string `yaml:"rating_columns"`   // optional; blank: each PBR rating reads its own row
@@ -420,18 +420,15 @@ func (c *Config) applyStrategy(p *strategyParts, resolve func(string) string) []
 			}
 			c.Spreads = read("table", *p.spreads.Table)
 			sp := p.spreads
-			// grade_months with no long-term table grades nothing: the table
-			// is read at every month (owner, 2026-12-09: a blank never stops
-			// a run).
-			switch {
-			case sp.LongTermTable != nil && sp.GradeMonths == nil:
-				errs = append(errs, yamlx.Missing("spreads.grade_months", "the projection months over which spreads.table grades to spreads.long_term_table, e.g. 36"))
-			case sp.LongTermTable != nil:
-				if err := yamlx.AtLeastInt("spreads.grade_months", *sp.GradeMonths, 1); err != nil {
+			// Resolve a blank only after overlays have inherited any explicit
+			// period. Without a long-term table the current one holds throughout.
+			if sp.LongTermTable != nil {
+				months := yamlx.DeclaredValue(sp, "GradeMonths", sp.GradeMonths)
+				if err := yamlx.AtLeastInt("spreads.grade_months", months, 1); err != nil {
 					errs = append(errs, err)
 				}
 				if long := read("long_term_table", *sp.LongTermTable); long != nil && c.Spreads != nil {
-					c.Spreads.Long, c.Spreads.GradeMonths = long, max(*sp.GradeMonths, 1)
+					c.Spreads.Long, c.Spreads.GradeMonths = long, max(months, 1)
 				}
 			}
 		}

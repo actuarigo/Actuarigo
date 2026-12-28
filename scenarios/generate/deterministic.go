@@ -56,11 +56,8 @@ var aliases = map[string]string{
 	"bma_sba": "defs/bma_sba.yaml",
 }
 
-// untranscribed are aliases whose definition is not shipped yet, with the
-// source it must be transcribed from: definition: default is an error
-// naming it, and a user's own definition file runs.
-var untranscribed = map[string]string{
-	"ny7": "New York Regulation 126 (11 NYCRR 95), its cash flow testing scenarios",
+func (c *Config) defaultNY7() bool {
+	return c.Generator == "ny7" && c.Deterministic.Definition == "default"
 }
 
 // shiftValue is a shift: one number for every tenor, or a number by tenor.
@@ -325,9 +322,6 @@ func newDeterministic(c *Config) (Generator, error) {
 	}
 	path := c.Deterministic.Definition
 	if path == "default" {
-		if src, ok := untranscribed[c.Generator]; ok {
-			return nil, fmt.Errorf("generator %s has no shipped definition yet: it is to be transcribed from %s, and is not; give deterministic.definition: your own definition file, or use generator: deterministic", c.Generator, src)
-		}
 		path = "embed:" + aliases[c.Generator]
 	}
 	d, err := LoadDefinition(path, c.Curve.Tenors)
@@ -351,9 +345,9 @@ func (g *deterministicGen) Plan() Plan {
 	if g.def.Source != "" {
 		note += " (" + g.def.Source + ")"
 	}
-	// Keep legacy held-set headers unchanged; new forward/BMA sets carry
+	// Keep legacy held-set headers unchanged; shipped sets carry
 	// their definition's limitations alongside its source.
-	if g.def.Note != "" && (g.def.Base == "forward" || g.name == "bma_sba") {
+	if g.def.Note != "" && (g.def.Base == "forward" || g.name == "bma_sba" || g.c.defaultNY7()) {
 		note += "; " + g.def.Note
 	}
 	names := make([]string, len(g.def.Scenarios))
@@ -374,19 +368,36 @@ func (g *deterministicGen) Plan() Plan {
 
 func (g *deterministicGen) Generate(k int, out *ScenarioBuf) error {
 	cur := slices.Clone(g.c.Curve.Values) // the curve before the bounds
-	if g.disc != nil {
-		clear(cur) // forward mode accumulates shifts, not shifted held rates
+	// The shipped NY7 steps are whole basis points per year. Keep
+	// their shifts in twelfths of a basis point until emission so
+	// reversals cancel exactly, including at a zero quote.
+	const bpMonths = 10000 * 12
+	ny7 := g.c.defaultNY7()
+	if g.disc != nil || ny7 {
+		clear(cur) // accumulate shifts separately from the starting quotes
 	}
 	month := 0
 	emit := func(m int) error {
 		for j, v := range cur {
-			if g.disc != nil {
+			if ny7 {
+				v = g.c.Curve.Values[j] + v/bpMonths
+			} else if g.disc != nil {
 				v += quote(g.c.Curve.Rates, g.c.Curve.Tenors[j].Months, scenarios.ForwardCurve(g.disc, m))
 				if err := checkFinite(v, fmt.Sprintf("month %d %s rate", m, g.c.Curve.Tenors[j].Label)); err != nil {
 					return err
 				}
 			}
 			out.Rates[m][j] = g.bound(j, v)
+			if ny7 {
+				if err := yamlx.AboveMinusOne(g.c.Curve.Tenors[j].Label, v); err != nil {
+					return fmt.Errorf("ny7 scenario %d month %d: %w", k, m, err)
+				}
+			}
+		}
+		if ny7 && g.c.Curve.Rates.Type == scenarios.RatePar {
+			if _, err := scenarios.AnnualSpots(g.c.Curve.Tenors, out.Rates[m], g.c.Curve.Rates); err != nil {
+				return fmt.Errorf("ny7 scenario %d month %d: %w", k, m, err)
+			}
 		}
 		return nil
 	}
@@ -401,14 +412,20 @@ func (g *deterministicGen) Generate(k int, out *ScenarioBuf) error {
 		}
 		if st.Months == 0 {
 			for j := range cur {
-				cur[j] += st.Shift[j]
+				if ny7 {
+					cur[j] += st.Shift[j] * bpMonths
+				} else {
+					cur[j] += st.Shift[j]
+				}
 			}
 			continue // applies from the next month written
 		}
 		for i := 1; i <= st.Months && month < g.c.Months; i++ {
 			month++
 			for j := range cur {
-				if g.def.Annual {
+				if ny7 {
+					cur[j] += st.Shift[j] * 10000
+				} else if g.def.Annual {
 					if i%12 == 0 {
 						cur[j] += st.Shift[j]
 					}

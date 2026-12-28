@@ -3,10 +3,14 @@ package reserves
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reinsurance"
 )
 
 // OT2a §2 (D5; SSAP 61R paragraph 37): a YRT-ceded legacy whole life
@@ -81,5 +85,83 @@ func TestULSGYRTCreditImmediateClaims(t *testing.T) {
 	}
 	if got := term(24); got != 0 {
 		t.Errorf("credit past the last year = %g, want 0", got)
+	}
+}
+
+// A dated YRT treaty's credit waits for the first close at which the treaty
+// is in force, though the credit is measured on the next month's ceded net
+// amount at risk (valued 2021-01-31, so month 0 is February). From then on,
+// and for a treaty in force at the close, it is the undated treaty's. The
+// legacy formula reserve and the VM-20 NPR read the one rule. Coinsurance
+// effective after the close, the comparison, has no opening credit either
+// and starts at the same month-end.
+func TestYRTCreditWaitsForInception(t *testing.T) {
+	mp := projection.ModelPoint{ID: "wl", Sex: assumptions.Male, Smoker: assumptions.Nonsmoker, IssueAge: 35, IssueDate: date(t, "2010-06-01"),
+		Face: 500_000, PolicyCount: 10, PremiumMode: projection.Annual, PayYears: 30, ModalPremium: 6000}
+	yrt := "format_version: 2\ntreaties:\n  - name: yrt\n    form: yrt\n    quota_share: 0.5\n    nar_basis: death_benefit\n    rates: {table: " + mustAbs(t, "../testdata/yrt_rates_made_up.csv") + ", scalar: 1.0}\n"
+	coins := "format_version: 2\ntreaties:\n  - name: coins\n    form: coinsurance\n    quota_share: 0.5\n    allowance_pct_of_premium_by_policy_year: [0.10]\n"
+	legacy := func(r projection.Result) (float64, []float64) {
+		return r.Flows.Ceded[0].OpeningYRTCredit, r.Flows.Ceded[0].YRTReserveCreditEOM
+	}
+	npr := func(r projection.Result) (float64, []float64) {
+		return r.Flows.NPR.OpeningCredit, r.Flows.NPR.ReinsuranceCredit
+	}
+	ceded := func(r projection.Result) (float64, []float64) {
+		return r.Flows.Ceded[0].ReserveBOM[0], r.Flows.Ceded[0].ReserveEOM
+	}
+	for _, m := range []struct {
+		name, method, treaty string
+		credit               func(projection.Result) (float64, []float64)
+	}{{"legacy", methodCRVM, yrt, legacy}, {"VM-20 NPR", methodVM20NPR, yrt, npr}, {"coinsurance", methodCRVM, coins, ceded}} {
+		undated, monthly := m.credit(statEngine(t, projection.ProductWholeLife, "0.04", m.method, "", m.treaty, mp))
+		if undated <= 0 || monthly[0] <= 0 {
+			t.Fatalf("%s: the undated treaty takes no credit: %v, %v", m.name, undated, monthly[0])
+		}
+		for _, tc := range []struct {
+			effective string
+			first     int // the first month-end with a credit, -1 the valuation date
+		}{
+			{"valuation_date", -1}, {"2021-01-31", -1}, // in force at the close
+			{"2021-02-01", 0}, {"2021-02-15", 0}, {"2021-02-28", 0}, // the month after it
+			{"2021-03-15", 1}, {"2022-02-15", 12},
+		} {
+			if m.name == "coinsurance" && tc.first < 0 {
+				continue // its settlement at the date takes the opening credit's place
+			}
+			opening, got := m.credit(statEngine(t, projection.ProductWholeLife, "0.04", m.method, "", m.treaty+"    effective: "+tc.effective+"\n", mp))
+			want := 0.0
+			if tc.first < 0 {
+				want = undated
+			}
+			if opening != want {
+				t.Errorf("%s effective %s: credit at the valuation date %v, want %v", m.name, tc.effective, opening, want)
+			}
+			for k := range got {
+				want := 0.0
+				if k >= tc.first {
+					want = monthly[k]
+				}
+				if got[k] != want {
+					t.Errorf("%s effective %s: credit at the end of month %d %v, want %v", m.name, tc.effective, k, got[k], want)
+					break
+				}
+			}
+		}
+	}
+
+	// In force before the close, read as a valuation reads it (AtClose).
+	path := filepath.Join(t.TempDir(), "treaty.yaml")
+	if err := os.WriteFile(path, []byte(yrt+"    effective: 2020-06-15\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := reinsurance.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.AtClose = true
+	want, monthly := legacy(statEngine(t, projection.ProductWholeLife, "0.04", methodCRVM, "", yrt, mp))
+	opening, got := legacy(statEngineTreaties(t, projection.ProductWholeLife, "0.04", methodCRVM, "", ts, 25, date(t, "2021-01-31"), mp))
+	if opening != want || !slices.Equal(got, monthly) {
+		t.Errorf("effective before the close: opening credit %v, want %v, or a month-end differs", opening, want)
 	}
 }

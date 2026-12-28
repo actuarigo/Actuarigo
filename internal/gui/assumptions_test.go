@@ -594,11 +594,13 @@ func TestEmitCorridor(t *testing.T) {
 	}
 }
 
-// Only an endowment's survival benefits may be saved as an empty list; an
-// empty FIA strategy or secondary guarantee list is refused, so a save
-// cannot quietly drop them.
+// The lists that may be saved empty: an endowment's survival benefits, the
+// expense and commission items, and riders and secondary guarantees (a
+// feature on with none yet: ACT-207). An empty FIA strategy list is
+// refused, so a save cannot quietly drop them.
 func TestEmitEmptyList(t *testing.T) {
 	empty := []any{map[string]any{"when": map[string]any{}, "value": []any{}}}
+	may := []string{"endowment.survival_benefits", expenseItemsKey, commissionItemsKey, "riders", "universal_life.secondary_guarantees", "indexed_universal_life.secondary_guarantees"}
 	seen := 0
 	for _, f := range assumptionFields {
 		if f.Kind != kindVItemList {
@@ -606,8 +608,8 @@ func TestEmitEmptyList(t *testing.T) {
 		}
 		seen++
 		got, err := emitField(f, empty, "/x", "  ")
-		switch f.Key {
-		case "endowment.survival_benefits", expenseItemsKey, commissionItemsKey:
+		switch {
+		case slices.Contains(may, f.Key):
 			if err != nil || got != " []" {
 				t.Errorf("%s: got %q (%v), want []", f.Key, got, err)
 			}
@@ -616,7 +618,7 @@ func TestEmitEmptyList(t *testing.T) {
 				t.Errorf("%s: an empty list was saved as %q", f.Key, got)
 			}
 		}
-		if f.EmptyList != (f.Key == "endowment.survival_benefits" || f.Key == expenseItemsKey || f.Key == commissionItemsKey) {
+		if f.EmptyList != slices.Contains(may, f.Key) {
 			t.Errorf("%s: EmptyList = %v", f.Key, f.EmptyList)
 		}
 	}

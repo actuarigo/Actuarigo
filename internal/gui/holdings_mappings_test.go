@@ -56,7 +56,7 @@ type hmField struct {
 }
 
 // hmFields are the finding's fields: Bonds 12, ABS 17, Commercial mortgage
-// loans 9, External cash flows 2.
+// loans 9, External cash flows 2; and the bonds' and ABS's dates (ACT-170).
 var hmFields = []hmField{
 	{"Bonds", "Par amount", "par", [5]string{"1050000", "1080000", "1110000", "1140000", "1170000"}, "1000000"},
 	{"Bonds", "Rating", "rating", [5]string{"AA", "A", "BBB", "BB", "AAA"}, "A"},
@@ -70,6 +70,9 @@ var hmFields = []hmField{
 	{"Bonds", "Rate cap", "cap", [5]string{"0.07", "0.075", "0.08", "0.085", "0.09"}, "0.08"},
 	{"Bonds", "Sinks a year", "sink_frequency", [5]string{"1", "2", "4", "1", "2"}, "1"},
 	{"Bonds", "Rate floor", "floor", [5]string{"0.005", "0.01", "0.015", "0.02", "0.025"}, "0.01"},
+	{"Bonds", "Calls › Call date", "call_date", [5]string{"2028-06-30", "2029-06-30", "2031-06-30", "2032-06-30", "2033-06-30"}, "2030-12-31"},
+	{"Bonds", "Maturity date", "maturity_date", [5]string{"2033-06-30", "2034-06-30", "2035-06-30", "2037-06-30", "2038-06-30"}, "2036-12-31"},
+	{"Bonds", "Sinking fund start date", "sink_start_date", [5]string{"2027-06-30", "2029-06-30", "2030-06-30", "2031-06-30", "2032-06-30"}, "2028-12-31"},
 
 	{"ABS", "Book value", "book_value", [5]string{"480000", "485000", "490000", "495000", "500000"}, "490000"},
 	{"ABS", "Current face", "par", [5]string{"510000", "520000", "530000", "540000", "550000"}, "500000"},
@@ -87,6 +90,9 @@ var hmFields = []hmField{
 	{"ABS", "Sector", "asset_class", [5]string{"abs", "corporate", "private", "other", "clo"}, "abs"},
 	{"ABS", "Statement schedule", "statement_schedule", [5]string{"D", "BA", "D", "BA", "D"}, "D"},
 	{"ABS", "Rate type", "coupon_type", [5]string{"float", "float", "float", "float", "fixed"}, "float"},
+	{"ABS", "Window start date", "window_start_date", [5]string{"2026-07-31", "2027-04-30", "2027-07-31", "2027-10-31", "2028-01-31"}, "2026-12-31"},
+	{"ABS", "Window end date", "window_end_date", [5]string{"2028-01-31", "2028-07-31", "2029-07-31", "2030-01-31", "2030-07-31"}, "2029-12-31"},
+	{"ABS", "Legal final date", "legal_final_date", [5]string{"2033-01-31", "2034-01-31", "2035-01-31", "2036-01-31", "2037-01-31"}, "2032-12-31"},
 	{"ABS", "Spread", "spread", [5]string{"0.01", "0.011", "0.013", "0.014", "0.015"}, "0.012"},
 
 	{"Commercial mortgage loans", "Outstanding balance", "par", [5]string{"2100000", "2200000", "2300000", "2400000", "2500000"}, "2000000"},
@@ -119,9 +125,9 @@ const (
 var hmSources = []string{hmColumn, hmValue, hmTable, hmRules3, hmRules5, hmRatings}
 
 // number reports whether the field's values are numbers (written as
-// numbers in rules, as the page writes them).
+// numbers in rules, as the page writes them), not words or dates.
 func (f hmField) number() bool {
-	return !slices.Contains([]string{"rating", "asset_class", "segment", "sink_basis", "collateral", "index", "statement_schedule", "coupon_type", "penalty_type", "property_type", "apply_defaults"}, f.field)
+	return !slices.Contains([]string{"rating", "asset_class", "segment", "sink_basis", "collateral", "index", "statement_schedule", "coupon_type", "penalty_type", "property_type", "apply_defaults"}, f.field) && !strings.HasSuffix(f.field, "_date")
 }
 
 func (f hmField) ruleValue(s string) any {

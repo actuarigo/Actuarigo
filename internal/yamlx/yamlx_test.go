@@ -72,3 +72,27 @@ func TestLoadNoDocument(t *testing.T) {
 		}
 	}
 }
+
+// A map keyed by a name or a number gives each key once: a second is
+// refused, in a block or a flow map and however it is quoted, never read
+// as the last one.
+func TestMapKeyTwiceRefused(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.yaml")
+	for _, body := range []string{"m:\n  a: 1\n  a: 2\n", "m: {a: 1, a: 2}\n", "m:\n  a: 1\n  \"a\": 2\n", "m:\n  1: 1\n  \"1\": 2\n", "m: {a: 1}\nm: {b: 1}\n"} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			M map[string]any `yaml:"m"`
+		}
+		if _, err := Load(p, &v); err == nil || !strings.Contains(err.Error(), "already defined") {
+			t.Errorf("Load of %q: %v", body, err)
+		}
+		if _, _, err := LoadExtends(p, nil, &v); err == nil || !strings.Contains(err.Error(), "already defined") {
+			t.Errorf("LoadExtends of %q: %v", body, err)
+		}
+		if err := Decode([]byte(body), &v); err == nil || !strings.Contains(err.Error(), "already defined") {
+			t.Errorf("Decode of %q: %v", body, err)
+		}
+	}
+}

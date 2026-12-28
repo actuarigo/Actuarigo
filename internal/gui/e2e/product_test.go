@@ -291,7 +291,8 @@ func TestETINoNonforfeitureNote(t *testing.T) {
 	}
 	e.wait(`!!document.querySelector("#eti-no-nonforfeiture a[data-goto=projection-basis]") && document.querySelector("#eti-no-nonforfeiture a").textContent === "Choose one on the projection page"`)
 	e.js(`document.querySelector("#eti-no-nonforfeiture a").click()`, nil)
-	e.wait(`location.hash === "#/projection/e2e_run?s=field-nonforfeiture" && document.getElementById("page-title").textContent === "Liabilities" && !!document.querySelector("#field-nonforfeiture.landed")`)
+	// The row is below the window until the link's landing scrolls to it: landed on, and in view.
+	e.wait(`location.hash === "#/projection/e2e_run?s=field-nonforfeiture" && document.getElementById("page-title").textContent === "Liabilities" && ` + landedOn("field-nonforfeiture") + ` && ((r) => r.top >= 0 && r.bottom <= innerHeight)(document.getElementById("field-nonforfeiture").getBoundingClientRect())`)
 	e.noErrors("eti note")
 }
 
@@ -416,7 +417,10 @@ func TestProductPageSaysNothingOfRuns(t *testing.T) {
 	e := newEnv(t)
 	e.newProduct("term", "t2")
 	run := filepath.Join(e.td, "e2e_run.yaml")
-	if raw, _ := os.ReadFile(run); !bytes.Contains(raw, []byte("lines:")) || bytes.Contains(raw, []byte("t2")) {
+	raw, _ := os.ReadFile(run)
+	// The run's out: holds the temporary folder, whose random name may itself contain t2.
+	raw = bytes.ReplaceAll(raw, []byte(filepath.Dir(e.td)), nil)
+	if !bytes.Contains(raw, []byte("lines:")) || bytes.Contains(raw, []byte("t2")) {
 		t.Fatalf("New product did not leave t2 out of the run:\n%s", raw)
 	}
 	e.js(`document.getElementById("inforce-file").click()`, nil)

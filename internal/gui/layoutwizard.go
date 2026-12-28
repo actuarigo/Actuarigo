@@ -601,8 +601,12 @@ func patchLayout(raw []byte, source string, st *layoutState, keep ...*columnMark
 	sort.Strings(attrs)
 	block("attributes", attrs, old.Attributes, st.Attributes)
 	out, err := patchFields(raw, keys, changed, func(key, ind string) (string, error) { return values[key](ind), nil }, func(key string) bool { return del[key] })
-	if err != nil || marks == nil {
-		return out, err
+	if err != nil {
+		return nil, err
+	}
+	out = yamlx.KeepSource(raw, out, nil)
+	if marks == nil {
+		return out, nil
 	}
 	return marks.apply(out), nil
 }
@@ -614,7 +618,7 @@ func valueColumns(raw []byte) map[string]int {
 	block := ""
 	entry := regexp.MustCompile(`^(\s+)[A-Za-z0-9_]+:(\s+)\{`)
 	for _, l := range strings.Split(string(raw), "\n") {
-		if l != "" && l[0] != ' ' && l[0] != '#' {
+		if l != "" && l != "\r" && l[0] != ' ' && l[0] != '#' {
 			block, _, _ = strings.Cut(l, ":")
 			continue
 		}
@@ -655,7 +659,7 @@ func goLayout(f string) string {
 }
 
 type sniffReq struct {
-	Path      string   `json:"path"`
+	Path      string   `json:"path" path:"file"`
 	Type      string   `json:"type"`      // "" guesses
 	Delimiter string   `json:"delimiter"` // with type delimited; "" guesses
 	SkipRows  *int     `json:"skip_rows"` // nil guesses
@@ -1282,6 +1286,32 @@ type wizardField struct {
 	// identity fields (projection.IdentityField), from 1; 0 for a field
 	// mapped on the input page that reads it (UI01_6a).
 	Identity int `json:"identity,omitempty"`
+	// Entries: an in-force list field, what its entries are (listEntries).
+	Entries string `json:"entries,omitempty"`
+}
+
+// listEntries is what each in-force list field's entries are, as the
+// reader takes them: names, numbers, or numbers an entry of which may be
+// blank (TestListEntriesMatchReader).
+var listEntries = map[string]string{
+	"strategies":                    "names",
+	"riders":                        "names",
+	"rider_amounts":                 "names", // an amount, or Y or N
+	"sg_lost_guarantees":            "names",
+	"sg_failed_last_test":           "names",
+	"graded_pcts":                   "numbers",
+	"strategy_values":               "numbers",
+	"strategy_premium_allocation":   "numbers",
+	"modal_premium_by_policy_year":  "numbers",
+	"glwb_withdrawing_values":       "numbers",
+	"strategy_current_rates":        "numbers_or_blank",
+	"strategy_term_returns_to_date": "numbers_or_blank",
+	"strategy_average_sum":          "numbers_or_blank",
+	"strategy_average_months":       "numbers_or_blank",
+	"strategy_average_start":        "numbers_or_blank",
+	"shadow_account_value":          "numbers_or_blank",
+	"sg_premiums_paid":              "numbers_or_blank",
+	"sg_minimum_due":                "numbers_or_blank",
 }
 
 // fixedBy is projection.FixedBy for one field, as the page reads it.
@@ -1344,6 +1374,7 @@ func wizardFields(cat *layout.Catalog) []wizardField {
 			}
 			f.Section, f.Aliases, f.Fallbacks, f.ChoiceWords = projection.FieldSection(c.Name), c.Aliases, c.Fallbacks, choiceWords(c)
 			f.Identity = projection.IdentityField(c.Name) + 1
+			f.Entries = listEntries[c.Name]
 			for _, p := range projection.ProductTypes {
 				for _, fx := range projection.FieldsFixedBy(p) {
 					if slices.Contains(fx.Fields, c.Name) {
@@ -1426,18 +1457,18 @@ func defaultWords(field, v string) string {
 }
 
 type previewReq struct {
-	Path    string       `json:"path"`
+	Path    string       `json:"path" path:"file"`
 	Product string       `json:"product"`
 	Layout  *layoutState `json:"layout"`
 	// Holdings and HoldingsLayout name, for an external cash flow layout,
 	// an external holdings file and the layout it is read through
 	// (assets.BuiltinLegacyHoldings for the legacy holdings CSV): the
 	// preview checks the two files against each other (crossCheck).
-	Holdings       string `json:"holdings"`
-	HoldingsLayout string `json:"holdings_layout"`
+	Holdings       string `json:"holdings" path:"file"`
+	HoldingsLayout string `json:"holdings_layout" path:"file"`
 	// LayoutPath is the asset format being edited ("" for a new one): a
 	// table its fields read is placed against it (previewAssetsAt).
-	LayoutPath string `json:"layout_path"`
+	LayoutPath string `json:"layout_path" path:"file"`
 }
 
 // wizardError is a loader error, placed at the step and field it names.
@@ -1801,9 +1832,9 @@ func (s *Server) layoutPreview(r *http.Request) (any, error) {
 }
 
 type saveLayoutReq struct {
-	Path    string `json:"path"`   // the layout file (absolute)
-	Edit    bool   `json:"edit"`   // patch the existing file rather than write a new one
-	Sample  string `json:"sample"` // the sample file the preview read
+	Path    string `json:"path" path:"file"`   // the layout file (absolute)
+	Edit    bool   `json:"edit"`               // patch the existing file rather than write a new one
+	Sample  string `json:"sample" path:"file"` // the sample file the preview read
 	Product string `json:"product"`
 	// Columns are the sample's columns as sniffed, for the closing "not
 	// used" comment (worked out here, from the file written).
@@ -1942,7 +1973,8 @@ func setNotUsed(raw []byte, unused []string) []byte {
 	}
 	repl := ""
 	if len(unused) > 0 {
-		repl = "  # not used: " + strings.Join(unused, ", ") + "\n"
+		line := string(raw[loc[0]:loc[1]])
+		repl = "  # not used: " + strings.Join(unused, ", ") + line[len(strings.TrimRight(line, "\r\n")):]
 	}
 	return slices.Concat(raw[:loc[0]], []byte(repl), raw[loc[1]:])
 }

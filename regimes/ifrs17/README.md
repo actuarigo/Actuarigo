@@ -117,7 +117,17 @@ not IFRS 17 financial statements.
 - `cash_value`: the cash surrender value of every contract that leaves in the month, whatever
   the cause, capped at what is paid on that exit.
 - `account_value`: the same, with the account value less surrender charges, and partial
-  withdrawals and annuitized account values whole.
+  withdrawals and annuitized account values whole. A positive market value adjustment paid on a
+  full surrender is therefore a claim, and is in insurance revenue and insurance service expenses.
+  A negative one lowers the investment component to what is paid. Each in-force record has its own:
+  one record's negative adjustment does not reduce another's positive one. In the actuals file, give
+  a positive adjustment in the claims and leave it out of the investment components. Included there,
+  it counts as an investment component above the expected one and adjusts the margin or the loss
+  component. One exception: where the prior close was made by version 0.3.0 or earlier, the close's
+  expected amounts still hold a positive adjustment as an investment component. In that one close,
+  give it in the investment components as well as in the claims, and in the claims only from the
+  next close. Given in the claims only in that close, it makes the service result too low and the
+  margin and the total liability too high, with no message.
 - `none`: nothing.
 
 The program's defaults by product type: term and payout annuities `none`; whole life,
@@ -425,6 +435,46 @@ How each amount is worked out, per cohort:
   they have none (said once per line). The CSM does not take these amounts: premiums count as
   current service in revenue, the others as service expenses. The statements' cash rows add up to
   the actuals file.
+- **Investment components in the actuals.** The claims rows include them, so contracts recognized
+  in the period take the same share of a line's investment components as of its claims (IFRS 17 24,
+  44, 84 and 85). The difference between the investment components expected and the actual ones
+  adjusts the CSM before its release, or the loss component, also where none was expected (44(c),
+  B96(c), 48 to 52). A line's cohorts recognized before share its row by the weight they share its
+  claims by: the claims each expected in the period, investment components included. Where none
+  expected any investment components, a sole cohort takes the row. With several, nothing says
+  whose it is: the amount shows in insurance claims, no CSM takes it, and sign-off waits for the
+  amounts by cohort. Until then the figures of the cohort it belongs to are wrong. With R the amount
+  and f the share of the CSM released in the period: insurance service expenses are too high by R
+  (85), insurance revenue is too high by R × f, the insurance service result is too low by
+  R × (1 − f), and the closing CSM is too high by R × (1 − f). In an onerous cohort with no CSM the
+  loss component is too low by R instead: the claims are too high by R and the losses on onerous
+  contracts too low by R, so the period's service expenses are right and the later ones are not.
+  Sign-off waits too where the actuals give a line or a cohort more investment components than the
+  claims that include them, and where a cohort's own investment components are more than its share of
+  its line's claims. Investment components of 0 never hold it.
+- **One weight for claims and investment components: a limitation.** The weight does not look at how
+  much of each cohort's expected claims were investment components. So where the actuals give both for
+  a line with several cohorts, a cohort can show insurance claims, and a difference between expected
+  and actual investment components, that it did not have, also when the line's actuals equal the
+  forecast. The line's insurance claims and its total difference are right. Its closing CSM, loss
+  component, insurance revenue and insurance service result can differ from those with the amounts
+  given by cohort, above all where the difference takes a cohort from a CSM to a loss component or
+  back. The close says in its note that the amounts are shared. Giving both by cohort avoids it.
+- **Claims or investment components left blank.** Where the actuals give investment components and
+  no claims, for a line or for a cohort, the claims are taken as the investment components given: no
+  insurance claims. This is the exception to a blank being taken as expected, and it holds for
+  investment components of 0 too. It does not hold for a line one of whose investment component rows
+  names a cohort the close does not have: the claims are then taken as expected. Where the actuals give a line's claims and no investment components,
+  the ones each cohort expected are taken out of its share of the claims, which can leave its
+  insurance claims below zero. The close names the lines and cohorts of both in its note on expected
+  amounts and can be signed.
+- **Payable and paid.** B96(c) is about the investment component that became payable in the period.
+  A close takes the actuals' investment components as that. It has no row for one payable and not yet
+  paid. Give one, in the claims and in the investment components, in the period it becomes payable,
+  also when it is paid in a later period, and do not give it again or as an outstanding claim. The
+  close then leaves the amount still owed out of the liability for incurred claims and shows it as
+  paid. An investment component given as an outstanding claim counts in insurance service expenses
+  until it is paid, and the CSM takes it only then. The CSM released in between is not put right.
 - **Commission in the actuals file**: commission paid on policies in their first policy year is
   given under `acquisition`, later commission under `expenses` (the template says so).
 - **Three balances** are kept per cohort for the next close: the acquisition cash flows not yet

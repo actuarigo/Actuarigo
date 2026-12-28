@@ -92,9 +92,11 @@ type preparedLine struct {
 	held         *heldRecords
 }
 
-// prepareLine loads a line's basis and in-force layout and sets up its
-// engine with its reserve basis and the run's nonforfeiture basis.
-func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
+// lineEngine loads a line's basis and sets up its engine with its reserve
+// basis, the run's nonforfeiture basis, its treaties and, on NIER
+// financials, its earned rate. It reads neither the line's layout nor its
+// records (prepareLine).
+func lineEngine(line projection.Line, sh shared) (*preparedLine, error) {
 	basis, err := loadBasis(line, sh)
 	if err != nil {
 		return nil, err
@@ -137,6 +139,17 @@ func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
 		}
 		nier = rates
 	}
+	return &preparedLine{line: line, basis: basis, engine: engine, resBasis: rb, scenario: sh.scenario, nier: nier}, nil
+}
+
+// prepareLine sets up a line's engine (lineEngine) and loads its in-force
+// layout or sales plan.
+func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
+	pl, err := lineEngine(line, sh)
+	if err != nil {
+		return nil, err
+	}
+	basis, engine := pl.basis, pl.engine
 	layout, plan, err := lineLayout(line, basis, sh.inheritOf(line))
 	if err != nil {
 		return nil, err
@@ -148,8 +161,8 @@ func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
 	if err := checkAttributes(basis, sh.treaties[line.Name], layout); err != nil {
 		return nil, err
 	}
-	pl := &preparedLine{line: line, basis: basis, engine: engine, layout: layout, resBasis: rb, ledger: sh.ledgers[line.Name], scenario: sh.scenario,
-		unmapped: unmappedWarnings(line.Name, basis, sh.treaties[line.Name], layout), nier: nier}
+	pl.layout, pl.ledger = layout, sh.ledgers[line.Name]
+	pl.unmapped = unmappedWarnings(line.Name, basis, sh.treaties[line.Name], layout)
 	if nf := sh.nfBasis[line.Name]; nf != nil && !nf.IncludesFaceGrowth() && faceSchedule(basis) {
 		pl.unmapped = append(pl.unmapped, "include_face_growth: false now excludes face growth only: the face schedule by policy year (death_benefit.face_by_policy_year) is contractual and is always valued")
 	}
@@ -171,7 +184,7 @@ func prepareLine(line projection.Line, sh shared) (*preparedLine, error) {
 // face schedule by policy year.
 func faceSchedule(b *assumptions.Basis) bool {
 	for _, db := range b.DeathBenefit.Values() {
-		if db != nil && len(db.FaceByPolicyYear) > 0 {
+		if db != nil && db.FaceByPolicyYear != nil {
 			return true
 		}
 	}

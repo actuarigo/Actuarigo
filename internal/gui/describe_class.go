@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 
 	"github.com/actuarigo/actuarigo/assets"
@@ -111,6 +112,13 @@ func (s *Server) describeClass(fn func(*classContext, map[string]any) described,
 	values, _ := req.Value.(map[string]any)
 	if values == nil {
 		values = map[string]any{}
+	}
+	// A box emptied is blank, as the save writes it (clearedBlanks), not a rule
+	// with no value.
+	for k, v := range values {
+		if f, ok := classField(k); ok && (blankValue(v) || emptiedList(f, v)) {
+			values[k] = nil
+		}
 	}
 	d := fn(c, values)
 	if d.Errors == nil {
@@ -202,7 +210,7 @@ func holdingRulesOf[T any](values map[string]any, key string) (rules assumptions
 	}
 	if t, ok := raw.(yamlText); ok {
 		var x any
-		if err := yaml.Unmarshal([]byte(t), &x); err != nil {
+		if err := yamlx.Unmarshal([]byte(t), &x); err != nil {
 			return rules, false, err
 		}
 		raw = x
@@ -214,7 +222,7 @@ func holdingRulesOf[T any](values map[string]any, key string) (rules assumptions
 	var doc struct {
 		V assumptions.HoldingRules[T] `yaml:"v"`
 	}
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := yamlx.Unmarshal(b, &doc); err != nil {
 		return rules, false, err
 	}
 	return doc.V, doc.V.IsSet(), nil
@@ -237,7 +245,7 @@ func classTableOf(values map[string]any, key string) string {
 	}
 	if t, ok := raw.(yamlText); ok {
 		var x any
-		if yaml.Unmarshal([]byte(t), &x) != nil {
+		if yamlx.Unmarshal([]byte(t), &x) != nil {
 			return ""
 		}
 		raw = x
@@ -945,7 +953,7 @@ func describeClassExpenses(c *classContext, values map[string]any) described {
 	for i := range c.bonds {
 		b := &c.bonds[i]
 		h := holdingOf(b, c.portfolio)
-		if !rules.Matches(h) {
+		if !rules.Matches(h) && !rules.LeftOut(h) { // (one with no value runs at 0)
 			continue
 		}
 		x, err := rules.ForHolding(h)

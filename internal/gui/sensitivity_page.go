@@ -21,6 +21,7 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -95,6 +96,11 @@ func (s *Server) withEffects(x runner.Sensitivity, ctx sensitivitiesResp, rows [
 			}
 		}
 		return every[len(every)-1]
+	}
+	still := notChanged(effects)
+	for _, k := range slices.Sorted(maps.Keys(still)) {
+		i := under(k)
+		out[i].Effects = append(out[i].Effects, still[k])
 	}
 	for _, e := range effects {
 		for _, k := range e.NotApplied {
@@ -379,7 +385,7 @@ func freePath(files Files, p string, also []string) string {
 // targetReq adds a file to a sensitivity (its strategy is SN3a's POST
 // /api/sensitivities/strategy).
 type targetReq struct {
-	Path      string `json:"path"`
+	Path      string `json:"path" path:"file"`
 	Name      string `json:"name"`
 	Target    string `json:"target"` // all_lines, line, all_portfolios, portfolio
 	Line      string `json:"line,omitempty"`
@@ -484,7 +490,7 @@ func (s *Server) sensitivityTarget(r *http.Request) (any, error) {
 
 // renameReq renames a sensitivity; Files renames its files with it.
 type renameReq struct {
-	Path  string `json:"path"`
+	Path  string `json:"path" path:"file"`
 	From  string `json:"from"`
 	To    string `json:"to"`
 	Files bool   `json:"files"`
@@ -522,7 +528,9 @@ func (s *Server) sensitivityRename(r *http.Request) (any, error) {
 		return failed(fmt.Errorf("no sensitivity %q in %s", req.From, filepath.Base(req.Path))), nil
 	case !productName.MatchString(req.To):
 		return failed(fmt.Errorf("name %q may use only letters, digits, _ and -", req.To)), nil
-	case strings.EqualFold(req.To, "base") || slices.ContainsFunc(list, func(x sensitivityForm) bool { return !strings.EqualFold(x.Name, req.From) && strings.EqualFold(x.Name, req.To) }):
+	case strings.EqualFold(req.To, "base") || slices.ContainsFunc(list, func(x sensitivityForm) bool {
+		return !strings.EqualFold(x.Name, req.From) && strings.EqualFold(x.Name, req.To)
+	}):
 		return failed(fmt.Errorf("name %q is already used", req.To)), nil
 	}
 	x := &list[i]

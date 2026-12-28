@@ -87,21 +87,29 @@ The legacy formula reserves of the US blocks read their own valuation tables, no
 A sensitivity makes a change against the base without changing the base:
 
 1. Sensitivities › New sensitivity asks for a name, what it changes (liability assumptions or asset portfolios) and which products.
-2. **Create** opens the sensitivity's own pages. Each applicable input shows the base value. Its source menu offers a replacement value and, where available, an amount to add or a factor to scale the base. See Help › Replace, scale or add to the base.
+2. **Create** opens the sensitivity's own pages. Each applicable input shows the base value. Its source menu offers a replacement value and, where available, an amount to add or a factor to scale the base. See Help › Replace, scale or add to the base. A row left on Base follows the product, and a changed row shows as Value. A number typed beside a choice that gives it its meaning, such as a commission rate and what it is charged on, keeps that choice when the product's changes.
 3. The sensitivity is listed under the projection's row on Home, and the projection's next run projects it beside the base. It writes each sensitivity's results to its own folder under `sensitivities` in the output folder, and `sensitivity_summary.csv` with the differences from the base.
+
+A sensitivity for every product changes each product that has the input. Changing one setting of a group, such as a crediting rate's spread, leaves the group's other settings as each product has them. A scale or an addition applies to the products that give the input a value. The others run as the base, and the page, the run log and the load report name them. A scale or an addition also reaches a policy whose value is blank, where the blank stands for a number. It leaves alone a blank that means none, such as no cap.
 
 ## 6. Starting a model of one's own
 
 1. New model…, in the model menu (on the Mac, also File › New Model…), asks for the model's name and the folder it goes in, and makes the model's folder there.
-2. Liabilities › Products and assumptions › New product… asks for the product type, whether the product has an in-force block, a name and how to start the assumptions. The assumptions can start blank. If a source product exists, the choices include copying or inheriting its assumptions.
+2. Liabilities › Products and assumptions › New product… asks for the product type, whether the product has an in-force block, a name and how to start the assumptions. The assumptions can start blank. If a source product exists, the choices include copying or inheriting its assumptions. A product can also be based on a shared template: an assumptions file in the `shared` folder beside the model's projection file. A template sets only inputs that every product takes, and a save that adds another is refused, naming the products that take it.
 3. For an in-force block, **Create** asks for a file of policy records and opens Policies › In-force file. Matching identity fields are mapped by column header. Other identity fields are mapped there. The remaining fields are mapped on the pages where their cash flows are set.
 4. On Home, **Add a projection** (on a model with no projection yet) or **+ New projection** asks for a name and which products it runs. **Create** opens its page. The valuation date and the projection horizon in years are set under **Dates** and saved there. **Run** on the projection's row on Home starts the run.
+
+Each projection names its own interest rate scenario set, its own index scenario set and the scenario numbers it runs. Every product and asset portfolio in the projection reads them. Products name an index by its column, never a file. A run under other economics is another projection. A valuation never takes its index scenarios from a projection.
+
+Under Products, Custom with every product cleared runs no product, and Summary says "No product is selected." In a run file, `lines: [none]` selects no product and `lines: []` selects every one.
 
 A blank can use a default other than zero. A run can stop when a file cannot be found or read, or when it contains an input the app cannot use. If a record has an issue date, the projection needs a valuation date to place the record in time.
 
 A blank line after a delimited file's heading is skipped without losing the first record. In a fixed-width file, each field's start and length count characters. An offset counted in bytes can differ.
 
 Leading zeros in in-force codes are kept. Ordinary code matches ignore surrounding spaces. A number assigned by a code mapping is already in the final units and is not scaled again. If an inherited assumption maps a code to a table by a relative path, it is read relative to the file that names the table.
+
+If an input varies by rules, a rule with no value gives its policies the input's blank.
 
 Clearing an inherited input or deleting an inherited entry removes it from the assumptions or strategy that uses it. The source is unchanged.
 
@@ -113,7 +121,8 @@ When a recent mix is copied for new sales, annual premium is averaged across pol
 
 - The product overviews: [fixed deferred annuity](products/fixed_deferred_annuity.md), [fixed indexed annuity](products/fixed_indexed_annuity.md), [payout annuity](products/payout_annuity.md), [term life](products/term.md), [whole life](products/whole_life.md), [preneed](products/preneed.md), [endowment](products/endowment.md), [universal life](products/universal_life.md), [indexed universal life](products/indexed_universal_life.md) and [interest-sensitive whole life](products/interest_sensitive_whole_life.md).
 - The valuation bases: [EBS](ebs.md), [US statutory](us_statutory.md) and [IFRS 17](ifrs17.md).
-- The [asset classes](asset_classes.md), the [limitations](limitations.md) and what is checked independently, on the [validation](validation.md) page.
+- The [asset classes](asset_classes.md) and the [limitations](limitations.md).
+- What is checked independently of the engine: [the validation page](validation.md) in the public repository.
 - Problems and questions are reported as issues on the public repository, https://github.com/actuarigo/actuarigo, with the version shown in Help › About Actuarigo.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

@@ -61,13 +61,10 @@ var tb4Known = map[string]string{
 	// The document page refuses to save these override and fixture files
 	// as they are (a message, nothing written).
 	"testdata/examples_legacy/preneed/sens/all_lapse_up_10.yaml": "not saved: the lapse scalar's times: in an override",
-	"testdata/gui_messages/fda_tenor.yaml":                       "not saved: the dynamic lapse's floor asked for",
 	// SN1a's sensitivity fixtures, opened here as plain liability files
 	// with no operators; their page opens them as sensitivities, and
 	// TestSensitivityFixturesUntouchedSave saves them untouched.
 	"testdata/gui_messages/sensitivity/sens/all_stress.yaml": "not saved: an every-product file's times: opened as a plain file",
-	"testdata/rolled/iul_nosg.yaml":                          "not saved: secondary guarantees not a list",
-	"testdata/us_stat/ag41_fda.yaml":                         "not saved: the minimum cash value rate's model805 block",
 }
 
 // runWritten reports a folder that opening or running the starter model

@@ -30,7 +30,9 @@ const ActualsRole = "actuals"
 
 // ActualsItems are the items an actuals row gives, in the order a step's
 // scalars list them. claims include any investment component;
-// investment_components are the part of claims that is one; acquisition
+// investment_components are the part of claims that is one, which IFRS 17
+// takes as what became payable in the period (B96(c)): there is no item for
+// one payable and not yet paid (csmInputs.investmentExperience); acquisition
 // are the acquisition cash flows paid; outstanding_claims are the incurred
 // claims not yet paid at the close's date (a balance, not a flow).
 var ActualsItems = []string{"premiums", "claims", "investment_components", "expenses", "acquisition", "outstanding_claims"}
@@ -439,11 +441,17 @@ func (c *compiler) lineOfEntity(line, entity string) bool {
 	return false
 }
 
+// misnamedComponents is the part of a line's investment components whose
+// rows name a group that is not one of the close's: no actuals item, but why
+// IFRS 17 does not read the line's claims left blank as zero.
+const misnamedComponents = "investment_components_misnamed"
+
 // actualsResult is an actuals node's output over its rows: the lines' and
 // the units' scalars, one information line per group that is not a unit
 // of the close, and one naming the file's rows left out for an amount with
 // no line or no item (skipped; every node of the close says the same line,
-// said once in the close's information).
+// said once in the close's information). A line with investment components
+// of such a group has misnamedComponents beside its scalars.
 func actualsResult(step, key string, rows []ActualsRow, skipped []int, unitOf func(ActualsRow) string) *Result {
 	type owner struct {
 		unit bool
@@ -461,6 +469,7 @@ func actualsResult(step, key string, rows []ActualsRow, skipped []int, unitOf fu
 		out.Information = append(out.Information, skippedActualsText(skipped))
 	}
 	said := map[string]bool{}
+	misnamed := map[string]float64{}
 	for _, r := range rows {
 		switch {
 		case r.Group == "":
@@ -469,6 +478,9 @@ func actualsResult(step, key string, rows []ActualsRow, skipped []int, unitOf fu
 			add(owner{unit: true, name: unitOf(r)}, r.Item, r.Amount)
 		default:
 			add(owner{name: r.Line}, r.Item, r.Amount)
+			if r.Item == "investment_components" {
+				misnamed[r.Line] += r.Amount
+			}
 			if k := r.Group + "\x00" + r.Line; !said[k] {
 				said[k] = true
 				out.Information = append(out.Information, fmt.Sprintf("Actuals: cohort %s of product %s (line %d) is not a cohort of this close; its amounts are kept against product %s as a whole.", r.Group, r.Line, r.Row, r.Line))
@@ -494,6 +506,9 @@ func actualsResult(step, key string, rows []ActualsRow, skipped []int, unitOf fu
 			if v, ok := sums[o][item]; ok {
 				out.Scalars = append(out.Scalars, runner.Scalar{Name: step + "." + item, Level: level, Owner: o.name, Value: v})
 			}
+		}
+		if v, ok := misnamed[o.name]; ok && !o.unit {
+			out.Scalars = append(out.Scalars, runner.Scalar{Name: step + "." + misnamedComponents, Level: level, Owner: o.name, Value: v})
 		}
 	}
 	return out

@@ -99,7 +99,7 @@ An input is a single value, a column of the in-force file, a table, or a value t
 | Declared rate | Fixed | 0 |
 | Ceiling | Fixed | 0.20 |
 
-No input is required. A blank strategy method is fixed. A blank surrender charge, free amount, policy fee, rider fee, partial withdrawal, annuitization rate, expense, commission or premium tax is zero. An expense item with no base is charged per contract, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank market rate gives no market value adjustment. If no minimum cash value basis is supplied, no minimum is projected. A blank floor or cap of the market value adjustment is no limit. On a scenario market rate, a blank scale is 1 and a blank spread is 0. A blank market value adjustment period is 12 months. A blank reference rate is the floor of the first fixed strategy, or no adjustment if there is none. A surrender charge entered for seven policy years is zero from the eighth. If the choice of whether the free amount applies on a full surrender is blank, it applies. A free amount read for each contract must be between 0 and 1, and a maturity age read for each contract a whole age from 1 to 150, or 0 for none. A floor times a credit multiplier at −1 or below, in any policy year, is refused.
+No input is required. A blank strategy method is fixed. A blank limit on what a renewal solves is no limit, also for a contract that the limit's rules or table give nothing. A blank share taking lifetime income is 0: no contract starts its withdrawals. A surrender factor by moneyness left blank is 1, and a point with no moneyness is not used. In mortality improvement, a blank yearly rate is 0, a blank base year is 2015, and a blank last year or number of years is no limit. A policy that the yearly rate's table has no row for is improved on the scale beside it. A blank surrender charge, free amount, policy fee, rider fee, partial withdrawal, annuitization rate, expense, commission or premium tax is zero. An expense item with no base is charged per contract, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank market rate gives no market value adjustment. If no minimum cash value basis is supplied, no minimum is projected. On the annuity purchase basis, a blank mortality is an annuity certain and a blank rate is 0. A blank floor or cap of the market value adjustment is no limit. On a scenario market rate, a blank scale is 1 and a blank spread is 0. On a partial withdrawal, the adjustment changes the cash paid, and the account falls by the withdrawal before it. A blank market value adjustment period is 12 months, and a blank choice of whether it renews is that it does not. A blank dynamic lapse sensitivity or floor is 0, and a blank cap is no limit. A blank market rate of a dynamic lapse is 0. On the lifetime income rider, the blank choices are that the roll-up stops at the first withdrawal and that step-ups continue after withdrawals start. A blank reference rate is the floor of the first fixed strategy, or no adjustment if there is none. A surrender charge entered for seven policy years is zero from the eighth. If the choice of whether the free amount applies on a full surrender is blank, it applies. A free amount read for each contract must be between 0 and 1, and a maturity age read for each contract a whole age from 1 to 150, or 0 for none. A floor times a credit multiplier at −1 or below, in any policy year, is refused.
 
 ## 3. The month, in order
 
@@ -142,7 +142,7 @@ For one group of contracts, each month:
 
 The cash value at a month-end is the account value then, after any index credit, with the surrender charge and market value adjustment of the month that follows, and at least the minimum cash value at that point. If no contracts stay, the per-contract detail can still show the guaranteed minimum, but cash value in force is zero.
 
-A start-of-year minimum cash value fee is taken at the first month's cash flow timing in the monthly detail. When the opening minimum in the policy summary is rebuilt, the fee is taken at the start of the month. For maturity income, the opening minimum is rolled forward without withdrawals, with scheduled rate redeterminations and fees. It is converted to annual annuity due payments.
+A start-of-year minimum cash value fee is taken at the first month's cash flow timing in the monthly detail. When the opening minimum in the policy summary is rebuilt, the fee is taken at the start of the month. For maturity income, the opening minimum is rolled forward without withdrawals, with scheduled rate redeterminations and fees. It is converted to the yearly payment of a whole life annuity due, on a table and rate given. Unless a number of years is given, maturity is the later of the 10th policy anniversary and the anniversary at age 70. The Model 805 rate can take a further reduction for indexed benefits. The condition Model 805 sets for that reduction is not checked.
 
 Reported surrenders include partial withdrawals and maturity benefits, which also appear separately. Reported index credit includes the term-ending credit paid at maturity.
 
@@ -150,14 +150,16 @@ Reported surrenders include partial withdrawals and maturity benefits, which als
 
 Each index strategy credits on a clock of its own. Its terms follow one another from the start of the term in progress at the valuation date, which began the months into the term before it. The first credit falls in the month that term ends.
 
-The index return is measured over the term from the levels of the index scenario.
+The index return is measured over the term from the levels of the index scenario. If the scenario ends before the horizon, its last level repeats and no index return is earned after it. The run log warns of it.
 
 | Measure | Index return |
 |---|---|
 | Point to point | `level at the term end / level at the term start − 1` |
 | Monthly average | `average of the term's month-end levels / level at the term start − 1`, the start level not in the average |
 | Monthly sum | The sum over the term of each month's `level / level a month before − 1`, each held at most at the monthly cap, a fall not limited |
-| Given by policy year | The return for the policy year the term starts in |
+| Given by policy year | The return for the policy year the term starts in. Refused for a monthly sum. |
+
+An index growing at a fixed annual rate has the level `(1 + growth rate)^(months from the valuation date / 12)`, the same in every scenario. It is measured in the same ways, and takes no dividend yield.
 
 A dividend yield takes `(1 − dividend yield)^(months from the term start / 12)` off each level. For the term in progress at the valuation date, a point-to-point return is measured from the valuation date and joined to the return to date: `(1 + return to date) × (1 + return since the valuation date) − 1`. A monthly sum adds the sum to date. A monthly average takes no return to date. With the average so far, its term in progress resumes: `(sum so far + sum of the remaining levels) / (months averaged + months left) / average start level − 1`, all levels over the level at the valuation date. Without it, the average runs from the valuation date. With no return to date and no average so far, the part of the term before the valuation date earns nothing.
 
@@ -173,6 +175,15 @@ The credit rate is then multiplied by the credit multiplier for the policy year 
 ### 3.2 The fixed strategy
 
 The declared rate is set in the first projected month and at each policy anniversary, for the policy year. It is the rate for the policy year, a point on the interest rate scenario times a multiplier plus a spread, or the asset portfolio's earned rate less a target spread. It is held between the floor and the ceiling. A current rate in the in-force file replaces it until the next anniversary.
+
+The asset portfolio's earned rate, here and in an option budget, is an annual rate read for one month:
+
+| When the rate is set | Earned rate |
+|---|---|
+| In the first projected month | The portfolio's book yield at the valuation date |
+| In a later month | `(1 + income of the month before / asset base at the start of that month)^12 − 1` |
+
+The income is net investment income plus the recognized realized gains and losses. With the gross choice, it is interest, amortization and interest on cash, less borrowing cost. The asset base is book value plus accrued interest plus any positive cash. The portfolio's income depends on the contracts' cash flows, so the projection is repeated until no month's earned rate moves by more than 0.0001 from one pass to the next, for at most 20 passes. A scenario still moving then keeps the results of its last pass, and the run log says so.
 
 ### 3.3 Renewal rates
 
@@ -191,7 +202,7 @@ Both formulas use the reference rate, the market rate at the start of the month,
 | Standard | `((1 + reference rate) / (1 + market rate))^(years left) − 1` |
 | Linear | `(reference rate − market rate) × years left` |
 
-The result is held between the floor and the cap. With the limit to the surrender charge, it is then held between minus and plus the policy year's surrender charge. On a partial withdrawal, the adjustment applies to the part above the free amount for the month: one twelfth of the free amount's share of the account value at the start of the month. It is added to the withdrawal paid, and a negative adjustment takes at most the withdrawal.
+The result is held between the floor and the cap. With the limit to the surrender charge, it is then held between minus and plus the policy year's surrender charge. On a partial withdrawal, the adjustment applies to the part above the free amount for the month: one twelfth of the free amount's share of the account value at the start of the month. It is added to the withdrawal paid, and a negative adjustment takes at most the withdrawal. The guaranteed withdrawals of a lifetime income rider take no adjustment.
 
 With dynamic lapse, the month's annual surrender rate is the rate for the policy year times a factor, held between 0 and 1, before it is made monthly. The factor is `1 + sensitivity × (market rate − declared rate)`, held between its floor and its cap. The declared rate is the average of the contract's fixed strategies, weighted by their values at the start of the month. A contract with no fixed strategy cannot take dynamic lapse.
 
@@ -202,7 +213,7 @@ The rider is a guaranteed lifetime withdrawal benefit. A record's contracts are 
 | Rider term | Effect |
 |---|---|
 | Benefit base | At the valuation date, the record's benefit base, or the account value if blank. Each premium is added to it, with a bonus in the first policy months if set. |
-| Roll-up | At each anniversary for a number of years from issue or from the valuation date: compound, simple on the premiums, or a fixed rate plus a multiple of the policy year's credited rate. It stops at the first withdrawal unless set to continue. |
+| Roll-up | At each anniversary for a number of years from issue or from the valuation date: compound, simple on the premiums, or a fixed rate plus a multiple (0 if blank) of the policy year's credited rate. It stops at the first withdrawal unless set to continue. |
 | Ratchet | Annual by default: at each anniversary, after the roll-up, the benefit base steps up to the account value if that is higher. After withdrawals have started, it applies unless switched off. |
 | Withdrawal percentage | By attained age at the first withdrawal, or from a table by that age and the years waited. It sets the guaranteed annual amount on the benefit base then. |
 | Utilization | The cumulative share of contracts withdrawing, by attained age or by policy year, not before the income start conditions (policy years from issue, a minimum age). A record whose withdrawals have started withdraws in full. |
@@ -210,9 +221,9 @@ The rider is a guaranteed lifetime withdrawal benefit. A record's contracts are 
 | Income increase | Optional: the guaranteed amount grows at each anniversary with the policy year's credited rate. The ratchet and the increase never both apply. |
 | Fee | A share of the benefit base, or of the account value, a year; monthly, or once in the last month of each policy year; for life or for a number of years |
 | Excess withdrawals | The partial withdrawal assumption above the unused guaranteed amount reduces the benefit base and the guaranteed amount, pro rata to the account value or dollar for dollar |
-| Moneyness | The benefit base over the account value at the start of the month. A table of factors by moneyness multiplies the surrender rate, the result capped at 1. |
+| Moneyness | The benefit base over the account value, both at the start of the month, before its premium and any roll-up or ratchet. It is 1 in the issue month. A table of factors by moneyness multiplies the surrender rate, the result capped at 1. |
 
-Each month the withdrawing contracts take the guaranteed amount times the efficiency, divided by 12, from the account value at the cash flow timing, with the partial withdrawal and the fee. In the month the account value runs out, the withdrawing share of the contracts left after that month's decrements stays in force at a zero account value, and the rest lapse with nothing paid. From then on the company pays each contract the guaranteed amount times the efficiency, divided by 12, at the cash flow timing, for life. A roll-up still in its term raises the benefit base and the guaranteed amount at each anniversary, with no part for credited interest, no ratchet and no income increase. There is no premium, fee, surrender, partial withdrawal, annuitization or cash value, and mortality continues. On death the rider pays nothing beyond the account value.
+Each month the withdrawing contracts take the guaranteed amount times the efficiency, divided by 12, from the account value at the cash flow timing, with the partial withdrawal and the fee. In the month the account value runs out, the withdrawing share of the contracts left after that month's decrements stays in force at a zero account value, and the rest lapse with nothing paid. From then on the company pays each contract the guaranteed amount times the efficiency, divided by 12, at the cash flow timing, for life. A roll-up still in its term raises the benefit base and the guaranteed amount at each anniversary, with no part for credited interest, no ratchet and no income increase. There is no premium, fee, surrender, partial withdrawal, annuitization or cash value, and mortality continues. On death the rider pays nothing beyond the account value. On a line with several designs, the withdrawals, fees, company payments and benefit base are also reported for each design held.
 
 ### 3.6 The hedge
 
@@ -277,7 +288,7 @@ Each item has its own column, named from its name, in each contract's monthly de
 | US statutory, legacy | The Commissioners' Annuity Reserve Valuation Method with updated market values (Actuarial Guideline 35 Type 2), on the integrated benefit streams of Actuarial Guideline 33. The fund is the floor path of the strategies plus the option value of the indexed credit above it, priced on a flat lognormal index. It is calculated at the valuation date and on anniversaries, and interpolated between. The reserve is the greatest present value, and not less than the cash value. A market value adjustment, a lifetime income rider and flexible premium contracts on the change-in-fund basis are each valued. A strategy on returns given by policy year, a strategy crediting its option budget, and a rider whose income or roll-up grows with credited interest, are left out and counted. | Unvetted |
 | US statutory, VM-22 | Not available | Not available |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the contract's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
-| IFRS 17 | The general model. The projected cash flows of the contract's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the account value in force and the investment component is what a surrender pays, a maturity up to its account value, and partial withdrawals and annuitized account values whole. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the contract's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the account value in force and the investment component is what a surrender pays less a positive market value adjustment, a maturity up to its account value, and partial withdrawals and annuitized account values whole. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid. | Unvetted |
 
 Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
@@ -404,4 +415,4 @@ No independent calculation covers these, among the features no check runs:
 - the EBS valuation of this product;
 - the IFRS 17 measurement of this product.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

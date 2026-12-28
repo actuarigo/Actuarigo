@@ -96,6 +96,145 @@ func TestOneSourceMenu(t *testing.T) {
 	})
 }
 
+// pathWord is a name that says it holds a path or a folder (ctx.dir,
+// runDir, sample_path), pathSubject one a text cut is called by when it is
+// one (p, abs); made is what may be made of a name before its use:
+// dir.replace(/x$/, "").
+var (
+	pathWord    = regexp.MustCompile(`(?i)(?:^|[._$])(?:\w*(?:dir|dirname|folder|path|root))$`)
+	pathSubject = regexp.MustCompile(`(?i)^(?:p|pth|abs|file|\w*(?:dir|folder|path|file))$`)
+	pathSource  = regexp.MustCompile(`(?i)(?:dir|dirname|folder|path|root)\b`)
+	made        = `(?:\.replace\(/(?:\\.|\[(?:\\.|[^\]])*\]|[^/\\\[])+/\w*,\s*"[^"]*"\))?`
+	name        = `([\w$]+(?:\.[\w$]+)*?)`
+	// The start of a text tested: the text, the folder, a separator added.
+	cutTest = regexp.MustCompile(name + `\.(?:startsWith|indexOf)\(\s*` + name + made + `\s*(?:(\+\s*["'](?:/|\\\\)["'])\s*)?\)`)
+	cutHead = regexp.MustCompile(name + `\.(?:slice|substring|substr)\(\s*0\s*,\s*` + name + made + `\.length\s*\)\s*===?\s*` + name + `(?:[^\w$.]|$)`)
+	cutAway = regexp.MustCompile(name + `\.replace\(\s*` + name + made + `\s*(\+\s*["'](?:/|\\\\)["']\s*)?,\s*(?:""|'')\s*\)`)
+)
+
+// prefixCut finds the lines of a script that cut a path at a folder's
+// length themselves: a test of the start (p.startsWith(dir),
+// p.indexOf(dir + "/"), p.slice(0, d.length) === d) with a cut at that
+// length there or within two lines, the length written there or held in a
+// variable, and p.replace(dir, ""). Such a cut takes /m/config2/t.csv as
+// inside /m/config and writes "2/t.csv", another file (ACT-355), or, with
+// "/" alone as the separator, takes no file as inside a Windows folder
+// (ACT-358): picker.js relTo is the one helper. Only a path counts: the
+// folder or the text cut is named as one (pathWord, pathSubject), the
+// folder's name was given one within the ten lines before, or a separator
+// is added to it; the start of a key or a word is no concern of this.
+func prefixCut(src string) map[int]string {
+	lines := strings.Split(src, "\n")
+	at := map[int]string{} // the folder's name, by line
+	for i, line := range lines {
+		near := strings.Join(lines[max(i-2, 0):min(i+3, len(lines))], "\n")
+		after := strings.Join(lines[i:min(i+3, len(lines))], "\n")
+		isPath := func(text, dir, sep string) bool {
+			if sep != "" || pathWord.MatchString(dir) || pathSubject.MatchString(text[strings.LastIndex(text, ".")+1:]) {
+				return true
+			}
+			given := regexp.MustCompile(`(?:^|[^\w$.])` + regexp.QuoteMeta(dir) + `\s*=\s*([^=;,][^;]*)`)
+			for _, l := range lines[max(i-10, 0) : i+1] {
+				if m := given.FindStringSubmatch(l); m != nil && pathSource.MatchString(m[1]) {
+					return true
+				}
+			}
+			return false
+		}
+		for _, m := range cutTest.FindAllStringSubmatch(line, -1) {
+			length := regexp.QuoteMeta(m[2]) + made + `\.length\b`
+			cut := regexp.MustCompile(`\.(?:slice|substring|substr)\(\s*` + length).MatchString(after)
+			for _, held := range regexp.MustCompile(`([\w$]+)\s*=\s*`+length).FindAllStringSubmatch(near, -1) {
+				cut = cut || regexp.MustCompile(`\.(?:slice|substring|substr)\(\s*`+regexp.QuoteMeta(held[1])+`\b`).MatchString(after)
+			}
+			if cut && isPath(m[1], m[2], m[3]) {
+				at[i+1] = m[2]
+			}
+		}
+		for _, m := range cutHead.FindAllStringSubmatch(line, -1) {
+			if m[2] == m[3] && isPath(m[1], m[2], "") {
+				at[i+1] = m[2]
+			}
+		}
+		for _, m := range cutAway.FindAllStringSubmatch(line, -1) {
+			if isPath(m[1], m[2], m[3]) {
+				at[i+1] = m[2]
+			}
+		}
+	}
+	return at
+}
+
+// No page cuts a path at a folder's length itself, with the separator or
+// without (picker.js relTo is the shared helper).
+func TestNoPrefixPathCut(t *testing.T) {
+	// A line that may, by its file and its text (its number moves with any
+	// change above it), with why.
+	fine := map[string]string{
+		`web/picker.js: return file.startsWith(at + "/") ? file.slice(at.length).replace(/^\/+/, "") : p;`:                                                                                               "relTo itself",
+		`web/pages/portfolios.js: const within = (hash) => { const r = hash.split("?")[0]; return r === salesBase || (r.startsWith(salesBase + "/") && /^\d+$/.test(r.slice(salesBase.length + 1))); };`: "a page's route, always with /",
+	}
+	found := map[string]bool{}
+	err := fs.WalkDir(webFS, "web", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") {
+			return err
+		}
+		raw, _ := fs.ReadFile(webFS, p)
+		lines := strings.Split(string(raw), "\n")
+		for n, dir := range prefixCut(string(raw)) {
+			at := p + ": " + strings.TrimSpace(lines[n-1])
+			found[at] = true
+			if fine[at] == "" {
+				t.Errorf("%s:%d cuts a path at the length of %s: use picker.js relTo", p, n, dir)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range fine {
+		if !found[p] {
+			t.Errorf("%s no longer needs its exception: remove it", p)
+		}
+	}
+	for src, want := range map[string]bool{
+		// The copies ACT-355 and ACT-358 removed, each form.
+		`const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };`:                        true,
+		`const relTo = (dir, p) => (p && p.startsWith(dir + "/") ? p.slice(dir.length + 1) : p);`:                                                             true,
+		`const relToDir = (dir, p) => (p && p.startsWith(dir.replace(/[\\/]$/, "") + "/") ? p.slice(dir.replace(/[\\/]$/, "").length + 1) : p);`:              true,
+		`const r = /^([\\/]|[A-Za-z]:)/.test(v) && dir && v.startsWith(dir.replace(/[\\/]$/, "") + "/") ? v.slice(dir.replace(/[\\/]$/, "").length + 1) : v;`: true,
+		`const rel = (p) => { const d = dirname(path); return p && p.startsWith(d + "/") ? p.slice(d.length + 1) : p; };`:                                     true,
+		`const rel = (p) => (p && p.startsWith(m.dir + "/") ? p.slice(m.dir.length + 1) : p);`:                                                                true,
+		`rv.financials = p.startsWith(runDir + "/") ? p.slice(runDir.length + 1) : p || NONE;`:                                                                true,
+		`const fromRun = (abs) => (abs.startsWith(runDir + "/") ? abs.slice(runDir.length + 1) : abs);`:                                                       true,
+		"const dir = dirname(st.projection) + \"/\";\nconst shown = (p) => (p.startsWith(dir) ? p.slice(dir.length) : p);":                                    true,
+		`runs.filter((r) => r.dir.startsWith(runs.dir + "/")).map((r) => r.dir.slice(runs.dir.length + 1) + "/");`:                                            true,
+		// The same written another way.
+		"if (p.indexOf(ctx.dir) === 0) {\n  return p.substring(ctx.dir.length + 1);\n}": true,
+		`p.indexOf(dir + "/") === 0 ? p.slice(dir.length + 1) : p`:                      true,
+		`v.startsWith(dir.replace(/[\\/]$/, "")) ? v.slice(dir.length) : v`:             true,
+		"const n = d.length;\nreturn p.startsWith(d) ? p.slice(n) : p;":                 true,
+		"const at = dirname(x);\nreturn v.startsWith(at) ? v.slice(at.length) : v;":     true,
+		`v.startsWith(at + "\\") ? v.slice(at.length + 1) : v`:                          true,
+		`p.slice(0, d.length) === d ? p.slice(d.length + 1) : p`:                        true,
+		`p.replace(d, "")`:       true,
+		`v.replace(dir, "")`:     true,
+		`v.replace(d + "/", "")`: true,
+		// No path, or no cut.
+		`relTo(dir, p)`:                                              false,
+		`hash.startsWith(base + "/")`:                                false,
+		`p.replace(/\/$/, "").startsWith(dir + "/")`:                 false,
+		`name.replace(suffix, "")`:                                   false,
+		`hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash`: false,
+		`id.startsWith(key) ? id.slice(key.length) : ""`:             false,
+	} {
+		if got := len(prefixCut(src)) > 0; got != want {
+			t.Errorf("found %v, want %v: %s", got, want, src)
+		}
+	}
+}
+
 // Every route the server mounts is one api.js calls, and every path api.js
 // calls is mounted: no dead endpoint, no call to a missing one.
 func TestEveryRouteInAPIJS(t *testing.T) {

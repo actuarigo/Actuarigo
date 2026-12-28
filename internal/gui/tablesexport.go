@@ -34,7 +34,7 @@ func (s *Server) tablesExportStart(r *http.Request) (any, error) {
 // tablesExportReq is POST /api/tables/export's request: the folder
 // (absolute) and the workbook's file name.
 type tablesExportReq struct {
-	Dir  string `json:"dir"`
+	Dir  string `json:"dir" path:"file"`
 	Name string `json:"name"`
 }
 

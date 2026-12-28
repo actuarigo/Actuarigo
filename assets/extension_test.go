@@ -276,6 +276,46 @@ func TestBalloonExtensionErrors(t *testing.T) {
 	}
 }
 
+// A trigger rule with no value beside a share and months is a trigger of 0; a
+// share or months rule with none is no extension for its loans, where both
+// stopped the load ("must be above 0"); a refinance term with none is the
+// loan's original term.
+func TestExtensionBlankRule(t *testing.T) {
+	run := func(body string) (string, *Bond) {
+		t.Helper()
+		c, err := loadExt(t, extAssumptions+body, dropRates(1, 0.06), ioLoan("M1"), "")
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		r := projectExt(t, c, 90, nil)
+		return fmt.Sprint(r.Par, r.Coupons, r.Principal), &c.Bonds[0]
+	}
+	none, _ := run("")
+	on, _ := run(benchExtension)
+	if none == on {
+		t.Fatal("the extension changes nothing")
+	}
+	for _, blank := range []string{"[{value: ~}]", "[{rating: CM1, value: 1}, {}]"} {
+		for _, body := range []string{
+			"extension: {trigger: 0.01, share: " + blank + ", months: 24}\n",
+			"extension: {trigger: 0.01, share: 0.5, months: " + blank + "}\n",
+			"extension: {trigger: " + strings.Replace(blank, "1}", "0.02}", 1) + ", share: " + blank + ", months: " + blank + "}\n",
+		} {
+			if got, b := run(body); got != none || b.extension != nil {
+				t.Errorf("%s: extends", strings.TrimSpace(body))
+			}
+		}
+		at0, _ := run("extension: {trigger: 0, share: 0.5, months: 24, refinance_term_years: 10}\n")
+		if got, b := run("extension: {trigger: " + strings.Replace(blank, "1}", "0.02}", 1) + ", share: 0.5, months: 24, refinance_term_years: 10}\n"); got != at0 || b.extension == nil || b.extension.trigger != 0 {
+			t.Errorf("trigger %s: not at 0", blank)
+		}
+		_, want := run("extension: {trigger: 0.01, share: 0.5, months: 24}\n")
+		if _, b := run("extension: {trigger: 0.01, share: 0.5, months: 24, refinance_term_years: " + blank + "}\n"); b.extension == nil || b.extension.refi != want.extension.refi {
+			t.Errorf("refinance term %s: not the loan's own", blank)
+		}
+	}
+}
+
 // qioValue is a quarterly interest-only loan's value per 1 of par with n
 // payments left, coupon c, on a flat annual effective curve y.
 func qioValue(n int, c, y float64) float64 {

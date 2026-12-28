@@ -99,7 +99,7 @@ var amountsPlace = valuationPlace{
 func (s *Server) valuationSaveFile(r *http.Request, vc *valuationCtx) (any, error) {
 	req, err := decode[struct {
 		Input string `json:"input"`
-		Dir   string `json:"dir"`
+		Dir   string `json:"dir" path:"file"`
 		Name  string `json:"name"`
 	}](r)
 	if err != nil {

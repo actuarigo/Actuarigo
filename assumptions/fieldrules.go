@@ -185,6 +185,46 @@ func (r *FieldRules) scheduleText(h Holding) (*IndexSchedule, []string) {
 	return (HoldingRules[string]{v: r.str}).ScheduleText(h)
 }
 
+// indexes are the holding indexes a field's table steps along (rules read
+// for holdings), nil for none.
+func (r *FieldRules) indexes() []string {
+	if r.text {
+		return HoldingRules[string]{v: r.str}.Indexes()
+	}
+	return HoldingRules[float64]{v: r.num}.Indexes()
+}
+
+// checkDates is an error for each value of a date field's rules or table
+// (every row along an index too) that is not a date; a blank is the field's
+// blank meaning.
+func (r *FieldRules) checkDates(key string) error {
+	if t := r.str.table; t != nil {
+		key += ": " + t.file
+	}
+	var errs []error
+	seen := map[string]bool{}
+	check := func(v string) {
+		if strings.TrimSpace(v) == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		if _, err := yamlx.ParseDate(v); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", key, err))
+		}
+	}
+	for _, v := range r.str.Values() {
+		check(v)
+	}
+	if t := r.str.table; t != nil {
+		for _, row := range t.textRows {
+			for _, v := range row {
+				check(v)
+			}
+		}
+	}
+	return errors.Join(capErrors(errs)...)
+}
+
 // HoldingText is Text for a holding, on rules read for holdings
 // (NewHoldingFieldRules): a holding no rule matches (no row of the table)
 // reads blank, the field's blank meaning, as a blank cell.
@@ -208,13 +248,16 @@ func (r *FieldRules) HoldingText(h Holding) (string, error) {
 // DerivedSpec is one field a record file's format gives by rules or a table
 // in place of a column (the format reader's derived field): Num is its
 // number in the record, Field its name, Spec its rule list or
-// {from_table, columns} as YAML decoded it, and Text whether its value is
-// text (a text or switch field: its values as written).
+// {from_table, columns} as YAML decoded it, Text whether its value is
+// text (a text or switch field: its values as written), and Date whether it
+// is a date (written YYYY-MM-DD, yamlx.ParseDate; a value that is not one
+// is an error where the rules are read).
 type DerivedSpec struct {
 	Num   int
 	Field string
 	Spec  any
 	Text  bool
+	Date  bool
 }
 
 // DerivedFields are a format's derived fields, each one's rules or table
@@ -228,8 +271,10 @@ type DerivedFields struct {
 // format: each field's rules and table match holdings
 // (NewHoldingFieldRules), and FillHolding fills a record. keys are the
 // holding keys a record's own fields give, each with the field it is read
-// from (sector: asset_class): a field whose rules read a key given by
-// another derived field is filled after it, so it reads the value filled,
+// from (sector: asset_class), and the holding indexes a table steps along,
+// each with the date field it is measured from (years_to_maturity:
+// maturity_date): a field whose rules or table read a key or an index given
+// by another derived field is filled after it, so it reads the value filled,
 // the one the page shows. Rules that come back to their own field, through
 // any number of others, are an error.
 func NewHoldingDerivedFields(specs []DerivedSpec, source string, known func(name string) bool, what string, keys map[string]string) (*DerivedFields, error) {
@@ -252,7 +297,8 @@ func NewHoldingDerivedFields(specs []DerivedSpec, source string, known func(name
 }
 
 // order puts the fields in the order they are filled: each after the
-// derived fields whose values its rules read (keys: rule key -> field).
+// derived fields whose values its rules or table read (keys: rule key or
+// holding index -> field).
 func (d *DerivedFields) order(keys map[string]string) error {
 	at := map[string]int{}
 	for i, f := range d.fields {
@@ -260,7 +306,7 @@ func (d *DerivedFields) order(keys map[string]string) error {
 	}
 	needs := func(f derivedField) []int {
 		var out []int
-		for _, a := range f.rules.Attributes() {
+		for _, a := range append(f.rules.Attributes(), f.rules.indexes()...) {
 			if j, ok := at[keys[a]]; ok && keys[a] != "" {
 				out = append(out, j)
 			}
@@ -312,6 +358,18 @@ type derivedField struct {
 	num   int
 	name  string
 	rules *FieldRules
+	date  bool
+}
+
+// text is a value read for the field as the reader holds it: a date as
+// YYYY-MM-DD, as a column's is (checkDates has read it), any other as given.
+func (f derivedField) text(v string) string {
+	if f.date {
+		if t, err := yamlx.ParseDate(v); err == nil {
+			return t.Format(yamlx.DateLayout)
+		}
+	}
+	return v
 }
 
 // NewDerivedFields reads specs' rules and tables (a table relative to
@@ -341,7 +399,10 @@ func buildDerivedFields(specs []DerivedSpec, source string, known func(name stri
 	out := &DerivedFields{}
 	var errs []error
 	for _, d := range specs {
-		r, err := newFieldRules(d.Spec, d.Field, source, d.Text, holdings)
+		r, err := newFieldRules(d.Spec, d.Field, source, d.Text || d.Date, holdings)
+		if err == nil && d.Date {
+			err = r.checkDates("fields." + d.Field)
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -355,7 +416,7 @@ func buildDerivedFields(specs []DerivedSpec, source string, known func(name stri
 			}
 		}
 		if !bad || !holdings {
-			out.fields = append(out.fields, derivedField{d.Num, d.Field, r})
+			out.fields = append(out.fields, derivedField{d.Num, d.Field, r, d.Date})
 		}
 	}
 	return out, errs
@@ -370,7 +431,7 @@ func (d *DerivedFields) Fill(rec []string, p Policy) (field string, err error) {
 		if err != nil {
 			return f.name, err
 		}
-		rec[f.num] = v
+		rec[f.num] = f.text(v)
 	}
 	return "", nil
 }
@@ -398,6 +459,7 @@ func (d *DerivedFields) FillHolding(rec []string, h Holding, set func(h *Holding
 				v = texts[int(x)] // the row the index places the holding on
 			}
 		}
+		v = f.text(v)
 		rec[f.num] = v
 		if set != nil {
 			set(&h, f.name, v)

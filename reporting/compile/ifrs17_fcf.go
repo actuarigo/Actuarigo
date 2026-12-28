@@ -223,6 +223,11 @@ func TimedCurveDiscount(spots []float64, spread float64, months int) (func(t int
 // the cash value at death (projection.Engine.SetDeathCashValue).
 var errNoDeathCash = errors.New("the run did not total the cash value at death of its account value contracts, which the investment component needs")
 
+// errNoSurrenderMVA refuses an account value aggregate whose run did not
+// total the positive market value adjustments paid on surrender (the same
+// setter), which would otherwise read as none.
+var errNoSurrenderMVA = errors.New("the run did not total the market value adjustments paid on surrender of its account value contracts, which the investment component needs")
+
 // IFRS17FCF are the components of an aggregate's cash flows at the
 // discount d (TimedCurveDiscount, or any factor of a flow paid at τ in
 // month t), each column at its own timing (the aggregate's Timing, as
@@ -235,7 +240,8 @@ var errNoDeathCash = errors.New("the run did not total the cash value at death o
 //     payments, annuitization benefits and cash dividends, less the
 //     investment component.
 //   - investment component (§2, b.InvestmentComponent): none; cash_value:
-//     full surrenders whole, maturities up to the account value released
+//     full surrenders less contingent terminal dividends, maturities
+//     up to the account value released
 //     (whole on a contract with no account value), deaths up to the
 //     cash value a surrender would pay that month before any market value
 //     adjustment, each contract's own, every month (an account value
@@ -243,7 +249,10 @@ var errNoDeathCash = errors.New("the run did not total the cash value at death o
 //     IFRS 17; the projection's totals carry no cash value of the
 //     contracts that die otherwise, DeathNotSeparated when the contracts
 //     pay a cash value); account_value: cash_value with
-//     partial withdrawals and annuitization benefits whole.
+//     partial withdrawals and annuitization benefits whole, less the
+//     positive market value adjustments paid on full surrender (each
+//     record's own: the account value less surrender charges, at most
+//     what is paid, so a negative adjustment lowers it).
 //   - expenses: the maintenance share of the maintenance and premium
 //     expenses, premium tax, and the renewal commissions net of the
 //     chargebacks made after policy year 1.
@@ -310,6 +319,14 @@ func ifrs17FCFFor(a *projection.Aggregate, d func(t int, tau float64) float64, b
 		if b.InvestmentComponent != "none" && b.InvestmentComponent != "" {
 			pw := a.PartialWithdrawals[t]
 			full := a.Surrenders[t] - pw - a.Maturities[t] - survival(t)
+			if p := a.Par; p != nil && b.InvestmentComponent == "cash_value" {
+				if t < len(p.ContingentSurrenderDividends) {
+					full -= p.ContingentSurrenderDividends[t]
+				} else if t < len(p.TerminalDividends) && full > 0 && a.DeathBenefits[t] == 0 && a.Maturities[t] == 0 {
+					// Without the split, only a surrender-only month is unambiguous.
+					full -= p.TerminalDividends[t]
+				}
+			}
 			matured, died := a.Maturities[t], 0.0
 			if a.AV != nil {
 				matured = math.Min(matured, a.AV.MaturityAV[t])
@@ -318,6 +335,13 @@ func ifrs17FCFFor(a *projection.Aggregate, d func(t int, tau float64) float64, b
 					return IFRS17Values{}, errNoDeathCash
 				}
 				died = cash
+				if b.InvestmentComponent == "account_value" {
+					gain, ok := a.SurrenderMVAGain(t)
+					if !ok && full != 0 {
+						return IFRS17Values{}, errNoSurrenderMVA
+					}
+					full -= gain
+				}
 			} else {
 				traditionalDeaths = traditionalDeaths || a.Deaths[t] > 0
 				paysCash = paysCash || full > 0
@@ -375,8 +399,12 @@ func ifrs17FCFFor(a *projection.Aggregate, d func(t int, tau float64) float64, b
 		last := n - 1
 		move := d(last, 1) - d(last, tm.Surrenders)
 		if b.InvestmentComponent != "none" && b.InvestmentComponent != "" {
-			v.InvestmentComponent += h.Paid * move
-			v.Claims += h.Cash * move
+			dividend := 0.0
+			if b.InvestmentComponent == "cash_value" {
+				dividend = h.ContingentDividend
+			}
+			v.InvestmentComponent += (h.Paid - dividend) * move
+			v.Claims += (h.Cash + dividend) * move
 		} else {
 			v.Claims += (h.Paid + h.Cash) * move
 		}

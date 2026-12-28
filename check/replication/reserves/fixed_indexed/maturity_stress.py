@@ -64,13 +64,16 @@ def main():
     control = max(picked, key=lambda r: r["pv"])
     engine = float(aligned["engine"])
     result = {"policy": record["id"], "month": 0, "maturity_age": MATURITY_AGE,
-              "rule": "before ACT-13" if a.before_act13 else "ACT-13: no surrender charge at maturity",
+              "rule": "surrender charge at maturity" if a.before_act13 else "no surrender charge at maturity",
               "engine": engine,
               "aligned_rebuild": float(aligned["rebuild"]), "aligned_difference": engine-float(aligned["rebuild"]),
               "aligned_binding": aligned["rebuild_binding"],
               "control_rebuild": control["pv"], "control_difference": engine-control["pv"],
               "control_binding": f"{control['candidate']}@{control['horizon_month']}"}
-    rebuild.write(a.out/"maturity_stress_comparison.csv", [result])
+    with (a.out/"maturity_stress_comparison.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, result, lineterminator="\n")
+        writer.writeheader()
+        writer.writerow({k: format(v, ".13g") if isinstance(v, float) else v for k, v in result.items()})
     for k, v in result.items():
         print(f"{k}: {v:,.2f}" if isinstance(v, float) else f"{k}: {v}")
 

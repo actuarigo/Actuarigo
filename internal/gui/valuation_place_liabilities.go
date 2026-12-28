@@ -451,7 +451,7 @@ func (s *Server) prudentEstimateUsers(path, name string) []map[string]string {
 		return out
 	}
 	for _, v := range st.Reporting {
-		setup, err := reporting.LoadSetup(v.File, v.Name)
+		setup, _, err := reporting.ReadSetup(v.File, v.Name)
 		if err != nil {
 			continue
 		}

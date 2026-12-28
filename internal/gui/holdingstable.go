@@ -13,10 +13,10 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 )
@@ -130,7 +130,7 @@ func (s *Server) getHoldingsTable(r *http.Request) (any, error) {
 		fromFile := scheduleFileIDs(files, dir, *p)
 		if out.Reporting {
 			for _, f := range p.holdings() {
-				if !strings.HasPrefix(f.Layout, projection.BuiltinPrefix) {
+				if !layout.Builtin(f.Layout) {
 					if layout, err := assets.LoadLayout(resolve(dir, f.Layout)); err == nil && slices.Contains(layout.FieldNames(), "sba_category") {
 						out.SBACategoryMapped = true
 					}

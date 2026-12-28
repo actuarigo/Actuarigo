@@ -6,8 +6,10 @@
 // POST /api/structure.
 import { api } from "../api.js";
 import { pages, shell } from "../shell.js";
+import { leavePicks } from "../picker.js";
 import { h, button, fill, toast, pickFile, dirname, basename, modal } from "../ui.js";
 import { askName } from "../model.js";
+import { confirmStructureSave } from "./remove.js";
 import { controlTable, dropdown, readback, note } from "../kit.js";
 
 const KIND = { product: "Product", new_sales: "New sales", portfolio: "Portfolio" };
@@ -33,7 +35,9 @@ export function structureRail(data, on) {
 }
 
 async function mappingPage() {
+  const shown = shell.opened();
   let saved = await api.structure();
+  if (!shown()) return;
   let data = saved, groupBy = "entity", show = "all", importNote = "";
   // ?block=<name> (the Entities page's counts, ST2b): grouped by block,
   // that block's group opened (marked and scrolled to).
@@ -112,7 +116,7 @@ async function mappingPage() {
     if (groupBy === "entity") return entityLabel(r.entity);
     return (r.block || "General") + " · " + entityLabel(r.entity);
   };
-  const shown = (r) => show === "all" || (show === "products" ? r.kind !== "portfolio" : show === "portfolios" ? r.kind === "portfolio" : !r.entity);
+  const listed = (r) => show === "all" || (show === "products" ? r.kind !== "portfolio" : show === "portfolios" ? r.kind === "portfolio" : !r.entity);
 
   // Export CSV: the server writes the file into a folder picked in the
   // program's own folder browser (a desktop window does not download),
@@ -132,7 +136,7 @@ async function mappingPage() {
   };
 
   const draw = () => {
-    const rows = data.rows.filter(shown);
+    const rows = data.rows.filter(listed);
     const groups = [];
     for (const r of rows) {
       const g = groupOf(r);
@@ -171,11 +175,13 @@ async function mappingPage() {
       openBlock = null; // once, as the page opens
     }
   };
-  shell.setActions([button("Revert", () => shell.queueSave(() => {
+  shell.setActions([button("Revert", () => (leavePicks(), shell.queueSave(() => {
     data = saved; changed.clear(); importNote = ""; shell.setDirty(false); draw();
-  }), "", { id: "mapping-revert" })]);
-  shell.setSave(() => shell.queueSave(async () => {
+  })), "", { id: "mapping-revert" })]);
+  shell.setSave(() => shell.queuePageSave(async () => {
     const documents = Object.fromEntries([...changed].map((kind) => [kind, data.documents[kind]]));
+    const dry = await api.saveStructure({ documents, dry: true });
+    if (!(await confirmStructureSave(dry.plan))) return false;
     saved = data = await api.saveStructure({ documents });
     changed.clear(); importNote = "";
     shell.setDirty(false); shell.changed(); draw(); toast("Structure saved");

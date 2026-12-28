@@ -373,6 +373,11 @@ func Project(c *Config, o Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("assets: %w", err)
 	}
+	// Only pricing shares scratch. A lone buy-and-hold bond has no peers.
+	prices := cv
+	if marketValues && (!noTrades || len(c.Bonds) > 1) {
+		prices = pricingCurve(cv, o.trial)
+	}
 	cashRate, err := monthlyRates(c.Cash.Rate, c.InterestRates, cv, c.Scenario, n)
 	if err != nil {
 		return nil, fmt.Errorf("assets: cash interest: %w", err)
@@ -478,7 +483,12 @@ func Project(c *Config, o Options) (*Result, error) {
 	if c.RealizedGains != GainsHook {
 		ex.gains = nil
 	}
-	if c.Strategy.FirstTrade == FirstTradeValuation {
+	// The valuation date's trades are counted in month 1's totals, so a
+	// projection of no months makes none: it reads the opening position (a
+	// solve's starting assets at scale 1, ValuationHoldings).
+	if n == 0 {
+		// no trades
+	} else if c.Strategy.FirstTrade == FirstTradeValuation {
 		// strategy.first_trade: valuation: a round at month 0, before
 		// month 1, so the opening cash does not idle a month.
 		if err := ex.trade(0, 0, strat); err != nil {
@@ -576,7 +586,7 @@ func Project(c *Config, o Options) (*Result, error) {
 
 			h.MarketValue = 0
 			if marketValues && !lazy && !h.Matured {
-				if err := price(h, month, cv); err != nil {
+				if err := price(h, month, prices); err != nil {
 					return nil, err
 				}
 			}
@@ -593,7 +603,7 @@ func Project(c *Config, o Options) (*Result, error) {
 			priced = true
 			for i := range s.Holdings {
 				if h := &s.Holdings[i]; !h.Matured {
-					if err := price(h, month, cv); err != nil {
+					if err := price(h, month, prices); err != nil {
 						return nil, err
 					}
 				}

@@ -46,6 +46,7 @@ func (p *plainReader) fileDoc() map[string]any {
 		if doc, _, _, err := yamlx.LoadMerged(p.vc.setup.File, nil); err == nil {
 			text, _ := doc.Canonical()
 			_ = yamlx.Decode(text, &p.file)
+			putRight(p.file, p.vc.repairs)
 		}
 	}
 	return p.file

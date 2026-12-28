@@ -136,7 +136,9 @@ func (f files) at(dir string) runner.Options {
 
 // load materializes set into dir and loads the model, the valuation named
 // name and its basis's plan from there, the model as the close of date reads
-// it (period.OpenClose: that date and the valuation's horizon).
+// it (period.OpenCloseAsRun: that date and the valuation's horizon; a file of
+// the prior's read as its close ran it, the current close's own run having
+// refused any that is to be put right).
 func (c *Compiled) load(set InputSet, dir string, mf files, name, date string, emptyHoldings map[string]bool) (*valuation, error) {
 	if err := set.materialize(c.st, dir); err != nil {
 		return nil, err
@@ -150,7 +152,7 @@ func (c *Compiled) load(set InputSet, dir string, mf files, name, date string, e
 		}
 	}
 	o.Store, o.Workers, o.Version = c.o.lcf(), c.o.Workers, c.o.Version
-	closeModel, setup, own, err := period.OpenClose(o.Projection, name, date)
+	closeModel, setup, own, err := period.OpenCloseAsRun(o.Projection, name, date)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +371,7 @@ func CompileLadder(base *Compiled, prior *period.Period, ladder Ladder) ([]RungG
 		}
 		o := pmf.at(dir)
 		o.Store, o.Workers, o.Version = base.o.lcf(), base.o.Workers, base.o.Version
-		closeModel, setup, own, err := period.OpenClose(o.Projection, prior.Meta.Valuation, prior.Date)
+		closeModel, setup, own, err := period.OpenCloseAsRun(o.Projection, prior.Meta.Valuation, prior.Date)
 		if err != nil {
 			return nil, err
 		}

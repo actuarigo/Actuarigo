@@ -245,3 +245,37 @@ func TestUSStatD7MaturityIncome(t *testing.T) {
 		t.Errorf("paid-up income %v (%.6f), want 7,664.650620 (1e-6 relative)", sum.HasMaturityIncome, sum.MaturityIncome)
 	}
 }
+
+// The Section 6 test with no maturity given is at the deemed maturity, by
+// issue age: 15 years at 55, 10 at 62. Each runs as those years written
+// out, and the two ages' first shortfalls differ from the other's years.
+func TestSection6DeemedMaturity(t *testing.T) {
+	run := func(age, years int) (float64, int) {
+		t.Helper()
+		pb := &assumptions.PolicyBasis{AccountValue: &assumptions.PolicyAccountValue{
+			Crediting: assumptions.AVCrediting{Floor: 0.03}, SurrenderCharge: assumptions.EndingVector{0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07}}}
+		terms := &assumptions.PolicyContractTerms{ContractTerms: &assumptions.ContractTerms{}, MinimumCashValue: assumptions.AVMinimumCashValue{PremiumPct: 0.875, AnnualFee: 50,
+			FeeTiming: assumptions.FeeStartOfYear, Model805: model805(t, 0.0275, nil),
+			PresentValueTest: &assumptions.Model805PVTest{MaturityYears: years, MaxRateOverContract: 0.008}}}
+		c := d8Contract(100000, Single, 1)
+		c.IssueDate, c.IssueAge = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), age
+		var sum Summary
+		if err := model805Results(&c, pb, terms, 0, &sum); err != nil {
+			t.Fatal(err)
+		}
+		if got := terms.MinimumCashValue.PresentValueTest.MaturityYears; got != years {
+			t.Errorf("the policy's terms changed: %d years, want %d", got, years)
+		}
+		return sum.Section6Shortfall, sum.Section6Month
+	}
+	for age, years := range map[int]int{55: 15, 62: 10} {
+		n, month := run(age, 0)
+		wantN, want := run(age, years)
+		if n != wantN || month != want || wantN == 0 {
+			t.Errorf("issue age %d: %v short at month %d, want %v at %d (%d years)", age, n, month, wantN, want, years)
+		}
+		if _, other := run(age, 25-years); other == want {
+			t.Errorf("issue age %d: %d and %d years are both short at month %d: the case proves nothing", age, years, 25-years, want)
+		}
+	}
+}

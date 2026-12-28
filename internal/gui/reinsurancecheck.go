@@ -34,9 +34,11 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -53,7 +55,7 @@ type reinsCheckReq struct {
 }
 
 type reinsCheckFile struct {
-	Path   string         `json:"path"`
+	Path   string         `json:"path" path:"file"`
 	Values map[string]any `json:"values,omitempty"`
 }
 
@@ -75,6 +77,7 @@ type reinsShare struct {
 	Name         string  `json:"name"`
 	Share        float64 `json:"share"`
 	Proportional bool    `json:"proportional,omitempty"`
+	Unread       bool    `json:"unread,omitempty"` // no policy gives the share
 }
 
 // reinsBand is a band of a ladder: from Lower to Upper (nil: no upper
@@ -134,12 +137,16 @@ type reinsCheckResp struct {
 	Ladders []reinsLadder  `json:"ladders"`
 	// Varies are the treaties whose share varies by policy: the ladders
 	// hold their largest share, and the stack and Check a policy are not
-	// drawn.
-	Varies  []string    `json:"varies"`
-	Stack   *reinsStack `json:"stack,omitempty"`
-	Samples []float64   `json:"samples,omitempty"`
-	Most    string      `json:"most,omitempty"`
-	Held    *reinsHeld  `json:"held,omitempty"`
+	// drawn. OnPolicies: a share is read from the policies, so each band is
+	// that of the policy ceding the most of it; Unread are the treaties
+	// whose share none of them gives.
+	Varies     []string    `json:"varies"`
+	OnPolicies bool        `json:"on_policies,omitempty"`
+	Unread     []string    `json:"unread,omitempty"`
+	Stack      *reinsStack `json:"stack,omitempty"`
+	Samples    []float64   `json:"samples,omitempty"`
+	Most       string      `json:"most,omitempty"`
+	Held       *reinsHeld  `json:"held,omitempty"`
 }
 
 func (s *Server) reinsuranceCheck(r *http.Request) (any, error) {
@@ -148,6 +155,73 @@ func (s *Server) reinsuranceCheck(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return s.checkLineTreaties(req)
+}
+
+// Keep what the check read of the last few lines' in-force files across
+// keystrokes and pages. The run always reads its own inputs. Only what was
+// read from the file is reused, so changes to other shares, layer edges and
+// dates are checked against the current draft.
+type editorShareCache struct {
+	mu    sync.Mutex
+	lines []lineBounds // the last used first
+}
+
+type lineBounds struct {
+	key    summaryKey
+	keep   []projection.KeepRule
+	stamps [2]fileStamp
+	bounds reinsurance.ShareBounds
+}
+
+// maxLineBounds is the number of lines kept: Home checks every line in turn.
+const maxLineBounds = 16
+
+// same reports whether the bounds kept as b are of the same read as c's.
+func (b *lineBounds) same(c *lineBounds) bool {
+	return b.key == c.key && b.stamps == c.stamps && reflect.DeepEqual(b.keep, c.keep)
+}
+
+func (c *editorShareCache) check(files Files, set *projection.Settings, l projection.Line, links []reinsurance.Link) (*reinsurance.Treaties, error) {
+	if l.Inforce == "" || !slices.ContainsFunc(links, func(link reinsurance.Link) bool {
+		return link.Treaties.ReadsRecords() || link.Treaties.ReadsPolicyDates()
+	}) {
+		return runner.JoinTreatiesForLine(set, l, links, nil)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	at := lineBounds{key: summaryKey{l.Inforce, l.InforceLayout, l.Product, l.AllowDuplicateIDs}, keep: l.KeepRecords}
+	stamps := func() ([2]fileStamp, bool) {
+		var result [2]fileStamp
+		for i, path := range []string{l.Inforce, l.InforceLayout} {
+			fi, err := files.Stat(path)
+			if err != nil {
+				return result, false
+			}
+			result[i] = stampOf(fi)
+			if !result[i].settled(time.Now()) {
+				return result, false
+			}
+		}
+		return result, true
+	}
+	before, ok := stamps()
+	if !ok {
+		return runner.JoinTreatiesForLine(set, l, links, nil)
+	}
+	at.stamps = before
+	if i := slices.IndexFunc(c.lines, func(b lineBounds) bool { return b.same(&at) }); i >= 0 {
+		at.bounds = c.lines[i].bounds
+	}
+	ts, err := runner.JoinTreatiesForLine(set, l, links, &at.bounds)
+	if after, ok := stamps(); !ok || before != after {
+		// Do not display a cached verdict for files replaced during the check.
+		return runner.JoinTreatiesForLine(set, l, links, nil)
+	}
+	// The line's older reads give way to this one.
+	c.lines = slices.DeleteFunc(c.lines, func(b lineBounds) bool { return b.key == at.key && reflect.DeepEqual(b.keep, at.keep) })
+	c.lines = slices.Insert(c.lines, 0, at)
+	c.lines = c.lines[:min(len(c.lines), maxLineBounds)]
+	return ts, err
 }
 
 // checkLineTreaties is POST /api/reinsurance/check's answer.
@@ -168,10 +242,14 @@ func (s *Server) checkLineTreaties(req reinsCheckReq) (*reinsCheckResp, error) {
 	dir := filepath.Dir(model)
 	// The line's allowance overrides, by file, from the projection as the
 	// run reads it (none when it does not load: its errors are the run's).
+	source := projection.Line{Name: line.Name, Product: line.Product}
 	overrides := map[string]map[string]assumptions.Varying[[]float64]{}
-	if set, err := projection.LoadSettings(model); err == nil {
+	set := &projection.Settings{}
+	if loaded, err := projection.LoadSettings(model); err == nil {
+		set = &loaded
 		for _, l := range set.Lines {
 			if l.Name == line.Name {
+				source = l
 				for _, f := range l.Reinsurance {
 					overrides[cleanPath(f.Path)] = f.AllowanceOverrides
 				}
@@ -190,6 +268,7 @@ func (s *Server) checkLineTreaties(req reinsCheckReq) (*reinsCheckResp, error) {
 		return nil, err
 	}
 	var links []reinsurance.Link
+	var unfinished []reinsMessage
 	for _, f := range files {
 		if !filepath.IsAbs(f.Path) {
 			return nil, errors.New("internal error: path must be absolute")
@@ -213,15 +292,23 @@ func (s *Server) checkLineTreaties(req reinsCheckReq) (*reinsCheckResp, error) {
 			}
 			continue
 		}
-		links = append(links, reinsurance.Link{Treaties: ts, AllowanceOverrides: overrides[cleanPath(f.Path)]})
+		// Keys that do not go together, one read per policy: the file loads
+		// and the run stops. Listed, and the rest of the check goes on.
+		for _, t := range ts.Treaties {
+			for _, msg := range uiTexts(t.Unfinished()) {
+				unfinished = append(unfinished, reinsMessage{Text: msg, Treaty: t.Name})
+			}
+		}
+		links = append(links, reinsurance.Link{Treaties: ts, AllowanceOverrides: overrides[cleanPath(f.Path)], OverridesFile: set.SourceFile})
 	}
 	if len(out.Errors) > 0 || len(links) == 0 {
+		out.Errors = append(out.Errors, unfinished...)
 		out.OK = len(out.Errors) == 0
 		return out, nil
 	}
 	// The run's own check of the line's set, and the forms its product
 	// takes, as the run words them (runner.checkLineBasis).
-	ts, err := runner.JoinLineTreaties(line.Name, line.Product, links)
+	ts, err := s.treatyShares.check(s.files(), set, source, links)
 	if ts != nil {
 		if ferr := projection.CheckTreaties(line.Product, ts); ferr != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", ts.SourceFile, ferr))
@@ -231,7 +318,7 @@ func (s *Server) checkLineTreaties(req reinsCheckReq) (*reinsCheckResp, error) {
 	if ts != nil {
 		ladders = ts.Ladders()
 	}
-	out.Errors = placeErrors(err, ladders)
+	out.Errors = append(placeErrors(err, ladders), unfinished...)
 	out.OK = len(out.Errors) == 0
 	if ts == nil {
 		return out, nil
@@ -241,6 +328,7 @@ func (s *Server) checkLineTreaties(req reinsCheckReq) (*reinsCheckResp, error) {
 			out.Varies = append(out.Varies, t.Name)
 		}
 	}
+	out.OnPolicies, out.Unread = ts.OnRecords(), ts.UnreadShares()
 	for i := range ladders {
 		out.Ladders = append(out.Ladders, ladderOf(&ladders[i], ts, line.Product))
 	}
@@ -313,7 +401,7 @@ func placeErrors(err error, ladders []reinsurance.TreatyLadder) []reinsMessage {
 // the treaties leave the company whole.
 func ladderOf(l *reinsurance.TreatyLadder, ts *reinsurance.Treaties, product string) reinsLadder {
 	out := reinsLadder{Amount: map[reinsurance.LadderAmount]string{reinsurance.AmountFace: "face", reinsurance.AmountNAR: "nar",
-		reinsurance.AmountRetainedNAR: "retained"}[l.Amount], When: ladderWhenWords(l), Bands: []reinsBand{}}
+		reinsurance.AmountRetainedNAR: "retained"}[l.Amount], When: l.When(l.Bands...), Bands: []reinsBand{}}
 	if l.Amount == reinsurance.AmountRetainedNAR {
 		if out.Kept = retainedShare(ts, product); out.Kept != nil {
 			below := 1 - *out.Kept
@@ -335,30 +423,11 @@ func ladderOf(l *reinsurance.TreatyLadder, ts *reinsurance.Treaties, product str
 			rb.Upper = &up
 		}
 		for _, t := range b.Treaties {
-			rb.Treaties = append(rb.Treaties, reinsShare{Name: t.Name, Share: t.Share, Proportional: proportional[t.Name]})
+			rb.Treaties = append(rb.Treaties, reinsShare{Name: t.Name, Share: t.Share, Proportional: proportional[t.Name], Unread: slices.Contains(ts.UnreadShares(), t.Name)})
 		}
 		out.Bands = append(out.Bands, rb)
 	}
 	return out
-}
-
-// ladderWhenWords is the business and time a ladder covers, as BandError words
-// them, without the parentheses: "" for all of it.
-func ladderWhenWords(l *reinsurance.TreatyLadder) string {
-	var when []string
-	switch l.Scope {
-	case reinsurance.ScopeInforceOnly:
-		when = append(when, "on the business in force at the valuation date")
-	case reinsurance.ScopeNewBusinessOnly:
-		when = append(when, "on new business")
-	}
-	if !l.From.IsZero() {
-		when = append(when, "from "+l.From.Format(time.DateOnly))
-	}
-	if !l.To.IsZero() {
-		when = append(when, "until "+l.To.Format(time.DateOnly))
-	}
-	return strings.Join(when, ", ")
 }
 
 // retainedShare is the share of every policy the coinsurance and modco

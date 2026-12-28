@@ -17,6 +17,10 @@ func TestEmitRatePerPolicy(t *testing.T) {
 		{map[string]any{"rate": map[string]any{"from_inforce": "acc", "default": 0.02}}, "{rate: {from_inforce: acc, default: 0.02}}"},
 		{map[string]any{"rate": 0.03, "floor": map[string]any{"from_table": "floors.csv"}}, "{rate: 0.03, floor: {from_table: floors.csv}}"},
 		{map[string]any{"tenor": "5y", "spread": map[string]any{"from_inforce": "sp"}}, "{tenor: 5y, spread: {from_inforce: sp}}"},
+		// ACT-381: a floor with the rate on Default.
+		{map[string]any{"floor": 0.02}, "{floor: 0.02}"},
+		{map[string]any{"rate": nil, "floor": 0.02}, "{floor: 0.02}"},
+		{map[string]any{"floor": map[string]any{"from_table": "floors.csv"}}, "{floor: {from_table: floors.csv}}"},
 	} {
 		got, err := emitValue(kindVRate, c.v, "")
 		if err != nil || got != c.want {

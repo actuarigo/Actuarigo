@@ -16,7 +16,7 @@ type PlanParts struct {
 	Cells       string        `json:"cells,omitempty"`
 	CellsLayout string        `json:"cells_layout,omitempty"`
 	Issues      []PeriodParts `json:"issues"`
-	Seasonality []float64     `json:"seasonality,omitempty"`
+	Seasonality []*float64    `json:"seasonality,omitempty"`
 	IssueDay    string        `json:"issue_day,omitempty"`
 	Size        string        `json:"size"`
 	Mix         *MixParts     `json:"mix,omitempty"`

@@ -73,8 +73,6 @@ func icRun(t *testing.T, files map[string]string, assumedExpense, method string)
 	}
 	out := filepath.Join(dir, "out")
 	// run_inputs.csv does not record the structure files (a known gap).
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	var log bytes.Buffer
 	nf := "none"
 	if method == "cash_value" {

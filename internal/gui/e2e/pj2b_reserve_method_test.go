@@ -168,7 +168,7 @@ func TestProductReserveMethod(t *testing.T) {
 	// lands on it once the rows arrive.
 	e.open("/projection")
 	e.open("/product/fda/valuation?s=statutory-basis")
-	e.wait(`!!document.querySelector("#statutory-basis.landed")`)
+	e.wait(landedOn("statutory-basis"))
 
 	// Account value is not offered on a term product, nor Cash value on a
 	// SPIA, which has no cash values.

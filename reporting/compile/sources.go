@@ -1,6 +1,8 @@
 package compile
 
 import (
+	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/plan"
@@ -27,14 +29,25 @@ func SnapshotFiles(model *runner.Model, role string, provided map[string][]strin
 	if role == "holdings" {
 		for _, portfolio := range model.HoldingsPortfolios() {
 			for _, class := range portfolio.Classes {
-				// A class's holdings file and its companions: the
-				// portfolio's holdings list before classes.
-				for _, holding := range append([]projection.AssetFile{{File: class.File, Layout: class.Layout}}, class.Companions...) {
-					files = append(files, holding.File)
-					if holding.Layout != "" {
-						files = append(files, holding.Layout)
-					}
-				}
+				files = append(files, holdingsFiles(class)...)
+			}
+		}
+	}
+	return files
+}
+
+// holdingsFiles are the files class's holdings are read from: its holdings
+// file and its companions, each with its layout file. A built-in layout is
+// no file, so it is not listed. The tables a layout's fields are read from
+// are its files too.
+func holdingsFiles(class projection.AssetClass) []string {
+	var files []string
+	for _, f := range append([]projection.AssetFile{{File: class.File, Layout: class.Layout}}, class.Companions...) {
+		files = append(files, f.File)
+		if f.Layout != "" && !layout.Builtin(f.Layout) {
+			files = append(files, f.Layout)
+			if l, err := assets.LoadLayout(f.Layout); err == nil { // else the holdings' own read says why
+				files = append(files, assets.DerivedFiles(l)...)
 			}
 		}
 	}

@@ -85,7 +85,8 @@ type universe struct {
 	buckets   map[string][]string // bucket name -> its rows' names, in row order
 	file      string
 	sha256    string
-	layout    string // the layout file, or BuiltinPurchaseUniverse
+	layout    string   // the layout file, or BuiltinPurchaseUniverse
+	tables    []string // files read by the layout's derived fields
 	attrs     []string
 	stats     layout.ReadStats
 	unread    []string // header columns the built-in layout does not read
@@ -132,7 +133,7 @@ func readUniverse(path, layoutPath string, reject func(layout.Rejection), warn f
 	}
 	sum := sha256.Sum256(body)
 	u := &universe{weights: map[string]float64{}, buckets: map[string][]string{}, file: path, sha256: hex.EncodeToString(sum[:]),
-		layout: layoutPath, attrs: l.Attributes(), unread: unread}
+		layout: layoutPath, tables: DerivedFiles(l), attrs: l.Attributes(), unread: unread}
 	cat := purchaseUniverseCatalog
 	rd, err := NewRecordReader(bytes.NewReader(body), l)
 	if err != nil {

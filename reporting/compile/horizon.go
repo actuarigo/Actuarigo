@@ -56,6 +56,21 @@ func thousands(x float64) string {
 	return b.String()
 }
 
+// centsWord is an amount with thousands separators, and its cents when it
+// has any ("2,000", "72,030.75").
+func centsWord(x float64) string {
+	s := strconv.FormatFloat(math.Abs(x), 'f', 2, 64)
+	whole, _ := strconv.ParseInt(s[:len(s)-3], 10, 64)
+	out := thousands(float64(whole))
+	if cents := s[len(s)-3:]; cents != ".00" {
+		out += cents
+	}
+	if x < 0 && out != "0" {
+		return "-" + out
+	}
+	return out
+}
+
 // horizonNodes add, to the close's own graph (never a ladder rung's), one
 // unkeyed information node per line over the line's base projections: its
 // LCF nodes and its coupled lines' values from their solves, not those

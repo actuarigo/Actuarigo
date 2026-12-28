@@ -31,7 +31,7 @@
 // line counts the items held and the codes ignored ("1,527 riders on
 // 1,204 policies: ADB on 820, …"), from the in-force summary.
 
-import { h, button, bigMoney } from "../ui.js";
+import { h, button, num, checkNumber, bigMoney } from "../ui.js";
 
 const nf = (n) => Number(n).toLocaleString("en-US");
 export const policies = (n) => `${nf(n)} ${n === 1 ? "policy" : "policies"}`;
@@ -194,14 +194,14 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
       select(state.oneColumn, "Choose a column", (x) => { state.oneColumn = x; }, { id: P + "-one-column", "aria-label": `${cap(W.items)} column` }));
   } else if (state.how === "pairs") {
     const setCount = (n) => {
-      n = Math.max(1, Math.min(MAX_PAIRS, Math.round(Number(n) || 1)));
+      n = Math.max(1, Math.min(MAX_PAIRS, Math.round(num(n) || 1)));
       while (state.pairs.length < n) state.pairs.push({ description: "", amount: "" });
       state.pairs.length = n;
       redraw();
     };
     table = h("div", { class: "stack" },
       h("label", { class: "row small" }, "Number of pairs",
-        h("input", { type: "number", min: 1, max: MAX_PAIRS, step: 1, class: "narrow", id: P + "-npairs", value: state.pairs.length, onchange: (e) => setCount(e.target.value) })),
+        h("input", { type: "text", inputMode: "numeric", class: "narrow", id: P + "-npairs", value: String(state.pairs.length), onchange: (e) => { if (!Number.isNaN(checkNumber(e.target))) setCount(e.target.value); } })),
       h("div", { ...grid("pairs", W.pairsClass), id: P + "-pairs" },
         ["Pair", cap(W.code) + " column", ...values.map((v) => v.label), "Policies"].map((t) => h("span", { class: "sthead", text: t })),
         state.pairs.flatMap((p, i) => [
@@ -219,7 +219,8 @@ export function listBody({ s, row, line, state, save, redraw, addItem, W }) {
     const lists = {};
     const [amount, ...others] = values;
     if (state.how === "pairs") {
-      const ps = state.pairs;
+      const ps = state.pairs, count = document.getElementById(P + "-npairs");
+      if (count?.matches(".invalid")) { err.textContent = `“${count.value.trim()}” in Number of pairs is not a number.`; return; }
       if (ps.some((p) => !p.description || (amount && !p[amount.role]))) { err.textContent = `Choose a ${W.code} and an amount column for every pair.`; return; }
       lists[group.names] = ps.map((p) => p.description);
       if (amount) lists[amount.field] = ps.map((p) => p[amount.role]);

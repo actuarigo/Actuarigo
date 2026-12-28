@@ -294,7 +294,10 @@ func lapseWords(l *assumptions.LapseBlock, vals map[string]any, product string, 
 	// A zero schedule still lapses when an addition is given (the engine's
 	// rate is the schedule × the scale + the addition).
 	added := !l.Additive.IsFlat() || firstOr0(l.Additive.Values()) != 0
+	from, one := oneSource(l.Rates)
 	switch {
+	case one:
+		parts = append(parts, noun+" run at yearly rates "+readWords(from, shareWord)+".")
 	case l.Rates.IsFlat():
 		parts = append(parts, ratesWords(noun, verb, listAt(ws, 0), added))
 	case len(ws) == len(rules):
@@ -329,7 +332,7 @@ func lapseTableWords(l *assumptions.LapseBlock, vals map[string]any, product str
 		what = "Surrender rates"
 	}
 	parts := []string{rateTableWords(what, "after its last year a policy keeps its last year's rate", vals[lapseTableKey], lapseTableKey, path)}
-	scale, add := "a scale that varies by policy", "an addition that varies by policy"
+	scale, add := variesWords(l.Scalar, "a scale", lapseNum), variesWords(l.Additive, "an addition", shareWord)
 	if l.Scalar.IsFlat() {
 		scale = lapseNum(firstOr0(l.Scalar.Values()))
 	}
@@ -355,6 +358,9 @@ func skewWords(l *assumptions.LapseBlock, vals map[string]any, noun, verb string
 			return w
 		}
 		return none
+	}
+	if from, ok := oneSource(l.Skew); ok {
+		return "The share of a year's " + strings.ToLower(noun) + " in its first month is " + readWords(from, shareWord) + "."
 	}
 	rules, _ := decodeRules(vals[lapseSkewKey])
 	if len(rules) != len(ss) {
@@ -568,12 +574,12 @@ func lapseNum(x float64) string {
 func adjustWords(l *assumptions.LapseBlock) string {
 	var parts []string
 	if !l.Scalar.IsFlat() {
-		parts = append(parts, "multiplied by a scale that varies by policy")
+		parts = append(parts, "multiplied by "+variesWords(l.Scalar, "a scale", lapseNum))
 	} else if x := firstOr0(l.Scalar.Values()); x != 1 {
 		parts = append(parts, "multiplied by "+lapseNum(x))
 	}
 	if !l.Additive.IsFlat() {
-		parts = append(parts, "added to by an addition that varies by policy")
+		parts = append(parts, "added to by "+variesWords(l.Additive, "an addition", shareWord))
 	} else if x := firstOr0(l.Additive.Values()); x != 0 {
 		parts = append(parts, "added to by "+shareWord(x))
 	}
@@ -599,9 +605,18 @@ func dynamicWords(d assumptions.Varying[*assumptions.DynamicLapse], noun string)
 	text := "Dynamic lapse is on: " + noun + " rise when market rates are higher than the credited rate"
 	if ds := d.Values(); d.IsFlat() && len(ds) == 1 && ds[0] != nil {
 		x := ds[0]
-		return text + " (the market rate is " + creditWords(x.Market) + "), by a multiple kept between " + lapseNum(x.Floor) + " and " + lapseNum(x.Cap) + "."
+		return text + " (the market rate is " + creditWords(x.Market) + "), by a multiple " + multipleLimits(x) + "."
 	}
 	return text + ", by rules that vary by policy."
+}
+
+// multipleLimits are the dynamic multiple's limits in words; a blank cap
+// is none (the loader's largest number).
+func multipleLimits(d *assumptions.DynamicLapse) string {
+	if d.Cap == math.MaxFloat64 {
+		return "kept at " + lapseNum(d.Floor) + " or more"
+	}
+	return "kept between " + lapseNum(d.Floor) + " and " + lapseNum(d.Cap)
 }
 
 // dynamicLapseSummary is the dynamic lapse row's small line, the formula
@@ -644,7 +659,7 @@ func dynamicLapseSummary(req describeRequest) described {
 			market += " + " + shareWord(d.Market.Spread)
 		}
 	}
-	out.Text = "1 + " + lapseNum(d.Sensitivity) + " × (" + market + " − credited rate), kept between " + lapseNum(d.Floor) + " and " + lapseNum(d.Cap)
+	out.Text = "1 + " + lapseNum(d.Sensitivity) + " × (" + market + " − credited rate), " + multipleLimits(d)
 	return out
 }
 

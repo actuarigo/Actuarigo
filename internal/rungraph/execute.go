@@ -304,9 +304,13 @@ func (g *Graph) prepare(b Budget, log Logger) *execution {
 		}
 	}
 	e.prune()
+	// The ready list is made here, once every node served from the cache or
+	// pruned is known: finishing the cached ones above listed their
+	// dependants, some of them cached or pruned themselves since (ACT-382).
+	e.ready = nil
 	for i := range e.nodes {
 		if !e.rep.Nodes[i].finished && e.waiting[i] == 0 {
-			e.ready = append(e.ready, i)
+			e.addReady(i)
 		}
 	}
 	return e
@@ -632,9 +636,15 @@ func (e *execution) unready(i int) {
 	}
 }
 
+// addReady puts node i in the ready list, once, and never after it has
+// started: a node listed twice would run twice (ACT-382).
 func (e *execution) addReady(i int) {
-	k, _ := slices.BinarySearch(e.ready, i)
-	e.ready = slices.Insert(e.ready, k, i)
+	if !e.rep.Nodes[i].Start.IsZero() {
+		return
+	}
+	if k, found := slices.BinarySearch(e.ready, i); !found {
+		e.ready = slices.Insert(e.ready, k, i)
+	}
 }
 
 func (e *execution) run(ctx context.Context) (*Report, error) {

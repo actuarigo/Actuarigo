@@ -566,3 +566,28 @@ func TestAccountValueValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountValueValidationOrder(t *testing.T) {
+	b := avBasis()
+	b.Accounts[0].AssetFee = 2
+	b.Accounts[4].Shadow.PolicyFee = -3
+	b.COIPer1000 = RatesByAge{StartAge: 35, Rates: []float64{0, -1}}
+	b.Per1000FaceMonthly = []float64{0, -2, math.Inf(1)}
+	b.MaturityAge = -1
+	b.DeathBenefit = DeathBenefitBasis{
+		Corridor:        RatesByAge{StartAge: 40, Rates: []float64{1, math.NaN(), 0.9}},
+		NARDiscountRate: -1,
+	}
+	want := "account 1 (fixed) asset fee = 2 is outside [0, 1]\n" +
+		"account 5 (nlg): policy fee = -3 must not be negative\n" +
+		"COI per 1,000 at age 36 = -1 must not be negative\n" +
+		"charge per 1,000 of face in policy year 2 = -2 must not be negative\n" +
+		"charge per 1,000 of face in policy year 3 = +Inf must not be negative\n" +
+		"maturity age = -1 must not be negative\n" +
+		"death benefit: corridor factor at age 41 = NaN must be at least 1\n" +
+		"corridor factor at age 42 = 0.9 must be at least 1\n" +
+		"NAR discount rate = -1 must be greater than -1"
+	if err := b.Validate(); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}

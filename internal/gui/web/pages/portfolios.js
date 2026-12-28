@@ -29,6 +29,7 @@
 // section holding it.
 
 import { api } from "../api.js";
+import { withKept } from "../keptfiles.js";
 import { askName } from "../model.js";
 import { h, button, modal, toast, basename, field, fill, money } from "../ui.js";
 import { pages, shell, reroute } from "../shell.js";
@@ -99,7 +100,10 @@ async function startStarter() {
     h("p", { text: "This projection then runs the strategy, and its financial statements earn the portfolio's projected income instead of a fixed rate." })),
   actions: [{ label: "Cancel" }, { label: "Start", primary: true, value: true }] });
   if (!ok) return;
-  const r = await api.startAssets();
+  const r = await withKept((choice) => api.startAssets(choice), { label: "Folder",
+    use: "Use these files: the starter is set up on them as they are, and any of its files that are missing are copied again.",
+    save: "Or copy the whole starter into a new folder of the model:" });
+  if (r.canceled) return;
   if (!r.ok) { shell.banner("bad", "Not added:", r.errors); return; }
   shell.changed();
   toast("Added the starter portfolio");
@@ -132,11 +136,12 @@ menus.status("assets/portfolios", async () => {
   return { tags, attention: n ? (n === 1 ? "1 portfolio needs attention" : `${n} portfolios need attention`) : "" };
 });
 
-pages.register("assets/portfolios", async () => {
+pages.register("assets/portfolios", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   fill(main, h("p", { class: "muted", text: "Reading the portfolios…" }));
   const list = await api.portfolios();
+  if (!shown()) return;
   shell.setActions([button("New portfolio…", () => newPortfolio(list), "primary", { id: "new-portfolio" })]);
   const help = h("p", { class: "muted small" }, "Each portfolio is its holdings files and its assumptions. A projection pools the portfolios it selects (by name or tag, under Assets on its page) and runs one strategy. ",
     h("a", { href: "#/help/asset_portfolios", text: "Asset portfolios" }));
@@ -227,11 +232,12 @@ function classesGroup(p, onAdd) {
   return h("section", { class: "kgroup", id: "portfolio-classes", "data-group": "Classes" }, listRows({ name: "classes", items, addLabel: "Add class", onAdd }));
 }
 
-pages.register("portfolio", async ({ args }) => {
+pages.register("portfolio", async ({ args, shown }) => {
   const name = args[0];
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const [list, schema] = await Promise.all([api.portfolios(), api.schema(), portfolioRecords()]);
+  if (!shown()) return;
   const p = list.portfolios.find((x) => x.name === name);
   shell.setCrumbs([{ label: name }]);
   if (!p) { fill(main, h("p", { class: "muted" }, `The model has no portfolio ${name}. `, h("a", { href: "#/assets/portfolios", text: "Portfolios" }))); return; }
@@ -277,6 +283,7 @@ pages.register("portfolio", async ({ args }) => {
     return { crumbs: [crumbs[0], { label: title, href: sectionHref(name, sec) }, { label: ruleTitle }], title: ruleTitle, back: { href: sectionHref(name, sec), label: "‹ Back to " + title } };
   };
   const rules = sub ? await api.doc("portfolio", p.assumptions, "", true).then((d) => d.values.sale_priority).catch(() => null) : null;
+  if (!shown()) return;
   // A rule the file does not have (one added, discarded, then Back):
   // Sales instead.
   if (sub && !(Array.isArray(rules) && rules[Number(sub)])) { sub = ""; shell.replaceRoute(sectionHref(name, sec)); }
@@ -284,6 +291,7 @@ pages.register("portfolio", async ({ args }) => {
     layout, section: sec, sub, sectionHref: (s) => sectionHref(name, s), subHref: (s, n) => sectionHref(name, s) + (n ? "/" + n : ""),
     summary: holdingSummary(schema, p), holdingsLayouts: p.layouts,
     rail, railProduct, top: () => incomeNote(list) || rowsNote(p) });
+  if (!shown()) return;
   if (sec !== "sales") return page;
   // Sales and its rules' pages are one document, as a product's sections
   // are (the shell's within, sectionNav's go): Add rule, a rule's row and

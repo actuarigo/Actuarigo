@@ -177,7 +177,7 @@ var closeFilePlace = valuationPlace{
 // file row (input), not saved yet, in the row's words.
 func (s *Server) valuationFile(r *http.Request, vc *valuationCtx) (any, error) {
 	req, err := decode[struct {
-		Path  string `json:"path"`
+		Path  string `json:"path" path:"file"`
 		Input string `json:"input"`
 	}](r)
 	if err != nil {

@@ -352,3 +352,35 @@ func TestExportEntriesLongPath(t *testing.T) {
 		t.Errorf("notes %q", notes)
 	}
 }
+
+// The tables a model names are the same when each of its YAML files starts
+// with a byte-order mark (Windows Notepad's "UTF-8 with BOM").
+func TestUsedTablesByteOrderMark(t *testing.T) {
+	model := starterCopy(t)
+	want, err := UsedTables(DiskReader, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	err = filepath.WalkDir(filepath.Dir(model), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".yaml") {
+			return err
+		}
+		n++
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(p, append([]byte("\ufeff"), raw...), 0o644)
+	})
+	if err != nil || n < 10 {
+		t.Fatalf("marked %d files: %v", n, err)
+	}
+	got, err := UsedTables(DiskReader, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want.Tables) == 0 || !slices.Equal(froms(got), froms(want)) || !slices.Equal(got.Notes, want.Notes) {
+		t.Errorf("tables %v, want %v; notes %v", froms(got), froms(want), got.Notes)
+	}
+}

@@ -39,6 +39,9 @@ func (l *YearList) UnmarshalYAML(unmarshal func(any) error) error {
 		out := make(YearList, len(list))
 		for i, x := range list {
 			v, ok := number(x)
+			if x == nil {
+				return fmt.Errorf("number %d in the list is blank: give a number (0 for none)", i+1)
+			}
 			if !ok {
 				return fmt.Errorf("year %d: %v is not a number", i+1, x)
 			}

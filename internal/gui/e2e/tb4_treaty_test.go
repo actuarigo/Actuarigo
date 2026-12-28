@@ -72,17 +72,17 @@ func TestTB4TreatyTablePages(t *testing.T) {
 		t.Errorf("an untouched save of the allowance changed the treaty file:\n%s", a)
 	}
 	// An edit on the page: year 2's share; saved inline in its own form.
-	e.js(`(() => { const c = [...document.querySelectorAll("[data-table-page-of] td input:not([data-index-cell])")]; const i = c[1]; i.value = "0.12"; i.dispatchEvent(new Event("input")); return true; })()`, nil)
+	// The save before it draws the table again: act waits for the page to be quiet and the cell drawn.
+	if !e.act(`(() => { const i = document.querySelectorAll("[data-table-page-of] td input:not([data-index-cell])")[1]; if (!i) return false; i.value = "0.12"; i.dispatchEvent(new Event("input")); return true; })()`) {
+		t.Fatal("no second share on the allowance's table page")
+	}
 	e.save()
 	e.wait(`!document.querySelector(".unsaved:not(.hidden)")`)
 	got, _ := os.ReadFile(tf)
-	if !strings.Contains(string(got), "allowance_pct_of_premium_by_policy_year: [0.6, 0.12]") && !strings.Contains(string(got), "allowance_pct_of_premium_by_policy_year: [0.60, 0.12]") {
-		t.Errorf("the allowance saved as:\n%s", got)
-	}
-	// (Any edit on a treaty page writes the treaty file anew, as the page
-	// always has; the other treaty's rates keep their table.)
-	if !strings.Contains(string(got), "rates: {table: yrt_rates_made_up.csv, scalar: 1}") {
-		t.Errorf("the YRT treaty's rates after the edit:\n%s", got)
+	// The year edited, and nothing else in the file: its first year's
+	// spelling, and the other treaty with its rates' lines and note.
+	if want := strings.Replace(string(before), "allowance_pct_of_premium_by_policy_year: [0.60, 0.10]", "allowance_pct_of_premium_by_policy_year: [0.60, 0.12]", 1); want == string(before) || string(got) != want {
+		t.Errorf("the treaty file after the edit:\n%s", strings.Join(lineDiff([]byte(want), got), "\n"))
 	}
 	e.noErrors("treaty table pages")
 }

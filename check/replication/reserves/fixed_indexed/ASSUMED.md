@@ -12,15 +12,15 @@ python3 check/replication/reserves/fixed_indexed/rebuild.py --opening-only --out
 python3 check/replication/reserves/fixed_indexed/rebuild.py --inputs check/replication/reserves/fixed_indexed/nonreserve
 ```
 
-The last command expects normalized files named `typical.csv`, `featured.csv`, and optionally `cohort.csv` from an engine-side operator. The reserve-free snapshots used for the committed calculations are included in `nonreserve/`. Their columns are `id,month,count,minimum_cash_value,cash_value,av_INDEX,av_FIXED,av_LONG,return_INDEX,return_LONG,rate_INDEX,rate_LONG,rate_FIXED,elapsed_INDEX,elapsed_LONG`. Count is exposure at the state date. Everything monetary is per policy. Month zero is opening, later months are at end of month. Opening fields may be provided and otherwise come from the in-force file with the modeled payable cash value. After maturity, missing rows are filled as zero counts. Positive-count EOM rows require each held strategy's account value. Cash payable and minimum cash value should be supplied where available. Current caps, fixed declared rates, months elapsed and term returns can be supplied or calculated from the fixture and the two deterministic index paths. Never give this script an engine reserve. Each case's main CSV contains one row per candidate per selected valuation point. The extra options CSVs show the separate installment prices and resulting account values by stream and strategy. Reserve columns repeat across candidates and should be deduplicated by record and month for reserve-specific comparisons.
+The last command expects normalized files named `typical.csv`, `featured.csv`, and optionally `cohort.csv` from an engine run. The reserve-free snapshots used for the committed calculations are included in `nonreserve/`. Their columns are `id,month,count,minimum_cash_value,cash_value,av_INDEX,av_FIXED,av_LONG,return_INDEX,return_LONG,rate_INDEX,rate_LONG,rate_FIXED,elapsed_INDEX,elapsed_LONG`. Count is exposure at the state date. Everything monetary is per policy. Month zero is opening, later months are at end of month. Opening fields may be provided and otherwise come from the in-force file with the modeled payable cash value. After maturity, missing rows are filled as zero counts. Positive-count EOM rows require each held strategy's account value. Cash payable and minimum cash value should be supplied where available. Current caps, fixed declared rates, months elapsed and term returns can be supplied or calculated from the fixture and the two deterministic index paths. Never give this script an engine reserve. Each case's main CSV contains one row per candidate per selected valuation point. The extra options CSVs show the separate installment prices and resulting account values by stream and strategy. Reserve columns repeat across candidates and should be deduplicated by record and month for reserve-specific comparisons.
 
 - **Typical.** Starter record `X0000000`, amount and issue data unchanged. The starter account uses an option-budget-as-credit strategy, which the [US statutory document](../../../../docs/actuarial/us_statutory.md) lists as not valued. Replacing that one strategy with annual point-to-point capped crediting permits the test. Other covered terms remain representative of the starter. The index path is illustrative and used only for observed returns and projected cash flow states.
-- **Featured.** Starter-derived record `AUD_FIA_FEATURED`, same total opening value but split over two capped strategies with 12- and 24-month reset clocks and a fixed account. It adds nonzero floors, observed returns with opposite signs, current-term caps different from renewal caps, partial withdrawals, a policy fee, and market value adjustment with signed limits. It includes free withdrawals, minimum cash value, the purchase guarantee, and maturity. It does not cover a lifetime income rider or change in fund. Combining the rider with this record's maturity is prohibited in the FIA overview §6. The clean-room starter also did not provide a rider-input example; deferred annuity rider work is separate. Alternative FIA index crediting shapes are not tested.
+- **Featured.** Starter-derived record `AUD_FIA_FEATURED`, same total opening value but split over two capped strategies with 12- and 24-month reset clocks and a fixed account. It adds nonzero floors, observed returns with opposite signs, current-term caps different from renewal caps, partial withdrawals, a policy fee, and market value adjustment with signed limits. It includes free withdrawals, minimum cash value, the purchase guarantee, and maturity. It does not cover a lifetime income rider or change in fund. Combining the rider with this record's maturity is prohibited in the FIA overview §6. The rider is tested on deferred annuities, separately. Alternative FIA index crediting shapes are not tested.
 - **Cohort.** 25 starter records stratified by 2019–2025 issue year and by sex, and selected at different issue-age percentiles, with the same cap substitution. All use FIA7 and there is no separate risk-class field in the starter FIA layout. The supplied starter has only that plan for this product, and the chosen valuation mortality table is not differentiated by risk class. Issue-year rate bands are deliberately distinct and synthetic beyond the first band; they exercise selection but are not a validation of prescribed rate tables, duration rate formulas, or different mortality tables. Both long cases cover the 60-year starter projection with zero reserves after exposures terminate.
 
 ## Basis, mapping and judgment
 
-The regulation checked was the NAIC AP&P Manual (2026) local copy, AG 35 (Attachment 1, CARVM-UMV, steps 1–4) and AG 33 (Definitions ¶2–3 and Text ¶1–7). The local source paths are `naic/app/2026/ag-35.md`, `naic/app/2026/ag-33.md`, `naic/app/2026/app-a-820.md` (¶15), and `naic/app/2026/ag-41.md` (Background). The treatment of deductions also uses [Model 805 §4(A)(1)(a)](https://content.naic.org/sites/default/files/model-law-805.pdf#page=3). Also used the repository's US statutory document, FIA product overview §2–4, and limitations page. The publicly shipped IAM file identifies the source as the Society of Actuaries' mortality table collection. No Go files, tests, other checks, reserve outputs or specifications were consulted.
+The regulation used is the NAIC AP&P Manual (2026) local copy, AG 35 (Attachment 1, CARVM-UMV, steps 1–4) and AG 33 (Definitions ¶2–3 and Text ¶1–7). The local source paths are `naic/app/2026/ag-35.md`, `naic/app/2026/ag-33.md`, `naic/app/2026/app-a-820.md` (¶15), and `naic/app/2026/ag-41.md` (Background). The treatment of deductions also uses [Model 805 §4(A)(1)(a)](https://content.naic.org/sites/default/files/model-law-805.pdf#page=3). It also uses the repository's US statutory document, FIA product overview §2–4, and limitations page. The publicly shipped IAM file identifies the source as the Society of Actuaries' mortality table collection. The rebuild shares no code with the engine and takes no engine reserve.
 
 | Topic | Treatment and what a different choice changes |
 |---|---|
@@ -32,12 +32,12 @@ The regulation checked was the NAIC AP&P Manual (2026) local copy, AG 35 (Attach
 | Immediate cash and preferential purchase | The current payable cash floor is not the same as a zero-MVA immediate surrender candidate. AG 33 ¶6 also calls for a floor when unknown preferential current purchase rates are guaranteed. The fixture preserves the starter clause, and takes the maximum permitted 7% expense allowance on that separate floor. The documentation does not specify how the allowance is chosen. |
 | Gaps | The enumeration follows the documented cap of three prospective years, no future valuation considerations for the single premium contracts, and the documented limited partial-withdrawal pattern. No partial annuitization, flexible-premium accumulation, rider, option-average pricing, exact adjusted benefit option price, certification, or VM-22. Variances in these uncovered items are not results of this rebuild. |
 
-## Open-room reconciliation
+## Comparison with the engine
 
-The commands and choices above describe the preserved clean-room calculation. The
-fixture generator now connects the generated index levels to the projection.
-The untouched clean-room build is useful for sensitivity, not as a second
-measurement of the same engine conventions. For the engine-aligned comparison:
+The commands and choices above describe `rebuild.py`, the calculation made from the regulations and the documentation alone. The
+fixture generator connects the generated index levels to the projection.
+`rebuild.py` is useful for sensitivity, not as a second
+measurement of the same engine conventions. `reconcile.py` follows the engine on the conventions below, and is not independent on them. For the engine-aligned comparison:
 
 ```sh
 audit=/tmp/reserve-audit/fixed_indexed
@@ -57,10 +57,10 @@ generated projections and remove the line-level `reserve_method:` and
 `statutory_basis:` settings. Run those to a separate folder such as
 `/tmp/reserve-audit/engine-only/fixed_indexed-$case`, and pass
 `--nonreserve-engine /tmp/reserve-audit/engine-only` to the comparison.
-The committed comparisons were produced with that separate input.
+The committed comparisons use that separate input.
 
 - The table in US statutory §4 gives the forward on an annual-effective basis.
-  The clean-room option rate was continuous instead. The aligned option
+  `rebuild.py` uses a continuous option rate instead. The aligned option
   uses annual-effective risk-free interest, priced on the specific benefit
   in AG 35 Attachment 1, steps 1–3, including surrender charges and minima
   where applicable. The market value of the difference above the guaranteed
@@ -81,7 +81,7 @@ The committed comparisons were produced with that separate input.
   separate maxima. The typical and cohort contracts have a fixed account
   and one indexed account and are tested together. The annual free withdrawal
   reduces the future minimum proportionately to the withdrawal share when a
-  fund remains, instead of the clean-room dollar-for-dollar rule. The
+  fund remains, instead of the dollar-for-dollar rule of `rebuild.py`. The
   reserve, rather than each candidate, is interpolated from opening,
   anniversaries and the last live point. Actual payable cash and the
   applicable purchase-rate floor are then applied at each month-end.
@@ -98,23 +98,24 @@ The committed comparisons were produced with that separate input.
   reserve basis, or opening binding stream as separate comparable fields.
   A mortality table printed for the projection is not an output from the
   reserve calculation.
-- Mandatory maturity (ACT-13, #510): at maturity the surrender stream pays
+- Mandatory maturity: at maturity the surrender stream pays
   the contractual maturity benefit, the account or the minimum, with no
   surrender charge and no market value adjustment, discounted as the
-  surrender stream is. The clean-room build's separate Plan A maturity
-  stream is kept only as a diagnostic (`rebuild.py --separate-maturity-stream`,
+  surrender stream is. The separate Plan A maturity
+  stream of `rebuild.py` is only a diagnostic (`rebuild.py --separate-maturity-stream`,
   `reconcile.py --without-maturity-benefit`). `maturity_stress.py ACTUARIGO OUT`
   runs the typical record with maturity at age 74, inside its surrender
   charge, and writes `maturity_stress_comparison.csv`: the engine, this
-  aligned rebuild and the clean-room control. AG 33 does not settle here
+  aligned rebuild and `rebuild.py` as a control. AG 33 does not settle here
   whether a mandatory maturity is valued as an elective benefit (the
-  surrender rate) or a non-elective one (Plan A); the fix's rule is the
-  former. The December control, which took Plan A, was $270.97 below the
-  engine on the stress record.
-- A maturity after the horizon (ACT-11, #505): when mandatory maturity comes
+  surrender rate) or a non-elective one (Plan A); the engine's rule is the
+  former. On the stress record the engine gives $154,258.17 and the `rebuild.py` control
+  $154,260.27. With Plan A at maturity (`maturity_stress.py ACTUARIGO OUT --before-act13`)
+  the control gives $153,989.30, which is $268.87 below the engine.
+- A maturity after the horizon: when mandatory maturity comes
   after the `stream_horizon_years`-th anniversary, the grid runs on to the
   last anniversary before maturity, in both builds (`--without-maturity-grid`
-  stops it at the horizon, as before). A grid that long resets the indexed
+  stops it at the horizon). A grid that long resets the indexed
   account up to 37 times; above 4,000 account points `reconcile.py`
   merges them into 500 log-spaced buckets, each kept as at most two points
   with the bucket's mass, mean and variance. The three-year grids never

@@ -64,6 +64,9 @@ type leafRead struct {
 	// blank: the leaf is a pointer given no default, decoded as left out
 	// (the item's own blank meaning) in the block the loader builds.
 	blank bool
+	// idle: the leaf's blank stands for no number beside the block's other
+	// keys (yamlx.BlankDefault.Beside), so an operator does not reach it.
+	idle bool
 	// ops are the operators a file merged over this one applies to the
 	// value read (apply, yamlx operators.go: SN1a); a table's are its
 	// pending's.
@@ -197,7 +200,6 @@ func BlockLeaves(t reflect.Type, prefix string) []BlockLeaf {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	var out []BlockLeaf
 	if hasOwnDecoder(t) {
 		if !reflect.PointerTo(t).Implements(mappingFormType) {
 			return nil
@@ -205,6 +207,12 @@ func BlockLeaves(t reflect.Type, prefix string) []BlockLeaf {
 		f, _ := t.FieldByName(reflect.New(t).Interface().(mappingForm).mappingField())
 		return BlockLeaves(f.Type, prefix)
 	}
+	return fieldLeaves(t, prefix)
+}
+
+// fieldLeaves is BlockLeaves of struct t's fields, whatever decodes t.
+func fieldLeaves(t reflect.Type, prefix string) []BlockLeaf {
+	var out []BlockLeaf
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if !f.IsExported() {
@@ -230,6 +238,80 @@ func BlockLeaves(t reflect.Type, prefix string) []BlockLeaf {
 			out = append(out, BlockLeaves(sub, prefix+name+".")...)
 		}
 	}
+	return out
+}
+
+// BlockNumber is a number inside a block of a liability file that a policy
+// can read its own value of: the block or the list item holding it is then
+// made anew for each policy (readLeaves, ItemPolicy.For).
+type BlockNumber struct {
+	Block string // the key of the block or the list ("riders[]")
+	BlockLeaf
+	// Own: an assumption of its own inside a list's item or a GLWB design
+	// (a Varying there), which VariedNumbers leaves out.
+	Own bool
+}
+
+// BlockNumbers are the numbers inside the liability file's blocks, from the
+// file's shape: those of every assumption whose value is a block, and of
+// every list item that keeps its reads (ItemReads). Beside VariedNumbers,
+// which are the numbers that are a whole assumption.
+func BlockNumbers() []BlockNumber {
+	var out []BlockNumber
+	add := func(block string, leaves []BlockLeaf) {
+		for _, l := range leaves {
+			out = append(out, BlockNumber{Block: block, BlockLeaf: l})
+		}
+	}
+	reads := reflect.TypeFor[ItemReads]()
+	var walk func(t reflect.Type, key string, depth int)
+	item := "" // the list item or the design the walk is in
+	walk = func(t reflect.Type, key string, depth int) {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
+			if t.Kind() == reflect.Slice {
+				key += "[]"
+			}
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct || depth > 8 {
+			return
+		}
+		if isVaryingType(t) {
+			rules, _ := t.FieldByName("rules")
+			value, _ := rules.Type.Elem().FieldByName("value")
+			ok, integer := isNumberLeaf(value.Type)
+			if b := blockType(value.Type); b != nil {
+				add(key, BlockLeaves(b, ""))
+			} else if vector := isVectorLeaf(value.Type); item != "" && (ok || vector) {
+				out = append(out, BlockNumber{Block: item, BlockLeaf: BlockLeaf{Key: strings.TrimPrefix(key, item+"."), Integer: integer, Vector: vector}, Own: true})
+			}
+			return
+		}
+		if t == reflect.TypeFor[glwbBlockFile]() { // one block or a list of designs, in fields of its own
+			t = reflect.TypeFor[glwbFile]()
+		}
+		if f, ok := t.FieldByName("Reads"); ok && f.Type == reads {
+			defer func(was string) { item = was }(item)
+			item = key
+			add(key, fieldLeaves(t, "")) // an item decodes itself (DecodeItem)
+		}
+		for i := range t.NumField() {
+			f := t.Field(i)
+			name, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if strings.Contains(opts, "inline") {
+				walk(f.Type, key, depth+1)
+				continue
+			}
+			if name == "" || name == "-" || !f.IsExported() || f.Tag.Get("deprecated") != "" {
+				continue
+			}
+			if key != "" {
+				name = key + "." + name
+			}
+			walk(f.Type, name, depth+1)
+		}
+	}
+	walk(reflect.TypeFor[liabilityFile](), "", 0)
 	return out
 }
 
@@ -287,6 +369,12 @@ func blockLeafSites(t reflect.Type, n ast.Node, prefix string, path []int) ([]le
 		}
 		ft := t.FieldByIndex(idx).Type
 		at := append(slices.Clone(path), idx...)
+		idle := !yamlx.BlankOf(t.FieldByIndex(idx)).Applies(func(name string) bool {
+			return slices.ContainsFunc(mappingEntries(n), func(x *ast.MappingValueNode) bool {
+				_, null := x.Value.(*ast.NullNode)
+				return entryKey(x) == name && x.Value != nil && !null
+			})
+		})
 		if isVectorLeaf(ft) && isReadMapping(e.Value) {
 			r, err := decodeLeafRead(e.Value, prefix+key, false)
 			if err != nil {
@@ -304,7 +392,7 @@ func blockLeafSites(t reflect.Type, n ast.Node, prefix string, path []int) ([]le
 					errs = append(errs, err)
 					continue
 				}
-				r.path, r.blank = at, ft.Kind() == reflect.Pointer
+				r.path, r.blank, r.idle = at, ft.Kind() == reflect.Pointer, idle
 				sites = append(sites, leafSite{entry: e, read: r})
 				continue
 			}
@@ -316,7 +404,7 @@ func blockLeafSites(t reflect.Type, n ast.Node, prefix string, path []int) ([]le
 				errs = append(errs, err)
 				continue
 			}
-			r.path, r.blank = at, ft.Kind() == reflect.Pointer && !r.hasDefault
+			r.path, r.blank, r.idle = at, ft.Kind() == reflect.Pointer && !r.hasDefault, idle
 			sites = append(sites, leafSite{entry: e, read: r})
 			continue
 		}
@@ -514,9 +602,18 @@ func (l *leafRead) missed(p Policy) bool {
 	case l.vtable != nil:
 		return l.vtable.table != nil && !l.vtable.matchesAny(p)
 	case l.table != nil:
-		return l.table.table != nil && !l.table.matchesAny(p)
+		return l.table.table != nil && !l.table.table.blankScaled && !l.table.matchesAny(p)
 	}
 	return false
+}
+
+// loadRuleTables reads the tables a leaf's own rules name ([{plan: A1,
+// from_table: f.csv}, …]), relative to the file at base.
+func (l *leafRead) loadRuleTables(base string) error {
+	if !l.rules {
+		return nil
+	}
+	return l.table.loadTable(base)
 }
 
 // leafTables are the tables the leaves read, for the tally of the records
@@ -527,8 +624,8 @@ func leafTables(leaves []leafRead) []tabled {
 		switch {
 		case l.vtable != nil && l.vtable.table != nil:
 			out = append(out, l.vtable)
-		case l.table != nil && l.table.table != nil:
-			out = append(out, l.table)
+		case l.table != nil:
+			out = append(out, l.table.readTables()...)
 		}
 	}
 	return out
@@ -552,10 +649,13 @@ func readLeaves[T any](base T, leaves []leafRead, p Policy) (T, error) {
 			continue
 		}
 		if l.missed(p) {
+			if l.blank { // never the 0 a block holds in its place (ACT-359)
+				clearLeaf(root, l.path)
+			}
 			continue // no row: the leaf as left out, the block's own blank meaning (TB D10)
 		}
-		if l.rules && l.table.noValueFor(p) {
-			continue // a rule with no value: the leaf as left out for this policy, the item's own blank meaning
+		if l.rules && l.table.asLeftOut(p) {
+			continue // a rule with no value, or no row in its table: the leaf as left out for this policy, the item's own blank meaning
 		}
 		if l.vector { // a list by policy year (UI03)
 			var xs []float64
@@ -589,6 +689,9 @@ func readLeaves[T any](base T, leaves []leafRead, p Policy) (T, error) {
 				return base, fmt.Errorf("%s: %w", l.key, err)
 			}
 			if l.integer && x != math.Trunc(x) {
+				if l.rules {
+					return base, fmt.Errorf("%s: the value %v is not a whole number (%s)", l.key, x, l.table.placeFor(p))
+				}
 				return base, fmt.Errorf("%s: the table's value %v is not a whole number", l.key, x)
 			}
 			setLeaf(root, l.path, x)
@@ -619,7 +722,7 @@ func readLeaves[T any](base T, leaves []leafRead, p Policy) (T, error) {
 // for any other.
 func (l *leafRead) wholeDefault() error {
 	if l.integer && l.hasDefault && l.def != math.Trunc(l.def) {
-		return fmt.Errorf("%s: default %v is not a whole number", l.key, l.def)
+		return yamlx.Worded(fmt.Sprintf("%s: default %v is not a whole number", l.key, l.def), &yamlx.ValueError{Key: l.key, Value: l.def, Rule: "must be a whole number"})
 	}
 	return nil
 }
@@ -633,7 +736,7 @@ func (l *leafRead) leftOut(p Policy) bool {
 		return false
 	}
 	if l.table != nil {
-		if l.missed(p) || (l.rules && !l.table.matchesAny(p)) {
+		if l.missed(p) || (l.rules && (!l.table.matchesAny(p) || l.table.asLeftOut(p))) {
 			return true
 		}
 		x, err := l.table.For(p)

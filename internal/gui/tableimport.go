@@ -23,7 +23,7 @@ import (
 // ("" for an import), and, to apply, the choice to overwrite tables edited
 // in Actuarigo.
 type tablesImportReq struct {
-	Workbook       string `json:"workbook"`
+	Workbook       string `json:"workbook" path:"file"`
 	Old            string `json:"old,omitempty"`
 	OverwriteEdits bool   `json:"overwrite_edits,omitempty"`
 	// Edited are, to apply, the files of the tables edited in Actuarigo

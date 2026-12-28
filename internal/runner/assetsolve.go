@@ -86,9 +86,10 @@ func blockLiability(block *projection.Block, results map[string]*lineResult) ([]
 // line's total aggregate valued by projection.Aggregate.PVBenefitsAt on
 // its own segment's factors for the scenario
 // (assets.Collar.DiscountFactors), summed in the blocks' and their lines'
-// order.
-func blockPVBenefits(parts []blockPart, col *assets.Collar, res blockSolveResult) ([]float64, error) {
-	out := make([]float64, len(res.Scenarios))
+// order; and gross, the same of the benefits before what is ceded
+// (PVGrossBenefitsAt).
+func blockPVBenefits(parts []blockPart, col *assets.Collar, res blockSolveResult) (net, gross []float64, err error) {
+	net, gross = make([]float64, len(res.Scenarios)), make([]float64, len(res.Scenarios))
 	for k := range res.Scenarios {
 		for b, p := range parts {
 			var r *assets.Result
@@ -99,11 +100,11 @@ func blockPVBenefits(parts []blockPart, col *assets.Collar, res blockSolveResult
 				r = res.Results[k]
 			}
 			if r == nil {
-				return nil, fmt.Errorf("block %s: scenario %d has no projection at the answer", p.block.Name, res.Scenarios[k])
+				return nil, nil, fmt.Errorf("block %s: scenario %d has no projection at the answer", p.block.Name, res.Scenarios[k])
 			}
 			d, err := col.DiscountFactors(b, k, r)
 			if err != nil {
-				return nil, fmt.Errorf("block %s: scenario %d: %w", p.block.Name, res.Scenarios[k], err)
+				return nil, nil, fmt.Errorf("block %s: scenario %d: %w", p.block.Name, res.Scenarios[k], err)
 			}
 			for _, name := range p.block.Lines {
 				var lr *lineResult
@@ -114,17 +115,23 @@ func blockPVBenefits(parts []blockPart, col *assets.Collar, res blockSolveResult
 					lr = res.Coupled[k][name]
 				}
 				if lr == nil || lr.res.Groups[projection.TotalGroup] == nil {
-					return nil, fmt.Errorf("block %s: line %s has no projected result", p.block.Name, name)
+					return nil, nil, fmt.Errorf("block %s: line %s has no projected result", p.block.Name, name)
 				}
-				pv, err := lr.res.Groups[projection.TotalGroup].PVBenefitsAt(d)
+				total := lr.res.Groups[projection.TotalGroup]
+				pv, err := total.PVBenefitsAt(d)
+				var before float64
+				if err == nil {
+					before, err = total.PVGrossBenefitsAt(d)
+				}
 				if err != nil {
-					return nil, fmt.Errorf("block %s: scenario %d: line %s: %w", p.block.Name, res.Scenarios[k], name, err)
+					return nil, nil, fmt.Errorf("block %s: scenario %d: line %s: %w", p.block.Name, res.Scenarios[k], name, err)
 				}
-				out[k] += pv
+				net[k] += pv
+				gross[k] += before
 			}
 		}
 	}
-	return out, nil
+	return net, gross, nil
 }
 
 // segmentConfig is the block's segment's portfolios pooled under the
@@ -144,11 +151,16 @@ func segmentConfig(sh shared, block *projection.Block, sc int) (*assets.Config, 
 	if err != nil {
 		return nil, 0, fmt.Errorf("segment %s: %w", seg.Name, err)
 	}
-	cash := 0.0
+	return cfg, openingCash(block, seg), nil
+}
+
+// openingCash is the cash a block's solve starts with: its segment's
+// opening_cash for a standalone block, 0 for a pooled one.
+func openingCash(block *projection.Block, seg *projection.Segment) float64 {
 	if block.Fungibility == projection.FungibilityStandalone {
-		cash = seg.OpeningCash
+		return seg.OpeningCash
 	}
-	return cfg, cash, nil
+	return 0
 }
 
 // blockSegment is the segment a block's solve reads (segmentHoldings): the

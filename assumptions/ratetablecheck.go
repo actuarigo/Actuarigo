@@ -6,16 +6,21 @@ package assumptions
 // tallied as the run tallies them (TableMisses).
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
 
 // RateTable is a rate table loaded as a run loads it.
 type RateTable struct {
 	v tabled
+	// texts are a table of text's values (FromTableText), a rule's own
+	// table's among them; nil for a table of numbers.
+	texts []string
 }
 
 // RateTableColumn is a key column: its header, the in-force field or
@@ -69,7 +74,7 @@ func LoadFromTable(base, file, key, shape string, indexes []string, columns map[
 		if err := v.loadTable(base); err != nil {
 			return nil, err
 		}
-		return &RateTable{v: v}, nil
+		return &RateTable{v: v, texts: v.Values()}, nil
 	}
 	v := Varying[float64]{path: key, fromTable: pt}
 	if err := v.loadTable(base); err != nil {
@@ -127,7 +132,12 @@ func LoadRuleTable(base, file, key, shape string, indexes []string, rule map[str
 		if err := yamlUnmarshalAt(text, key, &v); err != nil {
 			return nil, err
 		}
-		return load(&v, func() []rowTable { return v.rowTables })
+		t, err := load(&v, func() []rowTable { return v.rowTables })
+		if err != nil {
+			return nil, err
+		}
+		t.texts = v.Values() // the rows the rule's conditions leave in
+		return t, nil
 	}
 	var v Varying[float64]
 	if err := yamlUnmarshalAt(text, key, &v); err != nil {
@@ -138,7 +148,7 @@ func LoadRuleTable(base, file, key, shape string, indexes []string, rule map[str
 
 // yamlUnmarshalAt decodes text into v, its messages naming key.
 func yamlUnmarshalAt(text []byte, key string, v any) error {
-	if err := yaml.Unmarshal(text, v); err != nil {
+	if err := yamlx.Unmarshal(text, v); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	return nil
@@ -151,6 +161,23 @@ func (t *RateTable) Applies(p Policy) bool {
 		return r.whens[r.closing].matches(p)
 	}
 	return true
+}
+
+// CheckChoices is an error for each value of a table of text (FromTableText)
+// that is not one of a choice's options, as its loader refuses it
+// (yamlx.Choice), a rule's own table (LoadRuleTable) included; nil for a
+// table of numbers.
+func (t *RateTable) CheckChoices(key string, options []string) error {
+	seen := map[string]bool{}
+	var errs []error
+	for _, x := range t.texts {
+		if !seen[x] {
+			seen[x] = true
+			_, err := yamlx.Choice(key, x, options...)
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // TableFirstIndex names an index and its lowest value across key blocks.

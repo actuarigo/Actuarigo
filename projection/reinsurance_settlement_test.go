@@ -114,19 +114,10 @@ func TestModcoAndYRTRecaptureFee(t *testing.T) {
 	}
 }
 
-// A treaty date before the valuation date is an error, as is a date with no
-// valuation date to place it.
+// A treaty date with no valuation date to place it is an error. A date
+// before the valuation date is not (ACT-175): reinsurance_standalone_test.go.
 func TestTreatyDatesChecked(t *testing.T) {
 	c := coinsurance("c", 0.5)
-	c.RecaptureDate = date(2025, 12, 31)
-	e, err := NewEngine(wlBasis(t), Config{Product: ProductWholeLife, HorizonMonths: 12, ValuationDate: date(2026, 1, 31)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.SetReserveBasis(testReserves{})
-	if err := e.SetTreaties(&reinsurance.Treaties{Treaties: []*reinsurance.Treaty{c}, SourceFile: "test.yaml"}); err == nil {
-		t.Error("a recapture_date before the valuation date loads")
-	}
 	undated, err := NewEngine(wlBasis(t), Config{Product: ProductWholeLife, HorizonMonths: 12})
 	if err != nil {
 		t.Fatal(err)
@@ -217,32 +208,28 @@ func TestEffectiveDate(t *testing.T) {
 			}
 		}
 	}
-	// An effective date before the valuation date is an error.
-	early := coinsurance("c", 0.5)
-	early.Effective = &reinsurance.Effective{Date: date(2025, 6, 30)}
-	e, err := NewEngine(wlBasis(t), Config{Product: ProductWholeLife, HorizonMonths: 12, ValuationDate: date(2026, 1, 31)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.SetReserveBasis(testReserves{})
-	if err := e.SetTreaties(&reinsurance.Treaties{Treaties: []*reinsurance.Treaty{early}}); err == nil {
-		t.Error("an effective date before the valuation date loads")
-	}
 }
 
 // New issues and an effective date: a policy issued before the date is in
-// force at it and settles in its month; one issued in that month or later is
-// ceded from issue, with no settlement.
+// force at it and settles in its month, also one issued earlier in that
+// month (a new issue is issued on the 1st: July 1 is before July 15, so it
+// is in the block taken on at inception, ACT-175); one issued on the date
+// or later is ceded from issue, with no settlement. A treaty effective on
+// the 1st takes a new issue of that day from issue.
 func TestEffectiveDateNewIssues(t *testing.T) {
-	c := coinsurance("c", 0.5)
-	c.Effective = &reinsurance.Effective{Date: date(2026, 7, 15)} // projection month 5
-	c.InitialCedingCommission = 3
-	e := datedTreatyEngine(t, 36, c)
-	e.SetAllowFutureIssue(true)
 	for _, tc := range []struct {
+		effective      time.Time
 		issue          time.Time
 		issued, settle int // projection months; settle −1 for none
-	}{{date(2026, 4, 1), 2, 5}, {date(2026, 7, 1), 5, -1}, {date(2026, 9, 1), 7, -1}} {
+	}{
+		{date(2026, 7, 15), date(2026, 4, 1), 2, 5}, {date(2026, 7, 15), date(2026, 7, 1), 5, 5}, {date(2026, 7, 15), date(2026, 9, 1), 7, -1},
+		{date(2026, 7, 1), date(2026, 6, 1), 4, 5}, {date(2026, 7, 1), date(2026, 7, 1), 5, -1},
+	} {
+		c := coinsurance("c", 0.5)
+		c.Effective = &reinsurance.Effective{Date: tc.effective} // projection month 5
+		c.InitialCedingCommission = 3
+		e := datedTreatyEngine(t, 36, c)
+		e.SetAllowFutureIssue(true)
 		mp := wlPoint()
 		mp.IssueDate, mp.DurationMonths = tc.issue, 0
 		f := project(t, e, mp).Flows
@@ -307,6 +294,31 @@ func TestSummaryFirstMonthCession(t *testing.T) {
 		for m, s := range r.Flows.Ceded[0].Share {
 			if s != 0 {
 				t.Fatalf("%s recaptured in month 1: share %v in month %d", form, s, m+1)
+			}
+		}
+	}
+}
+
+// Past treaty events determine opening cover without paying them again.
+func TestTreatyDatesAtClose(t *testing.T) {
+	for _, recaptured := range []bool{false, true} {
+		tr := coinsurance("c", 0.5)
+		tr.Effective = &reinsurance.Effective{Date: date(2025, 12, 1)}
+		tr.InitialCedingCommission = 25
+		want := 0.5
+		if recaptured {
+			tr.RecaptureDate = date(2026, 1, 31)
+			tr.RecaptureFee = 10
+			want = 0
+		}
+		e := datedTreatyEngine(t, 12)
+		if err := e.SetTreaties(&reinsurance.Treaties{AtClose: true, Treaties: []*reinsurance.Treaty{tr}}); err != nil {
+			t.Fatal(err)
+		}
+		c := project(t, e, wlPoint()).Flows.Ceded[0]
+		for m, share := range c.Share {
+			if share != want || c.InitialPremium[m] != 0 || c.CedingCommission[m] != 0 || c.RecapturePayment[m] != 0 {
+				t.Fatalf("recaptured %v, month %d: share %v, want %v, settlement %v, want 0", recaptured, m, share, want, c.Settlement(m))
 			}
 		}
 	}

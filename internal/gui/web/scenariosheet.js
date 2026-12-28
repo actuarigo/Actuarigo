@@ -29,12 +29,14 @@ export function describeSheet(sn) {
   const summary = h("p", { id: "sheet-summary" });
   const err = h("div", { class: "errtext", id: "sheet-error", role: "alert" });
   let seq = 0;
+  let saving = false;
   const say = (s, problem) => {
     fill(summary, h("strong", { text: d.name + ": " }), s ? summaryText(d.kind, s) : h("span", { class: "muted", text: "not read yet" }));
     err.textContent = problem || "";
   };
   // check reads the description as it stands (nothing written).
   const check = async () => {
+    if (saving) return;
     const n = ++seq;
     const r = await api.scenarioSave({ ...d, dry: true, header: sn.headers }).catch((e) => ({ error: e.message }));
     if (n !== seq) return;
@@ -73,8 +75,23 @@ export function describeSheet(sn) {
   let saved;
   return modal({ title: "Describe this file", wide: true, body,
     actions: [{ label: "Cancel" }, { label: "Save", primary: true, value: "ok", run: async () => {
-      const r = await api.scenarioSave(d).catch((e) => ({ error: e.message }));
-      if (r.error) { err.textContent = r.error; return false; }
+      if (saving) return false;
+      saving = true;
+      ++seq; // An earlier preview must not replace a save error.
+      const submitted = structuredClone(d);
+      const dialog = body.closest("dialog");
+      const controls = dialog.querySelectorAll("button:enabled, input:enabled, select:enabled");
+      for (const control of controls) control.disabled = true;
+      const blockEscape = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+      dialog.addEventListener("cancel", blockEscape, true);
+      const r = await api.scenarioSave(submitted).catch((e) => ({ error: e.message }));
+      if (r.error) {
+        saving = false;
+        dialog.removeEventListener("cancel", blockEscape, true);
+        for (const control of controls) control.disabled = false;
+        err.textContent = r.error;
+        return false;
+      }
       saved = r;
       return true;
     } }] }).then((v) => (v === "ok" ? saved : undefined));

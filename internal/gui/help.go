@@ -47,9 +47,11 @@ var helpProducts = map[string]string{
 	"preneed.md":                       "preneed",
 }
 
-// helpPages are the documents beside the index that the Help menu shows,
-// the same set the public repository shows. tables.md (the shipped tables'
-// sources and hashes) is embedded by the glob but not shown.
+// helpPages are the documents beside the index that the Help menu shows.
+// The public repository also holds validation.md (how the model is checked)
+// and tables.md (the shipped tables' sources and hashes): both are embedded
+// by the glob but not shown, and a link to one shows as text (help.js,
+// linker).
 var helpPages = map[string]bool{
 	"quick_start.md":   true,
 	"ebs.md":           true,
@@ -58,7 +60,6 @@ var helpPages = map[string]bool{
 	"asset_classes.md": true,
 	"limitations.md":   true,
 	"known_issues.md":  true,
-	"validation.md":    true,
 	"table_library.md": true,
 }
 

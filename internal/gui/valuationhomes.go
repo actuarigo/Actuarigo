@@ -699,9 +699,9 @@ var valuationHomes = []valuationHome{
 		Label: "Blocks calculated together", Kind: vkBlockGroups, Blank: "Each block alone",
 		Note: "A set is calculated together only where an exclusion test group covers the same blocks."},
 	{Basis: "us_stat", In: vinBlock, Key: "us_stat.vm20.amounts.additional_amount", Section: vsecLiabilities, Sub: subAmounts, Group: "Groups", Order: 10,
-		Label: "Additional amount for the stochastic reserve", Kind: vkGroupNumbers, Blank: "None: 0"},
+		Label: textAdditional, Kind: vkGroupNumbers, Blank: "None: 0"},
 	{Basis: "us_stat", In: vinBlock, Key: "us_stat.vm20.amounts.pimr", Section: vsecLiabilities, Sub: subAmounts, Group: "Groups", Order: 20,
-		Label: "Allocated PIMR", Kind: vkGroupNumbers, Blank: "None: 0"},
+		Label: textPIMR, Kind: vkGroupNumbers, Blank: "None: 0"},
 
 	// Assets (UP2d): Table A of the close, the spreads it reads (set on
 	// Reinvestment), Table K's line; the split of a block's starting assets
@@ -936,6 +936,7 @@ var valuationHomeless = map[string]map[string]string{
 	},
 	// UP1a §3.
 	"us_stat": {
+		"block:us_stat.asset_adequacy":                     "configured in the valuation file until ACT-115 adds the asset adequacy controls",
 		"block:us_stat.asset_split.curve":                  "the curve's name: the page offers the close's one curve (Scenarios and rates)",
 		"block:us_stat.vm20.asset_rules":                   "the company's VM-20 asset rules file: the program writes it from the close's tables and never shows it (P2)",
 		"block:us_stat.vm20.subgroups.name":                "a set of blocks' name: the page writes it",

@@ -18,6 +18,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -348,6 +349,7 @@ type rolled struct {
 	emptyAssetFiles     map[string]bool
 	generatedAssetFiles map[string]bool
 	actualHoldings      map[string]bool     // prior destinations proved compatible with actual topology
+	builtinHoldings     map[string]bool     // prior holdings files read through a built-in layout: never rolled
 	actualCash          map[string]bool     // standalone segments with unchanged membership
 	cashFields          map[string][]string // standalone cash fields actually rolled, by structure file
 	notes               []string
@@ -498,6 +500,10 @@ func (r *rolled) rollHoldings(st *store.Store, in rollIn, out string, ro *runner
 	}
 	adir := filepath.Join(out, "rolled", "assets")
 	hf, lf, cf := assets.RolledHoldingsFiles(in.t)
+	if errors.Is(ro.HoldingsRefused, runner.ErrBuiltinLayoutRoll) {
+		r.noteBuiltin(names, note)
+		return nil
+	}
 	if ro.HoldingsRefused != nil {
 		kept("the holdings do not roll: %v", ro.HoldingsRefused)
 		return nil
@@ -531,6 +537,9 @@ func (r *rolled) rollHoldings(st *store.Store, in rollIn, out string, ro *runner
 	case other > 0:
 		kept("the pool reads external cash flows: the rolled external holdings and their cash flows (rolled/assets/external_*) are not mapped onto the model's files yet")
 		return nil
+	case layout.Builtin(h.Layout):
+		r.noteBuiltin(names, note)
+		return nil
 	case h.Record != "bond_holdings":
 		kept("its layout reads %s records, not bond_holdings", h.Record)
 		return nil
@@ -541,7 +550,7 @@ func (r *rolled) rollHoldings(st *store.Store, in rollIn, out string, ro *runner
 	}
 	lp, err := rel(h.Layout)
 	if _, ok := in.set.files[lp]; err != nil || !ok {
-		kept("its layout %s is not a file of the snapshot (a built-in layout): the rolled holdings need theirs", h.Layout)
+		kept("its layout %s is not a file of the snapshot: the rolled holdings need theirs", h.Layout)
 		return nil
 	}
 	if cur := in.current.AssetFiles(); !sameHoldings(cur, in.curDir, hp, lp) {
@@ -621,7 +630,7 @@ func (r *rolled) shiftPortfolios(in rollIn, add addFunc, note noteFunc) error {
 // comments are not kept).
 func shiftScalars(body []byte, t int) (shifted []byte, what string, err error) {
 	var doc yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions(body, &doc, yaml.UseOrderedMap()); err != nil {
+	if err := yamlx.Unmarshal(body, &doc, yaml.UseOrderedMap()); err != nil {
 		return nil, "", err
 	}
 	di := slices.IndexFunc(doc, func(it yaml.MapItem) bool { return it.Key == "defaults" })

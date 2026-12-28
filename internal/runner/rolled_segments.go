@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/financials"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -147,6 +149,10 @@ func safeRolledRole(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\")
 }
 
+// ErrBuiltinLayoutRoll refuses the roll of holdings read through a built-in
+// layout: a rolled file needs a layout file of its own to be read through.
+var ErrBuiltinLayoutRoll = errors.New("holdings read through a built-in layout are not rolled forward")
+
 // rolledAssetClasses partitions the held state using the already-loaded
 // holdings inputs. In particular, CLO and ABS have the same record type
 // but must keep their own source and class assumptions.
@@ -171,6 +177,9 @@ func rolledAssetClasses(cfg *assets.Config, ar *assets.Result, snap assets.Snaps
 			case assets.RecordPrincipalSchedule, assets.RecordBondCallSchedule, assets.RecordMortgagePenalties:
 				continue
 			default:
+				if layout.Builtin(f.Layout) {
+					return nil, fmt.Errorf("%s: %w", f.File, ErrBuiltinLayoutRoll)
+				}
 				return nil, fmt.Errorf("cannot place a rolled %s input", f.Record)
 			}
 			fileIndex[f.File] = len(dest)

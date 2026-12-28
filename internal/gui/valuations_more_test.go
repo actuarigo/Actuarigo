@@ -64,8 +64,16 @@ func TestValuationCreateRemoveByteIdentical(t *testing.T) {
 // A projection run before a Create, Rename or Remove is still up to date:
 // the valuations: list moves no projection's numbers.
 func TestValuationsLeaveProjectionsFresh(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { valuationsLeaveProjectionsFresh(t, false) })
+	t.Run("byte-order mark", func(t *testing.T) { valuationsLeaveProjectionsFresh(t, true) })
+}
+
+func valuationsLeaveProjectionsFresh(t *testing.T, marked bool) {
 	s, dir := starterServer(t)
 	model := filepath.Join(dir, "projection.yaml")
+	if marked {
+		markYAML(t, dir)
+	}
 	in := func() runInput {
 		fi, _ := os.Stat(model)
 		raw, _ := os.ReadFile(model)

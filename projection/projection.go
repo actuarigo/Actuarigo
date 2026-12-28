@@ -332,7 +332,11 @@ func (e *Engine) projectCashFlows(mp ModelPoint, cf *CashFlows) (Summary, error)
 	if mp.Premium == nil && pb.Premium != nil {
 		mp.Premium = premiumPatternFromBasis(pb.Premium)
 	}
-	mp.setRatePremium(e.specFace[pb.DeathBenefit]) // the basis' face pattern, as projectTraditional sets it
+	face, err := e.facePattern(pb.DeathBenefit) // the basis' face pattern, as projectTraditional sets it
+	if err != nil {
+		return Summary{}, fmt.Errorf("%s: %w", mp.ID, err)
+	}
+	mp.setRatePremium(face)
 	if err := mp.Validate(); err != nil {
 		return Summary{}, err
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/goccy/go-yaml"
 )
 
 // blankKeys are the fields a product's layout starts blank (BlankStart, a
@@ -95,7 +94,7 @@ func featureBlockKey(ft feature, product string) string {
 // keys at their new places ({} when it does not parse).
 func parsedDoc(raw []byte) map[string]any {
 	var doc map[string]any
-	if yaml.Unmarshal(raw, &doc) != nil || doc == nil {
+	if yamlx.Unmarshal(raw, &doc) != nil || doc == nil {
 		return map[string]any{}
 	}
 	yamlx.MoveMap(doc, assumptions.UpgradeMoves)

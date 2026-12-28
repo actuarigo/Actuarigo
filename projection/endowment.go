@@ -40,8 +40,8 @@ package projection
 //     the death benefit (none for a pure endowment) and the maturity benefit
 //     at the end of the term (TraditionalTerms.Endowment), and the cash
 //     value at maturity is that benefit. Survival benefits are not valued
-//     on it: a record with any, on a line with a nonforfeiture basis, is an
-//     error. Reduced paid-up and post-level term are not supported
+//     on it: a record with one above 0% of the face, on a line with a
+//     nonforfeiture basis, is an error. Reduced paid-up and post-level term are not supported
 //     (products.go).
 //   - Participating (a dividends block): dividends.go runs as for whole
 //     life. At maturity the policies maturing are paid, with the maturity
@@ -112,7 +112,7 @@ func (e *Engine) newEndowmentPolicy(mp *ModelPoint, pe *assumptions.PolicyEndowm
 	if pe == nil {
 		return nil, fmt.Errorf("%s: product endowment needs the endowment block", mp.ID)
 	}
-	if e.nonforf != nil && len(pe.SurvivalBenefits) > 0 {
+	if e.nonforf != nil && pe.PaysSurvival() {
 		return nil, fmt.Errorf("%s: the nonforfeiture basis does not value survival benefits (endowment.survival_benefits): give the line nonforfeiture: none", mp.ID)
 	}
 	end := mp.CoverageMonths()
@@ -124,7 +124,7 @@ func (e *Engine) newEndowmentPolicy(mp *ModelPoint, pe *assumptions.PolicyEndowm
 	}
 	p := &endowmentPolicy{pe: pe, endMonths: end, faceShare: 1, out: out}
 	for i, sb := range pe.SurvivalBenefits {
-		if 12*sb.PolicyYear >= end {
+		if sb.Pays() && 12*sb.PolicyYear >= end {
 			return nil, fmt.Errorf("%s: endowment.survival_benefits: policy year %d is not before the end of the term (%d years); pay it as the maturity benefit", mp.ID, sb.PolicyYear, end/12)
 		}
 		if 12*sb.PolicyYear <= mp.DurationMonths { // paid before the projection start

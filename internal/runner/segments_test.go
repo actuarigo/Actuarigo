@@ -136,8 +136,6 @@ func csvTree(t *testing.T, dir string) map[string][]byte {
 // holdings and caches them by scenario, assetsFor), on scenarios 1 and 2
 // and a sensitivity.
 func TestOneSegmentEqualsNoStructure(t *testing.T) {
-	verifyInputs = false // the structure files are not recorded in run_inputs.csv (VB01_3c's flag)
-	defer func() { verifyInputs = true }()
 	holdings := strings.Split(strings.TrimSpace(readFile(t, "../../testdata/earned_portfolio/assets/holdings.csv")), "\n")
 	withSegment := func(rows []string) string {
 		out := holdings[0] + ",segment\n"
@@ -256,8 +254,6 @@ asset_strategies:`),
 // the run log and structure_summary.csv say so; the company asset files
 // are the segments' summed, and each segment's are in assets/<segment>/.
 func TestSegmentsCreditOwnEarnedRate(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	dir := earnedModel(t, standaloneFinancials(t, nil)) // scale_to is refused with a standalone segment (VB01_11f)
 	p := structuredEarned(t, dir, "two", tr07Holdings,
 		"format_version: 1\nblocks:\n"+
@@ -369,8 +365,6 @@ func TestSegmentsCreditOwnEarnedRate(t *testing.T) {
 // runs the fixture's scale_to: liabilities_plus_surplus on one pooled
 // segment).
 func TestScaleToRefusedWithStandalone(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	dir := earnedModel(t, map[string]string{
 		"financials.yaml": fileText(t, "financials.yaml", "{scale_to: liabilities_plus_surplus}", "{scale_to: liabilities}"),
 	})
@@ -437,8 +431,6 @@ func exactSum(t *testing.T, statements []*financials.Statement) {
 // maturing early: the account is sold down to nothing) fails the run,
 // naming the segment.
 func TestSegmentPoolRunsOut(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	dir := earnedModel(t, standaloneFinancials(t, nil)) // scale_to is refused with a standalone segment (VB01_11f)
 	short := `asset_id,coupon_type,par,book_value,market_value,coupon_rate,frequency,maturity_date,index,spread,rating,default_rate
 S1,fixed,50000,50000,50000,0.0900,2,2026-07-31,,,BB,
@@ -466,8 +458,6 @@ S1,fixed,50000,50000,50000,0.0900,2,2026-07-31,,,BB,
 // the files across scenarios leave it out, and earned_rate_solve.csv has
 // scenario 1 failed in segment tr07.
 func TestSegmentPoolRunsOutOneScenario(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	dir := earnedModel(t, standaloneFinancials(t, map[string]string{
 		"projection.yaml": fileText(t, "projection.yaml",
 			"    file: strategies/starter_fixed.yaml\n", "    file: strategies/starter_fixed.yaml\n  - name: hold\n    file: strategies/hold.yaml\n"),
@@ -535,8 +525,6 @@ TF1,float,110000,110000,110000,0.0300,4,2030-01-31,3m,0.0050,A,
 // company statement's segments, or the run's error.
 func twoEntitySurplus(t *testing.T, surplus, re string) ([]financials.SegmentResult, error) {
 	t.Helper()
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	dir := earnedModel(t, map[string]string{"financials.yaml": fileText(t, "financials.yaml", "initial_surplus: 25000", "initial_surplus: "+surplus)})
 	p := structuredEarned(t, dir, "two", tr07Holdings,
 		"format_version: 1\nblocks:\n"+
@@ -637,8 +625,6 @@ func TestInitialSurplusPerEntity(t *testing.T) {
 // (VB01_12e QA): a map whose one key is the default entity is the scalar
 // form, to the byte; any other name is an error naming it.
 func TestInitialSurplusDefaultEntity(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	dir := earnedModel(t, nil)
 	run := func(surplus string) (map[string][]byte, error) {
 		fin := fileText(t, "financials.yaml", "initial_surplus: 25000", "initial_surplus: "+surplus)
@@ -680,8 +666,6 @@ func TestInitialSurplusDefaultEntity(t *testing.T) {
 // deal with a trust (tr07), so the run has asset segments and takes the
 // segment path; the map must be the scalar form, to the byte.
 func TestInitialSurplusDefaultEntityDerived(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	deal := "format_version: 2\ndeal: d7\nassets: {kind: trust, portfolio: tr07}\ntreaties:\n" +
 		"  - name: coins_50\n    form: coinsurance\n    quota_share: 0.50\n    allowance_pct_of_premium_by_policy_year: [0.05]\n"
 	dir := earnedModel(t, standaloneFinancials(t, map[string]string{"deal7.yaml": deal, "assets/tr07.csv": tr07Holdings}))

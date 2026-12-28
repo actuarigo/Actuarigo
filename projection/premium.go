@@ -330,7 +330,7 @@ type PremiumPattern struct {
 
 // Validate checks the pattern on its own.
 func (p *PremiumPattern) Validate() error {
-	var errs []error // nil entries are fine: errors.Join drops them
+	var errs []error
 	switch p.Type {
 	case "", FixedAmountPremium:
 		if len(p.PctByPolicyYear) > 0 {
@@ -350,11 +350,11 @@ func (p *PremiumPattern) Validate() error {
 		if len(p.PctByPolicyYear) > 0 {
 			errs = append(errs, errors.New("a % by policy year applies to a fixed_pct premium only"))
 		}
-		errs = append(errs, yamlx.NonNegatives("premium rate per 1,000", p.RatePer1000), yamlx.NonNegative("premium policy fee", p.PolicyFee))
+		errs = yamlx.AppendErrs(errs, yamlx.NonNegatives("premium rate per 1,000", p.RatePer1000), yamlx.NonNegative("premium policy fee", p.PolicyFee))
 	default:
 		errs = append(errs, yamlx.ChoiceError("premium type", string(p.Type), string(FixedAmountPremium), string(FixedPctPremium), string(RatePer1000Premium)))
 	}
-	errs = append(errs,
+	errs = yamlx.AppendErrs(errs,
 		yamlx.Units("premium % by policy year", p.PctByPolicyYear),
 		yamlx.Units("front-end load", p.FrontEndLoad),
 		yamlx.Units("premium bonus", p.Bonus),
@@ -363,7 +363,7 @@ func (p *PremiumPattern) Validate() error {
 	if p.Type == FixedPctPremium && !assumptions.LevelScale(p.ScaleByPolicyYear) {
 		errs = append(errs, errors.New("a fixed_pct premium takes no premium scale by policy year"))
 	}
-	errs = append(errs, yamlx.NonNegativeInt("premium stop age", p.StopAge))
+	errs = yamlx.AppendErrs(errs, yamlx.NonNegativeInt("premium stop age", p.StopAge))
 	return errors.Join(errs...)
 }
 
@@ -755,9 +755,9 @@ func (e *Engine) checkModifiedNonforfeiture(mp *ModelPoint, pb *assumptions.Poli
 	if e.nonforf == nil || !mp.modifiedPremium() || !slices.Contains(levelPremiumNonforfeiture, e.cfg.Product) || TakesModifiedPremiums(e.nonforf) {
 		return nil
 	}
-	cvb := e.cashValues
-	if cvb == nil && pb.CashValues != nil {
-		cvb = e.specCV[pb.CashValues]
+	cvb, err := e.cashValueBasis(pb.CashValues)
+	if err != nil {
+		return fmt.Errorf("%s: %w", mp.ID, err)
 	}
 	if cvb != nil && !usesMinimum(cvb.Paid) {
 		return nil

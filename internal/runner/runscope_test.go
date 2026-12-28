@@ -14,7 +14,7 @@ import (
 // scopeModel writes a projection of three shipped test lines (preneed,
 // whole life, term) in two entities: block trad (preneed, term) in e1,
 // block wl (whole_life) in e2. It returns the projection's path.
-func scopeModel(t *testing.T) string {
+func scopeModel(t testing.TB) string {
 	t.Helper()
 	td, err := filepath.Abs("../../testdata")
 	if err != nil {
@@ -84,8 +84,6 @@ func sameTrees(t *testing.T, want, got string, except ...string) {
 
 // entities: [e1] runs exactly what lines: [preneed, term] runs.
 func TestSelectByEntityEqualsList(t *testing.T) {
-	verifyInputs = false // the structure files are not recorded in run_inputs.csv (VB01_3c's flag)
-	defer func() { verifyInputs = true }()
 	p := scopeModel(t)
 	list := scopeOptions(t, p, filepath.Join(t.TempDir(), "list"))
 	list.Lines = "preneed,term"
@@ -337,8 +335,6 @@ func mustAbs(t *testing.T, p string) string {
 // blocks: [deal_7], a block derived from a deal file, selects the deal's
 // lines and its assets portfolio: the run equals the hand-written list.
 func TestSelectDerivedDealBlock(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	p := ebsDerived(t)
 	fin := filepath.Join(filepath.Dir(p), "financials.yaml")
 	opts := func(out string) Options {
@@ -383,8 +379,6 @@ func TestSelectDerivedDealBlock(t *testing.T) {
 // whole portfolio; the run log says so once, and the structure's
 // findings (InspectStructure, the Structure page) carry it as a warn.
 func TestSelectSplitPortfolio(t *testing.T) {
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	holdings := strings.Split(strings.TrimSpace(readFile(t, "../../testdata/earned_portfolio/assets/holdings.csv")), "\n")
 	out := holdings[0] + ",segment\n"
 	for _, r := range holdings[1:] {
@@ -516,6 +510,8 @@ func TestScopeModelResolvesAsLoad(t *testing.T) {
 // so their portfolios being left out does not stop it; and it runs what
 // the same lines and portfolios listed by hand run.
 func TestSelectEntityLeavesOtherSegments(t *testing.T) {
+	// The structure's checks read the other entity's deal and its holdings,
+	// which this run's results do not use and its record does not list.
 	verifyInputs = false
 	defer func() { verifyInputs = true }()
 	model := "../../testdata/structure/group/projection.yaml"

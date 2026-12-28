@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/financials"
 )
 
 // Every key a generic document's loader takes has a name and help on the
@@ -241,4 +242,24 @@ func TestVectorFirstValues(t *testing.T) {
 		walk(string(kind), "", s.Fields)
 	}
 	walk("liability", "", liabilitySchema().Fields)
+}
+
+func TestPolicyLoanDescriptor(t *testing.T) {
+	for _, f := range documentSchemas[docFinancials].Fields {
+		if f.Key != "policy_loans" {
+			continue
+		}
+		var ids []string
+		for _, c := range f.Choices {
+			if c.Label == "" {
+				t.Errorf("no label for %q", c.ID)
+			}
+			ids = append(ids, c.ID)
+		}
+		if !slices.Equal(ids, financials.LoanTreatments) || !slices.Equal(f.Options, ids) || !f.Defaulted || f.Default != financials.LoansLiabilityOffset {
+			t.Fatalf("statement choices %v, options %v, default %v", ids, f.Options, f.Default)
+		}
+		return
+	}
+	t.Fatal("missing policy loan descriptor")
 }

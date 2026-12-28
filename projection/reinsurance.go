@@ -113,7 +113,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +122,42 @@ import (
 	"github.com/actuarigo/actuarigo/reinsurance"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
+
+// TreatyCoverage holds the quantities that cannot be read from ceded
+// payments. Premium and annuity units already have their own columns.
+type TreatyCoverage struct {
+	DeathBenefit, AccountValue, Policies []float64
+}
+
+var treatyCoverageCols = colSet[TreatyCoverage]{
+	{"DeathBenefit", func(c *TreatyCoverage) *[]float64 { return &c.DeathBenefit }, nil},
+	{"AccountValue", func(c *TreatyCoverage) *[]float64 { return &c.AccountValue }, nil},
+	{"Policies", func(c *TreatyCoverage) *[]float64 { return &c.Policies }, nil},
+}
+
+// Apply the policy's actual monthly share before grouping. A lifetime
+// recovery ratio would spread service outside the contractual dates.
+func (e *Engine) addTreatyCoverage(a *Aggregate, cf *CashFlows, mp *ModelPoint) error {
+	for k := range cf.Ceded {
+		c := &cf.Ceded[k]
+		tr := e.treaties.Treaties[k]
+		if !c.IsCoinsurance() || (tr.Effective == nil && tr.RecaptureDate.IsZero()) {
+			continue
+		}
+		ta := a.treaty(c.Name, c.Form)
+		u := orNew(&ta.DatedCoverage, a.Len(), treatyCoverageCols)
+		for t, share := range c.Share {
+			u.Policies[t] += share * cf.InForce[t]
+			if a.AV != nil {
+				u.AccountValue[t] += share * cf.AccountValueBOM[t]
+			}
+		}
+		if err := e.addDeathCover(u.DeathBenefit, cf, mp, c.Share); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // CededFlows are one treaty's ceded flows for a model point, one value per
 // projection month. Share is the ceded share per policy in the month; NAR
@@ -168,6 +203,10 @@ type CededFlows struct {
 	// RecapturePayment[0] replaces the opening reserve credit and so
 	// settles at the start of month 0, as an inception does, not at its end.
 	recapturedAtStart bool
+	// closesBefore is how many closes, counted from the valuation date's,
+	// come before the treaty is in force (Engine.closesBefore): 0 for one in
+	// force at the valuation date. InForceAtEnd reads it.
+	closesBefore int
 	// OpeningYRTCredit is a YRT treaty's credit against the reserve at the
 	// valuation date, for the policies in force then, written by a reserve
 	// basis that takes one (ReserveCreditBasis: us_stat's legacy formula
@@ -184,8 +223,8 @@ type CededFlows struct {
 	// at the end of the last projected month (endNAR), the month-end
 	// exposure no later month's NAR gives; 0 for other forms. The month-end
 	// reserve credit of every earlier month reads the next month's NAR.
-	NAREnd float64
-	LegacyYRTValued     bool
+	NAREnd          float64
+	LegacyYRTValued bool
 
 	fullSurrenders []float64 // the ceded part of CashFlows.fullSurrenders
 
@@ -226,10 +265,16 @@ func newCededFlows(t *reinsurance.Treaty, n int) CededFlows {
 }
 
 func (c *CededFlows) clone() CededFlows {
-	out := CededFlows{Name: c.Name, Form: c.Form, SettlesRecapture: c.SettlesRecapture, Inception: c.Inception, recapturedAtStart: c.recapturedAtStart, OpeningYRTCredit: c.OpeningYRTCredit, LegacyYRTValued: c.LegacyYRTValued, PV: c.PV}
+	out := CededFlows{Name: c.Name, Form: c.Form, SettlesRecapture: c.SettlesRecapture, Inception: c.Inception, recapturedAtStart: c.recapturedAtStart, closesBefore: c.closesBefore, OpeningYRTCredit: c.OpeningYRTCredit, LegacyYRTValued: c.LegacyYRTValued, PV: c.PV}
 	cededCols.clone(&out, c)
 	return out
 }
+
+// InForceAtEnd reports whether the treaty has taken effect by the end of
+// month t, −1 for the valuation date. A month-end reserve credit measured
+// on the next month's NAR reads it: a treaty effective in that next month
+// cedes then, and is not in force at the month-end.
+func (c *CededFlows) InForceAtEnd(t int) bool { return t+1 >= c.closesBefore }
 
 // IsCoinsurance reports whether the treaty is coinsurance (its ceded
 // reserve, ReserveEOM, leaves the cedant); IsYRT whether it is YRT
@@ -419,97 +464,134 @@ func (e *Engine) useTreaties(ts *reinsurance.Treaties) error {
 		return fmt.Errorf("%s: %w", ts.SourceFile, err)
 	}
 	e.treaties, e.treatyMonths, e.attrs = ts, months, nil
+	e.scopeByIssueDate = slices.ContainsFunc(ts.Treaties, (*reinsurance.Treaty).ScopeReadsIssueDate)
 	return e.setModcoRates()
 }
 
-// treatyMonths are a treaty's dates as projection months of the engine
-// (shifted with it for a new issue, futureissue.go): effective, the month
-// it takes effect (noEffective: always in force), and recapture, the month
-// from which every share is 0 (noRecaptureDate: no recapture_date).
-type treatyMonths struct{ effective, recapture int }
+// scopeCovers reports whether treaty k's applies_to takes the policy, by
+// its issue date (reinsurance.Treaty.CoversIssued, the one rule the band
+// checks and the IFRS 17 held groups read too). A record with no issue
+// date is taken as issued on the first day of its issue month.
+func (e *Engine) scopeCovers(pt *PolicyTreaty, mp *ModelPoint) bool {
+	return pt.CoversIssued(e.issueDateOf(mp), mp.NewIssue)
+}
 
-const (
-	noEffective     = math.MinInt
-	noRecaptureDate = math.MaxInt
-)
+// issueDateOf is the policy's issue date: the record's, or for a record
+// with none, the first day of the projection month −DurationMonths.
+func (e *Engine) issueDateOf(mp *ModelPoint) time.Time {
+	if !e.hasDates {
+		return mp.IssueDate
+	}
+	return issuedFrom(mp.IssueDate, mp.DurationMonths, e.calStart, e.monthOffset)
+}
 
-// shift is the months as seen from projection month m.
-func (tm treatyMonths) shift(m int) treatyMonths {
-	if tm.effective != noEffective {
-		tm.effective -= m
+// issuedFrom is issueDateOf on a calendar of months from start, the
+// record's DurationMonths counted from month offset.
+func issuedFrom(issue time.Time, durationMonths int, start time.Time, offset int) time.Time {
+	if !issue.IsZero() {
+		return issue
 	}
-	if tm.recapture != noRecaptureDate {
-		tm.recapture -= m
+	return AddMonths(start, offset-durationMonths)
+}
+
+// CedesInforce gives whether treaty t cedes a record of the in-force file
+// at valuation, by the projection's own rule: its applies_to on the
+// record's issue date (CoversIssued) and its applies_to_treaty_field. A
+// treaty already recaptured or not yet effective still counts its records.
+func CedesInforce(t *reinsurance.Treaty, valuation time.Time) func(mp *ModelPoint) bool {
+	issued := InforceIssued(valuation)
+	return func(mp *ModelPoint) bool {
+		return t.TakesTreatyField(mp.Treaty) && t.CoversIssued(issued(mp.IssueDate, mp.DurationMonths), false)
 	}
-	return tm
+}
+
+// InforceIssued gives the issue date an applies_to reads for a record of the
+// in-force file (issueDateOf), from its IssueDate and DurationMonths: the
+// record's, or for a record with none the
+// first day of the month its duration at valuation gives. With no valuation
+// date a record with none has none.
+func InforceIssued(valuation time.Time) func(issue time.Time, durationMonths int) time.Time {
+	start := Config{ValuationDate: valuation}.ProjectionStart()
+	return func(issue time.Time, durationMonths int) time.Time {
+		if valuation.IsZero() {
+			return issue
+		}
+		return issuedFrom(issue, durationMonths, start, 0)
+	}
 }
 
 // monthsOf is treaty k's months: always in force with no recapture date
 // when the line's treaties have no dates.
-func (e *Engine) monthsOf(k int) treatyMonths {
+func (e *Engine) monthsOf(k int) reinsurance.Months {
 	if e.treatyMonths == nil {
-		return treatyMonths{noEffective, noRecaptureDate}
+		return reinsurance.Months{Effective: reinsurance.NoEffective, Recapture: reinsurance.NoRecaptureDate}
 	}
 	return e.treatyMonths[k]
 }
 
-// recaptured reports whether a policy's treaty pt is recaptured in month
-// t: from its recapture_date's month, or after its recapture policy year.
-func (tm treatyMonths) recaptured(pt *PolicyTreaty, policyYear []int, t int) bool {
-	return t >= tm.recapture || (pt.RecaptureAfterPolicyYear > 0 && policyYear[t] > pt.RecaptureAfterPolicyYear)
+// closesBefore is how many closes, counted from the valuation date's, come
+// before treaty k is in force: with its effective date in month m, those at
+// the valuation date and the ends of months 0..m−1. A treaty effective on
+// the valuation date is in force at that close, though it too cedes from
+// month 0; one effective later in month 0 is not.
+func (e *Engine) closesBefore(k int) int {
+	m := e.monthsOf(k).Effective
+	if m < 0 || m == 0 && !e.treaties.Treaties[k].Effective.Date.After(e.cfg.ValuationDate) {
+		return 0
+	}
+	return m + 1
 }
 
-// cedes reports whether a policy's treaty pt cedes it in month t: the
-// treaty covers the policy (not Excluded), has taken effect and is not
-// recaptured. The one rule for the ceded flows (applyReinsurance) and the
-// layer check (cedingMonths).
-func (tm treatyMonths) cedes(pt *PolicyTreaty, policyYear []int, t int) bool {
-	return !pt.Excluded && t >= tm.effective && !tm.recaptured(pt, policyYear, t)
+// recaptured reports whether a policy's treaty pt is recaptured in month
+// t: from its recapture_date's month, or after its recapture policy year.
+func recaptured(m reinsurance.Months, pt *PolicyTreaty, policyYear []int, t int) bool {
+	return t >= m.Recapture || afterRecaptureYear(pt, policyYear, t)
+}
+
+func afterRecaptureYear(pt *PolicyTreaty, policyYear []int, t int) bool {
+	return pt.RecaptureAfterPolicyYear > 0 && policyYear[t] > pt.RecaptureAfterPolicyYear
+}
+
+// cedes reports whether a policy's treaty pt, of months m, cedes it in month
+// t: the treaty covers the policy (not Excluded), its dates have it ceding
+// (reinsurance.Months.Cedes) and it is not past its recapture policy year.
+// The one rule for the ceded flows (applyReinsurance) and the layer check
+// (cedingMonths).
+func cedes(m reinsurance.Months, pt *PolicyTreaty, policyYear []int, t int) bool {
+	return !pt.Excluded && m.Cedes(t) && !afterRecaptureYear(pt, policyYear, t)
 }
 
 // treatyMonthsFor resolves each treaty's effective and recapture dates to
-// projection months: the month containing the date (an effective date on
-// the valuation date is month 0). Both must be after the valuation date
-// (effective may be on it), and need one.
-func (e *Engine) treatyMonthsFor(ts *reinsurance.Treaties) ([]treatyMonths, error) {
-	out := make([]treatyMonths, len(ts.Treaties))
+// projection months (reinsurance.Calendar.Months), and refuses dates that
+// cannot be. Months hold for a standalone projection and a reporting close
+// alike.
+func (e *Engine) treatyMonthsFor(ts *reinsurance.Treaties) ([]reinsurance.Months, error) {
+	out := make([]reinsurance.Months, len(ts.Treaties))
 	var errs []error
+	c := &reinsurance.Calendar{Valuation: e.cfg.ValuationDate, Starts: e.periodStart, End: e.monthStart(e.n)}
+	val := e.cfg.ValuationDate.Format(yamlx.DateLayout)
 	for i, t := range ts.Treaties {
-		out[i] = treatyMonths{noEffective, noRecaptureDate}
-		dated := t.Effective != nil || !t.RecaptureDate.IsZero()
-		if dated && !e.hasDates {
+		out[i] = reinsurance.Months{Effective: reinsurance.NoEffective, Recapture: reinsurance.NoRecaptureDate}
+		ef := t.Effective
+		if ef == nil && t.RecaptureDate.IsZero() {
+			continue
+		}
+		if !e.hasDates {
 			errs = append(errs, fmt.Errorf("treaty %s: effective and recapture_date need the projection's valuation date", t.Name))
 			continue
 		}
-		if t.Effective != nil {
-			switch d := t.Effective.Date; {
-			case t.Effective.ValuationDate || d.Equal(e.cfg.ValuationDate):
-				out[i].effective = 0
-			case d.Before(e.cfg.ValuationDate):
-				errs = append(errs, fmt.Errorf("treaty %s: effective %s is before the valuation date %s", t.Name, d.Format(yamlx.DateLayout), e.cfg.ValuationDate.Format(yamlx.DateLayout)))
-			default:
-				out[i].effective = e.monthOf(d)
-			}
+		out[i] = c.Months(t)
+		if ef == nil || t.RecaptureDate.IsZero() {
+			continue
 		}
-		if d := t.RecaptureDate; !d.IsZero() {
-			if !d.After(e.cfg.ValuationDate) {
-				errs = append(errs, fmt.Errorf("treaty %s: recapture_date %s is not after the valuation date %s", t.Name, d.Format(yamlx.DateLayout), e.cfg.ValuationDate.Format(yamlx.DateLayout)))
-			} else {
-				out[i].recapture = e.monthOf(d)
-			}
+		switch atValuation := ef.ValuationDate || ef.Date.Equal(e.cfg.ValuationDate); {
+		case atValuation && !t.RecaptureDate.After(e.cfg.ValuationDate) && !ts.AtClose:
+			errs = append(errs, fmt.Errorf("treaty %s takes effect on the valuation date %s, but its recapture date %s is not after it", t.Name, val, t.RecaptureDate.Format(yamlx.DateLayout)))
+		case !atValuation && ef.Date.After(e.cfg.ValuationDate) && out[i].Effective != e.n && out[i].Effective == out[i].Recapture:
+			errs = append(errs, fmt.Errorf("treaty %s takes effect %s and is recaptured %s, in the same projection month: monthly, it would never cede", t.Name, ef.String(), t.RecaptureDate.Format(yamlx.DateLayout)))
 		}
 	}
 	return out, errors.Join(errs...)
-}
-
-// monthOf is the projection month containing a date after the valuation
-// date: e.n when it is past the horizon.
-func (e *Engine) monthOf(d time.Time) int {
-	k := sort.Search(e.n, func(k int) bool { return e.periodStart[k].After(d) })
-	if k == e.n && !d.Before(e.monthStart(e.n)) {
-		return e.n
-	}
-	return k - 1
 }
 
 // Attributes are the in-force attributes the line's basis and treaties
@@ -536,12 +618,13 @@ func (e *Engine) Treaties() *reinsurance.Treaties { return e.treaties }
 // excess of retention held proportional (reinsurance.Treaties.
 // FaceWarnings); and a YRT net amount at risk less the reserve on a line
 // that splits its cells (extended term, riders), whose
-// reserve per policy is the cell's over the base policies in force.
+// reserve per policy is the cell's over the base policies in force; and a
+// recapture fee with no recapture (reinsurance.Treaties.FeeWarnings).
 func (e *Engine) TreatyWarnings(variableFace bool) []string {
 	if e.treaties == nil {
 		return nil
 	}
-	out := slices.Clone(e.treaties.Warnings)
+	out := append(slices.Clone(e.treaties.Warnings), e.treaties.FeeWarnings()...)
 	if variableFace || productDeathBenefitVaries(e.cfg.Product) || len(e.basis.DeathBenefit.Values()) > 0 {
 		out = append(out, e.treaties.FaceWarnings()...)
 	}
@@ -591,7 +674,7 @@ func (e *Engine) reinsure(sum *Summary, cf *CashFlows) error {
 		return fmt.Errorf("%s: reinsurance: %w", mp.ID, err)
 	}
 	for k := range pts {
-		if !pts[k].Covers(mp.NewIssue) { // applies_to: in force only, or new business only
+		if !e.scopeCovers(&pts[k], mp) { // applies_to: in force only, or new business only
 			pts[k].Share, pts[k].Excluded = 0, true
 		}
 	}
@@ -615,7 +698,7 @@ func (e *Engine) reinsure(sum *Summary, cf *CashFlows) error {
 	var names []string
 	for k, pt := range pts {
 		// The share at the projection start: the first month's actual
-		// cession (applyReinsurance, treatyMonths.cedes), so 0 for a treaty
+		// cession (applyReinsurance, cedes), so 0 for a treaty
 		// not yet effective, already recaptured (by date or past its
 		// recapture year) or not covering the policy. A YRT share that
 		// moves with the NAR (constant retention) or the coinsurance shares
@@ -700,9 +783,12 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 		modco := e.modcoMonthly[k]
 		months := e.monthsOf(k)
 		// The month the treaty's inception settles in: its effective month,
-		// for the policies in force at the date.
+		// for the policies in force at the date: every in-force record, and
+		// a new issue of the effective month issued before the date
+		// (Treaty.InForceAtInception; new issues are issued on a month's
+		// first day). One issued on the date or later is ceded from issue.
 		inception := -1
-		if m := months.effective; m != noEffective && m < len(cf.InForce) && (m > 0 || (m == 0 && !mp.NewIssue)) {
+		if m := months.Effective; m != reinsurance.NoEffective && m < len(cf.InForce) && (m > 0 || (m == 0 && (!mp.NewIssue || pt.InForceAtInception(e.issueDateOf(mp))))) {
 			inception = m
 		}
 		// On a line whose reserve values its cash flows (pv_cash_flows,
@@ -716,8 +802,8 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 		// effective date, covering it) and recaptured from month 0 itself:
 		// the recapture_date in month 0, or month 0 the first of the policy
 		// year after recapture_after_policy_year.
-		atStart := !mp.NewIssue && !pt.Excluded && pt.Share > 0 && months.effective == noEffective &&
-			(months.recapture == 0 || pt.RecaptureAfterPolicyYear > 0 && mp.DurationMonths == 12*pt.RecaptureAfterPolicyYear)
+		atStart := !mp.NewIssue && !pt.Excluded && pt.Share > 0 && months.Effective == reinsurance.NoEffective &&
+			(months.Recapture == 0 || pt.RecaptureAfterPolicyYear > 0 && mp.DurationMonths == 12*pt.RecaptureAfterPolicyYear)
 		start := startAmounts(cf, mp, openingReserve)
 		loans := start.loans
 		valueBOM := 0.0
@@ -727,6 +813,7 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 		// The reserve basis writes these after the overlay.
 		clear(c.YRTReserveCreditEOM)
 		c.OpeningYRTCredit, c.LegacyYRTValued, c.NAREnd = 0, false, 0
+		c.closesBefore = e.closesBefore(k)
 		if byFlows {
 			valueBOM = e.cededFlowValues(cf, pt, c.ReserveEOM)
 			if mp.NewIssue { // nothing of it is in force at the valuation date, as its gross opening reserve
@@ -735,7 +822,7 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 		}
 		for t := range cf.InForce {
 			s := 0.0
-			if months.cedes(&pt, cf.PolicyYear, t) {
+			if cedes(months, &pt, cf.PolicyYear, t) {
 				s = pt.Share
 			}
 			c.Share[t] = s
@@ -856,7 +943,7 @@ func (e *Engine) applyReinsurance(cf *CashFlows, mp *ModelPoint, treaties []Poli
 					c.RecapturePayment[0] += ceded
 				}
 			}
-			if l := t - 1; l >= 0 && months.recaptured(&pt, cf.PolicyYear, t) && !months.recaptured(&pt, cf.PolicyYear, l) &&
+			if l := t - 1; l >= 0 && recaptured(months, &pt, cf.PolicyYear, t) && !recaptured(months, &pt, cf.PolicyYear, l) &&
 				(pt.Form == reinsurance.YRT && yrtCeded || pt.Form != reinsurance.YRT && c.Share[l] > 0) {
 				ceded := c.ReserveEOM[l]
 				fee := pt.RecaptureFee*cf.policiesInForce(t) + pt.RecaptureFeePct*ceded
@@ -1173,7 +1260,7 @@ func (e *Engine) narError(cf *CashFlows, mp *ModelPoint, treaties []PolicyTreaty
 			if pt.ExcessOfRetention != nil {
 				ne.Retentions = append(ne.Retentions, NamedAmount{pt.Name, pt.Lower()})
 			}
-			if e.monthsOf(k).cedes(pt, cf.PolicyYear, t) {
+			if cedes(e.monthsOf(k), pt, cf.PolicyYear, t) {
 				layers = append(layers, reinsurance.BandLayer{Name: pt.Name, Layer: pt.Layer()})
 			}
 		} else if c.Share[t] > 0 {
@@ -1334,17 +1421,17 @@ func (e *Engine) checkLayers(cf *CashFlows, mp *ModelPoint, treaties []PolicyTre
 }
 
 // cedingMonths are the months [from, to) in which treaty k cedes the
-// policy (treatyMonths.cedes, as applyReinsurance's share): from its
+// policy (cedes, as applyReinsurance's share): from its
 // effective month, before its recapture (recapture_date, or after a policy
 // year).
 func (e *Engine) cedingMonths(cf *CashFlows, pt *PolicyTreaty, k int) (from, to int) {
 	months := e.monthsOf(k)
 	n := cf.Len()
-	if months.effective != noEffective {
-		from = min(n, max(0, months.effective))
+	if months.Effective != reinsurance.NoEffective {
+		from = min(n, max(0, months.Effective))
 	}
 	to = from
-	for to < n && months.cedes(pt, cf.PolicyYear, to) {
+	for to < n && cedes(months, pt, cf.PolicyYear, to) {
 		to++
 	}
 	return from, to

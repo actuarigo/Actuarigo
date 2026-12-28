@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -359,5 +360,70 @@ func TestBonusDeclarationByDate(t *testing.T) {
 		if first < 0 || eo.periodStart[first].AddDate(0, 1, 0) != time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC) {
 			t.Fatalf("duration %d: first anniversary at the new rate is month %d, want the one on 2027-06-01", years, first+1)
 		}
+	}
+}
+
+// A policy that terminal_dividend_scalar gives no value, by a rule with none
+// (Default on a page, ACT-351) or a table with no row for it, the key's or a
+// rule's own (ACT-359), is paid the terminal dividends of the key left out:
+// at the dividend scale scalar, a scale cut by calendar year on them too. It
+// ran at 0, no terminal dividends. An in-force cell left blank with no
+// default stops the policy.
+func TestParTerminalScalarBlankRule(t *testing.T) {
+	const file = "../testdata/liability_assumptions_wl_par.yaml"
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	basis := func(scalar string) *assumptions.Basis {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "adj.csv"), []byte("sex,value\nF,0.5\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "x.yaml")
+		text := "format_version: 2\nextends: " + abs + "\ndividends:\n  dividend_scale_scalar: 0.8\n  scale_scalar_by_calendar_year: {2030: 0.9}\n"
+		if scalar != "" {
+			text += "  terminal_dividend_scalar: " + scalar + "\n"
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		b, err := loadFixture(t, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	mp := withOption(cell(t, "PAR_TD_M42_A"), DividendCash) // male
+	terminal := func(scalar string) []float64 {
+		return project(t, parEngine(t, basis(scalar)), mp).Flows.Par.TerminalDividends
+	}
+	sum := func(xs []float64) (s float64) {
+		for _, x := range xs {
+			s += x
+		}
+		return s
+	}
+	left := terminal("")
+	if sum(left) == 0 {
+		t.Fatal("the cell pays no terminal dividend")
+	}
+	for _, rules := range []string{"[{sex: female, value: 0.5}, {value: ~}]", "[{sex: male, value: ~}, {value: 0.5}]", "[{sex: male}, {value: 0.5}]",
+		"{from_table: adj.csv}", "[{from_table: adj.csv}]", "[{sex: male, from_table: adj.csv}, {value: 0.5}]"} {
+		if got := terminal(rules); !slices.Equal(got, left) {
+			t.Errorf("%s pays %v of terminal dividends, the key left out %v", rules, sum(got), sum(left))
+		}
+	}
+	// A policy the table covers reads its row: 0.5 of the scale, not the
+	// scale scalar's 0.8, and no cut by calendar year.
+	mp.Sex = assumptions.Female
+	if row, typed := terminal("{from_table: adj.csv}"), terminal("0.5"); !slices.Equal(row, typed) || slices.Equal(row, terminal("")) {
+		t.Errorf("a policy with a row pays %v, 0.5 typed %v, the key left out %v", sum(row), sum(typed), sum(terminal("")))
+	}
+	mp.Sex = assumptions.Male
+	blank := mp
+	blank.Attrs = map[string]string{"td": ""}
+	if _, err := parEngine(t, basis("{from_inforce: td}")).Project(blank); err == nil || !strings.Contains(err.Error(), "in-force attribute td is blank, and from_inforce has no default") {
+		t.Errorf("a blank cell: %v", err)
 	}
 }

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds a package of the desktop app, in the repository root:
 #
-#   tools/package_beta.sh windows 0.1.0          actuarigo-0.1.0-windows.zip (on any machine)
-#   tools/package_beta.sh mac 0.1.0              actuarigo-0.1.0-mac.zip (on a Mac with Apple's
+#   tools/package_beta.sh windows 0.3.1          actuarigo-0.3.1-windows.zip (install Inkscape outside macOS)
+#   tools/package_beta.sh mac 0.3.1              actuarigo-0.3.1-mac.zip (on a Mac with Apple's
 #                                                command-line tools)
 #
 # The package (full scope; the closed beta's --beta mode, the old preneed example in the beta
@@ -42,7 +42,7 @@
 #
 # Both programs are built as Wails builds a release, -tags desktop,production (production drops
 # Wails' development features, such as the page inspector). actuarigo.exe is built with no cgo and
-# carries the icon (cmd/actuarigo-gui/icon/actuarigo.ico, tools/make_icons.sh), a version resource
+# carries the icon (tools/make_icons.sh VERSION), a version resource
 # (product name Actuarigo, VERSION) and Wails' manifest, in a .syso that Wails' own CLI makes
 # (wails3 generate syso, run with go run at go.mod's Wails version; nothing enters go.mod); the
 # script reads the icon and version back from the exe (tools/beta/pe_resources.py). Actuarigo.app
@@ -137,6 +137,7 @@ stamped() {
 	fi
 	echo "$(basename "$1"): commit $revision, no local changes"
 }
+"$ROOT/tools/make_icons.sh" "$VERSION" "$WORK/icons"
 PKG="$WORK/$NAME"
 mkdir -p "$PKG"
 TAGS=desktop,production
@@ -150,7 +151,7 @@ if [ "$PLATFORM" = windows ]; then
 	SYSO_CGO=$(go env CGO_ENABLED)
 	[ "$(uname -s)" = Linux ] && SYSO_CGO=0
 	CGO_ENABLED=$SYSO_CGO go run "github.com/wailsapp/wails/v3/cmd/wails3@$WAILS" generate syso -arch amd64 \
-		-icon "$ROOT/cmd/actuarigo-gui/icon/actuarigo.ico" -manifest "$WORK/actuarigo.exe.manifest" \
+		-icon "$WORK/icons/actuarigo.ico" -manifest "$WORK/actuarigo.exe.manifest" \
 		-info "$WORK/version_info.json" -out "$SYSO" > "$WORK/syso.log" 2>&1 || {
 		cat "$WORK/syso.log" >&2
 		echo "package_beta: wails3 generate syso failed" >&2
@@ -175,7 +176,7 @@ else
 		stamped "$WORK/Actuarigo-$arch"
 	done
 	lipo -create -output "$APP/Contents/MacOS/Actuarigo" "$WORK/Actuarigo-arm64" "$WORK/Actuarigo-amd64"
-	cp "$ROOT/cmd/actuarigo-gui/icon/actuarigo.icns" "$APP/Contents/Resources/actuarigo.icns"
+	cp "$WORK/icons/actuarigo.icns" "$APP/Contents/Resources/actuarigo.icns"
 	perl -pe "s/\@NUMBER\@/$NUMBER/g" "$ROOT/tools/beta/Info.plist" > "$APP/Contents/Info.plist"
 	plutil -lint -s "$APP/Contents/Info.plist"
 	xattr -cr "$APP"

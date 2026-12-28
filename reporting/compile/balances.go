@@ -42,6 +42,10 @@ func (c *compiler) balancesNode(fs *fstep, m string, u *unitCtx, emit emitter) (
 		}
 		return emit(rungraph.Node{ID: id, Key: gated(fs, key), Deps: c.deps(fs, m, unit), Run: run})
 	}
+	if why := c.withheldChapter(fs); why != "" {
+		c.requireWithheld(fs, why, id)
+		return emit(missingNode(id, why))
+	}
 	// A write reads of:, else the steps its names are.
 	refs := fs.s.Of
 	if len(refs) == 0 {

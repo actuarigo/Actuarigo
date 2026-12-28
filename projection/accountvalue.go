@@ -723,71 +723,75 @@ type GuaranteeDeficit struct {
 
 // Validate checks the basis.
 func (b AccountValueBasis) Validate() error {
-	var errs []error // nil entries are fine: errors.Join drops them
+	var errs []error
 	names := map[string]bool{}
 	alloc, real, collateral := 0.0, 0, 0
 	for i, a := range b.Accounts {
-		label := fmt.Sprintf("account %d (%s)", i+1, a.Name)
+		label := func() string { return fmt.Sprintf("account %d (%s)", i+1, a.Name) }
+		check := func(validate func(string, float64) error, suffix string, value float64) {
+			if validate("", value) != nil { // the label only for a failure
+				errs = append(errs, validate(label()+suffix, value))
+			}
+		}
 		switch {
 		case a.Name == "":
 			errs = append(errs, fmt.Errorf("account %d: give it a name", i+1))
 		case names[a.Name]:
-			errs = append(errs, fmt.Errorf("%s: duplicate account name", label))
+			errs = append(errs, fmt.Errorf("%s: duplicate account name", label()))
 		}
 		names[a.Name] = true
 		if a.Crediting == nil {
-			errs = append(errs, fmt.Errorf("%s: no crediting", label))
+			errs = append(errs, fmt.Errorf("%s: no crediting", label()))
 		}
-		errs = append(errs, yamlx.Unit(label+" premium allocation", a.PremiumAllocation))
+		check(yamlx.Unit, " premium allocation", a.PremiumAllocation)
 		switch {
 		case a.CreditingMonths < 0:
-			errs = append(errs, yamlx.NonNegativeInt(label+": crediting months", a.CreditingMonths))
+			errs = append(errs, yamlx.NonNegativeInt(label()+": crediting months", a.CreditingMonths))
 		case a.Kind == IndexedAccount && a.CreditingMonths <= 1:
-			errs = append(errs, fmt.Errorf("%s: an indexed account credits on crediting anniversaries; set its term in crediting months (12 for annual)", label))
+			errs = append(errs, fmt.Errorf("%s: an indexed account credits on crediting anniversaries; set its term in crediting months (12 for annual)", label()))
 		case a.Kind != IndexedAccount && a.CreditingMonths > 1:
-			errs = append(errs, fmt.Errorf("%s: a %s account credits monthly", label, a.Kind))
+			errs = append(errs, fmt.Errorf("%s: a %s account credits monthly", label(), a.Kind))
 		case a.CreditingStart < 0 || (a.CreditingStart > 0 && a.CreditingStart >= a.CreditingMonths):
-			errs = append(errs, fmt.Errorf("%s: crediting start %d must be in [0, crediting months)", label, a.CreditingStart))
+			errs = append(errs, fmt.Errorf("%s: crediting start %d must be in [0, crediting months)", label(), a.CreditingStart))
 		}
 		switch a.Kind {
 		case FixedAccount, IndexedAccount, SeparateAccount:
 			real++
 			alloc += a.PremiumAllocation
-			errs = append(errs, yamlx.Unit(label+" asset fee", a.AssetFee))
+			check(yamlx.Unit, " asset fee", a.AssetFee)
 			if a.Shadow != nil {
-				errs = append(errs, fmt.Errorf("%s: only a shadow account takes shadow charges", label))
+				errs = append(errs, fmt.Errorf("%s: only a shadow account takes shadow charges", label()))
 			}
 		case CollateralAccount:
 			collateral++
 			if a.PremiumAllocation != 0 || a.AssetFee != 0 || a.Shadow != nil {
-				errs = append(errs, fmt.Errorf("%s: a collateral account takes no premium, asset fee or shadow charges", label))
+				errs = append(errs, fmt.Errorf("%s: a collateral account takes no premium, asset fee or shadow charges", label()))
 			}
 		case ShadowAccount:
 			if a.Shadow == nil {
-				errs = append(errs, fmt.Errorf("%s: a shadow account needs its shadow charges", label))
+				errs = append(errs, fmt.Errorf("%s: a shadow account needs its shadow charges", label()))
 			} else {
-				errs = append(errs,
-					yamlx.Unit(label+" premium load", a.Shadow.PremiumLoad),
-					yamlx.Unit(label+" fee", a.Shadow.PctOfAV),
-					yamlx.NonNegative(label+": policy fee", a.Shadow.PolicyFee))
+				check(yamlx.Unit, " premium load", a.Shadow.PremiumLoad)
+				check(yamlx.Unit, " fee", a.Shadow.PctOfAV)
+				check(yamlx.NonNegative, ": policy fee", a.Shadow.PolicyFee)
 				if r := a.Shadow.NegativeRate; r != nil {
-					errs = append(errs, yamlx.AboveMinusOne(label+": negative balance rate", *r))
+					check(yamlx.AboveMinusOne, ": negative balance rate", *r)
 				}
 				if c := a.Shadow.LoadSplit; c != nil {
 					if err := c.Validate(); err != nil {
-						errs = append(errs, fmt.Errorf("%s: premium load split at target: %w", label, err))
+						errs = append(errs, fmt.Errorf("%s: premium load split at target: %w", label(), err))
 					}
 				}
 			}
 			if a.AssetFee != 0 {
-				errs = append(errs, fmt.Errorf("%s: a shadow account's fees are its shadow charges, not an asset fee", label))
+				errs = append(errs, fmt.Errorf("%s: a shadow account's fees are its shadow charges, not an asset fee", label()))
 			}
 		default:
-			errs = append(errs, yamlx.ChoiceError(label+": kind", string(a.Kind), "fixed", "indexed", "shadow", "separate", "collateral"))
+			errs = append(errs, yamlx.ChoiceError(label()+": kind", string(a.Kind), "fixed", "indexed", "shadow", "separate", "collateral"))
 		}
 		if c, ok := a.Crediting.(CreditingRate); ok {
 			if err := c.Validate(); err != nil {
-				errs = append(errs, fmt.Errorf("%s: crediting rate: %w", label, err))
+				errs = append(errs, fmt.Errorf("%s: crediting rate: %w", label(), err))
 			}
 		}
 	}
@@ -812,17 +816,19 @@ func (b AccountValueBasis) Validate() error {
 		if _, ok := b.Guarantee.(interface{ LostThisMonth() bool }); !ok {
 			errs = append(errs, errors.New("a guarantee deficit goes with a monthly-tested guarantee (MultiGuarantee)"))
 		}
-		errs = append(errs,
+		errs = yamlx.AppendErrs(errs,
 			yamlx.AboveMinusOne("guarantee deficit: rate", d.Rate),
 			yamlx.NonNegative("guarantee deficit: opening", d.Opening))
 	}
-	errs = append(errs,
+	errs = yamlx.AppendErrs(errs,
 		yamlx.Units("partial withdrawal", b.PartialWithdrawal),
 		yamlx.Unit("M&E fee", b.MEFee),
 		yamlx.Unit("rider fee", b.RiderFee),
 		yamlx.NonNegative("policy fee", b.PolicyFee))
 	for i, x := range b.COIPer1000.Rates {
-		errs = append(errs, yamlx.NonNegative(fmt.Sprintf("COI per 1,000 at age %d", b.COIPer1000.StartAge+i), x))
+		if yamlx.NonNegative("", x) != nil {
+			errs = append(errs, yamlx.NonNegative(fmt.Sprintf("COI per 1,000 at age %d", b.COIPer1000.StartAge+i), x))
+		}
 	}
 	if c := b.COITable; c != nil {
 		if c.Table == nil {
@@ -831,7 +837,7 @@ func (b AccountValueBasis) Validate() error {
 		if g := c.Guaranteed; g != nil && g.Table == nil {
 			errs = append(errs, errors.New("guaranteed COI table: give a table"))
 		}
-		errs = append(errs, yamlx.NonNegative("COI table: scalar", c.Scalar))
+		errs = yamlx.AppendErrs(errs, yamlx.NonNegative("COI table: scalar", c.Scalar))
 		switch c.RateBasis {
 		case "", assumptions.COIAnnualDividedBy12, assumptions.COIMonthlyPer1000, assumptions.COIAnnualConstantForce:
 		default:
@@ -839,26 +845,28 @@ func (b AccountValueBasis) Validate() error {
 		}
 	}
 	for i, x := range b.Per1000FaceMonthly {
-		errs = append(errs, yamlx.NonNegative(fmt.Sprintf("charge per 1,000 of face in policy year %d", i+1), x))
+		if yamlx.NonNegative("", x) != nil {
+			errs = append(errs, yamlx.NonNegative(fmt.Sprintf("charge per 1,000 of face in policy year %d", i+1), x))
+		}
 	}
-	errs = append(errs, yamlx.NonNegativeInt("maturity age", b.MaturityAge))
+	errs = yamlx.AppendErrs(errs, yamlx.NonNegativeInt("maturity age", b.MaturityAge))
 	switch b.Per1000On {
 	case "", assumptions.Per1000OnCurrentFace, assumptions.Per1000OnInitialFace, assumptions.Per1000OnGreaterOf:
 	default:
 		errs = append(errs, yamlx.ChoiceError("charge per 1,000 on", string(b.Per1000On), string(assumptions.Per1000OnCurrentFace), string(assumptions.Per1000OnInitialFace), string(assumptions.Per1000OnGreaterOf)))
 	}
-	errs = append(errs, yamlx.NonNegative("initial face", b.InitialFace))
+	errs = yamlx.AppendErrs(errs, yamlx.NonNegative("initial face", b.InitialFace))
 	if c := b.TargetCommissions; c != nil {
 		if err := c.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("target commissions: %w", err))
 		}
 	}
-	errs = append(errs, yamlx.Unit("timing", b.Timing))
+	errs = yamlx.AppendErrs(errs, yamlx.Unit("timing", b.Timing))
 	if err := b.DeathBenefit.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("death benefit: %w", err))
 	}
 	if d := b.Default; d != nil {
-		errs = append(errs, yamlx.NonNegativeInt("grace period months", d.GraceMonths))
+		errs = yamlx.AppendErrs(errs, yamlx.NonNegativeInt("grace period months", d.GraceMonths))
 	}
 	switch b.NAROn {
 	case "", assumptions.NAROnStartOfMonth, assumptions.NAROnAfterPremium, assumptions.NAROnAfterPremiumAndCharges:
@@ -1804,6 +1812,9 @@ func (e *Engine) projectAccountValue(c AccountValueContract, b AccountValueBasis
 		// not-withdrawing pool, or join the withdrawing one with their
 		// account value, before anything reads the policies or their values.
 		lives = steps.pool.start(t, dur, lives, accts, realIdx)
+		if t > 0 && t == e.rollAt && steps.loans != nil {
+			steps.loans.rolledBalance = steps.loans.startBalance()
+		}
 		policyYear := dur/12 + 1
 		calYear := e.calYear[t]
 		attained := mp.IssueAge + policyYear - 1

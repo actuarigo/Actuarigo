@@ -425,7 +425,7 @@ func readStandard(path string, spec *stdSpec) (*stdTable, error) {
 	label := spec.what + " " + path
 	if rate, ok := FlatRate(path); ok {
 		if spec.flat == nil {
-			return nil, fmt.Errorf("%s: give a table file", label)
+			return nil, yamlx.TableOnly(label, spec.what, rate)
 		}
 		if between == betweenInterpolate || past == PastColumnContinueByAge {
 			return nil, fmt.Errorf("%s: a flat rate has no rows for the selected table rule", label)
@@ -677,6 +677,10 @@ type StandardInput struct {
 	// scale); OneIndex: it steps along exactly one of its indexes (bonus
 	// cash values).
 	SexOnly, OneIndex bool
+	// FlatRate: a number may stand in for the file (every form of the
+	// input reads one, stdSpec.flat); else only a table file loads, in
+	// place of the file or as any varies-by rule's value.
+	FlatRate bool
 }
 
 // standardInput is a standard table input: the keys naming it (dotted, as
@@ -713,8 +717,9 @@ func StandardInputOf(key string) (StandardInput, bool) {
 			continue
 		}
 		sf := in.specs[0].field
-		out := StandardInput{ID: in.id, Label: in.label, Units: in.specs[0].units, Indexes: parseIndexes(sf.Tag.Get(indexesTag)), Outside: FieldOutside(sf)}
+		out := StandardInput{ID: in.id, Label: in.label, Units: in.specs[0].units, Indexes: parseIndexes(sf.Tag.Get(indexesTag)), Outside: FieldOutside(sf), FlatRate: true}
 		for _, s := range in.specs {
+			out.FlatRate = out.FlatRate && s.flat != nil
 			out.SexOnly = out.SexOnly || s.sexOnly
 			out.OneIndex = out.OneIndex || s.oneIndex && !s.policyIndexes
 			if s.policyIndexes {

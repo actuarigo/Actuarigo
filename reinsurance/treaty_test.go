@@ -3,9 +3,11 @@ package reinsurance
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -198,7 +200,6 @@ func TestRequiredKeys(t *testing.T) {
 	wantErr(t, "treaties:\n  - {name: a, form: coinsurance, quota_share: 1}\n", `missing required key "allowance_pct_of_premium_by_policy_year" (use [] for none)`)
 	wantErr(t, "treaties:\n  - {name: a, form: modco, quota_share: 1, allowance_pct_of_premium_by_policy_year: []}\n", `missing required key "modco_rate"`)
 	wantErr(t, "treaties:\n  - {name: a, form: yrt, quota_share: 1}\n", `missing required key "rates"`)
-	wantErr(t, "treaties:\n  - {name: a, form: yrt, quota_share: 1, rates: {table: yrt.csv}}\n", `missing required key "scalar"`)
 	wantErr(t, "treaties:\n  - {name: a, form: yrt, quota_share: 1, rates: {scalar: 1}}\n", `missing required key "table"`)
 }
 
@@ -286,7 +287,7 @@ func TestAppliesTo(t *testing.T) {
 }
 
 // The settlement keys: a recapture after a policy year or at a date (not
-// both), a fee needing a recapture, an effective date and a ceding
+// both), a fee not used without a recapture, an effective date and a ceding
 // commission needing it (not on YRT).
 func TestSettlementKeys(t *testing.T) {
 	const coins = "treaties:\n  - name: c\n    form: coinsurance\n    quota_share: 0.5\n    allowance_pct_of_premium_by_policy_year: []\n"
@@ -304,17 +305,132 @@ func TestSettlementKeys(t *testing.T) {
 	}
 	wantErr(t, coins+"    recapture_date: 2030-06-30\n    recapture_after_policy_year: 5\n", "recapture_after_policy_year or recapture_date")
 	wantErr(t, coins+"    recapture_date: 30/06/2030\n", "recapture_date", "YYYY-MM-DD")
-	wantErr(t, coins+"    recapture_fee: 5\n", "a recapture fee needs a recapture")
+	// A fee with no recapture loads and is not used (ACT-446), from any
+	// source; both fees are still refused.
+	for _, fee := range []string{"recapture_fee: 5", "recapture_fee_pct_of_ceded_reserve: 0.1", "recapture_fee: [{sex: M, value: 1}, {value: 2}]",
+		"recapture_fee_pct_of_ceded_reserve: [{sex: M, value: 0.1}, {value: 0.2}]", "recapture_fee: {from_inforce: src, default: 3}"} {
+		c := mustLoad(t, coins+"    "+fee+"\n").Treaties[0]
+		if c.Recaptures() || c.SettlesRecapture() {
+			t.Errorf("%s, no recapture: recaptures %v, settles %v", fee, c.Recaptures(), c.SettlesRecapture())
+		}
+		if pt, err := c.For(assumptions.Policy{Attrs: map[string]string{"src": "4"}}, 1000, true, ""); err != nil || pt.SettlesRecapture() {
+			t.Errorf("%s, no recapture, for a policy: settles %v, %v", fee, pt.SettlesRecapture(), err)
+		}
+	}
+	wantErr(t, coins+"    recapture_fee: 5\n    recapture_fee_pct_of_ceded_reserve: 0.1\n", "not both")
+	wantErr(t, coins+"    recapture_fee: -5\n", "must not be negative")
 	wantErr(t, coins+"    recapture_after_policy_year: 5\n    recapture_fee: 5\n    recapture_fee_pct_of_ceded_reserve: 0.1\n", "not both")
 	wantErr(t, coins+"    recapture_after_policy_year: 5\n    recapture_fee: -1\n", "must not be negative")
 	wantErr(t, coins+"    effective: soon\n", "effective", "valuation_date or a date")
 	wantErr(t, coins+"    initial_ceding_commission: 3\n", "needs effective")
+	// A recapture on or before the start date: the treaty would never cede
+	// (ACT-175). One day after is a valid file, and valuation_date is
+	// placed only by the projection.
+	wantErr(t, coins+"    effective: 2026-03-01\n    recapture_date: 2026-03-01\n", "the recapture date 2026-03-01 is not after the date it takes effect, 2026-03-01")
+	wantErr(t, coins+"    effective: 2026-03-01\n    recapture_date: 2025-12-31\n", "never cede")
+	mustLoad(t, coins+"    effective: 2026-03-01\n    recapture_date: 2026-03-02\n")
+	mustLoad(t, coins+"    effective: valuation_date\n    recapture_date: 2026-03-02\n")
 	wantErr(t, "treaties:\n  - name: y\n    form: yrt\n    quota_share: 0.5\n    rates: {table: yrt.csv, scalar: 1}\n    effective: valuation_date\n    initial_ceding_commission: 3\n",
 		"yrt does not take initial_ceding_commission")
 	// A YRT recapture moves no cash unless it has a fee; a coinsurance one does.
 	y := mustLoad(t, "treaties:\n  - name: y\n    form: yrt\n    quota_share: 0.5\n    rates: {table: yrt.csv, scalar: 1}\n    recapture_after_policy_year: 3\n").Treaties[0]
 	if y.SettlesRecapture() {
 		t.Error("a YRT recapture with no fee settles")
+	}
+}
+
+// Unfinished: the refusal of two keys that do not go together, one read per
+// policy, which the loader cannot give as the file's (ACT-446); nil for a
+// treaty whose reads are as good typed.
+func TestTreatyUnfinished(t *testing.T) {
+	const coins = "treaties:\n  - name: c\n    form: coinsurance\n    quota_share: 0.5\n    allowance_pct_of_premium_by_policy_year: []\n    "
+	for _, c := range []struct{ keys, want string }{
+		{"initial_ceding_commission: SRC", "needs effective"},
+		{"initial_ceding_commission_pct_of_ceded_reserve: SRC", "needs effective"},
+		{"effective: valuation_date\n    initial_ceding_commission: SRC", ""},
+		{"effective: valuation_date\n    initial_ceding_commission: SRC\n    initial_ceding_commission_pct_of_ceded_reserve: 0.1", "not both"},
+		{"recapture_fee: SRC", ""}, // not used without a recapture
+		{"recapture_fee: SRC\n    recapture_fee_pct_of_ceded_reserve: 0.1", "not both"},
+		{"recapture_after_policy_year: 7\n    recapture_fee: SRC", ""},
+		{"recapture_after_policy_year: SRC\n    recapture_fee: 3", ""},
+		{"recapture_after_policy_year: 7\n    recapture_fee: SRC\n    recapture_fee_pct_of_ceded_reserve: SRC", "not both"},
+		{"recapture_after_policy_year: SRC\n    recapture_date: 2031-12-31", "not both"},
+		{"per_policy_annual: SRC", "coinsurance does not take per_policy_annual"},
+		{"excess_of_retention: SRC\n    layer_limit: 5000\n    recapture_after_policy_year: SRC", ""},
+		{"excess_of_retention: 600\n    layer_limit: SRC", ""},
+		// Two typed, whatever else is read: the read hides the file's error.
+		{"layer_limit: SRC\n    recapture_fee: 1\n    recapture_fee_pct_of_ceded_reserve: 0.1", "not both"},
+	} {
+		for _, src := range []string{"{from_inforce: src}", "{from_table: fee.csv}", "[{sex: M, value: 1}, {value: 2}]"} {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "treaties.yaml")
+			keys := strings.ReplaceAll(c.keys, "SRC", src)
+			for name, text := range map[string]string{path: "format_version: 2\n" + coins + keys + "\n", filepath.Join(dir, "fee.csv"): "sex,value\nM,1\nF,2\n"} {
+				if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ts, err := Load(path)
+			if err != nil {
+				t.Fatalf("%s: %v", keys, err)
+			}
+			err = ts.Treaties[0].Unfinished()
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "treaties[0] (c): ")) {
+				t.Errorf("%s: %v, want %q", keys, err, c.want)
+			}
+		}
+	}
+}
+
+func readsKey(t *Treaty, key string) bool {
+	_, ok := t.PerPolicy.Source(key)
+	return ok
+}
+
+// Every number of a treaty that can be read per policy has a stand-in the
+// loader takes (readStandIn): a new one it refuses at 0 fails here, rather
+// than being listed as a fault of the user's treaty.
+func TestReadStandInsTaken(t *testing.T) {
+	base := map[Form]string{
+		Coinsurance: "    quota_share: 0.5\n    allowance_pct_of_premium_by_policy_year: []\n    effective: valuation_date\n",
+		Modco:       "    quota_share: 0.5\n    allowance_pct_of_premium_by_policy_year: []\n    effective: valuation_date\n    modco_rate: 0.03\n",
+		YRT:         "    quota_share: 0.5\n    rates: {rate: 1}\n",
+	}
+	seen := 0
+	try := func(key, text string) {
+		t.Helper()
+		seen++
+		var refused []string
+		for form, keys := range base {
+			ts, err := load(t, "treaties:\n  - name: c\n    form: "+string(form)+"\n"+keys+text)
+			if err != nil {
+				t.Fatalf("%s on %s: %v", key, form, err)
+			}
+			if tr := ts.Treaties[0]; tr.PerPolicy == nil || !readsKey(tr, key) {
+				t.Fatalf("%s is not read per policy", key)
+			}
+			if err := ts.Treaties[0].Unfinished(); err == nil {
+				return
+			} else {
+				refused = append(refused, err.Error())
+			}
+		}
+		t.Errorf("%s read per policy is refused on every form: %v", key, refused)
+	}
+	numbers := func(x reflect.Type) (out []string) {
+		for i := range x.NumField() {
+			if k := x.Field(i).Type; k.Kind() == reflect.Pointer && (k.Elem().Kind() == reflect.Float64 || k.Elem().Kind() == reflect.Int) {
+				key, _, _ := strings.Cut(x.Field(i).Tag.Get("yaml"), ",")
+				out = append(out, key)
+			}
+		}
+		return out
+	}
+	for _, key := range numbers(reflect.TypeFor[treatyFile]()) {
+		try(key, "    "+key+": {from_inforce: src}\n")
+	}
+	if seen < 8 {
+		t.Errorf("%d numbers tried", seen)
 	}
 }
 
@@ -545,4 +661,40 @@ func TestLayerKeys(t *testing.T) {
 		t.Error("retention_basis with layer_limit alone not taken")
 	}
 	wantErr(t, y+"    excess_of_retention: 2000000\n    layer_limit: 1000000\n", "layer_limit (1000000) must be greater than excess_of_retention (2000000)")
+}
+
+// CoversIssued: by issue date against a dated effective (ACT-175), the
+// same at every valuation date; by the valuation date's convention with no
+// date or effective: valuation_date; every policy for applies_to all.
+func TestCoversIssued(t *testing.T) {
+	d := func(s string) time.Time { v, _ := yamlx.ParseDate(s); return v }
+	start := &Effective{Date: d("2026-03-15")}
+	for _, tc := range []struct {
+		eff      *Effective
+		scope    Scope
+		issued   string
+		newIssue bool
+		want     bool
+	}{
+		{start, ScopeInforceOnly, "2026-03-08", false, true},
+		{start, ScopeInforceOnly, "2026-03-08", true, true}, // a new issue in force at inception
+		{start, ScopeInforceOnly, "2026-03-15", false, false},
+		{start, ScopeInforceOnly, "2026-03-25", false, false}, // an in-force record issued after
+		{start, ScopeNewBusinessOnly, "2026-03-08", true, false},
+		{start, ScopeNewBusinessOnly, "2026-03-15", true, true},
+		{start, ScopeNewBusinessOnly, "2026-03-25", false, true},
+		{start, ScopeAll, "2026-03-25", false, true},
+		{nil, ScopeInforceOnly, "2026-03-25", false, true},
+		{nil, ScopeNewBusinessOnly, "2026-03-25", false, false},
+		{&Effective{ValuationDate: true}, ScopeNewBusinessOnly, "2020-01-01", true, true},
+	} {
+		tr := &Treaty{Name: "c", Effective: tc.eff, AppliesTo: tc.scope}
+		if got := tr.CoversIssued(d(tc.issued), tc.newIssue); got != tc.want {
+			t.Errorf("%v %s issued %s (new issue %v): %v, want %v", tc.eff, tc.scope, tc.issued, tc.newIssue, got, tc.want)
+		}
+	}
+	if !(&Treaty{Effective: start}).InForceAtInception(d("2026-03-08")) || (&Treaty{Effective: start}).InForceAtInception(d("2026-03-15")) ||
+		(&Treaty{Effective: &Effective{ValuationDate: true}}).InForceAtInception(d("2020-01-01")) {
+		t.Error("InForceAtInception")
+	}
 }

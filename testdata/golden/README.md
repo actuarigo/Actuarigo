@@ -34,17 +34,17 @@ to the history): 15 years for `main` and `par`, 10 for `alm`, 11 for `av`.
 | `main` | `projection.yaml` | `financials.yaml` (flat earned rate) | every product, at most 10 records per line; 15 years |
 | `par` | `projection_par.yaml` | none (a par line takes no statements yet) | dividends with PUAs, reversionary bonuses, two sensitivities (`sensitivities.yaml`); 15 years |
 | `alm` | `projection_alm.yaml` | `financials_alm.yaml` (asset portfolio) | fixed bonds, floaters, two external assets, an invest-new-money trading strategy, two scenarios; 10 years |
-| `wl` | `projection_wl.yaml` | `financials.yaml` (flat earned rate) | the whole life review's keys (SPEC_2b), on a basis of their own so that no other run moved; 15 years |
-| `plt` | `projection_plt.yaml` | `financials.yaml` (flat earned rate) | the term review's post-level term keys (SPEC_3b), on a basis of their own so that no other run moved; 15 years |
-| `av` | `projection_av.yaml` | `financials.yaml` (flat earned rate) | the account value features no other run reaches, for the account value tier 1 refactor (SPEC_6): IUL `fixed_first` and loans, ISWL loans and monthly conversion, plain UL, FDA flexible premium with an MVA; at most 5 records per line; 11 years |
-| `iul_loans` | `projection_iul_loans.yaml` | `financials.yaml` (flat earned rate) | IUL standard loans whose collateral comes from every strategy pro rata under `charge_source: fixed_first` (`policy_loans.collateral_from`, SPEC_40g), on a run of its own so that no other run moved; the `av` run's IUL records; 11 years |
-| `us_stat` | `projection_us_stat.yaml` | `financials.yaml` (flat earned rate) | the US statutory reserve method (`us_stat`, USL01_5a) on whole life (coinsured), preneed, endowment, term, SPIA and FDA lines, copies of `testdata/us_stat/`'s fixture lines (table paths `../../../../tables/`); on a run of its own so that no other run moved; 15 years |
-| `items` | `projection_items.yaml` | `financials.yaml` (flat earned rate) | the expense and commission items' bases and options (EC2a): heaped, charged back, a commission per policy, premiums paid to date, inflation on any item, `expenses.scale`, the target splits, per 1,000 of face and the indexed and fixed account values; the `main` run's term records and the `av` run's IUL records; on a run of its own so that no other run moved; 11 years |
+| `wl` | `projection_wl.yaml` | `financials.yaml` (flat earned rate) | whole life keys that no other run turns on, on a basis of their own; 15 years |
+| `plt` | `projection_plt.yaml` | `financials.yaml` (flat earned rate) | post-level term keys that no other run turns on, on a basis of their own; 15 years |
+| `av` | `projection_av.yaml` | `financials.yaml` (flat earned rate) | the account value features no other run reaches: IUL `fixed_first` and loans, ISWL loans and monthly conversion, plain UL, FDA flexible premium with an MVA; at most 5 records per line; 11 years |
+| `iul_loans` | `projection_iul_loans.yaml` | `financials.yaml` (flat earned rate) | IUL standard loans whose collateral comes from every strategy pro rata under `charge_source: fixed_first` (`policy_loans.collateral_from`), on a run of its own; the `av` run's IUL records; 11 years |
+| `us_stat` | `projection_us_stat.yaml` | `financials.yaml` (flat earned rate) | the US statutory reserve method (`us_stat`) on whole life (coinsured), preneed, endowment, term, SPIA and FDA lines, copies of `testdata/us_stat/`'s fixture lines (table paths `../../../../tables/`); on a run of its own; 15 years |
+| `items` | `projection_items.yaml` | `financials.yaml` (flat earned rate) | the expense and commission items' bases and options: heaped, charged back, a commission per policy, premiums paid to date, inflation on any item, `expenses.scale`, the target splits, per 1,000 of face and the indexed and fixed account values; the `main` run's term records and the `av` run's IUL records; on a run of its own; 11 years |
 
 Every run uses the run-level reserve basis `reserves/reserves.yaml` and nonforfeiture basis
 `nonforfeiture/preneed_us_snfl.yaml`, `Workers: 1` and a fixed batch size. Three runs, not one:
 statements reject a par line, and an asset portfolio rejects policy loans. A fourth, `wl`, holds the
-whole life review's keys apart, so adding them moved no other run.
+whole life keys apart.
 
 | Line | Run | Basis | What is on |
 |---|---|---|---|
@@ -64,7 +64,7 @@ whole life review's keys apart, so adding them moved no other run.
 | `fda_flex` | av | `fda_flex_mva.yaml` (extends `liability_assumptions_fda_flex.yaml`) | flexible premium, an MVA (the block of `liability_assumptions_fia.yaml`'s contract), records with an MVA reference rate |
 | `ul` | av | `ul_av.yaml` (extends `liability_assumptions_ul.yaml`) | no secondary guarantee and no loans; `maturity_age: 100`, so that one record matures within the horizon |
 | `iul` | av | `iul_av.yaml` (extends `liability_assumptions_iul.yaml`) | `charge_source: fixed_first` (the `Rebalancer`), participating loans charged by policy year (`iul_review.yaml`'s), the shadow account tested net of them |
-| `iswl` | av | `iswl_av.yaml` (extends `liability_assumptions_iswl.yaml`) | `conversion: monthly`, policy loans (`ul_loans.yaml`'s), YRT above 4,000,000 on the death benefit with no `retention_basis` (`reinsurance_iswl.yaml`, SPEC_30e): held constant on the growing death benefit |
+| `iswl` | av | `iswl_av.yaml` (extends `liability_assumptions_iswl.yaml`) | `conversion: monthly`, policy loans (`ul_loans.yaml`'s), YRT above 4,000,000 on the death benefit with no `retention_basis` (`reinsurance_iswl.yaml`): held constant on the growing death benefit |
 | `iul_loans` | iul_loans | `iul_loans.yaml` (extends `liability_assumptions_iul.yaml`) | `charge_source: fixed_first`, standard loans (`iswl_av.yaml`'s rates, utilization 5% a year from year 2) with `collateral_from: pro_rata` |
 | `term_items`, `iul_items` | items | `term_items.yaml` (extends `term.yaml`), `iul_items.yaml` (extends `liability_assumptions_iul.yaml`) | the item options and bases above |
 | `term_plt` | plt | `liability_assumptions_term_plt.yaml` (extends `liability_assumptions_term.yaml`) | a made-up underwritten select and ultimate table, the ART policy fee and modal factors, the SOA study jump ratio, the shock lapse table as the year's total, cohort deterioration with an excess lapse reference, YRT above 150,000; records annual and monthly, one past its jump, one to 95 |
@@ -106,7 +106,7 @@ not move the goldens. The copies differ from their originals only as follows:
   and the sales plan's cells have a blank `plt_to_age` column.
 - The face pattern (`death_benefit`), the front-end load and the upfront commission on the account
   value have no fixture either: their values are the README's and the loader tests' examples.
-- `reinsurance_iswl.yaml` (SPEC_30e) has no fixture: a YRT treaty above 4,000,000 on the `av` run's ISWL
+- `reinsurance_iswl.yaml` has no fixture: a YRT treaty above 4,000,000 on the `av` run's ISWL
   line, on the post-level term treaty's made-up rate table (`yrt_rates_made_up.csv`).
 - New files combining fixtures by `extends`: `preneed.yaml`, `term.yaml`, `ulsg.yaml`,
   `fia_flex_golden.yaml`, `sens/wl_par_dividend_down_20.yaml`, `fda_flex_mva.yaml`, `ul_av.yaml`,

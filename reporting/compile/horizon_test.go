@@ -64,3 +64,12 @@ func TestHorizonSum(t *testing.T) {
 		t.Errorf("scenario 1: %+v", s)
 	}
 }
+
+// TestCentsWord: thousands separators, and the cents only when there are any.
+func TestCentsWord(t *testing.T) {
+	for x, want := range map[float64]string{2000: "2,000", 72030.754: "72,030.75", 1999.999: "2,000", 0.01: "0.01", -0.001: "0", -1234.5: "-1,234.50"} {
+		if got := centsWord(x); got != want {
+			t.Errorf("%v: %q, want %q", x, got, want)
+		}
+	}
+}

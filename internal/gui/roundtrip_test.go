@@ -140,7 +140,31 @@ func TestRoundTripEveryFixture(t *testing.T) {
 		}
 		counts[kind]++
 	}
-	t.Logf("round-tripped: %v", counts)
+	// An every-product file, as its own page opens and saves it: the
+	// fixtures', and the rates an earlier version wrote as maps, which merge
+	// into each product's, with a comment and an operator (ACT-384).
+	every := []string{filepath.Join(td, "examples_legacy", "preneed", "sens", "all_lapse_up_10.yaml"), filepath.Join(td, "gui_messages", "sensitivity", "sens", "all_stress.yaml")}
+	for name, rate := range map[string]string{"tenor": "{tenor: 5y}", "rate": "{rate: 0.04}", "times": "{times: 1.1}", "blank": "{tenor: 5y, spread: ~}", "list": "\n    - {value: {tenor: 5y}}"} {
+		p := filepath.Join(td, "sens", "every_rate_"+name+".yaml")
+		writeTestFile(t, p, "# Made up for testing.\nformat_version: 2\n\npolicy_loans:\n  charged_rate: "+rate+"   # the loan rate\ndividends:\n  accumulation_rate: "+rate+"\n")
+		every = append(every, p)
+	}
+	for _, p := range every {
+		before := readFile(t, p)
+		d, err := s.loadAllLinesDoc(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := reqFrom(*d, "")
+		req.AllLines, req.Overrides, req.Operators = true, d.Overrides, d.Operators
+		if out := apiSaveDoc(t, s, req); out["saved"] != true {
+			t.Errorf("%s (every product): not saved: %v", p, out["errors"])
+		}
+		if after := readFile(t, p); !bytes.Equal(before, after) {
+			t.Errorf("%s (every product): open and save changed the file:\n%s", rel(td, p), firstDiff(before, after))
+		}
+	}
+	t.Logf("round-tripped: %v and %d every-product files", counts, len(every))
 	for _, k := range []docKind{docLiability, docReinsurance, docSensitivities, docFinancials, docProjection, docPlan} {
 		if counts[k] == 0 {
 			t.Errorf("no %s fixture round-tripped", k)

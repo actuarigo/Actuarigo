@@ -26,7 +26,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting"
-	"github.com/goccy/go-yaml"
 )
 
 // Reader is how the walk reads a model's files: the GUI passes its cached
@@ -123,6 +122,10 @@ func DocTableLinks(v any, prefix, dir string) []DocLink {
 			if k == "file" || k == "from_table" || k == "value" {
 				p = prefix
 			}
+			// A sensitivity's items given by name are the list's items.
+			if k == yamlx.ReplaceByName || k == yamlx.ChangeByName {
+				p = prefix
+			}
 			out = append(out, DocTableLinks(x[k], p, dir)...)
 		}
 	case []any:
@@ -136,7 +139,8 @@ func DocTableLinks(v any, prefix, dir string) []DocLink {
 // ChainLinks are the table links of a liability file and the files it
 // extends (CL4b: a table its base names is the line's too), the file's own
 // first; a base's link under a key a file before it in the chain sets is
-// not read (the later file's value replaces it).
+// not read (the later file's value replaces it), unless some of its rules
+// are left to the base (from_base).
 func ChainLinks(r Reader, file string) []DocLink {
 	var out []DocLink
 	var set []any // the documents read so far, the file first
@@ -146,13 +150,24 @@ func ChainLinks(r Reader, file string) []DocLink {
 			break
 		}
 		for _, ln := range DocTableLinks(doc, "", filepath.Dir(f)) {
-			if !slices.ContainsFunc(set, func(d any) bool { return DocHas(d, ln.Key) }) {
+			if !slices.ContainsFunc(set, func(d any) bool { return DocHas(d, ln.Key) && !leavesRules(d, ln.Key) }) {
 				out = append(out, ln)
 			}
 		}
 		set = append(set, doc)
 	}
 	return out
+}
+
+// leavesRules reports whether a document's rule list at the dotted key
+// leaves records to its base's rules (yamlx rulelinks.go).
+func leavesRules(doc any, key string) bool {
+	for _, k := range strings.Split(key, ".") {
+		m, _ := doc.(map[string]any)
+		doc = m[k]
+	}
+	rules, _ := doc.([]any)
+	return slices.ContainsFunc(rules, func(r any) bool { m, _ := r.(map[string]any); return m[yamlx.FromBaseKey] != nil })
 }
 
 // DocHas reports whether a parsed document sets the dotted key.
@@ -213,7 +228,7 @@ func TreatyLinks(read func(string) ([]byte, error), line string, reinsurance any
 		var doc struct {
 			Treaties []map[string]any `yaml:"treaties"`
 		}
-		if yaml.Unmarshal(raw, &doc) != nil {
+		if yamlx.Unmarshal(raw, &doc) != nil {
 			continue
 		}
 		for _, t := range doc.Treaties {
@@ -277,7 +292,7 @@ func Assets(r Reader, model string) (classes, strategies []NamedFile, err error)
 			File string `yaml:"file"`
 		} `yaml:"asset_strategies"`
 	}
-	if err := yaml.Unmarshal(raw, &m); err != nil {
+	if err := yamlx.Unmarshal(raw, &m); err != nil {
 		return nil, nil, err
 	}
 	for _, p := range m.Portfolios {
@@ -589,7 +604,7 @@ func Valuations(r Reader, model string) []Valuation {
 	var doc struct {
 		Valuations []struct{ Name, File string } `yaml:"valuations"`
 	}
-	if yaml.Unmarshal(raw, &doc) != nil {
+	if yamlx.Unmarshal(raw, &doc) != nil {
 		return nil
 	}
 	var out []Valuation

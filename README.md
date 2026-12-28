@@ -20,7 +20,7 @@ The [quick start](docs/actuarial/quick_start.md) goes from the first open, inclu
 - [Limitations](docs/actuarial/limitations.md): what the model does not do
 - [Validation](docs/actuarial/validation.md): what is checked independently of the engine, and what is not
 
-The same documents are in the app's Help menu.
+The same documents, except the validation page, are in the app's Help menu.
 
 ## Feedback
 
@@ -64,6 +64,6 @@ cd examples/starter/model
 go run ../../../cmd/actuarigo -run config/projections/all_blocks.yaml
 ```
 
-`go run ./cmd/actuarigo -h` lists the command line's options. The release packages, the app with the starter model beside it, are built by `tools/package_beta.sh` (`tools/package_beta.sh windows 0.3.0`). The Mac package is built on a Mac.
+`go run ./cmd/actuarigo -h` lists the command line's options. The release packages, the app with the starter model beside it, are built by `tools/package_beta.sh` (`tools/package_beta.sh windows 0.3.1`). The Mac package is built on a Mac.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

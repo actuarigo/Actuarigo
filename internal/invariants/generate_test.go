@@ -85,10 +85,10 @@ func (c genCase) String() string {
 
 // generated is a line's generated records, by valuation date.
 type generated struct {
-	tp      *template
-	byVal   map[time.Time][]record
-	cases   map[string]genCase // by record id
-	skipped int                // cases the template record could not take
+	tp       *template
+	byVal    map[time.Time][]record
+	cases    map[string]genCase // by record id
+	replaced int                // unsupported states replaced by the template state
 }
 
 // generate builds a template line's records: the pairwise set over the
@@ -99,21 +99,53 @@ type generated struct {
 func generate(t *testing.T, tp *template) *generated {
 	t.Helper()
 	g := &generated{tp: tp, byVal: map[time.Time][]record{}, cases: map[string]genCase{}}
-	for i, c := range generateCases(tp) {
+	cases := generateCases(tp)
+	next := len(cases)
+	add := func(c genCase, i int) bool {
 		r, ok := buildRecord(tp, c, i)
-		if !ok {
-			g.skipped++
+		if ok {
+			g.byVal[c.valuation] = append(g.byVal[c.valuation], r)
+			g.cases[r["id"]] = c
+		}
+		return ok
+	}
+	for i, c := range cases {
+		if add(c, i) {
 			continue
 		}
-		g.byVal[c.valuation] = append(g.byVal[c.valuation], r)
-		g.cases[r["id"]] = c
+		// Keep the date, template and every non-state pair even when the
+		// chosen state is impossible (for example a loan on a new sale).
+		base := c
+		base.state = stNone
+		if c.state == stNone || !add(base, i) {
+			t.Fatalf("%s: cannot generate %s", tp.name, c)
+		}
+		g.replaced++
+		if *full {
+			continue
+		}
+		// State eligibility depends on template and issue month. Preserve
+		// each feasible pair with the state by varying just one of those
+		// dimensions. Extra IDs start after the original covering array.
+		alt := c
+		for alt.template = range tp.records {
+			if add(alt, next) {
+				next++
+				break
+			}
+		}
+		alt = c
+		for _, alt.month = range issueMonths {
+			if add(alt, next) {
+				next++
+				break
+			}
+		}
 	}
 	return g
 }
 
-// generateCases is the cases for a template line.
-func generateCases(tp *template) []genCase {
-	rng := rand.New(rand.NewPCG(seed, uint64(len(tp.name))*7919+uint64(tp.name[0])))
+func dimensions(tp *template) [][]string {
 	dims := [][]string{}
 	add := func(vals ...string) { dims = append(dims, vals) }
 	vals := make([]string, len(valuations))
@@ -148,6 +180,13 @@ func generateCases(tp *template) []genCase {
 		}
 		add(append([]string{stNone}, tp.states...)...)
 	}
+	return dims
+}
+
+// generateCases is the cases for a template line.
+func generateCases(tp *template) []genCase {
+	rng := rand.New(rand.NewPCG(seed, uint64(len(tp.name))*7919+uint64(tp.name[0])))
+	dims := dimensions(tp)
 	var rows [][]int
 	if *full {
 		rows = fullRows(dims, rng)
@@ -537,11 +576,10 @@ func (g *generated) log(t *testing.T) {
 		parts = append(parts, fmt.Sprintf("%s:%d", v.Format(time.DateOnly), len(g.byVal[v])))
 		n += len(g.byVal[v])
 	}
-	t.Logf("generated %s (seed %d, %s): %d records (%s), %d cases skipped", g.tp.name, seed, map[bool]string{false: "pairwise", true: "full"}[*full], n, strings.Join(parts, " "), g.skipped)
+	t.Logf("generated %s (seed %d, %s): %d records (%s), %d unsupported states replaced", g.tp.name, seed, map[bool]string{false: "pairwise", true: "full"}[*full], n, strings.Join(parts, " "), g.replaced)
 }
 
-// dumpOnFailure writes a line's records into the test log when the test
-// fails, so that a finding can be reproduced from the log alone.
+// dumpOnFailure writes the generated records on failure and logs their path.
 func (g *generated) dumpOnFailure(t *testing.T, v time.Time) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -558,55 +596,90 @@ func (g *generated) dumpOnFailure(t *testing.T, v time.Time) {
 			}
 			rows = append(rows, row)
 		}
-		if err := writeCSVFile(path, rows); err == nil {
-			t.Logf("the records (seed %d) are in %s", seed, path)
+		if err := writeCSVFile(path, rows); err != nil {
+			t.Errorf("write records (seed %d) to %s: %v", seed, path, err)
+			return
 		}
+		t.Logf("the records (seed %d) are in %s", seed, path)
 	})
 }
 
-// The generated record set: printed with -v (the seed and the counts by
-// line and valuation date), and checked to cover every value of every
-// dimension on each line (the pairwise set covers every pair; this checks
-// that no value fell out because a template record could not take it).
+// Test the records actually built, not just the rows selected before
+// ruling out states a template cannot take.
 func TestGeneratedRecords(t *testing.T) {
 	for _, tp := range templates(t) {
 		g := generate(t, tp)
 		g.log(t)
-		seen := map[string]bool{}
+		dims := dimensions(tp)
+		type pair struct {
+			i, j int
+			a, b string
+		}
+		pairs := map[pair]bool{}
+		dates := map[[4]string]bool{}
+		values := make([]map[string]bool, len(dims))
+		for i := range dims {
+			values[i] = map[string]bool{}
+		}
 		for _, c := range g.cases {
-			seen["val "+c.valuation.Format(time.DateOnly)] = true
-			seen["day "+strconv.Itoa(c.day)] = true
-			seen["month "+strconv.Itoa(c.month)] = true
-			for _, x := range []string{c.mode, c.paid, c.state, c.timing, c.freq} {
-				if x != "" {
-					seen[x] = true
+			date := [4]string{strconv.Itoa(slices.Index(valuations, c.valuation)), strconv.Itoa(c.template), strconv.Itoa(c.day), strconv.Itoa(c.month)}
+			dates[date] = true
+			row := append(date[:], c.mode, c.paid, c.state)
+			if tp.spia {
+				row = append(date[:], c.timing, c.freq)
+			}
+			for i, a := range row {
+				values[i][a] = true
+				if !*full {
+					for j, b := range row[:i] {
+						pairs[pair{i, j, a, b}] = true
+					}
 				}
 			}
 		}
-		var want []string
-		for _, v := range valuations {
-			want = append(want, "val "+v.Format(time.DateOnly))
-		}
-		for _, d := range issueDays {
-			want = append(want, "day "+strconv.Itoa(d))
-		}
-		for _, mo := range issueMonths {
-			want = append(want, "month "+strconv.Itoa(mo))
-		}
-		if tp.spia {
-			want = append(want, spiaTimings...)
-			want = append(want, periodic...)
-		} else {
-			want = append(want, tp.modes...)
-			want = append(want, tp.states...)
-			if tp.modes != nil {
-				want = append(want, payPaidUp, payPaying)
+		if *full {
+			want := len(valuations) * len(tp.records) * len(issueDays) * len(issueMonths)
+			if len(dates) != want || len(g.cases) != want {
+				t.Errorf("%s: %d distinct date combinations in %d cases, want %d", tp.name, len(dates), len(g.cases), want)
 			}
 		}
-		for _, w := range want {
-			if !seen[w] {
-				t.Errorf("%s: no generated record has %s", tp.name, w)
+		for i, dim := range dims {
+			for _, a := range dim {
+				if !values[i][a] {
+					t.Errorf("%s: missing dimension %d value %q", tp.name, i, a)
+				}
+				if *full {
+					continue
+				}
+				for j, other := range dims[:i] {
+					for _, b := range other {
+						if !pairs[pair{i, j, a, b}] && feasiblePair(tp, i, j, a, b) {
+							t.Errorf("%s: missing pair %d=%q and %d=%q", tp.name, i, a, j, b)
+						}
+					}
+				}
 			}
 		}
 	}
+}
+
+// Only product state can conflict with another dimension. Probe every
+// possible completion of the template or month before accepting a gap.
+func feasiblePair(tp *template, i, j int, a, b string) bool {
+	const templateDim, monthDim, stateDim = 1, 3, 6
+	if i != stateDim || (j != templateDim && j != monthDim) {
+		return true
+	}
+	for r := range tp.records {
+		for _, m := range issueMonths {
+			if (j == templateDim && strconv.Itoa(r) != b) || (j == monthDim && strconv.Itoa(m) != b) {
+				continue
+			}
+			c := genCase{valuation: valuations[0], template: r, day: 1, month: m, state: a}
+			if _, ok := buildRecord(tp, c, 0); ok {
+				return true
+			}
+		}
+	}
+	return false
 }

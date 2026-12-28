@@ -249,16 +249,16 @@ func LoadImprovementScaleCSV(path string) (*ImprovementScale, error) {
 
 // improvementFile mirrors one improvement in the YAML.
 type improvementFile struct {
-	Rate     *float64  `yaml:"rate" blank:"0" blankclass:"rate"`
+	Rate     *float64  `yaml:"rate" blank:"0" blankclass:"rate" blankbeside:"!scale"`
 	Scale    *tableRef `yaml:"scale" indexes:"attained_age,calendar_year"` // a table by attained age and calendar year, each holding outside its rows
 	Type     *string   `yaml:"type"`
-	BaseYear *int      `yaml:"base_year" blank:"0" blankclass:"feature"`
+	BaseYear *int      `yaml:"base_year" blank:"2015" blankclass:"feature"`
 	// LastYear is optional (default no limit). A float, not an int: the
 	// decoder truncates 2040.5 into an int, and build rejects it here.
-	LastYear *float64 `yaml:"last_year" blank:"0" blankclass:"feature"`
+	LastYear *float64 `yaml:"last_year" blank:"no limit" blankclass:"feature"`
 	// Years is optional (default no limit): whole years from the valuation
 	// date. A float for the same reason as LastYear.
-	Years *float64 `yaml:"years" blank:"0" blankclass:"feature"`
+	Years *float64 `yaml:"years" blank:"no limit" blankclass:"feature"`
 }
 
 // build checks an improvement and loads its scale, if any, through load.
@@ -270,7 +270,7 @@ func (f improvementFile) build(load func(string) (*ImprovementScale, error)) (Mo
 		b.add(errors.New("give rate or scale, not both"))
 	case f.Rate != nil:
 		if mi.Rate = *f.Rate; mi.Rate <= -1 || mi.Rate >= 1 {
-			b.add(errors.New("rate must be between -1 and 1"))
+			b.add(&yamlx.ValueError{Key: b.at("rate"), Value: mi.Rate, Rule: "must be between -1 and 1"})
 		}
 	case f.Scale != nil:
 		s, err := load(string(*f.Scale))
@@ -290,16 +290,16 @@ func (f improvementFile) build(load func(string) (*ImprovementScale, error)) (Mo
 	if f.BaseYear == nil { // blank: 2015, as the improvement left out
 		mi.BaseYear = 2015
 	} else if mi.BaseYear = *f.BaseYear; mi.BaseYear < scaleFirstYear || mi.BaseYear > 2200 {
-		b.add(fmt.Errorf("base_year %d is outside %d-2200", mi.BaseYear, scaleFirstYear))
+		b.add(outsideYears(b, "base_year", float64(mi.BaseYear), scaleFirstYear, 2200))
 	}
 	if f.LastYear != nil {
 		y := *f.LastYear
 		mi.LastYear = int(y)
 		switch {
 		case y != math.Trunc(y):
-			b.add(fmt.Errorf("last_year %v is not a whole calendar year", y))
+			b.add(yamlx.Worded(fmt.Sprintf("last_year %v is not a whole calendar year", y), &yamlx.ValueError{Key: b.at("last_year"), Value: y, Rule: "must be a whole calendar year"}))
 		case y < scaleFirstYear || y > scaleLastYear:
-			b.add(fmt.Errorf("last_year %v is outside %d-%d", y, scaleFirstYear, scaleLastYear))
+			b.add(outsideYears(b, "last_year", y, scaleFirstYear, scaleLastYear))
 		case f.BaseYear != nil && mi.LastYear < mi.BaseYear:
 			b.add(fmt.Errorf("last_year %d is before base_year %d", mi.LastYear, mi.BaseYear))
 		}
@@ -311,9 +311,9 @@ func (f improvementFile) build(load func(string) (*ImprovementScale, error)) (Mo
 		case f.LastYear != nil:
 			b.add(errors.New("give years or last_year, not both"))
 		case y != math.Trunc(y):
-			b.add(fmt.Errorf("years %v is not a whole number of years", y))
+			b.add(yamlx.Worded(fmt.Sprintf("years %v is not a whole number of years", y), &yamlx.ValueError{Key: b.at("years"), Value: y, Rule: "must be a whole number of years"}))
 		case y < 1 || y > maxImprovementYears:
-			b.add(fmt.Errorf("years %v is outside 1-%d", y, maxImprovementYears))
+			b.add(outsideYears(b, "years", y, 1, maxImprovementYears))
 		}
 	}
 	if len(b.errs) > 0 {
@@ -322,14 +322,37 @@ func (f improvementFile) build(load func(string) (*ImprovementScale, error)) (Mo
 	return mi.withFlatFactors(), nil
 }
 
+// outsideYears is the error for y at key outside lo to hi, a ValueError.
+func outsideYears(b *block, key string, y float64, lo, hi int) error {
+	rule := fmt.Sprintf("is outside %d-%d", lo, hi)
+	return yamlx.Worded(fmt.Sprintf("%s %v %s", key, y, rule), &yamlx.ValueError{Key: b.at(key), Value: y, Rule: rule})
+}
+
 // ReadImprovement reads one mortality.improvement value (a varies-by
 // rule's, as YAML text) through the loader's checks, its scale file
 // resolved against base (the liability file's path) as the loader does:
-// the GUI's read-back puts the value in words from what it builds.
-func ReadImprovement(raw []byte, base string) (MortalityImprovement, error) {
-	var f improvementFile
+// the GUI's read-back puts the value in words from what it builds. The
+// reads are its numbers given per policy, each at its default in the
+// improvement returned (0, or as left out, without one).
+func ReadImprovement(raw []byte, base string) (MortalityImprovement, ItemReads, error) {
+	var f improvementItem
 	if err := yamlx.Decode(raw, &f); err != nil {
-		return MortalityImprovement{}, err
+		return MortalityImprovement{}, ItemReads{}, err
 	}
-	return f.build(cached(base, LoadImprovementScaleCSV))
+	mi, err := f.File.build(cached(base, LoadImprovementScaleCSV))
+	return mi, f.Reads, err
+}
+
+// improvementItem is one improvement read on its own, with its numbers per
+// policy ({from_inforce}, {from_table}: items.go), which the loader's
+// Varying reads itself.
+type improvementItem struct {
+	File  improvementFile
+	Reads ItemReads
+}
+
+func (f *improvementItem) UnmarshalYAML(unmarshal func(any) error) error {
+	var err error
+	f.Reads, err = DecodeItem(unmarshal, &f.File)
+	return err
 }

@@ -69,7 +69,7 @@ const (
 type rateTableCheckReq struct {
 	Line    string            `json:"line"`
 	Key     string            `json:"key"`
-	File    string            `json:"file"`
+	File    string            `json:"file" path:"file"`
 	Columns map[string]string `json:"columns"`
 	// Portfolio and Class name an asset class whose key's table is
 	// checked against its holdings instead of a line's records
@@ -78,8 +78,8 @@ type rateTableCheckReq struct {
 	Class     string `json:"class,omitempty"`
 	// Shape and Between are a from_table pick's (TB2a: any key's table,
 	// checkFromTable): list, number or text (blank: a list when the key
-	// is read over time, else a number), and how a list reads between
-	// its rows.
+	// is read over time, text when its field is a choice, else a number),
+	// and how a list reads between its rows.
 	Shape   string `json:"shape,omitempty"`
 	Between string `json:"between,omitempty"`
 	// Rule is, for a rule's own table (a Varies by row on Table), the
@@ -257,11 +257,15 @@ func comboWords(cs []assumptions.TableMissCombo) []tableMissCombo {
 // when it is read over time), then the line's records against it.
 func (s *Server) checkFromTable(out *rateTableCheck, req rateTableCheckReq, sum *inforceSummary, line lineForm, dir, base string) (*rateTableCheck, error) {
 	ix, overTime := assumptions.OverTimeKeys()[req.Key]
+	field, _ := fieldByKey(req.Key)
+	words := field.Kind == kindVChoice // the field holds one of its options, not a number
 	shape := req.Shape
 	if shape == "" {
 		shape = assumptions.FromTableNumber
 		if overTime {
 			shape = assumptions.FromTableList
+		} else if words {
+			shape = assumptions.FromTableText
 		}
 	}
 	var t *assumptions.RateTable
@@ -270,6 +274,9 @@ func (s *Server) checkFromTable(out *rateTableCheck, req rateTableCheckReq, sum 
 		t, err = assumptions.LoadRuleTable(base, out.File, req.Key, shape, ix, req.Rule, req.Between)
 	} else {
 		t, err = assumptions.LoadFromTable(base, out.File, req.Key, shape, ix, req.Columns, req.Between)
+	}
+	if err == nil && words {
+		err = t.CheckChoices(req.Key, field.Options)
 	}
 	if err != nil {
 		out.Errors = append(out.Errors, uiTexts(err)...)
@@ -558,11 +565,7 @@ func tableIndexWords(path, file string) string {
 	if path == "" || file == "" {
 		return "by policy year"
 	}
-	at := filepath.FromSlash(file)
-	if !filepath.IsAbs(at) {
-		at = filepath.Join(filepath.Dir(path), at)
-	}
-	header, err := tableHeader(disk, at)
+	header, err := tableHeader(disk, yamlx.Rel(path, filepath.FromSlash(file)))
 	if err != nil {
 		return "by policy year"
 	}

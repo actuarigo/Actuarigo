@@ -24,7 +24,11 @@ import (
 func (p *Period) takeBuiltins(in []Input) ([]Input, []string, error) {
 	held := map[string]string{}                // name → the snapshot's folder
 	sums := map[string]map[string]store.Hash{} // name → rel → hash
-	for _, r := range in {
+	optional := -1
+	for i, r := range in {
+		if r.Role == adequacyPlan {
+			optional = i
+		}
 		if r.Role != RolePlan {
 			continue
 		}
@@ -47,6 +51,23 @@ func (p *Period) takeBuiltins(in []Input) ([]Input, []string, error) {
 	}
 	var lines []string
 	changed := false
+	if optional >= 0 {
+		r := in[optional]
+		path, err := p.f.adequacyResource()
+		if err != nil {
+			return nil, nil, err
+		}
+		h, n, err := p.f.put(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if h != r.Hash {
+			in = slices.Clone(in)
+			in[optional] = Input{Role: adequacyPlan, File: path, Hash: h, Size: n}
+			changed = true
+			lines = append(lines, "The asset adequacy plan was updated with the program.")
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(held)) {
 		dir, err := regimes.Folder(p.f.StoreDir, name)
 		if err != nil {

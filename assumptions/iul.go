@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
 
@@ -175,12 +176,29 @@ func (f *iulFile) UnmarshalYAML(unmarshal func(any) error) error {
 // IUL's say indexed_universal_life.
 var ulBlockKey = regexp.MustCompile(`\b(universal_life|fixed_indexed_annuity)\b`)
 
-// rekey rewrites an error of the UL or FIA loader to name the IUL block.
+// rekey rewrites an error of the UL or FIA loader to name the IUL block,
+// its text as before. A joined error stays joined, each of its errors
+// rekeyed; one a check gave (yamlx.ValueError) stays one, its key renamed,
+// so a GUI save giving an IUL a value its field cannot take is refused at
+// the field as on UL and FIA (ACT-258).
 func rekey(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New(ulBlockKey.ReplaceAllString(err.Error(), iulKey))
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []error
+		for _, e := range j.Unwrap() {
+			out = append(out, rekey(e))
+		}
+		return errors.Join(out...)
+	}
+	text := ulBlockKey.ReplaceAllString(err.Error(), iulKey)
+	if ves := yamlx.ValueErrors(err); len(ves) == 1 {
+		ve := *ves[0]
+		ve.Key = ulBlockKey.ReplaceAllString(ve.Key, iulKey)
+		return yamlx.Worded(text, &ve)
+	}
+	return errors.New(text)
 }
 
 // renamer is a Varying of any value type (rename).

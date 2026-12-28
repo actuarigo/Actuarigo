@@ -206,6 +206,10 @@ func (c *compiler) snapshotNode(fs *fstep, id string, emit emitter) (string, err
 		}
 	}
 	if len(files) == 0 {
+		if why := c.withheldChapter(fs); why != "" {
+			c.requireWithheld(fs, why, id)
+			return emit(missingNode(id, why))
+		}
 		c.requireInput(fs, fmt.Sprintf("no %s snapshot is named", src))
 		c.affects(fs, []string{id})
 		return emit(missingNode(id, fs.missing))
@@ -401,6 +405,71 @@ func (c *compiler) sensitivityOf(fs *fstep, m string) string {
 	return ""
 }
 
+// scenariosOf are the scenario numbers fs's lines are projected on: its
+// named set's, else the model's (the projection's scenarios.run). On the
+// model's, a formula_reserve step and a run only formula reserves read take
+// the first alone: the reserve is deterministic, and projecting the others
+// would give the same reserve again.
+func (c *compiler) scenariosOf(fs *fstep) []int {
+	switch {
+	case fs.set != nil:
+		return fs.set.scenarios
+	case len(c.scenarios) > 1 && (isFormulaReserve(fs) || c.formulaReservesOnly(fs)):
+		return c.scenarios[:1]
+	}
+	return c.scenarios
+}
+
+func isFormulaReserve(fs *fstep) bool {
+	return fs.s.Derived != nil && fs.s.Derived.Fn == "formula_reserve"
+}
+
+// formulaReservesOnly reports whether run step fs is read by formula_reserve
+// steps and nothing else. A step grouping by a rule set beside it may read a
+// record's result from it (resultSources), so it counts as another reader.
+func (c *compiler) formulaReservesOnly(fs *fstep) bool {
+	if fs.s.Run == nil || fs.s.Run.Solve != nil {
+		return false
+	}
+	read := false
+	for _, s := range c.steps {
+		if s.b != fs.b || s.dropped {
+			continue
+		}
+		if s.ns == fs.ns && s.s.Derived != nil && s.s.Derived.Fn == "group" {
+			return false
+		}
+		for _, r := range s.s.Reads() {
+			ref := r.Ref
+			if id, _, rung := plan.SplitRungRef(ref); rung {
+				ref = id
+			}
+			if t, _ := c.refStep(s, ref); t != fs {
+				continue
+			}
+			if r.Kind != plan.ReadOf || !isFormulaReserve(s) {
+				return false
+			}
+			read = true
+		}
+	}
+	return read
+}
+
+// firstRunPerLine are runs with each line's first alone, in order: a line's
+// deterministic value is the same on every scenario, so one is read.
+func firstRunPerLine(runs []lcfRun) []lcfRun {
+	var out []lcfRun
+	seen := map[string]bool{}
+	for _, lr := range runs {
+		if !seen[lr.r.Line] {
+			seen[lr.r.Line] = true
+			out = append(out, lr)
+		}
+	}
+	return out
+}
+
 // lcfRuns are the member's LCF projections, keyed: one per (line ×
 // scenario), each keyed by the runner's LCF key, so every basis needing the
 // base run of line X in scenario 3 shares one node, and a stress shares
@@ -479,17 +548,14 @@ func (c *compiler) lcfRuns(fs *fstep, m string, u *unitCtx, reserve string) ([]l
 		if err != nil {
 			return nil, err
 		}
-		nums, setID := c.scenarios, ""
-		if fs.set != nil {
-			// The named set's scenarios, on its file; a line that reads no
-			// scenario is the base run's line (scenario 0, the same key).
-			nums = fs.set.scenarios
-			if reads {
-				r.Interest, r.Index = fs.set.layout, fs.set.index
-				setID = "/set=" + fs.set.name
-			}
+		setID := ""
+		if fs.set != nil && reads {
+			// On the named set's file; a line that reads no scenario is the
+			// base run's line (scenario 0, the same key).
+			r.Interest, r.Index = fs.set.layout, fs.set.index
+			setID = "/set=" + fs.set.name
 		}
-		for _, sc := range nums {
+		for _, sc := range c.scenariosOf(fs) {
 			r := r
 			if reads {
 				r.Scenario = sc
@@ -584,6 +650,9 @@ func (c *compiler) emitLCF(fs *fstep, lr lcfRun, emit emitter) (string, error) {
 // requireEngine lists node id in the step's engine requirement name (one
 // per step and name).
 func (c *compiler) requireEngine(fs *fstep, name, id string) {
+	if c.built {
+		return
+	}
 	for i := range c.req.Missing {
 		if m := &c.req.Missing[i]; m.Basis == fs.b.name && m.Step == fs.id && m.Kind == "engine" && m.Name == name {
 			m.Nodes = append(m.Nodes, id)
@@ -642,14 +711,12 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 	if sens != "" {
 		if missing := StressTemplateRequirement(sens); missing != nil {
 			what := missing.What
-			c.requireInputRef(fs, "stress", strings.TrimSuffix(filepath.Base(sens), ".yaml"), fs.memberContext, what)
-			c.req.Inputs[len(c.req.Inputs)-1].File = missing.File
+			c.requireInputRef(fs, "stress", strings.TrimSuffix(filepath.Base(sens), ".yaml"), fs.memberContext, what).File = missing.File
 			c.affects(fs, []string{id})
 			return emit(missingNode(id, what))
 		}
 		if missing := DeclaredStressRequirement(sens, fs.p.Stresses); missing != nil {
-			c.requireInputRef(fs, missing.Kind, missing.Ref, fs.memberContext, missing.What)
-			c.req.Inputs[len(c.req.Inputs)-1].File = missing.File
+			c.requireInputRef(fs, missing.Kind, missing.Ref, fs.memberContext, missing.What).File = missing.File
 			c.affects(fs, []string{id})
 			return emit(missingNode(id, missing.What))
 		}
@@ -823,10 +890,7 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 		}
 		return head
 	}
-	scenarios := c.scenarios
-	if fs.set != nil {
-		scenarios = fs.set.scenarios
-	}
+	scenarios := c.scenariosOf(fs)
 	perScenario := fs.cell != "" && ru.Solve != nil
 	// emitSolve emits block b's solve node sid for the step sfs over the
 	// block's runs (bAll; bIDs, bRuns its lines' LCF nodes other than the
@@ -936,6 +1000,8 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 			if ru.Assets != "" {
 				head = append(head, assetsHead(b.Name)...)
 			}
+			inputs, assetsRead := c.assetInputs(b.Name, stress)
+			head = append(head, inputs)
 			var kept []string // the subgroup's blocks solved as one (subgroupNode)
 			if g, grouped := groupOf[b.Name]; grouped {
 				gid := nodeID(fs, "") + "/subgroup=" + g.Name
@@ -953,14 +1019,21 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 				case len(kept) > 1:
 					n = gn
 					g.Blocks = kept
-					own = &rungraph.Node{ID: sid, Deps: []string{gn.ID}, Run: c.ownOfSubgroup(fs, g, b.Name, gn.ID)}
+					// On the step's gates too: a solve they turn off leaves
+					// the block's own not needed, never without a value.
+					own = &rungraph.Node{ID: sid, Deps: append([]string{gn.ID}, fs.gates...), Run: c.ownOfSubgroup(fs, g, b.Name, gn.ID)}
 				}
 			}
 			if n.Run == nil {
 				reads, complete := c.readKeys(deps, heldKeys(head), bIDs, holes, setDeps, fs.gates)
 				key := hashText(append(append(head, bKeys...), reads...)...)
+				if !assetsRead {
+					key, complete = "", false
+				}
 				n = rungraph.Node{ID: sid, Key: key, Deps: deps, Run: c.solveRun(sfs, []solveBlockRun{brun}, extra, holes, bov, stress)}
-				c.keyedSolve(key, complete)
+				if key != "" {
+					c.keyedSolve(key, complete)
+				}
 			}
 		}
 		if ru.Solve != nil && ru.Solve.Target == "run_off" || sfs.scenario != 0 {
@@ -1076,6 +1149,7 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 		}
 	}
 	// The coupled lines' nodes, each over its block's solve.
+	emitted := map[string]bool{}
 	for i, lr := range runs {
 		if !lr.coupled || pooled != nil && inPool(lr.r.Line) {
 			continue // a pooled block's coupled lines are its pool's
@@ -1094,7 +1168,7 @@ func (c *compiler) runNodes(fs *fstep, m string, u *unitCtx, emit emitter) (stri
 			}
 		}
 		if solveKey != "" && solveOf[solveKey].ID != "" {
-			lid, key, err = c.coupledLCF(lr, solveOf[solveKey], scs, emit)
+			lid, key, err = c.coupledLCF(lr, solveOf[solveKey], scs, emitted, emit)
 		} else {
 			what := "line " + lr.r.Line + " reads the asset pool's earned rate and is in no block: under a stress its value is its block's solve"
 			c.requireEngine(fs, what, lr.id)
@@ -1214,6 +1288,26 @@ func (c *compiler) partialBlock(fs *fstep, b projection.Block, all []lcfRun) str
 	return ""
 }
 
+// assetInputs is a block solve's key part for the files its segment is
+// loaded from, under stress ("" for none): the assumptions, strategy and
+// tables behind the holdings, which the holdings snapshot does not name
+// (runner.Model.AssetInputsKey), worked out once a compile. ok is false for
+// a segment that does not load: its solve has no key, so no stored result
+// answers it, and running it says why.
+func (c *compiler) assetInputs(block, stress string) (part string, ok bool) {
+	at := [2]string{block, stress}
+	if part, ok = c.assetKeys[at]; !ok {
+		if key, err := c.model.AssetInputsKey(block, stress); err == nil {
+			part = "asset_inputs " + key
+		}
+		if c.assetKeys == nil {
+			c.assetKeys = map[[2]string]string{}
+		}
+		c.assetKeys[at] = part
+	}
+	return part, part != ""
+}
+
 // heldText is the key text of a block solve of no starting assets: the
 // segment as held, the coupled lines' earned path settled on it
 // (VB01_12a), with the asset overlay's hash.
@@ -1229,7 +1323,7 @@ func heldText(overlay string) string {
 // none) is two nodes; its key is the solve's key and the line's, none
 // under a solve with none. A line reading no scenario (scenario 0) takes
 // the first scenario's value.
-func (c *compiler) coupledLCF(lr lcfRun, solve rungraph.Node, scenarios []int, emit emitter) (string, store.Hash, error) {
+func (c *compiler) coupledLCF(lr lcfRun, solve rungraph.Node, scenarios []int, emitted map[string]bool, emit emitter) (string, store.Hash, error) {
 	var key store.Hash
 	tag := hashText("solve node", solve.ID)
 	if solve.Key != "" {
@@ -1237,13 +1331,13 @@ func (c *compiler) coupledLCF(lr lcfRun, solve rungraph.Node, scenarios []int, e
 	}
 	id := lr.id + "/solved=" + string(tag)[:12]
 	if key == "" {
-		// A scenario-independent coupled line can occur repeatedly in a
-		// missing named set. Its identical placeholder has one owner.
-		for _, node := range c.g.Nodes() {
-			if node.ID == id {
-				return id, key, nil
-			}
+		// A line reading no scenario is one run per scenario, each this node:
+		// keyless, it is emitted once. The step's own calls share emitted, so
+		// it holds in a unit's expansion, whose nodes the graph has not got yet.
+		if emitted[id] {
+			return id, key, nil
 		}
+		emitted[id] = true
 	}
 	idx := 0
 	if sc := lr.r.Scenario; sc != 0 {
@@ -1413,11 +1507,11 @@ func blockLines(blocks []solveBlockRun) [][]string {
 // A solve that does not settle is not computed with its reason ("not
 // settled: …"), on the base as under a stress.
 func (c *compiler) solveRun(fs *fstep, blocks []solveBlockRun, extra, holes []string, ov *assets.Overlay, stress string) func(context.Context, rungraph.Inputs) (rungraph.Output, error) {
-	sv, model, scenarios := fs.s.Run.Solve, c.model, c.scenarios
+	sv, model, scenarios := fs.s.Run.Solve, c.model, c.scenariosOf(fs)
 	interest := ""
 	var index runner.ScenarioIndex
 	if fs.set != nil {
-		scenarios, interest, index = fs.set.scenarios, fs.set.layout, fs.set.index
+		interest, index = fs.set.layout, fs.set.index
 	}
 	if fs.scenario != 0 {
 		scenarios = []int{fs.scenario} // an exclusion test's scenario on its own (US3b)
@@ -2203,7 +2297,8 @@ func reserveOnBasis(a *projection.Aggregate, basis string) float64 {
 
 // formulaReserve: the reserve column of the of run's lines projected on a
 // named reserves/ method as a reserve basis override (a key change: its
-// own LCF nodes), as each line's and scenario's opening reserve; with
+// own LCF nodes), as each line's opening reserve, once whatever scenarios
+// the model runs; with
 // method: line, on each line's own basis; with basis: credit or post its
 // credit for reinsurance ceded or the reserve after it (reserveOnBasis).
 func (c *compiler) formulaReserve(fs *fstep, m string, u *unitCtx, id string, deps []string, emit emitter) (string, error) {
@@ -2305,6 +2400,12 @@ func (c *compiler) formulaReserve(fs *fstep, m string, u *unitCtx, id string, de
 	if err != nil {
 		return "", err
 	}
+	// A line's formula reserve is deterministic: one value, whatever
+	// scenarios the of run's lines are projected on (ACT-275). That holds
+	// too for an of run on a named set of several scenarios (no shipped plan
+	// has one): the reserve is the set's first scenario's, never a sum or a
+	// mean over it, and the run still projects the others.
+	runs = firstRunPerLine(runs)
 	var of []string
 	for _, r := range fs.s.Of {
 		ids, _ := c.depsOne(fs, m, r, unit)
@@ -2478,11 +2579,17 @@ func (c *compiler) composeNode(fs *fstep, m, unit string, emit emitter) (string,
 	}
 	deps := c.deps(fs, m, unit)
 	level, owner := c.composeLevelOwner(fs, m)
+	if why := c.withheldFrom(fs, m); why != "" {
+		c.requireWithheld(fs, why, id)
+		return emit(missingNode(id, why))
+	}
 	if fs.b.name == "us_stat" && fs.ns == "" {
 		switch fs.id {
 		case "reserve", "reserve_pre":
 			if why := c.failedBlocks[owner]; why != "" {
-				c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: fs.b.name, What: why, Nodes: []string{id}})
+				if !c.built {
+					c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: fs.b.name, What: why, Nodes: []string{id}})
+				}
 				return emit(missingNode(id, why))
 			}
 		case "reserve_entity", "reserve_pre_entity":
@@ -2785,9 +2892,11 @@ func (c *compiler) gateNode(fs *fstep) error {
 		ids, ok := c.depsOne(fs, fs.memberContext, s, "")
 		if !ok {
 			unresolved[s] = true
-			c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: fs.b.name,
-				What:  fmt.Sprintf("the when of step %s reads %s, which this plan does not compute: the gate is undecided (%s)", fs.id, s, fs.id),
-				Nodes: []string{id}})
+			if !c.built {
+				c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: fs.b.name,
+					What:  fmt.Sprintf("the when of step %s reads %s, which this plan does not compute: the gate is undecided (%s)", fs.id, s, fs.id),
+					Nodes: []string{id}})
+			}
 			continue
 		}
 		if _, _, rung := plan.SplitRungRef(s); rung && len(ids) == 0 {
@@ -2804,10 +2913,12 @@ func (c *compiler) gateNode(fs *fstep) error {
 
 // whenGate is a gate node's run: the when e over the booleans of the
 // nodes refs names by step, a step in unresolved not computed by the plan
-// (undecided).
+// (undecided). An undecided gate's dependants say what it waits for: the
+// tests in plain words when each gives them (Result.Awaited), else the
+// gate and its steps.
 func whenGate(e *plan.Expr, settings map[string]any, when string, refs map[string][]string, unresolved map[string]bool) func(context.Context, rungraph.Inputs) (rungraph.Output, error) {
 	return func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
-		var undecided []string
+		var undecided, awaited []string
 		var said []string
 		val := func(step string) (bool, bool) {
 			if unresolved[step] {
@@ -2819,6 +2930,9 @@ func whenGate(e *plan.Expr, settings map[string]any, when string, refs map[strin
 				r, _ := result(in[d])
 				if r == nil || r.Bool == nil {
 					undecided = append(undecided, step)
+					if test, _ := in[d].(*Result); test != nil && test.Awaited != "" {
+						awaited = append(awaited, test.Awaited)
+					}
 					return false, false
 				}
 				all = all && *r.Bool
@@ -2829,7 +2943,13 @@ func whenGate(e *plan.Expr, settings map[string]any, when string, refs map[strin
 		v, ok := evalWhen(e, settings, val)
 		if !ok {
 			why := fmt.Sprintf("%s: %s is not computed, so the step is not run", when, strings.Join(undecided, ", "))
-			return rungraph.Gate{Reason: why, Undecided: &Result{NotComputed: "not computed: the gate " + why}}, nil
+			not := "not computed: the gate " + why
+			if len(awaited) > 0 && len(awaited) == len(undecided) {
+				// Each test it reads names its group and cause: said in
+				// those words, the same from every gate waiting on them.
+				not = "not computed: waits for " + strings.Join(dedup(awaited), " and ")
+			}
+			return rungraph.Gate{Reason: why, Undecided: &Result{NotComputed: not}}, nil
 		}
 		return rungraph.Gate{Open: v, Reason: strings.Join(said, ", ")}, nil
 	}
@@ -3267,7 +3387,7 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 			}
 		}
 		var noUnits []NoUnitCount
-		measured := 0
+		measured, onPaths := 0, 0
 		for _, l := range model.Lines() {
 			if !sc.keepsLine(l) || l.Inforce == "" {
 				continue
@@ -3281,7 +3401,8 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 			if err != nil {
 				return nil, err
 			}
-			measured += measuredRecords(srcs, results)
+			n, k := measuredRecords(srcs, line.Name, results)
+			measured, onPaths = measured+n, onPaths+k
 			var putErr error
 			noUnit := 0
 			if _, err := model.Records(l.Name, func(mp *projection.ModelPoint) error {
@@ -3322,7 +3443,7 @@ func (c *compiler) groupNode(fs *fstep, id string, emit emitter) (string, error)
 		var notes []string
 		lines := slices.Clone(info)
 		if slices.ContainsFunc(srcs, func(src resultSource) bool { return src.measure != nil }) {
-			cost := RecognitionCostScenariosText(measured, measurePaths(srcs))
+			cost := RecognitionCostScenariosText(measured, onPaths, measurePaths(srcs))
 			notes = append(notes, cost)
 			if measured > 0 {
 				lines = append(lines, cost)

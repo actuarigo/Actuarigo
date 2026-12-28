@@ -325,7 +325,8 @@ func (c *compiler) deficitNode(fs *fstep, id string, of, deps []string, emit emi
 // RunInformation are the run's lines of information for the requirements
 // note, in node order: a sum_no_offset's deficits. They do not block
 // sign-off. The IFRS 17 cohorts' lines on items taken as expected are
-// one note (ifrs17FoldExpected).
+// one note (ifrs17FoldExpected), and those on claims and investment
+// components are part of it (ifrs17FoldNotes).
 func RunInformation(rep *rungraph.Report) []string {
 	var out []string
 	for _, n := range rep.Nodes {
@@ -346,7 +347,7 @@ func RunInformation(rep *rungraph.Report) []string {
 	if slices.ContainsFunc(out, func(s string) bool { _, _, ok := ifrs17ExpectedOf(s); return ok }) {
 		out = ifrs17FoldExpected(out, ifrs17ActualsGiven(rep))
 	}
-	return out
+	return ifrs17FoldNotes(out)
 }
 
 // yearEnd is the fiscal year end grouping reads for a line: its block's

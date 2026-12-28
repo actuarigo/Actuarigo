@@ -10,7 +10,7 @@
 import { api } from "../api.js";
 import { h, fill, field, pickFile, resolvePath, button } from "../ui.js";
 import { kgroup, row, fileRow, numRow, keyed } from "../kit.js";
-import { relTo } from "../ratetable.js";
+import { relTo } from "../picker.js";
 import { runFields } from "./projection_model.js";
 import { projectionSection, ITEM } from "./projection_sections.js";
 import { OUTPUT_KEYS } from "./projection_output.js";

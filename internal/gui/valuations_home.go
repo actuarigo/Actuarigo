@@ -34,7 +34,6 @@ import (
 	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 	"github.com/actuarigo/actuarigo/reporting/session"
-	"github.com/goccy/go-yaml"
 )
 
 // nonName are the characters a name may not use (projectionName's rule).
@@ -131,9 +130,11 @@ type homeValuation struct {
 	// words; FileError says it as a file (the kit's file note).
 	Error     string `json:"error,omitempty"`
 	FileError bool   `json:"file_error,omitempty"`
-	basis     string // the basis's label, for the note's line
-	note      string // the basis's unvetted note (yamlx.UnvettedNote)
-	ran       string // when the close's last complete run finished (Results' line, VP3b)
+	// SharedIn is the line on an earlier valuation's file (sharedInNote).
+	SharedIn *noteLink `json:"shared_in,omitempty"`
+	basis    string    // the basis's label, for the note's line
+	note     string    // the basis's unvetted note (yamlx.UnvettedNote)
+	ran      string    // when the close's last complete run finished (Results' line, VP3b)
 	// ranWith is the build the close recorded, in Results' words after
 	// ran ("with Actuarigo 0.2.0 (abc123def456)", CL2a); "" when unknown.
 	ranWith string
@@ -219,11 +220,11 @@ func (s *Server) unloadedValuations(model string, err error) []homeValuation {
 // rather than said wrongly.
 func (s *Server) unloadedRow(model string, view *projection.Settings, v projection.Valuation, text string) homeValuation {
 	row := homeValuation{Name: v.Name, Label: valuationLabel(v.Name, ""), Href: "#/valuation/" + v.Name, Error: text, FileError: true}
-	setup, err := reporting.LoadSetupOrTemplate(v.File, v.Name)
+	setup, _, err := reporting.ReadSetupOrTemplate(v.File, v.Name)
 	if err != nil {
 		return row
 	}
-	if held, err := compile.WithHeld(*view, setup); err == nil {
+	if held, _, err := compile.WithHeldForPage(*view, setup); err == nil {
 		setup = held
 	}
 	regime, blocks, known := setup.Regime, 0, false
@@ -308,6 +309,8 @@ func (s *Server) homeValuationOf(st *projection.Settings, v projection.Valuation
 		return row
 	}
 	row.Label = valuationLabel(v.Name, vc.regime)
+	row.SharedIn = vc.sharedInNote()
+	row.Error = vc.repairNote(false) // why it cannot run: a quiet line, its page puts it right
 	row.basis = "No basis"
 	if vc.plan != nil {
 		row.basis = vc.plan.Label
@@ -496,11 +499,10 @@ type headlineCached struct {
 }
 
 // headlineCache holds the closes' headlines that are read from a step
-// (stepHeadline). Reading one compiles the close (ReadStepRows), seconds on
-// the starter model, and Home shows one for each valuation on every open,
-// so each is kept with the stamps of the close's files it depends on:
-// its sentence and its snapshot of inputs, the whole of what it compiles,
-// and its requirements, the file a run writes last and a refresh or a run
+// (stepHeadline). ReadStepRows loads the close's plans and execution graph
+// on a miss, compiling only older closes without a graph. Keep each value
+// with the stamps of the close's sentence, its snapshot of inputs and its
+// requirements, the file a run writes last and a refresh or a run
 // removes. A lookup stats the three, never reads them. Shared by the
 // process's servers and bounded (headlineCacheEntries, the least recently
 // used dropped), as summaryCache is.
@@ -901,7 +903,7 @@ func (s *Server) heldOn(st *projection.Settings, basis string) map[string]string
 	out := map[string]string{}
 	regime, _ := regimes.Regime(basis)
 	for _, v := range st.Reporting {
-		o, err := reporting.LoadSetup(v.File, v.Name)
+		o, _, err := reporting.ReadSetup(v.File, v.Name)
 		if err != nil || o.Basis() != basis {
 			continue
 		}
@@ -978,7 +980,7 @@ func (s *Server) modelValuations(model string) ([]byte, []modelValuation, error)
 	var doc struct {
 		Valuations []modelValuation `yaml:"valuations"`
 	}
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := yamlx.Unmarshal(raw, &doc); err != nil {
 		return nil, nil, err
 	}
 	return raw, doc.Valuations, nil
@@ -1068,7 +1070,7 @@ func valuationEntry(raw []byte, name string) string {
 	var doc struct {
 		Valuations []modelValuation `yaml:"valuations"`
 	}
-	if yaml.Unmarshal(raw, &doc) != nil {
+	if yamlx.Unmarshal(raw, &doc) != nil {
 		return "?"
 	}
 	for _, v := range doc.Valuations {
@@ -1099,7 +1101,9 @@ const maxModelEdits = 256
 // differs from before only in its valuations: list, so a projection run on
 // before is still up to date (sameModel). Kept in the preferences, so it
 // holds across restarts; the map is replaced, never changed in place.
-func (s *Server) recordModelEdit(before, after []byte) {
+// Hashes are of the bytes on disk, the byte-order mark the file at model
+// may start with included (yamlx.KeepMark), as a run records them.
+func (s *Server) recordModelEdit(model string, before, after []byte) {
 	if bytes.Equal(withoutValuations(before), withoutValuations(after)) {
 		s.editsMu.Lock()
 		next := map[string]string{}
@@ -1108,7 +1112,7 @@ func (s *Server) recordModelEdit(before, after []byte) {
 				next[k] = v
 			}
 		}
-		next[shaHex(after)] = shaHex(before)
+		next[shaHex(yamlx.KeepMark(model, after))] = shaHex(yamlx.KeepMark(model, before))
 		s.prefs.ModelEdits = next
 		s.savePrefs()
 		s.editsMu.Unlock()
@@ -1138,7 +1142,7 @@ func (s *Server) sameModel(files Files, path, sha, was string) bool {
 		at = prev
 	}
 	raw, err := files.Read(path)
-	return err == nil && shaHex(withoutValuations(raw)) == was
+	return err == nil && shaHex(yamlx.KeepMark(path, withoutValuations(raw))) == was
 }
 
 // changesWords says a close's input changes in the user's words (VP3a):
@@ -1246,7 +1250,8 @@ func (s *Server) changesWords(vc *valuationCtx, date string, changes []period.Ch
 	return labelInSentence(strings.Join(parts, "; "), false)
 }
 
-// storedText is a close's snapshot of a file (hash h) from the model's store.
+// storedText is a close's snapshot of a YAML file (hash h) from the
+// model's store, without a byte-order mark, as Files.Read gives the file now.
 func storedText(model string, h store.Hash) ([]byte, bool) {
 	st, err := store.Open(reporting.DefaultStore(model))
 	if err != nil {
@@ -1258,7 +1263,7 @@ func storedText(model string, h store.Hash) ([]byte, bool) {
 	}
 	defer r.Close()
 	old, err := io.ReadAll(r)
-	return old, err == nil
+	return yamlx.WithoutMark(old), err == nil
 }
 
 // closeModelSame reports whether a close's snapshot of the model file
@@ -1336,7 +1341,7 @@ func (s *Server) freeValuationStem(st *projection.Settings, dir, name string) st
 	// shares one, even before its first close is made.
 	used := map[string]bool{}
 	for _, v := range st.Reporting {
-		if o, err := reporting.LoadSetup(v.File, v.Name); err == nil {
+		if o, _, err := reporting.ReadSetup(v.File, v.Name); err == nil {
 			used[filepath.Clean(o.Periods)] = true
 		}
 	}
@@ -1495,7 +1500,7 @@ func (s *Server) writeValuationFiles(model string, raw []byte, changes []yamlx.F
 	}
 	for _, c := range changes {
 		if c.Path == model {
-			s.recordModelEdit(raw, c.Data)
+			s.recordModelEdit(model, raw, c.Data)
 		}
 	}
 	return nil
@@ -1552,7 +1557,7 @@ func (s *Server) renameValuation(model string, req valuationsReq) (any, error) {
 	if err != nil {
 		return nil, namingFile(file, err)
 	}
-	setup, err := reporting.LoadSetup(file, req.Name)
+	setup, _, err := reporting.ReadSetup(file, req.Name)
 	if err != nil {
 		return nil, namingFile(file, err)
 	}

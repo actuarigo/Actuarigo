@@ -265,6 +265,9 @@ type CashFlows struct {
 	// totals it (SetDeathCashValue). Not a column: made only then, so no
 	// other run allocates it; read by addDeathCash, added by mergePool.
 	deathCash []float64
+	// surrenderMVAGains is the positive MVA paid on full surrender in each
+	// month, made and read with deathCash.
+	surrenderMVAGains []float64
 
 	// written is the column groups written since the last reset: the
 	// written-set flags (cashFlowGroups); full those reset named, written

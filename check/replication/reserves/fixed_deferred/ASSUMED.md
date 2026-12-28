@@ -63,7 +63,7 @@ fields for each state.
 
 - NAIC AP&P (2026), Appendix A-820 paragraphs 6–10 and 14, and Appendix A-821 for
   valuation table recognition. The published standards specify rate mechanics. The
-  illustrative starter and audit bands deliberately supply fixed assumptions.
+  illustrative starter and test bands deliberately supply fixed assumptions.
 - Actuarial Guideline 33 Definitions 2–3 and Text 1, 2A–C, and 3–5 for incidence,
   candidate integration, benefit-specific interest, and the GLIB split. The fixed
   purchase basis implements Text 2B. Text 6 does not apply because the fixtures
@@ -118,12 +118,13 @@ fields for each state.
   or immediate exercise for the inactive rider. These candidate conventions
   and noncomparable alternatives should be assessed before classifying a break.
 
-## Open-room reconciliation
+## Conventions aligned with the engine
 
-The clean-room choices above are retained as the pre-tie handoff. The shipped
-CSV files now reflect the reconciled calculation. To regenerate from the same
+The choices above were made from the regulations and the documentation alone. Where a point
+below differs, the calculation follows the engine, and is not independent on it. The
+CSV files hold the aligned calculation. To regenerate from the same
 fixtures, run `python3 -B reconcile.py PATH_TO_ACTUARIGO NEW_OUTPUT_DIRECTORY`.
-The driver runs the engine, isolates an explicit allowlist of non-reserve values
+The driver runs the engine, isolates an explicit list of non-reserve values
 for the rebuild, and then compares the rebuilt CSVs to the published reserve
 fields. Synthetic valuation-basis files are also fixture templates. The rebuild
 never reads an engine reserve or derives an input from one.
@@ -151,13 +152,13 @@ never reads an engine reserve or derives an input from one.
   eight months from valuation, not twenty. No projected lives exercise because
   projected utilization is set to zero.
 - An owner already eligible for lifetime income may also start it at the
-  valuation point (ACT-12 group 61, #499): that stream is valued like a
+  valuation point: that stream is valued like a
   record already withdrawing there, on the in-force benefit base (the
   contract ratchets only on anniversaries), with the first payment, for the
   stub, at the next anniversary. After income starts, death pays the
   greater of the fund and the minimum cash value while the fund lasts; each
   guaranteed payment cuts the minimum dollar for dollar and exhaustion ends
-  both (group 62). `rebuild.py --without-valuation-start` and
+  both. `rebuild.py --without-valuation-start` and
   `--without-income-minimum` size each rule; on the featured record the
   start at the valuation point binds and the minimum never does.
 - Lifetime income is taken annually in arrears in CARVM, unlike monthly
@@ -165,12 +166,12 @@ never reads an engine reserve or derives an input from one.
   in arrears at the Plan A rate values the remaining rider payments. The
   discontinued stream horizon does not truncate the already purchased payout
   annuity or the rider's remaining income.
-- The approved valuation convention tests immediate annuitization only at
+- The valuation convention tests immediate annuitization only at
   issue or a contract anniversary.
   The product overview's unqualified reference to annuitization at the
   valuation date would read more broadly. The alternate can be calculated
-  with `rebuild.py --off-anniversary-election`; it did not bind in any of
-  the audited records and is not an engine defect.
+  with `rebuild.py --off-anniversary-election`; it does not bind in any of
+  the tested records.
 - Month-end account values use the projected per-policy values or an aggregate
   divided by survivors. For very sparse tails, survivors are reconstructed
   from the aggregate and per-policy cash value when both are published so the

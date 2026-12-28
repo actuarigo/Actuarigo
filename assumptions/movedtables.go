@@ -23,6 +23,22 @@ var movedTables = map[string]string{
 	"scale_g2_anb.csv":           "USA_Improvements",
 }
 
+// openTableOf opens the table the file at base names (file, relative to
+// base). When it is missing and a file of its name is beside base, where a
+// table named in a file base extends was looked for before (ACT-483), the
+// error says so.
+func openTableOf(base, file string) (*os.File, error) {
+	path := yamlx.Rel(base, file)
+	f, err := openTable(path)
+	if fe := (*yamlx.FileError)(nil); errors.As(err, &fe) && fe.Hint == "" && errors.Is(err, fs.ErrNotExist) {
+		beside := yamlx.Rel(base, filepath.Base(path))
+		if _, serr := os.Stat(beside); serr == nil && beside != filepath.Clean(path) {
+			fe.Hint = "a file of that name is at " + beside + ": a table is looked for next to the file that names it"
+		}
+	}
+	return f, err
+}
+
 // openTable opens a table file. When it is missing and the path names a
 // shipped table at its old place (a tables folder's top), the error says
 // where the table moved; nothing is read from the old path.

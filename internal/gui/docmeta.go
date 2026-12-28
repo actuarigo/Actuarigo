@@ -47,10 +47,11 @@ var (
 	// the write-off at a rate from default cost tables (EB1b).
 	assetDefaultMethods       = append(slices.Clone(defaultMethods), assets.DefaultNominalByYear, assets.DefaultVM20)
 	assetDefaultMethodChoices = append(append(slices.Clone(defaultMethodChoices), labeled(assets.DefaultNominalByYear, "Nominal write-off from cost tables")...), labeled(assets.DefaultVM20, "VM-20 default cost factors")...)
-	spreadMethodChoices       = labeled(assets.SpreadsVM20, "VM-20 benchmark spreads")
-	ratingChoices             = labeled(assets.RatingsLetters, "Letters (AAA to CCC, NR)", assets.RatingsNAIC, "NAIC designations (1 to 6)")
-	gainsChoices              = labeled(assets.GainsImmediate, "In the month of the sale")
-	reserveMethodChoices      = labeled("pv_cash_flows", "Present value of cash flows", "account_value", "Account value", "cash_value", "Cash value", "us_stat", "Legacy US statutory")
+	// The blank first: a method once chosen can be put back (ACT-177).
+	spreadMethodChoices  = labeled("", "By rating and years to maturity", assets.SpreadsVM20, "VM-20 benchmark spreads")
+	ratingChoices        = labeled(assets.RatingsLetters, "Letters (AAA to CCC, NR)", assets.RatingsNAIC, "NAIC designations (1 to 6)")
+	gainsChoices         = labeled(assets.GainsImmediate, "In the month of the sale")
+	reserveMethodChoices = labeled("pv_cash_flows", "Present value of cash flows", "account_value", "Account value", "cash_value", "Cash value", "us_stat", "Legacy US statutory")
 )
 
 // spreadMethodHelp is spreads.method's help (US2a).
@@ -191,7 +192,7 @@ var financialsMeta = map[string]meta{
 	"initial_surplus":         {Name: "Initial surplus", Kind: kindNumber, Section: statementsSection, Help: "Capital and surplus at the valuation date. A number per entity ({entity: amount}) is set in the file itself."},
 	"tax.rate":                {Name: "Income tax rate", Unit: "of taxable income", Section: statementsSection, Help: "The tax rate on taxable income, as a decimal (0.21 is 21%). The tax is paid from the assets in the month it arises; a loss gets a credit at once. Blank: no tax."},
 	"tax.tax_reserve_factor":  {Name: "Tax reserve", Unit: "share of the reserve", Section: statementsSection, Help: "The tax reserve as a share of the reserve; taxable income takes off its increase in place of the reserve's. US federal income tax uses 0.9281 (Internal Revenue Code section 807). Blank: the reserve itself."},
-	"policy_loans":            {Name: "Policy loans in the statements", Kind: kindChoice, Options: financials.LoanTreatments, Section: statementsSection, Choices: labeled(financials.LoansLiabilityOffset, "Netted from the reserve", financials.LoansAsset, "Carried as an asset"), Help: "How the statements show policy loans."},
+	"policy_loans":            {Name: "Policy loans in the statements", Kind: kindChoice, Options: financials.LoanTreatments, Defaulted: true, Default: financials.LoansLiabilityOffset, Section: statementsSection, Choices: labeled(financials.LoansLiabilityOffset, "Netted from the reserve", financials.LoansAsset, "Carried as an asset"), Help: "How the statements show policy loans."},
 	"company_name":            {Name: "Company name", Kind: kindText, Section: statementsSection, Help: "Printed at the top of the statements workbook."},
 	"statement_units":         {Name: "Statement units", Kind: kindChoice, Options: financials.StatementUnits, Defaulted: true, Default: financials.UnitsThousands, Section: statementsSection, Help: "The units the statements workbook shows amounts in; the cells hold the exact amounts."},
 }
@@ -334,7 +335,7 @@ var marketMeta = map[string]meta{
 	"parameters[].unit":                            {Name: "Unit", Kind: kindChoice, Options: []string{"rate", "ratio", "amount", "years"}, Help: "Shown beside the value; changes nothing."},
 	"parameters[].source":                          {Name: "Source", Kind: kindText, Help: "Who published it."},
 	"shocks":                                       {Name: "Shocks", Kind: kindYAML, Help: "Prescribed shocks to generate off a curve: name, base (a curve here), kind (parallel, by_tenor or twist), the kind's own keys and an optional floor. On a curve that extrapolates, shocks apply before extrapolation."},
-	"shock_sets":                                   {Name: "Shock sets", Kind: kindYAML, Help: "Named groups of scenarios a plan refers to as <market step>.<set>. Each is curve (a curve here) and either shocks (shocks here on that curve, each held level; base: false leaves out the held-level curve as scenario 1) or deterministic (ny7, bma_sba or your own definition file: a graded set run from the curve; ny7 and bma_sba need definition: your file, none ships), or goes: {file, set, start_date}, a published GOES file of the stochastic set, the 16 exclusion-test scenarios or scenario 12, which starts on its own curve (no curve) and on the eight-digit date in its name (20261031), a start_date overriding it; with neither date, a plan naming it reports it as not built. vm20_stochastic, vm20_exclusion and vm20_deterministic are kept for those three GOES sets: named alone, each is its set with no file yet. A GOES set's blank set is the stochastic set (a kept name's own kind); a blank file is a set with no file behind it, which a plan naming it reports as not built."},
+	"shock_sets":                                   {Name: "Shock sets", Kind: kindYAML, Help: "Named groups of scenarios a plan refers to as <market step>.<set>. Each is curve (a curve here) and either shocks (shocks here on that curve, each held level; base: false leaves out the held-level curve as scenario 1) or deterministic (ny7, bma_sba or your own definition file: a graded set run from the curve; ny7 and bma_sba include built-in definitions. To override either one, set definition to your own file), or goes: {file, set, start_date}, a published GOES file of the stochastic set, the 16 exclusion-test scenarios or scenario 12, which starts on its own curve (no curve) and on the eight-digit date in its name (20261031), a start_date overriding it; with neither date, a plan naming it reports it as not built. vm20_stochastic, vm20_exclusion and vm20_deterministic are kept for those three GOES sets: named alone, each is its set with no file yet. A GOES set's blank set is the stochastic set (a kept name's own kind); a blank file is a set with no file behind it, which a plan naming it reports as not built."},
 }
 
 // runMeta: the keys under Advanced are drawn under Advanced on their
@@ -711,7 +712,7 @@ var valuationMeta = map[string]meta{
 	"horizon_years":        {Name: "Projection horizon", Help: "Every close of this valuation projects this many years.", Blank: "50 years."},
 	"closes":               {Name: "Closes folder", Help: "Where this valuation's closes are kept, beside this file.", Blank: "A folder named after the valuation, beside this file."},
 	"settings":             {Name: "Settings", Help: "The basis's standing settings.", Blank: "Each setting's own blank."},
-	"at_close":             {Name: "Values by close", Help: "Values given for one close date (the curves file, the actuals file, per-close settings); a later close reads the latest earlier one, except the actuals file, which only its own close reads.", Blank: "None: a value no close gives is the setting's own blank."},
+	"at_close":             {Name: "Values by close", Help: "A close uses the most recent curves file and settings given on or before its date. The actuals and asset adequacy files apply only to their own close.", Blank: "None: a value no close gives is the setting's own blank."},
 	"first_valuation_date": {Name: "First valuation date", Kind: kindDate, Help: "The valuation's own date before its first close: its pages show this close's settings, and its first close is made at it.", Blank: "No date: the first close's date is typed in New close."},
 	"history_from":         {Name: "History from", Kind: kindDate, Help: "The date the basis's history starts at.", Blank: "From the first close."},
 	"nonforfeiture":        {Name: "Default nonforfeiture basis", Help: "For lines that name no nonforfeiture basis of their own.", Blank: "None."},
@@ -723,12 +724,13 @@ var valuationMeta = map[string]meta{
 		Blank: "By opening statutory reserve."},
 	"us_stat.asset_split.curve":              {Name: "Curve", Help: "The curve of the close's curves file the present values are taken at (split by pv_liability).", Blank: "The split is by opening statutory reserve."},
 	"us_stat.asset_split.shares":             {Name: "Shares", Help: "A share for each method (legacy, vm20), in proportion (split by specified).", Blank: "A method given no share has none; none given at all: by opening statutory reserve."},
+	"us_stat.asset_adequacy":                 {Name: "Asset adequacy", Help: "Choose scenario sets, pools of blocks, aggregates and detail for each legal entity. Calculations are unavailable.", Blank: "Off for every entity."},
 	"us_stat.vm20":                           {Name: "VM-20", Help: "VM-20's choices."},
 	"us_stat.vm20.subgroups":                 {Name: "Stochastic reserve subgroups", Help: "Blocks of one entity whose stochastic reserve is computed together (VM-20 5.A). A standalone block never offsets another.", Blank: "Each block alone."},
-	"us_stat.vm20.subgroups[].name":          {Name: "Name", Prefill: true, Help: "Letters, digits, _ and -."},
+	"us_stat.vm20.subgroups[].name":          {Name: "Name", Prefill: true, Help: "Letters, digits, _ and -. " + textNameCase},
 	"us_stat.vm20.subgroups[].blocks":        {Name: "Blocks", Help: "The blocks in the subgroup.", Blank: "None."},
 	"us_stat.vm20.exclusion_groups":          {Name: "Exclusion test groups", Help: "Blocks of one entity tested together (VM-20 6.A, 6.B).", Blank: "Each category within each block."},
-	"us_stat.vm20.exclusion_groups[].name":   {Name: "Name", Prefill: true, Help: "Letters, digits, _ and -."},
+	"us_stat.vm20.exclusion_groups[].name":   {Name: "Name", Prefill: true, Help: "Letters, digits, _ and -. " + textNameCase},
 	"us_stat.vm20.exclusion_groups[].blocks": {Name: "Blocks", Help: "The blocks in the group.", Blank: "None."},
 	"us_stat.vm20.elections":                 {Name: "Exclusion tests", Help: "Whether each exclusion test is run, and the groups certified."},
 	"us_stat.vm20.elections.run_set":         {Name: "Run the stochastic exclusion test", Help: "VM-20 6.A.", Blank: "The test is run."},

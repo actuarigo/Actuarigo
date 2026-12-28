@@ -73,3 +73,28 @@ func TestLoadRunFileRejectsUnknownKeys(t *testing.T) {
 }
 
 func writeFile(path, s string) error { return os.WriteFile(path, []byte(s), 0o644) }
+
+// A run file that starts with a byte-order mark reads as without it, and
+// saving it keeps the mark.
+func TestRunFileByteOrderMark(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.yaml")
+	want := DefaultRunFile()
+	if err := SaveRunFile(path, want); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	marked := "\ufeff" + string(raw)
+	if err := os.WriteFile(path, []byte(marked), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadRunFile(path)
+	if err != nil || got.Projection != want.Projection || got.Financials != want.Financials {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if err := SaveRunFile(path, got); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != marked {
+		t.Errorf("saved with no change: %.80q", after)
+	}
+}

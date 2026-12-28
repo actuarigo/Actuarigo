@@ -162,7 +162,7 @@ universal_life:
 policy_loans:
   # 'standard': the loaned value moves to a fixed collateral account. 'participating': it stays in the account value and keeps earning its credited rate or index credits, so the loan's net cost is the rate charged less what it earns.
   type: standard
-  # Annual effective rate charged on the loan balance and added to it, the same every year. A record's own loan rate replaces it. Blank: each policy's own loan rate, from the in-force file.
+  # Annual effective rate charged on the loan balance and added to it, the same every year. A record's own loan rate replaces it. Blank: each policy's own loan rate from the in-force file, 0% where it has none.
   charged_rate: 0.06
   # Annual effective rate credited on the loaned part of the account value (the collateral account), the same every year, for standard loans on universal life, indexed universal life and interest-sensitive whole life.
   credited_rate_on_collateral: 0.04

@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -646,6 +647,44 @@ func TestUSStatEndowmentProduct(t *testing.T) {
 	_, err = usStatLife{}.policyValues(&mp, pb, 300, &assumptions.PolicyEndowment{MaturityPct: 1, SurvivalBenefits: []assumptions.SurvivalBenefit{{PolicyYear: 5, PctOfFace: 0.1}}})
 	if err == nil || !strings.Contains(err.Error(), "survival benefits") {
 		t.Errorf("survival benefits: %v", err)
+	}
+}
+
+// A survival benefit of 0% of the face, how a page saves Survival benefits
+// On with nothing typed (ACT-346), is none: the CRVM and VM-20 NPR reserves
+// are those with no survival benefits, on an endowment and a pure one, as
+// of issue and in force; a benefit that pays is still refused.
+func TestUSStatZeroSurvivalBenefitIsNone(t *testing.T) {
+	for _, method := range []string{"crvm", "vm20_npr"} {
+		b, err := loadUSStatBasis(lifeBasisFile(t, projection.ProductEndowment, cso80, "0.045", method, "timing: terminal_interpolated"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mp := projection.ModelPoint{ID: "z", IssueAge: 45, IssueDate: date(t, "2000-01-01"), Face: 1000, PolicyCount: 1, PremiumMode: projection.Annual, PayYears: 20, ModalPremium: 55}
+		mp.Traditional.CoverageYears = 20
+		pb, err := b.resolve(projection.ProductEndowment, &mp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := func(pure bool, sb ...assumptions.SurvivalBenefit) ([]float64, error) {
+			return usStatLife{}.policyValues(&mp, pb, 300, &assumptions.PolicyEndowment{MaturityPct: 1, NoDeathBenefit: pure, SurvivalBenefits: sb})
+		}
+		for _, pure := range []bool{false, true} {
+			want, err := values(pure)
+			if err != nil {
+				t.Fatalf("%s, pure %v: %v", method, pure, err)
+			}
+			if want[120] <= 0 {
+				t.Fatalf("%s, pure %v: no reserve to compare", method, pure)
+			}
+			got, err := values(pure, assumptions.SurvivalBenefit{PolicyYear: 1})
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("%s, pure %v: a benefit of 0%% moves the reserve or is refused: %v", method, pure, err)
+			}
+			if _, err := values(pure, assumptions.SurvivalBenefit{PolicyYear: 1}, assumptions.SurvivalBenefit{PolicyYear: 5, PctOfFace: 0.1}); err == nil || !strings.Contains(err.Error(), "survival benefits") {
+				t.Errorf("%s, pure %v: a benefit of 10%%: %v", method, pure, err)
+			}
+		}
 	}
 }
 

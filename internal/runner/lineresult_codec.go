@@ -19,8 +19,9 @@ import (
 // lcfFormat starts an encoded line result's header. A change to what the
 // encoding holds raises the version (5: decoded size, 6: treaty aggregate
 // PVs, 7: paid-up addition reserves and dividend deposit treatment, 8: the
-// in-force file's absent columns).
-const lcfFormat = "actuarigo-lcf 8"
+// in-force file's absent columns, 9: the positive market value adjustments
+// on surrender).
+const lcfFormat = "actuarigo-lcf 9"
 
 // lcfHeader is the build's part of the header an encoded line result
 // starts with, one text line before the gzip stream: the format, the

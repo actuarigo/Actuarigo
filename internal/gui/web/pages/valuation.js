@@ -82,6 +82,7 @@
 import { api } from "../api.js";
 import { pages, shell } from "../shell.js";
 import { h, fill, field, switchInput, segmented, modal, toast, resolvePath, dirname } from "../ui.js";
+import { typedName } from "../dom.js";
 import { kgroup, krows, row, mutedRow, linkRow, note, controlTable, textCell, dropdown, blankShort, sourceField, fileNote, formula, tablePages, TABLE_SUB, requirementsNote, scenarioTable, amountsTable, timeline } from "../kit.js";
 import { editor } from "../form.js";
 import { leaveTablePage } from "../tablepage.js";
@@ -145,7 +146,7 @@ const cellText = (v) => (v === null || v === undefined ? "" : String(v));
 // The sections whose footer offers "Copy from another valuation…" (D23).
 const COPY_SECTIONS = ["assets", "reinvestment"];
 
-pages.register("valuation", async ({ args }) => {
+pages.register("valuation", async ({ args, shown }) => {
   const name = args[0] || "";
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
@@ -161,6 +162,7 @@ pages.register("valuation", async ({ args }) => {
   try {
     data = await api.valuation(name, asked, view);
   } catch (e) {
+    if (!shown()) return;
     // An unknown name: the kit's plain "not found", with a way Home. Any
     // other failure is a file that cannot be read, named in the server's
     // words (the one red, kit.js fileNote).
@@ -168,6 +170,7 @@ pages.register("valuation", async ({ args }) => {
     else fill(main, fileNote(e.message || String(e)));
     return;
   }
+  if (!shown()) return;
   const href = (sec, sub) => valuationHref(name, sec, sub);
   // (CL1b) The rail's divider above the section the server marks (the
   // first of the inputs, under Results and the Analysis of change).
@@ -240,6 +243,7 @@ pages.register("valuation", async ({ args }) => {
   // and whether its grid was changed.
   const tableHooks = new Set();
   let tableDirty = false;
+  const dropTable = () => { tableHooks.clear(); tableDirty = false; };
 
   // The rows' values: an edit, else the saved one.
   const valueOf = (r) => (r.input in edits.values ? edits.values[r.input] : r.value);
@@ -254,7 +258,7 @@ pages.register("valuation", async ({ args }) => {
   const groupsIn = (s) => [...s.groups, ...(s.subs || []).flatMap((x) => x.groups)];
   const rowOf = (input) => { for (const s of data.sections) for (const g of groupsIn(s)) for (const r of g.rows) if (r.input === input) return r; return null; };
   const current = (input) => { const r = rowOf(input); const v = r ? valueOf(r) : null; return v === null || v === undefined ? "" : String(v); };
-  const shown = (r) => !r.show_when || r.show_when.values.includes(current(r.show_when.input));
+  const applies = (r) => !r.show_when || r.show_when.values.includes(current(r.show_when.input));
   const need = (r) => (r.needs || []).find((n) => (n.values ? !n.values.includes(current(n.input)) : current(n.input) === ""));
   // noteOf is the row's line beneath: by its own value where it has one
   // per value (the cost method's), else its one line.
@@ -442,14 +446,14 @@ pages.register("valuation", async ({ args }) => {
     const r = tableRow(key);
     if (!r) return h("p", { class: "muted", text: W("no_table") });
     tableHooks.clear();
-    tableDirty = false;
     const f = { key, name: r.label, label: r.label, kind: "path", table_shape: r.table_shape, blank: r.blank || "" };
     const dir = curveDir(r);
     // A curve given as rates, or a table outside this close's own folder
     // (carried from an earlier close): its Save writes a new table of this
     // close's and points the curve at it (the answer to question 26).
     const copy = inlineNow(r) || (r.copy_on_save && valueOf(r) === r.value);
-    const ctx = { dir, values: { [key]: valueOf(r) ?? null }, docPath: "", tableOnly: true, sourceOnly: copy, sourceWords: copy ? r.source_words || "" : "",
+    const opened = valueOf(r) ?? null;
+    const ctx = { dir, owner: edits, open: () => body.isConnected, values: { get [key]() { return r.input in edits.values ? edits.values[r.input] : opened; } }, docPath: "", tableOnly: true, sourceOnly: copy, sourceWords: copy ? r.source_words || "" : "",
       set: (_f, x) => { edit(r.input, x === undefined || x === null || x === "" ? null : resolvePath(dir, String(x))); },
       form: { fields: [f], redraw: () => draw() }, beforeSave: (fn) => tableHooks.add(fn), dirty: () => { tableDirty = true; shell.setDirty(true); },
       newTable: () => { const p = (data.new_tables || {})[key] || r.new_table; return { abs: p, rel: p }; },
@@ -469,7 +473,11 @@ pages.register("valuation", async ({ args }) => {
       tableNote = n;
       return false;
     };
-    return editor("table_page")({ sub: "table:" + key, table_of: key, items: [], generic: true }, f, null, ctx);
+    const el = editor("table_page")({ sub: "table:" + key, table_of: key, items: [], generic: true }, f, null, ctx);
+    // The same grid drawn again, its cells not saved, is back with its hook;
+    // a new one adds its own once it is read.
+    tableDirty = tableHooks.size > 0;
+    return el;
   };
 
   // ratingsTable: a rating and its annual rate a line (a map in the file),
@@ -479,9 +487,20 @@ pages.register("valuation", async ({ args }) => {
     const lines = Object.keys(v).sort().map((k) => [k, v[k]]);
     const put = () => edit(r.input, Object.fromEntries(lines.filter(([k]) => String(k).trim() !== "").map(([k, x]) => [String(k).trim(), x === "" || x === null ? null : x])));
     const box = h("div", { class: "ratings-box" });
+    // A rating another line has is not taken: the map holds one rate each.
+    const ratingCell = (ln, i) => {
+      const cell = textCell(r.label + ": " + W("rating_n", i + 1), cellText(ln[0]), () => {
+        const next = typedName(cell, cellText(ln[0]), lines.filter((x) => x !== ln).map(([k]) => cellText(k)));
+        if (next === cellText(ln[0])) return;
+        ln[0] = next;
+        put();
+        cell.replaceWith(ratingCell(ln, i)); // a cell of the new name: typed back, the old one is an edit again
+      });
+      return cell;
+    };
     const drawLines = () => fill(box, controlTable({ name: r.input, columns: [{ label: W("rating") }, { label: r.column, align: "right" }],
       rows: lines.map((ln, i) => ({ key: String(i), cells: [
-        textCell(r.label + ": " + W("rating_n", i + 1), cellText(ln[0]), (x) => { ln[0] = x; put(); }),
+        ratingCell(ln, i),
         textCell(r.label + ": " + (ln[0] || W("rating_n", i + 1)), cellText(ln[1]), (x) => { ln[1] = x === "" ? null : x; put(); })],
       menu: [{ label: W("remove"), run: () => { lines.splice(i, 1); put(); drawLines(); } }] })),
       add: { label: W("add_rating"), id: "add-rating", run: () => { lines.push(["", null]); drawLines(); box.querySelector("tbody tr:nth-last-child(2) input")?.focus(); } } }));
@@ -506,7 +525,7 @@ pages.register("valuation", async ({ args }) => {
 
   // rowEl is one row of a group (sec its section), with its line beneath.
   const rowEl = (r, sec) => {
-    if (!shown(r)) return null;
+    if (!applies(r)) return null;
     const line = inPageTable(r) ? (r.notes?.[current(r.input)] ?? r.note) : noteOf(r);
     const withNote = (el) => (line ? [el, formula(line)] : el);
     // Read only while an input it needs is blank (or holds none of the
@@ -571,9 +590,9 @@ pages.register("valuation", async ({ args }) => {
     // A table's whole value is the row's own: its source menu offers
     // Default (the row's blank: the shipped table, each portfolio's own),
     // as an item page's table does (itempage.js).
-    // (A key of the valuation file's own block, block:, may always be left
-    // blank: Default, its blank's meaning, is offered with a table named.)
-    const atRest = (x) => (x !== null && x !== undefined && r.input.startsWith("block:") ? [{ when: {}, value: x }] : x ?? null);
+    // (Every table row may be left blank, a table named or not: its Default,
+    // the row's blank, is always the way back.)
+    const atRest = (x) => (x !== null && x !== undefined ? [{ when: {}, value: x }] : null);
     if (r.kind === "table") Object.assign(ctx, { tableWhole: true, form: { setValue: () => {} }, values: { [tableKey(r.input)]: atRest(v) } });
     // A cost table on Default opens the shipped table, read only.
     if (r.kind === "table" && r.table_shape === "cost" && (r.value === null || r.value === undefined) && (v === null || v === undefined) && data.base_rules_file) ctx.defaultHref = href(at.section, "table:" + tableKey(r.input));
@@ -871,7 +890,7 @@ pages.register("valuation", async ({ args }) => {
   };
   // askFirst asks about unsaved changes first (Save or Discard), as Run.
   const askFirst = async () => {
-    if (changed() || shell.dirty) {
+    if (changed() || shell.unsaved) {
       if (!(await shell.askToLeave())) return false;
       if (changed()) reset();
     }
@@ -928,7 +947,7 @@ pages.register("valuation", async ({ args }) => {
   // on its inputs as saved: the close chosen when it is an earlier,
   // re-opened one (the server offers Run for it), else the current one.
   async function run() {
-    if (changed() || shell.dirty) {
+    if (changed() || shell.unsaved) {
       if (!(await shell.askToLeave())) return;
       if (changed()) reset();
     }
@@ -1048,7 +1067,9 @@ pages.register("valuation", async ({ args }) => {
     const strip = c ? timeline({ ...c, label: "Closes", onPick: choose }) : null;
     const checked = results && c && c.check ? h("p", { class: "vcheck", id: "valuation-check", text: c.check }) : null;
     const signedNote = sec.id !== "results" && !onStrip && data.signed_note ? h("p", { class: "muted", "data-signed-note": "", text: data.signed_note }) : null;
-    fill(body, strip, checked, signedNote, subtitle, noteEl(results, sec), results ? changedEl() : null, sec.id === "results" && !sub && !data.results ? statusEl() : null, results ? resultsEl() : null, change ? changeEl() : null, closePage ? closeBody(sec, closePage) : null, ...(sub ? subOf(sec, sub) : groupsOf(sec, sec.groups)));
+    const sharedNote = data.shared_note ? h("p", { class: "muted", "data-shared-note": "", text: data.shared_note }) : null;
+    const sharedIn = data.shared_in ? h("p", { class: "muted", "data-shared-in": "" }, data.shared_in.text + " ", h("a", { href: data.shared_in.href, text: data.shared_in.link })) : null;
+    fill(body, strip, checked, sharedNote, sharedIn, signedNote, subtitle, noteEl(results, sec), results ? changedEl() : null, sec.id === "results" && !sub && !data.results ? statusEl() : null, results ? resultsEl() : null, change ? changeEl() : null, closePage ? closeBody(sec, closePage) : null, ...(sub ? subOf(sec, sub) : groupsOf(sec, sec.groups)));
     resultsFoot(results || onStrip, onStrip);
     copyButton();
   };
@@ -1061,7 +1082,7 @@ pages.register("valuation", async ({ args }) => {
   async function newClose() {
     // Unsaved changes are the current close's: asked about first (Save or
     // Discard, the page's own question), never carried to the new close.
-    if (changed() || shell.dirty) {
+    if (changed() || shell.unsaved) {
       if (!(await shell.askToLeave())) return;
       if (changed()) reset();
     }
@@ -1089,6 +1110,7 @@ pages.register("valuation", async ({ args }) => {
     if (location.hash !== href(at.section, at.sub)) shell.replaceRoute(href(at.section, at.sub));
     layout = layoutOf();
     edits = { values: {}, members: {} };
+    dropTable();
     // (VP2d) The last save's refusals and picked files were the old close's.
     refusedNow = [];
     for (const k of Object.keys(fileSaid)) delete fileSaid[k];
@@ -1099,7 +1121,7 @@ pages.register("valuation", async ({ args }) => {
     drawRail();
   }
 
-  const drawRail = () => shell.rail({
+  const drawRail = () => shown() && shell.rail({
     keepSearch: true, query: search.query, product: { name: data.label, type: data.subtitle },
     sections: sectionIndex(layout, { href, searching, at: () => at }).map((s, i) => ({ ...s, rule: !!(data.sections[i] || {}).rule, sub: !!(data.sections[i] || {}).under })),
     onSearch: (q) => {
@@ -1114,19 +1136,22 @@ pages.register("valuation", async ({ args }) => {
 
   const reset = () => {
     edits = { values: {}, members: {} };
+    dropTable();
     refusedNow = [];
     for (const k of Object.keys(fileSaid)) delete fileSaid[k];
     shell.setDirty(false);
     draw();
   };
-  const save = () => shell.queueSave(async () => {
+  const save = () => shell.queuePageSave(async () => {
     // An open table page writes its table first (its file, and the row's
     // value when it is a new one).
     const wrote = tableDirty;
     for (const fn of [...tableHooks]) if ((await fn()) === false) return false;
     tableDirty = false;
     const generation = shell.editGeneration;
-    if (!changed()) {
+    // A file the page puts right (its note) is written as shown by a Save
+    // with nothing else changed.
+    if (!changed() && !data.shared_note) {
       if (wrote) {
         const fresh = await api.valuation(name);
         if (generation !== shell.editGeneration) return false;
@@ -1139,7 +1164,10 @@ pages.register("valuation", async ({ args }) => {
     }
     let next;
     try {
-      next = await api.saveValuation(name, edits);
+      // known: the members the page listed of each row edited, so a name it
+      // did not know the file has is refused, never written over.
+      const known = Object.fromEntries(Object.keys(edits.members).map((input) => [input, ((rowOf(input) || {}).members || []).map((m) => m.name)]));
+      next = await api.saveValuation(name, { ...edits, known });
     } catch (e) {
       return false; // the server's reason is in the banner; the edits stay
     }
@@ -1195,11 +1223,8 @@ pages.register("valuation", async ({ args }) => {
     }
     if (!TABLE_SUB.test(at.sub || "")) return true;
     if (!(await leaveTablePage())) return false;
-    tableHooks.clear();
-    if (tableDirty) {
-      tableDirty = false;
-      shell.setDirty(changed());
-    }
+    if (tableDirty) shell.setDirty(changed());
+    dropTable();
     return true;
   };
   const { go } = sectionNav({ href, resolve: (parts, q) => resolveSection(layout, parts, q, hooks()), at: () => at, setAt: (x) => { at = x; }, page: () => page, frameFor, before });
@@ -1214,6 +1239,7 @@ pages.register("valuation", async ({ args }) => {
   // A run starting or ending (or a new run seen already ended): the
   // status read again, the edits kept; only the latest read is shown.
   const known = await shell.runPanel.status().catch(() => null);
+  if (!shown()) return;
   let wasRunning = shell.runPanel.running, lastSeq = known ? known.seq : null, reads = 0;
   const offRun = shell.runPanel.onStatus(async (st) => {
     if (!!st.running === wasRunning && st.seq === lastSeq) return;
@@ -1222,7 +1248,7 @@ pages.register("valuation", async ({ args }) => {
     const n = ++reads;
     const readFrom = data;
     const fresh = await api.valuation(name, asked, view).catch(() => null);
-    if (!fresh || n !== reads || data !== readFrom) return;
+    if (!shown() || !fresh || n !== reads || data !== readFrom) return;
     data.status = fresh.status;
     data.results = fresh.results;
     data.closes = fresh.closes;

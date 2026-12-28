@@ -8,7 +8,7 @@
 import { h, fill, pickFile, resolvePath, switchInput } from "../ui.js";
 import { shell } from "../shell.js";
 import { kgroup, row, fileRow, keyed, sourceField } from "../kit.js";
-import { relTo } from "../ratetable.js";
+import { relTo } from "../picker.js";
 import { projectionSection } from "./projection_sections.js";
 
 // OUTPUT_KEYS are what the run writes, under the output folder with

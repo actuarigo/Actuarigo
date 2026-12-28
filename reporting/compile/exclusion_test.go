@@ -45,6 +45,7 @@ type solveCall struct {
 	lines  []string          // the lines solved
 	on     [][]string        // the lines asked for (solveBlocksOnHook), nil for every block whole
 	pv     float64
+	gross  float64 // the same before what is ceded
 }
 
 // solveHook stubs the block solves (one block, several, some lines) with
@@ -65,7 +66,12 @@ func solveHook(t *testing.T, reserve func(solveCall) float64) *[]solveCall {
 					if err != nil {
 						return runner.SolveOutcome{}, err
 					}
+					gross, err := v.Total().PVGrossBenefitsAt(excDiscount(v.Total().Len()))
+					if err != nil {
+						return runner.SolveOutcome{}, err
+					}
 					call.pv += pv
+					call.gross += gross
 				}
 			}
 		}
@@ -79,7 +85,7 @@ func solveHook(t *testing.T, reserve func(solveCall) float64) *[]solveCall {
 			}
 		}
 		if _, collar := bs.Target.(*assets.Collar); collar && bs.PVBenefits { // as the runner: a collar's alone
-			out.PVBenefits = []float64{call.pv}
+			out.PVBenefits, out.PVGrossBenefits = []float64{call.pv}, []float64{call.gross}
 		}
 		calls = append(calls, call)
 		return out, nil
@@ -328,6 +334,47 @@ func TestExclusionRatio(t *testing.T) {
 		}
 		if len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "scenario 16, cell base") {
 			t.Errorf("notes %q", r.Notes)
+		}
+	}
+}
+
+// ACT-349: with c, the baseline's PV of benefits after reinsurance, only
+// the rounding of the amount before it, or negative, the test is not
+// computed whatever c's sign; one part in a million retained is a real c,
+// and the test is computed. b is above a throughout, so before the fix a
+// negative c passed.
+func TestExclusionRatioZeroOrNegativeBenefits(t *testing.T) {
+	m := excModel(t, false)
+	const zero = "not computed: the benefits of group tb are ceded in full, or all but a rounding amount, so its stochastic exclusion ratio test cannot be computed"
+	const negative = "not computed: the benefits of group tb after reinsurance have a negative present value on the baseline scenario 9, so its stochastic exclusion ratio test cannot be computed"
+	for _, c := range []struct {
+		net  float64 // c as a share of the amount before reinsurance
+		want string
+	}{{0, zero}, {3e-17, zero}, {-3e-17, zero}, {1e-10, zero}, {-1e-10, zero}, {-1e-6, negative}, {-0.05, negative}, {1e-6, ""}, {0.01, ""}, {1, ""}} {
+		solveHook(t, func(call solveCall) float64 {
+			if call.bs.Scenarios[0] == 9 {
+				return 5000
+			}
+			return 5001
+		})
+		solve := solveBlockHook
+		solveBlockHook = func(ctx context.Context, m *runner.Model, bs runner.BlockSolve) (runner.SolveOutcome, error) {
+			out, err := solve(ctx, m, bs)
+			if len(out.PVBenefits) == 1 {
+				out.PVBenefits = []float64{c.net * out.PVGrossBenefits[0]}
+			}
+			return out, err
+		}
+		body := "format_version: 1\nregime: s\nsteps:\n  - {id: market, kind: snapshot, source: market}\n" +
+			"  - {id: sert, kind: run, per: block, scope: {line: [term]}, scenarios: market.vm20_exclusion, assumption_cells: [base], " + excCollar + "}\n" +
+			"  - {id: set_ratio, kind: derived, per: block, scope: {line: [term]}, fn: exclusion_ratio, of: [sert]}\n"
+		_, _, rep := excRun(t, reporting.Setup{}, body, m, excInputs(t))
+		r := excResult(t, rep, "s/set_ratio/block=tb")
+		if r.NotComputed != c.want || (r.Bool == nil) != (c.want != "") {
+			t.Errorf("c %v of the amount before reinsurance: %q, pass %v; want %q", c.net, r.NotComputed, r.Bool, c.want)
+		}
+		if waits := strings.HasPrefix(r.Awaited, "the stochastic exclusion test of group tb, whose benefits "); waits != (c.want != "") {
+			t.Errorf("c %v: what its gates wait for %q", c.net, r.Awaited)
 		}
 	}
 }

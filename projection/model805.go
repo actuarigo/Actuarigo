@@ -76,6 +76,11 @@ func model805Results(c *CashValueContract, pb *assumptions.PolicyBasis, terms *a
 		if terms.FreeWithdrawalPartialOnly {
 			free = 0
 		}
+		if t.MaturityYears == 0 { // none given
+			deemed := *t
+			deemed.MaturityYears = assumptions.DeemedMaturityYears(mp.IssueAge)
+			t = &deemed
+		}
 		if month, short := section6Shortfall(&s, section6Premium(mp), g.PremiumPct-g.PremiumTaxPct, av.Crediting.Floor, t, av.SurrenderCharge, free); short {
 			sum.Section6Shortfall, sum.Section6Month = mp.PolicyCount, month
 		}

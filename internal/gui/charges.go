@@ -246,7 +246,7 @@ func pageVector(v any) (assumptions.RepeatingVector, bool, error) {
 // coiCheckRequest is a COI check: the document's path (its tables are
 // relative to its folder) and the page's values of the COI keys, by key.
 type coiCheckRequest struct {
-	Path    string         `json:"path"`
+	Path    string         `json:"path" path:"file"`
 	Product string         `json:"product"`
 	Value   map[string]any `json:"value"`
 	// Content, when set, is the current COI table's text as the table page

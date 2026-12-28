@@ -27,7 +27,7 @@ func NewPatch(raw []byte) (*Patch, error) {
 
 func (p *Patch) reparse(lines []string) error {
 	text := strings.Join(lines, "\n")
-	doc, err := parseNode([]byte(text), "")
+	doc, err := parseLines([]byte(text))
 	if err != nil {
 		return err
 	}
@@ -59,6 +59,26 @@ func commentColumn(line string) int {
 		}
 	}
 	return -1
+}
+
+// replace splices rendered lines into [start, end). Each original CRLF
+// leaves its CR on the line before the split. Use the local ending for
+// new lines and keep the replaced range's final terminator.
+func (p *Patch) replace(start, end int, rendered []string) error {
+	lines := p.t.lines
+	cr := strings.HasSuffix(lines[max(0, start-1)], "\r")
+	for i, line := range rendered {
+		if start+i < end {
+			cr = strings.HasSuffix(lines[start+i], "\r")
+		}
+		if i == len(rendered)-1 && end > start {
+			cr = strings.HasSuffix(lines[end-1], "\r")
+		}
+		if cr && (i < len(rendered)-1 || end < len(lines)) && !strings.HasSuffix(line, "\r") {
+			rendered[i] += "\r"
+		}
+	}
+	return p.reparse(slices.Concat(lines[:start], rendered, lines[end:]))
 }
 
 // Set writes a key's value. render gives the text after "key:" for a key
@@ -102,8 +122,7 @@ func (p *Patch) Set(key string, render func(indent string) string, after []strin
 				newLines[0] = line + strings.Repeat(" ", max(1, col-len(line))) + old[col:]
 			}
 		}
-		out := slices.Concat(lines[:e.keyLine], newLines, lines[e.end+1:])
-		return p.reparse(out)
+		return p.replace(e.keyLine, e.end+1, newLines)
 	}
 	parent := ""
 	if i := strings.LastIndex(key, "."); i >= 0 {
@@ -118,8 +137,7 @@ func (p *Patch) Set(key string, render func(indent string) string, after []strin
 	if prev := strings.TrimRight(p.t.lines[max(at-1, 0)], " "); parent == "" && at > 0 && prev != "" && (prev[0] == ' ' || prev[0] == '-') {
 		newLines = append([]string{""}, newLines...) // a new top-level key: a blank line before it
 	}
-	lines = p.t.lines
-	return p.reparse(slices.Concat(lines[:at], newLines, lines[at:]))
+	return p.replace(at, at, newLines)
 }
 
 // insertPoint is where a new key of a block goes: its column and the line
@@ -207,7 +225,11 @@ func (p *Patch) Delete(key string) error {
 	out := slices.Concat(lines[:e.start], lines[e.end+1:])
 	// At most one blank line where it was.
 	if e.start > 0 && e.start < len(out) && strings.TrimSpace(out[e.start]) == "" && strings.TrimSpace(out[e.start-1]) == "" {
-		out = slices.Delete(out, e.start, e.start+1)
+		drop := e.start
+		if drop == len(out)-1 {
+			drop-- // the last is the file's final newline, not a blank line
+		}
+		out = slices.Delete(out, drop, drop+1)
 	}
 	if err := p.reparse(out); err != nil {
 		return err
@@ -289,9 +311,7 @@ func (p *Patch) setInFlow(e *entry, anc, key string, v *Node) error {
 		// The comment as far after the value as it was.
 		line += old[len(strings.TrimRight(old[:col], " ")):]
 	}
-	lines := slices.Clone(p.t.lines)
-	lines[e.keyLine] = line
-	return p.reparse(lines)
+	return p.replace(e.keyLine, e.keyLine+1, []string{line})
 }
 
 // expandFlow writes anc, a block written on one line, one key a line: each
@@ -312,5 +332,5 @@ func (p *Patch) expandFlow(e *entry, anc string) error {
 	for i, k := range n.Keys {
 		out = append(out, ind+blockKeyText(k)+": "+n.Values[i].Flow())
 	}
-	return p.reparse(slices.Concat(p.t.lines[:e.keyLine], out, p.t.lines[e.keyLine+1:]))
+	return p.replace(e.keyLine, e.keyLine+1, out)
 }

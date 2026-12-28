@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -20,15 +22,15 @@ import (
 // File is a YAML file as read from disk.
 type File struct {
 	Path   string
-	Raw    []byte
-	SHA256 string // hex SHA-256 of Raw, recorded with results
+	Raw    []byte // its text, without a byte-order mark
+	SHA256 string // hex SHA-256 of the file's bytes, recorded with results
 }
 
 // Load reads the YAML file at path and decodes it strictly into v (see
 // Decode). A file with an extends key is an error: only the loaders that
 // opt in (LoadExtends) read it.
 func Load(path string, v any) (File, error) {
-	raw, err := ReadYAML(path)
+	raw, err := ReadYAMLBytes(path)
 	if err != nil {
 		return File{}, err
 	}
@@ -39,6 +41,7 @@ func Load(path string, v any) (File, error) {
 // what the bytes are).
 func Parse(raw []byte, path string, v any) (File, error) {
 	sum := sha256.Sum256(raw)
+	raw = WithoutMark(raw)
 	f := File{Path: path, Raw: raw, SHA256: hex.EncodeToString(sum[:])}
 	if HasExtends(raw) {
 		return File{}, fmt.Errorf("%s: %q is not supported for this kind of file (only liability assumptions, projection settings, financials, reinsurance, new business plan, portfolio assumptions and strategy files can extend another)", path, ExtendsKey)
@@ -61,7 +64,7 @@ func Parse(raw []byte, path string, v any) (File, error) {
 		var kt *KeyTypeError
 		first := fmt.Errorf("%s: %w", path, err)
 		if errors.As(err, &kt) {
-			first = fmt.Errorf("%s:%d: %s", path, kt.Line, kt.Msg)
+			first = kt.at(path, kt.Line)
 		}
 		// Every key in error at once (Node.Decode); the first as the
 		// decoder reports it when it is the only one.
@@ -100,8 +103,9 @@ func Decode(raw []byte, v any, opts ...yaml.DecodeOption) error {
 		return kt
 	}
 	if err == nil {
-		// The decoder drops a fraction at a whole-number field.
-		return checkWholeNumbers(raw, v)
+		// The decoder drops a fraction at a whole-number field, and reads a
+		// blank in a list of numbers as 0.
+		return checkNumbers(raw, v)
 	}
 	return err
 }
@@ -132,7 +136,7 @@ func Rel(base, path string) string {
 	if path == "" || filepath.IsAbs(path) {
 		return path
 	}
-	return filepath.Join(filepath.Dir(base), path)
+	return joinSaved(filepath.Dir(base), path)
 }
 
 // Resolve reads a path as written in a file in the folder dir: relative to
@@ -145,8 +149,32 @@ func Resolve(dir, value string) string {
 	if filepath.IsAbs(value) {
 		return filepath.Clean(value)
 	}
-	return filepath.Join(dir, value)
+	return joinSaved(dir, value)
 }
+
+// joinSaved joins a relative path as a file writes it to the folder it is
+// relative to: the one place a saved path becomes a file's path (Rel,
+// Resolve, extends). On Windows \ and / both separate folders, and 0.3.0
+// saved some paths there with \ (from_table: sub\t.csv). Elsewhere \ is a
+// letter of a file's name, so such a path is read twice: as written, when a
+// file has that very name, else with each \ a separator. Only a path holding
+// a \ costs the look at the disk, once each time it is resolved (a file's
+// load, never a policy). A path written whole for Windows (C:\t.csv,
+// \\server\t.csv) is not relative and is left as it is.
+func joinSaved(dir, path string) string {
+	written := filepath.Join(dir, path)
+	if filepath.Separator == '\\' || !strings.Contains(path, `\`) || windowsWhole.MatchString(path) {
+		return written
+	}
+	if _, err := os.Lstat(written); err == nil {
+		return written
+	}
+	return filepath.Join(dir, strings.ReplaceAll(path, `\`, "/"))
+}
+
+// windowsWhole finds a Windows drive or server path, at the start or after
+// the folders extends put before it.
+var windowsWhole = regexp.MustCompile(`(^|/)([A-Za-z]:|\\\\)`)
 
 // RelTo writes path as a file in the folder dir writes it: relative to dir,
 // with forward slashes, so the file keeps working when the folder moves.

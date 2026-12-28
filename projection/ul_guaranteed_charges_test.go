@@ -235,13 +235,13 @@ func TestULGuaranteedCOIMixedRateBases(t *testing.T) {
 }
 
 // Vectors of different lengths: a 3-year current load against a 1-year
-// maximum caps every year at it, years 4 and on included; [] as the
-// maximum charge per 1,000 caps it at 0.
+// maximum caps every year at it, years 4 and on included; [0] as the
+// maximum charge per 1,000 caps it at 0, and [] is no maximum (ACT-362).
 func TestULGuaranteedVectors(t *testing.T) {
 	b := ulTestBasis(t, 0, 0)
 	b.UniversalLife.PremiumLoad = assumptions.Flat([]float64{0.08, 0.07, 0.06})
 	b.UniversalLife.Guaranteed.PremiumLoad = assumptions.Flat([]float64{0.05})
-	b.UniversalLife.Guaranteed.Per1000FaceMonthly = assumptions.Flat([]float64{})
+	b.UniversalLife.Guaranteed.Per1000FaceMonthly = assumptions.Flat([]float64{0})
 	mp := ulPoint(0, 0)
 	r := projectUL(t, mp, b, 72)
 	f := &r.Flows
@@ -253,12 +253,20 @@ func TestULGuaranteedVectors(t *testing.T) {
 	}
 	for m, x := range f.Per1000Charges {
 		if x != 0 {
-			t.Fatalf("month %d: per 1,000 charge %v, want 0 under a maximum of []", m+1, x)
+			t.Fatalf("month %d: per 1,000 charge %v, want 0 under a maximum of [0]", m+1, x)
 		}
 	}
 	if f.Caps.Per1000[0] != 0 || f.Caps.CappedInForce[0] != f.InForce[0] {
 		t.Fatalf("month 1: per 1,000 maximum %v, capped %v", f.Caps.Per1000[0], f.Caps.CappedInForce[0])
 	}
+	b.UniversalLife.Guaranteed.Per1000FaceMonthly = assumptions.Flat([]float64{})
+	empty := projectUL(t, mp, b, 72)
+	b.UniversalLife.Guaranteed.Per1000FaceMonthly = assumptions.Varying[[]float64]{}
+	none := projectUL(t, mp, b, 72)
+	if none.Flows.Per1000Charges[0] == 0 {
+		t.Fatal("the fixture has no charge per 1,000")
+	}
+	sameColumns(t, &empty.Flows, &none.Flows)
 }
 
 // A load split at target: a single maximum caps both parts; a split one

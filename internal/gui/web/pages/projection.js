@@ -30,6 +30,7 @@
 // defines lines opens read-only: today's sentence the page's one note,
 // every section's controls disabled.
 
+import { policyLoans } from "../choice_binding.js";
 import { api } from "../api.js";
 import { h, toast, basename, resolvePath, fill, editText } from "../ui.js";
 import { pages, shell } from "../shell.js";
@@ -54,11 +55,12 @@ import "./projection_advanced.js";
 // the top bar and the valuation's rail say them).
 const ORDER = ["liabilities", "dates", "assets", "scenarios", "statements", "sensitivities", "output", "advanced"];
 
-pages.register("projection", async ({ args }) => {
+pages.register("projection", async ({ args, shown }) => {
   const main = shell.main();
   // ---- which projection: the one named, made current first --------------
   if (args[0]) {
     const list = await api.projections(true);
+    if (!shown()) return null;
     const want = list.projections.find((p) => p.name === args[0]);
     if (!want) {
       shell.bannerAfter("#/home", "warn", `No projection named ${args[0]}.`);
@@ -66,11 +68,12 @@ pages.register("projection", async ({ args }) => {
       return null;
     }
     if (!want.current && !(await shell.switchProjection(want.run_file, { redraw: false }))) {
-      history.back();
+      if (shown()) history.back();
       return null;
     }
   }
   const pm = await projectionModel();
+  if (!shown()) return null;
   // No name and no current projection (every one removed): Home, which
   // offers New projection.
   if (!args[0] && !pm.cur) {
@@ -81,6 +84,7 @@ pages.register("projection", async ({ args }) => {
   const files = await api.runFile(runPath);
   // The Runs menu and the run file's selection, resolved (Liabilities).
   const scope0 = await api.projectionScope({ saved: 1 }).catch(() => null);
+  if (!shown()) return null;
   const name = pm.cur ? pm.cur.name : basename(runPath).replace(/\.yaml$/, "");
   const base = "#/projection/" + encodeURIComponent(name);
   const href = (sec) => base + (sec && sec !== "summary" ? "/" + sec : "");
@@ -106,11 +110,11 @@ pages.register("projection", async ({ args }) => {
     choices: schema.scenario_choices, sets: [], setsTouched: false,
     drawLines: noop, drawScope: noop, drawDates: noop, drawAssets: noop, drawScenarios: noop, drawStatements: noop };
 
-  const savePage = () => shell.queueSave(async () => {
+  const savePage = () => shell.queuePageSave(async () => {
     const generation = shell.editGeneration;
-    if (!shell.canSave() || !(await saveStatements()) || generation !== shell.editGeneration || !(await pm.save())) return false;
+    if (!shell.maySave() || !(await pm.save(statementStep))) return false;
     if (generation !== shell.editGeneration) return false;
-    toast("Saved");
+    if (!pm.diagnostics) toast("Saved");
     ctx.drawDates();
     if (ctx.setsTouched) {
       await api.schema(true);
@@ -199,11 +203,12 @@ pages.register("projection", async ({ args }) => {
   };
 
   // ---- the statements file: Assets' investment income, Statements' rows --
-  let finDirty = false;
+  ctx.policyLoans = policyLoans(schema);
+  let finDirty = false, finRevision = 0;
   ctx.fin = null;
   ctx.finError = "";
   ctx.finPath = () => (rv.financials && rv.financials !== NONE ? resolvePath(runDir, rv.financials) : "");
-  ctx.finChanged = () => { finDirty = true; shell.setDirty(true); later(); };
+  ctx.finChanged = () => { finRevision++; finDirty = true; shell.setDirty(true); later(); };
   // income is the selection: "nier", "asset_portfolio", or "" with no
   // statements file.
   ctx.income = () => (!ctx.fin ? "" : ctx.fin.doc.values.investment_income === "asset_portfolio" ? "asset_portfolio" : "nier");
@@ -223,30 +228,31 @@ pages.register("projection", async ({ args }) => {
     ctx.drawAssets();
     ctx.drawStatements();
   };
-  // saveStatements writes the changed statements file (its other keys as
-  // they are), or the new one: written even before it loads (a draft),
-  // what it still needs then said.
-  const saveStatements = async () => {
-    const fin = ctx.fin, generation = shell.editGeneration;
-    if (!finDirty || !fin) return true;
-    const r = await api.saveDoc({ kind: "financials", path: fin.path, values: fin.doc.values, draft: !fin.doc.exists });
-    if (!r.saved) { shell.fileBanner("financials", fin.path, basename(fin.path) + " not saved:", r.errors, true); return false; }
-    if (!r.ok) shell.fileBanner("financials", fin.path, "Saved, but " + basename(fin.path) + " does not load:", r.errors);
-    else shell.clearFile(fin.path);
-    fin.doc.exists = true;
-    if (fin !== ctx.fin || generation !== shell.editGeneration) return false;
-    finDirty = false;
-    return true;
+  const statementStep = () => {
+    const fin = ctx.fin, revision = finRevision;
+    if (!finDirty || !fin) return null;
+    return ctx.policyLoans.step(fin, () => {
+      fin.doc.exists = true;
+      if (fin === ctx.fin && revision === finRevision) finDirty = false;
+    }, "Statements");
   };
   // The statements file as text, for keys the page does not draw.
   ctx.editFinancials = () => shell.queueSave(async () => {
-    if (finDirty) { toast("Save your statement changes before editing as text."); return; }
-    const res = await editText(ctx.finPath(), "financials");
-    if (!res) return;
-    if (!res.ok) shell.fileBanner("financials", ctx.finPath(), "Saved, but the file does not load:", res.errors);
-    else { shell.clearFile(ctx.finPath()); toast("Saved"); }
-    shell.changed();
-    await ctx.readStatements();
+    if (finDirty || shell.unsaved && !shell.dirty) { toast("Save your statement changes before editing as text."); return; }
+    // The text dialog closes before its write finishes. Keep the old
+    // controls inert until the reload replaces them, including on Assets.
+    const wasInert = main.inert;
+    main.inert = true;
+    try {
+      const res = await editText(ctx.finPath(), "financials");
+      if (!res) return;
+      if (!res.ok) shell.fileBanner("financials", ctx.finPath(), "Saved, but the file does not load:", res.errors);
+      else { shell.clearFile(ctx.finPath()); toast("Saved"); }
+      shell.changed();
+      await ctx.readStatements();
+    } finally {
+      main.inert = wasInert;
+    }
   });
 
   // ---- the sections: each built once, drawn when shown -------------------
@@ -361,7 +367,7 @@ pages.register("projection", async ({ args }) => {
       panel.notice("bad", h("span", { id: "run-none", text }));
       return false;
     }
-    return !shell.dirty || (await savePage());
+    return !shell.unsaved || (await savePage());
   };
   const check = async () => {
     if (!(await ready())) return;
@@ -413,6 +419,7 @@ pages.register("projection", async ({ args }) => {
     btn.title = btn.disabled ? "Another run is in progress" : "";
   };
   const drawFoot = () => {
+    if (!shown()) return;
     const summary = at.section === "summary" && !searching();
     for (const f of sectionFoot) footButton(page, at.section === f.sec && !searching() && !pm.readOnly, f.label, f.run, f.id);
     footButton(page, !summary && !pm.readOnly, "Reset", reset, "proj-reset");
@@ -454,8 +461,7 @@ pages.register("projection", async ({ args }) => {
   // Read before the first drawing: the statements file. A route left while
   // the page read draws nothing (the frame would take the shell's Save).
   await ctx.readStatements();
-  const path0 = location.hash.split("?")[0];
-  if (path0 !== "#/projection" && !path0.startsWith("#/projection/")) return null;
+  if (!shown()) return null;
   const frame = shell.frame(frameFor(at));
   fill(main, frame.el);
   const body = h("div", { class: "kpage", id: "projection-page", "data-projection": name });
@@ -474,7 +480,7 @@ pages.register("projection", async ({ args }) => {
     }
     drawFoot();
   };
-  const drawRail = () => shell.rail({
+  const drawRail = () => shown() && shell.rail({
     keepSearch: true, query: search.query, product: { name, type: "Projection" },
     sections: sectionIndex(layout, { href, searching, at: () => at }).map((s) => ({ ...s, rule: s.id === ORDER.find((id) => layout.sections.some((x) => x.id === id)) })),
     onSearch: (q) => {

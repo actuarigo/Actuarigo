@@ -114,7 +114,7 @@ func TestEmitImprovementYears(t *testing.T) {
 	if err != nil || text != "{rate: 0.01, type: static, base_year: 2017, years: 10}" {
 		t.Fatalf("%q %v", text, err)
 	}
-	mi, err := assumptions.ReadImprovement([]byte(text), "x.yaml")
+	mi, _, err := assumptions.ReadImprovement([]byte(text), "x.yaml")
 	if err != nil || mi.Years != 10 {
 		t.Errorf("%+v %v", mi, err)
 	}

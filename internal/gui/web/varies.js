@@ -25,11 +25,12 @@
 // (ctx.headHost: under the field's name), so every input of a block starts
 // on the same edge.
 
-import { h, button, field, fill, modal, clone, vectorFoot, toast, num, wholeNumber, decimalText, choiceOptions, tableChoices, browseTable } from "./ui.js";
-import { registerEditor, one, flat } from "./form.js";
+import { h, button, field, fill, modal, clone, vectorFoot, toast, num, splitByComma, howToType, checkNumber, typing, wholeNumber, decimalText, choiceOptions, tableChoices, browseTable } from "./ui.js";
+import { registerEditor, one, flat, yearLists } from "./form.js";
 import { readFrom, readable, readSummary, canDeclare, declareColumn, declareColumnAs, inforceColumns, attrColumn, readColumn, columnWarningEls, columnFacts, blankChoice } from "./widgets.js";
 import { sourceField, shortUnit, menuAt, blankShort, sourceMenu, listWord, listShape, tablePages, tablePick } from "./kit.js";
 import { mappedColumn, readerOf } from "./inforcemap.js";
+import { readingColumn, pickLanding, losePick, NOT_TAKEN } from "./picker.js";
 
 // The kind of one rule's value: a widget of its own for the plain kinds;
 // the block kinds (crediting, MVA, ...) keep their v_ name, which their
@@ -48,6 +49,25 @@ function flowText(v) {
 }
 
 // condKeys lists the conditions the rules use.
+// readKeys are the keys a read from a table or a column holds beside its
+// file or column (and a column's default): a row of a Varies by carries
+// them as the file gives them (readRow), whatever row is edited (ACT-458).
+const readKeys = ["columns", "between", "past_last_row", "past_last_column", "apply"];
+const ruleValueKeys = ["value", "from_inforce", "from_holdings", "default", "from_table", ...readKeys];
+// readRow is a read's row source: {table} or {read, default}, keys its
+// other keys; null when it is neither, or a column's codes.
+const readRow = (m) => {
+  const read = m.from_inforce || m.from_holdings;
+  if (!m.from_table === !read || m.codes) return null;
+  const held = readKeys.filter((k) => m[k] !== undefined && m[k] !== null);
+  const keys = held.length ? { keys: clone(Object.fromEntries(held.map((k) => [k, m[k]]))) } : {};
+  return m.from_table ? { table: String(m.from_table), ...keys } : { read, ...(m.default !== undefined ? { default: m.default } : {}), ...keys };
+};
+// mapped reports whether rules read a table for every policy with its
+// headings named as fields (columns), which a rule's own table cannot be:
+// varying it is refused, the value left as it is.
+const mapped = (rules) => Array.isArray(rules) && rules.some((r) => [r && r.raw].flat().some((m) => m && m.from_table && m.columns));
+const MAPPED = "This value reads a table through a column mapping; it cannot be varied here. Edit the file, or give the mapping's column the field's own name.";
 const condKeys = (rules) => [...new Set(rules.flatMap((r) => Object.keys(r.when || {})))];
 
 // A number attribute's condition as a table row holds it (text): "3..7"
@@ -66,14 +86,36 @@ function rangeCond(text) {
   const t = String(text || "").trim();
   if (!t) return undefined;
   const m = RANGE.exec(t);
-  if (!m) { const l = t.split(/\s*,\s*/).filter(Boolean); return l.length === 1 ? l[0] : l; }
-  const n = (x) => (x !== "" && !isNaN(Number(x)) ? Number(x) : x);
+  if (!m) { const l = splitByComma(t).filter(Boolean); return l.length === 1 ? l[0] : l; }
+  const n = (x) => (Number.isFinite(num(x)) ? num(x) : x);
   const lo = m[1].trim(), hi = m[2].trim();
   if (lo && hi) return lo === hi ? lo : { between: [n(lo), n(hi)] };
   if (lo) return { at_least: n(lo) };
   if (hi) return { at_most: n(hi) };
   return undefined;
 }
+// agesOf reads an issue age condition: "40-59", or one age.
+const agesOf = (text) => { const [lo, hi] = String(text).split(/\s*-\s*/).map(num); return [lo, hi ?? lo]; };
+// condBox gives a condition's box (inp) to put as typed; one with a part
+// (parts: its texts) that is not a number is marked, and Save refused,
+// rather than written as another condition. ageParts are an issue age's
+// texts, condParts a number's: a range's ends, or a list of values (a space
+// separates none: 1 000 is refused).
+const ageParts = (text) => text.split("-");
+const condParts = (text) => { const m = RANGE.exec(text); return m ? [m[1], m[2]] : splitByComma(text); };
+const RANGE_HINT = "From..to (either may be left open), or values";
+// sayHow adds to a marked box how to type its first text that is not a
+// number (a list's, or with one, a single value's).
+const sayHow = (inp, texts, one) => {
+  const how = howToType(texts.find((t) => Number.isNaN(num(t))) ?? "", { one, commas: true });
+  if (how) inp.title += ` ${how[0].toUpperCase()}${how.slice(1)}.`;
+};
+const condBox = (inp, parts, put, hint = "") => {
+  const t = checkNumber(inp, (x) => (parts(x).some((p) => Number.isNaN(num(p))) ? NaN : x));
+  if (Number.isNaN(t)) { if (parts === condParts) sayHow(inp, parts(inp.value), RANGE.test(inp.value)); return; }
+  inp.title = hint;
+  put(inp.value.trim());
+};
 // spans are the numbers a row's condition matches, as [lowest, highest]
 // pairs (blank: every number).
 function spans(text) {
@@ -128,8 +170,7 @@ function toRules(t, isNum = () => false) {
         const c = rangeCond(v);
         if (c !== undefined) when[d] = c;
       } else if (d === "issue_age") {
-        const [lo, hi] = String(v).split(/\s*-\s*/).map(Number);
-        when[d] = [lo, isNaN(hi) ? lo : hi];
+        when[d] = agesOf(v);
       } else if (d === "plan" || d === "cohort" || d === "uw_class") when[d] = [v];
       else when[d] = v;
     });
@@ -141,7 +182,7 @@ function toRules(t, isNum = () => false) {
 
 function variesEditor(f, value, onChange, ctx0) {
   // The head's place is this field's only: the widgets inside get the rest.
-  const { headHost, ...ctx } = ctx0 || {};
+  const { headHost, onNone, ...ctx } = ctx0 || {};
   let rules = Array.isArray(value) && value.length ? clone(value) : [{ when: {}, value: clone(f.default) }];
   const schema = ctx.schema || {};
   // The built-in conditions: a policy's, or a holding's.
@@ -194,6 +235,9 @@ function variesEditor(f, value, onChange, ctx0) {
     : ctx.form && ctx.form.fields && ctx.form.fields.some((g) => g.key === f.key) ? f.key : "";
   // ruleIndex (i) tells a value drawn once per rule which rule's it is
   // (ids of its own: crediting.js segIds).
+  // moveRows tells the form a rule of the field itself was removed, added
+  // or moved (form.js rowsAt).
+  const moveRows = (move) => { if (rulesKey === f.key && ctx.form && ctx.form.moveRows) ctx.form.moveRows(f.key, move); };
   const valueWidget = (v, set, i) => {
     const inRule = rules.length > 1 || !!ctx.legacy;
     if (!inRule) return field(inner, v, set, { ...ctx, inRule });
@@ -267,6 +311,14 @@ function variesEditor(f, value, onChange, ctx0) {
   // as the rows change (markOverlaps).
   let marks = [];
   const fromTable = () => { rules = toRules(tbl, isNum); emit(); markOverlaps(); };
+  // noRules: the last rule removed, the field is blank again.
+  const noRules = () => {
+    tbl = null; full = false; extra = []; marks = [];
+    if (onNone) return onNone();
+    rules = [{ when: {}, value: Array.isArray(f.default) ? [] : null }];
+    emit();
+    draw();
+  };
   const order = (d) => { const i = [...builtinDims, ...((summary && summary.attr_names) || [])].indexOf(d); return i < 0 ? 1e6 : i; };
   const byOrder = (a, b) => order(a) - order(b) || a.localeCompare(b);
   const dimsNow = () => (full ? [...new Set([...condKeys(rules), ...extra])].sort(byOrder) : tbl ? tbl.dims : []);
@@ -397,7 +449,7 @@ function variesEditor(f, value, onChange, ctx0) {
         t.rows.map((r, i) => h("tr", {},
           t.dims.map((d, j) => h("td", {}, isNum(d) ? rangeInputs(d, r.key[j], (v) => { r.key[j] = v; fromTable(); }) : condInput(d, r.key[j], (v) => { r.key[j] = v; fromTable(); }))),
           h("td", {}, valueWidget(r.value, (v) => { r.value = v; fromTable(); }, i)),
-          h("td", {}, button("✕", () => { t.rows.splice(i, 1); fromTable(); draw(); }, "x", { "aria-label": "remove row" }), marks[i]))),
+          h("td", {}, button("✕", () => { if (t.rows[i].key.some((v) => v !== "" && v !== undefined)) { const at = toRules({ dims: t.dims, rows: t.rows.slice(0, i) }, isNum).length; moveRows((rows) => rows.splice(at, 1)); } t.rows.splice(i, 1); if (!t.rows.length && t.rest === undefined) return noRules(); fromTable(); draw(); }, "x", { "aria-label": "remove row" }), marks[i]))),
         h("tr", {}, h("td", { colSpan: t.dims.length, class: "muted", text: holdings ? "Every other holding" : "Everyone else" }),
           h("td", {}, t.rest !== undefined ? valueWidget(t.rest, (v) => { t.rest = v; fromTable(); }, rules.length - 1) : button("+ a value for everyone else", () => { t.rest = clone(t.rows[0] ? t.rows[0].value : f.default); fromTable(); draw(); }, "link small")),
           h("td"))),
@@ -415,9 +467,9 @@ function variesEditor(f, value, onChange, ctx0) {
         rules.map((r, i) => h("tr", {},
           dims.map((d) => h("td", {}, condInput(d, condText(d, r.when[d]), (v) => { setCond(r, d, v); emit(); }))),
           h("td", {}, valueWidget(r.value, (v) => { r.value = v; emit(); }, i)),
-          h("td", {}, i > 0 ? button("↑", () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; emit(); draw(); }, "x", { "aria-label": "move up" }) : null,
-            rules.length > 1 ? button("✕", () => { rules.splice(i, 1); emit(); draw(); }, "x", { "aria-label": "remove rule" }) : null)))),
-      button("+ rule", () => { rules.push({ when: {}, value: clone(rules[rules.length - 1].value) }); emit(); draw(); }, "small"));
+          h("td", {}, i > 0 ? button("↑", () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; moveRows((at) => at.splice(i - 1, 2, at[i], at[i - 1])); emit(); draw(); }, "x", { "aria-label": "move up" }) : null,
+            rules.length > 1 || dims.length ? button("✕", () => { rules.splice(i, 1); moveRows((at) => at.splice(i, 1)); if (!rules.length) return noRules(); emit(); draw(); }, "x", { "aria-label": "remove rule" }) : null)))),
+      button("+ rule", () => { moveRows((at) => at.push(-1)); rules.push({ when: {}, value: clone(rules[rules.length - 1].value) }); emit(); draw(); }, "small"));
     }
     // A kit page writes "and up" into the grid's key column instead.
     const foot = vector && !ctx.kit ? vectorFoot(inner) : null;
@@ -510,7 +562,7 @@ function variesEditor(f, value, onChange, ctx0) {
   const setCond = (r, d, v) => {
     if (v === "") { delete r.when[d]; return; }
     if (isNum(d)) { const c = rangeCond(v); if (c === undefined) delete r.when[d]; else r.when[d] = c; }
-    else if (d === "issue_age") { const [lo, hi] = v.split(/\s*-\s*/).map(Number); r.when[d] = [lo, isNaN(hi) ? lo : hi]; }
+    else if (d === "issue_age") r.when[d] = agesOf(v);
     else if (d === "plan" || d === "cohort" || d === "uw_class") r.when[d] = v.split(/\s*,\s*/).filter(Boolean);
     else if (isAttr(d) || holdings) { const l = v.split(/\s*,\s*/).filter(Boolean); r.when[d] = l.length === 1 ? l[0] : l; }
     else r.when[d] = v;
@@ -522,12 +574,12 @@ function variesEditor(f, value, onChange, ctx0) {
   // (an attribute's list of several values, too).
   function condInput(d, v, set) {
     const vals = summary && summary.dims && summary.dims[d] && !summary.dims[d].many ? summary.dims[d].values : null;
-    if (isNum(d)) return h("input", { type: "text", value: v || "", placeholder: "3..7, 8.., 1, 2", title: "From..to (either may be left open), or values", "aria-label": dimName(d), oninput: (e) => set(e.target.value.trim()) });
+    if (isNum(d)) return h("input", { type: "text", value: v || "", placeholder: "3..7, 8.., 1, 2", title: RANGE_HINT, "aria-label": dimName(d), oninput: (e) => condBox(e.target, condParts, set, RANGE_HINT) });
     if (vals && vals.length && d !== "issue_age" && !(isAttr(d) && /,/.test(v || ""))) {
       return h("select", { "aria-label": dimName(d), onchange: (e) => set(e.target.value) }, h("option", { value: "", text: "any" }),
         [...new Set([...vals, v].filter(Boolean))].map((x) => h("option", { value: x, text: x, selected: x === v })));
     }
-    return h("input", { type: "text", value: v || "", placeholder: d === "issue_age" ? "40-59" : noValues ? "type a value" : "any", "aria-label": dimName(d), oninput: (e) => set(e.target.value.trim()) });
+    return h("input", { type: "text", value: v || "", placeholder: d === "issue_age" ? "40-59" : noValues ? "type a value" : "any", "aria-label": dimName(d), oninput: (e) => (d === "issue_age" ? condBox(e.target, ageParts, set) : set(e.target.value.trim())) });
   }
   // startTable: one row per value of the condition in the file (one row
   // to type a value in when it gives none), and the value as it was for
@@ -548,12 +600,21 @@ function variesEditor(f, value, onChange, ctx0) {
     const m = RANGE.exec(v || "");
     const exact = !m && !!v && !/,/.test(v);
     const lo = m ? m[1] : v || "", hi = m ? m[2] : exact ? v : "";
-    const put = () => {
+    // Read together: a list in From takes no To, so one typed is refused.
+    const read = () => {
+      const list = splitByComma(from.value), many = list.length > 1;
+      let ok = true;
+      for (const [inp, texts] of [[from, list], [to, [to.value]]]) {
+        if (!Number.isNaN(checkNumber(inp, (x) => (texts.some((t) => Number.isNaN(num(t))) ? NaN : x)))) continue;
+        ok = false;
+        sayHow(inp, texts, inp === to);
+      }
       const a = from.value.trim(), b = to.value.trim();
-      set(/,/.test(a) ? a : a && a === b ? a : a || b ? a + ".." + b : "");
+      if (ok && many && b) { ok = false; to.classList.add("invalid"); to.setAttribute("aria-invalid", "true"); to.title = "Must be blank beside a list — you typed " + b; }
+      if (ok) set(many ? list.filter(Boolean).join(", ") : a && a === b ? a : a || b ? a + ".." + b : "");
     };
-    const from = h("input", { type: "text", class: "rangein", value: lo, placeholder: "lowest", "aria-label": dimName(d) + " from", "data-from": "", oninput: put });
-    const to = h("input", { type: "text", class: "rangein", value: hi, placeholder: "highest", "aria-label": dimName(d) + " to", "data-to": "", oninput: put });
+    const from = h("input", { type: "text", class: "rangein", value: lo, placeholder: "lowest", "aria-label": dimName(d) + " from", "data-from": "", oninput: read });
+    const to = h("input", { type: "text", class: "rangein", value: hi, placeholder: "highest", "aria-label": dimName(d) + " to", "data-to": "", oninput: read });
     return h("span", { class: "range", title: "Inclusive at both ends; leave either blank for no limit, or list values in From (1, 2)" }, from, h("span", { class: "faint", text: " – " }), to);
   }
 
@@ -641,8 +702,11 @@ function dimWords(schema, d) {
 // file's fields with their distinct values ("2 values · UL100, UL200",
 // "Issue state · 14 values", "not mapped"), then Derived (issue age, a
 // band typed in), then "More than one field…". With no file, no counts.
-function pickerItems(schema, summary) {
-  const { offered, unoffered } = choices(schema, summary);
+// builtins are the field's built-in conditions (choices'); holdings marks
+// a field whose rules match holdings (f.rules): never a policy's field or
+// band, whatever the page has to read.
+function pickerItems(schema, summary, builtins = schema.rule_dims || [], holdings = false) {
+  const { offered, unoffered } = choices(schema, summary, builtins);
   const count = (d) => {
     const v = summary && summary.dims && summary.dims[d];
     if (!v) return "";
@@ -651,12 +715,12 @@ function pickerItems(schema, summary) {
     return `${v.count} values` + (v.count <= 3 && v.values.length ? " · " + v.values.join(", ") : "") + blanks;
   };
   const derived = ["issue_age"];
-  const items = [{ heading: summary && summary.holdings ? "Holdings fields" : "In-force fields" }];
+  const items = [{ heading: holdings || (summary && summary.holdings) ? "Holdings fields" : "In-force fields" }];
   for (const d of offered.filter((x) => !derived.includes(x))) items.push({ label: dimWords(schema, d), value: "dim:" + d, small: count(d) });
   for (const u of unoffered.filter((x) => !derived.includes(x.dim))) {
     items.push({ label: dimWords(schema, u.dim), value: "", disabled: true, small: u.why === "not in the in-force file" ? "not mapped" : u.why });
   }
-  const der = derived.filter((d) => offered.includes(d) || !(summary && summary.dims));
+  const der = holdings ? [] : derived.filter((d) => offered.includes(d) || !(summary && summary.dims));
   if (der.length) {
     items.push({ heading: "Derived" });
     for (const d of der) items.push({ label: dimWords(schema, d) + " band", value: "dim:" + d, small: "set the bands ›" });
@@ -687,13 +751,13 @@ async function pickedDim(v, ctx) {
 
 // branchesBy are a value's rules varied by d: one branch per value of d in
 // the line's file, each the value it had (so varying changes no number by
-// itself), and no fallback (blank: none) while the file's values are all
-// listed; null when the file lists none (a range, or no file): the rules
-// table is the way to type them.
+// itself), and no fallback while every record has one of them (records
+// with a blank cell: a fallback at that value too); null when the file
+// lists none (a range, or no file): the rules table is the way to type them.
 function branchesBy(d, v, summary, isNum) {
   const dv = summary && summary.dims && summary.dims[d];
   if (!dv || dv.many || !dv.values.length || isNum(d) || d === "issue_age") return null;
-  return toRules({ dims: [d], rows: dv.values.map((x) => ({ key: [x], value: clone(v) })), rest: undefined }, isNum);
+  return toRules({ dims: [d], rows: dv.values.map((x) => ({ key: [x], value: clone(v) })), rest: dv.counts && dv.counts[""] > 0 ? clone(v) : undefined }, isNum);
 }
 
 // oneDim reads rules as branches by one condition and a fallback
@@ -737,16 +801,26 @@ const open = new Set();
 // with the same key is not affected; a field with no form keeps its own.
 const valuePickedOf = (ctx) => (ctx.form ? (ctx.form.valuePicked ||= new Set()) : new Set());
 
-function variedInput(f, value, onChange, ctx) {
+function variedInput(f, value, write, ctx) {
   const valuePicked = valuePickedOf(ctx);
   // A sensitivity's page (SN2a): the field's sensitivity state (kit.js
   // sourceField), read as it is drawn; on Base, Scale, Add or a Value not
   // typed yet the field is one row (drawSens).
-  const sens = ctx.sensitivity || null;
+  // A part of a field drawn whole (form.js partSens), Value picked over a
+  // base that is a list by year: the same empty box a field has then, the
+  // base kept until something is typed. Over rules, the rules' rows open.
+  const years = one(value);
+  let untyped = !!(ctx.sensitivity && ctx.sensitivity.opened && Array.isArray(years) && years.length > 1);
+  const onChange = (v) => { untyped = false; write(v); };
+  const sens = untyped ? Object.create(ctx.sensitivity, { state: { get: () => (untyped ? "value" : "") } }) : ctx.sensitivity || null;
   const schema = ctx.schema || {};
   const summary = ctx.summary;
   const name = ctx.name || f.name;
   const isNum = (d) => !!summary && (summary.attr_numbers || []).includes(d);
+  // The field picker's built-in conditions: a policy's, or a holding's
+  // (f.rules), as the rules editor's (variesEditor).
+  const holdings = f.rules === "holdings";
+  const builtinDims = (holdings ? schema.holding_rule_dims : schema.rule_dims) || [];
   // A choice (v_choice, UI01_4e): its rows are choice source fields, and
   // its key left out (rules null) is the in-force field it stands in for
   // (f.inforce: premium.mode's premium_mode), the source field on In-force.
@@ -766,7 +840,7 @@ function variedInput(f, value, onChange, ctx) {
   const opts = choice ? (Array.isArray(f.options) && f.options.length && typeof f.options[0] === "object" ? f.options : choiceOptions(f)) : null;
   // The key left out: Default (UI03), the loader's own blank, except a
   // choice standing in for an in-force field (null: that field, In-force).
-  let rules = Array.isArray(value) && value.length ? clone(value) : choice ? (f.inforce ? null : [{ when: {}, value: clone(f.default) }]) : [];
+  let rules = Array.isArray(value) && value.length && !untyped ? clone(value) : choice ? (f.inforce ? null : [{ when: {}, value: clone(f.default) }]) : [];
   const box = h("div", { class: "krowset varied", "data-varied": f.key, "data-table-key": tableKey });
   // The row's small line: the layout's (f.note: an asset class's "Charged
   // each month on book value").
@@ -818,8 +892,8 @@ function variedInput(f, value, onChange, ctx) {
   // columns (mapping the in-force field), a table of codes ({from_table},
   // its value column text), Varies by….
   const choiceMenu = async (cols, cur) => {
-    const tables = await tableChoices(ctx.dir || "", "");
     const tabledNow = Array.isArray(rules) && rules.length === 1 && rules[0].raw && rules[0].raw.from_table;
+    const tables = await tableChoices(ctx.dir || "", tabledNow || "");
     const { items, opt: mopt } = sourceMenu({ mode: rules === null ? "default" : one(rules || []) !== undefined && !tabledNow ? "value" : "", blank: f.blank ? blankShort(f.blank) : f.inforce ? "each policy's own, from the in-force file" : "",
       columns: cols, columnOn: (c) => rules === null && c.value === cur, tables });
     return { items, opt: mopt, pick: async (v) => {
@@ -828,12 +902,14 @@ function variedInput(f, value, onChange, ctx) {
       if (v === "value") { if (rules === null || tabledNow) { rules = flat(commonValue()); emit(); draw(); } return; }
       if (v.startsWith("inforce:")) {
         const col = v.slice(8);
-        if (link && col !== cur && col !== f.inforce && !(await link.mapField(f.inforce, col))) return;
-        rules = null; open.delete(f.key); emit(); return draw();
+        let since = false; // another choice made here since is kept
+        if (link && col !== cur && col !== f.inforce && !(await readingColumn(() => link.mapField(f.inforce, col), () => { since = true; }))) return;
+        if (!since) { rules = null; open.delete(f.key); emit(); }
+        return draw();
       }
-      if (v === "browse") { const p = await browseTable(ctx.dir || "", "", name); if (p) { rules = [{ when: {}, raw: { from_table: relTable(p) } }]; emit(); draw(); } return; }
+      if (v === "browse") { const p = await browseTable(ctx.dir || "", tabledNow || "", name); if (p) { rules = [{ when: {}, raw: readFor(p) }]; emit(); draw(); } return; }
       if (v.startsWith("table:")) { rules = [{ when: {}, raw: { from_table: relTable(v.slice(6)) } }]; emit(); return draw(); }
-      if (v === "more:Varies by…") return picker(box.querySelector(".src"), commonValue());
+      if (v === "more:Varies by…") return mapped(rules) || mapped(baseRules()) ? toast(MAPPED, "bad") : picker(box.querySelector(".src"), commonValue());
     } };
   };
   // commonValue is the in-force field's most common value (a mode the
@@ -845,21 +921,26 @@ function variedInput(f, value, onChange, ctx) {
     return counts.length ? counts[0][0] : opts.length ? opts[0].value : null;
   };
   // legacy hands the field to the rules editor (start: a condition to
-  // vary by, "" for every rule).
-  const legacy = (start) => {
+  // vary by, over the one value base; "" for every rule).
+  const legacy = (start, base) => {
+    varied = null;
     if (outside) { outside.abort(); outside = null; }
     // Back to one value (Value picked over a column read from the file,
-    // the rules merged to one): the varied input again.
-    // Asked to vary a schedule by a field (start), the rules stay while
-    // that field's rows are still being typed (one rule for now).
-    let held = vector && !!start;
-    const el = variesEditor(f, rules, (v) => {
+    // the rules merged to one): the varied input again. Asked to vary by a
+    // condition (start), the editor stays while it still has a row to type
+    // the condition in: a row with none typed yet writes no rule.
+    const hear = (v, own = v) => {
       // Folded back to an empty list on a key that starts blank: left out
       // again, as when cleared (numberRow below).
-      rules = v; onChange(vector && f.blank_start && Array.isArray(one(v)) && !one(v).length ? [] : v);
-      if (Array.isArray(v) && v.length > 1) held = false;
-      if (one(v) !== undefined && !held) setTimeout(() => box.isConnected && draw(), 0);
-    }, { ...ctx, legacy: true, startVary: start });
+      // From Scale or Add: the rules replace the operator.
+      if (sens && sens.unset && (sens.state === "scale" || sens.state === "add")) sens.unset();
+      rules = v;
+      onChange(vector && f.blank_start && Array.isArray(one(v)) && !one(v).length ? [] : v && v.length ? v : null);
+      if (one(own) !== undefined) setTimeout(() => box.isConnected && !(start && el.querySelector("[aria-label='remove row']")) && draw(), 0);
+    };
+    const onNone = () => { rules = []; open.delete(f.key); emit(); draw(); };
+    const el = start ? openRules(f, base ?? f.default, hear, ctx.form && ctx.form.fields.some((g) => g.key === f.key) ? { ...ctx, onNone, inheritKey: f.key } : { ...ctx, onNone }, start, rules)
+      : variesEditor(f, rules, (v) => hear(v), { ...ctx, legacy: true, startVary: start, onNone });
     box.replaceChildren(h("div", { class: "row wide" }, h("div", { class: "lbl" }, h("span", { text: name })), el));
     box.dataset.view = "rules";
   };
@@ -869,15 +950,20 @@ function variedInput(f, value, onChange, ctx) {
     if (x !== null && f.share && (x < 0 || x > 1)) return [x, `Must be between 0 and 1 — you typed ${t.trim()}`];
     return [x, ""];
   };
+  // mistyped: a box holds text that is not a number. The rows are then left
+  // as drawn, the text and its error with them (Save is refused while the
+  // error shows: shell.js canSave), never drawn again from the last value.
+  const mistyped = () => [...box.querySelectorAll(".num.err input")].some((i) => Number.isNaN(num(i.value)));
   // numberRow is a row's source field on a value: its error under label;
   // a choice's the choice source field (blank: none, as a number's).
   const numberRow = (label, small, v, set, opt = {}) => {
+    const put = typing(set, () => set(v ?? null));
     const err = h("div", { class: "errtext", "data-num-err": "" });
     const el = choice ? sourceField({ name: opt.aria || label, value: v === null || v === undefined ? "" : String(v), options: opts, unit,
-      blank: opt.placeholder ? "none" : undefined, blankMeaning: opt.placeholder ? undefined : f.blank, inherited: !!opt.inh || !!ctx.inherited, more: opt.more, sensitivity: sens, ...(opt.source || {}),
+      blank: opt.placeholder ? "none" : undefined, blankMeaning: opt.placeholder ? undefined : f.blank, inherited: !!opt.inh || !!ctx.inherited, more: opt.more, sensitivity: sensOwn(), ...(opt.source || {}),
       onValue: (x) => set(x === "" ? null : x) }) : sourceField({ name: opt.aria || label, value: v === null || v === undefined ? "" : f.whole_scalar ? String(v) : decimalText(v), unit, placeholder: opt.placeholder || "", blankMeaning: opt.placeholder ? undefined : f.blank,
-      inherited: !!opt.inh || !!ctx.inherited, more: opt.more, sensitivity: sens, ...(opt.source || {}),
-      onValue: (t) => { const [x, msg] = check(t, f.whole_scalar); err.textContent = msg; el.classList.toggle("err", !!msg); if (!Number.isNaN(x)) set(x); } });
+      inherited: !!opt.inh || !!ctx.inherited, more: opt.more, sensitivity: sensOwn(), ...(opt.source || {}),
+      onValue: (t) => { const [x, msg] = check(t, f.whole_scalar); err.textContent = msg; el.classList.toggle("err", !!msg); put(x); } });
     return h("div", { class: "row" + (opt.sub ? " sub" : ""), ...(opt.attrs || {}) },
       h("div", { class: "lbl" }, h("span", { text: label }), small ? h("small", { text: small }) : null, err), el);
   };
@@ -891,13 +977,13 @@ function variedInput(f, value, onChange, ctx) {
     // until one is typed (SN2a §4.4, P6).
     if (sens && sensRows(d, base)) return;
     const next = branchesBy(d, base, summary, isNum);
-    if (!next) return legacy(d);
+    if (!next) return legacy(d, base);
     rules = next;
     open.add(f.key);
     emit();
     draw();
   };
-  const picker = (anchor, base) => menuAt(anchor, pickerItems(schema, summary), (v) => pick(v, base), { search: "Find a field", name: "varies-by" });
+  const picker = (anchor, base) => menuAt(anchor, pickerItems(schema, summary, builtinDims, holdings), (v) => pick(v, base), { search: "Find a field", name: "varies-by" });
   // variesHead is a varied value's source field (UI03): on Varies by, its
   // text what it varies by (the summary), its menu the standard one.
   // (In a sensitivity the head of rows drawn open is on Varies by
@@ -917,10 +1003,12 @@ function variedInput(f, value, onChange, ctx) {
   // table elsewhere relative too (../tables/x.csv: the file the product
   // page names, never a full folder path), its file being in a folder of
   // its own.
-  const relTable = (p) => {
-    const d = ctx.dir || "";
-    if (d && p.startsWith(d)) return p.slice(d.length).replace(/^[\\/]+/, "");
-    return ctx.sensitivity || ctx.sensPart ? tablePick({ dir: d, relative: true }).valueOf(p) : p;
+  const relTable = (p) => tablePick({ dir: ctx.dir || "", relative: true }).valueOf(p);
+  // readFor is the read a picked table gives the field: the one it has, whole,
+  // for its own table (kit.js readPicked).
+  const readFor = (p) => {
+    const held = rules && rules.length === 1 ? rules[0].raw : null;
+    return held && held.from_table && tablePick({ dir: ctx.dir || "", cur: String(held.from_table) }).same(p) ? clone(held) : { from_table: relTable(p) };
   };
   // A schedule on Table in this file (a list, or a list per value of a
   // field: mode "list", "pivot") is a Table in the menu; picked from it,
@@ -936,13 +1024,15 @@ function variedInput(f, value, onChange, ctx) {
     const tables = await tableChoices(ctx.dir || "", mode === "table" ? cur : "");
     // f.moreSources: entries of the def's own after Varies by… ([{label,
     // small, run(at)}]: a cost item's rate's By policy year).
-    const { items, opt: mopt } = sourceMenu({ mode: asTable ? "table" : mode, blank: f.blank ? blankShort(f.blank) : "", valueSmall: vector ? "every year" : "",
+    // f.no_default: a key the engine has no default for (the collateral's
+    // rate on standard loans): no Default, which would not run.
+    const { items, opt: mopt } = sourceMenu({ mode: asTable ? "table" : mode, noDefault: !!f.no_default, blank: f.blank ? blankShort(f.blank) : "", valueSmall: vector ? "every year" : "",
       columns: canRead ? cols : [], noColumns: !canRead && ctx.line ? "Not read from the in-force file" : "", columnOn: (c) => mode === "inforce" && cur === c.value, tables,
       more: f.moreSources || [] });
     const at = () => box.querySelector(".src");
     return { items, opt: mopt, pick: async (v) => {
       if (!v) return;
-      if (v === "default") { valuePicked.delete(f.key); rules = []; emit(); return draw(); }
+      if (v === "default") { varied = null; valuePicked.delete(f.key); rules = []; emit(); return draw(); }
       if (v === "value" && mode === "varies") {
         // One value for every policy: the branches' one, else the one asked
         // for (stopVarying).
@@ -951,6 +1041,7 @@ function variedInput(f, value, onChange, ctx) {
           : vector ? rules.map((r) => ({ label: Object.values(r.when || {}).flat().join(", ") || "Any other", value: r.value })) : [];
         const kept = branches.length ? await stopVarying(name, t ? dimWords(schema, t.dim) : "field", branches) : { value: null };
         if (!kept) return;
+        varied = null;
         rules = flat(kept.value); open.delete(f.key); emit(); return draw();
       }
       if (v === "value") {
@@ -958,6 +1049,7 @@ function variedInput(f, value, onChange, ctx) {
         return;
       }
       if (v === "more:Varies by…") {
+        if (mapped(rules) || mapped(baseRules())) return toast(MAPPED, "bad");
         // A sensitivity on a value the base varies by one field: its rows
         // in place, each on Base (SN2a §4.4).
         if (sens && (mode0 === "pivot" || mode === "varies") && sensRows("", null)) return;
@@ -968,7 +1060,7 @@ function variedInput(f, value, onChange, ctx) {
       }
       const own = (f.moreSources || []).find((m) => "more:" + m.label === v);
       if (own) return own.run(at());
-      if (v === "browse") { const p = await browseTable(ctx.dir || "", mode === "table" ? cur : "", name); if (p) { rules = [{ when: {}, raw: { from_table: relTable(p) } }]; emit(); draw(); } return; }
+      if (v === "browse") { const p = await browseTable(ctx.dir || "", mode === "table" ? cur : "", name); if (p) { rules = [{ when: {}, raw: readFor(p) }]; emit(); draw(); } return; }
       if (v.startsWith("table:")) { rules = [{ when: {}, raw: { from_table: relTable(v.slice(6)) } }]; emit(); return draw(); }
       if (v.startsWith("inforce:")) {
         const a = await readColumn(ctx, v.slice(8));
@@ -986,9 +1078,9 @@ function variedInput(f, value, onChange, ctx) {
   // value of the file with no row, each row's value the standard source
   // field (Value, an In-force column), the read-back, and Show as rules
   // (the full rule list). A branch table is {dim, rows: [{key, src}],
-  // rest: src | undefined}, a src {value} or {read, default}: an In-force
-  // column read per record (a rule's from_inforce; from_holdings on an
-  // asset class).
+  // rest: src | undefined}, a src {value}, or a read (readRow): {table}, or
+  // {read, default}, an In-force column read per record (a rule's
+  // from_inforce; from_holdings on an asset class).
   const holdingsRules = !!(summary && summary.holdings);
   const readKey = holdingsRules ? "from_holdings" : "from_inforce";
   const nounsOf = () => (summary && summary.noun && summary.noun[1] ? summary.noun : holdingsRules ? ["holding", "holdings"] : ["policy", "policies"]);
@@ -1002,16 +1094,13 @@ function variedInput(f, value, onChange, ctx) {
   // not one (several fields, codes, a table, a range).
   const rawBranches = (raw) => {
     if (!Array.isArray(raw) || !raw.length) return null;
-    const valueKeys = ["value", "from_inforce", "from_holdings", "default", "from_table", "between"];
     let dim = "";
     const rows = [];
     let rest;
     for (const [i, m] of raw.entries()) {
       if (!m || typeof m !== "object" || Array.isArray(m)) return null;
-      const conds = Object.keys(m).filter((k) => !valueKeys.includes(k));
-      const src = "value" in m ? (m.from_inforce || m.from_holdings || m.from_table ? null : { value: m.value })
-        : m.from_table ? (m.from_inforce || m.from_holdings ? null : { table: String(m.from_table), ...(m.between ? { between: m.between } : {}) })
-          : m.from_inforce || m.from_holdings ? { read: m.from_inforce || m.from_holdings, ...(m.default !== undefined ? { default: m.default } : {}) } : null;
+      const conds = Object.keys(m).filter((k) => !ruleValueKeys.includes(k));
+      const src = "value" in m ? (m.from_inforce || m.from_holdings || m.from_table ? null : { value: m.value }) : readRow(m);
       if (!src || (src.value !== undefined && (typeof src.value === "object" && src.value !== null))) return null;
       if (!conds.length) {
         if (i !== raw.length - 1) return null;
@@ -1039,7 +1128,7 @@ function variedInput(f, value, onChange, ctx) {
   // row's condition added (one naming another value of dim left out),
   // ending at the first that takes every such record.
   const baseRulesFor = (dim, key) => {
-    const valueKeys = ["value", "from_inforce", "from_holdings", "default", "from_table", "between", "codes"];
+    const valueKeys = [...ruleValueKeys, "codes"];
     const flat = (w) => Object.fromEntries(Object.entries(w || {}).map(([k, x]) => [k, Array.isArray(x) && x.length === 1 ? x[0] : x]));
     const rules = [];
     for (const r of baseRules()) {
@@ -1061,6 +1150,17 @@ function variedInput(f, value, onChange, ctx) {
       if (Object.keys(when).every((k) => k === dim)) break;
     }
     return out;
+  };
+  // restDefault is Any other put on Default: a rule with no value, or no
+  // rule where the field's rules take no blank one (an asset holding's
+  // blank can be the portfolio's own value).
+  const restDefault = () => (holdingsRules ? undefined : blankSrc());
+  // uncovered: records of the file fall into no row of bt (another value
+  // of the field, or a blank cell). Not known without the file: false.
+  const uncovered = (bt) => {
+    const dv = summary && summary.dims && summary.dims[bt.dim];
+    if (!dv || holdingsRules) return false;
+    return !!dv.many || countOf(bt.dim, "") > 0 || dv.values.some((x) => x !== "" && !bt.rows.some((r) => String(r.key) === String(x)));
   };
   const writeBranches = (bt0) => {
     // A sensitivity writes only the rows typed (not on Base), then the
@@ -1092,6 +1192,13 @@ function variedInput(f, value, onChange, ctx) {
       bt = { dim: bt0.dim, rows, rest };
       if (rest === undefined && baseRules().length) fallback = baseRules();
     }
+    // Any other shown at Default while records of the file match no row:
+    // written as a last rule with no value, so they run at the default.
+    // Left out, the run would stop at the first of them.
+    if (bt.rest === undefined && !fallback && uncovered(bt)) {
+      bt = { ...bt, rest: blankSrc() };
+      if (!sens) bt0.rest = bt.rest;
+    }
     const valueOnly = (src) => src.read === undefined && src.table === undefined;
     const plain = bt.rows.every((r) => valueOnly(r.src)) && (bt.rest === undefined || valueOnly(bt.rest));
     const plainBase = !fallback || fallback.every((r) => r.raw == null);
@@ -1099,8 +1206,8 @@ function variedInput(f, value, onChange, ctx) {
       rules = toRules({ dims: [bt.dim], rows: bt.rows.map((r) => ({ key: [r.key], value: r.src.value })), rest: bt.rest ? bt.rest.value : undefined }, isNum);
       if (fallback) rules.push(...clone(fallback));
     } else {
-      const body = (src) => (src.table !== undefined ? { from_table: src.table, ...(src.between ? { between: src.between } : {}) }
-        : src.read !== undefined ? { [readKey]: src.read, ...(src.default !== undefined ? { default: src.default } : {}) } : { value: src.value });
+      const body = (src) => (src.table !== undefined ? { from_table: src.table, ...src.keys }
+        : src.read !== undefined ? { [readKey]: src.read, ...(src.default !== undefined ? { default: src.default } : {}), ...src.keys } : { value: src.value });
       const list = bt.rows.map((r) => ({ ...condOf(bt.dim, r.key), ...body(r.src) }));
       list.push(...expanded);
       if (bt.rest) list.push(body(bt.rest));
@@ -1110,6 +1217,13 @@ function variedInput(f, value, onChange, ctx) {
         const w = Object.fromEntries(Object.entries(r.when || {}).map(([k, x]) => [k, Array.isArray(x) && x.length === 1 ? x[0] : x]));
         list.push({ ...w, value: clone(r.value) });
       }
+      // Rows a file already holds over such a base (mapped): drawn again as
+      // they were, nothing written.
+      if (mapped([{ raw: list }])) {
+        toast(MAPPED, "bad");
+        setTimeout(() => box.isConnected && draw(), 0);
+        return;
+      }
       rules = [{ when: {}, raw: list }];
     }
     emit();
@@ -1117,15 +1231,16 @@ function variedInput(f, value, onChange, ctx) {
   // branchField is a row's value as the standard source field: Value, an
   // In-force column (the flyout) or a Table (the rule's own table: amber
   // when records the row matches find no row in it); Any other also
-  // Default (no row: none). Holding rules take a table for the whole key
+  // Default (restDefault). Holding rules take a table for the whole key
   // only. cond: the row's conditions (none for Any other).
-  const branchField = (src, set, aria, rest, cond, rowSens) => {
+  const branchField = (src, set, aria, rest, cond, rowSens, key) => {
     const reads = src && src.read !== undefined;
     const tabled = src && src.table !== undefined;
     const v = src ? src.value : undefined;
+    const unset = !reads && !tabled && (v === null || v === undefined || (Array.isArray(v) && !v.length));
     if (choice) {
       const el = sourceField({ name: aria, value: v === null || v === undefined ? "" : String(v), options: opts, unit, blank: rest ? "none" : undefined, blankMeaning: rest ? undefined : f.blank,
-        inherited: !!ctx.inherited, onValue: (x) => set(x === "" ? (rest ? undefined : { value: null }) : { value: x }, false) });
+        inherited: !!ctx.inherited, onValue: (x) => set(x === "" && rest ? restDefault() : { value: x === "" ? null : x }, false) });
       el.err = null;
       return el;
     }
@@ -1134,38 +1249,57 @@ function variedInput(f, value, onChange, ctx) {
     // One year typed is a Value (as restOf reads it at rest), two or more
     // a list on Table.
     const listed = vector && Array.isArray(v) && v.length > 1;
-    const mode = reads ? "inforce" : tabled || listed ? "table" : "value";
+    // Any other put on Default on a sensitivity says so, as a field does.
+    const dflt = rest && src && unset && rowSens && !rowSens.state;
+    const mode = reads ? "inforce" : tabled || listed ? "table" : dflt ? "default" : "value";
     const err = h("div", { class: "errtext", "data-num-err": "" });
+    // (A sensitivity's row on Value: until a number is typed, or once it is
+    // undone, the row is the base's and is not written.)
+    const wait = (on) => rowSens && rowSens.wait(on);
+    const put = typing((x) => { wait(false); set(x === null && rest ? restDefault() : { value: vector ? (x === null ? [] : [x]) : x }, false); }, () => { wait(true); set(src, false, true); });
     const canRead = f.kind === "v_number" && !f.no_record && (!!ctx.line || !!(ctx.inforce && ctx.inforce.readColumn));
     const menu = async () => {
       const tables = holdingsRules ? [{ heading: "Table" }, { label: "For every holding only", value: "", disabled: true, small: "pick Table on the field" }]
         : await tableChoices(ctx.dir || "", tabled ? src.table : "", { noNew: true });
-      const { items, opt: mopt } = sourceMenu({ mode: rest && !src ? "default" : mode, noDefault: !rest, blank: "none: no rule", columns: canRead ? inforceColumns(summary) : [],
+      const { items, opt: mopt } = sourceMenu({ mode: rest && unset ? "default" : mode, noDefault: !rest || !!f.no_default, blank: f.blank ? blankShort(f.blank) : "", columns: canRead ? inforceColumns(summary) : [],
         noColumns: !canRead && ctx.line ? "Not read from the in-force file" : "", columnOn: (c) => reads && attrColumn(summary, src.read) === c.value,
-        tables, varies: false });
+        tables, varies: false, more: vector && !listed && rowPage(key) ? [{ label: listWord(f), small: "a number for each year" }] : [] });
       return { items, opt: mopt, pick: async (x) => {
         if (!x) return;
-        if (x === "default") return set(undefined, true);
+        if (x === "default") return set(restDefault(), true);
+        if (x === "more:" + listWord(f)) { const to = rowPage(key); if (to) location.hash = to; return; }
+        // A sensitivity's own row holding a list: an empty box until typed, as from Base.
+        if (x === "value" && listed && rowSens) return rowSens.pick("value");
         if (x === "value") { if (reads || tabled) set({ value: reads && src.default !== undefined ? src.default : null }, true); return; }
-        if (x === "browse") { const p = await browseTable(ctx.dir || "", tabled ? src.table : "", name); if (p) set({ table: relTable(p) }, true); return; }
-        if (x.startsWith("table:")) return set({ table: relTable(x.slice(6)) }, true);
+        // (The row's own table picked again keeps the row's read whole.)
+        const take = (p) => set(tabled && tablePick({ dir: ctx.dir || "", cur: src.table }).same(p) ? src : { table: relTable(p) }, true);
+        if (x === "browse") { const p = await browseTable(ctx.dir || "", tabled ? src.table : "", name); if (p) take(p); return; }
+        if (x.startsWith("table:")) return take(x.slice(6));
         if (x.startsWith("inforce:")) {
           const a = await readColumn(ctx, x.slice(8));
           if (a) set({ read: a, ...(reads && src.default !== undefined ? { default: src.default } : {}) }, true);
         }
       } };
     };
-    const coverage = tabled && ctx.line && cond ? { line: ctx.line, key: f.key, file: src.table, shape: "number", between: src.between || undefined, ...(cond ? { rule: cond } : {}) } : null;
+    const coverage = tabled && ctx.line && cond ? { line: ctx.line, key: f.key, file: src.table, shape: "number", columns: src.keys?.columns, between: src.keys?.between, ...(cond ? { rule: cond } : {}) } : null;
     const el = sourceField({ name: aria, mode, value: reads ? attrColumn(summary, src.read) || src.read : tabled ? src.table : listed ? listShape(listWord(f), v) : v === null || v === undefined || (Array.isArray(v) && !v.length) ? "" : decimalText(Array.isArray(v) ? v[0] : v), unit,
-      placeholder: rest ? "blank: none" : "", blankMeaning: rest ? undefined : f.blank, inherited: !!ctx.inherited, menu, pick: true, coverage, sensitivity: rowSens || null,
+      placeholder: rest && !src ? "blank: none" : "", blankMeaning: rest && !src ? undefined : f.blank, inherited: !!ctx.inherited, menu, pick: true, coverage, noRow: f.blank_default?.no_row, sensitivity: rowSens || null,
       // The row's own table's page (TB2b: the file read as the key's).
-      tableHref: tabled && ctx.pageHref ? ctx.pageHref + "?file=" + encodeURIComponent(src.table) : listed ? listHref : ctx.tableHref || null,
+      tableHref: tabled && ctx.pageHref ? ctx.pageHref + "?file=" + encodeURIComponent(src.table) : listed ? rowPage(key) : ctx.tableHref || null,
       // What a record with no row runs at, in the tooltip: the field's own
       // default where it declares no blank meaning (the scalar's 1).
       defaultText: f.blank ? undefined : f.hint || (f.default != null && typeof f.default !== "object" ? String(f.default) : undefined),
-      onValue: (t) => { const [x, msg] = check(t); err.textContent = msg; el.classList.toggle("err", !!msg); if (!Number.isNaN(x)) set(x === null && rest ? undefined : { value: vector ? (x === null ? [] : [x]) : x }, false); } });
+      onValue: (t) => { const [x, msg] = check(t); err.textContent = msg; el.classList.toggle("err", !!msg); put(x); } });
     el.err = err;
     return el;
+  };
+  // rowPage is the table page of a row's list by year (key: REST for Any
+  // other), opened on that row's; null where the rules hold no list of its
+  // own (a row still the product's): the page would edit another's.
+  const rowPage = (key) => {
+    if (!listHref || !rules || listsByOne(rules) !== branchDim) return null;
+    const held = rules.some(({ when }) => { const k = (when || {})[branchDim]; return key === REST ? k === undefined : k !== undefined && [].concat(k).join(", ") === String(key); });
+    return held ? listHref + (key === REST ? "?any=1" : "?for=" + encodeURIComponent(key)) : null;
   };
   // branchWords is a row's clause in the read-back.
   const branchWords = (src) => (src === undefined ? "none" : src.base ? "the base's own, " + (baseDim() ? "by " + dimWords(schema, baseDim()).toLowerCase() : "by its rules") : src.table !== undefined ? `the table ${String(src.table).split(/[\\/]/).pop()}`
@@ -1177,11 +1311,13 @@ function variedInput(f, value, onChange, ctx) {
   // row's value, else the base's rule for any other, its one value, or
   // blank; every product, each product's own. A row on Base is never
   // written (writeBranches). Value from Base is an empty box until typed;
-  // Default, no rule (none).
+  // Default, a rule with no value.
   const REST = "\u0000rest";
   // branchDim is the field the rows drawn vary by (drawBranches).
   let branchDim = "";
   const pendingRows = new Set();
+  // waitingRows are the pending rows whose typed number was undone.
+  const waitingRows = new Set();
   const blankSrc = () => ({ value: vector ? [] : null });
   // baseRules are the base's rules as the page holds them (one product;
   // none on every product, or when the base leaves the key blank).
@@ -1216,8 +1352,8 @@ function variedInput(f, value, onChange, ctx) {
     // A base read from a table or a column for every policy: that read,
     // for each row's records.
     const whole = b.length === 1 && b[0].raw && typeof b[0].raw === "object" && !Array.isArray(b[0].raw) && !Object.keys(b[0].when || {}).length ? b[0].raw : null;
-    if (whole && whole.from_table && !whole.codes) return { table: String(whole.from_table), ...(whole.between ? { between: whole.between } : {}) };
-    if (whole && whole[readKey] && !whole.codes) return { read: whole[readKey], ...(whole.default !== undefined ? { default: whole.default } : {}) };
+    const read = whole && readRow(whole);
+    if (read) return read;
     const rb = b.length === 1 && b[0].raw != null ? rawBranches(b[0].raw) : null;
     const t = rb ? null : oneDim(b, isNum);
     const rows = rb ? rb.rows : t ? t.rows.map((x) => ({ key: x.key, src: { value: x.value } })) : [];
@@ -1226,7 +1362,12 @@ function variedInput(f, value, onChange, ctx) {
     return clone(hit ? hit.src : rest || blankSrc());
   };
   // rowOnBase: a row whose value is the base's for its records.
-  const rowOnBase = (key, src) => !pendingRows.has(key) && (src === undefined ? key === REST : same(src, baseSrcOf(key)));
+  // One the sensitivity holds of its own is not on Base (form.js rulesOf).
+  const ownRow = (key) => !!(sens && sens.rules) && sens.rules.own(branchDim, key === REST ? null : key);
+  // noValue: a row with a source that gives nothing, Default on Any other.
+  const noValue = (src) => !!src && src.read === undefined && src.table === undefined && !src.base && (src.value === null || src.value === undefined || (Array.isArray(src.value) && !src.value.length));
+  const keepRest = (on, was) => { if (sens && sens.rules && sens.rules.keep) sens.rules.keep(on && !f.no_default, was); };
+  const rowOnBase = (key, src) => !ownRow(key) && (waitingRows.has(key) || !pendingRows.has(key) && (src === undefined ? key === REST : same(src, baseSrcOf(key))));
   // sensRows opens the rows in place on a sensitivity (dim d; "" for the
   // field the base's rules vary by): one per value of the field in the
   // in-force file (or the base's rows), each on Base, or on the value the
@@ -1243,6 +1384,7 @@ function variedInput(f, value, onChange, ctx) {
     // From Scale or Add: the rows replace the operator.
     if ((sens.state === "scale" || sens.state === "add") && sens.unset) sens.unset();
     pendingRows.clear();
+    waitingRows.clear();
     open.add(f.key);
     branchDim = dim;
     drawBranches({ dim, rows: keys.map((k) => ({ key: k, src: own ? { value: clone(cur) } : baseSrcOf(k) })), rest: undefined });
@@ -1263,19 +1405,28 @@ function variedInput(f, value, onChange, ctx) {
       base: sens.every ? sens.base || sens.ownWord || "each product's own" : bs.value === null || (Array.isArray(bs.value) && !bs.value.length) ? (sens.base || (f.blank ? blankShort(f.blank) : "none")) : branchWords(bs),
       canScale: false, canAdd: false, every: !!sens.every,
       get lose() { return !rowOnBase(key, r.src); },
+      wait: (on) => { if (on && pendingRows.has(key)) waitingRows.add(key); else waitingRows.delete(key); },
       pick: (v) => {
         pendingRows.delete(key);
-        if (v === "base") r.src = key === REST ? undefined : clone(bs);
+        waitingRows.delete(key);
+        // Any other on Default is this file's own, not Base, whatever the
+        // product gives now. (On Value, it stays as it is until typed.)
+        if (key === REST && v !== "value") keepRest(v === "default");
+        if (v === "base") { if (sens.rules) sens.rules.release(branchDim, key === REST ? null : key); r.src = key === REST ? undefined : clone(bs); }
         else if (v === "value") { pendingRows.add(key); return redraw(); }
-        else if (v === "default") r.src = key === REST ? undefined : { value: vector ? [] : null };
+        else if (v === "default") r.src = key === REST ? restDefault() : blankSrc();
         writeBranches(bt);
         redraw();
       },
     };
   };
   let outside = null;
+  // varied is the rows the value varies by now (null once it stopped, or its
+  // rules are edited whole): a pick landing in a row of others is not used.
+  let varied = null;
   const drawBranches = (bt) => {
     branchDim = bt.dim;
+    varied = bt;
     if (outside) { outside.abort(); outside = null; }
     // A value written after the rows typed (the base's rules after them)
     // is a row only once: the first that matches applies.
@@ -1314,12 +1465,21 @@ function variedInput(f, value, onChange, ctx) {
     const sig = outside.signal;
     setTimeout(() => document.addEventListener("mousedown", (e) => {
       if (!box.isConnected) { outside && outside.abort(); return; }
-      if (box.contains(e.target) || e.target.closest(".kmenu, .ktip, dialog, .toast")) return;
+      if (box.contains(e.target) || e.target.closest(".kmenu, .ktip, dialog, .toast") || mistyped()) return;
       open.delete(f.key);
       if (sens && bt.rows.every((r) => rowOnBase(r.key, r.src)) && rowOnBase(REST, bt.rest)) return draw();
       drawBranches(bt);
     }, { signal: sig }), 0);
-    const set = (r) => (src, redraw) => { r.src = src; writeBranches(bt); if (redraw) drawBranches(bt); };
+    // Any other cleared is on Default as picked is; undo (back) puts it as it
+    // was drawn.
+    const restOwn = ownRow(REST) && noValue(bt.rest);
+    const set = (r, rest) => (src, redraw, back) => {
+      if (varied !== bt && pickLanding()) return losePick(name, NOT_TAKEN);
+      if (rest) keepRest(back ? restOwn : noValue(src), noValue(r.src));
+      r.src = src;
+      writeBranches(bt);
+      if (redraw) drawBranches(bt);
+    };
     const dv = summary && summary.dims && summary.dims[bt.dim];
     const fileVals = dv && !dv.many ? dv.values : null;
     const others = fileVals ? fileVals.filter((x) => !bt.rows.some((r) => String(r.key) === String(x))) : null;
@@ -1328,12 +1488,15 @@ function variedInput(f, value, onChange, ctx) {
         const vals = [...bt.rows.map((r) => ({ label: r.key, value: r.src.value ?? null })), ...(bt.rest !== undefined ? [{ label: "Any other " + dl, value: bt.rest.value ?? null }] : [])];
         const kept = await stopVarying(name, dn, vals);
         if (!kept) return;
+        // One value now: Any other is on Default again only when picked.
+        if (sens && sens.rules && sens.rules.single) sens.rules.single(bt.dim);
+        varied = null;
         rules = flat(kept.value);
         open.delete(f.key);
         emit();
         draw();
       } }, "×"));
-    const another = button("+ Another field", () => menuAt(another, pickerItems(schema, summary).filter((x) => x.value !== "dim:" + bt.dim), async (v) => {
+    const another = button("+ Another field", () => menuAt(another, pickerItems(schema, summary, builtinDims, holdings).filter((x) => x.value !== "dim:" + bt.dim), async (v) => {
       if (!v) return;
       if (v === "more") return legacy("");
       const d = await pickedDim(v, ctx);
@@ -1345,7 +1508,7 @@ function variedInput(f, value, onChange, ctx) {
     const label = (k) => String(k).charAt(0).toUpperCase() + String(k).slice(1);
     const rowEl = (r) => {
       const n = countOf(bt.dim, r.key);
-      const el = branchField(r.src, set(r), `${name}, ${dl} ${r.key}`, false, condOf(bt.dim, r.key), sens ? rowSensOf(bt, r, r.key) : null);
+      const el = branchField(r.src, set(r), `${name}, ${dl} ${r.key}`, false, condOf(bt.dim, r.key), sens ? rowSensOf(bt, r, r.key) : null, r.key);
       // Over every product's file (SN2a §4.4): each product's count the
       // tooltip.
       const byLine = summary && summary.dims && summary.dims[bt.dim] && summary.dims[bt.dim].by_line;
@@ -1354,7 +1517,7 @@ function variedInput(f, value, onChange, ctx) {
     };
     const restRow = () => {
       const r = { get src() { return bt.rest; }, set src(x) { bt.rest = x; } };
-      const el = branchField(bt.rest, set(r), `${name}, any other ${dl}`, true, undefined, sens ? rowSensOf(bt, r, REST) : null);
+      const el = branchField(bt.rest, set(r, true), `${name}, any other ${dl}`, true, undefined, sens ? rowSensOf(bt, r, REST) : null, REST);
       const blanks = countOf(bt.dim, "") || 0;
       const named = (others || []).map((x) => { const n = countOf(bt.dim, x); return n !== undefined ? `${x} · ${recordWords(n)}` : x; });
       if (blanks > 0) named.push(`blank · ${recordWords(blanks)}`);
@@ -1375,7 +1538,7 @@ function variedInput(f, value, onChange, ctx) {
     const clause = (k, src) => `For ${k}, ${words(k, src)}.`;
     const said = [...bt.rows.map((r) => clause(r.key, r.src)),
       bt.rest !== undefined || (others && others.length) || sens ? `For any other ${dl}${others && others.length ? " (" + others.join(", ") + ")" : ""}, ${words(REST, bt.rest)}.` : ""].filter(Boolean).join(" ");
-    box.replaceChildren(headRow, bar, ...bt.rows.map(rowEl), restRow(),
+    fill(box, headRow, bar, ...bt.rows.map(rowEl), restRow(),
       ...(adds.length ? [h("div", { class: "row sub vadds" }, h("div", { class: "lbl" }, ...adds))] : []),
       h("div", { class: "row sub wide" }, h("p", { class: "readback vread", "data-varied-readback": "", text: said })),
       // (Not on a sensitivity's page: the rules editor has no Base, SN2b §2.1.)
@@ -1384,32 +1547,44 @@ function variedInput(f, value, onChange, ctx) {
   // legacyAdd hands the field to the rules editor with another field to
   // vary by (+ Another field).
   const legacyAdd = (d) => {
+    varied = null;
     if (outside) { outside.abort(); outside = null; }
-    const el = variesEditor(f, rules, (v) => { rules = v; onChange(v); if (one(v) !== undefined) setTimeout(() => box.isConnected && draw(), 0); }, { ...ctx, legacy: true, addVary: d });
+    const el = variesEditor(f, rules, (v) => { rules = v; onChange(v); if (one(v) !== undefined) setTimeout(() => box.isConnected && draw(), 0); }, { ...ctx, legacy: true, addVary: d, onNone: () => { rules = []; open.delete(f.key); emit(); draw(); } });
     box.replaceChildren(h("div", { class: "row wide" }, h("div", { class: "lbl" }, h("span", { text: name })), el));
     box.dataset.view = "rules";
   };
   // restOf is how the value is drawn at rest (the field's source and its
   // text, and the standard menu's mode and value for it): what Base shows
   // on one product, where the value the page holds is the base's.
-  const restOf = () => {
-    if (rules === null) return { mode: "inforce", value: inforceCol(), menu: null };
-    if (!rules.length) return { mode: "default", value: "", menu: ["default", null] };
-    const raw = rules.length === 1 && rules[0].raw != null && Object.keys(rules[0].when || {}).length === 0 ? rules[0].raw : null;
+  // rs: another rule list drawn the same way (the base's: sensOwn).
+  const restOf = (rs = rules) => {
+    if (rs === null) return { mode: "inforce", value: inforceCol(), menu: null };
+    if (!rs.length) return { mode: "default", value: "", menu: ["default", null] };
+    const raw = rs.length === 1 && rs[0].raw != null && Object.keys(rs[0].when || {}).length === 0 ? rs[0].raw : null;
     if (raw && typeof raw === "object" && raw.from_inforce && !raw.codes) return { mode: "inforce", value: attrColumn(summary, raw.from_inforce) || raw.from_inforce, menu: ["inforce", attrColumn(summary, raw.from_inforce) || raw.from_inforce] };
     if (raw && typeof raw === "object" && raw.from_table) return { mode: "table", value: String(raw.from_table), menu: ["table", String(raw.from_table)] };
-    const single = one(rules);
+    const single = one(rs);
     if (single !== undefined && choice) return { mode: "value", value: single == null ? "" : String((opts.find((x) => x.value === single) || {}).label || single), menu: null };
     if (single !== undefined && vector) {
       const xs = Array.isArray(single) ? single : [];
       return xs.length > 1 ? { mode: "table", value: listShape(listWord(f), xs), menu: ["list", xs] } : { mode: "value", value: xs.length ? decimalText(xs[0]) : "", menu: ["value", xs] };
     }
     if (single !== undefined) return { mode: "value", value: single == null ? "" : f.whole_scalar ? String(single) : decimalText(single), menu: ["value", single] };
-    const dim = vector ? listsByOne(rules) : "";
+    const dim = vector ? listsByOne(rs) : "";
     if (dim) return { mode: "table", value: `${listWord(f)} · varies by ${dimWords(schema, dim).toLowerCase()}`, menu: ["pivot", null] };
-    const t = !vector ? oneDim(rules, isNum) : null;
-    const n = t ? t.rows.length + (t.rest !== undefined ? 1 : 0) : rules.length;
+    const t = !vector ? oneDim(rs, isNum) : null;
+    const n = t ? t.rows.length + (t.rest !== undefined ? 1 : 0) : rs.length;
     return { mode: "varies", value: `${t ? dimWords(schema, t.dim) : "Varies by"} · ${n} ${n === 1 ? "rule" : "rules"}`, menu: ["varies", null] };
+  };
+  // sensOwn is the sensitivity state a field drawn on its own source (a
+  // Value, Default, a column, a table the sensitivity sets) is drawn
+  // with: its Base words the base's value at rest, never the field's own
+  // text (kit.js baseWords' fallback), which is the sensitivity's.
+  const sensOwn = () => {
+    if (!sens || sens.base || sens.every || !sens.baseSet) return sens;
+    const b = sens.baseValue;
+    const r = restOf(Array.isArray(b) ? b : b == null ? [] : [{ when: {}, value: b }]);
+    return r.value ? Object.create(sens, { base: { value: r.value } }) : sens;
   };
   // drawSens draws the field on Base, Scale, Add or a Value waiting for
   // its first keystroke: one row, its menu the standard one (with the
@@ -1417,6 +1592,9 @@ function variedInput(f, value, onChange, ctx) {
   const drawSens = () => {
     const r = restOf();
     box.dataset.view = "sens";
+    // Undone, the field is the base's again.
+    const was = rules;
+    const put = typing((x) => { rules = x === null ? [] : flat(vector ? [x] : x); emit(); }, () => { rules = was; if (sens.unset) sens.unset(); else emit(); });
     const err = h("div", { class: "errtext", "data-num-err": "" });
     const el = sourceField({ name, mode: choice && sens.state === "value" ? "value" : r.mode, value: r.value, unit, blankMeaning: f.blank, options: choice ? opts : undefined,
       defaultText: f.blank ? undefined : f.default != null && typeof f.default !== "object" ? String(f.default) : undefined, sensitivity: sens, pick: true,
@@ -1428,9 +1606,9 @@ function variedInput(f, value, onChange, ctx) {
         const [x, msg] = check(t, f.whole_scalar && sens.state === "value");
         err.textContent = msg;
         el.classList.toggle("err", !!msg);
-        if (!Number.isNaN(x)) { rules = x === null ? [] : flat(vector ? [x] : x); emit(); }
+        put(x);
       } });
-    if (el.input && sens.state === "value") el.input.addEventListener("blur", () => setTimeout(() => { if (box.isConnected && !sens.state) draw(); }, 0));
+    if (el.input && sens.state === "value") el.input.addEventListener("blur", () => setTimeout(() => { if (box.isConnected && !sens.state && !mistyped()) draw(); }, 0));
     box.replaceChildren(h("div", { class: "row" + (ctx.sub ? " sub" : ""), "data-sens-row": "" }, h("div", { class: "lbl" }, h("span", { text: name }), note ? h("small", { "data-note": "", text: note }) : null, err), el));
   };
   const draw = () => {
@@ -1464,6 +1642,8 @@ function variedInput(f, value, onChange, ctx) {
       const mode = none ? "default" : reads ? "inforce" : "table";
       const value = reads ? attrColumn(summary, raw.from_inforce) || raw.from_inforce : tabled ? String(raw.from_table) : "";
       const err = h("div", { class: "errtext", "data-num-err": "" });
+      const was = rules;
+      const put = typing((x) => { rules = x === null ? [] : flat(vector ? [x] : x); emit(); }, () => { rules = was; emit(); });
       // f.hint: the gray example an empty field shows (a balloon
       // extension's 0.01), its blank meaning still the tooltip.
       // f.blank_words: the page's own words for the blank (an item page's
@@ -1471,7 +1651,7 @@ function variedInput(f, value, onChange, ctx) {
       // A schedule's table file opens the key's own table page (listHref:
       // an item's key, not its list's).
       const el = sourceField({ name, mode, value, unit, blankMeaning: f.blank, blankDefault: f.blank_words ? undefined : f.blank_default, defaultText: f.blank_words || f.hint || (f.blank ? undefined : f.default != null && typeof f.default !== "object" ? String(f.default) : undefined),
-        inherited: !!ctx.inherited, menu: () => (choice ? choiceSourceMenu() : standardMenu(mode, value)), pick: true, coverage: tabled ? coverageReq(raw) : null, tableHref: (tabled && listHref) || ctx.tableHref || ctx.pageHref || null, sensitivity: sens,
+        inherited: !!ctx.inherited, menu: () => (choice ? choiceSourceMenu() : standardMenu(mode, value)), pick: true, coverage: tabled ? coverageReq(raw) : null, noRow: f.blank_default?.no_row, tableHref: (tabled && listHref) || ctx.tableHref || ctx.pageHref || null, sensitivity: sensOwn(),
         // Typing in the Default box gives a Value (kit.js): the rest of the
         // field follows when the box is left.
         onValue: mode === "default" ? (t) => {
@@ -1479,9 +1659,9 @@ function variedInput(f, value, onChange, ctx) {
           err.textContent = msg;
           el.classList.toggle("err", !!msg);
           // A schedule's value is a list: one number for every year.
-          if (!Number.isNaN(x)) { rules = x === null ? [] : flat(vector ? [x] : x); emit(); }
+          put(x);
         } : undefined });
-      if (mode === "default" && el.input) el.input.addEventListener("blur", () => { if (rules.length) setTimeout(() => box.isConnected && draw(), 0); });
+      if (mode === "default" && el.input) el.input.addEventListener("blur", () => { if (rules.length) setTimeout(() => box.isConnected && !mistyped() && draw(), 0); });
       // In-force: what the column holds, its warnings, and what a blank
       // cell means (stop the run, or a value), under the field.
       const under = [];
@@ -1512,7 +1692,7 @@ function variedInput(f, value, onChange, ctx) {
         // field's text, the field opening its table page.
         box.dataset.view = "list";
         const head = sourceField({ name, mode: "table", value: listShape(listWord(f), xs), unit, tableHref: listHref,
-          inherited: !!ctx.inherited, menu: () => standardMenu("list", xs), pick: true, sensitivity: sens });
+          inherited: !!ctx.inherited, menu: () => standardMenu("list", xs), pick: true, sensitivity: sensOwn() });
         head.dataset.list = "";
         box.replaceChildren(h("div", { class: "row" + (ctx.sub ? " sub" : "") }, h("div", { class: "lbl" }, h("span", { text: name }), note ? h("small", { "data-note": "", text: note }) : null), head), ...[noPage(xs)].filter(Boolean));
         return;
@@ -1554,7 +1734,7 @@ function variedInput(f, value, onChange, ctx) {
       if (!dim) return legacy();
       box.dataset.view = "pivot";
       const head = sourceField({ name, mode: "table", value: `${listWord(f)} · varies by ${dimWords(schema, dim).toLowerCase()}`, unit, tableHref: listHref,
-        inherited: !!ctx.inherited, menu: () => standardMenu("pivot", null), pick: true, sensitivity: sens });
+        inherited: !!ctx.inherited, menu: () => standardMenu("pivot", null), pick: true, sensitivity: sensOwn() });
       head.dataset.list = "pivot";
       box.replaceChildren(h("div", { class: "row" + (ctx.sub ? " sub" : "") }, h("div", { class: "lbl" }, h("span", { text: name }), note ? h("small", { "data-note": "", text: note }) : null), head));
       return;
@@ -1568,11 +1748,11 @@ function variedInput(f, value, onChange, ctx) {
 }
 
 // listsByOne is the field a schedule's rules vary by when each is a list
-// by year on one value, or a few named together, of that one field
-// (plan: [MB20, MB20L]), Any other last: a table that varies by the field
-// (TB3, D9; tablepage.js reads it so); "" for any other rules.
+// by year (or none: yearLists) on one value, or a few named together, of
+// that one field (plan: [MB20, MB20L]), Any other last: a table that varies
+// by the field (TB3, D9; tablepage.js reads it so); "" for any other rules.
 function listsByOne(rules) {
-  if (!Array.isArray(rules) || !rules.length || !rules.every((r) => r && typeof r === "object" && Array.isArray(r.value) && r.raw === undefined)) return "";
+  if (!yearLists(rules)) return "";
   let dim = "";
   const seen = new Set();
   for (const [i, r] of rules.entries()) {

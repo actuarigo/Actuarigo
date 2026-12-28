@@ -194,10 +194,14 @@ func describePolicyLoans(_ assumptionField, product string, value any, _ string)
 	switch {
 	case fromFile && missing && !l.NoChargedRate:
 		rate = "each policy's own loan rate from the in-force file (" + chargedRateWords(l.ChargedRate) + " where a policy has none)"
+	case fromFile && missing:
+		rate = "each policy's own loan rate from the in-force file (0% per year where a policy has none)"
 	case fromFile:
 		rate = "each policy's own loan rate from the in-force file"
+	case l.NoChargedRate && known:
+		rate = "0% per year" // the format reads no rate either
 	case l.NoChargedRate:
-		rate = "each policy's own loan rate"
+		rate = "each policy's own loan rate (0% per year where a policy has none)"
 	default:
 		rate = chargedRateWords(l.ChargedRate)
 	}
@@ -212,19 +216,12 @@ func describePolicyLoans(_ assumptionField, product string, value any, _ string)
 	default:
 		sentences = append(sentences, "Each policy keeps its loan at the valuation date, growing at "+rate+" and never repaid.")
 	}
-	switch {
-	case missing && l.NoChargedRate:
-		n := policies - withRate
-		sentences = append(sentences, fmt.Sprintf("%d %s a loan and no rate: the run stops and lists them.", n, plural(n, "policy has", "policies have")))
-	case !fromFile && l.NoChargedRate:
-		sentences = append(sentences, "A policy with a loan and no loan rate in the in-force file stops the run.")
-	}
 	if productTakesAV(product) {
 		switch {
 		case l.Type == assumptions.LoanParticipating:
 			sentences = append(sentences, "The loaned value stays in the account value, earning its credits.")
-		case l.CreditedRate.IsSet():
-			sentences = append(sentences, "The collateral earns "+varWords(l.CreditedRate, shareWord, "a rate")+" per year.")
+		case isGiven(l.CreditedRate):
+			sentences = append(sentences, "The collateral earns "+varWords(l.CreditedRate, perYear, "a rate")+".")
 		}
 		if product == projection.ProductIUL && l.Type != assumptions.LoanParticipating {
 			switch l.CollateralFrom {
@@ -259,6 +256,9 @@ func describePolicyLoans(_ assumptionField, product string, value any, _ string)
 
 // chargedWords is a charged rate in words: "0.06 per year", or a scenario
 // tenor's rate with its scalar and spread.
+// perYear is a yearly rate in words: "3% per year".
+func perYear(x float64) string { return shareWord(x) + " per year" }
+
 // chargedRateWords is the charged rate in words: chargedWords of its one
 // value, or "a rate that varies by policy".
 func chargedRateWords(v assumptions.Varying[scenarios.RateSource]) string {

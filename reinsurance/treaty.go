@@ -18,7 +18,7 @@
 //	      - {value: 0.00}
 //	    allowance_pct_of_premium_by_policy_year: [1.00, 0.10]   # vary; the last repeats
 //	    recapture_after_policy_year: 20                          # optional; or recapture_date: 2030-12-31
-//	    recapture_fee: 0.00        # optional, per policy; or recapture_fee_pct_of_ceded_reserve
+//	    recapture_fee: 0.00        # optional, per policy; or recapture_fee_pct_of_ceded_reserve; not used without a recapture
 //	    effective: valuation_date  # optional: valuation_date or a date; absent, always in force
 //	    initial_ceding_commission_pct_of_ceded_reserve: 0.05     # optional, with effective; or an amount per policy
 //	    applies_to: all            # optional: all (default), inforce_only or new_business_only
@@ -45,7 +45,12 @@
 // haircut), treaty-level expense charges and treaties limited to policies
 // issued from a date (new_business_only) are hooks: their keys are read,
 // and rejected as not yet supported. applies_to scopes a treaty to the
-// in-force or to a line's new business (its sales plan's new issues).
+// in-force or to new business. With a dated effective, both are judged by
+// the policy's issue date against that date: in force is issued before
+// it, new business on it or later, for a record of the in-force file and
+// a new issue alike (CoversIssued). With no date or effective:
+// valuation_date, they are judged at the valuation date: the in-force
+// file's records, or the sales plan's new issues.
 //
 // Settlements. On a coinsurance recapture the reinsurer pays the cedant the
 // ceded reserve at the end of the last ceded month (the recapture payment),
@@ -62,7 +67,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -153,19 +157,27 @@ const MaxLabel = 100
 
 // PathKeys are the keys of a reinsurance file whose values are files,
 // relative to the file (yamlx extends rewrites them in a base).
-var PathKeys = []string{"treaties[].rates.table", "treaties[].rates.table.file"}
+var PathKeys = []string{"treaties[].rates.table", "treaties[].rates.table.file", yamlx.FromTableAnywhere}
 
 // Treaties are a line's treaties, in file order: one file's (Load), or
 // several files' joined in list order (Join).
 type Treaties struct {
+	// AtClose allows a valuation to carry dated treaties across their
+	// inception and recapture without replaying past settlements.
+	AtClose  bool
 	Treaties []*Treaty
 	// SourceFile is the file, or the files joined with "; " (Join).
 	SourceFile   string
 	SourceFiles  []string // SourceFile, then the base it extends, and so on (each file's, joined)
 	SourceSHA256 string   // the file's; joined, the sha256 of the files' sha256s in list order
-	// TableFiles are the rate tables the file read, each once, sorted
-	// (Load); nil when joined (each of Joined has its own).
+	// TableFiles are the tables the file read (its rate tables and each
+	// number's {from_table: file}), each once, sorted (Load); nil when
+	// joined (each of Joined has its own).
 	TableFiles []string
+	// OverrideTables are the tables a line's allowance overrides read
+	// ({from_table: file} in Link.AllowanceOverrides), each once, sorted
+	// (Join); nil on a file's own (Load).
+	OverrideTables []string
 	// Deal is the file's deal name (deal:), "" when it is not a deal or
 	// when the treaties are joined (each Treaty has its own).
 	Deal string
@@ -184,6 +196,13 @@ type Treaties struct {
 	// Warnings are what the run should be told about the file (Load), such
 	// as a retention basis that leaves the cedant less than its retention.
 	Warnings []string
+	// recordLadders are the ladders on the line's records, and unreadShares
+	// the treaties whose share none gave (WithRecords); nil on the file's.
+	recordLadders []TreatyLadder
+	// calendar is the projection's months, for the band checks (On); nil
+	// when unknown.
+	calendar     *Calendar
+	unreadShares []string
 }
 
 // Kinds of deal assets (assets: kind).
@@ -247,6 +266,10 @@ type Treaty struct {
 	// treaty given none (QuotaShareSet false) cedes all of its layer.
 	QuotaShare    assumptions.Varying[float64]
 	QuotaShareSet bool
+	// maxInforceShare is the largest share the line's records gave, on the
+	// line's own copy only (WithRecords). For still resolves the original
+	// QuotaShare for each policy.
+	maxInforceShare *float64
 	// ExcessOfRetention is the layer's lower edge, the retention R, and
 	// LayerLimit its upper edge U. With the face at the projection start,
 	// the share ceded per policy is the quota share × max(0, min(face, U) −
@@ -275,6 +298,7 @@ type Treaty struct {
 	// RecaptureFee is a fee per policy in force at the recapture, and
 	// RecaptureFeePct one as a share of the ceded reserve, taken off the
 	// recapture payment (coinsurance) or paid by the cedant (modco, YRT).
+	// With no recapture they are not used.
 	RecaptureFee, RecaptureFeePct float64
 	// Effective is when the treaty takes effect: nil for always in force
 	// (the policies are ceded from the projection start, with no
@@ -291,8 +315,8 @@ type Treaty struct {
 	// in-force field treaty names it.
 	AppliesToTreatyField bool
 	// AppliesTo is the business the treaty cedes: every policy, the
-	// in-force only, or new issues only (a line's new business, projected
-	// from its sales plan).
+	// in-force only, or new business only; judged by issue date against a
+	// dated effective, else at the valuation date (CoversIssued).
 	AppliesTo Scope
 
 	// Coinsurance and modco: the expense allowance as a share of the ceded
@@ -338,6 +362,47 @@ type Treaty struct {
 	// or a recapture fee, per policy (PerPolicy), so the treaty may
 	// recapture, or settle a fee, though its defaults do not.
 	recaptureByPolicy, feeByPolicy bool
+	// unfinished is Unfinished's error.
+	unfinished error
+}
+
+// Unfinished is the error of a treaty with numbers read per policy whose
+// keys do not go together whatever those numbers are (a ceding commission
+// from a table with no effective date, both recapture fees): the file
+// loads, and the run stops at the first policy the reads give a number.
+// nil for none. It names the treaty as Load's errors do.
+func (t *Treaty) Unfinished() error { return t.unfinished }
+
+// hasFee reports whether the treaty holds a recapture fee, or may for some
+// policies.
+func (t *Treaty) hasFee() bool {
+	return t.RecaptureFee > 0 || t.RecaptureFeePct > 0 || t.feeByPolicy
+}
+
+// FeeWarnings are the warnings for a treaty holding a recapture fee with
+// no recapture: the fee is not used.
+func (ts *Treaties) FeeWarnings() []string {
+	var out []string
+	for _, t := range ts.Treaties {
+		if t.hasFee() && !t.Recaptures() {
+			out = append(out, fmt.Sprintf("treaty %s: the recapture fee is not used: the treaty has no %s or %s", t.Name, recaptureKey, recaptureDateKey))
+		}
+	}
+	return out
+}
+
+// FeeUnusedForSome reports whether some policies may have a recapture fee
+// and no recapture: the recapture year is read per policy (a treaty with no
+// recapture at all is FeeWarnings').
+func (t *Treaty) FeeUnusedForSome() bool {
+	return t.recaptureByPolicy && t.hasFee() && t.RecaptureDate.IsZero()
+}
+
+// FeeUnusedFor reports whether policy p has a recapture fee and no
+// recapture, on a treaty that is FeeUnusedForSome.
+func (t *Treaty) FeeUnusedFor(p assumptions.Policy) bool {
+	own, err := t.PerPolicy.For(p)
+	return err == nil && own.hasFee() && !own.Recaptures()
 }
 
 // Effective is when a treaty takes effect (effective): at the valuation
@@ -365,7 +430,7 @@ func (t *Treaty) Recaptures() bool {
 // coinsurance recapture (the reinsurer returns the ceded reserve), or a
 // recapture fee.
 func (t *Treaty) SettlesRecapture() bool {
-	return t.Recaptures() && (t.Form == Coinsurance || t.RecaptureFee > 0 || t.RecaptureFeePct > 0 || t.feeByPolicy)
+	return t.Recaptures() && (t.Form == Coinsurance || t.hasFee())
 }
 
 // Scope is the business a treaty applies to (applies_to).
@@ -377,8 +442,10 @@ const (
 	ScopeNewBusinessOnly Scope = "new_business_only"
 )
 
-// Covers reports whether the treaty cedes a policy: a new issue (projected
-// from a sales plan) or one in force at the valuation date.
+// Covers reports whether the treaty cedes a policy, judged at the
+// valuation date: a new issue (projected from a sales plan) or one in
+// force at the valuation date. A treaty with a dated effective is judged
+// by issue date instead (CoversIssued).
 func (t *Treaty) Covers(newIssue bool) bool {
 	switch t.AppliesTo {
 	case ScopeInforceOnly:
@@ -389,11 +456,41 @@ func (t *Treaty) Covers(newIssue bool) bool {
 	return true
 }
 
-// CedesInforce reports whether the treaty cedes a record in force at the
-// valuation date whose treaty field is treatyField (Covers, and the
-// treaty's applies_to_treaty_field as For reads it).
-func (t *Treaty) CedesInforce(treatyField string) bool {
-	return t.Covers(false) && (!t.AppliesToTreatyField || NamesTreaty(treatyField, t.Name))
+// CoversIssued reports whether the treaty's applies_to takes a policy
+// issued on issued (newIssue: a new issue of the projection), the one rule
+// for the projection, the band checks and the IFRS 17 held groups. With a
+// dated effective it compares the issue date with that date, whatever the
+// valuation date: in-force only takes a policy issued before it (in force
+// at inception, even in the same month), new business only one issued on
+// it or later. Nothing is backdated. With no date, or effective:
+// valuation_date, the valuation date's convention (Covers).
+func (t *Treaty) CoversIssued(issued time.Time, newIssue bool) bool {
+	if t.ScopeReadsIssueDate() {
+		return issued.Before(t.Effective.Date) == (t.AppliesTo == ScopeInforceOnly)
+	}
+	return t.Covers(newIssue)
+}
+
+// ScopeReadsIssueDate reports whether CoversIssued reads the issue date:
+// an in-force-only or new-business-only treaty with a dated effective.
+func (t *Treaty) ScopeReadsIssueDate() bool {
+	e := t.Effective
+	return e != nil && !e.ValuationDate && (t.AppliesTo == ScopeInforceOnly || t.AppliesTo == ScopeNewBusinessOnly)
+}
+
+// InForceAtInception reports whether a policy issued on issued is in force
+// when a treaty with a dated effective takes effect: issued before the
+// date. False for no date or effective: valuation_date.
+func (t *Treaty) InForceAtInception(issued time.Time) bool {
+	e := t.Effective
+	return e != nil && !e.ValuationDate && issued.Before(e.Date)
+}
+
+// TakesTreatyField reports whether the treaty takes a record whose treaty
+// field is treatyField: every record, or under applies_to_treaty_field
+// those naming it.
+func (t *Treaty) TakesTreatyField(treatyField string) bool {
+	return !t.AppliesToTreatyField || NamesTreaty(treatyField, t.Name)
 }
 
 // YRTRates are a YRT treaty's annual premium rates per 1,000 of net amount
@@ -457,7 +554,8 @@ func (t *Treaty) InLayer(amount float64) float64 {
 
 // layerShare is the share of its layer the treaty cedes for a policy: the
 // quota share, or 1 for a layered treaty given none (or a rule with no
-// value for the policy).
+// value for the policy). A policy a table of shares has no row for is not
+// ceded, layered or not (owner, 2026-12-23; declared on the key: norow).
 func (t *Treaty) layerShare(p assumptions.Policy) (float64, error) {
 	if t.Layered() && (!t.QuotaShareSet || t.QuotaShare.NoValueFor(p)) {
 		return 1, nil
@@ -530,7 +628,7 @@ func (t *Treaty) For(p assumptions.Policy, face float64, deathBenefitLevel bool,
 		t = t.withNumbersOf(own)
 	}
 	pt := PolicyTreaty{Treaty: t, RetentionBasis: t.retentionBasisFor(deathBenefitLevel)}
-	if t.AppliesToTreatyField && !NamesTreaty(treatyField, t.Name) {
+	if !t.TakesTreatyField(treatyField) {
 		pt.Excluded = true
 		return pt, nil
 	}
@@ -707,7 +805,7 @@ type treatyFile struct {
 	Name                 *string                         `yaml:"name"`
 	Form                 *string                         `yaml:"form"`
 	Reinsurer            *string                         `yaml:"reinsurer"` // optional; a label
-	QuotaShare           *assumptions.Varying[float64]   `yaml:"quota_share" blank:"1 for a layer; otherwise no cession share declared" blankclass:"split"`
+	QuotaShare           *assumptions.Varying[float64]   `yaml:"quota_share" blank:"1 for a layer; otherwise no cession share declared" blankclass:"split" norow:"not ceded"`
 	ExcessOfRetention    *float64                        `yaml:"excess_of_retention" blank:"0" blankclass:"feature"`
 	LayerLimit           *float64                        `yaml:"layer_limit" blank:"no upper layer edge" blankclass:"feature"`
 	Allowance            *assumptions.Varying[[]float64] `yaml:"allowance_pct_of_premium_by_policy_year" blank:"0" blankclass:"feature"`
@@ -862,11 +960,11 @@ func (m *modcoRateFile) build() (scenarios.RateSource, error) {
 // relative to the file.
 func Load(path string) (*Treaties, error) {
 	var f treatiesFile
-	yf, sources, err := yamlx.LoadExtends(path, PathKeys, &f)
+	ld, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: PathKeys}, &f)
 	if err != nil {
 		return nil, err
 	}
-	return f.treaties(path, sources, yf.SHA256)
+	return f.treaties(path, ld.Sources, ld.SHA256, ld.Paths)
 }
 
 // Parse is Load on a file's text, as if it were the file at path (its rate
@@ -878,12 +976,29 @@ func Parse(raw []byte, path string) (*Treaties, error) {
 	if err != nil {
 		return nil, err
 	}
-	return f.treaties(path, []string{path}, yf.SHA256)
+	doc, err := yamlx.ParseText(yf.Raw, path)
+	if err != nil {
+		return nil, err
+	}
+	return f.treaties(path, []string{path}, yf.SHA256, yamlx.PathsAt(doc, PathKeys, path))
 }
 
-// treaties builds the file's treaties (Load) from its decoded keys.
-func (f *treatiesFile) treaties(path string, sources []string, sha string) (*Treaties, error) {
-	ts := &Treaties{SourceFile: path, SourceFiles: sources, SourceSHA256: sha}
+// readStandIn is a number the loader takes at a treaty's key, whatever the
+// other keys: in place of one read per policy (Unfinished).
+func readStandIn(key string) float64 {
+	switch key {
+	case layerLimitKey: // above any retention
+		return math.MaxFloat64
+	case recaptureKey:
+		return 1
+	}
+	return 0
+}
+
+// treaties builds the file's treaties (Load) from its decoded keys; named
+// are the files it names at PathKeys, its tables.
+func (f *treatiesFile) treaties(path string, sources []string, sha string, named []yamlx.PathValue) (*Treaties, error) {
+	ts := &Treaties{SourceFile: path, SourceFiles: sources, SourceSHA256: sha, TableFiles: yamlx.Files(named)}
 	var errs []error
 	if f.Deal != nil {
 		var err error
@@ -928,10 +1043,11 @@ func (f *treatiesFile) treaties(path string, sources []string, sha string) (*Tre
 			// Numbers per policy: built again for each policy, through the
 			// same checks (Treaty.For); the treaty here holds their
 			// defaults, and an error of its own build that a policy's
-			// numbers can mend is that policy's.
+			// numbers can mend is that policy's. One they cannot mend is
+			// kept (Unfinished).
 			label := fmt.Sprintf("treaties[%d] (%s)", i, t.Name)
-			t.PerPolicy = assumptions.NewItemPolicy(label, tf.Reads, func(p assumptions.Policy) (*Treaty, error) {
-				ff, err := assumptions.ReadItem(tf, tf.Reads, p)
+			t.PerPolicy = assumptions.NewItemPolicy(label, "", tf.Reads, func(reads assumptions.ItemReads, p assumptions.Policy) (*Treaty, error) {
+				ff, err := assumptions.ReadItem(tf, reads, p)
 				if err != nil {
 					return nil, err
 				}
@@ -939,6 +1055,10 @@ func (f *treatiesFile) treaties(path string, sources []string, sha string) (*Tre
 			})
 			t.recaptureByPolicy = tf.Reads.Reads(recaptureKey)
 			t.feeByPolicy = tf.Reads.Reads("recapture_fee") || tf.Reads.Reads("recapture_fee_pct_of_ceded_reserve")
+			given := assumptions.GivenItem(tf, tf.Reads, readStandIn)
+			if _, err = given.build(path, tables); err != nil {
+				t.unfinished = fmt.Errorf("%s: %s: %w", path, label, err)
+			}
 			err = nil
 		}
 		if err != nil {
@@ -956,7 +1076,7 @@ func (f *treatiesFile) treaties(path string, sources []string, sha string) (*Tre
 		t.File, t.Deal, t.Assets, t.Intercompany = path, ts.Deal, ts.Assets, ts.Intercompany
 		ts.Treaties = append(ts.Treaties, t)
 	}
-	ts.TableFiles = slices.Sorted(maps.Keys(tables))
+	errs = append(errs, assumptions.CheckItems(ts))
 	errs = append(errs, assumptions.PendingTables(f)...) // a table still pending would load as the key left out
 	if ts.Assets != nil && ts.Assets.Kind == AssetsFundsWithheld {
 		for _, t := range ts.Treaties {
@@ -974,10 +1094,27 @@ func (f *treatiesFile) treaties(path string, sources []string, sha string) (*Tre
 
 // Link is one treaty file a line names (reinsurance:), loaded, with the
 // allowances the line overrides on it, by treaty name
-// (allowance_overrides; nil for none).
+// (allowance_overrides; nil for none). OverridesFile is the file that gives
+// them (the projection's): an override's {from_table: file} is relative to
+// it.
 type Link struct {
 	Treaties           *Treaties
 	AllowanceOverrides map[string]assumptions.Varying[[]float64]
+	OverridesFile      string
+}
+
+// override is an allowance override as a treaty's own allowance is read: its
+// tables read next to file (Treaties, for a treaty file's), each value
+// checked; tables are the tables it named.
+func override(a assumptions.Varying[[]float64], file string) (_ assumptions.Varying[[]float64], tables []string, _ error) {
+	a = a.Named(allowanceKey) // a copy: the settings' own stays as decoded
+	f := treatyFile{Allowance: &a}
+	errs := assumptions.ResolveTables(&f, file)
+	errs = append(errs, assumptions.PendingTables(&f)...)
+	for _, v := range a.Values() {
+		errs = append(errs, yamlx.NonNegatives(allowanceKey, v))
+	}
+	return a, a.TableFiles(file), errors.Join(errs...)
 }
 
 // Join builds a line's treaties from the files it names, in list order and
@@ -993,6 +1130,7 @@ func Join(links []Link) (*Treaties, error) {
 		return nil, nil
 	}
 	var errs []error
+	var tables []string // the overrides'
 	own := func(l Link) []*Treaty {
 		out := slices.Clone(l.Treaties.Treaties)
 		names := make([]string, 0, len(l.AllowanceOverrides))
@@ -1010,17 +1148,12 @@ func Join(links []Link) (*Treaties, error) {
 				errs = append(errs, fmt.Errorf("%s: allowance_overrides: treaty %s is yrt, which has no allowance", l.Treaties.SourceFile, n))
 				continue
 			}
-			a := l.AllowanceOverrides[n].Named(allowanceKey)
-			bad := false
-			for _, v := range a.Values() {
-				if err := yamlx.NonNegatives(allowanceKey, v); err != nil {
-					errs = append(errs, fmt.Errorf("%s: allowance_overrides: treaty %s: %w", l.Treaties.SourceFile, n, err))
-					bad = true
-				}
-			}
-			if bad {
+			a, read, err := override(l.AllowanceOverrides[n], l.OverridesFile)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: allowance_overrides: treaty %s: %w", l.Treaties.SourceFile, n, err))
 				continue
 			}
+			tables = append(tables, read...)
 			c := *out[i]
 			c.Allowance = a
 			out[i] = &c
@@ -1037,6 +1170,8 @@ func Join(links []Link) (*Treaties, error) {
 		if err := errors.Join(errs...); err != nil {
 			return nil, err
 		}
+		slices.Sort(tables)
+		ts.OverrideTables = slices.Compact(tables)
 		return &ts, nil
 	}
 	out := &Treaties{}
@@ -1060,6 +1195,8 @@ func Join(links []Link) (*Treaties, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
+	slices.Sort(tables)
+	out.OverrideTables = slices.Compact(tables)
 	out.SourceFile = strings.Join(files, "; ")
 	sum := sha256.Sum256([]byte(strings.Join(shas, "\n")))
 	out.SourceSHA256 = hex.EncodeToString(sum[:])
@@ -1211,8 +1348,12 @@ func (tf *treatyFile) build(path string, tables map[string]*assumptions.SelectUl
 	}
 	if tf.LayerLimit != nil {
 		if u := *tf.LayerLimit; u <= t.Lower() {
-			add(fmt.Errorf("%s (%s) must be greater than %s (%s): it is the top of the layer", layerLimitKey,
-				strconv.FormatFloat(u, 'f', -1, 64), excessKey, strconv.FormatFloat(t.Lower(), 'f', -1, 64)))
+			err := fmt.Errorf("%s (%s) must be greater than %s (%s): it is the top of the layer", layerLimitKey,
+				strconv.FormatFloat(u, 'f', -1, 64), excessKey, strconv.FormatFloat(t.Lower(), 'f', -1, 64))
+			if u <= 0 { // no top of any layer, whatever the retention
+				err = yamlx.Worded(err.Error(), &yamlx.ValueError{Key: layerLimitKey, Value: u, Rule: "must be greater than 0"})
+			}
+			add(err)
 		}
 		u := *tf.LayerLimit
 		t.LayerLimit = &u
@@ -1271,9 +1412,6 @@ func (tf *treatyFile) build(path string, tables map[string]*assumptions.SelectUl
 	if tf.RecaptureFee != nil && tf.RecaptureFeePct != nil {
 		add(fmt.Errorf("give %s or %s, not both", recaptureFeeKey, recaptureFeePctKey))
 	}
-	if (tf.RecaptureFee != nil || tf.RecaptureFeePct != nil) && tf.Recapture == nil && tf.RecaptureDate == nil {
-		add(fmt.Errorf("a recapture fee needs a recapture (%s or %s)", recaptureKey, recaptureDateKey))
-	}
 	if tf.Effective != nil {
 		switch v := strings.TrimSpace(*tf.Effective); v {
 		case EffectiveValuationDate:
@@ -1285,6 +1423,9 @@ func (tf *treatyFile) build(path string, tables map[string]*assumptions.SelectUl
 				t.Effective = &Effective{Date: d}
 			}
 		}
+	}
+	if e := t.Effective; e != nil && !e.ValuationDate && !t.RecaptureDate.IsZero() && !t.RecaptureDate.After(e.Date) {
+		add(fmt.Errorf("the recapture date %s is not after the date it takes effect, %s: the treaty would never cede", t.RecaptureDate.Format(yamlx.DateLayout), e.Date.Format(yamlx.DateLayout)))
 	}
 	if tf.Commission != nil {
 		t.InitialCedingCommission = *tf.Commission
@@ -1399,13 +1540,9 @@ func (r yrtRates) build(path string, tables map[string]*assumptions.SelectUltima
 		}
 		out.Table = t
 	}
-	if r.Scalar == nil {
-		errs = append(errs, yamlx.Missing("scalar", "1.00 for the table as given"))
-	} else {
-		out.Scalar = *r.Scalar
-		if err := yamlx.NonNegative("scalar", out.Scalar); err != nil {
-			errs = append(errs, err)
-		}
+	out.Scalar = yamlx.DeclaredValue(&r, "Scalar", r.Scalar) // blank: 1, the table as given
+	if err := yamlx.NonNegative("scalar", out.Scalar); err != nil {
+		errs = append(errs, err)
 	}
 	return out, errors.Join(errs...)
 }

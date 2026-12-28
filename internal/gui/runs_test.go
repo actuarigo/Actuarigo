@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// /api/runs lists the run folders next to the run file's output folder and
-// the remembered ones, newest first, with their lines, scenario numbers and
+// /api/runs lists the model's configured and remembered run folders,
+// newest first, with their lines, scenario numbers and
 // sensitivity names; a folder without a summary is no run, and a remembered
 // folder that is gone is dropped from the preferences.
 func TestRuns(t *testing.T) {
@@ -42,7 +42,10 @@ func TestRuns(t *testing.T) {
 
 	gone := filepath.Join(root, "gone")
 	c := filepath.Join(root, "elsewhere/c")
-	s := &Server{prefs: prefs{RunFile: filepath.Join(root, "model/run.yaml"), Outputs: []string{gone, c}}}
+	run := filepath.Join(root, "model/run.yaml")
+	writeTestFile(t, filepath.Join(root, "model/projection.yaml"), "lines_of_business: []\n")
+	writeTestFile(t, filepath.Join(root, "model/second.yaml"), "projection: projection.yaml\nout: ../outs/b\n")
+	s := &Server{prefs: prefs{RunFile: run, Outputs: []string{gone, c}, OutputRuns: map[string]string{c: run}}}
 	rec := httptest.NewRecorder()
 	handle(s.runs)(rec, httptest.NewRequest("GET", "/api/runs", nil))
 	var got struct {

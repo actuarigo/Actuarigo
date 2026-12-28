@@ -22,6 +22,9 @@ func TestBD1NumericDeclarations(t *testing.T) {
 			if got, ok := NumericBlank(f.Key); !ok || got != f.BlankDefault {
 				t.Fatalf("declaration lost: %+v", got)
 			}
+			if _, ok := NumericBlank(f.From); f.From != "" && !ok {
+				t.Fatalf("blankfrom names no number: %q", f.From)
+			}
 		})
 	}
 	for _, key := range []string{"fixed_indexed_annuity.strategies[0] (cap).participation", "indexed_universal_life.strategies[3] (index).participation_by_policy_year"} {

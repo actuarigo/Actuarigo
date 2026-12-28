@@ -35,6 +35,15 @@ func (e *env) mouseTo(expr string) {
 	}
 }
 
+// mouseAt moves the mouse to (x, y) in the viewport: a real pointer,
+// so whatever it leaves gets its mouseleave.
+func (e *env) mouseAt(x, y float64) {
+	e.t.Helper()
+	if err := chromedp.Run(e.ctx, input.DispatchMouseEvent(input.MouseMoved, x, y)); err != nil {
+		e.t.Fatalf("mouse to (%v, %v): %v", x, y, err)
+	}
+}
+
 // flyoutOpen reports whether the columns flyout is open, and its side.
 func (e *env) flyoutSide() string {
 	var side string
@@ -97,6 +106,13 @@ func TestSourceFieldFlyout(t *testing.T) {
 
 	// The keyboard: ↓ to the entry, → opens it with the search box
 	// focused, typing narrows, Enter picks; the focus is back on the field.
+	// The mouse first leaves the menus: the pick above left the pointer
+	// where the flyout opens again, and as typing shrinks the flyout's list
+	// from under it, its mouseleave closes the flyout after FLY_CLOSE,
+	// taking the focus from the search box. Under load the keys take longer
+	// than that delay to arrive, and the rest of the word and the Enter
+	// then reach the entry (ACT-257).
+	e.mouseAt(1, 1)
 	e.js(`(document.querySelector(".kmenu:not(.kflyout) button:not(:disabled)").focus(), true)`, nil)
 	for i := 0; i < 6; i++ {
 		var at bool

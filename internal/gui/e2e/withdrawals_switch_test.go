@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,13 +56,12 @@ func TestPartialWithdrawalsSwitch(t *testing.T) {
 		t.Errorf("the withdrawals field is inset %+v, Surrenders' %+v", w, s)
 	}
 
-	// Saved with nothing typed, the file holds no schedule.
+	// Saved with nothing typed, the file holds a share of 0 (ACT-346: an
+	// empty schedule is Off).
 	e.save()
 	f1 := filepath.Join(e.td, "liability_assumptions_f1.yaml")
-	if got := savedKey(t, f1, "account_value.contract.partial_withdrawal_by_policy_year"); got != nil {
-		if l, ok := got.([]any); !ok || len(l) != 0 {
-			t.Errorf("a schedule saved with none typed: %v", got)
-		}
+	if got := savedKey(t, f1, "account_value.contract.partial_withdrawal_by_policy_year"); fmt.Sprint(got) != "[0]" {
+		t.Errorf("On with nothing typed saved %v, want [0]", got)
 	}
 
 	// An existing file with a schedule opens On (the fixture's FDA), and

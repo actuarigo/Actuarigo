@@ -7,7 +7,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
-	"github.com/goccy/go-yaml"
 )
 
 // DiskReader is Reader on the local disk, nothing cached: the command
@@ -18,7 +17,7 @@ var DiskReader Reader = diskReader{}
 
 type diskReader struct{}
 
-func (diskReader) Read(path string) ([]byte, error)          { return yamlx.ReadFile(path) }
+func (diskReader) Read(path string) ([]byte, error)          { return Disk.Read(path) }
 func (diskReader) ReadDir(dir string) ([]fs.DirEntry, error) { return os.ReadDir(dir) }
 
 func (diskReader) Exists(path string) bool {
@@ -32,7 +31,7 @@ func (diskReader) Doc(path string) (any, bool) {
 		return nil, false
 	}
 	var doc any
-	if yaml.Unmarshal(raw, &doc) != nil {
+	if yamlx.Unmarshal(raw, &doc) != nil {
 		return nil, false
 	}
 	return doc, true
@@ -56,7 +55,7 @@ func (d diskReader) Lines(path string) ([]Line, error) {
 			Reinsurance    any    `yaml:"reinsurance"`
 		} `yaml:"lines_of_business"`
 	}
-	err = yaml.Unmarshal(raw, &p)
+	err = yamlx.Unmarshal(raw, &p)
 	in := make([]projection.Line, len(p.Lines))
 	for i, l := range p.Lines {
 		in[i] = projection.Line{Name: l.Name, Product: l.Product, Inforce: l.Inforce, InforceLayout: l.InforceLayout,

@@ -87,10 +87,11 @@ function card(m, list, c) {
 
 let render = () => {};
 
-pages.register("assets/classes", async () => {
+pages.register("assets/classes", async ({ shown }) => {
   const main = shell.main();
   render = async () => {
     const [m, list] = await Promise.all([model(), api.portfolios()]);
+    if (!shown()) return;
     shell.setCrumbs([], basename(m.st.projection));
     shell.setActions([button("New asset class…", () => newAssetClass(m, list), "primary", { id: "new-asset-class" })]);
     const classes = allClasses(list);
@@ -226,6 +227,17 @@ function holdingsLink(c, cat, onRead, onDraft, portfolioHref, schema) {
     toast("This class's format cannot be changed here: set it up on Assets › File formats.", "bad");
     return false;
   };
+  // A source field writes immediately. If the server did not confirm it,
+  // keep the edit for Save and check, including across a form redraw.
+  const pendingSources = new Map();
+  const setSource = (L, name, spec) => {
+    if (spec) L.fields[name] = spec;
+    else delete L.fields[name];
+  };
+  const writeSource = (name, spec) => shell.queueSave(async () => {
+    pendingSources.set(name, spec);
+    return updateFormat((L) => setSource(L, name, spec), () => pendingSources.delete(name));
+  });
   const writeFormat = (edit) => shell.queueSave(() => updateFormat(edit));
   const updateFormat = async (edit, committed) => {
     if (!editableFormat()) return false;
@@ -263,18 +275,19 @@ function holdingsLink(c, cat, onRead, onDraft, portfolioHref, schema) {
       onDraft();
       return true;
     }
-    return writeFormat((L) => {
+    return shell.queueSave(() => updateFormat((L) => {
       if (other) setColumn(L, other, null);
       setColumn(L, name, col);
-    });
+    }, () => pendingSources.delete(name)));
   };
   const saveDraft = async () => {
     const submitted = draftRevision, edits = [...draft];
     writingDraft = true;
     try {
       const ok = await updateFormat((L) => {
+        for (const [name, spec] of pendingSources) setSource(L, name, spec);
         for (const [name, col] of edits) setColumn(L, name, col);
-      }, () => { if (submitted === draftRevision) draft.clear(); });
+      }, () => { pendingSources.clear(); if (submitted === draftRevision) draft.clear(); });
       return ok && submitted === draftRevision;
     } finally {
       writingDraft = false;
@@ -297,11 +310,11 @@ function holdingsLink(c, cat, onRead, onDraft, portfolioHref, schema) {
     return ok ? name : undefined;
   };
   return {
-    load, rules, draftSummary, hasDraft: () => draft.size > 0, saveDraft,
+    load, rules, draftSummary, hasDraft: () => draft.size > 0 || pendingSources.size > 0, saveDraft,
     clearDraft: () => { if (draft.size) { draft.clear(); onDraft(); } },
     mapIdentity: (name, col) => mapField(name, col, true),
     link: { shown: true, noun: "holding", summary: () => s, columns: () => (s && s.columns) || [], labelOf, fieldOf,
-      blankOf, smallOf, mapField, writeFormat, readColumn, coverage: { portfolio: c.portfolio, class: c.name } },
+      blankOf, smallOf, mapField, writeFormat, writeSource, pendingSources, readColumn, coverage: { portfolio: c.portfolio, class: c.name } },
   };
 }
 
@@ -405,11 +418,12 @@ function companionPage(cp, o) {
   return out;
 }
 
-pages.register("asset", async ({ args }) => {
+pages.register("asset", async ({ args, shown }) => {
   const name = args[0];
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const [m, list, cats] = await Promise.all([model(), api.portfolios(), api.layoutCatalogs().catch(() => ({ catalogs: [] }))]);
+  if (!shown()) return;
   const c = allClasses(list).find((x) => x.name === name);
   if (!c) { fill(main, h("p", { class: "muted" }, `The model has no asset class ${name}. `, h("a", { href: "#/assets/classes", text: "Asset classes and assumptions" }))); return; }
   const p = list.portfolios.find((x) => x.name === c.portfolio);
@@ -444,7 +458,7 @@ pages.register("asset", async ({ args }) => {
       }
       return true;
     } });
-  setFieldRouter(async (key) => {
+  const unroute = setFieldRouter(async (key) => {
     const pl = placeOf(layout, "field-" + key);
     if (pl) await show(pl.section, pl.sub);
   });
@@ -464,7 +478,7 @@ pages.register("asset", async ({ args }) => {
   // the file changes); one with none gets its columns matched by header
   // and its format written.
   const attach = async (title, req, done) => {
-    if (shell.dirty && page && !(await page.save(false))) return;
+    if (shell.unsaved && page && !(await page.save(false))) return;
     const f = await pickFile({ start: m.dir + "/", title });
     if (!f) return;
     const r = await api.changeAssetClasses({ ...req, name, file: f });
@@ -513,11 +527,13 @@ pages.register("asset", async ({ args }) => {
     return el;
   };
   await holdings.load();
+  if (!shown()) { unroute(); return; }
   // The class's assumptions file: its own, else one Save writes and the
   // class then names.
   let own = !!c.assumptions;
   const path = own ? c.assumptions : resolvePath(m.dir, "assets/" + name.replace(/[^A-Za-z0-9_-]/g, "_") + "_assumptions.yaml");
   const schema = await api.schema();
+  if (!shown()) { unroute(); return; }
   page = await openDocument({
     kind: "asset_class", path, name, layout, self: name, summary: holdings.rules, holdingsLayouts: p.layouts, assetClass: name,
     // The portfolio's default method on Credit, read only, to its page.
@@ -543,13 +559,14 @@ pages.register("asset", async ({ args }) => {
       if (await removeClass(c.portfolio, name, c.file)) { shell.setDirty(false); location.hash = "#/assets/classes"; }
     }, "small", { id: "remove-class" }))],
   });
+  if (!shown()) { unroute(); return; }
   form = page.form;
   draw();
   page.drawRail();
   footFor();
   const leave = page.leave;
   const base = classHref(name);
-  return { ...page, go, leave: () => { setFieldRouter(null); leave(); },
+  return { ...page, go, leave: () => { unroute(); leave(); },
     within: (hash) => hash.split("?")[0] === base || hash.split("?")[0].startsWith(base + "/") };
 });
 

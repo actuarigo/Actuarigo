@@ -17,6 +17,15 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
+// builtinPrefix starts the reserved name of a built-in layout.
+const builtinPrefix = "builtin:"
+
+// Builtin reports whether ref, where a model names a layout, is a built-in
+// layout's reserved name (builtin:...) and not a file: nothing opens,
+// hashes or looks for one. It is the one test of the prefix
+// (TestBuiltinLayoutTest, internal/archtest).
+func Builtin(ref string) bool { return strings.HasPrefix(ref, builtinPrefix) }
+
 // Kind is how the reader reads a field.
 type Kind int
 
@@ -1084,13 +1093,13 @@ func buildField(fd *field, s FieldSpec, l *Layout) (*field, error) {
 }
 
 // buildDerived is a field given by rules or a table (Derived): a number,
-// whole number, text or switch, with no column, constant, code table,
+// whole number, date, text or switch, with no column, constant, code table,
 // scale or blank of its own (its values are the engine's).
 func buildDerived(fd *field, s FieldSpec) (*field, error) {
 	switch fd.kind {
-	case Number, Integer, Text, Switch:
+	case Number, Integer, Date, Text, Switch:
 	default:
-		return nil, fmt.Errorf("rules and from_table apply to numbers, whole numbers, texts and switches, not %s fields", fd.kind)
+		return nil, fmt.Errorf("rules and from_table apply to numbers, whole numbers, dates, texts and switches, not %s fields", fd.kind)
 	}
 	if s.Column != nil || s.Position != nil || s.Start != nil || s.Length != nil || s.Value != nil || s.Values != nil || s.Scale != nil ||
 		s.Blank != nil || s.DateFormat != nil || s.Separator != nil || s.Positions != nil || s.LeaveOut != nil || s.Ignore != nil {

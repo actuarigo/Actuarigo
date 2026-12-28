@@ -9,7 +9,7 @@
 // none for its policies, and reads "None". The block's read-back is the
 // Go describer's (endowment.go).
 
-import { h, button, fill, register, rateBox, num, checkNumber, decimalText, pctText } from "./ui.js";
+import { h, button, fill, register, rateBox, num, typing, heldBefore, checkNumber, decimalText, pctText } from "./ui.js";
 import { registerEditor } from "./form.js";
 import { variesEditor } from "./varies.js";
 
@@ -32,8 +32,9 @@ const sumOf = (rows) => rows.reduce((t, r) => t + (Number.isFinite(Number(r.pct_
 // blank; text that is not a whole number marks the box and is not written.
 function yearBox(label, value, onValue, onDone, attrs = {}) {
   const read = (t) => { const x = num(t); return x === null || Number.isNaN(x) || Number.isInteger(x) ? x : NaN; };
+  const put = typing(onValue, heldBefore(value, onValue));
   const inp = h("input", { type: "text", class: "inp year", inputMode: "numeric", value: value ?? "", "aria-label": label, ...attrs,
-    oninput: () => { const x = checkNumber(inp, read); if (!Number.isNaN(x)) onValue(x); },
+    oninput: () => put(checkNumber(inp, read)),
     onchange: () => onDone && onDone() });
   return inp;
 }
@@ -48,7 +49,20 @@ function paymentTable(def, value, onChange, ctx) {
   // still blank (a payment just added) is the page's alone, so the loader
   // never sees it half given.
   const given = (x) => x !== undefined && x !== null && x !== "";
-  const emit = () => onChange(rows.filter((r) => given(r.policy_year) && given(r.pct_of_face)).map((r) => ({ ...r })));
+  // One that had both and has one cleared is left out too, and the page
+  // says so.
+  const whole = (r) => given(r.policy_year) && given(r.pct_of_face);
+  const had = new WeakSet(rows.filter(whole));
+  const leftOut = h("div", { class: "muted small", "data-sb-left-out": "" });
+  const sayLeft = () => {
+    const n = rows.filter((r) => had.has(r) && !whole(r)).length;
+    leftOut.textContent = n ? `${n === 1 ? "One payment is" : n + " payments are"} left out when saved: the year or the share is blank.` : "";
+  };
+  const emit = () => {
+    onChange(rows.filter(whole).map((r) => ({ ...r })));
+    rows.filter(whole).forEach((r) => had.add(r));
+    sayLeft();
+  };
   const reduced = () => ((ctx.values && ctx.values[AFTER]) || "unchanged") === "reduced";
   let every = null; // the pattern helper's inputs while open
   const total = h("div", { class: "sb-total", "data-sb-total": "" });
@@ -108,7 +122,8 @@ function paymentTable(def, value, onChange, ctx) {
       h("span", { class: "sb-cell sb-x" }, button("✕", () => { rows.splice(i, 1); emit(); draw(); }, "x", { "aria-label": "Remove the payment at the end of policy year " + (r.policy_year ?? "") }))))
       : [h("div", { class: "sb-row sb-none muted", "data-sb-none": "", text: "None: nothing is paid before maturity." })];
     sayTotal();
-    fill(box, h("div", { class: "sb-table" }, head, ...body, rows.length ? total : null), err,
+    sayLeft();
+    fill(box, h("div", { class: "sb-table" }, head, ...body, rows.length ? total : null), leftOut, err,
       h("div", { class: "row small sb-actions" },
         button("+ Add a payment", add, "small", { "data-sb-add": "" }),
         every ? null : button("Every N years…", () => {

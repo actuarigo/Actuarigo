@@ -79,7 +79,7 @@ func TestEndowmentNewProductLayout(t *testing.T) {
 	e.typeIn("[id='field-endowment.maturity_pct_of_face'] input[type=text]", "1")
 	e.toSection("mortality")
 	e.chooseTable("[id='field-mortality.table']", filepath.Join(dir, "tables", "USA_Mortality", "2012_iam_period_anb.csv"))
-	e.wait(`document.querySelector("[id='field-mortality.table'] input[type=text]").title.endsWith("/tables/USA_Mortality/2012_iam_period_anb.csv")`)
+	e.wait(`document.querySelector("[id='field-mortality.table'] input[type=text]").title.endsWith("/tables/2012_iam_period_anb.csv")`)
 	e.toSection("lapse")
 	e.pasteList("[id='field-lapse.rates_by_policy_year']", "0.05, 0.04, 0.03")
 	if got := e.zeroNote(); got != "" {

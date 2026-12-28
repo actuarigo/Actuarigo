@@ -12,6 +12,7 @@ package yamlx
 // a silent rename.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
@@ -26,8 +27,31 @@ const FormatVersion = 3
 // FormatVersionKey is the top-level key that names a file's format version.
 const FormatVersionKey = "format_version"
 
-// versionLine matches a top-level format_version line.
-var versionLine = regexp.MustCompile(`(?m)^format_version[ \t]*:[ \t]*([^\s#]*)[ \t]*(#.*)?$`)
+// versionLine matches a top-level format_version line. Its third group is
+// the line's carriage return, if any: in (?m) mode $ matches only before \n,
+// so a file with Windows (CRLF) line endings needs \r? before it, and the
+// line itself ends where that group starts (versionLoc).
+var versionLine = regexp.MustCompile(`(?m)^format_version[ \t]*:[ \t]*([^\s#]*)[ \t]*(#[^\r\n]*)?(\r?)$`)
+
+// markLen is the length of the byte-order mark raw starts with, 0 for none.
+func markLen(raw []byte) int {
+	if bytes.HasPrefix(raw, []byte(bom)) {
+		return len(bom)
+	}
+	return 0
+}
+
+// versionLoc returns the start and end of raw's format_version line,
+// without its line ending, and of the version text in it; ok is false when
+// raw has none.
+func versionLoc(raw []byte) (start, end, valStart, valEnd int, ok bool) {
+	n := markLen(raw)
+	loc := versionLine.FindSubmatchIndex(raw[n:])
+	if loc == nil {
+		return 0, 0, 0, 0, false
+	}
+	return n + loc[0], n + loc[6], n + loc[2], n + loc[3], true
+}
 
 // checkVersion parses a format_version value: a whole number from 1 to
 // FormatVersion.
@@ -45,27 +69,27 @@ func checkVersion(text string) (int, error) {
 // Version returns the format version a file's text names: 1 when it names
 // none.
 func Version(raw []byte) (int, error) {
-	m := versionLine.FindSubmatch(raw)
-	if m == nil {
+	_, _, vs, ve, ok := versionLoc(raw)
+	if !ok {
 		return 1, nil
 	}
-	return checkVersion(string(m[1]))
+	return checkVersion(string(raw[vs:ve]))
 }
 
 // stripVersion returns raw with its format_version line blanked (so every
 // other line keeps its number, and decoding errors their positions) and the
 // version it named.
 func stripVersion(raw []byte) ([]byte, int, error) {
-	loc := versionLine.FindSubmatchIndex(raw)
-	if loc == nil {
+	start, end, vs, ve, ok := versionLoc(raw)
+	if !ok {
 		return raw, 1, nil
 	}
-	v, err := checkVersion(string(raw[loc[2]:loc[3]]))
+	v, err := checkVersion(string(raw[vs:ve]))
 	if err != nil {
 		return nil, 0, err
 	}
 	out := append([]byte(nil), raw...)
-	for i := loc[0]; i < loc[1]; i++ {
+	for i := start; i < end; i++ {
 		out[i] = ' '
 	}
 	return out, v, nil
@@ -365,6 +389,33 @@ type Options struct {
 	// of the base's ({times: x}, {plus: x}; operators.go). Off, a file
 	// with one is an error.
 	Operators bool
+	// NamedItems are the dotted keys of the lists of named items a file may
+	// give by name (replace_by_name, change_by_name).
+	NamedItems []string
+	// ItemKeys, when set, are the keys that give each field of a list's
+	// items its meaning (FieldKeys), by list: a file that changes a field
+	// and holds such a key otherwise than the base now does not run with
+	// some of the number the base's (MixedItemError).
+	ItemKeys func(list string) map[string]FieldKeys
+	// RuleWord, when set, lets a rule list leave records to the base's
+	// rules (from_base, rulelinks.go): a condition's value in one spelling.
+	RuleWord RuleWord
+	// LeftOutRules are the keys whose loader tells the key left out from a
+	// rule with no value (rulelinks.go LeftOut).
+	LeftOutRules []string
+	// BlankNumber is the number a key's blank stands for, which an operator
+	// over a rule or a code left blank applies to. ok is false where it
+	// stands for none (no maximum, another input's value) or the key takes a
+	// list. Nil: no blank stands for a number.
+	BlankNumber func(key string) (x float64, ok bool)
+	// BlankIdle reports whether that number is not read beside the block's
+	// other keys (beside: whether the merged block gives one): the blank is
+	// then left as it is. Nil: never.
+	BlankIdle func(key string, beside func(name string) bool) bool
+	// BlankFrom reports a key whose blank is another input's number
+	// (BlankDefault.From), which the loader finds: an operator over a rule
+	// left blank waits for it, as one over the key left out does.
+	BlankFrom func(key string) bool
 }
 
 // Dependent is a key (dotted) and the keys that go with it: when a file

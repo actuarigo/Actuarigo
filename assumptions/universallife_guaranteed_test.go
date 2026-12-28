@@ -76,14 +76,28 @@ func TestLoadGuaranteedCharges(t *testing.T) {
 		g.PerPremiumCharge != 2 || g.PolicyFeeMonthly != 15 || !slices.Equal(g.Per1000FaceMonthly, []float64{0.1, 0.05}) || g.PctOfAVAnnual != 0.005 {
 		t.Fatalf("guaranteed charges %+v", g)
 	}
-	// The rate basis defaults to the COI table's; [] is a maximum of 0.
+	// The rate basis defaults to the COI table's; [] is no maximum, for
+	// every policy or in a rule, and [0] a maximum of 0.
 	b, err = LoadBasis(writeGuaranteedBasis(t, "    guaranteed_table: max.csv\n", "    guaranteed:\n      per_1000_face_monthly_by_policy_year: []\n", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pb, _ = b.For(Policy{IssueAge: 35})
-	if g := pb.UniversalLife.Guaranteed; b.UniversalLife.GuaranteedCOIRateBasis != COIAnnualDividedBy12 || g.Set != MaxCOI|MaxPer1000 || len(g.Per1000FaceMonthly) != 0 {
+	if g := pb.UniversalLife.Guaranteed; b.UniversalLife.GuaranteedCOIRateBasis != COIAnnualDividedBy12 || g.Set != MaxCOI {
 		t.Fatalf("rate basis %q, guaranteed %+v", b.UniversalLife.GuaranteedCOIRateBasis, g)
+	}
+	b, err = LoadBasis(writeGuaranteedBasis(t, "", "    guaranteed:\n      per_1000_face_monthly_by_policy_year: [{sex: male, value: [0]}, {value: []}]\n", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for sex, want := range map[Sex]ChargeMaximum{Male: MaxPer1000, Female: 0} {
+		if pb, _ := b.For(Policy{Sex: sex, IssueAge: 35}); pb.UniversalLife.Guaranteed.Set != want {
+			t.Errorf("%v: maximums %v, want %v", sex, pb.UniversalLife.Guaranteed.Set, want)
+		}
+	}
+	// Beside the split, [] is none too.
+	if _, err = LoadBasis(writeGuaranteedBasis(t, "", "    guaranteed:\n      premium_load_by_policy_year: []\n      premium_load_up_to_target_by_policy_year: [0.1]\n      premium_load_excess_by_policy_year: [0.05]\n", "")); err != nil {
+		t.Errorf("an empty single maximum beside the split: %v", err)
 	}
 	// None.
 	b, err = LoadBasis(writeULBasis(t, universalLifeYAML))
@@ -120,10 +134,6 @@ func TestGuaranteedChargeErrors(t *testing.T) {
 			"universal_life.charges.guaranteed.per_1000_face_monthly_by_policy_year[0] = -0.1"},
 		"pct of av": {"", "    guaranteed:\n      pct_of_av_annual: 1.5\n", "universal_life.charges.guaranteed.pct_of_av_annual = 1.5 is outside [0, 1]"},
 		"split and single": {"", "    guaranteed:\n      premium_load_by_policy_year: [0.1]\n" + strings.ReplaceAll(split, "    ", "      "),
-			"universal_life.charges.guaranteed: give premium_load_by_policy_year or the load split at target (premium_load_up_to_target_by_policy_year and premium_load_excess_by_policy_year), not both"},
-		// Under the maximums [] is a maximum of 0, not none: refused beside
-		// the split too.
-		"split and empty single": {"", "    guaranteed:\n      premium_load_by_policy_year: []\n" + strings.ReplaceAll(split, "    ", "      "),
 			"universal_life.charges.guaranteed: give premium_load_by_policy_year or the load split at target (premium_load_up_to_target_by_policy_year and premium_load_excess_by_policy_year), not both"},
 		"unknown key": {"", "    guaranteed:\n      coi_scalar: 2\n", "coi_scalar"},
 	} {

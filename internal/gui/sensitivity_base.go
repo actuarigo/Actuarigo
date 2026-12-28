@@ -18,7 +18,9 @@ import (
 	"sync"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
+	"github.com/actuarigo/actuarigo/projection"
 )
 
 // ownValue is every product's own value of one field (docResp.Own): Same
@@ -33,6 +35,10 @@ type ownValue struct {
 	ByProduct   []ownByLine `json:"by_product,omitempty"`
 	ByClass     []ownByLine `json:"by_class,omitempty"`
 	ByPortfolio []ownByLine `json:"by_portfolio,omitempty"`
+	// Unset: a list, or a number an operator needs a base for
+	// (assumptions.OperatorOver), no product gives: an operator has nothing
+	// to apply to, and over one left out the run stops.
+	Unset bool `json:"unset,omitempty"`
 }
 
 // ownByLine is one line's own value in words (an asset class's: its
@@ -171,7 +177,8 @@ func switchedBy(overrides []string, values map[string]any, product string, prese
 // merged), and the features on in them.
 type lineOwn struct {
 	values map[string]any
-	on     []string // switched on, still blank (presentFeatures)
+	on     []string        // switched on, still blank (presentFeatures)
+	unset  map[string]bool // the keys an operator changes nothing on, its chain giving no value there: whether one needs a base
 }
 
 // lineCacheEntry is a file's lineOwn, with the files read and their times.
@@ -230,7 +237,12 @@ func readLineOwn(path, product string) (*lineOwn, error) {
 		return nil, err
 	}
 	values = jsonRoundMap(values)
-	own := &lineOwn{values: values, on: presentFeatures(parsed, values, product)}
+	own := &lineOwn{values: values, on: presentFeatures(parsed, values, product), unset: map[string]bool{}}
+	for _, k := range assumptions.NumericKeys() {
+		if reaches, stops := assumptions.OperatorOver(k.Key, doc, nil); !reaches {
+			own.unset[k.Key] = stops || k.NeedsBase // an empty list stops nothing, and has nothing to scale
+		}
+	}
 	lineCacheMu.Lock()
 	lineCache[key] = lineCacheEntry{chain: chain, stamp: chainStamp(chain), own: own}
 	lineCacheMu.Unlock()
@@ -265,11 +277,12 @@ func (s *Server) fillOwn(resp *docResp) {
 		}
 		var o ownValue
 		var first any
-		o.Same = true
+		o.Same, o.Unset = true, true
 		for _, l := range lines {
 			if !f.appliesTo(l.product) {
 				continue
 			}
+			o.Unset = o.Unset && l.own.unset[f.Key]
 			v := l.own.values[f.Key]
 			if len(o.ByProduct) == 0 {
 				first = v
@@ -686,11 +699,11 @@ func blockKindWords(f assumptionField, v map[string]any, path string) (string, b
 		if err != nil {
 			return "", false
 		}
-		mi, err := assumptions.ReadImprovement([]byte(text), path)
+		mi, reads, err := assumptions.ReadImprovement([]byte(text), path)
 		if err != nil {
 			return "", false
 		}
-		if w := improvementWords(mi, v); w != "" {
+		if w := improvementWords(mi, reads, v); w != "" {
 			return w, true
 		}
 		return "none", true
@@ -790,8 +803,17 @@ func applyFieldOp(o fieldOp, x float64) float64 {
 func opResult(f assumptionField, o fieldOp, base any) string {
 	by := opWords(f, o)
 	if base == nil {
-		if d, ok := f.Default.(float64); ok {
+		if b, ok := assumptions.NumericBlank(f.Key); ok && f.Rules != holdingRules && f.Kind == kindVNumber {
+			if _, number := b.Number(); !number && b.From == "" {
+				return "not changed: blank (" + b.Value + ")"
+			}
+		}
+		b, _ := assumptions.NumericBlank(f.Key)
+		if d, ok := f.Default.(float64); ok && b.From == "" { // else the number of another input, not known here
 			return fmt.Sprintf("the default %s %s = %s", numberText(f, d), by, numberText(f, applyFieldOp(o, d)))
+		}
+		if b.From != "" {
+			return "the blank " + blankInput(b) + " " + by
 		}
 		return "the default " + by
 	}
@@ -815,7 +837,7 @@ func opResult(f assumptionField, o fieldOp, base any) string {
 					}
 				}
 			}
-			return "each rule " + by
+			return "each rule " + by + blankRowsText(f, o, x)
 		}
 	case map[string]any:
 		if readText(f, x) != "" {
@@ -823,6 +845,44 @@ func opResult(f assumptionField, o fieldOp, base any) string {
 		}
 	}
 	return "the base's value " + by
+}
+
+// blankInput names a blank that is another input's number (blankfrom), in
+// its declaration's words: "(the common floor, or 0)". The page does not know
+// the number.
+func blankInput(b yamlx.BlankDefault) string {
+	return "(" + strings.ToLower(b.Value[:1]) + strings.TrimSuffix(b.Value[1:], ".") + ")"
+}
+
+// blankRowsText is what an operator makes of a rule list's rows left blank,
+// "" for none: the number the field's blank stands for, changed, or, for any
+// other blank (no maximum, another input's value) and a list's, unchanged.
+func blankRowsText(f assumptionField, o fieldOp, rules []any) string {
+	blank := func(v any) bool { l, list := v.([]any); return v == nil || list && len(l) == 0 }
+	left := slices.ContainsFunc(rules, func(r any) bool {
+		m, _ := r.(map[string]any)
+		if raw, ok := m["raw"].([]any); ok { // a list the page holds whole
+			return slices.ContainsFunc(raw, func(r any) bool {
+				m, ok := r.(map[string]any)
+				return ok && blank(m["value"]) && readText(f, m) == ""
+			})
+		}
+		return m != nil && m["raw"] == nil && blank(m["value"])
+	})
+	b, ok := assumptions.NumericBlank(f.Key)
+	if !left || !ok || f.Rules == holdingRules {
+		return ""
+	}
+	x, number := b.Number()
+	switch {
+	case number && f.Kind == kindVNumber:
+		return fmt.Sprintf(" (blank rows: %s %s = %s)", numberText(f, x), opWords(f, o), numberText(f, applyFieldOp(o, x)))
+	case b.From != "":
+		return "; blank rows: " + blankInput(b) + " " + opWords(f, o)
+	case number:
+		return "; blank rows are not changed"
+	}
+	return "; blank rows are not changed (" + b.Value + ")"
 }
 
 // opResults are the words for each operator of a file (docResp.Result):
@@ -881,6 +941,9 @@ type opResultReq struct {
 	Operand float64 `json:"operand"`
 	Base    any     `json:"base"`
 	Every   bool    `json:"every"`
+	// Path is the every-product file on the page, for the products it does
+	// not change.
+	Path string `json:"path,omitempty" path:"file"`
 }
 
 // sensitivityResult answers POST /api/sensitivities/result with the words
@@ -890,7 +953,95 @@ func (s *Server) sensitivityResult(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return opResultText(req)
+	out, err := opResultText(req)
+	if err == nil && req.Every {
+		out["text"] += s.notChangedTexts(req.Path, []string{req.Key})[req.Key]
+	}
+	return out, err
+}
+
+// notChangedTexts end the words for an every-product operator on each of
+// keys, in the sensitivity file at path, with the products it changes
+// nothing on: they run as they are (runner.OperatorSkips, which the run
+// uses). "" for none, or where the file or a product's does not load.
+func (s *Server) notChangedTexts(path string, keys []string) map[string]string {
+	if len(keys) == 0 {
+		return nil
+	}
+	lines, overrides := s.everyProduct(path)
+	skips, err := runner.OperatorSkips(path, keys, lines, overrides)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for k, on := range skips {
+		out[k] = "; " + notChangedOn(on)
+	}
+	return out
+}
+
+// everyProduct are the projection's lines, and their own overrides in the
+// sensitivity whose every-product file is at path; none where the model does
+// not load.
+func (s *Server) everyProduct(path string) (lines []projection.Line, overrides map[string]string) {
+	rf, ctx, err := s.sensContext()
+	if err != nil {
+		return nil, nil
+	}
+	for _, l := range ctx.Lines {
+		lines = append(lines, projection.Line{Name: l.Name, Product: l.Product, Assumptions: l.Assumptions})
+	}
+	if rf.Sensitivities != "" {
+		list, _ := runner.LoadSensitivities(ctx.Path)
+		for _, x := range list {
+			if path != "" && filepath.Clean(x.AllLines) == filepath.Clean(path) {
+				return lines, x.Lines
+			}
+		}
+	}
+	return lines, nil
+}
+
+// notChangedOn names the products an operator changes nothing on, by why.
+func notChangedOn(skips []runner.OperatorSkip) string {
+	var none, rules []string
+	for _, x := range skips {
+		if x.ByRules {
+			rules = append(rules, x.Line)
+		} else {
+			none = append(none, x.Line)
+		}
+	}
+	var out []string
+	if len(none) > 0 {
+		out = append(out, strings.Join(none, ", ")+" (none given)")
+	}
+	if len(rules) > 0 {
+		out = append(out, strings.Join(rules, ", ")+" (given by rules)")
+	}
+	return "not changed: " + strings.Join(out, "; ")
+}
+
+// notChanged are, by key, the products of effects its operator, or its
+// settings of a block they have none of, changes nothing on, in one line.
+func notChanged(effects []runner.AllLinesEffect) map[string]string {
+	skips := map[string][]runner.OperatorSkip{}
+	for _, e := range effects {
+		for _, b := range e.Absent {
+			skips[b] = append(skips[b], runner.OperatorSkip{Line: e.Line})
+		}
+		for _, k := range e.NotReached {
+			if slices.ContainsFunc(e.Absent, func(b string) bool { return k == b || strings.HasPrefix(k, b+".") }) {
+				continue // said once, by its block
+			}
+			skips[k] = append(skips[k], runner.OperatorSkip{Line: e.Line, ByRules: slices.Contains(e.ByRules, k)})
+		}
+	}
+	out := map[string]string{}
+	for k, on := range skips {
+		out[k] = notChangedOn(on)
+	}
+	return out
 }
 
 // opResultText is the words for one operator over its base (opResults').

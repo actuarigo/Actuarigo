@@ -57,7 +57,7 @@ func (e *env) featureIsOn(feature string) bool {
 // leaves the file's GLWB as it was.
 func TestFeatureSwitchTurnOffAsks(t *testing.T) {
 	e := newEnvWith(t, emptyProjection[:len(emptyProjection)-len("lines_of_business: []\n")]+
-		"lines_of_business:\n  - {name: fdag, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: fda_glwb.yaml}\n")
+		"scenarios: {interest: interest_scenarios.yaml, run: 1}\nlines_of_business:\n  - {name: fdag, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: fda_glwb.yaml}\n")
 	file := filepath.Join(e.td, "fda_glwb.yaml")
 	before, _ := os.ReadFile(file)
 	e.open("/product/fdag/riders")
@@ -78,12 +78,14 @@ func TestFeatureSwitchTurnOffAsks(t *testing.T) {
 	e.wait(`!document.querySelector("#feature-glwb.on")`)
 	e.clickSel("#feature-glwb .switch")
 	e.wait(`!!document.querySelector("#feature-glwb.on")`)
-	if !e.saveSetup() {
-		t.Fatal("the save did not finish")
+	if msg := e.saveDocument(file); msg != "" {
+		t.Fatal(msg)
 	}
 	if after, _ := os.ReadFile(file); !bytes.Equal(before, after) {
 		t.Errorf("off and on again changed the file:\n%s", after)
 	}
+	e.reload()
+	e.wait(`!!document.querySelector("#feature-glwb.on")`)
 	e.noErrors("feature switch turn off")
 }
 

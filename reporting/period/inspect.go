@@ -1,6 +1,7 @@
 package period
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
@@ -32,7 +33,10 @@ type Inspection struct {
 func (p *Period) Inspect() (*Inspection, error) { return p.inspect(true) }
 
 // InspectForDisplay compiles only base declarations. Executed rung identities
-// come from the persisted display graph, not another ladder compilation.
+// come from the persisted display graph, not another ladder compilation. The
+// close's own copy of its valuation's file is read as its run read it
+// (reporting.LoadSetupAsRun): a close already run shows its results whatever a
+// run now refuses.
 func (p *Period) InspectForDisplay() (*Inspection, error) { return p.inspect(false) }
 
 func (p *Period) inspect(includeLadder bool) (*Inspection, error) {
@@ -45,7 +49,7 @@ func (p *Period) inspect(includeLadder bool) (*Inspection, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(scratch)
-	pr, err := p.f.prepare(filepath.Join(scratch, WorkFolder), p.Meta, inputs, "")
+	pr, err := p.f.prepare(context.Background(), filepath.Join(scratch, WorkFolder), p.Meta, inputs, "", !includeLadder)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +57,7 @@ func (p *Period) inspect(includeLadder bool) (*Inspection, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Files: pr.files, Balances: op, ScenarioSets: filepath.Join(scratch, ScenarioSetsFolder), Blobs: p.f.st, Work: scratch, Prior: p.Meta.Prior, PriorResults: p.PriorResults()})
+	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Adequacy: pr.adequacy, Files: pr.files, Balances: op, ScenarioSets: filepath.Join(scratch, ScenarioSetsFolder), Blobs: p.f.st, Work: scratch, Prior: p.Meta.Prior, PriorResults: p.PriorResults()})
 	if err != nil {
 		return nil, err
 	}

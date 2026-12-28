@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/actuarigo/actuarigo/internal/store"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
 
@@ -74,7 +75,7 @@ func restoreCashFields(held, current []byte, names []string) ([]byte, error) {
 	}
 	decode := func(body []byte) (yaml.MapSlice, []any, int, error) {
 		var doc yaml.MapSlice
-		if e := yaml.UnmarshalWithOptions(body, &doc, yaml.UseOrderedMap()); e != nil {
+		if e := yamlx.Unmarshal(body, &doc, yaml.UseOrderedMap()); e != nil {
 			return nil, nil, 0, e
 		}
 		i := slices.IndexFunc(doc, func(x yaml.MapItem) bool { return x.Key == "segments" })

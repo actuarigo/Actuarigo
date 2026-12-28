@@ -269,12 +269,17 @@ func (w *reportingWords) closeCauses(entries []period.RequirementEntry) (info []
 // without its basis or run lead and its trailing node list, when it is a
 // step's not-computed reason (a basis or run lead, and "not computed" at its
 // start or end) whose words hold no engine key or node id ("/", "=", a
-// rule's braces or a dotted key); else unreadRequirementWords.
+// rule's braces or a dotted key); else, and for a message of several lines,
+// unreadRequirementWords.
 func (w *reportingWords) unreadWords(text string) string {
 	if line, ok := w.noCohortsLine(text); ok {
 		return line
 	}
-	body := requirementNodes.FindStringSubmatch(text)[1]
+	m := requirementNodes.FindStringSubmatch(text)
+	if m == nil { // a message of several lines (an internal error's, with its stack)
+		return unreadRequirementWords
+	}
+	body := m[1]
 	lead, rest, ok := strings.Cut(body, ": ")
 	if _, isRegime := w.regimes[lead]; !ok || !isRegime && lead != "run" {
 		return unreadRequirementWords

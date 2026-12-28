@@ -14,12 +14,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/scenarios"
-	"github.com/goccy/go-yaml"
 )
 
 // upgradeFiles runs the upgrade subcommand on its arguments.
@@ -210,7 +210,7 @@ func topKeys(path string) (map[string]any, error) {
 		return nil, err
 	}
 	var doc map[string]any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := yamlx.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return doc, nil
@@ -248,7 +248,7 @@ func (u *upgrader) addProjection(path string) error {
 		for _, r := range l.ReinsurancePaths() {
 			u.addChain(r, upgrade.KindReinsurance)
 		}
-		if l.InforceLayout != "" && !strings.HasPrefix(l.InforceLayout, projection.BuiltinPrefix) {
+		if l.InforceLayout != "" && !layout.Builtin(l.InforceLayout) {
 			u.add(l.InforceLayout, upgrade.KindLayout)
 		}
 	}

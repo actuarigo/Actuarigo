@@ -176,20 +176,20 @@ func (f *cashFile) build(rates *scenarios.InterestRates) (Cash, error) {
 	}
 	if f.Minimum != nil {
 		c.Minimum = *f.Minimum
-		errs = appendErrs(errs, yamlx.NonNegative("cash.minimum", c.Minimum))
+		errs = yamlx.AppendErrs(errs, yamlx.NonNegative("cash.minimum", c.Minimum))
 	}
 	const shareHint = "a share of total assets, as a decimal: 0.02 for 2%"
 	if f.MinimumPct != nil {
 		c.MinimumPct = *f.MinimumPct
-		errs = appendErrs(errs, yamlx.Hint(yamlx.Unit("cash.minimum_pct", c.MinimumPct), shareHint))
+		errs = yamlx.AppendErrs(errs, yamlx.Hint(yamlx.Unit("cash.minimum_pct", c.MinimumPct), shareHint))
 	}
 	if f.BorrowingLimitPct != nil {
 		c.BorrowingLimitPct, c.HasBorrowingLimit = *f.BorrowingLimitPct, true
-		errs = appendErrs(errs, yamlx.Hint(yamlx.Unit("cash.borrowing_limit_pct", c.BorrowingLimitPct), shareHint))
+		errs = yamlx.AppendErrs(errs, yamlx.Hint(yamlx.Unit("cash.borrowing_limit_pct", c.BorrowingLimitPct), shareHint))
 	}
 	if f.MaximumPct != nil {
 		c.MaximumPct, c.HasMaximum = *f.MaximumPct, true
-		errs = appendErrs(errs, yamlx.Hint(yamlx.Unit("cash.maximum_pct", c.MaximumPct), shareHint))
+		errs = yamlx.AppendErrs(errs, yamlx.Hint(yamlx.Unit("cash.maximum_pct", c.MaximumPct), shareHint))
 		if c.MaximumPct < c.MinimumPct {
 			errs = append(errs, fmt.Errorf("cash.maximum_pct = %v is below cash.minimum_pct = %v", c.MaximumPct, c.MinimumPct))
 		}

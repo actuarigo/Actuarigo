@@ -288,20 +288,23 @@ async function replaceFile(p, f, refresh) {
 }
 
 // The menu item says how many portfolios' files do not agree or load.
-pages.register("assets/holdings", async () => {
+pages.register("assets/holdings", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   // Back from the wizard's New format…: add the file through it.
   if (q.get("add") && q.get("file") && q.get("layout")) {
+    // Its address goes first: Back to it, or a reload, would add it again.
+    history.replaceState(null, "", "#/assets/holdings?portfolio=" + encodeURIComponent(q.get("add")));
     const r = await api.changePortfolios({ action: "add_file", name: q.get("add"), file: q.get("file"), layout: q.get("layout") });
     if (r.ok) { shell.changed(); toast(`Added ${basename(q.get("file"))} to ${q.get("add")}`); }
-    else shell.banner("bad", `${basename(q.get("file"))} was not added:`, r.errors);
-    history.replaceState(null, "", "#/assets/holdings?portfolio=" + encodeURIComponent(q.get("add")));
+    else if (shown()) shell.banner("bad", `${basename(q.get("file"))} was not added:`, r.errors);
+    if (!shown()) return;
   }
   const draw = async () => {
     fill(main, h("p", { class: "muted", text: "Reading the holdings…" }));
     const [list] = await Promise.all([api.portfolios(), portfolioRecords()]);
+    if (!shown()) return;
     const want = new URLSearchParams(location.hash.split("?")[1] || "").get("portfolio") || "";
     const intro = h("p", { class: "muted small", id: "holdings-note" }, "Holdings files are the assets held at the valuation date. What a projection buys later is a reinvestment strategy's (",
       h("a", { href: "#/assets/strategies", text: "Reinvestment strategies" }), ").");
@@ -311,19 +314,19 @@ pages.register("assets/holdings", async () => {
     }
     // Many portfolios: one at a time, chosen at the top.
     const many = list.portfolios.length > 4;
-    let shown = many ? (list.portfolios.find((p) => p.name === want) || list.portfolios[0]).name : "";
+    let chosen = many ? (list.portfolios.find((p) => p.name === want) || list.portfolios[0]).name : "";
     const cards = h("div", { class: "stack" });
     const note = h("div");
     const show = new URLSearchParams(location.hash.split("?")[1] || "").get("show") || "";
     const tables = {};
     const drawCards = () => {
-      const ps = list.portfolios.filter((p) => !many || p.name === shown);
+      const ps = list.portfolios.filter((p) => !many || p.name === chosen);
       for (const p of ps) tables[p.name] = holdingsTable(p, p.name === want ? show : "");
       fill(cards, ps.map((p) => holdingsCard(p, draw, { table: tables[p.name] })));
       fill(note, pageNote(list, ps, (p) => tables[p.name] && tables[p.name].show("below")));
     };
-    const chooser = many ? h("select", { "aria-label": "Portfolio", id: "portfolio-chooser", onchange: (e) => { shown = e.target.value; drawCards(); } },
-      list.portfolios.map((p) => h("option", { value: p.name, text: p.name, selected: p.name === shown }))) : null;
+    const chooser = many ? h("select", { "aria-label": "Portfolio", id: "portfolio-chooser", onchange: (e) => { chosen = e.target.value; drawCards(); } },
+      list.portfolios.map((p) => h("option", { value: p.name, text: p.name, selected: p.name === chosen }))) : null;
     fill(main, h("h1", { text: "Holdings files" }), note, intro, chooser ? h("label", { class: "row" }, "Portfolio ", chooser) : null, cards);
     drawCards();
     const target = want && !many && document.getElementById("holdings-" + want);

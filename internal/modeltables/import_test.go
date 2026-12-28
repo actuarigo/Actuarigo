@@ -502,6 +502,27 @@ func TestImportKeepsFolderTags(t *testing.T) {
 	}
 }
 
+// ACT-197: a table laid out across the columns is unchanged by its own
+// export (a tab does not say the layout), and an import of new rates keeps
+// the layout.
+func TestImportKeepsAcrossColumns(t *testing.T) {
+	root, tables := importModel(t)
+	p := filepath.Join(root, "tables", "lapse", "across.csv")
+	write(t, p, "# actuarigo table: 1\n# name: Across\n# kind: lapse\n# source: S\n# index across columns: yes\npolicy_year,rate\n1,0.1\n")
+	same := exported(t, root, "tables/lapse/across.csv")
+	if got := category(t, plan1(t, root, tables(), book(t, t.TempDir(), "a.xlsx", same), ""), "Across"); got.Category != CatUnchanged {
+		t.Errorf("its own export: %+v", got)
+	}
+	changed := same
+	changed.table = setRate(same.table, 0, "0.2")
+	if _, err := ApplyImport(Disk, ImportRequest{Root: root, Tables: tables(), Workbook: book(t, t.TempDir(), "b.xlsx", changed)}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := parse(t, p); !got.Metadata.AcrossColumns || got.Rows[0][1] != "0.2" {
+		t.Errorf("written %+v %v", got.Metadata, got.Rows)
+	}
+}
+
 func TestFileStem(t *testing.T) {
 	for in, want := range map[string]string{"2015 VBT, age nearest birthday": "2015_vbt_age_nearest_birthday", "  ": "table", "Con": "con_table", "COM1": "com1_table", "Lapse – Q3!": "lapse_q3"} {
 		if got := FileStem(in); got != want {

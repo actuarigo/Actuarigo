@@ -7,6 +7,7 @@
 // one muted row saying how they are added, leading to Assets.
 
 import { h, field, choiceOptions, dirname, segmented } from "../ui.js";
+import { relTo } from "../picker.js";
 import { shell } from "../shell.js";
 import { kgroup, row, mutedRow, numRow, dropdown, fileRow } from "../kit.js";
 import { projectionSection, NONE } from "./projection_sections.js";
@@ -19,7 +20,7 @@ const ROWS = [
   ["initial_surplus", { unit: "$" }],
   ["tax.rate", { blank: "no tax", wide: true }],
   ["tax.tax_reserve_factor", { blank: "the reserve itself", wide: true }],
-  ["policy_loans", {}],
+  ["policy_loans", { binding: true }],
   ["company_name", { small: "Printed at the top of the statements workbook" }],
   ["statement_units", { dropdown: true }],
 ];
@@ -47,7 +48,8 @@ projectionSection("statements", {
       const cur = v[key] ?? (f.defaulted ? f.default : null);
       const opts = () => choiceOptions(f).map((c) => [c.value, upper(c.label)]);
       let r;
-      if (f.kind === "number") r = numRow(f.name, cur, set, { unit: o.unit ?? f.unit ?? "", placeholder: o.blank ? "Blank: " + o.blank : "", key, note: o.small || null, wideUnit: !!o.wide });
+      if (o.binding) r = row(f.name, ctx.policyLoans.bind(ctx.fin, { mode: pm.readOnly ? "readonly" : "staged", changed: ctx.finChanged }), { key });
+      else if (f.kind === "number") r = numRow(f.name, cur, set, { unit: o.unit ?? f.unit ?? "", placeholder: o.blank ? "Blank: " + o.blank : "", key, note: o.small || null, wideUnit: !!o.wide });
       else if (f.kind === "choice" && o.dropdown) r = row(f.name, dropdown(f.name, opts(), cur, set), { key });
       else if (f.kind === "choice") r = row(f.name, segmented(f.name, opts(), cur ?? undefined, set), { key });
       else r = row(f.name, field(f, cur ?? "", set, { kit: true, dir: dirname(ctx.fin.path) }), { key, note: o.small || null });
@@ -60,7 +62,7 @@ projectionSection("statements", {
       if (!shell.advanced) return null;
       const path = ctx.finPath();
       return kgroup("Statements file", fileRow({ id: "field-financials", key: "financials", label: runF.financials.name, value: path, start: runDir,
-        onPick: (p) => { rv.financials = p.startsWith(runDir + "/") ? p.slice(runDir.length + 1) : p || NONE; pm.touch("run"); ctx.readStatements(); },
+        onPick: (p) => { rv.financials = relTo(runDir, p) || NONE; pm.touch("run"); ctx.readStatements(); },
         extra: [path ? h("button", { type: "button", class: "link", id: "financials-text", onclick: ctx.editFinancials, text: "Edit as text" }) : null] }));
     };
     const body = h("div", { id: "statement-settings" });

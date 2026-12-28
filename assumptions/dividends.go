@@ -191,9 +191,9 @@ type ScaleChange struct {
 	Scalar float64
 }
 
-// TerminalScalarGiven reports whether terminal_dividend_scalar is given (so
+// TerminalScalarGiven reports whether the policy has a terminal_dividend_scalar (so
 // scale_scalar_by_calendar_year leaves terminal dividends alone).
-func (d *Dividends) TerminalScalarGiven() bool { return len(d.TerminalScalar.rules) > 0 }
+func (d *PolicyDividends) TerminalScalarGiven() bool { return d.terminalScalarGiven }
 
 // CalendarScalar is the multiplier on a dividend declared in calendar year
 // year: the last entry's at or before it, 1 before the first (and without
@@ -479,14 +479,16 @@ func noDividendScale(name string) *DividendScale {
 }
 
 // For is the scale a policy reads: its combination's of a scale with key
-// columns (no dividend, the blank meaning, for a policy matching none),
-// else the scale itself. A nil scale stays nil.
+// columns (the blank meaning for a policy matching none: no dividend, or
+// nil for a PUA scale), else the scale itself. A nil scale stays nil.
 func (s *DividendScale) For(p Policy) (*DividendScale, error) {
 	if s == nil {
 		return nil, nil
 	}
 	if s.keyed != nil {
-		s = s.keyed.of(p)
+		if s = s.keyed.of(p); s == nil {
+			return nil, nil
+		}
 	}
 	if s.grid != nil && s.grid.alternative {
 		bound := *s
@@ -641,16 +643,23 @@ func LoadDividendScaleCSV(path string) (*DividendScale, error) {
 	return readScaleTable(path, scaleSpec)
 }
 
-// readScaleTable reads a scale by issue age and policy year read by spec.
+// readScaleTable reads a scale by issue age and policy year read by spec. A
+// policy matching no combination of a table with key columns reads the key's
+// blank meaning: 0, or for the PUA scale nil, the dividend scale
+// (Dividends.For).
 func readScaleTable(path string, spec *stdSpec) (*DividendScale, error) {
 	st, err := readStandard(path, spec)
 	if err != nil {
 		return nil, err
 	}
 	path = st.tab.file // the file, its between read
+	blank := noDividendScale(path)
+	if spec == puaScaleSpec {
+		blank = nil
+	}
 	return standardOf(st, func(g *stdGrid) (*DividendScale, error) {
 		return &DividendScale{Name: path, MinIssueAge: g.ax[0].first, grid: g}, nil
-	}, noDividendScale(path), func(k *stdKeyed[*DividendScale]) *DividendScale {
+	}, blank, func(k *stdKeyed[*DividendScale]) *DividendScale {
 		return &DividendScale{Name: path, keyed: k}
 	})
 }
@@ -703,6 +712,7 @@ type PolicyDividends struct {
 	AccumulationWithdrawal RepeatingVector
 	TerminalDividend       RepeatingVector
 	TerminalScalar         float64
+	terminalScalarGiven    bool // the policy's own, not the key left out (asLeftOut)
 	// Reversionary bonuses (nil and empty under the scale).
 	BonusRate, BonusRateOnBonuses RepeatingVector
 	BonusCashValues               *BonusCashValues
@@ -773,7 +783,8 @@ func (d *Dividends) For(p Policy) (*PolicyDividends, error) {
 	out.TerminalDividend, errs[4] = d.TerminalDividend.For(p)
 	out.PUACashValueRate, errs[5] = d.PUACashValueRate.For(p)
 	out.TerminalScalar = out.ScaleScalar
-	if len(d.TerminalScalar.rules) > 0 {
+	if len(d.TerminalScalar.rules) > 0 && !d.TerminalScalar.asLeftOut(p) { // a rule with no value, or no table row: as the key left out
+		out.terminalScalarGiven = true
 		out.TerminalScalar, errs[6] = d.TerminalScalar.For(p)
 	}
 	if err := errors.Join(errs[:]...); err != nil {
@@ -861,7 +872,7 @@ type dividendsFile struct {
 	PUACashValueRate         *puaTableFile             `yaml:"pua_cash_value_rate"`                                                                                                                                     // optional; default (and a blank table) the purchase rate table
 	PUAScaleBy               *string                   `yaml:"pua_scale_by"`                                                                                                                                            // optional; default issue_age_duration
 	PUAPurchaseAge           *string                   `yaml:"pua_purchase_age"`                                                                                                                                        // optional; default next
-	TerminalScalar           *Varying[float64]         `yaml:"terminal_dividend_scalar" blank:"dividend scale scalar, then 1" blankclass:"multiplicative"`                                                              // optional; default dividend_scale_scalar
+	TerminalScalar           *Varying[float64]         `yaml:"terminal_dividend_scalar" operator:"base" blank:"dividend scale scalar, then 1" blankclass:"multiplicative"`                                              // optional; default dividend_scale_scalar
 	TerminalOnMaturity       *yesNo                    `yaml:"terminal_dividend_on_maturity"`                                                                                                                           // optional; default false
 	CreditOnExit             *string                   `yaml:"premium_credit_on_exit"`                                                                                                                                  // optional; default refund
 	ReductionWithoutPremiums *string                   `yaml:"premium_reduction_without_premiums"`                                                                                                                      // optional; default hold
@@ -1405,7 +1416,9 @@ func (f *dividendsFile) buildBonus(base string) (*Dividends, error) {
 			declarations("per_1000_by_declaration", "per_1000", t.Per1000ByDeclaration, 10000)
 		}
 		b.TerminalFromYear = orNone(bk, t.FromYear, "terminal_bonus.from_year", 1)
-		if t.On != nil {
+		// An empty list is the blank, death and maturity: the product page
+		// through 0.3.0 wrote its box emptied so.
+		if t.On != nil && len(*t.On) > 0 {
 			b.TerminalOnDeath, b.TerminalOnMaturity = false, false
 			for _, x := range *t.On {
 				on, err := yamlx.Choice(bk.at("terminal_bonus.on"), x, "death", "maturity", "surrender")

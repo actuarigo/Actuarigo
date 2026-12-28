@@ -207,6 +207,57 @@ func TestNewFIALanding(t *testing.T) {
 	e.chargesShot("UI01_6a_fia_new_product_landing")
 }
 
+// Hold the first format write while the last draft mapping changes. The
+// projection must link the revised format only after it reaches disk.
+func TestInforcePendingFormat(t *testing.T) {
+	for _, tc := range []struct{ name, column string }{{"clear", ""}, {"replace", "SRC_B"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			file := filepath.Join(e.td, "inforce", "draft.csv")
+			if err := os.WriteFile(file, []byte("SRC_A,SRC_B,SEQ_NO\nF,M,1\nM,F,2\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			setLineFile(t, e, "ul", file)
+			e.open("/product/ul/policies/inforce")
+			e.wait(`!!document.querySelector('select[data-map="sex"] option[value="SRC_A"]')`)
+			e.holdAction("/api/layouts/save", "", false, "")
+			e.js(`(() => {
+				const send = window.fetch;
+				probe.links = [];
+				window.fetch = (url, opts) => {
+					if (url === "/api/doc" && opts?.method === "POST") probe.links.push(probe.finished);
+					return send(url, opts);
+				};
+			})()`, nil)
+			e.mapIdentity("sex", "SRC_A")
+			e.wait(`!!probe.release`)
+			e.mapIdentity("sex", tc.column)
+			e.js(`probe.release()`, nil)
+			e.wait(`probe.links.length > 0`)
+			e.quietPage()
+			var links []int
+			e.js(`probe.links`, &links)
+			if len(links) != 1 || links[0] != 2 {
+				t.Errorf("completed format writes at each link = %v, want [2]", links)
+			}
+			line := projectionLine(t, filepath.Join(e.td, "e2e_projection.yaml"), "ul")
+			lay, err := projection.LoadInforceLayout(filepath.Join(e.td, line.Layout))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := lay.Mappings()
+			if tc.column == "" && len(got) != 0 || tc.column != "" && (len(got) != 1 || got[0].Field != "sex" || got[0].Column != tc.column) {
+				t.Errorf("saved mappings = %+v, want Sex column %q", got, tc.column)
+			}
+			reopened := newEnvOn(t, filepath.Dir(e.td))
+			reopened.reopenInforceFile("ul", "")
+			if row, ok := reopened.identityGrid()["sex"]; !ok || row.Column != tc.column {
+				t.Errorf("reopened Sex = %+v, want column %q", row, tc.column)
+			}
+		})
+	}
+}
+
 // A UL product from a CSV whose headers are its admin system's (UI01_6a):
 // New product lands on Policies › In-force file with the identity fields
 // matched by name filled in and the format written (no field is required:

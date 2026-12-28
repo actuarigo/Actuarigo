@@ -1,0 +1,7 @@
+format_version: 2
+discount_rate: 0.04
+maturity_age: 42
+mortality: {table: mortality.csv}
+lapse: {rates_by_policy_year: [0]}
+cash_values:
+  pct_of_face: {by_policy_year: [0.2, 1], interpolate: true}

@@ -294,6 +294,10 @@ func reflectFieldsOf(t reflect.Type, prefix string, perPolicy bool) []assumption
 	return out
 }
 
+// tableFileKeys are the path keys that name a table of no declared shape
+// (meta.Table), by their last part: the default costs' and spreads'.
+var tableFileKeys = []string{"expected_loss_table", "downgrade_table", "pbr_rating_table", "rating_columns"}
+
 // applyMeta names each field from its meta (by key, an item's keys as
 // LIST[].KEY), orders it by its section in sections, and reports the keys
 // the table does not name.
@@ -306,6 +310,9 @@ func applyMeta(fields []assumptionField, metas map[string]meta, sections []strin
 			*missing = append(*missing, full)
 		}
 		f.Name, f.Label, f.Help, f.Unit, f.Example = m.Name, m.Name, m.Help, m.Unit, m.Example
+		if b := f.BlankDefault; b != nil && b.NoRow != "" { // the declaration's words, as the page's coverage line gives them
+			f.Help += " A policy that its table has no row for is " + b.NoRow + "."
+		}
 		f.Rate, f.Share = rateUnit(f.Unit)
 		if m.Kind != "" {
 			f.Kind = m.Kind
@@ -314,6 +321,7 @@ func applyMeta(fields []assumptionField, metas map[string]meta, sections []strin
 		f.PrefillWith = m.PrefillWith
 		f.DependsOn, f.Feature, f.Choices, f.First = m.DependsOn, m.Feature, m.Choices, m.First
 		f.TableShape = m.Table
+		f.IsTable = m.Table != "" || f.Kind == kindPath && slices.Contains(tableFileKeys, full[strings.LastIndex(full, ".")+1:])
 		if m.Blank != "" {
 			f.Blank = m.Blank
 		}
@@ -369,7 +377,7 @@ func listShape(key string) ([]assumptionField, string) {
 	switch k := listKey(key); k {
 	case "strategies", "secondary_guarantees", "riders", "expenses.items", "commissions.items":
 		return liabilityLists[k], kindList
-	case "survival_benefits":
+	case "survival_benefits", "rate_by_declaration":
 		return liabilityLists[k], kindVList
 	case "glwb":
 		return liabilityLists[k], kindItems
@@ -532,6 +540,11 @@ func liabilityFields() []assumptionField {
 			fields[i].Item = cloneSchemaFields(item)
 			applyMeta(fields[i].Item, liabilityItemMeta, Sections, listKey(fields[i].Key)+"[].", &missing)
 			fields[i].Shape = shape
+			if keys := assumptions.ItemKeys(fields[i].Key); isNamedList(fields[i].Key) {
+				for j := range fields[i].Item {
+					fields[i].Item[j].HeldWith = keys[fields[i].Item[j].Key].All()
+				}
+			}
 		}
 	}
 	vecLabels(fields)

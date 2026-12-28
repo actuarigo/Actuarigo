@@ -96,6 +96,21 @@ func TestLoadBonus(t *testing.T) {
 	}
 }
 
+// A blank terminal_bonus.on, however it is written, pays on death and
+// maturity: an empty list too, which the product page wrote through 0.3.0.
+func TestTerminalBonusOnBlank(t *testing.T) {
+	for _, on := range []string{"", "    on: ~\n", "    on: []\n", "    on: \"\"\n"} {
+		b, err := LoadBasis(writeBonusBasis(t, "dividends:\n  method: reversionary_bonus\n  bonus: {rate_by_policy_year: [0.02]}\n  terminal_bonus:\n    pct_of_total_by_policy_year: [0.1]\n"+on))
+		if err != nil {
+			t.Errorf("%q: %v", on, err)
+			continue
+		}
+		if x := b.Dividends.Bonus; !x.TerminalOnDeath || !x.TerminalOnMaturity || x.TerminalOnSurrender {
+			t.Errorf("%q: paid on death %v, maturity %v, surrender %v; want death and maturity", on, x.TerminalOnDeath, x.TerminalOnMaturity, x.TerminalOnSurrender)
+		}
+	}
+}
+
 func TestLoadBonusRejectsBadBlocks(t *testing.T) {
 	base := `dividends:
   method: reversionary_bonus

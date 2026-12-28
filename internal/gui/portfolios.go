@@ -44,7 +44,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
-	"github.com/goccy/go-yaml"
 )
 
 // Where new portfolio assumptions and strategy files go, beside the model.
@@ -140,14 +139,14 @@ func modelAssets(files Files, model string) ([]portfolioForm, []strategyForm, er
 		Portfolios []portfolioForm `yaml:"asset_portfolios"`
 		Strategies []strategyForm  `yaml:"asset_strategies"`
 	}
-	err = yaml.Unmarshal(raw, &m)
+	err = yamlx.Unmarshal(raw, &m)
 	return m.Portfolios, m.Strategies, err
 }
 
 // layoutRef is a file's layout resolved: a path, or a built-in's reserved
 // name as it is.
 func layoutRef(dir, l string) string {
-	if strings.HasPrefix(l, projection.BuiltinPrefix) {
+	if layout.Builtin(l) {
 		return l
 	}
 	return resolve(dir, l)
@@ -360,7 +359,7 @@ func projectionLineTags(files Files, model string) ([]string, error) {
 			Tags []string `yaml:"tags"`
 		} `yaml:"lines_of_business"`
 	}
-	if err := yaml.Unmarshal(raw, &m); err != nil {
+	if err := yamlx.Unmarshal(raw, &m); err != nil {
 		return nil, err
 	}
 	out := []string{}
@@ -403,8 +402,8 @@ func (s *Server) assetUse(ps []portfolioForm) assetUse {
 	files := s.files()
 	model := s.modelPath()
 	dir := filepath.Dir(model)
-	var sensFiles []string
-	for _, p := range s.projections().Projections {
+	projections := s.projections().Projections
+	for _, p := range projections {
 		rf, ok := readRunFileWith(files, p.RunFile)
 		if !ok {
 			continue
@@ -421,13 +420,8 @@ func (s *Server) assetUse(ps []portfolioForm) assetUse {
 		if st := strings.TrimSpace(rf.Strategy); st != "" && st != projection.StrategyNone {
 			u.strategies[st] = append(u.strategies[st], p.Name)
 		}
-		if rf.Sensitivities != "" {
-			if f := resolve(filepath.Dir(p.RunFile), rf.Sensitivities); !slices.Contains(sensFiles, f) && files.Exists(f) {
-				sensFiles = append(sensFiles, f)
-			}
-		}
 	}
-	for _, f := range sensFiles {
+	for _, f := range sensitivitiesFiles(files, projections) {
 		for _, x := range readSensitivityForms(f) {
 			for _, n := range x.PortfolioOrder {
 				u.sensPortfolios[n] = append(u.sensPortfolios[n], x.Name)
@@ -435,6 +429,21 @@ func (s *Server) assetUse(ps []portfolioForm) assetUse {
 		}
 	}
 	return u
+}
+
+// sensitivitiesFiles are the sensitivities files the projections name,
+// each once, those that exist.
+func sensitivitiesFiles(files Files, projections []projectionRow) []string {
+	var out []string
+	for _, p := range projections {
+		if p.Sensitivities == "" {
+			continue
+		}
+		if f := resolve(filepath.Dir(p.RunFile), p.Sensitivities); !slices.Contains(out, f) && files.Exists(f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // portfolioComplete says why a portfolio cannot run ("" when it can): no
@@ -479,7 +488,7 @@ func summarizePortfolio(files Files, dir string, p portfolioForm, val time.Time)
 	key, _ := json.Marshal([]any{dir, p, val})
 	deps := map[string]time.Time{}
 	dep := func(path string) {
-		if path == "" || strings.HasPrefix(path, projection.BuiltinPrefix) {
+		if path == "" || layout.Builtin(path) {
 			return
 		}
 		if info, err := files.Stat(path); err == nil {
@@ -684,20 +693,7 @@ func countAsLoaded(row *portfolioRow, reads []*assetFileRead, rejected []assets.
 			continue
 		}
 		r := &rows[i]
-		ids := map[string]bool{}
-		for _, b := range fr.bonds {
-			ids[b.ID] = true
-		}
-		var extra []assets.RejectedRow
-		dropped := map[string]bool{}
-		for _, rj := range rejected {
-			m := rejectedAsset.FindStringSubmatch(rj.Reason)
-			if rj.File != r.File || m == nil || !ids[m[1]] || dropped[m[1]] {
-				continue // the file's reader's own rejection, counted already
-			}
-			dropped[m[1]] = true
-			extra = append(extra, rj)
-		}
+		extra, dropped := laterRejections(fr.bonds, r.File, rejected)
 		if len(extra) == 0 {
 			continue
 		}
@@ -811,7 +807,7 @@ type assetFileRead struct {
 }
 
 func (f *assetFileRead) layoutPath() string {
-	if strings.HasPrefix(f.Layout, projection.BuiltinPrefix) {
+	if layout.Builtin(f.Layout) {
 		return ""
 	}
 	return f.Layout
@@ -961,7 +957,7 @@ var rejectedAsset = regexp.MustCompile(`^asset ([^:]*): `)
 // layoutRecord is a layout's record and its name in words, "" when it
 // does not read.
 func layoutRecord(path string) (string, string) {
-	if path == "" || strings.HasPrefix(path, projection.BuiltinPrefix) {
+	if path == "" || layout.Builtin(path) {
 		return "", ""
 	}
 	l, err := assets.LoadLayout(path)
@@ -1023,7 +1019,7 @@ func describeStrategy(files Files, dir string, st strategyForm, scheme string, s
 		row.BasedOn = resolve(filepath.Dir(row.File), strings.TrimSpace(ext))
 	}
 	// The kind and the purchases as the chain gives them.
-	if doc, _, _, err := yamlx.LoadMergedWith(row.File, yamlx.Options{PathKeys: assets.StrategyPathKeys, Operators: true}); err == nil {
+	if doc, _, _, err := yamlx.LoadMergedWith(row.File, assets.FileOptions(assets.StrategyPathKeys, nil)); err == nil {
 		if n := doc.Get("kind"); n != nil && n.IsStr {
 			row.Kind = strings.ToLower(strings.TrimSpace(n.Str))
 		}
@@ -1117,13 +1113,13 @@ func buysWords(doc *yamlx.Node) string {
 // mergedList is the length of a strategy file's list key, as its chain
 // gives it.
 func mergedList(path, key string) (int, bool) {
-	doc, _, _, err := yamlx.LoadMergedWith(path, yamlx.Options{PathKeys: assets.StrategyPathKeys, Operators: true})
+	doc, _, _, err := yamlx.LoadMergedWith(path, assets.FileOptions(assets.StrategyPathKeys, nil))
 	if err != nil {
 		return 0, false
 	}
 	text, _ := doc.Canonical()
 	var m map[string]any
-	if yaml.Unmarshal(text, &m) != nil {
+	if yamlx.Unmarshal(text, &m) != nil {
 		return 0, false
 	}
 	l, ok := m[key].([]any)
@@ -1159,9 +1155,9 @@ type portfoliosReq struct {
 	// its layout (absolute, or a built-in's name); Old is the file a
 	// Replace replaces.
 	Role   string `json:"role"`
-	File   string `json:"file"`
-	Layout string `json:"layout"`
-	Old    string `json:"old"`
+	File   string `json:"file" path:"file"`
+	Layout string `json:"layout" path:"file"`
+	Old    string `json:"old" path:"file"`
 }
 
 func (s *Server) postPortfolios(r *http.Request) (any, error) {
@@ -1265,6 +1261,14 @@ func (s *Server) changePortfolios(req portfoliosReq) error {
 		if err := checkTags(req.Tags); err != nil {
 			return err
 		}
+		raw, _, err := readDoc(s.files(), model)
+		if err != nil {
+			return err
+		}
+		// Asked before its assumptions file is written.
+		if err := s.baseListRefused(docReq{Kind: docProjection, Path: model, Values: map[string]any{"asset_portfolios": []any{req.Name}}}, raw); err != nil {
+			return err
+		}
 		from := ""
 		if req.Start == "copy" || req.Start == "extend" {
 			i := find(req.From)
@@ -1330,14 +1334,25 @@ func (s *Server) changePortfolios(req portfoliosReq) error {
 				return fmt.Errorf("%s does not load as an asset file format", filepath.Base(req.Layout))
 			}
 		}
-		role := "holdings"
-		if rec == assets.RecordExternalCashflows || rec == "legacy_external_cashflows" {
+		// The part the file plays is its record's Role in layoutCatalogs,
+		// the list that draws Holdings' Add buttons: a record offered
+		// there is one a portfolio takes, and nothing else is.
+		role := ""
+		switch rec {
+		case "legacy_holdings":
+			role = "holdings"
+		case "legacy_external_cashflows":
 			role = "cashflows"
-		} else if rec != assets.RecordBondHoldings && rec != assets.RecordMortgageHoldings && rec != assets.RecordStructuredHoldings && rec != assets.RecordExternalHoldings && rec != assets.RecordBondCallSchedule && rec != assets.RecordMortgagePenalties && rec != "legacy_holdings" {
+		default:
+			if wc := wizardCatalogOf(rec); wc != nil {
+				role = wc.Role
+			}
+		}
+		if role == "" {
 			return fmt.Errorf("%s reads %s files, not holdings or cash flows", filepath.Base(req.Layout), rec)
 		}
 		lay := req.Layout
-		if !strings.HasPrefix(lay, projection.BuiltinPrefix) {
+		if !layout.Builtin(lay) {
 			lay = relTo(dir, lay)
 		}
 		entry := assetFileForm{File: relInside(dir, req.File), Layout: lay}
@@ -1561,7 +1576,7 @@ func newStrategyBody(name, kind, start, spreads string) (string, error) {
 func modelSpreads(files Files, dir string, ss []strategyForm) string {
 	for _, st := range ss {
 		file := resolve(dir, st.File)
-		doc, _, _, err := yamlx.LoadMergedWith(file, yamlx.Options{PathKeys: assets.StrategyPathKeys, Operators: true})
+		doc, _, _, err := yamlx.LoadMergedWith(file, assets.FileOptions(assets.StrategyPathKeys, nil))
 		if err != nil {
 			continue
 		}
@@ -1667,20 +1682,24 @@ func (s *Server) writeStrategies(model string, ss []strategyForm) error {
 // it: each of the model's portfolios on it loaded alone as a pool (its
 // holdings layouts' attributes are what its rules may name), else the
 // file alone.
-func (s *Server) checkPortfolioInRun(path string) error {
+// The file is read at path, in the place of the model's file as.
+func (s *Server) checkPortfolioInRun(as, path string) error {
 	model := s.modelPath()
 	if model == "" {
 		return checkDoc(nil, docPortfolio, path)
 	}
 	ps, _, _ := modelAssets(s.files(), model)
 	dir := filepath.Dir(model)
-	abs, _ := filepath.Abs(path)
+	abs, _ := filepath.Abs(as)
 	checked := false
 	for _, p := range ps {
 		if p.Assumptions == "" || resolve(dir, p.Assumptions) != abs || portfolioComplete(s.files(), dir, p) != "" {
 			continue
 		}
 		checked = true
+		if as != path {
+			p.Assumptions = path
+		}
 		if row := summarizePortfolio(s.files(), dir, p, s.holdingsDate()); len(row.Errors) > 0 {
 			return errors.New(strings.Join(row.Errors, "\n"))
 		}
@@ -1825,7 +1844,7 @@ func (s *Server) moveWeights(model, path string) error {
 	switch {
 	case row.Universe == "":
 		return errors.New("the strategy has no file of what it buys: choose one on its page")
-	case row.Layout == assets.BuiltinPurchaseUniverse || strings.HasPrefix(row.Layout, projection.BuiltinPrefix):
+	case row.Layout == assets.BuiltinPurchaseUniverse || layout.Builtin(row.Layout):
 		return errors.New("the built-in format reads the file's share column: give the file a format of its own first (Assets › File formats › New file format…)")
 	}
 	abs, _ := filepath.Abs(path)

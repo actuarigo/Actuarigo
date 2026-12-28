@@ -98,8 +98,10 @@ func (w work) inside(path string) bool {
 // the store.
 func (f *Folder) materialize(dir string, inputs []Input) (work, error) {
 	files := make([]string, len(inputs))
+	held := make(map[string]bool, len(inputs))
 	for i, in := range inputs {
 		files[i] = in.File
+		held[filepath.Clean(in.File)] = true
 	}
 	root, err := CommonRoot(files)
 	if err != nil {
@@ -120,11 +122,64 @@ func (f *Folder) materialize(dir string, inputs []Input) (work, error) {
 		if err := f.copyBlob(in.Hash, filepath.Join(dir, ".tmp"), dst); err != nil {
 			return w, fmt.Errorf("input %s (%s): %w", in.File, in.Role, err)
 		}
+		if in.Role == "layout" {
+			if err := localizeMappingTables(dst, in.File, held); err != nil {
+				return w, fmt.Errorf("layout %s: %w", in.File, err)
+			}
+		}
 	}
 	if err := os.RemoveAll(filepath.Join(dir, ".tmp")); err != nil {
 		return w, err
 	}
 	return w, nil
+}
+
+// localizeMappingTables makes absolute from_table paths relative to
+// the format. Materialization preserves the relative locations of all
+// inputs, so the same text works in each run's scratch folder.
+func localizeMappingTables(dst, source string, held map[string]bool) error {
+	raw, err := yamlx.ReadYAML(dst)
+	if err != nil || !bytes.Contains(raw, []byte("from_table")) {
+		return err
+	}
+	doc, err := yamlx.ParseText(raw, source)
+	if err != nil {
+		return err
+	}
+	fields := doc.Get("fields")
+	if fields == nil {
+		return nil
+	}
+	changed := false
+	for _, field := range fields.Values {
+		// A field is a mapping or a list of rules, each of which can
+		// name a table. Leave unrelated values and code maps alone.
+		specs := field.Items
+		if field.Kind == yamlx.MapNode {
+			specs = []*yamlx.Node{field}
+		}
+		for _, spec := range specs {
+			v := spec.Get("from_table")
+			if v == nil || !v.IsStr {
+				continue
+			}
+			path := strings.TrimSpace(v.Str)
+			if !filepath.IsAbs(path) || !held[filepath.Clean(path)] {
+				continue
+			}
+			rel, err := filepath.Rel(filepath.Dir(source), path)
+			if err != nil {
+				return err
+			}
+			v.Str = filepath.ToSlash(rel)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	body, _ := doc.Canonical()
+	return yamlx.WriteFileAtomic(dst, body, 0o644)
 }
 
 func (f *Folder) copyBlob(h store.Hash, tmp, dst string) error {
@@ -403,11 +458,12 @@ type execution struct {
 
 // prepared is a period's model loaded from its materialized snapshot.
 type prepared struct {
-	w     work
-	model *runner.Model
-	setup reporting.Setup
-	plans []*plan.Plan
-	files map[string][]string
+	adequacy []compile.Adequacy
+	w        work
+	model    *runner.Model
+	setup    reporting.Setup
+	plans    []*plan.Plan
+	files    map[string][]string
 	// information are the close's own lines (EB2a): its date against the
 	// model's, the values carried from an earlier close, the entities
 	// another valuation holds.
@@ -419,13 +475,45 @@ func outside(path, role string) error {
 	return fmt.Errorf("the model reads %s (%s) from outside the period's snapshot: it is named by an absolute path; name it relative to the file that names it, then refresh the period's inputs", path, role)
 }
 
+// snapshotPlans resolves built-ins and local packages the same way for
+// execution and step readback. A signed close keeps the plans it ran.
+func snapshotPlans(w work, setup reporting.Setup, inputs []Input) ([]*plan.Plan, error) {
+	for _, s := range append(slices.Clone(setup.Sources), setup.Others...) {
+		if !w.inside(s) {
+			return nil, outside(s, RoleSetup)
+		}
+	}
+	for _, b := range setup.Bases {
+		if !regimes.Bare(b) && !w.inside(b) {
+			return nil, fmt.Errorf("the regime package %s is outside the period's snapshot: name it relative to the reporting setup", b)
+		}
+	}
+	held := make([]string, 0, len(inputs))
+	for _, in := range inputs {
+		held = append(held, w.at(in.File))
+	}
+	return compile.LoadPlans(setup, compile.SnapshotBuiltins(held))
+}
+
+func checkPlanPaths(w work, setup reporting.Setup, plans []*plan.Plan, date string) error {
+	for _, p := range plans {
+		for _, file := range append(planFiles(p), compile.SettingFiles(setup.AtDate(date), p)...) {
+			if !w.inside(file) {
+				return outside(file, RolePlan)
+			}
+		}
+	}
+	return nil
+}
+
 // prepare materializes the inputs into workDir and loads the model, its
 // reporting setup and the bases' plans from there, refusing any file they
 // read from outside the snapshot (a file named by an absolute path would be
 // read from the model folder, not the period's blobs): the model's input
 // files, the setup, the regime packages and every file a plan's path keys
-// name. The caller removes workDir.
-func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir string) (*prepared, error) {
+// name. The caller removes workDir. asRun is for display alone
+// (OpenCloseAsRun): a run is refused what its page is to put right.
+func (f *Folder) prepare(ctx context.Context, workDir string, meta *File, inputs []Input, storeDir string, asRun bool) (*prepared, error) {
 	// The opening balances import is read from the store by the balances
 	// runtime (opening), not materialized with the model.
 	var modelInputs []Input
@@ -439,29 +527,12 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 		return nil, err
 	}
 	mf := meta.Model
-	cl, err := f.openClose(w, meta)
+	cl, err := f.openClose(w, meta, asRun)
 	if err != nil {
 		return nil, err
 	}
 	setup := cl.setup
-	for _, s := range append(slices.Clone(setup.Sources), setup.Others...) {
-		if !w.inside(s) {
-			return nil, outside(s, RoleSetup)
-		}
-	}
-	for _, b := range setup.Bases {
-		if !regimes.Bare(b) && !w.inside(b) {
-			return nil, fmt.Errorf("the regime package %s is outside the period's snapshot: name it relative to the reporting setup", b)
-		}
-	}
-	// A built-in basis is read from the snapshot's own copy of its files
-	// (P1): a signed close keeps the steps it was signed on. Its plans say
-	// whether the model's assets are read (Selection).
-	held := make([]string, 0, len(modelInputs))
-	for _, in := range modelInputs {
-		held = append(held, w.at(in.File))
-	}
-	plans, err := compile.LoadPlans(setup, compile.SnapshotBuiltins(held))
+	plans, err := snapshotPlans(w, setup, modelInputs)
 	if err != nil {
 		return nil, err
 	}
@@ -478,12 +549,8 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 			return nil, outside(in.Path, in.Role)
 		}
 	}
-	for _, p := range plans {
-		for _, file := range append(planFiles(p), compile.SettingFiles(setup.AtDate(meta.ValuationDate), p)...) {
-			if !w.inside(file) {
-				return nil, outside(file, RolePlan)
-			}
-		}
+	if err := checkPlanPaths(w, setup, plans, meta.ValuationDate); err != nil {
+		return nil, err
 	}
 	setup, carried, err := compile.ForClose(setup, plans, meta.ValuationDate)
 	if err != nil {
@@ -495,7 +562,13 @@ func (f *Folder) prepare(workDir string, meta *File, inputs []Input, storeDir st
 			files[role] = append(files[role], w.at(in.File))
 		}
 	}
-	return &prepared{w: w, model: model, setup: setup, plans: plans, files: files, information: cl.information(plans, carried, files)}, nil
+	pr := &prepared{w: w, model: model, setup: setup, plans: plans, files: files, information: cl.information(plans, carried, files)}
+	if len(setup.USStat.AssetAdequacy) > 0 {
+		if err := pr.prepareAdequacy(ctx, meta.ValuationDate, inputs); err != nil {
+			return nil, err
+		}
+	}
+	return pr, nil
 }
 
 // checkSnapshot is New's and Refresh's refusal of a model that reads
@@ -507,7 +580,7 @@ func (f *Folder) checkSnapshot(meta *File, inputs []Input) error {
 		return err
 	}
 	defer os.RemoveAll(scratch)
-	_, err = f.prepare(filepath.Join(scratch, WorkFolder), meta, inputs, "")
+	_, err = f.prepare(context.Background(), filepath.Join(scratch, WorkFolder), meta, inputs, "", false)
 	return err
 }
 
@@ -516,7 +589,17 @@ func (f *Folder) checkSnapshot(meta *File, inputs []Input) error {
 // storeDir is the LCF store the runs read and write ("" for none: every
 // line projects, as Verify wants); op the period's opening, the balances
 // steps' runtime. work/ is removed on every exit.
-func (f *Folder) execute(ctx context.Context, p *Period, dir string, meta *File, inputs []Input, storeDir string, op *opening) (*execution, error) {
+//
+// A panic here is its error (a graph node recovers its own, as that node's
+// failure; this covers the compile, the ladder and the results' files): the
+// close stays open with no requirements.yaml, so it reads as not run and
+// cannot be signed until a run finishes.
+func (f *Folder) execute(ctx context.Context, p *Period, dir string, meta *File, inputs []Input, storeDir string, op *opening) (_ *execution, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("period %s: %w", p.Date, internalError(r))
+		}
+	}()
 	// A close folder can be relative, but Check uses an absolute scratch
 	// folder. Anchor both work folders so the compiler hashes the same
 	// materialized plan files.
@@ -525,7 +608,9 @@ func (f *Folder) execute(ctx context.Context, p *Period, dir string, meta *File,
 		return nil, err
 	}
 	defer os.RemoveAll(workDir)
-	pr, err := f.prepare(workDir, meta, inputs, storeDir)
+	// The one refusal of a current file its page is to put right: the
+	// analysis of change below reads the inputs as past closes ran them.
+	pr, err := f.prepare(ctx, workDir, meta, inputs, storeDir, false)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +629,7 @@ compileClose:
 	// The steps that read the analysis of change wait for its rungs
 	// (IF1b): the ladder hook finishes them, else the close does below.
 	deferred := &compile.Deferred{}
-	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Files: pr.files, Balances: op, Cache: cache,
+	g, req, err := compile.Compile(pr.setup, pr.plans, pr.model, compile.Inputs{Adequacy: pr.adequacy, Files: pr.files, Balances: op, Cache: cache,
 		ScenarioSets: filepath.Join(workDir, ScenarioSetsFolder), Blobs: f.st, Work: workDir, Deferred: deferred, Prior: meta.Prior, PriorResults: f.priorResults(meta.Prior)})
 	if err != nil {
 		return nil, err
@@ -736,13 +821,14 @@ compileClose:
 	if err := writeIFRS17Groups(dir, pr.model, rep, notices); err != nil {
 		return nil, err
 	}
-	// A statement whose reconciliation does not close blocks sign-off only
-	// (the program is wrong, not an input).
-	defects, err := writeIFRS17Statements(dir, pr.model, rep, notices)
+	// A statement whose reconciliation does not close (the program is
+	// wrong, not an input), or whose actual amounts cannot be told between
+	// cohorts, blocks sign-off only.
+	waits, err := writeIFRS17Statements(dir, pr.model, rep, notices)
 	if err != nil {
 		return nil, err
 	}
-	req.Inputs = append(req.Inputs, defects...)
+	req.Inputs = append(req.Inputs, waits...)
 	if err := writeCloseResults(dir, pr, req, rep); err != nil {
 		return nil, err
 	}
@@ -824,9 +910,9 @@ func linePlace(m *runner.Model) func(line string) (string, string) {
 // writeIFRS17Statements writes the close's IFRS 17 statements of contracts
 // issued (IF4): ifrs17_statement.csv, ifrs17_reconciliation.csv and
 // ifrs17_disclosures.csv, the notices first; none when no group was
-// valued. The defects are the reconciliations that do not close.
+// valued. It returns what sign-off waits for (compile.IFRS17Statements).
 func writeIFRS17Statements(dir string, m *runner.Model, rep *rungraph.Report, notices []string) ([]compile.MissingInput, error) {
-	st, rec, disc, defects := compile.IFRS17Statements(rep, linePlace(m))
+	st, rec, disc, open := compile.IFRS17Statements(rep, linePlace(m))
 	if st == nil {
 		return nil, nil
 	}
@@ -843,7 +929,7 @@ func writeIFRS17Statements(dir string, m *runner.Model, rep *rungraph.Report, no
 			return nil, err
 		}
 	}
-	return defects, nil
+	return open, nil
 }
 
 // scalarsOf is a compiled node's scalars as a node output writes them.
@@ -905,6 +991,10 @@ func writeResults(dir string, rep *rungraph.Report, engine string, notices ...st
 		case rungraph.Done, rungraph.Cached:
 			o = &rungraph.NodeOutput{Key: n.Key, Engine: engine}
 			if out, ok := rep.Output(n.ID); ok {
+				if why, ok := out.(compile.AdequacyUnavailable); ok {
+					o.NotComputed = string(why)
+					o.Notes = []string{string(why)}
+				}
 				if r, ok := out.(*compile.Result); ok {
 					o.Scalars = scalarsOf(r.Scalars)
 					o.Path = r.Path

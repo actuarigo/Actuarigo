@@ -28,7 +28,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/scenarios"
-	"github.com/goccy/go-yaml"
 )
 
 // errNoModel is the answer when no model is open (MF1b: Home then shows
@@ -68,7 +67,7 @@ func yamlTop(files Files, path string) map[string]any {
 // yamlTopOf is yamlTop on a file's bytes.
 func yamlTopOf(raw []byte) map[string]any {
 	var m map[string]any
-	if yaml.Unmarshal(raw, &m) != nil || m == nil {
+	if yamlx.Unmarshal(raw, &m) != nil || m == nil {
 		return nil
 	}
 	return m
@@ -221,6 +220,9 @@ type projectionsResp struct {
 	// SharedWith lists, by run file, the other projections (by name) that
 	// read the same interest rate and index scenario files.
 	SharedWith map[string][]string `json:"shared_with"`
+	// Errors are what still keeps the projection an override was saved to
+	// from loading.
+	Errors []string `json:"errors,omitempty"`
 }
 
 // runFileMark is the key every run file has, for a quick look before the
@@ -386,7 +388,7 @@ func (s *Server) getProjections(r *http.Request) (any, error) {
 // itself, in its own projection file).
 type projectionsReq struct {
 	Action  string         `json:"action"`
-	RunFile string         `json:"run_file"`
+	RunFile string         `json:"run_file" path:"file"`
 	Name    string         `json:"name"`
 	Lines   []string       `json:"lines"`
 	Set     map[string]any `json:"set"`
@@ -401,7 +403,17 @@ func (s *Server) postProjections(r *http.Request) (any, error) {
 	if err := s.changeProjections(req); err != nil {
 		return nil, err
 	}
-	return s.projections(), nil
+	resp := s.projections()
+	if req.Action == "override" {
+		run, _ := filepath.Abs(req.RunFile)
+		for _, p := range resp.Projections {
+			if p.RunFile == run {
+				_, err := projection.LoadSettings(p.ProjectionFile)
+				resp.Errors = uiTexts(err)
+			}
+		}
+	}
+	return resp, nil
 }
 
 // changeProjections makes one change; every path it writes or deletes is a
@@ -829,7 +841,7 @@ func (s *Server) override(p *projectionRow, list projectionsResp, set map[string
 		return err
 	}
 	if _, err := projection.LoadSettings(own); err != nil {
-		if refused := refusedValues(wasErr, err); refused != nil {
+		if refused := refusedValues(wasErr, err, parsedDoc(raw), parsedDoc(text)); refused != nil {
 			return errors.Join(refused, s.files().Write(own, raw))
 		}
 	}
@@ -966,6 +978,9 @@ func (s *Server) putRunFile(path string, rf runner.RunFile, exclusive, creating 
 	}
 	if exclusive {
 		return s.files().WriteNew(path, text)
+	}
+	if was, exists, err := readDoc(s.files(), path); err == nil && exists {
+		text = patchedRunFile(path, was, text)
 	}
 	return s.files().Write(path, text)
 }

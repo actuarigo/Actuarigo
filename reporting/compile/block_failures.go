@@ -8,7 +8,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
 	"github.com/actuarigo/actuarigo/internal/runner"
-	"github.com/actuarigo/actuarigo/projection"
 )
 
 func recordFailedSolve(model *runner.Model, blocks []solveBlockRun, err error) {
@@ -62,13 +61,8 @@ func (c *compiler) holdingBlocks() map[string][]string {
 	files := map[string][]string{}
 	for _, portfolio := range c.model.Settings().Portfolios {
 		for _, class := range portfolio.Classes {
-			holdings := append([]projection.AssetFile{{File: class.File, Layout: class.Layout}}, class.Companions...)
-			for _, holding := range holdings {
-				for _, path := range []string{holding.File, holding.Layout} {
-					if path != "" {
-						files[path] = append(files[path], byPortfolio[portfolio.Name]...)
-					}
-				}
+			for _, path := range holdingsFiles(class) {
+				files[path] = append(files[path], byPortfolio[portfolio.Name]...)
 			}
 		}
 	}

@@ -187,8 +187,8 @@ type expenseItemFile struct {
 	Name      *string             `yaml:"name"`
 	CountsAs  *string             `yaml:"counts_as"`
 	ChargedOn *string             `yaml:"charged_on"`
-	Rate      *Varying[float64]   `yaml:"rate" blank:"0" blankclass:"feature"`
-	ByYear    *Varying[[]float64] `yaml:"rate_by_policy_year" blank:"0" blankclass:"feature"`
+	Rate      *Varying[float64]   `yaml:"rate" blank:"0" blankclass:"feature" meaning:"charged_on,counts_as"`
+	ByYear    *Varying[[]float64] `yaml:"rate_by_policy_year" blank:"0" blankclass:"feature" meaning:"charged_on,counts_as,from_policy_year"`
 	Inflation *Varying[float64]   `yaml:"inflation" blank:"0" blankclass:"additive"`
 	From      *int                `yaml:"from_policy_year" blank:"1" blankclass:"feature" blankhelp:"from issue"`
 	To        *int                `yaml:"to_policy_year" blank:"for life" blankclass:"feature"`
@@ -200,7 +200,7 @@ type expenseItemFile struct {
 	// one was made from (asExpense): its Reads' places are the commission
 	// item's fields, so a policy's values are set in it (readFor). nil for
 	// an expense item.
-	fromCommission func(Policy) (expenseItemFile, error)
+	fromCommission func(ItemReads, Policy) (expenseItemFile, error)
 }
 
 // expenseItemPlain is expenseItemFile with no decoder of its own, for
@@ -222,8 +222,8 @@ func (f *expenseItemFile) UnmarshalYAML(unmarshal func(any) error) error {
 type commissionItemFile struct {
 	Name      *string             `yaml:"name"`
 	ChargedOn *string             `yaml:"charged_on"`
-	Rate      *Varying[float64]   `yaml:"rate" blank:"0" blankclass:"feature"`
-	ByYear    *Varying[[]float64] `yaml:"rate_by_policy_year" blank:"0" blankclass:"feature"`
+	Rate      *Varying[float64]   `yaml:"rate" blank:"0" blankclass:"feature" meaning:"charged_on"`
+	ByYear    *Varying[[]float64] `yaml:"rate_by_policy_year" blank:"0" blankclass:"feature" meaning:"charged_on,from_policy_year"`
 	Inflation *Varying[float64]   `yaml:"inflation" blank:"0" blankclass:"additive"`
 	From      *int                `yaml:"from_policy_year" blank:"1" blankclass:"feature" blankhelp:"from issue"`
 	To        *int                `yaml:"to_policy_year" blank:"for life" blankclass:"feature"`
@@ -248,8 +248,8 @@ func (f *commissionItemFile) UnmarshalYAML(unmarshal func(any) error) error {
 
 func (f commissionItemFile) asExpense() expenseItemFile {
 	return expenseItemFile{Name: f.Name, ChargedOn: f.ChargedOn, Rate: f.Rate, ByYear: f.ByYear, Inflation: f.Inflation, From: f.From, To: f.To, Reads: f.Reads,
-		heaped: f.Heaped, chargedBack: f.ChargedBack, fromCommission: func(p Policy) (expenseItemFile, error) {
-			c, err := ReadItem(f, f.Reads, p)
+		heaped: f.Heaped, chargedBack: f.ChargedBack, fromCommission: func(reads ItemReads, p Policy) (expenseItemFile, error) {
+			c, err := ReadItem(f, reads, p)
 			if err != nil {
 				return expenseItemFile{}, err
 			}
@@ -262,11 +262,11 @@ func (f commissionItemFile) asExpense() expenseItemFile {
 // commission item's own fields, never the expense item's of the same
 // place (a commission has no counts_as, so its from and to years sit one
 // field earlier).
-func (f expenseItemFile) readFor(p Policy) (expenseItemFile, error) {
+func (f expenseItemFile) readFor(reads ItemReads, p Policy) (expenseItemFile, error) {
 	if f.fromCommission != nil {
-		return f.fromCommission(p)
+		return f.fromCommission(reads, p)
 	}
-	return ReadItem(f, f.Reads, p)
+	return ReadItem(f, reads, p)
 }
 
 // costList is which list an item is in.
@@ -358,8 +358,8 @@ func buildCostItems(l costList, files []expenseItemFile) ([]CostItem, []error) {
 			continue
 		}
 		if f.Reads.Any() {
-			it.PerPolicy = NewItemPolicy(key, f.Reads, func(p Policy) (*CostItem, error) {
-				ff, err := f.readFor(p)
+			it.PerPolicy = NewItemPolicy(key, key, f.Reads, func(reads ItemReads, p Policy) (*CostItem, error) {
+				ff, err := f.readFor(reads, p)
 				if err != nil {
 					return nil, err
 				}
@@ -426,7 +426,9 @@ func (f expenseItemFile) build(l costList, key string, i int, it *CostItem) erro
 		}
 		switch {
 		case it.From < 1:
-			b.errorf("%s: from policy year %d must be 1 or more", it.Name, it.From)
+			b.add(yamlx.Worded(fmt.Sprintf("%s: %s: from policy year %d must be 1 or more", b.key, it.Name, it.From), &yamlx.ValueError{Key: b.at("from_policy_year"), Value: it.From, Rule: "must be 1 or more"}))
+		case f.To != nil && it.To < 1:
+			b.add(yamlx.Worded(fmt.Sprintf("%s: %s: to policy year %d must be 1 or more", b.key, it.Name, it.To), &yamlx.ValueError{Key: b.at("to_policy_year"), Value: it.To, Rule: "must be 1 or more"}))
 		case f.To != nil && it.To < it.From:
 			b.errorf("%s: to policy year %d is before from policy year %d", it.Name, it.To, it.From)
 		}

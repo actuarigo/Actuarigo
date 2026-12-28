@@ -39,8 +39,7 @@ func (c *compiler) requireCurveInput(fs *fstep, ref, what string) {
 	if _, file, why := c.snapshot("curve " + ref); why != "" {
 		kind, target = "file", file
 	}
-	c.requireInputRef(fs, kind, target, fs.memberContext, what)
-	input := &c.req.Inputs[len(c.req.Inputs)-1]
+	input := c.requireInputRef(fs, kind, target, fs.memberContext, what)
 	input.Source = "market"
 	if len(files) > 0 {
 		input.File = files[0]

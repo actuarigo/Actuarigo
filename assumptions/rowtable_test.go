@@ -118,7 +118,7 @@ func TestRuleTableOptions(t *testing.T) {
 		t.Errorf("value beside from_table: %v", err)
 	}
 	h := Varying[float64]{holdings: true}
-	if err := yaml.Unmarshal([]byte("- {rating: A, from_table: t.csv}\n"), &h); err == nil || !strings.Contains(err.Error(), "for the whole key") {
+	if err := yaml.Unmarshal([]byte("- {rating: A, from_table: t.csv}\n"), &h); err != nil || !h.ruleTablePending() {
 		t.Errorf("a holding rule's table: %v", err)
 	}
 }

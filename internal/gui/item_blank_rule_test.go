@@ -57,7 +57,7 @@ func TestItemBlankRuleSavedEveryKey(t *testing.T) {
 		t.Fatalf("the treaty's share by plan: %v", out)
 	}
 	raw, _ := os.ReadFile(p)
-	if !hasRules(string(raw), "    ", "quota_share", "{plan: A1}", "{plan: MP5, value: 0.5}", "{}") {
+	if !hasRules(string(raw), "    ", "quota_share", "{plan: A1}", "{plan: MP5, value: 0.50}", "{}") {
 		t.Errorf("the saved treaty has no quota_share rules A1 blank, MP5 0.5, others blank:\n%s", raw)
 	}
 

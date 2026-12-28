@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,8 +96,7 @@ func TestFaceAmountDesigns(t *testing.T) {
 	}
 	e.js(`(() => { document.querySelector("#harness [data-paste]").click(); const i = document.querySelector('#harness input[aria-label="Multiple of the face at issue as a list"]');
 		const d = new DataTransfer(); d.setData("text", `+jsonString(strings.Join(col, "\n"))+`);
-		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
-		i.dispatchEvent(new Event("change")); return true; })()`, nil)
+		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); return true; })()`, nil)
 	if got := e.out(); got != `{"face_by_policy_year":[1,1,1,1,1,0.95,0.9,0.85,0.8,0.75,0.5]}` {
 		t.Errorf("the pasted schedule writes %s", got)
 	}
@@ -275,6 +275,166 @@ func TestCashValueOnProductPage(t *testing.T) {
 		t.Errorf("the basis note's link: %q", link)
 	}
 	e.js(`document.querySelector('`+fld+` [data-cv-basis] a').click()`, nil)
-	e.wait(`location.hash === "#/projection?s=field-nonforfeiture" && document.getElementById("page-title").textContent === "Liabilities" && !!document.querySelector("#field-nonforfeiture.landed")`)
+	// The row is below the window until the link's landing scrolls to it: landed on, and in view.
+	e.wait(`location.hash === "#/projection?s=field-nonforfeiture" && document.getElementById("page-title").textContent === "Liabilities" && ` + landedOn("field-nonforfeiture") + ` && ((r) => r.top >= 0 && r.bottom <= innerHeight)(document.getElementById("field-nonforfeiture").getBoundingClientRect())`)
 	e.noErrors("cash value on the product page")
+}
+
+// ACT-429: a face growth number given by rules and a schedule or a share of
+// face read from a table are drawn as the file gives them, in words with
+// their source; another setting of the block changed saves with them kept;
+// and a table picked in the share's menu is written.
+func TestFaceCashReads(t *testing.T) {
+	e := newEnv(t)
+	file := filepath.Join(e.td, "liability_assumptions_term.yaml")
+	raw, _ := os.ReadFile(file)
+	writeTo(t, filepath.Join(e.td, "shares.csv"), "policy_year,rate\n1,0.1\n2,0.2\n")
+	write := func(block string) { writeTo(t, file, string(raw)+"\n"+block+"\n") }
+	save := func(want string) {
+		t.Helper()
+		var ok bool
+		if e.js(saveClick, &ok); !ok {
+			t.Fatal("not saved")
+		}
+		var text string
+		for range 50 {
+			if text = e.readFile("liability_assumptions_term.yaml"); strings.Contains(text, want) {
+				return
+			}
+			e.js(`new Promise((r) => setTimeout(() => r(true), 100))`, nil)
+		}
+		t.Fatalf("saved, want %q in\n%s", want, text)
+	}
+	const face, cash = `[id="field-death_benefit"]`, `[id="field-cash_values"]`
+
+	write("death_benefit: {face_growth: {basis: simple, to_policy_year: [{sex: female, value: 10}, {value: 12}]}}")
+	e.open("/product/term/features/death_benefit")
+	if rb := e.readBackFor("death_benefit"); !strings.Contains(rb, "through a policy year set per policy by rules on sex") {
+		t.Errorf("rules in words: %q", rb)
+	}
+	e.wait(`/2 rules|Varies/.test(document.querySelector('` + face + ` [data-part="to_policy_year"]').textContent + [...document.querySelectorAll('` + face + ` [data-part="to_policy_year"] input')].map((x) => x.value).join())`)
+	e.screenshot("face_growth_by_rules")
+	e.segIn(face, "Applied", "At each anniversary")
+	// The rules not changed keep the file's own text; the block holds the same
+	// values however it is spelled, and runs as they do.
+	const kept = "death_benefit: {face_growth: {basis: simple, step: annual, to_policy_year: [{sex: female, value: 10}, {value: 12}]}}"
+	save(kept)
+	saved := e.readFile("liability_assumptions_term.yaml")
+	if want := string(raw) + "\n" + kept + "\n"; saved != want {
+		t.Errorf("more than the block changed in\n%s", saved)
+	}
+	if held := jsonText(t, savedKey(t, file, "death_benefit")); held != `{"face_growth":{"basis":"simple","step":"annual","to_policy_year":[{"sex":"female","value":10},{"value":12}]}}` {
+		t.Errorf("the file holds %s", held)
+	}
+	run := e.kb8Run("term", "")
+	write(`death_benefit: {face_growth: {basis: simple, step: annual, to_policy_year: [{"sex":"female","value":10},{"value":12}]}}`)
+	if spelled := e.kb8Run("term", ""); len(run) == 0 || !maps.Equal(run, spelled) {
+		t.Error("the saved file does not run as the same values written out")
+	}
+	writeTo(t, file, saved)
+	e.open("/home")
+	e.open("/product/term/features/death_benefit")
+	if rb := e.readBackFor("death_benefit"); !strings.Contains(rb, "through a policy year set per policy by rules on sex") {
+		t.Errorf("opened again, the rules in words: %q", rb)
+	}
+	if got := e.segChosen(face, "Applied"); got != "At each anniversary" {
+		t.Errorf("opened again, applied %q", got)
+	}
+	e.saveNow("nothing changed")
+	if again := e.readFile("liability_assumptions_term.yaml"); again != saved {
+		t.Errorf("a save of nothing changed the file:\n%s", again)
+	}
+
+	write("death_benefit: {face_by_policy_year: {from_table: shares.csv}}")
+	e.open("/home")
+	e.open("/product/term/features/death_benefit")
+	if rb := e.readBackFor("death_benefit"); !strings.Contains(rb, "read per policy from the table shares.csv") {
+		t.Errorf("a table in words: %q", rb)
+	}
+	if got := e.segChosen(face, "Face amount over time: design"); got != "Set by policy year" {
+		t.Errorf("a schedule read from a table is drawn as %q", got)
+	}
+	e.screenshot("face_from_table")
+
+	write("cash_values: {pct_of_face: {by_policy_year: {from_table: shares.csv}}}")
+	e.open("/home")
+	e.open("/product/term/features/cash_values")
+	if rb := e.readBackFor("cash_values"); !strings.Contains(rb, "read per policy from the table shares.csv") {
+		t.Errorf("a table in words: %q", rb)
+	}
+	e.screenshot("cash_from_table")
+	e.segIn(cash, "Within a policy year", "Grows monthly to the year-end value")
+	save("cash_values: {pct_of_face: {by_policy_year: {from_table: shares.csv}, interpolate: true}}")
+
+	write("cash_values: {pct_of_face: {by_policy_year: [0.05]}}")
+	e.open("/home")
+	e.open("/product/term/features/cash_values")
+	e.act355Pick(cash+` [data-part="by_policy_year"]`, filepath.Join(e.td, "shares.csv"))
+	save("cash_values: {pct_of_face: {by_policy_year: {from_table: shares.csv}}}")
+	e.noErrors("numbers of a block read per policy")
+}
+
+// ACT-429: another choice made in the block while a picked table is read. The
+// cash value's own setting is kept beside the table; another design takes no
+// table, even when the first is chosen again, and the page says it was not
+// used. What the page shows is what is saved.
+func TestFaceCashPickLandsAfterAChoice(t *testing.T) {
+	for _, c := range []struct {
+		name, block, route, sel, in, label string
+		choices                            []string
+		want                               string
+		lost                               bool
+	}{
+		{name: "cash value within a year", block: "cash_values: {pct_of_face: {by_policy_year: [0.05]}}", route: "/product/term/features/cash_values",
+			sel: `[id="field-cash_values"] [data-part="by_policy_year"]`, in: `[id="field-cash_values"]`, label: "Within a policy year", choices: []string{"Grows monthly to the year-end value"},
+			want: "interpolate: true"},
+		{name: "face design", block: "death_benefit: {face_by_policy_year: [0.5]}", route: "/product/term/features/death_benefit",
+			sel: `[id="field-death_benefit"] [data-part="face_by_policy_year"]`, in: `[id="field-death_benefit"]`, label: "Face amount over time: design", choices: []string{"Level"},
+			want: "death_benefit: {face_by_policy_year: [1]}", lost: true},
+		{name: "face growth's last year", block: "death_benefit: {face_growth: {to_policy_year: {from_inforce: issue_age}}}", route: "/product/term/features/death_benefit",
+			sel: `[id="field-death_benefit"] [data-part="to_policy_year"]`, in: `[id="field-death_benefit"]`, label: "Face amount over time: design", choices: []string{"Level"},
+			want: "death_benefit: {face_by_policy_year: [1]}", lost: true},
+		{name: "cash value design", block: "cash_values: {pct_of_face: {by_policy_year: [0.05]}}", route: "/product/term/features/cash_values",
+			sel: `[id="field-cash_values"] [data-part="by_policy_year"]`, in: `[id="field-cash_values"]`, label: "Cash value paid on lapse: design", choices: []string{"None"},
+			want: "cash_values: {pct_of_face: {by_policy_year: [0]}}", lost: true},
+		{name: "cash value design and back", block: "cash_values: {pct_of_face: {by_policy_year: [0.05]}}", route: "/product/term/features/cash_values",
+			sel: `[id="field-cash_values"] [data-part="by_policy_year"]`, in: `[id="field-cash_values"]`, label: "Cash value paid on lapse: design", choices: []string{"None", "Share of face by policy year"},
+			want: "cash_values: {pct_of_face: {by_policy_year: [0.05]}}", lost: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnvWith(t, act355Projection)
+			act429Block(c.block)(t, e)
+			picked := filepath.Join(filepath.Dir(e.td), "act429_late.csv")
+			writeTo(t, picked, act355ByYear)
+			e.open(c.route)
+			e.wait(`!!document.querySelector(` + jsString(c.sel+" .src") + `)`)
+			e.act421HoldPath("/api/tables/pick")
+			e.act355Pick(c.sel, picked)
+			e.wait(`window.__held > 0 && !document.querySelector("dialog[open]")`)
+			for _, choice := range c.choices {
+				e.segIn(c.in, c.label, choice)
+			}
+			last := c.choices[len(c.choices)-1]
+			e.js(`window.__let()`, nil)
+			e.act421Landed()
+			if got := e.segChosen(c.in, c.label); got != last {
+				t.Errorf("the choice made meanwhile reads %q, want %q", got, last)
+			}
+			if said := strings.Contains(e.banners(), "was not used"); said != c.lost {
+				t.Errorf("the page says the pick was not used: %v, want %v (%q)", said, c.lost, e.banners())
+			}
+			var ok bool
+			if !e.has("#unsaved.hidden") {
+				if e.js(saveClick, &ok); !ok {
+					t.Fatalf("not saved: %s", e.banners())
+				}
+			}
+			e.quietPage()
+			text := e.readFile("liability_assumptions_term.yaml")
+			if !strings.Contains(text, c.want) || strings.Contains(text, "act429_late") == c.lost {
+				t.Errorf("want %q, the table kept %v, in\n%s", c.want, !c.lost, text[strings.LastIndex(text[:len(text)-1], "\n")+1:])
+			}
+			e.noErrors(c.name)
+		})
+	}
 }

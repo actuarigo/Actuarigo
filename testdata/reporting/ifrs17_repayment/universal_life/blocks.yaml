@@ -1,0 +1,2 @@
+blocks:
+  - {name: guaranteed, entity: life_co, fungibility: pooled, lines: [guaranteed]}

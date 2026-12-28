@@ -4,9 +4,12 @@
 // formula line, the page note and the tag. form.js draws every field
 // through them by kind (ui.js field: a number is a source field, a list by
 // policy year an inline grid); the controls the kit restyles in place
-// (segmented .seg, the switch .sw, a dropdown's select) stay in ui.js.
+// (segmented .seg and the switch .sw) live in dom.js.
 
-import { h, button, fill, num, decimalText, wholeNumber, switchInput, segmented, modal, pickFile } from "./ui.js";
+import { h, button, fill, switchInput, segmented, modal } from "./dom.js";
+import { num, splitNumbers, listProblem, decimalText, wholeNumber, typing, heldBefore } from "./numbers.js";
+import { forget } from "./mistyped.js";
+import { pickFile, relTo, tableIntoModel, inModel, pickFrom } from "./picker.js";
 import { api } from "./api.js";
 
 // ---- source field (.num: .src, the value, .unit) ------------------------
@@ -101,7 +104,9 @@ export function sourceMenu(o) {
   // in-force column, a list across products), its one entry saying where
   // it is changed ({label, small}), disabled.
   if (o.elsewhere) items.push({ label: o.elsewhere.label, value: "", disabled: true, small: o.elsewhere.small || "" });
-  if (!o.noDefault) items.push({ label: SOURCE_MENU.default, value: "default", on: o.mode === "default", small: o.blank || "" });
+  // (o.own: a setting not typed is each product's own, never the default.)
+  if (!o.noDefault) items.push(o.own ? { label: o.own[0].toUpperCase() + o.own.slice(1), value: "default", on: o.mode === "default" }
+    : { label: SOURCE_MENU.default, value: "default", on: o.mode === "default", small: o.blank || "" });
   if (!o.noValue) items.push({ label: SOURCE_MENU.value, value: o.valueValue || "value", on: o.mode === "value", small: o.valueSmall || "" });
   const cols = Array.isArray(o.columns) ? o.columns : [];
   if (o.columns !== false) {
@@ -254,16 +259,23 @@ export function menuAt(anchor, items, pick, opt = {}) {
   const id = "kmenu-" + ++menus;
   const host = anchor.closest(".num") || anchor;
   const into = anchor.closest("dialog") || document.body;
-  const chose = (v) => {
+  const chose = (v, on) => {
     closeMenus();
-    pick(v);
+    choose(v, on);
     refocus(anchor);
+  };
+  // (A column is read as it is picked; a table once a file is chosen, which
+  // ends in ui.js browseTable.)
+  const choose = (v, on) => {
+    pickFrom(host, v, on);
+    pick(v);
+    if (v !== "browse") pickFrom(null);
   };
   const flies = [];
   const plain = (it) => it.heading ? h("div", { class: "kmh", text: it.heading })
     : it.rule ? h("hr", { class: "kmr" })
       : h("button", { type: "button", role: "menuitem", class: it.on ? "on" : "", "data-value": it.value, disabled: !!it.disabled, title: it.title || null,
-        onclick: () => (it.drawer ? drawerPick(it.drawer) : chose(it.value)) }, h("span", { class: "kml", text: it.label }), it.now ? h("small", { class: "kmnow mono", text: it.now }) : it.small ? h("small", { text: it.small }) : null,
+        onclick: () => (it.drawer ? drawerPick(it.drawer) : chose(it.value, it.on)) }, h("span", { class: "kml", text: it.label }), it.now ? h("small", { class: "kmnow mono", text: it.now }) : it.small ? h("small", { text: it.small }) : null,
         // An entry's help (it.help, a route): its "?", which opens it.
         it.help ? h("span", { class: "kmhelp", role: "link", "data-help": it.help, title: "Help: " + it.label, "aria-label": "Help on " + it.label, text: "?",
           onclick: (e) => { e.stopPropagation(); closeMenus(); location.hash = it.help; } }) : null,
@@ -275,10 +287,12 @@ export function menuAt(anchor, items, pick, opt = {}) {
   // Open the full table and New table… then open the table's page.
   const drawerPick = async (d) => {
     closeMenus();
+    pickFrom(host);
     const r = await tableBrowser({ ...d, anchor });
+    pickFrom(null);
     if (!r) return;
     // (The table the field already names is no change: nothing to pick.)
-    if (r.value && !r.same) pick(r.value);
+    if (r.value && !r.same) choose(r.value);
     if (r.href) setTimeout(() => { location.hash = r.href; }, 0);
     else refocus(anchor);
   };
@@ -405,6 +419,11 @@ export const tablePages = { href: null, separate: false };
 // on any section, drawn by form.js from the key's field (tablepage.js).
 export const TABLE_SUB = /^table:[A-Za-z0-9_.[\]-]+$/;
 
+// tablePart is a part of a block or of an item as its field takes it, by the
+// part's own key (riders[0].claim_rate.table): the key New table… opens and
+// the arrow's page. "" (a rule's value among several): neither.
+export const tablePart = (key) => ({ tableKey: key || "", pageHref: (key && tablePages.href && tablePages.href(key)) || null });
+
 // tableHrefFor is the table page of the field holding el (its row's
 // data-key), with the query (file=, new=1), or "" where there is none.
 export function tableHrefFor(el, query) {
@@ -456,7 +475,7 @@ export function tablePick(o) {
   const cur = abs(o.cur || "");
   const at = cur ? cur.slice(0, Math.max(cur.lastIndexOf("/"), cur.lastIndexOf("\\"))) : dir;
   const norm = (p) => String(p || "").replace(/\\/g, "/").split("/")
-    .reduce((out, x) => (x === ".." && out.length > 1 ? out.slice(0, -1) : x === "." ? out : [...out, x]), []).join("/");
+    .reduce((out, x) => (x === ".." && out.length > 1 ? out.slice(0, -1) : x === "." ? out : [...out, x]), []).join("/").replace(/^[a-z]:/, (d) => d.toUpperCase());
   const same = (p) => !!cur && norm(p) === norm(cur);
   const relOf = (p) => {
     if (!o.relative || !dir || !isAbs(p)) return p;
@@ -468,6 +487,20 @@ export function tablePick(o) {
   const valueOf = (p) => (o.prefix || "") + (same(p) ? o.cur : relOf(p));
   return { cur, at, same, valueOf, norm };
 }
+
+// relTable is the path of a table just picked (picker.js tableIntoModel) as a
+// file in the folder dir names it: relTo's, and ../ from a folder beside the
+// table's when both are in the model, so they move together.
+export function relTable(dir, p) {
+  const near = relTo(dir, p);
+  return near === p && dir && inModel(p) && inModel(dir.replace(/[\\/]*$/, "/")) ? tablePick({ dir, relative: true }).valueOf(p) : near;
+}
+
+// readPicked is the read a table just picked (p) gives an input that holds
+// held: held whole when it reads that table already (the base's, made a
+// sensitivity's own), its columns and other keys kept (ACT-458); else the
+// table alone.
+export const readPicked = (dir, held, p) => (held && typeof held === "object" && held.from_table && tablePick({ dir: dir || "", cur: String(held.from_table) }).same(p) ? structuredClone(held) : { from_table: relTable(dir, p) });
 
 // previewGrid is a read table's first rows (g, GET /api/table/grid), a
 // declared shape's own headings (UP1c: "Weighted average life (years)")
@@ -774,7 +807,7 @@ export function tableBrowser(o) {
     if (lib) note.textContent = (g && g.use_words) || words("use_library");
     const usable = !reason && !!g;
     const open = btn("Open the full table", "data-browser-open", false, () => take(t, true));
-    open.disabled = !usable || !key || !tablePages.href;
+    open.disabled = !usable || !key || !tablePages.href || !tablePages.href(key);
     const use = btn("Use this table", "data-browser-use", true, () => take(t, false));
     use.disabled = !usable;
     acts.append(open, use);
@@ -789,6 +822,8 @@ export function tableBrowser(o) {
       p = r.file;
     }
     const same = pick.same(p);
+    // (A table listed from a folder outside the model is copied in too.)
+    if (!same && !(p = await tableIntoModel(p))) return;
     if (!page) { finish({ value: pick.valueOf(p), same }); return; }
     const href = key && tablePages.href ? tablePages.href(key, same || tablePages.separate ? "" : "?file=" + encodeURIComponent(p)) : "";
     finish({ value: pick.valueOf(p), href, same });
@@ -951,8 +986,10 @@ function baseWords(s, o) {
 }
 
 // revertAsked asks before Base drops what the field holds (as Varies by's
-// × asks).
-const revertAsked = (name) => modal({ title: "Back to the base?", body: h("p", { text: `${name || "This input"} goes back to the base's value: what this sensitivity sets for it is dropped.` }),
+// × asks). along are the names of the inputs that go back with it.
+export const revertAsked = (name, along = []) => modal({ title: "Back to the base?", body: h("p", { text: along.length
+  ? `${[name || "This input", ...along.slice(0, -1)].join(", ")} and ${along[along.length - 1]} go back to the base's values: what this sensitivity sets for them is dropped.`
+  : `${name || "This input"} goes back to the base's value: what this sensitivity sets for it is dropped.` }),
   actions: [{ label: "Cancel" }, { label: "Use the base", primary: true, value: true }] });
 
 // sourceField(o) is the default input of a scalar: a 260px box with its
@@ -991,6 +1028,8 @@ const revertAsked = (name) => modal({ title: "Back to the base?", body: h("p", {
 // shape, between}, or an asset class's {portfolio, class, key, file});
 // when the check finds records with no row the field draws the warn
 // state (warnField). Asked once the field is drawn, never blocking it.
+// o.own: the words for a setting not typed that is each product's own (ui.js
+// ownPart), said in place of Default, its tab Base.
 // Sensitivity mode (SN2a, P2–P6): o.sensitivity is the field's state on a
 // sensitivity's page, s, read as the field is drawn:
 //   s.state: "base" (the sensitivity does not change it: grayed, the base's
@@ -1010,7 +1049,8 @@ const revertAsked = (name) => modal({ title: "Back to the base?", body: h("p", {
 //     every product"); s.same(text): a typed Value equal to the base's
 //     (drawn untinted, nothing written: P6);
 //   s.lose: going back to Base loses a typed value, rules or a table pick
-//     (asks first); s.pick(v) takes "base", "scale", "add", "value",
+//     (asks first); s.along the names of the inputs that go back with it
+//     and lose theirs (asked too); s.pick(v) takes "base", "scale", "add", "value",
 //     "default" (none, on purpose); s.operandSet(x) each operand typed.
 // Tinted (.linked) when and only when the sensitivity changes the input
 // (P5): any state but Base, but an operator equal to its identity or a
@@ -1045,13 +1085,17 @@ export function sourceField(o) {
   // sensPick is a menu's pick in sensitivity mode: Base, Scale, Add,
   // Default, and Value from Base, Scale or Add are the page's (s.pick);
   // the rest the field's own.
-  const sensPick = (pick) => (!s ? pick : async (v) => {
+  // (Any pick lets go of text the box could not read.)
+  const sensPick = (pick) => (!s ? (v) => { if (v) forget(el); return pick(v); } : async (v) => {
     if (!v) return;
     if (v === "base") {
       if (sst === "base") return;
-      if (s.lose && !(await revertAsked(o.name))) return;
-      return s.pick("base");
+      const along = s.along || [];
+      if ((s.lose || along.length) && !(await revertAsked(o.name, along))) return;
+      forget(el);
+      return s.pick("base", true);
     }
+    forget(el);
     if (v === "scale" || v === "add") return sst === v ? undefined : s.pick(v);
     if (v === "default") return s.pick("default");
     if (v === "value" && (["base", "scale", "add"].includes(sst) || (!sst && dflt))) return s.pick("value");
@@ -1082,7 +1126,7 @@ export function sourceField(o) {
   // table file's: the tables beside it); o.tab the tab's word.
   // o.pick: a menu even with one source (an In-force pick's columns).
   const menued = offers.length > 1 || (o.more || []).length || o.menu || o.pick || s;
-  const tabWord = sst ? SENS_TABS[sst] : o.tab || SOURCES[mode];
+  const tabWord = sst ? SENS_TABS[sst] : o.tab || (dflt && o.own ? SENS_TABS.base : SOURCES[mode]);
   const tabText = tabWord + (menued ? " ▾" : "");
   const tab = menued
     ? h("button", { type: "button", class: "src", "aria-haspopup": "menu", "aria-label": (o.name || "Value") + ": source", disabled: !!o.disabled,
@@ -1107,13 +1151,21 @@ export function sourceField(o) {
     const said = (x, text) => { note.textContent = opIdentity(sst, x) ? "no change yet" : text || ""; };
     said(operandOf(s.operand).x, s.result);
     let timer = 0, asked = 0;
+    // Undone, the operand and its words are as they were.
+    const was = operandOf(s.operand).x;
+    const put = typing((x) => s.operandSet && s.operandSet(x), () => s.operandSet && s.operandSet(was));
+    const undo = () => {
+      put(NaN);
+      const x = operandOf(s.operand).x;
+      if (s.ask && !opIdentity(sst, x)) s.ask(sst === "scale" ? "times" : "plus", x).catch(() => null);
+    };
     input = h("input", { type: "text", inputMode: "decimal", value: s.operand ?? (sst === "scale" ? "1" : "0"), spellcheck: false, disabled: !!o.disabled,
       "aria-label": (o.name || "Value") + (sst === "scale" ? ": scale by" : ": add"), "data-operand": sst,
       oninput: () => {
         const { x, bad } = operandOf(input.value);
         el.classList.toggle("err", bad);
-        if (bad) { clearTimeout(timer); note.classList.remove("pending"); note.textContent = `Must be a number — you typed ${input.value.trim()}`; return; }
-        s.operandSet && s.operandSet(x);
+        if (bad) { clearTimeout(timer); note.classList.remove("pending"); note.textContent = `Must be a number — you typed ${input.value.trim()}`; asked++; return undo(); }
+        put(x);
         el.classList.toggle("linked", !opIdentity(sst, x));
         clearTimeout(timer);
         if (opIdentity(sst, x)) { asked++; note.classList.remove("pending"); return said(x); }
@@ -1129,7 +1181,7 @@ export function sourceField(o) {
       } });
     el.append(input);
     el.note = note;
-  } else if (sst === "value") {
+  } else if (sst === "value" && !o.options) {
     // Value picked, nothing typed yet (P6): an empty box; typed, it is the
     // field's Value (o.onValue); left blank, the field is on Base again.
     input = h("input", { type: "text", inputMode: "decimal", value: "", spellcheck: false, disabled: !!o.disabled, "aria-label": o.name || "Value",
@@ -1137,14 +1189,14 @@ export function sourceField(o) {
       oninput: () => { el.classList.toggle("linked", filled(input.value) && !sameAsBase(input.value)); o.onValue && o.onValue(input.value); },
       onblur: () => { if (input.value.trim() === "") setTimeout(() => { if (el.isConnected && s.state === "value") s.pick("base"); }, 0); } });
     el.append(input);
-  } else if (dflt) {
+  } else if (dflt && sst !== "value") {
     // The default, read only; typing in the box starts a Value (the tab
     // turns to Value), so the default itself is never edited.
     const contract = o.blankDefault;
     const effect = contract ? contract.value + (contract.help ? " (" + contract.help + ")" : "") : "";
-    const text = contract ? "blank — runs as " + effect : o.defaultText || (o.blankMeaning ? blankShort(o.blankMeaning) : "none");
+    const text = o.own ? o.own : contract ? "blank — runs as " + effect : o.defaultText || (o.blankMeaning ? blankShort(o.blankMeaning) : "none");
     input = h("input", { type: "text", inputMode: "decimal", value: "", readOnly: true, placeholder: text, "aria-label": o.name || "Value", "data-default": "",
-      title: contract ? text : "Default" + (o.blankMeaning ? ": " + o.blankMeaning : "") + ". Type to give a value.", disabled: !!o.disabled, spellcheck: false,
+      title: o.own ? `${o.own[0].toUpperCase() + o.own.slice(1)}. Type a value to set it on every product; for none, type 0.` : contract ? text : "Default" + (o.blankMeaning ? ": " + o.blankMeaning : "") + ". Type to give a value.", disabled: !!o.disabled, spellcheck: false,
       onfocus: () => { input.readOnly = false; },
       onblur: () => { if (input.value.trim() === "") input.readOnly = true; },
       oninput: () => {
@@ -1159,16 +1211,19 @@ export function sourceField(o) {
       } });
     el.dataset.blank = "";
     el.append(input);
-  } else if (!linked && o.options) {
+  } else if ((!linked || sst === "value") && o.options) {
     el.classList.add("choice");
     const opts = names(o.options);
-    const cur = o.value ?? "";
+    // (Value picked in a sensitivity, nothing chosen yet: as the number
+    // box, the field is on Base again when it is left so.)
+    const cur = sst === "value" ? "" : o.value ?? "";
     if (cur !== "" && !opts.some((x) => x.value === cur)) opts.push({ value: cur, label: cur.replace(/_/g, " ") });
     input = h("select", { "aria-label": o.name || "Value", disabled: !!o.disabled, "aria-invalid": o.error ? "true" : null,
       onchange: () => o.onValue && o.onValue(input.value) },
       [...(o.blank !== undefined || cur === "" ? [h("option", { value: "", text: o.blank || (o.blankMeaning ? blankShort(o.blankMeaning) : "—") })] : []), ...opts.map((x) => h("option", { value: x.value, text: x.label }))]);
     input.value = cur;
     if (cur === "") input.classList.add("blank");
+    if (sst === "value") input.addEventListener("blur", () => { if (input.value === "") setTimeout(() => { if (el.isConnected && s.state === "value") s.pick("base"); }, 0); });
     input.addEventListener("change", () => { input.classList.toggle("blank", input.value === ""); el.classList.toggle("linked", input.value !== ""); });
     el.append(input);
   } else if (linked) {
@@ -1249,7 +1304,8 @@ export function coverageOf(req) {
 // their row (D12): "12 of 4,310 policies find no row in lapse_ul.csv:
 // plan UL30. They run at this input's default, 0%." as runs [text, bold].
 // The key values are the check's words (labels, never key names); what
-// they run at is the field's declared blank meaning, else the check's.
+// they run at is the field's declared blank meaning, else the check's;
+// o.noRow, what they are where that is not the blank ("not ceded").
 export function coverageWords(r, o) {
   const holdings = !!(o.coverage && o.coverage.portfolio);
   const nouns = holdings ? ["holding", "holdings"] : ["policy", "policies"];
@@ -1263,7 +1319,7 @@ export function coverageWords(r, o) {
   if (combos.length > shown.length) runs.push([` and ${combos.length - shown.length} more`]);
   if (shown.length) runs.push(["."]);
   const blank = o.blankMeaning || o.defaultText || r.blank || "none";
-  runs.push([` They run at this input's default, ${blankShort(blank)}.`]);
+  runs.push([o.noRow ? ` They are ${o.noRow}.` : ` They run at this input's default, ${blankShort(blank)}.`]);
   return runs;
 }
 
@@ -1388,11 +1444,13 @@ export function sheet(o) {
   };
   const cell = (ci, ri, last) => {
     const v = lists[ci][ri];
+    let mark = () => {};
     const inp = h("input", { type: "text", inputMode: cols[ci].text ? "text" : "decimal", class: "cell" + (cols[ci].text ? " txt" : ""), value: shown(v), spellcheck: false,
       placeholder: o.placeholder ? o.placeholder(ri,ci) : "",
       "aria-label": `${cols[ci].label || o.name}, ${named ? String(o.keys[ri] ?? "") : (o.keyLabel || "row") + " " + (start + ri)}`, "data-row": String(ri), "data-col": String(ci),
       oninput: () => {
         setCell(ci, ri, inp.value);
+        mark();
         emit();
         if (last && inp.value.trim() !== "") { draw(); focusCell(ci, ri, true); }
       },
@@ -1407,8 +1465,19 @@ export function sheet(o) {
         if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); focusCell(ci, ri + 1); }
         else if (e.key === "ArrowUp") { e.preventDefault(); focusCell(ci, ri - 1); }
       } });
-    const err = !cols[ci].text && v !== null && v !== undefined && typeof v !== "number";
-    return h("td", { class: err ? "bad" : "" }, inp);
+    const td = h("td", {}, inp);
+    // Text in a number column that is not a number: the cell tinted, Save
+    // refused (mistyped.js) while it is there.
+    mark = () => {
+      const x = (lists[ci] || [])[ri];
+      const err = !cols[ci].text && x !== null && x !== undefined && typeof x !== "number";
+      td.classList.toggle("bad", err);
+      inp.classList.toggle("invalid", err);
+      if (err) inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid");
+      inp.title = err ? "Not a number: this value is not saved." : "";
+    };
+    mark();
+    return td;
   };
   // focusCell focuses a cell and selects its text (moving between cells);
   // atEnd puts the caret after it instead, for the cell being typed in
@@ -1440,22 +1509,32 @@ export function sheet(o) {
     const head = h("div", { class: "thead" }, h("span", { class: "ttl", text: o.title || "" }));
     let body;
     if (text) {
+      // Text that is not a number is kept, and said under the box: Save is
+      // refused while it is there. A blank cell keeps its place.
+      const err = h("div", { class: "errtext", "data-sheet-err": "", "data-list-err": "" });
+      const say = () => {
+        err.textContent = "";
+        const typed = ta.value.split("\n").filter((l) => l.trim() !== "");
+        for (let r = 0; r < n() && !err.textContent; r++) for (const [ci, c] of cols.entries()) {
+          if (!c.text && !err.textContent) err.textContent = listProblem([lists[ci][r]], () => ` in ${c.label || o.name || "the list"}, row ${r + 1}`, { one: cols.length > 1 && !!typed[r]?.includes("\t") });
+        }
+      };
+      const read = () => {
+        if (ta.value === was) return;
+        was = ta.value;
+        const rows = cols.length === 1 ? splitNumbers(ta.value).map((x) => [x])
+          : ta.value.replace(/\r/g, "").split("\n").filter((l) => l.trim() !== "").map((l) => (l.includes("\t") ? l.split("\t") : splitNumbers(l)));
+        lists = cols.map(() => []);
+        rows.forEach((cells, r) => cols.forEach((_, ci) => setCell(ci, r, cells[ci] ?? "")));
+        say();
+        emit();
+      };
       const ta = h("textarea", { class: "mono sheettext", rows: cols.length === 1 ? 2 : Math.min(12, Math.max(3, rows + 1)), value: asText(), spellcheck: false, "aria-label": (o.name || "Schedule") + " as text",
-        onchange: () => {
-          if (cols.length === 1) {
-            lists = [ta.value.split(/[\s,;]+/).filter((x) => x !== "").map((x) => { const v = num(x); return v === null || Number.isNaN(v) ? null : v; })];
-            emit();
-            return;
-          }
-          const ls = cols.map(() => []);
-          ta.value.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).forEach((line, r) => {
-            const cells = line.split(/\t|,\s*|\s+/).filter((x) => x !== "");
-            cols.forEach((_, ci) => { const x = num(cells[ci] ?? ""); ls[ci][r] = x === null || Number.isNaN(x) ? null : x; });
-          });
-          lists = ls;
-          emit();
-        } });
-      body = ta;
+        onchange: read });
+      let was = ta.value;
+      ta.addEventListener("keep", read); // Ctrl-S with the caret still in it
+      say();
+      body = [ta, err];
     } else if (wide) {
       const keys = Array.from({ length: rows + (named ? 0 : 1) }, (_, i) => (i < rows ? keyText(i, rows) : ""));
       body = h("table", { class: "sheet wide", role: "grid", "aria-label": o.name || "Schedule" },
@@ -1572,16 +1651,17 @@ export function numRow(label, value, onValue, opt = {}) {
   let el;
   const r = row(label, null, opt);
   const shown = opt.whole ? String(value) : decimalText(value) || String(value);
+  const put = typing(onValue, heldBefore(value, onValue, opt.sensitivity));
   el = sourceField({ name: opt.name || label, value: value === undefined || value === null ? "" : shown, unit: opt.unit || "", wideUnit: !!opt.wideUnit, placeholder: opt.placeholder || "",
     // On a sensitivity's page (a list item's number): its state.
     sensitivity: opt.sensitivity || null,
     onValue: (t) => {
       const x = opt.whole ? wholeNumber(t, opt.exact) : num(t);
       const err = r.querySelector("[data-row-err]");
-      if (Number.isNaN(x)) { err.textContent = `Must be a number — you typed ${t.trim()}`; el.classList.add("err"); return; }
+      if (Number.isNaN(x)) { err.textContent = `Must be a number — you typed ${t.trim()}`; el.classList.add("err"); return put(x); }
       if (x !== null && opt.share && (x < 0 || x > 1)) { err.textContent = `Must be between 0 and 1 — you typed ${t.trim()}`; el.classList.add("err"); }
       else { err.textContent = ""; el.classList.remove("err"); }
-      onValue(x);
+      put(x);
     } });
   r.append(el);
   return r;
@@ -1680,16 +1760,19 @@ export function controlTable(o) {
 }
 
 // textCell is a control table's text cell (ST2b): its value typed in,
-// onCommit(text) when the box is left or Enter is pressed with a changed
-// value. opt: {placeholder, suggest: [values offered as the box is typed
+// onCommit(text) when the box is left or Enter is pressed with a value other
+// than the last one committed (first, the one drawn): one typed back is
+// committed too. A caller that does not take the value puts back what the
+// box held before it returns, and that is then what it compares with; one that
+// asks first (the server, a dialog) draws the cell again. opt: {placeholder, suggest: [values offered as the box is typed
 // in], attrs}.
 let textCellLists = 0;
 export function textCell(label, value, onCommit, opt = {}) {
-  const was = value ?? "";
+  let was = value ?? "";
   const list = opt.suggest && opt.suggest.length ? h("datalist", { id: "ctext-list-" + ++textCellLists }, opt.suggest.map((v) => h("option", { value: v }))) : null;
   const input = h("input", { type: "text", class: "ctext", value: was, "aria-label": label, placeholder: opt.placeholder || "", spellcheck: false, ...(opt.attrs || {}),
     onkeydown: (e) => { if (e.key === "Enter") input.blur(); },
-    onchange: () => { if (input.value.trim() !== was) onCommit(input.value.trim()); } });
+    onchange: () => { const text = input.value.trim(); if (text !== was) { onCommit(text); was = input.value.trim(); } } });
   if (!list) return input;
   input.setAttribute("list", list.id); // list is read only as a property
   return h("span", { class: "ctext-wrap" }, input, list);

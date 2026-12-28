@@ -12,17 +12,19 @@ package gui
 // (structureEditFiles), all written together or none.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
-
-	"github.com/goccy/go-yaml"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reporting"
 )
 
 // entityEdit is a rename or removal of an entity or a block: what the
@@ -466,6 +468,7 @@ func (s *Server) structureEditFiles(edits []entityEdit, setups []string) ([]yaml
 		return nil, plan, nil
 	}
 	var leftEmpty []string // a sentence for each projection left selecting nothing
+	leftGroups, notFollowed := map[string]bool{}, map[string]bool{}
 	for _, pr := range s.projections().Projections {
 		emptied := ""
 		text, err := s.changedDocText(docRun, pr.RunFile, func(v map[string]any) {
@@ -513,11 +516,31 @@ func (s *Server) structureEditFiles(edits []entityEdit, setups []string) ([]yaml
 		if err != nil {
 			return nil, plan, fmt.Errorf("the valuation settings could not be kept in step: %w", err)
 		}
+		var named struct {
+			USStat any `yaml:"us_stat"`
+		}
+		if yamlx.Unmarshal(raw, &named) == nil {
+			usStat, readable := usStatBlock(named.USStat)
+			if !readable && slices.ContainsFunc(edits, func(e entityEdit) bool { return e.Kind == "block" }) {
+				notFollowed[filepath.Base(setup)] = true
+			}
+			_, left := vm20GroupsRenamed(usStat, edits)
+			for _, b := range left {
+				leftGroups[b] = true
+			}
+			leftEmpty = append(leftEmpty, namesakeGone(usStat, edits)...)
+			leftEmpty = append(leftEmpty, namedAsRenamed(usStat, edits)...)
+		}
 		if changed {
 			plan.Setup = true
 			changes = append(changes, yamlx.FileChange{Path: setup, Data: text})
 		}
 	}
+	surplus, dropped, err := s.surplusEdits(edits, setups)
+	if err != nil {
+		return nil, plan, err
+	}
+	changes = append(changes, surplus...)
 	var parts []string
 	switch len(plan.Projections) {
 	case 0:
@@ -529,8 +552,20 @@ func (s *Server) structureEditFiles(edits []entityEdit, setups []string) ([]yaml
 	if plan.Setup {
 		parts = append(parts, "the valuation settings")
 	}
+	if len(surplus) > 0 {
+		parts = append(parts, "the initial surplus in the financial statements")
+	}
 	if len(parts) > 0 {
 		plan.Also = "This also updates " + joinWords(parts) + "."
+	}
+	if len(dropped) > 0 {
+		plan.Also += fmt.Sprintf(" The initial surplus given for %s is removed.", joinWords(dropped))
+	}
+	for _, b := range slices.Sorted(maps.Keys(leftGroups)) {
+		leftEmpty = append(leftEmpty, fmt.Sprintf(textLeavesGroups, b))
+	}
+	if files := slices.Sorted(maps.Keys(notFollowed)); len(files) > 0 {
+		leftEmpty = append(leftEmpty, fmt.Sprintf(textNotFollowed, joinWords(files)))
 	}
 	if len(leftEmpty) > 0 {
 		plan.Also = strings.TrimSpace(plan.Also + " " + strings.Join(leftEmpty, " "))
@@ -548,25 +583,267 @@ const (
 	editIFRS17Block = "ifrs17 block"
 )
 
+// adequacyKey is asset adequacy's key, under us_stat: and in a close's
+// entry: its choices and its files, each by entity.
+const adequacyKey = "asset_adequacy"
+
+// textLeavesGroups is said of a block removed that VM-20's lists name.
+const textLeavesGroups = "Block %s leaves the VM-20 groups, certifications and amounts that name it."
+
+// textNotFollowed is said of valuation files whose US statutory choices are
+// written in a form the program does not read.
+const textNotFollowed = "The US statutory choices in %s cannot be read, so the names in them stay as they are."
+
+// textNamesakeGone is said when the first of two exclusion test groups of
+// one name goes with its last block: what is given for the name is its
+// (repairNote), and goes, though a group of that name stays.
+const textNamesakeGone = "Exclusion test group “%[1]s” goes with %[2]s. The other group named “%[1]s” stays, without what was given for the one removed: %[3]s."
+
+// The words for what the elections mark a group as.
+var electionWords = map[string]string{
+	"set_certified":   "certified for the stochastic exclusion test",
+	"det_certified":   "certified for the deterministic exclusion test",
+	"non_material_sg": "secondary guarantee marked not material",
+}
+
+// namesakeGone are textNamesakeGone's lines, none where nothing is given
+// for the name.
+func namesakeGone(usStat map[string]any, edits []entityEdit) []string {
+	vm20, _ := usStat["vm20"].(map[string]any)
+	elections, _ := vm20["elections"].(map[string]any)
+	removed := map[string]string{} // a first group left with no block → the blocks that go
+	seen, stays := map[string]bool{}, map[string]bool{}
+	var order []string
+	for _, x := range asList(vm20["exclusion_groups"]) {
+		g, _ := x.(map[string]any)
+		name := strings.TrimSpace(fmt.Sprint(g["name"]))
+		before := asStrings(g["blocks"])
+		after := renamed(before, edits, "block")
+		switch {
+		case !seen[name] && len(before) > 0 && len(after) == 0:
+			removed[name] = "block " + joinWords(before)
+			if len(before) > 1 {
+				removed[name] = "blocks " + joinWords(before)
+			}
+			order = append(order, name)
+		case len(after) > 0:
+			stays[name] = true
+		}
+		seen[name] = true
+	}
+	var out []string
+	for _, name := range order {
+		if !stays[name] {
+			continue
+		}
+		var given []string
+		for _, key := range reporting.GroupElections {
+			if slices.Contains(asStrings(elections[key]), name) {
+				given = append(given, electionWords[key])
+			}
+		}
+		for _, x := range asList(vm20["amounts"]) {
+			a, _ := x.(map[string]any)
+			if strings.TrimSpace(fmt.Sprint(a["group"])) != name {
+				continue
+			}
+			for _, f := range []struct{ key, label string }{{"additional_amount", textAdditional}, {"pimr", textPIMR}} {
+				if v := a[f.key]; v != nil {
+					given = append(given, f.label+" "+amountAsTyped(v))
+				}
+			}
+		}
+		if len(given) > 0 {
+			out = append(out, fmt.Sprintf(textNamesakeGone, name, removed[name], strings.Join(given, ", ")))
+		}
+	}
+	return out
+}
+
+// amountAsTyped is a file's number as typed, never in powers of ten.
+func amountAsTyped(v any) string {
+	if f, err := yamlx.ParseFinite(fmt.Sprint(v)); err == nil {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return fmt.Sprint(v)
+}
+
+// textNamedAsOwn is said of an exclusion test group of the file that a
+// renamed block's own group (<block>/<category>) would share a name with:
+// the close would stop on it (compile.ownGroupNameTaken).
+const textNamedAsOwn = "Exclusion test group “%s” is named as block %s's own groups are. Give the group another name, or the valuation may not close."
+
+// namedAsRenamed are textNamedAsOwn's lines for the blocks renamed that no
+// group of the file lists.
+func namedAsRenamed(usStat map[string]any, edits []entityEdit) []string {
+	vm20, _ := usStat["vm20"].(map[string]any)
+	var out []string
+	for _, e := range edits {
+		if e.Kind != "block" || e.Remove {
+			continue
+		}
+		groups := asList(vm20["exclusion_groups"])
+		if slices.ContainsFunc(groups, func(x any) bool {
+			g, _ := x.(map[string]any)
+			return slices.Contains(renamed(asStrings(g["blocks"]), edits, "block"), e.To)
+		}) {
+			continue // in a group: it has none of its own
+		}
+		for _, x := range groups {
+			g, _ := x.(map[string]any)
+			name := strings.TrimSpace(fmt.Sprint(g["name"]))
+			if strings.HasPrefix(yamlx.IDFileName(name), yamlx.IDFileName(e.To+"/")) {
+				out = append(out, fmt.Sprintf(textNamedAsOwn, name, e.To))
+			}
+		}
+	}
+	return out
+}
+
+// usStatBlock is a valuation file's us_stat: value as its block of keys,
+// and whether it, and its vm20:, are written as one (or not given).
+func usStatBlock(v any) (map[string]any, bool) {
+	block, ok := v.(map[string]any)
+	if !ok {
+		return nil, v == nil
+	}
+	_, ok = block["vm20"].(map[string]any)
+	return block, ok || block["vm20"] == nil
+}
+
+// vm20GroupsRenamed are the lists of a valuation file's us_stat: block that
+// name blocks, by path, as the block edits leave them (only those changed;
+// nil: nothing left): the stochastic reserve sets and exclusion test
+// groups, by their blocks, and the elections and amounts for a group no one
+// named, "<block>/<category>". left are the blocks removed that they named.
+// A set or group left with no block goes, with what names it.
+func vm20GroupsRenamed(usStat map[string]any, edits []entityEdit) (lists map[string]any, left []string) {
+	lists = map[string]any{}
+	vm20, _ := usStat["vm20"].(map[string]any)
+	const at = "us_stat.vm20."
+	drop := func(before, after []string, edits []entityEdit) {
+		if len(after) < len(before) {
+			for _, e := range edits {
+				if e.Kind == "block" && e.Remove && !slices.Contains(left, e.Name) && slices.Contains(before, e.Name) {
+					left = append(left, e.Name)
+				}
+			}
+		}
+	}
+	own, gone := map[string]bool{}, map[string]bool{} // the exclusion test groups the file names; those left with no block
+	for _, key := range []string{"subgroups", "exclusion_groups"} {
+		var kept []any
+		changed := false
+		for _, x := range asList(vm20[key]) {
+			g, _ := x.(map[string]any)
+			name := strings.TrimSpace(fmt.Sprint(g["name"]))
+			before := asStrings(g["blocks"])
+			after := renamed(before, edits, "block")
+			// Of two groups of one name (a file its page is to put right) what
+			// names it is the first's (repairNote).
+			names := key == "exclusion_groups" && !own[name]
+			if key == "exclusion_groups" {
+				own[name] = true
+			}
+			if slices.Equal(before, after) {
+				kept = append(kept, x)
+				continue
+			}
+			changed = true
+			drop(before, after, edits)
+			if len(after) == 0 {
+				gone[name] = gone[name] || names
+				continue
+			}
+			next := maps.Clone(g)
+			next["blocks"] = after
+			kept = append(kept, next)
+		}
+		if changed {
+			lists[at+key] = nilIfEmpty(kept)
+		}
+	}
+	// group is a group's name after the edits, "" when it is gone.
+	group := func(name string) string {
+		block, category, ok := strings.Cut(name, "/")
+		switch {
+		case gone[name]:
+			return ""
+		case own[name] || !ok:
+			return name
+		}
+		after := renamed([]string{block}, edits, "block")
+		if len(after) == 0 {
+			drop([]string{block}, after, edits)
+			return ""
+		}
+		return after[0] + "/" + category
+	}
+	elections, _ := vm20["elections"].(map[string]any)
+	for _, key := range reporting.GroupElections {
+		before := asStrings(elections[key])
+		var after []string
+		for _, name := range before {
+			if name = group(name); name != "" {
+				after = append(after, name)
+			}
+		}
+		if !slices.Equal(before, after) {
+			lists[at+"elections."+key] = nilIfEmpty(after)
+		}
+	}
+	var amounts []any
+	changed := false
+	for _, x := range asList(vm20["amounts"]) {
+		a, _ := x.(map[string]any)
+		before := strings.TrimSpace(fmt.Sprint(a["group"]))
+		after := group(before)
+		if after != before {
+			changed = true
+			if after == "" {
+				continue
+			}
+			a = maps.Clone(a)
+			a["group"] = after
+		}
+		amounts = append(amounts, a)
+	}
+	if changed {
+		lists[at+"amounts"] = nilIfEmpty(amounts)
+	}
+	return lists, left
+}
+
 // setupText is a valuation file's text (raw) with the edits made, changed
 // false when they change nothing in it. Only what the file itself writes
 // is changed (a key it inherits through extends is left). Its entity list
 // (entities:) is rewritten in place; a per-member setting's renamed member
 // (its entities:, blocks: or lines: map, under settings: or a close's
-// at_close: entry) and an IFRS 17 fact's (ifrs17: lines:, treaties: or
-// blocks:) is renamed on its own line, a removed one deleted, the comments
+// at_close: entry), an asset adequacy entity's (asset_adequacy:, under
+// us_stat: or a close's entry) and an IFRS 17 fact's (ifrs17: lines:,
+// treaties: or blocks:) is renamed on its own line, a removed one deleted
+// (and in the VM-20 lists naming blocks: vm20GroupsRenamed), the comments
 // around them kept. A close's per-line setting left with no member is
 // written with an empty map, so that close still gives every product
 // blank rather than taking an earlier entry's values.
 func setupText(raw []byte, edits []entityEdit) ([]byte, bool, error) {
+	// A file of Windows line endings keeps them, on the lines written too.
+	if n := bytes.Count(raw, []byte("\r\n")); n > 0 && n == bytes.Count(raw, []byte("\n")) {
+		text, changed, err := setupText(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), edits)
+		if err != nil || !changed {
+			return raw, false, err
+		}
+		return bytes.ReplaceAll(text, []byte("\n"), []byte("\r\n")), true, nil
+	}
 	// A setting that is not a member map is read loosely, as any.
 	var loose struct {
 		Entities []any                     `yaml:"entities"`
 		Settings map[string]any            `yaml:"settings"`
 		AtClose  map[string]map[string]any `yaml:"at_close"`
 		IFRS17   map[string]any            `yaml:"ifrs17"`
+		USStat   any                       `yaml:"us_stat"`
 	}
-	if err := yaml.Unmarshal(raw, &loose); err != nil {
+	if err := yamlx.Unmarshal(raw, &loose); err != nil {
 		return nil, false, err
 	}
 	var entities []any
@@ -633,6 +910,20 @@ func setupText(raw []byte, edits []entityEdit) ([]byte, bool, error) {
 			places = append(places, place{base: []string{"ifrs17", group}, members: members, kinds: kinds})
 		}
 	}
+	usStat, _ := usStatBlock(loose.USStat) // one that is no block keeps its names (structureEditFiles says so)
+	// Asset adequacy's choices and each close's files for it, by entity.
+	if members, ok := usStat[adequacyKey].(map[string]any); ok {
+		places = append(places, place{base: []string{"us_stat", adequacyKey}, members: members, kinds: []string{"entity"}})
+	}
+	for date, entry := range loose.AtClose {
+		if members, ok := entry[adequacyKey].(map[string]any); ok {
+			places = append(places, place{base: []string{"at_close", date, adequacyKey}, members: members, kinds: []string{"entity"}})
+		}
+	}
+	groups, _ := vm20GroupsRenamed(usStat, edits)
+	for path, v := range groups {
+		set(strings.Split(path, "."), v)
+	}
 	memberMaps := map[string]map[string]any{} // a member map's path → the map
 	for _, p := range places {
 		memberMaps[strings.Join(p.base, ".")] = p.members
@@ -664,10 +955,12 @@ func setupText(raw []byte, edits []entityEdit) ([]byte, bool, error) {
 		next, _, err := yamlx.RewriteMoves(text, moves)
 		if err != nil {
 			// A member's new name the map already has (a swap): written
-			// as a removal and an addition instead.
+			// as removals, then additions, one of which may take a name removed.
+			for _, m := range moves {
+				set(strings.Split(m.From, "."), nil)
+			}
 			for _, m := range moves {
 				parts := strings.Split(m.From, ".")
-				set(parts, nil)
 				members := memberMaps[strings.Join(parts[:len(parts)-1], ".")]
 				set(strings.Split(m.To, "."), members[parts[len(parts)-1]])
 			}

@@ -312,7 +312,7 @@ func parseExternal(get func(string) string) (Bond, error) {
 		}
 	}
 	b.Par, b.BookValue, b.MarketValue = num("par"), num("book_value"), num("market_value")
-	errs = appendErrs(errs, yamlx.NonNegative("par", b.Par),
+	errs = yamlx.AppendErrs(errs, yamlx.NonNegative("par", b.Par),
 		yamlx.Positive("book_value", b.BookValue), yamlx.Positive("market_value", b.MarketValue))
 	readRating(&b, get, num, &errs)
 	x := &ExternalAsset{ID: get("cashflow_id")}
@@ -321,7 +321,7 @@ func parseExternal(get func(string) string) (Bond, error) {
 	}
 	if get("accrued_interest") != "" {
 		x.accrued = num("accrued_interest")
-		errs = appendErrs(errs, yamlx.NonNegative("accrued_interest", x.accrued))
+		errs = yamlx.AppendErrs(errs, yamlx.NonNegative("accrued_interest", x.accrued))
 	}
 	if v := get("apply_defaults"); v != "" {
 		// Y or N through a layout (a switch); true or false in the legacy file.
@@ -651,6 +651,7 @@ func (x *ExternalAsset) parIn(t int) float64 {
 // dirtyValue is the value at the end of month t of the flows after it, at
 // the curve at t + spread s.
 func (x *ExternalAsset) dirtyValue(t int, s float64, cv Curve) float64 {
+	var d discountSeries
 	pv := 0.0
 	for u := t + 1; u <= x.last; u++ {
 		cf := x.flows.cash(u - 1)
@@ -661,7 +662,7 @@ func (x *ExternalAsset) dirtyValue(t int, s float64, cv Curve) float64 {
 		if base <= 0 {
 			return math.Inf(1)
 		}
-		pv += cf * discount(base, u-t)
+		pv += cf * d.factor(base, u-t)
 	}
 	return pv
 }

@@ -11,10 +11,13 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -48,7 +51,7 @@ func (s *Server) overridesMode(kind docKind, path string) bool {
 
 // genericOverrides reads a file of kind that extends another.
 func genericOverrides(files Files, sch documentSchema, path string, raw []byte) (*overrideView, error) {
-	opts := yamlx.Options{PathKeys: overrideKinds[sch.Kind], Operators: true}
+	opts := assets.FileOptions(overrideKinds[sch.Kind], nil)
 	doc, chain, _, err := yamlx.LoadMergedWith(path, opts)
 	if err != nil {
 		return nil, err
@@ -72,7 +75,7 @@ func genericOverrides(files Files, sch documentSchema, path string, raw []byte) 
 		return nil, err
 	}
 	var own map[string]any
-	if err := yaml.Unmarshal(raw, &own); err != nil {
+	if err := yamlx.Unmarshal(raw, &own); err != nil {
 		return nil, err
 	}
 	if own == nil {
@@ -103,7 +106,7 @@ func genericOverrides(files Files, sch documentSchema, path string, raw []byte) 
 // as seen from a file in dir that extends it: its path keys rewritten to
 // dir.
 func genericBase(sch documentSchema, basePath, dir string) (map[string]any, error) {
-	opts := yamlx.Options{PathKeys: overrideKinds[sch.Kind], Operators: true}
+	opts := assets.FileOptions(overrideKinds[sch.Kind], nil)
 	bdoc, _, _, err := yamlx.LoadMergedWith(basePath, opts)
 	if err != nil {
 		return nil, err
@@ -192,7 +195,7 @@ func (s *Server) loadAllPortfoliosDoc(path string) (*docResp, error) {
 		if v, err := yamlx.Version(raw); err == nil {
 			resp.Version = v
 		}
-		if err := yaml.Unmarshal(raw, &own); err != nil {
+		if err := yamlx.Unmarshal(raw, &own); err != nil {
 			return nil, fmt.Errorf("cannot read %s as portfolio assumptions: %w", path, err)
 		}
 		if own == nil {
@@ -232,8 +235,8 @@ func (s *Server) checkAllPortfolios(path string) error {
 	if err != nil {
 		return err
 	}
-	if v := doc.Get(yamlx.ExtendsKey); v != nil {
-		return fmt.Errorf("%s:%d: extends is not allowed in an all-portfolios file: it is merged over every portfolio's assumptions, so names no base", path, v.Line)
+	if err := runner.CheckAllPortfoliosFile(path, doc); err != nil {
+		return err
 	}
 	model := s.modelPath()
 	if model == "" {
@@ -258,36 +261,37 @@ func (s *Server) checkAllPortfolios(path string) error {
 }
 
 // checkPortfolioOverride checks a sensitivity's portfolio override as a
-// run reads it: over each of the model's portfolios whose assumptions file
-// it extends, its chain down to that file merged over the portfolio's file
-// and every class's (runner.PortfolioOverrideLayers); else the file alone,
-// as portfolio keys and class keys together.
-func (s *Server) checkPortfolioOverride(path string) error {
-	model := s.modelPath()
-	var errs []error
-	checked := false
-	if model != "" {
-		ps, _, _ := modelAssets(s.files(), model)
-		dir := filepath.Dir(model)
-		for _, p := range ps {
-			if p.Assumptions == "" {
-				continue
-			}
-			pa := resolve(dir, p.Assumptions)
-			layers, err := runner.PortfolioOverrideLayers(path, pa)
-			if err != nil {
-				continue // it does not extend this portfolio's file
-			}
-			checked = true
-			if err := assets.CheckLayers(portfolioSpec(dir, p, pa), layers); err != nil {
-				errs = append(errs, fmt.Errorf("over portfolio %s: %w", p.Name, err))
-			}
-		}
+// run reads it: over each portfolio it reaches (stressScope), its chain
+// down to the portfolio's file merged over that file and every class's
+// (runner.PortfolioOverrideLayers); else the file alone, as portfolio keys
+// and class keys together: so too a file only sensitivities another
+// projection does not run name, which no run reads. An error names its
+// portfolio and use (stressUse.where).
+// The file is read at path, in the place of the model's file as.
+func (s *Server) checkPortfolioOverride(as, path string) error {
+	uses, named := s.stressUses(as)
+	var scope []assets.PortfolioSpec
+	if len(uses) > 0 || !named {
+		scope = s.stressScopeOf(as, false, usedPortfolios(uses))
 	}
-	if !checked {
+	if len(scope) == 0 {
 		var v any
 		_, err := yamlx.LoadWith(path, yamlx.Options{Operators: true}, &v)
 		return err
+	}
+	var errs []error
+	for _, p := range scope {
+		layers, err := runner.PortfolioOverrideLayers(path, p.Assumptions)
+		if err == nil {
+			err = assets.CheckLayers(p, layers)
+		}
+		if err != nil {
+			use := stressUse{portfolio: p.Name, runs: true}
+			if i := slices.IndexFunc(uses, func(u stressUse) bool { return u.portfolio == p.Name }); i >= 0 {
+				use = uses[i]
+			}
+			errs = append(errs, fmt.Errorf("%s: %w", use.where(), err))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -300,7 +304,7 @@ func withMapRemovals(text string, base *yamlx.Node) string {
 		return text
 	}
 	var field yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions([]byte("field:"+text+"\n"), &field, yaml.UseOrderedMap()); err != nil || len(field) != 1 {
+	if err := yamlx.Unmarshal([]byte("field:"+text+"\n"), &field, yaml.UseOrderedMap()); err != nil || len(field) != 1 {
 		return text
 	}
 	m, ok := plain(field[0].Value).(map[string]any)
@@ -326,18 +330,164 @@ func removeMissingMapKeys(m map[string]any, base *yamlx.Node) bool {
 	return changed
 }
 
+// liabilityMapRemoval reports whether a liability field's value is a map
+// the page shows whole, so a part it leaves out is removed from the base's
+// (withMapRemovals): a rate's part on Default is its blank, never the
+// base's part.
 func liabilityMapRemoval(f assumptionField) bool {
-	return f.Kind == kindMap || f.Kind == kindVItemList
+	return f.Kind == kindMap || f.Kind == kindVItemList || f.Kind == kindVRate
 }
 
-// assetRemovalOverrides writes an explicitly blank override as null. For a
-// strategy allocation map it also writes the removed entries as nulls.
-// Unchanged overrides keep their on-disk form in patch mode.
-func (s *Server) assetRemovalOverrides(sch documentSchema, req docReq, raw []byte, own map[string]any) (unedited, reverted map[string]bool) {
-	base, _, _, _ := yamlx.LoadMergedWith(req.Extends, yamlx.Options{PathKeys: overrideKinds[sch.Kind], Operators: true})
+// wholeRate is a rate's text (emitField's) as a one-rule list, which replaces
+// a product's whole, as the map kinds are: in a template, and in an
+// every-product file for a rate read whole or one it gives as rules.
+func wholeRate(f assumptionField, text, ind string) string {
+	m, ok := strings.CutPrefix(text, " {")
+	if !ok || f.Kind != kindVRate {
+		return text
+	}
+	if strings.HasPrefix(m, "from_") { // read whole, a rule of its own
+		return "\n" + ind + "  - {" + m
+	}
+	return "\n" + ind + "  - {value: {" + m + "}"
+}
+
+// leftAsOpened are the values an every-product file (raw) sets that the
+// page left as it opened, by field, as the file has them.
+func (s *Server) leftAsOpened(req docReq, raw []byte) (map[string]any, error) {
+	own, err := ownMap(raw)
+	if err != nil {
+		return nil, nil
+	}
+	d, err := s.loadAllLinesDoc(req.Path)
+	if err != nil {
+		return nil, err
+	}
+	left := map[string]any{}
+	for _, f := range assumptionFields {
+		v, _ := lookup(own, f.Key)
+		if v == nil || !slices.Contains(req.Overrides, f.Key) || slices.Contains(req.Blanked, f.Key) {
+			continue
+		}
+		opNow, isOp := req.Operators[f.Key]
+		opWas, wasOp := d.Operators[f.Key]
+		if isOp == wasOp && (!isOp || opNow == opWas) && sameValue(jsonRound(d.Values[f.Key]), jsonRound(req.Values[f.Key])) {
+			left[f.Key] = v
+		}
+	}
+	return left, nil
+}
+
+// emitAllLinesOver is an every-product save's text over the file (raw),
+// each value the page left as it opened written as the file has it: a map
+// stays merged over each product's, an operator an operator. Only a value
+// changed on the page is written anew (partsText), and only one can be
+// refused.
+func (s *Server) emitAllLinesOver(req docReq, raw []byte, values map[string]any, dir string) ([]byte, error) {
+	left, err := s.leftAsOpened(req, raw)
+	if err != nil {
+		return nil, err
+	}
 	set := setOf(req.Overrides)
-	unedited, reverted = map[string]bool{}, map[string]bool{}
-	child := parsedDoc(raw)
+	text, err := emitAllLines(values, set, req.Operators, dir, rulesKept(raw))
+	if err != nil {
+		// (A part of a rate alone, {spread: 0.01}, is no value the page
+		// could write.)
+		for key := range left {
+			delete(set, key)
+		}
+		if text, err = emitAllLines(values, set, req.Operators, dir, rulesKept(raw)); err != nil {
+			return nil, err
+		}
+	}
+	now := parsedDoc(text)
+	var p *yamlx.Patch
+	for _, key := range slices.Sorted(maps.Keys(left)) {
+		v := left[key]
+		if w, _ := lookup(now, key); sameValue(jsonRound(plain(v)), jsonRound(plain(w))) {
+			continue
+		}
+		if p == nil {
+			if p, err = yamlx.NewPatch(text); err != nil {
+				return nil, err
+			}
+		}
+		if err := p.Set(key, func(string) string { return " " + flow(v) }, nil); err != nil {
+			return nil, err
+		}
+	}
+	if p == nil {
+		return text, nil
+	}
+	return p.Bytes(), nil
+}
+
+// mergedPart is a block or rate an every-product file gives as a map with a
+// setting left out: the page shows it on Default, and each product runs its
+// own. None are the products that have no such block, and are not changed
+// (runner.PartsAbsent); Need the settings that would add it, by their labels.
+type mergedPart struct {
+	Key   string   `json:"key"`
+	Label string   `json:"label"`
+	None  []string `json:"none,omitempty"`
+	Need  []string `json:"need,omitempty"`
+	// Left are the settings the file leaves to each product
+	// (assumptions.PartsLeft).
+	Left []string `json:"left,omitempty"`
+}
+
+// mergedParts are the merged parts of the every-product file at path (raw).
+func (s *Server) mergedParts(path string, raw []byte) []mergedPart {
+	doc, err := yamlx.ParseText(raw, "")
+	if err != nil {
+		return nil
+	}
+	var out []mergedPart
+	for _, f := range assumptionFields {
+		n := doc.At(f.Key)
+		if !partKinds[f.Kind] || n == nil || n.Kind != yamlx.MapNode || yamlx.IsOperator(n) || n.Get("from_inforce") != nil || n.Get("from_table") != nil {
+			continue
+		}
+		if left := assumptions.PartsLeft(f.Key, n); len(left) > 0 {
+			out = append(out, mergedPart{Key: f.Key, Label: inputLabel(f.Key), Left: left})
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	lines, overrides := s.everyProduct(path)
+	none, _ := runner.PartsAbsent(path, lines, overrides) // (a file that does not load is said by its errors)
+	for i := range out {
+		if out[i].None = none[out[i].Key]; out[i].None != nil {
+			for _, k := range assumptions.RulesLeft(out[i].Key, doc.At(out[i].Key)) {
+				out[i].Need = append(out[i].Need, partLabel(out[i].Key, k))
+			}
+		}
+	}
+	return out
+}
+
+// blanksReverted are the fields the file holds blank (key: ~) that the save no
+// longer sets: Base picked, the key goes, though its value reads as none before
+// and after.
+func blanksReverted(sch documentSchema, req docReq, raw []byte) map[string]bool {
+	set, own, out := setOf(req.Overrides), parsedDoc(raw), map[string]bool{}
+	for _, f := range sch.Fields {
+		if v, present := lookup(own, f.Key); present && v == nil && !set[f.Key] {
+			out[f.Key] = true
+		}
+	}
+	return out
+}
+
+// assetRemovalOverrides writes an explicitly blank override as null. For a map
+// (a strategy's allocation, the earned rate by product) it also writes the
+// removed entries as nulls.
+// Unchanged overrides keep their on-disk form in patch mode.
+func (s *Server) assetRemovalOverrides(sch documentSchema, req docReq, raw []byte, own map[string]any) (unedited map[string]bool) {
+	base, _, _, _ := yamlx.LoadMergedWith(req.Extends, assets.FileOptions(overrideKinds[sch.Kind], nil))
+	set := setOf(req.Overrides)
+	unedited = map[string]bool{}
 	var old *overrideView
 	if !req.Rewrite && yamlx.HasExtends(raw) {
 		old, _ = genericOverrides(s.files(), sch, req.Path, raw)
@@ -349,9 +499,6 @@ func (s *Server) assetRemovalOverrides(sch documentSchema, req docReq, raw []byt
 	for _, f := range sch.Fields {
 		k := f.Key
 		if !set[k] {
-			if v, present := lookup(child, k); present && v == nil {
-				reverted[k] = true
-			}
 			continue
 		}
 		if _, op := req.Operators[k]; op {
@@ -361,7 +508,7 @@ func (s *Server) assetRemovalOverrides(sch documentSchema, req docReq, raw []byt
 		// Only fields with an advertised blank behavior are removed
 		// this way. A blank is not a new choice for a required field.
 		blank := blankValue(own[k]) && (f.Blank != "" || f.BlankDefault != nil)
-		allocation := sch.Kind == docStrategy && (k == "weights" || k == "targets")
+		allocation := f.Kind == kindMap
 		if !blank && !allocation {
 			continue
 		}
@@ -383,7 +530,7 @@ func (s *Server) assetRemovalOverrides(sch documentSchema, req docReq, raw []byt
 			}
 		}
 	}
-	return unedited, reverted
+	return unedited
 }
 
 // ownMapText is how a file over a base writes a map kind's one value for
@@ -424,12 +571,15 @@ func ownMapText(kind string, v any, base *yamlx.Node, first firstValue, dir stri
 		return "", false
 	}
 	bm, ok := jsonRound(plain(b)).(map[string]any)
+	if !ok && fm != nil {
+		return " " + s, true // replaces the base's rules whole, as it did
+	}
 	if !ok || !covers(m, bm) {
 		return "", false
 	}
 	// The parts as the kind writes them, in its order, less the base's.
 	var written yaml.MapSlice
-	if yaml.UnmarshalWithOptions([]byte("v: "+s), &written, yaml.UseOrderedMap()) != nil || len(written) != 1 {
+	if yamlx.Unmarshal([]byte("v: "+s), &written, yaml.UseOrderedMap()) != nil || len(written) != 1 {
 		return "", false
 	}
 	parts, ok := written[0].Value.(yaml.MapSlice)
@@ -441,6 +591,66 @@ func ownMapText(kind string, v any, base *yamlx.Node, first firstValue, dir stri
 		return "", false
 	}
 	return " " + own, true
+}
+
+// withoutInherited takes out of a block the save wrote whole (keys: the
+// fields it wrote) the settings base sets to the same and first, the file
+// as the session found it, does not have: a rider's page sends every
+// setting, and those it only shows, or shows at the base's value again,
+// stay the base's.
+func withoutInherited(was map[string]any, text []byte, keys []string, base *yamlx.Node) ([]byte, error) {
+	now := parsedDoc(text)
+	var drop []string
+	var walk func(key string, was, now, base map[string]any)
+	walk = func(key string, was, now, base map[string]any) {
+		for _, k := range slices.Sorted(maps.Keys(now)) {
+			b, inherited := base[k]
+			if !inherited {
+				continue
+			}
+			w, own := was[k]
+			if !own && sameValue(jsonRound(plain(now[k])), jsonRound(plain(b))) {
+				drop = append(drop, key+"."+k)
+				continue
+			}
+			x, ok := w.(map[string]any)
+			y, ok2 := now[k].(map[string]any)
+			z, ok3 := b.(map[string]any)
+			if (ok || !own) && ok2 && ok3 {
+				walk(key+"."+k, x, y, z) // merged setting by setting within too
+			}
+		}
+	}
+	for _, key := range keys {
+		n := base.At(key)
+		if n == nil || n.Kind != yamlx.MapNode {
+			continue
+		}
+		w, _ := lookup(was, key)
+		x, ok := w.(map[string]any)
+		v, _ := lookup(now, key)
+		y, ok2 := v.(map[string]any)
+		var b any
+		if !ok || !ok2 || n.Decode(&b) != nil {
+			continue
+		}
+		if z, ok := plain(b).(map[string]any); ok {
+			walk(key, x, y, z)
+		}
+	}
+	if len(drop) == 0 {
+		return text, nil
+	}
+	p, err := yamlx.NewPatch(text)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range drop {
+		if err := p.Delete(key); err != nil {
+			return nil, err
+		}
+	}
+	return p.Bytes(), nil
 }
 
 // ownParts are the parts of a map as the kind writes it (parts, in its

@@ -198,7 +198,7 @@ func (w *InterestSensitiveWholeLife) For(p Policy) (*PolicyISWL, error) {
 
 type iswlFile struct {
 	AccumulationRate *Varying[creditingFile] `yaml:"accumulation_rate"`
-	GuaranteedRate   *Varying[float64]       `yaml:"guaranteed_rate" blank:"The common accumulation rate floor, or 0 for policy-dependent floors." blankclass:"rate"`
+	GuaranteedRate   *Varying[float64]       `yaml:"guaranteed_rate" blank:"The common accumulation rate floor, or 0 for policy-dependent floors." blankclass:"rate" blankfrom:"interest_sensitive_whole_life.accumulation_rate.floor"`
 	COI              *struct {
 		Table    *Varying[tableRef] `yaml:"table"`
 		Scalar   *Varying[float64]  `yaml:"scalar" blank:"1" blankclass:"multiplicative"` // optional; default 1
@@ -221,13 +221,17 @@ type iswlFile struct {
 
 // iswlMVAFile is the ISWL's market value adjustment: the FDA's keys
 // (mvaFile), with period_months optional (the accumulation rate's
-// guarantee period, which it must equal when given) and renews defaulting
-// to true, and formula, which
+// guarantee period, which it must equal when given), its own blanks
+// (ISWLMVABlanks), and formula, which
 // names the adjustment's formula (only default for now).
 type iswlMVAFile struct {
 	Terms   mvaFile `yaml:",inline"`
 	Formula *string `yaml:"formula"` // optional; default
 }
+
+// ISWLMVABlanks are an ISWL's: it renews, as the rate is re-declared every
+// period.
+var ISWLMVABlanks = MVABlanks{Formula: MVAStandard, Renews: true}
 
 // iswlMVAFormula is the only formula supported: the FDA's
 // ((1 + I) / (1 + J))^N − 1 (projection.MarketValueAdjusted).
@@ -245,11 +249,7 @@ func (f iswlMVAFile) build(key string) (*AVMarketValueAdjustment, error) {
 	} else {
 		b.add(yamlx.Hint(yamlx.AtLeastInt(b.at("period_months"), *m.PeriodMonths, 1), "leave it out for the guarantee period"))
 	}
-	if m.Renews == nil {
-		renews := true
-		m.Renews = &renews
-	}
-	out, err := m.build(key)
+	out, err := m.build(key, ISWLMVABlanks)
 	return out, errors.Join(append(b.errs, err)...)
 }
 
@@ -402,7 +402,7 @@ func (w *InterestSensitiveWholeLife) validateMVA() []error {
 			return nil
 		}
 		var period []error
-		if m.PeriodMonths == 0 && slices.ContainsFunc(w.AccumulationRate.Values(), func(c AVCrediting) bool { return c.GuaranteeMonths < 1 }) {
+		if m.PeriodMonths == 0 && slices.ContainsFunc(w.AccumulationRate.CompleteValues(), func(c AVCrediting) bool { return c.GuaranteeMonths < 1 }) { // one read per policy is checked with its record's rate
 			period = append(period, fmt.Errorf("%s needs a rate guarantee period: give accumulation_rate.guarantee_months", pre))
 		}
 		if c := w.AccumulationRate.Values(); m.PeriodMonths != 0 && w.MVA.IsFlat() && w.AccumulationRate.IsFlat() && len(c) == 1 {

@@ -30,6 +30,7 @@
 
 import { api } from "../api.js";
 import { h, button, toast, basename, resolvePath, fill, askSharedFormat, modal, switchInput } from "../ui.js";
+import { relTo } from "../picker.js";
 import { shell } from "../shell.js";
 import { fieldName } from "../form.js";
 import { layoutOf } from "../layout.js";
@@ -152,7 +153,6 @@ const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 // nf is a column's value in a range, without losing the file's precision;
 // a whole number under 10,000 (a year) has no thousands separator.
 const nf = (x) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 6, useGrouping: !(Number.isInteger(Number(x)) && Math.abs(x) < 10000) });
-const relTo = (dir, p) => (p && p.startsWith(dir + "/") ? p.slice(dir.length + 1) : p);
 const flatValue = (v) => (Array.isArray(v) ? (v[0] && typeof v[0] === "object" && "value" in v[0] ? v[0].value : v) : v);
 
 // catalog is the in-force catalog's fields, read once.
@@ -341,6 +341,14 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   const layoutPath = () => (s && s.layout) || resolvePath(m.dir, line.inforce_layout);
   const filePath = () => (s && s.inforce) || resolvePath(m.dir, line.inforce);
 
+  // whenLeft runs fn, which draws the inputs again, at once, or once the
+  // box being typed in is left: never under the caret, nor over text that
+  // is not a number.
+  const whenLeft = (fn) => {
+    if (!document.activeElement?.matches("#main input:not([type=checkbox], [type=radio]), #main textarea") && shell.canSave()) return fn();
+    document.getElementById("main").addEventListener("focusout", () => setTimeout(() => whenLeft(fn), 0), { once: true });
+  };
+
   async function load() {
     if (!shown) { cat = await inforceCatalog(); if (line.inforce) await loadDraft(); else drawPages(); return; }
     [s, cat] = await Promise.all([api.summary({ line: line.name }).catch(() => null), inforceCatalog()]);
@@ -349,8 +357,10 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     stratState = {}, listState = {};
     draw();
     // The input pages' In-force picks, drawn before the file was read.
-    if (first && onFirstRead) onFirstRead();
-    for (const fn of listeners) fn();
+    whenLeft(() => {
+      if (first && onFirstRead) onFirstRead();
+      for (const fn of listeners) fn();
+    });
     if (focus) { const f = focus; focus = null; setTimeout(() => openAt(f), 0); }
   }
 
@@ -400,10 +410,11 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
   }
   // createFormat writes the draft as the line's format, once it maps a
   // field, and opens the page again on it.
-  let created = "", mappingRevision = 0;
+  let created = "", creating = false, mappingRevision = 0;
   async function createFormat(revision) {
     if (revision !== mappingRevision) return false;
     layoutsInfo ||= await api.layouts().catch(() => ({ layouts: [] }));
+    if (revision !== mappingRevision) return false;
     const taken = new Set((layoutsInfo.layouts || []).map((l) => l.path));
     let path = "";
     for (let n = 1; ; n++) {
@@ -418,9 +429,13 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
       L.fields[f] = sp;
     }
     if (created) path = created;
+    creating = !created;
     const r = await api.layoutSave({ path, edit: !!created, sample: "", product: "", columns: (sniffed.columns || []).map((c) => ({ name: c.name })), layout: L }).catch((e) => ({ error: e.message }));
+    creating = false;
     if (!r || r.error) { shell.banner("bad", "Not saved:", [r ? r.error : "the format could not be saved"]); return false; }
     created = path;
+    // A newer draft (even an empty one) must edit this file before linking it.
+    if (revision !== mappingRevision) return false;
     const lines = m.lines.map((l) => (l.name === line.name ? { ...l, inforce_layout: relTo(m.dir, path) } : l));
     if (!(await saveLines(m, lines))) return false;
     line.inforce_layout = relTo(m.dir, path);
@@ -444,7 +459,7 @@ export function policiesSection({ m, line, onChange, onFirstRead, focus, uses, a
     if (col) draft.fields[name] = col; else delete draft.fields[name];
     s = draftSummary();
     const revision = ++mappingRevision;
-    if (Object.keys(draft.fields).length || created) return shell.queueSave(() => createFormat(revision));
+    if (Object.keys(draft.fields).length || creating || created) return shell.queueSave(() => createFormat(revision));
     if (form) compute();
     drawPages();
     if (onChange) onChange();

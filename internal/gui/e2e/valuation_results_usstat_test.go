@@ -122,9 +122,15 @@ func (e *env) usSave(values map[string]any) {
 // its tables.
 func (e *env) usRunResults() {
 	e.t.Helper()
+	e.usRunResultsOf("a_stat")
+}
+
+// usRunResultsOf is usRunResults for the valuation named name.
+func (e *env) usRunResultsOf(name string) {
+	e.t.Helper()
 	e.open("/home")
 	e.wait(`!!document.getElementById("home-new-valuation")`)
-	e.open("/valuation/a_stat/results")
+	e.open("/valuation/" + name + "/results")
 	e.wait(`!!document.getElementById("valuation-run") && !document.getElementById("valuation-run").disabled`)
 	var previous int
 	e.js(`Number(document.getElementById("runpanel-bar")?.dataset.seq || "0")`, &previous)
@@ -432,4 +438,45 @@ func TestUSStatResultsNotValued(t *testing.T) {
 		t.Errorf("the Covered business link should show the same exclusion, got %+v", counts)
 	}
 	e.noErrors("Results, records not valued")
+}
+
+// An exclusion test group of two reserving categories (the VM-20 fixture's
+// term and whole life blocks, the stochastic exclusion test not run): none
+// of its figures is shaded and the line says why; the groups of one category
+// have one shaded.
+func TestUSStatResultsPageTwoCategories(t *testing.T) {
+	e := newModelEnv(t, "e2e_run.yaml", "projection: reporting/vm20/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n", func(dir string) {
+		file := filepath.Join(dir, "reporting", "vm20", "valuation.yaml")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw) + "    exclusion_groups: [{name: pair, blocks: [tb, wb]}]\n    elections: {run_set: false}\nat_close:\n  2026-01-31: {market: ../market/goes_sets.yaml}\n"
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	e.usRunResultsOf("us_stat")
+	r := e.usResults()
+	shaded := func(group string) (n int) {
+		for _, c := range e.usLine(r, "groups", group) {
+			if c.Shade {
+				n++
+			}
+		}
+		return n
+	}
+	for group, want := range map[string]int{"pair": 0, "ub/ulsg": 1, "ub/all_other": 1} {
+		if n := shaded(group); n != want {
+			t.Errorf("%s: %d cells shaded, want %d", group, n, want)
+		}
+	}
+	if c := e.usLine(r, "groups", "pair")[3]; c.Text != "348,551.21" {
+		t.Errorf("pair's reserve: %+v", c)
+	}
+	if line := r.Tables["groups"].Line; !strings.HasSuffix(line, "is tested category by category and its reserve is their sum, so it can differ from the greatest of the figures shown and none is shaded. For the other groups, the shaded one sets it.") {
+		t.Errorf("the line beneath the groups: %q", line)
+	}
+	e.groupsShot("us_results_two_categories")
+	e.noErrors("Results, a group of two categories")
 }

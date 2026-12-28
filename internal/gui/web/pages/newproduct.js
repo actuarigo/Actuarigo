@@ -3,12 +3,14 @@
 // product").
 
 import { api } from "../api.js";
-import { h, toast, field, basename, pickFile } from "../ui.js";
+import { saveTransaction } from "../save_transaction.js";
+import { h, modal, resolvePath, toast, field, basename, pickFile } from "../ui.js";
+import { relTo } from "../picker.js";
 import { shell } from "../shell.js";
 import { model } from "../model.js";
 import { newDialog } from "./newdialog.js";
 import { startSalesOnly, salesShown } from "./newsales.js";
-import { templatesOf, sourceOptions, leaveOutOfRuns, saveLines, STARTS } from "./assumptions.js";
+import { templatesOf, sourceOptions, runUpdates, saveLines, STARTS } from "./assumptions.js";
 
 // newProduct adds a line: its product type and its name, then its in-force
 // file (UI01_6a, the file picker after Create), its assumptions blank (the defaults), a copy of another
@@ -56,11 +58,48 @@ export async function newProduct(m) {
   }
   // The server writes the assumptions file and the line (changeProducts):
   // never over a file that exists, nor while a run is in progress.
-  const r = await api.changeProducts({ action: "create", name: n, product: type, start: STARTS[start], from });
-  if (!r.ok) { shell.banner("bad", "Not created:", r.errors); return; }
-  await leaveOutOfRuns(m, m.lines.map((l) => l.name));
-  shell.changed();
-  toast("Created " + n);
+  let runs;
+  try {
+    runs = await runUpdates(m.lines.map(l => l.name));
+  } catch (err) {
+    shell.banner("bad", "Not created.", [err.message]);
+    return;
+  }
+  const create = {
+    label: "Product " + n,
+    async write() {
+      const r = await api.changeProducts({ action: "create", name: n, product: type, start: STARTS[start], from });
+      return { ...r, saved: r.ok };
+    },
+    async reread() {
+      const fresh = await api.doc("projection", m.st.projection, "", true);
+      const lines = fresh.values?.lines_of_business;
+      if (!fresh.exists || !Array.isArray(lines)) return "conflict";
+      const line = lines.find(l => l.name === n);
+      if (!line) return JSON.stringify(lines) === JSON.stringify(m.lines) ? "unchanged" : "conflict";
+      if (line.product !== type || line.assumptions !== "liability_assumptions_" + n + ".yaml") return "conflict";
+      const doc = await api.doc("liability", resolvePath(m.dir, line.assumptions), type, true);
+      return doc.exists ? "applied" : "conflict";
+    },
+    done: () => shell.changed(),
+  };
+  const save = saveTransaction([create, ...runs]);
+  let result = await save();
+  while (result.pending.length) {
+    if (!result.completed.length && result.status === "refused") {
+      shell.banner("bad", "Not created.", [result.message]);
+      return;
+    }
+    const retry = await modal({ title: "Save incomplete", body: h("p", { text: result.message }),
+      actions: [{ label: "Close" }, { label: "Retry", primary: true, value: true }] });
+    if (!retry) {
+      shell.banner("bad", result.message);
+      return;
+    }
+    result = await save();
+  }
+  if (result.status === "saved") toast("Created " + n);
+  else await modal({ title: "Saved with issues", body: h("p", { text: result.message }) });
   // Its in-force file, asked next (Cancel: none yet, its File row asks).
   const file = await pickFile({ start: m.dir + "/", title: "In-force file for " + n });
   const attached = file ? await attachFile(type, n, file) : false;
@@ -78,7 +117,7 @@ async function attachFile(product, name, file) {
   const cat = await api.layoutCatalogs().then((r) => (r.catalogs.find((c) => !c.asset) || { fields: [] }).fields).catch(() => []);
   const fields = cat.filter((f) => f.identity && ((f.products || []).includes(product) || (f.hidden || []).includes(product))).map((f) => f.name);
   const r = await api.attachInforce({ line: name, inforce: file, fields, strategies: [] }).catch((e) => ({ error: e.message }));
-  const rel = (p) => (p && p.startsWith(m.dir + "/") ? p.slice(m.dir.length + 1) : p);
+  const rel = (p) => relTo(m.dir, p);
   const lines = m.lines.map((l) => (l.name === name ? { ...l, inforce: rel(file), ...(r.error ? {} : { inforce_layout: rel(r.layout) }) } : l));
   if (!(await saveLines(m, lines))) return false;
   // A file whose headers do not give the required fields lands as a

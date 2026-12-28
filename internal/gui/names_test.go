@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/reinsurance"
 )
 
 // Reserved and taken names compare in any case, as the engine does: a
@@ -156,6 +158,23 @@ func TestProductsActionGuards(t *testing.T) {
 	}
 	if !strings.Contains(read(t, proj), "liability_assumptions_f.yaml") {
 		t.Errorf("the new line was not added:\n%s", read(t, proj))
+	}
+}
+
+// A copy of an asset class's, a portfolio's or a treaty's file in another
+// folder keeps reading the tables its values name.
+func TestRebaseCopyFromTable(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "own.yaml")
+	os.WriteFile(src, []byte("investment_expense: {from_table: tables/x.csv}\n"), 0o644)
+	for name, keys := range map[string][]string{"class": assets.ClassPathKeys, "portfolio": assets.PortfolioPathKeys, "strategy": assets.StrategyPathKeys, "treaty": reinsurance.PathKeys} {
+		got, err := rebaseCopy(disk, src, filepath.Join(dir, "sens", "copy.yaml"), keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "../tables/x.csv") {
+			t.Errorf("%s: the copy one folder down:\n%s", name, got)
+		}
 	}
 }
 

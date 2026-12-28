@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
@@ -120,9 +121,7 @@ func semanticPath(fs *fstep, key string, v any, sentinels []string) (any, error)
 			return v, nil
 		}
 	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(fs.p.Dir, path)
-	}
+	path = yamlx.Resolve(fs.p.Dir, path)
 	hash, err := fileHash(path)
 	if err != nil {
 		// A path may disappear after loading. Its consumer reports the

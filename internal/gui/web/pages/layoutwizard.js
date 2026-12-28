@@ -49,7 +49,8 @@
 // page (pages/policies.js, UI01_6a), not here.
 
 import { api } from "../api.js";
-import { h, button, toast, basename, fill, pickFile, snake, segmented, askText } from "../ui.js";
+import { typedName } from "../dom.js";
+import { h, button, num as typedNumber, checkNumber, toast, basename, fill, pickFile, snake, segmented, askText } from "../ui.js";
 import { shell } from "../shell.js";
 import { words, matchesAll } from "../search.js";
 import { model } from "../model.js";
@@ -115,8 +116,12 @@ export function recordChoices(records, value, name, onPick, redLine, opt = {}) {
   }));
 }
 
+// railStep is the open wizard's step chooser, for the index's clicks.
+let railStep = null;
+
 // openWizard draws the wizard: edit, the layout file to change (else new).
 export async function openWizard({ edit, query }) {
+  const shown = shell.opened();
   const main = shell.main();
   shell.setCrumbs([{ label: edit ? "Edit " + basename(edit) : "New file format" }]);
   shell.offerAdvanced();
@@ -126,6 +131,7 @@ export async function openWizard({ edit, query }) {
   const cats = await api.layoutCatalogs();
   const records = cats.catalogs.filter((c) => c.asset);
   const opened = await api.layoutOpen(edit || "", !edit ? (records.find((c) => c.record === query.get("record")) || records[0]).record : undefined);
+  if (!shown()) return;
 
   // ---- the state ------------------------------------------------------
   const L = opened.layout || { name: "", file: { type: "" }, fields: {}, attributes: {} };
@@ -144,6 +150,9 @@ export async function openWizard({ edit, query }) {
     // declined: fields the user set to "Not in this file", not suggested
     // again; openGroups: the optional fields' groups open (AM5a).
     declined: new Set(), openGroups: new Set(),
+    // period: what the user said each cash flow row's period is, date or
+    // month ("": what the format maps), kept while its column is not chosen.
+    period: "",
   };
   if (edit) {
     const f = L.file || {};
@@ -176,7 +185,7 @@ export async function openWizard({ edit, query }) {
   } else fill(main, page, yamlCard);
   const body = (n) => sections[n].querySelector(".wbody");
   const dirty = () => { shell.setDirty(true); schedule(); };
-  const save = () => shell.queueSave(writeFormat);
+  const save = () => shell.queuePageSave(writeFormat);
   shell.setSave(save, "Save", "the file format");
   // Where Save and Cancel go back to: the back= route; else the route the
   // wizard was opened from, unless that is a File formats page itself or
@@ -242,7 +251,7 @@ export async function openWizard({ edit, query }) {
     // A cash flow file reads date or month, and principal or its split.
     if (W.record === CASHFLOWS) {
       const drop = (n) => { if (W.suggested.has(n)) { delete L.fields[n]; W.suggested.delete(n); } };
-      if (L.fields.date && L.fields.month) drop("month");
+      if (W.period || (L.fields.date && L.fields.month)) drop(W.period === "month" ? "date" : "month");
       if (L.fields.principal && (L.fields.scheduled_principal || L.fields.prepayment)) { drop("scheduled_principal"); drop("prepayment"); }
     }
   }
@@ -261,7 +270,9 @@ export async function openWizard({ edit, query }) {
   }
 
   // ---- step 1 -------------------------------------------------------------
-  async function resniff() {
+  // (Queued, as a write is: a save asked for meanwhile waits for it.)
+  const resniff = () => shell.queueSave(() => shell.untilLeaving(readSample()));
+  async function readSample() {
     const req = { path: W.sample, ...W.sniffReq, record: W.record };
     const prev = W.sniff;
     W.sniff = await api.layoutSniff(req);
@@ -291,7 +302,7 @@ export async function openWizard({ edit, query }) {
       if (!p) return;
       W.sample = p;
       // A new layout starts afresh on another file.
-      if (!edit) { W.sniffReq = {}; L.fields = {}; L.attributes = {}; W.suggested.clear(); }
+      if (!edit) { W.sniffReq = {}; L.fields = {}; L.attributes = {}; W.suggested.clear(); W.period = ""; }
       await resniff();
     }, W.sample ? "small" : "primary");
     if (!W.sample || !W.sniff) { fill(b, h("div", { class: "row" }, W.sample ? h("code", { text: W.sample }) : h("span", { class: "muted", text: "No file chosen." }), pick)); return; }
@@ -306,7 +317,7 @@ export async function openWizard({ edit, query }) {
     } }, DELIMS.map(([c, n]) => h("option", { value: c, text: n, selected: s.file_type === "delimited" && s.delimiter === c })),
     s.file_type === "delimited" && !DELIMS.some(([c]) => c === s.delimiter) ? h("option", { value: s.delimiter, text: JSON.stringify(s.delimiter), selected: true }) : null,
     h("option", { value: "other", text: "other…" }), h("option", { value: "fixed", text: "fixed width", selected: s.file_type === "fixed_width" }));
-    const skip = h("input", { type: "number", min: 0, value: s.skip_rows, class: "narrow", id: "w-skip", "aria-label": "Rows to skip before the data", onchange: () => set({ skip_rows: Math.max(0, parseInt(skip.value, 10) || 0) }) });
+    const skip = h("input", { type: "text", inputMode: "numeric", value: String(s.skip_rows), class: "narrow", id: "w-skip", "aria-label": "Rows to skip before the data", onchange: () => { const x = checkNumber(skip); if (!Number.isNaN(x)) set({ skip_rows: Math.max(0, Math.trunc(x || 0)) }); } });
     const hdr = s.file_type === "delimited" ? h("select", { id: "w-header", "aria-label": "First row is column names", onchange: () => set({ header: hdr.value === "yes" }) },
       h("option", { value: "yes", text: "yes", selected: s.header }), h("option", { value: "no", text: "no", selected: !s.header })) : null;
     const guessNote = (k, shown) => (s.guess && s.guess[k] !== undefined && s.guess[k] !== shown ? h("span", { class: "faint small", text: ` (guessed ${typeof s.guess[k] === "boolean" ? (s.guess[k] ? "yes" : "no") : JSON.stringify(s.guess[k])})` }) : null);
@@ -384,7 +395,12 @@ export async function openWizard({ edit, query }) {
       from = null;
     });
     const typed = h("input", { type: "text", id: "w-breaks", class: "mono", value: breaks.join(", "), "aria-label": "Column breaks (character positions)", placeholder: "e.g. 18, 23, 25",
-      onchange: () => commit(typed.value.split(/[\s,]+/).map((x) => parseInt(x, 10)).filter((x) => !isNaN(x))) });
+      onchange: () => {
+        // (One that is not a whole number marks the box, and none is used:
+        // the breaks after it are places in the line.)
+        const list = checkNumber(typed, (t) => { const xs = t.split(/[\s,]+/).filter(Boolean).map(typedNumber); return xs.every(Number.isInteger) ? xs : NaN; });
+        if (Array.isArray(list)) commit(list);
+      } });
     const names = s.columns.map((c, i) => h("label", { class: "fwname" }, h("span", { class: "small muted", text: `${c.start}–${c.start + c.length - 1}` }),
       h("input", { type: "text", value: (W.sniffReq.names || [])[i] || "", placeholder: `Column ${i + 1}`, "aria-label": `Name of column ${i + 1}`, onchange: (e) => {
         const n = [...(W.sniffReq.names || [])];
@@ -417,7 +433,7 @@ export async function openWizard({ edit, query }) {
       const o = await api.layoutOpen("", rec);
       W.record = L.record = rec;
       W.catalog = o.fields;
-      L.fields = {}; L.attributes = {}; W.suggested.clear(); W.scaleKind = {};
+      L.fields = {}; L.attributes = {}; W.suggested.clear(); W.scaleKind = {}; W.period = "";
       dirty();
       await resniff();
     }, cats.red_line, { id: "w-records", disabled: !!edit });
@@ -680,13 +696,13 @@ export async function openWizard({ edit, query }) {
   function drawFlowsStep() {
     const F = (n) => W.catalog.find((f) => f.name === n);
     const general = W.preview ? W.preview.errors.filter((e) => e.step === 3 && !e.field) : [];
-    const time = L.fields.month && !L.fields.date ? "month" : "date";
+    const time = W.period || (L.fields.month && !L.fields.date ? "month" : "date");
     const split = !!(L.fields.scheduled_principal || L.fields.prepayment);
     const radio = (name, value, label, on, set) => h("label", { class: "row small" },
       h("input", { type: "radio", name, value, checked: on, "data-choice": name + ":" + value, onchange: () => { set(); dirty(); drawAll(); } }), h("span", { text: label }));
     const timeChoice = h("div", { class: "row", id: "w-time" }, h("span", { class: "small", text: "Each row's period is a" }),
-      radio("w-time", "date", "date", time === "date", () => { delete L.fields.month; }),
-      radio("w-time", "month", "projection month (1, 2, …)", time === "month", () => { delete L.fields.date; }));
+      radio("w-time", "date", "date", time === "date", () => { W.period = "date"; delete L.fields.month; }),
+      radio("w-time", "month", "projection month (1, 2, …)", time === "month", () => { W.period = "month"; delete L.fields.date; }));
     const splitChoice = h("div", { class: "row", id: "w-split" }, h("span", { class: "small", text: "Principal is" }),
       radio("w-split", "total", "one total", !split, () => { delete L.fields.scheduled_principal; delete L.fields.prepayment; }),
       radio("w-split", "split", "split: scheduled and prepaid", split, () => {
@@ -787,7 +803,9 @@ export async function openWizard({ edit, query }) {
       // (Its distinct values when it has few: a loss column is mostly 0.)
       const negative = W.record === CASHFLOWS && FLOWS.includes(f.name) && scale > 0 && mostly((c.many ? c.samples : c.values).filter((v) => +v !== 0), (v) => +v < 0);
       const flip = negative ? button("Outflows are negative in this file: flip signs", () => { sp.scale = -scale; W.scaleKind[f.name] = ""; dirty(); drawStep4(); }, "small", { "data-flip": f.name }) : null;
-      const other = h("input", { type: "number", step: "any", class: "narrow", value: scale, "aria-label": `${f.name} factor`, onchange: () => { const x = parseFloat(other.value); if (x) { sp.scale = x; if (x === 1) delete sp.scale; dirty(); drawStep4(); } } });
+      // (Left blank, the factor is 1: as written. 0 is not taken; text that is
+      // no number stays in the box, marked, and Save is refused.)
+      const other = h("input", { type: "text", inputMode: "decimal", class: "narrow", value: String(scale), "aria-label": `${f.name} factor`, onchange: () => { const x = checkNumber(other) ?? 1; if (Number.isNaN(x)) return; if (x && x !== scale) { sp.scale = x; if (x === 1) delete sp.scale; dirty(); } drawStep4(); } });
       const sel = h("select", { "aria-label": `${f.name} written as`, "data-scale": f.name, onchange: () => {
         const v = sel.value;
         W.scaleKind[f.name] = v === "cents" ? "cents" : v === "0.01" ? "percent" : "";
@@ -845,7 +863,7 @@ export async function openWizard({ edit, query }) {
         dirty(); drawStep5();
       } });
       const name = a ? h("input", { type: "text", class: "narrow mono", value: a[0], "aria-label": "Attribute name for " + c.name, onchange: (e) => {
-        const n = e.target.value.trim();
+        const n = typedName(e.target, a[0], Object.keys(L.attributes));
         if (!n || n === a[0]) return;
         L.attributes[n] = L.attributes[a[0]];
         delete L.attributes[a[0]];
@@ -931,7 +949,7 @@ export async function openWizard({ edit, query }) {
     const file = h("input", { type: "text", value: W.fileName, id: "w-file", class: "mono", disabled: !!edit, "aria-label": "File name", placeholder: "name.yaml", oninput: () => { W.fileName = file.value.trim(); shell.setDirty(true); } });
     const taken = new Set(layouts.map((l) => basename(l.path)));
     const blocked = !p || p.errors.length > 0;
-    const saveBtn = button("Save", save, "primary", { id: "w-save", disabled: blocked });
+    const saveBtn = button("Save", () => shell.maySave() && save(), "primary", { id: "w-save", disabled: blocked });
     fill(b, status, summary, blankNote, totals, W.record === CASHFLOWS ? holdingsCheck(p) : null, rejects, records,
       h("div", { class: "fields wsave" },
         h("label", { class: "row" }, h("span", { class: "wlab", text: "Name" }), name),
@@ -1044,6 +1062,9 @@ export async function openWizard({ edit, query }) {
     shell.rail({ product: { name: L.name || (edit ? basename(edit) : "New file format"), type: rec ? rec.name : "" },
       sections: [1, 2, 3, 4, 5, 6].map((n) => ({ id: "wstep-" + n, label: n + ". " + (RAIL_TITLES[n] || titles[n]), active: n === W.step })) });
     const rail = document.getElementById("rail");
+    // The rail outlives the page: its one listener steps the wizard open
+    // now (railStep), not the one that was open when it was added.
+    railStep = goStep;
     if (rail && !rail.dataset.wizard) {
       rail.dataset.wizard = "1";
       rail.addEventListener("click", (e) => {
@@ -1051,7 +1072,7 @@ export async function openWizard({ edit, query }) {
         if (!a) return;
         e.preventDefault();
         e.stopPropagation();
-        goStep(+a.dataset.section.slice(6));
+        railStep(+a.dataset.section.slice(6));
       }, true);
     }
   }
@@ -1078,7 +1099,22 @@ export async function openWizard({ edit, query }) {
       holdings: W.holdings, holdings_layout: W.holdings ? W.holdingsLayout : "" }).catch((e) => ({ errors: [{ step: 6, message: e.message }], rows: [], rejects: [], by_field: {}, by_value: {}, reasons: {}, value_reasons: {}, totals: {}, yaml: "", needs: [] }));
     if (mine !== seq) return;
     W.preview = p;
-    const focus = document.activeElement && document.activeElement.id;
+    showPreview(mine, p);
+  }
+  // showPreview draws the steps again on a preview: not under a box being
+  // typed in, whose text the page does not hold yet, but once it is left (by
+  // the mouse: once its button is let go, or what is pressed is drawn again
+  // under it and the click lost). A box with an id is held as it is typed, and
+  // focused again.
+  function showPreview(mine, p) {
+    if (mine !== seq || !shown()) return;
+    const at = document.activeElement;
+    if (at && !at.id && at.matches("#main input:not([type=checkbox], [type=radio]), #main textarea")) {
+      const later = () => setTimeout(() => showPreview(mine, p), 0);
+      at.addEventListener("blur", () => (document.querySelector(":active") ? document.addEventListener("pointerup", later, { once: true }) : later()), { once: true });
+      return;
+    }
+    const focus = at && at.id;
     for (const n of [3, 4, 5, 6]) if (complete()[n]) ({ 3: drawStep3, 4: drawStep4, 5: drawStep5, 6: drawStep6 })[n]();
     fill(yamlBox, p.yaml);
     drawFrame();
@@ -1100,6 +1136,10 @@ export async function openWizard({ edit, query }) {
     // The server names the columns the saved file does not read.
     const columns = cols().map((c) => ({ name: c.name, start: c.start, length: c.length }));
     const r = await api.layoutSave({ path, edit: !!edit || created === path, sample: W.sample, product: "", columns, layout: L }).catch(() => null);
+    if (r && HOLDINGS_RECORDS.includes(L.record) && r.ok !== true) {
+      shell.banner("bad", "Not saved:", [r.error || "The format save was not confirmed. Try again."]);
+      return false;
+    }
     if (!r || !r.ok) return false;
     created = path;
     if (generation !== shell.editGeneration) return false;

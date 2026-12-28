@@ -78,8 +78,12 @@ func TestCodedFieldCodes(t *testing.T) {
 	e.clickSel("#picker-save")
 	e.wait(`!document.querySelector("dialog.srcpicker") && document.querySelector('[data-codes="annuity_frequency"]') && document.querySelector('[data-codes="annuity_frequency"]').dataset.unmatched === "0"`)
 	lay, _ := os.ReadFile(filepath.Join(e.td, "inforce", "actuarigo_spia.yaml"))
-	if !strings.Contains(string(lay), `"MTH": monthly`) || !strings.Contains(string(lay), `"annual": annual`) {
+	// (A code is in quotes only where it would read as something else.)
+	if !specIs(lay, "annuity_frequency", "{column: annuity_frequency, values: {MTH: monthly, annual: annual, quarterly: quarterly}}") {
 		t.Errorf("the code table is not in the format:\n%s", lay)
+	}
+	if held := jsonText(t, savedKey(t, filepath.Join(e.td, "inforce", "actuarigo_spia.yaml"), "fields.annuity_frequency")); held != `{"column":"annuity_frequency","values":{"MTH":"monthly","annual":"annual","quarterly":"quarterly"}}` {
+		t.Errorf("the format holds %s", held)
 	}
 	read()
 	if got.Unmatched != "0" {
@@ -185,8 +189,11 @@ func TestListRowGenericGroup(t *testing.T) {
 	e.js(`(() => { const s = document.querySelector('dialog#list-columns select[data-desc="CHILD"]'); s.value = "__ignore"; s.dispatchEvent(new Event("change")); return true; })()`, nil)
 	e.wait(`document.querySelector('dialog#list-columns select[data-desc="CHILD"]') && document.querySelector('dialog#list-columns select[data-desc="CHILD"]').value === "__ignore" && !!document.querySelector('dialog#list-columns [data-list-check="ignored"]')`)
 	raw, _ = os.ReadFile(layPath)
-	if !specIs(raw, "riders", `{columns: [RDR_CD_1, RDR_CD_2], values: {"ADB": ADB, "WPX": WP}, ignore: [CHILD]}`) {
+	if !specIs(raw, "riders", `{columns: [RDR_CD_1, RDR_CD_2], values: {ADB: ADB, WPX: WP}, ignore: [CHILD]}`) {
 		t.Errorf("code table not saved:\n%s", raw)
+	}
+	if held := jsonText(t, savedKey(t, layPath, "fields.riders")); held != `{"columns":["RDR_CD_1","RDR_CD_2"],"ignore":["CHILD"],"values":{"ADB":"ADB","WPX":"WP"}}` {
+		t.Errorf("the format holds %s", held)
 	}
 	var ignored string
 	e.js(`(document.querySelector('dialog#list-columns [data-list-check="ignored"]') || {}).textContent || ""`, &ignored)

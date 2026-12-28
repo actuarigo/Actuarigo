@@ -22,7 +22,7 @@ func TestEmitChargesAndMaximumsOnce(t *testing.T) {
 			upMax: []any{map[string]any{"when": map[string]any{}, "value": []any{0.061}}}, exMax: []any{map[string]any{"when": map[string]any{}, "value": []any{0.091}}},
 		}
 		set := map[string]bool{up: true, ex: true, upMax: true, exMax: true}
-		out, err := emitAllLines(values, set, nil, t.TempDir())
+		out, err := emitAllLines(values, set, nil, t.TempDir(), rulesKept(nil))
 		if err != nil {
 			t.Fatal(err)
 		}

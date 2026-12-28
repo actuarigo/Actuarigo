@@ -55,7 +55,7 @@ const nameMax = 80
 // the new model's folder's name and the folder it goes in.
 type makeModelReq struct {
 	Name  string `json:"name"`
-	Where string `json:"where"`
+	Where string `json:"where" path:"file"`
 }
 
 // makeModelResp is the answer: the new model's projection file, and for a
@@ -523,7 +523,7 @@ func (s *Server) runHistory(proj string) (skip, configDirs, results map[string]b
 	each(src)
 	if st, err := projection.LoadSettings(proj); err == nil {
 		for _, v := range st.Reporting {
-			if o, err := reporting.LoadSetup(v.File, v.Name); err == nil && o.Periods != "" {
+			if o, _, err := reporting.ReadSetup(v.File, v.Name); err == nil && o.Periods != "" {
 				skip[filepath.Clean(o.Periods)] = true
 			}
 		}
@@ -677,10 +677,10 @@ func (s *Server) copiedLink(dir, src, dst, v string) (nv, out string, ok bool) {
 		}
 		return "", "", false
 	}
-	if !slices.Contains(strings.Split(filepath.ToSlash(t), "/"), "..") {
+	if !slices.Contains(strings.Split(strings.ReplaceAll(t, `\`, "/"), "/"), "..") {
 		return "", "", false // a relative value without .. stays in its own folder
 	}
-	p := filepath.Join(dir, t)
+	p := yamlx.Resolve(dir, t)
 	if p == src || inside(src, p) || !s.files().Exists(p) {
 		return "", "", false
 	}

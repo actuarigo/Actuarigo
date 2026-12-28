@@ -188,21 +188,29 @@ func (e *env) sweepTypeOne(id string) bool {
 	return true
 }
 
-// sweepCase runs case (i) (baseOn) or (ii) on one switch of the
-// sensitivity file file: the file is put back to its first bytes first.
-// It answers whether it ran the case to the end.
-func (e *env) sweepCase(tally *sweepTally, where string, sw sweepSwitch, file string, fresh []byte, baseOn bool) {
+// Start each independent case from the original file. Read the base and
+// exercise the switch on the same freshly opened form.
+func (e *env) sweepStart(sw sweepSwitch, file string, fresh []byte) string {
+	if err := os.WriteFile(file, fresh, 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	e.sweepReopen(sw.Route)
+	_, base, _ := e.sweepState(sw.ID)
+	return base
+}
+
+func (e *env) sweepCase(tally *sweepTally, where string, sw sweepSwitch, file string, baseOn bool) {
 	to := "on"
 	if baseOn {
 		to = "off"
 	}
-	e.sweepCaseTo(tally, where, sw, file, fresh, baseOn, to)
+	e.sweepCaseTo(tally, where, sw, file, baseOn, to)
 }
 
 // sweepCaseTo is sweepCase picking to (on or off) in the sensitivity: Off
 // over a base that has the switch off too is case (iii), the every-product
 // file's Off where no product has it on.
-func (e *env) sweepCaseTo(tally *sweepTally, where string, sw sweepSwitch, file string, fresh []byte, baseOn bool, to string) {
+func (e *env) sweepCaseTo(tally *sweepTally, where string, sw sweepSwitch, file string, baseOn bool, to string) {
 	t := e.t
 	t.Helper()
 	kase := map[bool]string{true: "(i)", false: "(ii)"}[baseOn]
@@ -210,10 +218,6 @@ func (e *env) sweepCaseTo(tally *sweepTally, where string, sw sweepSwitch, file 
 		kase = "(iii)"
 	}
 	at := fmt.Sprintf("%s %s %s %s", where, strings.TrimPrefix(sw.Route, "/sensitivity/"), sw.Label, kase)
-	if err := os.WriteFile(file, fresh, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	e.sweepReopen(sw.Route)
 	st, base, noOff := e.sweepState(sw.ID)
 	switch {
 	case st == "":
@@ -263,15 +267,15 @@ func (e *env) sweepCaseTo(tally *sweepTally, where string, sw sweepSwitch, file 
 	} else if written == "" && to == "off" && !refused {
 		tally.fail(t, at, "Off saved, the file sets none of "+strings.Join(sw.Keys, ", "))
 	}
+	// Reopen once to check the saved choice and reset that same form.
+	e.sweepReopen(sw.Route)
 	if written != "" {
-		e.sweepReopen(sw.Route)
 		if now, _, _ := e.sweepState(sw.ID); now != to {
 			raw, _ := os.ReadFile(file)
 			tally.fail(t, at, fmt.Sprintf("%s saved, reopened %s; the file:\n%s", to, now, raw))
 		}
 	}
 	// Base, saved, reopened.
-	e.sweepReopen(sw.Route)
 	if now, _, _ := e.sweepState(sw.ID); now != "base" && !e.sweepPick(sw.ID, "base") {
 		tally.fail(t, at, "Base not picked")
 		return
@@ -306,7 +310,8 @@ func (e *env) sweepSwitches(prefix string) []sweepSwitch {
 			continue
 		}
 		visited[r] = true
-		e.sweepReopen(r)
+		// This pass only reads the form. Follow its links without reloading the model.
+		e.open(r)
 		var got struct {
 			Switches []sweepSwitch
 			Subs     []string
@@ -375,30 +380,53 @@ func TestSensSwitchBaseSweep(t *testing.T) {
 			e.openSens(sens, line, file, "")
 			prefix := sensRoute(sens, line, "")
 			switches := e.sweepSwitches(prefix)
-			where := name
-			if line != "" {
-				where = "one:" + line
+			if line == "" {
+				// Each every-product section has its own independent override file.
+				// Discover once, then exercise each section on an isolated copy so
+				// a refused or pending edit cannot carry into the next section.
+				byRoute := map[string][]sweepSwitch{}
+				for _, sw := range switches {
+					byRoute[sw.Route] = append(byRoute[sw.Route], sw)
+				}
+				if len(byRoute) == 0 {
+					t.Fatal("no every-product switches found")
+				}
+				for _, route := range slices.Sorted(maps.Keys(byRoute)) {
+					t.Run(strings.TrimPrefix(route, prefix), func(t *testing.T) {
+						e := switchOffEnv(t)
+						file := e.sensFile(sens, "")
+						e.addSens(sens, "", file)
+						cases := 0
+						for _, sw := range byRoute[route] {
+							base := e.sweepStart(sw, file, fresh)
+							if base == "" {
+								tally.fail(t, name+" "+route+" "+sw.Label, "the switch is not drawn")
+								continue
+							}
+							e.sweepCase(tally, name, sw, file, base != "Base · off")
+							cases++
+							if base == "Base · off" {
+								e.sweepStart(sw, file, fresh)
+								e.sweepCaseTo(tally, name, sw, file, false, "off")
+								cases++
+							}
+						}
+						tally.add(name, len(byRoute[route]), cases)
+					})
+				}
+				return
 			}
+			where := "one:" + line
 			cases := 0
 			for _, sw := range switches {
-				e.sweepReopen(sw.Route)
-				_, base, _ := e.sweepState(sw.ID)
+				base := e.sweepStart(sw, file, fresh)
 				if base == "" {
 					tally.fail(t, where+" "+sw.Route+" "+sw.Label, "the switch is not drawn")
 					continue
 				}
 				baseOn := base != "Base · off"
-				e.sweepCase(tally, where, sw, file, fresh, baseOn)
+				e.sweepCase(tally, where, sw, file, baseOn)
 				cases++
-				if line == "" {
-					// Every product: Off where no product has it on (a
-					// reviewer's Loans) is written too, and must reopen Off.
-					if !baseOn {
-						e.sweepCaseTo(tally, where, sw, file, fresh, false, "off")
-						cases++
-					}
-					continue
-				}
 				// The other case on the base flipped on the product page,
 				// the base file put back after.
 				basePath := filepath.Join(e.td, bases[line])
@@ -407,9 +435,8 @@ func TestSensSwitchBaseSweep(t *testing.T) {
 				if !e.flipBase(line, rel, sw.ID) {
 					tally.note(where+" "+rel+" "+sw.Label, "the base could not be flipped on the product page")
 				} else {
-					e.sweepReopen(sw.Route)
-					if _, b, _ := e.sweepState(sw.ID); b != "" && (b != "Base · off") != baseOn {
-						e.sweepCase(tally, where+" (base flipped)", sw, file, fresh, !baseOn)
+					if b := e.sweepStart(sw, file, fresh); b != "" && (b != "Base · off") != baseOn {
+						e.sweepCase(tally, where+" (base flipped)", sw, file, !baseOn)
 						cases++
 					} else {
 						tally.note(where+" "+rel+" "+sw.Label, "the base flipped reads "+b)

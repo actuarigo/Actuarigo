@@ -107,6 +107,36 @@ func TestIFRS17OneNoteSomeActuals(t *testing.T) {
 	}
 }
 
+// Cohorts below zero on investment components left blank are said in the
+// close's one note on expected amounts, whatever else the close says.
+func TestIFRS17OneNoteBlankComponents(t *testing.T) {
+	given := &Result{Scalars: []runner.Scalar{{Name: "actuals.claims", Level: runner.LevelLine, Owner: "wl", Value: 1}}}
+	got := runInformation(t, given,
+		&Result{Information: append([]string{"before"}, append(expectedLines("wl", "investment components"), IFRS17BlankComponentsText("cohort A, block"))...)},
+		&Result{Information: append([]string{"between"}, append(expectedLines("wl", "investment components"), IFRS17BlankComponentsText("cohort B, block"))...)})
+	want := []string{"before", "No actual investment components are given for wl; expected amounts are used. " + IFRS17BlankComponentsText("cohort A, block", "cohort B, block"), "between"}
+	if !slices.Equal(got, want) {
+		t.Errorf("information %q, want %q", got, want)
+	}
+	if n, _ := countExpected(got); n != 1 {
+		t.Errorf("%d lines read as the note on expected amounts, want 1", n)
+	}
+	// Claims left blank beside investment components given, too; alone where
+	// nothing is taken as expected.
+	zero := &Result{Information: []string{IFRS17ZeroClaimsText("term"), IFRS17ZeroClaimsText("term")}}
+	got = runInformation(t, given, &Result{Information: append(expectedLines("wl", "investment components"), IFRS17BlankComponentsText("cohort A, block"))}, zero)
+	want = []string{"No actual investment components are given for wl; expected amounts are used. " + IFRS17ZeroClaimsText("term") + " " + IFRS17BlankComponentsText("cohort A, block")}
+	if !slices.Equal(got, want) {
+		t.Errorf("information %q, want %q", got, want)
+	}
+	if n, _ := countExpected(got); n != 1 {
+		t.Errorf("%d lines read as the note on expected amounts, want 1", n)
+	}
+	if got = runInformation(t, given, zero, &Result{Information: []string{"after"}}); !slices.Equal(got, []string{IFRS17ZeroClaimsText("term"), "after"}) {
+		t.Errorf("information %q, want the note on zero claims alone", got)
+	}
+}
+
 // Every actual given: no cohort says an item is taken as expected, so
 // there is no note.
 func TestIFRS17NoNoteAllActuals(t *testing.T) {

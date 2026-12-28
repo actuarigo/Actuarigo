@@ -1,9 +1,5 @@
-// pages/runs.js: every run folder the app can find, newest first (the run
-// file's output folder, the folders next to it, each projection's output
-// folder and every folder a run from this app wrote), with the projection
-// that wrote it; a row opens the folder (#/outputs/run/<dir>, which this
-// item owns on the bar).
-
+// pages/runs.js: the active model's configured and remembered output
+// folders, newest first, with the projection that wrote each one.
 import { api } from "../api.js";
 import { h, button, fill, basename, dirname } from "../ui.js";
 import { pages, shell } from "../shell.js";
@@ -21,10 +17,11 @@ const ranges = (ns) => {
   return out.join(", ") || "—";
 };
 
-pages.register("outputs/runs", async () => {
+pages.register("outputs/runs", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   const res = await api.runs().catch(() => null);
+  if (!shown()) return;
   const runs = (res && res.runs) || [];
   if (!runs.length) {
     fill(main, h("h1", { text: "All runs" }), h("p", { class: "muted" }, "No run yet. ", h("a", { href: "#/home", text: "Run a projection from Home" })));

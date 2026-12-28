@@ -15,7 +15,7 @@ package projection
 // UL, IUL and ISWL, otherwise the run's cash_flow_timing τ):
 //   - The balance accrues at the charged rate: the record's loan_rate, else
 //     the basis' charged_rate (a specified rate, or a scenario tenor ×
-//     scalar + spread). Loan rates are constant: the loader reads a
+//     scalar + spread), else 0. Loan rates are constant: the loader reads a
 //     by-policy-year rate only when its values are equal, as the one rate
 //     (a rate by policy year, ChargedByPolicyYear, is a Go hook).
 //   - The available value is the policy's loanable value: the cash value
@@ -118,7 +118,8 @@ type LoanTerms struct {
 	// account value.
 	Balance float64
 	// Rate is the annual effective rate charged on this contract's loan;
-	// nil means the basis' policy_loans.charged_rate.
+	// nil means the basis' policy_loans.charged_rate, 0 when that is left
+	// out too.
 	Rate *float64
 	// Collateral is a standard loan's collateral per policy on an account
 	// value product (loan_collateral, a rolled snapshot's record, VB01_4d):
@@ -242,18 +243,7 @@ func checkLoanRecord(mp *ModelPoint, pl *assumptions.PolicyLoanTerms) error {
 	if l.Rate != nil {
 		return yamlx.NonNegative(mp.ID+": loan_rate", *l.Rate)
 	}
-	return checkLoanRate(mp, pl != nil && pl.NoChargedRate)
-}
-
-// checkLoanRate refuses a record with a loan balance and no loan_rate on a
-// line whose policy_loans block gives no charged_rate (noCharged): the
-// in-force reader's row error (InforceReader.SetBasis) and the
-// projection's.
-func checkLoanRate(mp *ModelPoint, noCharged bool) error {
-	if !noCharged || mp.Loans.Rate != nil || mp.Loans.Balance == 0 {
-		return nil
-	}
-	return fieldErr(fmt.Errorf("%s: loan_balance %v has no loan_rate, and policy_loans gives no charged_rate for a loan without one", mp.ID, mp.Loans.Balance), "loan_rate", "loan_balance")
+	return nil
 }
 
 // checkLoanBasis checks a line's policy_loans block against its product,
@@ -268,9 +258,7 @@ func checkLoanBasis(product string, pl *assumptions.PolicyLoans) error {
 	var errs []error
 	av := productTakesAccountValue(product)
 	participating := pl.Type == assumptions.LoanParticipating
-	if av && !participating && !pl.HasCredited() {
-		errs = append(errs, fmt.Errorf("product %s needs policy_loans.credited_rate_on_collateral (the rate the collateral account is credited)", product))
-	}
+	errs = append(errs, CheckLoanCollateral(product, pl))
 	if !av && pl.LoanBasis == assumptions.LoanBasisAccountValue {
 		errs = append(errs, fmt.Errorf("product %s has no account value: policy_loans.loan_basis must be cash_value", product))
 	}
@@ -280,10 +268,31 @@ func checkLoanBasis(product string, pl *assumptions.PolicyLoans) error {
 	return errors.Join(errs...)
 }
 
+// MissingCollateralError is checkLoanBasis' refusal of standard loans on
+// an account value product whose policy_loans block gives no collateral
+// rate: the rate has no default (the GUI refuses a save that would leave
+// it out, internal/gui/loancollateral.go).
+type MissingCollateralError struct{ Product string }
+
+func (e *MissingCollateralError) Error() string {
+	return fmt.Sprintf("product %s needs policy_loans.credited_rate_on_collateral (the rate the collateral account is credited)", e.Product)
+}
+
+// CheckLoanCollateral is checkLoanBasis' collateral check: a
+// *MissingCollateralError when product takes an account value, its loans
+// are standard and pl gives no collateral rate; nil otherwise (no block,
+// participating loans, a product without an account value, a rate given).
+func CheckLoanCollateral(product string, pl *assumptions.PolicyLoans) error {
+	if pl == nil || !productTakesAccountValue(product) || pl.Type == assumptions.LoanParticipating || pl.HasCredited() {
+		return nil
+	}
+	return &MissingCollateralError{Product: product}
+}
+
 // chargedRates is the annual rate charged on a policy's loan by projection
-// month: the record's loan_rate, else the basis' charged_rate (0 on a line
-// without one, for a policy with no balance: checkLoanRate), or the Go
-// hook's ChargedByPolicyYear at each month's policy year.
+// month: the record's loan_rate, else the basis' charged_rate, or the Go
+// hook's ChargedByPolicyYear at each month's policy year; 0 when all are
+// left out.
 func (e *Engine) chargedRates(mp *ModelPoint, pl *assumptions.PolicyLoanTerms) ([]float64, error) {
 	if r := mp.Loans.Rate; r != nil {
 		out := make([]float64, e.n)
@@ -399,12 +408,12 @@ func pointCashValue(cv CashValue, issueAge, dur int, av float64) (float64, error
 
 // setAVLoans sets up policy loans on an account value contract's bases:
 // the loan model, and, for a standard loan, the collateral account, opening
-// at the record's loan_balance, taken out of the earning accounts' opening
+// at loan_collateral (default loan_balance), taken out of the earning accounts' opening
 // values (values, by account name, changed in place) in proportion. A
 // participating loan has no collateral account: the earning accounts keep
-// the loaned value, and its opening balance may also be against more, the
-// opening value loanable beyond the accounts (ISWL's increased SA's cash
-// value; 0 for the others). A no-op without a policy_loans block.
+// the loaned value. Either debt can also be secured by more (the ISWL
+// additions' opening cash value), but collateral comes only from the
+// earning accounts. A no-op without a policy_loans block.
 func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb *AccountValueBasis, cvb CashValueBasis, values map[string]float64, more float64) error {
 	if err := checkLoanRecord(mp, pl); err != nil || pl == nil {
 		return err
@@ -440,16 +449,17 @@ func (e *Engine) setAVLoans(mp *ModelPoint, pl *assumptions.PolicyLoanTerms, avb
 		}
 	}
 	b := mp.Loans.Balance
-	if participating {
+	if participating || mp.Loans.Collateral != nil {
 		if limit := earning + more; b > limit*(1+1e-12) {
 			if more > 0 {
 				return fmt.Errorf("%s: loan_balance %v is more than the account value %v and the paid-up additions' cash value %v", mp.ID, b, earning, more)
 			}
 			return fmt.Errorf("%s: loan_balance %v is more than the account value %v", mp.ID, b, earning)
 		}
-		return nil
-	}
-	if b > earning*(1+1e-12) {
+		if participating {
+			return nil
+		}
+	} else if b > earning*(1+1e-12) {
 		return fmt.Errorf("%s: loan_balance %v is more than the account value %v (which includes the loan's collateral)", mp.ID, b, earning)
 	}
 	if c := mp.Loans.Collateral; c != nil { // the collateral account apart from the balance (loan_collateral)
@@ -925,7 +935,8 @@ type loanStep struct {
 	tau     float64       // contract step
 	exitGap float64       // months from the contract step to settlement
 	// balance is the loan per policy at the start of the month.
-	balance float64
+	balance       float64
+	rolledBalance float64 // per policy at the roll cut, before multiplication by lives
 	// The month's new loan and repayment per policy at τ, the balance at
 	// τ and at the month-end, and whether the policies are overloaned, and
 	// overloaned in a grace period (graced: in default, not surrendering).

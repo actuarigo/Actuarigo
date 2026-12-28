@@ -340,6 +340,17 @@ const (
 	MVALinear MVAFormula = "linear"
 )
 
+// MVABlanks are what a run uses for a market value adjustment's choices
+// that the file leaves out. The loaders and the pages (internal/gui,
+// mvaPartBlanks) both read them from here.
+type MVABlanks struct {
+	Formula                        MVAFormula
+	LimitToSurrenderCharge, Renews bool
+}
+
+// ContractMVABlanks are an FDA's and an FIA's.
+var ContractMVABlanks = MVABlanks{Formula: MVAStandard}
+
 // PolicyAccountValue is the account value basis resolved for one policy;
 // Terms are its contract terms.
 type PolicyAccountValue struct {
@@ -447,7 +458,7 @@ type fdaContractFile struct {
 type annuityPurchaseFile struct {
 	CurrentRatesIfBetter *yesNo             `yaml:"current_rates_if_better"`
 	Mortality            *Varying[tableRef] `yaml:"mortality"`
-	Rate                 *Varying[float64]  `yaml:"rate" blank:"declared rate or scenario, then 0" blankclass:"rate"`
+	Rate                 *Varying[float64]  `yaml:"rate" blank:"0" blankclass:"rate"`
 }
 
 // buildValuationTerms reads the shared statutory valuation terms; key is the
@@ -486,7 +497,7 @@ type minimumCashValueFile struct {
 	// Rate is a decimal, varying by policy like any number (default 0), or
 	// {model805: {...}} (model805.go); the form shows it as the one rate
 	// field.
-	Rate      *model805RateFile `yaml:"rate" form:"block"`
+	Rate      *model805RateFile `yaml:"rate" form:"block" blank:"0" blankclass:"rate"`
 	AnnualFee *Varying[float64] `yaml:"annual_fee" blank:"0" blankclass:"additive"` // optional; default 0
 	// The Model 805 options (model805.go), each optional.
 	FeeTiming        *string              `yaml:"fee_timing"`                                     // default monthly
@@ -645,8 +656,8 @@ func buildCrediting(v Varying[creditingFile], key string) (Varying[AVCrediting],
 
 // mvaFile is the market value adjustment.
 type mvaFile struct {
-	PeriodMonths *int            `yaml:"period_months" blank:"0" blankclass:"feature"`
-	Renews       *bool           `yaml:"renews"`                                   // optional; default false
+	PeriodMonths *int            `yaml:"period_months" blank:"the guarantee period" blankclass:"feature"`
+	Renews       *bool           `yaml:"renews"`                                   // optional; default the product's (MVABlanks)
 	Market       *rateSourceFile `yaml:"market_rate"`                              // current_rate before (Moves)
 	Floor        *float64        `yaml:"floor" blank:"no limit" blankclass:"rate"` // optional; default none
 	Cap          *float64        `yaml:"cap" blank:"no limit" blankclass:"rate"`   // optional; default none
@@ -656,12 +667,12 @@ type mvaFile struct {
 // keys, the formula and the limit to the surrender charge.
 type contractMVAFile struct {
 	Terms                  mvaFile `yaml:",inline"`
-	Formula                *string `yaml:"formula"`                   // optional; default standard
-	LimitToSurrenderCharge *bool   `yaml:"limit_to_surrender_charge"` // optional; default false
+	Formula                *string `yaml:"formula"`                   // optional; default ContractMVABlanks
+	LimitToSurrenderCharge *bool   `yaml:"limit_to_surrender_charge"` // optional; default ContractMVABlanks
 }
 
 func (f contractMVAFile) build(key string) (*AVMarketValueAdjustment, error) {
-	m, err := f.Terms.build(key)
+	m, err := f.Terms.build(key, ContractMVABlanks)
 	b := &block{key: key + ".market_value_adjustment"}
 	if p := f.Terms.PeriodMonths; p != nil { // given: a month or more; blank: the guarantee period
 		b.add(yamlx.AtLeastInt(b.at("period_months"), *p, 1))
@@ -669,15 +680,16 @@ func (f contractMVAFile) build(key string) (*AVMarketValueAdjustment, error) {
 	var ferr error
 	m.Formula, ferr = optionalChoice(f.Formula, b.at("formula"), m.Formula, MVAStandard, MVALinear)
 	b.add(yamlx.Hint(ferr, "standard: ((1 + I) / (1 + J))^N − 1; linear: (I − J) × N"))
-	m.LimitToSurrenderCharge = yamlx.DeclaredValue(f, "LimitToSurrenderCharge", f.LimitToSurrenderCharge, false)
+	m.LimitToSurrenderCharge = yamlx.DeclaredValue(f, "LimitToSurrenderCharge", f.LimitToSurrenderCharge, ContractMVABlanks.LimitToSurrenderCharge)
 	return m, errors.Join(append(b.errs, err)...)
 }
 
-func (f mvaFile) build(key string) (*AVMarketValueAdjustment, error) {
+// build builds the adjustment, its choices left out at the product's blanks.
+func (f mvaFile) build(key string, blanks MVABlanks) (*AVMarketValueAdjustment, error) {
 	b := &block{key: key + ".market_value_adjustment"}
-	m := &AVMarketValueAdjustment{Floor: f.Floor, Cap: f.Cap, Formula: MVAStandard}
+	m := &AVMarketValueAdjustment{Floor: f.Floor, Cap: f.Cap, Formula: blanks.Formula}
 	m.PeriodMonths = yamlx.DeclaredValue(f, "PeriodMonths", f.PeriodMonths) // blank: 0, the crediting's guarantee period
-	m.Renews = yamlx.DeclaredValue(f, "Renews", f.Renews, false)
+	m.Renews = yamlx.DeclaredValue(f, "Renews", f.Renews, blanks.Renews)
 	var err error
 	m.Market, err = f.Market.build(b.at("market_rate"))
 	return m, errors.Join(append(b.errs, err)...)
@@ -688,8 +700,8 @@ func (f mvaFile) build(key string) (*AVMarketValueAdjustment, error) {
 type rateSourceFile struct {
 	Rate   *float64 `yaml:"rate" blank:"declared rate or scenario, then 0" blankclass:"rate"`
 	Tenor  *string  `yaml:"tenor"`
-	Scalar *float64 `yaml:"scalar" blank:"1" blankclass:"multiplicative"`
-	Spread *float64 `yaml:"spread" blank:"0" blankclass:"additive"`
+	Scalar *float64 `yaml:"scalar" blank:"1" blankclass:"multiplicative" blankbeside:"tenor,earned_rate"`
+	Spread *float64 `yaml:"spread" blank:"0" blankclass:"additive" blankbeside:"tenor,earned_rate"`
 }
 
 // blank reports a source with nothing given: none, or every key blank

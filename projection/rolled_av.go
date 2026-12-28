@@ -32,8 +32,10 @@ type RolledAccountValue struct {
 	// (nil without a grace period).
 	Grace *GraceTerms
 	// LoanBalance is the policy loan per policy at the start of Month
-	// (AccountValueFlows.LoanBalanceBOM; 0 without loans).
+	// (0 without loans).
 	LoanBalance float64
+	// IncreasedFace is the ISWL additions' face per policy at the cut.
+	IncreasedFace float64
 	// Minimum is the guaranteed minimum cash value per policy at the start
 	// of Month (nil: the contract has none).
 	Minimum *float64
@@ -131,13 +133,13 @@ type RolledAccount struct {
 // exported, or why it holds none; a step whose state can be refused names
 // each refusal (refusals, as the code words it).
 var rolledAVFields = []rolledField{
-	{step: "accounts", fields: []string{"account_value", "credited_rate"}, how: "each account's AVStart[t] ÷ InForce[t], the value per policy at the start of month t; " +
+	{step: "accounts", fields: []string{"account_value", "credited_rate"}, how: "each account's prior AVAtEnd per policy, or AVStart[t] ÷ InForce[t] for pools with transfers; " +
 		"the declared rate of the guarantee period in progress at t (AccountFlows.declared[t]) as the record's current rate, which holds to the period's end as the base's did; " +
 		"refused: a contract with other than one fixed account and no strategies (one credited_rate holds one rate); an FIA's or IUL's strategies are its first accounts (rollStrategies), " +
 		"a renewal's committed contractual parameter is retained for the term in progress; refused: a missing or unrepresentable committed renewal (renewalSnapshot.snapshotRate), or a return to date the index scenarios cannot measure (rolledToDate)",
 		refusals: []string{"%s: rolled snapshot: an account value contract with %d fixed accounts is not supported yet (VB01_4d)", "strategy "}},
 	{step: "minimum", fields: []string{"minimum_cash_value"}, how: "the guaranteed minimum cash value per policy at τ of month t−1 grown to its end, (1 + rate)^((1−τ)/12), as GuaranteedMinimum carries it into month t"},
-	{step: "loans", fields: []string{"loan_balance", "loan_collateral", "account_value", "strategy_values"}, how: "LoanBalanceBOM[t] ÷ InForce[t]; a standard loan's collateral account at t as loan_collateral, " +
+	{step: "loans", fields: []string{"loan_balance", "loan_collateral", "account_value", "strategy_values"}, how: "loanStep.rolledBalance; a standard loan's collateral account at t as loan_collateral, " +
 		"stated inside account_value, each earning account scaled by (earning + collateral) ÷ earning so that setAVLoans' proportional cut leaves it; with zero earnings the first strategy carries all collateral and the full cut restores exact zero earnings; the resolved premium allocation is retained; a participating loan has no collateral"},
 	{step: "pool", fields: []string{"glwb_withdrawing_policies", "glwb_withdrawing_values", "glwb_withdrawing_base", "glwb_withdrawing_amount", "glwb_withdrawing_roll_up_base", "glwb_withdrawing_minimum_cash_value"},
 		how: "a partially utilized GLWB cell's pools: exported while nobody has started by t (the cell is its not-withdrawing pool); " +
@@ -150,7 +152,7 @@ var rolledAVFields = []rolledField{
 		"a simple roll-up's base as glwb_roll_up_base; exhausted contracts at a zero account value pay from the start; " +
 		"refused: a credited-interest roll-up or income increase mid-year, a contract part-way through its utilization that the cell split does not cover, an exhausted contract with an account value",
 		refusals: []string{"a GLWB roll-up or income increase on credited interest part-way through the policy year", "a GLWB cell part-way through its utilization", "an exhausted GLWB contract with an account value"}},
-	{step: "shadow", fields: []string{"shadow_account_value"}, how: "each shadow account's AVStart[t] ÷ InForce[t], in guarantee order"},
+	{step: "shadow", fields: []string{"shadow_account_value"}, how: "each shadow account's AVAtEnd[t-1], in guarantee order"},
 	{step: "guarantee", fields: []string{"sg_status", "sg_lost_guarantees", "sg_failed_last_test", "sg_premiums_paid", "sg_minimum_due"}, how: "the members' state at the start of month t (MultiGuarantee.snapshot): lost (all members failed for good: sg_status lost), " +
 		"some lost and others holding: sg_lost_guarantees, the lost members' names; each premium test's premiums paid and due at τ of month t − 1 restated as openings at t; an annual test failed at its last anniversary and holding the failure: sg_failed_last_test"},
 	{step: "deficit", fields: []string{"sg_deficit"}, how: "DeficitAtEnd[t − 1], the deficit per policy staying at the end of month t − 1"},
@@ -160,7 +162,7 @@ var rolledAVFields = []rolledField{
 		"a face changed by t (withdrawals under the level option) keeps the charges' faces as at the start: surrender_charge_face and initial_face, the base record's face where it gives none"},
 	{step: "dynamic", how: "no state across months: dynamic lapse reads the declared rate (exported) and the market rate from the scenario (Rolled shifts it)"},
 	{step: "rebalance", how: "no state across months: the IUL Rebalancer (fixed_first) works each month on the strategies' values at τ, from the values at the start of the month (strategy_values, exported)"},
-	{step: "conversion", fields: []string{"guaranteed_fund", "increased_face"}, how: "the guaranteed fund (the shadow account) per policy at t and the increased sum assured bought to t (Par.PUAFace[t] ÷ InForce[t]); " +
+	{step: "conversion", fields: []string{"guaranteed_fund", "increased_face"}, how: "the guaranteed fund (the shadow account) per policy at t and the increased sum assured bought to t (inc[t] per policy); " +
 		"the conversion's carry restarts from the fund's excess over the guaranteed fund at t, which is what the base carries after the month's conversion"},
 	{step: "caps", how: "no state across months the record does not rebuild: the premiums paid in the policy year against the target come from the record's dates (paidInPolicyYear), " +
 		"the maximums and cuts are the month's, and the first year a charge was cut is for the run's warning only"},
@@ -181,7 +183,7 @@ func writeRolledAV(cf *CashFlows, res *CashValueResult, t int) {
 	r := cf.RolledAV
 	f := &res.AccountValue.Flows
 	r.Month, r.Accounts, r.Minimum, r.Strategies, r.Allocation, r.GLWB, r.SG, r.StrategyNames = t, r.Accounts[:0], nil, nil, nil, nil, nil, nil
-	r.Face, r.LoanBalance, r.Split = f.Face[t], 0, nil
+	r.Face, r.LoanBalance, r.IncreasedFace, r.Split = f.Face[t], 0, 0, nil
 	r.Grace = nil
 	if st := f.steps; st != nil && st.grace != nil && st.grace.rolled != nil {
 		g := *st.grace.rolled
@@ -189,8 +191,8 @@ func writeRolledAV(cf *CashFlows, res *CashValueResult, t int) {
 	}
 	lives := f.InForce[t]
 	r.Lives = lives
-	if lives > 0 && len(f.LoanBalanceBOM) > t {
-		r.LoanBalance = f.LoanBalanceBOM[t] / lives
+	if lives > 0 && f.steps.loans != nil {
+		r.LoanBalance = f.steps.loans.rolledBalance
 	}
 	for i := range f.Accounts {
 		a := &f.Accounts[i]
@@ -199,7 +201,13 @@ func writeRolledAV(cf *CashFlows, res *CashValueResult, t int) {
 			ra.Rate = a.declared[t]
 		}
 		if lives > 0 {
-			ra.Value = a.AVStart[t] / lives
+			// The prior ending register includes rebalancing and conversion.
+			// Multiplying by survivors and dividing back can move the last
+			// bit and change the month in which deductions exhaust a fund.
+			ra.Value = a.AVAtEnd[t-1]
+			if f.steps.pool != nil { // starters can change the opening after month-end
+				ra.Value = a.AVStart[t] / lives
+			}
 		}
 		r.Accounts = append(r.Accounts, ra)
 	}
@@ -342,6 +350,9 @@ func (e *Engine) rollAVPart(mp *ModelPoint, f *CashFlows, ra *RolledAccountValue
 	r := *mp
 	r.ID = id
 	rolledBase(&r, mp, lives, f.InForce[0])
+	if mp.PolicyCount == f.InForce[0] {
+		r.PolicyCount = lives // no scaling needed, keep the exact survivor count
+	}
 	var fixed []RolledAccount
 	earning, collateral, hasCollateral := 0.0, 0.0, false
 	for _, a := range ra.Accounts {
@@ -424,10 +435,7 @@ func (e *Engine) rollAVPart(mp *ModelPoint, f *CashFlows, ra *RolledAccountValue
 				r.ISWL.GuaranteedFund = &g
 			}
 		}
-		r.ISWL.IncreasedFace = 0
-		if p := f.Par; p != nil {
-			r.ISWL.IncreasedFace = p.PUAFace[t] / lives
-		}
+		r.ISWL.IncreasedFace = ra.IncreasedFace
 	}
 	if f.Grace != nil { // a grace period: the default state at t
 		if ra.Grace == nil {

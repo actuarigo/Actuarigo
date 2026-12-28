@@ -55,7 +55,7 @@ fields:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), `rop_flag:        {column: ROP, values: ["Y", "N"]}`) {
+	if !strings.Contains(string(out), `rop_flag:        {column: ROP, values: [Y, N]}`) {
 		t.Errorf("an edit to the column dropped the list:\n%s", out)
 	}
 	if _, err := projection.ParseInforceLayout(out, p); err != nil {

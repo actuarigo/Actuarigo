@@ -281,3 +281,55 @@ func TestRunClearsCrashedSignature(t *testing.T) {
 		t.Errorf("after the run: %+v %v", h.Meta, err)
 	}
 }
+
+// An absolute mapping reference must follow the table into the snapshot.
+// Removing the original after New cannot change what the close reads.
+func TestAbsoluteMappingTableSnapshot(t *testing.T) {
+	m, setup := fixture(t, testPlan)
+	dir := filepath.Dir(m.Projection)
+	const amounts = "plan_code,value\nT10,200000\nT20,200000\nT2065,200000\nT30,200000\nT65,200000\nTDEC,200000\n"
+	table := write(t, filepath.Join(dir, "face amounts.csv"), amounts)
+	layout := filepath.Join(dir, "inforce", "layout.yaml")
+	raw, err := os.ReadFile(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, layout, strings.Replace(string(raw), "{column: face}", "{from_table: '"+table+"'}", 1))
+	f := open(t, setup, m)
+	p, err := f.New(m, "2026-01-31", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputOf(t, p, "table", "face amounts.csv")
+	if err := os.Remove(table); err != nil {
+		t.Fatal(err)
+	}
+	run := func() float64 {
+		t.Helper()
+		res, err := p.Run(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Open) != 0 || len(res.Failed) != 0 {
+			t.Fatalf("open %v failed %v", res.Open, res.Failed)
+		}
+		return total(t, p.Dir)
+	}
+	before := run()
+	write(t, table, strings.ReplaceAll(amounts, "200000", "300000"))
+	if got := run(); got != before {
+		t.Fatalf("live edit moved the snapshot total from %g to %g", before, got)
+	}
+	files, err := p.Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Refresh(files); err != nil {
+		t.Fatal(err)
+	}
+	after := run()
+	if after == before {
+		t.Fatal("refresh missed the edit to the absolute table")
+	}
+	t.Logf("snapshot total before and after refresh: %g -> %g", before, after)
+}

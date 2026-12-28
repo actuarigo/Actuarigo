@@ -1,0 +1,8 @@
+# ACT-171 guard test: an ISWL whose guaranteed minimum is not its guaranteed fund rate, with
+# excess interest buying paid-up additions. Made up for testing.
+interest_sensitive_whole_life:
+  accumulation_rate:
+    stub: {rate: 0.045}
+    renewal: {rate: 0.04}
+  guaranteed_rate: 0.015
+  increase: paid_up_additions

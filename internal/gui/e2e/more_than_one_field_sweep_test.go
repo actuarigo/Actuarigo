@@ -19,6 +19,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,6 +30,10 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/goccy/go-yaml"
+
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // moreSweepJS probes each field of the page not in SEEN (keys: the field's
@@ -103,9 +108,30 @@ type moreSweepLine struct {
 
 type moreCandidate struct{ route, key, label, kind, sel string }
 
+// name is the input in the sample's report, its own among them all (a page
+// can have two fields of one label: the key tells them apart).
+func (c moreCandidate) name() string {
+	n := c.route + " › " + c.label
+	if c.key != "" {
+		n += " [" + c.key + "]"
+	}
+	return n
+}
+
 // moreSkip are the pages not walked: the in-force file and new sales
 // (each its own page and save), a field's table page (its cells).
 var moreSkip = regexp.MustCompile(`^policies/(inforce|new_sales)|(^|/)table:|/table$`)
+
+// What the fixtures give the sweep (the fixture lines without their new
+// sales, the inputs that offer More than one field… on them and on a
+// sensitivity over each, and the sample's inputs): a sweep that reached
+// fewer is incomplete, and fails. More is fine; raise the number then. An
+// input taken off the pages on purpose lowers it, said in that change.
+const (
+	moreLinesWant  = 17
+	moreInputsWant = 2037
+	moreSampleWant = 29
+)
 
 func TestMoreThanOneFieldSweep(t *testing.T) {
 	parallel(t)
@@ -114,7 +140,8 @@ func TestMoreThanOneFieldSweep(t *testing.T) {
 	probe.open("/liabilities/products")
 	probe.js(`(async () => { const { model } = await import("./model.js"); const m = await model(true); return m.lines.filter((l) => !l.new_sales_of).map((l) => l.name); })()`, &lines)
 	// MORE_LINES: a few lines only (comma-separated), to look at one.
-	if only := os.Getenv("MORE_LINES"); only != "" {
+	only := os.Getenv("MORE_LINES")
+	if only != "" {
 		lines = slices.DeleteFunc(lines, func(l string) bool { return !slices.Contains(strings.Split(only, ","), l) })
 	}
 	var mu sync.Mutex
@@ -154,6 +181,18 @@ func TestMoreThanOneFieldSweep(t *testing.T) {
 			short = append(short, l+": the page did not answer (its other fields not probed): "+x)
 		}
 	}
+	for _, l := range lines {
+		if found[l] == nil {
+			short = append(short, l+": its walk did not finish")
+		}
+	}
+	if only == "" && (len(found) < moreLinesWant || offered < moreInputsWant) {
+		short = append(short, fmt.Sprintf("the walk is incomplete: %d inputs on %d lines (the fixtures have %d on %d)", offered, len(found), moreInputsWant, moreLinesWant))
+	}
+	// (Each input short of identical is also named above, by its reason.)
+	if offered != opened || offered != identical {
+		short = append(short, fmt.Sprintf("of %d inputs, the rules editor opened on %d and Save left every file as it was on %d", offered, opened, identical))
+	}
 	report := fmt.Sprintf("More than one field…: %d inputs offer it (%d lines, products and a sensitivity over each); the rules editor opened on %d; Save left every file as it was on %d\n", offered, len(found), opened, identical)
 	t.Log(report)
 	for _, s := range short {
@@ -171,8 +210,21 @@ func TestMoreThanOneFieldSweep(t *testing.T) {
 		for _, p := range picks {
 			t.Logf("sampled (%s): %s › %s", p.kind, p.route, p.label)
 		}
+		// Each input's outcome: unfinished until its own is known, so one
+		// that never answered is counted, named and failed (ACT-257).
 		var mu sync.Mutex
-		results := map[string][]string{}
+		results := map[string]string{}
+		for _, p := range append(slices.Clone(picks), moreSampleOn...) {
+			results[p.name()] = moreUnfinished
+		}
+		if n := len(picks) + len(moreSampleOn); len(results) != n {
+			t.Errorf("the sample names %d inputs, %d of them different", n, len(results))
+		}
+		done := func(p moreCandidate, got string) {
+			mu.Lock()
+			defer mu.Unlock()
+			results[p.name()] = got
+		}
 		groups := map[string][]moreCandidate{}
 		for _, p := range picks {
 			l := moreLineOf(p.route)
@@ -189,10 +241,7 @@ func TestMoreThanOneFieldSweep(t *testing.T) {
 			// (moreEnv), a model of its own for each input.
 			for i, p := range moreSampleOn {
 				t.Run(fmt.Sprintf("switched_on_%d", i), func(t *testing.T) {
-					got := moreEnv(t).moreSample(p)
-					mu.Lock()
-					results[got] = append(results[got], p.route+" › "+p.label)
-					mu.Unlock()
+					done(p, moreEnv(t).moreSample(p))
 				})
 			}
 			for _, l := range slices.Sorted(maps.Keys(groups)) {
@@ -202,20 +251,24 @@ func TestMoreThanOneFieldSweep(t *testing.T) {
 						// last one's saves or page state carried over.
 						e := newEnvSetUpFor(t, walkProjection, nil, nil, 30*time.Minute)
 						e.sn4Create(fmt.Sprintf(`{name: %q, lines: [%q]}`, "more_"+l, l))
-						got := e.moreSample(p)
-						mu.Lock()
-						results[got] = append(results[got], p.route+" › "+p.label)
-						mu.Unlock()
+						done(p, e.moreSample(p))
 					}
 				})
 			}
 		})
-		msg := fmt.Sprintf("the sample: %d inputs (%d on the walk's lines, %d on lines with dynamic lapse, loans and dividends on); three rules over two fields saved and reopened varied, then put back through the page: every file byte-identical with the page's untouched save on %d, failing %d",
-			len(picks)+len(moreSampleOn), len(picks), len(moreSampleOn), len(results[moreIdentical]), len(results[moreFailed]))
+		count := map[string]int{}
+		for _, x := range slices.Sorted(maps.Keys(results)) {
+			count[results[x]]++
+			if results[x] == moreUnfinished {
+				t.Errorf("%s: sampled, and no outcome", x)
+			}
+		}
+		msg := fmt.Sprintf("the sample: %d inputs (%d on the walk's lines, %d on lines with dynamic lapse, loans and dividends on); three rules over two fields saved and reopened varied, then put back through the page: every file byte-identical with the page's untouched save on %d, failing %d; a blank rule refused with every file kept and no number to give it on %d; no outcome on %d",
+			len(results), len(picks), len(moreSampleOn), count[moreIdentical], count[moreFailed], count[moreRefusedKept], count[moreUnfinished])
 		t.Log(msg)
 		report += msg + "\n"
-		if n := len(picks) + len(moreSampleOn); n < 20 {
-			t.Errorf("a sample of %d (want at least 20)", n)
+		if want := moreSampleWant; only == "" && len(results) < want {
+			t.Errorf("a sample of %d (want at least %d)", len(results), want)
 		}
 	})
 	if f := os.Getenv("MORE_REPORT"); f != "" {
@@ -386,7 +439,8 @@ func (e *env) moreSweepLine(line, sens string) *moreSweepLine {
 					continue
 				}
 				var saved bool
-				if !e.moreTimed(saveClick, &saved) {
+				answered := e.moreTimed(saveClick, &saved)
+				if !answered {
 					out.hung = append(out.hung, route+" (Save)")
 					e.moreRecover()
 				}
@@ -394,7 +448,7 @@ func (e *env) moreSweepLine(line, sens string) *moreSweepLine {
 				if d := moreChanged(files, now); d != "" {
 					out.written = append(out.written, route+": "+d)
 					files = now
-				} else {
+				} else if answered {
 					for _, x := range got {
 						if x.Offers && x.Editors > 0 && !x.Unsaved {
 							out.identical = append(out.identical, route+" › "+x.Label)
@@ -421,16 +475,18 @@ func (e *env) moreTimed(expr string, out any) bool {
 	return err == nil
 }
 
-// moreGo is walkRoute with moreTimed's deadline: false when the page did
-// not answer.
+// moreGo is walkRoute with moreTimed's deadline, and waiting past its two
+// seconds while the page has a request in flight (a loaded machine: the page
+// not drawn yet has no field to read): false when the page did not answer.
 func (e *env) moreGo(route string) bool {
 	e.t.Helper()
 	return e.moreTimed(`(async () => {
 		const target = `+jsString(route)+`;
 		location.hash = target;
 		let discarded = false;
-		for (let waited = 0; waited < 2000;) {
-			const pause = Math.min(discarded ? 100 : 20, 2000 - waited);
+		const asking = () => Object.values((window.__e2eNet || {}).pending || {}).some((r) => !r.url.includes("/api/ping"));
+		for (let waited = 0; waited < 2000 || waited < 30000 && asking();) {
+			const pause = discarded ? 100 : 20;
 			await new Promise((r) => setTimeout(r, pause));
 			waited += pause;
 			const d = [...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Discard");
@@ -441,6 +497,15 @@ func (e *env) moreGo(route string) bool {
 		}
 		return true;
 	})()`, nil)
+}
+
+// moreTo is moreGo for the sample, whose input ends when the page does not
+// answer.
+func (e *env) moreTo(route string) {
+	e.t.Helper()
+	if !e.moreGo(route) {
+		e.t.Fatalf("%s: the page did not answer%s", route, e.browser.gone())
+	}
 }
 
 // moreRecover loads the page again after a step that did not answer.
@@ -454,7 +519,17 @@ func (e *env) moreRecover() {
 const (
 	moreIdentical = "byte-identical"
 	moreFailed    = "failing"
+	// A rule the file needs left with no value, refused before writing
+	// (ACT-112), and no number to type in it (a table's rules): every
+	// file as it was.
+	moreRefusedKept = "refused, files kept"
+	// Its test ended (a step that never answered) before an outcome.
+	moreUnfinished = "no outcome"
 )
+
+// moreBlankRefusal is the words of a save refused for a rule with no value
+// (internal/gui/blankrules.go).
+const moreBlankRefusal = "has no value; give it one, or remove the rule"
 
 // moreSample enters three rules over two fields on the field c through
 // More than one field…, saves (the rules written), reopens (the page shows
@@ -467,7 +542,7 @@ const (
 func (e *env) moreSample(c moreCandidate) string {
 	e.t.Helper()
 	e.open(c.route)
-	e.walkRoute(c.route)
+	e.moreTo(c.route)
 	if c.key == "" {
 		e.js(`(() => {
 			const skip = (el) => el.closest(".kmenu, dialog, .vary-by, .varyby, .rules, .varies, [data-branch], [data-branch-rest], [data-list-ranges]");
@@ -489,9 +564,8 @@ func (e *env) moreSample(c moreCandidate) string {
 	var saved bool
 	e.js(saveClick, &saved)
 	files := moreFiles(e.td)
-	e.walkRoute("/home")
-	e.walkRoute(c.route)
-	varied := e.moreVaried()
+	e.moreTo("/home")
+	e.moreTo(c.route)
 	field := strings.Replace(moreFieldByKey, "KEY", jsString(c.key), 1)
 	src, text, _ := e.moreFieldState(field)
 	var o moreOut
@@ -505,20 +579,89 @@ func (e *env) moreSample(c moreCandidate) string {
 		e.t.Errorf("%s › %s: three rules over two fields: %+v", c.route, c.label, r)
 		return moreFailed
 	}
-	e.js(saveClick, &saved)
+	// The rules as entered, read before each Save (a page may draw its
+	// editors again after it).
+	var entered []string
+	save := func() {
+		if rows := e.moreRuleRows(); len(rows) == 1 {
+			entered = rows[0]
+		}
+		e.js(saveClick, &saved)
+	}
+	save()
+	if !saved && e.moreSaysBlank() {
+		// ACT-112: the rules' fallback (or a rule) left with no value where
+		// the file needs one is refused before the file is written. Every
+		// file is as it was; the fallback given a value, the save goes
+		// through.
+		if d := moreChanged(files, moreFiles(e.td)); d != "" {
+			e.t.Errorf("%s › %s: a blank rule refused, yet the save wrote: %s", c.route, c.label, d)
+			e.moreTo("/home")
+			return moreFailed
+		}
+		// A number only where the rules take one: the first rule shows the
+		// 0.0123 typed, in a box that is not a table's (a rider's mortality
+		// is a table: no number to give it).
+		if e.moreRulesTakeNumbers() {
+			vals := make([]string, r.Rules)
+			vals[len(vals)-1] = "0.0234"
+			if r2 := e.rules(nil, 0, []map[string]string{}, vals); r2.Err != "" || r2.Rules != r.Rules {
+				e.t.Errorf("%s › %s: the fallback: %+v", c.route, c.label, r2)
+				e.moreTo("/home")
+				return moreFailed
+			}
+			save()
+		}
+		if !saved && e.moreSaysBlank() {
+			if d := moreChanged(files, moreFiles(e.td)); d != "" {
+				e.t.Errorf("%s › %s: a blank rule refused, yet the save wrote: %s", c.route, c.label, d)
+				e.moreTo("/home")
+				return moreFailed
+			}
+			e.moreTo("/home")
+			return moreRefusedKept
+		}
+	}
+	if !saved && act258Answer(e).Refused {
+		// ACT-258: a value the field cannot take (0.0123 where a whole
+		// number is needed, a number where only a table file is read) is
+		// refused, every file kept; each rule given the fallback's value
+		// then saves.
+		if !e.moreRefusedCorrected(c, files, r.Rules) {
+			e.moreTo("/home")
+			return moreFailed
+		}
+		save()
+	}
 	ruled := moreFiles(e.td)
 	d := moreChanged(files, ruled)
-	if !saved || d == "" || !strings.Contains(d, "value") {
+	if !saved || d == "" || len(entered) != r.Rules {
 		var why []string
 		e.js(`[...document.querySelectorAll(".banner, .errtext")].map((x) => x.textContent.trim()).filter(Boolean)`, &why)
-		e.t.Errorf("%s › %s: Save after three rules: saved %v, wrote %q; the page says %q", c.route, c.label, saved, d, why)
-		e.walkRoute("/home")
+		e.t.Errorf("%s › %s: Save after three rules: saved %v, rules %q, wrote %q; the page says %q", c.route, c.label, saved, entered, d, why)
+		e.moreTo("/home")
 		return moreFailed
 	}
-	e.walkRoute("/home")
-	e.walkRoute(c.route)
-	if v := e.moreVaried(); v <= varied {
-		e.t.Errorf("%s › %s: reopened, no field varied (%d, was %d)", c.route, c.label, v, varied)
+	if err := e.moreKept(c, d, entered); err != nil {
+		e.t.Errorf("%s › %s: Save after three rules: %v; it wrote %q", c.route, c.label, err, d)
+		e.moreTo("/home")
+		return moreFailed
+	}
+	// A crediting rule's rate is typed in its own box (ruleBoxJS): the file
+	// holds what was typed.
+	if strings.HasSuffix(c.route, "/crediting") && strings.HasPrefix(c.label, "Current credited rate") {
+		for _, rate := range []string{"0.0123", "0.0456"} {
+			if !strings.Contains(d, "stub: {rate: "+rate+"}") {
+				e.t.Errorf("%s › %s: Save after three rules left out the rate typed, %s: %s", c.route, c.label, rate, d)
+			}
+		}
+	}
+	e.moreTo("/home")
+	e.moreTo(c.route)
+	// (Not a count of the fields drawn varied: a sensitivity's list item
+	// changed is copied whole, and its other fields leave Base with it.)
+	if now := e.moreRuleRows(); !slices.ContainsFunc(now, func(rows []string) bool { return moreSameRules(entered, rows, d) }) {
+		e.t.Errorf("%s › %s: reopened with other rules than entered: %q, entered %q", c.route, c.label, now, entered)
 	}
 	did := e.moreRestore(c.route, field, r.Shown, src, text, func() bool { return moreChanged(files, moreFiles(e.td)) == "" })
 	after := moreFiles(e.td)
@@ -528,6 +671,59 @@ func (e *env) moreSample(c moreCandidate) string {
 		return moreFailed
 	}
 	return moreIdentical
+}
+
+// moreRefusedCorrected checks a refused save left every file as it was
+// (files), then gives each rule but the last the last rule's value (the
+// fallback the field holds: a whole number, a table file), unsaved.
+func (e *env) moreRefusedCorrected(c moreCandidate, files map[string]string, rules int) bool {
+	e.t.Helper()
+	if d := moreChanged(files, moreFiles(e.td)); d != "" {
+		e.t.Errorf("%s › %s: a refused save wrote: %s", c.route, c.label, d)
+		return false
+	}
+	fb := e.act258Fallback()
+	if fb == "" || rules < 2 {
+		e.t.Errorf("%s › %s: refused (%s), and no fallback value to correct it with", c.route, c.label, act258Answer(e).Error)
+		return false
+	}
+	vals := make([]string, rules-1)
+	for i := range vals {
+		vals[i] = fb
+	}
+	if r := e.rules(nil, 0, []map[string]string{}, vals); r.Err != "" || r.Rules != rules {
+		e.t.Errorf("%s › %s: corrected: %+v", c.route, c.label, r)
+		return false
+	}
+	return true
+}
+
+// moreRulesTakeNumbers reports whether the rules editor's first rule shows
+// the 0.0123 typed in it, in a box that is not a table field's.
+func (e *env) moreRulesTakeNumbers() bool {
+	e.t.Helper()
+	var v bool
+	e.js(`(() => {
+		const ed = document.querySelector("#main [data-more-editor]") || [...document.querySelectorAll("#main .varies")].find((v) => v.querySelector("table.rules"));
+		if (!ed) return false;
+		const head = ed.parentElement && ed.parentElement.querySelector(":scope > .lbl .vary");
+		const dims = (head && head.querySelector(".varyby") ? head : ed).querySelectorAll(".varyby .chip[data-dim]").length;
+		const row = [...ed.querySelectorAll("table.rules > tr, table.rules > tbody > tr")][1];
+		const cell = row && row.children[dims];
+		if (!cell || cell.querySelector("[data-table-std]")) return false;
+		const box = `+ruleBoxJS+`(cell);
+		return !!box && box.value === "0.0123";
+	})()`, &v)
+	return v
+}
+
+// moreSaysBlank reports whether the page says a save was refused for a
+// rule with no value.
+func (e *env) moreSaysBlank() bool {
+	e.t.Helper()
+	var says bool
+	e.js(`[...document.querySelectorAll(".banner, .errtext")].some((x) => x.textContent.includes(`+jsString(moreBlankRefusal)+`))`, &says)
+	return says
 }
 
 // moreKeysBack names, for a put back that is not byte-identical, the key
@@ -624,7 +820,8 @@ func moreIsRules(v any) bool {
 		if !ok {
 			return false
 		}
-		if _, ok := m["value"]; !ok {
+		_, value := m["value"]
+		if _, link := m[yamlx.FromBaseKey]; !value && !link {
 			return false
 		}
 	}
@@ -676,9 +873,159 @@ func moreJSON(v any) any {
 	return v
 }
 
-// moreVaried counts the page's fields drawn varied.
-func (e *env) moreVaried() int {
-	var n int
-	e.js(`document.querySelectorAll("#main .varies, #main [data-varied]:not([data-view=one]):not([data-view=list])").length`, &n)
-	return n
+// moreRuleRows are the rules each rules editor of the page shows, a line
+// each: its conditions and its value, as in their boxes. The editor marked by
+// rulesJS alone, where there is one.
+func (e *env) moreRuleRows() [][]string {
+	e.t.Helper()
+	var rows [][]string
+	e.js(`(() => {
+		const marked = document.querySelector("#main [data-more-editor]");
+		const all = [...document.querySelectorAll("#main .varies")].filter((v) => v.querySelector("table.rules"));
+		const cell = (c) => {
+			const boxes = [...c.querySelectorAll("input:not([type=checkbox]):not([type=hidden]), select")].filter((x) => x.offsetParent).map((x) => x.value);
+			return boxes.length ? boxes.join("/") : c.textContent.replace(/\s+/g, " ").replace(/[↑↓✕]/g, "").trim();
+		};
+		return (marked && marked.querySelector("table.rules") ? [marked] : all).map((v) =>
+			[...v.querySelectorAll("table.rules > tr, table.rules > tbody > tr")].slice(1).map((r) => [...r.children].map(cell).join(" | ")));
+	})()`, &rows)
+	return rows
+}
+
+// moreSameRules reports whether an editor reopened shows the rules entered
+// (d, the files the save wrote). A value left blank may show as the number
+// the field's blank is declared to be, as the page writes it.
+func moreSameRules(entered, now []string, d string) bool {
+	return slices.EqualFunc(entered, now, func(a, b string) bool {
+		if a == b {
+			return true
+		}
+		for _, text := range strings.Split(d, ".yaml:\n") {
+			if blank, ok := assumptions.NumericBlank(moreRulesKey(text)); ok {
+				if _, number := blank.Number(); number && a == strings.Replace(b, "| "+blank.Value+" |", "|  |", 1) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
+
+// moreRulesKey is the key path of a file's rule list ("" none).
+func moreRulesKey(text string) string {
+	for p, v := range moreLeaves(text) {
+		if moreIsRules(v) {
+			return p
+		}
+	}
+	return ""
+}
+
+// moreKept checks a save (d, the files it wrote) lost none of the rules
+// entered. Each is written with its value, or, in a sensitivity where it says
+// what the product says, as a link to it (from_base, ACT-164): never one that
+// says anything else. A file of links alone, and one with each link's value
+// typed in its place, run alike.
+func (e *env) moreKept(c moreCandidate, d string, entered []string) error {
+	e.t.Helper()
+	values, links := strings.Count(d, "value:"), strings.Count(d, yamlx.FromBaseKey+": true")
+	if values == 0 && links == 0 {
+		return fmt.Errorf("no rule written")
+	}
+	// The value entered is the last cell with anything in it; the last
+	// rule's is the one the field had.
+	value := func(row string) string {
+		cells := strings.Split(strings.TrimRight(row, " |"), " | ")
+		return cells[len(cells)-1]
+	}
+	own := 0
+	for _, row := range entered {
+		if value(row) != value(entered[len(entered)-1]) {
+			own++
+		}
+	}
+	if values < own {
+		return fmt.Errorf("%d of the rules entered are not the field's own value, and %d values are written: %q", own, values, entered)
+	}
+	if links == 0 {
+		return nil
+	}
+	if !strings.HasPrefix(c.route, "/sensitivity/") {
+		return fmt.Errorf("a product's file is given a link")
+	}
+	if values > 0 {
+		return nil
+	}
+	m := regexp.MustCompile(`(?m)^(\S+\.yaml):$`).FindStringSubmatch(d)
+	if m == nil {
+		return fmt.Errorf("no file named")
+	}
+	file := filepath.Join(e.td, m[1])
+	typed, err := moreLinksTyped(file)
+	if err != nil {
+		return err
+	}
+	return e.moreRunsAlike(moreLineOf(c.route), file, typed)
+}
+
+// moreLinksTyped writes the sensitivity's file with the product's value in
+// place of each link, beside it, and gives its path.
+func moreLinksTyped(file string) (string, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	var doc struct {
+		Extends string `yaml:"extends"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return "", err
+	}
+	key := moreRulesKey(string(raw))
+	// The product as merged, read from beside the file: its table files as
+	// the file names them.
+	out := filepath.Join(filepath.Dir(file), "more_typed.yaml")
+	if err := os.WriteFile(out, []byte("format_version: 2\nextends: "+doc.Extends+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	product, _, _, err := yamlx.LoadMergedWith(out, assumptions.Options(nil))
+	if err != nil {
+		return "", err
+	}
+	n := product
+	for _, k := range strings.Split(key, ".") {
+		if n = n.Get(k); n == nil {
+			return "", fmt.Errorf("the product gives no %s to link to", key)
+		}
+	}
+	return out, os.WriteFile(out, []byte(strings.ReplaceAll(string(raw), yamlx.FromBaseKey+": true", "value: "+n.Flow())), 0o644)
+}
+
+// moreRunsAlike runs line under each of two sensitivity files and reports a
+// result that differs. The files it writes go when it is done.
+func (e *env) moreRunsAlike(line, saved, typed string) error {
+	e.t.Helper()
+	defer os.Remove(typed)
+	dir := e.t.TempDir()
+	list := filepath.Join(dir, "sensitivities.yaml")
+	writeTo(e.t, list, fmt.Sprintf("format_version: 2\nsensitivities:\n  - name: saved\n    lines: {%s: %s}\n  - name: typed\n    lines: {%s: %s}\n", line, saved, line, typed))
+	run := filepath.Join(e.td, "e2e_run.yaml")
+	rf, err := runner.LoadRunFile(run)
+	if err != nil {
+		return err
+	}
+	o := rf.Options(run)
+	o.Out, o.Lines, o.Sensitivities = filepath.Join(dir, "out"), line, list
+	if err := runner.Run(context.Background(), o); err != nil {
+		return fmt.Errorf("the run: %w", err)
+	}
+	numbers := func(name string) map[string]string {
+		files := moreFiles(filepath.Join(o.Out, "sensitivities", name, line))
+		maps.DeleteFunc(files, func(f, _ string) bool { return !strings.HasSuffix(f, ".csv") })
+		return act258Numbers(e.t, files)
+	}
+	if !act258Same(e.t, line+": links against the values typed", numbers("saved"), numbers("typed")) {
+		return fmt.Errorf("its links run otherwise than the values typed")
+	}
+	return nil
 }

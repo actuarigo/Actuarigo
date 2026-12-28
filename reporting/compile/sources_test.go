@@ -51,3 +51,13 @@ func TestSnapshotFilesAndBindings(t *testing.T) {
 		}
 	}
 }
+
+// A class's holdings files leave out a layout that is built in, the class's
+// or a companion's: it is no file (ACT-360).
+func TestHoldingsFilesBuiltinLayout(t *testing.T) {
+	got := holdingsFiles(projection.AssetClass{File: "/m/bonds.csv", Layout: "builtin:legacy_holdings",
+		Companions: []projection.AssetFile{{File: "/m/calls.csv", Layout: "/m/calls.yaml"}, {File: "/m/more.csv", Layout: "builtin:legacy_holdings"}}})
+	if want := []string{"/m/bonds.csv", "/m/calls.csv", "/m/calls.yaml", "/m/more.csv"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("files %v, want %v", got, want)
+	}
+}

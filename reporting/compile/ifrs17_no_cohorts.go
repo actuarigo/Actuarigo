@@ -86,6 +86,9 @@ func (c *compiler) ifrs17Basis(b *basis) {
 // ifrs17Grouping records fs, a grouping step whose node is id, when it
 // groups an IFRS 17 basis's contracts issued (not reinsurance held).
 func (c *compiler) ifrs17Grouping(fs *fstep, id string, notSetUp bool) {
+	if c.built {
+		return
+	}
 	if fs.b.plan.Regime != reporting.IFRS17Regime || fs.scope.ceded {
 		return
 	}

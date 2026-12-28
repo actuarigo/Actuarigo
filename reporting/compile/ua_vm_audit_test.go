@@ -20,7 +20,7 @@ func TestAuditVM05MissingCategoryDR(t *testing.T) {
 		"dr/unit=g/all_other": scalar(900),
 	}
 	run := func(t *testing.T) (float64, string) {
-		p, n, why := vm20Group(in, func(s string) string { return s }, func(s string) string { return s }, "g", VM20Post, map[string]string{"u": "ulsg", "w": "all_other"}, []string{"npr"}, []string{"dr"}, nil, []string{"dr/unit=g/ulsg", "dr/unit=g/all_other"}, nil, reporting.GroupAmounts{}, nil)
+		p, n, _, why := vm20Group(in, func(s string) string { return s }, func(s string) string { return s }, "g", VM20Post, map[string]string{"u": "ulsg", "w": "all_other"}, []string{"npr"}, []string{"dr"}, nil, []string{"dr/unit=g/ulsg", "dr/unit=g/all_other"}, nil, reporting.GroupAmounts{}, nil)
 		var total float64
 		for _, x := range p {
 			total += x.Reserve

@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goccy/go-yaml"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reporting/compile"
@@ -91,7 +91,7 @@ func (s *Server) closeRecords(vc *valuationCtx) ([]compile.RecordCount, *period.
 		Information []string              `yaml:"information"`
 		Records     []compile.RecordCount `yaml:"records"`
 	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
+	if err := yamlx.Unmarshal(raw, &file); err != nil {
 		return nil, nil, nil, countsOutOfDate
 	}
 	results, err := s.readCloseResults(cur.Dir)

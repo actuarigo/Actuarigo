@@ -45,6 +45,21 @@ steps:
 	if got := q.Steps[0].Run.AssetOverlay; !slices.Equal(got, []string{base, "setting.rules"}) {
 		t.Fatalf("extended asset overlays %v", got)
 	}
+	// The same with \, as files saved on Windows can hold.
+	write("base/back.yaml", `format_version: 1
+regime: k
+settings:
+  - {name: rules, kind: file}
+steps:
+  - {id: b, kind: run, per: block, asset_overlay: [overlays\base.yaml, setting.rules], solve: {target: run_off}}
+`)
+	write("other/back.yaml", "format_version: 1\nextends: ..\\base\\back.yaml\nregime: k\n")
+	if q, err = Load(filepath.Join(dir, "other/back.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.Steps[0].Run.AssetOverlay; !slices.Equal(got, []string{base, "setting.rules"}) {
+		t.Fatalf("extended asset overlays named with \\: %v", got)
+	}
 	write("bad/plan.yaml", "format_version: 1\nregime: k\nsteps:\n  - {id: b, kind: run, per: block, asset_overlay: [none, ../base/overlays/base.yaml], solve: {target: run_off}}\n")
 	if _, err := Load(filepath.Join(dir, "bad/plan.yaml")); err == nil {
 		t.Fatal("none in a list loaded")

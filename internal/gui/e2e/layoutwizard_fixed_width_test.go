@@ -63,6 +63,15 @@ func TestWizardFixedWidthCharacterBreaks(t *testing.T) {
 	}
 	e.wait(`document.querySelector("#w-breaks")?.value === "5" &&
 		document.querySelector("#w-fwgrid .fwline:not(.ruler) .fwcol").textContent === "😀😀😀😀😀"`)
+	// Its breaks are positions: 10,15,25 is three of them (below), as no list
+	// of amounts reads it (ACT-428).
+	// A break that is not a whole number marks the box, and none is used
+	// (12x was read as 12, the others left out).
+	for _, text := range []string{"12x, 20", "0x10", "7.5"} {
+		e.js(`(async () => { `+wizJS+` await type("#w-breaks", `+jsString(text)+`); return true; })()`, nil)
+		e.wait(`document.querySelector("#w-breaks").value === ` + jsString(text) + ` && document.querySelector("#w-breaks").classList.contains("invalid") &&
+			document.querySelector("#w-fwgrid .fwline:not(.ruler) .fwcol").textContent === "😀😀😀😀😀"`)
+	}
 	e.js(`(async () => { `+wizJS+`
 		await type("#w-breaks", "10,15,25,35,45,52,62");
 		await until(() => q("#w-fwgrid .fwline:not(.ruler) .fwcol:nth-child(3)")?.textContent === "0001000000", "character breaks");

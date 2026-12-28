@@ -12,6 +12,8 @@
 // sensitivities" switch. Each page reads its own on render and saves its
 // own changes.
 
+import { saveTransaction } from "../save_transaction.js";
+import { documentStep } from "../save_document.js";
 import { api } from "../api.js";
 import { h, modal, toast, basename, dirname, resolvePath } from "../ui.js";
 import { shell } from "../shell.js";
@@ -134,8 +136,99 @@ export async function projectionModel() {
   const runF = Object.fromEntries(schema.kinds.run.fields.map((f) => [f.key, f]));
   const projF = Object.fromEntries(schema.kinds.projection.fields.map((f) => [f.key, f]));
   const lines = pv.lines_of_business || [];
-  let dirtyRun = false, dirtyProj = false, dirtyOwn = false, dirtySkip = false, dirtyDates = false;
+  const dirty = new Map();
+  let retry, plannedAt, notice, refreshRun = false;
   let skipSens = getSkip(runPath);
+
+  // An override can create a projection file and repoint the run.
+  // Keep that link even if a later dates write fails.
+  async function readRunLink() {
+    const rd = await api.doc("run", runPath).catch(() => null);
+    if (!rd?.values?.projection) return false;
+    rv.projection = rd.values.projection;
+    refreshRun = false;
+    return true;
+  }
+
+  function ownStep(action, done) {
+    const set = Object.fromEntries(ownKeys.filter(k => k in own).map(k => [k, pm.pathOf(k)]));
+    const unset = ownKeys.filter(k => !(k in own));
+    const row = list => list.projections.find(p => p.run_file === runPath);
+    const state = p => JSON.stringify([p.projection_file, p.own_keys, p.interest_file, p.index_file]);
+    const before = state(cur);
+    let now;
+    return {
+      label: action === "own" ? "Projection file" : "Scenario settings",
+      async write() {
+        // An earlier override in this plan may already have created it.
+        if (action === "own" && cur.projection_file !== m.st.projection) {
+          now = cur;
+          return { saved: true, ok: true };
+        }
+        const list = await api.changeProjections({ action, run_file: runPath, set, unset });
+        now = row(list);
+        if (now) return { saved: true, ok: !list.errors?.length, errors: list.errors || [] };
+      },
+      async reread() {
+        now = row(await api.projections(true));
+        if (!now || now.warning) return "conflict";
+        let applied = now.projection_file === cur.own_file;
+        if (action === "override") {
+          // own_keys lists top-level blocks. Read the individual set
+          // paths from the file to distinguish inheritance from a copy.
+          const path = now.projection_file;
+          const doc = await api.doc("projection", path, "", true);
+          if (!doc.exists || !doc.values) return "conflict";
+          applied = ownKeys.every(k => {
+            const value = path === m.st.projection ? "" : absIn(dirname(path), doc.values[k]);
+            return value === (set[k] || "");
+          });
+        }
+        return applied ? "applied" : state(now) === before ? "unchanged" : "conflict";
+      },
+      done(receipt) {
+        if (receipt?.ok === false) shell.fileBanner("projection", now.projection_file, "Scenario settings saved, but the file does not load:", receipt.errors);
+        Object.assign(cur, now);
+        refreshRun = true;
+        done?.();
+      },
+    };
+  }
+
+  function planSave(statements, generation) {
+    const steps = statements ? [statements] : [];
+    const current = () => generation === shell.editGeneration;
+    const clear = key => () => {
+      if (dirty.get(key) <= generation) {
+        dirty.delete(key);
+        if (key === "proj") changedModelSets.clear();
+      }
+    };
+    if (dirty.has("proj")) {
+      const step = documentStep("Model", { kind: "projection", path: m.st.projection, values: structuredClone(pv) }, clear("proj"));
+      const why = pm.sharingWarning([...changedModelSets]);
+      if (why) step.approve = () => modal({ title: "Change the model's scenario sets?", body: h("p", { id: "sharing-warning", text: why }),
+        actions: [{ label: "Cancel" }, { label: "Change them", primary: true, value: true }] });
+      steps.push(step);
+    }
+    if (dirty.has("run")) steps.push(documentStep("Run", {
+      kind: "run", path: runPath, values: structuredClone(rv),
+    }, clear("run")));
+    if (dirty.has("own")) steps.push(ownStep("override", clear("own")));
+    if (dirty.has("dates") && cur) {
+      if (cur.projection_file === m.st.projection) {
+        steps.push(ownStep("own"));
+      }
+      const edits = Object.fromEntries(DATE_KEYS.map(k => [k, dates[k] ?? null]));
+      steps.push(documentStep("Dates", async () => {
+        const path = cur.projection_file;
+        const doc = await api.doc("projection", path, "", true);
+        if (!doc.exists || !doc.values || path === m.st.projection) throw new Error("Cannot read the projection's own file.");
+        return { kind: "projection", path, values: { ...doc.values, ...edits } };
+      }, clear("dates")));
+    }
+    return saveTransaction(steps, current);
+  }
 
   const pm = {
     m, schema, runPath, runDir, rv, pv, runF, projF, lines, cur, projections: list.projections, overriding, own,
@@ -145,12 +238,8 @@ export async function projectionModel() {
     ctxProj: { dir: m.dir, choices: schema.scenario_choices },
     onChange: () => {},
     touch(which) {
-      if (which === "run") dirtyRun = true;
-      else if (which === "own") dirtyOwn = true;
-      else if (which === "skip") dirtySkip = true;
-      else if (which === "dates") dirtyDates = true;
-      else dirtyProj = true;
       shell.setDirty(true);
+      dirty.set(which, shell.editGeneration);
     },
     // valueOf is a model key's value in this projection: its own, else
     // the model's.
@@ -197,63 +286,38 @@ export async function projectionModel() {
       const names = pm.inheriting(keys);
       return names.length ? `Changing this changes ${names.length} other projection${names.length === 1 ? "" : "s"} that use${names.length === 1 ? "s" : ""} the model's scenarios: ${names.join(", ")}.` : "";
     },
-    async save() {
+    async save(statementStep) {
+      // A changed draft needs a new confirmation. First resolve any lost
+      // response from the old plan, without sending its remaining writes.
       const generation = shell.editGeneration;
-      const why = dirtyProj && changedModelSets.size ? pm.sharingWarning([...changedModelSets]) : "";
-      if (why) {
-        const go = await modal({ title: "Change the model's scenario sets?", body: h("p", { id: "sharing-warning", text: why }),
-          actions: [{ label: "Cancel" }, { label: "Change them", primary: true, value: true }] });
-        if (!go) return false;
+      if (retry && plannedAt !== generation) {
+        const old = await retry();
+        if (old.status === "unknown") return false;
+        retry = null;
       }
-      let made = false;
-      for (const [on, kind, path, values] of [[dirtyProj, "projection", m.st.projection, pv], [dirtyRun, "run", runPath, rv]]) {
-        if (generation !== shell.editGeneration) return false;
-        if (!on) continue;
-        const r = await api.saveDoc({ kind, path, values });
-        if (!r.saved) { shell.fileBanner(kind, path, "Not saved:", r.errors, true); return false; }
-        if (!r.ok) shell.fileBanner(kind, path, "Saved, but the file does not load:", r.errors);
-        else shell.clearFile(path);
-      }
+      if (refreshRun && !(await readRunLink())) return false;
       if (generation !== shell.editGeneration) return false;
-      if (dirtyOwn) {
-        // A scenario set goes as an absolute path (the server reads a relative
-        // one from the model's folder).
-        const set = Object.fromEntries(ownKeys.filter((k) => k in own).map((k) => [k, pm.pathOf(k)]));
-        const r = await api.changeProjections({ action: "override", run_file: runPath, set, unset: ownKeys.filter((k) => !(k in own)) }).catch(() => null);
-        if (!r) return false;
-        made = true;
-        const now = r.projections.find((p) => p.current);
-        if (now) Object.assign(cur, now);
+      if (!retry) {
+        plannedAt = generation;
+        retry = planSave(statementStep?.(), generation);
       }
-      if (dirtyDates && cur) {
-        // The dates go in the projection's own file, written first when
-        // it has none; never in the model's file.
-        if (cur.projection_file === m.st.projection) {
-          const r = await api.changeProjections({ action: "own", run_file: runPath }).catch(() => null);
-          if (!r) return false;
-          made = true;
-          const now = r.projections.find((p) => p.current);
-          if (now) Object.assign(cur, now);
-        }
-        const od = await api.doc("projection", cur.projection_file, "", true).catch(() => null);
-        if (!od) return false;
-        const values = { ...od.values };
-        for (const k of DATE_KEYS) values[k] = k in dates ? dates[k] : null;
-        const r = await api.saveDoc({ kind: "projection", path: cur.projection_file, values });
-        if (!r.saved) { shell.fileBanner("projection", cur.projection_file, "Not saved:", r.errors, true); return false; }
-        if (!r.ok) shell.fileBanner("projection", cur.projection_file, "Saved, but the file does not load:", r.errors);
-        else shell.clearFile(cur.projection_file);
+      const result = await retry();
+      notice?.remove();
+      if (result.status === "canceled") {
+        retry = null;
+        toast(result.message);
+        return false;
       }
-      // An own file just made points the run file at it: the run file's
-      // values read again, so a later save of the run file keeps it.
-      if (made) {
-        const rd = await api.doc("run", runPath, "", true).catch(() => null);
-        if (rd) rv.projection = rd.values.projection;
+      if (result.pending.length) {
+        if (result.status !== "edited") notice = shell.banner("bad", result.message);
+        return false;
       }
+      retry = null;
+      pm.diagnostics = result.status === "diagnostics";
+      if (refreshRun && !(await readRunLink())) return false;
       if (generation !== shell.editGeneration) return false;
-      if (dirtySkip) setSkip(runPath, skipSens);
-      dirtyRun = dirtyProj = dirtyOwn = dirtySkip = dirtyDates = false;
-      changedModelSets.clear();
+      if (dirty.has("skip")) setSkip(runPath, skipSens);
+      dirty.clear();
       shell.setDirty(false);
       shell.changed();
       return true;

@@ -447,6 +447,13 @@ func (f *Folder) snapshot(m Model, date string) (*snapshot, error) {
 		list = append(list, runner.InputFile{Role: RoleOpening, Path: m.Opening})
 	}
 
+	if len(setup.USStat.AssetAdequacy) > 0 {
+		extra, err := f.adequacyInputs(setup, date)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, extra...)
+	}
 	snap := &snapshot{model: mf, labels: map[string]string{}, actuals: actuals, hasActuals: hasActuals}
 	seen := map[string]bool{}
 	for _, in := range list {

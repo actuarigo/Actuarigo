@@ -9,6 +9,7 @@ package reporting
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/regimes"
+	"github.com/actuarigo/actuarigo/reporting/adequacy"
 )
 
 // FormatVersion is the format version of the valuation file.
@@ -59,7 +61,7 @@ var CloseFileKeys = []string{MarketKey, ActualsKey, IndexScenariosKey}
 // relative to the file (extends rewrites them in a base). A built-in basis's
 // name in basis: is a name, never a path (EB1a); a built-in's file setting
 // (kind: file) is a path, relative to the file that writes it.
-var SetupPathKeys = append([]string{"basis:" + strings.Join(regimes.Names(), ","), "closes", "nonforfeiture:none", "financials:none", "at_close.*." + MarketKey, "at_close.*." + ActualsKey, "at_close.*." + IndexScenariosKey, "at_close.*." + CloseBlockKey + ".vm20.asset_rules"}, regimes.FileSettingKeys()...)
+var SetupPathKeys = slices.Concat([]string{"basis:" + strings.Join(regimes.Names(), ","), "closes", "nonforfeiture:none", "financials:none", "at_close.*." + MarketKey, "at_close.*." + ActualsKey, "at_close.*." + IndexScenariosKey, "at_close.*." + CloseBlockKey + ".vm20.asset_rules"}, regimes.FileSettingKeys(), adequacy.PathKeys())
 
 // Setup is a loaded valuation file; its paths are resolved against the
 // file's folder.
@@ -94,9 +96,14 @@ type Setup struct {
 	// else the latest earlier one giving the value (P3, CloseValues); the
 	// actuals file (ActualsKey, a resolved path) only on its date.
 	AtClose map[string]map[string]any
+	// AdequacyFiles holds the exact date and entity only. No carry.
+	AdequacyFiles map[string]map[string]adequacy.Files `json:",omitempty" yaml:",omitempty"`
 	// Scope optionally selects the entities the basis values, by regime.
 	// Absent means all.
 	Scope map[string]BasisScope
+	// AsRun is a past close's file read as that close ran it (LoadSetupAsRun):
+	// what a run now refuses is taken as the close took it.
+	AsRun bool `json:",omitempty" yaml:",omitempty"`
 	// HeldElsewhere are the entities this valuation leaves out because an
 	// earlier valuation of the model on the same basis lists them (EB2a
 	// §5, P4): entity → that valuation's name. Filled by the caller that
@@ -192,6 +199,7 @@ var SplitDrivers = []string{SplitStatutoryReserve, SplitPVLiability, SplitSpecif
 
 // USStat is a valuation's us_stat: key, loaded (US2b §4).
 type USStat struct {
+	AssetAdequacy map[string]adequacy.Election `json:",omitempty" yaml:",omitempty"`
 	// AssetSplit is the split of a block's starting assets between its
 	// chapters (§5).
 	AssetSplit AssetSplit
@@ -320,8 +328,9 @@ func (c ChapterChoices) Runs(test string) bool {
 }
 
 type usStatFile struct {
-	AssetSplit *assetSplitFile `yaml:"asset_split"`
-	VM20       *chapterFile    `yaml:"vm20"`
+	AssetAdequacy map[string]adequacy.Election `yaml:"asset_adequacy"`
+	AssetSplit    *assetSplitFile              `yaml:"asset_split"`
+	VM20          *chapterFile                 `yaml:"vm20"`
 }
 
 type assetSplitFile struct {
@@ -423,8 +432,101 @@ type testsFile struct {
 	AltStrategyDemonstrated *bool `yaml:"alt_strategy_demonstrated"`
 }
 
+// Repair is something in a valuation file that stops its run and that its
+// page puts right: what the page shows in its place, and Save writes.
+type Repair struct {
+	Key   string // the list, a key of the file: us_stat.vm20.exclusion_groups
+	Index int    // the item's place in it
+	Name  string // its name in the file, less the spaces around it
+	Said  string // why the valuation does not run, in words
+	// Shown is, for a group whose name an earlier group of its list has, or
+	// whose result files would be written over that one's (yamlx.FileNames:
+	// b/1 and b__1), a name of its own: "b1_2". The engine keeps groups by
+	// name, so two of one name (Merged) would be tested or pooled as one.
+	Shown  string
+	Merged bool
+	// Blocks are, for a set listing a block twice, its blocks once each.
+	Blocks []string
+	// Dropped is, for a group's amounts given twice, the later entry, left
+	// out: the first is the group's.
+	Dropped *GivenAmounts
+}
+
+// GivenAmounts are the amounts an entry of Amounts by group gives, nil for
+// one it does not.
+type GivenAmounts struct{ Additional, PIMR *float64 }
+
+// groupLists are the valuation file's lists of named groups, by key, as the
+// pages name them.
+var groupLists = []struct{ key, called string }{
+	{"us_stat.vm20.subgroups", "Stochastic reserve aggregation"},
+	{"us_stat.vm20.exclusion_groups", "Exclusion test groups"},
+}
+
+// notInAName is what the app's rule for a name (letters, digits, _ and -)
+// leaves out.
+var notInAName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+// sharedGroupNames are the list's groups whose name an earlier one has. A
+// blank name is not a name: it is not counted.
+func sharedGroupNames(key, called string, groups []blockGroupFile) []Repair {
+	files, seen := yamlx.FileNames{}, map[string]bool{}
+	var out []Repair
+	for i, g := range groups {
+		name := strings.TrimSpace(g.Name)
+		if name == "" {
+			continue
+		}
+		if err := files.Take("group", name, "result files"); err != nil {
+			out = append(out, Repair{Key: key, Index: i, Name: name, Merged: seen[name], Said: fmt.Sprintf("%s: %v. Give each group its own name.", called, err)})
+		}
+		seen[name] = true
+	}
+	for i := range out {
+		for n := 2; out[i].Shown == ""; n++ {
+			if shown := fmt.Sprintf("%s_%d", notInAName.ReplaceAllString(out[i].Name, "-"), n); files.Take("group", shown, "") == nil {
+				out[i].Shown = shown
+			}
+		}
+	}
+	return out
+}
+
+// subgroupBlocksTwice are the subgroups listing a block twice: its reserve
+// would be solved twice in the one pool. (An exclusion test group listing
+// one twice tests it once, as if listed once: not refused.)
+func subgroupBlocksTwice(groups []blockGroupFile) []Repair {
+	var out []Repair
+	for i, g := range groups {
+		name := strings.TrimSpace(g.Name)
+		var once, twice []string
+		for _, b := range g.Blocks {
+			switch {
+			case !slices.Contains(once, b):
+				once = append(once, b)
+			case !slices.Contains(twice, b):
+				twice = append(twice, b)
+			}
+		}
+		for _, b := range twice {
+			out = append(out, Repair{Key: "us_stat.vm20.subgroups", Index: i, Name: name, Blocks: once,
+				Said: fmt.Sprintf("Stochastic reserve aggregation: group %q lists block %s twice. List each block once.", name, b)})
+		}
+	}
+	return out
+}
+
+// reading is what a load does with something a page puts right (Repair):
+// nothing given, the file is refused; repairs, it is loaded as the page shows
+// it and added to them (ReadSetup); asRun, it is loaded as it stands
+// (LoadSetupAsRun).
+type reading struct {
+	repairs *[]Repair
+	asRun   bool
+}
+
 // loadUSStat checks and loads the us_stat: key.
-func loadUSStat(f *usStatFile) (USStat, error) {
+func loadUSStat(f *usStatFile, how reading) (USStat, error) {
 	out := USStat{AssetSplit: AssetSplit{Driver: SplitStatutoryReserve}}
 	if f == nil {
 		return out, nil
@@ -465,6 +567,34 @@ func loadUSStat(f *usStatFile) (USStat, error) {
 				cc.IndexFunds = map[string]string{}
 			}
 			cc.IndexFunds[index] = strings.TrimSpace(*fund)
+		}
+		// repair is whether x is read as its page shows it, not refused.
+		repair := func(x Repair) bool {
+			switch {
+			case how.asRun:
+				return false
+			case how.repairs == nil:
+				errs = append(errs, errors.New(x.Said))
+				return false
+			}
+			*how.repairs = append(*how.repairs, x)
+			return true
+		}
+		for _, x := range subgroupBlocksTwice(c.Subgroups) {
+			if repair(x) {
+				c.Subgroups[x.Index].Blocks = x.Blocks
+			}
+		}
+		for _, l := range groupLists {
+			groups := c.Subgroups
+			if l.key == "us_stat.vm20.exclusion_groups" {
+				groups = c.ExclusionGroups
+			}
+			for _, x := range sharedGroupNames(l.key, l.called, groups) {
+				if repair(x) {
+					groups[x.Index].Name = x.Shown
+				}
+			}
 		}
 		for _, g := range c.Subgroups {
 			cc.Subgroups = append(cc.Subgroups, BlockGroup{Name: strings.TrimSpace(g.Name), Blocks: slices.Clone(g.Blocks)})
@@ -521,7 +651,7 @@ func loadUSStat(f *usStatFile) (USStat, error) {
 			}
 			cc.NPRRates = nr
 		}
-		for _, a := range c.Amounts {
+		for i, a := range c.Amounts {
 			g := strings.TrimSpace(a.Group)
 			if g == "" {
 				continue // no group named: nothing to supply it to
@@ -536,9 +666,12 @@ func loadUSStat(f *usStatFile) (USStat, error) {
 			if a.PIMR != nil {
 				ga.PIMR = *a.PIMR
 			}
-			if _, dup := cc.Amounts[g]; !dup { // a group listed twice: the first
-				cc.Amounts[g] = ga
+			if _, dup := cc.Amounts[g]; dup {
+				repair(Repair{Key: "us_stat.vm20.amounts", Index: i, Name: g, Dropped: &GivenAmounts{a.Additional, a.PIMR},
+					Said: fmt.Sprintf("Amounts by group: group %q is given twice. Give each group's amounts once.", g)})
+				continue
 			}
+			cc.Amounts[g] = ga
 		}
 		out.Chapters = map[string]ChapterChoices{"vm20": cc}
 	}
@@ -579,7 +712,43 @@ func DefaultCloses(path, name string) string {
 // bases:, scope:, periods: and store: among them). Nothing is required: a
 // blank basis is none, blank entities every entity, a blank horizon 50, a
 // blank closes folder DefaultCloses.
-func LoadSetup(path, name string) (Setup, error) {
+func LoadSetup(path, name string) (Setup, error) { return loadSetup(path, name, reading{}) }
+
+// ReadSetup is LoadSetup for everything but a run: a file holding something
+// its page puts right (Repair) is read as that page shows it, each repair
+// returned. What runs, verifies or closes a valuation reads LoadSetup,
+// which refuses the file.
+func ReadSetup(path, name string) (Setup, []Repair, error) {
+	s, err := LoadSetup(path, name)
+	if err == nil {
+		return s, nil, nil
+	}
+	var repairs []Repair
+	if read, readErr := loadSetup(path, name, reading{repairs: &repairs}); readErr == nil && len(repairs) > 0 {
+		return read, repairs, nil
+	}
+	return s, nil, err
+}
+
+// LoadSetupAsRun is LoadSetup for a past close's own copy of the file, which
+// no page can put right once the close is signed (its read-back, the next
+// close's analysis of change): two groups of one name are one, the first of
+// two amounts is the group's, as the version that ran the close took them.
+func LoadSetupAsRun(path, name string) (Setup, error) {
+	return loadSetup(path, name, reading{asRun: true})
+}
+
+// ReadSetupOrTemplate is ReadSetup, a file not written yet the template
+// (LoadSetupOrTemplate).
+func ReadSetupOrTemplate(path, name string) (Setup, []Repair, error) {
+	if s, repairs, err := ReadSetup(path, name); err == nil {
+		return s, repairs, nil
+	}
+	s, err := LoadSetupOrTemplate(path, name)
+	return s, nil, err
+}
+
+func loadSetup(path, name string, how reading) (Setup, error) {
 	var f setupFile
 	_, sources, err := yamlx.LoadExtends(path, SetupPathKeys, &f)
 	if err != nil {
@@ -595,7 +764,7 @@ func LoadSetup(path, name string) (Setup, error) {
 		return Setup{}, fmt.Errorf("%s: %s %d is newer than this version of actuarigo reads for a valuation file (%d): upgrade actuarigo", path, yamlx.FormatVersionKey, v, FormatVersion)
 	}
 	dir := filepath.Dir(path)
-	s := Setup{Name: name, File: path, Sources: sources, Settings: map[string]map[string]any{}, HorizonYears: DefaultHorizonYears}
+	s := Setup{Name: name, File: path, AsRun: how.asRun, Sources: sources, Settings: map[string]map[string]any{}, HorizonYears: DefaultHorizonYears}
 	var errs []error
 	if f.Basis != nil && strings.TrimSpace(*f.Basis) != "" {
 		b := strings.TrimSpace(*f.Basis)
@@ -658,6 +827,19 @@ func LoadSetup(path, name string) (Setup, error) {
 		for k, v := range f.AtClose[d] {
 			entry[k] = v
 		}
+		if raw, ok := entry[adequacy.Key]; ok {
+			delete(entry, adequacy.Key)
+			paths, err := adequacy.Dated(dir, raw)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("at_close: %s: asset_adequacy: %w", d, err))
+			}
+			if s.Regime == "us_stat" && len(paths) > 0 {
+				if s.AdequacyFiles == nil {
+					s.AdequacyFiles = map[string]map[string]adequacy.Files{}
+				}
+				s.AdequacyFiles[d] = paths
+			}
+		}
 		if v, ok := entry[CloseBlockKey]; ok {
 			if err := s.loadCloseRules(dir, d, v); err != nil {
 				errs = append(errs, err)
@@ -689,8 +871,35 @@ func LoadSetup(path, name string) (Setup, error) {
 	}
 	s.Nonforfeiture, s.Financials = orNone(dir, f.Nonforfeiture), orNone(dir, f.Financials)
 	closeRules, closeOptionMarkets := s.USStat.CloseRules, s.USStat.CloseOptionMarkets // read with at_close: above
-	if s.USStat, err = loadUSStat(f.USStat); err != nil {
+	if s.USStat, err = loadUSStat(f.USStat, how); err != nil {
 		errs = append(errs, err)
+	}
+	if f.USStat != nil {
+		for _, id := range slices.Sorted(maps.Keys(f.USStat.AssetAdequacy)) {
+			e := f.USStat.AssetAdequacy[id]
+			if s.Regime != "us_stat" {
+				if e.Enabled {
+					errs = append(errs, fmt.Errorf("asset_adequacy: entity %q requires the us_stat basis", id))
+				}
+				continue
+			}
+			if strings.TrimSpace(id) == "" {
+				errs = append(errs, errors.New("asset_adequacy: blank entity"))
+			}
+			if err := e.Validate(); err != nil {
+				errs = append(errs, fmt.Errorf("asset_adequacy: %s: %w", id, err))
+			}
+			if !e.Enabled {
+				continue
+			}
+			if held := s.Scope[s.Regime].Entities; held != nil && !slices.Contains(held, id) {
+				errs = append(errs, fmt.Errorf("asset_adequacy: entity %q is not held", id))
+			}
+			if s.USStat.AssetAdequacy == nil {
+				s.USStat.AssetAdequacy = map[string]adequacy.Election{}
+			}
+			s.USStat.AssetAdequacy[id] = e
+		}
 	}
 	s.USStat.CloseRules = closeRules
 	s.USStat.CloseOptionMarkets = closeOptionMarkets

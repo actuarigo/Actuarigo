@@ -116,6 +116,57 @@ func TestFDACreditedRateByPolicy(t *testing.T) {
 	}
 }
 
+// Every number of the crediting rules read per policy, from a table by sex or
+// by rules on sex, credits each policy as the same numbers typed (ACT-443);
+// from an in-force column, TestBlockLeafInventory and the browser's
+// TestCreditingSourcesAreKept.
+func TestFDACreditingNumbersPerPolicy(t *testing.T) {
+	credited := func(rules string, sex assumptions.Sex) []float64 {
+		t.Helper()
+		b := fdaTestBasis(t, 0, 0, 0.03, nil, assumptions.AVMinimumCashValue{})
+		b.AccountValue.InterestRates = testRates()
+		b.AccountValue.Crediting = mustVarying(t, rules)
+		mp := fdaPoint(30, 1000)
+		mp.Sex = sex
+		r, err := Project(mp, b, Config{Product: ProductFDA, HorizonMonths: 40})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Clone(r.Flows.CreditedRate)
+	}
+	const base = "{guarantee_months: 12, stub: {tenor: 3m, scalar: 1, spread: 0.001}, renewal: {tenor: 5y, scalar: 1, spread: -0.01}, floor: 0.001, ceiling: 0.2}"
+	for _, c := range []struct{ old, key, male, female string }{
+		{"spread: -0.01", "spread", "-0.002", "0.004"},
+		{"scalar: 1, spread: -0.01", "scalar", "0.8", "1.4"},
+		{"spread: 0.001", "spread", "0.002", "0.006"},
+		{"guarantee_months: 12", "guarantee_months", "6", "24"},
+		{"floor: 0.001", "floor", "0.03", "0.05"},
+		{"ceiling: 0.2", "ceiling", "0.012", "0.015"},
+	} {
+		tail := ""
+		if c.key == "scalar" {
+			tail = ", spread: -0.01"
+		}
+		with := func(x string) string { return strings.Replace(base, c.old, c.key+": "+x+tail, 1) }
+		table := writeTemp(t, "values.csv", "sex,value\nM,"+c.male+"\nF,"+c.female+"\n")
+		male, female := credited("\n- {value: "+with(c.male)+"}\n", assumptions.Male), credited("\n- {value: "+with(c.female)+"}\n", assumptions.Female)
+		if slices.Equal(male, female) {
+			t.Fatalf("%s: %s and %s credit the same", c.old, c.male, c.female)
+		}
+		for source, rules := range map[string]string{
+			"table": "\n- {value: " + with("{from_table: "+table+"}") + "}\n",
+			"rules": "\n- {sex: male, value: " + with(c.male) + "}\n- {value: " + with(c.female) + "}\n",
+		} {
+			if got := credited(rules, assumptions.Male); !slices.Equal(got, male) {
+				t.Errorf("%s from a %s, male: credited %v, typed %v", c.old, source, got, male)
+			}
+			if got := credited(rules, assumptions.Female); !slices.Equal(got, female) {
+				t.Errorf("%s from a %s, female: credited %v, typed %v", c.old, source, got, female)
+			}
+		}
+	}
+}
+
 // mustVarying loads a crediting rule list the way a liability file does.
 func mustVarying(t *testing.T, rules string) assumptions.Varying[assumptions.AVCrediting] {
 	t.Helper()
@@ -131,7 +182,7 @@ account_value:
   crediting:` + strings.ReplaceAll(rules, "\n-", "\n    -") + `
   surrender_charge_by_policy_year: []
 `
-	b, err := loadFixture(t, writeTemp(t, "basis.yaml", body))
+	b, err := assumptions.LoadBasisWith(writeTemp(t, "basis.yaml", body), assumptions.LoadOptions{InterestRates: testRates()})
 	if err != nil {
 		t.Fatal(err)
 	}

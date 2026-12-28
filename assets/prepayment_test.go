@@ -288,10 +288,21 @@ func TestMortgagePrepaymentPool(t *testing.T) {
 		{"prepayment:\n  cpr: 0.05\n", row("N1", ""), "", "prepayment.cpr applies to mortgage holdings: a rule gives A1 (kind bonds) a CPR of [0.05]"},
 		{"prepayment:\n  cpr: [{kind: mortgages, value: 1}]\n", row("N1", ""), "", "prepayment.cpr = 1 looks wrong"},
 		{"prepayment:\n  cpr: [{value: [0, 0.02, 1.5]}]\n", row("N1", ""), "", "prepayment.cpr = 1.5 in loan year 3 looks wrong"},
-		{"prepayment: {}\n", row("N1", ""), "", "prepayment.cpr"},
 	} {
 		if _, err := load(x.assume, x.loans, x.penalties); err == nil || !strings.Contains(err.Error(), x.want) {
 			t.Errorf("%q: %v, want %q", x.want, err, x.want)
+		}
+	}
+	// A blank rate is held to maturity, as with no prepayment block.
+	for _, blank := range []string{"prepayment: {}\n", "prepayment: {cpr: ~}\n", ""} {
+		c, err := load(blank, row("N1", ""), "")
+		if err != nil {
+			t.Fatalf("%q: %v", blank, err)
+		}
+		for i := range c.Bonds {
+			if b := &c.Bonds[i]; b.sch != nil && b.sch.prepay != nil {
+				t.Errorf("%q: %s prepays", blank, b.ID)
+			}
 		}
 	}
 	// A rule giving a bond 0 is fine; a loan no rule names holds to maturity.

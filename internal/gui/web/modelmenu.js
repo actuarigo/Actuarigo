@@ -77,7 +77,7 @@ const currentModel = async () => (await api.recentModels().catch(() => [])).find
 // dialog closes: edits the user discarded and then did not leave for (the
 // dialog canceled) are drawn away, so the page shows its file again.
 async function leaveFirst() {
-  const wasDirty = shell.dirty;
+  const wasDirty = shell.unsaved;
   if (!(await shell.mayLeave())) return null;
   return (made) => { if (!made && wasDirty) reroute(); };
 }
@@ -233,8 +233,9 @@ export function initModelMenu() {
   // recent-changed: the list changed outside the page (the Mac's Clear
   // Menu, CL3 item 6): the model button and the start screen drawn again.
   shell.registerMenuAction("recent-changed", async () => {
+    const main = shell.main(), shown = shell.opened();
     await drawButton();
-    if (document.getElementById("home-start")) await startScreen(shell.main());
+    if (shown() && document.getElementById("home-start")) await startScreen(main, shown);
     return true;
   });
   drawButton();
@@ -251,10 +252,11 @@ export function initModelMenu() {
 // open, opening nothing. Every word is the server's (GET
 // /api/models/start); -model's "no model there" is its note, said in the
 // banner as opening a recent model that is not one says it.
-export async function startScreen(main) {
+export async function startScreen(main, shown) {
   const st = await api.startScreen();
+  if (!shown()) return; // another page was opened meanwhile
   if (st.note) shell.banner("warn", st.note);
-  const redraw = () => { if (document.getElementById("home-start")) startScreen(main); };
+  const redraw = () => { if (shown()) startScreen(main, shown); };
   // opens makes a kit row the button it is: a click or Enter runs it.
   const opens = (el, run) => {
     Object.assign(el, { tabIndex: 0, onclick: run, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } } });

@@ -100,6 +100,9 @@ func withdrawalShort(g *assumptions.GLWB) string {
 	if g.WithdrawalTable != nil {
 		return "withdrawals from " + filepath.Base(g.WithdrawalTable.Path)
 	}
+	if s, ok := withdrawalSource(g); ok {
+		return "withdrawals " + readShort(s)
+	}
 	steps, ok := flatOf(g.WithdrawalPct)
 	switch {
 	case !ok:
@@ -110,6 +113,15 @@ func withdrawalShort(g *assumptions.GLWB) string {
 		return shareWord(steps[0].Value) + " at any age"
 	}
 	return fmt.Sprintf("%s at %d", shareWord(steps[0].Value), int(steps[0].At))
+}
+
+// withdrawalSource is the one column or table a withdrawal share by age is
+// read from (WithdrawalRates: a table's).
+func withdrawalSource(g *assumptions.GLWB) (assumptions.ReadSource, bool) {
+	if isGiven(g.WithdrawalRates) {
+		return oneSource(g.WithdrawalRates)
+	}
+	return oneSource(g.WithdrawalPct)
 }
 
 // rollUpShort is a roll-up in a few words: "7% simple for 10 years".
@@ -222,6 +234,9 @@ func withdrawalWords(g *assumptions.GLWB) string {
 		}
 		return w
 	}
+	if s, ok := withdrawalSource(g); ok {
+		return "a share of the base " + readWords(s, shareWord)
+	}
 	steps, ok := flatOf(g.WithdrawalPct)
 	switch {
 	case !ok:
@@ -260,7 +275,7 @@ func behaviorWords(g *assumptions.GLWB) string {
 		xs, ok := flatOf(g.UtilizationByPolicyYear)
 		switch {
 		case !ok:
-			take = "a share that varies by policy"
+			take = variesWords(g.UtilizationByPolicyYear, "a share", shareWord)
 		default:
 			take = "a share by policy year (" + vectorWords(xs, shareWord) + ")"
 		}
@@ -268,7 +283,7 @@ func behaviorWords(g *assumptions.GLWB) string {
 		steps, ok := flatOf(g.UtilizationByAge)
 		switch {
 		case !ok:
-			take = "a share that varies by policy"
+			take = variesWords(g.UtilizationByAge, "a share", shareWord)
 		case len(steps) == 0 || (len(steps) == 1 && steps[0].Value == 0):
 			take = "none"
 		default:

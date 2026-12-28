@@ -69,7 +69,7 @@ func UpgradeProjectionTree(projection string, products, assets []string) (map[st
 		if err != nil {
 			return nil, err
 		}
-		e := &fileEdit{lines: strings.Split(string(raw), "\n"), drop: map[int]bool{}}
+		e := &fileEdit{lines: strings.Split(string(yamlx.WithoutMark(raw)), "\n"), drop: map[int]bool{}}
 		edits[path] = e
 		return e, nil
 	}

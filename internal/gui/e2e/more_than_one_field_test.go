@@ -175,14 +175,23 @@ func (e *env) more(sel, pick string) moreOut {
 	return o
 }
 
+// ruleBoxJS finds the box a rate is typed in, in a rule's value cell: a
+// crediting block's current rate (its first box is a number of months, which
+// takes no rate), else the value's first number.
+const ruleBoxJS = `((cell) => {
+	const boxes = [...cell.querySelectorAll("input")].filter((x) => (x.type === "text" || !x.getAttribute("type")) && !x.disabled);
+	return boxes.find((x) => /crediting\.stub$/.test(x.dataset.key || "")) || boxes[0];
+})`
+
 // rulesJS enters rules in the editor moreJS marked: the fields DIMS ticked
 // (those not shown yet; null: two the file offers), ADD rules added, then
 // each rule's conditions (CONDS: per rule, field: text; null: the first
 // rule on both fields, the second on the first) and its value's first
-// number (VALS: per rule, "" to leave it). A select takes the text as its
+// number (VALS: per rule, "" to leave it; ruleBoxJS). A select takes the text as its
 // value, or the option at the index #n. Says the rules' count and the
 // fields shown, or Err.
 const rulesJS = `(async () => {
+	const ruleBox = ` + ruleBoxJS + `;
 	const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 	const add = ADD, vals = VALS;
 	let dims = DIMS, conds = CONDS;
@@ -264,7 +273,7 @@ const rulesJS = `(async () => {
 		if (!vals[i]) continue;
 		const r = rows()[i];
 		const cell = r && r.children[shown().length];
-		const el = cell && [...cell.querySelectorAll("input")].find((x) => (x.type === "text" || !x.getAttribute("type")) && !x.disabled);
+		const el = cell && ruleBox(cell);
 		if (!el) continue; // a value with no number to type (a choice): left as it was
 		el.focus();
 		set(el, vals[i]);
@@ -724,6 +733,9 @@ func (e *env) moreRestore(route, expr string, dims []string, src, text string, b
 	if pick := map[string]string{"Base": "base", "Default": "default", "Value": "value", "In-force": "inforce:" + text}[src]; pick != "" && now != "(gone)" &&
 		(now != src || src == "Value" && nowText != text) {
 		if now == src || e.morePick(expr, pick) {
+			if now != src && pick == "inforce:modal_premium" && e.sharedFormatAsked() {
+				e.keepSharedPremiumFormat()
+			}
 			if src == "Value" {
 				e.js(`(() => { const n = `+expr+`; const i = n && n.querySelector("input"); if (!i) return false; i.focus(); i.value = `+jsString(text)+`; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); i.blur(); return true; })()`, nil)
 			}
@@ -749,8 +761,10 @@ func TestMoreThanOneFieldRestores(t *testing.T) {
 		// The original: the file as the page writes it opened and saved
 		// untouched (the every-field replay's canonical, through the page).
 		e.moreOpen(c.route, c.sel)
-		var saved bool
-		e.js(saveClick, &saved)
+		path := filepath.Join(e.td, c.file)
+		if msg := e.saveDocument(path); msg != "" {
+			t.Fatalf("%s untouched: %s", c.name, msg)
+		}
 		before := moreFiles(e.td)
 		e.moreOpen(c.route, c.sel)
 		expr := `(() => { const x = document.querySelector(` + jsString(c.sel) + `); return x && (x.matches(".num") ? x : x.querySelector(".num[data-source]")); })()`
@@ -759,11 +773,24 @@ func TestMoreThanOneFieldRestores(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, o)
 			continue
 		}
-		r := e.rules(nil, 2, nil, []string{"0.0123", "0.0456"})
-		e.js(saveClick, &saved)
-		if r.Err != "" || !saved || moreChanged(before, moreFiles(e.td)) == "" {
-			t.Errorf("%s: three rules: %+v, saved %v", c.name, r, saved)
-			continue
+		values := []string{"0.0123", "0.0456"}
+		// Moving from an in-force amount to a share leaves no share for
+		// everyone else. An empty fallback makes the whole file unloadable.
+		if c.route == "/product/preneed/premiums" {
+			values = append(values, "0.0234")
+		}
+		r := e.rules(nil, 2, nil, values)
+		if r.Err != "" || r.Rules != 3 {
+			t.Fatalf("%s: three rules: %+v", c.name, r)
+		}
+		if msg := e.saveDocument(path); msg != "" {
+			t.Fatalf("%s: %s", c.name, msg)
+		}
+		if moreChanged(before, moreFiles(e.td)) == "" {
+			t.Fatalf("%s: no change after save", c.name)
+		}
+		if len(values) == 3 && !strings.Contains(e.readFile(c.file), "value: [0.0234]") {
+			t.Fatal("the premium fallback was not saved")
 		}
 		did := e.moreRestore(c.route, expr, r.Shown, src, text, func() bool { return moreChanged(before, moreFiles(e.td)) == "" })
 		if d := moreChanged(before, moreFiles(e.td)); d != "" {

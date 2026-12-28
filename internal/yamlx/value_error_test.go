@@ -97,3 +97,47 @@ func TestValueErrors(t *testing.T) {
 		t.Error("an error with no check")
 	}
 }
+
+// ACT-258: NotWhole and TableOnly are ValueErrors; Worded keeps a loader's
+// own words in front of one; ValueMessagesInContext keeps a wrap's words
+// around a join, where ValueMessages drops them.
+func TestTypedValueConstructors(t *testing.T) {
+	for _, c := range []struct {
+		err       error
+		text, key string
+	}{
+		{NotWhole("ul.premium_stop_age", 0.0123, ""), "ul.premium_stop_age = 0.0123 must be a whole number", "ul.premium_stop_age"},
+		{NotWhole("periods[0].to_month", 2.5, "policy months"), "periods[0].to_month = 2.5 must be a whole number of policy months", "periods[0].to_month"},
+		{TableOnly("improvement scale 0.01", "improvement scale", 0.01), "improvement scale 0.01: give a table file", "improvement scale"},
+		{Worded("s: the value typed, 92.5, is not a whole number", &ValueError{Key: "to_age", Value: "92.5", Rule: "must be a whole number"}), "s: the value typed, 92.5, is not a whole number", "to_age"},
+	} {
+		if c.err.Error() != c.text {
+			t.Errorf("text %q, want %q", c.err.Error(), c.text)
+		}
+		wrapped := Layered("f.yaml", LayerErrors{Name: "checks", Errs: []error{errors.New("other"), fmt.Errorf("k: %w", c.err)}})
+		ves := ValueErrors(wrapped)
+		if len(ves) != 1 || ves[0].Key != c.key {
+			t.Errorf("%q: ValueErrors %v", c.text, ves)
+		}
+		if got := ValueMessages(wrapped); len(got) != 1 || got[0] != "k: "+c.text {
+			t.Errorf("ValueMessages %q", got)
+		}
+	}
+	rules := fmt.Errorf("mortality.improvement: %w", errors.Join(
+		fmt.Errorf("rule 1: %w", errors.Join(fmt.Errorf("scale: %w", TableOnly("improvement scale 0.01", "improvement scale", 0.01)))),
+		fmt.Errorf("rule 2: %w", errors.New("not a check"))))
+	err := Layered("f.yaml", LayerErrors{Name: "checks", Errs: []error{rules, NonNegative("m", -1)}})
+	var said []string
+	for _, m := range ValueMessagesInContext(err) {
+		said = append(said, m.Text)
+	}
+	if got, want := said, []string{"mortality.improvement: rule 1: scale: improvement scale 0.01: give a table file", "m = -1 must not be negative"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("in context %q, want %q", got, want)
+	}
+	if got := ValueMessages(err); len(got) != 2 || got[0] != "scale: improvement scale 0.01: give a table file" {
+		t.Errorf("ValueMessages changed: %q", got)
+	}
+	if ValueMessagesInContext(nil) != nil || ValueMessagesInContext(errors.New("x")) != nil {
+		t.Error("no check: no message")
+	}
+}

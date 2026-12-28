@@ -103,7 +103,7 @@ const scenarioCount = (sc) => (sc.count === sc.total ? plural(sc.total, "scenari
 let incompleteOf = {}, recordsOf = {}, summaryFor = {};
 
 
-pages.register("home", async () => {
+pages.register("home", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   let alive = true;
@@ -117,8 +117,9 @@ pages.register("home", async () => {
     // No model open: the start screen (MF1b, P7); an open model that
     // does not read says why.
     const st = await api.state().catch(() => ({}));
+    if (!shown()) return;
     if (st.model_open) fill(main, h("div", { class: "home" }, h("h1", { text: "Home" }), h("div", { class: "card", id: "home-error" }, h("p", { text: e.message }))));
-    else await startScreen(main);
+    else await startScreen(main, shown);
     return;
   }
 
@@ -487,6 +488,7 @@ pages.register("home", async () => {
 
   home = await api.home();
   const st = await shell.runPanel.status();
+  if (!shown()) return;
   queue = (st && st.queue) || null;
   if (st && st.running) running = st;
   endedSeq = st ? st.seq : null;

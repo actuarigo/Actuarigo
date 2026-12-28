@@ -339,8 +339,6 @@ func TestLCFStoreMissesBlock(t *testing.T) {
 			"  - {name: trad, entity: re_bm, fungibility: pooled, lines: [preneed"+map[bool]string{true: ", whole_life", false: ""}[wl == "trad"]+"]}\n"+
 			"  - {name: wl, entity: re_bm, fungibility: standalone, lines: ["+map[bool]string{true: "whole_life", false: ""}[wl == "wl"]+"]}\n")
 	}
-	verifyInputs = false // run_inputs.csv does not record the structure files
-	defer func() { verifyInputs = true }()
 	o := Options{Projection: withPVReserves(t, filepath.Join(dir, "projection.yaml")),
 		Nonforfeiture: "none", Financials: "none", Workers: 1, Batch: 100}
 	st, out := filepath.Join(dir, "store"), filepath.Join(dir, "out")

@@ -332,6 +332,9 @@ func TestSN2bNoBaseFileWritten(t *testing.T) {
 	e.openSens("endl_s", "endl", p, "loans")
 	before := baseSums(t, e.td)
 	e.wait(`!!document.querySelector("[data-loan-statements-base]")`)
+	if !e.act(`document.querySelector("[data-loan-statements-base]").textContent==="Netted from the reserve" && !document.querySelector("[data-loan-statements] input")`) {
+		t.Error("sensitivity should show only the base treatment label")
+	}
 	var also bool
 	e.js(`!!document.querySelector(".kpage [data-also]")`, &also)
 	if also {

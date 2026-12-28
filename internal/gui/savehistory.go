@@ -12,7 +12,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/goccy/go-yaml"
 )
 
 // maxEarlier is how many earlier texts of one file a session keeps.
@@ -83,7 +82,7 @@ func sameDocument(a, b []byte) bool {
 // parsedYAML is a text's YAML as plain values, through JSON.
 func parsedYAML(text []byte) (any, bool) {
 	var v any
-	if yaml.Unmarshal(text, &v) != nil {
+	if yamlx.Unmarshal(text, &v) != nil {
 		return nil, false
 	}
 	return jsonRound(plain(v)), true
@@ -120,7 +119,7 @@ func (s *Server) firstOwn(path string, raw []byte) map[string]any {
 		s.earlierMu.Unlock()
 	}
 	var own map[string]any
-	if yaml.Unmarshal(text, &own) != nil || own == nil {
+	if yamlx.Unmarshal(text, &own) != nil || own == nil {
 		own = map[string]any{}
 	}
 	yamlx.MoveMap(own, assumptions.UpgradeMoves)

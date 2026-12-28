@@ -57,7 +57,7 @@ type dealsResp struct {
 
 type dealReq struct {
 	Action string `json:"action"`
-	Path   string `json:"path"`
+	Path   string `json:"path" path:"file"`
 }
 
 // viewOf is the Reinsurance section's view of a product type: life when

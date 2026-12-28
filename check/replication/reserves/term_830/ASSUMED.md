@@ -1,4 +1,4 @@
-# Model 830 clean-room rebuild
+# Model 830 rebuild
 
 These calculations have not been vetted. Do not rely on them for valuation reporting.
 
@@ -14,9 +14,7 @@ This writes three per-policy CSVs beside the script and exports a standalone
 uses the starter's term layout and experience assumptions by absolute path.
 It does not attach a reinsurance treaty and does not require a separate
 financial-statement or statutory reporting plan to request the product reserve.
-The import, command flags, and matching engine outputs are for the reconciler
-to verify. No Go source, tests, internal specifications, other check files,
-or engine reserve outputs were opened during the rebuild.
+The default calculation shares no code with the engine and takes no engine output.
 
 ## Cases and how to align them
 
@@ -37,7 +35,7 @@ or engine reserve outputs were opened during the rebuild.
 - T830-25 has a synthetic guaranteed anniversary cash value of 5,500 at
   durations 9–11, zero at all other anniversaries, without a first-year
   surrender charge. This exercises the Section 6D floor at an in-force
-  date before the cash value is available. The reconciled export attaches
+  date before the cash value is available. The export attaches
   the schedule in its own line, so it does not apply to any other record.
 
 `fixtures.json` reproduces the exact in-force inputs plus the Section 6D
@@ -66,9 +64,7 @@ are 4,426.22 and 1,829.41 before subtracting any deferred asset.
 - **Authority.** The code cites the [NAIC Model 830](https://content.naic.org/sites/default/files/model-law-830.pdf)
   sections and the corresponding [2026 NAIC AP&P Manual](https://content.naic.org/sites/default/files/publication-app-manual.pdf)
   Appendix A-830 paragraphs. The latter gives the 2001 CSO changes that
-  the model PDF does not spell out. The local editions are in
-  `/workspace/actuarial-reference/naic/app/2026/` as `app-a-830.md`,
-  `app-a-820.md` and `ag-17.md`. Project descriptions used are
+  the model PDF does not spell out. The sections used are Appendix A-830, Appendix A-820 and Actuarial Guideline 17. Project descriptions used are
   `docs/actuarial/us_statutory.md` §§1–4 and its life limitations, and
   `docs/actuarial/products/term.md` §§2, 3.4 and 4. No regulatory formula
   relies on memory, but the timing and source choices below are open assumptions.
@@ -77,7 +73,7 @@ are 4,426.22 and 1,829.41 before subtracting any deferred asset.
   2000 and VM-20 issues are out of scope. Exact available issue-year/duration
   cells are copied from the starter Table A, which cites NY DFS. The
   [NY DFS published PDF](https://www.dfs.ny.gov/system/files/documents/2025/07/TableAthroughHRates2025.pdf)
-  returned 403 when retrieved. Remaining cells deliberately use a synthetic
+  was not read, so the starter's copy is not checked against it. Remaining cells deliberately use a synthetic
   June reference series, derived and locked with A-820 ¶¶7–9. They test
   the issue-year and duration lookup, not the actual historical maximum
   rate. The CSV and ledger identify each cell's source. Thus this fixture
@@ -150,7 +146,7 @@ are 4,426.22 and 1,829.41 before subtracting any deferred asset.
   by deficiency. An election changes first-segment deficiency mortality,
   premium expense allowance and net premiums, and can change the
   shortfall. Qualification testing of X factors is disclosed as not
-  supported. The verified cases use no guaranteed changes imposed after
+  supported. The cases use no guaranteed changes imposed after
   issue, attained-age YRT exemption, return of premium, accelerated
   benefit, rider, or optional cash value reserve carryover. Use the
   separate Section 6D floor calculation after the statutory unusual
@@ -169,24 +165,22 @@ are 4,426.22 and 1,829.41 before subtracting any deferred asset.
 
 The script checks that every segmented and unitary net premium schedule
 recovers its target present value and that candidate attribution reassembles
-after the terminal floor. The clean-room checks are not comparisons to
-engine output. No reconciliation is claimed here.
+after the terminal floor. These checks are not comparisons to
+engine output.
 
 ## Reconciliation
 
-The initial statutory calculations above remain available as the default CSVs.
-The fixture exporter now attaches the unusual cash schedule to T830-25 in its
+The default CSVs hold the calculation described above. It is not compared with the engine.
+The fixture exporter attaches the unusual cash schedule to T830-25 in its
 own projection line and explicitly requests the featured deferred premium
-asset. The documentation names the mean convention without providing the
-formula, does not describe its asset when the tabular floor binds, and does
-not say whether to prorate tabular cost or recalculate at a fractional duration.
-The replay adopts the executed choices. Its first-year allowance uses the
+asset. US statutory §4 (Term under Model 830) gives the mean convention, the asset and the proration of the tabular cost.
+The replay adopts the engine's choices, so it is not independent on them. Its first-year allowance uses the
 configured CRVM renewal premium, reduces the first-year net premium and
 uses the segment's renewal benefit average for the allowance cap. The default
-statutory alternative retains the uniform percentage applicable to the initial
+statutory alternative retains the uniform percentage applicable to the first
 segment under A-830 ¶11. The alternatives are not implied to be equivalent.
 
-Repeat the current fixture run and comparison from the repository root.
+Repeat the fixture run and comparison from the repository root.
 The engine output folder need not be shared or committed.
 
 ```sh
@@ -200,9 +194,9 @@ PYTHONDONTWRITEBYTECODE=1 python "$D/compare.py" "$A/engine" "$A/replay"
 ```
 
 The replay keeps the configured reserve conventions, including the CRVM
-allowance. It now uses the full guarantee duration, mortality ratio floor,
+allowance. It uses the full guarantee duration, mortality ratio floor,
 prospective premium deficiency method, and remaining-period tabular minimum
-directly. No separate finding adjustments are needed. Opening and monthly
+directly. Opening and monthly
 total reserves and the published adjustments are compared.
 No per-policy valuation mortality, rate, premiums, individual candidate
 reserves or segment boundaries are published in these outputs. Month-end

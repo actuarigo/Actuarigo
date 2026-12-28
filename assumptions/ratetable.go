@@ -130,6 +130,9 @@ func (t *rateTableFile) UnmarshalYAML(unmarshal func(any) error) error {
 type rateTable struct {
 	key, file string
 	cols      []tableCol
+	// ruleLines is the file line of each rule loadTable makes, in rule
+	// order (a rule of several rows, its first), to name the row by.
+	ruleLines []int
 	// scalar: one number per combination, from a value column (a number
 	// assumption's from_table); else rates by policy_year from a rate
 	// column. unbounded: no [0, 1] check (every from_table; the lapse and
@@ -172,6 +175,9 @@ type rateTable struct {
 	// ops are the operators applied to each value as it is read
 	// (pendingTable.ops); nil for none.
 	ops []yamlx.Op
+	// blankScaled: a record with no row runs at the key's blank with ops
+	// applied, set as the table loads (setBlank keeps it).
+	blankScaled bool
 	// std is a standard table's spec (TB5, standardtable.go): each
 	// combination's rows kept as a dense grid along its indexes
 	// (tableCombo.std), read by the input's own type; nil for any other.
@@ -273,7 +279,7 @@ func loadRateTable(base string, t *rateTableFile, key string) (Varying[[]float64
 func loadRateTableReading(base string, t *rateTableFile, key string, indexes []string, monthly bool) (Varying[[]float64], error) {
 	tab := &rateTable{key: key, file: t.File, between: t.Between, pastColumn: t.PastColumn, pastRow: t.PastRow, units: yamlx.TableUnitRate, indexes: indexes, monthly: monthly}
 	label := tab.label()
-	r, err := openTable(yamlx.Rel(base, t.File))
+	r, err := openTableOf(base, t.File)
 	if err != nil {
 		return Varying[[]float64]{}, fmt.Errorf("%s: %w", key, err)
 	}
@@ -463,7 +469,10 @@ func tableCombos(tab *rateTable, columns map[string]string, recs [][]string, lin
 		}
 	}
 	if rate < 0 {
-		errs = append(errs, fmt.Errorf("%s: no %s column", label, tab.valueName()))
+		// A table the input cannot read: a save that names it is refused at
+		// its field (yamlx.ValueError), as a value it cannot take is.
+		errs = append(errs, yamlx.Worded(fmt.Sprintf("%s: no %s column", label, tab.valueName()),
+			&yamlx.ValueError{Key: tab.key, Value: filepath.Base(tab.file), Rule: "has no " + tab.valueName() + " column"}))
 	}
 	if tab.holdings && tab.text && tab.index2 != "" {
 		// A holdings field's text table (FieldRules) steps along one index
@@ -1044,9 +1053,21 @@ func (v Varying[T]) readTables() []tabled {
 	return out
 }
 
+// TableFiles are the files the assumption's values were read from (its
+// from_table, its rules'), as openTableOf resolves them against base; for
+// loaders in other packages that keep an assumption's files.
+func (v Varying[T]) TableFiles(base string) []string {
+	var out []string
+	for _, t := range v.readTables() {
+		out = append(out, yamlx.Rel(base, t.rateTable().file))
+	}
+	return out
+}
+
 // matchesAny reports whether a rule matches the policy.
 func (v Varying[T]) matchesAny(p Policy) bool {
-	return slices.ContainsFunc(v.rules, func(r rule[T]) bool { return r.when.matches(p) })
+	i := slices.IndexFunc(v.rules, func(r rule[T]) bool { return r.when.matches(p) })
+	return i >= 0 && !v.rules[i].row.isStop()
 }
 
 // TableMisses tallies the records that find no row in a rate table, for
@@ -1232,6 +1253,9 @@ func (v *Varying[T]) loadTable(base string) error {
 	for i := range v.rules {
 		for j := range v.rules[i].leaves {
 			l := &v.rules[i].leaves[j]
+			if err := l.loadRuleTables(base); err != nil {
+				errs = append(errs, err)
+			}
 			if l.pending == nil {
 				continue
 			}
@@ -1247,6 +1271,9 @@ func (v *Varying[T]) loadTable(base string) error {
 				continue
 			}
 			var lv Varying[float64]
+			if !l.idle {
+				lv.path = v.path + "." + l.key // its own blank, for the operators over its table
+			}
 			lv.fromTable = l.pending
 			l.pending = nil
 			if err := lv.loadTable(base); err != nil {
@@ -1287,7 +1314,7 @@ func (v *Varying[T]) loadTable(base string) error {
 		return fmt.Errorf("%s: times/plus apply to numbers; this key's table holds text", t.key)
 	}
 	tab := &rateTable{key: t.key, file: t.file.File, scalar: scalar, firstOnly: scalar, allowFlat: t.allowFlat, unbounded: true, text: text, indexes: t.indexes, between: t.file.Between, pastColumn: t.file.PastColumn, pastRow: t.file.PastRow, monthly: t.monthly, ops: t.ops, units: t.units}
-	r, err := openTable(yamlx.Rel(base, t.file.File))
+	r, err := openTableOf(base, t.file.File)
 	if err != nil {
 		return fmt.Errorf("%s: %w", t.key, err)
 	}
@@ -1335,10 +1362,25 @@ func (v *Varying[T]) loadTable(base string) error {
 			r := c.listRule(tab)
 			tkind, tfirst, grid = r.tkind, r.tfirst, r.grid
 		}
+		tab.ruleLines = append(tab.ruleLines, firstLine(c.lines))
 		out.rules = append(out.rules, rule[T]{when: tab.match(c), value: x, ages: ages, tkind: tkind, tfirst: tfirst, grid: grid})
+	}
+	if num && len(t.ops) > 0 { // a record with no row: the key's blank, scaled where it is a number
+		if b, ok := blankNumber(v.path); ok {
+			x := any(yamlx.ApplyOps(b, t.ops)).(T)
+			out.blank, tab.blankScaled = &x, true
+		}
 	}
 	*v = out
 	return nil
+}
+
+// firstLine is the first of a rule's file lines, 0 for none.
+func firstLine(lines []int) int {
+	if len(lines) == 0 {
+		return 0
+	}
+	return lines[0]
 }
 
 // pendingTable is a from_table decoded and not yet read: the key, for
@@ -1511,6 +1553,9 @@ func pendingLeaves(leaves []leafRead) []error {
 	for _, l := range leaves {
 		if l.pending != nil {
 			errs = append(errs, l.pending.notRead())
+		}
+		if l.rules {
+			errs = append(errs, l.table.pendingTables()...)
 		}
 	}
 	return errs

@@ -66,9 +66,33 @@ func DecodeItem[T any](un func(any) error, dst *T) (ItemReads, error) {
 		for i := range r.leaves {
 			errs = append(errs, r.leaves[i].wholeDefault())
 		}
+		var n nodeOf
+		if un(&n) == nil { // a fraction typed at a whole number: un skips yamlx.Decode's own check
+			errs = append(errs, yamlx.WholeNumbersAt(n.n, dst))
+		}
 		err = errors.Join(errs...)
 	}
 	return r, err
+}
+
+// readBlock reads one value of a block that varies by policy from its YAML
+// text, for the page's words: the value, and its number leaves read per
+// policy.
+func readBlock[T any](raw []byte) (T, ItemReads, error) {
+	var b blockItem[T]
+	err := yamlx.Decode(raw, &b)
+	return b.File, b.Reads, err
+}
+
+type blockItem[T any] struct {
+	File  T         `yaml:"-"`
+	Reads ItemReads `yaml:"-"`
+}
+
+func (b *blockItem[T]) UnmarshalYAML(unmarshal func(any) error) error {
+	var err error
+	b.Reads, err = DecodeItem(unmarshal, &b.File)
+	return err
 }
 
 // decodeItem is DecodeItem leaving a whole-number leaf's default that is
@@ -85,6 +109,9 @@ func (r *ItemReads) loadTable(base string) error {
 	var errs []error
 	for j := range r.leaves {
 		l := &r.leaves[j]
+		if err := l.loadRuleTables(base); err != nil {
+			errs = append(errs, err)
+		}
 		if l.pending == nil {
 			continue
 		}
@@ -168,25 +195,47 @@ func ResolveTables(x any, base string) []error { return resolveTables(x, base) }
 
 // ItemPolicy is a built item that reads leaves per policy: For builds the
 // policy's own item. The item's build is given as a function of the
-// policy (NewItemPolicy), so each kind of item keeps its own checks.
+// policy and of the reads to set from it (NewItemPolicy), so each kind of
+// item keeps its own checks.
 type ItemPolicy[T any] struct {
 	key   string
+	at    string // the key the build's own checks name the item by; "" for a leaf's key alone
 	reads ItemReads
-	build func(p Policy) (T, error)
+	build func(r ItemReads, p Policy) (T, error)
 }
 
 // NewItemPolicy is the per-policy build of an item at key that reads
-// leaves; nil when it reads none.
-func NewItemPolicy[T any](key string, reads ItemReads, build func(p Policy) (T, error)) *ItemPolicy[T] {
+// leaves; nil when it reads none. at is the key its build's checks name it
+// by, before a leaf's own ("riders WAIVER" for riders[1]): an error is the
+// leaf's when its key is exactly that (refusesLeaf).
+func NewItemPolicy[T any](key, at string, reads ItemReads, build func(r ItemReads, p Policy) (T, error)) *ItemPolicy[T] {
 	if !reads.Any() {
 		return nil
 	}
-	return &ItemPolicy[T]{key: key, reads: reads, build: build}
+	return &ItemPolicy[T]{key: key, at: at, reads: reads, build: build}
+}
+
+// rename names the item after another block in its errors (an IUL's
+// strategies and guarantees, read by the FIA and UL blocks: rekeyAll).
+func (x *ItemPolicy[T]) rename(f func(string) string) {
+	x.key, x.at = f(x.key), f(x.at)
+	build := x.build
+	x.build = func(r ItemReads, p Policy) (T, error) {
+		t, err := build(r, p)
+		if err != nil {
+			var named *LeafError
+			if errors.As(err, &named) { // names the item already (For)
+				return t, &LeafError{rekey(named).Error()}
+			}
+			err = rekey(err)
+		}
+		return t, err
+	}
 }
 
 // For is the item built for p.
 func (x *ItemPolicy[T]) For(p Policy) (T, error) {
-	t, err := x.build(p)
+	t, err := x.build(x.reads, p)
 	var named *LeafError
 	if errors.As(err, &named) {
 		return t, err // names the item, its leaf and the source already
@@ -201,6 +250,23 @@ func (x *ItemPolicy[T]) For(p Policy) (T, error) {
 // the leaf's default): what an item's build reads for the policy.
 func ReadItem[F any](item F, r ItemReads, p Policy) (F, error) {
 	return readLeaves(item, r.leaves, p)
+}
+
+// GivenItem is a file item with a number in place of each read that has no
+// default: stand's for the leaf's key. It is the item as a policy every
+// read gives a value has it, for a check of the keys given together.
+func GivenItem[F any](item F, r ItemReads, stand func(key string) float64) F {
+	root := reflect.ValueOf(&item).Elem()
+	for _, l := range r.leaves {
+		switch {
+		case l.hasDefault:
+		case l.vector:
+			setLeafList(root, l.path, []float64{stand(l.key)})
+		default:
+			setLeaf(root, l.path, stand(l.key))
+		}
+	}
+	return item
 }
 
 // attributeUses, builtinUses and checkPolicy make an item that reads
@@ -265,6 +331,13 @@ func (x ItemPolicy[T]) checkPolicy(p Policy) error {
 // leafFraction is a number with a fraction typed at a whole-number leaf:
 // its key and its text as written.
 type leafFraction struct{ key, text string }
+
+// wholeValue is the ValueError of a fraction typed at the whole-number
+// leaf key (text as typed): behind the loader's own words (yamlx.Worded),
+// so a GUI save giving it is refused at its field (ACT-258).
+func wholeValue(key, text string) *yamlx.ValueError {
+	return &yamlx.ValueError{Key: key, Value: text, Rule: "must be a whole number"}
+}
 
 // fractionsAtWholeLeaves are the numbers with a fraction typed at a
 // whole-number leaf of item type t (to_age: 92.5), which the decoder cuts

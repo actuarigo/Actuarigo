@@ -39,13 +39,18 @@ type closeInputs struct {
 }
 
 // openClose reads the close's valuation from the snapshot's copy of the
-// model (meta.Valuation, else the folder's) and writes its model file.
-func (f *Folder) openClose(w work, meta *File) (*closeInputs, error) {
+// model (meta.Valuation, else the folder's) and writes its model file; asRun
+// as OpenCloseAsRun does.
+func (f *Folder) openClose(w work, meta *File, asRun bool) (*closeInputs, error) {
 	name := meta.Valuation
 	if name == "" {
 		name = f.setup.Name
 	}
-	cp, setup, own, err := OpenClose(w.at(meta.Model.Projection), name, meta.ValuationDate)
+	open := OpenClose
+	if asRun {
+		open = OpenCloseAsRun
+	}
+	cp, setup, own, err := open(w.at(meta.Model.Projection), name, meta.ValuationDate)
 	if err != nil {
 		return nil, err
 	}
@@ -61,10 +66,21 @@ func (f *Folder) openClose(w work, meta *File) (*closeInputs, error) {
 // way a close's run, its analysis of change's rungs and its verify load a
 // close's model. own are the model's own file's settings.
 func OpenClose(projectionFile, valuation, date string) (closeModel string, setup reporting.Setup, own projection.Settings, err error) {
+	return openClose(projectionFile, valuation, date, LoadValuation)
+}
+
+// OpenCloseAsRun is OpenClose for a close already run (its read-back, the
+// next close's analysis of change), its valuation's file read as its run
+// read it (reporting.LoadSetupAsRun), whatever a run now refuses.
+func OpenCloseAsRun(projectionFile, valuation, date string) (closeModel string, setup reporting.Setup, own projection.Settings, err error) {
+	return openClose(projectionFile, valuation, date, loadValuationAsRun)
+}
+
+func openClose(projectionFile, valuation, date string, load func(projection.Settings, string) (reporting.Setup, error)) (closeModel string, setup reporting.Setup, own projection.Settings, err error) {
 	if own, err = compile.ModelSettings(projectionFile); err != nil { // never the model's index scenarios (compile.CloseModel)
 		return "", setup, own, err
 	}
-	if setup, err = LoadValuation(own, valuation); err != nil {
+	if setup, err = load(own, valuation); err != nil {
 		return "", setup, own, err
 	}
 	closeModel, err = compile.CloseModel(filepath.Dir(projectionFile), projectionFile, date, setup.HorizonYears)

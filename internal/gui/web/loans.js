@@ -7,22 +7,23 @@
 // Default, Value (charged_rate), In-force (each record's loan_rate: the
 // column picked from the tab's menu is mapped through the product page's
 // in-force sources; the rate typed is then a sub-row, a loan's with none,
-// blank to stop the run; SPEC_V15), Table and Varies by….
+// blank for 0%; SPEC_V15), Table and Varies by….
 // Above the block's read-back, the statements' choice: the projection's
 // financials file's policy_loans, saved to that file at once. The words
 // are the Go describer's (loans.go), given what the page knows of the
 // in-force file and the statements (the $ context keys).
 
-import { shell } from "./shell.js";
+import { policyLoans } from "./choice_binding.js";
 import { api } from "./api.js";
-import { h, fill, clone, decimalText, num, toast, basename, dirname, resolvePath, segmented, tableChoices, browseTable } from "./ui.js";
+import { h, fill, clone, decimalText, num, typing, heldBefore, basename, dirname, resolvePath, tableChoices, browseTable } from "./ui.js";
 import { registerEditor, one, flat } from "./form.js";
-import { sourceField, blankShort, sourceMenu } from "./kit.js";
+import { sourceField, blankShort, sourceMenu, relTable } from "./kit.js";
 import { inforceColumns, leafSource } from "./widgets.js";
 import { varyWhole } from "./varies.js";
 import { rateRows } from "./rates.js";
 import { kitRow } from "./premiums.js";
 import { inforcePick } from "./inforcemap.js";
+import { choiceReplaced, readingColumn } from "./picker.js";
 
 const RATE_FIELD = "loan_rate", BALANCE_FIELD = "loan_balance";
 
@@ -47,8 +48,8 @@ const count = (n, one, many) => `${Number(n).toLocaleString("en-US")} ${n === 1 
 
 // The Rates group's rows (widgetPolicyLoans, a rows widget): the loan
 // balance, then the loan rate charged as the standard source field
-// (UI03): Default (charged_rate left out: each record's loan_rate, the run
-// stopping for a loan with none), Value (one rate), In-force (the format's
+// (UI03): Default (charged_rate left out: each record's loan_rate, 0% for
+// a loan with none), Value (one rate), In-force (the format's
 // loan_rate column, picked from the tab's menu and mapped through the
 // product page's in-force sources; the rate of a loan with none is then a
 // sub-row, the standard field again), Table (the rate read per policy
@@ -69,11 +70,11 @@ registerEditor("policy_loans", (f, value, onChange, ctx) => {
   // mapRate maps a column to loan_rate (or, with "", stops reading it).
   const mapRate = async (col) => {
     if (!link) return;
-    const ok = await link.writeFormat((L) => { if (col) L.fields[RATE_FIELD] = { column: col }; else delete L.fields[RATE_FIELD]; });
+    const ok = await readingColumn(() => link.writeFormat((L) => { if (col) L.fields[RATE_FIELD] = { column: col }; else delete L.fields[RATE_FIELD]; }), choiceReplaced);
     if (ok && !col && single() == null) setHeld(f.default ?? 0.06);
     draw();
   };
-  const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
+  const rel = (p) => relTable(ctx.dir, p);
   // rateField is the loan rate charged as the standard field: mode is
   // default, value or inforce (the format's column shown).
   const rateField = (mode, shown, cols) => {
@@ -91,13 +92,21 @@ registerEditor("policy_loans", (f, value, onChange, ctx) => {
         if (v === "more:Varies by…") return vary(el.querySelector(".src") || el);
       } };
     };
+    const err = h("div", { class: "errtext", "data-num-err": "" });
+    const put = typing(setHeld, heldBefore(held, setHeld));
     const el = sourceField({ name: "Loan rate charged", mode, value: mode === "inforce" ? shown : decimalText(held), unit: "rate / year",
       blankMeaning: f.blank, inherited: !!ctx.inherited, menu, pick: true,
       // On a sensitivity's page: the field's state (Base while the
       // sensitivity does not change the rate, P3, P5).
       sensitivity: mode === "inforce" ? null : ctx.sensitivity || (ctx.sensPart ? ctx.sensPart("rate", one(ctx.sensBase ?? null) ?? null, held, (x) => { setHeld(x); draw(); },
         typeof one(ctx.sensBase ?? null) === "number" ? decimalText(one(ctx.sensBase)) : undefined) : null),
-      onValue: (t) => { const x = num(t); if (!Number.isNaN(x)) setHeld(x); } });
+      onValue: (t) => {
+        const x = num(t);
+        err.textContent = Number.isNaN(x) ? `Must be a number — you typed ${t.trim()}` : "";
+        el.classList.toggle("err", Number.isNaN(x));
+        put(x);
+      } });
+    el.err = err;
     if (el.input) el.input.dataset.rate = "";
     return el;
   };
@@ -128,19 +137,27 @@ registerEditor("policy_loans", (f, value, onChange, ctx) => {
       rows.push(kitRow("Loan rate charged", tab, { attrs: { "data-loan-rate": "", "data-loan-file": "" } }));
       const known = x.policies != null;
       const missing = known ? x.policies - x.withRate : 0;
-      const note = !known ? "" : missing
+      // What a loan with none runs at, said again as the rate is typed.
+      const noteOf = (rate) => !known ? "" : missing
         ? `${missing.toLocaleString("en-US")} of ${count(x.policies, "policy", "policies")} with a loan ${missing === 1 ? "has" : "have"} no rate in ${x.rate || "the file"}: ` +
-          (held == null ? "the run stops and lists them" : "they take this rate")
+          (rate == null ? "they run at 0%" : "they take this rate")
         : `Every one of the ${count(x.policies, "policy", "policies")} with a loan has its own rate`;
       // The rate of a loan with none (charged_rate): the standard field.
       const one_ = leafSource("Loan rate where a policy has none", held, (y) => {
         if (y && typeof y === "object") { setHeld({ rate: y }); draw(); return; }
         setHeld(y);
-      }, { unit: "rate / year", placeholder: "stop the run", ctx, vary });
-      rows.push(kitRow("Where a policy has none", one_,
-        { sub: true, note, attrs: { "data-loan-one": "", [missing ? "data-loan-missing" : "data-loan-all"]: note } }));
+        const small = oneRow.querySelector(".lbl small");
+        if (small) small.textContent = oneRow.dataset[missing ? "loanMissing" : "loanAll"] = noteOf(y);
+      }, { unit: "rate / year", placeholder: "0", ctx, vary });
+      const note = noteOf(held);
+      const oneRow = kitRow("Where a policy has none", one_,
+        { sub: true, note, attrs: { "data-loan-one": "", [missing ? "data-loan-missing" : "data-loan-all"]: note } });
+      rows.push(oneRow);
     } else {
-      rows.push(kitRow("Loan rate charged", rateField(held == null ? "default" : "value", "", cols), { attrs: { "data-loan-rate": "", "data-loan-one": "" } }));
+      const el = rateField(held == null ? "default" : "value", "", cols);
+      const r = kitRow("Loan rate charged", el, { attrs: { "data-loan-rate": "", "data-loan-one": "" } });
+      r.querySelector(".lbl").append(el.err);
+      rows.push(r);
     }
     box.replaceChildren(...rows);
   };
@@ -155,7 +172,8 @@ registerEditor("extra:policy_loans", (ctx) => {
   const link = ctx.inforce && ctx.inforce.shown ? ctx.inforce : null;
   const el = h("div", { class: "row loan-statements", id: "field-loan-statements", "data-loan-statements": "" });
   let fin = null; // {path, doc} of the projection's financials file; false without one
-  const lbl = (small) => h("div", { class: "lbl" }, h("span", { text: "In the financial statements" }), small ? h("small", {}, small) : null);
+  let treatment;
+  const lbl = (small) => h("div", { class: "lbl" }, h("span", { text: treatment?.field.name ?? "In the financial statements" }), small ? h("small", {}, small) : null);
   const draw = () => {
     if (fin === null) { fill(el, lbl("Reading the projection's settings…")); return; }
     if (fin === false) {
@@ -163,26 +181,16 @@ registerEditor("extra:policy_loans", (ctx) => {
         h("a", { href: "#/projection?s=asset-portfolio-card", text: "the projection's Asset portfolio" }))));
       return;
     }
-    const cur = fin.doc.values.policy_loans || "liability_offset";
-    const save = (v) => shell.queueSave(async () => {
-      const r = await api.saveDoc({ kind: "financials", path: fin.path, values: { ...fin.doc.values, policy_loans: v } }).catch((e) => ({ saved: false, errors: [e.message] }));
-      if (!r.saved) { toast(basename(fin.path) + " not saved: " + (r.errors || []).join("; "), "bad"); return; }
-      fin.doc.values.policy_loans = v;
-      toast("Saved to " + basename(fin.path));
-      ctx.again();
+    const control = treatment.bind(fin, {
+      mode: ctx.sensitivity ? "readonly" : "immediate", changed: ctx.again, idPrefix: "loan-statements",
     });
-    // A sensitivity's page never writes a file the base reads (P9): what
-    // the base's statements show, in words, read only.
-    if (ctx.sensitivity) {
-      fill(el, lbl(`Set in ${basename(fin.path)} for every product; a sensitivity does not change it`),
-        h("span", { class: "val", "data-loan-statements-base": "", text: cur === "asset" ? "As an asset" : "Net of reserves" }));
-      return;
-    }
-    fill(el, lbl(`Saved in ${basename(fin.path)}, for every product in this projection`),
-      segmented("Loans are shown", [["liability_offset", "Net of reserves"], ["asset", "As an asset"]], cur, save, { idPrefix: "loan-statements" }));
+    if (ctx.sensitivity) control.dataset.loanStatementsBase = "";
+    fill(el, lbl(ctx.sensitivity ? `Set in ${basename(fin.path)} for every product; a sensitivity does not change it`
+      : `Saved in ${basename(fin.path)}, for every product in this projection`), control);
   };
   (async () => {
     try {
+      treatment = policyLoans(await api.schema());
       const st = await api.state();
       const run = st.run_file ? await api.doc("run", st.run_file, "", true) : null;
       const p = run && run.values.financials;
@@ -202,7 +210,7 @@ registerEditor("extra:policy_loans", (ctx) => {
     // context is what the words read beside the block's values.
     context: () => {
       const x = facts(ctx);
-      const out = { "$statements.policy_loans": fin ? fin.doc.values.policy_loans || "liability_offset" : "" };
+      const out = { "$statements.policy_loans": fin ? treatment.read(fin.doc.values) : "" };
       if (x && x.policies != null) Object.assign(out, { "$loans.policies": x.policies, "$loans.with_rate": x.withRate });
       out["$loans.rate_column"] = x ? x.rate || (x.typed != null ? "format" : "") : "";
       return out;

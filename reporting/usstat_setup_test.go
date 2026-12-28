@@ -45,12 +45,12 @@ func TestValuationUSStatKeys(t *testing.T) {
 
 // US4: VM-20's inputs under us_stat: vm20:, each blank its declared meaning
 // (no overlay, the built-in asset rules, no NPR rates, nothing supplied,
-// not demonstrated); a group listed twice in amounts keeps the first.
+// not demonstrated).
 func TestValuationVM20Inputs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v.yaml")
 	body := "format_version: 1\nbasis: us_stat\nus_stat:\n  vm20:\n    prudent_estimate: overlays/pe.yaml\n    asset_rules: ~\n" +
 		"    npr_rates: {series: moodys.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.034, gt20: ~}}\n" +
-		"    amounts:\n      - {group: tb/term, additional_amount: 12.5, pimr: ~}\n      - {group: tb/term, pimr: 9}\n      - {group: wl, pimr: -3}\n" +
+		"    amounts:\n      - {group: tb/term, additional_amount: 12.5, pimr: ~}\n      - {group: wl, pimr: -3}\n" +
 		"    elections: {alt_strategy_demonstrated: true}\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

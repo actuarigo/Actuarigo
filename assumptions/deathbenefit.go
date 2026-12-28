@@ -39,8 +39,8 @@ type deathBenefitFile struct {
 	FaceGrowth *struct {
 		Basis        string  `yaml:"basis"` // compound (default) or simple
 		Step         string  `yaml:"step"`  // monthly (default) or annual
-		ToPolicyYear int     `yaml:"to_policy_year" blank:"0" blankclass:"feature"`
-		MaxMultiple  float64 `yaml:"max_multiple" blank:"0" blankclass:"feature"`
+		ToPolicyYear int     `yaml:"to_policy_year" blank:"never stops" blankclass:"feature"`
+		MaxMultiple  float64 `yaml:"max_multiple" blank:"no maximum" blankclass:"feature"`
 	} `yaml:"face_growth"`
 	FaceByPolicyYear []float64 `yaml:"face_by_policy_year" blank:"0" blankclass:"feature"`
 }
@@ -83,10 +83,16 @@ func (f deathBenefitFile) build() (*DeathBenefitSpec, error) {
 // ReadDeathBenefit reads one death_benefit value (a varies-by rule's, as
 // YAML text) through the loader's checks: the GUI's read-back puts the
 // value in words from what it builds.
-func ReadDeathBenefit(raw []byte) (*DeathBenefitSpec, error) {
-	var f deathBenefitFile
-	if err := yamlx.Decode(raw, &f); err != nil {
-		return nil, err
+// The reads are its numbers given per policy (by rules, an in-force column
+// or a table), each at its default in the spec returned (0 without one).
+func ReadDeathBenefit(raw []byte) (*DeathBenefitSpec, ItemReads, error) {
+	f, reads, err := readBlock[deathBenefitFile](raw)
+	if err != nil {
+		return nil, reads, err
 	}
-	return f.build()
+	if reads.Reads("face_by_policy_year") && len(f.FaceByPolicyYear) == 0 {
+		f.FaceByPolicyYear = []float64{0} // the records' own: nothing to check yet
+	}
+	s, err := f.build()
+	return s, reads, err
 }

@@ -6,14 +6,13 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/goccy/go-yaml"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -332,11 +331,10 @@ func (s *Server) postStructure(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.getStructure(r)
+	view, mm, err := s.structureView()
 	if err != nil {
 		return nil, err
 	}
-	view := v.(structureResponse)
 	// Reject attempts to overwrite a deal-derived block through the API as
 	// well as through its read-only controls.
 	if values := req.Documents["blocks"]; values != nil {
@@ -493,25 +491,9 @@ func (s *Server) postStructure(r *http.Request) (any, error) {
 			continue
 		}
 		path := view.Files[key]
-		raw, _, err := s.emitDoc(docReq{Kind: kind, Path: path, Values: values})
+		raw, err := s.structureText(kind, path, values)
 		if err != nil {
 			return nil, err
-		}
-		if s.files().Exists(path) {
-			before, err := s.files().Read(path)
-			if err != nil {
-				return nil, err
-			}
-			raw, err = yamlx.PatchNamedSequence(before, raw, key)
-			if err != nil {
-				return nil, err
-			}
-			if kind == docEntities {
-				// The group (ST1a) is the entities file's other key.
-				if raw, err = patchGroup(raw, str(values["group.name"]), str(values["group.label"])); err != nil {
-					return nil, err
-				}
-			}
 		}
 		changes = append(changes, yamlx.FileChange{Path: path, Data: raw})
 	}
@@ -527,6 +509,11 @@ func (s *Server) postStructure(r *http.Request) (any, error) {
 		plan.Also = strings.TrimSpace(plan.Also + " " + moves)
 	}
 	if req.Dry {
+		after := cloneDocs(view.Documents)
+		maps.Copy(after, cloneKinds(documents))
+		if why := s.signedCloseWarning(modelPath, mm.movedFrom(cloneDocs(view.Documents), after, req.Edits)); why != "" {
+			plan.Also = strings.TrimSpace(plan.Also + " " + why)
+		}
 		out := view
 		out.Plan = &plan
 		return out, nil
@@ -574,6 +561,27 @@ func (s *Server) postStructure(r *http.Request) (any, error) {
 	}
 
 	return s.getStructure(r)
+}
+
+// structureText is a structure file's text with values, the text it has
+// kept but for what they change.
+func (s *Server) structureText(kind docKind, path string, values map[string]any) ([]byte, error) {
+	raw, _, err := s.emitDoc(docReq{Kind: kind, Path: path, Values: values})
+	if err != nil || !s.files().Exists(path) {
+		return raw, err
+	}
+	before, err := s.files().Read(path)
+	if err != nil {
+		return nil, err
+	}
+	if raw, err = yamlx.PatchNamedSequence(before, raw, string(kind)); err != nil {
+		return nil, err
+	}
+	if kind == docEntities {
+		// The group (ST1a) is the entities file's other key.
+		return patchGroup(raw, str(values["group.name"]), str(values["group.label"]))
+	}
+	return raw, nil
 }
 
 // structureProduct is the "Belongs to" row of a product page (?line=) and
@@ -724,7 +732,7 @@ func patchGroup(raw []byte, name, label string) ([]byte, error) {
 	var own struct {
 		Group map[string]any `yaml:"group"`
 	}
-	if err := yaml.Unmarshal(raw, &own); err != nil {
+	if err := yamlx.Unmarshal(raw, &own); err != nil {
 		return nil, err
 	}
 	if str(own.Group["name"]) == name && str(own.Group["label"]) == label {

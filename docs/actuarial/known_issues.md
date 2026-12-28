@@ -1,153 +1,120 @@
 # Known issues
 
-This page describes issues in Actuarigo 0.3.0 and how to work around them. The last section covers open IFRS 17 measurement findings. See [Limitations](limitations.md) for the scope of the model and other open audit findings.
+This page describes issues in Actuarigo 0.3.1 and how to work around them. See [Limitations](limitations.md) for the scope of the model and the open findings.
 
 These calculations have not been vetted. Do not rely on them for valuation reporting.
 
-Numbers in parentheses refer to the app walk of 10 December 2026 unless they name an audit finding.
+An issue marked "0.4.0" is being addressed in release 0.4.0.
+
+The tables below have 54 rows. 13 are in the first table: a result or an input to check, with no message. The other 41 are by area: 22 where something stops, is refused or cannot be signed, 10 others, and 9 that change only what a page shows. Each area has them in that order.
+
+## Results and inputs to check
+
+In each row here a result is wrong, or something entered is not used, and no message says so. Rows on a valuation basis that is not vetted are marked. Two open points on IFRS 17, a large loss component and blank coverage units, are in the IFRS 17 section, because neither is a confirmed fault.
+
+| Page and field | What is done, and what happens | How to avoid it |
+|---|---|---|
+| Sensitivities › A sensitivity › Loans › Loan balance at the valuation date | A balance typed there is lost, though the page says Saved. The run uses the product's balance. 0.4.0. | No way around in a sensitivity. The balance can be changed on the product, on its Loans page |
+| Products › A new product › Maturity age, and When a policy stops paying during the premium period | The page writes 0 for a field left alone. In a sensitivity, Add then acts on the 0: adding 5 to the maturity age matures every policy at age 5, and adding 1 to the other field turns extended term on. The starter's whole life product has such a maturity age. 0.4.0. | In a sensitivity, use Value for these two fields, not Add |
+| Sensitivities › A sensitivity open while the product's rule is rewritten with the same number in another form (3 as 3.0) | A row on Base is saved as a fixed value and stops following the product. 0.4.0. | Pick Base on the row again |
+| Products › Mortality › Graded toward an industry table › Margins, left alone, with the company weights read from the user's own file by policy year | The page shows VM-20 margins. A blank applies no margin with such a file, and VM-20 margins only with VM-20's own weights. | Choose the margins on the page, VM-20 or none |
+| Products › Preneed › Lapse › Lapses in a premium month on Before premium, with a sales plan of single premium policies and cash values from the US standard nonforfeiture basis (unvetted) | Policies that lapse in the month they are issued pay no premium, but are paid a surrender: the cash value a policy has once its premium is paid. On a test policy of 1,000 face that is 505.15 for each lapse. Surrenders are too high, and no message says so. A record in force at the valuation date is not affected, because its first premium is paid. Tested on preneed only. 0.4.0. | Use After premium, the default. The policies that lapse in that month then pay the premium first |
+| Reinsurance › A treaty that covers several products › Allowance, where the projection file overrides the allowance of one of them with a table or rules | The page does not say so. An allowance typed there is saved and not used for that product. 0.4.0. | Change the override in the projection file |
+| Reinsurance › An allowance table with rows for only some policies, such as males only | The other policies get no allowance, and no message says so. 0.4.0. | Give the table a row for every policy it is read for |
+| Tables and files › A list of numbers pasted or typed as text | 1 000, with a space, is read as two values, 1 and 0. | Type 1000 |
+| Tables and files › One table open in two windows | A save refused in one window can put back the table's earlier text over a save made in the other. 0.4.0. | Edit a table in one window at a time |
+| Tables and files › A file edited outside the app | An edit that keeps the file's size and sets its time back to the earlier one is not noticed, and stored results are reused. Copying an older version over a file can do this. | Save the file again, so its time changes |
+| IFRS 17 (unvetted) › The first close made after updating from 0.3.0 or earlier, on a fixed deferred annuity, fixed indexed annuity or interest-sensitive whole life with the investment component on Account value | The period's expected positive market value adjustments are still counted in the investment component, because the expected amounts come from the earlier close. No message says so. With no actuals, insurance revenue and insurance service expenses are both too low by the same amount, an onerous cohort's loss component is too high with the rest of remaining coverage lower by as much, and the insurance service result and the total liability are right. The movements show the change at the opening as Changes in methodology. The next close is on the new split. A difference left in the loss component runs off with it. 0.4.0. | With actuals, for that one close, give a positive adjustment paid on a surrender in claims and also in investment components. Given in claims only, it raises the margin, or lowers the loss component, by an amount that is not experience. From the next close, give it in claims only |
+| IFRS 17 (unvetted) › Interest-sensitive whole life with an increased sum assured, with an investment component | On a death, the increased sum assured's cash value is left out of the investment component, though a surrender that month is paid it. Claims are too high and the investment component too low by the same amount, so insurance revenue is misstated. No message says so. Found by an independent recalculation. 0.4.0. | None is known |
+| IFRS 17 (unvetted) › A later close, on interest-sensitive whole life whose declared rate renews between the two closes | The expected position is rolled forward on the interest scenarios of the model's projection file, not on the valuation's own path. The experience adjustment and the contractual service margin move, and no message says so. Found by an independent recalculation. Only interest-sensitive whole life was tested. Other products whose declared rate follows interest scenarios, such as fixed deferred annuities and universal life, may be affected too. Index paths are rolled correctly, as tested on fixed indexed annuities and indexed universal life. 0.4.0. | None is known |
 
 ## When a sensitivity keeps an old rate
 
-In a sensitivity for one product, changing one row of a Varies by field can copy the product's other rules into the sensitivity. For example, suppose you change the rate for one sex and leave the other on Base. When you save, the sensitivity can store both rates. If you later change the product's rate for the row left on Base, the sensitivity can still use the old rate without warning.
+A sensitivity for one product stores the rows and fields it changes, and the rest follows the product. In these cases it stores more, and a later change to the product does not reach what it stored:
 
-After changing the product, check the rows left on Base in each affected sensitivity. To use the new rates, set the whole field back to Base and apply your changes again.
+- The sensitivity adds, removes, renames or reorders the items of a list, such as expenses, commissions, riders or index strategies. The whole list is stored.
+- The list has no item names: survival benefits, bonuses declared from a date and the default premium allocation. The whole list is stored.
+- The sensitivity was saved in 0.3.0. The rows it copied then stay its own until Base is picked for them. A list saved whole is converted by the first save that edits it, and any field where the product had already changed stays the sensitivity's own.
+- An Every product sensitivity changes a field with Varies by rules. Its rules replace each product's own, and the rows not typed run at the default.
+- An every-portfolio stress changes a field with Varies by rules. Its rules replace each portfolio's own.
+- A strategy sensitivity changes the weights, targets, purchase templates, maturity buckets, tenors or default multipliers by year. The whole list is stored.
 
-## Common issues
+After a change to the product, portfolio or strategy, the fields a sensitivity shows as Value are the ones that did not follow it. Picking Base on them links them again.
 
-| Page and field | What is done, and what happens | How to avoid it |
-|---|---|---|
-| A feature turned off, or a method changed (39, 71, 72, 73, 104) | The save keeps the settings of the feature or method left behind, and the file then does not load. Fixed indexed annuity › Product features › Minimum cash value can reopen Off while the file still holds Model 805 settings that stop the run (39). Universal life › COI and charges › Load up to target and above target separately, turned on, keeps the single load (71). Preneed › Dividends › Dividend option › Accumulation rate, switched from an inherited fixed rate to the scenarios, writes both (72), as does the endowment sensitivity's dividend interest. Whole life › Dividends › Bonus, switched from Super compound to Simple, keeps the rate (73). Endowment sensitivity › Dividends › Declared as, switched between dividend scale and reversionary bonus, keeps the other method's settings (104). | After the change, turn on Advanced, choose Edit as text and delete the settings of the feature or method left. For 72, set the fixed rate on this page first, so it is in the file being edited, then switch. Switching back undoes the change, and Reset to Base on a sensitivity |
-| Assets › Asset classes and assumptions › Calls › Call date (17) | A call date typed as a Value or in Varies by rules is refused ("must be a number"), and Table does not take dates. The same holds for an ABS's expected call date, legal final date and window start and end dates, a bond's maturity date and sinking fund start date, and a CLO's reinvestment end date. | Give the dates in columns of the holdings file and choose those columns, as the starter's holdings files do |
-| Assets › Holdings › Add › Bond principal schedules (44) | The schedule file is refused ("the format reads bond principal schedules, not holdings or cash flows"), though the format offered is right. | Add the schedule from Bonds › Holdings › Principal schedule |
-| Assets › External cash flows › Match the fields (47) | On an existing format whose period column is a date, choosing Projection month for "Each row's period is a" jumps back to Date. A format already set up cannot be moved to a projection month column. | Make a new format from a sample file whose period column is the projection month: the wizard picks Projection month and saves it |
-| Every product sensitivity › an input that is a schedule by policy year (45, 77) | Scale and Add are offered on the charge per 1,000 of face, the lapse on extended term, the share of policies paying, the interest-sensitive whole life surrender charge, the deterioration multiple, the universal life account value bonus and the post-level term excess lapse reference. The save is refused ("takes a list") and nothing changes. | Type the adjusted rate as a Value: one rate for every year, which flattens the schedule. To keep its shape, change the schedule in the sensitivity's file in a text editor |
-| Expenses › Rate › Varies by | Choosing Issue age band first can close the menu without opening the editor. Saving can copy the product's whole expense list into the sensitivity, so later edits to the product may no longer reach it. | If the editor does not open, leave without saving. Check any saved expense list against the product after a change. |
-
-## Projection, economics and assets
+## Projections and products
 
 | Page and field | What is done, and what happens | How to avoid it |
 |---|---|---|
-| Assets › File formats › Bond holdings (20) | Opened a second time, the format editor stays on step 1 when step 4 is clicked in the rail. | Move through the steps with Next |
-| Assets › Asset portfolios › Start from the starter portfolio (108) | After the starter portfolio is removed, starting from it again is refused, because its files are still there. The message names the first file left. | Move the files the message names out of the model's folder outside the app, then start again. Or use New portfolio… |
-| Commercial mortgage loans › Prepayments › Lockout end date (120) | Dates in Varies by rules are refused ("must be a number"). | Give the dates in a column of the holdings file |
-| Strategy › Spreads › Spread method (88) | After VM-20 benchmark spreads are chosen, the page offers no way back to ordinary spreads, and Edit as text refuses the original. | Keep a copy of the strategy file before choosing VM-20 benchmark spreads. The copy can be put back outside the app |
-| US statutory › Asset rules › Cash account (21) | A cash or borrowing rate, once entered, cannot be cleared back to blank. | Delete the rate from the valuation's asset rules file in a text editor, or put back a copy kept before the rate was entered |
-| Bermuda EBS › Assets › Default and downgrade costs (35) | After a replacement Expected loss table is chosen, Default is no longer offered. | Choose a copy of the shipped BMA Sr. Unsecured Bonds expected loss table again: Default then returns |
-| Assets › File formats, the preview (from a change merged for 0.3.0) | The preview counts rows before the portfolio's own checks, so it can show more accepted rows than the Holdings files card. | Take the count from the Holdings files card: it is the count used |
-| Home, after a table read by a holdings or in-force mapping is edited (from a change merged for 0.3.0) | Home does not mark the results out of date. | Rerun after editing such a table |
-| A holdings file format (a .yaml file under the model's formats folder) saved with Windows line endings (from a change merged for 0.3.0) | Once a field is on rules or a table, the format cannot be saved, and deleting a field fails. | Save the file with Unix (LF) line endings first, which most text editors offer as a line-ending setting |
+| Projection › Projection years | A projection with a valuation date and no projection years stops with an internal error. 0.4.0. | Enter the projection years |
+| Endowment › Survival benefits, in a file edited by hand | Survival benefits given as a table are refused when the file loads. In 0.3.0 the file loaded and no survival benefit was paid. 0.4.0. | Type the payments, with rules where plans differ |
+| A product's Mortality page, with the improvement rate or base year given by rules in a file edited by hand | The file runs, but no save of the page is accepted, even with no change ("is not a number"). 0.4.0. | Edit the product with Edit as text, or give the whole improvement by rules |
+| Varies by, on a value read from a table with its columns named in the file | The value cannot be varied on the page, and the page says so. | Edit the file, or give the table's heading the field's own name |
+| A product › Premiums, a change by policy year left on Default | After another field of the page is saved, the row reopens as an empty Value. The file is right. 0.4.0. | Nothing to avoid |
+| Varies by, on an input with several settings, such as cash values, the face amount over time, a market value adjustment or dynamic lapse | The row of each rule shows the whole editor again. The page is long, and the rules are hard to compare. 0.4.0. | Nothing to avoid |
 
-## Asset sensitivities
+## Tables and files
 
 | Page and field | What is done, and what happens | How to avoid it |
 |---|---|---|
-| Strategy sensitivity › Costs of what it buys (130) | Default rate and Investment expense offer Sex under Varies by. Choosing it opens no rules editor. Save and check reports success, but the rates stay as they were. | Choose Rating or Sector to set rules, or Value for a single rate. |
-| Strategy sensitivity › Target mix and What it buys › later schedules (62) | The later schedules show Shares under Change the targets later and Targets under Change the mix later, and refuse them. | Enter Targets under Change the targets later and Shares under Change the mix later |
-| Named strategy sensitivity › Kind (91) | Switching a variant to Hold to maturity is refused, because the old weights and shortfall choice are still sent. | Reset to Base, where the base strategy holds to maturity. Otherwise delete the weights and the shortfall choice with Edit as text on the sensitivity |
-| Strategy sensitivity, any strategy field (from a change merged for 0.3.0) | No Base choice is offered. | Delete the field from the sensitivity's file in a text editor: the strategy's own value then applies |
-| Named asset sensitivity › CMBS › Principal › Refinance term (85) | Scale and Add are refused, because portfolios the sensitivity does not select have no refinance term. | Type the resulting term as a Value |
-| Commercial mortgage loan sensitivity › Prepayments › Prepayment rate (106) | Default ("held to maturity") is refused. | Type 0 as a Value: a rate of 0 is held to maturity |
-| Every portfolio sensitivity › Bonds › Calls › Call threshold (124) | Default (0.01) is refused. | Type 0.01 as a Value |
+| A reinsurance treaty's table page | A rate the treaty cannot take, such as −5, is saved with "Saved". The run then stops and names the rate. 0.4.0. | Correct the rate the message names |
+| A table page, on a product that is not finished | A new table with a wrong policy year is saved while another table the product names is missing. The error shows once that table is there. 0.4.0. | Finish the product, then check its tables |
+| A table page, a table with two wrong rows | Only the first error may be named. Putting one row right and leaving the other is saved, and the product does not load until that one is right too. | Open the product after the save: its page says if the file does not load |
+| A table two products read | A save is checked for the product whose page it is made from, not for the other. The other product can then stop loading, and nothing says so at the save. | Save a copy of the table for one of the two. If the table stays shared, open the other product after the save: its page says if the file does not load |
+| A table page › Save as, over a table that was there before | When the save is refused, the earlier table is not put back. | Save under a new name |
+| A link to an item's table, opened after its list was reordered | It opens the table of the item now in that place. | Open the table from the item's page |
+| A sensitivity saved in 0.3.0 with a whole copy of a product's list or rules | The first save that edits the list converts it to changes, and the comments inside it are lost. | Keep a copy of a file whose comments matter |
+| A file's number, changed, saved and put back after the app is restarted | The number comes back in short form (150.00 as 150). Values and results do not change. | None is needed |
+| Assets › File formats, the wizard's fields | The help beside the fields the file must hold does not show. 0.4.0. | Nothing to avoid: the fields work |
+| Assets › File formats, the preview | The preview and the Holdings files card leave out checks made only when a projection loads the portfolio, such as a lockout that ends before origination. Both can show more accepted rows than the run uses. | Take the count from the run |
 
-## Product pages: preneed
-
-| Page and field | What is done, and what happens | How to avoid it |
-|---|---|---|
-| Preneed › Premiums › Mode, Table… (33) | A payment-mode table is refused ("monthly is not a number"). | Pick the same table with Choose a file: it saves |
-| Preneed › Mortality › Improves by (42) | Default (0) is refused. | Type 0 as a Value |
-| Preneed › Mortality and Lapse, the read-back (141, 142) | With improvement or lapse rates from an in-force column, the read-back says "takes a number", or that no policy lapses. The run uses the column. The same happens on Fixed indexed annuity › Surrenders. | Nothing to avoid: the run is right and the read-back is not |
-| Preneed › New sales › Copy the mix from the in-force file (60) | A mix grouped by issue age only can make a single-premium point with three paying years, which the app then refuses. | Group by Plan code and Sex as well |
-| Preneed › Policies › New sales (68) | After the sales line is removed and its files kept, setting up New sales again is refused: the old sales plan file still has the name, and the form has no field for another. The same happens on Fixed indexed annuity. | Remove the sales line's files with it. If they were kept, move the old sales plan file out of the model's folder outside the app, then set up New sales again |
-| Preneed › Riders › Accidental death › Rate per 1,000 (135) | Default, with Annual premium mode set, writes a rider that does not load. | Clear the premium mode first: Default then saves |
-| Preneed › Riders, rates by in-force code (127) | A rider rate mapped by in-force code writes a file that does not load. The same happens in a preneed sensitivity. | Give the rate as a Value, which is one rate for every code |
-
-## Product pages: whole life, endowment and term
+## Assets and strategies
 
 | Page and field | What is done, and what happens | How to avoid it |
 |---|---|---|
-| A product's in-force file format, rules written with Edit as text (74) | Rules written in a file format with Edit as text show blank in the product page's Varies by editor: on universal life, fixed indexed annuity, preneed, interest-sensitive whole life and the whole life premium credit. | Edit those rules with Edit as text on the file format. Cancel on the product page leaves them as they are |
-| Whole life › Dividends › Dated bonus declarations (75) | The editor shows "name", "value" and "[object Object]" in place of the date and rate. The saved values are right. The same happens in an endowment sensitivity. | Edit the declarations with Edit as text |
-| Term › Product features › Post-level term (118) | Turning post-level term back on with the values shown is refused: the ART premium per 1,000 needs a starting age and rates. | Turn it on with the ART premium per 1,000 left out altogether: that saves. Or keep a copy of the product file before turning post-level term off, and put it back outside the app |
-| Term › Post-level term › Deterioration multiple by post-level year (116) | Default (1) removes the schedule and is refused. | Do not choose Default: type the multiples. If it was chosen, give the schedule again with Edit as text, or put back a copy of the file kept before the change |
-| Term › New sales › Model points › Bands of (76) | Bands of reopens at 5 whatever width was saved. The saved rows are right. | Nothing to avoid. To rebuild five-year bands, pick another width and then 5 |
-| Term › New sales › Model points (83) | Switching back from Built from splits to A table is refused (the file name is in use), with no field to rename it. The original table file is unchanged on disk. | Keep a copy of the sales plan file before switching to Built from splits, and put it back outside the app to return to the table |
-| A product page › Shock lapse at an anniversary, switched On (from a change merged for 0.3.0) | With nothing typed, it does not stay on, and the page reopens with it off. | Type the shock's values before saving |
+| An every-portfolio stress › a field with Varies by, one rating typed and the others blank | The save is accepted. The run then stops, naming the first holding no rule matches. | Type a rate for Any other, or stress one portfolio |
+| An asset class or portfolio › a field with Varies by, Any other on Default | No rule is written for the holdings left, and the run stops at the first of them. | Type a value for Any other |
+| Structure › Segments, a segments file's own page | Add throws a page error and draws no row. 0.4.0. | Add the segment to the file in a text editor |
+| Strategy › Spreads › Spread method | After VM-20 benchmark spreads are saved, going back to spreads by rating and years to maturity asks for the spread table, the long-term table and the months to grade again. | Note them before choosing VM-20 benchmark spreads |
+| Stress pages › Balloon extension | Once an every-portfolio stress changes one of the extension's fields, or a portfolio's stress does and only some of its classes have the extension on, the fields no longer show on the stress's page. The values stay in the file and are used. 0.4.0. | Change them with Edit as text |
+| Strategy sensitivity › Costs of what it buys | A blank default rate is described as running as 0. The run uses the portfolio's default rates. | Nothing to avoid: the run is right |
 
-## Product pages: universal life
-
-| Page and field | What is done, and what happens | How to avoid it |
-|---|---|---|
-| Universal life › COI and charges › Addition to the rate (22) | Removing every Varies by rule with Remove cannot be saved. | Clear the dimensions and choose Default |
-| Universal life › Premiums › Share of policies paying by policy year › Table shape (24) | A new table laid out with ages across the columns reopens with ages down the rows. The ages and rates are kept. | Lay the table out with ages down the rows |
-| Universal life › Loans › Collateral earns (114) | Default writes loan settings that do not load. The same happens in a named indexed universal life sensitivity. | Type the rate |
-| Universal life › Loans, the read-back (145) | With the collateral rate from a table, the read-back leaves out the collateral interest. The run uses the table. The same happens in an indexed universal life sensitivity. | Nothing to avoid: the run is right |
-| Universal life › Guaranteed maximum COI rates (126) | Varies by rules save, then reopen as a blank Table that cannot be edited. The rules are kept and used. The same happens in an Every product sensitivity. | Use a Value or a Table, or change the rules with Edit as text (in a text editor on an Every product sensitivity) |
-
-## Product pages: annuities
+## Sensitivities
 
 | Page and field | What is done, and what happens | How to avoid it |
 |---|---|---|
-| Fixed indexed annuity › Index strategies › Allocation (36) | Clearing both allocation shares leaves "Varies by policy · set in the file" and no fields. | Do not clear both shares. If they were cleared, give the shares again with Edit as text on the product file |
-| Fields that hold a list, on preneed, term, universal life and fixed indexed annuity (40) | Premium by policy year, guarantee names, withdrawing values, graded percentages and the premium split offer Table and Varies by, which are refused. | Keep them in an in-force column |
-| Fixed indexed annuity › Riders › GLWB withdrawing values (140) | Value, rules and Table refuse the two-account pair the field needs. | Map it from the in-force file |
-| Fixed indexed annuity › Product features › Average so far (146) | Table and Varies by are offered for Average so far, Average start level and Months averaged, and refused. | Use a Value or an in-force column |
-| Fixed indexed annuity › Product features › Minimum cash value, with a Model 805 rate (65) | Any save of the page is refused ("not a number"), even with no change. | Change the minimum cash value's settings with Edit as text on the product file. A product whose Model 805 settings are inherited from a base file it extends saves normally |
-| Fixed indexed annuity › Riders › Income utilization from a table (133) | With Share taking income from a table, the read-back says nobody takes income, and the table link opens "No table yet". The run uses the table. | Nothing to avoid: the run is right |
-| Fixed indexed annuity › Riders › Share taking income by policy year (134) | Default writes an empty schedule that does not load. | Enter rates: a Value saves |
-| Fixed indexed annuity › Index strategies, yearly rates from a table (128) | With a credit, option budget, participation, spread, trigger, cap, multiplier or declared rate by policy year from a table or column, the read-back says "takes a list". The run uses the choice. The same happens in a sensitivity. | Nothing to avoid: the run is right |
-| Fixed deferred annuity › Product features › Present value test maturity (112) | Default is refused while a present value test margin is set. The same happens on the multi-year guaranteed annuity (MYGA) product page. | Type the maturity in years |
-
-## Product sensitivities
-
-| Page and field | What is done, and what happens | How to avoid it |
-|---|---|---|
-| A one-product sensitivity › Riders, Secondary guarantees or Market value adjustment, switched On (from a change merged for 0.3.0) | With nothing typed, the save is refused, with a message in the program's own terms. | Type at least one value before saving |
-| Endowment sensitivity › Commissions › Renewal commission › Rate (125) | Value over a by-year rate shows no box to type in. | Change the rates in the Table editor |
-| Endowment sensitivity › Mortality › Improvement › Improves by (87) | Default (0) is refused. | Type 0 as a Value. It reopens as no improvement, which has the same effect |
-| Endowment sensitivity › Dividends › On and Off (119) | Turning dividends on writes reversionary bonus settings, and the file does not load. | Leave the switch at Base and change only the first year and the scale multiple |
-| Endowment sensitivity › Dividends › Bonus cash value table (122) | Value and Varies by are offered and save a file that does not load. | Choose a table file |
-| Every product sensitivity › Surrender charges › Market value adjustment (54) | Default on the adjustment saves, then reopens On with blank terms. What the run then uses was not checked. | Choose Base on the adjustment's switch before running: it returns the product's adjustment |
-| Every product, fixed indexed annuity and MYGA sensitivities › Dynamic lapse (56) | The Defaults offered for Maximum multiple, Minimum multiple and Sensitivity (3, 0.5 and 0) are refused. The same happens on the Fixed indexed annuity and Universal life pages. | Type 3, 0.5 or 0 as a Value |
-| Every product sensitivity › Mortality › Rated ages (94) | Default on both ages saves, then the run stops ("both ages are required"). | Type the ages |
-| Every product sensitivity › Crediting rates (123) | Once the interest-sensitive whole life accumulation rate or the fixed deferred annuity crediting block is changed, there is no way back to Base. | Keep a copy of the sensitivity file before the change, and put it back outside the app. Or delete the change from the file in a text editor |
-| Every product sensitivity › Index strategies › Indexed universal life account value bonus (144) | A table chosen for the bonus reopens as raw text, with no way to edit it. | Change it in the sensitivity file in a text editor |
-| Fixed indexed annuity sensitivity › Index strategies › Spread applies (86) | Choosing Before participation after a saved After writes a file that does not load. | Reset to Base |
-| Fixed indexed annuity sensitivity › Lifetime income rider tables (63) | Reset to Base at the bottom of a rider's table page does not reset the table. | Reset to Base on the rider's own page |
-| Fixed indexed annuity sensitivity › Lifetime income rider › Share taking income by policy year (152) | Default writes an empty schedule that does not load. | Reset to Base on the rider |
-| Interest-sensitive whole life sensitivity › Surrender value › Market rate (136) | Default on the fixed market rate is refused. | Use a Value, a Table or an in-force column |
-| Universal life sensitivity › Secondary guarantees › Shadow account interest bonus (66) | A table or column on Bonus rate or From policy year makes the file fail to load. | Use a Value. Base undoes the change |
-| Universal life sensitivity › Secondary guarantees › Testing and charges (138) | Switching to Waive charges keeps the deficit rate, and the file does not load. | Clear the deficit rate first, while Run a deficit is still chosen |
+| One product's sensitivity, after the product changes what a number means, such as a commission moved from per premium to per policy | The run stops in two cases: the sensitivity gives part of the number (some rows on Base, or a scale beside the product's table), or it keeps the earlier choice while the product gives another number under the new one. The message names the item and the field. 0.4.0. | Pick Base on the number, or give all of it. A number the sensitivity gives in full keeps the choice it was typed with and runs |
+| A lifetime income rider renamed on the product page | The name follows into the sensitivities but not into the in-force file format's codes. The run stops and names it. 0.4.0. | Change the name in the format's codes too |
+| Every product sensitivity › one setting of a group (crediting, market value adjustment, dynamic lapse, mortality improvement, the renewable premium scale, mode factors, or a rate with a scenario source or a floor) over a product that gives the group by rules | The setting alone cannot be used. A crediting setting is refused at Save. For another group the page says which product stops the run. In the starter this is any crediting setting, because the multi-year guaranteed annuity gives its crediting by rules. | Give every setting of the group, or change the setting on each product's own page of the sensitivity |
+| The same, with Scale or Add | The product runs as Base, and the page, the run log and the load report name it. | Change the setting on that product's own page of the sensitivity |
 
 ## Reinsurance
 
 | Page and field | What is done, and what happens | How to avoid it |
 |---|---|---|
-| A life product's Reinsurance page › a yearly renewable term treaty › Rates (100), seen on the starter's term product | Default ("none: no YRT premiums") is offered, and the save is refused ("has no YRT rates"). The file is unchanged. | Keep a rate table |
-| A layered treaty whose share is read from the in-force file (from a change merged for 0.3.0) | The check that the treaties' shares of one part of the face add to no more than 100% counts that treaty as 100%. A second treaty on the same part of the face can then be refused. | Give the share as a Value or in Varies by rules: the check takes the largest share they give |
+| A treaty's recapture year read from an in-force column | A blank cell cannot say that the policy is never recaptured: the run stops at that record. | Give the year by rules or a table, which can leave policies out |
+| A treaty's page left with edits not saved | The edits are dropped, a new treaty included. The next Save is refused once and names each treaty dropped. | Save before leaving the treaty's page |
 
-## Valuations
-
-| Page and field | What is done, and what happens | How to avoid it |
-|---|---|---|
-| New close, with a treaty that takes effect, or is fully recaptured, on a date (IFRS 17 audit, finding 12) | After a close that accepted the treaty, no close dated after its effective date or recapture date can run, on any basis: US statutory, EBS or IFRS 17. Creating it fails, naming the treaty: its effective date is before the valuation date, or its recapture date is not after it. The analysis of change reads the earlier close's treaty file, so changing the date for the new close does not help. A projection dated after those dates stops the same way. | No way around in the app keeps the treaty's dates. In 0.3.0, give such a treaty no date (Takes effect: Always) before its first close where that matches the treaty. Otherwise, a close after the date is blocked. |
-| Bermuda EBS valuation › Reinvestment › Grade-in period (from the review of the EBS document) | With a long-term spread table given on the valuation and Grade-in period blank, the close fails (62 failed calculations in the starter), with a message naming a file setting, although the page says a blank is 1 month. | Enter the Grade-in period, such as 1, on the valuation's Reinvestment page: the close then runs |
-| IFRS 17 valuation › Results, a close on several scenario paths (from a change merged for 0.3.0) | The line "N contracts recognized at this close were projected once more on each of the close's M scenarios" counts every new contract, including those of products that read no scenarios and are projected once. | Nothing to avoid: the figures are right and only the count is high |
-
-## Saving files
+## Closes
 
 | Page and field | What is done, and what happens | How to avoid it |
 |---|---|---|
-| Any page, the first save of a file (from a change merged for 0.3.0) | The first save from the app can rewrite numbers in short form (150.00 as 150) and drop comments inside a list. If you restart the app or edit the file outside it between a change and its reversal, restoring the values can leave the file formatted differently. Values and results do not change. | Keep a copy of a file whose comments matter |
+| A product added between two closes | IFRS 17: the next close runs and cannot be signed, whether the product is in a block of its own or in an existing one. Bermuda EBS and US statutory: with the product in an existing block, the next close runs and can be signed. A product in a block of its own was not tested on these two bases. 0.4.0. | IFRS 17: there is no way around. Bermuda EBS and US statutory: put the product in an existing block |
+| A product ended between two closes, and taken out of the model | On every basis the next close stops, naming the product. 0.4.0. | IFRS 17 and Bermuda EBS only: keep the product and its block, with an in-force file that has headings and no records. US statutory: no way around is known. There the same file leaves a block that held only that product with no result, and the close cannot be signed |
+| Rules for a new plan added to an assumptions file the earlier close read | On every basis the next close cannot be signed. Its analysis of change reads the earlier close's copy of the file, which has no rule for the new plan's policies. The run lists many steps as failed, and the message names the policy, the plan and the missing rule. 0.4.0. | Bermuda EBS and US statutory: give the new plan a product and an assumptions file of its own, in the same block. IFRS 17: there is no way around, as that close runs and still cannot be signed. New sales of a plan the file already has are not affected |
+| US statutory › the prudent estimate's asset stress or strategy variant that reads a table of its own | The table is not copied into the close. The run says the file cannot be found, and the VM-20 steps that need it stay open. 0.4.0. | Type the rates in the stress, or copy the table into the close's folder |
+| Structure › a block removed, with a US statutory valuation (unvetted) | Universal life with a secondary guarantee that moves to the General block can leave the close with open requirements and no VM-20 reserves file. The stochastic exclusion ratio test does not settle, because the discount factor at the earned rate is not positive. No wrong number is given: the close says the test is not settled and cannot be signed off. 0.4.0. | Keep the block |
+| Structure › a block renamed, in a valuation with asset adequacy pools | The pools keep the old name, and the next close is refused, saying why. | Change the name in the pools too |
+| Structure › an entity renamed, where the blocks file extends another | The base file keeps the old name, and the model does not load. | Rename the entity in the base file too |
+| US statutory › Results › VM-20 table | For a test group of one reserving category with an additional amount or an allocated PIMR, or one ceding only to yearly renewable term treaties with rates that are not guaranteed, the wrong one of the three reserves can be shaded as the one held. No reserve is affected. 0.4.0. | Compare the three figures |
+| US statutory (unvetted) › Results › VM-20 by group, on a VM-20 close still waiting for its scenarios or market data | The entity's total net premium reserve shows a dash, also in the results workbook, though every group's net premium reserve is shown. 0.3.0 showed their sum. No reserve, balance or result file is affected. 0.4.0. | Add the groups' net premium reserves |
 
-## IFRS 17 findings open in 0.3.0
+## IFRS 17
 
-The IFRS 17 audit of 10 December 2026 found these faults in the measurement. They are open in 0.3.0. The same audit's finding 12, a close that cannot be created after a dated treaty's date, is under Valuations above.
-
-| Where | What happens | Status |
+| Where | What happens | How to avoid it |
 |---|---|---|
-| Participating whole life, a terminal dividend paid on a surrender (audit finding 5) | The terminal dividend is counted in the investment component with the cash value, not in claims. Insurance revenue and insurance service expenses are both lower by it. The liability and the insurance service result are unchanged. | Open in 0.3.0 |
-| An actual investment component in the actuals file that no cohort of the product expected (audit finding 6) | It is counted in claims in the insurance service expenses, not left out of them, so insurance service expenses are higher by it. | Open in 0.3.0 |
-| A fixed deferred annuity, such as a multi-year guaranteed annuity, with a positive market value adjustment paid on a surrender (audit finding 15) | The adjustment is counted in the investment component, where the description of the default would count it in claims. Insurance revenue and insurance service expenses are both lower by it. The liability is unchanged. | Open in 0.3.0 |
-| A coinsurance treaty that takes effect on a date after a close (audit finding 16) | The held cohort has coverage units, and releases contractual service margin, for the months before the treaty takes effect, although it recovers nothing in them. The margin released for those months is then not released after the effective date. | Open in 0.3.0 |
+| Index scenarios, at a close that names a file the prior close did not name | The close stops: the file cannot be found. This includes a first close with index scenarios left blank and a second that names a file. The same file name at both closes runs. Found on a fixed indexed annuity. Indexed universal life was not tested for it. 0.4.0. | Keep one file name at every close, and replace the file's contents. After a first close with index scenarios left blank, no way around is known |
+| An onerous cohort with a large loss component | The loss component is not capped at the liability, and the cohort's insurance revenue can be negative. Both show on a universal life test model with no account value. This is an open point of the unvetted basis, not a confirmed fault. See [IFRS 17](ifrs17.md#12-what-it-does-not-do). | There is no way around. Review the revenue of an onerous cohort before relying on it |
+| A pure endowment with coverage units left blank | The blank is the death benefit, and a pure endowment has none, so it has no coverage units. At the second close the whole contractual service margin is released, and the loss component cleared, with contracts still in force, and the close can be signed. On a test model a cohort releases 344,983.21, where it releases 12,382.46 with Policies as the coverage units. This is not a confirmed fault: the treatment on this unvetted basis is undecided. | Choose Policies as the product's coverage units in the valuation |
+| An actuals row that names a cohort the close does not have, where another cohort has its own row for the same item | Part of the misnamed amount is left out of the close, and the close can be signed. 0.4.0. | Look for "is not a cohort of this close" in the close's notes and correct the name |
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

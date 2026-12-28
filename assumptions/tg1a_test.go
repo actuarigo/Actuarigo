@@ -52,6 +52,11 @@ func TestTG1aNewPolicyIndexes(t *testing.T) {
 		{"issue_age,calendar_year,rate\n30,2025,0.1\n30,2026,0.2\n40,2025,0.3\n40,2026,0.4\n", []float64{0.3, 0.4, 0.4}},
 		{"post_level_year,rate\n1,0.1\n2,0.2\n3,0.3\n", []float64{0.1, 0.2, 0.3}},
 		{"post_level_year,issue_age,rate\n1,40,0.1\n2,40,0.2\n3,40,0.3\n", []float64{0.1, 0.2, 0.3}},
+		// policy_year is the policy's own: the first post-level year is
+		// policy year 2 here, and a table that ends before it gives its last
+		// row every year (ACT-429).
+		{"policy_year,rate\n1,0.1\n2,0.2\n3,0.3\n", []float64{0.2, 0.3, 0.3}},
+		{"policy_year,rate\n1,0.1\n", []float64{0.1, 0.1, 0.1}},
 	} {
 		v, base := pendingOf[[]float64](t, tc.csv)
 		v.fromTable.indexes = withPolicyIndexes([]string{IndexPostLevelYear})

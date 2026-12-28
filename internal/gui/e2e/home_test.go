@@ -258,3 +258,76 @@ func TestHomeRunAgainReused(t *testing.T) {
 	}
 	e.noErrors("home, run again reused")
 }
+
+// A table edit alone must put the run back in Home's queue. Both
+// layouts use tables relative to the format, not the run file.
+func TestHomeMappingTables(t *testing.T) {
+	dir := t.TempDir()
+	copyInputs(t, filepath.Join(dir, "testdata"), filepath.Join(dir, "tables"))
+	model := filepath.Join(dir, "testdata", "earned_portfolio")
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(model, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace := func(name, old, new string) {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(model, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), old) {
+			t.Fatalf("%s missing %s", name, old)
+		}
+		write(name, strings.Replace(string(raw), old, new, 1))
+	}
+	replace("formats/assets/starter_bonds.yaml", "{column: default_rate}", "{from_table: ../../assets/defaults.csv}")
+	replace("iul_inforce_layout.yaml", "{column: face}", "{from_table: faces.csv}")
+	write("assets/defaults.csv", "rating,value\nAAA,0\nAA,0\nA,0.0005\nBBB,0.003\nBB,0.005\n")
+	write("faces.csv", "plan_code,value\nIUL1,250000\n")
+	write("other.csv", "rating,value\nA,0.01\n")
+	write("e2e_run.yaml", "projection: projection.yaml\nnonforfeiture: none\nfinancials: financials.yaml\nstrategy: starter_fixed\nout: "+filepath.Join(dir, "out")+"\n")
+	e := startStarter(t, model)
+	state := `document.querySelector("article[data-projection='e2e_run'] .hfresh")?.dataset.state`
+	current := func() { e.wait(state + ` === "up_to_date" && !document.querySelector("[data-stop]")`) }
+	stale := func(reason string) {
+		t.Helper()
+		e.open("")
+		e.wait(state + ` === "out_of_date"`)
+		var status string
+		e.js(`document.querySelector("article[data-projection='e2e_run'] .hstatus").textContent`, &status)
+		if !strings.Contains(status, reason) {
+			t.Fatalf("want %s, got %s", reason, status)
+		}
+	}
+	e.open("")
+	e.wait(`document.querySelector("[data-run='e2e_run']")?.disabled === false`)
+	e.clickSel("[data-run='e2e_run']")
+	current()
+	replace("other.csv", "0.01", "0.5")
+	e.open("")
+	current()
+	for _, edit := range []struct{ file, old, new string }{
+		{"assets/defaults.csv", "0.0005", "0.05"},
+		{"faces.csv", "250000", "300000"},
+	} {
+		replace(edit.file, edit.old, edit.new)
+		stale(edit.file + " changed")
+		e.wait(`!document.getElementById("home-run-queue").disabled`)
+		e.clickSel("#home-run-queue")
+		current()
+		raw, err := os.ReadFile(filepath.Join(model, edit.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(model, edit.file)); err != nil {
+			t.Fatal(err)
+		}
+		stale(edit.file + " removed")
+		write(edit.file, string(raw))
+		e.open("")
+		current()
+	}
+	e.noErrors("mapping tables")
+}

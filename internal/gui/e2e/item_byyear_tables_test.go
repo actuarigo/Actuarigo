@@ -729,8 +729,9 @@ func (e *env) checkStrategyList(c byYearCase, file, csv string, want []float64) 
 	if c.row != "participation_by_policy_year" && c.row != "credit_multiplier_by_policy_year" {
 		return ""
 	}
-	if csv != "" && !strings.Contains(e.readFile(csv), "# units: multiple\n") {
-		return csv + " missing multiple units"
+	// The fixture's table has no header lines, and gets none (ACT-423).
+	if csv != "" && strings.Contains(e.readFile(csv), "# units:") {
+		return csv + " was given a units line"
 	}
 	b, err := loadBasis(filepath.Join(e.td, file))
 	if err != nil {

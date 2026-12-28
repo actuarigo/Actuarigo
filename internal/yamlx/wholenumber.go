@@ -1,7 +1,7 @@
 package yamlx
 
 // Whole numbers: the decoder converts a fractional number at a whole-number
-// destination by dropping its fraction (30.5 reads 30). checkWholeNumbers
+// destination by dropping its fraction (30.5 reads 30). checkNumbers
 // walks the document beside the destination's type after a decode and
 // refuses such a value at its key, so a fraction is never silently rounded
 // down: written in a file, inherited through extends, or produced by an
@@ -19,21 +19,34 @@ import (
 	"github.com/goccy/go-yaml/parser"
 )
 
-// checkWholeNumbers is the first fractional number in raw at a whole-number
-// field of v, as a KeyTypeError; nil when there is none.
-func checkWholeNumbers(raw []byte, v any) error {
+// checkNumbers checks the document raw, decoded into v, against v's type: a
+// fractional number at a whole-number field, then a blank in a list of numbers
+// (blankitem.go). It is parsed once for both, and not where neither can be.
+func checkNumbers(raw []byte, v any) error {
 	t := reflect.TypeOf(v)
-	if t == nil || !hasWholeNumber(t, map[reflect.Type]bool{}) {
+	if t == nil {
+		return nil
+	}
+	whole, blank := hasWholeNumber(t, map[reflect.Type]bool{}), possibleBlank(raw)
+	if !whole && !blank {
 		return nil
 	}
 	f, err := parser.ParseBytes(raw, 0)
 	if err != nil || len(f.Docs) == 0 || f.Docs[0].Body == nil {
 		return nil
 	}
-	return wholeAt(f.Docs[0].Body, t)
+	if whole {
+		if err := wholeAt(f.Docs[0].Body, t); err != nil {
+			return err
+		}
+	}
+	if blank {
+		return checkBlankItems(f.Docs[0].Body, v)
+	}
+	return nil
 }
 
-// WholeNumbersAt is checkWholeNumbers for a value a custom UnmarshalYAML
+// WholeNumbersAt is checkNumbers for a value a custom UnmarshalYAML
 // decoded from node n itself (the decoder's unmarshal callback skips Decode's
 // check): the first fractional number at a whole-number field of v.
 func WholeNumbersAt(n ast.Node, v any) error {

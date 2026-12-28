@@ -11,6 +11,7 @@
 
 import { api } from "../api.js";
 import { h, button, csvTable, fill, basename, whenText } from "../ui.js";
+import { relTo } from "../picker.js";
 import { pages, shell } from "../shell.js";
 import { model } from "../model.js";
 
@@ -28,6 +29,7 @@ pages.register("outputs/latest", () => results(""));
 pages.register("outputs/run", ({ args }) => results(args[0]));
 
 async function results(folder) {
+  const shown = shell.opened();
   const main = shell.main();
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   const want = q.get("file") || "", deal = q.get("deal") || "";
@@ -38,10 +40,12 @@ async function results(folder) {
     const st = await api.runStatus(0).catch(() => null);
     dir = (st && st.out) || "";
   }
+  if (!shown()) return;
   shell.setCrumbs([], dir ? basename(dir) : "");
   const noRun = () => fill(main, h("p", { class: "muted" }, "No run yet. ", h("a", { href: "#/projection", text: "Open the projection" })));
   if (!dir) { if (deal) noDeal(); else noRun(); return; }
   const [out, runs, m] = await Promise.all([api.outputs(dir).catch(() => null), api.runs(dir).catch(() => null), model(true).catch(() => null)]);
+  if (!shown()) return;
   if (!out || !out.files.length) {
     if (deal) noDeal();
     else if (!folder) noRun();
@@ -49,7 +53,7 @@ async function results(folder) {
     return;
   }
   const row = runs && runs.runs.find((r) => r.dir === runs.dir);
-  const nested = (runs ? runs.runs : []).filter((r) => r.dir.startsWith(runs.dir + "/")).map((r) => r.dir.slice(runs.dir.length + 1) + "/");
+  const nested = (runs ? runs.runs : []).filter((r) => relTo(runs.dir, r.dir) !== r.dir).map((r) => relTo(runs.dir, r.dir) + "/");
   out.files = out.files.filter((f) => !nested.some((n) => f.path.startsWith(n)));
   const wanted = want ? out.files.find((f) => f.path === want) || out.files.find((f) => f.path.endsWith("/" + want)) : null;
   if (deal && !wanted) { noDeal(); return; }

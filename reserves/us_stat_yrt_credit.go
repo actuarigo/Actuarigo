@@ -20,7 +20,8 @@
 // yrtCreditPerUnit values one unit of ceded net amount at risk on a policy's
 // annual valuation, and yrtCredit applies it to each YRT treaty's ceded net
 // amount at risk (the overlay's ceded NAR of the month, per policy in force
-// at its start).
+// at its start). A treaty takes its credit from the first close at which it
+// is in force (CededFlows.InForceAtEnd).
 //
 // The legacy reporting layer deducts the opening credit and the treaty
 // output shows the monthly credits separately from the ceded coinsurance
@@ -60,7 +61,9 @@ type yrtCredit struct {
 // and returns its credit at the valuation date: the ceded amount at risk
 // then (month 0's, for the policies in force at the start) at the policy
 // month the projection starts; ok is false when there is none to take (no
-// policy in force at the start, or the start outside the valuation).
+// policy in force at the start, or the start outside the valuation). A
+// month-end or valuation date before the treaty is in force takes none,
+// though the next month's NAR is already ceded.
 func (y *yrtCredit) treaty(c *projection.CededFlows, monthly []float64) (opening float64, ok bool, err error) {
 	if y.unit == nil {
 		unit, err := y.units()
@@ -71,14 +74,14 @@ func (y *yrtCredit) treaty(c *projection.CededFlows, monthly []float64) (opening
 	}
 	cf, unit, start := y.cf, y.unit, y.mp.DurationMonths
 	for t := range monthly {
-		if cf.InForce[t] <= 0 {
+		if cf.InForce[t] <= 0 || !c.InForceAtEnd(t) {
 			continue
 		}
 		if m := start + t + 1; m >= 0 && m < len(unit) {
 			monthly[t] += monthEndNAR(cf, c, t) * unit[m]
 		}
 	}
-	if len(c.NAR) > 0 && len(cf.InForce) > 0 && cf.InForce[0] > 0 && start >= 0 && start < len(unit) {
+	if c.InForceAtEnd(-1) && len(c.NAR) > 0 && len(cf.InForce) > 0 && cf.InForce[0] > 0 && start >= 0 && start < len(unit) {
 		return c.NAR[0] * unit[start], true, nil
 	}
 	return 0, false, nil

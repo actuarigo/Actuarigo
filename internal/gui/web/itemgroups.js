@@ -11,7 +11,7 @@
 // list replaces the base's whole), said once, and Base in the frame's ⋯
 // menu puts the base's back.
 
-import { h, clone } from "./ui.js";
+import { h, clone, num, splitByComma, listProblem, typing } from "./ui.js";
 import { kgroup } from "./kit.js";
 import { itemKit, uniqueName } from "./itempage.js";
 import { registerEditor, same } from "./form.js";
@@ -23,13 +23,16 @@ const LISTS = new Set(["text_list", "vector"]);
 // NAMES are the list whose names a mix's map is by: weights by bond,
 // targets by bucket.
 const NAMES = { weights: "templates", targets: "buckets" };
+// OTHERS are the mix a later schedule's item does not take (both schedules
+// share one item in the file): drawn only where the file gives it.
+const OTHERS = { weights_by_projection_year: "targets", targets_by_projection_year: "weights" };
 // WORDS are a list's words: what its items are (the list rule's line) and
 // its Add row's; another list says its name.
 const WORDS = { templates: ["bonds", "Add bond"], weights_by_projection_year: ["later mixes", "Add a later mix"],
   targets_by_projection_year: ["later targets", "Add later targets"], buckets: ["buckets", "Add bucket"] };
 
 // viewOf is an item as its rows edit it (a list joined); back the item
-// again from its view.
+// again from its view, but for its lists of numbers (readLists).
 const viewOf = (schema, it) => {
   const v = { ...(it || {}) };
   for (const g of schema) if (LISTS.has(g.kind) && Array.isArray(v[g.key])) v[g.key] = v[g.key].join(", ");
@@ -39,11 +42,8 @@ const back = (schema, view) => {
   const it = {};
   for (const [k, x] of Object.entries(view)) {
     const g = schema.find((s) => s.key === k);
-    if (!given(x)) continue;
-    if (g && LISTS.has(g.kind) && typeof x === "string") {
-      const xs = x.split(",").map((s) => s.trim()).filter(Boolean);
-      it[k] = g.kind === "vector" ? xs.map(Number) : xs;
-    } else it[k] = x;
+    if (!given(x) || (g && g.kind === "vector")) continue;
+    it[k] = g && LISTS.has(g.kind) && typeof x === "string" ? x.split(",").map((s) => s.trim()).filter(Boolean) : x;
   }
   return it;
 };
@@ -64,13 +64,35 @@ function itemGroups(f, value, onChange, ctx) {
   const kitSchema = schema.filter((g) => g.kind !== "map").map((g) => (LISTS.has(g.kind) ? { ...g, kind: "text" } : g));
   const groups = items.map((it, i) => {
     const view = viewOf(schema, it);
-    const K = itemKit(kitSchema, view, { ...ctx, sensBase: base ? base.map((b) => viewOf(schema, b)) : undefined, sensIndex: i, sensItem: f.key + "[" + i + "]" }, (again) => {
-      items[i] = { ...back(schema, view), ...Object.fromEntries(schema.filter((g) => g.kind === "map" && items[i][g.key] !== undefined).map((g) => [g.key, items[i][g.key]])) };
+    // A list of numbers: the item holds numbers alone. Text that is not a
+    // list of them is said under its row, and puts back what the item held
+    // (numbers.js typing); mistyped.js keeps the text, and refuses Save,
+    // from any section.
+    const vectors = schema.filter((g) => g.kind === "vector").map((g) => {
+      const put = (x) => { if (x === null) delete items[i][g.key]; else items[i][g.key] = x; };
+      const was = given(it[g.key]) ? it[g.key] : null;
+      return { g, el: h("div", { class: "row wide errtext hidden", "data-list-err": "" }), edit: typing(put, () => put(was)) };
+    });
+    const sayList = ({ g, el }, texts) => {
+      el.textContent = listProblem(texts, (n) => ` in ${g.name || g.key}, place ${n + 1}`, { noBlank: true, commas: true });
+      el.classList.toggle("hidden", !el.textContent);
+      el.dataset.listText = view[g.key] ?? "";
+      return el.textContent;
+    };
+    const readLists = () => vectors.forEach((v) => {
+      const texts = splitByComma(view[v.g.key]);
+      v.edit(sayList(v, texts) ? NaN : texts.length ? texts.map(num) : null);
+    });
+    const K = itemKit(kitSchema, view, { ...ctx, sensBase: base ? base.map((b) => viewOf(schema, b)) : undefined, itemPlace: f.key + "[" + i + "].", sensIndex: i, sensItem: f.key + "[" + i + "]" }, (again) => {
+      items[i] = { ...back(schema, view), ...Object.fromEntries(schema.filter((g) => (g.kind === "map" || g.kind === "vector") && items[i][g.key] !== undefined).map((g) => [g.key, items[i][g.key]])) };
+      readLists();
       emit(again);
     });
     const rows = K.rows(kitSchema.map((g) => g.key));
+    rows.push(...vectors.map((v) => v.el));
+    vectors.forEach((v) => sayList(v, splitByComma(view[v.g.key])));
     // A mix in the item: a share per bond or bucket.
-    for (const g of schema.filter((x) => x.kind === "map")) {
+    for (const g of schema.filter((x) => x.kind === "map" && (x.key !== OTHERS[f.key] || given(it[x.key])))) {
       const bi = base ? base.find((b) => b && it && ((given(b.name) && b.name === it.name) || (given(b.from_year) && b.from_year === it.from_year))) : null;
       rows.push(h("div", { class: "row wide", "data-row": g.key }, h("div", { class: "lbl" }, h("span", { text: g.name || g.key })),
         mapRows({ key: g.key, names: namesOf((ctx.values || {})[NAMES[g.key]]), value: it[g.key], unit: "share", blank: "none", ctx, base: bi ? bi[g.key] : null, id: i + "." + g.key + ".",

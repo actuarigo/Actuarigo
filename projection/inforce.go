@@ -279,7 +279,7 @@ var inforceFields = []fieldDef{
 	{"rider_life_issue_age", "Rider life issue age", kindInt, false, "", "Age at issue of the secondary life on a term rider. Blank: no secondary life.", sectionDetails, 0, yamlx.BlankDefault{Value: "no secondary life", Class: "feature"}},
 	{"modal_premium_by_policy_year", "Premium by policy year", kindList, false, "", "Premium per payment in policy years 1, 2, …: a column per year (legacy: one column, separated by |); the last repeats. Blank: the premium, scaled by the assumptions.", sectionDetails, 0, yamlx.BlankDefault{Value: "the premium, scaled by the assumptions", Class: "feature"}},
 	{"loan_balance", "Loan balance", kindNumber, false, "", "Loan balance per policy at the valuation date, with interest added. On an account value product the loan sits inside the account value. Blank: 0.", sectionValues, 0, yamlx.BlankDefault{Value: "0", Class: "feature"}},
-	{"loan_rate", "Loan rate", kindNumber, false, "", "Annual effective loan rate charged on this policy. Blank: the charged rate in the assumptions.", sectionDetails, 0, yamlx.BlankDefault{Value: "the product's loan rate, then 0", Class: "rate"}},
+	{"loan_rate", "Loan rate", kindNumber, false, "", "Annual effective loan rate charged on this policy. Blank: the charged rate in the assumptions, or 0% when that is blank too.", sectionDetails, 0, yamlx.BlankDefault{Value: "the product's loan rate, then 0", Class: "rate"}},
 	{"commission_paid", "Commission paid", kindNumber, false, "", "Commission paid per policy before the valuation date, on the chargeback base in the assumptions. Blank: rebuilt from the premiums paid since issue.", sectionValues, 0, yamlx.BlankDefault{Value: "rebuilt from the premiums paid since issue", Class: "feature"}},
 	{"rop_paid_on", "Return of premium paid on", kindText, false, "", "Death: the premiums replace the death benefit in the return of premium years. Expiry: they go to policies in force when cover ends. Blank: expiry on term, death elsewhere.", sectionDetails, 0, yamlx.BlankDefault{Value: "", Class: ""}},
 	{"rop_pct", "Return of premium share", kindNumber, false, "", "Share of the accumulated premiums returned at expiry. Blank: 1.", sectionDetails, 0, yamlx.BlankDefault{Value: "1", Class: "feature"}},
@@ -566,7 +566,7 @@ func (l *InforceLayout) ForBasis(b *assumptions.Basis) *InforceLayout {
 
 // BuiltinStandardLayout is the reserved name of the built-in standard
 // layout (StandardLayout), which is not a path.
-const BuiltinStandardLayout = BuiltinPrefix + "standard"
+const BuiltinStandardLayout = "builtin:standard"
 
 // StandardLayout is the built-in standard layout: a comma-delimited file
 // with a header row whose columns are named as the catalog's fields
@@ -674,6 +674,10 @@ type InforceReader struct {
 	// (nil when it reads none): each runs at the key's blank meaning (TB
 	// D10), and the run log has one note per table (TableMissNotes).
 	misses *assumptions.TableMisses
+	// feeTreaties are the line's treaties whose recapture fee some records
+	// may not use (SetTreaties); feeUnused counts them (TableMissNotes).
+	feeTreaties []*reinsurance.Treaty
+	feeUnused   []int
 	// line and block are the line and its block, set by SetBlock; a record
 	// naming another block stops the load (blockErr).
 	line, block string
@@ -740,7 +744,7 @@ func newDerived(l *InforceLayout) (*assumptions.DerivedFields, error) {
 	for i, d := range ds {
 		num := fieldNumber(d.Field)
 		kind := inforceFields[num].kind
-		specs[i] = assumptions.DerivedSpec{Num: num, Field: d.Field, Spec: d.Spec, Text: kind == kindText || kind == kindSwitch}
+		specs[i] = assumptions.DerivedSpec{Num: num, Field: d.Field, Spec: d.Spec, Text: kind == kindText || kind == kindSwitch, Date: kind == kindDate}
 	}
 	known := func(a string) bool { return fieldNumber(a) >= 0 || slices.Contains(attrs, a) }
 	return assumptions.NewDerivedFields(specs, l.SourceFile, known, "an in-force field or an attribute the format declares")
@@ -1011,10 +1015,7 @@ func (ir *InforceReader) blankPremiumText(col *record, blank uint64) (yearsBlank
 		return false
 	}
 	if modeBlank {
-		col[fMode] = string(Annual)
-		if v, ok := FieldDefault(ir.product, fieldPremiumMode); ok { // a payout annuity's single
-			col[fMode] = v
-		}
+		col[fMode] = ir.blankModeText()
 	}
 	if payBlank {
 		col[fPay] = "1" // a single premium's; a periodic premium's is set on the record
@@ -1276,7 +1277,21 @@ func (ir *InforceReader) IgnorePostLevelTermAge() { ir.ignorePLT = true }
 // TableMissNotes are the run log's notes on the records a rate table in
 // the basis had no row for, one per table (complete once Next has returned
 // io.EOF): each such record ran at the key's blank meaning (TB D10).
-func (ir *InforceReader) TableMissNotes() []string { return ir.misses.Notes() }
+// A treaty's recapture fee not used for some records, whose recapture year
+// is blank, is one more note.
+func (ir *InforceReader) TableMissNotes() []string {
+	out := ir.misses.Notes()
+	for i, n := range ir.feeUnused {
+		if n > 0 {
+			records := "records have"
+			if n == 1 {
+				records = "record has"
+			}
+			out = append(out, fmt.Sprintf("treaty %s: %d %s a recapture fee and no recapture: the fee is not used for them", ir.feeTreaties[i].Name, n, records))
+		}
+	}
+	return out
+}
 
 // IgnoredSecondaryGuarantees is the number of records read so far whose
 // secondary guarantee fields were blanked.
@@ -1299,6 +1314,12 @@ func (ir *InforceReader) FaceChanges() int { return ir.faceChanges }
 func (ir *InforceReader) SetTreaties(ts *reinsurance.Treaties) {
 	if ts != nil {
 		ir.attrs = ir.attrs.Join(assumptions.AttributeUsesOf(ts))
+		for _, t := range ts.Treaties {
+			if t.FeeUnusedForSome() {
+				ir.feeTreaties = append(ir.feeTreaties, t)
+			}
+		}
+		ir.feeUnused = make([]int, len(ir.feeTreaties))
 	}
 }
 
@@ -1358,16 +1379,49 @@ const MaxRowErrors = layout.MaxRowErrors
 
 // basisMode sets a record's premium mode from the basis' premium.mode, in
 // place of its in-force premium_mode (not read), once per policy: the
-// mode then goes through the checks a record's own does.
-func (ir *InforceReader) basisMode(mp *ModelPoint) error {
+// mode then goes through the checks a record's own does. own is true for a
+// policy it gives none (no rule, a blank one, a table with no row), which
+// keeps the record's own mode.
+func (ir *InforceReader) basisMode(mp *ModelPoint) (own bool, err error) {
 	m, err := ir.basis.Premium.Mode.For(mp.Policy())
+	if err == nil && m == "" {
+		return true, nil
+	}
 	if err == nil {
 		mp.PremiumMode, err = ParsePremiumMode(m)
 	}
 	if err != nil {
-		return fieldErr(fmt.Errorf("%s: premium.mode: %w", mp.ID, err), "premium_mode")
+		return false, fieldErr(fmt.Errorf("%s: premium.mode: %w", mp.ID, err), "premium_mode")
 	}
-	return nil
+	return false, nil
+}
+
+// blankModeText is a blank premium mode's: annual, or the product's own
+// default (a payout annuity's single).
+func (ir *InforceReader) blankModeText() string {
+	if v, ok := FieldDefault(ir.product, fieldPremiumMode); ok {
+		return v
+	}
+	return string(Annual)
+}
+
+// blankMode is what a record's blank premium mode means beyond its default:
+// a deferred annuity's single premium is one payment at issue, whatever its
+// pay years, and an endowment with one year of cover pays its annual premium
+// once.
+func (ir *InforceReader) blankMode(mp *ModelPoint, yearsBlank bool) {
+	mp.defaultSingle = mp.PremiumMode == Single && productTakesAccountValue(ir.product)
+	if mp.defaultSingle && mp.PayYears > 1 {
+		// The blank mode means one payment at issue, regardless of a
+		// longer duration entered for periodic payments.
+		mp.PayYears = 1
+	}
+	if productTakesEndowment(ir.product) && mp.PayYears == 1 {
+		cover := mp.CoverageMonths()
+		if cover == 12 || yearsBlank || cover < 0 && mp.IssueAge == blankCoverAge-1 {
+			mp.PremiumMode = Single
+		}
+	}
 }
 
 // accept builds a row's model point and checks it: its error rejects the
@@ -1397,16 +1451,19 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	}
 	identity := blankIdentity(col)
 	blank, premiumBlank := ir.blankNeeds(col), col[fPrem] == ""
-	modeBlank := col[fMode] == "" && !ir.givesMode
+	modeBlank := col[fMode] == ""
 	yearsBlank := ir.blankPremiumText(col, blank)
 	for _, d := range ir.defaults {
 		if col[d.num] == "" {
 			col[d.num] = d.value
 		}
 	}
-	givesMode := ir.givesMode
+	givesMode, ownMode := ir.givesMode, col[fMode]
 	if givesMode {
-		col[fMode] = string(Annual) // not read: premium.mode sets it (basisMode)
+		if ownMode == "" {
+			ownMode = ir.blankModeText()
+		}
+		col[fMode] = string(Annual) // premium.mode sets it (basisMode)
 	}
 	mp := &ir.cur // reused, as col
 	var err error
@@ -1418,22 +1475,11 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 		if yearsBlank {
 			ir.blankPayYears(mp)
 		}
-		mp.defaultSingle = modeBlank && mp.PremiumMode == Single && productTakesAccountValue(ir.product)
-		if mp.defaultSingle && mp.PayYears > 1 {
-			// The blank mode means one payment at issue, regardless of a
-			// longer duration entered for periodic payments.
-			mp.PayYears = 1
+		if modeBlank && !givesMode {
+			ir.blankMode(mp, yearsBlank)
 		}
 		if expiryRefund && mp.Traditional.ROP && col[fROPYears] == "" {
 			blankRefundYears(mp)
-		}
-		// An endowment with one year of cover and no selected mode
-		// pays its default annual premium only once, at issue.
-		if modeBlank && productTakesEndowment(ir.product) && mp.PayYears == 1 {
-			cover := mp.CoverageMonths()
-			if cover == 12 || yearsBlank || cover < 0 && mp.IssueAge == blankCoverAge-1 {
-				mp.PremiumMode = Single
-			}
 		}
 		err = mp.Validate()
 	}
@@ -1446,7 +1492,17 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 			ir.blockErr = fmt.Errorf("record %s says block %s but line %s is in block %s: a line is in one block; split the file into two lines", mp.ID, mp.Block, ir.line, ir.block)
 		}
 		if givesMode {
-			err = ir.basisMode(mp)
+			var own bool
+			if own, err = ir.basisMode(mp); own {
+				if mp.PremiumMode, err = ParsePremiumMode(ownMode); err != nil {
+					err = fieldErr(fmt.Errorf("%s: %w", mp.ID, err), "premium_mode")
+				} else {
+					if modeBlank {
+						ir.blankMode(mp, yearsBlank)
+					}
+					err = mp.Validate()
+				}
+			}
 		}
 	}
 	if _, old := OldPaymentTiming(col[fPayTiming]); err == nil && old {
@@ -1499,9 +1555,6 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	if err == nil && ir.basis != nil { // the basis' UL block, a UL or IUL line's
 		err = mp.checkULBasis(ir.basis)
 	}
-	if err == nil && ir.basis != nil && ir.basis.PolicyLoans != nil {
-		err = checkLoanRate(mp, ir.basis.PolicyLoans.NoChargedRate)
-	}
 	if err == nil && ir.basis != nil {
 		// Only the tables are resolved, not the whole basis; a table that
 		// does not resolve is left to the projection, as it reports it.
@@ -1536,6 +1589,11 @@ func (ir *InforceReader) accept(row *layout.Row) error {
 	}
 	if mp.Traditional.FaceChangeYear > 0 {
 		ir.faceChanges++
+	}
+	for i, t := range ir.feeTreaties {
+		if t.TakesTreatyField(mp.Treaty) && t.FeeUnusedFor(mp.Policy()) {
+			ir.feeUnused[i]++
+		}
 	}
 	if !ir.allowDuplicateIDs {
 		if err := ir.r.Unique(); err != nil {

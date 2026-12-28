@@ -37,6 +37,10 @@ func TestPVBenefitsAt(t *testing.T) {
 	if math.Abs(got-want) > 1e-9 {
 		t.Errorf("PV of benefits %v, want %v", got, want)
 	}
+	// Before what is ceded: 138.
+	if gross, err := a.PVGrossBenefitsAt(d); err != nil || math.Abs(gross-138*(0.99+0.98+0.97)) > 1e-9 {
+		t.Errorf("PV of benefits before reinsurance %v, %v", gross, err)
+	}
 	if _, err := a.PVBenefitsAt(d[:2]); err == nil {
 		t.Error("a discount path shorter than the projection is not refused")
 	}

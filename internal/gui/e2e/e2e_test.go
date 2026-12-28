@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/actuarigo/actuarigo"
 	"github.com/actuarigo/actuarigo/internal/gui"
+	"github.com/chromedp/cdproto/inspector"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -123,6 +125,11 @@ type env struct {
 	opened  chan string
 	loaded  bool     // open has loaded a page
 	browser *chrome1 // the shared Chrome its tab is on
+	// What a failed test's report says of the page (whatPageSays).
+	tab     context.Context        // the tab's own context, without the lifetime
+	asked   time.Time              // when the last script call (js) began
+	crashed atomic.Pointer[string] // when the page's process crashed
+	dialog  atomic.Pointer[string] // the browser dialog open now, nil or "" for none
 }
 
 // e2eProjection is the projection the tests open: a line of each product,
@@ -390,6 +397,31 @@ func startServer(t *testing.T, bin, td string, dirs userDirs, files gui.Files, o
 	return startServerWithTimeout(t, bin, td, dirs, files, open, defaultBrowserLifetime)
 }
 
+// endRuns stops a run a finished test left going and waits for it: it writes
+// its output into the test's folder, which is removed next ("TempDir RemoveAll
+// cleanup: directory not empty"). The server takes no more requests by now.
+func endRuns(t *testing.T, s http.Handler, token string) {
+	t.Helper()
+	ask := func(method, path string) string {
+		r := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		r.Header.Set("X-Token", token)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	const status = "/api/run/status?since=1000000000"
+	if !strings.Contains(ask("GET", status), `"running":true`) {
+		return
+	}
+	ask("POST", "/api/run/stop")
+	for end := time.Now().Add(time.Minute); strings.Contains(ask("GET", status), `"running":true`); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("the run this test started did not stop")
+			return
+		}
+	}
+}
+
 func startServerWithTimeout(t *testing.T, bin, td string, dirs userDirs, files gui.Files, open func(*gui.Server), lifetime time.Duration) *env {
 	t.Helper()
 	docs, _ := fs.Sub(actuarigo.Docs, actuarigo.DocsRoot)
@@ -400,21 +432,33 @@ func startServerWithTimeout(t *testing.T, bin, td string, dirs userDirs, files g
 		t.Fatal(err)
 	}
 	open(s)
-	srv := httptest.NewServer(s)
+	srv, token := httptest.NewServer(s), s.Token()
 	// The testing package keeps a finished parallel test, and the cleanups
 	// it ran, until every test has finished: with the server closed, its
 	// Handler is dropped, so the gui.Server (and its parse cache) can go.
-	t.Cleanup(func() { srv.Close(); srv.Config.Handler = nil })
+	// So the cleanup reaches the server through srv, never by naming s.
+	t.Cleanup(func() { srv.Close(); endRuns(t, srv.Config.Handler, token); srv.Config.Handler = nil })
 	// A tab of its own in a browser context of its own (cookies, storage,
 	// cache), on the package's one Chrome; canceling closes the tab and
 	// disposes of the context.
 	b := sharedBrowser(t, bin)
-	ctx, cancelC := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
-	ctx, cancelT := context.WithTimeout(ctx, lifetime)
-	t.Cleanup(func() { cancelT(); cancelC() })
-	e := &env{t: t, td: td, url: srv.URL + "/?t=" + s.Token(), ctx: ctx, opened: opened, browser: b}
+	tab, closeTab := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
+	t.Cleanup(closeTab)
+	openTab(t, b, tab, closeTab, lifetime)
+	// The steps have the lifetime; the open tab does not (openTab).
+	ctx, cancelT := context.WithTimeout(tab, lifetime)
+	t.Cleanup(cancelT)
+	e := &env{t: t, td: td, url: srv.URL + "/?t=" + token, ctx: ctx, opened: opened, browser: b, tab: tab}
 	chromedp.ListenTarget(ctx, func(ev any) {
 		switch x := ev.(type) {
+		case *inspector.EventTargetCrashed:
+			at := time.Now().UTC().Format("15:04:05.000 UTC")
+			e.crashed.CompareAndSwap(nil, &at)
+		case *page.EventJavascriptDialogOpening:
+			text := fmt.Sprintf("%s %q", x.Type, x.Message)
+			e.dialog.Store(&text)
+		case *page.EventJavascriptDialogClosed:
+			e.dialog.Store(nil)
 		case *runtime.EventExceptionThrown:
 			e.errors = append(e.errors, x.ExceptionDetails.Error())
 		case *runtime.EventConsoleAPICalled:
@@ -427,17 +471,104 @@ func startServerWithTimeout(t *testing.T, bin, td string, dirs userDirs, files g
 			}
 		}
 	})
-	// The tab counts its requests (netCounter). Its viewport is what a
-	// Chrome of its own gave (1280×757); its window has focus
-	// (document.hasFocus(), false on a Chrome's first tab; keys are sent by
-	// the protocol either way).
-	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		_, err := page.AddScriptToEvaluateOnNewDocument(netCounter).Do(ctx)
+	// The last cleanup registered runs first: the tab is still open. A tab
+	// no step has used has nothing to say.
+	t.Cleanup(func() {
+		if t.Failed() && (e.loaded || !e.asked.IsZero()) {
+			t.Log("the page at the failure: " + e.whatPageSays())
+		}
+	})
+	return e
+}
+
+// whatPageSays is a failed test's report on its page: whether the page's
+// process crashed, whether the page still answers, and either what it shows
+// (its hash, the requests in flight, those that failed, its messages) or
+// what else answers on the same Chrome. It asks past the lifetime, on the
+// tab's own context, a few seconds at most, and only once the test has
+// failed: it changes no step, wait or check.
+func (e *env) whatPageSays() string {
+	var say []string
+	if at := e.crashed.Load(); at != nil {
+		say = append(say, "its process crashed at "+*at)
+	}
+	if d := e.dialog.Load(); d != nil {
+		say = append(say, "a browser dialog is open: "+*d)
+	}
+	if !e.asked.IsZero() {
+		say = append(say, fmt.Sprintf("the last script call began %v ago", time.Since(e.asked).Round(100*time.Millisecond)))
+	}
+	ask := func(parent context.Context, a ...chromedp.Action) error {
+		ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+		defer cancel()
+		return chromedp.Run(ctx, a...)
+	}
+	const shows = `JSON.stringify({
+	hash: location.hash,
+	inFlight: Object.values(window.__e2eNet?.pending || {}).map((r) => r.method + " " + r.url + " for " + (Date.now() - r.started) + " ms"),
+	failed: (window.__e2eNet?.failures || []).slice(-5).map((r) => r.method + " " + r.url + " " + (r.status || r.error)),
+	messages: [...document.querySelectorAll(".banner, .toast, dialog")].map((x) => x.textContent.slice(0, 300)),
+})`
+	var page string
+	err := ask(e.tab, chromedp.Evaluate(shows, &page))
+	if err == nil {
+		return strings.Join(append(say, "it answers: "+page), "; ")
+	}
+	say = append(say, fmt.Sprintf("it does not answer (%v)", err))
+	// A script running without end is stopped by this; a page whose
+	// process is gone, or whose answers are lost, stays silent.
+	stop := ask(e.tab, runtime.TerminateExecution())
+	if err := ask(e.tab, chromedp.Evaluate(shows, &page)); err == nil {
+		say = append(say, "it answers once its running script is stopped, so a script was running without end: "+page)
+	} else {
+		say = append(say, fmt.Sprintf("nor after its running script was told to stop (%v; %v)", stop, err))
+	}
+	if gone := e.browser.gone(); gone != "" {
+		return strings.Join(append(say, strings.TrimSpace(gone)), "; ")
+	}
+	// Bounded by closing the tab, never by a deadline (openTab).
+	other, closeOther := chromedp.NewContext(e.browser.ctx, chromedp.WithNewBrowserContext())
+	defer closeOther()
+	late := time.AfterFunc(3*time.Second, closeOther)
+	defer late.Stop()
+	if err := chromedp.Run(other, chromedp.Evaluate("1", nil)); err != nil {
+		say = append(say, fmt.Sprintf("a new tab on the same Chrome does not answer either (%v)", err))
+	} else {
+		say = append(say, "a new tab on the same Chrome answers")
+	}
+	return strings.Join(say, "; ")
+}
+
+// openTab opens tab on the shared Chrome b, within limit, counting its
+// requests (netCounter) and recording its landings (landings). Its
+// viewport is what a Chrome of its own gave (1280×757); its window has
+// focus (document.hasFocus(), false on a Chrome's first tab; keys are sent
+// by the protocol either way).
+//
+// chromedp reads a tab's messages until the context of the tab's first Run
+// is done, and Chrome sends them until the tab closes. So that context is
+// tab, which only closeTab ends, never one with a deadline: a tab past its
+// deadline but not yet closed (a test's first env, held to the test's end)
+// is then sent messages nobody reads (every other tab's address changes
+// among them), and at 1,024 chromedp stops reading for the whole Chrome.
+// Every tab on it hangs, and every new one (ACT-257;
+// TestExpiredTabLeavesItsChromeAnswering).
+func openTab(t *testing.T, b *chrome1, tab context.Context, closeTab func(), limit time.Duration) {
+	t.Helper()
+	late := time.AfterFunc(limit, closeTab)
+	err := chromedp.Run(tab, chromedp.ActionFunc(func(ctx context.Context) error {
+		if _, err := page.AddScriptToEvaluateOnNewDocument(netCounter).Do(ctx); err != nil {
+			return err
+		}
+		_, err := page.AddScriptToEvaluateOnNewDocument(landings).Do(ctx)
 		return err
-	})); err != nil {
+	}))
+	if !late.Stop() {
+		t.Fatalf("a tab on the shared browser: not open after %v%s", limit, b.gone())
+	}
+	if err != nil {
 		t.Fatalf("a tab on the shared browser: %v%s", err, b.gone())
 	}
-	return e
 }
 
 // browsers are the Chromes the package's tests share, started as the
@@ -545,6 +676,27 @@ const netCounter = `(() => {
 		.finally(() => { delete net.pending[id]; net.n--; net.quietSince = Date.now(); });
 	};
 })();`
+
+// landings records the elements the shell's land() has marked since the
+// last route change (window.__e2eLanded), in every document the browser
+// opens. The mark, the class "landed", is taken off after 2.4 s, so a poll
+// held up on a loaded machine can miss it; the record stays. A route change
+// starts a new one: this listener is added before the page's own, so it
+// clears the record before the new route lands.
+const landings = `(() => {
+	const landed = window.__e2eLanded = new Set();
+	window.addEventListener("hashchange", () => landed.clear());
+	new MutationObserver((changes) => {
+		for (const { target } of changes) if (target.classList.contains("landed")) landed.add(target.id);
+	}).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] });
+})();`
+
+// landedOn is a JavaScript condition: the route open now has landed on the
+// element with this id (landings), and the page still draws it. Waits use
+// it, never the short-lived class itself.
+func landedOn(id string) string {
+	return `(window.__e2eLanded.has(` + jsString(id) + `) && !!document.getElementById(` + jsString(id) + `))`
+}
 
 // quiet is a JavaScript condition: no request in flight for 100 ms.
 const quiet = `(!window.__e2eNet || (window.__e2eNet.n === 0 && Date.now() - window.__e2eNet.quietSince >= 100))`
@@ -713,6 +865,7 @@ func (e *env) act(expr string) bool {
 // js evaluates an expression in the page.
 func (e *env) js(expr string, out any) {
 	e.t.Helper()
+	e.asked = time.Now()
 	if err := chromedp.Run(e.ctx, chromedp.Evaluate(expr, out, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })); err != nil {
 		e.t.Fatalf("%s: %v%s", expr, err, e.browser.gone())
 	}

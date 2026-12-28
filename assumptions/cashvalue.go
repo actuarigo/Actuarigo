@@ -110,10 +110,16 @@ func checkShares(xs []float64) error {
 // ReadCashValue reads one cash_values value (a varies-by rule's, as YAML
 // text) through the loader's checks: the GUI's read-back puts the value in
 // words from what it builds.
-func ReadCashValue(raw []byte) (*CashValueSpec, error) {
-	var f cashValueFile
-	if err := yamlx.Decode(raw, &f); err != nil {
-		return nil, err
+// The reads are its numbers given per policy (an in-force column or a
+// table), each at its default in the spec returned (0 without one).
+func ReadCashValue(raw []byte) (*CashValueSpec, ItemReads, error) {
+	f, reads, err := readBlock[cashValueFile](raw)
+	if err != nil {
+		return nil, reads, err
 	}
-	return f.build()
+	if reads.Reads("pct_of_face.by_policy_year") && len(f.PctOfFace.ByPolicyYear) == 0 {
+		f.PctOfFace.ByPolicyYear = []float64{0} // the records' own: nothing to check yet
+	}
+	s, err := f.build()
+	return s, reads, err
 }

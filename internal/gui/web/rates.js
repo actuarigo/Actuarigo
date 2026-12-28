@@ -12,8 +12,8 @@
 // rules (null: the key left out, its Default); onChange gets the rules
 // (flat for one value) or null.
 
-import { h, field, fill, clone, segmented, register, tenorWords } from "./ui.js";
-import { registerEditor, one, flat, editor } from "./form.js";
+import { h, field, fill, clone, segmented, register, tenorWords, ownPart } from "./ui.js";
+import { registerEditor, one, flat, editor, formOf } from "./form.js";
 import { leafSource } from "./widgets.js";
 import { varyWhole } from "./varies.js";
 import { kitRow } from "./premiums.js";
@@ -41,7 +41,7 @@ function written(v) {
 // them (a save writes nothing; reopened, the base's tenor).
 const fixedWaits = new WeakMap();
 const waitsOf = (ctx) => {
-  const k = ctx.form || ctx;
+  const k = formOf(ctx) || ctx;
   if (!fixedWaits.has(k)) fixedWaits.set(k, new Set());
   return fixedWaits.get(k);
 };
@@ -55,6 +55,7 @@ export function rateRows(f, value, onChange, ctx, o = {}) {
   const box = h("div", { class: "krowset rate-rows", "data-rate": f.key });
   let rules = Array.isArray(value) && value.length ? clone(value) : null;
   const emit = () => onChange(rules);
+  let fixed = false; // "A fixed rate" chosen, its number not typed yet
   const tenors = (ctx.choices && ctx.choices.tenors) || [];
   const draw = () => {
     const single = rules === null ? {} : one(rules);
@@ -120,11 +121,11 @@ export function rateRows(f, value, onChange, ctx, o = {}) {
     const partOf = (key, words) => (bv ? ctx.sensPart(key, bv[key] ?? null, v[key] ?? null, (x) => { if (given(x)) v[key] = x; else delete v[key]; put(true); }, words) : null);
     // leaf is a number of the block as the standard field.
     const leaf = (key, label, blank, unit, sub) => {
-      const el = leafSource(label, v[key], (x) => {
+      const el = leafSource(label, v[key], (x, quiet) => {
         const was = typeof v[key] === "number" || v[key] === undefined;
         if (given(x)) v[key] = x; else delete v[key];
-        put(typeof x !== "number" || !was);
-      }, { unit, blank: lacks(key) && key === "rate" ? "" : blank, ctx, vary, varyNote: "", only: o.only ? o.only(key, !lacks(key)) : undefined,
+        put(!quiet && (typeof x !== "number" || !was));
+      }, { place: ctx.field && ctx.field.key === f.key && !ctx.inRule ? f.key + "." + key : "", beside: key === "scalar" || key === "spread" ? key : "", unit, blank: lacks(key) && key === "rate" ? "" : blank, ctx, vary, varyNote: "", only: o.only ? o.only(key, !lacks(key)) : undefined,
         sens: lacks(key) ? null : partOf(key, typeof (bv || {})[key] === "number" ? String(bv[key]) : undefined) });
       return kitRow(label, el, { sub, error: undefined, attrs: { "data-part": key, "data-rate-part": key } });
     };
@@ -135,7 +136,11 @@ export function rateRows(f, value, onChange, ctx, o = {}) {
     const bTenor = bv ? given(bv.tenor) : false;
     const srcSens = bv ? ctx.sensPart("source", bTenor ? "tenor" : "rate", isTenor ? "tenor" : "rate", () => { for (const k of Object.keys(v)) delete v[k]; Object.assign(v, clone(bv)); put(true); },
       bTenor ? "From the scenarios" : "A fixed rate") : null;
-    const source = segmented(f.name + ": source", [["rate", "A fixed rate"], ["tenor", "From the scenarios"]], isTenor ? "tenor" : "rate", (m) => {
+    // On every product neither is marked until one is chosen (fixed) or
+    // typed: the way is each product's own.
+    const unset = ownPart(ctx) && !isTenor && !given(v.rate) && !fixed;
+    const source = segmented(f.name + ": source", [["rate", "A fixed rate"], ["tenor", "From the scenarios"]], isTenor ? "tenor" : unset ? undefined : "rate", (m) => {
+      fixed = m === "rate";
       // The base's own way: the base's block back.
       if (bv && m === baseWay) { for (const k of Object.keys(v)) delete v[k]; Object.assign(v, clone(bv)); }
       else if (m === "rate") { delete v.tenor; delete v.scalar; delete v.spread; } else { delete v.rate; v.tenor = tenors[0] || "5y"; }

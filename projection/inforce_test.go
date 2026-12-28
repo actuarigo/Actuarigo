@@ -23,7 +23,7 @@ func standardLayout(t testing.TB) *InforceLayout {
 	return l
 }
 
-func readFile(t *testing.T, product, layoutPath, dataPath string) []ModelPoint {
+func readFile(t testing.TB, product, layoutPath, dataPath string) []ModelPoint {
 	t.Helper()
 	l, err := LoadInforceLayout(layoutPath)
 	if err != nil {

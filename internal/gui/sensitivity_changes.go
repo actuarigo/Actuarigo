@@ -15,6 +15,7 @@ package gui
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -43,6 +44,27 @@ func keyLabel(key string) string {
 		return t + " inputs"
 	}
 	return "some of its inputs"
+}
+
+// The run log and the load report name an input as the pages do.
+func init() { runner.InputLabel, runner.PartLabel = inputLabel, partLabel }
+
+// inputLabel is keyLabel, a number inside a block that is one input on the
+// pages (a crediting block's floor) by the block's label and its own name.
+func inputLabel(key string) string {
+	for at := key; ; {
+		if p, ok := placeOf(at); ok {
+			if rest := strings.TrimPrefix(key[len(at):], "."); rest != "" {
+				return p.label + " (" + strings.NewReplacer("_", " ", ".", " ").Replace(rest) + ")"
+			}
+			return p.label
+		}
+		i := strings.LastIndexByte(at, '.')
+		if i < 0 {
+			return keyLabel(key)
+		}
+		at = at[:i]
+	}
 }
 
 // sensChangeLabel is a changed input's label as its page writes it
@@ -78,21 +100,22 @@ func blockSection(key string) string {
 		}
 	}
 	count := map[string]int{}
-	best := ""
 	for k, p := range messageKeyPlaces() {
-		if !strings.HasPrefix(k, key+".") {
-			continue
+		if w := strings.TrimPrefix(p.where, "on "); w != "" && strings.HasPrefix(k, key+".") {
+			count[w]++
 		}
-		w := strings.TrimPrefix(p.where, "on ")
-		count[w]++
-		if best == "" || count[w] > count[best] || count[w] == count[best] && w < best {
+	}
+	best := ""
+	for _, w := range slices.Sorted(maps.Keys(count)) { // (in one order: a tie is always the same section)
+		if count[w] > count[best] {
 			best = w
 		}
 	}
 	return best
 }
 
-// effectSentences says an every-product file's effect on a line in words.
+// effectSentences says an every-product file's effect on a line in words; the
+// products an operator does not change are said once an input (notChanged).
 func effectSentences(e runner.AllLinesEffect) effectWords {
 	out := effectWords{AllLinesEffect: e, Text: []string{}}
 	for _, k := range e.NotApplied {
@@ -109,6 +132,9 @@ func effectSentences(e runner.AllLinesEffect) effectWords {
 			out.Text = append(out.Text, fmt.Sprintf("%s · %s: %s %s = %s", e.Line, label, r.Was, r.Op, r.Result))
 		default:
 			out.Text = append(out.Text, fmt.Sprintf("%s · %s (%s): %s", e.Line, label, r.Was, r.Result))
+		}
+		if r.Then != "" {
+			out.Text[len(out.Text)-1] += "; then its own change " + r.Then
 		}
 	}
 	return out

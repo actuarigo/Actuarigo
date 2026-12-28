@@ -20,9 +20,10 @@ import (
 // of the items of the period.
 const IFRS17NoActualsText = "No actuals are given; expected amounts are used."
 
-// IFRS17ExpectedNoteLine matches the close's one note (IFRS17ExpectedNote),
-// for a page that looks for it.
-var IFRS17ExpectedNoteLine = regexp.MustCompile(`^No actual(?:s| .+?) are given(?: for .+)?; expected amounts are used\.$`)
+// IFRS17ExpectedNoteLine matches the close's one note (IFRS17ExpectedNote,
+// with what the cohorts add after it, ifrs17FoldNotes), for a page
+// that looks for it.
+var IFRS17ExpectedNoteLine = regexp.MustCompile(`^No actual(?:s| .+?) are given(?: for .+)?; expected amounts are used\.(?: (?:` + ifrs17Notes[0].head + `|` + ifrs17Notes[1].head + `|` + ifrs17Notes[2].head + `|` + ifrs17Notes[3].head + `).+)?$`)
 
 // IFRS17ExpectedLine matches a close's information on amounts taken as
 // expected: the one note, or the lines per product and item a close run

@@ -42,6 +42,10 @@ type dependsOn struct {
 	// page shows it only with one of Values, but the loader takes it with
 	// any, and a record may need it.
 	Keep bool `json:"keep,omitempty"`
+	// Drop takes the field's value out of the file once the other field's
+	// value is none of Values: the loader refuses it set beside that value
+	// (a value of the file's own removed, an inherited one written as ~).
+	Drop bool `json:"drop,omitempty"`
 }
 
 // suffixIs reports whether a dotted key is, or ends with, one of the names.
@@ -116,6 +120,10 @@ type feature struct {
 	// None are the values its keys take when it is off, by key; a key
 	// missing here is left out of the file.
 	None map[string]any `json:"none,omitempty"`
+	// OnBlank are the values its keys left blank are saved as while it is
+	// on, by key: the blank's declared meaning, where None is what a blank
+	// would be written as and reads as off (switchedOnBlank).
+	OnBlank map[string]any `json:"-"`
 	// List features (riders, secondary guarantees) are toggled in Riders and
 	// guarantees, and switching one off asks first: it removes the items.
 	List bool `json:"list,omitempty"`
@@ -159,6 +167,7 @@ var features = []feature{
 		Description: "Mortality improving by a flat rate or a scale by attained age and calendar year."},
 	{Name: "skew", Label: "Shock lapse at an anniversary", Keys: []string{"lapse.skew_by_policy_year"},
 		None:        map[string]any{"lapse.skew_by_policy_year": []any{}},
+		OnBlank:     map[string]any{"lapse.skew_by_policy_year": []any{0.0}},
 		Description: "A share of a policy year's lapses (surrenders) falls in its first month, at the anniversary: the year's rate is unchanged."},
 	{Name: "dynamic_lapse", Label: "Dynamic lapse", Keys: []string{"lapse.dynamic"},
 		Description: "Surrenders rise when the credited rate falls below a market rate."},
@@ -186,6 +195,12 @@ var features = []feature{
 			"universal_life.partial_withdrawal_by_policy_year":                 []any{},
 			"indexed_universal_life.partial_withdrawal_by_policy_year":         []any{},
 		},
+		OnBlank: map[string]any{
+			"account_value.contract.partial_withdrawal_by_policy_year":         []any{0.0},
+			"fixed_indexed_annuity.contract.partial_withdrawal_by_policy_year": []any{0.0},
+			"universal_life.partial_withdrawal_by_policy_year":                 []any{0.0},
+			"indexed_universal_life.partial_withdrawal_by_policy_year":         []any{0.0},
+		},
 		Description: "Withdrawals the policyholder takes from the account value each policy year, as a share of it, typed or from a table."},
 	{Name: "glwb", Label: "GLWB rider", Keys: []string{"account_value.contract.glwb", "fixed_indexed_annuity.contract.glwb"},
 		Description: "A guaranteed lifetime withdrawal benefit: withdrawals from a benefit base for life, paid by the company once the account value is exhausted."},
@@ -205,6 +220,7 @@ var features = []feature{
 		Description: "Adds (dividend rate − scale rate) × the interest base to each dividend, so dividends fall when rates fall. Leave off to keep the scale fixed in every scenario."},
 	{Name: "survival_benefits", Label: "Survival benefits", Keys: []string{"endowment.survival_benefits", "endowment.face_after_survival_benefit"},
 		None:        map[string]any{"endowment.survival_benefits": []any{}, "endowment.face_after_survival_benefit": "unchanged"},
+		OnBlank:     map[string]any{"endowment.survival_benefits": []any{map[string]any{"policy_year": 1.0, "pct_of_face": 0.0}}},
 		Description: "Money-back benefits paid during the term to the policies in force, each at the end of its policy year, as a share of face."},
 	{Name: "riders", Label: "Riders", Keys: []string{"riders"}, List: true,
 		Description: "Benefits a record attaches by name: accidental death, term on the insured or a second life, claim cost riders (waiver of premium) and accelerated critical illness."},
@@ -259,7 +275,7 @@ func dependsFor(f assumptionField) *dependsOn {
 		// for the increased sum assured a record already holds.
 		return &dependsOn{Key: "interest_sensitive_whole_life.increase", Values: []string{"paid_up_additions"}, Keep: true}
 	case strings.HasSuffix(key, ".deficit_interest_rate"):
-		return &dependsOn{Key: strings.TrimSuffix(key, "deficit_interest_rate") + "zero_av_charges", Values: []string{"deficit"}}
+		return &dependsOn{Key: strings.TrimSuffix(key, "deficit_interest_rate") + "zero_av_charges", Values: []string{"deficit"}, Drop: true}
 	}
 	return nil
 }
@@ -301,6 +317,19 @@ func placeField(f *assumptionField) {
 	}
 	if f.Feature == "" {
 		f.Feature = featureOf(f.Key)
+	}
+	// These switches remove a whole nested map. Removing just its
+	// leaves would leave an empty but active block over an inherited one.
+	switch {
+	case f.Feature == "minimum_cash_value":
+		prefix, _, _ := strings.Cut(f.Key, ".minimum_cash_value.")
+		f.Group = prefix + ".minimum_cash_value"
+	case f.Method != "":
+		if part, _, nested := strings.Cut(strings.TrimPrefix(f.Key, "dividends."), "."); nested {
+			f.Group = "dividends." + part
+		}
+	case strings.HasPrefix(f.Key, "mortality.rated_age_grade_off."):
+		f.Group = "mortality.rated_age_grade_off"
 	}
 	if f.DependsOn == nil {
 		f.DependsOn = dependsFor(*f)
@@ -366,6 +395,7 @@ func markBlocks(fields []assumptionField) {
 	for i := range fields {
 		f := &fields[i]
 		f.IsBlock = blockKinds[f.Kind] || len(f.Item) > 0
+		f.NoTablePage = f.NoTablePage || len(f.Item) > 0 || f.Kind == kindRateSource
 		markBlocks(f.Item)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
@@ -221,10 +222,6 @@ type AssetStrategy struct {
 	Name, File string
 }
 
-// BuiltinPrefix starts the reserved name of a built-in layout, which is
-// not a path.
-const BuiltinPrefix = "builtin:"
-
 // StrategyNone is the strategy name that selects no strategy, and may not
 // name one of the model's.
 const StrategyNone = "none"
@@ -311,20 +308,15 @@ func checkName(where, kind, name string, seen map[string]bool, reserved func(str
 
 // Line names are also folder names. Compare them without regard to case but
 // keep the original spelling for output paths and error messages.
-func checkLineName(index int, name string, seen map[string]string) (string, error) {
+func checkLineName(index int, name string, seen yamlx.FileNames) (string, error) {
 	name = strings.TrimSpace(name)
 	where := fmt.Sprintf("line %d", index+1)
 	if err := checkNameForm(where, "line", name, reservedLineName); err != nil {
 		return name, err
 	}
-	key := strings.ToLower(name) // line names are ASCII
-	if first, ok := seen[key]; ok {
-		if first == name {
-			return name, fmt.Errorf("%s: line name %q is used twice", where, name)
-		}
-		return name, fmt.Errorf("%s: line names %q and %q differ only in letter case and would share an output folder", where, first, name)
+	if err := seen.TakeAnyCase("line", name, "an output folder"); err != nil {
+		return name, fmt.Errorf("%s: %w", where, err)
 	}
-	seen[key] = name
 	return name, nil
 }
 
@@ -456,6 +448,7 @@ var SettingsPathKeys = []string{
 	"structure.entities",
 	"structure.blocks",
 	"structure.segments",
+	yamlx.FromTableAnywhere, // a line's allowance_overrides
 }
 
 // DateKeys are a projection's dates: the valuation date, projection
@@ -613,7 +606,7 @@ func inspectSettings(path string, s *Settings) error {
 		}
 		errs = append(errs, s.loadScenarios(sc.Interest, index, sc.Run, dir)...)
 	}
-	seen := map[string]string{}
+	seen := yamlx.FileNames{}
 	for i, l := range f.Lines {
 		where := fmt.Sprintf("lines_of_business[%d]", i)
 		linked := l.NewSalesOf != nil
@@ -1127,7 +1120,7 @@ func trimmed(v *string) string {
 // layoutKey reads a layout key: a built-in layout's reserved name
 // (builtin:...), which is not a path, or a file (pathKey).
 func layoutKey(dir, where, key, value string) (string, error) {
-	if v := strings.TrimSpace(value); strings.HasPrefix(v, BuiltinPrefix) {
+	if v := strings.TrimSpace(value); layout.Builtin(v) {
 		return v, nil
 	}
 	return pathKey(dir, where, key, value)

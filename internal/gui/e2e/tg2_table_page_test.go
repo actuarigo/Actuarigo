@@ -132,15 +132,16 @@ func TestTG2SpreadByRatingAndTenor(t *testing.T) {
 	e.open("/strategy/starter_fixed/table:spreads.table?new=1")
 	e.wait(`document.querySelector("[data-shape-between]")?.value === "interpolate"`)
 	e.typeIn("select[data-shape-rows]", "tenor")
-	e.clickSel("[data-varies-add]")
-	e.clickSel(".kmenu[data-menu=varies-add] button[data-value=rating]")
-	e.wait(`!!document.querySelector("dialog [data-varies-values]")`)
-	e.typeIn("dialog [data-varies-values]", "A")
-	e.clickSel("dialog .dfoot .primary")
 	e.clickSel("[data-row-add]")
 	e.typeIn("[data-index-cell][data-row='1']", "3y")
 	e.tb5Cell("input[data-row='0'][data-col='0']", "0.01")
 	e.tb5Cell("input[data-row='1'][data-col='0']", "0.02")
+	// Both ratings the strategy buys: it refuses a table without one.
+	e.clickSel("[data-varies-add]")
+	e.clickSel(".kmenu[data-menu=varies-add] button[data-value=rating]")
+	e.wait(`!!document.querySelector("dialog [data-varies-values]")`)
+	e.typeIn("dialog [data-varies-values]", "A, BBB")
+	e.clickSel("dialog .dfoot .primary")
 	e.save()
 	e.wait(`!location.hash.includes("new=1")`)
 	files, err := filepath.Glob(filepath.Join(model, "strategies", "tables", "*.csv"))
@@ -151,8 +152,10 @@ func TestTG2SpreadByRatingAndTenor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := table.At("A", 2); !ok || math.Abs(got-0.015) > 1e-12 {
-		t.Fatalf("the saved spread at 2y = %v, %v, want 0.015", got, ok)
+	for _, rating := range []string{"A", "BBB"} {
+		if got, ok := table.At(rating, 2); !ok || math.Abs(got-0.015) > 1e-12 {
+			t.Fatalf("the saved %s spread at 2y = %v, %v, want 0.015", rating, got, ok)
+		}
 	}
 }
 

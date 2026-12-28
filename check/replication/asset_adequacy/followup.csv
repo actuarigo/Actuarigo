@@ -1,0 +1,8 @@
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+scenario,extra_original,reduction_bp,modified_terminal
+down,11.927461583983,100,-8.168398305257
+down,11.927461583983,200,1.259480849909
+valley,6.263206113196,100,-1.730341520611
+valley,6.263206113196,200,6.358983297808
+drop,15.075177137042,100,-4.842849386479
+drop,15.075177137042,200,13.127362942136

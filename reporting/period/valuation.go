@@ -60,6 +60,21 @@ func LoadValuation(set projection.Settings, name string) (reporting.Setup, error
 	return compile.WithHeld(set, setup)
 }
 
+// loadValuationAsRun is LoadValuation for a past close's copy of the model
+// (OpenCloseAsRun).
+func loadValuationAsRun(set projection.Settings, name string) (reporting.Setup, error) {
+	v, err := ValuationOf(set, name)
+	if err != nil {
+		return reporting.Setup{}, err
+	}
+	setup, err := reporting.LoadSetupAsRun(v.File, v.Name)
+	if err != nil {
+		return setup, err
+	}
+	setup, _, err = compile.WithHeldForPage(set, setup)
+	return setup, err
+}
+
 // ValuationLabel is a valuation's name as a page writes it. A valuation
 // named after a built-in basis, on that basis or on one not known yet
 // (regime ""), is the basis's label (regimes.Label: "us_stat" is "US

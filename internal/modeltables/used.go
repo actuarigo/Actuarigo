@@ -211,7 +211,7 @@ func prescribedRead(r Reader, model string, sk *Skip, sensFiles, valuationFiles 
 		}
 	}
 	for _, v := range Valuations(r, model) {
-		if s, err := reporting.LoadSetup(v.File, v.Name); err == nil && compile.ReadsCSO2017LoadedANB(s) {
+		if s, _, err := reporting.ReadSetup(v.File, v.Name); err == nil && compile.ReadsCSO2017LoadedANB(s) {
 			read[tables.CSO2017LoadedANB] = true
 			break
 		}

@@ -91,8 +91,8 @@ type scenarioColumn struct {
 // scenarioDescription is the sheet's state: what the description file
 // says. The sniff proposes it, the sheet edits it, the save writes it.
 type scenarioDescription struct {
-	CSV         string           `json:"csv"`  // the data file, absolute
-	Kind        string           `json:"kind"` // interest or index
+	CSV         string           `json:"csv" path:"file"` // the data file, absolute
+	Kind        string           `json:"kind"`            // interest or index
 	Name        string           `json:"name"`
 	Delimiter   string           `json:"delimiter"`
 	SkipRows    int              `json:"skip_rows"`
@@ -102,7 +102,7 @@ type scenarioDescription struct {
 	Percent     bool             `json:"percent"` // interest: rates as percents (scale 0.01)
 	RateType    string           `json:"rate_type"`
 	Compounding string           `json:"compounding"`
-	Edit        string           `json:"edit,omitempty"` // the description being edited
+	Edit        string           `json:"edit,omitempty" path:"file"` // the description being edited
 	// Dry (a save's request only): read the description, write nothing
 	// (the sheet's summary as its choices change).
 	Dry bool `json:"dry,omitempty"`
@@ -136,7 +136,7 @@ type scenarioSniffResp struct {
 }
 
 type scenarioSniffReq struct {
-	Path string `json:"path"` // the CSV, or a description (a .yaml)
+	Path string `json:"path" path:"file"` // the CSV, or a description (a .yaml)
 	Kind string `json:"kind"`
 	// Edit reopens a description this sheet wrote (path, a .yaml) on the
 	// sheet; without it a .yaml is only said to be a layout of its kind.

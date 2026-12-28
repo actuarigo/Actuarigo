@@ -138,7 +138,7 @@ func describeMortality(_ string, value map[string]any, dir string) described {
 	}
 
 	// The table, rule by rule.
-	tables, err := blockRules(value[mTable], func(v any) (string, error) {
+	tables, err := blockRules(value[mTable], "a table", func(v any) (string, error) {
 		p := strings.TrimSpace(stringOf(v))
 		if p == "" {
 			return "", errors.New("choose a table file")
@@ -169,22 +169,22 @@ func describeMortality(_ string, value map[string]any, dir string) described {
 	var factor *float64
 	var improve string
 	if value[mImprove] != nil {
-		improve, err = blockRules(value[mImprove], func(v any) (string, error) {
+		improve, err = blockRules(value[mImprove], "improving as", func(v any) (string, error) {
 			text, err := emitValue(kindVImprove, v, dir)
 			if err != nil {
 				return "", err
 			}
-			mi, err := assumptions.ReadImprovement([]byte(text), base)
+			mi, reads, err := assumptions.ReadImprovement([]byte(text), base)
 			if err != nil {
 				return "", err
 			}
-			if valYear > 0 {
+			if valYear > 0 && !reads.Any() {
 				if m, err := mi.ForSex(assumptions.Male); err == nil {
 					f := m.Factor(exampleAge, exampleYear, valYear)
 					factor = &f
 				}
 			}
-			return improvementWords(mi, v), nil
+			return improvementWords(mi, reads, v), nil
 		})
 		if err != nil {
 			bad(mImprove, err)
@@ -194,7 +194,7 @@ func describeMortality(_ string, value map[string]any, dir string) described {
 		out.Parts[partFactor] = strconv.FormatFloat(*factor, 'g', 12, 64)
 	}
 
-	scale, err := blockRules(value[mScalar], func(v any) (string, error) {
+	scale, err := blockRules(value[mScalar], "scaled by a number", func(v any) (string, error) {
 		x, err := num(v)
 		if err != nil {
 			return "", err
@@ -207,7 +207,7 @@ func describeMortality(_ string, value map[string]any, dir string) described {
 	if err != nil {
 		bad(mScalar, err)
 	}
-	add, err := blockRules(value[mAdditive], func(v any) (string, error) {
+	add, err := blockRules(value[mAdditive], "plus a yearly rate", func(v any) (string, error) {
 		if v == nil || stringOf(v) == "" {
 			return "", nil
 		}
@@ -255,10 +255,17 @@ func describeMortality(_ string, value map[string]any, dir string) described {
 // improvementWords is an improvement in words: "improving 0.01 per year
 // from 2017 for 20 years from the valuation date", "improving by
 // mp2021.csv's rates by attained age from 2019, frozen at the valuation year"; "" for none
-// (a flat rate of 0).
-func improvementWords(mi assumptions.MortalityImprovement, raw any) string {
-	if mi.IsZero() {
+// (a flat rate of 0). reads are its numbers read per policy, said with
+// their source ("improving by a yearly rate read per policy from the
+// in-force column mi_rate, from 2017").
+func improvementWords(mi assumptions.MortalityImprovement, reads assumptions.ItemReads, raw any) string {
+	rate, rated := reads.Source("rate")
+	if mi.IsZero() && !rated {
 		return ""
+	}
+	base := strconv.Itoa(mi.BaseYear)
+	if s, ok := reads.Source("base_year"); ok {
+		base = "a base year " + readWords(s, nil)
 	}
 	var w string
 	if mi.Scale != nil {
@@ -270,11 +277,19 @@ func improvementWords(mi assumptions.MortalityImprovement, raw any) string {
 				name = filepath.Base(p) + "'s rates"
 			}
 		}
-		w = "improving by " + name + " by attained age from " + strconv.Itoa(mi.BaseYear)
+		w = "improving by " + name + " by attained age from " + base
+	} else if rated {
+		w = "improving by a yearly rate " + readWords(rate, shareWord) + ", from " + base
 	} else {
-		w = "improving " + shareWord(mi.Rate) + " per year from " + strconv.Itoa(mi.BaseYear)
+		w = "improving " + shareWord(mi.Rate) + " per year from " + base
 	}
+	years, yearsRead := reads.Source("years")
+	last, lastRead := reads.Source("last_year")
 	switch {
+	case yearsRead:
+		w += " for a number of years from the valuation date " + readWords(years, nil)
+	case lastRead:
+		w += " to a last year " + readWords(last, nil)
 	case mi.Years == 1:
 		w += " for 1 year from the valuation date"
 	case mi.Years > 0:
@@ -320,9 +335,10 @@ func countRules(v any) int {
 // blockRules puts a field's value (the page's rule list, or a plain value)
 // in words rule by rule through words: one rule for every policy as it is;
 // several joined, each after its condition ("A (for plan WL10), B (every
-// other policy)"). A rule read from the in-force file is "read from the
-// in-force file". Rules whose words are "" are left out; all "" is "".
-func blockRules(v any, words func(any) (string, error)) (string, error) {
+// other policy)"). A value read per policy is what with its source ("scaled by a
+// number read per policy from the table sc.csv"), or "read from the in-force
+// file" for one read by codes. Rules whose words are "" are left out; all "" is "".
+func blockRules(v any, what string, words func(any) (string, error)) (string, error) {
 	if v == nil {
 		return words(nil)
 	}
@@ -338,7 +354,7 @@ func blockRules(v any, words func(any) (string, error)) (string, error) {
 	for i, r := range rules {
 		var w string
 		if r.Raw != nil {
-			w = "read from the in-force file"
+			w = rawWords(r.Raw, what)
 		} else if w, err = words(r.Value); err != nil {
 			if len(rules) > 1 {
 				err = errors.New("rule " + strconv.Itoa(i+1) + ": " + err.Error())
@@ -363,6 +379,23 @@ func blockRules(v any, words func(any) (string, error)) (string, error) {
 		return "", errors.Join(errs...)
 	}
 	return strings.Join(parts, ", "), nil
+}
+
+// rawWords is a value the page holds as written ({from_inforce: a, default:
+// d}, {from_table: f}) in words: what with its source (readWords).
+func rawWords(raw any, what string) string {
+	m, _ := raw.(map[string]any)
+	s := assumptions.ReadSource{}
+	if m["codes"] == nil {
+		s.Column, s.Table = stringOf(m["from_inforce"]), stringOf(m["from_table"])
+	}
+	if s.Column == "" && s.Table == "" {
+		return "read from the in-force file"
+	}
+	if x, err := num(m["default"]); err == nil && m["default"] != nil {
+		s.Default, s.HasDefault = x, true
+	}
+	return what + " " + readWords(s, nil)
 }
 
 // noDeaths reports whether a mortality table value (the page's rule list,

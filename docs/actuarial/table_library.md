@@ -36,6 +36,12 @@ Every Table… in a field's source menu, and the pick on a table's page, opens t
 
 At the foot of the Where column are New table… and Choose a file…. A table picked on a sensitivity's page is named relative to the sensitivity's file. At the foot of the details are Open the full table and Use this table. Using a library table copies it into the model first, as section 3 describes.
 
+A table picked outside the model's folder is copied into the model's tables folder, and the input names the copy. The run reads the copy, so a later change to the original does not reach the model until the table is picked again. The same table picked again uses the copy already there, and a different table of the same name is copied under a new name. A file larger than 100 MB, one that is not a CSV file and one that cannot be read as a table are not copied, and the page says why. An input that already names a table outside the model still reads it there. Only tables are copied: an in-force file, a holdings file, a scenario set, a strategy's file and a valuation's supplied file are named where they are.
+
+The arrow beside a table opens the table of that part alone: one scale of a mortality improvement, one rate of a rider, or the table of one rule. Where a rider's rate varies by rules, its table picker does not offer Open the full table, and the arrow beside the rule does. On a sensitivity, a table opens read only until Change it in this sensitivity copies it.
+
+A table is named by a path from the file that names it, with forward slashes, on Windows and on a Mac. A backslash in a relative path is read as a folder separator on both. A full Windows path is not found on a Mac: the message says the path is on a Windows computer, and the table is chosen again.
+
 ### Tags
 
 A table may carry two tags: its kind and what it is for. Neither changes a run.
@@ -69,6 +75,7 @@ A table file is a CSV file. Header lines may come before its first row. They sta
 | Prescribed | yes for a table a regulation prescribes | No |
 | Units | rate, per 1,000, multiple or amount | It is checked |
 | Between rows | Step or Interpolate on supported axes. Step when no eligible axis remains. A table by both attained age and issue age interpolates along attained age only and steps along issue age. | Yes |
+| Index across columns | yes for a table of one index drawn across the columns on its page. The file is still one row per index value. An export to Excel does not carry it, and an import keeps it. | No |
 | Past last row | hold | Yes |
 | Past last column | hold, or continue by attained age | Yes |
 
@@ -83,6 +90,14 @@ Where prudent-estimate mortality has no date for its company or industry table, 
 - A setting with a misspelled name, or a value outside its choices, is an error that names the line.
 - The units are checked against the input that reads the table: mortality, cost of insurance, yearly renewable term, lapse and withdrawal rates, the standard assumption tables, spreads, default costs and curves, and any table read for a field declared as a rate or a multiplier. A table that declares other units is refused. A table that declares none is read in the input's usual units. Values are read as written and never converted.
 - Every number must be finite.
+- A policy year must be a whole number from 1. Rates by policy year run 1, 2, 3 and on with no gap.
+- A table picked for one number needs the column its input reads, headed value.
+- A table saved from its page is checked as the product or asset class that names it reads it. If the save would stop that file from loading, it is refused and the table is put back.
+- Text that is not a number in a heading, an index or a value refuses the save, which names the cell, also when the file already held it. A blank or repeated index is left out, and the page says so. A rate or year emptied in the middle of a list is refused, and the last one emptied goes with its row.
+- When something else keeps the product from being read far enough to check a table, the table is saved and the page says it could not be checked, and why.
+- A block pasted from a spreadsheet fills down and across from the cell it is pasted in, and adds rows. A block with more columns than the table has from that cell is not pasted.
+- A table the input cannot read, because of its units or because it is empty, shows the reason and no grid.
+- A table that already holds a number its input cannot take opens with one note that says so. A valuation's and a treaty's table pages do not have the note.
 - Rows of one combination written with two spellings of a sex, underwriting class or smoker status, such as M and male, are an error naming both lines.
 
 ### Indexes and key columns
@@ -94,7 +109,38 @@ A table's index columns are found by their headings: policy year, attained age, 
 | Read month by month | Each month's row |
 | Computed once a policy year, such as an annual rate spread over the year's months | The row in force at the policy anniversary |
 
+Decrement rates such as lapse are of the second kind: their calendar year and projection year follow the policy's anniversary.
+
+An input read once for each policy takes the lowest row of its block, whatever the index. The mortality of the statutory reserves, of prudent-estimate mortality and of the Model 805 maturity income takes a table by attained age, or by issue age and policy year, only.
+
+An issue age outside the rows of a mortality or cost of insurance table stops the run.
+
+An index left out of a table reads the same row at every value. These tables read outside their rows as follows. Any other holds its first and last rows.
+
+| Table | Outside its rows |
+|---|---|
+| Premium rates per 1,000, and a secondary guarantee's minimum premium | An issue age outside stops the run. The last policy year repeats. |
+| Dividend scale, the scale for paid-up additions, and the interest adjustment's reserves and net premiums | An age or policy year outside stops the run |
+| Purchase and cash value rates of paid-up additions | An attained age outside stops the run |
+| Surrender charge per 1,000 | An issue age outside stops the run. Policy years outside charge nothing. |
+
+A policy whose key columns find no row in one of these tables, or in a corridor, withdrawal percentage or improvement table, runs as follows:
+
+| Table | With no row |
+|---|---|
+| Premium rates, minimum premiums, and the interest adjustment's reserves and net premiums | 0 |
+| Dividend scale | No dividend. The scale for paid-up additions takes the dividend scale. |
+| Purchase rates of paid-up additions | 1 per 1 of face. Their cash value takes the purchase rates. |
+| Cash values of bonuses | None |
+| Surrender charge per 1,000, and corridor | None |
+| Lifetime withdrawal percentage | No withdrawal |
+| Mortality improvement scale | No improvement |
+
+A rate table has at most 1,000,000 rows. A key column whose every cell is a number applies from its value up to the next larger one, and the largest to everything above. Its values form a full grid with the other key columns. A blank key cell is an error.
+
 Every other column but the rate is a key column. Mortality, cost of insurance and yearly renewable term tables may start with sex, smoker and underwriting class columns, one block of rows per combination. A policy reads its own block and never another's. A blank smoker or class cell marks the composite block, which only a policy with no value reads. A policy whose combination has no block stops the run, with an error naming the combination.
+
+A rider's table takes no key columns: one with a sex, smoker or underwriting class column is refused. In a table of any other product or asset class assumption, a policy or holding that matches no row runs at the input's value for a blank. The run log counts them once for each table, with the combinations that have no row.
 
 The underwriting classes are substandard, standard, standard plus, preferred and super preferred, in any letter case, with spaces, hyphens or underscores between words. Residual standard (residual, RS) is read as standard. Smoker status is smoker (S, SM) or nonsmoker (NS).
 
@@ -165,7 +211,9 @@ Add CSV files…, at the foot of the Where column of the Tables view, copies a C
 | A new name | Copied under its own name |
 | The same file is there under that name | That copy is used |
 | A different file has that name | Copied with _2 (then _3) added to its name. The file there is never replaced. |
-| Not a CSV file the table readers can open, or no rows | Refused, with the reason. Nothing is copied. |
+| Not a CSV file the table readers can open, larger than 100 MB, or no rows | Refused, with the reason. Nothing is copied. |
+
+An older mortality, cost of insurance, yearly renewable term or rider table with select columns is converted to one rate per row, in a copy of the source code, by `go run ./tools/convert_select_ultimate <file.csv>`. `-dry-run` reports the files that would change, and `-units` and `-source` supply what the file does not say.
 
 A CSV file with no header lines is copied as it is. Nothing asks for a name or a kind.
 
@@ -273,4 +321,4 @@ The import's report is the app's, with the heading of the edits section in capit
 - A reserve basis's table and a valuation file's table have no table page. The Tables view lists them and says they are changed in their files.
 - The EBS default and downgrade cost tables ship with the EBS basis, not in the library.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

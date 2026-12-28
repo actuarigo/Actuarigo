@@ -10,9 +10,10 @@
 // while searching. The rest of the section (the table, scale, addition,
 // deaths within the year, the read-back) is the layout's own rows.
 
-import { h, field, register, fill, segmented, rateBox, num, decimalText, tableField, tableChoices, browseTable } from "./ui.js";
+import { losePick, tookAway, lostAway, NOT_TAKEN } from "./picker.js";
+import { h, field, register, fill, segmented, rateBox, num, typing, decimalText, tableField, tableChoices, browseTable, ownPart } from "./ui.js";
 import { registerEditor, editor, one, flat, same } from "./form.js";
-import { sourceField, sourceMenu } from "./kit.js";
+import { sourceField, sourceMenu, tablePages } from "./kit.js";
 import { kitRow } from "./premiums.js";
 import { varyBy, openRules } from "./varies.js";
 import { alsoSet } from "./alsoset.js";
@@ -76,37 +77,16 @@ register("v_improvement", improvement);
 // FEATURE is the improvement's feature (schema.go): None is it off.
 const FEATURE = "improvement";
 
+// SCALE is the scale's own key, the file inside the improvement: its table
+// page shows the scale and sets only it, the type and years beside it kept.
+const PLACE = "mortality.improvement.";
+const SCALE = PLACE + "scale";
+
 // held keeps, by document, what a choice set aside (the flat rate while a
 // scale is chosen, the last year while the count is, ...) and the
 // Improvement runs choice while its year or count is still blank, so
 // going back restores them until the page is left.
 const held = new Map();
-
-// whole checks a typed year or count: a whole number, or blank.
-const whole = (t) => {
-  const x = num(t);
-  if (Number.isNaN(x)) return { err: `Must be a number — you typed ${t.trim()}` };
-  if (x !== null && !Number.isInteger(x)) return { err: `Must be a whole number — you typed ${t.trim()}` };
-  return { x };
-};
-
-// numberRow is a sub-row's source field on Value: typed text checked by
-// check (an error under the label), set(x) with the number or null.
-function numberRow(label, value, unit, check, set, opt = {}) {
-  const errEl = h("div", { class: "errtext", "data-num-err": "" });
-  const el = sourceField({ name: label, value: value === null || value === undefined ? "" : decimalText(value), unit, placeholder: opt.placeholder || "",
-    inherited: !!opt.inherited,
-    onValue: (t) => {
-      const r = check(t);
-      errEl.textContent = r.err || "";
-      el.classList.toggle("err", !!r.err);
-      if (!r.err) set(r.x);
-    } });
-  const row = kitRow(label, el, { sub: true, attrs: { "data-part": opt.part } });
-  if (opt.sub2) row.classList.add("sub2");
-  row.querySelector(".lbl").append(errEl);
-  return row;
-}
 
 function kitImprovement(f, value, onChange, ctx) {
   const key = (ctx.field && ctx.field.key) || f.key;
@@ -116,8 +96,11 @@ function kitImprovement(f, value, onChange, ctx) {
   const box = h("div", { class: "krowset", "data-improvement": "" });
   let rules = value;
   let start = null; // the field the rules editor starts varying by
+  let opened = false; // Value picked on every product, its rate not typed yet: nothing to save
+  const gone = (name, k = "improvement") => lostAway(keep, "improvement", name) || lostAway(keep, k, name);
   const isOn = () => (form ? form.featureOn(FEATURE) : true);
-  const base = () => ({ ...(f.default || { rate: 0, type: "generational", base_year: 2015 }) });
+  // (ctx.blockStart, on every product: nothing filled in, a part not given is each product's.)
+  const base = () => ({ ...(ctx.blockStart || f.default || { rate: 0, type: "generational", base_year: 2015 }) });
 
   // pick is the Improvement row's choice: None turns the feature off (the
   // form asks first when it holds values); Generational or Static turn it
@@ -142,6 +125,7 @@ function kitImprovement(f, value, onChange, ctx) {
   const draw = () => {
     const on = isOn();
     const single = start === null && (rules == null || one(rules) !== undefined);
+    if (!on || !single) tookAway(keep, "improvement");
     const v = { ...(one(rules) ?? base()) };
     const type = !on ? "none" : v.type === "static" ? "static" : "generational";
     // A sensitivity's page (SN2b §2): Base first, the base's choice; its
@@ -150,7 +134,7 @@ function kitImprovement(f, value, onChange, ctx) {
     const bv = bv0 && typeof bv0 === "object" ? bv0 : {};
     const btype = ctx.sensPart && form ? (!form.baseOn(FEATURE) ? "none" : bv.type === "static" ? "static" : "generational") : null;
     const WORDS = { none: "None", generational: "Generational", static: "Static" };
-    const choice = segmented("Improvement", [["none", "None"], ["generational", "Generational"], ["static", "Static"]], type, pick,
+    const choice = segmented("Improvement", [["none", "None"], ["generational", "Generational"], ["static", "Static"]], on && single && ownPart(ctx) && !given(v.type) ? undefined : type, pick,
       btype ? { sensitivity: { state: type === btype && same(rules ?? null, ctx.sensBase ?? null) ? "base" : "", base: WORDS[btype], pick: () => form.sensRevert(key) } } : {});
     const ps = (id, bx, x, set, show = String) => (ctx.sensPart ? ctx.sensPart(id, bx, x, set, given(bx) && typeof bx !== "object" ? show(bx) : undefined) : null);
     const rows = [kitRow(f.name || "Improvement", choice, { attrs: { "data-improvement-type": type } })];
@@ -174,6 +158,20 @@ function kitImprovement(f, value, onChange, ctx) {
       return;
     }
     const write = () => { rules = flat({ ...v }); onChange(rules); };
+    // landed writes a pick once it is read, into the improvement as it is
+    // then: its other rows can have been set, and drawn, meanwhile. Switched
+    // off, or varied, it takes none.
+    // (Nor one made before either, though on again since: gone.)
+    const landed = (edit) => {
+      if (!isOn()) { losePick(f.name || "Improvement", "improvement was turned off"); return; }
+      if (start !== null || (rules != null && one(rules) === undefined)) { losePick(f.name || "Improvement", NOT_TAKEN); return; }
+      if (gone(f.name || "Improvement")) return;
+      const x = { ...(one(rules) ?? base()) };
+      edit(x);
+      rules = flat(x);
+      onChange(rules);
+      draw();
+    };
     const inherited = !!ctx.inherited;
     // Varies by… (the source menus' last entry): the whole improvement
     // varies, a branch per value of the field picked, or the rules editor.
@@ -194,7 +192,7 @@ function kitImprovement(f, value, onChange, ctx) {
     const toRate = () => {
       keep.scale = v.scale;
       delete v.scale;
-      v.rate = keep.rate ?? 0;
+      if (keep.rate != null || !ctx.blockStart) v.rate = keep.rate ?? 0; else opened = true;
       write();
       draw();
     };
@@ -207,32 +205,36 @@ function kitImprovement(f, value, onChange, ctx) {
       const extra = {
         blank: "0", columns: ctx.line ? cols : [],
         pick: async (p) => {
+          if (p === "browse") { const q = await browseTable(ctx.dir || "", v.scale, "Improves by"); if (q) landed((x) => { delete x.rate; x.scale = q; }); return true; }
           if (p === "default") { keep.scale = v.scale; delete v.scale; delete v.rate; write(); draw(); return true; }
-          if (p.startsWith("inforce:")) { const a = await readColumn(ctx, p.slice(8)); if (a) { keep.scale = v.scale; delete v.scale; v.rate = { from_inforce: a }; write(); draw(); } return true; }
+          if (p.startsWith("inforce:")) { const a = await readColumn(ctx, p.slice(8)); if (a) landed((x) => { keep.scale = x.scale; delete x.scale; x.rate = { from_inforce: a }; }); return true; }
           return false;
         } };
       // Its key is the standard input's: the table check reads it as the
       // run does, by attained age, never as a number read once per policy.
-      by = tableField({ key: "mortality.improvement.scale", name: "Improves by", kind: "v_path", unit_tab: "scale" }, v.scale, (p) => { v.scale = p ?? ""; write(); },
-        { ...ctx, tableHref: null, named: true, toValue: toRate, more, extra });
+      by = tableField({ key: SCALE, name: "Improves by", kind: "v_path", unit_tab: "scale" }, v.scale, (p) => { v.scale = p ?? ""; write(); },
+        { ...ctx, tableHref: null, pageHref: tablePages.href ? tablePages.href(SCALE) : null, named: true, toValue: toRate, more, extra });
     } else {
       // UI03: Default (blank: 0), Value, In-force (the rate per policy from
       // a column), Table (a scale), Varies by….
       const reads = v.rate && typeof v.rate === "object" && v.rate.from_inforce;
-      const mode = reads ? "inforce" : v.rate === undefined || v.rate === null ? "default" : "value";
+      const mode = reads ? "inforce" : (v.rate === undefined || v.rate === null) && !opened ? "default" : "value";
       const cols = inforceColumns(ctx.summary);
-      by = sourceField({ name: "Improves by", mode, value: reads ? attrColumn(ctx.summary, v.rate.from_inforce) || v.rate.from_inforce : mode === "value" ? decimalText(v.rate) : "", unit: "rate / year", inherited, blankMeaning: "0",
+      const rateWas = v.rate;
+      const put = typing((x) => { if (x === null && ctx.blockStart) delete v.rate; else v.rate = x ?? 0; write(); }, () => { if (rateWas === undefined) delete v.rate; else v.rate = rateWas; write(); });
+      by = sourceField({ name: "Improves by", mode, value: reads ? attrColumn(ctx.summary, v.rate.from_inforce) || v.rate.from_inforce : mode === "value" && given(v.rate) ? decimalText(v.rate) : "", unit: "rate / year", inherited, own: ownPart(ctx), blankMeaning: ownPart(ctx) || "0",
         sensitivity: reads ? null : ps("rate", bv.rate, v.rate, (x) => { if (x === null || x === undefined) delete v.rate; else v.rate = x; write(); }, decimalText),
         menu: async () => ({
-          items: sourceMenu({ mode, blank: "0", columns: ctx.line ? cols : [], tables: await tableChoices(ctx.dir || "", keep.scale || ""), tablesAsIs: true,
+          items: sourceMenu({ mode, own: ownPart(ctx), blank: "0", columns: ctx.line ? cols : [], tables: await tableChoices(ctx.dir || "", keep.scale || ""), tablesAsIs: true,
             varies: more.some((x) => x.label === "Varies by…") ? {} : false, more }).items,
           pick: async (p) => {
             if (!p) return;
-            if (p === "value") { if (mode !== "value") { v.rate = 0; write(); draw(); } return; }
+            if (p === "value") { if (mode !== "value") { if (ctx.blockStart) { opened = true; delete v.rate; } else v.rate = 0; write(); draw(); } return; }
+            opened = false;
             if (p === "default") { delete v.rate; write(); return draw(); }
-            if (p.startsWith("inforce:")) { const a = await readColumn(ctx, p.slice(8)); if (a) { v.rate = { from_inforce: a }; write(); draw(); } return; }
+            if (p.startsWith("inforce:")) { const a = await readColumn(ctx, p.slice(8)); if (a) landed((x) => { x.rate = { from_inforce: a }; }); return; }
             if (p.startsWith("more:")) return more[0].run(by.querySelector(".src"));
-            if (p === "browse") { const q = await browseTable(ctx.dir || "", keep.scale || "", "Improvement scale"); if (q) toScale(q); return; }
+            if (p === "browse") { const q = await browseTable(ctx.dir || "", keep.scale || "", "Improvement scale", ""); if (q) landed((x) => { keep.rate = x.rate; delete x.rate; x.scale = q; }); return; }
             toScale(p);
           } }),
         onValue: (t) => {
@@ -240,21 +242,22 @@ function kitImprovement(f, value, onChange, ctx) {
           const msg = Number.isNaN(x) ? `Must be a number — you typed ${t.trim()}` : x !== null && (x <= -1 || x >= 1) ? `Must be between -1 and 1 — you typed ${t.trim()}` : "";
           errEl.textContent = msg;
           by.classList.toggle("err", !!msg);
-          if (!msg) { v.rate = x ?? 0; write(); }
+          put(msg ? NaN : x);
         } });
     }
-    const byRow = kitRow("Improves by", by, { sub: true, attrs: { "data-part": v.scale !== undefined ? "scale" : "rate" } });
+    const byRow = kitRow("Improves by", by, { sub: true, attrs: { "data-part": v.scale !== undefined ? "scale" : "rate", "data-table-key": v.scale !== undefined ? SCALE : "" } });
     byRow.querySelector(".lbl").append(errEl);
     rows.push(byRow);
 
     // From base year: the standard field (UI03, leafSource).
     {
-      const el = leafSource("From base year", v.base_year, (x) => {
+      const el = leafSource("From base year", v.base_year, (x, quiet) => {
+        if (gone("From base year")) return;
         const was = typeof v.base_year === "number" || v.base_year === undefined;
         if (x === null || x === undefined) delete v.base_year; else v.base_year = x;
         write();
-        if (typeof x !== "number" || !was) draw();
-      }, { unit: "year", blank: "the table's base year", inherited, ctx, vary: more[0].run, read: (x) => Math.round(x), show: (x) => String(x),
+        if (!quiet && (typeof x !== "number" || !was)) draw();
+      }, { place: key + ".base_year", unit: "year", blank: "2015", inherited, ctx, vary: more[0].run, show: (x) => String(x),
         sens: ps("base_year", bv.base_year, v.base_year, (x) => { if (x === null || x === undefined) delete v.base_year; else v.base_year = x; write(); }) });
       const row = kitRow("From base year", el, { sub: true, attrs: { "data-part": "base_year" } });
       row.querySelector(".lbl").append(el.err);
@@ -266,6 +269,7 @@ function kitImprovement(f, value, onChange, ctx) {
     const runs = given(v.last_year) ? "year" : given(v.years) ? "years" : keep.runs || "end";
     const toRuns = (m) => {
       for (const [mode, k] of [["year", "last_year"], ["years", "years"]]) {
+        if (mode !== m) tookAway(keep, k);
         if (mode === m) { if (!given(v[k]) && given(keep[k])) v[k] = keep[k]; } else if (given(v[k])) { keep[k] = v[k]; delete v[k]; }
       }
       keep.runs = m;
@@ -273,19 +277,21 @@ function kitImprovement(f, value, onChange, ctx) {
       draw();
       box.querySelector("[data-part=" + (m === "year" ? "last_year" : "years") + "] input")?.focus();
     };
-    const RUNS = [["end", "Without end"], ["year", "To a calendar year"], ["years", "For N years from valuation"]];
+    // (On every product no end typed is each product's own.)
+    const RUNS = [["end", ownPart(ctx) ? "Each product's own" : "Without end"], ["year", "To a calendar year"], ["years", "For N years from valuation"]];
     const bRuns = given(bv.last_year) ? "year" : given(bv.years) ? "years" : "end";
     const runsSens = ps("runs", bRuns, runs, () => { for (const k of ["last_year", "years"]) { if (given(bv[k])) v[k] = bv[k]; else delete v[k]; } keep.runs = bRuns; write(); }, () => (RUNS.find(([k]) => k === bRuns) || [])[1]);
     rows.push(kitRow("Improvement runs", segmented("Improvement runs", RUNS, runs, toRuns, { sensitivity: runsSens }),
       { sub: true, attrs: { "data-part": "runs", "data-runs": runs } }));
     // The run's end: the standard field (UI03, leafSource).
     const leafRow = (label, key, unit, blank) => {
-      const el = leafSource(label, v[key], (x) => {
+      const el = leafSource(label, v[key], (x, quiet) => {
+        if (gone(label, key)) return;
         const was = typeof v[key] === "number" || v[key] === undefined;
         if (x === null || x === undefined) delete v[key]; else v[key] = x;
         write();
-        if (typeof x !== "number" || !was) draw();
-      }, { unit, blank, inherited, ctx, vary: more[0].run, read: (x) => Math.round(x), show: (x) => String(x),
+        if (!quiet && (typeof x !== "number" || !was)) draw();
+      }, { place: PLACE + key, unit, blank, inherited, ctx, vary: more[0].run, show: (x) => String(x),
         sens: ps(key, bv[key], v[key], (x) => { if (x === null || x === undefined) delete v[key]; else v[key] = x; write(); }) });
       const row = kitRow(label, el, { sub: true, attrs: { "data-part": key } });
       row.classList.add("sub2");

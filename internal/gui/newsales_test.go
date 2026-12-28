@@ -328,23 +328,52 @@ func TestSalesCheck(t *testing.T) {
 // A lost response is retryable. A changed file or persisted link prevents
 // removal of the entire set, including its cells.
 func TestProvisionalSalesCancellation(t *testing.T) {
-	for _, mode := range []string{"cancel", "changed", "linked", "confirmed"} {
+	for _, mode := range []string{"cancel", "changed", "replaced", "linked", "shared cells", "confirmed", "occupied", "early cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			s, td := recentServer(t)
 			plan := filepath.Join(td, "sales_term_nb.yaml")
 			cells := filepath.Join(td, "sales_term_nb_cells.csv")
 			asm := filepath.Join(td, "liability_assumptions_term_nb.yaml")
 			req := salesSaveReq{Line: "term_nb", Path: plan, Provisional: true, Create: &productsReq{Parent: "term"}, Cells: auditCells, Values: map[string]any{"cells_layout": "builtin:standard", "issues": []any{map[string]any{"from": "2027-01", "to": "2027-12", "policies_per_month": 10}}}}
+			if mode != "confirmed" {
+				req.RequestID = "sale-0123456789abcdef0123456789abcdef"
+			}
+			if mode == "occupied" || mode == "early cancel" {
+				if mode == "occupied" {
+					salesAuditFile(t, plan, "unrelated")
+				} else if got := auditSaveSales(t, s, salesSaveReq{Cancel: req.RequestID}); got["ok"] != true {
+					t.Fatal(got)
+				}
+				if got := auditSaveSales(t, s, req); got["ok"] != false {
+					t.Fatalf("unexpected creation: %v", got)
+				}
+				if got := auditSaveSales(t, s, salesSaveReq{Cancel: req.RequestID}); got["ok"] != true {
+					t.Fatal(got)
+				}
+				if mode == "occupied" && read(t, plan) != "unrelated" || mode == "early cancel" && s.files().Exists(plan) || s.files().Exists(cells) || s.files().Exists(asm) {
+					t.Fatal("failed creation changed files")
+				}
+				return
+			}
 			out := auditSaveSales(t, s, req)
 			receipt, _ := out["receipt"].(string)
-			if receipt == "" {
+			if receipt == "" || req.RequestID != "" && receipt != req.RequestID {
 				t.Fatalf("no receipt: %v", out)
 			}
 			before := map[string]string{plan: read(t, plan), cells: read(t, cells), asm: read(t, asm)}
 			switch mode {
+			case "replaced":
+				if err := os.Rename(plan, plan+".original"); err != nil {
+					t.Fatal(err)
+				}
+				salesAuditFile(t, plan, before[plan])
 			case "changed":
 				before[cells] += "outside edit\n"
 				salesAuditFile(t, cells, before[cells])
+			case "shared cells":
+				salesAuditFile(t, filepath.Join(td, "another.yaml"), before[plan])
+				p := s.modelPath()
+				salesAuditFile(t, p, read(t, p)+"  - {name: another, new_sales_of: term, new_business: another.yaml}\n")
 			case "linked":
 				p := s.modelPath()
 				salesAuditFile(t, p, read(t, p)+"  - {name: term_nb, new_sales_of: term, new_business: sales_term_nb.yaml, assumptions: liability_assumptions_term_nb.yaml}\n")

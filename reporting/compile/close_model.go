@@ -79,8 +79,23 @@ func ValuationIndex(setup reporting.Setup, date string) *runner.ValuationIndex {
 // (EB2a §5, P4): for each basis, in the model's order, an entity belongs to
 // the first valuation listing it (a blank list lists every entity), and a
 // later one leaves it out (Setup.HeldElsewhere); Setup.Others are the
-// earlier valuations' files read. Nothing is refused.
+// earlier valuations' files read. An earlier file of the basis that its page
+// is to put right (reporting.Repair) is refused, as its own run refuses it;
+// one of another basis says nothing this valuation reads.
 func WithHeld(set projection.Settings, setup reporting.Setup) (reporting.Setup, error) {
+	return withHeld(set, setup, nil)
+}
+
+// WithHeldForPage is WithHeld for a page and a save, where an earlier
+// valuation whose file is to be put right still says its entities: stopped
+// are those valuations' names. A run, which WithHeld stops, is refused until
+// their files are put right.
+func WithHeldForPage(set projection.Settings, setup reporting.Setup) (out reporting.Setup, stopped []string, err error) {
+	out, err = withHeld(set, setup, &stopped)
+	return out, stopped, err
+}
+
+func withHeld(set projection.Settings, setup reporting.Setup, stopped *[]string) (reporting.Setup, error) {
 	if setup.Basis() == "" {
 		return setup, nil
 	}
@@ -89,7 +104,14 @@ func WithHeld(set projection.Settings, setup reporting.Setup) (reporting.Setup, 
 		if other.Name == setup.Name {
 			break
 		}
-		o, err := reporting.LoadSetup(other.File, other.Name)
+		o, repairs, err := reporting.ReadSetup(other.File, other.Name)
+		if err == nil && len(repairs) > 0 && o.Basis() == setup.Basis() {
+			if stopped != nil {
+				*stopped = append(*stopped, other.Name)
+			} else {
+				_, err = reporting.LoadSetup(other.File, other.Name)
+			}
+		}
 		if err != nil {
 			return setup, fmt.Errorf("valuation %s: %w", other.Name, err)
 		}
@@ -117,14 +139,14 @@ func WithHeld(set projection.Settings, setup reporting.Setup) (reporting.Setup, 
 
 // PreviewSetup is setup as the close of date reads it, for a page that
 // compiles a valuation outside a close (the setup readback, a setup save's
-// check): the held-elsewhere scope (WithHeld) and the per-close settings of
+// check): the held-elsewhere scope (WithHeldForPage) and the per-close settings of
 // date (ForClose), the path a close's run takes. date "" is the
 // valuation's own first date (OwnDate): never the model's.
 func PreviewSetup(set projection.Settings, setup reporting.Setup, plans []*plan.Plan, date string) (reporting.Setup, error) {
 	if date == "" {
 		date = OwnDate(setup)
 	}
-	setup, err := WithHeld(set, setup)
+	setup, _, err := WithHeldForPage(set, setup)
 	if err != nil {
 		return setup, err
 	}

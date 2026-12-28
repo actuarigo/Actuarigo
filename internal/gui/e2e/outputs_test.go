@@ -91,6 +91,15 @@ func TestOutputsPages(t *testing.T) {
 		t.Errorf("scenario run groups: %s", got)
 	}
 
+	// A newer run beside the configured folders belongs to neither
+	// projection. It must not appear or displace the latest badge.
+	other := filepath.Join(filepath.Dir(e.td), "unrelated")
+	if err := os.Mkdir(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "aggregate_summary.csv"), []byte("other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	e.open("/outputs/runs")
 	var rows [][]string
 	e.js(`[...document.querySelectorAll("table.runs tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent))`, &rows)

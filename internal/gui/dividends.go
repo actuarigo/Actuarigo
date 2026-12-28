@@ -17,6 +17,7 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -299,6 +300,7 @@ func dividendInterestChunk(product string) layoutItem {
 // the page writes them (emitGeneric) and reads the block through the
 // loader, its tables relative to path (the liability file's).
 func readDividendsBlock(values map[string]any, path string) (*assumptions.Dividends, error) {
+	values = maps.Clone(values)
 	var fs []assumptionField
 	for _, f := range dividendFields {
 		// The other method's keys (a page's read-back holds them all) are
@@ -307,7 +309,13 @@ func readDividendsBlock(values map[string]any, path string) (*assumptions.Divide
 			continue
 		}
 		if item, shape := listShape(f.Key); item != nil {
-			f.Item, f.Shape = item, shape // as the liability schema has it: the list is written as saved
+			f.Item, f.Shape = item, shape
+		} else if f.Kind == kindVItemList {
+			// Terminal declarations still hold the file list inside one page rule.
+			values[f.Key] = oneValue(values[f.Key])
+		}
+		if f.Item != nil && omitted(f, values[f.Key], "") {
+			continue
 		}
 		fs = append(fs, f)
 	}
@@ -432,7 +440,7 @@ func dividendScaleWords(d *assumptions.Dividends, inUse []string) string {
 		}
 		rate := "the dividend interest rate"
 		if r, ok := flatOf(a.DividendRate); ok && !r.Source.ReadsScenario() {
-			rate = shareWord(r.Source.Rate)
+			rate = shareWord(fixedRate(r))
 		}
 		s = append(s, fmt.Sprintf("Each dividend adds (%s − %s) × %s.", rate, varWords(a.ScaleRate, shareWord, "the scale rate"), base))
 	}
@@ -495,7 +503,16 @@ func accumulationRateWords(d *assumptions.Dividends) string {
 	case r.Source.ReadsScenario():
 		return " at the scenario's rate"
 	}
-	return " at " + shareWord(r.Source.Rate) + " per year"
+	return " at " + shareWord(fixedRate(r)) + " per year"
+}
+
+// fixedRate is a fixed rate as the run uses it: its floor where that is the
+// higher.
+func fixedRate(r assumptions.FlooredRate) float64 {
+	if r.Floor != nil {
+		return max(r.Source.Rate, *r.Floor)
+	}
+	return r.Source.Rate
 }
 
 // joinOr is "a", "a or b", "a, b or c".
@@ -550,13 +567,10 @@ func bonusWords(d *assumptions.Dividends) string {
 // varWords is a number that can vary by policy in words: its one value
 // through words, else varied.
 func varWords(v assumptions.Varying[float64], words func(float64) string, varied string) string {
-	if x, ok := flatOf(v); ok && v.IsSet() {
+	if x, ok := flatOf(v); ok { // 0 for none
 		return words(x)
 	}
-	if !v.IsSet() {
-		return words(0)
-	}
-	return varied + " that varies by policy"
+	return variesWords(v, varied, words)
 }
 
 // yearWords is a whole-number year that can vary by policy in words: one

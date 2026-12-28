@@ -31,7 +31,7 @@ func TestRepairCohortMonthlySurvival(t *testing.T) {
 						}
 						b.MortalityTable = assumptions.Flat(table)
 						b.MortalityMonthly = method
-						imp, err := assumptions.ReadImprovement([]byte(fmt.Sprintf("rate: %g\ntype: generational\nbase_year: 2020\n", improvement)), "")
+						imp, _, err := assumptions.ReadImprovement([]byte(fmt.Sprintf("rate: %g\ntype: generational\nbase_year: 2020\n", improvement)), "")
 						if err != nil {
 							t.Fatal(err)
 						}

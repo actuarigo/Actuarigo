@@ -315,3 +315,44 @@ func TestEC2bSpiaPremiumTax(t *testing.T) {
 	fileHas(t, filepath.Join(e.td, "liability_assumptions_spia.yaml"), "premium_tax: 0.015")
 	e.noErrors("SPIA premium tax")
 }
+
+// An Every product save must keep both source selections when the
+// sensitivity is opened again from disk.
+func TestEveryProductCostSources(t *testing.T) {
+	e, model := sn2aEnv(t)
+	layout := filepath.Join(model, "inforce_layout.yaml")
+	raw, err := os.ReadFile(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(layout, append(raw, []byte("\nattributes:\n  start: {column: pay_years}\n")...), 0644); err != nil {
+		t.Fatal(err)
+	}
+	table := filepath.Join(model, "cost.csv")
+	if err := os.WriteFile(table, []byte("plan_code,value\nSPDA7,37\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(model, "sens", "all_lapse_all.yaml")
+	if err := os.WriteFile(path, []byte("format_version: 2\nexpenses:\n  items: [{name: Probe, charged_on: per_policy, rate: 12}]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	route := sensRoute("lapse_all", "", "expenses/0")
+	rate := costRow("expenses.items", "rate")
+	year := costRow("expenses.items", "from_policy_year")
+	e.open(route)
+	e.srcTable(rate, table)
+	e.srcColumn(year, "pay_years")
+	if msg := e.isSave(); msg != "" {
+		t.Fatal(msg)
+	}
+	e.open("/sensitivities/all")
+	e.open(route)
+	e.wait(`!!document.querySelector("` + rate + ` .src")`)
+	if src, txt := e.srcShown(rate); src != "Table" || !strings.Contains(txt, "cost.csv") {
+		t.Errorf("rate reopened as %s %q", src, txt)
+	}
+	if src, txt := e.srcShown(year); src != "In-force" || !strings.Contains(txt, "pay_years") {
+		t.Errorf("start year reopened as %s %q", src, txt)
+	}
+	e.noErrors("Every product expense sources")
+}

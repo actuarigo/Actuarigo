@@ -9,20 +9,17 @@
 // for the rates themselves, blank. The scale,
 // addition, shock and dynamic lapse stay where they are and apply on top.
 
-import { h, fill, pickFile, clone, resolvePath, tableName, tableChoices } from "./ui.js";
+import { h, fill, browseTable, clone, resolvePath, tableName, tableChoices } from "./ui.js";
 import { api } from "./api.js";
 import { registerEditor, editor, flat } from "./form.js";
 import { variesEditor } from "./varies.js";
-import { blankShort, sourceField, sourceMenu, tablePages } from "./kit.js";
+import { blankShort, sourceField, sourceMenu, tablePages, relTable } from "./kit.js";
 import { inforceColumns, readColumn } from "./widgets.js";
 
 // fileOf and columnsOf read a table key's value: a file, or {file,
 // columns}.
 export const fileOf = (v) => (typeof v === "string" ? v.trim() : v && typeof v === "object" && typeof v.file === "string" ? v.file.trim() : "");
 const columnsOf = (v) => (v && typeof v === "object" && v.columns && typeof v.columns === "object" ? { ...v.columns } : {});
-
-// relTo writes a path under dir relative to it (the YAML's folder).
-export const relTo = (dir, p) => (dir && p && p.startsWith(dir.replace(/[\\/]$/, "") + "/") ? p.slice(dir.replace(/[\\/]$/, "").length + 1) : p);
 
 // tableCheck is a rate table's check (POST /api/rate-table/check): cols,
 // the file's columns and how each is read (matched by its header, a
@@ -121,7 +118,7 @@ export function tableKeyRow(o) {
   // TB1a's interpolate).
   const setFile = (p) => {
     const keep = v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== "file")) : {};
-    ctx.form.setValue(TABLE, Object.keys(keep).length ? { file: relTo(dir, p), ...keep } : relTo(dir, p));
+    ctx.form.setValue(TABLE, Object.keys(keep).length ? { file: relTable(dir, p), ...keep } : relTable(dir, p));
   };
   const before = () => { if (o.before) o.before(); };
   const cleared = () => (o.cleared === undefined ? null : clone(o.cleared));
@@ -148,7 +145,7 @@ export function tableKeyRow(o) {
           ctx.form.setValue(TABLE, null, false);
           return ctx.form.setValue(RATES, [{ when: {}, raw: { from_inforce: a } }]);
         }
-        if (x === "browse") x = await pickFile({ start: path, title: name });
+        if (x === "browse") x = await browseTable(dir, file, name);
         if (x) setFile(x);
       } };
     } });

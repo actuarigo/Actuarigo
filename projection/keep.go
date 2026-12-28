@@ -15,7 +15,6 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 )
 
@@ -128,7 +127,7 @@ func (f *keepRuleFile) UnmarshalYAML(unmarshal func(any) error) error {
 		// This one compatibility comparison asks what the former reader
 		// saw, not what a numeric setting means today. Re-read the intact
 		// tokens without applying the strict reader's decimal rule.
-		if err := yaml.Unmarshal([]byte(source.String()), &old); err != nil {
+		if err := yamlx.Unmarshal([]byte(source.String()), &old); err != nil {
 			if err := unmarshal(&old); err != nil {
 				return err
 			}

@@ -183,6 +183,17 @@ func TestNumericKeysTakeOperators(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// The file on its own, as an every-product sensitivity's is checked
+		// before it merges (ACT-176): an operator on a list is no type error.
+		own, _, err := yamlx.ReadLayer(filepath.Join(dir, "child.yaml"), Options(nil))
+		if err != nil {
+			t.Errorf("%s: %v", k, err)
+			continue
+		}
+		own.Delete(yamlx.ExtendsKey)
+		if err := CheckKeys(own); err != nil {
+			t.Errorf("%s: {times: 2} on its own: %v", k, err)
+		}
 		doc, _, _, err := yamlx.LoadMergedWith(filepath.Join(dir, "child.yaml"), Options(nil))
 		if err != nil {
 			t.Errorf("%s: %v", k, err)

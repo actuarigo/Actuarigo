@@ -5,17 +5,22 @@
 // onChange with a copy. Labels here are the parts' plain names; the values'
 // keys are the file's.
 
-import { h, button, field, register, listHooks, yamlInput, fill, declareAttribute, askSharedFormat, snake, num, pctText, checkNumber, segmented, toast, decimalText, tableChoices, browseTable, tenorWords } from "./ui.js";
-import { sourceField, blankShort, sourceMenu, listShape, listWord, tablePages } from "./kit.js";
+import { liveName } from "./dom.js";
+import { h, button, field, register, listHooks, yamlInput, fill, declareAttribute, askSharedFormat, snake, num, typing, heldBefore, labelErr, pctText, checkNumber, segmented, toast, decimalText, tableChoices, browseTable, tenorWords, ownPart } from "./ui.js";
+import { sourceField, blankShort, sourceMenu, listShape, listWord, tablePages, tablePart, relTable, readPicked } from "./kit.js";
 import { api } from "./api.js";
 import { shell } from "./shell.js";
+import { readingColumn, drawnSet, pickSet } from "./picker.js";
+import { one } from "./editors.js";
 
 // sub(parts, obj, onChange, ctx): a small form over an object's keys. parts:
 // [key, name, kind, extra]; extra.shown is what a key left out means (shown,
 // not written), extra.help a line under the input, extra.note a line above
 // it. A number of a block-valued assumption (ctx.field a v_ kind) may be
-// read from the in-force file instead (leafNumber).
-function sub(parts, obj, onChange, ctx) {
+// read from the in-force file instead (leafNumber). base: on a sensitivity's
+// page, the base's block (baseBlock): each number part is on Base while it is
+// the base's (form.js partSens).
+function sub(parts, obj, onChange, ctx, base) {
   const v = { ...(obj || {}) };
   const set = (k, x) => {
     if (x === null || x === "" || x === undefined) delete v[k];
@@ -32,6 +37,8 @@ function sub(parts, obj, onChange, ctx) {
     return !base ? "" : extra && extra.whole ? base : base + "." + key;
   };
   const inner = ctx;
+  // On every product a choice not made is each product's own: none is marked.
+  const unmarked = !!ownPart(ctx);
   // On a kit page, a number part is the standard source field (UI03,
   // leafSource): Default, Value, a column, a table, Varies by… (the whole
   // block, through its own field above).
@@ -40,25 +47,36 @@ function sub(parts, obj, onChange, ctx) {
     const std = ctx && ctx.kit && /^(number|integer)$/.test(kind);
     const sched = ctx && ctx.kit && kind === "vector" && !!partKey(key, extra);
     const varyNote = "the whole block varies by policy: its Varies by";
-    const el = std ? leafSource(name, v[key], (x) => {
+    const el = std ? leafSource(name, v[key], (x, quiet) => {
       const was = typeof v[key] === "number" || v[key] === undefined;
       set(key, x);
+      if (quiet) return;
       if (typeof x !== "number" || !was) draw();
-    }, { unit: (extra && extra.unit) || "", blank: (extra && extra.blank) || (extra && extra.shown != null ? String(extra.shown) : ""), ctx, varyNote,
-      ...(kind === "integer" ? { read: (x) => Math.round(x), show: (x) => String(x) } : {}) })
+    }, { place: partKey(key, extra), beside: (extra && extra.beside) || "", unit: (extra && extra.unit) || "", blank: (extra && extra.blank) || (extra && extra.shown != null ? String(extra.shown) : ""), ctx, varyNote,
+      sens: base ? ctx.sensPart(key, base[key], v[key], (x) => set(key, x), typeof base[key] === "number" ? decimalText(base[key]) : undefined) : null,
+      ...(kind === "integer" ? { show: (x) => String(x) } : {}) })
       : sched ? leafSchedule(name, v[key], (x, quiet) => { set(key, x); if (!quiet) draw(); },
-        { unit: (extra && extra.unit) || "", blank: (extra && extra.blank) || "none", ctx, varyNote, gridLabel: (extra && extra.word) || (extra && extra.vec_label ? "By " + extra.vec_label : "By policy year"),
+        { unit: (extra && extra.unit) || "", blank: (extra && extra.blank) || "none", ctx, varyNote, reads: !!(extra && extra.reads), gridLabel: (extra && extra.word) || (extra && extra.vec_label ? "By " + extra.vec_label : "By policy year"),
           tableHref: tablePages.href && partKey(key, extra) ? tablePages.href(partKey(key, extra)) : null })
         : null;
     return h("div", { class: "field", "data-part": key, "data-table-key": sched ? partKey(key, extra) : null }, h("span", { class: "label" }, h("span", { text: name }), el ? el.err : null),
       extra && extra.note ? h("div", { class: "note small", text: extra.note }) : null,
-      el || field({ key, name, kind: leaves && /^(number|integer)$/.test(kind) ? "leaf_number" : kind, num_kind: kind, ...(extra || {}) }, v[key] ?? (extra && extra.shown), (x) => set(key, x),
-        kind === "vector" ? { ...inner, inRule: true } : inner), // a list with no table page: its ranges
+      el || field({ key, name, kind: leaves && /^(number|integer)$/.test(kind) ? "leaf_number" : kind, num_kind: kind, unmarked, ...(extra || {}) }, v[key] ?? (unmarked ? undefined : extra && extra.shown), (x) => set(key, x),
+        kind === "vector" ? { ...inner, inRule: true } : kind === "rate_source" ? { ...inner, tableKey: partKey(key, extra) } : inner), // a list with no table page: its ranges
       extra && extra.help ? h("div", { class: "help", text: extra.help }) : null);
   }));
   draw();
   return box;
 }
+
+// baseBlock is the block the base has for a field drawn whole on one
+// product's sensitivity page ({} where the base has none); null elsewhere,
+// for a rule among several, and where the base's own varies by policy.
+const baseBlock = (ctx) => {
+  if (!ctx || !ctx.sensPart || ctx.inRule) return null;
+  const b = Array.isArray(ctx.sensBase) ? one(ctx.sensBase) : ctx.sensBase ?? {};
+  return b !== null && typeof b === "object" ? b : null;
+};
 
 // blockPlace is ctx for a block's parts with its place as a table page
 // names it (ctx.tableKey): a widget's own, else the block's field's key
@@ -79,8 +97,17 @@ export const canDeclare = (ctx) => !!(ctx.line && ctx.summary && ctx.summary.lay
 export async function declareColumn(ctx) {
   const name = await declareAttribute({ ...ctx.summary, line: ctx.line });
   if (!name) return undefined;
-  await summaryAfresh(ctx, false);
-  return name;
+  return readingColumn(async () => { await summaryAfresh(ctx, false); return name; });
+}
+
+// columnWrite runs a column's write (its answer) after the page's writes
+// before it, or now while the page is saving. A page being left does not wait
+// for one that takes long (shell.untilLeaving).
+async function columnWrite(write, inSave) {
+  if (inSave) return write();
+  let answer;
+  await shell.queueSave(() => shell.untilLeaving(answer = write()));
+  return answer;
 }
 
 // declareColumnAs declares one column of the line's in-force file as an
@@ -91,7 +118,8 @@ export async function declareColumn(ctx) {
 // this one. A name the server refuses (one taken, or a header that makes
 // no name) opens the dialog on that column, saying why. Resolves to the
 // attribute's name, or undefined.
-export async function declareColumnAs(ctx, column, number) {
+export const declareColumnAs = (ctx, column, number) => readingColumn(() => declareColumnAsNow(ctx, column, number));
+async function declareColumnAsNow(ctx, column, number) {
   // An asset class's page: its link declares the column in the class's
   // holdings format.
   if (ctx.inforce && ctx.inforce.readColumn) return ctx.inforce.readColumn(column, number);
@@ -101,7 +129,7 @@ export async function declareColumnAs(ctx, column, number) {
   const opts = { kind: number ? "number" : "", copy: where === "copy" };
   let name = snake(column);
   try {
-    await shell.queueSave(() => api.declareAttribute({ layout: s.layout, column, name, line: ctx.line, ...opts }));
+    await columnWrite(() => api.declareAttribute({ layout: s.layout, column, name, line: ctx.line, ...opts }));
   } catch (e) {
     name = await declareAttribute({ ...s, line: ctx.line }, column, { ...opts, error: e.message });
     if (!name) return undefined;
@@ -157,7 +185,8 @@ export function attrReading(summary, header) {
 // the standard field that reads it when one does. When another line
 // reads the format it asks first (askSharedFormat). Undefined when
 // canceled or refused (a toast says why).
-export async function readColumn(ctx, header, inSave = false) {
+export const readColumn = (ctx, header, inSave = false) => readingColumn(() => readColumnNow(ctx, header, inSave));
+async function readColumnNow(ctx, header, inSave) {
   // An asset class's page: its link reads the column through an attribute
   // of the class's holdings format (from_holdings in its file).
   if (ctx.inforce && ctx.inforce.readColumn) return ctx.inforce.readColumn(header, true);
@@ -169,8 +198,7 @@ export async function readColumn(ctx, header, inSave = false) {
   if (!where) return undefined;
   let r;
   try {
-    const write = () => api.declareAttribute({ layout: s.layout, column: header, line: ctx.line, kind: "number", alongside: true, copy: where === "copy" });
-    r = await (inSave ? write() : shell.queueSave(write));
+    r = await columnWrite(() => api.declareAttribute({ layout: s.layout, column: header, line: ctx.line, kind: "number", alongside: true, copy: where === "copy" }), inSave);
   } catch (e) {
     toast(e.message);
     return undefined;
@@ -387,7 +415,7 @@ register("leaf_number", leafNumber);
 // rateSource: a specified rate, or a tenor of the interest rate scenarios.
 // A value left blank (a loan rate given by policy year instead) shows blank;
 // def.blanks ({rate, scalar, spread}) are the parts' blank meanings where the
-// loader declares them (an FIA's MVA market rate).
+// loader declares them (an MVA's market rate).
 // The line under it (rateSourceHelp) says so once, so the helps do not;
 // def.nohelp leaves it to a widget drawing several.
 export const rateSourceHelp = "A fixed annual rate, or a tenor of the interest rate scenarios, scaled, plus a spread.";
@@ -398,12 +426,12 @@ function rateSource(def, value, onChange, ctx) {
   const blank = (k) => (def.blanks && def.blanks[k] ? { blank: def.blanks[k] } : {});
   const draw = () => {
     const isTenor = v.tenor !== undefined;
-    const mode = segmented(def.name + ": source", [["rate", "Rate"], ["tenor", "From scenarios"]], isTenor ? "tenor" : "rate", (m) => {
+    const mode = segmented(def.name + ": source", [["rate", "Rate"], ["tenor", "From scenarios"]], isTenor ? "tenor" : ownPart(ctx) && (v.rate === undefined || v.rate === null) ? undefined : "rate", (m) => {
       if (m === "rate") { delete v.tenor; delete v.scalar; delete v.spread; v.rate = v.rate ?? 0; } else { delete v.rate; v.tenor = tenors[0] || "5y"; }
       onChange({ ...v }); draw();
     });
     const body = isTenor
-      ? sub([["tenor", "Tenor", "choice", { options: (tenors.length ? tenors : [v.tenor]).map((t) => ({ value: t, label: tenorWords(t) })) }], ["scalar", "Scale", "number", { unit: "×", ...blank("scalar") }], ["spread", "Spread", "number", { unit: "annual", rate: true, ...blank("spread") }]], v, (x) => { Object.assign(v, x); for (const k of Object.keys(v)) if (!(k in x)) delete v[k]; onChange({ ...v }); }, ctx)
+      ? sub([["tenor", "Tenor", "choice", { options: (tenors.length ? tenors : [v.tenor]).map((t) => ({ value: t, label: tenorWords(t) })) }], ["scalar", "Scale", "number", { beside: "scalar", unit: "×", ...blank("scalar") }], ["spread", "Spread", "number", { beside: "spread", unit: "annual", rate: true, ...blank("spread") }]], v, (x) => { Object.assign(v, x); for (const k of Object.keys(v)) if (!(k in x)) delete v[k]; onChange({ ...v }); }, ctx)
       : sub([["rate", "Rate", "number", { unit: "annual", rate: true, ...blank("rate") }]], v, (x) => { v.rate = x.rate; onChange({ ...v }); }, ctx);
     fill(box, mode, body, def.nohelp ? null : h("div", { class: "help", text: rateSourceHelp }));
   };
@@ -434,48 +462,54 @@ function rate(def, value, onChange, ctx) {
 register("rate", rate);
 
 // mva: a market value adjustment as flat fields: an ISWL's (registered as
-// v_mva by surrender.js, which draws an FDA's).
-const mvaFormula = ["formula", "MVA formula", "choice", { shown: "standard",
+// v_mva by surrender.js, which draws an FDA's). A choice the file leaves out
+// is drawn as the run has it (def.part_blanks, the loader's own).
+const mvaFormula = ["formula", "MVA formula", "choice", {
   options: [{ value: "standard", label: "Standard (compound)" }, { value: "linear", label: "Linear" }],
   help: "Standard compounds the rate difference over the years left; linear multiplies it by the years left. The two are close for small changes and few years, and drift apart as the years left grow." }];
-const mvaLimit = ["limit_to_surrender_charge", "Limit the MVA to the surrender charge", "bool", { shown: false,
+const mvaLimit = ["limit_to_surrender_charge", "Limit the MVA to the surrender charge", "bool", {
   help: "The adjustment cannot be larger, up or down, than the surrender charge for the policy year, so it ends when the surrender charge ends." }];
 export const mva = (def, value, onChange, ctx) => {
   const indexed = def.key === "fixed_indexed_annuity.contract.market_value_adjustment";
   const deferred = indexed || (def.default && "formula" in def.default);
-  const period = { unit: "months", ...(indexed ? { blank: "12 months" } : {}) };
+  const period = { unit: "months", blank: indexed ? "12 months" : "the guarantee period" };
   const reference = ["reference_rate", "Reference rate", "number", { unit: "annual", blank: "the fixed account’s guaranteed rate, or no adjustment when there is no fixed account",
     help: "Blank: the fixed account’s guaranteed rate. With neither, there is no adjustment." }];
-  return sub([...(deferred ? [mvaFormula, mvaLimit] : []),
-    ["period_months", "Period", "integer", period], ["renews", "Renews", "bool"],
-    ...(indexed ? [reference] : []), ["market_rate", "Market rate", "rate_source", indexed ? { blanks: { rate: "no adjustment", scalar: "1", spread: "0" } } : undefined],
-    ["floor", "MVA floor", "number", indexed ? { blank: "no limit" } : undefined], ["cap", "MVA cap", "number", indexed ? { blank: "no limit" } : undefined]], value, onChange, ctx);
+  const asRun = ([key, name, kind, extra]) => [key, name, kind, { ...extra, shown: (def.part_blanks || {})[key] }];
+  return sub([...(deferred ? [mvaFormula, mvaLimit].map(asRun) : []),
+    ["period_months", "Period", "integer", period], asRun(["renews", "Renews", "bool"]),
+    ...(indexed ? [reference] : []), ["market_rate", "Market rate", "rate_source", { blanks: { rate: "no adjustment", scalar: "1", spread: "0" } }],
+    ["floor", "MVA floor", "number", { blank: "no limit" }], ["cap", "MVA cap", "number", { blank: "no limit" }]], value, onChange, blockPlace(def, ctx), baseBlock(ctx));
 };
 // modalFactors: an ART premium's factor for each mode; a mode left blank
 // splits the annual premium evenly.
 const modalFactors = (def, value, onChange, ctx) => sub([["annual", "Annual", "number", { unit: "× annual" }], ["semiannual", "Semiannual", "number", { unit: "× annual" }],
-  ["quarterly", "Quarterly", "number", { unit: "× annual" }], ["monthly", "Monthly", "number", { unit: "× annual" }]], value, onChange, ctx);
+  ["quarterly", "Quarterly", "number", { unit: "× annual" }], ["monthly", "Monthly", "number", { unit: "× annual" }]], value, onChange, blockPlace(def, ctx));
 
 // rowTable is a small table of rows, each a list of cells, with ✕ on each
 // row and "+ add" under them. columns are {label (the header; none: no
 // header row), name (the cell's aria-label), kind: "text", "number" (read
 // with num: blank is null, text that is not a number marks the cell invalid
 // and is not saved) or "custom" (cell(row, set) draws it), blank (a new
-// row's value)}. onChange(rows) gets a copy of the rows after each edit,
-// and after "+ add" unless emitOnAdd is false (a new row waits until it is
-// edited).
+// row's value), unique (a text no other row may have: the rows are kept by
+// it)}. onChange(rows) gets a copy of the rows after each edit, and after
+// "+ add" unless emitOnAdd is false (a new row waits until it is edited).
 export function rowTable({ columns, rows, onChange, emitOnAdd = true }) {
   const box = h("div", { class: "rowtable" });
   const emit = () => onChange(rows.map((r) => r.slice()));
   const cell = (r, i, c) => {
     if (c.kind === "custom") return c.cell(r, (x) => { r[i] = x; emit(); });
     const msg = h("span", { class: "errtext" });
+    const was = r[i];
+    const set = (x) => { r[i] = x; emit(); };
+    const put = typing(set, () => set(was));
     const inp = h("input", { type: "text", value: r[i] ?? "", "aria-label": c.name, ...(c.kind === "number" ? { inputMode: "decimal" } : {}),
       oninput: (e) => {
+        if (named) return named();
         if (c.kind !== "number") { r[i] = e.target.value; emit(); return; }
-        const x = checkNumber(e.target, num, msg);
-        if (!Number.isNaN(x)) { r[i] = x; emit(); }
+        put(checkNumber(e.target, num, msg));
       } });
+    const named = c.unique ? liveName(inp, { get: () => r[i] ?? "", set, names: () => rows.filter((x) => x !== r).map((x) => x[i]) }) : null;
     return [inp, msg];
   };
   const draw = () => fill(box, h("table", { class: "rules" },
@@ -527,7 +561,7 @@ function indexRef(def, value, onChange, ctx) {
     const src = source();
     fill(box,
       segmented(def.name + ": source", [["index", "Index"], ["fixed", "Fixed growth"], ["specified", "Specified returns"]], src, to),
-      src === "specified" ? sub([["specified_by_policy_year", "Returns by policy year", "vector"]], v, (x) => { v.specified_by_policy_year = x.specified_by_policy_year || []; emit(); }, blockPlace(def, ctx))
+      src === "specified" ? sub([["specified_by_policy_year", "Returns by policy year", "vector", { reads: true }]], v, (x) => { v.specified_by_policy_year = x.specified_by_policy_year || []; emit(); }, blockPlace(def, ctx))
         : src === "fixed" ? sub([["fixed_growth", "Growth per year", "number", { rate: true, help: "The index grows at this annual effective rate, every year and in every scenario: its level is (1 + growth)^(months/12) from the projection start. No index scenarios needed." }],
           measure], v, (x) => { v.fixed_growth = x.fixed_growth; v.measure = x.measure; emit(); }, ctx)
         : sub([["name", "Index", "choice", { options: indices.includes(v.name) || !v.name ? indices : [v.name, ...indices] }],
@@ -545,7 +579,7 @@ function corridor(def, value, onChange, ctx) {
   const draw = (val) => {
     const isFile = !(val === "gpt" || val === "none");
     fill(box, segmented(def.name, [["gpt", "GPT"], ["none", "None"], ["", "Table"]], isFile ? "" : val, (x) => { onChange(x); draw(x); }),
-    isFile ? field({ ...def, kind: "path" }, val, onChange, ctx) : null);
+    isFile ? field({ ...def, kind: "path", is_table: true }, val, onChange, ctx) : null);
   };
   draw(word ? value : value ?? "gpt");
   return box;
@@ -559,14 +593,14 @@ const termOf = (k) => { const m = TENOR.exec(k); return m ? Number(m[1]) * (m[2]
 function nameNumbers(def, value, onChange) {
   const rows = Object.entries(value || {});
   if (rows.length && rows.every(([k]) => TENOR.test(k))) rows.sort((a, b) => termOf(a[0]) - termOf(b[0]));
-  return rowTable({ columns: [{ name: "name", kind: "text", blank: "" }, { name: "value", kind: "number", blank: 0 }], rows, emitOnAdd: false,
+  return rowTable({ columns: [{ name: "name", kind: "text", blank: "", unique: true }, { name: "value", kind: "number", blank: 0 }], rows, emitOnAdd: false,
     onChange: (rs) => onChange(Object.fromEntries(rs.filter(([k, v]) => k !== "" && v !== null))) });
 }
 
 // pairs: ordered name -> file (a sensitivity's lines).
 function pairs(def, value, onChange, ctx) {
   const value1 = (r, set) => (typeof r[1] === "string" ? field({ key: "file", name: "file", kind: "path" }, r[1], set, ctx) : yamlInput({ name: "value" }, r[1], set));
-  return rowTable({ columns: [{ name: "line", kind: "text", blank: "" }, { name: "file", kind: "custom", cell: value1, blank: "" }], rows: (value || []).map((p) => p.slice()), emitOnAdd: false,
+  return rowTable({ columns: [{ name: "line", kind: "text", blank: "", unique: true }, { name: "file", kind: "custom", cell: value1, blank: "" }], rows: (value || []).map((p) => p.slice()), emitOnAdd: false,
     onChange: (rs) => onChange(rs.filter((r) => r[0])) });
 }
 
@@ -655,20 +689,37 @@ export function pairedValue(def, obj, onChange) {
   return box;
 }
 
+// sayErr says a leaf's error on its own line (el.err), or under the row's
+// label where the caller did not place that line.
+const sayErr = (el, msg) => {
+  if (!el.err.isConnected) return labelErr(el, msg);
+  el.err.textContent = msg;
+  el.classList.toggle("err", !!msg);
+};
+
 // leafSource is a number inside a block as the standard source field (UI03):
 // Default (the leaf left out), Value, In-force ({from_inforce: a,
 // default}), Table ({from_table: file}), Varies by… (the whole block,
 // opt.vary). x is the leaf as the block holds it; set(x) its new value
 // (null: left out). opt: unit, placeholder or blank (the Default's text),
 // show / read, inherited, more, vary(anchor), ctx (summary, line, dir);
+// set(x, true) puts back what the leaf held when the text typed stops being
+// a number: the caller keeps the box as it is drawn, its text and error.
 // opt.only, a leaf that takes fewer sources ({noDefault, columns: false,
 // tables: false, varies: false}: those left out of its menu, a strategy's
-// cash rate's).
+// cash rate's). opt.redraw draws the caller's rows again once a source was
+// picked from the menu (not after a number typed: the caret stays), so the
+// field shows what was picked.
+// opt.place, the leaf's own key (account_value.crediting.renewal.spread): on
+// a table its text opens the table's page, and New table… starts one there.
 // Returns the field; el.err is its error line, for under the label.
 export function leafSource(label, x, set, opt = {}) {
+  const take = (y) => { set(y); if (opt.redraw) opt.redraw(); };
   const given = (y) => y !== undefined && y !== null && y !== "";
   const isObj = (y) => y !== null && typeof y === "object" && !Array.isArray(y);
   const ctx = opt.ctx || {};
+  const own = ownPart(ctx, opt.beside); // (opt.beside: ui.js ownPart)
+  if (own) opt = { ...opt, blank: own, placeholder: "", defaultText: "" };
   const err = h("div", { class: "errtext", "data-num-err": "" });
   const show = opt.show || decimalText;
   const reads = isObj(x) && given(x.from_inforce);
@@ -680,17 +731,18 @@ export function leafSource(label, x, set, opt = {}) {
     const cols = inforceColumns(ctx.summary);
     const tables = only.tables === false ? [] : await tableChoices(ctx.dir || "", tabled ? x.from_table : "");
     const ownVary = (opt.more || []).some((m) => m.label === "Varies by…");
-    const { items, opt: mopt } = sourceMenu({ mode, noDefault: !!only.noDefault, blank: opt.blank ? blankShort(opt.blank) : opt.placeholder ? opt.placeholder.replace(/^blank: /, "") : "",
+    const { items, opt: mopt } = sourceMenu({ mode, own, noDefault: !!only.noDefault, blank: opt.blank ? blankShort(opt.blank) : opt.placeholder ? opt.placeholder.replace(/^blank: /, "") : "",
       columns: only.columns === false ? false : ctx.line ? cols : [], columnOn: (c) => reads && shown === c.value, tables,
       varies: only.varies === false ? false : ownVary ? {} : { disabled: !opt.vary, small: opt.vary ? "" : opt.varyNote || "" }, more: opt.more || [] });
-    const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
+    const rel = (p) => relTable(ctx.dir, p);
     return { items, opt: mopt, pick: async (v) => {
       if (!v) return;
-      if (v === "default") return set(null);
-      if (v === "value") { if (mode !== "value") set(reads && given(x.default) ? x.default : null); return; }
-      if (v === "browse") { const p = await browseTable(ctx.dir || "", tabled ? x.from_table : "", label); if (p) set({ from_table: rel(p) }); return; }
-      if (v.startsWith("table:")) return set({ from_table: rel(v.slice(6)) });
-      if (v.startsWith("inforce:")) { const a = await readColumn(ctx, v.slice(8)); if (a) set({ from_inforce: a, ...(reads && given(x.default) ? { default: x.default } : {}) }); return; }
+      if (v === "default") return take(null);
+      if (v === "value") { if (mode !== "value") take(reads && given(x.default) ? x.default : null); return; }
+      const late = pickSet(el, label);
+      if (v === "browse") { const p = await browseTable(ctx.dir || "", tabled ? x.from_table : "", label); if (p) late(readPicked(ctx.dir, x, p)); return; }
+      if (v.startsWith("table:")) return take({ from_table: rel(v.slice(6)) });
+      if (v.startsWith("inforce:")) { const a = await readColumn(ctx, v.slice(8)); if (a) late({ from_inforce: a, ...(reads && given(x.default) ? { default: x.default } : {}) }); return; }
       if (v.startsWith("more:")) {
         const m = (opt.more || []).find((y) => "more:" + y.label === v);
         const at = el.querySelector(".src");
@@ -698,18 +750,21 @@ export function leafSource(label, x, set, opt = {}) {
       }
     } };
   };
-  const el = sourceField({ name: label, mode, value: shown, unit: opt.unit ?? "rate / year", placeholder: opt.placeholder || "", blankMeaning: opt.placeholder ? undefined : opt.blank,
+  const put = typing((v) => set(v === null ? null : opt.read ? opt.read(v) : v), heldBefore(x, (y) => set(y, true), opt.sens));
+  const el = sourceField({ name: label, mode, value: shown, own, unit: opt.unit ?? "rate / year", placeholder: opt.placeholder || "", blankMeaning: opt.placeholder ? undefined : opt.blank,
     defaultText: opt.placeholder ? opt.placeholder.replace(/^blank: /, "") : opt.defaultText, inherited: !!opt.inherited, menu, pick: true,
+    tableHref: tabled ? tablePart(opt.place).pageHref : null,
     // A part of a block on a sensitivity's page (form.js partSens).
     sensitivity: opt.sens || null,
     onValue: (t) => {
       const v = num(t);
       const msg = Number.isNaN(v) ? `Must be a number — you typed ${t.trim()}` : "";
-      err.textContent = msg;
-      el.classList.toggle("err", !!msg);
-      if (!Number.isNaN(v)) set(v === null ? null : opt.read ? opt.read(v) : v);
+      sayErr(el, msg);
+      put(v);
     } });
+  if (opt.place !== undefined) el.dataset.tableKey = opt.place;
   el.err = err;
+  drawnSet(el, take, ctx.form);
   return el;
 }
 
@@ -722,11 +777,19 @@ listHooks.field = (def, value, onChange, ctx) => {
   const key = ctx.tableKey !== undefined ? ctx.tableKey : ctx.form && ctx.form.fields && ctx.form.fields.some((g) => g.key === def.key) ? def.key : "";
   // No place a table page reads: the list's ranges, editable as before.
   if (!key) return field(def, value, onChange, { ...ctx, inRule: true });
-  const el = leafSchedule(def.name, value, (x) => onChange(x), { unit: shortUnitOf(def), blank: def.blank || "none", ctx, gridLabel: listWord(def),
-    tableHref: key && tablePages.href ? tablePages.href(key) : null, inherited: !!ctx.inherited,
-    listOnly: { columns: "Not read per record", varies: "The same for every record" } });
-  const box = h("div", { class: "lsched", "data-table-key": key }, el);
-  box.err = el.err;
+  // A pick from the menu (Default, Value, a table) draws the field again
+  // at what was picked, its error line in the same place; a number typed
+  // (quiet) does not, so the caret stays.
+  const box = h("div", { class: "lsched", "data-table-key": key });
+  const draw = (v) => {
+    const el = leafSchedule(def.name, v, (x, quiet) => { onChange(x); if (!quiet) draw(x); }, { unit: shortUnitOf(def), blank: def.blank || "none", ctx, gridLabel: listWord(def),
+      tableHref: key && tablePages.href ? tablePages.href(key) : null, inherited: !!ctx.inherited,
+      listOnly: { columns: "Not read per record", varies: "The same for every record" } });
+    if (box.err && box.err.isConnected) box.err.replaceWith(el.err);
+    box.replaceChildren(el);
+    box.err = el.err;
+  };
+  draw(value);
   return box;
 };
 const shortUnitOf = (def) => def.unit_tab || (def.rate ? "rate / year" : def.share ? "share" : "");
@@ -737,10 +800,11 @@ const shortUnitOf = (def) => def.unit_tab || (def.rate ? "rate / year" : def.sha
 // field's text, the field opening its table page, opt.tableHref; or
 // {from_table: file}, by policy year), In-force ({from_inforce: a}: that
 // number every year), Varies by… (the whole block, opt.vary; else
-// opt.varyNote). opt.gridLabel names the index (By projection year);
-// opt.listOnly, a key that holds a list only (an asset class's default
-// multiplier): In-force and Varies by… disabled, saying why, and a table
-// only its own (New table…: the drawer's own). opt.shape(list) words a
+// opt.varyNote). opt.gridLabel names the index (By projection year).
+// A key holds a list only unless opt.reads says its loader and its save
+// take a column or a table file there too (TestBlockListSources): In-force
+// and Varies by… are disabled, saying why (opt.listOnly's words), and a
+// table is only its own (New table…: the drawer's own). opt.shape(list) words a
 // list's shape in place of listShape's; opt.valueSmall Value's small line. xs is the leaf as the block holds it; set(xs)
 // its new value (null: left out). opt: unit, blank, ctx, sens (its
 // sensitivity state). Returns the field; el.err its error line.
@@ -748,6 +812,9 @@ export function leafSchedule(label, xs, set, opt = {}) {
   const given = (y) => y !== undefined && y !== null && y !== "";
   const isObj = (y) => y !== null && typeof y === "object" && !Array.isArray(y);
   const ctx = opt.ctx || {};
+  const own = ownPart(ctx);
+  if (own) opt = { ...opt, blank: own };
+  const only = opt.reads ? null : { columns: "Not read per policy", varies: opt.varyNote || "", ...(opt.listOnly || {}) };
   const err = h("div", { class: "errtext", "data-num-err": "" });
   const reads = isObj(xs) && given(xs.from_inforce);
   const tabled = isObj(xs) && given(xs.from_table);
@@ -757,25 +824,27 @@ export function leafSchedule(label, xs, set, opt = {}) {
   const word = opt.gridLabel || "By policy year";
   const shown = reads ? attrColumn(ctx.summary, xs.from_inforce) || xs.from_inforce : tabled ? String(xs.from_table)
     : listed ? (opt.shape ? opt.shape(list) : listShape(word, list)) : list && list.length ? decimalText(list[0]) : "";
-  const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
+  const rel = (p) => relTable(ctx.dir, p);
   const menu = async () => {
     const cols = inforceColumns(ctx.summary);
-    const tables = await tableChoices(ctx.dir || "", tabled ? xs.from_table : "", { own: !!opt.listOnly });
-    const { items, opt: mopt } = sourceMenu({ mode, blank: opt.blank || "", valueSmall: opt.valueSmall || "every year",
-      columns: opt.listOnly ? [] : ctx.line ? cols : [], noColumns: opt.listOnly ? opt.listOnly.columns || "Not read per record" : "", columnOn: (c) => reads && shown === c.value, tables,
-      varies: opt.listOnly ? { disabled: true, small: opt.listOnly.varies || "" } : { disabled: !opt.vary, small: opt.vary ? "" : opt.varyNote || "" } });
+    const tables = await tableChoices(ctx.dir || "", tabled ? xs.from_table : "", { own: !!only });
+    const { items, opt: mopt } = sourceMenu({ mode, own, blank: opt.blank || "", valueSmall: opt.valueSmall || "every year",
+      columns: only ? [] : ctx.line ? cols : [], noColumns: only ? only.columns : "", columnOn: (c) => reads && shown === c.value, tables,
+      varies: only ? { disabled: true, small: only.varies } : { disabled: !opt.vary, small: opt.vary ? "" : opt.varyNote || "" } });
     return { items, opt: mopt, pick: async (v) => {
       if (!v) return;
       if (v === "default") return set(null);
       if (v === "value") { if (mode !== "value") set(list && list.length ? [list[0]] : []); return; }
-      if (opt.listOnly && (v === "browse" || v.startsWith("table:"))) return; // its own list only: New table…
-      if (v === "browse") { const p = await browseTable(ctx.dir || "", tabled ? xs.from_table : "", label); if (p) set({ from_table: rel(p) }); return; }
+      if (only && (v === "browse" || v.startsWith("table:"))) return; // its own list only: New table…
+      const late = pickSet(el, label);
+      if (v === "browse") { const p = await browseTable(ctx.dir || "", tabled ? xs.from_table : "", label); if (p) late(readPicked(ctx.dir, xs, p)); return; }
       if (v.startsWith("table:")) return set({ from_table: rel(v.slice(6)) });
-      if (v.startsWith("inforce:")) { const a = await readColumn(ctx, v.slice(8)); if (a) set({ from_inforce: a }); return; }
+      if (v.startsWith("inforce:")) { const a = await readColumn(ctx, v.slice(8)); if (a) late({ from_inforce: a }); return; }
       if (v === "more:Varies by…" && opt.vary) return opt.vary(el.querySelector(".src"));
     } };
   };
-  const el = sourceField({ name: label, mode, value: shown, unit: opt.unit || "", blankMeaning: opt.blank || "none", inherited: !!opt.inherited, menu, pick: true,
+  const put = typing((x) => set(x === null ? [] : [x], true), heldBefore(xs, (y) => set(y, true), opt.sens)); // typed: quiet (no redraw under the caret)
+  const el = sourceField({ name: label, mode, value: shown, own, unit: opt.unit || "", blankMeaning: opt.blank || "none", inherited: !!opt.inherited, menu, pick: true,
     tableHref: listed ? opt.tableHref || null : null,
     // A field's own list on a sensitivity's page (form.js sensFor: an
     // asset stress's multiplier by projection year, SN3a §2.2).
@@ -783,11 +852,11 @@ export function leafSchedule(label, xs, set, opt = {}) {
     onValue: (t) => {
       const x = num(t);
       const msg = Number.isNaN(x) ? `Must be a number — you typed ${t.trim()}` : "";
-      err.textContent = msg;
-      el.classList.toggle("err", !!msg);
-      if (!Number.isNaN(x)) set(x === null ? [] : [x], true); // typed: quiet (no redraw under the caret)
+      sayErr(el, msg);
+      put(x);
     } });
   if (listed) el.dataset.list = "";
   el.err = err;
+  drawnSet(el, set, ctx.form);
   return el;
 }

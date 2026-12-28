@@ -187,6 +187,27 @@ type poolPart struct {
 	holes       []string
 }
 
+// npr is the part's net premium reserve, on the side the solve is on
+// (gross: before reinsurance): its records of the step its collar's upper
+// end reads, 0 when that step names none; why when it is not computed.
+func (p poolPart) npr(in rungraph.Inputs, gross bool) (float64, string) {
+	basis := VM20Post
+	if gross {
+		basis = VM20Pre
+	}
+	sum := 0.0
+	for _, d := range dedup(resolveIDs(in, slices.Clone(p.br.upperIDs))) {
+		r, why := result(in[d])
+		if why != "" {
+			return 0, why
+		}
+		if r != nil {
+			keptNPR(r, basis, p.br.records, func(_ string, x float64, _ *float64) { sum += x })
+		}
+	}
+	return sum, ""
+}
+
 // poolID is the node of subgroup g's pool of category cat in fs.
 func poolID(fs *fstep, g, cat string) string {
 	id := nodeID(fs, "") + "/pool=" + g
@@ -241,7 +262,7 @@ func (c *compiler) poolNode(fs *fstep, u *unitCtx, g reporting.BlockGroup, cat, 
 			}
 			br := c.choiceReads(fs, name, unit)
 			br.coupledRefusals = coupledRefusals(runs)
-			br.records = recs // the collar's upper end: the part's own NPR
+			br.records = recs        // the collar's upper end: the part's own NPR
 			if br.pimr.amount != 0 { // equal shares by the group's categories (pimr_collar.go)
 				cs := map[string]bool{}
 				for i := range st.Blocks {
@@ -404,13 +425,21 @@ func (c *compiler) poolRun(fs *fstep, group string, parts []poolPart, extra []st
 // poolShareNode is part at's share of pool pid as unit u's (node id): the
 // pool's reserve in proportion to the parts' own reserves at its answer
 // (their starting assets plus own GPVAD by scenario, under the solve's
-// statistic), every part on in equal shares when those sum to zero or
-// less; its kept scenarios its own scaled to its share.
+// statistic), or, when those nearly cancel or sum to the opposite sign to
+// the pool's, its own and its share by net premium reserve of the
+// difference (splitByOwn); all of it by net premium reserve when those are
+// all zero. Its kept scenarios are its own scaled to its share, or moved to
+// it by a constant where it keeps its own or its own is zero.
 func (c *compiler) poolShareNode(fs *fstep, group, pid string, parts []poolPart, at int, id string, deps []string) rungraph.Node {
 	sv := fs.s.Run.Solve
 	keep := fs.modeled != nil && fs.modeled.keep
 	block := parts[at].block
-	return rungraph.Node{ID: id, Deps: append([]string{pid}, deps...), Run: func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
+	gross := fs.s.Run.Reinsurance == "gross"
+	reads := []string{pid}
+	for _, p := range parts {
+		reads = append(reads, p.br.upperIDs...)
+	}
+	return rungraph.Node{ID: id, Deps: dedup(append(reads, deps...)), Run: func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
 		r, why := result(in[pid])
 		if why != "" {
 			return &Result{NotComputed: why}, nil
@@ -456,11 +485,33 @@ func (c *compiler) poolShareNode(fs *fstep, group, pid string, parts []poolPart,
 		for _, i := range on {
 			sum += own[i]
 		}
-		share := total / float64(count)
-		basis := "in equal shares, as the blocks' own reserves at the subgroup's answer sum to zero or less"
-		if sum > 0 {
-			share = total * own[at] / sum
-			basis = "in proportion to the blocks' own reserves at the subgroup's answer"
+		values, nprs := make([]float64, count), make([]float64, count)
+		for k, i := range on {
+			values[k] = own[i]
+			if nprs[k], why = parts[i].npr(in, gross); why != "" {
+				return &Result{NotComputed: why}, nil
+			}
+		}
+		weights, equal := sharesOf(nprs)
+		by := "by net premium reserve"
+		if equal {
+			by = "equally, as the blocks' net premium reserves sum to zero or less or have opposite signs"
+		}
+		shares, rule := splitByOwn(total, values, weights)
+		share := shares[slices.Index(on, at)]
+		basis := "in proportion to the blocks' own reserves at the subgroup's answer"
+		switch {
+		case rule.kept():
+			reason := "have opposite signs and nearly cancel"
+			if rule == splitOtherSign {
+				reason = "sum to an amount of the opposite sign to the subgroup's"
+			}
+			basis = fmt.Sprintf("its own reserve at the subgroup's answer, %s, and its part of the difference between the subgroup's, %s, and the sum of the blocks' own, %s, which is allocated %s: the blocks' own %s, so the subgroup's is not allocated in proportion to them", formatAmount(own[at]), formatAmount(total), formatAmount(sum), by, reason)
+		case rule == splitWeightsOnly:
+			basis = by + ", as the blocks' own reserves at the subgroup's answer are zero"
+			if equal {
+				basis = "equally, as the blocks' own reserves at the subgroup's answer are zero and their net premium reserves sum to zero or less or have opposite signs"
+			}
 		}
 		var with []string
 		for _, i := range on {
@@ -473,11 +524,18 @@ func (c *compiler) poolShareNode(fs *fstep, group, pid string, parts []poolPart,
 			note = fmt.Sprintf("block %s is valued in subgroup %s with %s: it takes %s of the subgroup's stochastic reserve, %s", block, group, strings.Join(with, ", "), formatAmount(share), basis)
 		}
 		out := &Result{Scalars: []runner.Scalar{{Name: fs.id, Level: runner.LevelBlock, Owner: block, Value: share}}, Notes: []string{note}}
+		if rule.kept() {
+			out.Information = []string{"The stochastic reserve: " + note + "."}
+		}
 		if keep {
 			if seg := r.Solve.SegmentReserves[at]; seg != nil {
 				scaled := slices.Clone(seg)
-				if own[at] != 0 {
-					f := share / own[at]
+				if f := share / own[at]; rule.kept() || own[at] == 0 {
+					for k := range scaled { // the statistic moves with a constant
+						scaled[k].Reserve += share - own[at]
+						scaled[k].Unfloored += share - own[at]
+					}
+				} else {
 					for k := range scaled {
 						scaled[k].Reserve *= f
 						scaled[k].Unfloored *= f

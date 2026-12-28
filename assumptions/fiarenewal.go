@@ -109,7 +109,7 @@ func (r *FIARenewal) For(p Policy, key string) (*PolicyRenewal, error) {
 	get(r.Guaranteed, &out.Guaranteed)
 	get(r.Volatility, &out.Volatility)
 	get(r.DividendYield, &out.DividendYield)
-	if r.Limit.IsSet() && !r.Limit.noValueFor(p) { // a rule with no value: no limit for its policies
+	if r.Limit.IsSet() && !r.Limit.asLeftOut(p) { // a rule with no value, or no table row: no limit for its policies
 		var x float64
 		get(r.Limit, &x)
 		out.Limit = &x
@@ -156,17 +156,17 @@ const (
 // renewalFile is the renewal block as the file gives it.
 type renewalFile struct {
 	Solve      *string                     `yaml:"solve"`
-	Guaranteed *Varying[float64]           `yaml:"guaranteed" blank:"0" blankclass:"feature"`
-	Limit      *Varying[float64]           `yaml:"limit" blank:"no limit" blankclass:"feature"` // optional; default none
-	Budget     *Varying[renewalBudgetFile] `yaml:"budget"`
+	Guaranteed *Varying[float64]           `yaml:"guaranteed" blank:"0" blankclass:"feature" kindby:"method" meaning:"term_months,renewal.solve"`
+	Limit      *Varying[float64]           `yaml:"limit" blank:"no limit" blankclass:"feature" kindby:"method" meaning:"term_months,renewal.solve"` // optional; default none
+	Budget     *Varying[renewalBudgetFile] `yaml:"budget" kindby:"method" meaning:"term_months"`
 	Pricing    *renewalPricingFile         `yaml:"pricing"`
 }
 
 // renewalPricingFile is the renewal's pricing block.
 type renewalPricingFile struct {
-	Volatility    *Varying[float64]          `yaml:"volatility" blank:"0" blankclass:"rate"`
-	RiskFree      *Varying[rateOrSourceFile] `yaml:"risk_free"`
-	DividendYield *Varying[float64]          `yaml:"dividend_yield" blank:"0.0" blankclass:"rate"` // optional; default 0
+	Volatility    *Varying[float64]          `yaml:"volatility" blank:"0" blankclass:"rate" kindby:"method"`
+	RiskFree      *Varying[rateOrSourceFile] `yaml:"risk_free" kindby:"method"`
+	DividendYield *Varying[float64]          `yaml:"dividend_yield" blank:"0.0" blankclass:"rate" kindby:"method"` // optional; default 0
 }
 
 // renewalBudgetFile is a renewal's budget as the file gives it: specified,
@@ -249,6 +249,7 @@ func (f *renewalFile) build(b *block, s *FIAStrategy, sf *strategyFile) *FIARene
 	}
 	r.Guaranteed = orNone(rb, f.Guaranteed, "guaranteed", 0)
 	r.Limit = given(rb, f.Limit, "limit")
+	r.Limit.blankRulesAs(0) // a rule with no value: no limit, never checked as one of 0
 	r.Budget = f.budget(b, rb, sf, true)
 	if f.Pricing == nil { // blank: every key of it blank
 		f.Pricing = &renewalPricingFile{}
@@ -384,6 +385,7 @@ func (r *FIARenewal) validate(blockKey, key string, floor float64, rates *scenar
 	// The guarantee against the limit, when one of them is one value (else
 	// for each policy, For).
 	switch {
+	case r.Limit.HasNoValue(): // each policy's, For
 	case r.Limit.IsFlat():
 		l := r.Limit.Values()[0]
 		for _, g := range r.Guaranteed.Values() {

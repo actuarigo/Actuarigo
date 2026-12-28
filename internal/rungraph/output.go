@@ -115,9 +115,7 @@ const (
 
 // FileName is a node ID made filename-safe: "/" → "__", "=" → "-"
 // ("ebs/base/block=deal7" → "ebs__base__block-deal7").
-func FileName(id string) string {
-	return strings.NewReplacer("/", "__", "=", "-").Replace(id)
-}
+func FileName(id string) string { return yamlx.IDFileName(id) }
 
 // fileBase is the node's file name, or an error for an ID that would not
 // make one inside the results folder.

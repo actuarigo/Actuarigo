@@ -229,24 +229,15 @@ func (s *Server) runFileOut() string {
 	return abs
 }
 
-// runs lists the run folders newest first: the run file's output folder,
-// the folders next to it, every output folder a run from this app wrote,
-// and the folder the page asks about (?dir=, echoed back absolute as dir,
-// so the page can find its row). Remembered folders that are
-// gone are dropped from the preferences.
+// runs lists the active model's configured and remembered run folders,
+// newest first. A direct link (?dir=) also needs the requested folder.
+// Neither a shared parent directory nor a shared preferences file proves
+// that two runs belong to the same model.
 func (s *Server) runs(r *http.Request) (any, error) {
 	latest := s.runFileOut()
 	var candidates []string
 	if latest != "" {
 		candidates = append(candidates, latest)
-		parent := filepath.Dir(latest)
-		if des, err := disk.ReadDir(parent); err == nil {
-			for _, de := range des {
-				if de.IsDir() && !strings.HasPrefix(de.Name(), ".") {
-					candidates = append(candidates, filepath.Join(parent, de.Name()))
-				}
-			}
-		}
 	}
 	kept := s.prefs.Outputs[:0:0]
 	for _, d := range s.prefs.Outputs {
@@ -263,17 +254,25 @@ func (s *Server) runs(r *http.Request) (any, error) {
 		}
 		s.savePrefs()
 	}
-	candidates = append(candidates, kept...)
-	// Each projection's output folder, and which projection a folder is.
+	// Keep other models' history for when the user switches back. Match
+	// absolute run file paths, as many models have a projection called run.
+	active := map[string]bool{}
+	if s.prefs.RunFile != "" {
+		active[absPath(s.prefs.RunFile)] = true
+	}
 	names := map[string]string{}
 	for _, p := range s.projections().Projections {
+		active[p.RunFile] = true
 		if p.Out != "" {
 			candidates = append(candidates, p.Out)
 			names[p.Out] = p.Name
 		}
 	}
-	for d, run := range s.prefs.OutputRuns {
-		names[d] = projectionNameOf(run)
+	for _, d := range kept {
+		if run := s.prefs.OutputRuns[d]; active[run] {
+			candidates = append(candidates, d)
+			names[d] = projectionNameOf(run)
+		}
 	}
 	asked := r.URL.Query().Get("dir")
 	if asked != "" {

@@ -125,14 +125,14 @@ func newItemSrcEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	// The coinsurance and funds withheld treaties recaptured after year
-	// 10, so their recapture fees are their own (a fee with no recapture
-	// is not kept).
+	// 10, so their recapture fees are used, and in effect from the valuation date, so their ceding
+	// commissions are.
 	re := e.readFile("reinsurance_preneed.yaml")
 	const allowance = "    allowance_pct_of_premium_by_policy_year: [0.60, 0.10]\n"
 	if !strings.Contains(re, allowance) {
 		t.Fatal("the treaty fixture has no coinsurance allowance")
 	}
-	re = strings.Replace(re, allowance, allowance+"    recapture_after_policy_year: 10\n", 1)
+	re = strings.Replace(re, allowance, allowance+"    recapture_after_policy_year: 10\n    effective: valuation_date\n", 1)
 	if err := os.WriteFile(filepath.Join(e.td, "reinsurance_preneed.yaml"), []byte(re), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func newItemSrcEnv(t *testing.T) *env {
 	if !strings.Contains(fda, modco) {
 		t.Fatal("the funds withheld treaty fixture has no modco rate")
 	}
-	fda = strings.Replace(fda, modco, modco+"    recapture_after_policy_year: 10\n", 1)
+	fda = strings.Replace(fda, modco, modco+"    recapture_after_policy_year: 10\n    effective: valuation_date\n", 1)
 	if err := os.WriteFile(filepath.Join(e.td, "reinsurance_fda.yaml"), []byte(fda), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -269,6 +269,8 @@ func (e *env) srcTable(sel, path string) {
 	e.wait(`!!document.querySelector(".kbrowser [data-browser-browse]")`)
 	e.clickSel(".kbrowser [data-browser-browse]")
 	e.pickPath(path)
+	// The table is in the field once the server has answered (ACT-378).
+	e.js(`import("./picker.js").then(async (m) => { while (m.tablePicking()) await m.tablePicking(); return true; })`, nil)
 	e.wait(`!document.getElementById("unsaved").classList.contains("hidden")`)
 }
 
@@ -296,14 +298,18 @@ func (e *env) srcValueFirst(sel, v string) {
 	}
 	e.srcPick(sel, "value")
 	e.keepFirstBranch()
-	// (On a sensitivity whose base is blank, the first Value opens the
-	// field on its blank, the second gives a box to type in.)
-	for i := 0; i < 2 && !e.has(sel+" [data-varied] input:not([readonly])"); i++ {
+	// (On a sensitivity whose base is blank or a column, the first Value
+	// opens the field on that, the second gives a box to type in. A
+	// column's choice for its blank cells is no such box.)
+	const box = ` [data-varied] input:not([readonly]):not([type="radio"])`
+	for i := 0; i < 2 && !e.has(sel+box); i++ {
 		e.srcPick(sel, "value")
 	}
-	e.wait(`!!document.querySelector(` + jsString(sel+" [data-varied] input:not([readonly])") + `)`)
+	e.wait(`!!document.querySelector(` + jsString(sel+box) + `)`)
+	// (A sensitivity's Value is drawn as one value once its box is left: in
+	// the box first, as a user is, or there is nothing to leave.)
+	e.js(`(document.querySelector(`+jsString(sel+" [data-varied] input")+`)?.focus(), true)`, nil)
 	e.typeIn(sel+" [data-varied] input", v)
-	// (A sensitivity's Value is drawn as one value once its box is left.)
 	e.js(`(document.querySelector(`+jsString(sel+" [data-varied] input")+`)?.blur(), true)`, nil)
 	e.wait(fieldBox(sel) + `?.dataset.view === "one"`)
 }

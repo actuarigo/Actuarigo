@@ -149,13 +149,13 @@ func (c CreditingRate) ceiling() float64 {
 
 // Validate checks the crediting rate on its own, without a scenario.
 func (c CreditingRate) Validate() error {
-	errs := []error{yamlx.AtLeastInt("guarantee period months", c.GuaranteeMonths, 1)} // nil entries are fine: errors.Join drops them
+	errs := yamlx.AppendErrs(nil, yamlx.AtLeastInt("guarantee period months", c.GuaranteeMonths, 1))
 	if c.Floor > c.ceiling() {
 		errs = append(errs, fmt.Errorf("floor %v is above the ceiling %v", c.Floor, c.ceiling()))
 	}
-	errs = append(errs, yamlx.AboveMinusOne("floor", c.Floor))
+	errs = yamlx.AppendErrs(errs, yamlx.AboveMinusOne("floor", c.Floor))
 	if r := c.Current; r != nil {
-		errs = append(errs, yamlx.AboveMinusOne("current declared rate", *r))
+		errs = yamlx.AppendErrs(errs, yamlx.AboveMinusOne("current declared rate", *r))
 	}
 	srcs, n := c.sources()
 	for _, s := range srcs[:n] {
@@ -163,7 +163,7 @@ func (c CreditingRate) Validate() error {
 			errs = append(errs, fmt.Errorf("%s: %w", s.name, err))
 		}
 		if s.src.Portfolio {
-			errs = append(errs, yamlx.Hint(yamlx.NonNegative(s.name+": earned rate scalar", s.src.Scalar), "1 for the earned rate as is"))
+			errs = yamlx.AppendErrs(errs, yamlx.Hint(yamlx.NonNegative(s.name+": earned rate scalar", s.src.Scalar), "1 for the earned rate as is"))
 			if math.IsNaN(s.src.Spread) {
 				errs = append(errs, fmt.Errorf("%s: earned rate spread = %v is not a number", s.name, s.src.Spread))
 			}

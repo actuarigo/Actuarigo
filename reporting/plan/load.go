@@ -157,7 +157,7 @@ func (l *loader) chain(path string, seen []string) (*yamlx.Node, string, error) 
 					if item.Kind != yamlx.ScalarNode || !item.IsStr || strings.HasPrefix(item.Str, "setting.") || item.Str == "" || item.Str == "none" || filepath.IsAbs(item.Str) {
 						continue
 					}
-					if rel, err := filepath.Rel(filepath.Dir(path), filepath.Join(filepath.Dir(full), item.Str)); err == nil {
+					if rel, err := filepath.Rel(filepath.Dir(path), yamlx.Rel(full, item.Str)); err == nil {
 						item.Str = filepath.ToSlash(rel)
 					}
 				}

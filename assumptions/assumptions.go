@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/scenarios"
@@ -528,7 +529,7 @@ func (b *Basis) HasImprovement() bool {
 // missing from one explicitly set to zero.
 type liabilityFile struct {
 	BasisName    string   `yaml:"basis_name"`
-	DiscountRate *float64 `yaml:"discount_rate" blank:"0" blankclass:"rate"`
+	DiscountRate *float64 `yaml:"discount_rate" operator:"base" blank:"0" blankclass:"rate"`
 	// Lapse is the premium-paying lapses (an annuity's full surrenders);
 	// PaidUpLapse the extended term policies' surrenders. Format version 1
 	// wrote their keys at the top level (Moves).
@@ -537,14 +538,14 @@ type liabilityFile struct {
 	// Reduced paid-up is not supported (NoReducedPaidUp): rpu_election 0 is
 	// accepted and ignored, so older files still load; anything else, and
 	// rpu_basis and rpu_min_premium_years, is refused (refuseReducedPaidUp).
-	RPUElection        *Varying[float64] `yaml:"rpu_election" blank:"0" blankclass:"feature"`
+	RPUElection        *Varying[float64] `yaml:"rpu_election" operator:"base" blank:"0" blankclass:"feature"`
 	RPUBasis           *Varying[string]  `yaml:"rpu_basis"`
-	RPUMinPremiumYears *Varying[float64] `yaml:"rpu_min_premium_years" blank:"0" blankclass:"feature"`
+	RPUMinPremiumYears *Varying[float64] `yaml:"rpu_min_premium_years" operator:"base" blank:"0" blankclass:"feature"`
 	MaturityAge        *Varying[float64] `yaml:"maturity_age" blank:"mortality table end" blankclass:"feature"` // optional; whole_life, preneed, fda and fia; default 0 (none)
 	// LapseAtHorizon is optional; default false: every product.
 	LapseAtHorizon *yesNo `yaml:"lapse_at_horizon"`
 	// Extended term insurance (ETI), optional; preneed, whole life and term.
-	ETIElection        *Varying[float64]          `yaml:"eti_election" blank:"0" blankclass:"feature"`                // 0 (the default) or 1
+	ETIElection        *Varying[float64]          `yaml:"eti_election" blank:"the cash value" blankclass:"feature"`   // 0 (the default) or 1
 	ETIAmount          *string                    `yaml:"eti_amount"`                                                 // face_less_debt (default) or face
 	ETIMortalityScalar *Varying[float64]          `yaml:"eti_mortality_scalar" blank:"1" blankclass:"multiplicative"` // default 1
 	Expenses           *expensesFile              `yaml:"expenses"`                                                   // optional; blank: none
@@ -608,7 +609,7 @@ type lapseFile struct {
 	Dynamic   *Varying[dynamicLapseFile] `yaml:"dynamic"` // optional; account value contracts
 	// The universal life secondary guarantee's lapse while a guarantee
 	// holds the policy (secondaryguarantee.go); UL and IUL only.
-	WhenGuaranteedZeroAV  *Varying[[]float64] `yaml:"when_guaranteed_zero_av_by_policy_year" blank:"0" blankclass:"feature"`
+	WhenGuaranteedZeroAV  *Varying[[]float64] `yaml:"when_guaranteed_zero_av_by_policy_year" blank:"the base rate" blankclass:"feature"`
 	ScalarWhileGuaranteed *Varying[float64]   `yaml:"scalar_while_guaranteed" blank:"1" blankclass:"multiplicative"`
 }
 
@@ -782,7 +783,7 @@ func (b *Basis) ElectsETI() bool {
 // or 1 (extended term), nothing between.
 func CheckETIElection(x float64) error {
 	if x != 0 && x != 1 {
-		return fmt.Errorf("eti_election = %v must be 0 or 1: 0, a lapse takes the cash value; 1, a lapse during the premium period takes extended term (%s)", x, NoReducedPaidUp)
+		return &yamlx.ValueError{Key: "eti_election", Value: x, Rule: fmt.Sprintf("must be 0 or 1: 0, a lapse takes the cash value; 1, a lapse during the premium period takes extended term (%s)", NoReducedPaidUp)}
 	}
 	return nil
 }
@@ -835,7 +836,33 @@ type LoadOptions struct {
 // is checked when it merges over each line's).
 func CheckKeys(doc *yamlx.Node) error {
 	var f liabilityFile
-	return yamlx.OperandsOnly(doc).Decode(&f)
+	return OperandsOnly(doc).Decode(&f)
+}
+
+// OperandsOnly is a liability file's tree with each operator replaced by
+// its operand, a list of one on a key that holds a list of numbers.
+func OperandsOnly(doc *yamlx.Node) *yamlx.Node {
+	return yamlx.OperandsOnly(doc, listKeys()...)
+}
+
+// listKeys are the dotted keys that hold a list of numbers (NumericKeys).
+var listKeys = sync.OnceValue(func() []string {
+	var out []string
+	for _, k := range NumericKeys() {
+		if k.List {
+			out = append(out, k.Key)
+		}
+	}
+	return out
+})
+
+// NamedLists are the lists of named items a file over a base may change by
+// name (yamlx.ChangeByName).
+var NamedLists = []string{
+	"expenses.items", "commissions.items", "riders",
+	"fixed_indexed_annuity.strategies", "indexed_universal_life.strategies",
+	"universal_life.secondary_guarantees", "indexed_universal_life.secondary_guarantees",
+	"account_value.contract.glwb", "fixed_indexed_annuity.contract.glwb",
 }
 
 // Options are the yamlx options a liability assumptions file is read with
@@ -844,8 +871,10 @@ func CheckKeys(doc *yamlx.Node) error {
 func Options(layers []yamlx.Layer) yamlx.Options {
 	// from_table can sit inside any varying assumption. It is a file path for
 	// extends, but has no single form field for the GUI's PathKeys inventory.
-	keys := append(slices.Clone(PathKeys), "**.from_table")
-	return yamlx.Options{PathKeys: keys, Moves: Moves, Layers: layers, Dependents: Dependents, Operators: true}
+	keys := append(slices.Clone(PathKeys), yamlx.FromTableAnywhere)
+	return yamlx.Options{PathKeys: keys, Moves: Moves, Layers: layers, Dependents: Dependents, Operators: true, NamedItems: NamedLists, ItemKeys: ItemKeys, RuleWord: ruleWord,
+		LeftOutRules: []string{"post_level_term.flat_multiple", "policy_loans.credited_rate_on_collateral", "policy_loans.charged_rate"},
+		BlankNumber:  blankNumber, BlankIdle: blankIdle, BlankFrom: blankFrom}
 }
 
 // LoadBasis reads liability assumptions from a YAML file with no scenario
@@ -1043,31 +1072,32 @@ func loadBasisWith(path string, opts LoadOptions) (*Basis, error) {
 	}
 	if f.CashValues != nil {
 		f.CashValues.name = "cash_values"
-		if b.CashValues, err = mapVarying(*f.CashValues, cashValueFile.build); err != nil {
+		if b.CashValues, err = mapGiven(*f.CashValues, cashValueFile.build); err != nil {
 			b.CashValues = Varying[*CashValueSpec]{}
 			fail("cash_values", fmt.Errorf("cash_values: %w", err))
 		}
 	}
 	if f.DeathBenefit != nil {
 		f.DeathBenefit.name = "death_benefit"
-		if b.DeathBenefit, err = mapVarying(*f.DeathBenefit, deathBenefitFile.build); err != nil {
+		if b.DeathBenefit, err = mapGiven(*f.DeathBenefit, deathBenefitFile.build); err != nil {
 			b.DeathBenefit = Varying[*DeathBenefitSpec]{}
 			fail("death_benefit", fmt.Errorf("death_benefit: %w", err))
 		}
 	}
 	if f.LimitedDeathBenefit != nil {
 		f.LimitedDeathBenefit.name = "limited_death_benefit"
-		if b.LimitedDeathBenefit, err = mapVarying(*f.LimitedDeathBenefit, limitedDeathBenefitFile.build); err != nil {
+		if b.LimitedDeathBenefit, err = mapGiven(*f.LimitedDeathBenefit, limitedDeathBenefitFile.build); err != nil {
 			b.LimitedDeathBenefit = Varying[*LimitedDeathBenefit]{}
 			fail("limited_death_benefit", fmt.Errorf("limited_death_benefit: %w", err))
 		}
 	}
 	if f.AccidentalDeathShare != nil {
 		f.AccidentalDeathShare.name = "accidental_death_share"
-		if b.AccidentalDeathShare, err = mapVarying(*f.AccidentalDeathShare, accidentalShareFile.build); err != nil {
+		if b.AccidentalDeathShare, err = mapGiven(*f.AccidentalDeathShare, accidentalShareFile.build); err != nil {
 			b.AccidentalDeathShare = Varying[AccidentalDeathShare]{}
 			fail("accidental_death_share", fmt.Errorf("accidental_death_share: %w", err))
 		}
+		b.AccidentalDeathShare.blankRulesAs(AccidentalDeathShare{{ToAge: -1, Share: 0}})
 	}
 	if slices.ContainsFunc(b.LimitedDeathBenefit.Values(), func(l *LimitedDeathBenefit) bool { return l != nil && l.AccidentalFullFace }) &&
 		len(b.AccidentalDeathShare.Values()) == 0 { // blank: no death is accidental
@@ -1249,7 +1279,7 @@ func (b *Basis) validate() error {
 	additive := func(v *Varying[float64], key, hint string) {
 		errs = append(errs, v.Validate(func(a float64) error {
 			if a <= -1 || a >= 1 || math.IsNaN(a) {
-				return fmt.Errorf("%s = %v is outside (-1, 1) (%s)", key, a, hint)
+				return &yamlx.ValueError{Key: key, Value: a, Rule: "is outside (-1, 1) (" + hint + ")"}
 			}
 			return nil
 		})...)
@@ -1277,12 +1307,13 @@ func (b *Basis) validate() error {
 		errs = append(errs, Check(&v.rates, v.key, yamlx.Units)...)
 	}
 	errs = append(errs, b.ETIElection.Validate(CheckETIElection)...)
+	errs = append(errs, CheckItems(b)) // the list items' numbers read per policy (itemcheck.go)
 	errs = append(errs, NonNegative(&b.ETIMortalityScalar, "eti_mortality_scalar")...)
 	// Each age the file gives, and each one read from the in-force file
 	// (Validate), before any use of it.
 	errs = append(errs, b.MaturityAge.Validate(func(a float64) error {
 		if a < 0 || a > 150 || a != math.Trunc(a) {
-			return fmt.Errorf("maturity_age = %v must be a whole age from 1 to 150 (or 0 for none)", a)
+			return &yamlx.ValueError{Key: "maturity_age", Value: a, Rule: "must be a whole age from 1 to 150 (or 0 for none)"}
 		}
 		return nil
 	})...)
@@ -1516,11 +1547,13 @@ func clamp(i, n int) int {
 // file's lists and blocks decode into, by key, for the GUI's document
 // schema (which reads their yaml tags): an FIA or IUL strategy, a
 // secondary guarantee, a rider, a GLWB block and an endowment's survival
-// benefit, an expense item and a commission item (by their full keys).
+// benefit, a bonus declaration, and expense and commission items (by their
+// full keys).
 func FileShapes() map[string]any {
 	return map[string]any{"strategies": strategyFile{}, "secondary_guarantees": sgFile{}, "riders": riderFile{},
 		"glwb": glwbFile{}, "survival_benefits": survivalBenefitFile{},
-		"expenses.items": expenseItemFile{}, "commissions.items": commissionItemFile{}}
+		"rate_by_declaration": bonusDeclarationFile{},
+		"expenses.items":      expenseItemFile{}, "commissions.items": commissionItemFile{}}
 }
 
 // FileShape is the declaration shared by the blank audit and the loader.
@@ -1599,6 +1632,10 @@ func mentionsKey(msg, key string) bool {
 type NumericKey struct {
 	Key  string // dotted; a part ending in [] is a list of blocks
 	List bool   // a list of numbers (a vector by policy year), element by element
+	// NeedsBase: the loader gives an operator over a base that leaves the
+	// key out nothing to apply to, and refuses it (yamlx.NothingToApplyTo):
+	// a list, or a number tagged operator:"base".
+	NeedsBase bool
 }
 
 // NumericKeys are the number keys of a liability file, from its shape
@@ -1641,9 +1678,9 @@ func NumericKeysOf(root reflect.Type, numbers, lists []reflect.Type) []NumericKe
 			}
 			switch {
 			case slices.Contains(numbers, ft):
-				out = append(out, NumericKey{Key: key})
+				out = append(out, NumericKey{Key: key, NeedsBase: f.Tag.Get("operator") == "base"})
 			case slices.Contains(lists, ft):
-				out = append(out, NumericKey{Key: key, List: true})
+				out = append(out, NumericKey{Key: key, List: true, NeedsBase: true})
 			case numberForm(ft, numbers):
 				out = append(out, NumericKey{Key: key})
 			case ft.Kind() == reflect.Struct && !strings.HasPrefix(ft.Name(), "Varying["):

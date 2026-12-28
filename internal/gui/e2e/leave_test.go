@@ -61,7 +61,7 @@ func TestReinsuranceFromProductPage(t *testing.T) {
 		t.Errorf("its Reinsurance says %q", text)
 	}
 	proj, _ := os.ReadFile(filepath.Join(e.td, "e2e_projection.yaml"))
-	if !regexp.MustCompile(`name: term\n(\s+[a-z_]+: .*\n)*\s+reinsurance: reinsurance_term\.yaml\n`).Match(proj) {
+	if !regexp.MustCompile(`(?m)^  - \{name: term, .*, reinsurance: reinsurance_term\.yaml\}$`).Match(proj) {
 		t.Errorf("the projection does not name the treaty file:\n%s", proj)
 	}
 	if b := treatyBlock(e.readFile("reinsurance_term.yaml"), "coinsurance_1"); !strings.Contains(b, "form: coinsurance") || !strings.Contains(b, "0.5") {

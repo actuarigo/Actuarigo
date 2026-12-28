@@ -341,7 +341,7 @@ func (g *MultiGuarantee) Name() string {
 func (g *MultiGuarantee) Test(s GuaranteeState) {
 	h := &g.History
 	if g.last == nil {
-		g.begin()
+		g.begin(0)
 	}
 	if g.rollMonth > 0 && s.PolicyMonth == g.rollMonth { // a rolled snapshot's state, before the month's tests
 		g.snapshot()
@@ -396,13 +396,24 @@ func (g *MultiGuarantee) Test(s GuaranteeState) {
 }
 
 // begin sets the guarantee as it stands before the first month tested:
-// nothing failed, no history. It reuses the arrays of an earlier
-// projection.
-func (g *MultiGuarantee) begin() {
+// nothing failed, no history. Reserve the known projection horizon on
+// first use. Resets reuse the arrays, and standalone tests can grow them.
+func (g *MultiGuarantee) begin(months int) {
 	n := len(g.Members)
 	if g.last == nil {
 		g.last, g.dead = make([]bool, n), make([]bool, n)
 		g.History.Passing, g.History.Paid, g.History.Due = make([][]float64, n), make([][]float64, n), make([][]float64, n)
+		if months > 0 {
+			h := &g.History
+			for i := range h.Passing {
+				h.Passing[i] = make([]float64, 0, months)
+				h.Paid[i] = make([]float64, 0, months)
+				h.Due[i] = make([]float64, 0, months)
+			}
+			h.Holding = make([]int, 0, months)
+			h.Exhausted = make([]bool, 0, months)
+			h.Debt = make([]float64, 0, months)
+		}
 	}
 	for i := range g.last {
 		g.last[i], g.dead[i] = g.FailedMembers == nil || !g.FailedMembers[i], g.LostMembers != nil && g.LostMembers[i]
@@ -424,7 +435,7 @@ func (g *MultiGuarantee) reset() {
 	for _, m := range g.Members {
 		resetGuarantee(m.Test)
 	}
-	g.begin()
+	g.begin(0)
 }
 
 // guaranteeResetter is a guarantee, or a member's test, that builds up

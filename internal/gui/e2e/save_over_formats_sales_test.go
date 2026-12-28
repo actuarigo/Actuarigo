@@ -122,19 +122,41 @@ func TestSaveOverSalesCreate(t *testing.T) {
 			e.typeCell("#ns-sales", 0, 0, "1000")
 			e.clickSel("[data-summary-row='Model points']")
 			salesOverPasteTable(e, false)
-			var saved bool
-			e.js(saveClick, &saved)
-			var msg string
-			e.js(`document.querySelector("#banners").textContent`, &msg)
-			if saved || !strings.Contains(msg, "already in use") || !bytes.Equal(readSaveOverFile(t, p), before) {
-				t.Errorf("creating sales did not preserve the occupied name: saved %v, message %q", saved, msg)
+			// The page asks and offers another name; the file is not a sales
+			// plan or belongs with none, so it is not offered for use.
+			model := e.filesOf("e2e_projection.yaml")
+			msg := e.saveAsksKept()
+			if !strings.Contains(msg, occupied) || strings.Contains(msg, "Use these files") {
+				t.Errorf("the question about the occupied name: %q", msg)
 			}
+			e.click("dialog .dfoot", "Cancel")
+			e.wait(`!document.querySelector("dialog")`)
+			if !bytes.Equal(readSaveOverFile(t, p), before) || e.js1(salesClean) {
+				t.Error("creating sales did not preserve the occupied name")
+			}
+			e.sameFiles("canceled", model)
 			if got := salesFiles(e.td, "fda_nb"); len(got) != 1 || got[0] != occupied {
 				t.Errorf("creating sales with an occupied name wrote files: %v", got)
 			}
 			e.noErrors("create a sales mix")
 		})
 	}
+}
+
+// saveAsksKept presses Save and gives the text of the question about files
+// already there.
+func (e *env) saveAsksKept() string {
+	e.t.Helper()
+	e.js(`(() => { document.getElementById("btnSave").click(); return true; })()`, nil)
+	text, _ := e.keptDialog()
+	return text
+}
+
+// js1 is a page condition now.
+func (e *env) js1(cond string) (ok bool) {
+	e.t.Helper()
+	e.js(cond, &ok)
+	return ok
 }
 
 func salesOverPasteTable(e *env, replace bool) {
@@ -164,12 +186,14 @@ func TestSaveOverSalesConvertToTable(t *testing.T) {
 	writeSaveOverFile(t, cells, tab)
 	e.open("/product/sales1/policies/new_sales/model_points")
 	salesOverPasteTable(e, true)
-	var saved bool
-	e.js(saveClick, &saved)
-	var msg string
-	e.js(`document.querySelector("#banners").textContent`, &msg)
-	if saved || !strings.Contains(msg, "already in use") || !bytes.Equal(readSaveOverFile(t, cells), tab) || !bytes.Equal(readSaveOverFile(t, plan), before) {
-		t.Errorf("converting the mix did not preserve the files: saved %v, message %q", saved, msg)
+	// The file holds no model points, so it is not offered for use.
+	if msg := e.saveAsksKept(); !strings.Contains(msg, "sales_sales1_cells.csv") || strings.Contains(msg, "Use these files") {
+		t.Errorf("the question about the occupied name: %q", msg)
+	}
+	e.click("dialog .dfoot", "Cancel")
+	e.wait(`!document.querySelector("dialog")`)
+	if !bytes.Equal(readSaveOverFile(t, cells), tab) || !bytes.Equal(readSaveOverFile(t, plan), before) || e.js1(salesClean) {
+		t.Error("converting the mix did not preserve the files")
 	}
 	e.noErrors("convert a built mix to a table")
 }

@@ -12,6 +12,7 @@
 import { api } from "../api.js";
 import { shell } from "../shell.js";
 import { h, fill, switchInput, segmented, pickFile, resolvePath, editText, toast, button } from "../ui.js";
+import { relTo } from "../picker.js";
 import { kgroup, row, formula, note, menuField, fileRow } from "../kit.js";
 import { saveLines } from "./assumptions.js";
 
@@ -22,9 +23,6 @@ const STAT_SMALL = "Read by the Legacy US statutory method and by a US statutory
 const VALUATION_LINE = "A valuation uses its own method, whatever is picked here.";
 const PV = "pv_cash_flows";
 const LEGACY = "us_stat";
-
-// relToDir writes an absolute path relative to dir when it is under it.
-const relToDir = (dir, p) => (p && p.startsWith(dir.replace(/[\\/]$/, "") + "/") ? p.slice(dir.replace(/[\\/]$/, "").length + 1) : p);
 
 // reserveRows is the rows' box for line of the model m. opts.red(text) is
 // the page's one red line (readiness): the settings file when it cannot
@@ -99,7 +97,7 @@ export function reserveRows(m, line, opts = {}) {
     const el = fileRow({ id: "statutory-basis", key: "statutory_basis", label: "Settings file", small: STAT_SMALL, value: v, none: "None",
       title: "Legacy US statutory settings file", start: m.dir, extra: [clear, asText],
       browse: (start) => pickFile({ start: start === v ? abs : start, title: "Legacy US statutory settings file" }),
-      onPick: (path) => { edit({ statutory_basis: relToDir(m.dir, path) }); ask(draft.statutory_basis); } });
+      onPick: (path) => { edit({ statutory_basis: relTo(m.dir, path) }); ask(draft.statutory_basis); } });
     return [el, st && st.note ? formula(st.note) : null];
   };
 
@@ -124,7 +122,7 @@ export function reserveRows(m, line, opts = {}) {
     dirty,
     // save writes the draft to the line's entry in the model's file
     // (blank keys left out). Publish only the acknowledged settings.
-    async save() {
+    async save(wrote = []) {
       if (parent || !dirty()) return true;
       const submitted = { ...draft };
       const apply = (target) => {
@@ -134,6 +132,7 @@ export function reserveRows(m, line, opts = {}) {
       if (!(await saveLines(m, m.lines.map(l => l === line ? apply({ ...l }) : l)))) return false;
       apply(line);
       saved = submitted;
+      wrote.push("the reserve settings");
       return true;
     },
   };

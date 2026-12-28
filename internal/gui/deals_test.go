@@ -84,7 +84,7 @@ func TestDeleteDeal(t *testing.T) {
 		t.Error("the deal's file is still there")
 	}
 	raw, _ := os.ReadFile(p)
-	if strings.Contains(string(raw), "deal.yaml") || !strings.Contains(string(raw), "    reinsurance:\n      - file: own.yaml\n        allowance_overrides:\n          fw: [0.05]\n") {
+	if strings.Contains(string(raw), "deal.yaml") || !strings.Contains(string(raw), "    reinsurance:\n      - {file: own.yaml, allowance_overrides: {fw: [0.05]}}\n") {
 		t.Errorf("the projection:\n%s", raw)
 	}
 	lines, err := projectionLines(p)

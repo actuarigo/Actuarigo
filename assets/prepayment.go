@@ -326,9 +326,10 @@ func yieldMaintenance(e *events, h *Holding, month, _ int, cv Curve, q float64) 
 		return 0
 	}
 	excess := (h.Bond.CouponRate - y) / 12
+	var d discountSeries
 	sum, beta := 0.0, 1.0
 	for u := month + 1; u <= mat; u++ {
-		sum += excess * beta * discount(1+y, u-month)
+		sum += excess * beta * d.factor(1+y, u-month)
 		beta *= 1 - e.sched[u-e.from-1]
 	}
 	return max(0, q*sum)

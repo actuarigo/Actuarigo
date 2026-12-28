@@ -23,6 +23,17 @@ type KeyTypeError struct {
 	Line, Column int
 	Key          string
 	Msg          string // the key path and what it takes
+	// value is the check the value broke, when it is one (a blank in a list
+	// of numbers): a save on the page is then refused, not only reported.
+	value *ValueError
+}
+
+// at is the error at its place in the user's file.
+func (e *KeyTypeError) at(file string, line int) error {
+	if e.value != nil {
+		return fmt.Errorf("%s:%d: %w", file, line, e.value)
+	}
+	return fmt.Errorf("%s:%d: %s", file, line, e.Msg)
 }
 
 func (e *KeyTypeError) Error() string {

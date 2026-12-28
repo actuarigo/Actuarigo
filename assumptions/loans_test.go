@@ -123,6 +123,9 @@ func TestPolicyLoansRejected(t *testing.T) {
 	for name, c := range map[string]struct{ block, want string }{
 		"new loans":             {"  utilization_by_policy_year: [0, 0.02]\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
 		"new loans by plan":     {"  utilization_by_policy_year:\n    - {plan: A, value: [0]}\n    - {value: [0, 0, 0.03]}\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
+		"new loans, a column":   {"  utilization_by_policy_year: {from_inforce: share}\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
+		"new loans, default 0":  {"  utilization_by_policy_year: {from_inforce: share, default: [0]}\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
+		"new loans, by a rule":  {"  utilization_by_policy_year:\n    - {plan: A, from_inforce: share}\n    - {value: [0]}\n  charged_rate: 0.06\n", "policy_loans.utilization_by_policy_year: " + NoNewLoans},
 		"max":                   {"  max_loan_pct_of_available: 0.9\n  charged_rate: 0.06\n", "policy_loans.max_loan_pct_of_available: " + NoNewLoans},
 		"charged rates differ":  {"  charged_rate_by_policy_year: [0.06, 0.06, 0.015]\n", "policy_loans.charged_rate_by_policy_year: loan rates are constant: give charged_rate"},
 		"credited rates differ": {"  charged_rate: 0.06\n  credited_rate_on_collateral_by_policy_year: [0.04, 0.015]\n", "policy_loans.credited_rate_on_collateral_by_policy_year: loan rates are constant: give credited_rate_on_collateral"},

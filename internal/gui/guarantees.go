@@ -248,31 +248,8 @@ func (s *Server) guaranteeEnds(lineName string, u *assumptions.UniversalLife) en
 	if u == nil || lineName == "" || !slices.ContainsFunc(u.SecondaryGuarantees, func(g assumptions.SecondaryGuarantee) bool { return endReadLabel(&g) != "" }) {
 		return out
 	}
-	model := s.modelPath()
-	if model == "" {
-		return out
-	}
-	lines, err := projectionLines(model)
-	if err != nil {
-		return out
-	}
-	i := slices.IndexFunc(lines, func(l lineForm) bool { return l.Name == lineName })
-	if i < 0 || lines[i].Inforce == "" {
-		return out
-	}
-	line, dir := lines[i], filepath.Dir(model)
-	var keep []projection.KeepRule
-	if len(line.KeepRecords) > 0 {
-		raw, err := json.Marshal(line.KeepRecords)
-		if err == nil {
-			keep, err = projection.ParseKeepRecords(raw)
-		}
-		if err != nil {
-			return out
-		}
-	}
 	out.none = make([]int, len(u.SecondaryGuarantees))
-	truncated, err := eachRecord(s.files(), line, resolve(dir, line.Inforce), resolve(dir, line.InforceLayout), keep, func(mp *projection.ModelPoint) bool {
+	found, truncated, err := s.lineRecords(lineName, func(mp *projection.ModelPoint) bool {
 		out.records++
 		p := mp.Policy()
 		for i := range u.SecondaryGuarantees {
@@ -293,11 +270,43 @@ func (s *Server) guaranteeEnds(lineName string, u *assumptions.UniversalLife) en
 		}
 		return false
 	})
-	if err != nil {
+	if !found || err != nil {
 		return endRecords{}
 	}
 	out.checked, out.truncated = true, truncated
 	return out
+}
+
+// lineRecords reads the open model's line's in-force records, as the run
+// reads them (its keep rules), up to summaryMaxRecords, calling each on
+// every one until it says stop. found is false when there is no such line,
+// it has no in-force file, or its keep rules do not read.
+func (s *Server) lineRecords(lineName string, each func(*projection.ModelPoint) (stop bool)) (found, truncated bool, err error) {
+	model := s.modelPath()
+	if model == "" || lineName == "" {
+		return false, false, nil
+	}
+	lines, err := projectionLines(model)
+	if err != nil {
+		return false, false, nil
+	}
+	i := slices.IndexFunc(lines, func(l lineForm) bool { return l.Name == lineName })
+	if i < 0 || lines[i].Inforce == "" {
+		return false, false, nil
+	}
+	line, dir := lines[i], filepath.Dir(model)
+	var keep []projection.KeepRule
+	if len(line.KeepRecords) > 0 {
+		raw, err := json.Marshal(line.KeepRecords)
+		if err == nil {
+			keep, err = projection.ParseKeepRecords(raw)
+		}
+		if err != nil {
+			return false, false, nil
+		}
+	}
+	truncated, err = eachRecord(s.files(), line, resolve(dir, line.Inforce), resolve(dir, line.InforceLayout), keep, each)
+	return true, truncated, err
 }
 
 // endNoneWords is the read-back's one sentence on the policies the
@@ -399,7 +408,7 @@ func guaranteesText(u *assumptions.UniversalLife) string {
 func flatOf[T any](v assumptions.Varying[T]) (T, bool) {
 	var zero T
 	if !v.IsFlat() {
-		return zero, !v.IsSet()
+		return zero, !isGiven(v)
 	}
 	return v.Values()[0], true
 }

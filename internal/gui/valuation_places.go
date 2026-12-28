@@ -117,6 +117,7 @@ type valuationSaving struct {
 	s     *Server
 	vc    *valuationCtx
 	homes map[string]valuationHome // the basis's rows by input
+	known map[string][]string      // the members the page listed, by input (valuationSave.Known)
 
 	file         map[string]any // keys of the valuation's file (a block's key by its path, putPath)
 	setting      func(h valuationHome, v any)

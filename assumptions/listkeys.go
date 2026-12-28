@@ -28,10 +28,24 @@ func otherModeKeys(b *block, field, value string, keys []modeKey) []error {
 	var errs []error
 	for _, k := range keys {
 		if k.set && !slices.Contains(k.values, value) {
-			errs = append(errs, fmt.Errorf("%s applies to %s: %s only; this one is %s: %s", b.at(k.key), field, yamlx.OrList(k.values), field, value))
+			errs = append(errs, &ModeKeyError{Key: b.at(k.key), Field: field, Values: k.values, Value: value})
 		}
 	}
 	return errs
+}
+
+// ModeKeyError is a key a file gives that belongs to another value of its
+// block's switch (a dividends key of the other method): the GUI tells it
+// apart from other loader errors (internal/gui parrecords.go).
+type ModeKeyError struct {
+	Key    string   // the key, dotted from the file's top
+	Field  string   // the block's switch: kind, method or type
+	Values []string // the switch's values the key applies to
+	Value  string   // the switch's value the block has
+}
+
+func (e *ModeKeyError) Error() string {
+	return fmt.Sprintf("%s applies to %s: %s only; this one is %s: %s", e.Key, e.Field, yamlx.OrList(e.Values), e.Field, e.Value)
 }
 
 // wordName is a list item name of letters, digits and _ only (it names

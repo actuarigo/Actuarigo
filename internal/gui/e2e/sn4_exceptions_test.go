@@ -18,7 +18,7 @@ package e2e
 const (
 	whySN2b1 = "open defect SN2b #1: every product draws a row once per product type that takes it (the union is by key, not by row)"
 	whySN2b2 = "open defect SN2b #2: FIA and IUL index strategy and fixed account pages are not in sensitivity mode (rows on Value or Default and untinted, choices without Base, Fixed account a two-state switch, rows the product page has left out)"
-	whySN2b3 = "open defect SN2b #3: a row the product page's widget draws, not on Base on an untouched sensitivity (the UL current credited rate, Mortality's Improves by, ISWL crediting, the loan balance, here on every product with loans)"
+	whySN2b3 = "open defect SN2b #3: a row the product page's widget draws, not on Base on an untouched sensitivity (the UL current credited rate, Mortality's Improves by, the loan balance, here on every product with loans)"
 	whySN2b4 = "open defect SN2b #4: a head row \"In this sensitivity\" (\"as the base has it\") instead of each field on Base; the fields under it are the product page's widget, not in sensitivity mode (also on pages #4 does not name: MVA, post-level term, an ISWL's surrender, the dividend interest adjustment)"
 	whySN2b8 = "open defect SN2b #8: every product draws a block widget (crediting, dynamic lapse, improvement, cash values, MVA, post-level term…) as one row on Base with Base · Default · Value (form.js sensBaseRow), not the product page's widget with each number its own field on Base until changed (SN2b §2)"
 	whySN2b9 = "open defect SN2b #9: a GLWB or income rider item sub-page is not in sensitivity mode: its step tables' fields and choices have no Base (SN2b §2 lists income riders)"
@@ -59,6 +59,7 @@ var sn4Open = []sn4Exception{
 	{`^every:`, `^charges$`, `^Cost of insurance › Table rating$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Fees and maturity › Policy fee$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Monthly charges › Charge on account value$`, "rows", whySN2b1},
+	{`^every:`, `^charges$`, `^Monthly charges › Guaranteed maximum$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Monthly charges › Charge per 1,000 of face, by policy year$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Monthly charges › Per 1,000 charge taken on$`, "rows", whySN2b1},
 	{`^every:`, `^charges$`, `^Monthly charges › Policy fee$`, "rows", whySN2b1},
@@ -170,8 +171,6 @@ var sn4Open = []sn4Exception{
 	{`^one:`, `^strategies/<item>$`, `^Trigger level$`, "menu", whySN2b2},
 	{`^one:`, `^strategies/<item>$`, `^Trigger rate, by policy year$`, "menu", whySN2b2},
 	{`^one:`, `^crediting$`, `^Current credited rate$`, "menu", whySN2b3},
-	{`^one:`, `^crediting$`, `^Guaranteed fund rate$`, "menu", whySN2b3},
-	{`^one:`, `^crediting$`, `^Guaranteed fund rate$`, "tint", whySN2b3},
 	{`^one:`, `^loans$`, `^Loan balance at the valuation date$`, "menu", whySN2b3},
 	{`^one:`, `^loans$`, `^Loan balance at the valuation date$`, "tint", whySN2b3},
 	{`^one:`, `^mortality$`, `^Improves by$`, "menu", whySN2b3},
@@ -201,8 +200,8 @@ var sn4Open = []sn4Exception{
 	// An FIA's MVA (its own terms, drawn by widgets.js mva): the product
 	// page's widget, not in sensitivity mode.
 	{`^one:(new_)?fiag?$`, `^features/mva$`, `^(Limit the MVA to the surrender charge|Market rate: source|Renews)$`, "choice", whySN2b4},
-	{`^one:(new_)?fiag?$`, `^features/mva$`, `^(MVA cap|MVA floor|Period|Rate|Reference rate)$`, "menu", whySN2b4},
-	{`^one:(new_)?fiag?$`, `^features/mva$`, `^(MVA cap|MVA floor|Period|Rate|Reference rate)$`, "tint", whySN2b4},
+	{`^one:(new_)?fiag?$`, `^features/mva$`, `^Rate$`, "menu", whySN2b4},
+	{`^one:(new_)?fiag?$`, `^features/mva$`, `^Rate$`, "tint", whySN2b4},
 	{`^one:`, `^features/mva$`, `^After the period$`, "choice", whySN2b4},
 	{`^one:`, `^features/mva$`, `^In this sensitivity$`, "align", whySN2b4},
 	{`^one:`, `^features/mva$`, `^In this sensitivity$`, "menu", whySN2b4},
@@ -253,11 +252,9 @@ var sn4Open = []sn4Exception{
 	{`^one:`, `^features/surrender$`, `^ › In this sensitivity$`, "rows", whySN2b4},
 	{`^one:`, `^features/surrender$`, `^In this sensitivity$`, "align", whySN2b4},
 	{`^one:`, `^features/surrender$`, `^In this sensitivity$`, "menu", whySN2b4},
-	{`^one:`, `^features/surrender$`, `^MVA cap$`, "menu", whySN2b4},
-	{`^one:`, `^features/surrender$`, `^MVA floor$`, "menu", whySN2b4},
 	{`^one:`, `^features/surrender$`, `^Market rate: source$`, "choice", whySN2b4},
-	{`^one:`, `^features/surrender$`, `^Period$`, "menu", whySN2b4},
 	{`^one:`, `^features/surrender$`, `^Rate$`, "menu", whySN2b4},
+	{`^one:(new_)?iswl$`, `^features/surrender$`, `^Rate$`, "tint", whySN2b4},
 	{`^one:`, `^features/surrender$`, `^Renews$`, "choice", whySN2b4},
 	{`^one:`, `^lapse/dynamic$`, `^Maximum multiple$`, "menu", whySN2b6},
 	{`^one:`, `^lapse/dynamic$`, `^Minimum multiple$`, "menu", whySN2b6},
@@ -581,7 +578,7 @@ var sn4New = []sn4Exception{
 	{`^every:`, `^strategies$`, `^Strategies › SP500_TRIGGER$`, "rows", whyList},
 	{`^every:`, `^strategies$`, `^Strategies › SPEC_3Y$`, "rows", whyList},
 	{`^every:`, `^strategies$`, `^Strategies › STATIC_CAP$`, "rows", whyList},
-	{`^every:`, `^loans$`, `^Read-back › In the financial statements$`, "rows", whyReadback},
+	{`^every:`, `^loans$`, `^Read-back › Policy loans in the statements$`, "rows", whyReadback},
 	{`^(strategy|stress):`, `^sales/<item>$`, `^Kind$`, "menu", whyRule},
 	{`^(strategy|stress):`, `^sales/<item>$`, `^Portfolio$`, "menu", whyRule},
 	{`^(strategy|stress):`, `^sales/<item>$`, `^Rating$`, "menu", whyRule},

@@ -12,6 +12,7 @@ package gui
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -139,7 +140,9 @@ type tableUse struct {
 	// model's YAML files (tableFallbackUses), not by an input's walk.
 	// item is an expense's or commission's sub-page under its product
 	// ("expenses/2", costItemUses).
+	// page is the key of the table page where it is not Key's.
 	item    string
+	page    string
 	treaty  int
 	generic bool
 }
@@ -245,10 +248,26 @@ func (s *Server) placeUses(us []tableUse) {
 			base := "#/product/" + url.PathEscape(u.Line)
 			u.Href = fieldRoute(base, "field-"+u.Key)
 			if sec := layoutFor(product).sectionIDOf(u.Key); sec != "" {
-				u.TableHref = base + "/" + sec + "/table:" + u.Key
+				if u.page != "" && !unitsFit(u.Path, u.page) {
+					u.page = ""
+				}
+				u.TableHref = base + "/" + sec + "/table:" + cmp.Or(u.page, u.Key)
 			}
 		}
 	}
+}
+
+// unitsFit reports whether the table at path declares no units but key's. One
+// that declares others does not open as key's table (a page shown read only):
+// its block's page edits the file alone.
+func unitsFit(path, key string) bool {
+	f, err := disk.Open(path)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	m, err := yamlx.ReadTableMetadata(f)
+	return err != nil || m.CheckUnits(inputOf(key, false, "").Units) == nil
 }
 
 // ageColumn reports whether a header cell names a table's age column (a
@@ -531,11 +550,17 @@ func lineTableUses(r modeltables.Reader, proj string, keep func(string) bool) []
 			continue
 		}
 		label := strings.ReplaceAll(key, "_", " ")
+		page := ""
 		if f, ok := fieldOfPath(key); ok {
+			// A block's part with a table page of its own (the improvement's
+			// scale) opens that, never the block's.
+			if _, ok := assumptions.StandardInputOf(ln.Key); ok && f.NoTablePage && !strings.Contains(ln.Key, "[") {
+				page = ln.Key
+			}
 			key, label = f.Key, lineForm{Name: ln.Line, Product: products[ln.Line]}.layoutLabel(f)
 		}
 		if !slices.ContainsFunc(out, func(u tableUse) bool { return u.Line == ln.Line && u.Key == key && u.Path == ln.Path }) {
-			out = append(out, tableUse{Line: ln.Line, Key: key, Label: label, Path: ln.Path})
+			out = append(out, tableUse{Line: ln.Line, Key: key, Label: label, Path: ln.Path, page: page})
 		}
 	}
 	return out

@@ -31,6 +31,9 @@ var errInjected = errors.New("injected write failure (SetWriteFailureForTest)")
 // to is replaced, the same way, and the link is kept, so a file shared by
 // a link is changed for everything that reads it, never split off into a
 // separate copy at the link's name.
+//
+// A YAML file that starts with a byte-order mark keeps it (KeepMark): the
+// readers drop it, so data comes without one.
 func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		target, err := filepath.EvalSymlinks(path)
@@ -39,7 +42,7 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 		}
 		path = target
 	}
-	return writeFileAtomic(path, data, perm, os.Rename)
+	return writeFileAtomic(path, KeepMark(path, data), perm, os.Rename)
 }
 
 // WriteNewFileAtomic is WriteFileAtomic for creation only. It never

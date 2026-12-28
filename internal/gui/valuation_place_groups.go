@@ -27,15 +27,19 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"weak"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/actuarigo/actuarigo/reporting/compile"
+	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/reporting/plan"
 )
 
@@ -55,10 +59,30 @@ const (
 	textGroupName    = "Name"
 	textGroupBlocks  = "Blocks"
 	textAddSet       = "Add a set"
-	textRemove       = "Remove"
-	textCancel       = "Cancel"
-	textNotForTerm   = "Not available for term"
-	textNoGuarantee  = "None"
+	textNewSet       = "set" // a set added is called this until its name is typed
+	textNoBlock      = "No block ticked, so it is not saved."
+	textNameTaken    = "%s is already in use. Type another name." // dom.js nameInUse
+	textNameCase     = "Names are case sensitive: “Life” and “life” are two names."
+	textRename       = "Rename…"
+	textRenameTitle  = "Rename group"
+	textRenameOK     = "Rename"
+	textSharedNotRun = "The valuation does not run until then."
+	textSharedShown  = "Shown here as %s."
+	// What the page shows for the other repairs, by their group's name.
+	textRepairAmounts = "The first amounts for “%s” are shown here; the second are %s."
+	textRepairBlocks  = "Each block of “%s” is shown here once."
+	textRepairNone    = "blank"
+	textRepairFirst   = "Certifications and amounts given for “%s” are the first group's."
+	textRepairSave    = "Save writes it so."
+	textRepairRan     = "A close run before version 0.3.1 took groups of one name as one group."
+	textAdditional    = "Additional amount for the stochastic reserve"
+	textPIMR          = "Allocated PIMR"
+	textSharedIn      = "This valuation reads the legal entities of %s, whose file needs a correction. It does not run until that is made."
+	textSharedOpen    = "Open %s"
+	textRemove        = "Remove"
+	textCancel        = "Cancel"
+	textNotForTerm    = "Not available for term"
+	textNoGuarantee   = "None"
 )
 
 // The VM-20 reserving categories a group's marks read (regimes/us_stat/
@@ -115,6 +139,7 @@ var groupTablePlace = valuationPlace{
 		r.Members = []valuationMember{}
 		for _, g := range gs.groups {
 			m := valuationMember{Name: g.name, Label: g.label, Small: g.business, Covered: g.named}
+			m.Renamed = slices.ContainsFunc(p.vc.repairs, func(x reporting.Repair) bool { return x.Key == listPath(h) && x.Shown == g.name })
 			for _, b := range g.blocks {
 				m.Blocks = append(m.Blocks, valuationBlock{Name: b})
 			}
@@ -122,11 +147,14 @@ var groupTablePlace = valuationPlace{
 		}
 		r.Options = blockOptions(p.vc, gs.blocks)
 		r.Parts = wordParts("count", countWords(len(gs.groups), "group", "groups"), "combine", textCombine, "title", textCombineTitle,
-			"name", textGroupName, "blocks", textGroupBlocks, "ok", textCombineOK, "cancel", textCancel, "take_apart", textTakeApart, "group", textGroupHeading)
+			"name", textGroupName, "blocks", textGroupBlocks, "ok", textCombineOK, "cancel", textCancel, "take_apart", textTakeApart, "name_case", textNameCase, "rename", textRename, "rename_title", textRenameTitle, "rename_ok", textRenameOK, "group", textGroupHeading)
 	},
 	SaveMembers: func(sv *valuationSaving, h valuationHome, in string, byMember map[string]any) error {
 		path := listPath(h)
-		_, gone := saveNamedGroups(sv, path, byMember)
+		_, gone, err := saveNamedGroups(sv, in, path, byMember)
+		if err != nil {
+			return err
+		}
 		// A group taken apart: its name leaves the lists naming groups.
 		prefix := strings.TrimSuffix(path, ".exclusion_groups")
 		for _, name := range gone {
@@ -202,11 +230,11 @@ var blockGroupsPlace = valuationPlace{
 			r.Members = append(r.Members, vm)
 		}
 		r.Options = blockOptions(p.vc, p.testGroups(chapterOf(h)).blocks)
-		r.Parts = wordParts("name", textGroupName, "blocks", textGroupBlocks, "add", textAddSet, "remove", textRemove)
+		r.Parts = wordParts("name", textGroupName, "blocks", textGroupBlocks, "add", textAddSet, "remove", textRemove, "name_case", textNameCase, "set", textNewSet, "no_block", textNoBlock)
 	},
 	SaveMembers: func(sv *valuationSaving, h valuationHome, in string, byMember map[string]any) error {
-		saveNamedGroups(sv, listPath(h), byMember)
-		return nil
+		_, _, err := saveNamedGroups(sv, in, listPath(h), byMember)
+		return err
 	},
 }
 
@@ -263,16 +291,25 @@ var groupNumbersPlace = valuationPlace{
 // blocks, nil to take it apart) into the list at path: a block ticked in a
 // group leaves any other (a block is in one group at most); a group with no
 // block goes. It returns the list written and the names taken apart.
-// Nothing is refused: the page offers only blocks of one legal entity
-// together (blockOptions), and a name's "/" is written as "-".
-func saveNamedGroups(sv *valuationSaving, path string, byMember map[string]any) ([]any, []string) {
+// The page offers only blocks of one legal entity together (blockOptions),
+// and a name's "/" is written as "-". The whole save is refused, nothing
+// written, when a name sent is in use (groupNameTaken).
+func saveNamedGroups(sv *valuationSaving, in, path string, byMember map[string]any) ([]any, []string, error) {
 	items := savedItems(sv, path)
 	var gone []string
-	for _, name := range slices.Sorted(maps.Keys(byMember)) {
-		name := strings.TrimSpace(name)
+	// The groups taken apart first: a name they leave is free.
+	names := slices.Sorted(maps.Keys(byMember))
+	slices.SortStableFunc(names, func(a, b string) int { return boolInt(byMember[a] != nil) - boolInt(byMember[b] != nil) })
+	for i, sent := range names {
+		if byMember[sent] != nil && (i == 0 || byMember[names[i-1]] == nil) {
+			if taken := groupNameTaken(items, names[i:], sv.known[in]); taken != "" {
+				return nil, nil, nameTaken(taken)
+			}
+		}
+		name := strings.TrimSpace(sent)
 		at := slices.IndexFunc(items, func(m map[string]any) bool { return strings.TrimSpace(fmt.Sprint(m["name"])) == name })
 		var blocks []string
-		for _, b := range asList(byMember[name]) {
+		for _, b := range asList(byMember[sent]) {
 			if b := strings.TrimSpace(fmt.Sprint(b)); b != "" && !slices.Contains(blocks, b) {
 				blocks = append(blocks, b)
 			}
@@ -324,11 +361,211 @@ func saveNamedGroups(sv *valuationSaving, path string, byMember map[string]any) 
 		return true
 	})
 	list := itemsAny(items)
-	putPath(sv.file, path, nilIfEmpty(list))
+	if !reflect.DeepEqual(list, itemsAny(savedItems(sv, path))) { // unchanged (a set added and given no block): the file's text stays
+		putPath(sv.file, path, nilIfEmpty(list))
+	}
 	if list == nil {
 		list = []any{}
 	}
-	return list, gone
+	return list, gone, nil
+}
+
+// groupNameTaken is the first of names (groups sent with their blocks) that
+// is in use, as the file would hold it, "" for none: two of them that are
+// one group's name (SameGroupName), or one that names a group in the file
+// (items) under another spelling, or one the page did not list (known).
+// Written, it would put one group's blocks over another's, or the run would
+// refuse the file. The page refuses such a name as it is typed
+// (valuation_groups.js); this holds for a page read before another added the
+// group, and a request made by hand.
+func groupNameTaken(items []map[string]any, names, known []string) string {
+	listed := map[string]bool{}
+	for _, n := range known {
+		listed[strings.TrimSpace(n)] = true
+	}
+	for i, sent := range names {
+		sent = strings.TrimSpace(sent)
+		if sent == "" {
+			continue
+		}
+		as := strings.ReplaceAll(sent, "/", "-")
+		for _, other := range names[:i] {
+			if SameGroupName(sent, other) {
+				return as
+			}
+		}
+		for _, m := range items {
+			has := strings.TrimSpace(fmt.Sprint(m["name"]))
+			if has == sent && !listed[sent] || has != sent && SameGroupName(has, sent) {
+				return as
+			}
+		}
+	}
+	return ""
+}
+
+// SameGroupName says two groups cannot both have these names: the page
+// writes a name's "/" as "-", and the run refuses two whose result files
+// have one name (yamlx.IDFileName). valuation_groups.js sameNames is the
+// same rule (e2e TestSameGroupNameOnBothSides).
+func SameGroupName(a, b string) bool {
+	file := func(n string) string { return yamlx.IDFileName(strings.TrimSpace(n)) }
+	saved := func(n string) string { return file(strings.ReplaceAll(n, "/", "-")) }
+	return file(a) == file(b) || saved(a) == saved(b)
+}
+
+// nameTakenError is a name refused as in use: in the page's words already,
+// the name as typed (reportingWords.plainError leaves it, so a set named
+// "b" is never said as the entity b's label).
+type nameTakenError string
+
+func (e nameTakenError) Error() string { return fmt.Sprintf(textNameTaken, string(e)) }
+
+func nameTaken(name string) error { return nameTakenError(name) }
+
+// putRight writes what the page shows for each repair into the file's
+// document as the page reads it.
+func putRight(doc map[string]any, repairs []reporting.Repair) {
+	for _, x := range slices.Backward(repairs) { // a later entry goes first: the earlier's places stand
+		list := asList(lookupPath(doc, x.Key))
+		if x.Index >= len(list) {
+			continue
+		}
+		m, _ := list[x.Index].(map[string]any)
+		switch {
+		case x.Dropped != nil:
+			putPath(doc, x.Key, slices.Delete(slices.Clone(list), x.Index, x.Index+1))
+		case m == nil:
+		case x.Blocks != nil:
+			bs := make([]any, len(x.Blocks))
+			for i, b := range x.Blocks {
+				bs[i] = b
+			}
+			m["blocks"] = bs
+		default:
+			m["name"] = x.Shown
+		}
+	}
+}
+
+// repairNote is why a file its page puts right does not run, one line, ""
+// for none: the run's own words, and on the page (shown) what it shows in
+// their place and what was done with it before.
+func (vc *valuationCtx) repairNote(shown bool) string {
+	if len(vc.repairs) == 0 {
+		return ""
+	}
+	var said, names, more []string
+	add := func(s string) {
+		if !slices.Contains(more, s) {
+			more = append(more, s)
+		}
+	}
+	merged := false
+	for _, x := range vc.repairs {
+		if !slices.Contains(said, x.Said) {
+			said = append(said, x.Said)
+		}
+		switch {
+		case x.Dropped != nil:
+			add(fmt.Sprintf(textRepairAmounts, x.Name, givenWords(*x.Dropped)))
+		case x.Blocks != nil:
+			add(fmt.Sprintf(textRepairBlocks, x.Name))
+		default:
+			names = append(names, fmt.Sprintf("“%s”", x.Shown))
+			merged = merged || x.Merged
+			if vc.groupNamed(x) {
+				add(fmt.Sprintf(textRepairFirst, x.Name))
+			}
+		}
+	}
+	out := strings.Join(said, " ") + " " + textSharedNotRun
+	if !shown {
+		return out
+	}
+	if len(names) > 0 {
+		more = slices.Insert(more, 0, fmt.Sprintf(textSharedShown, joinWords(names)))
+	}
+	out += " " + strings.Join(append(more, textRepairSave), " ")
+	if merged && vc.hasRun() {
+		out += " " + textRepairRan
+	}
+	return out
+}
+
+// givenWords are the amounts of an entry in words, by their rows' labels.
+func givenWords(a reporting.GivenAmounts) string {
+	var out []string
+	for _, x := range []struct {
+		label string
+		v     *float64
+	}{{textAdditional, a.Additional}, {textPIMR, a.PIMR}} {
+		if x.v != nil {
+			out = append(out, x.label+" "+strconv.FormatFloat(*x.v, 'f', -1, 64))
+		}
+	}
+	if len(out) == 0 {
+		return textRepairNone
+	}
+	return strings.Join(out, ", ")
+}
+
+// groupNamed is whether the file's certifications or amounts name the
+// exclusion test group whose name x's shares: they are the first group's.
+func (vc *valuationCtx) groupNamed(x reporting.Repair) bool {
+	chapter, ok := strings.CutSuffix(strings.TrimPrefix(x.Key, "us_stat."), ".exclusion_groups")
+	if !ok || !x.Merged {
+		return false
+	}
+	c := vc.setup.USStat.Chapters[chapter]
+	_, given := c.Amounts[x.Name]
+	return given || slices.Contains(slices.Concat(c.SetCertified, c.DetCertified, c.NonMaterialSG), x.Name)
+}
+
+// hasRun is whether a close of the valuation has been run.
+func (vc *valuationCtx) hasRun() bool {
+	idx, err := period.Scan(vc.setup.Periods)
+	return err == nil && slices.ContainsFunc(idx.Periods, func(p period.Entry) bool { return p.State != period.StateDraft })
+}
+
+// noteLink is a note's line and the page it leads to.
+type noteLink struct {
+	Text string `json:"text"`
+	Link string `json:"link"`
+	Href string `json:"href"`
+}
+
+// sharedInNote is why this valuation does not run while an earlier one,
+// whose entities it reads, has a file to put right: nil for none. The first such valuation: put right, the next is said.
+func (vc *valuationCtx) sharedInNote() *noteLink {
+	if len(vc.sharedIn) == 0 {
+		return nil
+	}
+	name := vc.sharedIn[0]
+	label := valuationLabel(name, "")
+	if v, err := period.ValuationOf(vc.set, name); err == nil {
+		if o, _, err := reporting.ReadSetup(v.File, name); err == nil {
+			label = valuationLabel(name, o.Regime)
+		}
+	}
+	return &noteLink{Text: fmt.Sprintf(textSharedIn, label), Link: fmt.Sprintf(textSharedOpen, label), Href: "#/valuation/" + name}
+}
+
+// writeRepairs writes what the page shows into each list of the file it
+// puts right: any save writes what the page shows, and the file then runs.
+func (sv *valuationSaving) writeRepairs() {
+	for _, x := range sv.vc.repairs {
+		if lookupPath(sv.file, x.Key) == nil {
+			putPath(sv.file, x.Key, nilIfEmpty(itemsAny(savedItems(sv, x.Key))))
+		}
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // testGroup is one group the engine forms: its name (the valuation's, or

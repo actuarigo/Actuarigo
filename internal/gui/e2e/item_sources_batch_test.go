@@ -14,7 +14,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+
+	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // fieldState is a field as the page opened it.
@@ -49,6 +52,35 @@ func isList(st fieldState) bool {
 	return !rules
 }
 
+// backWith are the page's other fields that Base picked for key puts back
+// too (ACT-461: a number's settings that are not the product's, with the
+// numbers given for them, a setting's own numbers, and on from each of
+// those), read as the page shows them before the pick, from the settings
+// the loader declares (assumptions.ItemKeys). No other field may move.
+func (e *env) backWith(p isPage, key string, keys []string) []string {
+	e.t.Helper()
+	path := e.fieldPathOf(p, key)
+	i := slices.IndexFunc(assumptions.NamedLists, func(l string) bool { return strings.HasPrefix(path, l+"[") || strings.HasPrefix(path, l+".") })
+	if i < 0 {
+		return nil
+	}
+	of := assumptions.ItemKeys(assumptions.NamedLists[i])
+	found := map[string]bool{key: true}
+	for next := []string{key}; len(next) > 0; next = next[1:] {
+		at := next[0]
+		for _, k := range keys {
+			if found[k] || !slices.Contains(of[at].All(), k) && !slices.Contains(of[k].All(), at) {
+				continue
+			}
+			if src, _ := e.srcShown(p.scope + ` [data-row="` + k + `"]`); src != "Base" {
+				found[k] = true
+				next = append(next, k)
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k == key || !found[k] })
+}
+
 // restorePage puts back every field that can be (states), as isRestore:
 // the fields restored on the page and saved, then each list on its table
 // page (its own save). "" when every save was taken, else the page's
@@ -57,12 +89,30 @@ func (e *env) restorePage(p isPage, sens bool, own string, keys []string, states
 	e.t.Helper()
 	e.isOpen(p, sens)
 	n := 0
+	back := map[string]string{} // fields put back with another, and which
 	for _, key := range keys {
-		st := states[key]
-		if !st.restore || isList(st) && !(sens && e.hasBase(p.scope+` [data-row="`+key+`"]`)) {
+		st, sel := states[key], p.scope+` [data-row="`+key+`"]`
+		if !st.restore || isList(st) && !(sens && e.hasBase(sel)) {
 			continue
 		}
-		e.isRestore(p, p.scope+` [data-row="`+key+`"]`, sens, st.src, st.text, st.orig, key)
+		if with := back[key]; with != "" {
+			// On Base already, so Base asks nothing.
+			if src, text := e.srcShown(sel); src != "Base" {
+				e.t.Errorf("%s shows %s %q, want Base: %s put back to Base takes it along", key, src, text, with)
+			}
+			continue
+		}
+		var along []string
+		if sens && e.hasBase(sel) {
+			along = e.backWith(p, key, keys)
+		}
+		e.isRestore(p, sel, sens, st.src, st.text, st.orig, key)
+		for _, k := range along {
+			back[k] = key
+			if src, text := e.srcShown(p.scope + ` [data-row="` + k + `"]`); src != "Base" {
+				e.t.Errorf("%s put back to Base left %s on %s %q", key, k, src, text)
+			}
+		}
 		n++
 	}
 	if n > 0 {
@@ -149,16 +199,26 @@ func (e *env) pageTrip(p isPage, sens bool, keys []string, sources []string, obs
 				obs(key).fail(source, why)
 			}
 			// The fixed account's pivot seeds every list with the typed
-			// rate, even when the box was drawn before it was typed.
+			// rate, even when the box was drawn before it was typed. Where
+			// the page offers Base, its rows open in place and each is
+			// typed (srcRules): each rule holds its own row's rate.
 			if (key == "declared_rate_by_policy_year" || key == "utilization_by_policy_year") && (source == "rules3" || source == "rules5") {
 				rules, _ := e.origField(p, sens, key).([]any)
 				if len(rules) == 0 {
 					obs(key).fail(source, "the schedule rules are missing")
 				}
-				for _, rule := range rules {
+				rows := sens && e.hasBase(p.scope+` [data-row="`+key+`"]`)
+				if n := map[string]int{"rules3": 3, "rules5": 5}[source]; rows && len(rules) != n {
+					obs(key).fail(source, fmt.Sprintf("%d schedule rules, want %d", len(rules), n))
+				}
+				for i, rule := range rules {
+					want := srcOfList.vals[0]
+					if rows {
+						want = srcOfList.vals[min(i, len(srcOfList.vals)-1)]
+					}
 					row, _ := rule.(map[string]any)
-					if numText(row["value"]) != srcOfList.vals[0] {
-						obs(key).fail(source, fmt.Sprintf("declared rate in %v, want %s", rule, srcOfList.vals[0]))
+					if numText(row["value"]) != want {
+						obs(key).fail(source, fmt.Sprintf("declared rate in %v, want %s", rule, want))
 					}
 				}
 			}
@@ -310,6 +370,9 @@ func (e *env) overBasePage(p isPage, keys []string, obs func(key string) tripObs
 				field, dir := any(nil), filepath.Dir(sensPath)
 				if f, ok := e.fileField("sens/is_"+p.line+".yaml", p, key); ok {
 					field = f
+					if strings.Contains(fmt.Sprint(f), "from_base") { // rows left to the product: as it runs
+						field = e.mergedField("sens/is_"+p.line+".yaml", p, key)
+					}
 				} else {
 					field, _ = e.fileField(p.file, p, key)
 					dir = filepath.Dir(basePath)

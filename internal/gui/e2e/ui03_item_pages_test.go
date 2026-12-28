@@ -112,7 +112,11 @@ func TestUI03TreatyNumbers(t *testing.T) {
 	e.treatyRow("yrt_xs_600")
 	five := []string{"Default", "Value", "In-force", "Table", "Varies by"}
 	for _, k := range []string{"excess_of_retention", "layer_limit", "recapture_after_policy_year", "recapture_fee", "per_policy_annual", "rates", "rates.scalar"} {
-		if got := e.sourcesOf(`#treaty-page [data-row="` + k + `"]`); strings.Join(got, ",") != strings.Join(five, ",") {
+		want := five
+		if k == "rates" { // a YRT treaty needs its rates: no Default (TestYRTRatesOfferNoDefault)
+			want = five[1:]
+		}
+		if got := e.sourcesOf(`#treaty-page [data-row="` + k + `"]`); strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Errorf("yrt %s offers %v", k, got)
 		}
 	}
@@ -133,7 +137,7 @@ func TestUI03TreatyNumbers(t *testing.T) {
 	if msg := e.treatySave(); msg != "" {
 		t.Fatalf("not saved: %s", msg)
 	}
-	if blk := treatyBlock(e.readFile("reinsurance_preneed.yaml"), "yrt_xs_600"); !strings.Contains(blk, "rates: 1.25") {
+	if blk := treatyBlock(e.readFile("reinsurance_preneed.yaml"), "yrt_xs_600"); !strings.Contains(blk, "rates:\n      1.25\n") { // where the block it replaces stood (kindSwap)
 		t.Errorf("the flat rate:\n%s", blk)
 	}
 	// The coinsurance treaty: its allowance by policy year and commission.

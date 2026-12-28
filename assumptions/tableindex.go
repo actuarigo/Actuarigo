@@ -927,3 +927,59 @@ func (g *gridIndex) anniversaryList(p Policy, from int) []float64 {
 	}
 	return out
 }
+
+// BlockKeys are the liability assumptions file's keys whose value is a block
+// of parts or a list of items (an improvement's {scale, type, base_year}, a
+// crediting, the riders), by dotted key, read from the loader's own types: one
+// table file can never stand for the whole value.
+func BlockKeys() map[string]bool {
+	out := map[string]bool{}
+	var walk func(t reflect.Type, prefix string)
+	walk = func(t reflect.Type, prefix string) {
+		for i := range t.NumField() {
+			sf := t.Field(i)
+			name, opts, _ := strings.Cut(sf.Tag.Get("yaml"), ",")
+			if !sf.IsExported() || name == "-" {
+				continue
+			}
+			ft := bare(sf.Type)
+			if strings.Contains(opts, "inline") {
+				walk(ft, prefix)
+				continue
+			}
+			if name == "" {
+				continue
+			}
+			varying := strings.HasPrefix(ft.Name(), "Varying[")
+			if varying {
+				rules, _ := ft.FieldByName("rules")
+				value, _ := rules.Type.Elem().FieldByName("value")
+				ft = bare(value.Type)
+			}
+			switch ft.Kind() {
+			case reflect.Struct:
+				out[prefix+name] = true
+				if !varying {
+					walk(ft, prefix+name+".")
+				}
+			case reflect.Slice:
+				switch bare(ft.Elem()).Kind() {
+				case reflect.Struct, reflect.Slice, reflect.Array, reflect.Map:
+					out[prefix+name] = true
+				}
+			case reflect.Map:
+				out[prefix+name] = true
+			}
+		}
+	}
+	walk(reflect.TypeFor[liabilityFile](), "")
+	return out
+}
+
+// bare is a type under its pointers.
+func bare(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
+}

@@ -1,0 +1,2 @@
+blocks:
+  - {name: plain, entity: co, fungibility: pooled, lines: [plain]}

@@ -1010,9 +1010,6 @@ func TestRolledHeldCountsInputRows(t *testing.T) {
 // The expected snapshot uses the actual held base-model solve, including
 // its coupled FDA earned path and standalone segment cash.
 func TestRollSnapshotCoupledSegmentHeld(t *testing.T) {
-	wasVerifyInputs := verifyInputs
-	verifyInputs = false // the existing runner test auditor does not record structure-file reads
-	defer func() { verifyInputs = wasVerifyInputs }()
 	dir, err := filepath.Abs("../../testdata/reporting/ebs")
 	if err != nil {
 		t.Fatal(err)
@@ -1095,9 +1092,8 @@ func TestRollSnapshotPreservesCommittedRenewal(t *testing.T) {
 	o := earnedOptions(dir, t.TempDir())
 	o.Projection = p
 	const month = 11
-	wasVerifyInputs, wasApplied, wasStatements := verifyInputs, earnedApplied, segmentStatements
-	verifyInputs = false // the ordinary-run auditor does not track structure-file reads
-	defer func() { verifyInputs, earnedApplied, segmentStatements = wasVerifyInputs, wasApplied, wasStatements }()
+	wasApplied, wasStatements := earnedApplied, segmentStatements
+	defer func() { earnedApplied, segmentStatements = wasApplied, wasStatements }()
 	paths := map[string][]float64{}
 	earnedApplied = func(line, _ string, net []float64) { paths[line] = slices.Clone(net) }
 	var actual *assets.Result

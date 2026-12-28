@@ -3,6 +3,7 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -10,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/assumptions"
-	"github.com/actuarigo/actuarigo/projection"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/reinsurance"
 )
 
@@ -92,9 +93,13 @@ func (l modelLine) str(key string) string {
 	return v
 }
 
-// besideRel is newName in the folder of rel (a path as the projection
-// writes it).
-func besideRel(rel, newName string) string {
+// besideRel is newName in the folder of rel (a path as the projection in
+// dir writes it): rel's own spelling of the folder, but for a \ in it, which
+// is written as the folder rel is read in (yamlx.Resolve).
+func besideRel(dir, rel, newName string) string {
+	if strings.Contains(rel, `\`) {
+		return relTo(dir, filepath.Join(filepath.Dir(resolve(dir, rel)), newName))
+	}
 	if !strings.Contains(rel, "/") {
 		return newName
 	}
@@ -119,7 +124,9 @@ func (s *Server) changeProducts(req productsReq) (string, error) {
 // changeProductsWith lets the sales editor save its plan after the new
 // product's assumptions destination is checked, but before it is written.
 // The editor owns rolling its own files back if the assumptions save fails.
-func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (string, error) {
+// beforeWrite is told the assumptions file's path and whether a file is
+// there already: with no error from it, that file is kept and used.
+func (s *Server) changeProductsWith(req productsReq, beforeWrite func(assumptions string, kept bool) error) (string, error) {
 	model := s.modelPath()
 	if model == "" {
 		return "", errNoModel
@@ -164,7 +171,7 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 	// extend plans a file extending src (absolute): in src's folder,
 	// written there as rel's folder, or beside the projection.
 	extend := func(src, rel, product string, draft, beside bool) string {
-		dst, asm := filepath.Join(filepath.Dir(src), fileName), besideRel(rel, fileName)
+		dst, asm := filepath.Join(filepath.Dir(src), fileName), besideRel(dir, rel, fileName)
 		if beside {
 			dst, asm = filepath.Join(dir, fileName), fileName
 		}
@@ -197,7 +204,11 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 		case req.Start == "" || req.Start == "blank":
 			dst := filepath.Join(dir, fileName)
 			if req.Action == "assumptions" {
-				if err := checkDestination(s.files(), dst); err != nil {
+				if err := checkDestination(s.files(), dst); beforeWrite != nil && errors.Is(err, fs.ErrExist) {
+					plan = append(plan, productFile{path: dst}) // its own text is never read into the new one's
+					asm = fileName
+					break
+				} else if err != nil {
 					return "", err
 				}
 			}
@@ -256,7 +267,7 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 					return "", err
 				}
 				plan = append(plan, productFile{path: dst, text: text})
-				asm = besideRel(rel, fileName)
+				asm = besideRel(dir, rel, fileName)
 			}
 		case "extend":
 			switch {
@@ -284,7 +295,7 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 		// file stays the same file), so a column changed for one product
 		// never changes the other's. A built-in format (builtin:standard)
 		// is no file: the copy keeps the same reference.
-		if lay, _ := l.own["inforce_layout"].(string); lay != "" && !strings.HasPrefix(strings.TrimSpace(lay), projection.BuiltinPrefix) {
+		if lay, _ := l.own["inforce_layout"].(string); lay != "" && !layout.Builtin(strings.TrimSpace(lay)) {
 			src := resolve(dir, lay)
 			dst, err := newFormatPath(s.files(), model, req.Name)
 			if err != nil {
@@ -314,7 +325,7 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 					return "", err
 				}
 				plan = append(plan, productFile{path: dst, text: text})
-				add["reinsurance"] = besideRel(v, newName)
+				add["reinsurance"] = besideRel(dir, v, newName)
 			} else {
 				delete(add, "reinsurance")
 			}
@@ -324,9 +335,12 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 	default:
 		return "", fmt.Errorf("unknown action %q", req.Action)
 	}
+	kept := false
 	for _, f := range plan {
 		if req.Action == "assumptions" {
-			if err := checkDestination(s.files(), f.path); err != nil {
+			if err := checkDestination(s.files(), f.path); beforeWrite != nil && errors.Is(err, fs.ErrExist) {
+				kept = true
+			} else if err != nil {
 				return "", err
 			}
 		} else if s.files().Exists(f.path) {
@@ -334,8 +348,11 @@ func (s *Server) changeProductsWith(req productsReq, beforeWrite func() error) (
 		}
 	}
 	if beforeWrite != nil {
-		if err := beforeWrite(); err != nil {
+		if err := beforeWrite(plan[0].path, kept); err != nil {
 			return "", err
+		}
+		if kept {
+			return asm, nil // "assumptions" plans this one file and adds no line
 		}
 	}
 	var written []string

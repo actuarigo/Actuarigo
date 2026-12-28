@@ -36,11 +36,11 @@ func TestBlockPVBenefits(t *testing.T) {
 	if !res.Settled {
 		t.Fatalf("not settled: %s", res.Reason)
 	}
-	got, err := blockPVBenefits([]blockPart{{block: &block, results: []map[string]*lineResult{results}}}, col, res)
+	got, gross, err := blockPVBenefits([]blockPart{{block: &block, results: []map[string]*lineResult{results}}}, col, res)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := 0.0
+	want, wantGross := 0.0, 0.0
 	for _, name := range block.Lines {
 		a := results[name].res.Groups[projection.TotalGroup]
 		for m := range a.Len() {
@@ -50,9 +50,13 @@ func TestBlockPVBenefits(t *testing.T) {
 				b += a.Riders.Claims[m]
 			}
 			want += b * factors[m+1]
+			wantGross += (b + a.CededDeathBenefits[m] + a.CededSurrenders[m] + a.CededAnnuityPayments[m] + a.CededAnnuitizations[m] + a.CededRiderClaims[m]) * factors[m+1]
 		}
 	}
 	if len(got) != 1 || !(want > 0) || math.Abs(got[0]-want) > 1e-6*want {
 		t.Errorf("PV of benefits %v, typed a second time %v", got, want)
+	}
+	if len(gross) != 1 || math.Abs(gross[0]-wantGross) > 1e-6*wantGross {
+		t.Errorf("PV of benefits before reinsurance %v, typed a second time %v", gross, wantGross)
 	}
 }

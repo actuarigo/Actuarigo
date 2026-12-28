@@ -406,7 +406,13 @@ func (g *SecondaryGuarantee) For(p Policy) (PolicySecondaryGuarantee, error) {
 	if errs[8] == nil {
 		out.MinimumPremium.Table, errs[8] = out.MinimumPremium.Table.For(p)
 	}
-	out.SpecifiedPremium, errs[9] = g.SpecifiedPremium.For(p)
+	if g.HasSpecifiedPremium && g.SpecifiedPremium.asLeftOut(p) { // a rule with no value, or no table row: the record's own
+		own := *g
+		own.HasSpecifiedPremium = false
+		out.SecondaryGuarantee = &own
+	} else {
+		out.SpecifiedPremium, errs[9] = g.SpecifiedPremium.For(p)
+	}
 	out.PremiumLoadUpToTarget, errs[10] = g.PremiumLoadUpToTarget.For(p)
 	out.PremiumLoadExcess, errs[11] = g.PremiumLoadExcess.For(p)
 	return out, errors.Join(errs[:]...)
@@ -467,29 +473,29 @@ type sgFile struct {
 	CatchUp      *string `yaml:"catch_up"`
 	Loans        *string `yaml:"loans"`
 
-	CreditedRate          *Varying[yearRatesFile] `yaml:"credited_rate_by_policy_year"`
-	InterestBonusFromYear *int                    `yaml:"interest_bonus_from_year" blank:"0" blankclass:"additive"`
-	InterestBonus         *float64                `yaml:"interest_bonus" blank:"0" blankclass:"additive"`
-	PremiumLoad           *Varying[[]float64]     `yaml:"premium_load_by_policy_year" blank:"0" blankclass:"additive"`
-	PremiumLoadUpToTarget *Varying[[]float64]     `yaml:"premium_load_up_to_target_by_policy_year" blank:"0" blankclass:"additive"`
-	PremiumLoadExcess     *Varying[[]float64]     `yaml:"premium_load_excess_by_policy_year" blank:"0" blankclass:"additive"`
-	NegativeBalanceRate   *float64                `yaml:"negative_balance_rate" blank:"0" blankclass:"rate"`
+	CreditedRate          *Varying[yearRatesFile] `yaml:"credited_rate_by_policy_year" kindby:"kind"`
+	InterestBonusFromYear *int                    `yaml:"interest_bonus_from_year" blank:"0" blankclass:"additive" kindby:"kind"`
+	InterestBonus         *float64                `yaml:"interest_bonus" blank:"0" blankclass:"additive" kindby:"kind"`
+	PremiumLoad           *Varying[[]float64]     `yaml:"premium_load_by_policy_year" blank:"0" blankclass:"additive" kindby:"kind"`
+	PremiumLoadUpToTarget *Varying[[]float64]     `yaml:"premium_load_up_to_target_by_policy_year" blank:"0" blankclass:"additive" kindby:"kind"`
+	PremiumLoadExcess     *Varying[[]float64]     `yaml:"premium_load_excess_by_policy_year" blank:"0" blankclass:"additive" kindby:"kind"`
+	NegativeBalanceRate   *float64                `yaml:"negative_balance_rate" blank:"its credited rate" blankclass:"rate" kindby:"kind"`
 	COIOn                 *string                 `yaml:"coi_on"`
-	Per1000FaceMonthly    *Varying[[]float64]     `yaml:"per_1000_face_monthly_by_policy_year" blank:"0" blankclass:"feature"`
-	PolicyFeeMonthly      *Varying[float64]       `yaml:"policy_fee_monthly" blank:"0" blankclass:"additive"`
-	PctOfAVAnnual         *Varying[float64]       `yaml:"pct_of_av_annual" blank:"0" blankclass:"additive"`
+	Per1000FaceMonthly    *Varying[[]float64]     `yaml:"per_1000_face_monthly_by_policy_year" blank:"0" blankclass:"feature" kindby:"kind"`
+	PolicyFeeMonthly      *Varying[float64]       `yaml:"policy_fee_monthly" blank:"0" blankclass:"additive" kindby:"kind"`
+	PctOfAVAnnual         *Varying[float64]       `yaml:"pct_of_av_annual" blank:"0" blankclass:"additive" kindby:"kind"`
 	COI                   *sgCOIFile              `yaml:"coi"`
-	COIByAge              *Varying[artFile]       `yaml:"coi_by_attained_age" indexes:"attained_age"`
+	COIByAge              *Varying[artFile]       `yaml:"coi_by_attained_age" indexes:"attained_age" kindby:"kind"`
 
-	MinimumPremium    *Varying[minimumPremiumFile] `yaml:"minimum_premium_annual"`
+	MinimumPremium    *Varying[minimumPremiumFile] `yaml:"minimum_premium_annual" kindby:"kind"`
 	Accrual           *string                      `yaml:"accrual"`
-	InterestRate      *float64                     `yaml:"interest_rate" blank:"0" blankclass:"rate"`
+	InterestRate      *float64                     `yaml:"interest_rate" blank:"0" blankclass:"rate" kindby:"kind"`
 	WithdrawalsReduce *bool                        `yaml:"withdrawals_reduce_premiums_paid"`
-	SpecifiedPremium  *Varying[float64]            `yaml:"specified_premium_annual" blank:"0" blankclass:"feature"`
+	SpecifiedPremium  *Varying[float64]            `yaml:"specified_premium_annual" blank:"the record's own specified premium" blankclass:"feature" kindby:"kind"`
 
-	OpeningValue *Varying[float64] `yaml:"opening_value" blank:"rebuilt from policy history" blankclass:"feature"`
-	PremiumsPaid *Varying[float64] `yaml:"premiums_paid" blank:"rebuilt from policy history" blankclass:"feature"`
-	MinimumDue   *Varying[float64] `yaml:"minimum_due" blank:"rebuilt from policy history" blankclass:"feature"`
+	OpeningValue *Varying[float64] `yaml:"opening_value" blank:"rebuilt from policy history" blankclass:"feature" kindby:"kind"`
+	PremiumsPaid *Varying[float64] `yaml:"premiums_paid" blank:"rebuilt from policy history" blankclass:"feature" kindby:"kind"`
+	MinimumDue   *Varying[float64] `yaml:"minimum_due" blank:"rebuilt from policy history" blankclass:"feature" kindby:"kind"`
 	// Reads are the guarantee's numbers given per policy ({from_inforce},
 	// {from_table}, a rule list: items.go), built again per policy
 	// (SecondaryGuarantee.PerPolicy; UI04).
@@ -569,10 +575,10 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 	ends := sgEndWords(g.Name)
 	for _, x := range f.fractions {
 		if w, ok := ends[x.key]; ok {
-			b.add(fmt.Errorf("%s: the value typed, %s, is not a whole number", w, x.text))
+			b.add(yamlx.Worded(fmt.Sprintf("%s: the value typed, %s, is not a whole number", w, x.text), wholeValue(b.at(x.key), x.text)))
 			continue
 		}
-		b.addf("%s: the value typed, %s, is not a whole number", x.key, x.text)
+		b.add(yamlx.Worded(fmt.Sprintf("%s.%s: the value typed, %s, is not a whole number", b.key, x.key, x.text), wholeValue(b.at(x.key), x.text)))
 	}
 	atLeast1 := func(k string, n int) error { return yamlx.AtLeastInt(k, n, 1) }
 	durations := 0
@@ -592,7 +598,9 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 		}
 		durations++
 		if w := f.Reads.NotWhole(d.key); w != "" {
-			b.add(fmt.Errorf("%s: %s", ends[d.key], w))
+			// Typed (ValueError) so that a save giving it is refused at its
+			// field, the file kept (ACT-258).
+			b.add(yamlx.Worded(fmt.Sprintf("%s: %s", ends[d.key], w), &yamlx.ValueError{Key: b.at(d.key), Value: w, Rule: "must be a whole number"}))
 		}
 		if d.v != nil && !(read && *d.v == 0) {
 			*d.dst = checked(b, d.v, d.key, atLeast1)
@@ -663,7 +671,7 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 			*l.dst = given(b, l.p, l.k)
 			b.add(Check(l.p, b.at(l.k), yamlx.Units)...)
 		}
-		g.HasLoadSplit = loadSplit(b, "", f.PremiumLoad, f.PremiumLoadUpToTarget, f.PremiumLoadExcess, true, false)
+		g.HasLoadSplit = loadSplit(b, "", f.PremiumLoad, f.PremiumLoadUpToTarget, f.PremiumLoadExcess, false)
 		if f.NegativeBalanceRate != nil {
 			g.HasNegativeBalanceRate = true
 			g.NegativeBalanceRate = checked(b, f.NegativeBalanceRate, "negative_balance_rate", yamlx.AboveMinusOne)
@@ -678,8 +686,8 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 		// A number key, checked: at the guarantee's own key (k), which a
 		// value read per record also reports.
 		num := func(v Varying[float64], k string, check func(string, float64) error) Varying[float64] {
-			for _, err := range Check(&v, k, check) {
-				b.addf("%v", err)
+			for _, err := range Check(&v, b.at(k), check) {
+				b.add(err)
 			}
 			return v
 		}
@@ -757,8 +765,8 @@ func (f *sgFile) build(key string, base string, rates *scenarios.InterestRates, 
 		if f.SpecifiedPremium != nil {
 			g.HasSpecifiedPremium = true
 			g.SpecifiedPremium = f.SpecifiedPremium.Named(b.at("specified_premium_annual"))
-			for _, err := range NonNegative(&g.SpecifiedPremium, "specified_premium_annual") {
-				b.addf("%v", err)
+			for _, err := range NonNegative(&g.SpecifiedPremium, b.at("specified_premium_annual")) {
+				b.add(err)
 			}
 		}
 	}
@@ -781,11 +789,11 @@ func (f *sgFile) buildPerPolicy(key string, base string, rates *scenarios.Intere
 	if f.Name != nil && strings.TrimSpace(*f.Name) != "" {
 		at = fmt.Sprintf("%s (%s)", key, g.Name)
 	}
-	g.PerPolicy = NewItemPolicy(at, fi.Reads, func(p Policy) (SecondaryGuarantee, error) {
-		if k, words := fi.Reads.notWholeFor(p, sgEnds); k != "" { // never cut down
+	g.PerPolicy = NewItemPolicy(at, at, fi.Reads, func(reads ItemReads, p Policy) (SecondaryGuarantee, error) {
+		if k, words := reads.notWholeFor(p, sgEnds); k != "" { // never cut down
 			return SecondaryGuarantee{}, &LeafError{fmt.Sprintf("%s: %s", ends[k], words)}
 		}
-		ff, err := ReadItem(fi, fi.Reads, p)
+		ff, err := ReadItem(fi, reads, p)
 		if err != nil {
 			return SecondaryGuarantee{}, err
 		}
@@ -841,6 +849,7 @@ func (u *UniversalLife) buildSecondaryGuarantees(f sgBlock, base string) error {
 		b.add(Check(&v, v.name, yamlx.Units)...)
 	}
 	if f.ScalarWhileHeld != nil {
+		f.ScalarWhileHeld.blankDefault(1)
 		f.ScalarWhileHeld.orDefault(1)
 		f.ScalarWhileHeld.setBlank(1) // a record a table has no row for: 1, as the key left out (TB D10)
 		u.LapseScalarWhileGuaranteed = f.ScalarWhileHeld.Named("lapse.scalar_while_guaranteed")
@@ -926,7 +935,7 @@ type guaranteesFile struct {
 	TestFrequency   *string             `yaml:"test_frequency"`
 	ZeroAVCharges   *string             `yaml:"zero_av_charges"`
 	DeficitRate     *Varying[float64]   `yaml:"deficit_interest_rate" blank:"0" blankclass:"rate"`
-	ZeroAVLapse     *Varying[[]float64] `yaml:"when_guaranteed_zero_av_by_policy_year" blank:"0" blankclass:"feature"`
+	ZeroAVLapse     *Varying[[]float64] `yaml:"when_guaranteed_zero_av_by_policy_year" blank:"the base rate" blankclass:"feature"`
 	ScalarWhileHeld *Varying[float64]   `yaml:"scalar_while_guaranteed" blank:"1" blankclass:"multiplicative"`
 }
 
@@ -953,10 +962,10 @@ func ReadGuarantees(raw []byte, dir string) (*UniversalLife, error) {
 
 // sgCOIFile is a guarantee's coi block.
 type sgCOIFile struct {
-	Table     *Varying[tableRef] `yaml:"table"`
-	Scalar    *Varying[float64]  `yaml:"scalar" blank:"1" blankclass:"multiplicative"`
-	Additive  *Varying[float64]  `yaml:"additive" blank:"0" blankclass:"additive"` // optional; default 0
-	RateBasis *string            `yaml:"rate_basis"`                               // optional; default the policy's coi.rate_basis
+	Table     *Varying[tableRef] `yaml:"table" kindby:"kind" meaning:"coi.rate_basis"`
+	Scalar    *Varying[float64]  `yaml:"scalar" blank:"1" blankclass:"multiplicative" kindby:"kind"`
+	Additive  *Varying[float64]  `yaml:"additive" blank:"0" blankclass:"additive" kindby:"kind" meaning:"coi.rate_basis"` // optional; default 0
+	RateBasis *string            `yaml:"rate_basis"`                                                                      // optional; default the policy's coi.rate_basis
 }
 
 // listPlace is the 1-based place of the list item at key (...[i]), "1"

@@ -69,7 +69,48 @@ func wordsOf(s *assumptions.FIAStrategy) strategyWords {
 	case s.Method == assumptions.FIASpecified:
 		return strategyWords{Sub: termWord(s.TermMonths) + " specified credit", Credit: specifiedCredit(s), ReadBack: specifiedReadBack(s)}
 	}
-	return strategyWords{Sub: growthShort(s) + " · " + termWord(s.TermMonths) + " " + kindWord(s), Credit: indexCredit(s), ReadBack: indexReadBack(s)}
+	return strategyWords{Sub: growthShort(s) + " · " + termWord(s.TermMonths) + " " + kindWord(s), Credit: indexCredit(s), ReadBack: indexReadBack(s) + budgetSource(s)}
+}
+
+// numberWords is a single number of a strategy (its key in the item) in
+// words: its value, or what with the column, table or rules each policy's
+// is read from ("a floor read per policy from the table floors.csv"), where
+// the strategy itself holds only the blank's (FIAStrategy.PerPolicy).
+func numberWords(s *assumptions.FIAStrategy, key, what string, v float64) string {
+	if from, ok := s.PerPolicy.Source(key); ok {
+		return what + " " + readWords(from, shareWord)
+	}
+	return shareWord(v)
+}
+
+// numberShort is numberWords for a summary: "a floor from table floors.csv".
+func numberShort(s *assumptions.FIAStrategy, key, what string, v float64) string {
+	if from, ok := s.PerPolicy.Source(key); ok {
+		return what + " " + readShort(from)
+	}
+	return shareWord(v)
+}
+
+func floorWords(s *assumptions.FIAStrategy) string {
+	return numberWords(s, "floor", "a floor", s.Floor)
+}
+
+// leastWords is the floor in a summary after lead, "" for a floor of 0.
+func leastWords(s *assumptions.FIAStrategy, lead string) string {
+	if _, ok := s.PerPolicy.Source("floor"); !ok && s.Floor == 0 {
+		return ""
+	}
+	return lead + numberShort(s, "floor", "a floor", s.Floor)
+}
+
+// budgetSource is the option budget's column or table, said after an index
+// strategy's read-back ("" for a typed budget).
+func budgetSource(s *assumptions.FIAStrategy) string {
+	from, ok := oneSource(s.OptionBudget)
+	if !ok {
+		return ""
+	}
+	return " The option budget is " + readWords(from, shareWord) + "."
 }
 
 // ---- numbers in words -----------------------------------------------------
@@ -114,7 +155,7 @@ func schedule(v assumptions.Varying[[]float64], word func(float64) string) (text
 func at(v assumptions.Varying[[]float64], word func(float64) string) string {
 	t, _, varies := schedule(v, word)
 	if varies {
-		return "a rate that varies by policy"
+		return variesShort(v, "a rate")
 	}
 	return t
 }
@@ -126,7 +167,7 @@ func atYears(v assumptions.Varying[[]float64], word func(float64) string) string
 	t, one, varies := schedule(v, word)
 	switch {
 	case varies:
-		return "a rate that varies by policy"
+		return variesWords(v, "a rate", word)
 	case one:
 		return t
 	}
@@ -136,6 +177,25 @@ func atYears(v assumptions.Varying[[]float64], word func(float64) string) string
 		parts = append(parts, word(x)+" in year "+strconv.Itoa(i+2))
 	}
 	return strings.Join(parts, ", ") + ", then " + word(xs[len(xs)-1])
+}
+
+// parOf is the participation rate's share of what in the read-back: "100% of
+// the index growth", or "the index growth times a rate read per policy from
+// the table par.csv".
+func parOf(v assumptions.Varying[[]float64], what string) string {
+	if _, ok := oneSource(v); ok {
+		return what + " times " + atYears(v, shareWord)
+	}
+	return atYears(v, shareWord) + " of " + what
+}
+
+// aSpread is a spread in the read-back: "a 0.5% spread", "a spread read per
+// policy from the table sp.csv", "a spread that varies by policy".
+func aSpread(v assumptions.Varying[[]float64]) string {
+	if !v.IsFlat() {
+		return variesWords(v, "a spread", shareWord)
+	}
+	return "a " + atYears(v, shareWord) + " spread"
 }
 
 // isOne reports whether a schedule is v for every policy and year.
@@ -181,9 +241,15 @@ func kindWord(s *assumptions.FIAStrategy) string {
 // year", "SP500", "NDX less a 2.00% dividend yield", "Specified index
 // returns".
 func growthShort(s *assumptions.FIAStrategy) string {
+	_, yield := s.PerPolicy.Source("index.dividend_yield")
+	_, growth := s.PerPolicy.Source("index.fixed_growth")
 	switch {
+	case growth:
+		return "Index at " + numberShort(s, "index.fixed_growth", "a yearly growth rate", 0)
 	case s.IndexFixedGrowth != nil:
 		return "Index at " + shareWord(*s.IndexFixedGrowth) + " a year"
+	case s.IndexName != "" && yield:
+		return s.IndexName + " less " + numberShort(s, "index.dividend_yield", "a dividend yield", 0)
 	case s.IndexName != "" && s.IndexDividendYield != 0:
 		return s.IndexName + " less a " + shareWord(s.IndexDividendYield) + " dividend yield"
 	case s.IndexName != "":
@@ -195,9 +261,15 @@ func growthShort(s *assumptions.FIAStrategy) string {
 // growthLong is the index growth in the read-back's brackets: "6.00% a
 // year, fixed", "SP500, from the index scenarios".
 func growthLong(s *assumptions.FIAStrategy) string {
+	_, yield := s.PerPolicy.Source("index.dividend_yield")
+	growthFrom, growth := s.PerPolicy.Source("index.fixed_growth")
 	switch {
+	case growth:
+		return "fixed, at a yearly growth rate " + readWords(growthFrom, shareWord)
 	case s.IndexFixedGrowth != nil:
 		return shareWord(*s.IndexFixedGrowth) + " a year, fixed"
+	case s.IndexName != "" && yield:
+		return s.IndexName + " less " + numberWords(s, "index.dividend_yield", "a dividend yield", 0) + ", from the index scenarios"
 	case s.IndexName != "" && s.IndexDividendYield != 0:
 		return s.IndexName + " less a " + shareWord(s.IndexDividendYield) + " dividend yield, from the index scenarios"
 	case s.IndexName != "":
@@ -224,7 +296,7 @@ var solvedWord = map[assumptions.FIASolve]string{
 }
 
 // hasCap and hasSpread: the strategy uses a cap; a spread other than 0.
-func hasCap(s *assumptions.FIAStrategy) bool    { return s.Cap.IsSet() }
+func hasCap(s *assumptions.FIAStrategy) bool    { return isGiven(s.Cap) }
 func hasSpread(s *assumptions.FIAStrategy) bool { return !isOne(s.Spread, 0) }
 func hasPar(s *assumptions.FIAStrategy) bool    { return !isOne(s.Participation, 1) }
 
@@ -251,8 +323,13 @@ func renewalShort(s *assumptions.FIAStrategy, parts ...assumptions.Varying[[]flo
 }
 
 // byYear reports whether a rate changes by policy year for some policy:
-// a value of more than one year in any of its rules.
+// a value of more than one year in any of its rules, or a table by policy
+// year (a plain participation or spread's table gives one rate for every
+// year).
 func byYear(v assumptions.Varying[[]float64]) bool {
+	if v.Source().Table != "" {
+		return strings.HasSuffix(v.Key(), "_by_policy_year")
+	}
 	for _, xs := range v.Values() {
 		if len(xs) > 1 {
 			return true
@@ -276,27 +353,27 @@ func renewalLong(parts ...assumptions.Varying[[]float64]) string {
 // credit.
 func indexCredit(s *assumptions.FIAStrategy) string {
 	mult := ""
-	if s.CreditMultiplier.IsSet() {
+	if isGiven(s.CreditMultiplier) {
 		mult = ", times " + at(s.CreditMultiplier, timesWord)
 	}
-	floor := ""
-	if s.Floor != 0 {
-		floor = ", at least " + shareWord(s.Floor)
-	}
+	floor := leastWords(s, ", at least ")
 	switch s.Method {
 	case assumptions.FIAMonthlySum:
 		return "Monthly moves capped at " + at(s.MonthlyCap, shareWord) + ", added up" + floor + mult + " · renewal: " + renewalShort(s, s.MonthlyCap)
 	case assumptions.FIATrigger:
 		when := "when the index does not fall"
-		if s.TriggerLevel != 0 {
-			when = "when the index return is at least " + shareWord(s.TriggerLevel)
+		if _, ok := s.PerPolicy.Source("trigger_level"); ok || s.TriggerLevel != 0 {
+			when = "when the index return is at least " + numberShort(s, "trigger_level", "a level", s.TriggerLevel)
 		}
 		return at(s.TriggerRate, shareWord) + " " + when + floor + mult + " · renewal: " + renewalShort(s, s.TriggerRate)
 	}
 	t := at(s.Participation, shareWord) + " of the return"
+	if _, ok := oneSource(s.Participation); ok {
+		t = "the return times " + at(s.Participation, shareWord)
+	}
 	if hasSpread(s) {
 		if s.SpreadFirst {
-			t = at(s.Participation, shareWord) + " of the return less " + at(s.Spread, shareWord)
+			t += " less " + at(s.Spread, shareWord)
 		} else {
 			t += ", less " + at(s.Spread, shareWord)
 		}
@@ -311,26 +388,26 @@ func indexCredit(s *assumptions.FIAStrategy) string {
 // this term's credit, then what renewals do.
 func indexReadBack(s *assumptions.FIAStrategy) string {
 	mult := ""
-	if s.CreditMultiplier.IsSet() {
+	if isGiven(s.CreditMultiplier) {
 		mult = ", then multiplied by " + atYears(s.CreditMultiplier, timesWord)
 	}
-	never := ", never below " + shareWord(s.Floor)
+	never := ", never below " + floorWords(s)
 	switch s.Method {
 	case assumptions.FIAMonthlySum:
 		avg := "the index's monthly moves " + overTerm(s.TermMonths) + " (" + growthLong(s) + ")"
 		return "This term: " + avg + ", each capped at " + atYears(s.MonthlyCap, shareWord) + ", added up" + never + mult + ". " + renewalLong(s.MonthlyCap)
 	case assumptions.FIATrigger:
-		return "This term: " + atYears(s.TriggerRate, shareWord) + " when " + indexGrowth(s) + " is at least " + shareWord(s.TriggerLevel) +
-			", else " + shareWord(s.Floor) + mult + ". " + renewalLong(s.TriggerRate)
+		return "This term: " + atYears(s.TriggerRate, shareWord) + " when " + indexGrowth(s) + " is at least " + numberWords(s, "trigger_level", "a level", s.TriggerLevel) +
+			", else " + floorWords(s) + mult + ". " + renewalLong(s.TriggerRate)
 	}
 	var t string
 	switch {
 	case hasSpread(s) && s.SpreadFirst:
-		t = atYears(s.Participation, shareWord) + " of " + indexGrowth(s) + " after a " + atYears(s.Spread, shareWord) + " spread is taken off it"
+		t = parOf(s.Participation, indexGrowth(s)) + " after " + aSpread(s.Spread) + " is taken off it"
 	case hasSpread(s):
-		t = atYears(s.Participation, shareWord) + " of " + indexGrowth(s) + ", less a " + atYears(s.Spread, shareWord) + " spread"
+		t = parOf(s.Participation, indexGrowth(s)) + ", less " + aSpread(s.Spread)
 	default:
-		t = atYears(s.Participation, shareWord) + " of " + indexGrowth(s)
+		t = parOf(s.Participation, indexGrowth(s))
 	}
 	if hasCap(s) {
 		t += ", capped at " + atYears(s.Cap, shareWord)
@@ -343,7 +420,10 @@ func indexReadBack(s *assumptions.FIAStrategy) string {
 	// The parts held: each used part but the solved one.
 	var held []string
 	stays := func(name string, v assumptions.Varying[[]float64], word func(float64) string) {
+		_, sourced := oneSource(v)
 		switch _, one, varies := schedule(v, word); {
+		case sourced:
+			held = append(held, "the "+name+" is "+atYears(v, word))
 		case varies:
 			held = append(held, "the "+name+" keeps its rates, which vary by policy")
 		case one:
@@ -381,13 +461,13 @@ func budgetWords(s *assumptions.FIAStrategy) (short, long string) {
 	b := s.Renewal.Budget.Values()[0]
 	switch b.Source {
 	case assumptions.BudgetSpecified:
-		if !s.OptionBudget.IsSet() {
+		if !isGiven(s.OptionBudget) {
 			return "option budget 0%", "an option budget of 0%"
 		}
 		t, one, varies := schedule(s.OptionBudget, shareWord)
 		switch {
 		case varies:
-			return "an option budget that varies by policy", "an option budget that varies by policy"
+			return variesShort(s.OptionBudget, "an option budget"), variesWords(s.OptionBudget, "an option budget", shareWord)
 		case one:
 			return "option budget " + t, "an option budget of " + t
 		}
@@ -410,19 +490,15 @@ func specifiedCredit(s *assumptions.FIAStrategy) string {
 	if s.CreditsBudget() {
 		short, _ := budgetWords(s)
 		t := "Credit the option budget, " + short
-		if s.Floor != 0 {
-			t += ", at least " + shareWord(s.Floor)
-		}
-		if s.CreditMultiplier.IsSet() {
+		t += leastWords(s, ", at least ")
+		if isGiven(s.CreditMultiplier) {
 			t += ", times " + at(s.CreditMultiplier, timesWord)
 		}
 		return t + " · renewal: the budget at each term's start"
 	}
 	t := "Credit " + at(s.Credit, shareWord)
-	if s.Floor != 0 {
-		t += ", at least " + shareWord(s.Floor)
-	}
-	if s.CreditMultiplier.IsSet() {
+	t += leastWords(s, ", at least ")
+	if isGiven(s.CreditMultiplier) {
 		t += ", times " + at(s.CreditMultiplier, timesWord)
 	}
 	return t + " · renewal: " + renewalShort(s, s.Credit)
@@ -434,14 +510,14 @@ func specifiedReadBack(s *assumptions.FIAStrategy) string {
 		// The budget grows over the term at the scenario rate for a tenor of
 		// the term's length (OB2, projection/renewal.go budgetGrowth).
 		growth := termWord(s.TermMonths) + " scenario rate"
-		t := "This term: the option budget at the end of the " + termWord(s.TermMonths) + " term, " + long + ", grown over the term at the " + growth + " (the term's length), whatever the index does; the budget is never below 0 and the credit never below " + shareWord(s.Floor)
-		if s.CreditMultiplier.IsSet() {
+		t := "This term: the option budget at the end of the " + termWord(s.TermMonths) + " term, " + long + ", grown over the term at the " + growth + " (the term's length), whatever the index does; the budget is never below 0 and the credit never below " + floorWords(s)
+		if isGiven(s.CreditMultiplier) {
 			t += ", then multiplied by " + atYears(s.CreditMultiplier, timesWord)
 		}
 		return t + ". At each renewal the credit is the budget read again at the term's start and grown at the " + growth + " then (no growth without interest rate scenarios); nothing is solved or priced."
 	}
-	t := "This term: " + atYears(s.Credit, shareWord) + " at the end of the " + termWord(s.TermMonths) + " term, whatever the index does, never below " + shareWord(s.Floor)
-	if s.CreditMultiplier.IsSet() {
+	t := "This term: " + atYears(s.Credit, shareWord) + " at the end of the " + termWord(s.TermMonths) + " term, whatever the index does, never below " + floorWords(s)
+	if isGiven(s.CreditMultiplier) {
 		t += ", then multiplied by " + atYears(s.CreditMultiplier, timesWord)
 	}
 	return t + ". " + renewalLong(s.Credit)
@@ -522,15 +598,12 @@ func declared(s *assumptions.FIAStrategy) (byYear assumptions.Varying[[]float64]
 }
 
 func fixedCredit(s *assumptions.FIAStrategy) string {
-	least := ""
-	if s.Floor != 0 {
-		least = ", at least " + shareWord(s.Floor)
-	}
+	least := leastWords(s, ", at least ")
 	byYear, src, varies := declared(s)
 	least += fixedCap(s, byYear)
 	switch {
 	case varies:
-		return "Declared at a rate that varies by policy" + least
+		return "Declared at " + variesShort(s.DeclaredRate, "a rate") + least
 	case src != nil:
 		return "Declared each policy year · renewal: " + sourceShort(*src) + least
 	}
@@ -546,7 +619,7 @@ func fixedReadBack(s *assumptions.FIAStrategy) string {
 	var takes string
 	switch {
 	case varies:
-		takes = "a rate that varies by policy"
+		takes = variesWords(s.DeclaredRate, "a rate", shareWord)
 	case src != nil:
 		takes = sourceLong(*src)
 	default:
@@ -557,8 +630,8 @@ func fixedReadBack(s *assumptions.FIAStrategy) string {
 		}
 	}
 	// The engine credits min(ceiling, max(floor, declared)) (DeclaredCredit).
-	return "Credited monthly. The rate for the period in progress holds to its end; each renewal takes " + takes + ", never below " + shareWord(s.Floor) +
-		" or above " + shareWord(assumptions.DeclaredCeiling(s.Ceiling)) + "."
+	return "Credited monthly. The rate for the period in progress holds to its end; each renewal takes " + takes + ", never below " + floorWords(s) +
+		" or above " + numberWords(s, "ceiling", "a ceiling", assumptions.DeclaredCeiling(s.Ceiling)) + "."
 }
 
 // fixedCap is the collapsed row's ", at most 3%" when the ceiling is given
@@ -566,7 +639,8 @@ func fixedReadBack(s *assumptions.FIAStrategy) string {
 // is left to the read-back.
 func fixedCap(s *assumptions.FIAStrategy, byYear assumptions.Varying[[]float64]) string {
 	c := assumptions.DeclaredCeiling(s.Ceiling)
-	binds := s.Ceiling != nil
+	_, read := s.PerPolicy.Source("ceiling")
+	binds := s.Ceiling != nil || read
 	if xs, ok := flatOf(byYear); ok {
 		for _, x := range xs {
 			binds = binds || x > c
@@ -575,7 +649,7 @@ func fixedCap(s *assumptions.FIAStrategy, byYear assumptions.Varying[[]float64])
 	if !binds {
 		return ""
 	}
-	return ", at most " + shareWord(c)
+	return ", at most " + numberShort(s, "ceiling", "a ceiling", c)
 }
 
 // strategyMethodKeys are the keys each strategy method takes, required and

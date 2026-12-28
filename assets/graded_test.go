@@ -70,11 +70,33 @@ func TestGradedSpreads(t *testing.T) {
 		t.Fatalf("grade_months with no long-term table: %v", s)
 	}
 	for spreads, want := range map[string]string{
-		"spreads: {table: now.csv, long_term_table: long.csv}\n":                  `"spreads.grade_months"`,
-		"spreads: {table: now.csv, long_term_table: long.csv, grade_months: 0}\n": "spreads.grade_months = 0 must be at least 1",
+		"spreads: {table: now.csv, long_term_table: long.csv, grade_months: -1}\n": "spreads.grade_months = -1 must be at least 1",
+		"spreads: {table: now.csv, long_term_table: long.csv, grade_months: 0}\n":  "spreads.grade_months = 0 must be at least 1",
 	} {
 		if _, err := gradedFixture(spreads); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", spreads, err, want)
 		}
+	}
+}
+
+// A blank grade-in reaches the long-term table in month one, just as
+// an explicit one does. The purchase at month zero still uses today's rate.
+func TestGradeMonthsDefault(t *testing.T) {
+	for _, tail := range []string{"", ", grade_months: null", ", grade_months: 1"} {
+		c, err := gradedFixture("spreads: {table: now.csv, long_term_table: long.csv" + tail + "}\n")
+		if err != nil {
+			t.Fatalf("grade-in %q: %v", tail, err)
+		}
+		for month, want := range []float64{0.020, 0.012, 0.012} {
+			if got := c.Templates[0].spread(c.Spreads, month); got != want {
+				t.Errorf("grade-in %q month %d: got %v, want %v", tail, month, got, want)
+			}
+		}
+	}
+}
+
+func TestNoSpreadConfiguration(t *testing.T) {
+	if c := load(t); c.Spreads != nil {
+		t.Fatal("a buy-and-hold portfolio without spreads acquired a spread table")
 	}
 }

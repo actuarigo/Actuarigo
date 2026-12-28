@@ -6,11 +6,15 @@
 // standard source field (widgets.js leafSource; on a sensitivity's page
 // with its Base, form.js partSens: what the base gives the name). The map
 // is written with the names given a number only; none, the key left out.
+// Its loaders read a number per name and nothing else (map[string]float64),
+// so a row offers no column, table or rules (NUMBER_ONLY).
 
 import { h, fill, clone, pctText, decimalText } from "./ui.js";
 import { registerEditor } from "./form.js";
 import { leafSource } from "./widgets.js";
 import { kitRow } from "./premiums.js";
+
+const NUMBER_ONLY = { columns: false, tables: false, varies: false };
 
 // mapRows draws o.names' rows over the map o.value; o.set(map) gets it
 // back (null: none). o: unit, blank, ctx, base (the base's map, on a
@@ -27,7 +31,7 @@ export function mapRows(o) {
   const words = o.words || decimalText;
   const draw = () => fill(box, ...names.map((n) => {
     const sens = ctx.sensPart ? ctx.sensPart((o.id || "") + n, base[n] ?? null, v[n] ?? null, (x) => { put(n, x); draw(); }, typeof base[n] === "number" ? words(base[n]) : undefined) : null;
-    const el = leafSource(n, v[n] ?? null, (x) => put(n, x), { unit: o.unit, blank: o.blank, ctx, sens });
+    const el = leafSource(n, v[n] ?? null, (x) => put(n, x), { unit: o.unit, blank: o.blank, ctx, sens, only: NUMBER_ONLY, redraw: draw });
     return kitRow(n, el, { attrs: { "data-part": n } });
   }));
   draw();

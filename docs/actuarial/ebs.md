@@ -29,15 +29,33 @@ The structure is set on the Structure pages and is shared with every valuation o
 | Level | What it is |
 |---|---|
 | Group | The one group every legal entity consolidates into |
-| Legal entity | A fiscal calendar and a currency label. An entity can be in one valuation on each basis. |
+| Legal entity | A fiscal calendar and a currency label. An entity can be in one valuation on each basis: the first in the model's list that covers it. A later one leaves it out and says so. |
 | Block | A set of product lines in one entity, with the asset segment that backs them and its own reinvestment strategy. A line is in exactly one block. |
 | Segment | The asset portfolios, or the part of a portfolio, that a block holds |
 
-A block is standalone or pooled. A standalone block's assets are its own, as in a trust or a funds withheld account. Its segment may hold opening cash. A pooled block's assets are managed with the rest of the entity's, and it starts from no opening cash. Only a standalone block is tested for a deficit.
+A block is standalone or pooled. A standalone block's assets are its own, as in a trust or a funds withheld account. Its segment may hold opening cash. A pooled block's assets are managed with the rest of the entity's, and it starts from no opening cash. Only a standalone block is tested for a deficit. A new sales line that no block lists is in its product's block.
+
+Legal entities are flat. A parent and its subsidiary are two entities with no ownership between them. An entity's jurisdiction is a label.
 
 A valuation reads the files of the product lines in the legal entities it covers, with the model's shared files. A product of another entity cannot stop its close. In a model with no legal entities, or in a valuation of every entity, every line is read. In a model with legal entities, a product in none of them is outside every valuation: the close says so once, and sign-off does not wait on it.
 
 Each holding has an SBA category, its eligibility under the scenario-based approach (SBA): acceptable, approval, limited or not eligible. A blank category counts as eligible. The category is the user's, from the entity's approvals. It is never inferred from the holding.
+
+#### Renames and removals
+
+| Change on Structure | What follows it |
+|---|---|
+| A block renamed | Each valuation's settings for the block. In a US statutory valuation, its exclusion test groups, aggregation sets, certifications and amounts by group too. |
+| A block removed | The groups, sets, certifications and amounts of a US statutory valuation leave it out, and the page says so once |
+| An entity renamed or removed | Its initial surplus in every statements file the model reads, and its asset adequacy choices. A removed entity's surplus is removed, and the dialog names the amount. |
+| Two names swapped in one save | Each keeps its own settings |
+| A product or an asset portfolio removed | It leaves the blocks and segments, and the dialog says which. A segment that held only that portfolio goes with it. |
+
+In a model of two or more legal entities, a product in no block and a portfolio in no segment belong to no entity. Both are projected, and every valuation leaves them out. A run of some products and portfolios goes ahead when it leaves out a segment's portfolios and all of that segment's products. If it runs one of the segment's products without its portfolios, it stops and names the segment.
+
+These removals are refused, with the reason: a strategy a block uses, a portfolio alone in a segment whose earned rate a product credits, and a portfolio or product that a treaty of another product names.
+
+A save that renames or removes a block or entity, or puts a product in another block, first names each valuation it covers that has a signed close. Where a name, or the block a product is in, differs from the signed close, the next IFRS 17 close may put contracts issued since in cohorts of their own, and may not be possible to sign off. On another basis, a changed name stops sign-off until it is put back. A product moved to another block does not: its opening balance stays with the block it was in, and the analysis of change shows the difference in its last step. The save is not refused. A product ended or removed is not warned of.
 
 ### 2.2 Inputs by page section
 
@@ -112,7 +130,7 @@ No input is required. Where a blank changes a result:
 | Reinvestment strategy | Each block's own strategy |
 | Index scenarios | A flat index, 0% returns |
 | Long-term spreads | Each portfolio's own. With none there either, the current spreads hold throughout. |
-| Grade-in period | Each portfolio's own. Where long-term spreads are given and neither the valuation nor the portfolio gives a grade-in period, the scenario-based calculations fail with a message that the grade-in period is missing, and the close does not complete. |
+| Grade-in period | Each portfolio's own, or one month where long-term spreads are given and the portfolio gives none |
 | Solve tolerance | 1,000 currency units |
 | Risk-free curve | No standard approach value. No scenario-based value unless a scenario file is supplied. |
 | Standard approach discount curve | No standard approach value. A close with no block on the standard approach does not read it. |
@@ -322,7 +340,7 @@ Otherwise the foot says why in one sentence.
 | The (date) close is not signed off yet. Sign it off first. | The close before it is open |
 | The (date) close changed after this one ran. Run this close again. | The close before it was signed off, re-opened or changed after this close ran |
 
-On the command line, `actuarigo period new` makes a close, at the valuation's first valuation date unless `-date` gives another. `actuarigo period refresh` takes the model's current files into an open close. `actuarigo period run -refresh` refreshes and runs in one step. Without refresh, a command-line run uses the close's stored inputs. `actuarigo period sign`, `verify`, `reopen` and `list` sign off, check, re-open and list the closes.
+On the command line, `actuarigo period new` makes a close, at the valuation's first valuation date unless `-date` gives another. `actuarigo period refresh` takes the model's current files into an open close. `actuarigo period run -refresh` refreshes and runs in one step. Without refresh, a command-line run uses the close's stored inputs. `actuarigo period sign`, `verify`, `reopen` and `list` sign off, check, re-open and list the closes. `-valuation` names the valuation, and may be left out when the model has one.
 
 A signed close is never run in place. While the current close is signed off, Home's row says Signed off and offers New close… in place of Run. Each input section of the valuation's page then says "The (date) close is signed off. Changes here apply from the next close." The values that belong to the close, in the groups headed "… at (date)", such as its curves and its modified ECR, are shown read only. Every other input saves as before. The product, asset class and projection pages do not change.
 
@@ -343,7 +361,7 @@ Check reruns a signed close from its stored inputs and compares every result byt
 
 ### A close with a failed calculation
 
-A blank input leaves the results that need it not calculated. An input that is present but refused, such as a market data file that does not load, fails the calculations that read it, with the reason it was refused. The calculations that need a failed calculation are skipped.
+A blank input leaves the results that need it not calculated. An input that is present but refused, such as a market data file that does not load, fails the calculations that read it, with the reason it was refused. The calculations that need a failed calculation are skipped. In a market data file, two sets of shocks whose names would write the same result files are refused.
 
 The run then ends failed. The run panel says "didn't finish: The close for (date) did not complete: (n) calculations failed.", and the run's log lists the failures first. Home's row says "Failed · (n) calculations failed", and so does the line under Results' title. A close with a failed calculation cannot be signed off.
 
@@ -438,7 +456,7 @@ The values are read from the copies each close stored when it ran, never from th
 | The independent EBS check script | Runs a 22-record close of a term, whole life, payout annuity and deferred annuity fixture. From the raw inputs, recomputes the standard approach best estimate liability of the 20 term and whole life records, to a relative 1e-6. Recomputes its 16 annual path points the same way. Recomputes the market value of the holdings left out as not eligible. Checks that the nine scenario rows are present, finite and in order. Checks that exactly one is binding and that it is the greatest. | The nine scenario amounts, the scenario-based best estimate liability, the lapse cost and the risk margin. They are read from the engine's output, not recomputed. |
 | A contractual oracle test | A standalone standard approach block of temporary life annuities: best estimate liability, risk margin, technical provisions and standalone deficit, recomputed by hand from the contract terms, at two closes, to a relative 1e-9 | The scenario-based approach |
 | The BMA's Simplified Example, method 1.B | A 10-year BBB bond held to maturity: the outstanding nominal and the cash flow at each year end match the BMA's example to 0.00001 per 1,000, both on its own and through a scenario-based valuation | The required starting value or the best estimate liability of that valuation |
-| A rebuild of one scenario-based block | The starter's Bermuda multi-year guaranteed annuity block at its 2025-12-31 close, rebuilt from the model's files and the shipped tables with no code of the engine's: the nine scenarios, the 294 eligible holdings, the default and downgrade costs, the run-off with its sales and purchases, and the solve. Each scenario's required starting market value and the best estimate liability agree with the engine's within the solve tolerance of 1,000. The largest difference is 102.27, and the best estimate liability's is 22.31. Made once, on 2026-12-08; it is not rerun with the other checks. | The liability cash flows, which it takes from the engine. The lapse cost and the risk margin. Features the block does not use, such as calls, borrowing, a minimum trade size and the grading of spreads. |
+| A rebuild of one scenario-based block | The starter's Bermuda multi-year guaranteed annuity block at its 2025-12-31 close, rebuilt from the model's files and the shipped tables with no code of the engine's: the nine scenarios, the 294 eligible holdings, the default and downgrade costs, the run-off with its sales and purchases, and the solve. Each scenario's required starting market value and the best estimate liability agree with the engine's within the solve tolerance of $1,000. The largest difference is $102.27, and the best estimate liability's is $22.31. The rebuild is not among the regular checks. | The liability cash flows, which it takes from the engine. The lapse cost and the risk margin. Features the block does not use, such as calls, borrowing, a minimum trade size and the grading of spreads. |
 | The scenario shapes | The nine scenarios restated independently from para 28(7): the shift from the base before the first anniversary, at 5 years, at 10 years and after, and the base's forward roll at months 1, 11, 12, 60, 120 and 180 | Scenarios from a scenario file |
 | Risk margin tests | The annual grid formula applied by hand to the driver path, and to the raw cash flows of a standard block | The scenario-based block's driver path itself |
 | Analysis of change tests | Chains of two closes in which one set of inputs changes: the risk-free rate update and the spread update each take the change in their own curves, the two economic steps add up to the economic change valued as one step, and the standard approach discount curve moves on the risk-free rate update. A separate standard approach payout annuity test compares each movement and step independently to a relative tolerance of 0.000000001. | Independently valued steps for other products or the scenario-based approach |
@@ -446,4 +464,4 @@ The values are read from the copies each close stored when it ran, never from th
 
 No check recomputes a lapse cost independently of the engine. A scenario-based best estimate liability and its scenarios' required starting market values are recomputed for that one block and close only.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

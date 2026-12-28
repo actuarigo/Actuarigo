@@ -20,15 +20,29 @@ const enc = (p) => encodeURIComponent(p);
 // file) on the crumb to the sensitivity's page (SN3b).
 const inQuery = () => { const f = new URLSearchParams(location.hash.split("?")[1] || "").get("in"); return f ? "?in=" + enc(f) : ""; };
 
+// sectionOnly is a row's name that says nothing away from its section ("Its
+// terms", a market value adjustment's).
+const sectionOnly = (name) => /^Its /.test(name || "");
+
 // notApplied is the every-product page's one note: a changed input some
 // product does not take (its row's takers), else "". who: what is left
 // alone (an asset stress's page: "A class", sensasset.js).
 export function notApplied(layout, overrides, nameOf, who = "A product") {
   const said = [];
   walk(layout, (it) => {
-    if (it.kind === "field" && it.takers && overrides.includes(it.key) && !said.some((x) => x.key === it.key)) said.push({ key: it.key, text: (it.label || nameOf(it.key)) + ": " + it.takers });
+    if (it.kind === "field" && it.takers && overrides.includes(it.key) && !said.some((x) => x.key === it.key)) said.push({ key: it.key, text: (it.label && !sectionOnly(it.label) ? it.label : nameOf(it.key)) + ": " + it.takers });
   });
   return said.length ? who + " that does not take an input is left alone (" + said.map((x) => x.text).join("; ") + ")." : "";
+}
+
+// mergedNote says which inputs of an every-product file have settings each
+// product runs at its own value, shown on Base (keys, the server's
+// merged_parts: {key, label, none: the products without it, not changed, need:
+// what would add it}), else "".
+function mergedNote(parts) {
+  if (!parts.length) return "";
+  const none = parts.filter((p) => p.none).map((p) => ` ${p.label}: not changed on ${p.none.join(", ")}, which ${p.none.length === 1 ? "has" : "have"} none${p.need ? "; to add it, also give " + p.need.join(", ") : ""}.`);
+  return parts.map((p) => p.label).join(", ") + ": a setting on Base is each product's own." + none.join("");
 }
 
 // sensNote is a sensitivity page's one quiet note: text() its words
@@ -81,8 +95,9 @@ export function firstChange(layout, doc, skip = []) {
 // openDocument's own options (kind, path, …; here() the page's place now).
 // Returns the page, with at() its place.
 export async function sensSections(o) {
+  const shown = shell.opened();
   const { name, who, layout, href } = o;
-  let at = o.at, page = null, form = null;
+  let at = o.at, page = null, form = null, merged = [];
   const head = [{ label: "Sensitivities", href: "#/sensitivities/all" }, { label: name, href: "#/sensitivity/" + enc(name) + inQuery() }];
   const itemName = o.itemName || (() => "");
   const frameFor = (a) => {
@@ -102,29 +117,32 @@ export async function sensSections(o) {
       return true;
     },
     after: () => notes.draw() });
-  setFieldRouter(async (key) => {
+  const unroute = setFieldRouter(async (key) => {
     const p = placeOf(layout, "field-" + key);
     if (p) await show(p.section, p.sub);
   });
-  // fieldWords is a key's name on the page (never the key).
-  const fieldWords = (k) => { const f = form && form.fieldOf(k); return f ? f.name || f.label || "an input" : "an input"; };
-  const notes = sensNote(() => (form && o.note ? o.note(form, fieldWords) : ""));
+  // fieldWords is a key's name on the page (never the key), or its label
+  // where the name says nothing away from its section ("Its terms").
+  const fieldWords = (k) => { const f = form && form.fieldOf(k); return f ? (sectionOnly(f.name) ? f.label : f.name || f.label) || "an input" : "an input"; };
+  const notes = sensNote(() => (form ? [mergedNote(merged), o.note ? o.note(form, fieldWords) : ""].filter(Boolean).join(" ") : ""));
   page = await openDocument({ ...o.doc(() => at), sensitivity: true, layout,
     name: name + " · " + who, frame: frameFor(at), crumbs: [{ label: name + " · " + who }], section: at.section, sub: at.sub,
     subHref: (sec, sub) => href(sec, sub), sectionHref: (sec) => href(sec),
     rail: () => o.index(at, searching(), form), railTop: o.railTop, retitle: () => reframe(), onSearched: () => reframe(),
     frameMenu: (items) => page && page.frame && page.frame.menu(items),
     onChange: () => { notes.draw(); if (page) page.drawRail(); },
-    afterWrite: (r) => notes.setLeft(r && r.dropped && r.dropped.length ? "Left out, as the base has them: " + r.dropped.map((d) => d.label || fieldWords(d.key)).join(", ") + "." : ""),
+    afterWrite: (r) => { merged = (r && r.merged_parts) || []; notes.setLeft(r && r.dropped && r.dropped.length ? "Left out, as the base has them: " + r.dropped.map((d) => d.label || fieldWords(d.key)).join(", ") + "." : ""); },
     // (o.lead: a row heading every section, above the note: a strategy
     // variant's strategy row.)
     top: () => (o.lead ? h("div", {}, o.lead, notes.el) : notes.el),
-  });
+  }).catch((e) => { unroute(); throw e; });
+  if (!shown()) { unroute(); return; }
   form = page.form;
+  merged = page.mergedParts;
   if (o.redraw || at.sub) { reframe(); form.redraw(); }
   notes.draw();
   page.drawRail();
   const leave = page.leave;
-  return { ...page, at: () => at, go, leave: () => { setFieldRouter(null); leave(); },
+  return { ...page, at: () => at, go, leave: () => { unroute(); leave(); },
     within: (hash) => hash.split("?")[0] === o.base || hash.split("?")[0].startsWith(o.base + "/") };
 }

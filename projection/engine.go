@@ -42,6 +42,16 @@ func (c Config) Timing() float64 {
 // ProjectionStart is the first day of projection month 0.
 func (c Config) ProjectionStart() time.Time { return c.ValuationDate.AddDate(0, 0, 1) }
 
+// Calendar is the projection's months, as an engine of the config has them.
+func (c Config) Calendar() *reinsurance.Calendar {
+	start := c.ProjectionStart()
+	out := &reinsurance.Calendar{Valuation: c.ValuationDate, Starts: make([]time.Time, c.HorizonMonths), End: AddMonths(start, c.HorizonMonths)}
+	for t := range out.Starts {
+		out.Starts[t] = AddMonths(start, t)
+	}
+	return out
+}
+
 // calYearOf returns, for a policy durationMonths into its term at the
 // projection start, the calendar year of each policy month, before the
 // projection start too: the valuation year without dates.
@@ -71,10 +81,11 @@ type Engine struct {
 	// reserve basis, once per engine.
 	cededByFlows bool
 	// specCV is the cash value basis for each of the liability basis'
-	// cash_values, built once.
+	// cash_values given whole in the file, built once. A policy's own (a
+	// number read per policy) is not in it: read through cashValueBasis.
 	specCV map[*assumptions.CashValueSpec]*CashValueBasis
 	// specFace is the face pattern for each of the liability basis'
-	// death_benefit values, built once.
+	// death_benefit values, likewise: read through facePattern.
 	specFace map[*assumptions.DeathBenefitSpec]*FacePattern
 	// scenario is the interest rate scenario (numbered from 1) the run
 	// reads; 0 reads the basis' own (its first).
@@ -94,14 +105,17 @@ type Engine struct {
 	// worked out (Attributes); nil until then.
 	attrs *assumptions.Attributes
 	// treatyMonths are each treaty's effective and recapture dates as
-	// projection months (reinsurance.go).
-	treatyMonths []treatyMonths
+	// projection months (reinsurance.Calendar.Months).
+	treatyMonths []reinsurance.Months
 	// allowFutureIssue lets a model point's issue date fall after the
 	// valuation date, on the first day of a projection month (new business).
 	allowFutureIssue bool
 	cfg              Config
 	n                int
 	hasDates         bool
+	// scopeByIssueDate: a treaty's applies_to reads the issue date (a
+	// dated effective), so records group by issue date, not duration.
+	scopeByIssueDate bool
 	valYear          int
 	tau              float64 // when in the month every cash flow is paid
 	periodStart      []time.Time
@@ -150,14 +164,20 @@ func NewEngine(b *assumptions.Basis, cfg Config) (*Engine, error) {
 	if !e.hasDates && b.HasImprovement() {
 		return nil, fmt.Errorf("mortality improvement needs a valuation date")
 	}
-	for i, spec := range b.CashValues.Values() {
+	for i, spec := range b.CashValues.CompleteValues() {
+		if spec == nil { // a rule with no value
+			continue
+		}
 		cvb, err := cashValueBasisFromSpec(spec)
 		if err != nil {
 			return nil, fmt.Errorf("cash_values rule %d: %w", i+1, err)
 		}
 		e.specCV[spec] = cvb
 	}
-	for i, spec := range b.DeathBenefit.Values() {
+	for i, spec := range b.DeathBenefit.CompleteValues() {
+		if spec == nil {
+			continue
+		}
 		p, err := facePatternFromSpec(spec)
 		if err != nil {
 			return nil, fmt.Errorf("death_benefit rule %d: %w", i+1, err)
@@ -196,6 +216,42 @@ func NewEngine(b *assumptions.Basis, cfg Config) (*Engine, error) {
 	}
 	e.discEnd = discBOM
 	return e, nil
+}
+
+// facePattern is the face pattern of a policy's death_benefit (nil without):
+// the one built with the engine, or, for a block with a number read per
+// policy (a rule list, from_inforce, from_table), which the basis lookup
+// makes anew for each policy, one built from it.
+func (e *Engine) facePattern(spec *assumptions.DeathBenefitSpec) (*FacePattern, error) {
+	if spec == nil {
+		return nil, nil
+	}
+	if p, ok := e.specFace[spec]; ok {
+		return p, nil
+	}
+	p, err := facePatternFromSpec(spec)
+	if err != nil {
+		return nil, fmt.Errorf("death_benefit: %w", err)
+	}
+	return p, nil
+}
+
+// cashValueBasis is the cash value basis of a policy with the cash_values
+// spec: the engine's own (SetCashValueBasis) in its place, else the
+// spec's, found or built as facePattern's. nil without either: the
+// nonforfeiture minimum, if the engine has one.
+func (e *Engine) cashValueBasis(spec *assumptions.CashValueSpec) (*CashValueBasis, error) {
+	if e.cashValues != nil || spec == nil {
+		return e.cashValues, nil
+	}
+	if b, ok := e.specCV[spec]; ok {
+		return b, nil
+	}
+	b, err := cashValueBasisFromSpec(spec)
+	if err != nil {
+		return nil, fmt.Errorf("cash_values: %w", err)
+	}
+	return b, nil
 }
 
 // inflationIndex is the expense inflation index by month of this engine

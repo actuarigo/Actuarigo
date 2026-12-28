@@ -1,6 +1,7 @@
 package compile
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,6 +29,15 @@ func TestDeclaredStressInputs(t *testing.T) {
 		if missing := DeclaredStressRequirement(stress, declaration); missing != nil {
 			t.Fatal(missing)
 		}
+	}
+	// Its file named with \, as a file saved on Windows can hold.
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	filled := write(t, dir, filepath.Join("sub", "input.yaml"), "format_version: 2\nlapse: {scalar: {times: 1.2}}\n")
+	named := write(t, dir, "named.yaml", "format_version: 2\nsensitivities:\n  - {name: generic, all_lines: sub\\input.yaml}\n")
+	if missing := DeclaredStressRequirement(named, []plan.StressDecl{{File: named, ShockSetting: "user_shock"}}); missing != nil {
+		t.Fatalf("%s: %+v", filled, missing)
 	}
 	// Exact declared-file matching: a different stress gets no new contract.
 	write(t, dir, "input.yaml", "format_version: 2\n")

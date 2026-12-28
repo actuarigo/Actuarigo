@@ -145,7 +145,7 @@ func (f limitedDeathBenefitFile) build() (*LimitedDeathBenefit, error) {
 		case p.ToMonth == nil && i < len(f.Periods)-1:
 			errs = append(errs, fmt.Errorf("%s.to_month: only the last period may leave to_month out (it then runs to the end of the policy)", key))
 		case p.ToMonth != nil && *p.ToMonth != math.Trunc(*p.ToMonth):
-			errs = append(errs, fmt.Errorf("%s.to_month = %v must be a whole number of policy months", key, *p.ToMonth))
+			errs = append(errs, yamlx.NotWhole(key+".to_month", *p.ToMonth, "policy months"))
 		case p.ToMonth != nil && *p.ToMonth <= float64(prev):
 			errs = append(errs, fmt.Errorf("%s.to_month = %v must be after the period before's (%d): policy months from 1, in order", key, *p.ToMonth, prev))
 		case p.ToMonth != nil && *p.ToMonth > float64(yamlx.MaxMonths):

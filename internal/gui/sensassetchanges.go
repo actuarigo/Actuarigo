@@ -56,13 +56,7 @@ func (s *Server) assetChanges(x runner.Sensitivity) ([]changeRow, []message) {
 			msgs = append(msgs, uiMessage(err))
 			continue
 		}
-		var scope []assets.PortfolioSpec
-		for _, p := range s.stressScope(path, false) {
-			if p.Name == name {
-				scope = append(scope, p)
-			}
-		}
-		rows = append(rows, stressRows(x.Name, name, "portfolio/"+url.PathEscape(name), stress, resp, scope)...)
+		rows = append(rows, stressRows(x.Name, name, "portfolio/"+url.PathEscape(name), stress, resp, s.stressOver(path, name))...)
 	}
 	if x.Strategy != "" {
 		rows = append(rows, s.strategyRows(x)...)

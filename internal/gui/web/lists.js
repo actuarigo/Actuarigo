@@ -16,6 +16,7 @@ import { variesEditor } from "./varies.js";
 import "./riders.js";
 import { alsoSet } from "./alsoset.js";
 import { api } from "./api.js";
+import { losePick, ownedBy, pickLanding } from "./picker.js";
 
 
 // itemForm draws an item's fields (keys relative to the item) and calls
@@ -189,7 +190,13 @@ export function listEditor(f, value, onChange, ctx) {
   const items = Array.isArray(value) ? clone(value) : [];
   const open = new Set();
   const box = h("div", { class: "list", "data-list": f.key });
-  const emit = () => onChange(clone(items));
+  // (A pick landing in a list drawn again since from newer items, in the same
+  // drawing of the form, would write the items as they were then.)
+  const emit = () => {
+    const f1 = ctx.form;
+    if (pickLanding() && !box.isConnected && !(f1?.drawn && f1.drawn() !== f1)) return losePick(fieldName(f, ctx.product));
+    onChange(clone(items));
+  };
   const kf = kindFieldOf(f);
   let dragFrom = -1;
   // The read-back (f.described): each item's words, asked when its row is
@@ -224,8 +231,30 @@ export function listEditor(f, value, onChange, ctx) {
     rb.classList.toggle("pending", !w.text);
   };
   const nameOf = (it, i) => it.name || (f.item[0] && it[f.item[0].key]) || `item ${i + 1}`;
-  const draw = () => {
-    fill(box, ...items.map((it, i) => {
+  // landed draws the item's open row again: a pick just landed from the row
+  // drawn before (closed, moved or opened again since) is not in the one shown.
+  // Text being typed in it is kept as typed ("0.0" on the way to 0.05).
+  const landed = (it) => {
+    const i = items.indexOf(it), old = box.children[i], at = document.activeElement;
+    if (!open.has(i)) return;
+    const alike = (row) => [...row.querySelectorAll("input")].filter((x) => x.getAttribute("aria-label") === at.getAttribute("aria-label"));
+    const typing = old.contains(at) && at.matches("input") ? { n: alike(old).indexOf(at), text: at.value, sel: [at.selectionStart, at.selectionEnd] } : null;
+    old.replaceWith(rowOf(it, i));
+    fillWords(i);
+    const same = typing && alike(box.children[i])[typing.n];
+    if (!same) return;
+    same.focus();
+    if (same.type !== "text") return;
+    if (same.value !== typing.text) {
+      same.value = typing.text;
+      // (Heard once the pick's own write is over; a box read as it is left has
+      // had no change of its own.)
+      setTimeout(() => same.dispatchEvent(new Event("input", { bubbles: true })), 0);
+      same.addEventListener("blur", () => same.dispatchEvent(new Event("change", { bubbles: true })), { once: true });
+    }
+    same.setSelectionRange(...typing.sel);
+  };
+  const rowOf = (it, i) => {
       const name = nameOf(it, i);
       const row = h("div", { class: "item", draggable: true, "data-index": i, "data-item": String(name),
         ondragstart: () => { dragFrom = i; row.classList.add("dragging"); },
@@ -244,12 +273,18 @@ export function listEditor(f, value, onChange, ctx) {
           if (ok) { items.splice(i, 1); open.clear(); emit(); draw(); }
         }, "small")),
       open.has(i) ? h("div", { class: "ibody" },
-        (ctx.itemBody || itemForm)(f.item, it, () => { emit(); describeSoon(i); }, { ...ctx, itemBody: null, fixedKeys: kf ? [kf.key] : null, itemGroups: f.item_groups, also: true, inforceLine: inforceLine(f, it, ctx),
+        (ctx.itemBody || itemForm)(f.item, it, () => { emit(); describeSoon(items.indexOf(it)); if (pickLanding() && !row.isConnected) landed(it); }, { ...ctx, itemBody: null, fixedKeys: kf ? [kf.key] : null, itemGroups: f.item_groups, also: true, inforceLine: inforceLine(f, it, ctx),
           // The item's place, as a table page names a key inside it (TB3).
           itemPlace: (ctx.itemPlace ? ctx.itemPlace + "." : "") + f.key + "[" + i + "]" }),
         f.described ? h("div", { class: "readback pending", "data-item-readback": String(name) }) : null) : null);
+      ownedBy(row, { item: it, has: () => items.includes(it), name: () => String(nameOf(it, i)) });
       return row;
-    }), h("div", { class: "row" }, button(ctx.addLabel || "+ Add", async () => {
+  };
+  // A list the file leaves to its base: added to there (baselists.go).
+  const from = !ctx.itemPlace && !items.length && ctx.baseList && ctx.baseList(f.key);
+  const draw = () => {
+    if (from) return fill(box, h("div", { class: "row" }, h("a", { href: from.href, "data-base-list": f.key }, `Add it in ${from.name}`)));
+    fill(box, ...items.map(rowOf), h("div", { class: "row" }, button(ctx.addLabel || "+ Add", async () => {
       const it = {};
       if (kf) {
         const k = await askKind(kf, ctx.kindTitle || "Add " + (fieldName(f, ctx.product) || "an item").replace(/s$/, "").toLowerCase());

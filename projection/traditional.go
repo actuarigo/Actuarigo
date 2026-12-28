@@ -253,7 +253,11 @@ func (st *tradSteps) matureAtAge(cf *CashFlows, t int, face, lives, parMaturity 
 // or inspection of the cash surrender schedule from issue.
 func (e *Engine) prepareTraditionalContract(mp *ModelPoint, pb *assumptions.PolicyBasis) error {
 	if mp.Traditional.FacePattern == nil && pb.DeathBenefit != nil {
-		mp.Traditional.FacePattern = e.specFace[pb.DeathBenefit]
+		face, err := e.facePattern(pb.DeathBenefit)
+		if err != nil {
+			return fmt.Errorf("%s: %w", mp.ID, err)
+		}
+		mp.Traditional.FacePattern = face
 		// The basis' face pattern against the record: projectCashFlows
 		// checked the record without it.
 		if err := mp.validateTraditional(); err != nil {
@@ -328,9 +332,9 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 	// cashValuesAP[t] just after the premium due at the start of month t
 	// (the nonforfeiture minimum's CashValueAfterPremium; cashValuesStart
 	// when the basis has no value that moves with the premium).
-	cvb := e.cashValues
-	if cvb == nil && pb.CashValues != nil {
-		cvb = e.specCV[pb.CashValues]
+	cvb, err := e.cashValueBasis(pb.CashValues)
+	if err != nil {
+		return Summary{}, fmt.Errorf("%s: %w", mp.ID, err)
 	}
 	// cashValuesStart[t] just after the start of month t, which differs
 	// from cashValues at an anniversary only for a basis stepping there
@@ -394,7 +398,7 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 		par.setOpeningCashValue(&sum, &mp)
 		mp.Participating.DividendOption = par.option // the option used, for the policy summary
 	case mp.Participating.set():
-		return Summary{}, fmt.Errorf("%s: dividend_option, pua_face, dividend_accumulations and premium_credit need a line with a dividends block", mp.ID)
+		return Summary{}, mp.CheckParTerms(nil)
 	}
 	// Endowment: maturity and survival benefits (endowment.go).
 	var endow *endowmentPolicy
@@ -683,6 +687,10 @@ func (e *Engine) projectTraditional(mp ModelPoint, pb *assumptions.PolicyBasis, 
 		last := e.n - 1
 		terminal, puaCV, perPolicy, settle := par.horizon(last, mp.DurationMonths+last, cf.Face[last], lives)
 		cf.horizon.terminal, cf.horizon.puaCV, cf.horizon.cash, cf.horizon.held = terminal, puaCV, settle.cash, settle.held
+		if par != nil && !par.bonus && !par.pd.TerminalOnMaturity {
+			sum.Horizon.ContingentDividend = terminal
+			par.out.ContingentSurrenderDividends[last] += terminal
+		}
 		if settle.perPolicy != 0 { // the month's dividend, paid in cash, is out of the policy's value
 			cf.CashValue[last] -= settle.perPolicy
 			cf.CashValueEOM[last] = cf.CashValue[last]

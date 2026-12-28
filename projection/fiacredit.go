@@ -405,9 +405,15 @@ type IndexFormula struct {
 	Renewal *renewalSolver
 }
 
-// rates credits each term; override, when set, replaces the parameters of
-// the first term, and reports whether it did.
-func (p IndexFormula) rates(ctx CreditingContext, override func(cap *float64, hasCap *bool, par, spread *float64) bool) ([]float64, error) {
+// currentRate is a strategy's current rate: at most one of cap,
+// participation and spread is set, and it replaces that scheduled
+// parameter of the first term. All nil: the schedule as is.
+type currentRate struct {
+	cap, participation, spread *float64
+}
+
+// rates credits each term, with current applied to the first term.
+func (p IndexFormula) rates(ctx CreditingContext, current currentRate) ([]float64, error) {
 	if p.Index == nil {
 		return nil, errors.New("no index")
 	}
@@ -420,7 +426,17 @@ func (p IndexFormula) rates(ctx CreditingContext, override func(cap *float64, ha
 		py := term.startPolicyYear
 		hasCap := len(p.Cap) > 0
 		cp, par, spread := p.Cap.AtOr(py, 0), p.Participation.AtOr(py, 1), p.Spread.AtOr(py, 0)
-		overridden := term.first && override != nil && override(&cp, &hasCap, &par, &spread)
+		overridden := term.first && current != (currentRate{})
+		if overridden {
+			switch {
+			case current.cap != nil:
+				cp, hasCap = *current.cap, true
+			case current.participation != nil:
+				par = *current.participation
+			case current.spread != nil:
+				spread = *current.spread
+			}
+		}
 		if start := term.to - p.Terms.Months; p.Renewal != nil && start >= 0 && !overridden {
 			rt, err := p.Renewal.term(ctx, start)
 			if err != nil {
@@ -453,12 +469,7 @@ type CapCredit struct {
 }
 
 func (c CapCredit) Rates(ctx CreditingContext) ([]float64, error) {
-	return c.rates(ctx, func(cp *float64, hasCap *bool, _, _ *float64) bool {
-		if c.Current != nil {
-			*cp, *hasCap = *c.Current, true
-		}
-		return c.Current != nil
-	})
+	return c.rates(ctx, currentRate{cap: c.Current})
 }
 
 // ParticipationCredit is the participation method; Current overrides the
@@ -469,12 +480,7 @@ type ParticipationCredit struct {
 }
 
 func (c ParticipationCredit) Rates(ctx CreditingContext) ([]float64, error) {
-	return c.rates(ctx, func(_ *float64, _ *bool, par, _ *float64) bool {
-		if c.Current != nil {
-			*par = *c.Current
-		}
-		return c.Current != nil
-	})
+	return c.rates(ctx, currentRate{participation: c.Current})
 }
 
 // SpreadCredit is the spread method; Current overrides the spread of the
@@ -485,12 +491,7 @@ type SpreadCredit struct {
 }
 
 func (c SpreadCredit) Rates(ctx CreditingContext) ([]float64, error) {
-	return c.rates(ctx, func(_ *float64, _ *bool, _, spread *float64) bool {
-		if c.Current != nil {
-			*spread = *c.Current
-		}
-		return c.Current != nil
-	})
+	return c.rates(ctx, currentRate{spread: c.Current})
 }
 
 // TriggerCredit pays max(Floor, Rate) for a term whose index return is at

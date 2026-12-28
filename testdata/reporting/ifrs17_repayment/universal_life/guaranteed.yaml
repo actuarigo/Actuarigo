@@ -1,0 +1,45 @@
+format_version: 2
+discount_rate: 0.03
+mortality:
+  table: mort.csv
+lapse:
+  rates_by_policy_year:
+  - 0.12
+expenses:
+  items:
+  - name: Maintenance
+    counts_as: maintenance
+    charged_on: per_policy
+    rate: 12
+  - name: Acquisition
+    counts_as: acquisition
+    charged_on: per_policy
+    rate: 25
+policy_loans:
+  charged_rate: 0
+  credited_rate_on_collateral: 0
+universal_life:
+  crediting:
+    guarantee_months: 12
+    stub:
+      rate: 0
+    issue:
+      rate: 0
+    renewal:
+      rate: 0
+  coi:
+    table: coi.csv
+  corridor: none
+  maturity_age: 41
+  surrender_charge_per_1000:
+    table: surrender.csv
+  charges:
+    premium_load_by_policy_year:
+    - 0.25
+    policy_fee_monthly: 10
+  secondary_guarantees:
+  - name: floor
+    kind: specified_premium
+    to_age: 42
+    specified_premium_annual: 0
+    catch_up: allowed

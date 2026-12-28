@@ -6,16 +6,19 @@ package gui
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
@@ -91,7 +94,11 @@ type tableInput struct {
 	Columns0   string            `json:"default_columns,omitempty"`
 	Outside    map[string]string `json:"outside,omitempty"`
 	KeyColumns []string          `json:"key_columns,omitempty"`
-	OneIndex   bool              `json:"one_index,omitempty"`
+	// NamesFile: the key's value is the table's file itself (a scale, a
+	// rider's table), not a number read from one ({from_table: file}): how
+	// the page writes a part of a block or of a list's item.
+	NamesFile bool `json:"names_file,omitempty"`
+	OneIndex  bool `json:"one_index,omitempty"`
 	// IndexesOnly: the table is its field's declared indexes and nothing
 	// else (a document number's table, its schema row's Indexes): no
 	// second index as columns, varied by no other field.
@@ -168,6 +175,8 @@ func (s *Server) tableInputAt(r *http.Request) (any, error) {
 // inputOf combines the storage description with the common side choices.
 func inputOf(key string, holdings bool, typ string) tableInput {
 	in := storedTableInput(key, holdings, typ)
+	_, standard := assumptions.StandardInputOf(key)
+	in.NamesFile = standard || assumptions.TablePickHasFile(itemIndex.ReplaceAllString(key, "[]"))
 	if f, ok := fieldByKey(key); ok {
 		in.TableKind = f.TableKind
 	}
@@ -319,7 +328,7 @@ func storedTableInput(key string, holdings bool, typ string) tableInput {
 		}
 		return in
 	}
-	if assumptions.TablePickHasFile(key) {
+	if assumptions.TablePickHasFile(itemIndex.ReplaceAllString(key, "[]")) {
 		in.Format, in.Generic, in.Value = "generic", true, "rate"
 		in.Interpolate = []string{assumptions.IndexAttainedAge, assumptions.IndexIssueAge}
 		in.Units = yamlx.TableUnitRate
@@ -388,6 +397,9 @@ func dedicatedListOf(key, kind string) (index, form string) {
 	return "", ""
 }
 
+// itemIndex is an item's place in its list, inside a key (riders[0].…).
+var itemIndex = regexp.MustCompile(`\[\d+\]`)
+
 // trailingIndex is a key's places in lists at its end ([2]: one rule of a
 // list key, or one item).
 var trailingIndex = regexp.MustCompile(`(\[\d+\])+$`)
@@ -439,7 +451,7 @@ func indexColumn(c string, extra ...string) bool {
 // tableWriteReq is a table as the page holds it, to be written in key's
 // format at path.
 type tableWriteReq struct {
-	Path   string     `json:"path"`
+	Path   string     `json:"path" path:"file"`
 	Key    string     `json:"key"`
 	Header []string   `json:"header"`
 	Rows   [][]string `json:"rows"`
@@ -448,9 +460,388 @@ type tableWriteReq struct {
 	// table is then written as the sensitivity's own copy
 	// (sensitivityCopy), never over Path, and the answer's path and rel
 	// name the copy for the page to set on the key.
-	ForSensitivity string               `json:"for_sensitivity,omitempty"`
+	ForSensitivity string               `json:"for_sensitivity,omitempty" path:"file"`
 	Metadata       *yamlx.TableMetadata `json:"metadata,omitempty"`
 }
+
+// madeTable is a table file a page's save wrote, before the document that
+// names it: the text it wrote, and the file as it was (existed).
+type madeTable struct {
+	path    string
+	text    []byte
+	existed bool
+	was     []byte
+	from    []byte // the table a sensitivity's first copy was made of, nil for none
+	broke   bool   // the refused save found that the document's loader refuses it (judgeTables)
+	// What the check of it alone found (checkTable), once judged: why it is
+	// refused, or what stopped the check.
+	judged     bool
+	why, stops error
+}
+
+// before is the table before the write, ok when there was one: the file as
+// it was, or the one it is a copy of.
+func (m madeTable) before() (text []byte, ok bool) {
+	if m.existed {
+		return m.was, true
+	}
+	return m.from, m.from != nil
+}
+
+// asWritten reports whether the file still holds the text the write gave it.
+func (m madeTable) asWritten() bool {
+	now, err := disk.Read(m.path)
+	return err == nil && bytes.Equal(now, m.text)
+}
+
+// tableSaves is what the server keeps of the pages' saves of tables, each by
+// a receipt the page holds until its save ends. mu holds one table's write or
+// take-back at a time, so that neither lands on the other.
+type tableSaves struct {
+	mu   sync.Mutex
+	once sync.Once
+	kept struct {
+		made    *lru[string, madeTable]  // the files written (tableWrite)
+		checked *lru[string, checkedDoc] // the documents checked before (checkFirst)
+		left    *lru[string, []byte]     // by path: a file a save created that could not be removed
+	}
+}
+
+// checkedDoc is a document's check before its save wrote any table.
+type checkedDoc struct{ err error }
+
+// keptReceipts is how many receipts are kept: a save writes a table or two,
+// and a page left before its save ended never gives its own back.
+const keptReceipts = 32
+
+func (t *tableSaves) made() *lru[string, madeTable] { t.start(); return t.kept.made }
+
+func (t *tableSaves) checked() *lru[string, checkedDoc] { t.start(); return t.kept.checked }
+
+func (t *tableSaves) left() *lru[string, []byte] { t.start(); return t.kept.left }
+
+func (t *tableSaves) start() {
+	t.once.Do(func() {
+		t.kept.made, t.kept.checked, t.kept.left = newLRU[string, madeTable](keptReceipts), newLRU[string, checkedDoc](keptReceipts), newLRU[string, []byte](keptReceipts)
+	})
+}
+
+// checkFirst checks a document whose save is about to write a table, the
+// table still as it was, and gives the receipt of that check: the save is
+// then held against it (checkBeforeTables). No file is put back to ask.
+func (s *Server) checkFirst(req docReq) string {
+	receipt := rand.Text()
+	s.tableSaves.checked().put(receipt, checkedDoc{s.saveCheck(req)})
+	return receipt
+}
+
+// judgeTables records, for a save that wrote tables and ended without its
+// document written, whether they keep the document from loading
+// (checkBeforeTables, checkTable): what tableTakeBack then does with them.
+func (s *Server) judgeTables(req docReq) {
+	if len(req.Tables) == 0 {
+		return
+	}
+	now, broke := s.checkBeforeTables(req)
+	found := false // one refused on its own account
+	for _, receipt := range req.Tables {
+		m, ok := s.tableSaves.made().get(receipt)
+		if !ok || !m.asWritten() {
+			continue
+		}
+		if !m.judged && !m.broke {
+			v := s.checkTable(req, m, nil)
+			if !v.named { // one the save would have named
+				if text := s.textNaming(req, m); text != nil {
+					v = s.checkTable(req, m, text)
+				}
+			}
+			s.judge(receipt, &m, v)
+		}
+		found = found || m.why != nil
+	}
+	for _, receipt := range req.Tables {
+		if m, ok := s.tableSaves.made().get(receipt); ok {
+			// Refused for no table's own error: which it is cannot be told.
+			m.broke = m.broke || broke && !found || !m.existed && s.refusesTable(req, receipt, m, nil, now)
+			if broke && !found && m.why == nil {
+				was, _ := s.tableSaves.checked().get(req.Before)
+				added, _ := errorsMoved(was.err, s.saveCheck(req))
+				m.why = linesError(added)
+			}
+			s.tableSaves.made().put(receipt, m)
+		}
+	}
+}
+
+// tableWords are what a save that did not end with its document written says
+// of its tables: why each refused one is, and what stopped the check of the
+// ones that stay.
+func (s *Server) tableWords(req docReq) (refused, stops error) {
+	var errs []error
+	for _, receipt := range req.Tables {
+		m, ok := s.tableSaves.made().get(receipt)
+		switch {
+		case !ok:
+		case m.broke:
+			errs = append(errs, m.why)
+		case stops == nil && m.existed:
+			stops = m.stops
+		}
+	}
+	return errors.Join(errs...), stops
+}
+
+// textNaming is the document as the save would have written it, when that
+// names the table m and the file on disk does not: the whole save's text, or
+// (a value of it cannot be written) the file with only the values that name
+// the table; nil for neither.
+func (s *Server) textNaming(req docReq, m madeTable) []byte {
+	if req.New || len(req.Values) == 0 {
+		return nil
+	}
+	names := func(v any) bool {
+		return anyText(v, func(t string) bool {
+			return tableDocFile.MatchString(t) && strings.EqualFold(filepath.Clean(resolve(filepath.Dir(req.Path), t)), filepath.Clean(m.path))
+		})
+	}
+	naming := map[string]any{}
+	for k, v := range req.Values {
+		if names(v) {
+			naming[k] = v
+		}
+	}
+	if len(naming) == 0 {
+		return nil
+	}
+	left, _ := s.leaveOut(req)
+	if text, _, err := s.emitDoc(left); err == nil {
+		return text
+	}
+	doc, err := s.loadDoc(req.Kind, req.Path, req.Product)
+	if err != nil {
+		return nil
+	}
+	maps.Copy(doc.Values, naming)
+	req.Values = doc.Values
+	left, _ = s.leaveOut(req)
+	text, _, err := s.emitDoc(left)
+	if err != nil {
+		return nil
+	}
+	return text
+}
+
+// anyText reports whether is holds for a text in a page's value.
+func anyText(v any, is func(string) bool) bool {
+	switch x := v.(type) {
+	case string:
+		return is(x)
+	case []any:
+		return slices.ContainsFunc(x, func(e any) bool { return anyText(e, is) })
+	case map[string]any:
+		for _, e := range x {
+			if anyText(e, is) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tablesSaved forgets a save's receipts, its document written.
+func (s *Server) tablesSaved(req docReq) {
+	s.tableSaves.made().drop(func(k string) bool { return slices.Contains(req.Tables, k) })
+	s.tableSaves.checked().drop(func(k string) bool { return k == req.Before })
+}
+
+// tableTakeBack answers POST /api/table/take-back ({made}, the receipts),
+// which the page calls however its save ended without its document written:
+// each table file is as it was before. One the save created is removed, while
+// no file of the model names it or when the document that names it refuses
+// it (it named a file that was not there, and does again); those it wrote over get their earlier
+// text again when the save found that they keep the document from loading
+// (judgeTables), and stay saved when they do not. Only the file of the write
+// that gave the receipt (once), only while it holds the text that write gave
+// it. undone are the receipts of the files put back; one that could not be is
+// in errors, and stays. It checks no document, so it reads none of the
+// model's settings.
+func (s *Server) tableTakeBack(r *http.Request) (any, error) {
+	req, err := decode[struct {
+		Made []string `json:"made"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	t := &s.tableSaves
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	undone := []string{}
+	var errs []error
+	for _, receipt := range req.Made {
+		made, ok := t.made().get(receipt)
+		if !ok {
+			continue
+		}
+		t.made().drop(func(k string) bool { return k == receipt })
+		if !made.asWritten() || made.existed && !made.broke {
+			continue
+		}
+		if made.existed {
+			err = disk.Write(made.path, made.was)
+		} else if !made.broke && len(s.tableUses(func(p string) bool { return strings.EqualFold(p, filepath.Clean(made.path)) })) > 0 {
+			continue
+		} else if err = disk.Remove(made.path); err != nil {
+			t.left().put(made.path, made.text) // the next save's to remove
+		}
+		if err != nil {
+			errs = append(errs, err)
+			if made.existed {
+				t.made().put(receipt, made) // to be asked again
+			}
+			continue
+		}
+		undone = append(undone, receipt)
+	}
+	return map[string]any{"ok": len(errs) == 0, "undone": undone, "errors": uiTexts(errors.Join(errs...))}, nil
+}
+
+// checkBeforeTables checks the document as it was before this save (its file
+// not written) over the tables the save has written over (req.Tables, their
+// receipts), and holds it against the check made before they were written
+// (req.Before, checkFirst). broke is whether the tables keep it from loading:
+// they add an error and put none right (a loader may say only its first, so
+// one put right can show the next). base is what the document's own changes
+// are then held against: its check over the tables that will be on disk, the
+// earlier ones when broke. A save with no check before it is held against
+// one that found nothing.
+func (s *Server) checkBeforeTables(req docReq) (base error, broke bool) {
+	now := s.saveCheck(req)
+	if now == nil || !slices.ContainsFunc(req.Tables, func(receipt string) bool {
+		m, ok := s.tableSaves.made().get(receipt)
+		return ok && m.existed && m.asWritten()
+	}) {
+		return now, false
+	}
+	was, _ := s.tableSaves.checked().get(req.Before)
+	if added, gone := errorsMoved(was.err, now); len(added) > 0 && !gone {
+		return was.err, true
+	}
+	return now, false
+}
+
+// newTableRefused reports whether the document's check after a save (now;
+// was, before it) has an error more that names a table file the save wrote:
+// the loader refuses the table the save would name (a policy year of 0, or
+// one missing). Each such table is marked as one to take back.
+func (s *Server) newTableRefused(req docReq, was, now error) bool {
+	refused := false
+	for _, receipt := range req.Tables {
+		if m, ok := s.tableSaves.made().get(receipt); ok && s.refusesTable(req, receipt, m, was, now) {
+			m, _ = s.tableSaves.made().get(receipt) // as judged
+			refused, m.broke = true, true
+			s.tableSaves.made().put(receipt, m)
+		}
+	}
+	return refused
+}
+
+// refusesTable is newTableRefused for one table. One the save created is
+// held against the check made before it was written (req.Before): a document
+// that named the file already had it missing, and has its errors since.
+func (s *Server) refusesTable(req docReq, receipt string, m madeTable, was, now error) bool {
+	if !m.existed {
+		first, _ := s.tableSaves.checked().get(req.Before)
+		was = first.err
+	}
+	added, _ := errorsMoved(was, now)
+	if !slices.ContainsFunc(added, func(l string) bool { return errorNamesFile(l, m.path) }) {
+		return false
+	}
+	if _, ok := m.before(); !ok {
+		return true
+	}
+	// One picked with the save, or a copy: refused for what this edit did to
+	// it, not for what it held already, and never when that is not told.
+	if !m.judged {
+		s.judge(receipt, &m, s.checkTable(req, m, nil))
+	}
+	return m.why != nil
+}
+
+// errorNamesFile reports whether an error's text names the file at path: by
+// its name, or with as much of its folder as the text gives, whole names
+// only (never lapse_rates.csv, b/rates.csv or rates.csv.bak for a/rates.csv).
+func errorNamesFile(text, path string) bool {
+	slash := func(p string) string { return strings.ToLower(strings.ReplaceAll(p, "\\", "/")) }
+	text, path = slash(text), slash(path)
+	n := strings.LastIndex(path, "/") + 1
+	dir, name := path[:n], path[n:]
+	for at := 0; ; {
+		i := strings.Index(text[at:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := at+i, at+i+len(name)
+		if fileNameEnds.MatchString(text[end:]) && endsInFolder(text[:start], dir) {
+			return true
+		}
+		at = end
+	}
+}
+
+// endsInFolder reports whether text, what an error says before a file's
+// name, ends in no folder or in the last folders of dir.
+func endsInFolder(text, dir string) bool {
+	for strings.HasSuffix(text, "/") {
+		text, dir = strings.TrimSuffix(text, "/"), strings.TrimSuffix(dir, "/")
+		if strings.HasSuffix(text, "..") { // up from the document's folder: no more to compare
+			return true
+		}
+		folder := dir[strings.LastIndex(dir, "/")+1:]
+		if !strings.HasSuffix(text, folder) {
+			return false
+		}
+		text, dir = strings.TrimSuffix(text, folder), strings.TrimSuffix(dir, folder)
+	}
+	return text == "" || strings.ContainsAny(text[len(text)-1:], " \t\n\"'(:=")
+}
+
+// fileNameEnds is what follows a file's name in an error's text.
+var fileNameEnds = regexp.MustCompile(`^($|[\s:,;)"'\]]|\.(\s|$))`)
+
+// errorPlace is a place in a file or a list, as a loader's error says it: a
+// row put in or taken out above moves it.
+var errorPlace = regexp.MustCompile(`\bline \d+|\brow \d+|\[\d+\]|:\d+:`)
+
+// errorsMoved gives the errors after has and before has not, and whether
+// before has some after has not, wherever in their files each is. By line: a
+// loader gives several errors as one text, in no fixed order.
+func errorsMoved(before, after error) (added []string, gone bool) {
+	n, said := map[string]int{}, map[string]string{}
+	count := func(err error, d int) {
+		for _, m := range splitErr(err) {
+			for _, l := range strings.Split(m, "\n") {
+				if l = strings.TrimSpace(l); l != "" && !errorCount.MatchString(l) {
+					k := errorPlace.ReplaceAllString(l, "#")
+					n[k], said[k] = n[k]+d, l
+				}
+			}
+		}
+	}
+	count(before, -1)
+	count(after, 1)
+	for k, d := range n {
+		if d > 0 {
+			added = append(added, said[k])
+		}
+		gone = gone || d < 0
+	}
+	return added, gone
+}
+
+// errorCount is a loader's heading over several errors ("3 errors").
+var errorCount = regexp.MustCompile(`\b\d+ errors?$`)
 
 // tableWrite answers POST /api/table/write through the shared CSV writer.
 func (s *Server) tableWrite(r *http.Request) (any, error) {
@@ -471,6 +862,9 @@ func (s *Server) tableWrite(r *http.Request) (any, error) {
 		if err := req.Metadata.CheckUnits(storedTableInput(req.Key, false, "").Units); err != nil {
 			return nil, err
 		}
+	}
+	if err := tableKeyRefusal(req.Key, disk.Exists(req.Path)); err != nil {
+		return nil, err
 	}
 	// A table of a checked shape is written only as its reader takes it
 	// (UP1c; the page asks first, POST /api/table/check).
@@ -494,10 +888,30 @@ func (s *Server) tableWrite(r *http.Request) (any, error) {
 	if err := disk.MkdirAll(filepath.Dir(target)); err != nil {
 		return nil, err
 	}
+	t := &s.tableSaves
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	was, wasErr := disk.Read(target)
+	existed := wasErr == nil || disk.Exists(target)
+	// A file a refused save created and could not remove is still that
+	// save's, not one that was there before.
+	if left, ok := t.left().get(target); ok && wasErr == nil {
+		existed = !bytes.Equal(was, left)
+		t.left().drop(func(p string) bool { return p == target })
+	}
 	if err := disk.Write(target, out); err != nil {
 		return nil, err
 	}
 	resp := map[string]any{"ok": true, "path": target}
+	if !existed || wasErr == nil {
+		receipt := rand.Text()
+		var from []byte
+		if target != req.Path {
+			from = orig
+		}
+		t.made().put(receipt, madeTable{path: target, text: out, existed: existed, was: was, from: from})
+		resp["made"] = receipt
+	}
 	if req.ForSensitivity != "" {
 		resp["rel"] = filepath.ToSlash(relTo(filepath.Dir(req.ForSensitivity), target))
 	}
@@ -626,7 +1040,7 @@ func tableCommentKey(line []byte) string {
 	key, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(line)), "#")), ":")
 	key = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "_", " "))
 	switch key {
-	case "actuarigo table", "name", "kind", "for", "source", "table date", "prescribed", "units", "between", "between rows", "past last row", "past last column", "workbook", "imported", "imported values":
+	case "actuarigo table", "name", "kind", "for", "source", "table date", "prescribed", "units", "between", "between rows", "past last row", "past last column", "index across columns", "workbook", "imported", "imported values":
 		return key
 	}
 	return ""

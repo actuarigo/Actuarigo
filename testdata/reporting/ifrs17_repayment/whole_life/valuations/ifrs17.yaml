@@ -1,0 +1,10 @@
+# TEST FIXTURE, every value made up (README.md).
+basis: ifrs17
+first_valuation_date: 2026-01-31
+horizon_years: 2
+closes: closes
+settings: {current_curve: rf, ra_method: supplied, ra_supplied: {share: 0.03}}
+at_close:
+  2026-01-31: {market: ../market/2026-01-31.yaml}
+  2026-04-30: {market: ../market/2026-04-30.yaml, actuals: ../actuals.csv}
+  2026-07-31: {market: ../market/2026-07-31.yaml, actuals: ../actuals.csv}

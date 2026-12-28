@@ -18,6 +18,8 @@ import (
 	"reflect"
 	"time"
 	"unsafe"
+
+	"github.com/actuarigo/actuarigo/reinsurance"
 )
 
 // from is the engine as seen from projection month m (0 < m < e.n): the
@@ -44,9 +46,9 @@ func (e *Engine) from(m int) *Engine {
 		}
 	}
 	if e.treatyMonths != nil {
-		s.treatyMonths = make([]treatyMonths, len(e.treatyMonths))
+		s.treatyMonths = make([]reinsurance.Months, len(e.treatyMonths))
 		for k, tm := range e.treatyMonths {
-			s.treatyMonths[k] = tm.shift(m)
+			s.treatyMonths[k] = tm.Shift(m)
 		}
 	}
 	return &s

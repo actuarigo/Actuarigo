@@ -1,0 +1,7 @@
+# Third-party Python packages the check scripts import (check/*.py and check/_lib/).
+# tools/run_outputs.sh runs every check script, so the machine that runs it needs these:
+#   python3 -m pip install -r check/requirements.txt
+# TestCheckRequirementsDeclared (internal/archtest) fails when a check script imports a package
+# that is not listed here, or when a package listed here is no longer imported.
+PyYAML
+numpy

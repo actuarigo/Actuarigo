@@ -83,7 +83,11 @@ func (c *compiler) loadSnapshot(file string) (*scenarios.Snapshot, error) {
 	if snap, done := c.snapshots[file]; done {
 		return snap, nil
 	}
-	snap, err := scenarios.LoadSnapshot(file)
+	load := scenarios.LoadSnapshot
+	if c.setup.AsRun {
+		load = scenarios.LoadSnapshotAsRun
+	}
+	snap, err := load(file)
 	if err != nil {
 		return nil, err
 	}

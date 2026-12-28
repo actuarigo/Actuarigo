@@ -265,7 +265,7 @@ func TestCreditingCurrentFromInforce(t *testing.T) {
 	e.clickSel(".kmenu button[data-value='tenor:5y']")
 	e.wait(`!!` + stub + `?.querySelector(".num.linked[data-source=scenario]")`)
 	e.typeAt(creditingSub("account_value.crediting", `data-spread-of="stub"`), ".num input", "-0.005")
-	if got := e.saveCrediting("liability_assumptions_fda.yaml"); !strings.Contains(got, "stub: {tenor: 5y, spread: -0.005}") {
+	if got := e.saveCrediting("liability_assumptions_fda.yaml"); !strings.Contains(got, "stub:    {tenor: 5y, spread: -0.005}") {
 		t.Errorf("a scenario stub: %s", got)
 	}
 	e.noErrors("the current rate from the in-force file")
@@ -377,10 +377,14 @@ func TestCreditingISWL(t *testing.T) {
 	}
 	e.fullShot("crediting_iswl")
 	e.typeAt(kitRow(key, "guaranteed_rate"), ".num input", "0.02")
-	var saved bool
-	e.js(saveClick, &saved)
-	if !saved {
-		t.Fatal("not saved")
+	// Paid-up additions require the accumulation floor to match the fund guarantee.
+	e.typeAt(kitRow(key, "floor"), ".num input", "0.02")
+	if msg := e.saveDocument(filepath.Join(e.td, "liability_assumptions_iswl_one.yaml")); msg != "" {
+		t.Fatal(msg)
+	}
+	e.reload()
+	for _, part := range []string{"guaranteed_rate", "floor"} {
+		e.wait(kitRow(key, part) + `?.querySelector("input")?.value === "0.02"`)
 	}
 	if raw := e.readFile("liability_assumptions_iswl_one.yaml"); !strings.Contains(raw, "guaranteed_rate: 0.02") {
 		t.Errorf("the saved fund rate:\n%s", raw)

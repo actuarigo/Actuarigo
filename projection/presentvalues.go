@@ -190,13 +190,24 @@ func (c *CashFlows) valueNetOutgo(t int, v float64) float64 {
 // discount rates as used for a"). Months past d's end are not valued; it is
 // an error for d to be shorter than the projection.
 func (a *Aggregate) PVBenefitsAt(d []float64) (float64, error) {
+	return a.pvAt(d, a.BenefitsNetOfCeded)
+}
+
+// PVGrossBenefitsAt is PVBenefitsAt of the benefits before what is ceded
+// (GrossBenefits): the size the net amount's rounding is judged against.
+func (a *Aggregate) PVGrossBenefitsAt(d []float64) (float64, error) {
+	return a.pvAt(d, a.GrossBenefits)
+}
+
+// pvAt is the sum of month t's amount(t) × d[t] over the projection.
+func (a *Aggregate) pvAt(d []float64, amount func(t int) float64) (float64, error) {
 	n := a.Len()
 	if len(d) < n {
 		return 0, fmt.Errorf("projection: %d months of discount factors for a %d-month projection", len(d), n)
 	}
 	pv := 0.0
 	for t := range n {
-		pv += a.BenefitsNetOfCeded(t) * d[t]
+		pv += amount(t) * d[t]
 	}
 	return pv, nil
 }

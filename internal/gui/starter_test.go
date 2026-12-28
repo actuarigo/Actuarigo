@@ -78,7 +78,7 @@ func starterModel(t *testing.T, date, projection string, extra map[string]string
 func postStarter(t *testing.T, s *Server) (ok bool, errs []string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	handle(s.starterAssets)(rec, httptest.NewRequest("POST", "/api/assets/starter", nil))
+	handle(s.starterAssets)(rec, httptest.NewRequest("POST", "/api/assets/starter", strings.NewReader("{}")))
 	var resp struct {
 		OK     bool     `json:"ok"`
 		Errors []string `json:"errors"`

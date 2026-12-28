@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
 
@@ -111,7 +113,58 @@ func (e *env) fileField(name string, p isPage, key string) (any, bool) {
 	if yaml.Unmarshal(raw, &doc) != nil {
 		return nil, false
 	}
-	return yamlAt(doc, e.fieldPathOf(p, key))
+	path := e.fieldPathOf(p, key)
+	if v, ok := yamlAt(doc, path); ok {
+		return v, true
+	}
+	return e.namedField(doc, p, path)
+}
+
+// mergedField is an item's field as a sensitivity's file runs: over the
+// product, its rows left on Base the product's.
+func (e *env) mergedField(rel string, p isPage, key string) any {
+	e.t.Helper()
+	doc, _, _, err := yamlx.LoadMergedWith(filepath.Join(e.td, rel), assumptions.Options(nil))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	text, _ := doc.Canonical()
+	var all map[string]any
+	if err := yaml.Unmarshal(text, &all); err != nil {
+		e.t.Fatal(err)
+	}
+	v, _ := yamlAt(all, e.fieldPathOf(p, key))
+	return v
+}
+
+// namedField is an item's field a sensitivity gives by name
+// (change_by_name): the item the base has at that place, found in the
+// sensitivity's changes by its name.
+func (e *env) namedField(doc map[string]any, p isPage, path string) (any, bool) {
+	m := regexp.MustCompile(`^(.+)\[(\d+)\]\.(.+)$`).FindStringSubmatch(path)
+	if m == nil {
+		return nil, false
+	}
+	repl, ok := yamlAt(doc, m[1]+".change_by_name")
+	items, _ := repl.([]any)
+	if !ok || len(items) == 0 {
+		return nil, false
+	}
+	raw, err := os.ReadFile(filepath.Join(e.td, p.file))
+	var base map[string]any
+	if err != nil || yaml.Unmarshal(raw, &base) != nil {
+		return nil, false
+	}
+	name, ok := yamlAt(base, m[1]+"["+m[2]+"].name")
+	if !ok {
+		return nil, false
+	}
+	for _, it := range items {
+		if item, _ := it.(map[string]any); item != nil && fmt.Sprint(item["name"]) == fmt.Sprint(name) {
+			return yamlAt(item, m[3])
+		}
+	}
+	return nil, false
 }
 
 // origField is the field as the page opened it: the page's own file's

@@ -16,6 +16,7 @@
 
 import { api } from "../api.js";
 import { h, button, toast, basename, dirname, resolvePath, fill, pickFile, csvTable, modal } from "../ui.js";
+import { relTo } from "../picker.js";
 import { pages, shell, reroute } from "../shell.js";
 import { menus } from "../menus.js";
 import { model, salesOnly } from "../model.js";
@@ -115,8 +116,6 @@ export async function chooseInforce(m, line, start) {
   }
 }
 
-const relTo = (dir, p) => (p && p.startsWith(dir + "/") ? p.slice(dir.length + 1) : p);
-
 // editFormat is the card's first line's In-force file page, where its
 // format is mapped.
 const editFormat = (g) => "#/product/" + encodeURIComponent(g.lines[0].name) + "/policies/inforce";
@@ -187,12 +186,13 @@ function card(m, g, layoutNames, labelOf = (n) => n) {
     h("div", { class: "row" }, showRows), preview);
 }
 
-pages.register("liabilities/inforce", async () => {
+pages.register("liabilities/inforce", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const m = await model();
   const [{ groups, none }, lay, cats] = await Promise.all([files(m), api.layouts().catch(() => ({ layouts: [] })), api.layoutCatalogs().catch(() => ({ catalogs: [] }))]);
+  if (!shown()) return;
   const fields = ((cats.catalogs || []).find((c) => !c.asset) || { fields: [] }).fields;
   const labelOf = (n) => (fields.find((f) => f.name === n) || { label: n }).label;
   const layoutNames = Object.fromEntries((lay.layouts || []).filter((l) => l.name).map((l) => [l.path, l.name]));

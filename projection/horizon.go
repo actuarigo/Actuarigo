@@ -72,6 +72,8 @@ type HorizonTotals struct {
 	// Cash is a participating policy's dividend and premium credits paid
 	// in cash at the lapse (in DividendsCash, at the month-end with Paid).
 	Cash float64
+	// ContingentDividend is the part of Paid payable on surrender but not at maturity.
+	ContingentDividend float64
 }
 
 func (h *HorizonTotals) add(o HorizonTotals) {
@@ -83,6 +85,7 @@ func (h *HorizonTotals) add(o HorizonTotals) {
 	h.LoanWriteOff += o.LoanWriteOff
 	h.CededPaid += o.CededPaid
 	h.Cash += o.Cash
+	h.ContingentDividend += o.ContingentDividend
 }
 
 // horizonPayment is a policy's lapse at the horizon on its cash flows:

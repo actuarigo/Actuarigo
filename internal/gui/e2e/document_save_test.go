@@ -339,7 +339,7 @@ func TestNewTreatyDuringSaveAcrossFiles(t *testing.T) {
 }
 
 func TestSwitchOffDuringSalesCreation(t *testing.T) {
-	for _, stage := range []string{"plan", "link", "rollback503", "lostAck", "run"} {
+	for _, stage := range []string{"plan", "lostPlan", "retryPlan", "link", "rollback503", "lostAck", "run"} {
 		t.Run(stage, func(t *testing.T) {
 			e := newEnvWith(t, salesProjection)
 			enable := func() {
@@ -357,7 +357,7 @@ func TestSwitchOffDuringSalesCreation(t *testing.T) {
 			enable()
 			run := e.readFile("e2e_run.yaml")
 
-			if stage == "plan" {
+			if stage == "plan" || stage == "lostPlan" || stage == "retryPlan" {
 				e.holdSave("/api/newsales/plan", false)
 			} else if stage == "run" {
 				// A model without listed runs otherwise needs no run POST.
@@ -368,8 +368,20 @@ func TestSwitchOffDuringSalesCreation(t *testing.T) {
 			} else {
 				e.holdWrite("/api/doc", "projection", false)
 			}
-			if stage == "lostAck" {
+			if stage == "lostAck" || stage == "lostPlan" || stage == "retryPlan" {
 				e.js("probe.lostAck = true", nil)
+			}
+			if stage == "retryPlan" {
+				e.modKey("s")
+				e.js(`probe.release()`, nil)
+				e.wait(`probe.finished >= 1 && document.getElementById("unsaved").classList.contains("hidden")`)
+				e.quietPage()
+				var ok bool
+				e.js(`!probe.overlap && probe.replies[0].receipt && probe.replies.every(r => r.ok)`, &ok)
+				if !ok || strings.Count(e.readFile("e2e_projection.yaml"), "new_sales_of: fda") != 1 || len(salesFiles(e.td, "fda_nb")) != 3 {
+					t.Fatal("retry after a lost plan response did not create exactly one linked sale")
+				}
+				return
 			}
 			if stage == "rollback503" {
 				e.js(`probe.failRollback = true`, nil)
@@ -402,7 +414,7 @@ func TestSwitchOffDuringSalesCreation(t *testing.T) {
 			if files := salesFiles(e.td, "fda_nb"); len(files) != 0 {
 				t.Fatalf("unlinked files remain: %v", files)
 			}
-			if stage == "lostAck" || stage == "plan" {
+			if stage == "lostAck" || stage == "plan" || stage == "lostPlan" {
 				e.open("/home")
 				enable()
 				e.modKey("s")
@@ -677,7 +689,7 @@ func TestImmediateLoanSettingOrder(t *testing.T) {
 	e.open("/product/wl_loans/loans")
 	e.wait(`!!document.querySelector("#loan-statements-asset")`)
 	e.holdAction("/api/doc", "financials", false, "#loan-statements-asset")
-	e.pick("[data-loan-statements]", "Net of reserves")
+	e.pick("[data-loan-statements]", "Netted from the reserve")
 	e.js("probe.release()", nil)
 	e.wait("probe.finished===2 && " + quiet)
 	var ok bool

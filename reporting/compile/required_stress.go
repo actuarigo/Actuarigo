@@ -3,13 +3,14 @@ package compile
 import (
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/plan"
-	"github.com/goccy/go-yaml"
 )
+
+// stressFile is the file a stress file at path names.
+func stressFile(path, file string) string { return yamlx.Rel(path, file) }
 
 // DeclaredStressRequirement checks only an explicitly paired required stress.
 // Ordinary identity sensitivities have no mandatory shock operator contract.
@@ -27,7 +28,7 @@ func DeclaredStressRequirement(path string, declarations []plan.StressDecl) *Mis
 	missing := func(file string, why any) *MissingInput {
 		return &MissingInput{Kind: "stress", Ref: path, File: file, What: fmt.Sprintf("stress file %s is not filled: %v", filepath.Base(path), why)}
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := yamlx.ReadYAML(path)
 	if err != nil {
 		return missing(path, err)
 	}
@@ -37,7 +38,7 @@ func DeclaredStressRequirement(path string, declarations []plan.StressDecl) *Mis
 			Lines    map[string]any `yaml:"lines"`
 		} `yaml:"sensitivities"`
 	}
-	if err = yaml.Unmarshal(raw, &doc); err != nil {
+	if err = yamlx.Unmarshal(raw, &doc); err != nil {
 		return missing(path, err)
 	}
 	var files []string
@@ -60,17 +61,17 @@ func DeclaredStressRequirement(path string, declarations []plan.StressDecl) *Mis
 	provided := false
 	for i, file := range files {
 		if !filepath.IsAbs(file) {
-			file = filepath.Join(filepath.Dir(path), file)
+			file = stressFile(path, file)
 		}
 		if i == 0 {
 			first = file
 		}
-		raw, err = os.ReadFile(file)
+		raw, err = yamlx.ReadYAML(file)
 		if err != nil {
 			return missing(file, err)
 		}
 		var values any
-		if err = yaml.Unmarshal(raw, &values); err != nil {
+		if err = yamlx.Unmarshal(raw, &values); err != nil {
 			return missing(file, err)
 		}
 		var walk func(any) bool

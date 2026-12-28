@@ -8,11 +8,13 @@
 // pages.register(name, render) and get the shell to draw into; app.js loads
 // the pages and starts the router.
 
-import { api, setErrorHandler } from "./api.js";
-import { h, switchInput, fill, modal, button, closeModals } from "./ui.js";
+import { api, setErrorHandler, setCautionHandler } from "./api.js";
+import { h, switchInput, fill, modal, button, closeModals, saving } from "./ui.js";
+import { tablePicking, columnReading, pickPending, pickVisit, leavePicks, onPicks } from "./picker.js";
 import { menus } from "./menus.js";
 import { shortcuts } from "./shortcuts.js";
 import { menuAt } from "./kit.js";
+import { messages, watch, away, noBox, shownAgain, onScreen, forgetAll } from "./mistyped.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,9 +38,11 @@ function banner(kind, title, items, opts) {
     items && items.length ? h("ul", {}, items.map((it) => h("li", {}, typeof it === "string" ? it : it))) : null);
   if (opts && opts.replace !== false) fill($("banners"), box);
   else $("banners").append(box);
+  if (quiet && quiet.isConnected) $("banners").append(quiet); // (last: a refused save is read first)
   return box;
 }
 setErrorHandler((e) => banner("bad", e.message));
+setCautionHandler((text) => banner("warn", text));
 
 // fileBanner(kind, path, title, items, refused): a save's banner about
 // one file (the document kind and path it names), in place of any earlier
@@ -302,11 +306,44 @@ let title = "Actuarigo";
 function setDirty(on) {
   if (on) editGeneration++;
   dirty = !!on;
-  if (dirtySent !== dirty) { dirtySent = dirty; api.unsaved(dirty).catch(() => {}); }
+  if (!on) forgetAll();
+  tellUnsaved();
   $("unsaved").classList.toggle("hidden", !dirty);
   document.title = (dirty ? "• " : "") + title;
 }
-window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+// tellUnsaved tells the server what closing the desktop window would lose, as
+// beforeunload does a browser: a pick on its way to its input too.
+function tellUnsaved() {
+  const on = unsaved();
+  if (dirtySent !== on) { dirtySent = on; api.unsaved(on).catch(() => {}); }
+}
+// sayQuiet is the page's one quiet line about picks: why a save that waited for
+// one was not made (save), what became of it (pick), or, with neither, that one
+// is being read (wait). Each says its part again in place of what it said
+// before; another pick started, or a page saved, takes the first two away, as
+// the user's × does.
+const parts = { save: "", pick: "", wait: "" };
+let quiet = null, picksOn = false;
+function sayQuiet(part, text) {
+  if (quiet && !quiet.isConnected) parts.save = parts.pick = "";
+  parts[part] = text;
+  quiet?.remove();
+  const line = [parts.save, parts.pick].filter(Boolean).join(" ") || parts.wait;
+  quiet = line ? banner(parts.pick ? "warn" : "info", line, null, { replace: false }) : null;
+}
+const saidOver = () => { sayQuiet("save", ""); sayQuiet("pick", ""); };
+onPicks({ changed: () => {
+  tellUnsaved();
+  const on = !!pickPending();
+  if (on && !picksOn) saidOver();
+  picksOn = on;
+}, waiting: (on) => sayQuiet("wait", on ? "Reading the table or column you picked. You can go on working: what you type is kept." : ""),
+saved: () => pageSaved(), say: (text) => sayQuiet("pick", text) });
+window.addEventListener("beforeunload", (e) => {
+  const before = pendingSave;
+  leaveBox(); // (what it asks the server for has not been answered)
+  if (unsaved() || pendingSave !== before) { e.preventDefault(); e.returnValue = ""; }
+});
 
 // ---- outside links ------------------------------------------------------
 // A link to an address that is not the program's own opens in the system
@@ -376,29 +413,212 @@ function unframe() {
 // ---- the shell pages draw into -------------------------------------------
 // saveFn saves the page (true once saved); docName names what it saves,
 // for the question asked on leaving.
-let saveFn = null, doneFn = null, docName = "";
+let saveFn = null, doneFn = null, docName = "", saveLabel = "Save";
 
 // Serialize the open document's whole save, including table writes. Each
 // caller gets its own result. A failure must not poison the next request.
 let pendingSave = null;
 function queueSave(write) {
+  saving(); // what is saved is what the box holds from here on
   const result = (pendingSave || Promise.resolve()).then(write);
   const clear = () => { if (pendingSave === done) pendingSave = null; };
   const done = result.then(clear, clear);
   pendingSave = done;
   return result;
 }
+// queuePageSave queues the page's own save (Save, Done, Save as…, before a
+// run), which writes what its fields hold: it waits for a table or a column
+// just picked. A control that writes at once (queueSave) has nothing to do
+// with the pick and never waits for it.
+// It waits for the columns being read as it is asked for before it takes its
+// place in the queue: what a pick writes itself (the in-force format, a name)
+// is queued whenever the pick gets to it, and never behind this save.
+// Its turn come once the page was canceled, reverted or left (leavePicks), it
+// writes nothing. pageSave is the last of these saves, until it is done.
+let pageSave = null;
+const queuePageSave = (save, columns = columnReading()) => {
+  const at = pickVisit();
+  const write = async () => {
+    if (at !== pickVisit()) return false;
+    const ok = await save();
+    if (ok === true) saidOver();
+    return ok;
+  };
+  if (columns) readingColumn(1);
+  const result = columns ? waitColumns(columns).then((ok) => ok && queueSave(async () => ((await waitPick()) && maySave() ? write() : false)))
+    : queueSave(async () => (!tablePicking() ? write() : (await waitPick()) && maySave() ? write() : false)); // (text typed meanwhile)
+  const clear = () => { if (pageSave === done) pageSave = null; };
+  const done = result.then(clear, clear);
+  pageSave = done;
+  return result;
+};
+// savesDone is once every save and write asked for is done; pageSaved, every
+// save of the page (a column's own write may never be answered).
+async function savesDone() {
+  while (pageSave || pendingSave) await (pageSave || pendingSave);
+}
+async function pageSaved() {
+  while (pageSave) await pageSave;
+}
+// waitColumns is true once the columns are in their inputs; false, said, when
+// one is not to be. Save reads Reading… from its press until then (columnSaves,
+// the saves that wait).
+let columnSaves = 0;
+const readingColumn = (by) => { columnSaves += by; drawSave(); };
+async function waitColumns(columns) {
+  if (!columns) return true;
+  const at = pickVisit();
+  const got = await untilLeaving(columns);
+  readingColumn(-1);
+  if (got !== true && at === pickVisit()) sayQuiet("save", got === "left" ? "Not saved: the column was still being read. Save again."
+    : "Not saved: the column you picked is not in its field. Save again to save the rest.");
+  return got === true;
+}
+// drainSaves waits for the writes on their way before a route is taken; not
+// for a column that takes long: after leaveAfter ms what waits for one
+// (untilLeaving: its own write, a save) is let go, and "left".
+export const leaveAfter = { ms: 3_000 };
+let leave = null, leaving = null;
+const stay = () => { leaving = new Promise((r) => { leave = () => r("left"); }); };
+stay();
+const untilLeaving = (p) => Promise.race([p, leaving]);
+async function drainSaves() {
+  await stopWaiting();
+  const limit = setTimeout(() => { leave(); stopWait?.(); }, leaveAfter.ms); // (a table a save came to wait for since, too)
+  await savesDone();
+  clearTimeout(limit);
+  stay();
+}
+// endWaits ends the saves that wait for a pick, which say so; the picks stay
+// (a Cancel that asks first, and can be answered with Keep editing).
+async function endWaits() {
+  leave();
+  stay();
+  await stopWaiting();
+}
+// waitPicks is true once every pick is in its input.
+async function waitPicks() {
+  if (columnReading() && !(await columnReading())) return false;
+  return waitPick();
+}
+// waitPick is true once the table just picked is in its input, Save reading
+// Copying… meanwhile; false when it was refused (the banner says why), or when
+// a route was taken while it waits (stopWaiting): a copy that takes long
+// never holds the user on the page, and what was not saved is said.
+let stopWait = null;
+const drawSave = () => {
+  $("btnSave").textContent = stopWait ? "Copying…" : columnSaves ? "Reading…" : saveLabel;
+  $("btnSave").disabled = !!stopWait || columnSaves > 0;
+};
+async function waitPick() {
+  if (!tablePicking()) return true;
+  const stopped = new Promise((r) => { stopWait = () => r("stopped"); });
+  drawSave();
+  try {
+    while (tablePicking()) {
+      const got = await Promise.race([tablePicking(), stopped]);
+      if (got === "stopped") sayQuiet("save", "Not saved: the table was still being copied into the model. Save again.");
+      if (got !== true) return false;
+    }
+    return true;
+  } finally {
+    stopWait = null;
+    drawSave();
+  }
+}
+// stopWaiting ends a save's wait for a table, once what asked for it has
+// been told.
+async function stopWaiting() {
+  while (stopWait) { // (each save queued behind it too)
+    stopWait();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+// unsaved: the page has changes not saved, a table being copied or a
+// column being read for it among them.
+const unsaved = () => dirty || !!pickPending();
 // Numeric controls keep unparseable text in the input until it is
 // corrected. Their page values still hold the last valid edit. Do not
 // save those values and redraw the page over that text.
+// Text whose box is not on screen (another section's, one a redraw left
+// out) refuses it too: mistyped.js keeps it.
 function canSave() {
-  const invalid = /^(Must be a number\b|Not a number: this value is not saved\.)/;
-  const notes = $("main").querySelectorAll(".errtext, [data-sens-result], input.invalid[title]");
-  return ![...notes].some((el) => el.getClientRects().length &&
-    invalid.test(el.matches("input") ? el.title : el.textContent.trim()));
+  return !messages($("main")).length && !away().length;
 }
+// maySave is canSave for a save asked for: refused for text off screen, it
+// says which and goes to it. Text the page has no box for any more is said
+// once, all of it together; the next save goes on without it.
+let refusal = null;
+const sayUnread = (text) => { refusal?.remove(); refusal = banner("bad", "Not saved:", [text]); };
+// said is one sentence on the texts, however many: the first two by name.
+const said = (xs) => {
+  const names = xs.slice(0, 2).map((x) => `${x.text.trim() ? "“" + x.text.trim() + "”" : "A blank"} in ${x.name || "a box"}${x.page ? " (" + x.page + ")" : ""}`).join(" and ") + (xs.length > 2 ? ` and ${xs.length - 2} more` : "");
+  return names + " " + (xs.length === 1 ? xs[0].why : xs.every((x) => x.why === "is not a number") ? "are not numbers" : "cannot be saved as typed");
+};
+const wrongText = (xs) => said(xs) + (xs.length === 1 ? xs[0].how : "") + (xs.every((x) => !x.text.trim()) ? ". Fill it in, then save again." : xs.length > 1 ? ". Correct or clear them, then save again." : ". Correct it or clear it, then save again.");
+const droppedText = (xs) => said(xs) + (xs.length > 1 ? " and were dropped: the fields are as they were before. Save again to save the rest." : " and was dropped: the field is as it was before. Save again to save the rest.");
+function maySave() {
+  saving();
+  if (canSave()) { refusal?.remove(); refusal = null; return true; }
+  if (messages($("main")).length) {
+    // A list typed as text says which of its numbers, and what to type.
+    const list = messages($("main")).find((el) => el.hasAttribute("data-list-err"));
+    if (list) { sayUnread(list.textContent + ". Then save again."); return false; }
+    const xs = onScreen();
+    sayUnread(xs.length ? wrongText(xs) : "A box on this page holds text that is not a number. Correct it or clear it, then save again.");
+    return false;
+  }
+  const gone = noBox(away());
+  if (gone.length) { sayUnread(droppedText(gone)); return false; }
+  const { route } = away()[0], there = away().filter((x) => x.route === route);
+  sayUnread(wrongText(there));
+  location.hash = route;
+  shownAgain(route).then(() => {
+    if (location.hash.split("?")[0] !== route) return;
+    // (One of them back in its box: the sentence stands, and the next Save
+    // says what became of the others.)
+    if (there.some((x) => x.box.isConnected)) return;
+    const lost = noBox(away().filter((x) => x.route === route));
+    if (lost.length) sayUnread(droppedText(lost));
+  });
+  return false;
+}
+// byText is the edit that marked the page changed when it was such text alone
+// (0: none): the text gone and nothing else changed since, neither is the page.
+let byText = 0;
+watch({ root: $("main"), title: () => document.getElementById("page-title")?.textContent.trim() || "",
+  kept: () => { if (!saveFn) return; const clean = !dirty; setDirty(true); if (clean) byText = editGeneration; },
+  settled: () => { refusal?.remove(); refusal = null; if (dirty && byText === editGeneration) setDirty(false); byText = 0; } });
 const changeListeners = new Set();
-$("btnSave").addEventListener("click", () => saveFn && saveFn());
+$("btnSave").addEventListener("click", () => { leaveBox(); if (saveFn) saveFn(); });
+
+// ---- the box being typed in, as a save or another page is asked for --------
+// Some boxes are read as they are typed in, others only once they are left.
+// leaveBox leaves the box typed in, the caret still in it (Ctrl-S, the
+// browser's back), so that each is read in its own way, by its own code,
+// before the page asks what has changed; the caret then goes back, to the box
+// drawn in its place if it was drawn again. What the box asks the server for is
+// queued (queueSave), and Save waits for it. It returns what puts the caret back,
+// for a caller that draws the page again after it.
+let typedIn = null;
+$("main").addEventListener("input", (e) => { typedIn = e.target; }, true);
+function leaveBox() {
+  const box = typedIn;
+  typedIn = null;
+  if (!box || box !== document.activeElement) return () => {};
+  const alike = () => [...$("main").querySelectorAll(box.tagName)].filter((x) => x.id === box.id && x.getAttribute("aria-label") === box.getAttribute("aria-label"));
+  const n = alike().indexOf(box);
+  const { selectionStart: from, selectionEnd: to } = box; // (null: a box with no caret)
+  box.blur();
+  const back = () => {
+    const now = box.isConnected ? box : alike()[n];
+    if (!now || document.activeElement !== document.body) return; // (or the page has put the caret elsewhere)
+    now.focus({ preventScroll: true });
+    if (from != null) now.setSelectionRange(from, to);
+  };
+  back();
+  return back;
+}
 $("btnDone").addEventListener("click", () => doneFn && doneFn());
 
 export const shell = {
@@ -417,8 +637,12 @@ export const shell = {
   // a page action that would leave its edits (true: go on).
   askToLeave,
   get dirty() { return dirty; },
+  get unsaved() { return unsaved(); },
   get editGeneration() { return editGeneration; },
   queueSave,
+  queuePageSave,
+  endWaits,
+  untilLeaving,
   // crumbs: [{label, href}], the page's own part when it is deeper than
   // its menu item, the last the page itself, or {node} (a tag after it);
   // file: a file name. The shell puts the owning menu (plain) and item (a
@@ -439,11 +663,13 @@ export const shell = {
   // setSave(fn, label, name): fn saves and resolves to true once saved;
   // name is what the leave question calls it.
   canSave,
+  maySave,
   setSave(fn, label, name) {
-    saveFn = fn ? (...args) => canSave() && fn(...args) : null;
+    saveFn = fn ? (...args) => maySave() && fn(...args) : null;
     docName = name || "";
     $("btnSave").classList.toggle("hidden", !fn);
-    $("btnSave").textContent = label || "Save";
+    saveLabel = label || "Save";
+    drawSave();
   },
   // setDone(fn): the Done button beside Save (null hides it).
   setDone(fn) {
@@ -532,7 +758,7 @@ export const shell = {
     return { el, body, foot, notes, set, menu };
   },
   main: () => $("main"),
-  main: () => $("main"),
+  opened: () => opened(),
   runPanel,
 };
 
@@ -556,13 +782,10 @@ shell.switchProjection = switchProjection;
 // mayLeave is the unsaved-changes guard switching projection or model
 // runs first: with unsaved changes, askToLeave (false: the user stayed).
 async function mayLeave() {
-  while (pendingSave) await pendingSave;
-  if (!dirty) return true;
-  if (asking) return false;
-  asking = true;
-  const leave = await askToLeave();
-  asking = false;
-  if (!leave) return false;
+  leaveBox();
+  await drainSaves();
+  if (!unsaved()) return true;
+  if (!(await confirmLeave())) return false;
   setDirty(false);
   return true;
 }
@@ -633,9 +856,15 @@ shell.registerMenuAction = (name, fn) => { menuActions[name] = fn; };
 // saveNow presses the open page's Save (shell.setSave's button, in the
 // strip or the frame's footer) when the page has unsaved changes and the
 // button is shown and enabled; else, and while a dialog is open, nothing.
-function saveNow() {
-  const b = $("btnSave");
-  if (!dirty || !saveFn || document.querySelector("dialog[open]") || b.classList.contains("hidden") || b.disabled) return false;
+// The box typed in is read first, and what it asked the server for is waited
+// for before the page is said to have no changes; a Cancel or a route taken
+// meanwhile ends the wait (leavePicks, endWaits).
+async function saveNow() {
+  const b = $("btnSave"), at = pickVisit();
+  if (document.querySelector("dialog[open]")) return false;
+  leaveBox();
+  while (!unsaved() && pendingSave) if ((await untilLeaving(pendingSave)) === "left") return false;
+  if (at !== pickVisit() || !unsaved() || !saveFn || document.querySelector("dialog[open]") || b.classList.contains("hidden") || b.disabled) return false;
   b.click();
   return true;
 }
@@ -791,21 +1020,32 @@ function page(path) {
 
 // routeSeq counts route() calls: one overtaken by a newer while it read
 // the state draws nothing (CL3: the read sits between clearing the page
-// left and drawing the next).
+// left and drawing the next), and a page overtaken while it was read is
+// left at once: the newer page keeps its own leave and sections.
 let routeSeq = 0;
+// opened gives shown(): true until another page is opened. A page asks it
+// after each await, before it draws: the newer page may hold edits not
+// saved, and the frame would take its Save (ACT-357). render is given it;
+// what a page calls takes its own (shell.opened) before its first await.
+const opened = (seq = routeSeq) => () => seq === routeSeq;
 
 export async function route() {
   const seq = ++routeSeq;
+  // The page left is gone from here on: a route taken while the next one
+  // is read is never handed to it (its within and go).
+  if (current && current.leave) current.leave();
+  current = null;
+  leavePicks();
   let path = redirect();
   for (const fn of lateRedirects) {
     const to = await Promise.resolve(fn(path)).catch(() => null);
+    if (seq !== routeSeq) return;
     if (!to) continue;
     history.replaceState(history.state, "", "#/" + to);
     lastHash = location.hash;
     path = to.split("?")[0];
     break;
   }
-  if (current && current.leave) current.leave();
   // A question the page left was asking goes with it (as Cancel).
   closeModals();
   unframe();
@@ -844,8 +1084,14 @@ export async function route() {
     return;
   }
   try {
-    current = (await render({ args, shell })) || null;
+    const drawn = (await render({ args, shell, shown: opened(seq) })) || null;
+    if (seq !== routeSeq) {
+      if (drawn && drawn.leave) drawn.leave();
+      return;
+    }
+    current = drawn;
   } catch (e) {
+    if (seq !== routeSeq) return;
     banner("bad", e.message || String(e));
   }
   // ?run=1 (Projections › Run's old route): the run panel's log opened.
@@ -894,21 +1140,38 @@ async function askToLeave() {
   const answer = await modal({ title: docName ? `Save changes to ${docName}?` : "Save the changes?",
     body: h("p", { text: "You have changes that are not saved." }),
     actions: [{ label: "Cancel" }, { label: "Discard", value: "discard" }, { label: "Save", primary: true, value: "save" }] });
-  if (answer === "discard") return true;
-  if (answer === "save" && saveFn) {
-    const saved = await saveFn();
-    while (pendingSave) await pendingSave;
+  // (Discard forgets a pick still on its way too.)
+  if (answer === "discard") { leavePicks(); return true; }
+  // A page with no Save of its own writes the pick as it lands: once it
+  // has, there is nothing left to save.
+  if (answer === "save" && (saveFn || pickPending())) {
+    const saved = await (saveFn ? saveFn() : waitPicks());
+    await savesDone();
     return saved === true && !dirty;
   }
   return false;
 }
 
 let asking = false;
+async function confirmLeave() {
+  if (asking) return false;
+  asking = true;
+  try {
+    return await askToLeave();
+  } catch (e) {
+    banner("bad", e?.message || String(e));
+    return false;
+  } finally {
+    asking = false;
+  }
+}
+
 window.addEventListener("hashchange", async (ev) => {
   // A section change can tear down the table and its save hook. Drain
   // queued writes before deciding whether there are still edits to leave.
   const destination = location.hash;
-  while (pendingSave) await pendingSave;
+  const back = leaveBox();
+  await drainSaves();
   if (location.hash !== destination) return;
   // The route left: the event's (a page may have replaced its own hash,
   // as Holdings files does after adding a file), else the one last routed.
@@ -923,16 +1186,13 @@ window.addEventListener("hashchange", async (ev) => {
     await current.go(location.hash);
     drawNav();
     land();
+    if (from.split("?")[0] === location.hash.split("?")[0]) back(); // (the same page, drawn again under the caret)
     return;
   }
-  if (dirty) {
+  if (unsaved()) {
     const target = location.hash;
     history.replaceState(null, "", lastHash);
-    if (asking) return;
-    asking = true;
-    const leave = await askToLeave();
-    asking = false;
-    if (!leave) return;
+    if (!(await confirmLeave())) return;
     setDirty(false);
     history.replaceState(null, "", target);
   }

@@ -10,7 +10,16 @@
 # item    one of:
 #           premiums               the premiums received in the period
 #           claims                 the benefits paid in the period, any investment component included
-#           investment_components  the part of claims that is an investment component
+#           investment_components  the part of claims that is an investment component. For IFRS 17,
+#                                  give it, here and in claims, in the period it becomes payable,
+#                                  also when it is paid in a later one, and do not count it in
+#                                  outstanding_claims. Give claims too: left blank, IFRS 17 takes
+#                                  them as this amount, with no insurance claims.
+#                                  Give a positive market value adjustment paid on a surrender
+#                                  in claims only, not here, where the product's investment
+#                                  component is the account value. Exception: where the prior
+#                                  close was made by version 0.3.0 or earlier, give it here too,
+#                                  in that one close: its expected amounts still hold it here
 #           expenses               the attributable expenses paid in the period, commission on policies
 #                                  past their first policy year among them
 #           acquisition            the acquisition cash flows paid in the period, commission on policies

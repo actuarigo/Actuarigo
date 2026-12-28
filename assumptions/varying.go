@@ -263,9 +263,11 @@ func (v Varying[T]) For(p Policy) (T, error) { return v.ForFrom(p, 0) }
 // post-level year). A table along attained age, calendar year or
 // projection year reads each value at that value's own policy year (its
 // first at policy month from, then a year apart), so the list keeps its
-// offset; a table by policy year alone, as written in the file, and a
-// list typed in the YAML, keep their own positions (the list's first value
-// is the table's policy year 1).
+// offset. A list typed in the YAML keeps its own positions, and so does a
+// table by policy year alone (its policy year 1 is the list's first value)
+// but on a list by post-level year: there a table's post_level_year counts
+// from the end of the level term, as a typed list does, and its policy_year
+// is the policy's own year.
 func (v Varying[T]) ForFrom(p Policy, from int) (T, error) {
 	var zero T
 	if len(v.rules) == 0 {
@@ -275,8 +277,12 @@ func (v Varying[T]) ForFrom(p Policy, from int) (T, error) {
 		if !r.when.matches(p) {
 			continue
 		}
-		if r.row.isMiss() { // a rule's table has no row: the key's blank meaning (TB D10)
+		if r.row.isMiss() || r.row.isLeft() { // a rule's table has no row: the key's blank meaning (TB D10)
 			return v.blankValue(), nil
+		}
+		if r.row.isStop() { // the base's rules have none for it
+			v.codesOf = r.row.codes
+			break
 		}
 		if r.ages != nil { // chosen once per policy: its issue age's view (TB1a)
 			if r.tkind == byIssueAge {
@@ -348,7 +354,7 @@ func (v Varying[T]) unmatched(p Policy) bool {
 	}
 	for i := range v.rules {
 		if v.rules[i].when.matches(p) {
-			return false
+			return v.rules[i].row.isStop()
 		}
 	}
 	return true
@@ -363,8 +369,9 @@ func (v Varying[T]) BlankUnset() Varying[T] {
 
 // Given is For for an assumption whose blank is a value of its own (a
 // secondary guarantee's opening, rebuilt when not given): nil when the
-// assumption is unset (the zero Varying) or the rule matching the policy
-// reads a blank in-force attribute and has no default; else the value.
+// assumption is unset (the zero Varying), gives the policy no value
+// (asLeftOut), or the rule matching it reads a blank in-force attribute and
+// has no default; else the value.
 func (v Varying[T]) Given(p Policy) (*T, error) {
 	if len(v.rules) == 0 {
 		return nil, nil
@@ -376,13 +383,10 @@ func (v Varying[T]) Given(p Policy) (*T, error) {
 		if r.from != "" && r.read == nil && !r.hasDefault && p.Attrs[r.from] == "" {
 			return nil, nil
 		}
-		if r.row.isMiss() && v.blank == nil {
-			return nil, nil // a rule's table has no row: as the key left out (TB D10)
-		}
 		break
 	}
-	if v.table != nil && v.blank == nil && !v.matchesAny(p) {
-		return nil, nil // no row: as the key left out (TB D10)
+	if v.blank == nil && v.asLeftOut(p) {
+		return nil, nil // a rule with no value, or no table row: as the key left out (TB D10)
 	}
 	t, err := v.For(p)
 	if err != nil {
@@ -405,6 +409,16 @@ func (v Varying[T]) noValueFor(p Policy) bool {
 	return false
 }
 
+// asLeftOut reports whether p runs as with the key left out, on a key
+// whose blank is another input's value or none rather than a number: its
+// rule has no value (noValueFor), or the table read, the key's or its
+// rule's own, has no row for p (TB D10), or a sensitivity leaves p to a base
+// without the key (leftOutFor). Not one whose blank is a number an operator
+// scaled: that number is p's value.
+func (v Varying[T]) asLeftOut(p Policy) bool {
+	return v.leftOutFor(p) || v.noValueFor(p) || v.rowMiss(p) || v.table != nil && !v.table.blankScaled && !v.matchesAny(p)
+}
+
 // blankRulesAs gives each rule with no value def, the key's blank meaning
 // where the zero of T is not (a list by policy year's: an empty list is
 // none, the key left out is a rate of 0), kept known as a rule with no
@@ -415,6 +429,18 @@ func (v *Varying[T]) blankRulesAs(def T) {
 			r.value, r.blankValue, r.blankMeant = def, false, true
 		}
 	}
+}
+
+// blankReadsAs is blankRulesAs for the reads: a record whose in-force cell
+// is blank, where the file gives no default, and one a table has no row for
+// take def. Called after optional, which gives them the list left out.
+func (v *Varying[T]) blankReadsAs(def T) {
+	for i := range v.rules {
+		if r := &v.rules[i]; r.from != "" && r.blankMeant {
+			r.value = def
+		}
+	}
+	v.setBlank(def)
 }
 
 // NoValueFor is noValueFor for a key read outside this package (a treaty's
@@ -471,7 +497,10 @@ func (v Varying[T]) forBlank(p Policy, def T) (T, error) {
 // setBlank records the key's blank meaning, for a key built from a table
 // (TB D10); nothing for any other key.
 func (v *Varying[T]) setBlank(def T) {
-	if v.table != nil || len(v.rowTables) > 0 {
+	if v.table != nil && !v.table.blankScaled || len(v.rowTables) > 0 {
+		if x, ok := any(def).(float64); ok && v.table != nil && len(v.table.ops) > 0 && blankFrom(v.path) {
+			def = any(yamlx.ApplyOps(x, v.table.ops)).(T)
+		}
 		v.blank = &def
 	}
 }
@@ -492,6 +521,13 @@ func (v Varying[T]) ForHolding(h Holding) (T, error) {
 	for _, r := range v.rules {
 		if !r.when.matchesHolding(h) {
 			continue
+		}
+		if r.holdingLeftOut() {
+			return v.blankValue(), nil
+		}
+		if r.row.isStop() { // the base's rules have none for it
+			v.codesOf = r.row.codes
+			break
 		}
 		if r.from == "" {
 			return r.value, nil
@@ -557,9 +593,24 @@ func (v Varying[T]) Values() []T {
 	return out
 }
 
+// CompleteValues is Values without the blocks holding 0 (or no list) in
+// place of a number only the records or a table give (placeholder): the
+// values a check on a whole block can read before any policy is known.
+func (v Varying[T]) CompleteValues() []T {
+	out := make([]T, 0, len(v.rules))
+	for _, r := range v.rules {
+		if r.hasValue() && !r.placeholder() {
+			out = append(out, r.value)
+		}
+	}
+	return out
+}
+
 // hasValue reports whether the rule has a value the file gives: not a
 // from_inforce read without a default.
-func (r rule[T]) hasValue() bool { return !r.row.isMiss() && !(r.from != "" && !r.hasDefault) }
+func (r rule[T]) hasValue() bool {
+	return !r.row.isMiss() && !r.row.isStop() && !r.row.isLeft() && !(r.from != "" && !r.hasDefault)
+}
 
 // placeholder reports whether the rule's value is a block with a leaf read
 // from the in-force file without a default, which holds 0 in its place:
@@ -578,9 +629,14 @@ func (v Varying[T]) IsFlat() bool {
 // Source is where the assumption's value comes from per policy, for its
 // words: one in-force attribute (Column, a rule list of one rule that
 // reads one for every policy), a table (Table, a value or a rule read
-// from one: its file), else rules (Rules, matching on Fields). The zero
-// ReadSource for one value for every policy, or none.
+// from one: its file, also while the file is still to be read), else rules
+// (Rules, matching on Fields). The zero ReadSource for one value for every
+// policy, or none. A default is given for a value that is a number, or a
+// list by policy year of one number or none (0).
 func (v Varying[T]) Source() ReadSource {
+	if v.fromTable != nil {
+		return ReadSource{Table: v.fromTable.file.File}
+	}
 	if !v.IsSet() || v.IsFlat() {
 		return ReadSource{}
 	}
@@ -590,14 +646,31 @@ func (v Varying[T]) Source() ReadSource {
 	if len(v.rules) == 1 && v.rules[0].when.isAll() {
 		r := v.rules[0]
 		if r.from != "" && r.read == nil && v.codesOf == "" {
-			s := ReadSource{Column: r.from, HasDefault: r.hasDefault}
-			if x, ok := any(r.value).(float64); ok && r.hasDefault {
-				s.Default = x
+			s := ReadSource{Column: r.from}
+			if x, ok := defaultNumber(r.value); ok && r.hasDefault {
+				s.Default, s.HasDefault = x, true
 			}
 			return s
 		}
 	}
 	return ReadSource{Rules: true, Fields: v.Attributes()}
+}
+
+// defaultNumber is a read's default as the one number it is, for its words;
+// ok false for a value that is not one number.
+func defaultNumber(v any) (x float64, ok bool) {
+	switch d := v.(type) {
+	case float64:
+		return d, true
+	case []float64:
+		switch len(d) {
+		case 0:
+			return 0, true
+		case 1:
+			return d[0], true
+		}
+	}
+	return 0, false
 }
 
 // ReadsInforce reports whether a rule reads its value from an in-force
@@ -658,7 +731,7 @@ func (e renamedError) Unwrap() error { return e.err }
 func (v *Varying[T]) Validate(check func(T) error) []error {
 	var errs []error
 	for _, r := range v.rules {
-		if !r.hasValue() || r.placeholder() || r.blankMeant {
+		if !r.hasValue() || r.placeholder() || r.blankMeant || v.holdings && r.holdingLeftOut() {
 			continue
 		}
 		if r.ages != nil { // every issue age's view (a 2-D table's differ)
@@ -706,7 +779,7 @@ func (v *Varying[T]) Validate(check func(T) error) []error {
 // rule without a default has no value to convert: f applies to each value
 // read for it instead.
 func mapVarying[T, U any](v Varying[T], f func(T) (U, error)) (Varying[U], error) {
-	out := Varying[U]{name: v.name, path: v.path, codesOf: v.codesOf, holdings: v.holdings, table: v.table, rowTables: v.rowTables, rules: make([]rule[U], len(v.rules))}
+	out := Varying[U]{name: v.name, path: v.path, codesOf: v.codesOf, holdings: v.holdings, fromTable: v.fromTable, table: v.table, rowTables: v.rowTables, rules: make([]rule[U], len(v.rules))}
 	if v.blank != nil { // the blank meaning converted as the values are; dropped if it does not convert
 		if u, err := f(*v.blank); err == nil {
 			out.blank = &u
@@ -770,14 +843,56 @@ func mapVarying[T, U any](v Varying[T], f func(T) (U, error)) (Varying[U], error
 	return out, errors.Join(errs...)
 }
 
+// mapGiven is mapVarying for a key whose blank is none: a rule with no
+// value gives its policies the zero U, as the key left out does, where f
+// refuses an empty value. With no rule that has one, the key is left out.
+func mapGiven[T, U any](v Varying[T], f func(T) (U, error)) (Varying[U], error) {
+	given := v
+	given.rules = slices.DeleteFunc(slices.Clone(v.rules), func(r rule[T]) bool { return r.blankValue })
+	switch len(given.rules) {
+	case len(v.rules):
+		return mapVarying(v, f)
+	case 0:
+		return Varying[U]{name: v.name, path: v.path}, nil
+	}
+	out, err := mapVarying(given, f)
+	for i, r := range v.rules {
+		if r.blankValue {
+			out.rules = slices.Insert(out.rules, i, rule[U]{when: r.when, blankValue: true})
+		}
+	}
+	return out, err
+}
+
 // Rule keys: the built-in policy attributes and the keys of a value. Every
 // other key in a rule is an in-force attribute. A rule on holdings
 // (HoldingRules) matches the holding keys instead, and reads from_holdings.
 var (
 	builtinRuleKeys = []string{"sex", "issue_age", "plan", "uw_class", "smoker", "cohort"}
-	valueRuleKeys   = []string{"value", "from_inforce", "codes", "default", yamlx.ApplyKey}
+	valueRuleKeys   = []string{"value", "from_inforce", "codes", "default", yamlx.ApplyKey, yamlx.FromBaseKey}
 	holdingRuleKeys = []string{"kind", "rating", "sector", "portfolio", "statement_schedule"}
 )
+
+// ruleWord is a rule condition's value in one spelling, as decodeRule reads
+// it, for the rules a file leaves to its base (yamlx rulelinks.go). Any
+// other key's value is its text, as match.matches compares it.
+func ruleWord(key, text string) string {
+	switch key {
+	case "sex":
+		if x, err := ParseSex(text); err == nil {
+			return x.String()
+		}
+	case "smoker":
+		if x, err := ParseSmokerStatus(text); err == nil {
+			return string(x)
+		}
+	case "uw_class":
+		if x, err := ParseUWClass(text); err == nil {
+			return string(x)
+		}
+	}
+	return text
+}
 
 // The keys a rule reads a value from, for policies and for holdings.
 const (
@@ -926,7 +1041,10 @@ func wholeNumbers(un func(any) error) func(any) error {
 		if un(&n) != nil {
 			return nil
 		}
-		return yamlx.WholeNumbersAt(n.n, x)
+		if err := yamlx.WholeNumbersAt(n.n, x); err != nil {
+			return err
+		}
+		return yamlx.BlankItemsAt(n.n, x)
 	}
 }
 
@@ -943,6 +1061,16 @@ func (x *nodeOf) UnmarshalYAML(n ast.Node) error {
 // its codes mapped to values).
 func (v *Varying[T]) UnmarshalYAML(unmarshal func(any) error) error {
 	err := v.decode(wholeNumbers(unmarshal))
+	for i := range v.rules {
+		for _, l := range v.rules[i].leaves {
+			if l.rules && l.table.ruleTablePending() { // its own blank, for the operators over the tables its rules name
+				l.table.path = v.path + "." + l.key
+				if l.idle { // no number to reach: left out
+					l.table.path = ""
+				}
+			}
+		}
+	}
 	if v.fromTable == nil && !v.hasRowTable() && len(v.attributeUses()) == 0 && len(v.builtinNames()) == 0 {
 		v.path = "" // kept only to name an assumption on attributes or characteristics (and so a basis read twice compares equal)
 	}
@@ -1028,6 +1156,9 @@ func (v *Varying[T]) decode(unmarshal func(any) error) error {
 	}
 	if len(applies) > 0 && len(applies[0]) > 0 {
 		v.setApply(applies[0])
+	}
+	if i := slices.IndexFunc(v.rules, func(r rule[T]) bool { return r.row.scaled() != nil }); i >= 0 {
+		v.pending = &pendingOps{key: v.path, ops: v.rules[i].row.scaled()}
 	}
 	return errors.Join(errs...)
 }
@@ -1181,8 +1312,10 @@ func decodeApply(d *deferred) ([]yamlx.Op, error) {
 
 // orDefault applies operators left over an absent base (pending) to the
 // key's default, which a loader with one gives here: the key becomes the
-// default × or + the operands, for every policy. Without pending it does
-// nothing.
+// default × or + the operands, for every policy, or for those a
+// sensitivity's rules leave to such a base (ruleRow.ops). A blank declared
+// in words (never stops, another input's value) stands for no number and is
+// left as it is. Without pending it does nothing.
 func (v *Varying[T]) orDefault(def T) {
 	p := v.pending
 	if p == nil || p.used {
@@ -1193,12 +1326,29 @@ func (v *Varying[T]) orDefault(def T) {
 		return // a key that is not one number has no default to scale
 	}
 	y := yamlx.ApplyOps(x, p.ops)
+	note := fmt.Sprintf("%s %s %s = %s (the default; the base does not set it)", p.key, yamlx.FormatNumber(x), yamlx.OpsText(p.ops), yamlx.FormatNumber(y))
+	unscaled := false
+	if b, ok := NumericBlank(p.key); ok {
+		if _, number := b.Number(); !number && b.From == "" { // the blank stands for no number: left alone
+			unscaled = true
+			y, note = x, fmt.Sprintf("%s: %s does not change it (blank: %s)", p.key, yamlx.OpsText(p.ops), b.Value)
+		}
+	}
 	t, _ := any(y).(T)
-	name, path, holdings := v.name, v.path, v.holdings
-	*v = Flat(t)
-	v.name, v.path, v.pending, v.holdings = name, path, p, holdings
+	if len(v.rules) > 0 {
+		for i := range v.rules {
+			if r := &v.rules[i]; r.row.scaled() != nil {
+				r.value, r.row, r.blankValue, r.blankMeant = t, nil, false, unscaled
+			}
+		}
+	} else {
+		name, path, holdings := v.name, v.path, v.holdings
+		*v = Flat(t)
+		v.name, v.path, v.pending, v.holdings = name, path, p, holdings
+		v.rules[0].blankMeant = unscaled
+	}
 	p.used = true
-	p.note = fmt.Sprintf("%s %s %s = %s (the default; the base does not set it)", p.key, yamlx.FormatNumber(x), yamlx.OpsText(p.ops), yamlx.FormatNumber(y))
+	p.note = note
 }
 
 // operatorState is a Varying's pending operators, for the loader's walk of
@@ -1221,7 +1371,7 @@ func (v *Varying[T]) decodeRule(item map[string]*deferred) (rule[T], []yamlx.Op,
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	hasValue := false
+	hasValue, stops := false, false
 	var dflt *deferred
 	// A rule's own table (TB2a): from_table, and between beside it (with
 	// no from_table, between is read as it always was).
@@ -1265,6 +1415,15 @@ func (v *Varying[T]) decodeRule(item map[string]*deferred) (rule[T], []yamlx.Op,
 			r.from = strings.TrimSpace(s)
 		case "default":
 			dflt = d
+		case yamlx.FromBaseKey: // written by a link's merge only (yamlx.LeftOut)
+			var raw any
+			err := d.un(&raw)
+			codes, ok := raw.(string)
+			if err != nil || !ok {
+				errs = append(errs, fmt.Errorf("%s leaves a rule to the base: it goes in a file that extends one", yamlx.FromBaseKey))
+			}
+			r.row = &ruleRow{stop: codes != yamlx.LeftOut, left: codes == yamlx.LeftOut, codes: codes}
+			stops = true
 		case yamlx.ApplyKey:
 			var err error
 			if ops, err = decodeApply(d); err != nil {
@@ -1395,6 +1554,10 @@ func (v *Varying[T]) decodeRule(item map[string]*deferred) (rule[T], []yamlx.Op,
 	}
 	read := v.readKey()
 	switch {
+	case stops:
+		if hasApply && r.row.left {
+			r.row.ops, hasApply = ops, false // a scaling of the key's default (orDefault)
+		}
 	case tabled && (hasValue || r.from != "" || dflt != nil || hasApply):
 		errs = append(errs, fmt.Errorf("give %s alone: not with value, %s or default", fromTableKey, read))
 		dflt, hasApply = nil, false
@@ -1521,7 +1684,7 @@ func (v *Varying[T]) decodeFromInforce(unmarshal func(any) error) error {
 	switch reflect.TypeFor[T]().Kind() {
 	case reflect.String, reflect.Float64, reflect.Int, reflect.Bool:
 	default:
-		return fmt.Errorf("%s takes codes only for a value that is one number or text", v.path)
+		return &CodesFormError{Key: v.path}
 	}
 	var byCode map[yamlx.Code]*deferred
 	if codes != nil {
@@ -1573,6 +1736,101 @@ func (v *Varying[T]) decodeFromInforce(unmarshal func(any) error) error {
 		v.codesOf = attr
 	}
 	return errors.Join(errs...)
+}
+
+// CodesFormError is codes ({from_inforce: a, codes: {...}}) given for an
+// assumption whose value is not one number or text (a table block such as
+// a rider's {table, scalar}, a list): the loader maps codes only for those.
+// A value of another type varies by an attribute's codes as a rule list,
+// one rule per code ({a: CODE, value: ...}) and a catch-all for any other.
+type CodesFormError struct {
+	Key string // the assumption's path, riders[0].premium_per_1000
+}
+
+func (e *CodesFormError) Error() string {
+	return e.Key + " " + CodesFormRule
+}
+
+// CodesFormRule is a CodesFormError's words after its key: what finds the
+// refusal in a load's error where a decode kept its text but not its type
+// (a file over a base, yamlx Node.Decode).
+const CodesFormRule = "takes codes only for a value that is one number or text"
+
+// CodesFormErrors are the code mappings in raw, a YAML file's own text
+// (its extends not read, no table opened), whose codes or default are not
+// one number or text (a mapping or a list): ones the loader refuses
+// whatever the assumption (CodesFormError, each at its path), joined; nil
+// when there are none or raw is not YAML. A code mapping to one number or
+// text on an assumption that takes neither is left to the loader.
+func CodesFormErrors(raw []byte) error {
+	var doc any
+	if yamlx.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	var errs []error
+	var walk func(path string, x any)
+	walk = func(path string, x any) {
+		switch n := x.(type) {
+		case map[string]any:
+			if _, read := n[fromInforceKey]; read {
+				if codes, ok := n["codes"]; ok && notOneValue(codes, n["default"]) {
+					errs = append(errs, &CodesFormError{Key: path})
+					return
+				}
+			}
+			keys := make([]string, 0, len(n))
+			for k := range n {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				p := k
+				if path != "" {
+					p = path + "." + k
+				}
+				if entries, ok := n[k].([]any); ok && (k == yamlx.ChangeByName || k == yamlx.ReplaceByName) {
+					// Items given by name are the list's, said with their names.
+					for i, e := range entries {
+						item, _ := e.(map[string]any)
+						walk(fmt.Sprintf("%s[%d] (%v)", path, i, item["name"]), e)
+					}
+					continue
+				}
+				walk(p, n[k])
+			}
+		case []any:
+			for i, e := range n {
+				walk(fmt.Sprintf("%s[%d]", path, i), e)
+			}
+		}
+	}
+	walk("", doc)
+	return errors.Join(errs...)
+}
+
+// notOneValue is whether a code mapping's codes (a mapping of code to
+// value) or its default hold a value that is a mapping or a list.
+func notOneValue(codes, dflt any) bool {
+	block := func(v any) bool {
+		switch v.(type) {
+		case map[string]any, []any:
+			return true
+		}
+		return false
+	}
+	if block(dflt) {
+		return true
+	}
+	m, ok := codes.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, v := range m {
+		if block(v) {
+			return true
+		}
+	}
+	return false
 }
 
 // The keys of a range on a number attribute.
@@ -1889,7 +2147,7 @@ func InRange(v *Varying[float64], key string, lo, hi float64) []error {
 func WholeAtLeast(v *Varying[float64], key string, lo int) []error {
 	return v.Validate(func(x float64) error {
 		if x != math.Trunc(x) || math.Abs(x) > 1e9 {
-			return fmt.Errorf("%s = %v must be a whole number", key, x)
+			return yamlx.NotWhole(key, x, "")
 		}
 		return yamlx.AtLeastInt(key, int(x), lo)
 	})

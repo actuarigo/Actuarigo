@@ -127,13 +127,13 @@ type classesReq struct {
 	Type         string `json:"type"`
 	Portfolio    string `json:"portfolio"`
 	NewPortfolio bool   `json:"new_portfolio"`
-	Start        string `json:"start"` // blank, copy or extend
-	From         string `json:"from"`  // the class whose file a copy or extend starts from
-	File         string `json:"file"`  // a holdings file (absolute)
-	Assumptions  string `json:"assumptions"`
+	Start        string `json:"start"`            // blank, copy or extend
+	From         string `json:"from"`             // the class whose file a copy or extend starts from
+	File         string `json:"file" path:"file"` // a holdings file (absolute)
+	Assumptions  string `json:"assumptions" path:"file"`
 	// Record and At: attach_companion's record and the file it replaces.
 	Record string `json:"record"`
-	At     string `json:"at"`
+	At     string `json:"at" path:"file"`
 }
 
 func (s *Server) postAssetClasses(r *http.Request) (any, error) {
@@ -247,7 +247,7 @@ func (s *Server) changeAssetClasses(req classesReq) (map[string]any, error) {
 			break
 		}
 		lay := resolve(dir, c.Layout)
-		if strings.HasPrefix(c.Layout, projection.BuiltinPrefix) || c.Layout == "" || classFormatShared(ps, dir, c.Name, lay) {
+		if layout.Builtin(c.Layout) || c.Layout == "" || classFormatShared(ps, dir, c.Name, lay) {
 			lay = newClassFormat(files, dir, c.Name)
 		}
 		matched, err := attachClass(files, req.File, lay, c.Name, typ)
@@ -402,7 +402,7 @@ func classHasFormat(files Files, dir string, c classForm) bool {
 	switch {
 	case c.Layout == "":
 		return false
-	case strings.HasPrefix(c.Layout, projection.BuiltinPrefix):
+	case layout.Builtin(c.Layout):
 		return true
 	}
 	raw, err := files.Read(resolve(dir, c.Layout))
@@ -431,11 +431,11 @@ var setUpOn = regexp.MustCompile(`set up in the GUI on \d{4}-\d{2}-\d{2}`)
 
 // resolveLayout is a format's path as the page takes it: a built-in's name
 // as written, a file's absolute.
-func resolveLayout(dir, layout string) string {
-	if strings.HasPrefix(layout, projection.BuiltinPrefix) {
-		return layout
+func resolveLayout(dir, ref string) string {
+	if layout.Builtin(ref) {
+		return ref
 	}
-	return resolve(dir, layout)
+	return resolve(dir, ref)
 }
 
 // classFormatShared reports whether a class other than name reads the
@@ -646,7 +646,7 @@ func summarizeClass(files Files, dir string, c classForm, p portfolioForm, val t
 	out.val = val
 	out.Companions, out.flows = classCompanions(files, dir, out.Type, c, val)
 	defer func() { out.Feeds = classFeeds(out); out.Words = classWordsOf(out) }()
-	if strings.HasPrefix(c.Layout, projection.BuiltinPrefix) {
+	if layout.Builtin(c.Layout) {
 		out.Error = "it is read through a built-in format"
 		return out
 	}

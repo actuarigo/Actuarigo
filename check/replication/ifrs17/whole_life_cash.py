@@ -4,6 +4,17 @@ Run: python3 whole_life_cash.py ABSOLUTE_ACTUARIGO_BINARY NEW_SCRATCH_DIRECTORY
 The directory receives modeled inputs, signed closes and the independent oracle.
 Set --unexpected for a separate control with no expected surrender in the first
 quarter and actual surrender cash of 2,000 (all of it an investment component).
+The difference between the investment component expected and the actual one
+adjusts the margin before its release (IFRS 17 44(c), B96(c)). The control
+rolls its own liability forward from the opening to the closing and stops where
+the two do not meet: a repayment left out of the margin shows there.
+Set --joiners line (or cohort) for the same case with 30 more policies issued
+in April into the existing cohort, each with one premium paid: premiums of
+420,000 and claims of 2,000, all of it an investment component, given for the
+product as a whole (or for its cohort). Both must give the same figures: the
+new policies take the same part of the claims as of the principal in them.
+Of the product's rows that is their part of the premiums, shown with the
+contracts recognized and not with the investment component experience.
 """
 import argparse
 import csv
@@ -18,6 +29,8 @@ FACE, PREMIUM, RATE, Q, W = 10000, 1400, .04, .12, .24
 DIVIDEND, PUARATE, PUACV, TERMINAL = 300, .5, .4, 500
 FIRST, REVISED, RA_SHARE = W, .36, .03
 CURRENT = [RATE, RATE, .05]
+REPAID = 2000
+JOINERS, RECEIVED = 30, 420000  # issued 2026-04-01; the quarter's premiums, theirs among them
 
 
 def write(parent, file, body):
@@ -150,12 +163,43 @@ lines_of_business:
     return proj
 
 
-def oracle(current, i, lapse, prior_lapse, prev, unexpected):
+def together(a, b):
+    """Two blocks' monthly flows added up from the same date."""
+    out = []
+    for k in range(max(len(a), len(b))):
+        months = [f[k] for f in (a, b) if k < len(f)]
+        out.append({key: sum(m[key] for m in months) for key in months[0]})
+    return out
+
+
+def roll_forward(record, before, market, csm, revenue, accretion, onerous, allocation, repaid, received, future_service):
+    """The liability for remaining coverage from the opening to the closing.
+
+    The premiums received, the principal repaid, revenue, the loss component's
+    movements and the finance expense must meet the closing measurement. The
+    finance expense comes from the cash flows alone, never from the margin, so
+    a movement missing from the margin is a gap here.
+    """
+    period = before["flows"][:3]
+    premiums = sum(f["premiums"] for f in period)
+    outflows = sum(f["claims"] + f["investment_component"] for f in period)
+    finance = (market["fcf"] - before["market"]["fcf"] - future_service + outflows - premiums) + accretion
+    rolled = before["lrc"] + received - repaid - revenue + onerous - allocation + finance
+    closing = market["fcf"] + market["ra"] + csm
+    if abs(rolled - closing) > .005:
+        raise SystemExit(f"{record}: the control's own liability roll-forward gives {rolled:.2f}, "
+                         f"its closing measurement {closing:.2f}: a gap of {closing - rolled:.2f}")
+
+
+def oracle(current, i, lapse, prior_lapse, prev, unexpected, joiners=None):
     out = {}
     for line, id_, issue, duration, count, pua in current:
         flows = project(count, duration, pua, line, lapse)
         locked = pv(flows)
         market = pv(flows, CURRENT[i])
+        joining = project(JOINERS, 1, 0, line, lapse) if joiners and i else []
+        if joining:  # the closing measurement is the whole cohort's
+            locked, market = pv(together(flows, joining)), pv(together(flows, joining), CURRENT[i])
         if i == 0:
             paid = PREMIUM * count if issue.startswith("2026") else 0
             fcf = locked["fcf"] + market["ra"]
@@ -163,7 +207,7 @@ def oracle(current, i, lapse, prior_lapse, prev, unexpected):
             lc = max(0, fcf - paid) if paid else 0
             profitability = "onerous" if paid and locked["fcf"] > paid else "other"
             changes = dict(experience=0, non_economic=0, release=0, revenue=0,
-                           accretion=0, lc_allocation=0)
+                           accretion=0, lc_allocation=0, investment_experience=0)
         else:
             before = prev[id_]
             opening = before["market"]
@@ -178,10 +222,29 @@ def oracle(current, i, lapse, prior_lapse, prev, unexpected):
             non_economic = (actual["fcf"] + rx) - (assumption["fcf"] + rn)
             accretion = csm * ((1 + RATE)**(3/12) - 1)
             csm += accretion
-            moved = csm - lc + experience + non_economic
-            # In the actuals control the surrender has already occurred: it
-            # was not an expected cash flow and is not insurance service.
+            # Investment component expected in the period less the actual one
+            # (B96(c)); without actuals the expected one is taken as paid.
+            period = before["flows"][:3]
+            expected_investment = sum(f["investment_component"] for f in period)
+            actual_investment = REPAID if unexpected else expected_investment
+            investment_experience = expected_investment - actual_investment
+            # Contracts joining the cohort (44(a)): what they paid less their
+            # measurement; the premiums the others paid less those expected
+            # (B96(a)).
+            new = premium_experience = 0
+            joining_pv, joining_ra = 0, 0
+            received = expected_premiums = sum(f["premiums"] for f in period)
+            if joining:
+                paid = PREMIUM * JOINERS
+                joining_pv, joining_ra = pv(joining)["fcf"], pv(joining, rate)["ra"]
+                theirs = REPAID * paid / RECEIVED if joiners == "line" else 0
+                new = paid - theirs - joining_pv - joining_ra
+                investment_experience += theirs
+                premium_experience = RECEIVED - paid - expected_premiums
+                received, rn = RECEIVED, rn + joining_ra
+            moved = csm - lc + experience + non_economic + investment_experience + new + premium_experience
             csm, lc = max(0, moved), max(0, -moved)
+            onerous = lc - before["lc"]
             expected_claims = sum(f["claims"] for f in before["flows"][:3])
             if lc and before["lc"]:
                 allocation = min(lc, before["lc"] * (expected_claims + opening["ra"] - re)
@@ -196,12 +259,19 @@ def oracle(current, i, lapse, prior_lapse, prev, unexpected):
             release = csm * provided / (provided + locked["cu_proxy"])
             csm -= release
             revenue = expected_claims + opening["ra"] - re - (market["ra"] - rn) - allocation + release
+            roll_forward(id_, before, market, csm, revenue=revenue, accretion=accretion,
+                         onerous=onerous, allocation=allocation, repaid=actual_investment, received=received,
+                         future_service=(assumption["fcf"] - expected["fcf"]) + joining_pv)
             changes = dict(experience=experience, non_economic=non_economic, release=release,
+                           investment_experience=investment_experience,
+                           new=new, premium_experience=premium_experience,
                            revenue=revenue, accretion=accretion, lc_allocation=allocation,
                            claims_paid=expected_claims, terminal_surrender_paid=sum(
                                f["terminal_surrender"] for f in before["flows"][:3]))
             if unexpected:
-                changes["investment_component_paid"] = 2000
+                changes["investment_component_paid"] = REPAID
+            if joining:
+                changes["claims_paid"] = 0  # the quarter's claims are all principal
         out[id_] = dict(locked=locked, market=market, csm=csm, lc=lc,
                         lrc=market["fcf"]+market["ra"]+csm, changes=changes,
                         unit=f"{line}/whole_life/{issue[:4]}/{profitability}/co",
@@ -223,7 +293,7 @@ def scalar(folder, node):
     return float(matches[0])
 
 
-def compare(root, raw):
+def compare(root, raw, joiners=False):
     results = []
     def add(date, record, check, expected, observed):
         difference = observed - expected
@@ -234,6 +304,8 @@ def compare(root, raw):
     for date, cohort in raw.items():
         folder = root / "valuations" / "closes" / date
         actual_groups = {row["id"]: row["unit"] for row in csv_rows(folder / "groups.csv")}
+        joined = actual_groups.pop("joiner", None)
+        assert joined == (cohort["new"]["unit"] if joiners and date == DATES[1] else None), joined
         assert actual_groups == {id_: val["unit"] for id_, val in cohort.items()}, actual_groups
         shown = csv_rows(folder / "ifrs17_cohorts.csv")
         for id_, val in cohort.items():
@@ -257,6 +329,10 @@ def compare(root, raw):
             assert not (float(row["csm"]) > .005 and float(row["loss_component"]) > .005), row
             for part in ("experience", "non_economic", "release", "accretion", "lc_allocation"):
                 add(date, id_, part, val["changes"][part], float(row[part]))
+            if joiners and date == DATES[1]:
+                for part, column in (("new", "new"), ("premium_experience", "premium_experience"),
+                                     ("investment_experience", "investment_component_experience")):
+                    add(date, id_, part, val["changes"][part], float(row[column]))
             add(date, id_, "revenue", val["changes"]["revenue"], float(row["insurance_revenue"]))
             if "claims_paid" in val["changes"]:
                 add(date, id_, "service expenses (claims only)", val["changes"]["claims_paid"],
@@ -306,7 +382,9 @@ def main():
     p.add_argument("binary", type=Path)
     p.add_argument("scratch", type=Path)
     p.add_argument("--unexpected", action="store_true")
+    p.add_argument("--joiners", choices=("line", "cohort"))
     args = p.parse_args()
+    args.unexpected = args.unexpected or bool(args.joiners)
     root = args.scratch.resolve()
     proj = setup(root, args.unexpected)
     current = records(args.unexpected)
@@ -316,7 +394,8 @@ def main():
         basis(root, lapse, args.unexpected)
         snap = root / "input-snapshot" / date
         snap.mkdir(parents=True)
-        inforce(root, current, args.unexpected)
+        joining = [("plain", "joiner", "2026-04-01", 1, JOINERS, 0)] if args.joiners and i else []
+        inforce(root, current + joining, args.unexpected)
         write(root, "projection.yaml", f"valuation_date: {date}\n" + proj)
         model = root / "projection.yaml"
         for source in root.iterdir():
@@ -330,7 +409,12 @@ def main():
         if args.unexpected and i == 1:
             old = project(100, 1, 0, "plain", 0)[:3]
             claims = sum(row["claims"] for row in old)
-            write(root, "actuals.csv", f"line,cohort,item,amount\nplain,,claims,{claims + 2000}\nplain,,investment_components,2000\n")
+            rows = [("claims", claims + REPAID), ("investment_components", REPAID)]
+            if args.joiners:
+                rows = [("premiums", RECEIVED), ("claims", REPAID), ("investment_components", REPAID)]
+            cohort = raw[DATES[0]]["new"]["unit"] if args.joiners == "cohort" else ""
+            write(root, "actuals.csv", "line,cohort,item,amount\n" +
+                  "".join(f"plain,{cohort},{item},{amount}\n" for item, amount in rows))
             write(snap, "actuals.csv", (root / "actuals.csv").read_text())
             extras += ["-input", f"actuals={root / 'actuals.csv'}"]
         commands = (("new", extras), ("run", []), ("sign", ["-by", "Whole life audit"]))
@@ -341,7 +425,7 @@ def main():
                 raise SystemExit(r.stdout + r.stderr)
         raw[date] = oracle(current, i, lapse,
                            0 if args.unexpected else FIRST,
-                           raw.get(DATES[i-1], {}), args.unexpected)
+                           raw.get(DATES[i-1], {}), args.unexpected, args.joiners)
         next_current = []
         for line, id_, issue, duration, count, pua in current:
             expected = project(count, duration, pua, line, lapse)[3]["count"]
@@ -349,7 +433,7 @@ def main():
             next_current.append((line, id_, issue, duration+3, count, pua))
         current = next_current
     write(root, "raw.json", json.dumps(raw, indent=2) + "\n")
-    compare(root, raw)
+    compare(root, raw, bool(args.joiners))
 
 
 if __name__ == "__main__":

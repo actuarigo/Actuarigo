@@ -24,10 +24,9 @@ These calculations have not been vetted. Do not rely on them for valuation repor
 | [IFRS 17](ifrs17.md) | The IFRS 17 general model: cohorts, fulfillment cash flows, the risk adjustment, the contractual service margin and the disclosures |
 | [Asset classes](asset_classes.md) | The asset classes held as records, and how the cash flows of each are projected |
 | [Limitations](limitations.md) | What the model does not do |
-| [Known issues](known_issues.md) | Issues in 0.3.0, workarounds and open IFRS 17 measurement findings |
-| [Validation](validation.md) | What is checked independently of the engine, and what is not |
+| [Known issues](known_issues.md) | Issues in 0.3.1 and how to work around them |
 | [Tables](table_library.md) | A model's tables, the tables shipped with the program, and tables to and from Excel |
 
-The repository also holds the [sources and hashes of the shipped tables](tables.md).
+The repository also holds [the validation page](validation.md), on what is checked independently of the engine and what is not, and the [sources and hashes of the shipped tables](tables.md).
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

@@ -198,3 +198,84 @@ func TestScenarioCSVNamedOnce(t *testing.T) {
 	}
 	e.noErrors("scenario csv named")
 }
+
+// A preview may still be reading the CSV when Save starts. Hold both
+// requests, reject the write, then let the retry reach the real server.
+func TestScenarioDescriptionSave(t *testing.T) {
+	e := newEnvWith(t, importProjection)
+	dir := filepath.Join(e.td, "scenarios")
+	e.open("/projection?s=scenarios")
+	e.wait(`!!document.querySelector("[data-browse='scenarios.interest']")`)
+	e.clickSel("[data-browse='scenarios.interest']")
+	e.pickPath(filepath.Join(dir, "import", "user_rates.csv"))
+	e.wait(`!!document.querySelector("#sheet-name")`)
+
+	var state struct {
+		Writes, Previews int
+		Locked           bool
+	}
+	e.js(`(async () => {
+		const {api} = await import("/api.js");
+		const save = api.scenarioSave;
+		const s = window.sheetTest = {writes: [], previews: []};
+		api.scenarioSave = req => {
+			if (req.dry) {
+				s.previews.push(req);
+				return new Promise(resolve => s.preview = resolve);
+			}
+			s.writes.push(req);
+			if (s.writes.length === 1) return new Promise((_, reject) => s.reject = reject);
+			return save(req);
+		};
+		s.name = document.querySelector("#sheet-name");
+		s.tenor = document.querySelector("[data-tenor]");
+		s.save = document.querySelector("dialog .dfoot .primary");
+		s.edit = (el, value) => {
+			el.value = value;
+			el.dispatchEvent(new Event("input"));
+		};
+		s.edit(s.name, "first");
+		s.name.dispatchEvent(new Event("change"));
+		s.save.click();
+		s.save.click();
+		s.name.focus();
+		return {Writes: s.writes.length, Previews: s.previews.length,
+			Locked: s.save.disabled && s.name.disabled && s.tenor.disabled &&
+				!document.querySelector("dialog :is(input, select, button):enabled")};
+	})()`, &state)
+	if state.Writes != 1 || state.Previews != 1 || !state.Locked {
+		t.Fatalf("while saving: %+v", state)
+	}
+	e.key("x")
+	e.js(`sheetTest.save.dispatchEvent(new MouseEvent("click"))`, nil)
+	e.js(`document.querySelector("dialog").dispatchEvent(new Event("cancel", {cancelable: true}))`, nil)
+	e.js(`sheetTest.reject(new Error("Write failed"))`, nil)
+	e.wait(`document.querySelector("#sheet-error").textContent === "Write failed"`)
+	e.js(`sheetTest.preview({error: "Old preview"})`, nil)
+	var ready bool
+	e.js(`!sheetTest.save.disabled && !sheetTest.name.disabled && !sheetTest.tenor.disabled &&
+		sheetTest.name.value === "first" && document.querySelector("#sheet-error").textContent === "Write failed"`, &ready)
+	if !ready {
+		t.Fatal("failed save did not preserve the draft and error for retry")
+	}
+	var writes string
+	e.js(`(() => {
+		const s = sheetTest;
+		s.edit(s.name, "accepted");
+		s.edit(s.tenor, "6m");
+		s.save.click();
+		return s.writes.map(r => r.name + "/" + r.columns[0].tenor).join(",");
+	})()`, &writes)
+	if writes != "first/3m,accepted/6m" {
+		t.Fatalf("submitted values: %s", writes)
+	}
+	e.wait(`!document.querySelector("dialog") && document.getElementById("field-scenarios.interest").textContent.includes("accepted")`)
+	raw, err := os.ReadFile(filepath.Join(dir, "accepted.yaml"))
+	if err != nil || !strings.Contains(string(raw), `tenor: "6m"`) {
+		t.Fatalf("retry description: %s, %v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "first.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected description for rejected save: %v", err)
+	}
+	e.noErrors("scenario description retry")
+}

@@ -35,6 +35,7 @@ import (
 
 // Inputs are the period's inputs the model itself does not name.
 type Inputs struct {
+	Adequacy []Adequacy
 	// Files are a snapshot source's files (holdings, assumptions, market,
 	// actuals, tables), hashed into its node's key. The in-force snapshot
 	// defaults to the model's lines' in-force files.
@@ -332,6 +333,11 @@ type Result struct {
 	// NotComputed is a missing node's reason ("not computed: …"), or a node
 	// whose inputs were not computed.
 	NotComputed string
+	// Awaited is, on an exclusion test not computed for a cause of its
+	// group's own, the test in plain words ("the stochastic exclusion test
+	// of block wl, All Other, whose benefits are ceded in full"): what the
+	// steps its gates leave undecided say they wait for (whenGate).
+	Awaited string
 	// ScenarioReserves are an exclusion test run's solves (US3b): one per
 	// assumption cell, block (or group of blocks) and scenario, carried
 	// through its collectors to exclusion_ratio.
@@ -465,6 +471,9 @@ type member struct{ name, id string }
 type memberInputSource struct{ basis, ref, member string }
 
 type compiler struct {
+	// assetKeys are the blocks' asset input key parts by block and stress,
+	// "" for a segment that does not load (assetInputs).
+	assetKeys             map[[2]string]string
 	bodyInputRequirements map[memberInputSource]int // body readers only; gate decisions remain independent
 	stressWritten         map[string]bool           // the stress files stressChangeFile wrote
 	prefix                string                    // every node ID's prefix (CompileInto)
@@ -477,6 +486,7 @@ type compiler struct {
 	heldFrom              heldSources
 	scenarios             []int
 	failedBlocks          map[string]string
+	withheld              map[string]withheldBlock // excludeEarnedRateBlocks
 	steps                 []*fstep
 	byID                  map[string]*fstep // basis name + "/" + flattened id
 	// expanders by basis/ns/rules: the expander node's ID and the static
@@ -644,6 +654,7 @@ func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans 
 	if err := c.refusals(); err != nil {
 		return c.req, err
 	}
+	c.excludeEarnedRateBlocks()
 	for _, fs := range c.steps {
 		c.decide(fs)
 	}
@@ -660,6 +671,11 @@ func CompileInto(g *rungraph.Graph, prefix string, setup reporting.Setup, plans 
 			continue // built by Deferred.Finish, after the rungs
 		}
 		if err := c.build(fs); err != nil {
+			return c.req, err
+		}
+	}
+	if prefix == "" && setup.Regime == "us_stat" && len(in.Adequacy) > 0 {
+		if err := c.addAdequacy(); err != nil {
 			return c.req, err
 		}
 	}
@@ -1217,11 +1233,17 @@ func notComputed(id, reason string) func(context.Context, rungraph.Inputs) (rung
 // requireMissing records that fs is compiled as missing nodes for reason.
 func (c *compiler) markMissing(fs *fstep, kind, name string) {
 	fs.missing = fmt.Sprintf("%s %s is not available", kind, name)
+	if c.built {
+		return
+	}
 	c.req.Missing = append(c.req.Missing, Missing{Basis: fs.b.name, Step: fs.id, Name: name, Kind: kind})
 }
 
 // affects adds node ids to the last requirement naming fs.
 func (c *compiler) affects(fs *fstep, ids []string) {
+	if c.built {
+		return
+	}
 	for i := range c.req.Missing {
 		if m := &c.req.Missing[i]; m.Basis == fs.b.name && m.Step == fs.id {
 			m.Nodes = append(m.Nodes, ids...)
@@ -1234,9 +1256,21 @@ func (c *compiler) affects(fs *fstep, ids []string) {
 	}
 }
 
-func (c *compiler) requireInput(fs *fstep, what string) {
+// requireInput records that fs is not computed for what, and returns the
+// requirement for the caller to add to before the next one is made. Once the
+// graph is built (c.built) it lists nothing: steps are then built while the
+// graph runs, several at a time, and the close already has its requirements.
+// fs is still marked, and its nodes say what (RunNotComputed lists it). Every
+// function here that writes c.req and that a running step can reach does the
+// same (TestRequirementWritesGuarded).
+func (c *compiler) requireInput(fs *fstep, what string) *MissingInput {
 	fs.missing = what
-	c.req.Inputs = append(c.req.Inputs, MissingInput{Basis: fs.b.name, What: what + " (" + fs.id + ")"})
+	in := MissingInput{Basis: fs.b.name, What: what + " (" + fs.id + ")"}
+	if c.built {
+		return &in
+	}
+	c.req.Inputs = append(c.req.Inputs, in)
+	return &c.req.Inputs[len(c.req.Inputs)-1]
 }
 
 // planMissing is the registry's Missing entry for the step, if any.
@@ -1327,10 +1361,7 @@ func (c *compiler) build(fs *fstep) error {
 				fs.modeled = mc
 				if mc != nil && mc.keep {
 					// The kept scenarios fit in memory before anything grows (P6).
-					n, blocks := len(c.scenarios), 0
-					if fs.set != nil {
-						n = len(fs.set.scenarios)
-					}
+					n, blocks := len(c.scenariosOf(fs)), 0
 					if st := c.model.Structure(); st != nil {
 						blocks = len(st.Blocks)
 					}

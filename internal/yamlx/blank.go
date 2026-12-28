@@ -14,6 +14,34 @@ type BlankDefault struct {
 	Value string `json:"value"`
 	Class string `json:"class"`
 	Help  string `json:"help,omitempty"`
+	// NoRow is what a policy the input's table has no row for is, where that
+	// is not the blank (tag norow): a treaty's share, "not ceded".
+	NoRow string `json:"no_row,omitempty"`
+	// Beside are the block's keys the number goes with (tag blankbeside): it
+	// is read only beside one of them ("tenor,earned_rate"), or only without
+	// it ("!scale"). Elsewhere its blank is the key left out, no number an
+	// operator may turn into one given.
+	Beside string `json:"-"`
+	// From is the input whose number the blank is, declared beside Value's
+	// words (blankfrom): the loader finds it, and an operator applies to it.
+	From string `json:"from,omitempty"`
+}
+
+// Applies reports whether the blank stands for its number in a block, where
+// beside tells whether the block gives a key.
+func (b BlankDefault) Applies(beside func(name string) bool) bool {
+	if b.Beside == "" {
+		return true
+	}
+	for _, k := range strings.Split(b.Beside, ",") {
+		if without, ok := strings.CutPrefix(k, "!"); ok {
+			return !beside(without)
+		}
+		if beside(k) {
+			return true
+		}
+	}
+	return false
 }
 
 const (
@@ -59,7 +87,7 @@ func (b BlankDefault) Readback() string {
 }
 
 func BlankOf(f reflect.StructField) BlankDefault {
-	return BlankDefault{Value: f.Tag.Get("blank"), Class: f.Tag.Get("blankclass"), Help: f.Tag.Get("blankhelp")}
+	return BlankDefault{Value: f.Tag.Get("blank"), Class: f.Tag.Get("blankclass"), Help: f.Tag.Get("blankhelp"), NoRow: f.Tag.Get("norow"), From: f.Tag.Get("blankfrom"), Beside: f.Tag.Get("blankbeside")}
 }
 
 type blankFieldKey struct {
@@ -163,7 +191,9 @@ func NumericFields(shape any) []NumericField {
 					continue
 				}
 				name, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
-				if strings.Contains(opts, "inline") {
+				if name == "-" && f.Tag.Get("form") == "number" { // a block's number form: the key's own value, its blank on the key
+					walk(f.Type, key, sf, depth+1)
+				} else if strings.Contains(opts, "inline") {
 					walk(f.Type, key, f, depth+1)
 				} else if name != "" && name != "-" {
 					p := name

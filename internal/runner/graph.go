@@ -25,6 +25,7 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/financials"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
@@ -1242,8 +1243,9 @@ type SolveOutcome struct {
 	// (projection.Aggregate.PVBenefitsAt), each block's on its own
 	// segment's collar discount path at the answer
 	// (assets.Collar.DiscountFactors), summed, when BlockSolve.PVBenefits
-	// asked and the solve settled; nil otherwise.
-	PVBenefits []float64
+	// asked and the solve settled; nil otherwise. PVGrossBenefits are the
+	// same of the benefits before what is ceded.
+	PVBenefits, PVGrossBenefits []float64
 	// OverlayNotes are what applying the asset overlay set aside, in plain
 	// words (blockSolveResult.OverlayNotes).
 	OverlayNotes []string
@@ -1417,7 +1419,7 @@ func (m *Model) solveBlocksOn(ctx context.Context, bss []BlockSolve, shares []fl
 		out.LinesRun = LineRun{Sensitivity: bs.Sensitivity, Interest: bs.Interest, Index: bs.Index, Gross: bs.Gross}
 	}
 	if col, ok := target.(*assets.Collar); ok && bs.PVBenefits && res.Settled {
-		if out.PVBenefits, err = blockPVBenefits(parts, col, res); err != nil {
+		if out.PVBenefits, out.PVGrossBenefits, err = blockPVBenefits(parts, col, res); err != nil {
 			return SolveOutcome{}, err
 		}
 	}
@@ -1452,6 +1454,84 @@ func (m *Model) AssetFiles() (files []assets.FileInfo) {
 		files = append(files, *s.Universe)
 	}
 	return files
+}
+
+// AssetInputsKey is the hash of every file loading a block's segment reads
+// (AssetInputFiles), each by role and contents, in the order loaded, and of
+// the opening cash a standalone block's solve starts with (segmentConfig),
+// which the structure's key leaves to it (reportingStructureKey): what a
+// block solve's key holds of its asset side.
+func (m *Model) AssetInputsKey(block, sensitivity string) (string, error) {
+	h := sha256.New()
+	err := m.assetInputs(block, sensitivity, func(sh shared, role, path, sha string) (err error) {
+		if sha == "" {
+			if sha, err = sh.lcf.sum(path); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(h, "%s %s\n", role, sha)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	for i, b := range m.AssetStructure().Blocks {
+		if b.Name != block {
+			continue
+		}
+		if seg, err := blockSegment(m.sh, &m.AssetStructure().Blocks[i]); err == nil {
+			fmt.Fprintf(h, "opening_cash %s\n", strconv.FormatFloat(openingCash(&b, seg), 'g', -1, 64))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// AssetInputFiles are the files loading a block's segment reads (poolFiles:
+// its portfolios' and classes' assumptions with their bases, a stress's
+// layers, holdings, layouts, strategy and tables). sensitivity is the stress
+// the block is solved under ("" for none).
+func (m *Model) AssetInputFiles(block, sensitivity string) ([]InputFile, error) {
+	var out []InputFile
+	err := m.assetInputs(block, sensitivity, func(_ shared, role, path, _ string) error {
+		out = append(out, InputFile{Role: role, Path: path})
+		return nil
+	})
+	return out, err
+}
+
+// assetInputs calls each with every file loading the block's segment under
+// sensitivity reads, in the order loaded, until each fails: none for a block
+// with no segment to load, an error for a segment that does not load.
+func (m *Model) assetInputs(block, sensitivity string, each func(sh shared, role, path, sha string) error) error {
+	st := m.AssetStructure()
+	if st == nil {
+		return errors.New("the model has no structure")
+	}
+	i := slices.IndexFunc(st.Blocks, func(b projection.Block) bool { return b.Name == block })
+	if i < 0 {
+		return fmt.Errorf("block %s is not a block of the model", block)
+	}
+	m.mu.Lock()
+	lv := m.variantLocked(variant{sensitivity: sensitivity})
+	m.mu.Unlock()
+	if lv.err != nil {
+		return lv.err
+	}
+	if _, err := blockSegment(lv.sh, &st.Blocks[i]); err != nil {
+		return nil // no segment to load, so no file: its solve says why
+	}
+	cfg, _, err := segmentHoldings(lv.sh, &st.Blocks[i])
+	if err != nil {
+		return err
+	}
+	poolFiles(cfg, func(role, path, sha string) {
+		path = strings.TrimSpace(path)
+		if err != nil || path == "" || path == "none" || layout.Builtin(path) {
+			return
+		}
+		err = each(lv.sh, role, path, sha)
+	})
+	return err
 }
 
 // InputFile is one file a model's run reads: its role and absolute path.

@@ -147,7 +147,7 @@ lines_of_business:
 	rf, _ := runner.LoadRunFile(s.prefs.RunFile)
 	rf.Financials = "fin.yaml"
 	runner.SaveRunFile(s.prefs.RunFile, rf)
-	if _, err := s.startPortfolio(); err != nil {
+	if _, err := s.startPortfolio(starterReq{}); err != nil {
 		t.Fatalf("the starter portfolio: %v", err)
 	}
 	return s, dir

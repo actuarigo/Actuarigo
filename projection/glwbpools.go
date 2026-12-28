@@ -617,6 +617,7 @@ func mergePool(dst, src *CashFlows) {
 	if dst.deathCash != nil && src.deathCash != nil { // an amount: each pool's own (min is not linear in the pools)
 		for t := range dst.deathCash {
 			dst.deathCash[t] += src.deathCash[t]
+			dst.surrenderMVAGains[t] += src.surrenderMVAGains[t]
 		}
 	}
 	if g, o := dst.GLWB, src.GLWB; g != nil && o != nil {

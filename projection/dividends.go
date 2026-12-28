@@ -194,6 +194,30 @@ func (p ParTerms) set() bool {
 	return p.DividendOption != "" || p.PUAFace != 0 || p.DividendAccumulations != 0 || p.PremiumCredit != 0 || p.PremiumCreditHeld != 0
 }
 
+// CheckParTerms is the check a record's participating terms pass against
+// its line's dividends (d nil: the line has no dividends block), as the
+// projection makes it: terms need a dividends block, and a reversionary
+// bonus line takes no dividend option, accumulations or premium credit.
+// The GUI's save checks a line's records with it before a sensitivity
+// file is kept (internal/gui parrecords.go).
+func (mp *ModelPoint) CheckParTerms(d *assumptions.Dividends) error {
+	par := &mp.Participating
+	switch {
+	case d == nil:
+		if par.set() {
+			return fmt.Errorf("%s: dividend_option, pua_face, dividend_accumulations and premium_credit need a line with a dividends block", mp.ID)
+		}
+	case d.Bonus != nil:
+		switch {
+		case par.DividendOption != "":
+			return fmt.Errorf("%s: dividend_option %q is for scale dividends; a reversionary bonus line attaches its bonuses (dividends.cash_bonus pays them in cash): leave it blank", mp.ID, par.DividendOption)
+		case par.DividendAccumulations != 0 || par.PremiumCredit != 0 || par.PremiumCreditHeld != 0:
+			return fmt.Errorf("%s: dividend_accumulations and premium_credit are for scale dividends; a reversionary bonus line holds neither", mp.ID)
+		}
+	}
+	return nil
+}
+
 func (p ParTerms) validate(id string) error {
 	if err := keyed(yamlx.NonNegative, id, "pua_face", p.PUAFace); err != nil { // each key built only for its error
 		return fieldErr(err, "pua_face")
@@ -236,6 +260,7 @@ type ParFlows struct {
 	AccumulationPayouts          []float64 // paid on death, lapse, withdrawal or expiry, in DeathBenefits and Surrenders
 	AccumulationDeathPayouts     []float64 // the part of AccumulationPayouts paid on death (in DeathBenefits; not an output column)
 	TerminalDividends            []float64 // on death and surrender (and maturity, if set), in DeathBenefits and Surrenders
+	ContingentSurrenderDividends []float64 // part of TerminalDividends paid on surrender but not at maturity
 	PostMortemDividends          []float64 // paid on death (post_mortem_dividend), in DeathBenefits
 	// InterimBonuses are a reversionary bonus policy's interim bonuses,
 	// paid on death: in PostMortemDividends too (the column they are
@@ -285,6 +310,7 @@ var parFlowCols = colSet[ParFlows]{
 	{"AccumulationInterest", func(p *ParFlows) *[]float64 { return &p.AccumulationInterest }, nil},
 	{"AccumulationPayouts", func(p *ParFlows) *[]float64 { return &p.AccumulationPayouts }, nil},
 	{"AccumulationDeathPayouts", func(p *ParFlows) *[]float64 { return &p.AccumulationDeathPayouts }, nil},
+	{"ContingentSurrenderDividends", func(p *ParFlows) *[]float64 { return &p.ContingentSurrenderDividends }, nil},
 	{"TerminalDividends", func(p *ParFlows) *[]float64 { return &p.TerminalDividends }, nil},
 	{"PostMortemDividends", func(p *ParFlows) *[]float64 { return &p.PostMortemDividends }, nil},
 	{"InterimBonuses", func(p *ParFlows) *[]float64 { return &p.InterimBonuses }, nil},
@@ -756,12 +782,9 @@ func (e *Engine) dividendRatePath(src scenarios.RateSource, floor *float64) ([]f
 // bonus attaches (or, with cash_bonus, is paid in cash), and the record
 // takes no dividend option, accumulations or premium credit.
 func (e *Engine) newBonusPolicy(mp *ModelPoint, p *parPolicy) (*parPolicy, error) {
-	b, par := p.pd.Bonus, mp.Participating
-	switch {
-	case par.DividendOption != "":
-		return nil, fmt.Errorf("%s: dividend_option %q is for scale dividends; a reversionary bonus line attaches its bonuses (dividends.cash_bonus pays them in cash): leave it blank", mp.ID, par.DividendOption)
-	case par.DividendAccumulations != 0 || par.PremiumCredit != 0 || par.PremiumCreditHeld != 0:
-		return nil, fmt.Errorf("%s: dividend_accumulations and premium_credit are for scale dividends; a reversionary bonus line holds neither", mp.ID)
+	b := p.pd.Bonus
+	if err := mp.CheckParTerms(p.pd.Dividends); err != nil {
+		return nil, err
 	}
 	p.option = DividendPUA
 	if b.Cash {
@@ -1164,6 +1187,10 @@ func (p *parPolicy) month(m parMonth) (parAdd, error) {
 	}
 	o.AccumulationInterest[t] = earning*(toTau-1) + (accEnd/fromTau)*(fromTau-1)
 	o.TerminalDividends[t] = tdDeaths + tdLapses + expiryTD
+	o.ContingentSurrenderDividends[t] = 0
+	if !p.bonus && !pd.TerminalOnMaturity {
+		o.ContingentSurrenderDividends[t] = tdLapses
+	}
 	o.PostMortemDividends[t] = postMortem
 	o.InterimBonuses[t] = interim
 	o.DeathBenefitPerPolicy[t] = puaStart*grade + interimEach
@@ -1422,6 +1449,7 @@ type ParAggregate struct {
 	Dividends, DividendsCash, DividendsToPUA, DividendsToAccumulation, PremiumReductions []float64
 	PUAFace, PUAPurchased, PUADeathBenefits, PUASurrenders                               []float64
 	Accumulations, AccumulationInterest, AccumulationPayouts, TerminalDividends          []float64
+	ContingentSurrenderDividends                                                         []float64 // part of TerminalDividends paid on surrender but not at maturity
 	PostMortemDividends, AccumulationDeathPayouts, InterimBonuses                        []float64
 	// InterestAdjustment is the interest adjustment's part of Dividends
 	// (signed), and InterestAdjusted whether the group holds policies with
@@ -1467,6 +1495,7 @@ var parAggCols = colSet[ParAggregate]{
 	{"Accumulations", func(p *ParAggregate) *[]float64 { return &p.Accumulations }, nil},
 	{"AccumulationInterest", func(p *ParAggregate) *[]float64 { return &p.AccumulationInterest }, nil},
 	{"AccumulationPayouts", func(p *ParAggregate) *[]float64 { return &p.AccumulationPayouts }, nil},
+	{"ContingentSurrenderDividends", func(p *ParAggregate) *[]float64 { return &p.ContingentSurrenderDividends }, nil},
 	{"TerminalDividends", func(p *ParAggregate) *[]float64 { return &p.TerminalDividends }, nil},
 	{"PostMortemDividends", func(p *ParAggregate) *[]float64 { return &p.PostMortemDividends }, nil},
 	{"AccumulationDeathPayouts", func(p *ParAggregate) *[]float64 { return &p.AccumulationDeathPayouts }, nil},

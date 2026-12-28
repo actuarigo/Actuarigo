@@ -30,7 +30,7 @@ func TestSolveDecreasingNaN(t *testing.T) {
 // external cash flow file and an assets.yaml (valuation 2026-01-31, no
 // interest scenarios: a zero curve; no defaults, no expenses; extra
 // appended) into a folder and loads it.
-func solveFixture(t *testing.T, rows, flows, extra string) *Config {
+func solveFixture(t testing.TB, rows, flows, extra string) *Config {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name, body string) {

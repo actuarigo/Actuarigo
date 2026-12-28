@@ -6,10 +6,13 @@ package gui
 // kind's loader) and POST /api/doc/preview (the text a save would write).
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"math"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -52,6 +55,9 @@ type docResp struct {
 	// {plus: x}) instead of replacing, of Overrides; Values hold the
 	// result (overrides mode) or the operand (an all-lines file).
 	Operators map[string]fieldOp `json:"operators,omitempty"`
+	// BaseLists are the lists the file leaves to a base, by key: the file
+	// that gives each, where an item is added (baselists.go).
+	BaseLists map[string]string `json:"base_lists,omitempty"`
 	// First is a product's file as this session first found it on disk
 	// (savehistory.go firstOwn: the earliest text remembered while the
 	// file is as this app last wrote it, else the file now): the keys it
@@ -82,6 +88,13 @@ type docResp struct {
 	// AllLines marks a sensitivity's all-lines file (loadAllLinesDoc):
 	// Values hold only what it sets, Overrides the fields it sets.
 	AllLines bool `json:"all_lines,omitempty"`
+	// MergedParts are an all-lines file's blocks and rates with settings each
+	// product runs at its own value (mergedParts): the page's note.
+	MergedParts []mergedPart `json:"merged_parts,omitempty"`
+	// WholeParts are an all-lines file's blocks and rates of that kind given
+	// as rules (a file saved before 0.3.1): each replaces a product's whole,
+	// so a setting left out runs at its default (wholeParts).
+	WholeParts []string `json:"whole_parts,omitempty"`
 	// Template marks a shared template (templates.go) opened as one: as an
 	// all-lines file, Values hold only what it sets and Overrides the
 	// fields it sets; TemplateKeys are the fields it may set (every
@@ -109,15 +122,45 @@ type docResp struct {
 	// (stressbase.go, SN1b §3.1); Own, OwnOn and Result serve an
 	// every-portfolio file too (by portfolio and class).
 	ByClass map[string]ownValue `json:"by_class,omitempty"`
+	// HeldItems are the named lists a product sensitivity gives as changes,
+	// with the fields it gives, by item (list_changes.go): its own even
+	// while they match the base. A list it holds whole is not there.
+	HeldItems map[string]map[string][]heldField `json:"held_items,omitempty"`
+	// HeldRules are the rules of a varied value that are a product
+	// sensitivity's own while the product says the same (rule_links.go).
+	HeldRules map[string][]heldRule `json:"held_rules,omitempty"`
 }
 
 // docReq is a save or preview.
 type docReq struct {
+	// OpenedBase holds the base values used for nested Base picks.
+	OpenedBase map[string]any `json:"opened_base,omitempty"`
+	// OpenedRules holds the other varied values' base, for their rules
+	// left on Base alone: it never refuses a save.
+	OpenedRules map[string]any `json:"opened_rules,omitempty"`
+	// ReleasedItems are held fields of a list's items put back to Base on
+	// the page, by list: they follow the product again even where they match
+	// it now. KeptItems are the rules of one put on Default there.
+	ReleasedItems map[string]itemFields `json:"released_items,omitempty"`
+	KeptItems     map[string]itemFields `json:"kept_items,omitempty"`
+	// ReleasedRules are held rules put back to Base on the page, by field.
+	ReleasedRules map[string][]string `json:"released_rules,omitempty"`
+	// KeptRules are rules put on Default on the page, by field, named as
+	// ReleasedRules are: the sensitivity's own, not links to the product.
+	KeptRules map[string][]string `json:"kept_rules,omitempty"`
+	// RemovedRows are the rules taken out on the page, by field: their
+	// places in the list as it opened. Of rules that say the same, it is
+	// the one removed whose note goes (yamlx.KeepSource).
+	RemovedRows yamlx.Removed `json:"removed_rows,omitempty"`
+	// Only the server selects these, before applying a newer base.
+	listChanges map[string]listChanges
+	saveBase    map[string]any
+
 	Kind      docKind        `json:"kind"`
-	Path      string         `json:"path"`
+	Path      string         `json:"path" path:"file"`
 	Product   string         `json:"product"`
 	Values    map[string]any `json:"values"`
-	Extends   string         `json:"extends,omitempty"` // the base (absolute) in overrides mode
+	Extends   string         `json:"extends,omitempty" path:"file"` // the base (absolute) in overrides mode
 	Overrides []string       `json:"overrides,omitempty"`
 	// Operators are the fields of Overrides written as an operator
 	// ({times: x}, {plus: x}) in place of their value.
@@ -132,6 +175,18 @@ type docReq struct {
 	// New creates the file, as for Save as or a new generator config.
 	// A name already in use is refused.
 	New bool `json:"new,omitempty"`
+	// Tables are the receipts of the table files this save wrote first
+	// (POST /api/table/write): a document they keep from loading is refused
+	// (checkBeforeTables), and on any refusal the page takes them back
+	// (tableTakeBack).
+	Tables []string `json:"tables,omitempty"`
+	// Before is the receipt of the document's check before those tables
+	// were written: the preview's, asked with Check (checkFirst).
+	Before string `json:"before,omitempty"`
+	Check  bool   `json:"check,omitempty"`
+	// TablesOnly judges the Tables of a save the page stopped before its
+	// document was sent (judgeTables): nothing is written.
+	TablesOnly bool `json:"tables_only,omitempty"`
 	// AllLines saves a sensitivity's all-lines file: only the keys in
 	// Overrides, with no extends and no basis_name (emitAllLines).
 	AllLines bool `json:"all_lines,omitempty"`
@@ -149,7 +204,19 @@ type docReq struct {
 	// reads its in-force records where the file reads a value per policy
 	// that a record can refuse (a guarantee's end, guaranteeEnds).
 	Line string `json:"line,omitempty"`
+	// parCheck checks the dividends against the line's participating
+	// records whatever the file (a sensitivity's base: baseRefusesDividends).
+	parCheck bool
+	// as is the file the model names, when Path is a copy of it being
+	// checked (tableProbe).
+	as string
+	// loads are the loads this save's checks of its tables have made
+	// (checkTable).
+	loads *tableLoads
 }
+
+// inModel is the document's file as the model names it.
+func (r docReq) inModel() string { return cmp.Or(r.as, r.Path) }
 
 // UnmarshalJSON keeps digits for whole-number settings when a client
 // sends a JSON integer that cannot safely pass through float64.
@@ -304,7 +371,7 @@ func liabilityToOld(s documentSchema, values map[string]any) (map[string]any, er
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Key, err)
 		}
-		out[f.Key] = []any{map[string]any{"when": map[string]any{}, "value": jsonRound(raw)}}
+		out[f.Key] = []any{map[string]any{"when": map[string]any{}, "value": jsonRound(plain(raw))}}
 	}
 	return out, nil
 }
@@ -344,6 +411,9 @@ func (s *Server) loadDoc(kind docKind, path, product string) (*docResp, error) {
 			resp.Values = jsonRoundMap(resp.Values)
 			resp.BaseValues = jsonRoundMap(resp.BaseValues)
 			if kind == docPortfolioStress {
+				if err := s.linkedValues(resp, sch, path); err != nil {
+					return nil, fmt.Errorf("cannot read %s as %s: %w", path, sch.Label, err)
+				}
 				s.addStressBase(resp, sch, path)
 			}
 			resp.addErr(s.checkInRun(kind, path))
@@ -357,6 +427,7 @@ func (s *Server) loadDoc(kind docKind, path, product string) (*docResp, error) {
 		if doc, _, err := yamlx.ParseFile(path); err == nil {
 			if ext, _ := yamlx.Extends(doc); ext != "" {
 				resp.Extends, resp.ExtendsPath = ext, yamlx.Rel(path, ext)
+				resp.BaseLists = baseLists(s.files(), kind, path, raw)
 			}
 		}
 		resp.Values = jsonRoundMap(resp.Values)
@@ -381,7 +452,7 @@ func (s *Server) loadDoc(kind docKind, path, product string) (*docResp, error) {
 			return nil, err
 		}
 		resp.BaseValues = jsonRoundMap(resp.BaseValues)
-		if merged, _, _, err := yamlx.LoadMergedWith(path, assumptions.Options(nil)); err == nil {
+		if merged, _, _, err := yamlx.LoadMergedWith(path, pageOptions()); err == nil {
 			text, _ := merged.Canonical()
 			doc = parsedDoc(text)
 		}
@@ -437,10 +508,16 @@ func (s *Server) loadAllLinesDoc(path string) (*docResp, error) {
 	}
 	resp.AllLines = true
 	if resp.Exists {
+		if raw, _, err := readDoc(s.files(), path); err == nil {
+			resp.MergedParts, resp.WholeParts = s.mergedParts(path, raw), wholeParts(raw)
+		}
 		resp.addErr(runner.CheckAllLinesFile(path))
 	}
 	s.fillOwn(resp)
 	resp.Result = opResults(resp.Operators, nil, true)
+	for k, text := range s.notChangedTexts(path, slices.Collect(maps.Keys(resp.Result))) {
+		resp.Result[k] += text
+	}
 	return resp, nil
 }
 
@@ -493,7 +570,7 @@ func (s *Server) loadOwnKeys(path string) (*docResp, error) {
 		resp.Operators = ownOperators(own)
 		// An operator reads as its operand: the value the form edits.
 		if tree, _, err := yamlx.ParseFile(path); err == nil {
-			raw, _ = yamlx.OperandsOnly(tree).Canonical()
+			raw, _ = assumptions.OperandsOnly(tree).Canonical()
 		}
 	}
 	values, err := parseAssumptions(raw)
@@ -507,6 +584,11 @@ func (s *Server) loadOwnKeys(path string) (*docResp, error) {
 			// not the default the reader fills in.
 			if offAt(own, f.Key) {
 				values[f.Key] = nil
+			}
+			if rs, ok := values[f.Key].([]rule); ok && (mapKinds[f.Kind] || f.Kind == kindVRate) {
+				for i := range rs {
+					rs[i].Value = withoutCleared(rs[i].Value)
+				}
 			}
 		} else {
 			values[f.Key] = nil
@@ -591,11 +673,17 @@ func (s *Server) runAssetOptions() assets.LoadOptions {
 // override, a strategy and financials, on the run's projection's scenario
 // files.
 func (s *Server) checkInRun(kind docKind, path string) error {
+	return s.checkInRunAs(kind, path, path)
+}
+
+// checkInRunAs is checkInRun of the file at path in the place of the
+// model's file as.
+func (s *Server) checkInRunAs(kind docKind, as, path string) error {
 	switch kind {
 	case docPortfolio:
-		return s.checkPortfolioInRun(path)
+		return s.checkPortfolioInRun(as, path)
 	case docPortfolioStress:
-		return s.checkPortfolioOverride(path)
+		return s.checkPortfolioOverride(as, path)
 	case docStrategy:
 		return s.checkStrategyInRun(path)
 	case docFinancials:
@@ -608,15 +696,148 @@ func (s *Server) checkInRun(kind docKind, path string) error {
 // emitDoc is the text a save writes, and how: "created" (a new file),
 // "patched" (the changed keys of the file on disk) or "rewritten" (whole).
 func (s *Server) emitDoc(req docReq) ([]byte, string, error) {
-	text, mode, err := s.emitDocText(req)
-	if err == nil && req.Kind != docLiability {
-		text, err = writeBlanked(text, req.Blanked)
+	if err := s.newPartAges(req); err != nil {
+		return nil, "", err
 	}
-	if err != nil || req.Kind != docLiability || req.Extends != "" || req.AllLines || req.Template {
+	req = clearedBlanks(s.linkBlankRows(s.switchedOnBlank(req)))
+	text, mode, err := s.emitDocText(req)
+	if err == nil && req.Extends != "" && !req.New {
+		before, _, _ := readDoc(s.files(), req.Path)
+		text = s.linkRules(req, before, text)
+	}
+	if err == nil && req.Kind != docLiability {
+		text, err = writeBlanked(text, blockBlanks(req))
+	}
+	if err == nil && req.Kind == docLiability && req.Extends == "" && !req.AllLines && !req.Template {
+		text, err = writeOn(text, req)
+	}
+	if err != nil || mode != "patched" {
 		return text, mode, err
 	}
-	text, err = writeOn(text, req)
-	return text, mode, err
+	// What the save leaves as it was keeps the file's own text, inside
+	// the lists it changes too: only what changed is written.
+	raw, exists, err := readDoc(s.files(), req.Path)
+	if err != nil || !exists {
+		return text, mode, err
+	}
+	if slices.Contains(versionedKinds, req.Kind) {
+		if up, _, err := upgrade.Text(raw, string(req.Kind)); err == nil {
+			raw = up // the save writes the current format's keys
+		}
+	}
+	return yamlx.KeepSource(raw, text, s.fileRows(req, raw)), mode, nil
+}
+
+// newPartAges refuses an issue age that is not whole where this save puts
+// it in: one the file holds already, or its base, stays as it is.
+func (s *Server) newPartAges(req docReq) error {
+	var known map[string]any // the file's own, then its base's
+	for _, f := range assumptionFields {
+		if req.Extends != "" && !slices.Contains(req.Overrides, f.Key) {
+			continue
+		}
+		ages := partAges(req.Values[f.Key])
+		if len(ages) == 0 {
+			continue
+		}
+		if known == nil {
+			known = map[string]any{}
+			if raw, exists, err := readDoc(s.files(), req.Path); err == nil && exists {
+				known["file"] = parsedDoc(raw)
+			}
+			if req.Extends != "" {
+				if doc, _, _, err := yamlx.LoadMergedWith(req.Extends, assumptions.Options(nil)); err == nil {
+					var base any
+					if doc.Decode(&base) == nil {
+						known["base"] = plain(base)
+					}
+				}
+			}
+		}
+		had := map[string]bool{}
+		for _, doc := range known {
+			m, _ := doc.(map[string]any)
+			v, _ := lookup(m, f.Key)
+			maps.Copy(had, partAges(jsonRound(plain(v))))
+		}
+		for age := range ages {
+			if !had[age] {
+				return fmt.Errorf("%s: issue_age must be two whole numbers", f.Name)
+			}
+		}
+	}
+	return nil
+}
+
+// partAges are the issue age conditions in a value that are not whole.
+func partAges(v any) map[string]bool {
+	out := map[string]bool{}
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			maps.Copy(out, partAges(e))
+		}
+	case map[string]any:
+		for k, e := range x {
+			l, ok := e.([]any)
+			if k != "issue_age" || !ok || len(l) != 2 {
+				maps.Copy(out, partAges(e))
+				continue
+			}
+			lo, err1 := num(l[0])
+			hi, err2 := num(l[1])
+			if err1 == nil && err2 == nil && (lo != math.Trunc(lo) || hi != math.Trunc(hi)) {
+				out[fmtNum(lo)+"-"+fmtNum(hi)] = true
+			}
+		}
+	}
+	return out
+}
+
+// fileRows are the rules removed on the page by their places in the file.
+// Where the page lists other rules than the file (a sensitivity's, those it
+// links to the product's among them) their places are not known.
+func (s *Server) fileRows(req docReq, raw []byte) yamlx.Removed {
+	if req.Extends == "" || len(req.RemovedRows) == 0 {
+		return req.RemovedRows
+	}
+	d, err := s.loadDoc(req.Kind, req.Path, req.Product)
+	if err != nil {
+		return nil
+	}
+	out := yamlx.Removed{}
+	own := parsedDoc(raw)
+	for key, rows := range req.RemovedRows {
+		v, _ := lookup(own, key)
+		file, _ := v.([]any)
+		page, _ := jsonRound(d.Values[key]).([]any)
+		if len(file) == len(page) {
+			out[key] = rows
+		}
+	}
+	return out
+}
+
+// oneRule reports whether the file sets a key to a list of one rule with
+// no condition (- {value: 0.8}).
+func oneRule(raw []byte, key string) bool {
+	v, _ := lookup(parsedDoc(raw), key)
+	rows, _ := v.([]any)
+	if len(rows) != 1 {
+		return false
+	}
+	m, _ := rows[0].(map[string]any)
+	_, has := m["value"]
+	return has && len(m) == 1
+}
+
+// asOneRule writes a value for every policy as the one rule the file has it
+// as (ind: the key's indentation).
+func asOneRule(text, ind string) string {
+	if !strings.Contains(text, "\n") {
+		return "\n" + ind + "  - {value: " + strings.TrimSpace(text) + "}"
+	}
+	return "\n" + ind + "  - value:" + strings.ReplaceAll(text, "\n", "\n    ")
 }
 
 // writeOn writes the block of each feature switched on (req.On) whose
@@ -687,6 +908,9 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			return nil, "", err
 		}
 	}
+	if err := s.baseListRefused(req, raw); err != nil {
+		return nil, "", err
+	}
 	// A file in an older format is saved in the current one: its moved
 	// keys at their new places and format_version written, then patched.
 	if exists && slices.Contains(versionedKinds, req.Kind) {
@@ -694,7 +918,20 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			raw = up
 		}
 	}
+	if req.Kind == docStrategy && exists {
+		// A block the variant's kind left out whole (blockBlanks), given
+		// again: its ~ goes first.
+		if raw, err = reopenBlocks(raw, sch, req); err != nil {
+			return nil, "", patchError{err}
+		}
+	}
 	if req.Kind != docLiability {
+		for _, f := range sch.Fields {
+			if blankRate(f, req.Values[f.Key]) {
+				req.Values = maps.Clone(req.Values)
+				req.Values[f.Key] = nil // cleared: the key goes
+			}
+		}
 		// Overrides mode as the file opened in it (overridesMode): the
 		// run's own financials file that extends another is saved by its
 		// values, whatever the page sends.
@@ -705,9 +942,10 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			if err != nil {
 				return nil, "", patchError{err}
 			}
-			if overriding && req.Kind != docFinancials {
-				unedited, reverted = s.assetRemovalOverrides(sch, req, raw, own)
+			if overriding {
+				unedited = s.assetRemovalOverrides(sch, req, raw, own)
 			}
+			reverted = blanksReverted(sch, req, raw)
 			req.Values = own
 		}
 		whole := func() ([]byte, string, error) {
@@ -725,13 +963,16 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			return whole()
 		}
 		orig = jsonRoundMap(orig)
+		if overriding && s.takesRules(req.Kind, req.Path) {
+			s.rowsAsShown(orig, sch, req, raw)
+		}
 		byKey := map[string]assumptionField{}
 		var keys []string
 		changed := map[string]bool{}
 		for _, f := range sch.Fields {
 			byKey[f.Key] = f
 			keys = append(keys, f.Key)
-			if reverted[f.Key] || !unedited[f.Key] && !sameValue(orig[f.Key], req.Values[f.Key]) {
+			if len(req.ReleasedRules[f.Key])+len(req.KeptRules[f.Key]) > 0 && req.Values[f.Key] != nil || reverted[f.Key] || !unedited[f.Key] && !sameValue(orig[f.Key], req.Values[f.Key]) {
 				changed[f.Key] = true
 			}
 		}
@@ -765,6 +1006,13 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		req.Blanked = slices.DeleteFunc(slices.Clone(req.Blanked), func(k string) bool { return off.keptOff(k) || off.implied[k] })
 		req.Overrides = slices.DeleteFunc(slices.Clone(req.Overrides), func(k string) bool { return off.implied[k] })
 	}
+	req = withoutItems(req)
+	// A blank the loader needs given (BlankWrites) is written as its
+	// declared meaning, so Default saves a file that runs.
+	req, err = blankWritten(sch, req, raw, off.keptOff)
+	if err != nil {
+		return nil, "", err
+	}
 	values, err := liabilityToOld(sch, req.Values)
 	if err != nil {
 		return nil, "", err
@@ -785,6 +1033,9 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 	}
 	render := func(k, ind string) (string, error) {
 		f := byKey[k]
+		if c, ok := values[k].(listChanges); ok {
+			return c.render(ind), nil
+		}
 		if f.Item != nil {
 			r, err := rawOf(f, req.Values[k])
 			if err != nil {
@@ -799,40 +1050,88 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			}
 			return renderLeaf(lf, r, dir, ind)
 		}
-		return emitField(f, values[k], dir, ind)
+		text, err := emitField(f, values[k], dir, ind)
+		if err == nil && isVarying(f.Kind) && oneRule(raw, k) {
+			if rules, rerr := decodeRules(values[k]); rerr == nil && len(rules) == 1 && len(rules[0].When) == 0 {
+				text = asOneRule(text, ind)
+			}
+		}
+		return text, err
 	}
 	if req.AllLines {
 		if exists && s.untouched(req) {
 			return raw, "patched", nil // nothing changed: the file as it is
 		}
-		set := setOf(req.Overrides)
-		text, err := emitAllLines(values, set, req.Operators, dir)
+		var text []byte
+		if exists {
+			text, err = s.emitAllLinesOver(req, raw, values, dir)
+		} else {
+			text, err = emitAllLines(values, setOf(req.Overrides), req.Operators, dir, rulesKept(nil))
+		}
+		if err == nil && exists && !req.Rewrite {
+			if own, ok := patchedOnto(raw, text); ok {
+				return own, "patched", nil
+			}
+		}
 		return text, mode(exists), err
 	}
 	if req.Template {
 		text, err := emitTemplate(values, setOf(req.Overrides), dir)
+		if err == nil && exists && !req.Rewrite {
+			if own, ok := patchedOnto(raw, text); ok {
+				return own, "patched", nil
+			}
+		}
 		return text, mode(exists), err
 	}
 	if req.Extends != "" {
 		set := setOf(req.Overrides)
-		whole, err := emitOverrides(values, set, req.Operators, req.Extends, dir)
-		if err != nil || !exists || req.Rewrite || !yamlx.HasExtends(raw) {
-			return whole, mode(exists), err
+		baseDoc, _, _, _ := yamlx.LoadMergedWith(req.Extends, assumptions.Options(nil))
+		req.Operators = operatorsOn(req, values, set, baseDoc)
+		for _, k := range onlyCleared(req, set, baseDoc) {
+			req.Blanked = append(slices.Clone(req.Blanked), k)
+			values[k] = blankedValue{}
 		}
+		lists, renew := s.namedListChanges(req, raw)
+		values = withChanges(values, lists)
+		wholeText, err := emitOverrides(values, set, req.Operators, req.Extends, dir)
+		patching := exists && !req.Rewrite && yamlx.HasExtends(raw)
+		if !patching {
+			return wholeText, mode(exists), err
+		}
+		// whole is the file written whole, where it cannot be patched.
+		werr := err
+		whole := func() ([]byte, string, error) { return wholeText, "rewritten", werr }
 		ov, err := readOverrides(req.Path, raw, req.Product)
 		if err != nil {
-			return whole, "rewritten", nil
+			return whole()
 		}
 		if err := liabilityToPage(sch, ov.values); err != nil {
-			return whole, "rewritten", nil
+			return whole()
 		}
 		origVals := jsonRoundMap(ov.values)
+		if werr != nil {
+			// What stops it may be a blank the file already has, in a list
+			// the save leaves alone.
+			if kept := keptBlanks(keys, values, origVals, req.Values); kept == nil {
+				return whole()
+			} else if _, err := emitOverrides(kept, set, req.Operators, req.Extends, dir); err != nil {
+				return nil, "", err
+			}
+		}
 		was := setOf(ov.overrides)
 		changed := map[string]bool{}
 		for _, k := range keys {
 			opNow, isOp := req.Operators[k]
 			opWas, wasOp := ov.operators[k]
 			switch {
+			case len(req.ReleasedRules[k])+len(req.KeptRules[k]) > 0:
+				changed[k] = true // a held rule, as a held expense below; one kept
+			case renew[k] || len(req.ReleasedItems[k])+len(req.KeptItems[k]) > 0:
+				// A list an earlier version wrote, or a held field back to
+				// Base: the file changes though the list the page shows
+				// does not.
+				changed[k] = true
 			case set[k] && (isOp != wasOp || isOp && opNow != opWas):
 				changed[k] = true
 			case set[k] && !isOp && (!was[k] || !sameValue(origVals[k], req.Values[k])):
@@ -856,13 +1155,15 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 				if _, op := req.Operators[k]; op || !was[k] || childSets(first, k) || !set[k] || req.Values[k] == nil || slices.Contains(req.Blanked, k) {
 					continue
 				}
+				if _, named := values[k].(listChanges); named {
+					continue // already compared and retained field by field
+				}
 				if equalToBase(byKey[k], req.Values[k], bv[k], dir) {
 					set[k] = false
 				}
 			}
 		}
 		removed := map[string]bool{}
-		baseDoc, _, _, _ := yamlx.LoadMergedWith(req.Extends, assumptions.Options(nil))
 		blanked := setOf(req.Blanked)
 		for k := range changed {
 			f := byKey[k]
@@ -881,7 +1182,7 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			case off.keptOff(k):
 				changed[k] = false
 				removed[off.of[k]] = true
-			case off.reopened(k) && set[k] && !blanked[k] && req.Values[k] == nil && byKey[k].Group != "" && groupOff(byKey[k].Group, values):
+			case off.reopened(k) && set[k] && !blanked[k] && req.Values[k] == nil && byKey[k].Group != "" && blockOff(byKey[k].Group, values, set, req.Operators, baseDoc):
 				// A block inside it switched off on its own: written again.
 				changed[k] = true
 			case off.reopened(k) && set[k] && !blanked[k] && req.Values[k] == nil && inherited(baseDoc, k):
@@ -894,7 +1195,7 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		}
 		raw, err := off.reopen(raw)
 		if err != nil {
-			return whole, "rewritten", nil
+			return whole()
 		}
 		text, err := patchFields(raw, keys, changed, func(k, ind string) (string, error) {
 			f := byKey[k]
@@ -916,7 +1217,7 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 				return fmt.Sprintf("\n%s  - {value: %s}", ind, s), err
 			}
 			text, err := render(k, ind)
-			if err == nil && liabilityMapRemoval(f) {
+			if _, given := values[k].(listChanges); err == nil && !given && liabilityMapRemoval(f) {
 				text = withMapRemovals(text, baseDoc.At(k))
 			}
 			return text, err
@@ -927,25 +1228,39 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			return !set[k] || req.Values[k] == nil || omitted(byKey[k], values[k], dir)
 		})
 		if err != nil {
-			return whole, "rewritten", nil
+			return whole()
+		}
+		var blocks []string
+		for _, k := range keys {
+			if _, given := values[k].(listChanges); given {
+				continue // says its changes alone already
+			}
+			if _, op := req.Operators[k]; changed[k] && set[k] && !op && !blanked[k] && byKey[k].Item != nil {
+				blocks = append(blocks, k)
+			}
+		}
+		if own, err := withoutInherited(first, text, blocks, baseDoc); err == nil {
+			text = own
 		}
 		// A field switched off removes its block from the base: group: ~.
 		p, err := yamlx.NewPatch(text)
 		if err != nil {
-			return whole, "rewritten", nil
+			return whole()
 		}
 		for _, k := range keys {
 			f := byKey[k]
 			if !changed[k] || !set[k] || req.Values[k] != nil || f.Group == "" || removed[f.Group] || blanked[k] {
 				continue
 			}
-			// The block is off when none of its fields has a value; else
-			// only this key is removed from the base (key: null).
-			off := true
-			for _, g := range sch.Fields {
-				if g.Group == f.Group && req.Values[g.Key] != nil {
-					off = false
-				}
+			if _, op := req.Operators[k]; op {
+				continue // written above, over a base that leaves it out
+			}
+			// The block is off when the save sets every key of it at none
+			// (blockOff); else only this key is removed from the base
+			// (key: null), left out where neither has the block.
+			off := blockOff(f.Group, values, set, req.Operators, baseDoc)
+			if !off && !inherited(baseDoc, f.Group) && nothingSet(f.Group, values, set, req.Operators) {
+				continue
 			}
 			target := k
 			if off {
@@ -959,19 +1274,19 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 			// file's own blank (a loan rate left out), its block still on.
 			if off && !inherited(baseDoc, target) {
 				if err := p.Delete(target); err != nil {
-					return whole, "rewritten", nil
+					return whole()
 				}
 				continue
 			}
 			if err := p.Set(target, func(string) string { return " ~" }, nil); err != nil {
-				return whole, "rewritten", nil
+				return whole()
 			}
 		}
 		return p.Bytes(), "patched", nil
 	}
 	// The whole file from emitAssumptions: what a new file is, and the
 	// check that every required value is there.
-	fresh := func() ([]byte, error) {
+	fresh := func(values map[string]any) ([]byte, error) {
 		v := map[string]any{}
 		for k, x := range values {
 			v[k] = x
@@ -981,26 +1296,33 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		}
 		return emitAssumptions(v, dir)
 	}
-	whole, err := fresh()
-	if err != nil {
-		return nil, "", err
-	}
+	wholeText, werr := fresh(values)
+	whole := func() ([]byte, string, error) { return wholeText, "rewritten", werr }
 	if !exists || req.Rewrite {
-		return whole, mode(exists), nil
+		return wholeText, mode(exists), werr
 	}
-	if yamlx.HasExtends(raw) {
+	if werr == nil && yamlx.HasExtends(raw) {
 		return nil, "", errors.New("this file is based on another: open it from its product page to save it")
 	}
 	origOld, err := parseAssumptions(raw)
 	if err != nil {
-		return whole, "rewritten", nil
+		return whole()
 	}
 	fillBlocks(origOld, req.Product)
 	blankAbsent(origOld, req.Product, parsedDoc(raw))
 	if err := liabilityToPage(sch, origOld); err != nil {
-		return whole, "rewritten", nil
+		return whole()
 	}
 	orig := jsonRoundMap(origOld)
+	if werr != nil {
+		// What stops it may be a blank the file already has, in a list the
+		// save leaves alone.
+		if kept := keptBlanks(keys, values, orig, req.Values); kept == nil {
+			return whole()
+		} else if _, err := fresh(kept); err != nil {
+			return nil, "", err
+		}
+	}
 	changed := map[string]bool{}
 	for _, k := range keys {
 		if !sameValue(orig[k], req.Values[k]) {
@@ -1008,37 +1330,62 @@ func (s *Server) emitDocText(req docReq) ([]byte, string, error) {
 		}
 	}
 	del := func(k string) bool { return req.Values[k] == nil || omitted(byKey[k], values[k], dir) }
-	// An item list that changed (the secondary guarantees, the index
-	// strategies, …) keeps the file's own text for the items and fields
-	// the page left as they were: only what changed is written
-	// (yamlx.PatchSourceValues), so a value put back leaves the file as
-	// it was. Where that cannot be done, the list is written whole.
-	base := raw
-	lists := map[string]bool{}
-	for k := range changed {
-		if byKey[k].Item != nil {
-			lists[k] = true
-		}
-	}
-	if len(lists) > 0 {
-		if listed, err := patchFields(raw, keys, lists, render, del); err == nil {
-			if kept, err := yamlx.PatchSourceValues(raw, listed); err == nil {
-				base = kept
-				for k := range lists {
-					delete(changed, k)
-				}
-			}
-		}
-	}
-	text, err := patchFields(base, keys, changed, render, del)
+	text, err := patchFields(raw, keys, changed, render, del)
 	if err != nil {
 		var pe patchError
 		if errors.As(err, &pe) {
 			return nil, "", err
 		}
-		return whole, "rewritten", nil
+		return whole()
 	}
 	return text, "patched", nil
+}
+
+// keptBlanks is values with a 0 for each blank inside a list the save leaves
+// as the file has it (was, now: the page's values, as opened and as sent): what
+// is checked, never written, so that a blank already in the file stops no save
+// of another input. nil when there is none.
+func keptBlanks(keys []string, values, was, now map[string]any) map[string]any {
+	var out map[string]any
+	for _, k := range keys {
+		if values[k] == nil || !sameValue(was[k], now[k]) {
+			continue
+		}
+		if v, any := zeroBlanks(values[k]); any {
+			if out == nil {
+				out = maps.Clone(values)
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// zeroBlanks is v with a 0 for each blank item of its lists, and whether it
+// had one.
+func zeroBlanks(v any) (any, bool) {
+	had := false
+	switch x := v.(type) {
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			if item == nil {
+				out[i], had = 0.0, true
+				continue
+			}
+			o, h := zeroBlanks(item)
+			out[i], had = o, had || h
+		}
+		return out, had
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			o, h := zeroBlanks(item)
+			out[k], had = o, had || h
+		}
+		return out, had
+	}
+	return v, false
 }
 
 // mode is how a save wrote a file it emitted whole.
@@ -1109,6 +1456,17 @@ func (s *Server) getDoc(r *http.Request) (any, error) {
 		resp, err = s.loadTemplateDoc(q.Get("path"))
 	default:
 		resp, err = s.loadDoc(docKind(q.Get("kind")), q.Get("path"), q.Get("product"))
+		// Only offer repair of an override in this file. An invalid
+		// ancestor belongs to a different document.
+		var target *yamlx.NamedItemError
+		if errors.As(err, &target) && isNamedList(target.Key) && filepath.Clean(target.File) == filepath.Clean(q.Get("path")) {
+			return nil, conflict(errors.New(namedItemWords(target)))
+		}
+		if err == nil && resp.Kind != docLiability && resp.Exists && resp.ExtendsPath != "" {
+			if raw, ok, rerr := readDoc(s.files(), resp.Path); rerr == nil && ok {
+				resp.HeldRules = s.heldRules(resp.Kind, resp.Path, raw)
+			}
+		}
 		if err == nil && resp.Kind == docLiability && resp.Exists {
 			if raw, ok, rerr := readDoc(s.files(), resp.Path); rerr == nil && ok {
 				first := s.firstOwn(resp.Path, raw)
@@ -1119,6 +1477,8 @@ func (s *Server) getDoc(r *http.Request) (any, error) {
 					}
 				}
 				resp.First = &firstState{Own: own}
+				resp.HeldRules = s.heldRules(resp.Kind, resp.Path, raw)
+				resp.HeldItems = s.heldItems(resp.Path, raw)
 			}
 		}
 	}
@@ -1133,7 +1493,52 @@ func (s *Server) saveDoc(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.save(req), nil
+	req.loads = &tableLoads{max: maxTableLoads}
+	return s.saveCounted(req), nil
+}
+
+// saveCounted is saveDoc's save, its tables' checks counted in req.loads.
+func (s *Server) saveCounted(req docReq) map[string]any {
+	out := map[string]any{"ok": false, "saved": false}
+	if !req.TablesOnly {
+		out = s.save(req)
+	}
+	if out["saved"] != true {
+		s.judgeTables(req)
+		// What the page does not say yet: a table refused beside another
+		// field, or of a save it stopped; one kept that was not checked.
+		refused, stops := s.tableWords(req)
+		said, _ := out["errors"].([]string)
+		if ls := uiTexts(refused); slices.ContainsFunc(ls, func(l string) bool { return !slices.Contains(said, l) }) {
+			out["table_errors"] = uiMessages(refused)
+		}
+		if stops != nil {
+			out["tables_unchecked"] = uiMessages(stops)
+		}
+	} else {
+		s.tablesSaved(req)
+	}
+	return out
+}
+
+// namedTwice is the first name two items of one of the fields' lists of
+// named items have, "" for none.
+func namedTwice(fields []assumptionField, values map[string]any) string {
+	for _, f := range fields {
+		if !slices.ContainsFunc(f.Item, func(x assumptionField) bool { return x.Key == "name" }) {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, x := range asList(values[f.Key]) {
+			m, _ := x.(map[string]any)
+			name, _ := m["name"].(string)
+			if name = strings.TrimSpace(name); name != "" && seen[name] {
+				return name
+			}
+			seen[name] = true
+		}
+	}
+	return ""
 }
 
 // save writes a document ({ok, saved, mode, errors}), as saveDoc answers.
@@ -1160,9 +1565,34 @@ func (s *Server) save(req docReq) map[string]any {
 			return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
 		}
 	}
+	if err := s.wholeTableRefusal(req); err != nil {
+		return saveFailure(err)
+	}
+	updates, err := s.refreshParts(&req)
+	if err != nil {
+		return saveFailure(err)
+	}
+	updates = s.settleItems(&req, updates)
 	req, dropped := s.leaveOut(req)
+	if err := s.dropRefusal(req); err != nil {
+		// Nothing written: the page keeps its draft and names the field at
+		// the top ("Not saved:"), where a field its choice hides is seen.
+		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	}
+	if req.Kind == docValuation {
+		// Said as the valuation's page says it, before its loader's words
+		// (every other kind's list is its loader's to refuse).
+		if name := namedTwice(documentSchemas[req.Kind].Fields, req.Values); name != "" {
+			return saveFailure(fmt.Errorf(textNameTaken, name))
+		}
+	}
 	text, mode, err := s.emitDoc(req)
 	if err != nil {
+		if refused := refusedValues(nil, err, nil, nil); refused != nil {
+			// A value its field cannot take, found before anything is
+			// written: said at its field, the page keeping it.
+			return map[string]any{"ok": false, "saved": false, "refused": true, "errors": uiTexts(err), "messages": uiMessages(err)}
+		}
 		return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
 	}
 	// A save must leave a file that loads. The exceptions are a file that
@@ -1194,27 +1624,127 @@ func (s *Server) save(req docReq) map[string]any {
 		}
 		text = patched
 	}
+	// A number where only a table file loads is never written (K56): the
+	// file stays as it was and the page keeps its draft.
+	if req.Kind == docLiability {
+		if err := flatRateRefusal(before, text); err != nil {
+			return map[string]any{"ok": false, "saved": false, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+		}
+	}
 	// The file as it was, checked: what the save's own values add to it.
 	var was error
+	tableBroke := false
 	if existed {
-		was = s.saveCheck(req)
+		was, tableBroke = s.checkBeforeTables(req)
 	}
 	strict := !req.Draft && (!existed || (!product && was == nil))
+	// A sensitivity's file over a product that loads is never given a
+	// schedule with no rate (an emptied rule among rules by policy: Default
+	// alone is written as left out, leaveOut): the run would stop on it
+	// for every line (K64). The save is refused and the file left byte for
+	// byte, the page keeping its draft.
+	sensOver := product && existed && s.sensitivityOverride(req.Path)
+	if sensOver && !req.Draft && was == nil && len(emptySchedulesLeft(req.Values, setOf(req.Overrides))) > 0 {
+		strict = true
+	}
 	if existed {
 		// Back to what it was earlier in this session: as it was then.
 		text = s.earlierText(req, before, text)
+	}
+	// A code mapping the loader refuses whatever the assumption (codes
+	// mapped to a table block: a rider's rate, assumptions.CodesFormErrors)
+	// is never written, on any liability file, a product's or a
+	// sensitivity's: refused before the file is touched, said at its field,
+	// the page's draft kept. One the file already held is not the save's.
+	if req.Kind == docLiability {
+		if err := addedCodesForms(before, text); err != nil {
+			return saveFailure(err)
+		}
+	}
+	// The sensitivities over a product that change its lists' items by name
+	// follow a rename or removal this save makes (list_renames.go).
+	var followers []listFollower
+	if product && existed && !req.Draft && !sensOver {
+		followers = s.listFollowers(req.Path)
+	}
+	// A rule left with no value where the file needs one is refused before
+	// the file is written, on a file that loads (blankrules.go): the file
+	// kept as it was, the page keeping the rules to finish.
+	if product && existed && was == nil && !req.Draft {
+		if refused := s.checkBlankRules(req, text); refused != nil {
+			return map[string]any{"ok": false, "saved": false, "refused": true, "errors": uiTexts(refused), "messages": uiMessages(refused)}
+		}
+	}
+	// Standard loans left with no collateral rate by this save: refused
+	// before anything is written, at the field (loancollateral.go).
+	var prior []byte
+	if existed {
+		prior = before
+	}
+	if product && !req.Draft {
+		if cerr := collateralRefusal(req.Path, req.Product, prior, []byte(text), s.sensitivityOverride(req.Path)); cerr != nil {
+			return map[string]any{"ok": false, "saved": false, "refused": true, "errors": uiTexts(cerr), "messages": uiMessages(cerr)}
+		}
+	}
+	// A sensitivity's file that loads is never given dividends mixing two
+	// methods, nor dividends its line's participating records cannot run
+	// (ACT-158): the text is checked before anything is written, the file
+	// left byte for byte and the page keeping its draft.
+	if sensOver && was == nil && !req.Draft && dividendsChanged(before, text) {
+		if checked, derr := s.checkText(req.Path, text, func(tmp string) error { return s.liabilityCheck(req, tmp) }); checked && dividendsRefusal(derr) && !s.baseRefusesDividends(req) {
+			return map[string]any{"ok": false, "saved": false, "errors": uiTexts(derr), "messages": uiMessages(derr)}
+		}
 	}
 	if err := write(req.Path, text); err != nil {
 		return saveFailure(err)
 	}
 	s.wrote(req.Path, text)
 	err = s.saveCheck(req)
+	// Codes the loader refuses for the assumption's type (a mapping of one
+	// number to each code on a table block, which the text alone does not
+	// show) are put back the same way: never left on disk.
+	if refused := refusedCodesForms(was, err); refused != nil {
+		err, strict = refused, true
+	}
+	// A list or block saved with text where a number goes is put back too
+	// (heldtext.go), also when the file held the text before.
+	if existed && req.Kind == docLiability && !req.Draft {
+		if refused := refusedText(before, text, was, err); refused != nil {
+			err, strict = refused, true
+		}
+	}
+	var tableStops error // what kept a table this save wrote from being checked
+	// A table this save wrote over that keeps the document from loading is
+	// refused with it, a product's as well: the page takes it back.
+	// So is a table it wrote that the document now names, when the loader's
+	// error names it.
+	// So is one refused on its own account, beside or behind an error the
+	// document already had: what is said is then the table's.
+	if err != nil && !req.Draft {
+		if tableBroke || s.newTableRefused(req, was, err) {
+			strict = true
+		} else if own, stops := s.ownTableErrors(req); own != nil {
+			err, strict = own, true
+		} else {
+			tableStops = stops
+		}
+	}
 	// A value the save set that breaks its range is never written, on any
 	// file (IV1f): it is said at its field, the file left as it was.
 	rangeOnly := false
-	if refused := refusedValues(was, err); refused != nil && !strict {
+	if refused := refusedValues(was, err, parsedDoc(before), parsedDoc(text)); refused != nil && !strict {
 		err = refused
 		strict, rangeOnly = true, true
+	}
+	// An every-product file whose crediting would newly stop a product's run
+	// is put back; what else stops one is said on a file that is kept.
+	var wontRun []error
+	var unchecked error
+	if err == nil {
+		var stops []error
+		if stops, wontRun, unchecked = s.everyProductStops(req, before); stops != nil {
+			err, strict = errors.Join(stops...), true
+		}
 	}
 	// A blank is never a reason to refuse a save: it loads as none. A file
 	// the loader refuses for another reason is put back.
@@ -1235,9 +1765,36 @@ func (s *Server) save(req docReq) map[string]any {
 		}
 		return out
 	}
+	followed, ferr := s.followItemNames(followers)
+	err = errors.Join(err, ferr)
 	out := map[string]any{"ok": err == nil, "saved": true, "mode": mode, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}
+	if wontRun != nil {
+		out["wont_run"] = uiMessages(errors.Join(wontRun...))
+	} else if unchecked != nil {
+		out["unchecked"] = projectionMessages(unchecked)
+	}
+	if tableStops != nil {
+		out["tables_unchecked"] = uiMessages(tableStops)
+	}
+	if len(followed) > 0 {
+		out["followed"] = followed
+	}
+	if len(updates) > 0 {
+		out["base_updates"] = updates
+	}
+	if sensOver {
+		if held := s.heldItems(req.Path, text); held != nil {
+			out["held_items"] = held
+		}
+	}
+	if left := leftToBase(req, text); len(left) > 0 {
+		out["to_base"] = left
+	}
 	if len(dropped) > 0 {
 		out["dropped"] = dropped
+	}
+	if req.Kind == docLiability && req.AllLines {
+		out["merged_parts"], out["whole_parts"] = s.mergedParts(req.Path, text), wholeParts(text)
 	}
 	if req.Kind == docLiability && !req.New {
 		if users := s.assumptionsUsers(req.Path); len(users) > 1 {
@@ -1276,18 +1833,50 @@ func (s *Server) assumptionsUsers(path string) []string {
 	return out
 }
 
-// refusedValues are the range errors (yamlx.ValueError) in after, the
-// check of a file a save wrote, that before, the check of the file as it
-// was (nil: a new file), did not have: values the save set that break
-// their range. A range error the file already had is not the save's, and
-// does not stop it. nil when there are none.
-func refusedValues(before, after error) error {
+// addedCodesForms are the code mappings in after, the text a save would
+// write, that map codes to a mapping or a list (assumptions.CodesFormErrors)
+// and that before, the file as it is (nil: a new file), did not hold:
+// ones the save adds. nil when there are none.
+func addedCodesForms(before, after []byte) error {
 	had := map[string]int{}
-	for _, m := range yamlx.ValueMessages(before) {
+	for _, e := range codesFormsIn(assumptions.CodesFormErrors(before)) {
+		had[e.Key]++
+	}
+	var out []error
+	for _, e := range codesFormsIn(assumptions.CodesFormErrors(after)) {
+		if had[e.Key] > 0 {
+			had[e.Key]--
+			continue
+		}
+		out = append(out, e)
+	}
+	return errors.Join(out...)
+}
+
+// refusedCodesForms are the loader's refusals of codes for an
+// assumption's type (assumptions.CodesFormRule) in after, the check of a
+// file a save wrote, that before, the check of the file as it was, did not
+// have, each as the loader says it; nil when there are none. They are
+// found by their words: over a base the decode keeps an error's text, not
+// its type.
+func refusedCodesForms(before, after error) error {
+	of := func(err error) []string {
+		var out []string
+		for _, m := range splitErr(err) {
+			for _, l := range strings.Split(m, "\n") {
+				if strings.Contains(l, assumptions.CodesFormRule) {
+					out = append(out, strings.TrimSpace(l))
+				}
+			}
+		}
+		return out
+	}
+	had := map[string]int{}
+	for _, m := range of(before) {
 		had[m]++
 	}
 	var out []error
-	for _, m := range yamlx.ValueMessages(after) {
+	for _, m := range of(after) {
 		if had[m] > 0 {
 			had[m]--
 			continue
@@ -1295,6 +1884,31 @@ func refusedValues(before, after error) error {
 		out = append(out, errors.New(m))
 	}
 	return errors.Join(out...)
+}
+
+// codesFormsIn are the CodesFormErrors in err (a join, a wrap, a tree of
+// them), each once, in order.
+func codesFormsIn(err error) []*assumptions.CodesFormError {
+	if err == nil {
+		return nil
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []*assumptions.CodesFormError
+		for _, e := range j.Unwrap() {
+			out = append(out, codesFormsIn(e)...)
+		}
+		return out
+	}
+	for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+		if _, ok := e.(interface{ Unwrap() []error }); ok {
+			return codesFormsIn(e)
+		}
+	}
+	var cf *assumptions.CodesFormError
+	if errors.As(err, &cf) {
+		return []*assumptions.CodesFormError{cf}
+	}
+	return nil
 }
 
 // saveCheck loads a saved document with its kind's loader, the way a run
@@ -1309,16 +1923,27 @@ func (s *Server) saveCheck(req docReq) error {
 	case req.Template:
 		return checkTemplate(req.Path)
 	case req.Kind != docLiability:
-		return s.checkInRun(req.Kind, req.Path)
+		return s.checkInRunAs(req.Kind, req.inModel(), req.Path)
 	}
+	return s.liabilityCheck(req, req.Path)
+}
+
+// liabilityCheck is saveCheck of a liability file, the save's, read at
+// path (the file itself, or the text a save would write: checkBlankRules).
+func (s *Server) liabilityCheck(req docReq, path string) error {
 	opts := s.runLiabilityOptions()
 	opts.Blocks = projection.ProductBlocks(req.Product) // a product block left out loads blank
-	b, err := assumptions.LoadBasisWith(req.Path, opts)
+	b, err := assumptions.LoadBasisWith(path, opts)
 	if err == nil && req.Product != "" {
 		err = projection.CheckBasis(req.Product, b)
 	}
 	if err == nil && req.Line != "" { // a guarantee's end read per policy, on the line's records, as the run reads them
 		err = s.guaranteeEnds(req.Line, guaranteesOf(b)).err
+	}
+	if err == nil && req.Line != "" && (req.parCheck || s.sensitivityOverride(req.inModel())) { // a sensitivity's dividends against the line's participating records
+		if perr := s.parRecords(req.Line, req.Product, b); perr != nil && (req.parCheck || !s.baseRefusesDividends(req)) {
+			err = perr // not a sensitivity's when its base has it too (inherited)
+		}
 	}
 	return err
 }
@@ -1327,6 +1952,12 @@ func (s *Server) previewDoc(r *http.Request) (any, error) {
 	req, err := decode[docReq](r)
 	if err != nil {
 		return nil, err
+	}
+	if req.Check { // only the file's check, before its save writes a table
+		return map[string]any{"yaml": "", "errors": []string{}, "before": s.checkFirst(req)}, nil
+	}
+	if _, err := s.refreshParts(&req); err != nil {
+		return map[string]any{"yaml": "", "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}, nil
 	}
 	req, _ = s.leaveOut(req)
 	text, mode, err := s.emitDoc(req)

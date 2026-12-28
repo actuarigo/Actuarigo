@@ -10,9 +10,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/store"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
 	"github.com/actuarigo/actuarigo/reporting/period"
@@ -60,6 +63,7 @@ func samePortfolioTopology(prior, current *projection.Structure, portfolio strin
 func (r *rolled) prepareAssetTransition(in rollIn) {
 	r.actualHoldings = map[string]bool{}
 	r.actualCash = map[string]bool{}
+	r.builtinHoldings = map[string]bool{}
 	old := in.prior.AssetFiles()
 	current := in.current.AssetFiles()
 	priorStructure, currentStructure := in.prior.AssetStructure(), in.current.AssetStructure()
@@ -69,6 +73,10 @@ func (r *rolled) prepareAssetTransition(in rollIn) {
 		}
 		hp, e := filepath.Rel(in.dir, f.File)
 		if e != nil {
+			continue
+		}
+		if layout.Builtin(f.Layout) {
+			r.builtinHoldings[hp] = true
 			continue
 		}
 		lp, e := filepath.Rel(in.dir, f.Layout)
@@ -99,6 +107,28 @@ func (r *rolled) prepareAssetTransition(in rollIn) {
 	}
 }
 
+// builtinHoldingsNote says, on the steps it touches, what the analysis of
+// change does with the holdings in file, read through a built-in layout.
+func builtinHoldingsNote(file string) string {
+	return fmt.Sprintf("holdings: %s is read through a built-in layout, so its holdings are not rolled forward between closes. Their whole movement is shown in the last step before closing; the opening and closing balances are right. Use a layout file to see the steps.", file)
+}
+
+// noteBuiltin notes the prior's holdings files (names) when those read
+// through a built-in layout keep any from being rolled.
+func (r *rolled) noteBuiltin(names []string, note noteFunc) {
+	var others []string
+	for _, n := range names {
+		if r.builtinHoldings[n] {
+			note("%s", builtinHoldingsNote(n))
+		} else {
+			others = append(others, n)
+		}
+	}
+	if len(others) > 0 {
+		note("holdings: kept the prior's %s too: none are rolled forward when some cannot be", strings.Join(others, ", "))
+	}
+}
+
 func (r *rolled) restoreActualHoldings(held, current InputSet) (InputSet, []string) {
 	if r.actualHoldings == nil {
 		return held.with([]InputRole{"holdings"}, current), nil
@@ -112,13 +142,15 @@ func (r *rolled) restoreActualHoldings(held, current InputSet) (InputSet, []stri
 		}
 		if r.actualHoldings[p] {
 			out.files[p] = e
-		} else {
+		} else if !r.builtinHoldings[p] {
 			notes = append(notes, fmt.Sprintf("holdings: %s deferred until closing because its declared destination or account membership changed; prior rolled state retained", p))
 		}
 	}
 	for _, p := range held.paths() {
 		e := held.files[p]
-		if e.has([]InputRole{"holdings"}) && !r.actualHoldings[p] {
+		if e.has([]InputRole{"holdings"}) && r.builtinHoldings[p] {
+			notes = append(notes, builtinHoldingsNote(p))
+		} else if e.has([]InputRole{"holdings"}) && !r.actualHoldings[p] {
 			notes = append(notes, fmt.Sprintf("holdings: prior destination %s retained until closing; no account transfer inferred", p))
 		}
 	}
@@ -154,10 +186,10 @@ func preserveAssetDeclarations(st *store.Store, prior, current InputSet) (InputS
 			return InputSet{}, e
 		}
 		var before, after yaml.MapSlice
-		if e = yaml.UnmarshalWithOptions(a, &before, yaml.UseOrderedMap()); e != nil {
+		if e = yamlx.Unmarshal(a, &before, yaml.UseOrderedMap()); e != nil {
 			return InputSet{}, e
 		}
-		if e = yaml.UnmarshalWithOptions(b, &after, yaml.UseOrderedMap()); e != nil {
+		if e = yamlx.Unmarshal(b, &after, yaml.UseOrderedMap()); e != nil {
 			return InputSet{}, e
 		}
 		changed := false
@@ -230,10 +262,10 @@ func (e *topologyUnavailable) Error() string { return e.why }
 // actual treaty/asset term stays at its declared NonEconomic transition.
 func deferDealPortfolio(prior, current []byte) ([]byte, bool, error) {
 	var a, b yaml.MapSlice
-	if e := yaml.UnmarshalWithOptions(prior, &a, yaml.UseOrderedMap()); e != nil {
+	if e := yamlx.Unmarshal(prior, &a, yaml.UseOrderedMap()); e != nil {
 		return nil, false, e
 	}
-	if e := yaml.UnmarshalWithOptions(current, &b, yaml.UseOrderedMap()); e != nil {
+	if e := yamlx.Unmarshal(current, &b, yaml.UseOrderedMap()); e != nil {
 		return nil, false, e
 	}
 	index := func(m yaml.MapSlice, key string) int {

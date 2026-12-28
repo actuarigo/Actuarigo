@@ -66,6 +66,9 @@ func TableKindOf(word string) string {
 // name ("# workbook:", no folder), the date ("# imported:", YYYY-MM-DD)
 // and a fingerprint of its contents as the import wrote them ("# imported
 // values:"). Older imports recorded a fingerprint of just the rows.
+// AcrossColumns is how the table page lays out a table of one index: its
+// index across the columns ("# index across columns: yes"), else down the
+// rows.
 // None changes how a table is read.
 type TableMetadata struct {
 	Name           string `json:"name,omitempty"`
@@ -78,6 +81,7 @@ type TableMetadata struct {
 	Between        string `json:"between,omitempty"`
 	PastLastRow    string `json:"past_last_row,omitempty"`
 	PastLastColumn string `json:"past_last_column,omitempty"`
+	AcrossColumns  bool   `json:"across_columns,omitempty"`
 	Workbook       string `json:"workbook,omitempty"`
 	Imported       string `json:"imported,omitempty"`
 	ImportedValues string `json:"imported_values,omitempty"`
@@ -89,10 +93,10 @@ func (m TableMetadata) Provenance() TableMetadata {
 	return TableMetadata{Workbook: m.Workbook, Imported: m.Imported, ImportedValues: m.ImportedValues}
 }
 
-// WithoutProvenance is m with its provenance lines cleared: the header
-// lines a workbook's tab carries.
+// WithoutProvenance is m with its provenance lines and its page layout
+// (AcrossColumns) cleared: the header lines a workbook's tab carries.
 func (m TableMetadata) WithoutProvenance() TableMetadata {
-	m.Workbook, m.Imported, m.ImportedValues = "", "", ""
+	m.Workbook, m.Imported, m.ImportedValues, m.AcrossColumns = "", "", "", false
 	return m
 }
 
@@ -137,6 +141,7 @@ func (m TableMetadata) WriteTo(w io.Writer) (int64, error) {
 		{"name", m.Name, false}, {"kind", m.Kind, true}, {"for", m.For, true}, {"source", m.Source, false},
 		{"table date", m.TableDate, true}, {"prescribed", yesIf(m.Prescribed), true}, {"units", m.Units, false},
 		{"between rows", m.Between, false}, {"past last row", m.PastLastRow, false}, {"past last column", m.PastLastColumn, false},
+		{"index across columns", yesIf(m.AcrossColumns), true},
 		{"workbook", m.Workbook, true}, {"imported", m.Imported, true}, {"imported values", m.ImportedValues, true},
 	} {
 		value := strings.TrimSpace(field.value)
@@ -214,7 +219,7 @@ func (m *TableMetadata) Set(key, value string) error {
 	return m.set(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "_", " ")), strings.TrimSpace(value))
 }
 
-// yesIf is "yes" when b, else blank (prescribed's line).
+// yesIf is "yes" when b, else blank (a yes or no line's value).
 func yesIf(b bool) string {
 	if b {
 		return "yes"
@@ -261,7 +266,7 @@ func (m *TableMetadata) set(key, value string) error {
 		return nil
 	case "imported values":
 		field = &m.ImportedValues
-	case "prescribed":
+	case "prescribed", "index across columns":
 		if value == "" {
 			return nil
 		}
@@ -269,7 +274,11 @@ func (m *TableMetadata) set(key, value string) error {
 		if err != nil {
 			return err
 		}
-		m.Prescribed = v == "yes"
+		if key == "prescribed" {
+			m.Prescribed = v == "yes"
+		} else {
+			m.AcrossColumns = v == "yes"
+		}
 		return nil
 	case "units":
 		field, allowed = &m.Units, []string{TableUnitRate, TableUnitPerThousand, TableUnitMultiple, TableUnitAmount}

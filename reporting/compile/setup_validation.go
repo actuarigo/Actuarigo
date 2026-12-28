@@ -1,6 +1,7 @@
 package compile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -12,7 +13,9 @@ import (
 // paths and extends retain their meaning. It never replaces the user's file.
 // The candidate, the valuation named valuation, compiles as the close of date
 // reads it (PreviewSetup, PreviewModel: its per-close settings, its scope,
-// its horizon; date "" the model's own date).
+// its horizon; date "" the model's own date). What the file at path already
+// holds for its page to put right (reporting.Repair) refuses no save of
+// something else; what the candidate adds is refused.
 func ValidateSetupContent(path, valuation, projectionPath, date string, body []byte, files map[string][]string) (Requirements, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".reporting-*.yaml")
 	if err != nil {
@@ -27,9 +30,22 @@ func ValidateSetupContent(path, valuation, projectionPath, date string, body []b
 	if err = tmp.Close(); err != nil {
 		return Requirements{}, err
 	}
-	setup, err := reporting.LoadSetup(name, valuation)
+	setup, repairs, err := reporting.ReadSetup(name, valuation)
 	if err != nil {
 		return Requirements{}, err
+	}
+	if len(repairs) > 0 {
+		// Counted: a third group of a name used twice is the candidate's.
+		_, had, _ := reporting.ReadSetup(path, valuation)
+		left := map[string]int{}
+		for _, h := range had {
+			left[h.Said]++
+		}
+		for _, x := range repairs {
+			if left[x.Said]--; left[x.Said] < 0 {
+				return Requirements{}, errors.New(x.Said)
+			}
+		}
 	}
 	plans, err := LoadPlans(setup, StoreBuiltins(setup.StoreFolder(projectionPath)))
 	if err != nil {

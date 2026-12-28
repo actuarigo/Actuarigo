@@ -10,6 +10,7 @@
 // basis, drawn only while a traditional life product runs (D12).
 
 import { h, button, fill, switchInput, resolvePath } from "../ui.js";
+import { relTo } from "../picker.js";
 import { tagChips } from "../tags.js";
 import { kgroup, row, menuField, dropdown, fileRow } from "../kit.js";
 import { projectionSection, and } from "./projection_sections.js";
@@ -154,7 +155,7 @@ projectionSection("liabilities", {
     const runsTraditional = () => lines.some((l) => traditional.has(l.product) && pm.included(l.name));
     const nfValue = () => (rv.nonforfeiture && rv.nonforfeiture !== "none" ? resolvePath(runDir, rv.nonforfeiture) : "");
     // fromRun: a path picked, written relative to the run file.
-    const fromRun = (abs) => (abs.startsWith(runDir + "/") ? abs.slice(runDir.length + 1) : abs);
+    const fromRun = (abs) => relTo(runDir, abs);
     const setBasis = (v) => { rv.nonforfeiture = v; pm.touch("run"); drawLines(); };
     const cashGroup = () => {
       if (!runsTraditional()) return null;

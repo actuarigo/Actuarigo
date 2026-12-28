@@ -403,3 +403,32 @@ func TestEndowmentRejected(t *testing.T) {
 		t.Errorf("an endowment on a nonforfeiture basis: %v", err)
 	}
 }
+
+// A survival benefit of 0% of the face, how a page saves Survival benefits
+// On with nothing typed (ACT-346), is none: it runs where a benefit paid
+// cannot (a term ending with its year, a nonforfeiture basis), to the same
+// numbers as no survival benefits, the death benefit reduced or not.
+func TestZeroSurvivalBenefitIsNone(t *testing.T) {
+	b := endowBasis(t, "liability_assumptions_endowment.yaml")
+	zero := []assumptions.SurvivalBenefit{{PolicyYear: 1, PctOfFace: 0}}
+	for _, reduced := range []bool{false, true} {
+		for _, nonforf := range []bool{false, true} {
+			for years, mode := range map[int]PremiumMode{1: Single, 20: Annual} {
+				run := func(sb []assumptions.SurvivalBenefit) map[string][]float64 {
+					e := engineFor(t, withEndowment(b, endowmentBlock(1, sb, reduced, false)), ProductEndowment)
+					if nonforf {
+						e.SetNonforfeitureBasis(risingNF{})
+					}
+					cf, err := e.Project(newborn("Z", years, mode, years, 500))
+					if err != nil {
+						t.Fatalf("reduced %v, nonforfeiture %v, %d years, %v: %v", reduced, nonforf, years, sb, err)
+					}
+					return floatColumns(&cf.Flows)
+				}
+				if got, want := run(zero), run(nil); !reflect.DeepEqual(got, want) {
+					t.Errorf("reduced %v, nonforfeiture %v, %d years: a benefit of 0%% moves the projection", reduced, nonforf, years)
+				}
+			}
+		}
+	}
+}

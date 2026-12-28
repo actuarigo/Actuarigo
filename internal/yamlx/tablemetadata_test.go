@@ -185,3 +185,32 @@ func TestTableProvenance(t *testing.T) {
 		t.Errorf("imported: soon: %v", err)
 	}
 }
+
+// ACT-197: "# index across columns: yes" is read, written only when set
+// and read back; anything but yes or no is refused. It is the page's
+// layout, not a header line a workbook's tab carries.
+func TestTableAcrossColumns(t *testing.T) {
+	for lines, want := range map[string]bool{"": false, "# index across columns: no\n": false, "# index across columns: yes\n": true} {
+		if m, _ := readMeta(t, "# actuarigo table: 1\n"+lines+"attained_age,rate\n"); m.AcrossColumns != want {
+			t.Errorf("%q: across %v, want %v", lines, m.AcrossColumns, want)
+		}
+	}
+	if _, _, _, err := TableMetadataReader(strings.NewReader("# actuarigo table: 1\n# index across columns: maybe\nattained_age,rate\n")); err == nil || !strings.Contains(err.Error(), "yes or no") {
+		t.Errorf("across: maybe: %v", err)
+	}
+	var b bytes.Buffer
+	if _, err := (TableMetadata{Name: "x", Source: "y"}).WriteTo(&b); err != nil || strings.Contains(b.String(), "across") {
+		t.Errorf("down the rows writes %q (%v)", b.String(), err)
+	}
+	b.Reset()
+	in := TableMetadata{Name: "x", Source: "y", AcrossColumns: true}
+	if _, err := in.WriteTo(&b); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := readMeta(t, b.String()+"attained_age,rate\n"); got != in {
+		t.Errorf("read back %+v, want %+v", got, in)
+	}
+	if in.WithoutProvenance().AcrossColumns {
+		t.Error("the layout counts as a header line of a workbook's tab")
+	}
+}

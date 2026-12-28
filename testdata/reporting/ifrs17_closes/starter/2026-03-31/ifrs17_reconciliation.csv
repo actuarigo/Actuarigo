@@ -450,19 +450,19 @@ cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,mea
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,measurement components,Cash flows,,,,-281826.102186,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2022,Other,issued,measurement components,Closing,,,,9341614.900297,79868.843996,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Opening,11706401.922933,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-10339.945607,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,12961.174707,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Insurance revenue,-11507.937778,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,14129.166878,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,105242.030392,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Investment components,-212229.722218,0.000000,212229.722218,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Investment components,-211061.730046,0.000000,211061.730046,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-866.633715,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-212229.722218,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-2034.625886,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-211061.730046,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-12094.540992,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,remaining coverage and incurred claims,Closing,11589074.285501,0.000000,0.000000,,,
@@ -473,24 +473,24 @@ cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,mea
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,CSM recognized for the services provided,,,,0.000000,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,"Risk adjustment: release for the risk expired, net of interest accreted",,,,0.000000,2621.229100,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Other changes in the risk adjustment (all in the insurance service result),,,,0.000000,0.000000,0.000000
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Experience adjustments,,,,0.000000,0.000000,0.000000
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Experience adjustments,,,,-0.000000,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Insurance finance income or expenses,,,,105242.030392,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Cash flows,,,,-225190.896924,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2023,Other,issued,measurement components,Closing,,,,11494251.904425,94822.381076,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Opening,10873773.805919,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-10151.182532,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,12372.035999,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Insurance revenue,-10963.640174,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,13184.493642,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Insurance finance income or expenses,103065.595516,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Investment components,-144508.006296,0.000000,144508.006296,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Investment components,-143695.548654,0.000000,143695.548654,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1124.754574,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-144508.006296,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1937.212216,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-143695.548654,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-11247.281425,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,remaining coverage and incurred claims,Closing,10822180.212608,0.000000,0.000000,,,
@@ -506,22 +506,22 @@ cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,mea
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,measurement components,Cash flows,,,,-156880.042295,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2024,Other,issued,measurement components,Closing,,,,10749144.089557,73036.123051,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Opening,7525841.890000,363792.623189,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,286.905560,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,5222.295810,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance revenue,291.562560,0.000000,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,5546.066135,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4099.118797,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4427.546122,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance finance income or expenses,78063.240676,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Investment components,-59952.628925,0.000000,59952.628925,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Investment components,-59628.858601,0.000000,59628.858601,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-850.630295,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-59952.628925,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-1174.400619,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-59628.858601,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-4371.665516,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
-cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Closing,7544239.407310,359693.504391,0.000000,,,
+cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,remaining coverage and incurred claims,Closing,7544567.834635,359365.077067,0.000000,,,
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Opening,,,,7844655.458472,44979.054717,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
@@ -534,22 +534,22 @@ cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,m
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Cash flows,,,,-65174.924736,0.000000,0.000000
 cohort,bermuda,bm_myga,Fixed deferred annuity (FDA / MYGA),2025,Onerous,issued,measurement components,Closing,,,,7857543.774412,46389.137289,0.000000
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Opening,99122820.996433,363792.623189,0.000000,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance revenue,-104617.589643,0.000000,0.000000,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,105841.968916,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance revenue,-106593.382456,0.000000,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,108146.189054,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,0.000000,0.000000,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4099.118797,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-4427.546122,0.000000,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,907005.033948,0.000000,0.000000,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Investment components,-2731645.213783,0.000000,2731645.213783,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Investment components,-2729340.993644,0.000000,2729340.993644,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Premiums received,0.000000,0.000000,0.000000,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-4124.252258,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-2731645.213783,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-6428.472397,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-2729340.993644,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-101717.716657,,,
 block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
-block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Closing,97193563.226956,359693.504391,0.000000,,,
+block,bermuda,bm_myga,,,,issued,remaining coverage and incurred claims,Closing,97193891.654281,359365.077067,0.000000,,,
 block,bermuda,bm_myga,,,,issued,measurement components,Opening,,,,98726959.410001,759654.209621,0.000000
 block,bermuda,bm_myga,,,,issued,measurement components,Contracts initially recognized in the period,,,,0.000000,0.000000,0.000000
 block,bermuda,bm_myga,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000
@@ -926,22 +926,22 @@ block,bermuda,bm_spia,,,,issued,measurement components,Insurance finance income 
 block,bermuda,bm_spia,,,,issued,measurement components,Cash flows,,,,909166.609950,0.000000,0.000000
 block,bermuda,bm_spia,,,,issued,measurement components,Closing,,,,109162351.501683,2841396.368473,156567.032946
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Opening,306618520.948966,813169.945359,0.000000,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance revenue,-2398070.556333,0.000000,0.000000,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,2407466.832526,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance revenue,-2400046.349146,0.000000,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Incurred claims and other insurance service expenses,0.000000,0.000000,2409771.052665,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Amortization of insurance acquisition cash flows,0.000000,0.000000,0.000000,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid above or below those expected,0.000000,0.000000,0.000000,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Losses on onerous cohorts and reversals of those losses,0.000000,125089.773844,0.000000,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-12839.069927,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Loss component allocated to the release of the liability,0.000000,-13167.497252,0.000000,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Changes to the liability for incurred claims (past service),0.000000,0.000000,0.000000,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance finance income or expenses,2935592.041543,0.000000,0.000000,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,Investment components,-4028128.452864,0.000000,4028128.452864,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Investment components,-4025824.232725,0.000000,4025824.232725,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Premiums received,3177061.600000,0.000000,0.000000,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Insurance acquisition cash flows paid,0.000000,0.000000,0.000000,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-2274044.790602,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-4028128.452864,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,"Claims paid, other than investment components",0.000000,0.000000,-2276349.010741,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Investment components paid,0.000000,0.000000,-4025824.232725,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,Other insurance service expenses paid,0.000000,0.000000,-133422.041924,,,
 entity,bermuda,,,,,issued,remaining coverage and incurred claims,"Policy loans paid out, net (as expected)",0.000000,0.000000,0.000000,,,
-entity,bermuda,,,,,issued,remaining coverage and incurred claims,Closing,306304975.581313,925420.649276,0.000000,,,
+entity,bermuda,,,,,issued,remaining coverage and incurred claims,Closing,306305304.008638,925092.221951,0.000000,,,
 entity,bermuda,,,,,issued,measurement components,Opening,,,,303032470.588160,3999970.285236,399250.020930
 entity,bermuda,,,,,issued,measurement components,Contracts initially recognized in the period,,,,11135.709233,62583.356064,51370.708546
 entity,bermuda,,,,,issued,measurement components,Changes in estimates that adjust the CSM,,,,0.000000,0.000000,0.000000

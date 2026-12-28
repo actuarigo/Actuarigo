@@ -4,11 +4,12 @@
 // read-back extra premium_paid, PP_1). The section's read-back is
 // premiums.go's, the formula's lines premiumpaid.go's.
 
-import { h, segmented, choiceOptions, num, decimalText, tableChoices, browseTable } from "./ui.js";
+import { h, segmented, choiceOptions, num, typing, decimalText, tableChoices, browseTable } from "./ui.js";
 import { registerEditor, editor, one, flat } from "./form.js";
-import { sourceField, blankShort, sourceMenu, listShape, tablePages } from "./kit.js";
+import { sourceField, blankShort, sourceMenu, listShape, tablePages, tablePart, relTable } from "./kit.js";
 import { mappedColumn, mappedRow, readerOf, unmappedBlank } from "./inforcemap.js";
 import { variedInput, varyWhole } from "./varies.js";
+import { heldDraw, lostAway, losePick, readingColumn, tookAway, NOT_TAKEN } from "./picker.js";
 import { formulaBlock } from "./widgets.js";
 
 // PREMIUM_FIELD is the in-force field of each policy's premium.
@@ -62,6 +63,7 @@ function choosePremiumType(v, ctx) {
   const vals = form.values();
   const keep = held.get(ctx.docPath) || {};
   held.set(ctx.docPath, keep);
+  tookAway(keep, "type");
   for (const [type, keys] of Object.entries(TYPE_KEYS)) {
     for (const k of keys) {
       if (!form.fields.some((g) => g.key === k)) continue;
@@ -141,7 +143,7 @@ function scheduledPremium(f, value, onChange, ctx) {
   const onSource = async (kind, col) => {
     const want = kind === "inforce" ? "fixed_amount" : "fixed_pct";
     if (want !== type) choosePremiumType(want, ctx);
-    if (kind === "inforce" && col && link && (await link.mapField(PREMIUM_FIELD, col)) && ctx.form) ctx.form.redraw();
+    if (kind === "inforce" && col && link && (await readingColumn(() => link.mapField(PREMIUM_FIELD, col), () => {})) && ctx.form) ctx.form.redraw();
   };
   const box = h("div", { class: "krowset", "data-scheduled-premium": type });
   // UI03: the standard field's menu over the premium's two forms: In-force
@@ -154,13 +156,13 @@ function scheduledPremium(f, value, onChange, ctx) {
     const tables = await tableChoices(ctx.dir || "", "");
     const { items, opt: mopt } = sourceMenu({ mode, blank: f.blank ? blankShort(f.blank) : "", valueSmall: "a share, every year",
       columns: cols, columnOn: (c) => mode === "inforce" && c.value === cur, tables });
-    const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
+    const rel = (p) => relTable(ctx.dir, p);
     return { items, opt: mopt, pick: async (v) => {
       if (!v) return;
       if (v.startsWith("inforce:")) return onSource("inforce", v.slice(8));
       if (v === "default") return toPct(null);
-      if (v === "value") return mode === "value" ? undefined : toPct(flat(mode === "table" && Array.isArray(one(value)) && one(value).length ? [one(value)[0]] : []));
-      if (v === "browse") { const p = await browseTable(ctx.dir || "", "", f.name); if (p) toPct([{ when: {}, raw: { from_table: rel(p) } }]); return; }
+      if (v === "value") return mode === "value" ? undefined : toPct(mode === "table" && Array.isArray(one(value)) && one(value).length ? flat([one(value)[0]]) : null);
+      if (v === "browse") { const p = await browseTable(ctx.dir || "", "", f.name); if (p && typeOf(ctx) !== type) losePick(f.name, NOT_TAKEN); else if (p && !lostAway(held.get(ctx.docPath) || {}, "type", f.name)) toPct([{ when: {}, raw: { from_table: rel(p) } }]); return; }
       if (v.startsWith("table:")) return toPct([{ when: {}, raw: { from_table: rel(v.slice(6)) } }]);
       // Varies by…: the share's rules (the premium a share once one is set).
       if (v === "more:Varies by…") return varyWhole(box.querySelector(".src"), ctx, Array.isArray(one(value)) ? one(value) : [], { f, was: value,
@@ -186,7 +188,7 @@ function scheduledPremium(f, value, onChange, ctx) {
     // Varied, or from a table: the standard field for the share's key.
     const std = editor("varied");
     const pf = ctx.form && ctx.form.fields.find((g) => g.key === "premium.pct_by_policy_year");
-    if (std && pf) { box.append(std({ ...pf, name: f.name }, value, onChange, { ...ctx, field: pf, name: f.name })); return box; }
+    if (std && pf) { box.append(std({ ...pf, name: f.name }, value, onChange, { ...ctx, ...tablePart(pf.key), field: pf, name: f.name })); return box; }
     box.append(kitRow(f.name, h("span", { class: "val", text: "Varies by policy · set in the file" })));
     return box;
   }
@@ -194,10 +196,15 @@ function scheduledPremium(f, value, onChange, ctx) {
   // A share by policy year (a list of years) is a Table (TB3, D1): its
   // shape the field's text, the field opening the key's table page.
   const listed = xs.length > 1;
-  const write = (ys) => onChange(flat(ys));
+  // (Cleared, the share is left out, as Default is: a rule with an empty
+  // list is one the file's save refuses.)
+  const write = (ys) => onChange(ys.length ? flat(ys) : null);
   const draw = () => {
     // A share outside 0 to 1, or not a number, is said under the label.
     const errEl = h("div", { class: "errtext", "data-num-err": "" });
+    const was = xs.slice();
+    const set = (ys) => { xs.splice(0, xs.length, ...ys); write(xs.slice()); };
+    const put = typing((x) => set(x === null ? [] : [x]), () => set(was));
     const el = sourceField({ name: f.name, mode: listed ? "table" : "value", value: listed ? listShape("By policy year", xs) : xs.length === 1 ? decimalText(xs[0]) : "", unit: "share",
       placeholder: "share, e.g. 0.02", menu: () => premiumMenu(listed ? "table" : "value", null), pick: true, inherited: !!ctx.inherited,
       tableHref: listed && tablePages.href ? tablePages.href(f.key) : null,
@@ -206,7 +213,7 @@ function scheduledPremium(f, value, onChange, ctx) {
         const msg = Number.isNaN(x) ? `Must be a number — you typed ${t.trim()}` : x !== null && (x < 0 || x > 1) ? `Must be between 0 and 1 — you typed ${t.trim()}` : "";
         errEl.textContent = msg;
         el.classList.toggle("err", !!msg);
-        if (!Number.isNaN(x)) { xs.splice(0, xs.length, ...(x === null ? [] : [x])); write(xs.slice()); }
+        put(x);
       } });
     const row = kitRow(f.name, el, { attrs: { "data-scheduled-row": "" } });
     row.querySelector(".lbl").append(errEl);
@@ -235,17 +242,19 @@ function payingPeriod(f, value, onChange, ctx) {
   const none = () => { const x = one(rules); return x !== undefined && !(Number(x) > 0); };
   let to = !none();
   const box = h("div", { class: "krowset", "data-paying-period": "" });
+  const redraw = heldDraw(() => draw(), () => box.isConnected);
   const draw = () => {
     const seg = segmented(f.name, [["fixed", "Fixed years"], ["age", "To age"]], to ? "age" : "fixed", (v) => {
       to = v === "age";
       if (!to) { rules = flat(0); onChange(rules); }
-      draw();
+      redraw();
       if (to) box.querySelector("[data-stop-age] input")?.focus();
     });
     const rows = [kitRow(f.name, seg)];
     if (to) {
       const label = "Stops at the anniversary at age";
       const el = variedInput({ ...f, name: label }, none() ? flat(null) : rules, (v) => {
+        if (!to) return; // (a pick that lands after Fixed years was chosen)
         rules = v === null || one(v) === null ? flat(0) : v;
         onChange(rules);
       }, { ...ctx, name: label, sub: true });
@@ -259,12 +268,14 @@ function payingPeriod(f, value, onChange, ctx) {
     const found = vals.length ? vals.join(", ") : fs && fs.min != null ? `${fs.min} to ${fs.max}` : "";
     // (Read whether or not premiums stop at an age: the in-force file
     // gives each policy's paying years.)
-    const r = mappedRow({ key: "pay_years", name: to ? "Years in the in-force file" : "Years", unit: "years", small: found, sub: true, onMapped: () => draw() }, ctx);
+    const r = mappedRow({ key: "pay_years", name: to ? "Years in the in-force file" : "Years", unit: "years", small: found, sub: true, onMapped: () => redraw() }, ctx);
     r.dataset.payYears = "";
     rows.push(r);
     box.replaceChildren(...rows);
   };
   draw();
+  // (Drawn again before a pick of its years was in the format: it is told.)
+  if (ctx.inforce && ctx.inforce.listen) ctx.inforce.listen(redraw, () => box.isConnected);
   return box;
 }
 

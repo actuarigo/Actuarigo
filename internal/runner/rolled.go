@@ -562,7 +562,7 @@ func rolledLayout(l *projection.InforceLayout, added []layout.AddedColumn) ([]by
 		raw = []byte(projection.StandardLayoutYAML())
 	} else {
 		var err error
-		if raw, err = yamlx.ReadFile(l.SourceFile); err != nil {
+		if raw, err = yamlx.ReadYAML(l.SourceFile); err != nil {
 			return nil, err
 		}
 	}
@@ -576,7 +576,7 @@ func rolledLayout(l *projection.InforceLayout, added []layout.AddedColumn) ([]by
 		return nil, err
 	}
 	var doc yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()); err != nil {
+	if err := yamlx.Unmarshal(raw, &doc, yaml.UseOrderedMap()); err != nil {
 		return nil, err
 	}
 	fields := yaml.MapSlice{}

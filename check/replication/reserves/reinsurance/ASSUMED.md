@@ -1,11 +1,11 @@
-# Stream 9 — reinsurance reserve credits
+# Reinsurance reserve credits
 
 The scope is the treaty credit, not recomputation of the underlying policy
 reserve. The gross reserves, interest rates and named mortality tables are a
-transfer from the independent legacy-life, Model 830 term and legacy UL
-builders. The mortality rates themselves come from the named tables. Monthly
+transfer from the independent legacy life, Model 830 term and legacy UL
+rebuilds in the folders beside this one. The mortality rates themselves come from the named tables. Monthly
 contract state comes from separately supplied, reserve-free projection detail.
-No source code, tests, specifications or engine reserve output were consulted.
+The calculator shares no code with the engine.
 
 ## Cases
 
@@ -44,8 +44,8 @@ No source code, tests, specifications or engine reserve output were consulted.
 ## Reproduction
 
 Run with Python 3.10 or newer. No third-party packages are used. The input
-generator accepts the independent gross transfer, the term builder's in-force
-fixtures, and sanitized projection detail. Run its help option for the exact
+generator accepts the independent gross transfer, the term rebuild's in-force
+fixtures, and projection detail without reserves. Run its help option for the exact
 column contracts. It generates both the normalized credit inputs and the treaty
 YAMLs. The typical YRT fixture applies to the typical case. The combined fixture
 applies to rich and opening. A coinsurance-only fixture is available to isolate
@@ -60,21 +60,19 @@ recreate the expected results without accessing any engine output.
 
 ## Reconciliation
 
-The combined treaty fixture now explicitly cedes YRT on the retained layer and
-provides an empty coinsurance allowance schedule. The first fixture omitted
-these declarations and did not implement the intended contracts. It was
-rejected by the actual loader, independently of the reserve calculation.
+The combined treaty fixture explicitly cedes YRT on the retained layer and
+provides an empty coinsurance allowance schedule. The loader rejects a fixture
+without these declarations.
 
-The legacy whole life mean credit at a policy anniversary uses deaths in the
-policy year ending at the close. The normalized whole life mortality input now
-uses that year's rate at an anniversary. The residual effect of using the
-ensuing year's rate at opening was $2.64 on W0000000. This is a documentation
-clarification, not a second regulatory result.
+At a policy anniversary the one-year YRT term uses the new policy year's
+mortality, as US statutory §7 says. `make_inputs.py` and the engine do so.
+`opening.csv` holds the credit on the rate of the policy year ending at the
+close: $17.19 on W0000000, $2.64 below the $19.83 in `comparison.csv`.
 
 Section 7 of the US statutory documentation describes the legacy YRT credit
 at the valuation date. The engine carries it in the opening statutory
 aggregate for the legacy reporting layer, not in ordinary projection or
-statement reserves, and has no projected month-end legacy YRT field. The
+statement reserves, and reports a projected month-end credit in a column of its own. This comparison does not use that column. The
 monthly YRT candidates in the calculator are therefore diagnostic only. The
 opening ledger compares gross, coinsurance credit, YRT credit, total credit,
 and net reserve. Each projected month compares gross, coinsurance credit, and
@@ -88,20 +86,19 @@ zero is the opening line aggregate. The engine's unceded reserve serves as
 the matched test input so the measured difference cannot be inherited from
 an underlying gross reserve. The independent gross transfer is preserved for
 each comparison in the output ledger. For the opening Model 830 YRT credit,
-the comparator uses SSAP No. 61 paragraph 37 rather than the builder's
+the comparator uses SSAP No. 61 paragraph 37 rather than the term rebuild's
 pro rata approximation. Both values are kept in the ledger. The standalone
 term mean comparison uses the new year's mortality at an exact anniversary.
 Using the expiring year's mortality on that date would also give a positive
 credit rather than the engine's zero.
 
 The 2026 NAIC Accounting Practices and Procedures Manual, SSAP No. 61
-paragraphs 36 and 37, was checked directly against the published text
-(PDF p. 449, printed p. 61-8). The one-year term mean is the benchmark and a
+paragraphs 36 and 37 (PDF p. 449, printed p. 61-8), is the source. The one-year term mean is the benchmark and a
 pro rata approximation is permitted only if it is not materially different.
 
-## Current legacy YRT comparison
+## The engine's month-end YRT credit
 
-The discussion above describes the initial audit. The current engine calculates
+The comparison above and the CSVs here cover the opening credit only, and the CSVs hold the pro rata credit for term. The engine calculates
 a separate one-year term mean at opening and at every projected month-end. The
 upcoming coverage year's mortality applies at an exact anniversary. For a new
 comparison extract, take the opening credit from the legacy close and the

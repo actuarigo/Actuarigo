@@ -66,7 +66,7 @@ func ifrs17PathRows(n int) string {
 // requirements).
 func closeFigures(t *testing.T, dir string) map[string][]byte {
 	t.Helper()
-	scenarios := regexp.MustCompile(` on each of the close's \d+ scenarios`)
+	scenarios := regexp.MustCompile(`(: \d+)? on each of the close's \d+ scenarios(, and \d+ once, as (their lines read|its line reads) no scenarios)?`)
 	out := map[string][]byte{}
 	if err := fs.WalkDir(os.DirFS(dir), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -229,9 +229,10 @@ func TestIFRS17MultiPathMeanByHand(t *testing.T) {
 		if want, got := "general/fda/2026/"+c.want+"/ifrs_co", ifrs17GroupsOf(t, cp)["fda/F01"]; got != want {
 			t.Errorf("margin %v (hand ratio of the means %.6f, paths %.6f): F01 in %q, want %q", c.margin, ratio, ratios, got, want)
 		}
-		// Each contract recognized is projected once more on each path.
-		if info := ifrs17Requirements(t, cp).Information; !slices.Contains(info, compile.RecognitionCostScenariosText(21, 3)) {
-			t.Errorf("margin %v: no line %q in %q", c.margin, compile.RecognitionCostScenariosText(21, 3), info)
+		// F01 is projected once more on each path, the 20 other contracts
+		// recognized (lines reading no scenarios) once (K72).
+		if info := ifrs17Requirements(t, cp).Information; !slices.Contains(info, compile.RecognitionCostScenariosText(21, 1, 3)) {
+			t.Errorf("margin %v: no line %q in %q", c.margin, compile.RecognitionCostScenariosText(21, 1, 3), info)
 		}
 	}
 }

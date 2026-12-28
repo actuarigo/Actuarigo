@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,5 +65,41 @@ func TestRemoveLineKeepsSharedDeal(t *testing.T) {
 	}
 	if !slices.Contains(plan.Deletable, filepath.Join(dir, "own.yaml")) || slices.Contains(plan.Deletable, filepath.Join(dir, "deal.yaml")) {
 		t.Errorf("deletable %v", plan.Deletable)
+	}
+}
+
+// An allowance override from a table (ACT-482): the treaty check reads it
+// next to the projection, as the run does, and says when it cannot be found;
+// the lines of a projection that extends another name it from the child.
+func TestTreatyOverrideFromTable(t *testing.T) {
+	s, treaties := reinsModel(t, "whole_life", "format_version: 2\ntreaties:\n  - {name: coins, form: coinsurance, quota_share: 0.5, allowance_pct_of_premium_by_policy_year: []}\n")
+	dir := filepath.Dir(treaties)
+	write := func(name, body string) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "projection.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("projection.yaml", strings.Replace(string(raw), "reinsurance: treaties.yaml", "reinsurance: [{file: treaties.yaml, allowance_overrides: {coins: {from_table: rates.csv}}}]", 1))
+	missing := "the file " + filepath.Join(dir, "rates.csv") + " cannot be found"
+	if got := postReinsCheck(t, s, reinsCheckReq{Line: "ul_pool"}); got.OK || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Text, missing) {
+		t.Errorf("no table: %+v, want %q", got.Errors, missing)
+	}
+	write("rates.csv", "policy_year,rate\n1,0.6\n2,0.1\n")
+	if got := postReinsCheck(t, s, reinsCheckReq{Line: "ul_pool"}); !got.OK {
+		t.Errorf("with its table: %+v", got.Errors)
+	}
+	write("plans/child.yaml", "extends: ../projection.yaml\n")
+	lines := mergedLines(filepath.Join(dir, "plans/child.yaml"))
+	if len(lines) != 1 || !strings.Contains(fmt.Sprint(lines[0].Reinsurance), "from_table:../rates.csv") {
+		t.Errorf("the child's lines: %+v", lines)
 	}
 }

@@ -36,6 +36,7 @@ One record per policy, or per group of identical policies. The file is the posit
 | Policies per record | Policies in the record. Blank: 1. |
 | Face amount | Per policy, at the valuation date |
 | Face growth rate | Annual rate, negative for decreasing term. Blank: 0. |
+| Face change policy year and face before the change | Optional. A change in the face at an anniversary in policy year 2 or later, read only by the US nonforfeiture basis's change-in-benefit option. Without that option, or with no nonforfeiture basis, the record runs from issue on its current face, and the run log counts these records. |
 | Coverage years, coverage to age | When cover ends. With both, the earlier. Blank: cover runs to the policy anniversary at age 121. |
 | Premium mode, premium-paying years, premium | The premium per payment, per policy. Blank paying years: the whole cover. A periodic mode with one premium-paying year is refused. |
 | Premium by policy year | Optional. The premium per payment in each policy year, the last repeating |
@@ -65,7 +66,7 @@ The valuation date is the last day of a month. A valuation date on any other day
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code.
 
-No input is required. If the mortality table or lapse rates are blank, the corresponding base rate is zero. An explicit addition still increases that rate. A blank expense, commission or premium tax is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank cash value is the nonforfeiture minimum when the run has a nonforfeiture basis, and nothing otherwise: a lapse is then paid nothing. A blank choice of when a return of premium is paid is at expiry on term. A blank share returned at expiry is 1. A blank extended term election is 0: a lapse takes the cash value. A blank renewable premium scale uses a rate of 0 per 1,000 of face from age 0 through age 120. The renewable policy fee still applies. A blank shock lapse and a blank deterioration effectiveness are none.
+No input is required. If the mortality table or lapse rates are blank, the corresponding base rate is zero. An explicit addition still increases that rate. A blank expense, commission or premium tax is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank cash value is the nonforfeiture minimum when the run has a nonforfeiture basis, and nothing otherwise: a lapse is then paid nothing. A blank choice of when a return of premium is paid is at expiry on term. A blank share returned at expiry is 1. A blank extended term election is 0: a lapse takes the cash value. A blank renewable premium scale uses a rate of 0 per 1,000 of face from age 0 through age 120. The renewable policy fee still applies. The renewable premium scale and its guaranteed scale take one rate or a list by age, typed, not a table file or a column. A blank shock lapse and a blank deterioration effectiveness are none. With a table of shock lapses by jump ratio, the shock lapse per jump ratio and its cap are not read. A rider's blank scale on its rates is 1, and its blank commission or expense rate is the base policy's. The same holds for a policy that the rider's rules or table give nothing. A rider's premium mode needs a rate per 1,000, and is refused without one. Where a rider's rates are chosen by an in-force code, a record with a code not listed stops the run unless a rate is given for any other code. A part of a greatest or least of several cash values takes its shares typed, not from a table or a column. A blank flat multiple is 1 in every post-level year. A blank level premium policy fee is the renewable policy fee. A face schedule on a record whose own growth rate is not 0 stops the run. A face schedule read from an in-force column is one number for every policy year, so a level face. A policy that a payment mode's rules or table give nothing keeps the record's own mode. A premium that is a share of the face, read from an in-force column, is 0 for a policy whose cell is blank.
 
 ## 3. The month, in order
 
@@ -79,7 +80,7 @@ The projection runs month by month from the day after the valuation date.
 | Monthly rate, spread evenly | `annual rate / (12 − months into the policy year × annual rate)`, with 0 months into the policy year in its first month |
 | Discount factor | `(1 + discount rate)^(−(months from the projection start + cash flow timing) / 12)` |
 
-With a flat improvement rate, the improvement factor is `(1 − improvement rate)^(calendar year − base year)`. The calendar year is the month's under generational improvement and the valuation date's under static improvement. Improvement can stop at a last calendar year, or a number of whole years after the valuation year, every later year keeping that year's factor. Blank: it never stops. Rates of death change at each policy anniversary, and at each calendar year end under generational improvement. With a share of a year's lapses put in its first month, that month's rate is `share × annual rate`. The other eleven months take the one monthly rate that keeps the year's total at the annual rate.
+With a flat improvement rate, the improvement factor is `(1 − improvement rate)^(calendar year − base year)`. The calendar year is the month's under generational improvement and the valuation date's under static improvement. A blank base year is 2015, and a blank yearly rate is 0. Improvement can stop at a last calendar year, or a number of whole years after the valuation year, every later year keeping that year's factor. Blank: it never stops. Rates of death change at each policy anniversary, and at each calendar year end under generational improvement. With a share of a year's lapses put in its first month, that month's rate is `share × annual rate`. The other eleven months take the one monthly rate that keeps the year's total at the annual rate.
 
 Regular liability cash flows are paid and discounted at the cash flow timing. A forced lapse at the horizon is paid and discounted at the end of the last month. Cash flow timing is a fraction of the month, set once for the projection. The default is 0.5, the middle of the month.
 
@@ -131,7 +132,7 @@ The premiums accumulate monthly: `accumulation at the start of the month = accum
 
 A cash value is the US minimum nonforfeiture value or a share of the face by policy year. The share is held through the year, or interpolated monthly between the year ends. A cash value basis can be the greatest or the least of several. There is no cash value once the level cover ends.
 
-The US minimum value uses the adjusted premium method of the Standard Nonforfeiture Law. Level or decreasing term of at most the basis' maximum years, ending before its age limit, with level premiums over the whole cover, has no cash value. The shipped basis sets 20 years and age 71. A return of premium at expiry is valued as a pure endowment at the end of cover.
+The US minimum value uses the adjusted premium method of the Standard Nonforfeiture Law. Level or decreasing term of at most the basis' maximum years, ending before its age limit, with level premiums over the whole cover, has no cash value. The shipped basis sets 20 years and age 71. A return of premium at expiry is valued as a pure endowment at the end of cover. With the basis's change-in-benefit option, a record with a change in face has its adjusted premium recomputed at the change, from the cash value then. An increase takes an additional expense allowance and a decrease takes none. Nothing limits the cash value carried over a decrease, so the adjusted premium can be negative. The treatment of a decrease is one reading of the law and has not been checked against statute or industry practice.
 
 Extended term can apply to a periodic-premium policy if the election is before the end of the premium-paying period. The election is tested at the unpaid premium date for lapses before a premium, and at month-end for other lapses. The cash value buys cover for the face, for the longest whole number of months whose net single premium on the nonforfeiture basis it pays for. A value above the cost of cover to the end buys a pure endowment, paid then. Policies on extended term die at the experience rates times the extended term scale and lapse at the extended term rates, paid their value. They pay maintenance expenses and no premiums or commissions.
 
@@ -160,6 +161,8 @@ The renewable mode factor defaults to one divided by the number of payments a ye
 | Flat multiple | `base rate × multiple for the post-level year`, the last repeating and a 1 ending it |
 
 Each result is at most 1. The select rate is the mortality table's rate for a life newly select at the age at the jump. Static deterioration uses the first jump's shock lapse only. An effectiveness of 0 turns static and cohort deterioration off.
+
+The flat multiples and the excess lapse reference may be read from a table, whose heading says how its years count. With Post-level year, 1 is the first year after the level term, as in a typed list. With Policy year, 1 is the policy's own first year. A table by policy year that ends before the level term does gives every post-level year its last row.
 
 ### 3.5 Riders
 
@@ -289,4 +292,4 @@ The regular independent checks do not cover the following.
 - Model 830 calculations on multiple segments or post-level term. A separate reserve rebuild compared these cases and found differences under its independently chosen conventions.
 - the EBS scenario-based valuation of this product.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

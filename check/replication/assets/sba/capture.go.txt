@@ -91,8 +91,8 @@ func main() {
 	})
 }
 
-// auditJSON is the solved node as JSON, every field but Solve.LinesRun
-// (#513): the run of the coupled lines, which carries a record filter
+// auditJSON is the solved node as JSON, every field but Solve.LinesRun:
+// the run of the coupled lines, which carries a record filter
 // function JSON cannot encode. The reconciliation reads none of it. The
 // solve outcome's fields carry no JSON tags, so each is keyed by its name.
 func auditJSON(solved *compile.Result) map[string]json.RawMessage {

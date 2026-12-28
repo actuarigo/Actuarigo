@@ -45,6 +45,7 @@ import { leaveTablePage } from "../tablepage.js";
 import { api } from "../api.js";
 import { pages, shell, reroute } from "../shell.js";
 import { h, button, toast, basename, resolvePath, fill, pickFile } from "../ui.js";
+import { relTo } from "../picker.js";
 import { openDocument, errorItems, scrollToField, setFieldRouter } from "./doc.js";
 import { model, salesOnly, noneItems, zeroNoteText, fileError, msgField } from "../model.js";
 import { saveLines } from "./assumptions.js";
@@ -60,9 +61,6 @@ import { resolveSection as resolveAt, keptQuery, sectionFrame, sectionIndex, sec
 import { reserveRows } from "./reserverows.js";
 
 const enc = (p) => encodeURIComponent(p);
-
-// relToDir writes an absolute path relative to dir when it is under it.
-const relToDir = (dir, p) => (p && p.startsWith(dir.replace(/[\\/]$/, "") + "/") ? p.slice(dir.replace(/[\\/]$/, "").length + 1) : p);
 
 // OLD_FORM is the note on an in-force line whose sales plan is in the old
 // form (new_business on it, run as <name>_nb), shown in the In-force file
@@ -266,9 +264,10 @@ function resolveSection(layout, args, q, sales) {
   } });
 }
 
-pages.register("product", async ({ args }) => {
+pages.register("product", async ({ args, shown }) => {
   const name = args[0];
   const m = await model();
+  if (!shown()) return;
   const line = m.lines.find((l) => l.name === name);
   if (!line) throw new Error("The model has no product " + name + ".");
   const q0 = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -291,7 +290,7 @@ pages.register("product", async ({ args }) => {
   // Reinsurance: its treaties' pages are reinsurance/<n>, with the frame's
   // ⋯ menu; a treaty's edits are saved by the page's Save (its hook).
   const reins = reinsuranceSection(m, line, { href: (sub) => href("reinsurance", sub),
-    show: (sub) => { shell.replaceRoute(href("reinsurance", sub)); return go(href("reinsurance", sub)); }, frameMenu: (items) => page && page.frame && page.frame.menu(items), retitle: () => reframe(), onState: () => { if (page) page.drawRail(); } });
+    show: (sub) => { shell.replaceRoute(href("reinsurance", sub)); return go(href("reinsurance", sub)); }, frameMenu: (items) => at.section === "reinsurance" && !searching() && page && page.frame && page.frame.menu(items), retitle: () => reframe(), onState: () => { if (page) page.drawRail(); } });
   const note = etiNote(m, line);
   let form = null, page = null;
   const q1 = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -323,7 +322,7 @@ pages.register("product", async ({ args }) => {
     const r = await shell.queueSave(async () => {
       const result = await srcs.attach(p);
       if (!result.error) return result;
-      const rel = relToDir(m.dir, p);
+      const rel = relTo(m.dir, p);
       const lines = m.lines.map((l) => { if (l.name !== line.name) return l; const x = { ...l, inforce: rel }; delete x.inforce_layout; return x; });
       if (!(await saveLines(m, lines))) return null;
       line.inforce = rel;
@@ -341,7 +340,7 @@ pages.register("product", async ({ args }) => {
     return true;
   };
   const chooseFile = async () => {
-    if (shell.dirty && page && !(await page.save(false))) return;
+    if (shell.unsaved && page && !(await page.save(false))) return;
     const p = await pickFile({ start: m.dir + "/", title: "In-force file for " + line.name });
     if (p) await attachFile(p);
   };
@@ -441,7 +440,7 @@ pages.register("product", async ({ args }) => {
     after: () => { zero.setFirst(isFirst()); footFor(); } });
   // A field asked for (an error's link, a column's "Used by") on another
   // section's page opens that section first.
-  setFieldRouter(async (key) => {
+  const unroute = setFieldRouter(async (key) => {
     const p = placeOf(layout, "field-" + key);
     if (p) await show(p.section, p.sub);
   });
@@ -471,7 +470,7 @@ pages.register("product", async ({ args }) => {
     rail: index, railProduct: { name: line.name, type: line.new_sales_of ? "New sales of " + line.new_sales_of : m.productLabel(line.product) },
     finishPanel: (errors) => ready.set({ errors }),
     // The page's Save also writes the reserve rows (the model's file).
-    beforeSave: async () => (!reins.savePresets || (await reins.savePresets()) !== false) && reserve.save(), hasDrafts: () => !!(reins.hasPresets && reins.hasPresets()) || reserve.dirty(),
+    beforeSave: async (wrote) => (!reins.savePresets || (await reins.savePresets(wrote)) !== false) && reserve.save(wrote), hasDrafts: () => !!(reins.hasPresets && reins.hasPresets()) || reserve.dirty(),
     // The strategy page reads the in-force file through the sources
     // (SPEC_C3), read again once the file is saved: the strategies it holds
     // are checked against the basis as saved.
@@ -491,6 +490,7 @@ pages.register("product", async ({ args }) => {
       return [rm];
     },
   });
+  if (!shown()) { unroute(); return; }
   form = page.form;
   ready.redraw();
   reins.opened();
@@ -503,7 +503,7 @@ pages.register("product", async ({ args }) => {
   zero.setFirst(isFirst());
   page.drawRail();
   const leave = page.leave;
-  return { ...page, go, leave: () => { setFieldRouter(null); leave(); },
+  return { ...page, go, leave: () => { unroute(); leave(); },
     // within: a route to this line's page stays on it (same document).
     // A route asking for a fresh page (?attached=1 after a file is
     // chosen, ?full=1) draws it afresh.
@@ -515,7 +515,9 @@ pages.register("product", async ({ args }) => {
 // treaty editor, back to the product; a new file becomes the line's once it
 // is saved and loads.
 export async function openTreaties(path, lineName, isNew) {
+  const shown = shell.opened();
   const m = await model();
+  if (!shown()) return;
   const line = m.lines.find((l) => l.name === lineName);
   if (!line) throw new Error("The model has no product " + lineName + ".");
   return openDocument({
@@ -524,7 +526,7 @@ export async function openTreaties(path, lineName, isNew) {
     back: { href: "#/product/" + enc(line.name) + "/reinsurance", label: "Back to " + line.name },
     attach: async () => {
       if (!isNew) return true;
-      const reinsurance = relToDir(m.dir, path);
+      const reinsurance = relTo(m.dir, path);
       if (!(await saveLines(m, m.lines.map(l => l === line ? { ...l, reinsurance } : l)))) return false;
       line.reinsurance = reinsurance;
       return true;

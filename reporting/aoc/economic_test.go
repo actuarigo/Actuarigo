@@ -327,3 +327,35 @@ shock_sets:
 		t.Errorf("given %+v", set)
 	}
 }
+
+// The files the risk-free entries name are read in the period's folder: a
+// path written with \ names the file in its folder, unless a file there has
+// the name as written (ACT-386). A path out of the folder names none.
+func TestRiskFreeFilesBackslash(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip(`\ separates folders on Windows: nothing to read twice`)
+	}
+	dir := t.TempDir()
+	const doc = `curves:
+  - {name: rf, file: csv\rf.csv}
+  - {name: other, file: csv\other.csv}
+shock_sets:
+  given: {file: ..\sets\given.yaml}
+  outside: {file: ..\..\..\outside.yaml}
+`
+	path := filepath.Join("market", "now.yaml")
+	n, _, err := yamlx.ParseFile(write(t, filepath.Join(dir, path), doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "sets", "given.yaml"), "name: s\nfile: {path: data\\s.csv}\n")
+	files := func() string { return strings.Join(riskFreeFiles(n, []string{"rf"}, path, dir), " ") }
+	if got, want := files(), "market/csv/rf.csv sets/given.yaml sets/data/s.csv"; got != want {
+		t.Errorf("files %s, want %s", got, want)
+	}
+	write(t, filepath.Join(dir, "market", `csv\rf.csv`), "")
+	write(t, filepath.Join(dir, "sets", `data\s.csv`), "")
+	if got, want := files(), `market/csv\rf.csv sets/given.yaml sets/data\s.csv`; got != want {
+		t.Errorf("with files of those names: %s, want %s", got, want)
+	}
+}

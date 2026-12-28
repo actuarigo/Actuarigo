@@ -187,7 +187,7 @@ func TestRatedAgeGradeOffPerPolicy(t *testing.T) {
 	}
 	// start_age at or past end_age for a policy, or not a whole age: the
 	// record's error.
-	for cell, want := range map[string]string{"96": "start_age 96, end_age 95", "80.5": "whole ages"} {
+	for cell, want := range map[string]string{"96": "start_age 96, end_age 95", "80.5": "must be a whole age from 0 to 120"} {
 		if _, err := b.MortalityFor(Policy{IssueAge: 65, PlanCode: "P1", Attrs: map[string]string{"grade_from": cell}}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("grade_from %s: %v, want %q", cell, err, want)
 		}
@@ -195,7 +195,7 @@ func TestRatedAgeGradeOffPerPolicy(t *testing.T) {
 	if _, err := load("[{plan: P1, value: {start_age: 80, end_age: 90}}]"); err == nil {
 		t.Error("the block as rules: no error (each age varies, not the block)")
 	}
-	if _, err := load("{start_age: [{plan: P1, value: 80.5}, {value: 80}], end_age: 90}"); err == nil || !strings.Contains(err.Error(), "whole ages") {
+	if _, err := load("{start_age: [{plan: P1, value: 80.5}, {value: 80}], end_age: 90}"); err == nil || !strings.Contains(err.Error(), "start_age = 80.5 must be a whole age from 0 to 120") {
 		t.Errorf("a rule's start age not whole: %v", err)
 	}
 }

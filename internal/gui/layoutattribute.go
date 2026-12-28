@@ -32,12 +32,12 @@ import (
 
 // declareAttrReq is POST /api/layouts/attribute's body.
 type declareAttrReq struct {
-	Layout string `json:"layout"` // the layout file, absolute
-	Column string `json:"column"` // a header name, or Column n without a header row (summary Unused)
-	Name   string `json:"name"`   // the attribute's name
-	Line   string `json:"line"`   // optional: the line whose summary to answer, and whose in-force file names the columns
-	Kind   string `json:"kind"`   // "" or text, or number: the cells are numbers (rules may give ranges)
-	Copy   bool   `json:"copy"`   // copy the layout for Line alone first
+	Layout string `json:"layout" path:"file"` // the layout file, absolute
+	Column string `json:"column"`             // a header name, or Column n without a header row (summary Unused)
+	Name   string `json:"name"`               // the attribute's name
+	Line   string `json:"line"`               // optional: the line whose summary to answer, and whose in-force file names the columns
+	Kind   string `json:"kind"`               // "" or text, or number: the cells are numbers (rules may give ranges)
+	Copy   bool   `json:"copy"`               // copy the layout for Line alone first
 	// Alongside allows a column a catalog field already reads (the
 	// account value, the issue age ...): the attribute reads the same
 	// cell, as the file writes it. A column an attribute reads is still

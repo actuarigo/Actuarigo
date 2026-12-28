@@ -146,11 +146,13 @@ func (e *env) isOpen(p isPage, sens bool) {
 	e.t.Helper()
 	// Every open reads the page afresh from the files: opening another
 	// route draws it from the server; the route the page is on already is
-	// reloaded (opened again, it would keep the page as drawn).
+	// reloaded (opened again, it would keep the page as drawn), and so is a
+	// page under it (the fixed account's own, …/fixed/11, opened from its
+	// list at …/fixed). A table page under it is left for the route.
 	goTo := func(route string) {
 		var hash string
 		e.js(`location.hash.split("?")[0]`, &hash)
-		if hash == "#"+route {
+		if hash == "#"+route || strings.HasPrefix(p.route, "fixed") && strings.HasPrefix(hash, "#"+route+"/") && !strings.Contains(hash, "/table:") {
 			e.reload()
 			return
 		}

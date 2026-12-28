@@ -101,7 +101,8 @@ export function valuationsSection(home) {
           h("div", { class: "muted small", "data-valuation-sub": "", text: v.sub || "" }),
           // A file the list names that cannot be found or read: the kit's
           // file note, the one red; any other problem muted.
-          v.error ? (v.file_error ? fileNote(v.error) : h("div", { class: "muted small", "data-valuation-error": "", text: v.error })) : null),
+          v.error ? (v.file_error ? fileNote(v.error) : h("div", { class: "muted small", "data-valuation-error": "", text: v.error })) : null,
+          v.shared_in ? h("div", { class: "muted small", "data-shared-in": "" }, v.shared_in.text + " ", h("a", { href: v.shared_in.href, text: v.shared_in.link })) : null),
         h("div", { class: "hcell" }, v.date ? h("div", { class: "vdate", text: v.date }) : null, h("div", { class: "muted small", "data-date-sub": "", text: v.date_sub })),
         // A status the server cannot say (the model does not load) is not
         // drawn.

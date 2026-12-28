@@ -1,0 +1,17 @@
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+case,variant,scenarios,terminal_pass,annual_pass,indicated,driver
+match,base,1,1,1,0,-
+mismatch,base,3,0,0,0.721349897738,rise
+imr,base,3,1,1,0,-
+imr,term=6,1,1,1,0,-
+imr,funding=-1,1,0,0,3.757107996482,level
+negative,base,1,1,1,0,-
+negative,funding=-1,1,1,1,0,-
+reserve,base,1,0,0,7.099593802121,level
+reserve,basis=scaled,1,0,0,8.874492252652,level
+reserve,basis=raw,1,0,0,3.937830637119,level
+recovery,base,1,1,0,8.874492252652,level
+ny,base,7,0,0,15.075177137042,drop
+weak,base,1,0,0,5.000000000000,level
+strong,base,1,1,1,0,-
+combined,base,1,1,1,0,-

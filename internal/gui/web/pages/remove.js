@@ -24,7 +24,9 @@ const list = (title, names) => (names.length ? h("div", {}, h("p", { class: "sma
 // USER_ROUTE is where each kind of user opens.
 const USER_ROUTE = { line: "#/product/", sales_mix: "#/product/", portfolio: "#/portfolio/", strategy: "#/strategy/" };
 const USER_WORD = { line: "product", sales_mix: "sales mix" };
-const userLink = (u) => [h("a", { href: u.kind === "projection" ? "#/projection/" + encodeURIComponent(u.name) : USER_ROUTE[u.kind] + encodeURIComponent(u.name), "data-user": u.name, text: u.name }), ` (${USER_WORD[u.kind] || u.kind})`];
+// USER_PAGE is the page that lists a kind of user with no page of its own.
+const USER_PAGE = { block: "#/structure/entities", deal: "#/liabilities/deals" };
+const userLink = (u) => [h("a", { href: USER_PAGE[u.kind] || (u.kind === "projection" ? "#/projection/" : USER_ROUTE[u.kind]) + encodeURIComponent(u.name), "data-user": u.name, text: u.name }), ` (${USER_WORD[u.kind] || u.kind})`];
 
 // refused shows why a removal cannot be done now: what uses it, each a
 // link ("Used by: fda (product), treaty_a (portfolio). Give them another
@@ -65,6 +67,7 @@ export async function removeLine(name) {
     list("Its new sales go with it (their assumptions and sales plan files stay on disk):", plan.linked || []),
     list("It is also taken out of these projections:", plan.projections),
     list("and out of these sensitivities (their override files stay on disk):", plan.sensitivities),
+    list("It is also taken out of these blocks:", plan.blocks || []),
     list("Its IFRS 17 entries are also taken out of these valuations:", plan.valuations || []),
     plan.deletable.length ? h("div", {}, h("label", { class: "row" }, box, h("span", { text: "Also delete files only this product uses" })),
       h("ul", { class: "plain small removelist" }, plan.deletable.map((p) => h("li", {}, h("code", { title: p, text: basename(p) })))))
@@ -135,8 +138,8 @@ function deleteBox(plan, label, kept) {
 
 const ASSET_NEVER = "Holdings, cash flow and universe data files are never deleted.";
 
-// removePortfolio removes an asset portfolio: from the model, every
-// projection that selects it and every sensitivity that changes it; the box
+// removePortfolio removes an asset portfolio: from the model, its
+// segments, every projection that selects it and every sensitivity that changes it; the box
 // deletes its assumptions file when nothing else reads it. Refused while a
 // projection selects it alone (an empty list means every portfolio).
 export async function removePortfolio(name) {
@@ -148,6 +151,8 @@ export async function removePortfolio(name) {
     h("p", { text: `${name} is removed from the model.` }),
     list("It is also taken out of these projections' portfolios:", plan.projections),
     list("and out of these sensitivities (their override files stay on disk):", plan.sensitivities),
+    list("It is also taken out of these segments:", plan.segments || []),
+    list("These segments held nothing else, so they go with it (a block using one is left with none):", plan.segments_gone || []),
     del.el, h("p", { class: "muted small", text: ASSET_NEVER })),
   actions: [{ label: "Cancel" }, { label: "Remove", primary: true, value: true }] });
   if (!ok) return false;

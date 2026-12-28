@@ -58,7 +58,7 @@ One record per contract, or per group of identical contracts. The file is the po
 
 The valuation date is the last day of a month. A valuation date on any other day is refused. The projection starts the day after it, and each projected month is a calendar month. Policy months and policy years count from the issue date as moved. A record dated after the valuation date is refused. New business comes only from a sales plan.
 
-Some combinations are refused: a refund with certain years, a second life on a certain annuity, a nonzero survivor share or a reduction on the primary death only without a second life, and lump sums on a joint annuity or with a refund or a return of premium. A refund under the current payment basis needs the payments to date.
+Some combinations are refused: a refund with certain years, a second life on a certain annuity, a nonzero survivor share or a reduction on the primary death only without a second life, lump sums on a joint annuity or with a refund or a return of premium, and a lump sum paid only to a living annuitant on a certain annuity. A refund under the current payment basis needs the payments to date.
 
 ### 2.2 Assumptions
 
@@ -73,7 +73,7 @@ Some combinations are refused: a refund with certain years, a second life on a c
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code. Both lives are on the line's one mortality basis. The second life takes its own sex and issue age, with the record's plan, class, smoker status and cohort.
 
-No input is required. A blank expense, commission or premium tax is zero. An expense item with no base is charged per contract, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A payout annuity has no face, so an item per 1,000 of face is refused. Lapse rates and chargebacks on lapse are refused. A trail commission on premium pays nothing, since no premium is due after issue.
+No input is required. A blank expense, commission or premium tax is zero. An expense item with no base is charged per contract, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A payout annuity has no face, so an item per 1,000 of face is refused. Lapse rates and chargebacks on lapse are refused. A trail commission on premium pays nothing, since no premium is due after issue. In mortality improvement, a blank yearly rate is 0, a blank base year is 2015, and a blank last year or number of years is no limit. A policy that the yearly rate's table has no row for is improved on the scale beside it. With both ages of the rated ages' grade-off blank, the full rating holds, also for a contract that their rules or tables give nothing. One age without the other stops the run.
 
 ## 3. The month, in order
 
@@ -195,7 +195,7 @@ Each item has its own column, named from its name, in each contract's monthly de
 
 Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
-In the US statutory reserve, a cash refund or a return of premium is paid at the end of the policy year of death. In the projected cash flows it is paid in the month of death. If valuation mortality is generational, the improved annual rate uses the calendar year of each policy anniversary and is held until the next. A jumbo contract under VM-V and a joint annuity with a refund and a reduced survivor payment are refused. If no legacy reserve basis applies, the records are counted as not valued in Covered business. No amount is shown for a wholly unvalued block or entity.
+In the US statutory reserve, a cash refund or a return of premium is paid at the end of the policy year of death. A return of premium earns interest to the middle of the month of death there, whatever the cash flow timing. In the projected cash flows it is paid in the month of death. If valuation mortality is generational, the improved annual rate uses the calendar year of each policy anniversary and is held until the next. A jumbo contract under VM-V and a joint annuity with a refund and a reduced survivor payment are refused. If no legacy reserve basis applies, the records are counted as not valued in Covered business. No amount is shown for a wholly unvalued block or entity.
 
 The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's contracts as not valued.
 
@@ -277,4 +277,4 @@ The 50-year check does not cover the following cases. Other tests cover some of 
 | Refund and cost-of-living reserves beyond the seven model comparisons | Cash refund, installment refund and cost-of-living arithmetic against published targets |
 | Semiannual payments, commissions, chargebacks, premium tax and the EBS scenario-based approach | |
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

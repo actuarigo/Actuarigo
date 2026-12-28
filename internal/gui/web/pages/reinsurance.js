@@ -34,10 +34,12 @@
 
 import { api } from "../api.js";
 import { shell } from "../shell.js";
-import { h, button, field, fill, toast, modal, basename, dirname, resolvePath, clone, checkNumber, pickFile, tableChoices, browseTable } from "../ui.js";
+import { h, button, field, fill, toast, modal, basename, dirname, resolvePath, clone, num, decimalText, typing, showKept, checkNumber, pickFile, tableChoices, browseTable } from "../ui.js";
+import { itemsMoved } from "../mistyped.js";
 import { one, flat, same, editor } from "../form.js";
 import { variesEditor, varyWhole } from "../varies.js";
 import { segmented } from "../widgets.js";
+import { heldDraw, losePick, pickPending, pickLanding, tookAway, wasAway, NOT_TAKEN } from "../picker.js";
 import { masterSwitch, kgroup, listRows, readback, row, numRow, dropdown, note, fileNote, menuAt, sourceField, sourceMenu, tablePages } from "../kit.js";
 import { itemKit, leafRow } from "../itempage.js";
 import { inforceColumns, readColumn, attrColumn } from "../widgets.js";
@@ -51,6 +53,19 @@ import {
 
 const enc = encodeURIComponent;
 const has = (v) => v !== undefined && v !== null && v !== "";
+// A treaty's recapture (after a policy year or on a date) and its fees.
+const FEE_KEYS = ["recapture_fee", "recapture_fee_pct_of_ceded_reserve"];
+const COMMISSION_KEYS = ["initial_ceding_commission", "initial_ceding_commission_pct_of_ceded_reserve"];
+const recaptures = (t) => has(t.recapture_after_policy_year) || has(t.recapture_date);
+const holdsFee = (t) => FEE_KEYS.some((k) => has(t[k]));
+// amountWords are what the amounts under keys hold, in words: "of 0.05",
+// "from fee.csv", "varying by policy".
+const amountWords = (t, keys) => andList(keys.filter((k) => has(t[k])).map((k) => {
+  const x = one(t[k]);
+  if (typeof x === "number") return "of " + decimalText(x);
+  const raw = (Array.isArray(t[k]) && t[k].length === 1 && t[k][0].raw) || {};
+  return raw.from_table ? "from " + basename(raw.from_table) : raw.from_inforce ? "read from the in-force file" : "varying by policy";
+}));
 
 // treatyHref is today's treaty editor of a file (new: not yet the line's).
 export const treatyHref = (path, line, isNew) => "#/doc/reinsurance/" + enc(path) + "?line=" + enc(line) + (isNew ? "&new=1" : "");
@@ -159,7 +174,7 @@ export function reinsuranceSection(m, line, opts = {}) {
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   const fields = (((m.schema.kinds.reinsurance.fields.find((f) => f.key === "treaties") || {}).item) || []);
   const env = { m, line, info, view: (info.forms || []).includes(YRT) ? "life" : "annuity", box, files: [], own: null, summary: null, check: null,
-    item: Object.fromEntries(fields.map((f) => [f.key, f])), fields, opts, sub: "", loaded: false, ed: null, draft: null, presets: [], focus: null,
+    item: Object.fromEntries(fields.map((f) => [f.key, f])), fields, opts, sub: "", loaded: false, ed: null, draft: null, presets: [], left: new Map(), focus: null,
     route: q.get("treaty") ? { treaty: q.get("treaty"), field: q.get("field") } : null, sample: null };
   box.dataset.view = env.view;
   fill(box, h("p", { class: "muted small", text: "Reading the treaties…" }));
@@ -171,19 +186,31 @@ export function reinsuranceSection(m, line, opts = {}) {
     const sm = /^(\d+)(?:\/table:([A-Za-z0-9_]+))?$/.exec(sub || "");
     env.sub = sm ? sm[1] : "";
     env.table = sm && sm[2] ? sm[2] : "";
-    if (was !== env.sub) env.ed = null;
+    if (was !== env.sub) {
+      leaveTreaty(env);
+    }
     // The page's Save: a table page's own write first (its list set back in
     // the treaty), then the treaty.
     env.tableSaves = [];
-    if (hooks && hooks.beforeSave) hooks.beforeSave(async () => {
-      for (const fn of env.tableSaves) if ((await fn()) === false) return false;
-      return saveTreaty(env);
+    env.open = hooks && hooks.open;
+    if (hooks && hooks.beforeSave) hooks.beforeSave(async ({ wrote = [] } = {}) => {
+      // A new treaty whose page is open again is still there to save.
+      const dropped = [...env.left].filter(([k]) => k !== env.ed?.at.draft).map(([, x]) => x);
+      if (dropped.length) {
+        const added = dropped.filter((x) => x.isNew);
+        shell.banner("bad", "Not saved:", [`The changes to ${droppedNames(dropped)} were dropped when ${dropped.length > 1 ? "their pages were" : "its page was"} left.` +
+          (added.length ? ` To keep ${droppedNames(added)}, add ${added.length > 1 ? "them" : "it"} again.` : "") + " Save again to save the rest."]);
+        env.left.clear();
+        return false;
+      }
+      for (const fn of env.tableSaves) if ((await fn({ wrote })) === false) return false;
+      return saveTreaty(env, wrote);
     });
     if (env.loaded) draw(env);
     return box;
   };
   box.on = () => reinsOn(env);
-  box.savePresets = () => savePresets(env);
+  box.savePresets = (wrote) => savePresets(env, wrote);
   box.hasPresets = () => env.presets.length > 0;
   box.opened = () => {
     env.opened = true;
@@ -419,7 +446,7 @@ function sectionKit(env) {
   const chk = env.check;
   if (chk && chk.varies && chk.varies.length) {
     out.push(note("warn", h("span", { id: "reins-varies", "data-list-reason": "varies",
-      text: `Drawn at the largest share: ${andList(chk.varies)} ${chk.varies.length === 1 ? "has a share that varies" : "have shares that vary"} by policy.` })));
+      text: variesNote(chk) })));
   }
   const saved = all(env);
   if (saved.length) out.push(env.view === "life" ? policyStack(env, saved) : blockStack(env, saved));
@@ -534,7 +561,7 @@ function policyStack(env, list) {
       h("td", { text: p.label }), h("td", { class: "num", "data-amount": "", text: amount(Math.round(p.amount * 100) / 100) }), h("td", { class: "num", text: pct(p.share) }))))));
   };
   const table = h("div", { class: "stackbox" });
-  const custom = h("input", { type: "text", inputMode: "decimal", "aria-label": "Face amount", placeholder: "another face", onchange: () => { const v = Number(custom.value); if (v > 0) show(v); } });
+  const custom = h("input", { type: "text", inputMode: "decimal", "aria-label": "Face amount", placeholder: "another face", onchange: () => { const v = checkNumber(custom); if (v > 0) show(v); } });
   const at = env.sample && faces.includes(env.sample) ? env.sample : faces[faces.length - 1];
   fill(box, h("div", { class: "row wide" }, table),
     row("Face", h("span", { class: "kface" }, segmented("Face", faces.map((x) => [x, amount(x)]), at, (x) => show(x)), custom), { key: "face" }));
@@ -578,6 +605,7 @@ function openTreatyPage(env, at, opts = {}) {
     focus(String(list.length));
     env.draft = clone(at.draft);
     env.draftNamed = opts.named !== false;
+    env.draftFilled = !!opts.filled;
     env.ed = null;
     location.hash = env.opts.href(String(list.length));
     return;
@@ -613,10 +641,36 @@ function edOf(env, n) {
 // changed reports whether the page's treaty differs from the file's.
 const changed = (ed) => ed.isNew || !same(ed.t, ed.orig) || (ed.deal && ed.dealName.trim() !== ed.deal.deal) || !same(ed.alw, ed.alw0);
 
+// droppedNames are the treaties dropped, by name, those with none counted.
+const droppedNames = (dropped) => {
+  const names = dropped.map((x) => x.name);
+  const blank = names.filter((x) => !x).length;
+  return [...names.filter(Boolean), ...(blank ? [blank > 1 ? blank + " new treaties" : "a new treaty"] : [])].join(", ");
+};
+
+// leaveTreaty closes the treaty's page. Left with changes it drops them, a
+// new treaty whole, and the next Save says so; one opened and left with
+// nothing entered goes without a word. The new treaty stays the draft as
+// entered, for the browser's Back.
+function leaveTreaty(env) {
+  const ed = env.ed;
+  env.ed = null;
+  if (!ed || ed.at.preset || ed.readOnly) return;
+  if (!ed.isNew) {
+    if (changed(ed)) env.left.set(ed.key, { name: ed.orig.name || "" });
+    return;
+  }
+  if (!env.draftFilled && same(ed.t, ed.opened)) return;
+  env.left.delete(ed.at.draft);
+  env.draft = ed.t;
+  env.draftFilled = true;
+  env.left.set(env.draft, { name: ed.t.name || "", isNew: true });
+}
+
 // saveTreaty is the page's save hook: the treaty as edited written to its
 // file (a deal's allowance by product on its products' links). Resolves
 // false when the loader refuses it (the page's save stops).
-async function saveTreaty(env) {
+async function saveTreaty(env, wrote) {
   const generation = shell.editGeneration;
   const ed = env.ed;
   if (!ed || ed.at.preset || ed.readOnly || !changed(ed)) return true;
@@ -640,7 +694,8 @@ async function saveTreaty(env) {
   else ts[ed.at.i] = t;
   const r = await writeTreaties(env, file, ts, renamed ? { deal: ed.dealName.trim() } : undefined, commitLinks);
   if (r.errors && !r.saved) { shell.banner("bad", "Not saved:", r.errors); return false; }
-  if (isNew) env.draft = null;
+  wrote.push("the treaty " + t.name);
+  if (isNew) { env.left.delete(env.draft); env.draft = null; }
   if (r.errors) shell.banner("bad", "Saved, but the file does not load:", r.errors);
   return generation === shell.editGeneration;
 }
@@ -653,7 +708,7 @@ function treatyMenu(env, ed) {
   if (ed.isNew) {
     env.opts.frameMenu([{ label: "Discard this treaty", run: () => {
       if (ed.at.preset) env.presets.splice(ed.at.i, 1);
-      else env.draft = null;
+      else { env.left.delete(env.draft); env.draft = null; }
       env.ed = null;
       if (!env.presets.length) shell.setDirty(false);
       location.hash = env.opts.href("");
@@ -669,6 +724,7 @@ function treatyMenu(env, ed) {
     const ok = await modal({ title: `Remove ${ed.orig.name}?`, body: h("p", { text: last ? `It is the last treaty of ${basename(file.path)}: the product then stops naming the file, which is kept as it is.` : `It is taken out of ${basename(file.path)}.` }),
       actions: [{ label: "Cancel" }, { label: "Remove treaty", primary: true, value: true }] });
     if (!ok) return;
+    itemsMoved(true);
     back();
     if (last) { await stopReinsuring(env, file); return; }
     const ts = clone(file.values.treaties);
@@ -716,21 +772,23 @@ function treatyTablePage(env, n, key) {
   const { t } = ed;
   treatyTables(env, n);
   const yrt = key === "rates";
-  const rules = Array.isArray(t.rates) ? t.rates : null;
-  const obj = yrt && rules ? one(rules) : undefined;
+  // (The treaty's as it is when asked: it can be set again on a page drawn
+  // after this one.)
+  const objNow = () => (Array.isArray(t.rates) ? one(t.rates) : undefined);
+  const valueNow = () => { const obj = yrt ? objNow() : null; return yrt ? (obj && typeof obj === "object" ? obj.table || "" : "") : has(t[key]) ? t[key] : null; };
   const f = yrt ? { key: "treaty.rates", name: TABLE_KEYS.rates, kind: "path" }
     : { ...env.item[key], key: "treaty." + key, name: TABLE_KEYS[key], kind: "v_vector", vec_start: 1, vec_label: "policy year" };
-  const values = { [f.key]: yrt ? (obj && typeof obj === "object" ? obj.table || "" : "") : has(t[key]) ? t[key] : null };
+  const values = { get [f.key]() { return valueNow(); } };
   const ctx = { dir: ed.dir, schema: env.m.schema, summary: env.summary, line: env.line.name, product: env.line.product, docPath: ed.file ? ed.file.path : "", kit: true,
     values, form: { fields: [{ key: f.key }], redraw: () => draw(env) },
     set: (_, v) => {
       if (ed.readOnly) return;
+      const obj = objNow();
       if (yrt) set(t, "rates", flat({ table: relTo(ed.dir, String(v)), scalar: obj && obj.scalar !== undefined ? obj.scalar : 1 }));
       else t[key] = v;
-      values[f.key] = yrt ? String(v) : v;
       shell.setDirty(true);
     },
-    dirty: () => shell.setDirty(true), beforeSave: (fn) => env.tableSaves.push(fn) };
+    dirty: () => shell.setDirty(true), owner: ed, open: env.open, beforeSave: (fn) => { env.tableSaves = [fn]; } };
   const tp = editor("table_page");
   return h("div", { class: "ktreaty", id: "treaty-table-page", "data-treaty": t.name || "" },
     tp({ generic: true, sub: "table:" + f.key, table_of: f.key, items: [] }, f, null, ctx));
@@ -743,8 +801,12 @@ function treatyPage(env, n) {
   ed.tableHref = (key) => env.opts.href(n + "/table:" + key);
   const life = ed.view === "life";
   treatyMenu(env, ed);
-  const ctx = { dir: ed.dir, choices: env.m.schema.scenario_choices, schema: env.m.schema, summary: env.summary, line: env.line.name, product: env.line.product, kit: true };
+  const ctx = { dir: ed.dir, choices: env.m.schema.scenario_choices, schema: env.m.schema, summary: env.summary, line: env.line.name, product: env.line.product, kit: true,
+    // gone: a pick that comes back once the treaty was opened again is not
+    // written, as the page then shown does not have it; that is said.
+    gone: (name) => { if (ed.page === page || !pickPending()) return false; losePick(name); return true; } };
   const page = h("div", { class: "ktreaty", id: "treaty-page", "data-treaty": t.name || "", "data-form": t.form || "" });
+  ed.page = page;
   const live = h("div", { id: "treaty-check" });
   const words = readback();
   words.dataset.readback = "treaty";
@@ -784,12 +846,23 @@ function treatyPage(env, n) {
     if (ed.readOnly) return;
     shell.setDirty(true);
     if (again) { redraw(); return; }
+    sayFees();
     recheck();
     fill(words, summary(t) + ".");
   };
   const K = itemKit(env.fields, t, ctx, edited);
+  // A recapture fee with no recapture is kept in the file and not used (the
+  // loader takes it so), as is one as a share of the ceded reserve on YRT,
+  // which cedes none: said once, under the fees.
+  const feeNote = h("div", { class: "krowset" });
+  const sayFees = () => {
+    const said = holdsFee(t) && !recaptures(t) ? "The recapture fee is not used until a recapture year or date is given."
+      : t.form === "yrt" && has(t.recapture_fee_pct_of_ceded_reserve) ? "A recapture fee as a share of the ceded reserve is not used on a YRT treaty: it cedes no reserve." : "";
+    fill(feeNote, said ? h("div", { class: "row dim", "data-recapture-fee-unused": "" }, h("div", { class: "lbl" }, h("small", { text: said }))) : null);
+  };
   const ladderBox = h("div", { class: "kladder", id: "ladder" });
-  const redraw = () => {
+  const redraw = heldDraw(() => drawTreaty(), () => page.isConnected);
+  const drawTreaty = () => {
     const groups = [];
     if (ed.deal) groups.push(note("warn", dealBanner(env, ed.deal)));
     if (ed.readOnly) groups.push(note("warn", h("span", { text: `${basename(ed.at.file.path)} is ${ed.at.file.why}: shown here, not edited.` })));
@@ -845,8 +918,9 @@ function treatyPage(env, n) {
       groups.push(kgroup("Allowances", ...alw));
     }
     // Recapture.
-    groups.push(kgroup("Recapture", ...K.rows(["recapture_after_policy_year", "recapture_date", "recapture_fee", "recapture_fee_pct_of_ceded_reserve"],
-      { recapture_after_policy_year: { placeholder: "never" }, recapture_fee: { placeholder: "none" }, recapture_fee_pct_of_ceded_reserve: { placeholder: "none" } })));
+    sayFees();
+    groups.push(kgroup("Recapture", ...K.rows(["recapture_after_policy_year", "recapture_date", ...FEE_KEYS],
+      { recapture_after_policy_year: { placeholder: "never" }, recapture_fee: { placeholder: "none" }, recapture_fee_pct_of_ceded_reserve: { placeholder: "none" } }), feeNote));
     // More: every other key the treaty takes.
     groups.push(kgroup("More", ceding(t) ? effectiveRow(ed, edited) : null,
       row("Covers", segmented("Covers", COVERS, coversOf(t), (v) => { setCovers(t, v); edited(false); }), { key: "applies_to" }),
@@ -861,8 +935,20 @@ function treatyPage(env, n) {
     fill(ladderBox, ladder(env, ed, ed.live || env.check));
     recheck();
   };
-  redraw();
+  drawTreaty();
+  // As its page opens it: the draw sets some keys itself (Works on).
+  if (!ed.opened) ed.opened = clone(t);
   return page;
+}
+
+// variesNote says which shares the bands are drawn at when a share varies by
+// policy: the largest, or those of the policy ceding the most of each band
+// when the policies were read, or none for a treaty whose share no policy it covers gives.
+function variesNote(chk) {
+  const unread = chk.unread || [];
+  if (unread.length) return `Drawn without ${andList(unread)}: no policy ${unread.length === 1 ? "it covers gives its share" : "they cover gives their shares"}.`;
+  const has = `${andList(chk.varies)} ${chk.varies.length === 1 ? "has a share that varies" : "have shares that vary"} by policy.`;
+  return (chk.on_policies ? "Each band is drawn for the policy that cedes the most of it: " : "Drawn at the largest share: ") + has;
 }
 
 // ladder is the bands of the ladders this treaty is in, as the engine
@@ -878,7 +964,7 @@ function ladder(env, ed, chk) {
     const retained = l.amount === "retained";
     for (const b of l.bands) {
       const word = rangeWord(b, retained);
-      const parts = b.treaties.map((p) => (p.name === name ? `this treaty ${pct(p.share)}` : `${p.name} ${pct(p.share)}`));
+      const parts = b.treaties.map((p) => `${p.name === name ? "this treaty" : p.name} ${p.unread ? "(share not read)" : pct(p.share)}`);
       const segs = b.treaties.map((p) => ({ w: p.share, cls: p.name === name ? "c0" : color(list, (list.find((x) => x.t.name === p.name) || {}).t), label: p.name, share: p.share }));
       segs.push({ w: b.kept, cls: "you", label: "Kept", share: b.kept });
       const err = chk.errors.find((e) => e.ladder === i && e.band === b.lower);
@@ -902,8 +988,8 @@ function dealNameRow(ed) {
   return row("Deal name", el, { key: "deal", note: "Renaming it keeps the file's name" });
 }
 
-// ratesRow is a YRT treaty's rates as the standard source field (UI03):
-// Default (left out), Value (one rate per 1,000 in place of the table),
+// ratesRow is a YRT treaty's rates as the standard source field (UI03),
+// with no Default (a YRT treaty needs its rates): Value (one rate per 1,000 in place of the table),
 // In-force (each policy's rate from a column), Table (the rate table
 // itself, then its Scale, itself the standard field: itempage.js leafRow),
 // Varies by… (the rules editor, as rates that vary by policy keep).
@@ -915,23 +1001,26 @@ function ratesRow(ed, ctx, edited) {
   const varied = ed.ratesVaried || (rules && rules.length && v === undefined && raw === null);
   if (varied) {
     return h("div", { class: "row wide", "data-keys": "rates", "data-row": "rates" }, h("div", { class: "lbl" }, h("span", { text: "YRT rates" })),
-      variesEditor(ed.env.item.rates, t.rates || flat({ table: "", scalar: 1 }), (x) => { set(t, "rates", x); edited(false); }, ctx));
+      variesEditor(ed.env.item.rates, t.rates || flat({ table: "", scalar: 1 }), (x) => { setRates(t, x, ctx); edited(false); }, ctx));
   }
   const obj = v && typeof v === "object" ? v : null;
   const rate = typeof v === "number" ? v : obj && obj.rate !== undefined ? obj.rate : undefined;
-  const mode = !rules || !rules.length ? "default" : raw && raw.from_inforce !== undefined ? "inforce" : rate !== undefined ? "value" : "table";
-  const shownText = mode === "inforce" ? attrColumn(ctx.summary, raw.from_inforce) : mode === "table" ? (obj && obj.table) || "" : mode === "value" ? String(rate) : "";
-  const put = (x) => { set(t, "rates", x); edited(true); };
+  const blank = !rules || !rules.length;
+  const mode = blank ? "value" : raw && raw.from_inforce !== undefined ? "inforce" : rate !== undefined ? "value" : "table";
+  const shownText = mode === "inforce" ? attrColumn(ctx.summary, raw.from_inforce) : mode === "table" ? (obj && obj.table) || "" : mode === "value" && !blank ? String(rate) : "";
+  const put = (x) => { setRates(t, x, ctx); edited(true); };
+  // held is the rate table as it is once a pick lands: its other part can have
+  // been set meanwhile.
+  const held = () => { const x = one(t.rates); return x && typeof x === "object" ? x : null; };
   const menu = async () => {
     const cols = inforceColumns(ctx.summary);
     const tables = await tableChoices(ed.dir || "", mode === "table" ? shownText : "");
-    const { items, opt: mopt } = sourceMenu({ mode, blank: "none: no YRT premiums", valueSmall: "one rate per 1,000", columns: ctx.line ? cols : [],
+    const { items, opt: mopt } = sourceMenu({ mode, noDefault: true, valueSmall: "one rate per 1,000", columns: ctx.line ? cols : [],
       columnOn: (c) => mode === "inforce" && raw.from_inforce === c.value, tables });
     return { items, opt: mopt, pick: async (x) => {
       if (!x) return;
-      if (x === "default") return put(null);
-      if (x === "value") return mode === "value" ? undefined : put(flat(1));
-      if (x === "browse") { const pth = await browseTable(ed.dir || "", mode === "table" ? shownText : "", "YRT rates"); if (pth) put(flat({ table: relTo(ed.dir, pth), scalar: obj && obj.scalar !== undefined ? obj.scalar : 1 })); return; }
+      if (x === "value") return mode === "value" && !blank ? undefined : put(flat(1));
+      if (x === "browse") { const pth = await browseTable(ed.dir || "", mode === "table" ? shownText : "", "YRT rates"); if (pth) put(flat({ table: relTo(ed.dir, pth), scalar: held()?.scalar ?? 1 })); return; }
       if (x.startsWith("table:")) return put(flat({ table: relTo(ed.dir, x.slice(6)), scalar: obj && obj.scalar !== undefined ? obj.scalar : 1 }));
       if (x.startsWith("inforce:")) { const at = await readColumn(ctx, x.slice(8)); if (at) put([{ when: {}, raw: { from_inforce: at } }]); return; }
       // Varies by… (D13): the field picker in place; a field the file
@@ -940,18 +1029,28 @@ function ratesRow(ed, ctx, edited) {
       // rule does).
       if (x === "more:Varies by…") return varyWhole(el.querySelector(".src") || el, ctx, obj || (rate !== undefined ? rate : { table: "", scalar: 1 }), {
         f: { ...ed.env.item.rates, name: "YRT rates" }, was: t.rates ?? null,
-        set: (r) => { set(t, "rates", r); ed.ratesVaried = Array.isArray(r) && one(r) === undefined; edited(false); }, draw: () => edited(true) });
+        set: (r) => { setRates(t, r, ctx); ed.ratesVaried = Array.isArray(r) && one(r) === undefined; edited(false); }, draw: () => edited(true) });
     } };
   };
-  const el = sourceField({ name: "YRT rates", mode, value: shownText, unit: "per 1,000", blankMeaning: "none: no YRT premiums", menu, pick: true,
+  const keep = (x) => { setRates(t, x, ctx); edited(false); };
+  // (Left blank, the rates are as they were, and the box shows them: the
+  // loader refuses a YRT treaty with no rates, treaty.go.)
+  const typed = typing((x) => keep(flat(x)), () => keep(rules ?? null));
+  const el = sourceField({ name: "YRT rates", mode, value: shownText, unit: "per 1,000", menu, pick: true,
     tableHref: mode === "table" && shownText && ed.tableHref ? ed.tableHref("rates") : null,
     onValue: (txt) => {
-      const x = Number(String(txt).trim());
-      if (String(txt).trim() !== "" && Number.isFinite(x)) { set(t, "rates", flat(x)); edited(false); }
+      const x = num(txt);
+      out[0].querySelector("[data-row-err]").textContent = Number.isNaN(x) ? `Must be a number — you typed ${txt.trim()}` : "";
+      el.classList.toggle("err", Number.isNaN(x));
+      typed(x ?? NaN);
     } });
+  if (el.input && rate !== undefined) {
+    const now = () => { const x = one(t.rates); return x && typeof x === "object" ? x.rate : x; };
+    showKept(el.input, () => String(now() ?? ""), () => el.classList.toggle("linked", el.input.value !== ""));
+  }
   const out = [row("Rates", el, { key: "rates" })];
   if (mode === "table") {
-    out.push(leafRow(ctx, "rates.scalar", "Scale", obj ? obj.scalar : undefined, (x) => { set(t, "rates", flat({ ...obj, scalar: x === null ? 1 : x })); edited(false); },
+    out.push(leafRow(ctx, "rates.scalar", "Scale", obj ? obj.scalar : undefined, (x) => { if (t.form === YRT && !held()) return losePick("Scale", NOT_TAKEN); setRates(t, flat({ ...held(), scalar: x === null ? 1 : x }), ctx); edited(false); },
       { sub: true, unit: "× table", blank: "1" }));
   }
   return out;
@@ -994,7 +1093,8 @@ function allowanceRow(ed, ctx, edited) {
   const t = ed.t;
   const f = { ...ed.env.item.allowance_pct_of_premium_by_policy_year, name: "Expense allowance, by policy year", vec_start: 1, vec_label: "policy year" };
   const rules = has(t.allowance_pct_of_premium_by_policy_year) ? t.allowance_pct_of_premium_by_policy_year : flat([]);
-  const put = (v) => { t.allowance_pct_of_premium_by_policy_year = v; edited(false); };
+  // (A pick can land after the form was changed to one that takes none.)
+  const put = (v) => { if (!ceding(t)) return formTakesNone(f.name); if (ctx.gone(f.name)) return; t.allowance_pct_of_premium_by_policy_year = v; edited(false); };
   // The standard field (UI03): Value one share for every year, By policy
   // year the grid under the field (varies.js variedInput).
   const ed2 = editor("varied");
@@ -1011,14 +1111,26 @@ function allowanceRow(ed, ctx, edited) {
 function effectiveRow(ed, edited) {
   const t = ed.t;
   const mode = has(t.effective) ? (t.effective === "valuation_date" ? "valuation_date" : "date") : ed.units.effective === "date" ? "date" : "always";
+  // A ceding commission is paid when a treaty starts: always in force, it has
+  // none. One given is put aside, the row says so, and it comes back with a
+  // start, unless another was given since.
   const seg = segmented("Takes effect", [["always", "Always"], ["valuation_date", "The valuation date"], ["date", "A date"]], mode, (v) => {
     ed.units.effective = v;
-    if (v === "always") { delete t.effective; delete t.initial_ceding_commission; delete t.initial_ceding_commission_pct_of_ceded_reserve; }
+    if (v !== "always" && ed.commission) {
+      if (!COMMISSION_KEYS.some((k) => has(t[k]))) Object.assign(t, ed.commission);
+      ed.commission = null;
+    }
+    if (v === "always") {
+      const held = Object.fromEntries(COMMISSION_KEYS.filter((k) => has(t[k])).map((k) => [k, t[k]]));
+      if (Object.keys(held).length) ed.commission = held;
+      delete t.effective;
+      for (const k of COMMISSION_KEYS) delete t[k];
+    }
     else if (v === "valuation_date") t.effective = "valuation_date";
     else if (t.effective === "valuation_date") delete t.effective;
     edited(true);
   });
-  const out = [row("Takes effect", seg, { key: "effective" })];
+  const out = [row("Takes effect", seg, { key: "effective", note: mode === "always" && ed.commission ? `A ceding commission is used only with a start. The commission ${amountWords(ed.commission, COMMISSION_KEYS)} will not be saved without one.` : null })];
   if (mode === "date") out.push(row("On", field({ key: "effective", name: "Takes effect on", kind: "date" }, t.effective, (v) => { set(t, "effective", v); edited(false); }), { sub: true, key: "effective.date" }));
   return out;
 }
@@ -1085,14 +1197,12 @@ function bar(env, list, segs) {
 function prepareTreaty(t, names) {
   const bad = nameError(t.name, names);
   if (bad) { shell.banner("bad", "Not saved:", [bad]); return false; }
-  // A recapture fee needs a recapture: with none, the fee goes too.
-  if (!has(t.recapture_after_policy_year) && !has(t.recapture_date)) { delete t.recapture_fee; delete t.recapture_fee_pct_of_ceded_reserve; }
   return true;
 }
 
 // A preset's Add button only stages it. The product's save commits the
 // batch, even if the user has moved to another section of this product.
-async function savePresets(env) {
+async function savePresets(env, wrote = []) {
   if (!env.presets.length) return true;
   const names = all(env).map((x) => x.t.name);
   for (const t of env.presets) {
@@ -1100,9 +1210,11 @@ async function savePresets(env) {
     names.push(t.name);
   }
   const count = env.presets.length;
+  const added = env.presets.map((t) => t.name);
   const r = await writeTreaties(env, env.own, [...(env.own ? env.own.values.treaties : []), ...env.presets], undefined,
     () => { env.presets.splice(0, count); });
   if (r.errors && !r.saved) { shell.banner("bad", "Not saved:", r.errors); return false; }
+  wrote.push((count > 1 ? "the treaties " : "the treaty ") + added.join(", "));
   if (r.errors) shell.banner("bad", "Saved, but the file does not load:", r.errors);
   return true;
 }
@@ -1322,7 +1434,7 @@ const takes = (ed, key, form) => {
 function setForm(ed, form) {
   const t = ed.t;
   t.form = form;
-  for (const k of Object.keys(ed.env.item)) if (k in t && !takes(ed, k, form)) delete t[k];
+  for (const k of Object.keys(ed.env.item)) if (!takes(ed, k, form)) { delete t[k]; tookAway(t, k); }
   if (form === YRT) {
     delete t.effective;
     const nar = lineBasis(ed.env);
@@ -1336,6 +1448,16 @@ function setForm(ed, form) {
 }
 
 const set = (t, k, v) => { if (v === null || v === undefined || v === "") delete t[k]; else t[k] = v; };
+// formTakesNone says that a pick now landing was not used, as the form was
+// changed to one that does not take it.
+const formTakesNone = (name) => { if (pickLanding()) losePick(name, "the treaty's form was changed"); };
+// setRates sets a YRT treaty's rates: a pick can land after the form was
+// changed to one that takes none (YRT chosen again since or not), or the treaty
+// opened again (ctx.gone); it is not used, and that is said.
+const setRates = (t, v, ctx) => {
+  if (t.form !== YRT || wasAway(t, "rates")) return formTakesNone("YRT rates");
+  if (!ctx.gone("YRT rates")) set(t, "rates", v);
+};
 
 // coversOf is the Covers choice of a treaty.
 const coversOf = (t) => (t.applies_to_treaty_field === true ? "tagged" : t.applies_to || "all");
@@ -1449,11 +1571,13 @@ function addTreaty(env) {
     drawTiles();
     fill(foot, button("Cancel", close));
   };
-  const interview = (draft) => {
+  // filled: terms were entered for the draft, which now waits for Save.
+  const interview = (draft, filled) => {
     close();
     const t = draft || {};
     if (!draft) setForm({ t, env, view: env.view, others: listed(env).map((x) => x.t), named: false }, st.choice);
-    openTreatyPage(env, { draft: t }, { named: !!draft });
+    openTreatyPage(env, { draft: t }, { named: !!draft, filled });
+    if (filled) shell.setDirty(true);
   };
   const joinList = (ds) => {
     head.textContent = "Join an existing deal";
@@ -1539,7 +1663,7 @@ function addTreaty(env) {
     const dir = env.own ? dirname(env.own.path) : env.m.dir;
     const change = deal ? null : button("Change", () => {
       const first = p.build(vals, ctx())[0];
-      interview(first);
+      interview(first, entered(vals));
     }, "link small", { id: "preset-change" });
     const inputs = p.inputs.filter((i) => !(byProduct && i.kind === "allowance")).map((i) => presetInput(env, i, vals, update, dir));
     fill(body, h("div", { class: "row chips", id: "preset-chips" }, p.chips.map((c) => h("span", { class: "tag", text: c })), change),
@@ -1597,6 +1721,10 @@ async function createDeal(env, p, vals, alw, lines, dealName) {
   return "";
 }
 
+// entered reports whether a preset's inputs hold an answer: a cleared one is
+// blank again, and a rate table's scalar of 1 is what the row starts with.
+const entered = (x, key) => (x && typeof x === "object" ? Object.entries(x).some(([k, y]) => entered(y, k)) : has(x) && !(key === "scalar" && x === 1));
+
 // presetInput is one input of a preset's terms.
 function presetInput(env, i, vals, update, dir) {
   const ctx = { dir, choices: env.m.schema.scenario_choices };
@@ -1618,7 +1746,7 @@ function presetInput(env, i, vals, update, dir) {
 function ratesPair(name, r, onChange, dir, ctx) {
   const cur = { ...(r || {}) };
   return h("div", { class: "row" },
-    h("div", { class: "grow" }, field({ key: "table", name: name + " table", kind: "path" }, cur.table, (x) => { cur.table = relTo(dir, (x || "").trim()); onChange({ ...cur }); }, ctx)),
+    h("div", { class: "grow" }, field({ key: "table", name: name + " table", kind: "path", is_table: true }, cur.table, (x) => { cur.table = relTo(dir, (x || "").trim()); onChange({ ...cur }); }, ctx)),
     h("span", { class: "muted", text: "×" }),
     field({ key: "scalar", name: name + " scalar", kind: "number", unit: "×" }, cur.scalar, (x) => { cur.scalar = x; onChange({ ...cur }); }));
 }

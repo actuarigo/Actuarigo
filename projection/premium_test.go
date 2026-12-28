@@ -219,3 +219,18 @@ func TestPremiumValidation(t *testing.T) {
 		t.Fatalf("return of premium on %% of AV premiums: error %v", err)
 	}
 }
+
+func TestPremiumValidationOrder(t *testing.T) {
+	p := PremiumPattern{
+		Type: RatePer1000Premium, RatePer1000: []float64{0, -1, -2}, PolicyFee: -3,
+		FrontEndLoad: []float64{1, math.NaN()}, Bonus: []float64{2}, StopAge: -4,
+	}
+	want := "premium rate per 1,000[1] = -1 must not be negative\n" +
+		"premium policy fee = -3 must not be negative\n" +
+		"front-end load[1] = NaN is outside [0, 1]\n" +
+		"premium bonus[0] = 2 is outside [0, 1]\n" +
+		"premium stop age = -4 must not be negative"
+	if err := p.Validate(); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}

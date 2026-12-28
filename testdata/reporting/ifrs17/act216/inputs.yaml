@@ -1,0 +1,78 @@
+# Synthetic contracts and treaty terms for the ACT-216 financial check.
+rate: 0.04
+timing: 0.5
+whole_life:
+  date: 2026-01-31
+  horizon_years: 1
+  annual_mortality: 0.12
+  annual_lapse: 0.24
+  cash_value_fractions: [0.2, 1, 1]
+  dividend_per_1000: 30
+  terminal_per_1000: 50
+  maturity_age: 42
+  policy:
+    issue_date: 2025-02-01
+    issue_age: 40
+    face: 10000
+    policy_count: 100
+    modal_premium: 1400
+    pay_years: 2
+  cases:
+    contingent: {}
+    maturity_eligible: {terminal_on_maturity: true}
+    no_terminal: {terminal_per_1000: 0}
+    no_surrender: {annual_lapse: 0}
+    horizon: {maturity_age: 43, lapse_at_horizon: true, dividend_per_1000: 0}
+    mixed: {terminal_on_maturity: [false, true]}
+coinsurance:
+  dates: [2026-01-31, 2026-02-28, 2026-04-30, 2026-07-31, 2026-10-31]
+  horizon_years: 2
+  annual_mortality: 0.12
+  annual_lapse: 0
+  policies:
+    short:
+      issue_date: 2025-05-01
+      issue_age: 40
+      face: 8000
+      policy_count: 100
+      modal_premium: 1260
+      premium_mode: single
+      coverage_years: 1
+      pay_years: 1
+    long:
+      issue_date: 2025-06-01
+      issue_age: 40
+      face: 24000
+      policy_count: 60
+      modal_premium: 310
+      coverage_years: 2
+      pay_years: 2
+  treaty:
+    name: quota
+    form: coinsurance
+    quota_share: 0.5
+    excess_of_retention: 6000
+    allowance_pct_of_premium_by_policy_year: [0.1]
+    initial_ceding_commission: 18
+    recapture_fee: 8
+  cases:
+    dated: {effective: 2026-03-15, recapture_date: 2026-06-15}
+    boundary: {effective: 2026-01-31, recapture_date: 2026-06-15}
+    prior: {effective: 2025-12-15, recapture_date: 2026-06-15}
+    undated: {excess_of_retention: 0, initial_ceding_commission: null, recapture_fee: null}
+# Dated treaties limited to existing or new business (--dated . --scope). A policy
+# issued before the effective date is existing business, even in the same month.
+scope:
+  dates: [2026-04-30, 2026-05-31, 2026-09-30]
+  effective: 2026-03-15
+  recapture_date: 2026-08-15
+  issue_dates: {before: 2025-11-01, during: 2026-03-10, after: 2026-04-01}
+  # Projected only, with no close: records issued the day before and on an effective
+  # date, and a sale in each month around a later one. Sales are dated the 1st.
+  edges:
+    date: 2026-04-30
+    issue_dates: {eve: 2026-03-14, on_date: 2026-03-15}
+    sales: {from: 2026-06-01, months: 3, policies_per_month: 60}
+    treaties:
+      past: {effective: 2026-03-15, recapture_date: 2026-08-15}
+      future: {effective: 2026-07-15, recapture_date: 2026-10-15}

@@ -513,13 +513,11 @@ func TestPreneedInterestAdjustmentSensitivity(t *testing.T) {
 		t.Helper()
 		return unsigned(t, filepath.Join(p.runPreneed(sens, name), "sensitivities", name, "us_preneed"))
 	}
-	never := results("never")
+	initial := readText(t, file)
 
 	if st, base := p.coldSwitch(route); st != "base" || base != "Base · on" {
 		t.Fatalf("the sensitivity opens %s (%s), want base (Base · on)", st, base)
 	}
-	on := results("ia")
-	dividendsMoved(t, "sensitivity on against never on", never, on)
 
 	// Off.
 	p.pickSwitch(iaFeature, "off")
@@ -531,7 +529,7 @@ func TestPreneedInterestAdjustmentSensitivity(t *testing.T) {
 	if st, _ := p.coldSwitch(route); st != "off" {
 		t.Errorf("Off saved, reopened %s", st)
 	}
-	samePreneedRun(t, "sensitivity off against never on", never, results("ia"))
+	off := readText(t, file)
 
 	// On again, nothing typed: the base's values, as the page shows them.
 	p.pickSwitch(iaFeature, "on")
@@ -552,16 +550,26 @@ func TestPreneedInterestAdjustmentSensitivity(t *testing.T) {
 		}
 	}
 	t.Logf("on again, the sensitivity's file:\n%s", readText(t, file))
-	again := results("ia")
+	p.noErrors("preneed interest adjustment, sensitivity")
+
+	// Project the exact sensitivity files from each reopen after finishing
+	// the browser work. Include the original and explicit controls.
 	saved := readText(t, file)
+	defer writeTo(t, file, saved)
+	never := results("never")
+	writeTo(t, file, initial)
+	on := results("ia")
+	dividendsMoved(t, "sensitivity on against never on", never, on)
+	writeTo(t, file, off)
+	samePreneedRun(t, "sensitivity off against never on", never, results("ia"))
+	writeTo(t, file, saved)
+	again := results("ia")
 	writeTo(t, file, "format_version: 2\n\nextends: ../../assumptions/preneed.yaml\ndividends:\n"+explicitIA(t, shown))
 	stated := results("ia")
-	writeTo(t, file, saved)
 	samePreneedRun(t, "sensitivity on again against one stating what the page showed", stated, again)
 	if h := hashOf(t, basePath); h != baseHash {
 		t.Errorf("the sensitivity's base changed")
 	}
-	p.noErrors("preneed interest adjustment, sensitivity")
 }
 
 // coldSwitch opens route afresh and gives the interest adjustment's
@@ -618,13 +626,16 @@ func TestPreneedInterestAdjustmentInheritedHidden(t *testing.T) {
 		defer writeTo(t, file, saved)
 		return unsigned(t, filepath.Join(p.runPreneed(""), "us_preneed"))
 	}
-	never := runWith("format_version: 2\n\nextends: preneed_no_ia.yaml\n")
-
+	// Capture the actual saved files and independent controls while the
+	// browser is live. Run the full projections after the last reopen so
+	// engine time does not consume the browser's interaction deadline.
+	type comparison struct{ where, saved, control string }
+	var checks []comparison
+	const never = "format_version: 2\n\nextends: preneed_no_ia.yaml\n"
 	if s := p.coldShown(iaRoute); !s.On || !strings.Contains(s.Fields["base.kind"], "reserve_table") {
 		t.Fatalf("the inherited adjustment opens %+v", s)
 	}
-	on := unsigned(t, filepath.Join(p.runPreneed(""), "us_preneed"))
-	dividendsMoved(t, "inherited on against never on", never, on)
+	on := readText(t, file)
 
 	for cycle := 1; cycle <= 2; cycle++ {
 		where := fmt.Sprintf("cycle %d", cycle)
@@ -637,7 +648,7 @@ func TestPreneedInterestAdjustmentInheritedHidden(t *testing.T) {
 		if s := p.coldShown(iaRoute); s.On {
 			t.Errorf("%s: Off saved, reopened on: %+v", where, s)
 		}
-		samePreneedRun(t, where+": off against never on", never, unsigned(t, filepath.Join(p.runPreneed(""), "us_preneed")))
+		checks = append(checks, comparison{where + ": off against never on", readText(t, file), never})
 
 		p.flipMaster(true)
 		shown := p.shown()
@@ -647,18 +658,7 @@ func TestPreneedInterestAdjustmentInheritedHidden(t *testing.T) {
 		if s := p.coldShown(iaRoute); !s.On || !maps.Equal(s.Fields, shown.Fields) {
 			t.Errorf("%s: on again: shown %+v, reopened %+v", where, shown, s)
 		}
-		rp, err := runner.LoadRunFile(p.run)
-		if err != nil {
-			t.Fatal(err)
-		}
-		o := rp.Options(p.run)
-		o.Out, o.Lines = filepath.Join(t.TempDir(), "out"), "us_preneed"
-		if err := runner.Run(context.Background(), o); err != nil {
-			t.Fatalf("%s: on again, the run: %v\n%s", where, err, readText(t, file))
-		}
-		again := unsigned(t, filepath.Join(o.Out, "us_preneed"))
-		stated := runWith("format_version: 2\n\nextends: preneed_no_ia.yaml\ndividends:\n" + explicitIA(t, shown))
-		samePreneedRun(t, where+": on again against a file stating what the page showed", stated, again)
+		checks = append(checks, comparison{where + ": on again against a file stating what the page showed", readText(t, file), never + "dividends:\n" + explicitIA(t, shown)})
 		if h := hashOf(t, basePath); h != baseHash {
 			t.Errorf("%s: the base file changed:\n%s", where, readText(t, basePath))
 		}
@@ -680,19 +680,23 @@ func TestPreneedInterestAdjustmentInheritedHidden(t *testing.T) {
 	if s := p.coldShown(iaRoute); !s.On || !maps.Equal(s.Fields, shown.Fields) {
 		t.Errorf("same page: on again: shown %+v, reopened %+v", shown, s)
 	}
-	rp, err := runner.LoadRunFile(p.run)
-	if err != nil {
-		t.Fatal(err)
-	}
-	o := rp.Options(p.run)
-	o.Out, o.Lines = filepath.Join(t.TempDir(), "out"), "us_preneed"
-	if err := runner.Run(context.Background(), o); err != nil {
-		t.Fatalf("same page: on again, the run: %v\n%s", err, readText(t, file))
-	}
-	stated := runWith("format_version: 2\n\nextends: preneed_no_ia.yaml\ndividends:\n" + explicitIA(t, shown))
-	samePreneedRun(t, "same page: on again against a file stating what the page showed", stated, unsigned(t, filepath.Join(o.Out, "us_preneed")))
+	checks = append(checks, comparison{"same page: on again against a file stating what the page showed", readText(t, file), never + "dividends:\n" + explicitIA(t, shown)})
 	if h := hashOf(t, basePath); h != baseHash {
 		t.Errorf("same page: the base file changed")
 	}
 	p.noErrors("preneed interest adjustment, inherited, hidden keys")
+
+	// Reuse only byte-identical control inputs. Exercise every saved file,
+	// including both Off/On cycles, and compare every output as before.
+	controls := map[string]map[string][]byte{never: runWith(never)}
+	dividendsMoved(t, "inherited on against never on", controls[never], runWith(on))
+	for _, check := range checks {
+		if controls[check.control] == nil {
+			controls[check.control] = runWith(check.control)
+		}
+		samePreneedRun(t, check.where, controls[check.control], runWith(check.saved))
+		if hashOf(t, basePath) != baseHash {
+			t.Fatalf("%s: base changed during projection", check.where)
+		}
+	}
 }

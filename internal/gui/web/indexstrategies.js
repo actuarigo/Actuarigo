@@ -32,11 +32,14 @@
 // loader's (POST /api/describe, internal/gui/indexstrategies.go), asked
 // again after each change.
 
+import { itemsMoved } from "./mistyped.js";
+import { liveName } from "./dom.js";
+import { losePick, tookAway, lostAway, NOT_TAKEN } from "./picker.js";
 import { h, button, fill, modal, clone, num, decimalText, pctText, segmented, sumsTo, tenorWords } from "./ui.js";
 import { registerEditor, editor, one, flat, keptRules } from "./form.js";
-import { sourceField, sheet, listRows, krows, kgroup, row, mutedRow, numRow, dropdown } from "./kit.js";
+import { sourceField, sheet, listRows, krows, kgroup, row, mutedRow, numRow, dropdown, tablePart } from "./kit.js";
 import { unmappedBlank } from "./inforcemap.js";
-import { leafRow } from "./itempage.js";
+import { leafRow, itemKit } from "./itempage.js";
 import { api } from "./api.js";
 
 // balanceRow is a strategy's balance at the valuation date, each policy's
@@ -211,7 +214,8 @@ function setup(f, value, onChange, ctx) {
     const v = allocValue();
     if (v === null || v === undefined) return {};
     const x = plainOf(v);
-    return x && typeof x === "object" && !Array.isArray(x) ? { ...x } : undefined;
+    if (x === null || x === undefined) return one(v) === null ? {} : undefined; // the key there, blank
+    return typeof x === "object" && !Array.isArray(x) ? { ...x } : undefined;
   };
   const setAlloc = (m) => {
     if (!form) return;
@@ -239,7 +243,27 @@ function setup(f, value, onChange, ctx) {
     for (const w of wordEls) if (w.el.isConnected) w.fill(words);
   }
   const words = (fillFn) => { const el = h("div", { class: "readback", "data-readback": "" }); wordEls.push({ el, fill: (ws) => fillFn(el, ws) }); setTimeout(describe, 0); return el; };
-  return { items, prefix, allocKey, form, defOf, href, emit, onEmit, alloc, setAlloc, rename, words, fieldKey: f.key };
+  // sens is a row's state on a sensitivity's page (itempage.js itemKit's:
+  // Base while it is the product's strategy's of the same name); null on a
+  // product's, or for a strategy the sensitivity adds. words: a choice's as
+  // the product has it. base is the product's strategy, {} with none.
+  const kits = new Map();
+  const kitOf = (it) => {
+    if (!kits.has(it)) kits.set(it, itemKit(f.item || [], it, { ...ctx, sensItem: `${f.key}[${items.indexOf(it)}]` }, emit));
+    return kits.get(it);
+  };
+  const base = (it) => kitOf(it).base || {};
+  const sens = (it, k, words) => kitOf(it).sensOf(k, words);
+  // sensPart is the state of a row that is not one key of the strategy: a
+  // part of its index, or a choice several keys make (also: its name, and the
+  // keys it takes, for the question Base asks). set puts x back.
+  const sensPart = (it, k, bx, x, set, words, also) => (kitOf(it).base ? ctx.sensPart(`${f.key}[${items.indexOf(it)}].${k}`, bx, x, set, words, also) : null);
+  // back puts the keys taken (which(k)) back as the product's strategy has them.
+  const back = (it, which) => {
+    const b = base(it);
+    for (const k of new Set([...Object.keys(it), ...Object.keys(b)])) if (which(k)) { if (b[k] === undefined) delete it[k]; else it[k] = clone(b[k]); }
+  };
+  return { items, base, sens, sensPart, back, prefix, allocKey, form, defOf, href, emit, onEmit, alloc, setAlloc, rename, words, fieldKey: f.key };
 }
 
 // ---- schedules and rates of a strategy -----------------------------------
@@ -262,10 +286,14 @@ function gridRow(S, ctx, it, key, label, column, opt = {}) {
   const rules = given(it, key) ? it[key] : null;
   // Its table page names it by its place: the strategy's in the list (TB3).
   const at = S.items.indexOf(it);
-  const el = h("div", { class: "krowset" + (opt.sub ? " subset" : ""), "data-row": key }, ed(def, rules, set, { ...ctx, name: label, sub: !!opt.sub, tableKey: at >= 0 ? `${S.fieldKey}[${at}].${key}` : "" }));
+  const el = h("div", { class: "krowset" + (opt.sub ? " subset" : ""), "data-row": key }, ed(def, rules, set, { ...ctx, name: label, sub: !!opt.sub, sensitivity: S.sens(it, key), tableKey: at >= 0 ? `${S.fieldKey}[${at}].${key}` : "" }));
   if (opt.sub) el.querySelectorAll(".row").forEach((r) => r.classList.add("sub"));
   return el;
 }
+
+// placeIn is a strategy's key as its table page names it: by the
+// strategy's place in the list.
+const placeIn = (S, it, key) => (S.items.includes(it) ? `${S.fieldKey}[${S.items.indexOf(it)}].${key}` : "");
 
 // variedRow is a number the loader can vary by policy (a v_number): the
 // varied input (varies.js variedInput), or a typed number while no
@@ -279,8 +307,8 @@ function variedRow(S, ctx, it, key, label, opt = {}) {
     S.emit(false);
   };
   const ed = editor("varied");
-  if (!ed) return numRow(label, plainOf(it[key]), (x) => set(flat(x)), { ...opt, key });
-  const el = h("div", { class: "krowset" + (opt.sub ? " subset" : ""), "data-row": key }, ed(def, given(it, key) ? it[key] : null, set, { ...ctx, name: label }));
+  if (!ed) return numRow(label, plainOf(it[key]), (x) => set(flat(x)), { ...opt, key, sensitivity: S.sens(it, key) });
+  const el = h("div", { class: "krowset" + (opt.sub ? " subset" : ""), "data-row": key }, ed(def, given(it, key) ? it[key] : null, set, { ...ctx, ...tablePart(placeIn(S, it, key)), name: label, sensitivity: S.sens(it, key) }));
   if (opt.sub) el.querySelectorAll(".row").forEach((r) => r.classList.add("sub"));
   return el;
 }
@@ -342,7 +370,7 @@ function earnedRows(S, ctx, b, put, opt = {}) {
 const rateRows = (ctx, r, put, opt = {}) => {
   const part = (k, label, unit, blank) => {
     const set = (x) => { if (x === null) delete r[k]; else r[k] = x; put(); };
-    return opt.perPolicy ? leafRow(ctx, "declared_rate_by_policy_year." + k, label, r[k], set, { sub: opt.sub, unit, blank })
+    return opt.perPolicy ? leafRow({ ...ctx, ...tablePart(opt.place ? opt.place + "." + k : "") }, "declared_rate_by_policy_year." + k, label, r[k], set, { sub: opt.sub, unit, blank })
       : numRow(label, r[k], set, { sub: opt.sub, unit, placeholder: blank });
   };
   return [row(opt.label || "Scenario tenor", tenorPick(ctx, opt.label ? opt.label + " tenor" : "Scenario tenor", r.tenor, (v) => { r.tenor = v; put(true); }), { sub: opt.sub, key: opt.key || null, note: r.tenor ? "" : "Blank: a rate of 0" }),
@@ -438,27 +466,41 @@ function methodGroups(S, ctx, it, i) {
     // writeIndex keeps a mapping only while it says more than the name.
     const writeIndex = (y) => {
       const keys = Object.keys(y).filter((k) => y[k] !== undefined && y[k] !== null);
+      // (The product's index in another spelling, {scenario: SP500}, is kept
+      // as the product writes it.)
+      const say = (z) => JSON.stringify([z.name ?? z.scenario ?? "", z.measure || "point_to_point", z.dividend_yield ?? null, z.fixed_growth ?? null, z.specified_by_policy_year ?? null]);
+      const b = S.base(it).index;
+      if (b && say(typeof b === "object" ? b : { name: b }) === say(y)) { it.index = clone(b); return; }
       it.index = keys.length === 1 && keys[0] === "name" ? y.name : Object.fromEntries(keys.map((k) => [k, y[k]]));
     };
-    const named = () => (obj && !growth && !specified ? { ...obj, name: obj.name ?? obj.scenario, scenario: undefined } : { name: typeof x === "string" ? x : undefined });
+    // (Read as it is now: a pick can land after another index was chosen.)
+    const now = () => (it.index && typeof it.index === "object" ? it.index : null);
+    const grows = () => now()?.fixed_growth !== undefined;
+    const named = () => { const o = now(); return o && !grows() && o.specified_by_policy_year === undefined ? { ...o, name: o.name ?? o.scenario, scenario: undefined } : { name: typeof it.index === "string" ? it.index : undefined }; };
     const sel = dropdown("Index", [...indices.map((v) => [v, v]), [FIXED_GROWTH, "A fixed growth rate"]], growth ? FIXED_GROWTH : specified ? "" : name, (v) => {
+      tookAway(it, v === FIXED_GROWTH ? "dividend_yield" : "fixed_growth");
       if (v === FIXED_GROWTH) writeIndex({ fixed_growth: 0, measure: obj ? obj.measure : undefined });
       else writeIndex({ ...(growth || specified ? { measure: obj.measure } : named()), name: v });
       S.emit(true);
-    });
+    }, { sensitivity: S.sensPart(it, "index.name", indexName(S.base(it)), name, () => { S.back(it, (k) => k === "index"); S.emit(true); }, indexName(S.base(it)) || "none", { name: "Index", takes: (k) => k === "index" }) });
+    // On a sensitivity: a part of the index is the product's while its index
+    // has it.
+    const bIndex = S.base(it).index && typeof S.base(it).index === "object" ? S.base(it).index : {};
+    const part = (k, x, set, words) => S.sensPart(it, "index." + k, bIndex[k] ?? null, x ?? null, set, words);
     const blankNote = !name && !growth ? "Blank: an index that never moves" : "";
     const rows = [row("Index", sel, { key: "index", note: specified ? `Set in the file: ${name}` : !indices.length ? "The projection names no index scenarios" + (blankNote ? " · " + blankNote : "") : blankNote })];
-    if (growth) rows.push(leafRow(ctx, "index.fixed_growth", "Index growth rate", obj.fixed_growth, (g) => { writeIndex({ ...obj, fixed_growth: g === null ? 0 : g }); S.emit(false); }, { sub: true, unit: "rate / year" }));
+    if (growth) rows.push(leafRow({ ...ctx, ...tablePart(placeIn(S, it, "index.fixed_growth")), sensitivity: part("fixed_growth", obj.fixed_growth, (g) => { writeIndex({ ...now(), fixed_growth: g ?? 0 }); S.emit(true); }) }, "index.fixed_growth", "Index growth rate", obj.fixed_growth, (g) => { if (!grows()) return losePick("Index growth rate", NOT_TAKEN); if (lostAway(it, "fixed_growth", "Index growth rate")) return; writeIndex({ ...now(), fixed_growth: g === null ? 0 : g }); S.emit(false); }, { sub: true, unit: "rate / year" }));
     if (!growth && !specified && name) {
-      rows.push(leafRow(ctx, "index.dividend_yield", "Dividend yield", obj ? obj.dividend_yield : undefined, (d) => { writeIndex({ ...named(), dividend_yield: d === null || d === 0 ? undefined : d }); S.emit(false); },
+      rows.push(leafRow({ ...ctx, ...tablePart(obj ? placeIn(S, it, "index.dividend_yield") : ""), sensitivity: part("dividend_yield", obj ? obj.dividend_yield : null, (d) => { writeIndex({ ...named(), dividend_yield: d ?? undefined }); S.emit(true); }) }, "index.dividend_yield", "Dividend yield", obj ? obj.dividend_yield : undefined, (d) => { if (grows()) return losePick("Dividend yield", NOT_TAKEN); if (lostAway(it, "dividend_yield", "Dividend yield")) return; writeIndex({ ...named(), dividend_yield: d === null || d === 0 ? undefined : d }); S.emit(false); },
         { sub: true, unit: "rate / year", blank: "0 (a price index)" }));
     }
     if (FORMULA.includes(m) && !specified) {
       const measure = (obj && obj.measure) || "point_to_point";
-      rows.push(row("Index return", segmented("Index return", [["point_to_point", "Point to point"], ["monthly_average", "Monthly average"]], measure, (v) => {
-        writeIndex({ ...(growth ? obj : named()), measure: v === "point_to_point" ? undefined : v });
-        S.emit(false);
-      }), { key: "index.measure" }));
+      const MEASURES = [["point_to_point", "Point to point"], ["monthly_average", "Monthly average"]];
+      const bm = bIndex.measure || "point_to_point";
+      const toMeasure = (v, again) => { writeIndex({ ...(grows() ? now() : named()), measure: v === "point_to_point" ? undefined : v }); S.emit(again); };
+      rows.push(row("Index return", segmented("Index return", MEASURES, measure, (v) => toMeasure(v, false),
+        { sensitivity: S.sensPart(it, "index.measure", bm, measure, () => toMeasure(bm, true), MEASURES.find(([k]) => k === bm)?.[1]) }), { key: "index.measure" }));
     }
     return rows;
   };
@@ -468,7 +510,12 @@ function methodGroups(S, ctx, it, i) {
       S.emit(true);
       // A fixed strategy is the Fixed account's.
       if (v === "fixed") location.hash = S.href("fixed");
-    }), { key: "method" }),
+    }, { sensitivity: S.sensPart(it, "method", S.base(it).method, m, (v) => {
+      changeMethod(S, ctx, it, v);
+      // (What the other method did not take is the product's again.)
+      S.back(it, (k) => k !== "name" && k !== "method" && !given(it, k));
+      S.emit(true);
+    }, methodWord(S.base(it).method)) }), { key: "method" }),
     m !== "specified" ? indexRows() : null,
     variedRow(S, ctx, it, "term_months", "Crediting term", { unit: "months" }),
     creditsBudget(it) ? growthRow(S, ctx, it) : null));
@@ -478,17 +525,20 @@ function methodGroups(S, ctx, it, i) {
     // The cap is optional on participation and spread (a cap method's is
     // its own group).
     if (m !== "cap") {
-      const capped = given(it, "cap_by_policy_year");
+      // (On a sensitivity a cap the product has keeps its row, with its Base.)
+      const capped = given(it, "cap_by_policy_year") || given(S.base(it), "cap_by_policy_year");
       out.push(kgroup("Cap", capped ? gridRow(S, ctx, it, "cap_by_policy_year", "Cap, by policy year", "Cap")
         : h("div", { class: "row" }, h("div", { class: "lbl" }, h("span", { text: "No cap" })), button("Add a cap", () => { it.cap_by_policy_year = flat([]); S.emit(true); }, "link", { "data-add-cap": "" })),
       capped ? h("div", { class: "row sub" }, h("div", { class: "lbl" }, button("No cap", () => { delete it.cap_by_policy_year; S.emit(true); }, "link", { "data-no-cap": "" }))) : null));
     }
     out.push(kgroup("Participation", eitherRow(S, ctx, it, "participation", "participation_by_policy_year", "Participation rate", { unit: "×" })));
-    if (m === "spread" || given(it, "spread") || given(it, "spread_by_policy_year")) {
+    if (m === "spread" || [it, S.base(it)].some((x) => given(x, "spread") || given(x, "spread_by_policy_year"))) {
       const applies = plainOf(it.spread_applies);
+      const APPLIES = [["before_participation", "Before participation"], ["after_participation", "After participation"]];
+      const bApplies = plainOf(S.base(it).spread_applies);
       out.push(kgroup("Spread", eitherRow(S, ctx, it, "spread", "spread_by_policy_year", "Spread", { unit: "rate" }),
-        row("Spread applies", segmented("Spread applies", [["before_participation", "Before participation"], ["after_participation", "After participation"]], applies,
-          (v) => { it.spread_applies = v; S.emit(false); }), { key: "spread_applies" })));
+        row("Spread applies", segmented("Spread applies", APPLIES, applies, (v) => { it.spread_applies = v; S.emit(false); },
+          { sensitivity: S.sens(it, "spread_applies", APPLIES.find(([k]) => k === bApplies)?.[1] || "not set") }), { key: "spread_applies" })));
     } else {
       out.push(kgroup("Spread", h("div", { class: "row" }, h("div", { class: "lbl" }, h("span", { text: "No spread" })),
         button("Add a spread", () => { it.spread = flat(0); S.emit(true); }, "link", { "data-add-spread": "" }))));
@@ -528,7 +578,9 @@ function creditIsRow(S, it) {
       for (const k of Object.keys(it)) if (k.startsWith("renewal.")) delete it[k];
     }
     S.emit(true);
-  }), { key: "renewal" });
+  }, { sensitivity: S.sensPart(it, "credit_is", creditsBudget(S.base(it)), creditsBudget(it),
+    () => { S.back(it, (k) => k === "credit_by_policy_year" || k.startsWith("renewal.")); S.emit(true); }, creditsBudget(S.base(it)) ? "The option budget" : "Specified",
+    { name: "Credit is", takes: (k) => k === "credit_by_policy_year" || k.startsWith("renewal.") }) }), { key: "renewal" });
 }
 
 // budgetOf is a renewal's option budget as the segmented control names
@@ -553,13 +605,14 @@ function budgetRows(S, ctx, it) {
   const setBudget = (b) => { it["renewal.budget"] = flat(b); };
   if (bud.kind === "other") rows.push(mutedRow("Option budget is", "Set in the file", null));
   else {
-    rows.push(row("Option budget is", segmented("Option budget is", [["specified", "Specified"], ["earned", "Earned rate less spread"], ["rate", "Scenario rate"]], bud.kind, (v) => {
+    const BUDGETS = [["specified", "Specified"], ["earned", "Earned rate less spread"], ["rate", "Scenario rate"]];
+    rows.push(row("Option budget is", segmented("Option budget is", BUDGETS, bud.kind, (v) => {
       if (v === "specified") setBudget("specified");
       if (v === "earned") setBudget({ earned_rate: {} });
       if (v === "rate") setBudget({ rate: {} });
       if (v !== "specified") delete it.option_budget_pct_by_policy_year;
       S.emit(true);
-    }), { sub: true, key: "renewal.budget", note: bud.kind === "" ? "Blank: a budget of 0" : "" }));
+    }, { sensitivity: S.sens(it, "renewal.budget", BUDGETS.find(([k]) => k === budgetOf(S.base(it)).kind)?.[1] || "a budget of 0") }), { sub: true, key: "renewal.budget", note: bud.kind === "" ? "Blank: a budget of 0" : "" }));
   }
   if (bud.kind === "specified") rows.push(gridRow(S, ctx, it, "option_budget_pct_by_policy_year", "Option budget, by policy year", "Share of account value", { sub: true }));
   if (bud.kind === "earned") rows.push(...earnedRows(S, ctx, clone(bud.b), (b, again) => { setBudget(b); S.emit(!!again); }, { sub: true, key: "renewal.budget" }));
@@ -588,7 +641,8 @@ function renewalGroups(S, ctx, it) {
       if (!given(it, "renewal.budget") && given(it, "option_budget_pct_by_policy_year")) it["renewal.budget"] = flat("specified");
     }
     S.emit(true);
-  });
+  }, { sensitivity: S.sensPart(it, "renewal.solve", solvedOf(S.base(it)), solved, () => { S.back(it, (k) => k.startsWith("renewal.")); S.emit(true); }, PART_LABEL[solvedOf(S.base(it))] || "None",
+    { name: "Solved at renewal", takes: (k) => k.startsWith("renewal.") }) });
   const rows = [row("Solved at renewal", pick, { key: "renewal.solve", note: why || "" })];
   if (!solved) {
     rows.push(gridRow(S, ctx, it, "option_budget_pct_by_policy_year", "Option budget, by policy year", "Share of account value", { sub: true }));
@@ -605,7 +659,7 @@ function renewalGroups(S, ctx, it) {
   const rfRows = [row("Risk-free rate", dropdown("Risk-free rate", [...tenors.map((t) => [t, tenorWords(t) + " scenario rate"]), [RATE, "A typed rate"]], typed ? RATE : rf ? rf.tenor : undefined, (v) => {
     it["renewal.pricing.risk_free"] = v === RATE ? { rate: 0 } : { tenor: v };
     S.emit(true);
-  }), { key: "renewal.pricing.risk_free" })];
+  }, { sensitivity: S.sens(it, "renewal.pricing.risk_free", (() => { const b = S.base(it)["renewal.pricing.risk_free"]; return !b ? "none" : b.tenor !== undefined ? tenorWords(b.tenor) + " scenario rate" : "A typed rate"; })()) }), { key: "renewal.pricing.risk_free" })];
   if (typed) rfRows.push(numRow("Rate", rf.rate, (x) => { it["renewal.pricing.risk_free"] = { rate: x === null ? 0 : x }; S.emit(false); }, { sub: true, unit: "rate / year" }));
   return [kgroup("At renewal", rows), kgroup("Option pricing",
     variedRow(S, ctx, it, "renewal.pricing.volatility", "Volatility", { unit: "σ / year" }),
@@ -732,7 +786,7 @@ function allocationGroup(S, ctx) {
     const sum = xs.reduce((a, x) => a + (Number(x) || 0), 0);
     err.textContent = xs.length && !sumsTo(xs, 1, 1e-9) ? `Shares add up to ${pctText(sum)} — they must add up to 100%` : "";
   };
-  const rows = names.map((k) => leafRow(ctx, "default_premium_allocation." + k, k, m[k], (x) => {
+  const rows = names.map((k) => leafRow({ ...ctx, ...tablePart("") }, "default_premium_allocation." + k, k, m[k], (x) => {
     const mm = S.alloc() || {};
     if (x === null) delete mm[k]; else mm[k] = x;
     check(mm);
@@ -755,6 +809,7 @@ function strategyPage(S, ctx, n, sec) {
     if (m && it.name in m) { delete m[it.name]; S.setAlloc(m); }
     dropStrategyStash(ctx.docPath, it.name);
     S.items.splice(n, 1);
+    itemsMoved(true);
     S.emit(false);
     location.hash = S.href(sec);
   };
@@ -763,14 +818,17 @@ function strategyPage(S, ctx, n, sec) {
     const copy = clone(it);
     if (it.name) copy.name = uniqueName(S.items, it.name + "_COPY");
     S.items.splice(n + 1, 0, copy);
+    itemsMoved(false);
     S.emit(false);
     location.hash = S.href(sec, n + 1);
   };
   if (ctx.frameMenu) ctx.frameMenu([{ label: "Duplicate", run: duplicate }, { label: sec === "fixed" ? "Remove fixed account" : "Remove strategy", run: remove }]);
   let was = it.name;
   const nameField = sourceField({ name: "Name", value: it.name || "", tab: "Value",
-    onValue: (t) => {
-      const v = t.trim();
+    onValue: () => typed() });
+  // The allocation holds a share by name: another strategy's is not taken.
+  const typed = liveName(nameField.input, { get: () => it.name || "", names: () => S.items.filter((x) => x !== it).map((x) => x.name || ""), at: nameField,
+    set: (v) => {
       S.rename(was, v);
       moveStrategyStash(ctx.docPath, was, v);
       was = v;
@@ -788,37 +846,45 @@ function strategyPage(S, ctx, n, sec) {
 
 // ---- Fixed account -------------------------------------------------------------
 
+// declaredOf is a fixed strategy's declared rate and its kind: by policy
+// year, a scenario rate, or an earned rate less a target spread (the
+// loader's yearRatesFile).
+function declaredOf(it) {
+  const dr = it.declared_rate_by_policy_year;
+  // Read per policy (In-force, Table) or varied by a field, each rule a
+  // list or no value (yearLists): the grid's standard field shows it.
+  const perPolicy = Array.isArray(dr) && dr.length > 0 && one(dr) === undefined && dr.every((x) => x && (x.raw != null || x.value == null || Array.isArray(x.value)));
+  const declared = given(it, "declared_rate_by_policy_year") ? plainOf(dr) : [];
+  const kind = perPolicy || Array.isArray(declared) ? "years" : declared && typeof declared === "object" && declared.earned_rate !== undefined ? "earned"
+    : declared && typeof declared === "object" && declared.tenor !== undefined ? "rate" : declared && typeof declared === "object" && Object.keys(declared).length === 1 && declared.rate !== undefined ? "typed" : "other";
+  return { kind, declared };
+}
+const DECLARED = [["years", "By policy year"], ["rate", "A scenario rate"], ["earned", "Earned rate less spread"]];
+const declaredWord = (kind) => (DECLARED.find(([k]) => k === (kind === "typed" ? "years" : kind)) || [])[1] || "set in the file";
+
 // fixedGroups are a fixed strategy's groups: Declared rate (by policy
 // year, the floor and the ceiling) and Allocation (its share of the new
 // premium allocation).
 function fixedGroups(S, ctx, it) {
-  // The declared rate: by policy year, a scenario rate, or an earned
-  // rate less a target spread (the loader's yearRatesFile).
-  const dr = it.declared_rate_by_policy_year;
-  // Read per policy (In-force, Table) or varied by a field, each rule a
-  // list: the grid's standard field shows it.
-  const perPolicy = Array.isArray(dr) && dr.length > 0 && one(dr) === undefined && dr.every((x) => x && (x.raw != null || Array.isArray(x.value)));
-  const declared = given(it, "declared_rate_by_policy_year") ? plainOf(dr) : [];
-  const kind = perPolicy || Array.isArray(declared) ? "years" : declared && typeof declared === "object" && declared.earned_rate !== undefined ? "earned"
-    : declared && typeof declared === "object" && declared.tenor !== undefined ? "rate" : declared && typeof declared === "object" && Object.keys(declared).length === 1 && declared.rate !== undefined ? "typed" : "other";
+  const { kind, declared } = declaredOf(it);
   const put = (d, again) => { it.declared_rate_by_policy_year = flat(d); S.emit(!!again); };
   const rate = [];
   if (kind === "other") rate.push(mutedRow("Declared rate", "Varies by policy · set in the file", null));
   else {
-    rate.push(row("Declared rate is", segmented("Declared rate is", [["years", "By policy year"], ["rate", "A scenario rate"], ["earned", "Earned rate less spread"]], kind === "typed" ? "years" : kind, (v) => {
+    rate.push(row("Declared rate is", segmented("Declared rate is", DECLARED, kind === "typed" ? "years" : kind, (v) => {
       // Nothing filled in: by policy year blank (a rate of 0, or the typed
       // rate kept), a scenario rate with no tenor chosen, an earned rate
       // with its target spread blank.
       if (v === "years" && kind !== "typed") { delete it.declared_rate_by_policy_year; S.emit(true); return; }
       put(v === "years" ? [declared.rate] : v === "rate" ? { tenor: "" } : { earned_rate: "portfolio" }, true);
-    }), { key: "declared_rate_by_policy_year" }));
+    }, { sensitivity: kind === "years" ? null : S.sens(it, "declared_rate_by_policy_year", declaredWord(declaredOf(S.base(it)).kind)) }), { key: "declared_rate_by_policy_year" }));
     if (kind === "years" || kind === "typed") rate.push(gridRow(S, ctx, it, "declared_rate_by_policy_year", "Declared rate, by policy year", "Declared rate", { sub: true }));
-    if (kind === "rate") { const d = clone(declared); rate.push(...rateRows(ctx, d, (again) => put(d, again), { sub: true, label: "Scenario rate", perPolicy: true })); }
+    if (kind === "rate") { const d = clone(declared); rate.push(...rateRows(ctx, d, (again) => put(d, again), { sub: true, label: "Scenario rate", perPolicy: true, place: placeIn(S, it, "declared_rate_by_policy_year") })); }
     if (kind === "earned") rate.push(...earnedRows(S, ctx, clone(declared), put, { sub: true }));
   }
   const m = S.alloc();
   const share = m === undefined ? mutedRow("Fixed account allocation", "Varies by policy · set in the file", null)
-    : leafRow(ctx, "default_premium_allocation", "Fixed account allocation", m[it.name], (x) => {
+    : leafRow({ ...ctx, ...tablePart("") }, "default_premium_allocation", "Fixed account allocation", m[it.name], (x) => {
       const mm = S.alloc() || {};
       if (x === null) delete mm[it.name]; else mm[it.name] = x;
       S.setAlloc(mm);

@@ -37,7 +37,7 @@ func TestLRUBounded(t *testing.T) {
 
 // stampsSettleAtOnce treats every file as settled (stampSettled 0) for
 // the test, so a file just copied is kept.
-func stampsSettleAtOnce(t *testing.T) {
+func stampsSettleAtOnce(t testing.TB) {
 	old := stampSettled
 	stampSettled = 0
 	t.Cleanup(func() { stampSettled = old })

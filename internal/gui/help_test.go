@@ -33,6 +33,7 @@ func TestHelpAPI(t *testing.T) {
 		"README.md":                          {Data: []byte("# Actuarigo actuarial documentation\n")},
 		"limitations.md":                     {Data: []byte("# Limitations\n")},
 		"tables.md":                          {Data: []byte("# Tables\n")},
+		"validation.md":                      {Data: []byte("# Validation\n")},
 		"notes.md":                           {Data: []byte("# Notes\n")},
 	}}
 	var list []helpDoc
@@ -52,7 +53,7 @@ func TestHelpAPI(t *testing.T) {
 	if code := getHelpJSON(t, s, "?doc=operators.md&set=app", &doc); code != 200 || !strings.Contains(doc.Text, "# ") {
 		t.Errorf("the app's own help: %d %+v", code, doc)
 	}
-	for _, bad := range []string{"../help.go", "quickstart.md", "products/missing.md", "/README.md", "tables.md", "notes.md"} {
+	for _, bad := range []string{"../help.go", "quickstart.md", "products/missing.md", "/README.md", "tables.md", "validation.md", "notes.md"} {
 		if code := getHelpJSON(t, s, "?doc="+bad, &doc); code != 404 {
 			t.Errorf("%s: %d, want 404", bad, code)
 		}

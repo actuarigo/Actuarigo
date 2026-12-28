@@ -156,8 +156,7 @@ func TestLimitedScheduleEditor(t *testing.T) {
 	}
 	e.js(`(() => { document.querySelector("#harness [data-paste]").click(); const i = document.querySelector('#harness input[aria-label="Schedule by policy month as a list"]');
 		const d = new DataTransfer(); d.setData("text", `+jsonString(strings.Join(col, "\n"))+`);
-		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
-		i.dispatchEvent(new Event("change")); return true; })()`, nil)
+		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); return true; })()`, nil)
 	rows, tail = e.limitedRows(h)
 	if len(rows) != 24 || rows[0] != "1|1|0.033/0/greater" || rows[23] != "24|24|0.9/0/greater" || !strings.Contains(tail, "25+") {
 		t.Errorf("24 pasted shares: %d rows %q, tail %q", len(rows), rows, tail)
@@ -318,8 +317,7 @@ func TestLimitedDeathBenefit(t *testing.T) {
 	}
 	e.js(`(() => { const w = document.querySelector('`+r+`'); w.querySelector("[data-paste]").click(); const i = w.querySelector('input[aria-label="Schedule by policy month as a list"]');
 		const d = new DataTransfer(); d.setData("text", `+jsonString(strings.Join(col, "\n"))+`);
-		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
-		i.dispatchEvent(new Event("change")); return true; })()`, nil)
+		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); return true; })()`, nil)
 	if rows, _ := e.limitedRows(r); len(rows) != 24 {
 		t.Errorf("MP5's pasted schedule: %d rows %q", len(rows), rows)
 	}

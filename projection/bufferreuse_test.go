@@ -65,9 +65,15 @@ const maxReuseRecords = 12
 
 // reuseEngine builds a line's engine on the test projection settings, and
 // reads its records.
-func reuseEngine(t *testing.T, l reuseLine) (*Engine, []ModelPoint) {
+func reuseEngine(t testing.TB, l reuseLine) (*Engine, []ModelPoint) {
 	t.Helper()
-	b, err := loadFixture(t, "../testdata/"+l.basis)
+	return reuseEngineOn(t, l, "../testdata/"+l.basis)
+}
+
+// reuseEngineOn is reuseEngine on the basis file at path, not the line's.
+func reuseEngineOn(t testing.TB, l reuseLine, path string) (*Engine, []ModelPoint) {
+	t.Helper()
+	b, err := loadFixture(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}

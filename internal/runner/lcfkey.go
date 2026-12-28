@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/store"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
@@ -392,8 +393,10 @@ func reserveKey(rb *reserves.Basis) string {
 // addInputs adds the files the line's result reads that no item of k
 // holds (Inputs): its records' files (recordFiles) and the files load read
 // for it (lineFiles), less the treaties' under Options.Gross. A file whose
-// hash an item holds (the reserve basis, a table the basis reads too) is
-// not listed again.
+// hash an item of its own holds (the reserve basis, the layout) is not
+// listed again. Every other file is, once a path: what reads it is its
+// place in the list, so two files that hold the same bytes, or swap them,
+// are told apart.
 func (k *lcfKey) addInputs(pl *preparedLine, o Options, sh shared, sum func(string) (string, error)) error {
 	have := map[string]bool{}
 	for _, h := range []string{k.Inforce, k.Layout, k.Plan, k.Cells, k.Reserve, k.Nonforfeiture, k.Reinsurance, k.Ledger} {
@@ -401,16 +404,14 @@ func (k *lcfKey) addInputs(pl *preparedLine, o Options, sh shared, sum func(stri
 			have[h] = true
 		}
 	}
-	for _, f := range k.BasisInputs {
-		have[f.SHA256] = true
-	}
+	listed := map[string]bool{} // by path
 	files := sh.lineFiles(pl.line.Name)
 	if pl.layout != nil {
 		files = append(recordFiles(pl.line, pl.layout, pl.plan), files...)
 	}
 	for _, f := range files {
 		path := strings.TrimSpace(f.path)
-		if path == "" || path == "none" || strings.HasPrefix(path, "builtin:") || f.treaty && o.Gross {
+		if path == "" || path == "none" || layout.Builtin(path) || f.treaty && o.Gross {
 			continue
 		}
 		sha := f.sha
@@ -420,10 +421,10 @@ func (k *lcfKey) addInputs(pl *preparedLine, o Options, sh shared, sum func(stri
 				return err
 			}
 		}
-		if have[sha] {
+		if have[sha] || listed[path] {
 			continue
 		}
-		have[sha] = true
+		listed[path] = true
 		k.Inputs = append(k.Inputs, lcfFile{Key: f.role, SHA256: sha})
 	}
 	return nil

@@ -1,0 +1,9 @@
+# TEST FIXTURE: the profile basis with a death_benefit and a cash_values block, every number typed:
+# what the same numbers read per policy are measured against (readBasis,
+# projection/perf_bench_test.go).
+extends: profile_basis.yaml
+basis_name: perf_typed
+death_benefit:
+  face_growth: {basis: simple, step: annual, max_multiple: 1.5, to_policy_year: 10}
+cash_values:
+  pct_of_face: {by_policy_year: [0.1, 0.2, 0.3]}

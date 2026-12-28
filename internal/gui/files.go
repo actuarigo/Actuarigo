@@ -53,7 +53,12 @@ func Disk() Files { return disk }
 // localFiles is Files on the local disk.
 type localFiles struct{}
 
-func (localFiles) Read(path string) ([]byte, error) { return os.ReadFile(path) }
+// Read drops a YAML file's byte-order mark, which the parser would take
+// for part of the first key; Write puts it back (yamlx.KeepMark).
+func (localFiles) Read(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	return yamlx.WithoutYAMLMark(path, raw), err
+}
 
 // savesInProgress counts the writes going on, so the app does not quit in
 // the middle of one (Server.busy).

@@ -30,10 +30,15 @@ type BandLayer struct {
 // Band is the stretch of the amount between two edges of a ladder's
 // layers: from Lower to Upper (math.Inf(1): no upper edge), with Total the
 // shares of the layers covering it added up, and Treaties those layers
-// (the ones with a share above 0), in ladder order.
+// (the ones with a share above 0), in ladder order. On a line's records
+// (WithRecords) it is the policy ceding the most of the band, and a treaty
+// whose share that policy does not give follows at 0; Policy is its name
+// and Issued its issue date.
 type Band struct {
 	Lower, Upper, Total float64
 	Treaties            []BandLayer
+	Policy              string
+	Issued              time.Time
 }
 
 // OverFull reports whether the band's shares add up to more than all of
@@ -127,9 +132,11 @@ func upperEdge(edges []float64, i int) float64 {
 //     and modco shares of the whole NAR (Proportional).
 //
 // Each treaty's share is the largest it can take for any policy: the
-// largest value its quota_share rules give (a share read from the
-// in-force file counts as all of it, 1), or all of its
-// layer for a layered treaty given none. Recapture only lowers a share to
+// largest value its quota_share rules give, or all of its layer for a
+// layered treaty given none. A line with a share read from the in-force
+// file, or whose treaties limited by issue date are too large together, is
+// checked policy by policy instead (WithRecords, shares.go); a set given no
+// records counts that share as 1, and a policy of any issue date. Recapture only lowers a share to
 // zero, so the share as written is the largest a treaty ever cedes, and the
 // check is exact for one policy taking each treaty's largest share; shares
 // that change over time would need a check per share period. The
@@ -140,8 +147,9 @@ func upperEdge(edges []float64, i int) float64 {
 //
 // Treaties that never cede the same policy in the same month are not
 // compared: one applying to the in-force business only and one to new
-// business only, and a treaty recaptured at a date and one taking effect
-// on or after it. A treaty restricted to the records naming it
+// business only (by issue date, for one with a dated effective), and a
+// treaty recaptured at a date and one taking effect in the same projection
+// month or later (Months, months.go). A treaty restricted to the records naming it
 // (applies_to_treaty_field) is compared with every other, as a record may
 // name several.
 
@@ -170,14 +178,21 @@ type TreatyLadder struct {
 	Proportional         float64
 	ProportionalTreaties []BandLayer
 	Bands                []Band
+	// members are the treaties on the ladder, and onRecords says it is
+	// drawn on the line's records (WithRecords only).
+	members   []*Treaty
+	onRecords bool
 }
 
 // MaxShare is the largest share of its layer the treaty cedes for any
 // policy: all of it (1) for a layered treaty given no quota_share or one
-// reading its share from the in-force file (a record may hold any share)
+// reading its share from an unverified in-force file
 // or with a rule with no value (all of the layer for its policies), else
 // the largest value its quota_share rules give.
 func (t *Treaty) MaxShare() float64 {
+	if t.maxInforceShare != nil {
+		return *t.maxInforceShare
+	}
 	if (t.Layered() && (!t.QuotaShareSet || t.QuotaShare.HasNoValue())) || t.QuotaShare.ReadsInforce() {
 		return 1
 	}
@@ -189,9 +204,29 @@ func (t *Treaty) MaxShare() float64 {
 	return share
 }
 
-// bandLayer is the treaty's layer at its largest share.
-func (t *Treaty) bandLayer() BandLayer {
-	return BandLayer{Name: t.Name, Layer: Layer{Lower: t.Lower(), Upper: t.Upper(), Share: t.MaxShare()}}
+// ladderSpec is a ladder before its shares: its amount, business and time,
+// the coinsurance and modco treaties beside it (base) and the treaties on
+// it, in file order.
+type ladderSpec struct {
+	amount         LadderAmount
+	scope          Scope
+	from, to       time.Time
+	base, treaties []*Treaty
+}
+
+// ladder is the ladder with each treaty at its share.
+func (s *ladderSpec) ladder(share func(*Treaty) float64) TreatyLadder {
+	l := TreatyLadder{Amount: s.amount, Scope: s.scope, From: s.from, To: s.to}
+	l.ProportionalTreaties = proportionalShares(s.base, share)
+	for _, b := range l.ProportionalTreaties {
+		l.Proportional += b.Share
+	}
+	layers := slices.Clone(l.ProportionalTreaties)
+	for _, t := range s.treaties {
+		layers = append(layers, BandLayer{Name: t.Name, Layer: Layer{Lower: t.Lower(), Upper: t.Upper(), Share: share(t)}})
+	}
+	l.Bands = Ladder(layers)
+	return l
 }
 
 // Ladders is the line's ladders (see Ladders above), for each part of the
@@ -199,88 +234,60 @@ func (t *Treaty) bandLayer() BandLayer {
 // cedes: the face ladder of the coinsurance and modco treaties, and the
 // YRT treaties' ladders of the NAR.
 func (ts *Treaties) Ladders() []TreatyLadder {
+	if ts.recordLadders != nil {
+		return slices.Clone(ts.recordLadders)
+	}
 	var out []TreatyLadder
-	for _, scope := range []Scope{ScopeInforceOnly, ScopeNewBusinessOnly} {
-		cuts := ts.dateCuts()
-		for i := 0; i <= len(cuts); i++ {
-			var from, to time.Time
-			if i > 0 {
-				from = cuts[i-1]
-			}
-			if i < len(cuts) {
-				to = cuts[i]
-			}
-			var ceding, whole, retained []*Treaty
-			for _, t := range ts.Treaties {
-				if !t.Covers(scope == ScopeNewBusinessOnly) || !t.cedesAt(from) {
-					continue
-				}
-				switch {
-				case t.Ceding():
-					ceding = append(ceding, t)
-				case t.AppliesToRetained:
-					retained = append(retained, t)
-				default:
-					whole = append(whole, t)
-				}
-			}
-			if len(ceding) == 0 { // the retained NAR is the whole NAR
-				whole, retained = append(whole, retained...), nil
-				slices.SortStableFunc(whole, func(a, b *Treaty) int { return ts.index(a) - ts.index(b) })
-			}
-			at := func(amount LadderAmount, base []BandLayer, treaties []*Treaty) {
-				if len(treaties) == 0 {
-					return
-				}
-				l := TreatyLadder{Amount: amount, Scope: scope, From: from, To: to}
-				layers := slices.Clone(base)
-				for _, b := range base {
-					l.Proportional += b.Share
-				}
-				l.ProportionalTreaties = base
-				for _, t := range treaties {
-					layers = append(layers, t.bandLayer())
-				}
-				l.Bands = Ladder(layers)
-				out = append(out, l)
-			}
-			at(AmountFace, nil, ceding)
-			at(AmountNAR, proportionalShares(ceding), whole)
-			at(AmountRetainedNAR, nil, retained)
-		}
+	for _, newIssue := range []bool{false, true} {
+		f := ts.foldOf(newIssue, nil)
+		f.anyPolicy(false, (*Treaty).MaxShare)
+		out = append(out, f.ladders()...)
 	}
 	return mergeScopes(out)
 }
 
+// ladderSpecs are the ladders of one part of the business, of the treaties
+// that can take a policy of it.
+func (ts *Treaties) ladderSpecs(scope Scope) []ladderSpec {
+	var out []ladderSpec
+	cuts := ts.cuts()
+	for i, c := range cuts {
+		from, to := c.date, time.Time{}
+		if i+1 < len(cuts) {
+			to = cuts[i+1].date
+		}
+		var ceding, whole, retained []*Treaty
+		for _, t := range ts.Treaties {
+			if !t.mayCover(scope == ScopeNewBusinessOnly) || !ts.months(t).Cedes(c.month) {
+				continue
+			}
+			switch {
+			case t.Ceding():
+				ceding = append(ceding, t)
+			case t.AppliesToRetained:
+				retained = append(retained, t)
+			default:
+				whole = append(whole, t)
+			}
+		}
+		if len(ceding) == 0 { // the retained NAR is the whole NAR
+			whole, retained = append(whole, retained...), nil
+			slices.SortStableFunc(whole, func(a, b *Treaty) int { return ts.index(a) - ts.index(b) })
+		}
+		at := func(amount LadderAmount, base, treaties []*Treaty) {
+			if len(treaties) > 0 {
+				out = append(out, ladderSpec{amount, scope, from, to, base, treaties})
+			}
+		}
+		at(AmountFace, nil, ceding)
+		at(AmountNAR, ceding, whole)
+		at(AmountRetainedNAR, nil, retained)
+	}
+	return out
+}
+
 // index is the treaty's place in the file.
 func (ts *Treaties) index(t *Treaty) int { return slices.Index(ts.Treaties, t) }
-
-// dateCuts are the dates at which a treaty starts or stops ceding (an
-// effective date, a recapture date), sorted, each once.
-func (ts *Treaties) dateCuts() []time.Time {
-	var cuts []time.Time
-	for _, t := range ts.Treaties {
-		if t.Effective != nil && !t.Effective.ValuationDate {
-			cuts = append(cuts, t.Effective.Date)
-		}
-		if !t.RecaptureDate.IsZero() {
-			cuts = append(cuts, t.RecaptureDate)
-		}
-	}
-	slices.SortFunc(cuts, time.Time.Compare)
-	return slices.CompactFunc(cuts, time.Time.Equal)
-}
-
-// cedesAt reports whether the treaty cedes from the date at (zero: the
-// projection start) up to the next cut: in effect by then, not yet
-// recaptured at a date. A treaty recaptured after a policy year may still
-// cede a policy issued later, so it counts as ceding.
-func (t *Treaty) cedesAt(at time.Time) bool {
-	if e := t.Effective; e != nil && !e.ValuationDate && e.Date.After(at) {
-		return false
-	}
-	return t.RecaptureDate.IsZero() || t.RecaptureDate.After(at)
-}
 
 // proportionalShares are the coinsurance and modco treaties' shares of
 // every dollar of the whole NAR for the policy whose shares add up to the
@@ -288,7 +295,7 @@ func (t *Treaty) cedesAt(at time.Time) bool {
 // layer ÷ the face, largest at a face on one of the layers' edges or with
 // no limit on the face (where a layer with an upper edge gives 0 and one
 // without its share).
-func proportionalShares(ceding []*Treaty) []BandLayer {
+func proportionalShares(ceding []*Treaty, share func(*Treaty) float64) []BandLayer {
 	if len(ceding) == 0 {
 		return nil
 	}
@@ -307,7 +314,7 @@ func proportionalShares(ceding []*Treaty) []BandLayer {
 		shares := make([]BandLayer, 0, len(ceding))
 		total := 0.0
 		for _, t := range ceding {
-			s := t.MaxShare()
+			s := share(t)
 			switch {
 			case !t.Layered():
 			case math.IsInf(face, 1) && math.IsInf(t.Upper(), 1):
@@ -327,7 +334,8 @@ func proportionalShares(ceding []*Treaty) []BandLayer {
 }
 
 // mergeScopes keeps one copy of a ladder that is the same for the in-force
-// business and new business, as ScopeAll.
+// business and new business, as ScopeAll. Where only one of them has records
+// (WithRecords), the same treaties' ladder is that one's.
 func mergeScopes(ls []TreatyLadder) []TreatyLadder {
 	var out []TreatyLadder
 	used := make([]bool, len(ls))
@@ -336,7 +344,10 @@ func mergeScopes(ls []TreatyLadder) []TreatyLadder {
 			continue
 		}
 		for j, nb := range ls {
-			if nb.Scope == ScopeNewBusinessOnly && !used[j] && sameLadder(l, nb) {
+			if nb.Scope == ScopeNewBusinessOnly && !used[j] && (sameLadder(l, nb) || oneOnRecords(l, nb)) {
+				if nb.onRecords {
+					l = nb
+				}
 				l.Scope, used[j] = ScopeAll, true
 				break
 			}
@@ -350,6 +361,12 @@ func mergeScopes(ls []TreatyLadder) []TreatyLadder {
 		}
 	}
 	return out
+}
+
+// oneOnRecords reports whether two ladders are of the same treaties and
+// amount over the same time, only one of them drawn on records.
+func oneOnRecords(a, b TreatyLadder) bool {
+	return a.onRecords != b.onRecords && a.Amount == b.Amount && a.From.Equal(b.From) && a.To.Equal(b.To) && slices.Equal(a.members, b.members)
 }
 
 // sameLadder reports whether two ladders are of the same amount over the
@@ -386,35 +403,94 @@ func (e *BandError) Error() string {
 	if !math.IsInf(e.Band.Upper, 1) {
 		band = "from " + FormatAmount(e.Band.Lower) + " to " + FormatAmount(e.Band.Upper)
 	}
-	var when []string
-	switch l.Scope {
-	case ScopeInforceOnly:
-		when = append(when, "on the business in force at the valuation date")
-	case ScopeNewBusinessOnly:
-		when = append(when, "on new business")
+	if when := l.When(e.Band); when != "" {
+		band += " (" + when + ")"
 	}
-	if !l.From.IsZero() {
-		when = append(when, "from "+l.From.Format(yamlx.DateLayout))
-	}
-	if !l.To.IsZero() {
-		when = append(when, "until "+l.To.Format(yamlx.DateLayout))
-	}
-	if len(when) > 0 {
-		band += " (" + strings.Join(when, ", ") + ")"
-	}
-	parts := make([]string, len(e.Band.Treaties))
-	for i, t := range e.Band.Treaties {
-		parts[i] = t.Name + " " + percent(t.Share)
+	var parts []string
+	for _, t := range e.Band.Treaties {
+		if t.Share > 0 {
+			parts = append(parts, t.Name+" "+percent(t.Share))
+		}
 	}
 	fix := "Lower the shares so they add up to at most 100% in that band."
 	if l.Proportional > 0 {
 		fix = "Lower the shares so they add up to at most 100% in that band, or give the YRT treaties applies_to_retained: true so they cede only what the coinsurance and modco leave the company."
 	}
-	msg := fmt.Sprintf("the treaties cede more than all of %s %s — %s in total (%s). %s", what, band, percent(e.Band.Total), strings.Join(parts, ", "), fix)
+	policy := ""
+	if e.Band.Policy != "" {
+		policy = " on " + e.Band.Policy
+		if !e.Band.Issued.IsZero() {
+			policy += ", issued " + e.Band.Issued.Format(yamlx.DateLayout)
+		}
+	}
+	msg := fmt.Sprintf("the treaties cede more than all of %s %s — %s in total (%s)%s. %s", what, band, percent(e.Band.Total), strings.Join(parts, ", "), policy, fix)
 	if e.Line == "" {
 		return msg
 	}
 	return fmt.Sprintf("Line %q: %s", e.Line, msg)
+}
+
+// When is the business and time of bands of the ladder in words, "" for all
+// of it: the policies issued before or from the dates of the treaties ceding
+// those bands, where they are limited by issue date, else the ladder's part
+// of the business.
+func (l *TreatyLadder) When(bands ...Band) string {
+	var when []string
+	issued, ceded := l.issuedWords(bands), ""
+	if issued != "" {
+		ceded = "ceded " // the ladder's time beside the policies' own dates
+	}
+	switch {
+	case issued != "" && l.Scope == ScopeNewBusinessOnly:
+		when = append(when, "on new business issued "+issued)
+	case issued != "":
+		when = append(when, "on policies issued "+issued)
+	case l.Scope == ScopeInforceOnly:
+		when = append(when, "on the business in force at the valuation date")
+	case l.Scope == ScopeNewBusinessOnly:
+		when = append(when, "on new business")
+	}
+	if !l.From.IsZero() {
+		when = append(when, ceded+"from "+l.From.Format(yamlx.DateLayout))
+	}
+	if !l.To.IsZero() {
+		when = append(when, ceded+"until "+l.To.Format(yamlx.DateLayout))
+	}
+	return strings.Join(when, ", ")
+}
+
+// issuedWords are the issue dates of a policy every treaty ceding the bands
+// takes: "before 2018-02-15"; "" when none is limited by issue date, or no
+// policy is taken by all of them (the bands are of different policies).
+func (l *TreatyLadder) issuedWords(bands []Band) string {
+	var from, before time.Time
+	for _, b := range bands {
+		for _, bl := range b.Treaties {
+			i := slices.IndexFunc(l.members, func(t *Treaty) bool { return t.Name == bl.Name })
+			if i < 0 || bl.Share == 0 || !l.members[i].ScopeReadsIssueDate() {
+				continue
+			}
+			t := l.members[i]
+			if d := t.Effective.Date; t.AppliesTo == ScopeInforceOnly {
+				if before.IsZero() || d.Before(before) {
+					before = d
+				}
+			} else if d.After(from) {
+				from = d
+			}
+		}
+	}
+	switch {
+	case !from.IsZero() && !before.IsZero() && !from.Before(before):
+		return ""
+	case !from.IsZero() && !before.IsZero():
+		return "from " + from.Format(yamlx.DateLayout) + " and before " + before.Format(yamlx.DateLayout)
+	case !from.IsZero():
+		return "on or after " + from.Format(yamlx.DateLayout)
+	case !before.IsZero():
+		return "before " + before.Format(yamlx.DateLayout)
+	}
+	return ""
 }
 
 // CheckBands checks the line's treaty set when the file loads, before any

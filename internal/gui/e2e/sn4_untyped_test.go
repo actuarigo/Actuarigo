@@ -279,7 +279,6 @@ var sn4UntypedOpen = []struct{ sens, check, finding, why string }{
 	{`^sn4u_(fia|iul)$`, "deltas", `.`, "open defect SN2b #2: the strategies list Save wrote holds each strategy's renewal as held, not by policy year, and the results move"},
 	{`^sn4u_(fia|iul)$`, "list", `.`, "open defect SN2b #2: the list reads the strategies Save wrote"},
 	{`^sn4u_every$`, "save", `Guaranteed rate: <nil> is not a number`, "open defect SN2b #8 (every product draws the crediting block widget as one row): with Value picked on it and nothing typed, Save refuses in red with a raw <nil> (P6, P12), and every later page's Save with it"},
-	{`^sn4u_(ul|ulsg)$`, "page error", `reading 'writeFormat'.*\n\s*at unread .*crediting\.js`, "new: one UL product, Crediting: a pick in the crediting block throws (crediting.js unread: no format to write)"},
 	{`^sn4u_strategy$`, "list", `^Strategy: a variant$`, "new: to decide (Convert/Unique): a strategy variant with nothing typed reads \"Strategy: a variant\" (it names a strategy file of its own, which runs as the projection's)"},
 }
 

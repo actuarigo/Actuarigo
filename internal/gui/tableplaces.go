@@ -23,6 +23,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/modeltables"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting"
 	"github.com/goccy/go-yaml"
 )
@@ -65,7 +66,7 @@ func (w walkReader) Lines(path string) ([]modeltables.Line, error) {
 func tableDoc(files Files, path string) (any, bool) {
 	return cachedRead(files, "tabledoc", path, func(raw []byte) (any, error) {
 		var doc any
-		if err := yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()); err != nil {
+		if err := yamlx.Unmarshal(raw, &doc, yaml.UseOrderedMap()); err != nil {
 			return nil, err
 		}
 		return plain(doc), nil
@@ -341,7 +342,7 @@ type valuationWords struct {
 func (s *Server) valuationWordsOf(v modeltables.Valuation) *valuationWords {
 	w := &valuationWords{label: valuationLabel(v.Name, ""), closesOf: map[string][]string{}, linked: map[string]linkedRowPlace{}}
 	defer s.linkedRows(v, w)
-	setup, err := reporting.LoadSetup(v.File, v.Name)
+	setup, _, err := reporting.ReadSetup(v.File, v.Name)
 	if err != nil {
 		return w
 	}

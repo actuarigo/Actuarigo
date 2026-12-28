@@ -115,6 +115,7 @@ func krdWeight(tenors []int, i, term int) float64 {
 // pv discounts the streams at the curve at month, each rate moved by
 // shift(term).
 func pv(month int, cv Curve, shift func(term int) float64, fl []Flows) float64 {
+	var d discountSeries
 	total := 0.0
 	for _, f := range fl {
 		for k, cf := range f.CF {
@@ -123,7 +124,7 @@ func pv(month int, cv Curve, shift func(term int) float64, fl []Flows) float64 {
 			}
 			term := k + 1
 			base := 1 + cv.Rate(month, term) + f.Spread + shift(term)
-			total += cf * discount(base, term)
+			total += cf * d.factor(base, term)
 		}
 	}
 	return total

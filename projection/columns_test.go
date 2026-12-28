@@ -19,7 +19,8 @@ var columnSetCases = []struct {
 }{
 	{"CashFlows", func() []string {
 		return setProblems(cashFlowCols, map[string]string{"nf": "working space for the nonforfeiture basis",
-			"deathCash": "the cash value at death, made only when the engine totals it (setDeathCash, addDeathCash)"})
+			"deathCash":         "the cash value at death, made only when the engine totals it (setDeathCash, addDeathCash)",
+			"surrenderMVAGains": "the positive MVA paid on full surrender, made and totaled with deathCash"})
 	}},
 	{"ExpenseFlows", func() []string { return setProblems(expenseCols, nil) }},
 	{"CededFlows", func() []string { return setProblems(cededCols, nil) }},
@@ -84,6 +85,7 @@ var columnSetCases = []struct {
 	{"ceded total pairs", func() []string {
 		return pairsProblems(cededTotalPairs, with(filledBy(policyPairs, "the gross totals, policyPairs"), "ReserveCredit", reserveCreditByHand))
 	}},
+	{"TreatyCoverage", func() []string { return setProblems(treatyCoverageCols, nil) }},
 	{"TreatyAggregate", func() []string { return setProblems(treatyAggCols, nil) }},
 	{"treaty pairs", func() []string { return pairsProblems(treatyPairs, nil) }},
 	{"ParAggregate", func() []string { return setProblems(parAggCols, nil) }},

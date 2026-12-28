@@ -98,15 +98,21 @@ func HoldingKeyField(key string) (field string, ok bool) {
 	return "", false
 }
 
-// holdingKeyFields is HoldingKeyFields as a map, for the derived fields'
-// order (assumptions.NewHoldingDerivedFields).
-var holdingKeyFields = func() map[string]string {
-	m := map[string]string{}
+// derivedReads is the field each name a derived field's rules or table
+// read comes from, for the order they are filled in
+// (assumptions.NewHoldingDerivedFields): a holding key's (HoldingKeyFields),
+// and the date a holding index is measured from (holdingClock) on a
+// holdings record of kind.
+func derivedReads(kind string) map[string]string {
+	m := map[string]string{assumptions.IndexLoanAge: "origination_date", assumptions.IndexTimeHeld: "purchase_date"}
 	for _, kf := range HoldingKeyFields {
 		m[kf[0]] = kf[1]
 	}
+	if f := maturityField[kind]; f != "" {
+		m[assumptions.IndexYearsToMaturity], m[assumptions.IndexTenor] = f, f
+	}
 	return m
-}()
+}
 
 // setKey gives h the value of field where the field is one of its keys
 // (HoldingKeyFields): a derived field filled before the next is read, so
@@ -138,39 +144,56 @@ func newHoldingDerive(l *layout.Layout, val time.Time) (func(*layout.Row) error,
 	for i, d := range ds {
 		num := cat.Field(d.Field)
 		k := cat.Fields[num].Kind
-		specs[i] = assumptions.DerivedSpec{Num: num, Field: d.Field, Spec: d.Spec, Text: k == layout.Text || k == layout.Switch}
+		specs[i] = assumptions.DerivedSpec{Num: num, Field: d.Field, Spec: d.Spec, Text: k == layout.Text || k == layout.Switch, Date: k == layout.Date}
 	}
 	attrs := l.Attributes()
 	// The holding keys the reader knows (not portfolio: a file is read
 	// before a portfolio holds it, so a rule on it would match nothing).
 	keys := slices.DeleteFunc(assumptions.HoldingRuleKeys(), func(k string) bool { return k == "portfolio" })
 	known := func(a string) bool { return slices.Contains(keys, a) || slices.Contains(attrs, a) }
+	kind := holdingKinds[cat]
 	fields, err := assumptions.NewHoldingDerivedFields(specs, l.SourceFile, known,
-		"a holding's rating, sector, statement schedule or an attribute the format declares", holdingKeyFields)
+		"a holding's rating, sector, statement schedule or an attribute the format declares", derivedReads(kind))
 	if err != nil {
 		return nil, err
 	}
-	kind := holdingKinds[cat]
 	get := func(row *layout.Row, name string) string {
 		if i := cat.Field(name); i >= 0 {
 			return strings.TrimSpace(row.Fields[i])
 		}
 		return ""
 	}
+	// The date fields a holding's clock reads, by field number (below 0:
+	// not a field of the record).
+	clock := [3]int{cat.Field(maturityField[kind]), cat.Field("origination_date"), cat.Field("purchase_date")}
 	return func(row *layout.Row) error {
 		h := assumptions.Holding{ID: get(row, "asset_id"), Kind: kind, Attrs: row.Attributes()}
 		for _, kf := range HoldingKeyFields {
 			setKey(&h, kf[1], get(row, kf[1]))
 		}
 		var at func(*assumptions.IndexSchedule) (float64, bool)
-		if !val.IsZero() { // the row's clock on the valuation date, as a bond's (Bond.clock)
-			k := holdingClock{val: val, bought: val}
-			k.maturity, _ = yamlx.ParseDate(get(row, maturityField[kind]))
-			k.origin, _ = yamlx.ParseDate(get(row, "origination_date"))
-			if d, err := yamlx.ParseDate(get(row, "purchase_date")); err == nil {
-				k.bought = d
-			}
+		if !val.IsZero() {
+			// The row's clock on the valuation date, as a bond's (Bond.clock):
+			// parsed once, and again only when a date changed since, given by
+			// rules or a table filled before the fields read along it
+			// (derivedReads).
+			var k holdingClock
+			var read [3]string
 			at = func(s *assumptions.IndexSchedule) (float64, bool) {
+				var dates [3]string
+				for i, f := range clock {
+					if f >= 0 {
+						dates[i] = row.Fields[f]
+					}
+				}
+				if k.val.IsZero() || dates != read {
+					k, read = holdingClock{val: val, bought: val}, dates
+					k.maturity, _ = yamlx.ParseDate(dates[0])
+					k.origin, _ = yamlx.ParseDate(dates[1])
+					if d, err := yamlx.ParseDate(dates[2]); err == nil {
+						k.bought = d
+					}
+				}
 				if k.maturity.IsZero() && (byMaturity(s.Index) || byMaturity(s.SecondIndex)) {
 					return 0, false // no maturity (an external asset): the first row
 				}
@@ -293,7 +316,7 @@ func (s PoolSpec) AbsentColumns() []FileInfo {
 				refs, roles = append(refs, f), append(roles, "cashflows")
 			}
 			for i, ref := range refs {
-				if ref.File == "" || strings.HasPrefix(ref.Layout, "builtin:") {
+				if ref.File == "" || layout.Builtin(ref.Layout) {
 					continue
 				}
 				body, err := yamlx.ReadFile(ref.File)
@@ -326,7 +349,7 @@ func (s PoolSpec) UniverseAbsent() *FileInfo {
 	}
 	path := s.Strategy.File
 	var d strategyDoc
-	if _, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: StrategyPathKeys, Operators: true}, &d); err != nil {
+	if _, err := yamlx.LoadWith(path, FileOptions(StrategyPathKeys, nil), &d); err != nil {
 		return nil
 	}
 	u := d.Universe

@@ -36,6 +36,9 @@ func (c *compiler) stressBlockNodes(fs *fstep, m string, u *unitCtx, emit emitte
 			if local.missing != "" {
 				// Retarget the typed member requirement to this stress's block node.
 				for i := range c.req.Inputs {
+					if c.built {
+						break // none was made (requireInput)
+					}
 					x := &c.req.Inputs[i]
 					for j, n := range x.Nodes {
 						if n == nodeID(fs, "block="+block.Name) {

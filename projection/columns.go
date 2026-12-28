@@ -597,3 +597,12 @@ func (a *Aggregate) BenefitsNetOfCeded(t int) float64 {
 	}
 	return b
 }
+
+// GrossBenefits is month t's benefits (benefitColumns) before what is ceded.
+func (a *Aggregate) GrossBenefits(t int) float64 {
+	b := 0.0
+	for _, c := range benefitColumns {
+		b += c.gross(a, t)
+	}
+	return b
+}

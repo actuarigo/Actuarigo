@@ -106,13 +106,30 @@ var yamlTextWriters = []struct {
 		}
 		return readYAMLText(t, string(patch.Bytes()))["block"].(map[string]any)[s]
 	}},
-	{"source-preserving rewrites", []string{"internal/yamlx/sequencepatch.go sourceInline"}, func(t *testing.T, s string) any {
-		desired := []byte("row: {value: " + yamlx.QuoteTextScalar(s) + "}\n")
-		raw, err := yamlx.PatchSourceValues([]byte("row: {value: old} # note\n"), desired)
+	{"source-preserving rewrites", []string{
+		"internal/yamlx/sequencepatch.go sourceInline",
+		"internal/yamlx/sequencepatch.go sourceReconcile",
+		"internal/yamlx/sequencepatch.go addedKey",
+	}, func(t *testing.T, s string) any {
+		// A plain value replaced, one in quotes replaced, one nested, and
+		// a key added.
+		q := yamlx.QuoteTextScalar(s)
+		desired := []byte("row: {value: " + q + ", quoted: " + q + ", list: [{in: " + q + "}], codes: {old: x, " + q + ": x}}\n")
+		raw, err := yamlx.PatchSourceValues([]byte("row: {value: old, quoted: \"old\", codes: {old: x}} # note\n"), desired)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return readYAMLText(t, string(raw))["row"].(map[string]any)["value"]
+		row := readYAMLText(t, string(raw))["row"].(map[string]any)
+		if got := row["quoted"]; got != s {
+			t.Errorf("the quoted value reads as %#v, want %q", got, s)
+		}
+		if got := row["list"].([]any)[0].(map[string]any)["in"]; got != s {
+			t.Errorf("the nested value reads as %#v, want %q", got, s)
+		}
+		if got := row["codes"].(map[string]any)[s]; got != "x" {
+			t.Errorf("the key %q is not in %#v", s, row["codes"])
+		}
+		return row["value"]
 	}},
 	{"saved runs", []string{"internal/runner/runfile.go RunFileText"}, func(t *testing.T, s string) any {
 		raw, err := runner.RunFileText("run.yaml", runner.RunFile{Detail: s, Lines: []string{s}})

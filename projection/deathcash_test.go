@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // TestDeathCashValueByHand totals the cash value at death of three
@@ -146,5 +148,145 @@ func TestDeathCashValueGLWBPools(t *testing.T) {
 	}
 	if capped == 0 {
 		t.Fatal("no month's cash value at death is below the death benefits: the case does not test a surrender charge")
+	}
+}
+
+// TestSurrenderMVAGains: one record credited 5% against a 3% market rate
+// (positive adjustments) and one credited 1% (negative) in one group. The
+// group's gains are the first record's alone, its MVA column nets both, and
+// the horizon's lapse, which pays no adjustment, adds none.
+func TestSurrenderMVAGains(t *testing.T) {
+	b := fdaTestBasis(t, 0, 0.10, 0.03, []float64{0.05}, assumptions.AVMinimumCashValue{})
+	b.LapseAtHorizon = true
+	b.AccountValue.Crediting = assumptions.Flat(assumptions.AVCrediting{GuaranteeMonths: 60, Stub: rate(0.03), Issue: rate(0.03), Renewal: rate(0.03)})
+	b.AccountValue.MVA = assumptions.Flat(&assumptions.AVMarketValueAdjustment{PeriodMonths: 60, Market: rate(0.03)})
+	const months = 12
+	e, err := NewEngine(b, Config{Product: ProductFDA, HorizonMonths: months})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.SetDeathCashValue(true)
+	point := func(id string, credited float64) ModelPoint {
+		mp := fdaPoint(12, 1000)
+		mp.ID, mp.AccountValue.CreditedRate = id, &credited
+		return mp
+	}
+	mps := []ModelPoint{point("gain", 0.05), point("loss", 0.01)}
+	res, err := e.Run(context.Background(), NewSliceSource(mps), RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := res.Groups[TotalGroup]
+	var flows [2][]float64
+	for i, mp := range mps {
+		r, err := e.Project(mp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flows[i] = append([]float64(nil), r.Flows.MVA...)
+	}
+	for m := range months {
+		gain, loss := flows[0][m], flows[1][m]
+		if gain <= 0 || loss >= 0 {
+			t.Fatalf("month %d: adjustments %v and %v, want one of each sign", m+1, gain, loss)
+		}
+		if got, ok := a.SurrenderMVAGain(m); !ok || !near(got, gain, 1e-9) || !near(a.AV.MVA[m], gain+loss, 1e-9) {
+			t.Errorf("month %d: gains %v, MVA %v; want %v and %v", m+1, got, a.AV.MVA[m], gain, gain+loss)
+		}
+	}
+	if _, ok := NewAggregate(1).SurrenderMVAGain(0); ok {
+		t.Error("an aggregate not asked says it totals the gains")
+	}
+}
+
+// surrenderGains runs the records and checks each month's gains are the
+// records' own positive adjustments added (each from its projection alone,
+// Flows.MVA: the case must hold no partial withdrawals' adjustments), and
+// gives the gains and losses over all months.
+func surrenderGains(t *testing.T, e *Engine, mps []ModelPoint) (gains, losses float64) {
+	t.Helper()
+	e.SetDeathCashValue(true)
+	res, err := e.Run(context.Background(), NewSliceSource(mps), RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := res.Groups[TotalGroup]
+	want := make([]float64, a.Len())
+	for _, mp := range mps {
+		r, err := e.Project(mp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for m, x := range r.Flows.MVA {
+			want[m] += max(x, 0)
+			gains += max(x, 0)
+			losses += min(x, 0)
+		}
+	}
+	for m, w := range want {
+		if got, ok := a.SurrenderMVAGain(m); !ok || !near(got, w, 1e-9) {
+			t.Fatalf("month %d: gains %v (totaled %v), want %v", m+1, got, ok, w)
+		}
+	}
+	return gains, losses
+}
+
+// An indexed annuity: with a reference rate above the market's the
+// adjustment is a gain, below it a loss, which totals none.
+func TestSurrenderMVAGainsFIA(t *testing.T) {
+	for _, c := range []struct {
+		reference float64
+		gain      bool
+	}{{0.06, true}, {0.02, false}} {
+		b := fiaTestBasis(t, 0, 0.10, specifiedStrategy("INDEX", 12, 0))
+		b.FixedIndexedAnnuity.MVA = assumptions.Flat(&assumptions.AVMarketValueAdjustment{PeriodMonths: 72, ReferenceRate: &c.reference, Market: rate(0.04)})
+		e, err := NewEngine(b, Config{Product: ProductFIA, HorizonMonths: 12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gains, losses := surrenderGains(t, e, []ModelPoint{fiaPoint("p", 12, []string{"INDEX"}, []float64{1000})})
+		if (gains > 1) != c.gain || (losses < -1) == c.gain {
+			t.Errorf("reference %v: gains %v, losses %v", c.reference, gains, losses)
+		}
+	}
+}
+
+// Interest-sensitive whole life: the fixture's records against a market
+// rate of 2.5%, between their credited rates, have adjustments of both signs.
+func TestSurrenderMVAGainsISWL(t *testing.T) {
+	e, mps := iswlMVAEngine(t, "iswl_mva_credited.yaml", false)
+	e.basis.ISWL.MVA = assumptions.Flat(&assumptions.AVMarketValueAdjustment{Renews: true, Market: rate(0.025)})
+	gains, losses := surrenderGains(t, e, mps)
+	if gains < 1 || losses > -1 {
+		t.Fatalf("gains %v, losses %v: the case does not hold both signs", gains, losses)
+	}
+}
+
+// A GLWB cell half withdrawing totals the gains of its pools: the cell's
+// are the never-withdrawing and always-withdrawing cells' together
+// (mergePool), and none where the adjustment is a loss.
+func TestSurrenderMVAGainsGLWBPools(t *testing.T) {
+	for _, market := range []float64{0.001, 0.15} {
+		cell := func(util, count float64) *Aggregate {
+			e, mp := fdaPoolCell(t, util, count)
+			mp.IssueDate, mp.DurationMonths = time.Time{}, 13
+			e.basis.AccountValue.MVA = assumptions.Flat(&assumptions.AVMarketValueAdjustment{PeriodMonths: 12, Renews: true, Market: rate(market)})
+			e.SetDeathCashValue(true)
+			return total(t, e, mp)
+		}
+		got, never, always := cell(0.5, 10), cell(0, 5), cell(1, 5)
+		gains, net := [2]float64{}, 0.0
+		for m := range got.Len() {
+			g, ok := got.SurrenderMVAGain(m)
+			n, _ := never.SurrenderMVAGain(m)
+			w, _ := always.SurrenderMVAGain(m)
+			if !ok || !near(g, n+w, 1e-9) {
+				t.Fatalf("market %v, month %d: gains %v, want %v + %v", market, m+1, g, n, w)
+			}
+			gains[0], gains[1], net = gains[0]+n, gains[1]+w, net+got.AV.MVA[m]
+		}
+		if gain := market < 0.05; gain != (gains[0] > 1 && gains[1] > 1) || gain != (net > 0) || !gain && gains != [2]float64{} {
+			t.Errorf("market %v: the pools' gains %v, the cell's net adjustment %v", market, gains, net)
+		}
 	}
 }

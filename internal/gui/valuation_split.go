@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/goccy/go-yaml"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/reporting/compile"
@@ -73,7 +73,7 @@ func (s *Server) closeMethods(vc *valuationCtx) (map[string][]string, bool) {
 	var file struct {
 		Records []compile.RecordCount `yaml:"records"`
 	}
-	if yaml.Unmarshal(raw, &file) != nil || len(file.Records) == 0 {
+	if yamlx.Unmarshal(raw, &file) != nil || len(file.Records) == 0 {
 		return nil, false
 	}
 	out := map[string][]string{}

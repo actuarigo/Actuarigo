@@ -33,6 +33,25 @@ var uniqueInputs = []struct{ page, label, why string }{
 	{`^riders/<item>$`, `^Surrenders by moneyness$`, "an income rider's surrender factor by moneyness, a lookup table keyed by moneyness; to be dealt with generally, engine and GUI, later (decided 2026-11-06; the product backlog)"},
 }
 
+// noDefaultInputs are the inputs the model needs, so a blank has no meaning
+// and the menu offers no Default (never a choice the save then refuses);
+// the other sources are checked as ever.
+var noDefaultInputs = []struct{ page, label, why string }{
+	{`^reinsurance/<item>$`, `^Rates$`, "a YRT treaty needs its rates (TestYRTRatesOfferNoDefault)"},
+	{`^loans$`, `^Collateral earns`, "the collateral's rate on standard loans has no default (ACT-163)"},
+}
+
+// standardSources are the sources the input's menu has to offer.
+func standardSources(page, label string) []string {
+	five := []string{"Default", "Value", "In-force", "Table", "Varies by"}
+	for _, n := range noDefaultInputs {
+		if regexp.MustCompile(n.page).MatchString(page) && regexp.MustCompile(n.label).MatchString(label) {
+			return five[1:]
+		}
+	}
+	return five
+}
+
 // openQuestions are inputs raised in the UI03 PR, not yet signed
 // off or converted: the walk logs them (they do not fail it) until the
 // question is decided. Each says what was asked.
@@ -44,6 +63,44 @@ var openQuestions = []struct{ page, label, asked string }{
 	{`^crediting$`, `^Current credited rate`, "the scenario rate's tenors (5y, …) are entries of the menu beside the five (TB D1): sign off as unique, or move the tenor out of the menu?"},
 	{`^(expenses|commissions)/<item>$`, `^Rate$`, "an expense or commission item's rate is one rate or a rate by policy year, never both (EC overview P4): By policy year is in One rate's menu and One rate in the list's (EC2b), each a switch between the two keys, not a grid of the field (TB D1 counts a By … entry as one too many): sign off as unique?"},
 	{`^(fixed|strategies)$`, `^Fixed account balance by policy|^[A-Z0-9_]+ balance by policy`, "a strategy's balance at the valuation date is each policy's own: In-force column and File columns… only, no Default, Value, Table or Varies by (TB D1): sign off as unique?"},
+}
+
+// listInputs are the in-force record's fields that hold a list (premium by
+// policy year, one entry per strategy). A file format takes one from
+// columns or as one value for every policy, never from rules or a table
+// (internal/layout), so their menus offer Default, Value and In-force and
+// neither Table nor Varies by. The walk fails on one that offers either.
+var listInputs = []struct{ page, label string }{
+	{`^features$`, `^(Average so far|Average start level|Graded percentages|Guarantees failing|Guarantees lost|Months averaged|Premium split by strategy)$`},
+	{`^premiums$`, `^Premium by policy year$`},
+	{`^riders$`, `^GLWB withdrawing values$`},
+}
+
+func listInput(page, label string) bool {
+	for _, l := range listInputs {
+		if regexp.MustCompile(l.page).MatchString(page) && regexp.MustCompile(l.label).MatchString(label) {
+			return true
+		}
+	}
+	return false
+}
+
+// missingSources is what an input's menu falls short of: each of its
+// standardSources it lacks, and "not Table" or "not Varies by" on a list field
+// that offers one (listInputs).
+func missingSources(page string, in walkInput) []string {
+	var missing []string
+	list := listInput(page, in.Label)
+	for _, w := range standardSources(page, in.Label) {
+		offered := slices.Contains(in.Offers, w)
+		switch none := list && (w == "Table" || w == "Varies by"); {
+		case none && offered:
+			missing = append(missing, "not "+w)
+		case !none && !offered:
+			missing = append(missing, w)
+		}
+	}
+	return missing
 }
 
 func openQuestion(page, label string) string {
@@ -89,6 +146,14 @@ const standardWalk = `(async () => {
 	// own years, not an input of their own.
 	const skip = (el) => el.closest('.kmenu, dialog, .vary-by, .varyby, .rules, [data-branch], [data-branch-rest], [data-list-ranges]');
 	const out = [], stray = [];
+	// answer is how long a menu or the table drawer has to answer. Both wait
+	// for the thing itself and end the moment it is there; one that never
+	// comes is recorded on the field (menu, drawer), never passed over: on a
+	// busy machine the drawer's list takes longer than until's half second
+	// (ACT-257: inputs were dropped without a word). After one that never
+	// came the page's others wait half a second, so a dead server ends the
+	// walk with its findings, not at the tab's deadline.
+	let answer = 20000;
 	const closeAll = () => {
 		document.querySelectorAll('.kbrowser[data-browser=sheet]').forEach(d => d.close && d.close(null));
 		document.querySelectorAll('.kmenu').forEach(m => { m.unplace && m.unplace(); m.remove(); });
@@ -96,7 +161,7 @@ const standardWalk = `(async () => {
 	const openMenu = async (src) => {
 		closeAll();
 		src.click();
-  await until(() => document.querySelector('.kmenu:not(.kflyout)'));
+		await until(() => document.querySelector('.kmenu:not(.kflyout)'), answer);
 		return document.querySelector('.kmenu:not(.kflyout)');
 	};
 	const entry = (text) => [...document.querySelectorAll('.kmenu:not(.kflyout) > .kmitems > button')].find(b => b.querySelector('.kml')?.textContent === text);
@@ -113,13 +178,18 @@ const standardWalk = `(async () => {
 		const st = { source: n.dataset.source || "", tinted: n.classList.contains("linked") && !(n.classList.contains("unmapped") && !n.classList.contains("inh")),
 			amber: n.classList.contains("warn"), gray: n.classList.contains("inh") || n.classList.contains("dis"), unmapped: n.classList.contains("unmapped"), text: n.hasAttribute("data-text"),
 			empty: n.dataset.source === "value" && !!(box || n.querySelector("select")) && !(box || n.querySelector("select")).value.trim(),
-			flyout: "", drawer: "", varies: "", opens: "" };
+			flyout: "", drawer: "", varies: "", opens: "", menu: "", tableKey: "", newTable: "" };
+		// The key of the field's table page, as kit.js tableKeyOf reads it: a
+		// field with one is offered New table… in its drawer.
+		const keyed = n.closest("[data-table-key], [data-key]");
+		st.tableKey = keyed ? keyed.dataset.tableKey ?? keyed.dataset.key ?? "" : "";
 		if (st.source === "table") {
 			const a = n.querySelector("a[data-table-open]");
 			st.opens = a ? a.getAttribute("href") || "" : "-";
 		}
 		if (src && src.tagName === "BUTTON" && !src.disabled) {
-			await openMenu(src);
+			st.menu = await openMenu(src) ? "opened" : "did not open";
+			if (st.menu !== "opened") answer = 500;
 			const vals = [...document.querySelectorAll('.kmenu button')].map(b => b.dataset.value || "");
 			if (vals.includes("default")) offers.push("Default");
 			if (vals.includes("value")) offers.push("Value");
@@ -142,11 +212,15 @@ const standardWalk = `(async () => {
 			// Table… opens the drawer (D3).
 			const tb = entry("Table…");
 			if (tb && !tb.disabled) {
-				tb.click(); await until(() => document.querySelector('.kbrowser[data-browser=sheet], dialog[open]') || location.hash !== hash);
+				tb.click(); await until(() => document.querySelector('.kbrowser[data-browser=sheet], dialog[open]') || location.hash !== hash, answer);
 				st.drawer = document.querySelector('.kbrowser[data-browser=sheet]') ? "drawer" : document.querySelector('dialog[open]') ? "a dialog" : location.hash !== hash ? "another page" : "nothing";
 				if (st.drawer === "drawer") {
-					await until(() => document.querySelector(".kbrowser .kbft button"));
-					st.newTable = document.querySelector("[data-browser-new]")?.dataset.browserNew || "";
+					// Listed once its places are drawn (GET /api/tables answered);
+					// the foot, with New table…, is drawn with them.
+					const listed = () => !!document.querySelector(".kbrowser[data-browser=sheet] [data-place]");
+					await until(listed, answer);
+					if (listed()) st.newTable = document.querySelector("[data-browser-new]")?.dataset.browserNew || "";
+					else { st.drawer = "a drawer that listed no tables"; answer = 500; }
 				}
 				document.querySelectorAll('dialog[open]').forEach(d => { const c = [...d.querySelectorAll('button')].find(b => /^(Cancel|Close)$/.test(b.textContent.trim())); if (c) c.click(); else d.close(); });
 				if (location.hash !== hash) { location.hash = hash; await sleep(500); }
@@ -330,6 +404,8 @@ type walkInput struct {
 	Flyout, Drawer string // "search", "disabled" (no file); "drawer"; else what opened
 	Varies         string // "picker" (in place), "on", "disabled", else what opened
 	Opens          string // a field on Table: its table page's link ("-" none)
+	Menu           string // the source menu: "opened", "did not open", "" (none: no source to pick)
+	TableKey       string // the key of the field's table page ("" none: no New table…)
 	NewTable       string // the route from the drawer's New table button
 }
 
@@ -400,7 +476,6 @@ func TestUI03EveryInputStandard(t *testing.T) {
 	parallel(t)
 	// TB4: the series' field checks and the UI02 rule on every page walked.
 	sw := newTB4Sweep()
-	want := []string{"Default", "Value", "In-force", "Table", "Varies by"}
 	// Each product walked on its own model, in parallel; every input that
 	// falls short reported once, with the products it is on.
 	var mu sync.Mutex
@@ -426,12 +501,7 @@ func TestUI03EveryInputStandard(t *testing.T) {
 				mu.Unlock()
 				return
 			}
-			var missing []string
-			for _, w := range want {
-				if !slices.Contains(in.Offers, w) {
-					missing = append(missing, w)
-				}
-			}
+			missing := missingSources(page, in)
 			// The five (TB D1): a grid entry (By policy year, By attained
 			// age, …) is one too many; any other entry is logged for the
 			// review (TB3's report: "File columns…" on the strategy

@@ -163,8 +163,8 @@ func libraryUseWords(files Files, root string, t libraryTable) string {
 // path, and the file that will name it (absolute; blank: the model's
 // folder), which the link is relative to.
 type libraryUseReq struct {
-	Path string `json:"path"`
-	From string `json:"from"`
+	Path string `json:"path" path:"file"`
+	From string `json:"from" path:"file"`
 }
 
 // libraryUseResp is the answer: the model's file (absolute), the link to it
@@ -209,7 +209,7 @@ func (s *Server) libraryUse(r *http.Request) (any, error) {
 // (absolute paths), and the subfolder of tables/ to add them to ("" for
 // tables/ itself).
 type tablesAddReq struct {
-	Files  []string `json:"files"`
+	Files  []string `json:"files" path:"file"`
 	Folder string   `json:"folder"`
 }
 
@@ -237,4 +237,59 @@ func (s *Server) tablesAdd(r *http.Request) (any, error) {
 		return nil, errors.New("choose a CSV file to add")
 	}
 	return modeltables.AddCSVs(s.files(), s.libraryRoot(), req.Folder, srcs)
+}
+
+// tablePickReq is POST /api/tables/pick's request: the table file picked for
+// an input (absolute).
+type tablePickReq struct {
+	File string `json:"file" path:"file"`
+}
+
+// tablePickResp is the answer: the file the input names (absolute), the
+// model's folder ("" with no model open) and, for a file copied in, what was
+// done in words.
+type tablePickResp struct {
+	File  string `json:"file"`
+	Root  string `json:"root"`
+	Words string `json:"words,omitempty"`
+	// Refused is why the file was not copied for what it is (not a CSV, too
+	// large): the page says it in amber (owner, 2026-12-23). One that cannot
+	// be found or read is the request's error, in red.
+	Refused string `json:"refused,omitempty"`
+}
+
+// tablePick answers POST /api/tables/pick (ACT-378): a table picked from
+// outside the open model's folder is added to the model's tables folder, the
+// model's library, as Add CSV files… adds one (modeltables.AddCSVs: the same
+// bytes there are used, a taken name gets _2), and the input names the copy;
+// one inside the model's folder is named where it is. One that cannot be
+// added is refused with the reason.
+func (s *Server) tablePick(r *http.Request) (any, error) {
+	req, err := decode[tablePickReq](r)
+	if err != nil {
+		return nil, err
+	}
+	file, root := strings.TrimSpace(req.File), s.libraryRoot()
+	if !filepath.IsAbs(file) {
+		return nil, errors.New("internal error: the file must be absolute")
+	}
+	file = filepath.Clean(file)
+	if root == "" {
+		return tablePickResp{File: file}, nil
+	}
+	if in := modeltables.Inside(root, file); in != "" {
+		return tablePickResp{File: in, Root: root}, nil
+	}
+	rep, err := modeltables.AddCSVs(s.files(), root, "", []string{file})
+	if err != nil {
+		return nil, err
+	}
+	a := rep.Files[0]
+	if a.State == modeltables.AddRefused {
+		if a.Failed {
+			return nil, errors.New(a.Words)
+		}
+		return tablePickResp{Root: root, Refused: a.Words}, nil
+	}
+	return tablePickResp{File: a.File, Root: root, Words: modeltables.PickWords(a)}, nil
 }

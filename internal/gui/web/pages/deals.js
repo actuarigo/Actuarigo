@@ -20,11 +20,12 @@ menus.status("liabilities/deals", async () => {
   return { show: (r.deals || []).length > 0 };
 });
 
-pages.register("liabilities/deals", async () => {
+pages.register("liabilities/deals", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   const draw = async () => {
     const r = await api.deals(true).catch((e) => ({ deals: [], error: e.message }));
+    if (!shown()) return;
     const deals = r.deals || [];
     fill(main, h("header", { class: "row" }, h("h1", { class: "grow", text: "Deals" })),
       h("p", { class: "muted small", text: "A deal is a file of treaties shared by several products: its terms are kept once, and each product names it first in its reinsurance. Start one from a product's Reinsurance section: Add treaty, then tick the other products it covers." }),

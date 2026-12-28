@@ -78,7 +78,7 @@ func TestLoadModel805Refusals(t *testing.T) {
 		{mcv + "      rate: {model805: {cmt: 0.04, floor: 0.0015, cap: 0.03}}\n", "cap"},
 		{mcv + "      rate: 0.02\n      fee_timing: yearly\n", "fee_timing"},
 		{mcv + "      rate: 0.02\n      redetermination: {every_years: 5, cmt_series: c.csv}\n", "needs rate: {model805"},
-		{mcv + "      rate: 0.02\n      present_value_test: {max_rate_over_contract: 0.01}\n", "present_value_test.maturity_years"},
+		{mcv + "      rate: 0.02\n      present_value_test: {maturity_years: 0, max_rate_over_contract: 0.01}\n", "present_value_test.maturity_years = 0 must be at least 1"},
 		{"    minimum_cash_value:\n      rate: {model805: {cmt: 0.04, floor: 0.0015}}\n", "need premium_pct above 0"},
 		{mcv + "      rate: 0.02\n      present_value_test: {maturity_years: 10, max_rate_over_contract: 0.015}\n", "present_value_test.max_rate_over_contract = 0.015 is above 0.01"},
 		{mcv + "      rate: 0.02\n      present_value_test: {maturity_years: 10, max_rate_over_contract: -0.01}\n", "present_value_test.max_rate_over_contract"},
@@ -156,6 +156,32 @@ func TestModel805SeriesThroughExtends(t *testing.T) {
 	for _, f := range []string{"cmt.csv", "red.csv"} {
 		if !listed[filepath.Join(dir, f)] {
 			t.Errorf("%s is not among the input files %v", f, b.InputFiles)
+		}
+	}
+}
+
+// The Section 6 test with no maturity given (left out, ~, or a rule with
+// no value) loads as the deemed maturity, 0 on the policy's terms.
+func TestLoadPresentValueTestBlankMaturity(t *testing.T) {
+	const mcv = "    minimum_cash_value:\n      premium_pct: 0.875\n      rate: 0.02\n      present_value_test: "
+	for body, female := range map[string]int{
+		"{max_rate_over_contract: 0.008}":                                                    0,
+		"{maturity_years: ~, max_rate_over_contract: 0.008}":                                 0,
+		"{maturity_years: [{sex: M, value: ~}, {value: 12}], max_rate_over_contract: 0.008}": 12,
+	} {
+		b, err := loadFixture(t, fdaWithMinimum(t, mcv+body+"\n"))
+		if err != nil {
+			t.Errorf("%s: %v", body, err)
+			continue
+		}
+		for sex, want := range map[Sex]int{Male: 0, Female: female} {
+			pb, err := b.For(Policy{Sex: sex, IssueAge: 60, PlanCode: "SPDA5"})
+			if err != nil {
+				t.Fatalf("%s: %v", body, err)
+			}
+			if v := pb.AccountValue.Terms.MinimumCashValue.PresentValueTest; v == nil || v.MaturityYears != want || v.MaxRateOverContract != 0.008 {
+				t.Errorf("%s: sex %v: %+v, want %d years at 0.008", body, sex, v, want)
+			}
 		}
 	}
 }

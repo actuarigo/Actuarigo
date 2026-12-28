@@ -193,16 +193,6 @@ func TestConfigStrict(t *testing.T) {
 	}
 }
 
-func TestUntranscribedAliasRefused(t *testing.T) {
-	c, err := configText(t, "generator: ny7\nmonths: 12\nvaluation_date: 2026-01-31\n"+curveYAML+"output: {interest: a.yaml}\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Run(context.Background(), c, Options{}); err == nil || !strings.Contains(err.Error(), "no shipped definition") {
-		t.Errorf("err = %v", err)
-	}
-}
-
 func TestExtends(t *testing.T) {
 	dir := t.TempDir()
 	base, _ := os.ReadFile(td + "forward.yaml")

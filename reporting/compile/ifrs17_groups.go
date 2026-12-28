@@ -651,17 +651,28 @@ func RecognitionCostText(n int) string {
 	return fmt.Sprintf("IFRS 17: %d contracts recognized at this close were projected once more to test whether they are onerous.", n)
 }
 
-// RecognitionCostScenariosText is RecognitionCostText for a close whose
-// test projects each contract on each of its scenarios (paths of them;
-// RecognitionCostText for one).
-func RecognitionCostScenariosText(n, paths int) string {
-	if paths <= 1 {
+// RecognitionCostScenariosText is RecognitionCostText for a close on
+// paths scenarios: of the n contracts recognized, onPaths were projected
+// on each of the scenarios (their line reads scenarios) and the rest once
+// (their line reads none: its one projection stands for every path).
+// RecognitionCostText when none was projected on the scenarios or the
+// close has one.
+func RecognitionCostScenariosText(n, onPaths, paths int) string {
+	onPaths = min(max(onPaths, 0), n)
+	switch {
+	case paths <= 1 || onPaths == 0:
 		return RecognitionCostText(n)
-	}
-	if n == 1 {
+	case onPaths == n && n == 1:
 		return fmt.Sprintf("IFRS 17: 1 contract recognized at this close was projected once more on each of the close's %d scenarios to test whether it is onerous.", paths)
+	case onPaths == n:
+		return fmt.Sprintf("IFRS 17: %d contracts recognized at this close were projected once more on each of the close's %d scenarios to test whether they are onerous.", n, paths)
 	}
-	return fmt.Sprintf("IFRS 17: %d contracts recognized at this close were projected once more on each of the close's %d scenarios to test whether they are onerous.", n, paths)
+	once := n - onPaths
+	why := "as their lines read no scenarios"
+	if once == 1 {
+		why = "as its line reads no scenarios"
+	}
+	return fmt.Sprintf("IFRS 17: %d contracts recognized at this close were projected once more to test whether they are onerous: %d on each of the close's %d scenarios, and %d once, %s.", n, onPaths, paths, once, why)
 }
 
 // measurePaths is the most runs a line's measure sources read (each
@@ -679,22 +690,31 @@ func measurePaths(srcs []resultSource) int {
 	return paths
 }
 
-// measuredRecords are the records a line's measure sources gave a value.
-func measuredRecords(srcs []resultSource, results projection.UnitResults) int {
-	ids := map[string]bool{}
+// measuredRecords are the records of line that its measure sources gave a
+// value (n) and, of them, those a source measured on more than one run
+// (onPaths): the runs measureResults projects, one per scenario of a mean
+// for a line reading scenarios, one for a line reading none.
+func measuredRecords(srcs []resultSource, line string, results projection.UnitResults) (n, onPaths int) {
+	ids := map[string]bool{} // record: projected on several runs
 	for _, src := range srcs {
 		if src.measure == nil {
 			continue
 		}
+		several := len(src.runs[line]) > 1
 		for _, col := range src.cols {
 			for id, v := range results[projection.ResultRef{Name: col, From: src.step.id, Scenario: src.scenario}] {
 				if v != IFRS17FreshProfitability { // a fresh start's record: not projected
-					ids[id] = true
+					ids[id] = ids[id] || several
 				}
 			}
 		}
 	}
-	return len(ids)
+	for _, several := range ids {
+		if several {
+			onPaths++
+		}
+	}
+	return len(ids), onPaths
 }
 
 // absentIsNew are a balances read's names whose opening is absent_is_new
@@ -819,7 +839,7 @@ func (c *compiler) lockedCurveNode(fs *fstep, m string, u *unitCtx, id, read str
 // (scenarios.RolledSnapshot), stored, and its hash; the file itself when
 // its date is date (or later).
 func rollLocked(blobs *store.Store, ref string, date time.Time) (string, error) {
-	snap, err := scenarios.LoadSnapshot(blobs.Path(store.Hash(ref)))
+	snap, err := scenarios.LoadSnapshotAsRun(blobs.Path(store.Hash(ref)))
 	if err != nil {
 		return "", err
 	}
@@ -850,7 +870,7 @@ func paidBeforeClose(mp *projection.ModelPoint, start, valuation time.Time) floa
 // lockedSpots reads a curve balance's spots back from its file in the blob
 // store (ref, the file's hash), to months terms.
 func lockedSpots(blobs *store.Store, ref string, months int) ([]float64, error) {
-	snap, err := scenarios.LoadSnapshot(blobs.Path(store.Hash(ref)))
+	snap, err := scenarios.LoadSnapshotAsRun(blobs.Path(store.Hash(ref)))
 	if err != nil {
 		return nil, err
 	}

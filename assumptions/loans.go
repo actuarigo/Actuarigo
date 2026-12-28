@@ -29,7 +29,8 @@ import (
 // New loans are not modeled: only each policy's balance at the valuation
 // date (the in-force loan_balance) is projected, grown at the loan rate and
 // never repaid. utilization_by_policy_year is accepted only absent or all
-// zeros (it may vary by policy, each value checked), and
+// zeros (it may vary by policy, each value checked; one read from the
+// in-force file is refused, whatever its default), and
 // max_loan_pct_of_available, which only new loans read, is refused. The
 // new-loan mechanics stay in the engine as a Go hook (Utilization and
 // MaxLoanPct, set in code).
@@ -37,8 +38,7 @@ import (
 // Loan rates are constant: each record's loan_rate, else charged_rate (one
 // rate, or a tenor of the interest scenario, which can vary by policy:
 // rules, or its rate, scalar or spread read per policy from the in-force
-// file or a table, flooredrate.go; optional, and then every
-// policy with a balance must give loan_rate), and
+// file or a table, flooredrate.go; optional), else 0%, and
 // credited_rate_on_collateral. The by-policy-year forms
 // charged_rate_by_policy_year and
 // credited_rate_on_collateral_by_policy_year load only when every value is
@@ -61,9 +61,8 @@ type PolicyLoans struct {
 	// by policy (PolicyLoanTerms.ChargedRate is the policy's); a record's
 	// loan_rate replaces it.
 	ChargedRate Varying[scenarios.RateSource]
-	// NoChargedRate is charged_rate left out: every policy with a balance
-	// must give its own loan_rate (a record without one is the record's
-	// error), and ChargedRate is unused.
+	// NoChargedRate is charged_rate left out: each policy is charged its
+	// own loan_rate, 0% when it gives none, and ChargedRate is unused.
 	NoChargedRate bool
 	// ChargedByPolicyYear, when set, is the charged rate by policy year,
 	// the last repeating, in place of ChargedRate: a Go hook only (the
@@ -163,8 +162,17 @@ func (l *PolicyLoans) For(p Policy) (*PolicyLoanTerms, error) {
 	if err := errors.Join(err1, err2, err3, err4); err != nil {
 		return nil, err
 	}
-	return &PolicyLoanTerms{Utilization: u, MaxLoanPct: m, ChargedRate: charged, NoChargedRate: l.NoChargedRate, ChargedByPolicyYear: l.ChargedByPolicyYear,
+	// A policy given no rate (a rule with no value, no table row) is charged
+	// 0, which its record's own loan_rate replaces: never a stop (owner,
+	// 2026-12-22).
+	return &PolicyLoanTerms{Utilization: u, MaxLoanPct: m, ChargedRate: charged, NoChargedRate: l.NoChargedRateFor(p), ChargedByPolicyYear: l.ChargedByPolicyYear,
 		Credited: credited, LoanBasis: l.LoanBasis, OverloanLapse: l.OverloanLapse, RepayFromSurvival: l.RepayFromSurvival, Type: l.Type, CollateralFrom: l.CollateralFrom}, nil
+}
+
+// NoChargedRateFor reports whether the block gives the policy no charged
+// rate: charged_rate left out (a rule with no value is a rate of 0).
+func (l *PolicyLoans) NoChargedRateFor(p Policy) bool {
+	return l.NoChargedRate || l.ChargedRate.leftOutFor(p)
 }
 
 // credited is the policy's collateral credited rate by policy year, the
@@ -188,7 +196,7 @@ func (l *PolicyLoans) credited(p Policy) ([]float64, error) {
 // credited_rate_on_collateral (or its by-policy-year form), or a Go
 // hook's CreditedByPolicyYear.
 func (l *PolicyLoans) HasCredited() bool {
-	return len(l.CreditedByPolicyYear) > 0 || l.CreditedRate.IsSet()
+	return len(l.CreditedByPolicyYear) > 0 || l.CreditedRate.IsSet() && !l.CreditedRate.leftOut()
 }
 
 // ReadsScenario reports whether the charged rate reads an interest rate
@@ -206,21 +214,21 @@ func (l *PolicyLoans) scenarioTenor() string {
 }
 
 type policyLoansFile struct {
-	Utilization       *Varying[[]float64]       `yaml:"utilization_by_policy_year" blank:"0" blankclass:"feature"`                                    // optional; absent or all zeros (no new loans)
-	MaxLoanPct        *Varying[float64]         `yaml:"max_loan_pct_of_available" blank:"0.9" blankclass:"rate"`                                      // refused (new loans only)
-	Type              *string                   `yaml:"type"`                                                                                         // optional; default standard
-	ChargedRate       *Varying[flooredRateFile] `yaml:"charged_rate" form:"block"`                                                                    // optional: left out, each record's loan_rate
-	ChargedByYear     []float64                 `yaml:"charged_rate_by_policy_year" indexes:"policy_year" blank:"0" blankclass:"rate"`                // or charged_rate; every value equal
-	CreditedRate      *Varying[float64]         `yaml:"credited_rate_on_collateral" blank:"0" blankclass:"rate"`                                      // optional (standard loans on account value products need it)
-	CreditedByYear    []float64                 `yaml:"credited_rate_on_collateral_by_policy_year" indexes:"policy_year" blank:"0" blankclass:"rate"` // or credited_rate_on_collateral; every value equal
-	Interest          *string                   `yaml:"interest"`                                                                                     // optional; capitalized
-	LoanBasis         *string                   `yaml:"loan_basis"`                                                                                   // optional; default cash_value
-	CollateralFrom    *string                   `yaml:"collateral_from"`                                                                              // optional (IUL); default the line's charge_source
-	OverloanLapse     *yesNo                    `yaml:"overloan_lapse"`                                                                               // optional; default true
-	RepaySurvival     *yesNo                    `yaml:"repay_from_survival_benefits"`                                                                 // optional; default true
-	Repayment         *string                   `yaml:"repayment"`                                                                                    // optional; none (a hook)
-	AutomaticPremium  *yesNo                    `yaml:"automatic_premium_loan"`                                                                       // optional; false (a hook)
-	DirectRecognition *string                   `yaml:"direct_recognition"`                                                                           // optional; none (a hook)
+	Utilization       *Varying[[]float64]       `yaml:"utilization_by_policy_year" blank:"0" blankclass:"feature"`                                                                                                             // optional; absent or all zeros (no new loans)
+	MaxLoanPct        *Varying[float64]         `yaml:"max_loan_pct_of_available" operator:"base" blank:"0.9" blankclass:"rate"`                                                                                               // refused (new loans only)
+	Type              *string                   `yaml:"type"`                                                                                                                                                                  // optional; default standard
+	ChargedRate       *Varying[flooredRateFile] `yaml:"charged_rate" form:"block" without:"floor"`                                                                                                                             // optional: left out, each record's loan_rate, else 0
+	ChargedByYear     []float64                 `yaml:"charged_rate_by_policy_year" indexes:"policy_year" blank:"0" blankclass:"rate"`                                                                                         // or charged_rate; every value equal
+	CreditedRate      *Varying[float64]         `yaml:"credited_rate_on_collateral" operator:"base" blank:"none" blankclass:"rate" blankhelp:"standard loans need a rate; a policy a table of rates has no row for runs at 0"` // optional (standard loans on account value products need it: no default when left out; a table runs a policy it has no row for at 0)
+	CreditedByYear    []float64                 `yaml:"credited_rate_on_collateral_by_policy_year" indexes:"policy_year" blank:"0" blankclass:"rate"`                                                                          // or credited_rate_on_collateral; every value equal
+	Interest          *string                   `yaml:"interest"`                                                                                                                                                              // optional; capitalized
+	LoanBasis         *string                   `yaml:"loan_basis"`                                                                                                                                                            // optional; default cash_value
+	CollateralFrom    *string                   `yaml:"collateral_from"`                                                                                                                                                       // optional (IUL); default the line's charge_source
+	OverloanLapse     *yesNo                    `yaml:"overloan_lapse"`                                                                                                                                                        // optional; default true
+	RepaySurvival     *yesNo                    `yaml:"repay_from_survival_benefits"`                                                                                                                                          // optional; default true
+	Repayment         *string                   `yaml:"repayment"`                                                                                                                                                             // optional; none (a hook)
+	AutomaticPremium  *yesNo                    `yaml:"automatic_premium_loan"`                                                                                                                                                // optional; false (a hook)
+	DirectRecognition *string                   `yaml:"direct_recognition"`                                                                                                                                                    // optional; none (a hook)
 }
 
 // DefaultMaxLoanPct is max_loan_pct_of_available when left out (the Go
@@ -266,6 +274,8 @@ func (f *policyLoansFile) build(src *scenarioSource, base string) (*PolicyLoans,
 		u := f.Utilization.Named(b.at("utilization_by_policy_year"))
 		if errs := Check(&u, b.at("utilization_by_policy_year"), noNewLoans); len(errs) > 0 {
 			b.add(errs[0]) // once, whichever rule borrows
+		} else if u.ReadsInforce() { // what the column holds is known only at the run, where nothing reads it
+			b.add(fmt.Errorf("%s: %s", b.at("utilization_by_policy_year"), NoNewLoans))
 		}
 	}
 	if f.MaxLoanPct != nil {
@@ -289,7 +299,7 @@ func (f *policyLoansFile) build(src *scenarioSource, base string) (*PolicyLoans,
 			b.add(yamlx.NonNegative(b.at("charged_rate_by_policy_year"), r))
 		}
 	case f.ChargedRate == nil:
-		// Left out: each policy with a balance gives its loan_rate.
+		// Left out: each policy's own loan_rate, 0% when it gives none.
 		l.NoChargedRate = true
 	default:
 		// One rate, rules, or read per policy (flooredrate.go); no floor.

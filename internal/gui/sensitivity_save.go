@@ -22,6 +22,10 @@ package gui
 // its classes' one value (stressbase.go); a blanked key is written key: ~
 // (writeBlanked).
 //
+// A list item's schedule by policy year sent with no rate (Default on
+// it) is written as left out of the item, never as an empty schedule
+// (defaultEmptiedSchedules, sens_emptied_schedules.go).
+//
 // A key the request marks as blanked on purpose (docReq.Blanked, the
 // page's Default pick) is written as its none-value (key: ~, which removes
 // it from the base: it loads blank) and is never dropped. On an
@@ -34,9 +38,12 @@ package gui
 // (the response's dropped, by label).
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -67,6 +74,9 @@ func (s *Server) leaveOut(req docReq) (docReq, []droppedKey) {
 	if req.Template || req.Extends == "" && !req.AllLines || !req.AllLines && !s.sensitivityOverride(req.Path) {
 		return req, nil
 	}
+	// Default on a list item's schedule by policy year: the key left out,
+	// never an empty schedule (sens_emptied_schedules.go).
+	req.Values, _ = defaultEmptiedSchedules(req.Values, setOf(req.Overrides))
 	set := setOf(req.Overrides)
 	blanked := setOf(req.Blanked)
 	out := req
@@ -113,6 +123,9 @@ func (s *Server) leaveOut(req docReq) (docReq, []droppedKey) {
 			continue
 		}
 		if base != nil && out.Values[k] != nil && equalToBase(f, out.Values[k], base[k], dir) {
+			if s.keepsItems(req, k) || s.keepsRules(req, k) {
+				continue
+			}
 			drop(k)
 		}
 	}
@@ -139,6 +152,33 @@ func (s *Server) leaveOut(req docReq) (docReq, []droppedKey) {
 		}
 	}
 	return out, dropped
+}
+
+// dropRefusal is the error for a sensitivity's save that would leave a
+// line's override with a value its choice does not take (DependsOn.Drop:
+// the loader refuses it, and the whole run stops), set by the file or
+// inherited through it: a deficit interest rate beside Waive charges. The
+// page takes such a value out with its choice (form.js syncDropped); a
+// save that still sends one is refused before anything is written. nil
+// for any other save. req is as leaveOut leaves it: the page's values,
+// the base's where the file sets nothing.
+func (s *Server) dropRefusal(req docReq) error {
+	if req.Kind != docLiability || req.Template || req.AllLines || req.Extends == "" || !s.sensitivityOverride(req.Path) {
+		return nil
+	}
+	blanked := setOf(req.Blanked)
+	var errs []error
+	for _, f := range assumptionFields {
+		d := f.DependsOn
+		if d == nil || !d.Drop || blanked[f.Key] || blankValue(req.Values[f.Key]) || depOK(f, req.Values) {
+			continue
+		}
+		if req.Product != "" && !productTakes(f.Key, req.Product) {
+			continue
+		}
+		errs = append(errs, fmt.Errorf("%s applies with %s: %s", f.Key, d.Key, strings.Join(d.Values, " or ")))
+	}
+	return errors.Join(errs...)
 }
 
 // sensitivityOverride reports whether a file is a line's override in one
@@ -169,6 +209,9 @@ func (s *Server) sensitivityOverride(path string) bool {
 // blank (key: ~): the page sends the file's own blanked keys on every save
 // (SN2a), and a save that changes nothing writes the same bytes.
 func (s *Server) untouched(req docReq) bool {
+	if len(req.ReleasedItems)+len(req.KeptItems)+len(req.ReleasedRules)+len(req.KeptRules) > 0 {
+		return false // a held field of an item or rule back to Base, or one put on Default, changes the file
+	}
 	raw, exists, err := readDoc(s.files(), req.Path)
 	if err != nil || !exists {
 		return false
@@ -217,6 +260,12 @@ func (s *Server) untouched(req docReq) bool {
 // baseForSave is the base's values, as the page holds them, for a save of
 // a file over it: nil when the base cannot be read (nothing is dropped).
 func (s *Server) baseForSave(req docReq) map[string]any {
+	if req.saveBase != nil {
+		return req.saveBase
+	}
+	if req.Kind != docLiability {
+		return s.assetBaseValues(req)
+	}
 	basePath, err := filepath.Abs(req.Extends)
 	if err != nil {
 		return nil
@@ -321,18 +370,13 @@ func (s *Server) leaveOutAsset(req docReq) (docReq, []droppedKey) {
 	if overriding {
 		var d *docResp
 		if exists && yamlx.HasExtends(raw) {
-			if v, err := genericOverrides(s.files(), sch, req.Path, raw); err == nil {
-				d = &docResp{Overrides: v.overrides, Operators: v.operators, Values: jsonRoundMap(v.values), BaseValues: jsonRoundMap(v.baseValues)}
-				if req.Kind == docPortfolioStress {
-					s.addStressBase(d, sch, req.Path) // a class key's base: its classes' one value
-				}
-			}
+			d = s.assetOnDisk(sch, req.Path, raw)
 		} else if b, err := genericBase(sch, req.Extends, docDir(req.Path)); err == nil {
 			d = &docResp{BaseValues: jsonRoundMap(b)}
 		}
 		if d != nil {
 			base = d.BaseValues
-			if exists && sameOwn(d, req) {
+			if exists && len(req.ReleasedRules)+len(req.KeptRules) == 0 && sameOwn(d, req) {
 				return req, nil // untouched: the same bytes
 			}
 		}
@@ -348,6 +392,9 @@ func (s *Server) leaveOutAsset(req docReq) (docReq, []droppedKey) {
 			continue
 		}
 		op, isOp := out.Operators[k]
+		if !isOp && overriding && s.keepsRules(req, k) {
+			continue
+		}
 		if isOp && identityOp(op) || !isOp && base != nil && out.Values[k] != nil && sameValue(jsonRound(out.Values[k]), jsonRound(base[k])) {
 			delete(set, k)
 			delete(out.Operators, k)
@@ -374,6 +421,42 @@ func (s *Server) leaveOutAsset(req docReq) (docReq, []droppedKey) {
 		}
 	}
 	return out, dropped
+}
+
+// assetBaseValues are the base's values of an asset stress or strategy
+// variant's save, as its page holds them now; nil when they cannot be read.
+func (s *Server) assetBaseValues(req docReq) map[string]any {
+	sch, err := schemaFor(req.Kind)
+	if err != nil {
+		return nil
+	}
+	b, err := genericBase(sch, req.Extends, docDir(req.Path))
+	if err != nil {
+		return nil
+	}
+	d := &docResp{BaseValues: jsonRoundMap(b)}
+	if req.Kind == docPortfolioStress {
+		s.addStressBase(d, sch, req.Path)
+	}
+	return d.BaseValues
+}
+
+// assetOnDisk is the asset stress, strategy variant or financials override at
+// path (raw, over a base) as its page opens it: its values, its base's and
+// what it sets; nil when it cannot be read.
+func (s *Server) assetOnDisk(sch documentSchema, path string, raw []byte) *docResp {
+	v, err := genericOverrides(s.files(), sch, path, raw)
+	if err != nil {
+		return nil
+	}
+	d := &docResp{ExtendsPath: v.extendsPath, Overrides: v.overrides, Operators: v.operators, Values: jsonRoundMap(v.values), BaseValues: jsonRoundMap(v.baseValues)}
+	if sch.Kind == docPortfolioStress {
+		if s.linkedValues(d, sch, path) != nil {
+			return nil
+		}
+		s.addStressBase(d, sch, path) // a class key's base: its classes' one value
+	}
+	return d
 }
 
 // sameOwn reports whether a request sets what the document on disk (d,
@@ -451,7 +534,11 @@ func writeBlanked(text []byte, blanked []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	was := parsedDoc(text)
 	for _, k := range blanked {
+		if v, set := lookup(was, k); set && v == nil {
+			continue // already none, as the file writes it
+		}
 		if err := p.Set(k, func(string) string { return " ~" }, nil); err != nil {
 			return nil, err
 		}
@@ -464,7 +551,8 @@ func writeBlanked(text []byte, blanked []string) ([]byte, error) {
 }
 
 // blankValue reports whether a value the page holds is blank: none, or
-// one rule for every policy whose value is none.
+// one rule for every policy whose value is none. A list of one item (the
+// only product of a file) is one map too, but no rule: it is never blank.
 func blankValue(v any) bool {
 	if v == nil {
 		return true
@@ -474,11 +562,23 @@ func blankValue(v any) bool {
 		return false
 	}
 	m, ok := l[0].(map[string]any)
-	if !ok || m["raw"] != nil {
+	if !ok || !isRule(m) || m["raw"] != nil {
 		return false
 	}
 	if w, _ := m["when"].(map[string]any); len(w) > 0 {
 		return false
 	}
 	return m["value"] == nil
+}
+
+// isRule reports whether a map is a rule as the page holds one (decodeRules):
+// a when, a value, a raw or a no_value, and nothing else. A list's item has
+// keys of its own.
+func isRule(m map[string]any) bool {
+	for k := range m {
+		if k != "when" && k != "value" && k != "raw" && k != "no_value" {
+			return false
+		}
+	}
+	return len(m) > 0
 }

@@ -502,7 +502,7 @@ func yamlDiff(role string, wasRaw, nowRaw []byte) (rows []changedRow, note strin
 			return nil, false
 		}
 		var doc yaml.MapSlice
-		if err := yaml.UnmarshalWithOptions(raw, &doc, yaml.UseOrderedMap()); err != nil {
+		if err := yamlx.Unmarshal(raw, &doc, yaml.UseOrderedMap()); err != nil {
 			return nil, false
 		}
 		return doc, true

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sync/atomic"
 )
 
@@ -46,8 +48,12 @@ type FileError struct {
 
 func (e *FileError) Error() string {
 	if errors.Is(e.Err, fs.ErrNotExist) {
-		if e.Hint != "" {
-			return "the file " + e.Path + " cannot be found (" + e.Hint + ")"
+		hint := e.Hint
+		if hint == "" && filepath.Separator != '\\' && windowsDrive.MatchString(e.Path) {
+			hint = "its path is on a Windows computer: choose the file again"
+		}
+		if hint != "" {
+			return "the file " + e.Path + " cannot be found (" + hint + ")"
 		}
 		return "the file " + e.Path + " cannot be found"
 	}
@@ -57,6 +63,11 @@ func (e *FileError) Error() string {
 	}
 	return "the file " + e.Path + " cannot be read: " + e.Err.Error()
 }
+
+// windowsDrive finds a path saved whole on Windows (C:\t.csv, C:/t.csv,
+// \\server\t.csv) in one read elsewhere, where it follows the folder of the
+// file that names it.
+var windowsDrive = regexp.MustCompile(`(^|/)([A-Za-z]:[\\/]|\\\\)`)
 
 func (e *FileError) Unwrap() error { return e.Err }
 

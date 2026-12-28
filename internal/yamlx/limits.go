@@ -37,6 +37,10 @@ const (
 	// MaxYAMLDepth bounds YAML nesting; the deepest shipped file nests a
 	// handful of levels.
 	MaxYAMLDepth = 64
+	// MaxRowPairs bounds the pairs of rows a save compares to keep a changed
+	// list's own text (KeepSource), 5 bytes each: two thousand changed rows
+	// against two thousand. Past it, rows are paired in order.
+	MaxRowPairs = 4_000_000
 	// MaxDecodeErrors bounds the key errors one decode of a file reports
 	// (Node.Decode): each is a decode of the whole file again.
 	MaxDecodeErrors = 50
@@ -77,6 +81,10 @@ const (
 	// and the line is projected again. The decoded result is held in
 	// flight, so the in-flight limit bounds it too.
 	MaxLCFBytes int64 = MaxInFlightBytes
+	// MaxTableBytes bounds a table file copied into a model, checked before
+	// it is read: the largest shipped table (2001 CSO, 40,000 rows) is about
+	// a megabyte.
+	MaxTableBytes int64 = 100 << 20
 	// MaxWorkbookBytes bounds an Excel workbook's file size (internal/xlsx's
 	// reader, XL1a), checked before it is opened: a workbook of the
 	// largest shipped table (2001 CSO, 40,000 rows) is about a megabyte.

@@ -130,7 +130,7 @@ func TestIncomeRiders(t *testing.T) {
 	}
 	e.typeIn(".kincome [data-row='fee_pct'] input", "0.0150")
 	e.save()
-	if raw := e.readFile("e2e_glwb_two.yaml"); !strings.Contains(raw, "fee_pct: 0.015") || !strings.Contains(raw, "fee_pct: 0.01\n") {
+	if raw := e.readFile("e2e_glwb_two.yaml"); !strings.Contains(raw, "fee_pct: 0.015") || !strings.Contains(raw, "fee_pct: 0.0100\n") {
 		t.Errorf("the saved designs:\n%s", raw)
 	}
 	e.noErrors("income riders")

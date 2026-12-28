@@ -42,6 +42,36 @@ func TestAuditIFRS17NoCoinsuranceServiceBeforeEffectiveDate(t *testing.T) {
 	if got := heldItems(t, p2, hu)["release"]; !csmNear(got, 0) {
 		t.Errorf("margin recognized in February–April = %.6f, want 0", got)
 	}
+	// The April close projects the first three months of service. Check
+	// B119 against the gross benefits, independent of held recoveries.
+	provided := 0.0
+	may := path(t, p2, id+"/cu_future")
+	for m := 1; m <= 3; m++ {
+		want := 0.0
+		for _, u := range underlyingOf(t, p2, heldLine) {
+			want += 0.5 * path(t, p2, "ifrs17/fcf_locked/unit="+u+"/cu_future")[m]
+		}
+		if want <= 0 || !csmNear(may[m], want) {
+			t.Errorf("service month %d: units %.6f, want %.6f", m, may[m], want)
+		}
+		provided += want
+	}
+	p3 := c.close(t, csmClose{date: csmD3, edit: rolledInforce(3)})
+	future := 0.0
+	for _, u := range underlyingOf(t, p3, heldLine) {
+		future += 0.5 * scalar(t, p3, "ifrs17/fcf_locked/unit="+u+"/cu_future")
+	}
+	if got := scalar(t, p3, id+"/cu_future"); !csmNear(got, future) {
+		t.Errorf("July future units %.6f, want %.6f", got, future)
+	}
+	it := heldItems(t, p3, hu)
+	before := heldItems(t, p2, hu)["csm"] + it["accretion"] + it["new"] + it["model_setup"] +
+		it["experience"] + it["non_economic"] + it["loss_on_onerous"] - it["lc_reversal"]
+	want := before * provided / (provided + future)
+	t.Logf("May–July provided %.6f, future %.6f, before release %.6f, release %.6f", provided, future, before, it["release"])
+	if csmNear(want, 0) || !csmNear(it["release"], want) {
+		t.Errorf("May–July margin recognized %.6f, want %.6f", it["release"], want)
+	}
 }
 
 func TestAuditIFRS17CloseAfterTreatyDate(t *testing.T) {
@@ -55,7 +85,20 @@ func TestAuditIFRS17CloseAfterTreatyDate(t *testing.T) {
 				}
 				write(t, f, string(raw)+"    "+event+": 2026-03-01\n")
 			})
-			c.close(t, csmClose{date: csmD1})
+			jan := c.close(t, csmClose{date: csmD1})
+			group, _ := heldUnit(t, jan)
+			held := path(t, jan, "ifrs17/held_fcf_locked/unit="+group+"/cu_future")
+			for m := 1; m <= 3; m++ {
+				want := 0.0
+				if (event == "effective") == (m >= 2) {
+					for _, u := range underlyingOf(t, jan, heldLine) {
+						want += 0.5 * path(t, jan, "ifrs17/fcf_locked/unit="+u+"/cu_future")[m]
+					}
+				}
+				if !csmNear(held[m], want) {
+					t.Errorf("January projection month %d: units %.6f, want %.6f", m, held[m], want)
+				}
+			}
 			// At April 30 every future projection month is after March 1.
 			// The original 50% share therefore applies in every covered
 			// month if March 1 is the start, or 0% applies in every

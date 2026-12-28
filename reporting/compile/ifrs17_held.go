@@ -100,12 +100,12 @@ func heldRowID(id, treaty string) string {
 
 // heldView is one treaty of a ceding line for the held rule set: the
 // rules' view giving the line that treaty and its cohort, whether the
-// treaty cedes an in-force record (by its treaty field) and the facts the
-// grouping node's key holds.
+// treaty cedes an in-force record at the close (the projection's own rule,
+// projection.CedesInforce) and the facts the grouping node's key holds.
 type heldView struct {
 	treaty string
 	rules  *projection.UnitRules
-	covers func(treatyField string) bool
+	covers func(mp *projection.ModelPoint) bool
 	key    string
 }
 
@@ -128,7 +128,7 @@ func (v unitViews) members(rules *projection.UnitRules, line string, mp *project
 	}
 	var out []unitMember
 	for _, h := range v[line] {
-		if h.covers(mp.Treaty) {
+		if h.covers(mp) {
 			out = append(out, unitMember{rules: h.rules, id: heldRowID(mp.ID, h.treaty)})
 		}
 	}
@@ -181,9 +181,13 @@ func (c *compiler) heldViews(rules *projection.UnitRules) unitViews {
 			default:
 				cohort = strconv.Itoa(projection.FiscalYear(valuation, ye))
 			}
-			out[l.Name] = append(out[l.Name], heldView{treaty: t.Name, covers: t.CedesInforce,
+			key := fmt.Sprintf("%s %s %s %v", t.Name, cohort, t.AppliesTo, t.AppliesToTreatyField)
+			if e := t.Effective; e != nil && !e.ValuationDate {
+				key += " from " + e.String() // where its scope is judged
+			}
+			out[l.Name] = append(out[l.Name], heldView{treaty: t.Name, covers: projection.CedesInforce(t, valuation),
 				rules: rules.WithLineValues(l.Name, map[string]string{"treaty": t.Name, "treaty_cohort": cohort}),
-				key:   fmt.Sprintf("%s %s %s %v", t.Name, cohort, t.AppliesTo, t.AppliesToTreatyField)})
+				key:   key})
 		}
 	}
 	return out
@@ -251,7 +255,8 @@ func valueAt(xs []float64, t int) float64 {
 // ceding commission (at the start). Coverage units, the underlying units
 // ceded (b is the line's basis, the underlying units): a YRT treaty's,
 // each month's underlying units times its ceded amount at risk over the
-// amount at risk (AmountAtRisk); any other treaty's, the underlying units
+// amount at risk (AmountAtRisk); dated coinsurance, each policy's units
+// times its share in that month; any other treaty's, the underlying units
 // times the PV of its recoveries before non-performance over the PV of the
 // aggregate's claims and investment components (its quota share when one
 // rate). An aggregate without the treaty gives zeros.
@@ -326,13 +331,26 @@ func ifrs17HeldFCFFor(a *projection.Aggregate, d func(t int, tau float64) float6
 			v.Claims += keep * x
 		}
 		// Coverage units.
-		if ta.IsYRT() {
+		if ta.IsYRT() || ta.DatedCoverage != nil {
 			for t := range n {
 				u, err := coverageUnitsAt(a, b, t)
 				if err != nil {
 					return IFRS17Values{}, err
 				}
-				if aar := valueAt(ta.AmountAtRisk, t); aar > 0 {
+				if cover := ta.DatedCoverage; cover != nil {
+					switch b.CoverageUnits {
+					case "death_benefit":
+						u = cover.DeathBenefit[t]
+					case "policies":
+						u = cover.Policies[t]
+					case "account_value":
+						u = cover.AccountValue[t]
+					case "annuity_payment":
+						u = ta.AnnuityPayments[t]
+					case "premium":
+						u = ta.Premiums[t]
+					}
+				} else if aar := valueAt(ta.AmountAtRisk, t); aar > 0 {
 					u *= valueAt(ta.NAR, t) / aar
 				} else {
 					u = 0

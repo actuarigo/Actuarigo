@@ -118,6 +118,10 @@ const (
 	RiderAcceleratedCI   RiderKind = "accelerated_ci"
 )
 
+// BlankResidualDeathBenefit is what a run uses for residual_death_benefit
+// when the file leaves it out; the riders page (internal/gui) reads it here.
+const BlankResidualDeathBenefit = true
+
 // RiderKinds are the rider kinds, in order.
 var RiderKinds = []RiderKind{RiderAccidentalDeath, RiderTerm, RiderClaimCost, RiderAcceleratedCI}
 
@@ -221,13 +225,13 @@ func (r *Rider) For(p Policy) (*PolicyRider, error) {
 	out.Premium, errs[4] = r.Premium.For(p)
 	out.Premium, errs[4] = out.Premium.forPolicy(p, errs[4])
 	out.PremiumPctOfBase, errs[5] = r.PremiumPctOfBase.For(p)
-	// A rule with no value is the key left out for its policies: the
-	// base's commission or premium expense items.
-	if r.Commission != nil && !r.Commission.noValueFor(p) {
+	// A rule with no value, or no table row, is the key left out for its
+	// policies: the base's commission or premium expense items.
+	if r.Commission != nil && !r.Commission.asLeftOut(p) {
 		c, err := r.Commission.For(p)
 		out.Commission, errs[6] = &c, err
 	}
-	if r.Expense != nil && !r.Expense.noValueFor(p) {
+	if r.Expense != nil && !r.Expense.asLeftOut(p) {
 		x, err := r.Expense.For(p)
 		out.Expense, errs[7] = &x, err
 	}
@@ -259,23 +263,23 @@ type riderFile struct {
 	Name *string `yaml:"name"`
 	Kind *string `yaml:"kind"`
 
-	ClaimRate          *Varying[riderRateFile] `yaml:"claim_rate"`
-	ClaimCost          *Varying[riderRateFile] `yaml:"claim_cost_per_1000"`
+	ClaimRate          *Varying[riderRateFile] `yaml:"claim_rate" kindby:"kind"`
+	ClaimCost          *Varying[riderRateFile] `yaml:"claim_cost_per_1000" kindby:"kind" meaning:"benefit_basis"`
 	BenefitBasis       *string                 `yaml:"benefit_basis"`
-	Incidence          *Varying[riderRateFile] `yaml:"incidence"`
+	Incidence          *Varying[riderRateFile] `yaml:"incidence" kindby:"kind"`
 	Acceleration       *string                 `yaml:"acceleration"`
 	ResidualDeath      *bool                   `yaml:"residual_death_benefit"`
 	PremiumsAfterClaim *string                 `yaml:"premiums_after_claim"`
 	Life               *string                 `yaml:"life"`
-	Mortality          *Varying[riderRateFile] `yaml:"mortality"`
+	Mortality          *Varying[riderRateFile] `yaml:"mortality" kindby:"kind" meaning:"life"`
 
 	Premium          *Varying[riderRateFile] `yaml:"premium_per_1000"`
 	PremiumPctOfBase *Varying[float64]       `yaml:"premium_pct_of_base_premium" blank:"0" blankclass:"feature"`
-	Commission       *Varying[float64]       `yaml:"commission_pct_of_premium" blank:"0" blankclass:"additive"`
-	Expense          *Varying[float64]       `yaml:"expense_pct_of_premium" blank:"0" blankclass:"additive"`
-	ToAge            *int                    `yaml:"to_age" blank:"0" blankclass:"feature"`
-	TermYears        *int                    `yaml:"term_years" blank:"0" blankclass:"feature"`
-	PremiumYears     *int                    `yaml:"premium_years" blank:"0" blankclass:"feature"`
+	Commission       *Varying[float64]       `yaml:"commission_pct_of_premium" blank:"the base's commission rates" blankclass:"additive"`
+	Expense          *Varying[float64]       `yaml:"expense_pct_of_premium" blank:"the base's premium expense rates" blankclass:"additive"`
+	ToAge            *int                    `yaml:"to_age" blank:"no limit" blankclass:"feature"`
+	TermYears        *int                    `yaml:"term_years" blank:"no limit" blankclass:"feature"`
+	PremiumYears     *int                    `yaml:"premium_years" blank:"while the base pays premiums" blankclass:"feature"`
 	PremiumMode      *string                 `yaml:"premium_mode"`
 	// Reads are the rider's numbers given per policy ({from_inforce},
 	// {from_table}, a rule list: items.go), built again per policy
@@ -356,8 +360,8 @@ func buildRiders(base string, files []riderFile) ([]*Rider, error) {
 		}
 		// Numbers per policy: the rider built again for each policy, its
 		// tables already read (load's cache).
-		r.PerPolicy = NewItemPolicy(fmt.Sprintf("riders[%d]", i), f.Reads, func(p Policy) (*Rider, error) {
-			ff, err := ReadItem(f, f.Reads, p)
+		r.PerPolicy = NewItemPolicy(fmt.Sprintf("riders[%d]", i), "riders "+r.Name, f.Reads, func(reads ItemReads, p Policy) (*Rider, error) {
+			ff, err := ReadItem(f, reads, p)
 			if err != nil {
 				return nil, err
 			}
@@ -391,7 +395,7 @@ func ReadRider(raw []byte, i int) (*Rider, error) {
 // build checks one rider: its name, its kind's keys and its values.
 func (f *riderFile) build(i int, load func(path string, perThousand bool) (*SelectUltimateTable, error)) (*Rider, error) {
 	b := &block{key: fmt.Sprintf("riders[%d]", i)}
-	r := &Rider{BenefitBasis: "", Life: LifeInsured, ResidualDeathBenefit: true}
+	r := &Rider{BenefitBasis: "", Life: LifeInsured, ResidualDeathBenefit: BlankResidualDeathBenefit}
 	switch {
 	case f.Name == nil || strings.TrimSpace(*f.Name) == "": // blank: named by its place, rider_1
 		r.Name = fmt.Sprintf("rider_%d", i+1)
@@ -506,7 +510,11 @@ func (f *riderFile) build(i int, load func(path string, perThousand bool) (*Sele
 	})
 	r.PremiumMode = choice(b, f.PremiumMode, "premium_mode", r.PremiumMode, "annual", "semiannual", "quarterly", "monthly")
 	if f.PremiumMode != nil && f.Premium == nil {
-		b.errorf("premium_mode goes with premium_per_1000 (a premium as a share of the base premium is paid with the base's)")
+		// Typed (yamlx.Worded, the message unchanged) so that a GUI save
+		// giving a mode with no rate per 1,000 is refused at its field and
+		// the file left as it was (ACT-157).
+		b.add(yamlx.Worded(b.key+": premium_mode goes with premium_per_1000 (a premium as a share of the base premium is paid with the base's)",
+			&yamlx.ValueError{Key: b.at("premium_mode"), Value: *f.PremiumMode, Rule: "goes with premium_per_1000"}))
 	}
 	return r, errors.Join(b.errs...)
 }

@@ -585,11 +585,17 @@ func TestValuationClosesUSStat(t *testing.T) {
 // run lead and its node list, unless those words hold an engine id.
 func TestUnreadRequirementNamed(t *testing.T) {
 	w := newReportingWords(nil)
-	w.regimes = map[string]string{"ebs": "Bermuda EBS"}
+	w.regimes = map[string]string{"ebs": "Bermuda EBS", "us_stat": "US statutory"}
 	for _, c := range []struct{ text, want string }{
 		{"run: blocks deal_b and deal_7 are each valued on their own, but both count the same assets (segment fw_7): give each block its own assets: deficit not computed (ebs/standalone_deficits/entity=reinsurer_a)",
 			"Blocks deal_b and deal_7 are each valued on their own, but both count the same assets (segment fw_7): give each block its own assets: deficit not computed"},
 		{"ebs: a step reads ebs/x/block=a", unreadRequirementWords},
+		{"ebs/bel_sba/block=a: internal error: index out of range\ngoroutine 7 [running]:\n\tsolve.go:1686", unreadRequirementWords},
+		{"run: not computed: the first line\nand the second", unreadRequirementWords},
+		{"\n", unreadRequirementWords},
+		// A block a US statutory close does not value (ACT-353).
+		{"us_stat: not computed: Block fda is not valued: its line fda credits the asset portfolio's earned rate, and a US statutory close does not value such a line",
+			"Block fda is not valued: its line fda credits the asset portfolio's earned rate, and a US statutory close does not value such a line"},
 	} {
 		if got := w.unreadWords(c.text); got != c.want {
 			t.Errorf("%q\n got %q\nwant %q", c.text, got, c.want)

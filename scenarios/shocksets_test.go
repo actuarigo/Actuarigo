@@ -172,3 +172,34 @@ func TestFileShockSets(t *testing.T) {
 		})
 	}
 }
+
+// Two shock sets whose names would share a close's result files are
+// refused: shock_sets is a map, so no name is there twice, but two may
+// become one file name.
+func TestShockSetNamesShareFiles(t *testing.T) {
+	path := ""
+	load := func(a, b string) error {
+		path = filepath.Join(t.TempDir(), "market.yaml")
+		body := "format_version: 1\nvaluation_date: 2026-01-31\ncurves: [{name: rf, source: test, values: {1y: 0.04, 10y: 0.04}}]\nshock_sets:\n" +
+			"  \"" + a + "\": {curve: rf, deterministic: ny7}\n  \"" + b + "\": {curve: rf, deterministic: ny7}\n"
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadSnapshot(path)
+		return err
+	}
+	for _, p := range [][2]string{{"s1", "s2"}, {"up", "UP"}} { // names are case sensitive
+		if err := load(p[0], p[1]); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, p := range [][2]string{{"a/1", "a__1"}, {"a=1", "a-1"}} {
+		if err := load(p[0], p[1]); err == nil || !strings.Contains(err.Error(), "would share result files") {
+			t.Errorf("%v: %v", p, err)
+		}
+		// A signed close's copy is read as that close read it.
+		if s, err := LoadSnapshotAsRun(path); err != nil || len(s.ShockSets) != 2 {
+			t.Errorf("%v, a past close's copy: %v", p, err)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/scenarios/generate"
 )
 
@@ -54,16 +55,19 @@ func TestListGenerators(t *testing.T) {
 	if strings.Join(names, " ") != "airg.yaml:airg forward.yaml:forward ny7_shape.config.yaml:deterministic" {
 		t.Errorf("configs %v", names)
 	}
-	// A projection-only model retains its creation choices. Reporting's
-	// newly transcribed SBA set is offered when reporting is enabled.
+	// Both models offer NY7. The SBA set remains available only when
+	// reporting is enabled.
 	var offered []string
 	for _, g := range out.Generators {
 		offered = append(offered, g["name"])
+		if g["name"] == "ny7" && !strings.Contains(g["about"], yamlx.UnvettedNote) {
+			t.Errorf("NY7 description lacks the unvetted note: %q", g["about"])
+		}
 		if g["label"] == "" {
 			t.Errorf("generator %s has no label", g["name"])
 		}
 	}
-	if got := strings.Join(offered, " "); got != "airg deterministic forward" {
+	if got := strings.Join(offered, " "); got != "airg deterministic forward ny7" {
 		t.Errorf("generators offered %q", got)
 	}
 	if !strings.Contains(out.Generators[0]["about"], "GOES") {
@@ -94,9 +98,9 @@ func TestListGeneratorsReportingGate(t *testing.T) {
 					t.Fatalf("incomplete generator choice: %v", g)
 				}
 			}
-			want := "airg deterministic forward"
+			want := "airg deterministic forward ny7"
 			if enabled {
-				want = "airg bma_sba deterministic forward"
+				want = "airg bma_sba deterministic forward ny7"
 			}
 			if got := strings.Join(names, " "); got != want {
 				t.Fatalf("generators offered %q, want %q", got, want)
@@ -284,5 +288,14 @@ func TestGenerateGOESPlan(t *testing.T) {
 	p = plan("typed.yaml", "generator: goes_import\nfile: sert.csv\nvaluation_date: 2026-10-31\nset: exclusion_test\noutput: {interest: out/typed.yaml}\n", true)
 	if p.Nothing || p.Scenarios != 16 || p.StartNote != "The scenarios start on 31 Oct 2026, the start date typed." || p.Assumed != "" {
 		t.Errorf("a typed start date on the exclusion-test set: %+v", p)
+	}
+}
+
+func TestSnapshotGeneratorHelp(t *testing.T) {
+	help := marketMeta["shock_sets"].Help
+	for _, want := range []string{"ny7 and bma_sba include built-in definitions", "override", "definition"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("shock set help lacks %q: %s", want, help)
+		}
 	}
 }

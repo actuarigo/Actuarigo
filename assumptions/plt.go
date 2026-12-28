@@ -277,13 +277,13 @@ func (f artFile) build() (ARTScale, error) {
 // pltFile mirrors the post_level_term block in YAML.
 type pltFile struct {
 	ARTPer1000                 *Varying[artFile] `yaml:"art_premium_per_1000"`
-	ShockLapsePerJumpRatio     *Varying[float64] `yaml:"shock_lapse_per_jump_ratio" blank:"0" blankclass:"additive"`
-	ShockLapseMax              *Varying[float64] `yaml:"shock_lapse_max" blank:"0" blankclass:"additive"`
+	ShockLapsePerJumpRatio     *Varying[float64] `yaml:"shock_lapse_per_jump_ratio" blank:"0" blankclass:"additive" blankbeside:"!shock_lapse_by_jump_ratio"`
+	ShockLapseMax              *Varying[float64] `yaml:"shock_lapse_max" blank:"0" blankclass:"additive" blankbeside:"!shock_lapse_by_jump_ratio"`
 	DeteriorationEffectiveness *Varying[float64] `yaml:"deterioration_effectiveness" blank:"0" blankclass:"feature"`
 	JumpLapse                  *string           `yaml:"jump_ratio_lapse"` // optional; default first_jump
 	// Optional, each defaulting to the behavior without it.
-	ARTPolicyFee          *Varying[float64]          `yaml:"art_policy_fee_annual" blank:"0" blankclass:"additive"`
-	LevelPolicyFee        *Varying[float64]          `yaml:"level_policy_fee_annual" blank:"0" blankclass:"additive"`
+	ARTPolicyFee          *Varying[float64]          `yaml:"art_policy_fee_annual" operator:"base" blank:"0" blankclass:"additive"`
+	LevelPolicyFee        *Varying[float64]          `yaml:"level_policy_fee_annual" operator:"base" blank:"the ART policy fee" blankclass:"additive"`
 	ARTModalFactors       *Varying[modalFactorsFile] `yaml:"art_modal_factors"`
 	JumpBasis             *string                    `yaml:"jump_ratio_basis"`
 	ShockLapseByJumpRatio *Varying[[][]float64]      `yaml:"shock_lapse_by_jump_ratio" blank:"0" blankclass:"additive"`
@@ -294,7 +294,7 @@ type pltFile struct {
 	// The guaranteed post-level scale (statutory reserve only; optional
 	// here, required by a us_stat term line with plt_to_age records).
 	GuaranteedARTPer1000   *Varying[artFile] `yaml:"guaranteed_art_premium_per_1000"`
-	GuaranteedARTPolicyFee *Varying[float64] `yaml:"guaranteed_art_policy_fee_annual" blank:"0" blankclass:"additive"`
+	GuaranteedARTPolicyFee *Varying[float64] `yaml:"guaranteed_art_policy_fee_annual" operator:"base" blank:"0" blankclass:"additive"`
 }
 
 // modalFactorsFile mirrors art_modal_factors in YAML.
@@ -339,32 +339,29 @@ func buildJumpTable(rows [][]float64) (JumpTable, error) {
 		}
 		switch {
 		case i > 0 && !(r[0] > rows[i-1][0]):
-			return nil, fmt.Errorf("point %d: jump ratio %v must be above the one before (%v)", i+1, r[0], rows[i-1][0])
+			return nil, yamlx.Worded(fmt.Sprintf("point %d: jump ratio %v must be above the one before (%v)", i+1, r[0], rows[i-1][0]),
+				&yamlx.ValueError{Key: "jump ratio", Value: r[0], Rule: "must be above the one before"})
 		case !(r[1] >= 0 && r[1] < 1):
-			return nil, fmt.Errorf("point %d: shock lapse %v is outside [0, 1) (some policies must persist)", i+1, r[1])
+			return nil, yamlx.Worded(fmt.Sprintf("point %d: shock lapse %v is outside [0, 1) (some policies must persist)", i+1, r[1]),
+				&yamlx.ValueError{Key: "shock lapse", Value: r[1], Rule: "is outside [0, 1)"})
 		}
 	}
 	return t, nil
 }
 
-// checkMultiples checks a flat_multiple vector: positive multiples.
-func checkMultiples(v []float64) error {
+// checkMultiples checks a flat_multiple vector, at key: positive multiples.
+func checkMultiples(key string, v []float64) error {
 	if len(v) == 0 {
-		return errors.New("needs at least one multiple")
+		return fmt.Errorf("%s: needs at least one multiple", key)
 	}
-	for i, x := range v {
-		if err := yamlx.Positive(fmt.Sprintf("multiple %d", i+1), x); err != nil {
-			return err
-		}
-	}
-	return nil
+	return yamlx.Positives(key, v)
 }
 
-// checkRates checks a vector of rates in [0, 1).
-func checkRates(v []float64) error {
+// checkRates checks a vector of rates in [0, 1), at key.
+func checkRates(key string, v []float64) error {
 	for i, x := range v {
 		if !(x >= 0 && x < 1) {
-			return fmt.Errorf("rate %d = %v is outside [0, 1)", i+1, x)
+			return &yamlx.ValueError{Key: fmt.Sprintf("%s[%d]", key, i), Value: x, Rule: "is outside [0, 1)"}
 		}
 	}
 	return nil
@@ -385,7 +382,7 @@ func (f *pltFile) build() (*PostLevelTerm, error) {
 		if f.ShockLapsePerJumpRatio != nil || f.ShockLapseMax != nil {
 			b.addf("shock_lapse_by_jump_ratio cannot go with shock_lapse_per_jump_ratio or shock_lapse_max: give one or the other")
 		}
-		t, err := mapVarying(given(b, f.ShockLapseByJumpRatio, "shock_lapse_by_jump_ratio"), buildJumpTable)
+		t, err := mapGiven(given(b, f.ShockLapseByJumpRatio, "shock_lapse_by_jump_ratio"), buildJumpTable)
 		if err != nil {
 			b.addf("shock_lapse_by_jump_ratio: %w", err)
 		}
@@ -413,24 +410,22 @@ func (f *pltFile) build() (*PostLevelTerm, error) {
 	for _, x := range []struct {
 		src, dst *Varying[[]float64]
 		name     string
-		check    func([]float64) error
+		check    func(string, []float64) error
 	}{{f.FlatMultiple, &p.FlatMultiple, "flat_multiple", checkMultiples}, {f.ExcessLapseReference, &p.ExcessLapseReference, "excess_lapse_reference", checkRates}} {
 		if x.src == nil {
 			continue
 		}
 		*x.dst = given(b, x.src, x.name)
-		for _, err := range x.dst.Validate(x.check) {
-			b.addf("%s: %w", x.name, err)
-		}
+		b.add(Check(x.dst, b.at(x.name), x.check)...)
 	}
 	p.JumpBasis = choice(b, f.JumpBasis, "jump_ratio_basis", p.JumpBasis, GrossAnnual, PerThousandExFee)
 	p.ShockBasis = choice(b, f.ShockBasis, "shock_lapse_basis", p.ShockBasis, ShockExcess, ShockTotalYear)
 	p.Method = choice(b, f.Method, "deterioration_method", p.Method, StaticDeterioration, CohortDeterioration, FlatMultipleDeterioration)
-	if p.ShockBasis == ShockTotalYear && f.ShockLapseByJumpRatio == nil {
+	if p.ShockBasis == ShockTotalYear && (f.ShockLapseByJumpRatio == nil || f.ShockLapseByJumpRatio.HasNoValue()) {
 		b.addf("shock_lapse_basis: total_year goes with shock_lapse_by_jump_ratio only: the linear shock (shock_lapse_per_jump_ratio, shock_lapse_max) is an excess over the base lapse; give the total year's lapse as a table, or leave shock_lapse_basis out")
 	}
 	switch {
-	case p.Method == FlatMultipleDeterioration && f.FlatMultiple == nil:
+	case p.Method == FlatMultipleDeterioration && (f.FlatMultiple == nil || f.FlatMultiple.leftOut()):
 		b.addf("deterioration_method flat_multiple needs %s", b.at("flat_multiple"))
 	case p.Method != FlatMultipleDeterioration && f.FlatMultiple != nil:
 		b.addf("flat_multiple goes with deterioration_method: flat_multiple only")
@@ -477,7 +472,7 @@ func (f *pltFile) build() (*PostLevelTerm, error) {
 	errs = append(errs, NonNegative(&p.ShockLapsePerJumpRatio, prefix+"shock_lapse_per_jump_ratio")...)
 	errs = append(errs, p.ShockLapseMax.Validate(func(x float64) error {
 		if x < 0 || x >= 1 || math.IsNaN(x) {
-			return fmt.Errorf("%sshock_lapse_max = %v is outside [0, 1) (some policies must persist)", prefix, x)
+			return &yamlx.ValueError{Key: prefix + "shock_lapse_max", Value: x, Rule: "is outside [0, 1) (some policies must persist)"}
 		}
 		return nil
 	})...)
@@ -524,13 +519,13 @@ func (p *PostLevelTerm) For(pol Policy) (PolicyPLT, *ShockLapse, error) {
 	shock.Table, errs[4] = p.ShockLapseByJumpRatio.For(pol)
 	out.ARTFee, errs[5] = p.ARTPolicyFee.For(pol)
 	out.LevelFee = out.ARTFee
-	if p.LevelPolicyFee.IsSet() {
+	if p.LevelPolicyFee.IsSet() && !p.LevelPolicyFee.asLeftOut(pol) { // a rule with no value, or no table row: the ART fee
 		out.LevelFee, errs[6] = p.LevelPolicyFee.For(pol)
 	}
 	out.ModalFactors, errs[7] = p.ARTModalFactors.For(pol)
 	out.FlatMultiple, errs[8] = p.FlatMultiple.ForFrom(pol, pol.LevelMonths) // lists by post-level year
 	out.ExcessLapseReference, errs[9] = p.ExcessLapseReference.ForFrom(pol, pol.LevelMonths)
-	if p.HasGuaranteed {
+	if p.HasGuaranteed && !p.GuaranteedARTPer1000.noValueFor(pol) { // a rule with no value: no guaranteed scale
 		out.HasGuaranteed = true
 		out.GuaranteedART, errs[10] = p.GuaranteedARTPer1000.For(pol)
 		if out.GuaranteedART.policyYear {

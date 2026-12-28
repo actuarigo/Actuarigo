@@ -214,4 +214,66 @@ func TestOperandsOnly(t *testing.T) {
 	if n, _ := FindOperator(doc); n == nil {
 		t.Error("the original keeps its operators")
 	}
+	// On a key of lists the operator stands for a list of one.
+	text, _ = OperandsOnly(doc, "b.c").Canonical()
+	if string(text) != "a: 2\nb:\n  c:\n    - 0.5\n  d:\n    - 1\n" {
+		t.Errorf("b.c a list: got\n%s", text)
+	}
+}
+
+// TestOperatorListRefused: a list of operators in a file is an error at its
+// key, at any depth, in every file read with operators; a read's apply, and
+// the list the merge makes of two files' operators (TestOperatorChain), are
+// not.
+func TestOperatorListRefused(t *testing.T) {
+	for _, c := range []struct{ child, at string }{
+		{"a: [{times: 2}, {plus: 0.1}]\n", "a"},
+		{"a: [{plus: 0.1}]\n", "a"},
+		{"b:\n  c: [{times: 2}]\n", "b.c"},
+		{"a: [{x: 1, value: [{times: 2}]}]\n", "a.value"},
+		{"a: {from_table: t.csv, apply: [{times: 2}, {plus: 1}]}\n", ""},
+		{"a: [{x: 1, from_inforce: r, apply: [{times: 2}]}]\n", ""},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"base.yaml": "a: 0.5\nb: {c: 1}\n", "child.yaml": "extends: base.yaml\n" + c.child, "layer.yaml": c.child})
+		_, _, _, cerr := LoadMergedWith(filepath.Join(dir, "child.yaml"), Options{Operators: true})
+		_, _, lerr := ReadLayer(filepath.Join(dir, "layer.yaml"), Options{Operators: true})
+		for _, err := range []error{cerr, lerr} {
+			if c.at == "" && err != nil || c.at != "" && (err == nil || !strings.Contains(err.Error(), ": "+c.at+": one operator per key (times or plus), not a list of them")) {
+				t.Errorf("%s: %v", c.child, err)
+			}
+		}
+	}
+}
+
+// TestOperatorOverBlankRule: a rule or a default left blank stays blank, the
+// others scaled, unless the blank stands for a number (BlankNumber); a list of named items is still not a list of rules.
+func TestOperatorOverBlankRule(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		"base.yaml":  "a: [{x: 1, value: ~}, {x: 2}, {value: 0.5}]\nb: {from_inforce: r, default: ~}\n",
+		"child.yaml": "extends: base.yaml\na: {times: 2}\nb: {plus: 1}\n",
+	})
+	doc, _, _, err := LoadMergedWith(filepath.Join(dir, "child.yaml"), Options{Operators: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := doc.Get("a").Items
+	if items[0].Get("value").Kind != NullNode || items[1].Get("value") != nil || items[2].Get("value").Raw != "1" || doc.At("b.default").Kind != NullNode {
+		text, _ := doc.Canonical()
+		t.Errorf("merged:\n%s", text)
+	}
+	one := func(string) (float64, bool) { return 1, true }
+	doc, _, _, err = LoadMergedWith(filepath.Join(dir, "child.yaml"), Options{Operators: true, BlankNumber: one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := doc.Get("a").Items; items[0].Get("value").Raw != "2" || items[1].Get("value").Raw != "2" || items[2].Get("value").Raw != "1" || doc.At("b.default").Kind != NullNode {
+		text, _ := doc.Canonical()
+		t.Errorf("blanks that stand for 1:\n%s", text)
+	}
+	write(t, dir, map[string]string{"base.yaml": "a: [{name: n, rate: 0.5}]\n", "child.yaml": "extends: base.yaml\na: {times: 2}\n"})
+	if _, _, _, err := LoadMergedWith(filepath.Join(dir, "child.yaml"), Options{Operators: true}); err == nil || !strings.Contains(err.Error(), "a is a list that is not of numbers") {
+		t.Errorf("a list of items: %v", err)
+	}
 }

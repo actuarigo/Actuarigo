@@ -33,7 +33,9 @@ func rebaseCopy(files Files, src, dst string, pathKeys []string) (string, error)
 	// A file that names no relative path keeps its text, and comments.
 	text := string(raw)
 	before, _ := doc.Canonical()
-	yamlx.RewritePaths(doc, pathKeys, filepath.Dir(src), filepath.Dir(dst))
+	if filepath.Dir(src) != filepath.Dir(dst) { // in one folder every path stays as written
+		yamlx.RewritePaths(doc, pathKeys, filepath.Dir(src), filepath.Dir(dst))
+	}
 	if after, _ := doc.Canonical(); !bytes.Equal(before, after) {
 		text = string(after)
 	}

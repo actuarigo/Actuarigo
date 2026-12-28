@@ -14,7 +14,7 @@
 // (projection.MarketValueAdjusted, MVAOnChargeable). An ISWL's MVA keeps
 // the flat fields (widgets.js mva).
 
-import { h, button, fill, register, rateBox, decimalText, pctText, segmented, switchInput, tenorWords } from "./ui.js";
+import { h, button, fill, register, rateBox, decimalText, pctText, segmented, switchInput, tenorWords, ownPart } from "./ui.js";
 import { registerEditor, one } from "./form.js";
 import { formulaBlock, roundShown, mva as flatMVA, leafSource } from "./widgets.js";
 import { alsoSet } from "./alsoset.js";
@@ -140,6 +140,10 @@ const part = (key, label, ...body) => h("div", { class: "field", "data-part": ke
 // whenever the value is and when the guarantee period changes.
 function fdaMVA(def, value, onChange, ctx) {
   const v = isObj(value) ? { ...value } : {};
+  // asRun is the terms with each choice the file leaves out as the run has it
+  // (def.part_blanks, the loader's own); on every product (ownPart) a
+  // choice left out is each product's own, so it stays out.
+  const asRun = () => ({ ...(ownPart(ctx) ? {} : def.part_blanks), ...Object.fromEntries(Object.entries(v).filter(([, x]) => given(x))) });
   const values = ctx.values || {};
   const box = h("div", { class: "mva", "data-mva": "" });
   let months = guaranteeMonths(values);
@@ -151,12 +155,15 @@ function fdaMVA(def, value, onChange, ctx) {
   if (!isObj(v.market_rate) || !given(v.market_rate.tenor ?? v.market_rate.rate)) opened.add(key);
   const draw = () => {
     const open = opened.has(key);
-    const summary = h("div", { class: "row mvasum" }, h("span", { class: "summary", "data-mva-summary": "", text: mvaSummary(v, months) }),
+    const summary = h("div", { class: "row mvasum" }, h("span", { class: "summary", "data-mva-summary": "", text: mvaSummary(asRun(), months) }),
       button(open ? "Done" : "Edit", () => { if (open) opened.delete(key); else opened.add(key); draw(); }, "link small", { "data-mva-edit": "" }));
     fill(box, summary, open ? terms() : null);
   };
   const terms = () => {
-    const formula = v.formula === "linear" ? "linear" : "standard";
+    const formula = asRun().formula === "linear" ? "linear" : "standard";
+    // On every product (ownPart) a choice not made is each product's
+    // own: none is marked, so that the one picked is written.
+    const marked = (key, blank) => (ownPart(ctx) && !given(v[key]) ? undefined : blank);
     const example = () => {
       const a = mvaOf(formula, EX.i, EX.j, EX.n), b = mvaOf(formula === "linear" ? "standard" : "linear", EX.i, EX.j, EX.n);
       return `crediting rate ${pctText(EX.i)}, market rate ${pctText(EX.j)}, ${EX.n} years left: MVA = ${four(a)} (${formula}; ${formula === "linear" ? "standard" : "linear"}: ${four(b)}).`;
@@ -165,33 +172,41 @@ function fdaMVA(def, value, onChange, ctx) {
     const m = isObj(v.market_rate) ? { ...v.market_rate } : {};
     const tenors = (ctx.choices && ctx.choices.tenors) || [];
     const tenorOpts = [...new Set([...(tenors.length ? tenors : ["5y"]), ...(given(m.tenor) ? [m.tenor] : [])])];
-    const setMarket = () => { v.market_rate = { ...m }; emit(); fill(sum(), mvaSummary(v, months)); };
+    const setMarket = () => { v.market_rate = { ...m }; emit(); fill(sum(), mvaSummary(asRun(), months)); };
     const sum = () => box.querySelector("[data-mva-summary]");
     const tenor = h("select", { "aria-label": "Market rate tenor", "data-key": "market_rate.tenor", onchange: () => { m.tenor = tenor.value; delete m.rate; if (!given(m.scalar)) m.scalar = 1; setMarket(); } },
-      !given(m.tenor) ? h("option", { value: "", text: "—" }) : null, tenorOpts.map((t) => h("option", { value: t, text: tenorWords(t), selected: t === m.tenor })));
+      !given(m.tenor) ? h("option", { value: "", text: ownPart(ctx) || "—" }) : null, tenorOpts.map((t) => h("option", { value: t, text: tenorWords(t), selected: t === m.tenor })));
     // The spread and the limits: the standard field (UI03, leafSource); the
     // whole MVA varies by policy above it.
-    const leaf = (label, x, set, blank) => leafSource(label, x, (y) => {
+    // (Its own table page by its key in the MVA; none in a rule among several.)
+    const at = (k) => (ctx.field && ctx.field.key === def.key && !ctx.inRule ? def.key + "." + k : "");
+    const leaf = (label, x, set, blank, k, beside) => leafSource(label, x, (y, quiet) => {
       const was = !isObj(x);
       set(y);
-      if (!(typeof y === "number" && was)) draw();
-    }, { unit: "rate / year", blank, ctx, varyNote: "the whole MVA varies by policy: its Varies by" });
-    const spread = leaf("Market rate spread", m.spread, (x) => { if (given(x)) m.spread = x; else delete m.spread; if (!given(m.tenor)) { m.tenor = tenorOpts[0]; delete m.rate; } setMarket(); }, "0");
+      if (!quiet && !(typeof y === "number" && was)) draw();
+    }, { place: at(k), beside, unit: "rate / year", blank, ctx, varyNote: "the whole MVA varies by policy: its Varies by" });
+    const spread = leaf("Market rate spread", m.spread, (x) => { if (given(x)) m.spread = x; else delete m.spread; if (!given(m.tenor)) { m.tenor = tenorOpts[0]; delete m.rate; } setMarket(); }, "0", "market_rate.spread", given(m.tenor) || given(m.rate) ? "market_rate.spread" : "");
     spread.dataset.key = "market_rate.spread";
     if (spread.input) spread.input.dataset.key = "market_rate.spread";
     const limit = (k, label) => {
-      const el = leaf(label, v[k], (x) => { if (given(x)) v[k] = x; else delete v[k]; emit(); fill(sum(), mvaSummary(v, months)); }, "no limit");
+      const el = leaf(label, v[k], (x) => { if (given(x)) v[k] = x; else delete v[k]; emit(); fill(sum(), mvaSummary(asRun(), months)); }, "no limit", k);
       el.dataset.key = k;
       if (el.input) el.input.dataset.key = k;
       return el;
     };
+    // The charge limit is a switch; on every product neither answer is
+    // marked until one is picked.
+    const LIMIT = "Never more than the year's surrender charge, either way";
+    const setLimit = (on) => { v.limit_to_surrender_charge = on; emit(); fill(sum(), mvaSummary(asRun(), months)); };
+    const limited = ownPart(ctx) ? segmented(LIMIT, [[true, "Yes"], [false, "No"]], marked("limit_to_surrender_charge", v.limit_to_surrender_charge), setLimit)
+      : switchInput(LIMIT, !!asRun().limit_to_surrender_charge, setLimit);
     // The market rate's scale and a fixed rate are the file's only.
     const undrawn = {};
     if (given(m.scalar) && Number(m.scalar) !== 1) undrawn["market_rate.scalar"] = m.scalar;
     if (given(m.rate)) undrawn["market_rate.rate"] = m.rate;
     const yearsLeft = months ? `${decimalText(months / 12)} ${months === 12 ? "year" : "years"} from issue` : null;
     return h("div", { class: "fields mvaterms", "data-mva-terms": "" },
-      part("formula", "Formula", segmented("MVA formula", [["standard", "Standard"], ["linear", "Linear"]], formula, (x) => { v.formula = x; emit(); draw(); })),
+      part("formula", "Formula", segmented("MVA formula", [["standard", "Standard"], ["linear", "Linear"]], marked("formula", formula), (x) => { v.formula = x; emit(); draw(); })),
       fb,
       part("crediting", "Crediting rate", h("div", { class: "help" }, "The rate declared for the current guarantee period (", link("Crediting rates", "field-" + CREDITING), ").")),
       part("market_rate", "Market rate", h("div", { class: "sentence" }, tenor, h("span", { text: " scenario rate + " }), spread)),
@@ -199,11 +214,10 @@ function fdaMVA(def, value, onChange, ctx) {
         yearsLeft ? ["In the guarantee period: " + yearsLeft + " (", link("Crediting", "field-" + CREDITING), ")."]
           : ["The crediting's guarantee period varies by policy or is not set: set it under ", link("Crediting", "field-" + CREDITING),
             given(v.period_months) ? `; the file's MVA period is ${v.period_months} months.` : "."])),
-      part("renews", "After the period", segmented("After the period", [[true, "A new period starts"], [false, "No MVA"]], v.renews !== false, (x) => { v.renews = x; emit(); fill(sum(), mvaSummary(v, months)); })),
+      part("renews", "After the period", segmented("After the period", [[true, "A new period starts"], [false, "No MVA"]], marked("renews", asRun().renews), (x) => { v.renews = x; emit(); fill(sum(), mvaSummary(asRun(), months)); })),
       part("floor", "Limits", h("div", { class: "sentence" }, h("span", { text: "Between " }), limit("floor", "MVA floor"), h("span", { text: " and " }), limit("cap", "MVA cap")),
-        h("div", { class: "help", text: "Blank: no limit." })),
-      part("limit_to_surrender_charge", "", h("div", { class: "row" }, switchInput("Never more than the year's surrender charge, either way", !!v.limit_to_surrender_charge,
-        (on) => { v.limit_to_surrender_charge = on; emit(); fill(sum(), mvaSummary(v, months)); }), h("span", { text: "Never more than the year's surrender charge, either way" }))),
+        h("div", { class: "help", text: ownPart(ctx) ? `Blank: ${ownPart(ctx)}.` : "Blank: no limit." })),
+      part("limit_to_surrender_charge", "", h("div", { class: "row" }, limited, h("span", { text: LIMIT }))),
       h("div", { class: "note small", "data-mva-note": "", text: "No MVA on partial withdrawals or on the free amount." }),
       alsoSet({ value: undrawn, drawn: new Set(), schema: [], advanced: ctx.advanced, product: ctx.product }));
   };
@@ -222,7 +236,8 @@ function fdaMVA(def, value, onChange, ctx) {
   // An MVA just switched on (no market rate yet) holds its default until
   // edited: turning it off again asks nothing.
   const touched = () => isObj(v.market_rate);
-  if (months && Number(v.period_months) !== months && touched()) emit();
+  // (A period left out is the guarantee period already: nothing to write.)
+  if (months && given(v.period_months) && Number(v.period_months) !== months && touched()) emit();
   draw();
   if (ctx.form && ctx.form.onChange) ctx.form.onChange((k) => { if (k === CREDITING && box.isConnected) sync(); });
   return box;

@@ -3,6 +3,8 @@ package compile
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +21,7 @@ import (
 
 // The named shock sets fixture (VB01_12f): one curve, five shocks, a static
 // set of three of them, a graded set from a made-up definition, and ny7
-// with no definition.
+// with its shipped definition.
 var shockSetsMarket, _ = filepath.Abs("../../testdata/reporting/market/shock_sets.yaml")
 
 func shockSetsInputs(t *testing.T) Inputs {
@@ -195,8 +197,8 @@ steps:
 	}
 }
 
-// market.ny7 with no definition: the generators' untranscribed error, as a
-// requirement; an unknown set lists the sets the snapshot defines.
+// The shipped NY7 set builds without a user definition. Only the unknown
+// set should produce a requirement listing the snapshot's sets.
 func TestShockSetRequirements(t *testing.T) {
 	m := setsModel(t, "", 0)
 	p := load(t, registry(t), write(t, t.TempDir(), "plan.yaml", `format_version: 1
@@ -211,8 +213,7 @@ steps:
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"scenario set market.ny7 is not built: generator ny7 has no shipped definition yet: it is to be transcribed from New York Regulation 126 (11 NYCRR 95), its cash flow testing scenarios, and is not; give deterministic.definition: your own definition file, or use generator: deterministic": "s/ny7",
-		"scenario set market.bma_sba_9: bma_sba_9 is neither a curve, a shock nor a shock set of the market snapshot shock_sets.yaml (shock sets: graded, ny7, three, three_no_base)":                                                                                                                  "s/bma",
+		"scenario set market.bma_sba_9: bma_sba_9 is neither a curve, a shock nor a shock set of the market snapshot shock_sets.yaml (shock sets: graded, ny7, three, three_no_base)": "s/bma",
 	}
 	if len(req.Inputs) != len(want) {
 		t.Errorf("requirements %v", req.Sentences())
@@ -500,5 +501,69 @@ steps:
 	}
 	if info := withoutHorizon(RunInformation(rep)); !slices.Equal(info, []string{"1 scenario read from given.csv."}) {
 		t.Errorf("information %q", info)
+	}
+}
+
+func TestNY7SnapshotReplay(t *testing.T) {
+	m := setsModel(t, "", 0)
+	p := load(t, registry(t), write(t, t.TempDir(), "plan.yaml", `format_version: 1
+regime: s
+steps:
+  - {id: market, kind: snapshot, source: market}
+  - {id: ny7, kind: run, scenarios: market.ny7}
+`))
+	const snapshot = `format_version: 1
+valuation_date: 2026-01-31
+curves:
+  - name: rf
+    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}
+shock_sets:
+  ny7: {curve: rf, deterministic: ny7%s}
+`
+	type result struct{ key, layout, csv string }
+	reopen := func(def string) result {
+		t.Helper()
+		dir := t.TempDir()
+		override, digest := "", "none"
+		if def != "" {
+			override = ", definition: override.yaml"
+			write(t, dir, "override.yaml", def)
+			digest = fmt.Sprintf("%x", sha256.Sum256([]byte(def)))
+		}
+		market := write(t, dir, "market.yaml", fmt.Sprintf(snapshot, override))
+		in := Inputs{Files: map[string][]string{"market": {market}}, ScenarioSets: t.TempDir()}
+		g, req, err := Compile(reporting.Setup{}, []*plan.Plan{p}, m, in)
+		if err != nil || !req.Empty() {
+			t.Fatalf("compile: %v %v", err, req.Sentences())
+		}
+		n, ok := nodeByID(g, "s/scenarios=market.ny7")
+		if !ok || len(n.Key) == 0 {
+			t.Fatal("missing NY7 key")
+		}
+		read := func(ext string) string {
+			raw, err := os.ReadFile(setFile(t, in.ScenarioSets, "market_ny7", ext))
+			if err != nil || len(raw) == 0 {
+				t.Fatalf("read %s: %v", ext, err)
+			}
+			return string(raw)
+		}
+		r := result{string(n.Key), read(".yaml"), read(".csv")}
+		if !strings.Contains(r.layout, "# definition sha256: "+digest+"\n") {
+			t.Fatalf("definition provenance: %s", r.layout)
+		}
+		return r
+	}
+	shipped := reopen("")
+	if shipped != reopen("") || !strings.Contains(shipped.layout, yamlx.UnvettedNote) || !strings.Contains(shipped.layout, "7 scenarios, months 0 to 120") || !strings.Contains(shipped.csv, "\n6,60,-0.022") {
+		t.Fatalf("shipped replay: %s", shipped.layout)
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(shockSetsMarket), "graded_definition.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := reopen(string(raw))
+	changed := reopen(strings.Replace(string(raw), "0.01", "0.02", 1))
+	if custom != reopen(string(raw)) || custom.key == shipped.key || custom.csv == shipped.csv || custom.key == changed.key || custom.csv == changed.csv {
+		t.Fatal("NY7 override did not replay or track definition content")
 	}
 }

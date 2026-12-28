@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -78,7 +80,7 @@ func (p *Period) writeWorkbook(signedBy, signedAt string) error {
 	if p.f.o.Exhibits == nil || path == "" {
 		return nil
 	}
-	raw, err := p.f.o.Exhibits.Workbook(ExhibitClose{Model: p.f.model, Valuation: p.f.setup.Name, Date: p.Date, Dir: p.Dir, SignedBy: signedBy, SignedAt: signedAt})
+	raw, err := p.buildWorkbook(ExhibitClose{Model: p.f.model, Valuation: p.f.setup.Name, Date: p.Date, Dir: p.Dir, SignedBy: signedBy, SignedAt: signedAt})
 	if err != nil {
 		return err
 	}
@@ -93,9 +95,27 @@ func (p *Period) writeWorkbook(signedBy, signedAt string) error {
 	return yamlx.WriteFileAtomic(path+WorkbookSumSuffix, []byte(line), 0o644)
 }
 
+// buildWorkbook is the builder's workbook, a panic in it its error: it runs
+// on the run's (or the sign-off's) own goroutine, after the graph, whose
+// nodes recover their own.
+func (p *Period) buildWorkbook(c ExhibitClose) (raw []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			raw, err = nil, internalError(r)
+		}
+	}()
+	return p.f.o.Exhibits.Workbook(c)
+}
+
+// internalError is a recovered panic as an error, its stack after its first
+// line.
+func internalError(r any) error {
+	return fmt.Errorf("internal error: %v\n%s", r, debug.Stack())
+}
+
 // runWorkbook writes the workbook at the end of a run: a workbook that
 // cannot be written does not fail the run; its reason is a line of the run
-// log, returned.
+// log, returned. An internal error's stack stays in the log.
 func (p *Period) runWorkbook() string {
 	err := p.writeWorkbook("", "")
 	if err == nil {
@@ -106,6 +126,9 @@ func (p *Period) runWorkbook() string {
 	log := filepath.Join(p.Dir, RunLogFile)
 	if raw, rerr := os.ReadFile(log); rerr == nil {
 		_ = yamlx.WriteFileAtomic(log, append(raw, []byte(line+"\n")...), 0o644)
+	}
+	if first, _, more := strings.Cut(line, "\n"); more {
+		return first + " (the details are in " + RunLogFile + ")"
 	}
 	return line
 }

@@ -554,11 +554,12 @@ func TestStrategyInheritedValuesCleared(t *testing.T) {
 	base := filepath.Join(filepath.Dir(child), "base.yaml")
 	const fixed = `format_version: 3
 kind: invest_new_money
+shortfall: sell_shortest
 weights: {corp_a_10y: 0.6, corp_bbb_5y: 0.4}
 templates:
   - {name: corp_a_10y, term_years: 10, frequency: 2, rating: A, spread: 0.01}
   - {name: corp_bbb_5y, term_years: 5, frequency: 2, rating: BBB, spread: 0.02}
-cash: {minimum_pct: 0.01}
+cash: {rate: {rate: 0.02}, minimum_pct: 0.01}
 `
 	if err := os.WriteFile(base, []byte(fixed), 0o644); err != nil {
 		t.Fatal(err)
@@ -568,10 +569,8 @@ cash: {minimum_pct: 0.01}
 	e.typeIn(`input[aria-label="Minimum cash share"]`, "")
 	e.typeIn(`input[aria-label="Share of corp_bbb_5y"]`, "")
 	e.typeIn(`input[aria-label="Share of corp_a_10y"]`, "1")
-	var ok bool
-	e.js(saveClick, &ok)
-	if !ok {
-		t.Fatal("edited strategy did not save")
+	if msg := e.saveDocument(child); msg != "" {
+		t.Fatal(msg)
 	}
 	e.open("/assets/strategies")
 	e.open("/strategy/edited")

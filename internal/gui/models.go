@@ -234,7 +234,7 @@ type openModelResp struct {
 // (holdJob), nothing changed.
 func (s *Server) postOpenModel(r *http.Request) (any, error) {
 	var req struct {
-		Path string `json:"path"`
+		Path string `json:"path" path:"file"`
 		Dry  bool   `json:"dry"`
 	}
 	if err := readJSON(r, &req); err != nil {

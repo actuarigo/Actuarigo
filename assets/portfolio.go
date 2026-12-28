@@ -3,6 +3,7 @@ package assets
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -196,6 +197,7 @@ type PortfolioAssumptions struct {
 	SourceFile   string
 	SourceFiles  []string // the file, then the bases it extends (layers first)
 	SourceSHA256 string
+	TableFiles   []string // the tables its values are read from ({from_table: file}), each once, sorted
 	// Operators are what each {times: x} or {plus: x} resolved to.
 	Operators []string
 	Warnings  []string
@@ -227,6 +229,7 @@ type ClassAssumptions struct {
 	SourceFile   string   // "" for none
 	SourceFiles  []string // the file, then the bases it extends (layers first)
 	SourceSHA256 string
+	TableFiles   []string // the tables its values are read from ({from_table: file}), each once, sorted
 	// Operators are what each {times: x} or {plus: x} resolved to.
 	Operators []string
 	Warnings  []string
@@ -257,12 +260,20 @@ func (a *ClassAssumptions) FirstValueOnly(key, file string) []assumptions.TableF
 }
 
 // PortfolioPathKeys are the keys of a portfolio assumptions file whose
-// values are files: none (a copy elsewhere rewrites only its extends).
-var PortfolioPathKeys = []string{}
+// values are files: the tables its values are read from.
+var PortfolioPathKeys = []string{yamlx.FromTableAnywhere}
 
 // ClassPathKeys are the keys of an asset class assumptions file whose
-// values are files: none.
-var ClassPathKeys = []string{}
+// values are files: the tables its values are read from.
+var ClassPathKeys = []string{yamlx.FromTableAnywhere}
+
+// FileOptions are the yamlx options an asset assumptions or strategy file is
+// read with (its chain, and layers merged over it), pathKeys its keys whose
+// values are files: operators, and rule lists that leave holdings to the
+// base's rules (from_base).
+func FileOptions(pathKeys []string, layers []yamlx.Layer) yamlx.Options {
+	return yamlx.Options{PathKeys: pathKeys, Layers: layers, Operators: true, RuleWord: assumptions.HoldingRuleWord}
+}
 
 // LoadPortfolioAssumptions reads a portfolio assumptions file and the chain
 // it extends, with layers (a sensitivity's files) merged over it. Only a
@@ -270,11 +281,11 @@ var ClassPathKeys = []string{}
 // per-holding keys are each class's (ClassLayers).
 func LoadPortfolioAssumptions(path string, layers []yamlx.Layer) (*PortfolioAssumptions, error) {
 	var f portfolioFile
-	ld, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: PortfolioPathKeys, Layers: PortfolioLayers(layers), Operators: true}, &f)
+	ld, err := yamlx.LoadWith(path, FileOptions(PortfolioPathKeys, PortfolioLayers(layers)), &f)
 	if err != nil {
 		return nil, err
 	}
-	a := &PortfolioAssumptions{SourceFile: path, SourceFiles: ld.Sources, SourceSHA256: ld.SHA256, Operators: ld.Operators}
+	a := &PortfolioAssumptions{SourceFile: path, SourceFiles: ld.Sources, SourceSHA256: ld.SHA256, Operators: ld.Operators, TableFiles: yamlx.Files(ld.Paths)}
 	if err := resolveTables(&f, path); err != nil {
 		if fe := (*yamlx.FileError)(nil); errors.As(err, &fe) {
 			return nil, fe
@@ -337,19 +348,21 @@ func LoadPortfolioAssumptions(path string, layers []yamlx.Layer) (*PortfolioAssu
 func LoadClassAssumptions(path string, layers []yamlx.Layer) (*ClassAssumptions, error) {
 	var f classFile
 	var ld yamlx.Loaded
+	var layered *yamlx.Node // the layers' keys, with no file under them
 	layers = ClassLayers(layers)
 	where := path
 	switch {
 	case path != "":
 		var err error
-		if ld, err = yamlx.LoadWith(path, yamlx.Options{PathKeys: ClassPathKeys, Layers: layers, Operators: true}, &f); err != nil {
+		if ld, err = yamlx.LoadWith(path, FileOptions(ClassPathKeys, layers), &f); err != nil {
 			return nil, err
 		}
 	case len(layers) > 0:
 		// No file: the layers' keys merged over nothing.
 		doc := &yamlx.Node{Kind: yamlx.MapNode}
+		last := filepath.Dir(layers[len(layers)-1].Path) // what the merged paths are relative to
 		for _, ly := range layers {
-			top, _, err := yamlx.ReadLayer(ly.Path, yamlx.Options{Operators: true})
+			top, _, err := yamlx.ReadLayer(ly.Path, FileOptions(nil, nil))
 			if err != nil {
 				return nil, err
 			}
@@ -359,6 +372,10 @@ func LoadClassAssumptions(path string, layers []yamlx.Layer) (*ClassAssumptions,
 			if n, key := yamlx.FindOperator(top); n != nil {
 				return nil, fmt.Errorf("%s:%d: %s scales or adds to a value, and the asset class has no assumptions file to give one: give the class an assumptions file, or a value here", ly.Path, n.Line, key)
 			}
+			yamlx.RewritePaths(top, ClassPathKeys, filepath.Dir(ly.Path), last)
+			if err := yamlx.ResolveRuleLinks(doc, top, assumptions.HoldingRuleWord); err != nil {
+				return nil, err
+			}
 			doc = yamlx.Merge(doc, top)
 			ld.Sources = append([]string{ly.Path}, ld.Sources...)
 		}
@@ -366,11 +383,12 @@ func LoadClassAssumptions(path string, layers []yamlx.Layer) (*ClassAssumptions,
 		if err := doc.Decode(&f); err != nil {
 			return nil, err
 		}
-		where = strings.Join(ld.Sources, ", ")
+		layered, where = doc, strings.Join(ld.Sources, ", ")
 	}
 	base := path
 	if base == "" && len(ld.Sources) > 0 {
 		base = ld.Sources[0] // the layers alone: the last one's folder
+		ld.Paths = yamlx.PathsAt(layered, ClassPathKeys, base)
 	}
 	if err := resolveTables(&f, base); err != nil {
 		if fe := (*yamlx.FileError)(nil); errors.As(err, &fe) {
@@ -381,6 +399,7 @@ func LoadClassAssumptions(path string, layers []yamlx.Layer) (*ClassAssumptions,
 	a, errs := loadClassKeys(&f)
 	errs = append(errs, assumptions.UnusedOperators(&f)...)
 	a.SourceFile, a.SourceFiles, a.SourceSHA256, a.Operators = path, ld.Sources, ld.SHA256, ld.Operators
+	a.TableFiles = yamlx.Files(ld.Paths)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
@@ -446,35 +465,10 @@ func splitLayers(layers []yamlx.Layer, class bool) []yamlx.Layer {
 				}
 			}
 			splitKeys(doc, class)
-			if class {
-				tablesFrom(doc, ly.Path)
-			}
 			return nil
 		}}
 	}
 	return out
-}
-
-// tablesFrom makes each table a layer's keys read ({from_table: file},
-// relative to the layer's file) the file's absolute path: a layer's
-// per-holding keys merge over a class's file and are read from there
-// (resolveTables), and a stress's own table (a copy it made, SN1b §5)
-// is beside the stress, not the class's file.
-func tablesFrom(doc *yamlx.Node, path string) {
-	if doc == nil {
-		return
-	}
-	for i, k := range doc.Keys {
-		v := doc.Values[i]
-		if k == yamlx.FromTableKey && v != nil && v.IsStr && strings.TrimSpace(v.Str) != "" {
-			v.Str = yamlx.Rel(path, strings.TrimSpace(v.Str))
-			continue
-		}
-		tablesFrom(v, path)
-	}
-	for _, it := range doc.Items {
-		tablesFrom(it, path)
-	}
 }
 
 // splitKeys removes from doc the keys of the other file: in a class's
@@ -544,9 +538,7 @@ func loadClassKeys(k *classKeys) (*ClassAssumptions, []error) {
 			}
 			return nil
 		})...)
-	} else if k.Calls != nil {
-		errs = append(errs, yamlx.Missing("calls.threshold", "how much more than the call price a bond must be worth to be called, e.g. 0.01; or remove calls"))
-	}
+	} // blank: DefaultCallThreshold, as with no calls block
 	if k.Extension != nil {
 		errs = append(errs, a.loadExtension(k.Extension)...)
 	}
@@ -564,9 +556,7 @@ func loadClassKeys(k *classKeys) (*ClassAssumptions, []error) {
 			}
 			return nil
 		})...)
-	} else if k.Prepayment != nil {
-		errs = append(errs, yamlx.Missing("prepayment.cpr", "the annual prepayment rate of mortgage loans, e.g. 0.03, or a list by loan year; or remove prepayment"))
-	}
+	} // blank: 0, held to maturity, as with no prepayment block
 	return a, errs
 }
 
@@ -622,7 +612,7 @@ func (a *ClassAssumptions) cprFor(h assumptions.Holding, misses *assumptions.Hol
 // callThresholdFor is calls.threshold for a callable holding: its rule's
 // value, DefaultCallThreshold when the file does not give it.
 func (a *ClassAssumptions) callThresholdFor(h assumptions.Holding, misses *assumptions.HoldingMisses) (float64, error) {
-	if !a.callThreshold.IsSet() || a.callThreshold.NoRow(h, misses) {
+	if !a.callThreshold.IsSet() || a.callThreshold.NoRow(h, misses) || a.callThreshold.LeftOut(h) {
 		return DefaultCallThreshold, nil
 	}
 	return a.callThreshold.ForHolding(h)
@@ -718,7 +708,7 @@ func (a *PortfolioAssumptions) forHolding(h assumptions.Holding, cls *ClassAssum
 	x := holdingAssumptions{scalars: cls.scalars, tier: 1}
 	var errs []error
 	var err error
-	if a.sale.IsSet() {
+	if a.sale.IsSet() && !a.sale.LeftOut(h) {
 		if x.tier, err = a.sale.ForHolding(h); err != nil {
 			errs = append(errs, err)
 		} else if h.Kind == "external" && x.tier != saleNever {

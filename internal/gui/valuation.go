@@ -10,6 +10,8 @@ package gui
 // the valuation named, never the model's first (valuationSetup).
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -84,6 +86,13 @@ type valuationCtx struct {
 	// the page that reads a close (its status, its headline, Results)
 	// reads it once.
 	reads *period.ReadCache
+	// repairs are what this page puts right in the file, read as it shows
+	// it (reporting.ReadSetup); the run refuses the file.
+	repairs []reporting.Repair
+	// sharedIn are the earlier valuations whose entities this one reads and
+	// whose files are to be put right: this one does not run until they
+	// are, on their own pages.
+	sharedIn []string
 }
 
 // valuationHandle answers a route on the valuation ?name= names: a model
@@ -131,14 +140,15 @@ func (s *Server) valuationContext(name string) (*valuationCtx, error) {
 	if err != nil {
 		return nil, notFound(err)
 	}
-	setup, err := valuationSetup(&st, name)
+	setup, repairs, err := reporting.ReadSetupOrTemplate(v.File, v.Name)
 	if err != nil {
 		return nil, namingFile(v.File, err)
 	}
-	if setup, err = compile.WithHeld(st, setup); err != nil {
+	setup, sharedIn, err := compile.WithHeldForPage(st, setup)
+	if err != nil {
 		return nil, namingFile(v.File, err)
 	}
-	vc := &valuationCtx{name: name, set: st, setup: setup, regime: setup.Regime, date: period.PageCloseDate(setup), reads: period.NewReadCache()}
+	vc := &valuationCtx{name: name, set: st, setup: setup, regime: setup.Regime, date: period.PageCloseDate(setup), reads: period.NewReadCache(), repairs: repairs, sharedIn: sharedIn}
 	if setup.Basis() != "" {
 		ps, err := s.reportingPlans(setup)
 		if err != nil {
@@ -200,6 +210,9 @@ type valuationMember struct {
 	// (IP2d) Fixed: the words a member table's cell shows, read only, in
 	// place of its control.
 	Fixed string `json:"fixed,omitempty"`
+	// Renamed: a named group shown under a name of its own, another having
+	// its name in the file (valuationCtx.repairs): the page offers to name it.
+	Renamed bool `json:"renamed,omitempty"`
 }
 
 // valuationBlock is a block under its entity on Covered business: its
@@ -393,6 +406,12 @@ type valuationPage struct {
 	// section while the current close is signed off.
 	Closes     *valuationCloses `json:"closes,omitempty"`
 	SignedNote string           `json:"signed_note,omitempty"`
+	// SharedNote is the one line on a file the page puts right
+	// (repairNote).
+	SharedNote string `json:"shared_note,omitempty"`
+	// SharedIn is that line on a valuation reading the entities of one with
+	// such a file, and the way to that one's page (sharedInNote).
+	SharedIn *noteLink `json:"shared_in,omitempty"`
 	// Change is the chosen close's Analysis of change (CL1b,
 	// valuation_change.go): nil for a basis with none.
 	Change *valuationChange `json:"change,omitempty"`
@@ -424,7 +443,7 @@ func (s *Server) valuationPageOf(vc *valuationCtx) (*valuationPage, error) {
 		}
 	}
 	out := &valuationPage{Name: vc.name, Label: valuationLabel(vc.name, vc.regime), Date: shownDate(vc.date), Note: note,
-		Subtitle: basisLabel + " valuation", Dir: filepath.Dir(vc.setup.File), File: vc.setup.File}
+		Subtitle: basisLabel + " valuation", Dir: filepath.Dir(vc.setup.File), File: vc.setup.File, SharedNote: vc.repairNote(true), SharedIn: vc.sharedInNote()}
 	if d := shownDate(vc.date); d != "" {
 		out.Subtitle += " · close " + d
 	}
@@ -982,7 +1001,7 @@ func entityOwners(vc *valuationCtx) map[string]string {
 		o := vc.setup
 		if v.Name != vc.name {
 			var err error
-			if o, err = reporting.LoadSetup(v.File, v.Name); err != nil {
+			if o, _, err = reporting.ReadSetupOrTemplate(v.File, v.Name); err != nil {
 				continue
 			}
 		}
@@ -1024,7 +1043,7 @@ func (s *Server) releasedEntities(vc *valuationCtx, taken []string) ([]yamlx.Fil
 		if v.Name == vc.name {
 			continue
 		}
-		o, err := reporting.LoadSetup(v.File, v.Name)
+		o, _, err := reporting.ReadSetup(v.File, v.Name)
 		if err != nil {
 			return nil, namingFile(v.File, err)
 		}
@@ -1184,7 +1203,7 @@ func valuationRulesFile(vc *valuationCtx) string {
 		return ""
 	}
 	if !filepath.IsAbs(p) {
-		p = filepath.Join(filepath.Dir(vc.setup.File), p)
+		p = yamlx.Rel(vc.setup.File, p)
 	}
 	return p
 }
@@ -1216,6 +1235,48 @@ func (s *Server) valuationRules(vc *valuationCtx) (map[string]any, string, error
 type valuationSave struct {
 	Values  map[string]any            `json:"values"`
 	Members map[string]map[string]any `json:"members"`
+	// Known are the members the page listed of each row it sends members
+	// of: a named group sent that the file has and the page did not list
+	// is refused (groupNameTaken).
+	Known map[string][]string `json:"known"`
+	// repeated is a key the body gives twice in one object ("" for none):
+	// read as JSON, the second would take the first's place unsaid.
+	repeated string
+}
+
+func (v *valuationSave) UnmarshalJSON(raw []byte) error {
+	type plain valuationSave
+	if err := json.Unmarshal(raw, (*plain)(v)); err != nil {
+		return err
+	}
+	v.repeated = repeatedKey(json.NewDecoder(bytes.NewReader(raw)))
+	return nil
+}
+
+// repeatedKey is the first key an object of the value d reads next gives
+// twice, "" for none.
+func repeatedKey(d *json.Decoder) string {
+	t, _ := d.Token()
+	open, _ := t.(json.Delim)
+	if open == 0 {
+		return ""
+	}
+	keys := map[string]bool{}
+	for d.More() {
+		if open == '{' {
+			t, _ := d.Token()
+			k, _ := t.(string)
+			if keys[k] {
+				return k
+			}
+			keys[k] = true
+		}
+		if k := repeatedKey(d); k != "" {
+			return k
+		}
+	}
+	d.Token() // its end
+	return ""
 }
 
 func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
@@ -1227,6 +1288,9 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 	req, err := decode[valuationSave](r)
 	if err != nil {
 		return nil, err
+	}
+	if req.repeated != "" {
+		return nil, nameTaken(req.repeated)
 	}
 	homes := map[string]valuationHome{}
 	for _, h := range s.valuationPageHomes(vc) {
@@ -1259,8 +1323,9 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 	}()
 	// (UP1a) What a place beside the frame's own (valuationPlaces) saves
 	// into.
-	sv := &valuationSaving{s: s, vc: vc, homes: homes, file: file, setting: setting, market: market,
+	sv := &valuationSaving{s: s, vc: vc, homes: homes, known: req.Known, file: file, setting: setting, market: market,
 		marketInputs: &marketInputs, refused: &refused, made: &made}
+	sv.writeRepairs()
 	for in, v := range req.Values {
 		h, ok := homes[in]
 		if !ok {
@@ -1308,7 +1373,7 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 		case h.Table == tableCurve:
 			p, _ := v.(string)
 			if p != "" && !filepath.IsAbs(p) {
-				p = filepath.Join(filepath.Dir(vc.setup.File), p)
+				p = yamlx.Rel(vc.setup.File, p)
 			}
 			if _, _, inline := parseInlineCurveRef(p); inline {
 				continue // the curve as the curves file gives it: unchanged
@@ -1332,7 +1397,7 @@ func (s *Server) saveValuation(r *http.Request, vc *valuationCtx) (any, error) {
 		case h.In == vinClose && h.Key == "scenario_file":
 			if p, _ := v.(string); p != "" {
 				if !filepath.IsAbs(p) {
-					p = filepath.Join(filepath.Dir(vc.setup.File), p)
+					p = yamlx.Rel(vc.setup.File, p)
 				}
 				if said := scenarioFileSaid(p); said.Error != "" {
 					refused = append(refused, valuationRefusal{Input: in, Text: said.Error, File: true,
@@ -1831,7 +1896,7 @@ func (s *Server) newRulesText(vc *valuationCtx) []byte {
 	head := "# " + vc.name + "'s SBA asset rules, written by the valuation's pages.\n"
 	if def, _ := settingDefault(vc.plan, sbaAssetRulesSetting).(string); def != "" && vc.plan != nil {
 		if !filepath.IsAbs(def) {
-			def = filepath.Join(vc.plan.Dir, def)
+			def = yamlx.Resolve(vc.plan.Dir, def)
 		}
 		if raw, err := s.files().Read(def); err == nil {
 			lines := strings.Split(string(raw), "\n")
@@ -2105,7 +2170,7 @@ func rulesPathsWhole(file, key string, v any) any {
 		return out
 	}
 	if p, ok := v.(string); ok && slices.Contains(assets.OverlayPathKeys, key) && p != "" && !filepath.IsAbs(p) {
-		return filepath.Join(filepath.Dir(file), filepath.FromSlash(p))
+		return yamlx.Rel(file, p)
 	}
 	return v
 }

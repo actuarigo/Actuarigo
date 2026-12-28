@@ -393,7 +393,7 @@ func ReadLapse(raw []byte) (*LapseBlock, error) {
 	b.add(NonNegative(&l.Scalar, "lapse.scalar")...)
 	b.add(l.Additive.Validate(func(a float64) error {
 		if a <= -1 || a >= 1 || math.IsNaN(a) {
-			return fmt.Errorf("lapse.additive = %v is outside (-1, 1) (an annual rate: 0.01 = 1%% a year)", a)
+			return &yamlx.ValueError{Key: "lapse.additive", Value: a, Rule: "is outside (-1, 1) (an annual rate: 0.01 = 1% a year)"}
 		}
 		return nil
 	})...)

@@ -13,9 +13,11 @@
 // and writes), listGroup (a group around kit.js listRows), describeItem and
 // rowLine (each row's summary, the server's words).
 
+import { itemsMoved } from "./mistyped.js";
+import { pickLanding, losePick, tookAway, lostAway, NOT_TAKEN } from "./picker.js";
 import { h, field, modal, clone, decimalText, segmented, isVarying } from "./ui.js";
 import { editor, one, flat, fieldName, keptRules } from "./form.js";
-import { sourceField, row, mutedRow, numRow, dropdown, tablePages } from "./kit.js";
+import { sourceField, row, mutedRow, numRow, dropdown, tablePages, tablePart } from "./kit.js";
 import { api } from "./api.js";
 
 const given = (x) => x !== undefined && x !== null && x !== "";
@@ -81,6 +83,7 @@ export function itemMenu(o) {
     const copy = clone(it);
     copy.name = uniqueName(o.items, (it.name || o.noun.toUpperCase()) + "_COPY");
     o.items.splice(o.n + 1, 0, copy);
+    itemsMoved(false);
     o.emit(false);
     location.hash = o.href(o.n + 1);
   };
@@ -90,6 +93,7 @@ export function itemMenu(o) {
     if (!ok) return;
     if (o.onRemove) o.onRemove(it);
     o.items.splice(o.n, 1);
+    itemsMoved(true);
     o.emit(false);
     location.hash = o.back;
   };
@@ -127,6 +131,12 @@ export function itemKit(schema, item, ctx, emit) {
   // dependents: a change of k shows or hides another row.
   const dependents = (k) => schema.some((g) => g.depends_on && g.depends_on.key === k);
   const set = (k, v, again) => {
+    // (ctx.gone: a late pick of a page since opened again, a treaty's.)
+    const f = def(k);
+    if (ctx.gone && ctx.gone(f?.name, k)) return;
+    // (Or of a key the choice made meanwhile does not take, or did not.)
+    if (f?.depends_on && pickLanding() && !visible(f)) return losePick(fieldName(f, ctx.product), NOT_TAKEN);
+    if (f?.depends_on && lostAway(item, k, fieldName(f, ctx.product))) return;
     // Rules (a table's, a number's) folded back to one with no value for
     // every policy are no value: the key left out, as cleared (keptRules).
     if (Array.isArray(v) && v.length && v.every((r) => r && typeof r === "object" && !Array.isArray(r) && "when" in r)) v = keptRules(v);
@@ -135,8 +145,12 @@ export function itemKit(schema, item, ctx, emit) {
     // Keys whose depends_on no longer holds are dropped (the loader
     // refuses them).
     if (dependents(k)) for (const g of schema) if (g.depends_on && g.depends_on.key === k && given(item[g.key]) && !visible(g)) delete item[g.key];
+    if (dependents(k)) for (const g of schema) if (g.depends_on && g.depends_on.key === k && !visible(g)) tookAway(item, g.key);
     emit(!!again || dependents(k));
   };
+  // partOf is a key's own table page, by its place in the item
+  // (ctx.itemPlace: riders[0].); none where the item has no place.
+  const partOf = (k) => tablePart(ctx.itemPlace ? ctx.itemPlace + k : "");
   // text is a text key's source field on Value.
   const text = (f, label, opt) => {
     // (On Base, a blank base reads as the field's placeholder: a sale
@@ -156,7 +170,7 @@ export function itemKit(schema, item, ctx, emit) {
     // only no value for every policy leaves the key out.
     const put = (v) => set(f.key, keptRules(v), false);
     if (!ed) return numRow(label, one(item[f.key]), (x) => put(flat(x)), { unit: d.unit, placeholder: opt.placeholder, key: f.key, whole: f.whole_scalar });
-    return h("div", { class: "krowset", "data-row": f.key }, ed(d, given(item[f.key]) ? item[f.key] : null, put, { ...ctx, name: label, sensitivity: sensOf(f.key) }));
+    return h("div", { class: "krowset", "data-row": f.key }, ed(d, given(item[f.key]) ? item[f.key] : null, put, { ...ctx, ...partOf(f.key), name: label, sensitivity: sensOf(f.key) }));
   };
   // riderRate is a rider's rate ({table, scalar, by_issue_age}): the
   // table the standard table field (UI04: Default · Value · In-force ·
@@ -170,8 +184,10 @@ export function itemKit(schema, item, ctx, emit) {
     const first = Array.isArray(raw) && raw.length && raw[0].raw == null ? raw[0].value : null;
     const extras = {};
     if (isObj(first)) { if (given(first.scalar)) extras.scalar = first.scalar; if (first.by_issue_age) extras.by_issue_age = first.by_issue_age; }
-    const tbl = tableRulesField({ key: f.key, name: label, unit_tab: opt.unit || "table", blank: f.blank || "none" }, raw, (v, redraw) => set(f.key, v, redraw), { ...ctx, sensitivity: sensOf(f.key) }, extras);
+    const tbl = tableRulesField({ key: f.key, coverageKey: "riders[]." + f.key + ".table", name: label, unit_tab: opt.unit || "table", blank: f.blank || "none" }, raw, (v, redraw) => set(f.key, v, redraw), { ...ctx, ...partOf(f.key + ".table"), sensitivity: sensOf(f.key) }, extras);
     const out = [row(label, tbl, { key: f.key, note: opt.note })];
+    // New table… names the rate's table only while the rate is one table.
+    out[0].dataset.tableKey = isObj(first) && raw.length === 1 ? partOf(f.key + ".table").tableKey : "";
     const rewrite = () => set(f.key, tableRulesField.rewrite(item[f.key], extras), false);
     // The scale, only while the file gives one (blank: 1).
     // The standard field (UI03: the loader reads a block's number per
@@ -181,7 +197,7 @@ export function itemKit(schema, item, ctx, emit) {
       const b0 = bItem && Array.isArray(bItem[f.key]) && bItem[f.key].length && bItem[f.key][0].raw == null ? bItem[f.key][0].value : null;
       const bScale = b0 && typeof b0 === "object" ? b0.scalar : undefined;
       const st = bItem ? ctx.sensPart((ctx.sensItem || "item") + "." + f.key + ".scalar", bScale, extras.scalar, setScale, given(bScale) ? decimalText(bScale) : undefined) : null;
-      out.push(leafRow({ ...ctx, sensitivity: st }, f.key + ".scalar", "Scale", extras.scalar, setScale, { sub: true, unit: "× table", blank: "1" }));
+      out.push(leafRow({ ...ctx, ...(raw.length === 1 ? partOf(f.key + ".scalar") : tablePart("")), sensitivity: st }, f.key + ".scalar", "Scale", extras.scalar, setScale, { sub: true, unit: "× table", blank: "1" }));
     }
     if (opt.rateUsed) {
       const RU = [["attained", "Attained age, each year"], ["level", "Issue age, level"]];
@@ -220,7 +236,9 @@ export function itemKit(schema, item, ctx, emit) {
       return row(label, ctl, { key: k, note: opt.note });
     }
     if (f.kind === "date") return row(label, field({ ...f, name: label }, item[k], (v) => set(k, v, false), ctx), { key: k, note: opt.note });
-    if (f.kind === "bool") return row(label, field({ ...f, name: label }, item[k], (v) => set(k, v, true), { ...ctx, kit: true, sensitivity: sensOf(k) }), { key: k, note: opt.note });
+    // A yes/no left out is drawn as the run has it (f.default, the loader's
+    // own); where it is each product's own (ctx.ownBlanks), neither is marked.
+    if (f.kind === "bool") return row(label, field({ ...f, name: label, unmarked: !!ctx.ownBlanks }, item[k] ?? (ctx.ownBlanks ? undefined : f.default), (v) => set(k, v, true), { ...ctx, kit: true, sensitivity: sensOf(k) }), { key: k, note: opt.note });
     if (f.kind === "path" || f.kind === "v_path") {
       // Its table's page is the key's own, by its place in the item
       // (ctx.itemPlace: a GLWB's withdrawal_pct_table), never the item's.
@@ -229,9 +247,11 @@ export function itemKit(schema, item, ctx, emit) {
     }
     // Anything else (a schedule, a list, a block in YAML): its own editor
     // in a wide row under its label.
-    const ed = f.item && editor("list") ? editor("list")(f, item[k], (v) => set(k, v, false), ctx)
-      : isVarying(f) && editor("varies") ? editor("varies")(f, given(item[k]) ? item[k] : flat(f.kind === "v_vector" ? [] : null), (v) => set(k, v, false), { ...ctx, legacy: true })
-        : field({ ...f, name: label }, item[k], (v) => set(k, v, false), ctx);
+    // (They name a place inside the item as <item>.<key>.)
+    const at = { ...ctx, ...partOf(k), itemPlace: ctx.itemPlace ? ctx.itemPlace.replace(/\.$/, "") : ctx.itemPlace };
+    const ed = f.item && editor("list") ? editor("list")(f, item[k], (v) => set(k, v, false), at)
+      : isVarying(f) && editor("varies") ? editor("varies")(f, given(item[k]) ? item[k] : flat(f.kind === "v_vector" ? [] : null), (v) => set(k, v, false), { ...at, legacy: true })
+        : field({ ...f, name: label }, item[k], (v) => set(k, v, false), at);
     return h("div", { class: "row wide", "data-row": k }, h("div", { class: "lbl" }, h("span", { text: label }), opt.note ? h("small", { text: opt.note }) : null), h("div", { class: "control" }, ed));
   };
   // rows are several keys' rows (opts by key), the hidden left out.
@@ -248,7 +268,9 @@ export function itemKit(schema, item, ctx, emit) {
 // blank}; raw the key's rules as the item holds them; write(rules, redraw)
 // sets them (null: left out); extras the other keys of each value
 // ({scalar, by_issue_age}), kept on every rule and every code. Each value
-// is written {table, ...extras}, the form the loader reads.
+// is written {table, ...extras}, the form the loader reads; a code mapping
+// (In-force) as a rule per code (codeRules), since the loader takes no
+// codes on a block.
 export function tableRulesField(d, raw, write, ctx, extras = {}) {
   const tables = tableRulesField.tables(raw);
   const back = (v) => tableRulesField.values(v, extras);
@@ -266,9 +288,21 @@ export function tableRulesField(d, raw, write, ctx, extras = {}) {
   // table, and back as {table, ...extras}.
   const mapRaw = (raw, fn) => (isObj(raw) && isObj(raw.codes) ? { ...raw, codes: Object.fromEntries(Object.entries(raw.codes).map(([c, v]) => [c, fn(v)])), ...(given(raw.default) ? { default: fn(raw.default) } : {}) } : raw);
   tableRulesField.tables = (rules) => (Array.isArray(rules) ? rules.map((r) => (r.raw != null ? { ...r, raw: mapRaw(r.raw, tableOf) } : { ...r, value: tableOf(r.value) })) : rules);
+  // codeRules is a code mapping ({from_inforce, codes, default}: the
+  // In-force codes dialog's, or a file's) as the rule list the loader
+  // reads for a value given as a block: a rule per code, in code order,
+  // matching the attribute's code, then any other code's (none: a record
+  // with another code stops the run, as with codes). The loader maps codes
+  // only for one number or text (assumptions/varying.go CodesFormError).
+  const codeRules = (raw, w) => [
+    ...Object.keys(raw.codes).sort().filter((c) => given(raw.codes[c])).map((c) => ({ when: { [raw.from_inforce]: c }, value: w(raw.codes[c]) })),
+    ...(given(raw.default) ? [{ when: {}, value: w(raw.default) }] : []),
+  ];
   tableRulesField.values = (rules, extras) => {
     const w = (v) => (given(v) ? { table: v, ...extras } : v);
-    return Array.isArray(rules) && rules.length ? rules.map((r) => (r.raw != null ? { ...r, raw: mapRaw(r.raw, w) } : { ...r, value: w(r.value) })) : null;
+    if (!Array.isArray(rules) || !rules.length) return null;
+    return rules.flatMap((r) => (r.raw == null ? [{ ...r, value: w(r.value) }]
+      : isObj(r.raw) && r.raw.from_inforce && isObj(r.raw.codes) ? codeRules(r.raw, w) : [{ ...r, raw: mapRaw(r.raw, w) }]));
   };
   tableRulesField.rewrite = (rules, extras) => tableRulesField.values(tableRulesField.tables(rules), extras);
 }

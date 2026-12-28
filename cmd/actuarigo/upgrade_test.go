@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // writeFiles writes name → text under dir.
@@ -100,5 +102,44 @@ func TestUpgradeScenariosMovesTheAssetFilesKeys(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(dir, "projection.yaml"))
 	if !strings.Contains(string(raw), "scenarios:") {
 		t.Errorf("projection has no scenarios block:\n%s", raw)
+	}
+}
+
+// The upgrade reads files that start with a byte-order mark (the
+// projection, its base and what they name), keeps the mark in the file and
+// in the backup, and leaves files that still load.
+func TestUpgradeByteOrderMark(t *testing.T) {
+	const mark = "\ufeff"
+	dir := t.TempDir()
+	files := map[string]string{
+		"base.yaml":       mark + "valuation_date: 2026-01-31\nhorizon_years: 10\ntime_step: monthly\n" + upgradeLine + "    reinsurance: a.yaml\n",
+		"projection.yaml": mark + "extends: base.yaml\nhorizon_years: 20\n",
+		"basis.yaml":      mark + "basis_name: wl\n",
+		"a.yaml":          mark + "# a treaty\ntreaties:\n  - name: a\n    form: yrt\n",
+	}
+	writeFiles(t, dir, files)
+	if err := upgradeFiles([]string{filepath.Join(dir, "projection.yaml")}); err != nil {
+		t.Fatal(err)
+	}
+	wantUpgraded(t, dir, "basis.yaml", "a.yaml")
+	for _, name := range []string{"basis.yaml", "a.yaml"} {
+		raw, _ := os.ReadFile(filepath.Join(dir, name))
+		if !strings.HasPrefix(string(raw), mark) || strings.Count(string(raw), mark) != 1 {
+			t.Errorf("%s: %q", name, raw)
+		}
+		if _, err := yamlx.ParseText(raw[len(mark):], name); err != nil {
+			t.Error(err)
+		}
+		if bak, _ := os.ReadFile(filepath.Join(dir, name+".v1.bak")); string(bak) != files[name] {
+			t.Errorf("%s's backup: %q", name, bak)
+		}
+	}
+	// Again: nothing left to do, and everything still reads.
+	before, _ := os.ReadFile(filepath.Join(dir, "a.yaml"))
+	if err := upgradeFiles([]string{filepath.Join(dir, "projection.yaml")}); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "a.yaml")); string(after) != string(before) {
+		t.Errorf("a second upgrade changed the file: %q", after)
 	}
 }

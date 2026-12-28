@@ -17,6 +17,7 @@
 
 import { api } from "../api.js";
 import { shell } from "../shell.js";
+import { heldDraw, leavePicks } from "../picker.js";
 import { h, button, toast, fill, clone, isVarying, field, resolvePath, basename, pctText } from "../ui.js";
 import { createForm, same } from "../form.js";
 import { variesEditor } from "../varies.js";
@@ -62,9 +63,11 @@ function readOnly(el) {
 }
 
 export async function openDifferences(m, line) {
+  const shown = shell.opened();
   const parent = m.lines.find((l) => l.name === line.new_sales_of);
   const path = resolvePath(m.dir, line.assumptions);
   const doc = await api.doc("liability", path, line.product);
+  if (!shown()) return;
   if (!doc.extends_path) {
     // Not a file of its own over the parent's: the full page.
     location.replace("#/product/" + enc(line.name) + "?full=1");
@@ -105,7 +108,8 @@ export async function openDifferences(m, line) {
 
   const list = h("div", { class: "diffs", id: "diffs" });
   const heading = h("h2", { id: "diffs-heading" });
-  const draw = () => {
+  const draw = heldDraw(() => drawRows(), () => list.isConnected);
+  const drawRows = () => {
     const off = offFeatures();
     const offKeys = new Set(off.flatMap((ft) => rows.filter((r) => (ft.keys || []).some((k) => r === k || r.startsWith(k + ".")))));
     const shown = rows.filter((k) => !offKeys.has(k));
@@ -175,7 +179,7 @@ export async function openDifferences(m, line) {
     if (el) el.scrollIntoView({ block: "center" });
   };
 
-  const save = () => shell.queueSave(async () => {
+  const save = () => shell.queuePageSave(async () => {
     const generation = shell.editGeneration;
     // A row set back to the parent's value is not an override.
     const own = rows.filter((k) => !same(values[k], base[k]) || ops[k]);
@@ -193,22 +197,25 @@ export async function openDifferences(m, line) {
     draw();
     return true;
   });
-  const cancel = () => shell.queueSave(() => { shell.setDirty(false); location.hash = "#/liabilities/products"; });
+  // (A save waiting for a pick ends with it: nothing is written after Cancel.)
+  const cancel = () => { leavePicks(); return shell.queueSave(() => { shell.setDirty(false); location.hash = "#/liabilities/products"; }); };
 
   const ready = readiness(m, line, () => {});
   ready.set({ errors: doc.messages || doc.errors || [], values: doc.values });
+  const income = await incomeLine(m, line);
+  if (!shown()) return;
   shell.setCrumbs([{ label: `${parent.name} · new sales` }], basename(path));
   shell.setSave(save, "Save", basename(path));
   shell.setActions([whileRunning(button("Remove", async () => {
     if (await removeLine(line.name)) { shell.setDirty(false); location.hash = "#/liabilities/products"; }
   }, "small", { id: "remove-product" }))]);
-  draw();
+  drawRows();
   fill(shell.main(), h("div", { class: "differences stack" },
     h("div", { class: "phead" }, h("h1", {}, `${parent.name} · new sales`, h("span", { class: "muted linename", text: " " + line.name })),
       h("p", { class: "muted" }, "Sold on ", h("a", { href: "#/product/" + enc(parent.name), text: parent.name }), "'s assumptions, reserves and reinsurance, except the differences below.")),
     ready.el,
     salesCard(m, line),
-    h("div", { class: "card stack" }, h("h2", { text: "Investment income" }), await incomeLine(m, line)),
+    h("div", { class: "card stack" }, h("h2", { text: "Investment income" }), income),
     h("div", { class: "card stack" }, heading, list,
       h("div", { class: "stack diff-add" }, h("h3", { text: "Change another input for new sales" }), search, results)),
     h("div", { class: "row" }, h("a", { href: "#/product/" + enc(parent.name), id: "see-parent", text: `See all of ${parent.name}'s assumptions ›` }),

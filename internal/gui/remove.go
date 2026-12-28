@@ -35,6 +35,7 @@ import (
 
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/upgrade"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reinsurance"
 	"github.com/actuarigo/actuarigo/reporting/compile"
 )
@@ -42,8 +43,8 @@ import (
 type removeReq struct {
 	Kind        string   `json:"kind"`
 	Name        string   `json:"name"`
-	Path        string   `json:"path"`
-	DeleteFiles []string `json:"delete_files"`
+	Path        string   `json:"path" path:"file"`
+	DeleteFiles []string `json:"delete_files" path:"file"`
 	Dry         bool     `json:"dry"`
 }
 
@@ -75,12 +76,20 @@ type removePlan struct {
 	// product's IFRS 17 entries: its own, and those of a treaty or block
 	// no product left has.
 	Valuations []string `json:"valuations"`
+	// Blocks are the blocks a removed product is taken out of; Segments
+	// the segments a removed portfolio is, and SegmentsGone those that held
+	// nothing else, removed with it.
+	Blocks       []string `json:"blocks"`
+	Segments     []string `json:"segments"`
+	SegmentsGone []string `json:"segments_gone"`
 
 	model string     // the model (absolute)
 	file  string     // an asset_file removal's file (absolute)
 	runs  []runEdit  // the run files whose lines change
 	sens  []sensEdit // the sensitivities files whose lines change
 	vals  []valEdit  // the valuation files that change
+	// structure are the blocks and segments files that change.
+	structure []valEdit
 }
 
 // valEdit is a valuation file a removal rewrites: its path and its text
@@ -91,7 +100,8 @@ type valEdit struct {
 }
 
 // removeUser is something that uses what a removal would remove: a line,
-// a portfolio, a strategy or a projection, by name.
+// a portfolio, a strategy, a projection, a block or a deal (its file), by
+// name.
 type removeUser struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
@@ -104,8 +114,8 @@ func (p *removePlan) refuseUsedBy(users []removeUser, fix string) {
 	names := make([]string, len(users))
 	for i, u := range users {
 		names[i] = u.Name
-		if u.Kind == "strategy" {
-			names[i] = "strategy " + u.Name
+		if slices.Contains([]string{"strategy", "block", "deal"}, u.Kind) {
+			names[i] = u.Kind + " " + u.Name
 		}
 	}
 	p.UsedBy = users
@@ -134,7 +144,7 @@ type sensEdit struct {
 }
 
 func newRemovePlan(kind, name string) *removePlan {
-	return &removePlan{Kind: kind, Name: name, Projections: []string{}, Sensitivities: []string{}, Deletable: []string{}, Refused: []string{}, UsedBy: []removeUser{}, Changed: []string{}, Linked: []string{}, Valuations: []string{}}
+	return &removePlan{Kind: kind, Name: name, Projections: []string{}, Sensitivities: []string{}, Deletable: []string{}, Refused: []string{}, UsedBy: []removeUser{}, Changed: []string{}, Linked: []string{}, Valuations: []string{}, Blocks: []string{}, Segments: []string{}, SegmentsGone: []string{}}
 }
 
 // planHead starts a plan on the model, refused while a run is in progress
@@ -326,7 +336,8 @@ func (s *Server) planLine(name string, unassign bool) (*removePlan, error) {
 		}
 	}
 	s.planValuations(plan, lines, gone)
-	return plan, nil
+	s.refuseDeals(plan, lines, gone)
+	return plan, s.planStructure(plan, gone)
 }
 
 // planValuations finds the valuation files that name what a removed
@@ -524,6 +535,18 @@ func (s *Server) planLayout(path string) (*removePlan, error) {
 // doRemove carries a plan out: the model's line, the run files' and the
 // sensitivities files' lines, then the files to delete.
 func (s *Server) doRemove(plan *removePlan, req removeReq) error {
+	// The structure files first: with a name taken out of them the model
+	// still loads, and with only the model written it would not.
+	if len(plan.structure) > 0 {
+		var changes []yamlx.FileChange
+		for _, e := range plan.structure {
+			changes = append(changes, yamlx.FileChange{Path: e.path, Data: e.text})
+			plan.Changed = append(plan.Changed, e.path)
+		}
+		if err := yamlx.WriteFileSet(s.files(), changes); err != nil {
+			return err
+		}
+	}
 	switch plan.Kind {
 	case "line", "inforce":
 		err := s.changeDoc(docProjection, plan.model, func(v map[string]any) {

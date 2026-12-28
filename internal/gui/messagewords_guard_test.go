@@ -303,6 +303,7 @@ func TestEngineMessagesKeepKeys(t *testing.T) {
 // error to a page: each with why.
 var guardAllowed = map[string]string{
 	"handle.go:func (e httpError) Error() string { return e.err.Error() }":                        "the error type's own method",
+	"parrecords.go:func (e parRecordsError) Error() string { return e.err.Error() }":              "the error type's own method; the save shows it through uiTexts",
 	"api.go:return []string{err.Error()}":                                                         "splitErr, the splitter uiMessages reads",
 	"api.go:if msg := err.Error(); strings.Contains(msg, \"internal error\") {":                   "statusError reads an internal error's first line, then uiText",
 	"layoutwizard.go:for _, msg := range strings.Split(checkErr.Error(), \"\\n\") {":              "each line goes through uiText",
@@ -314,7 +315,7 @@ var guardAllowed = map[string]string{
 	"valuation.go:if err == nil || strings.Contains(err.Error(), filepath.Base(path)) {":          "a test of the text, not a message (namingFile wraps the error, written by writeErr through uiErr)",
 	"layoutwizard_assets.go:out.Errors = append(out.Errors, wizardError{Step: step, Message: uiText(strings.TrimPrefix(err.Error(), \"layout \"+parsed.SourceFile+\": \")).Text})": "through uiText",
 	"mortality.go:err = errors.New(\"rule \" + strconv.Itoa(i+1) + \": \" + err.Error())":                                                                                          "an error wrapped, handed on through describe (plainMessage)",
-	"newsales.go:return fail(errors.New(strings.ReplaceAll(err.Error(), planDir+string(filepath.Separator), \"\")))":                                                               "an error wrapped, handed on through planWords (plainMessage)",
+	"newsales.go:return nil, warnings, errors.New(strings.ReplaceAll(err.Error(), filepath.Dir(planPath)+string(filepath.Separator), \"\"))":                                                               "an error wrapped, handed on through planWords (plainMessage)",
 	"valuation_run.go:m := settingNoValue.FindStringSubmatch(err.Error())":                                                                                                         "a test of the text, the setting it names said by its label (valuationRunError), not the text",
 	"valuation_run.go:if m := fileSaid.FindStringSubmatch(err.Error()); m != nil {":                                                                                                "a test of the text, the file it names said in words (valuationRunError), not the text",
 	"reporting_words_cache.go:text := w.plain(err.Error())":                                                                                                                        "the reporting words, which end in plainMessage",
@@ -395,6 +396,9 @@ func checkSensitivityWords(t *testing.T) {
 		for _, x := range e.(map[string]any)["text"].([]any) {
 			texts = append(texts, x.(string))
 		}
+	}
+	for _, x := range eff["not_changed"].([]any) {
+		texts = append(texts, x.(string))
 	}
 	ch := get(s.sensitivityChanges, "/api/sensitivities/changes?name=stress")
 	rows, _ := ch["rows"].([]any)

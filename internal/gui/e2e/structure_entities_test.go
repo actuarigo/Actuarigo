@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -119,6 +120,49 @@ func TestEntitiesRenameUpdatesSetupScope(t *testing.T) {
 	r.wait(`!!document.querySelector('[data-entity-name="reinsurer_a"]')`)
 	r.ruleCheck("Entities after a rename")
 	r.noErrors("renaming an entity")
+}
+
+// Renaming a block that a US statutory valuation's VM-20 lists name: the
+// page says it also updates the valuation settings and asks; saved, the file
+// has the new name in the set and the exclusion test group, and the
+// Exclusion test groups page shows the group with it.
+func TestEntitiesRenameBlockUpdatesVM20Groups(t *testing.T) {
+	e := blockSetsEnv(t, setsKey+groupKey)
+	file := filepath.Join(e.td, usTwoFile)
+	groups := func(block string) {
+		t.Helper()
+		e.open("/valuation/a_stat/liabilities/exclusion_groups")
+		e.wait(`!!document.querySelector('` + groupsTable + ` tr[data-row="ulsg_wl"]')`)
+		var row string
+		e.js(`document.querySelector('`+groupsTable+` tr[data-row="ulsg_wl"]').textContent`, &row)
+		if got := e.groupsRows(); !slices.Equal(got, []string{"ulsg_wl", "a_term/term"}) || !strings.Contains(row, "a_ulsg · ULSG, "+block+" · All Other") {
+			t.Errorf("the exclusion test groups: %q, want ulsg_wl with %s: %q", got, block, row)
+		}
+	}
+	groups("a_wl")
+	before, _ := os.ReadFile(file)
+	e.open("/structure/entities")
+	e.menuPick(`[data-row-menu="block:a_wl"]`, "Rename")
+	e.wait(`!!document.querySelector("dialog input")`)
+	e.typeIn("dialog input", "whole_life")
+	e.click("dialog", "Rename")
+	e.wait(`!document.querySelector("dialog[open]") && !!document.querySelector('[data-block-name="whole_life"]')`)
+	e.js(`(document.getElementById("btnSave").click(), true)`, nil)
+	e.wait(`!!document.getElementById("structure-save-also")`)
+	var also string
+	if e.js(`document.getElementById("structure-save-also").textContent`, &also); also != "This also updates the valuation settings." {
+		t.Errorf("the dialog says %q", also)
+	}
+	e.click("dialog .dfoot", "Save")
+	e.wait(quiet + ` && document.getElementById("unsaved").classList.contains("hidden")`)
+	after, _ := os.ReadFile(file)
+	// Each row in the file's own form, the name alone changed.
+	want := strings.ReplaceAll(string(before), "blocks: [a_ulsg, a_wl]}", "blocks: [a_ulsg, whole_life]}")
+	if strings.Count(want, "whole_life") != 2 || string(after) != want {
+		t.Errorf("the valuation file after the rename:\n%s\nwant:\n%s", after, want)
+	}
+	groups("whole_life")
+	e.noErrors("renaming a block")
 }
 
 // A block's Standalone switch, the group's name and a new block, saved.

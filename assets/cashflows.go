@@ -277,10 +277,10 @@ func (fr *flowReader) accept(row *layout.Row) error {
 		principal = scheduled + prepayment
 		// The split's parts are amounts received: a negative part would
 		// publish a negative prepayment, or more prepaid than paid.
-		errs = appendErrs(errs, yamlx.NonNegative("scheduled_principal", scheduled), yamlx.NonNegative("prepayment", prepayment))
+		errs = yamlx.AppendErrs(errs, yamlx.NonNegative("scheduled_principal", scheduled), yamlx.NonNegative("prepayment", prepayment))
 	}
 	interest, loss, recovery := num(ff.interest), num(ff.loss), num(ff.recovery)
-	errs = appendErrs(errs, yamlx.NonNegative("default_loss", loss), yamlx.NonNegative("recovery", recovery))
+	errs = yamlx.AppendErrs(errs, yamlx.NonNegative("default_loss", loss), yamlx.NonNegative("recovery", recovery))
 	sc := 0
 	if s := get(ff.scenario); s != "" {
 		var err error

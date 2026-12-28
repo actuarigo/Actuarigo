@@ -148,7 +148,7 @@ func TestUP2bLiabilitiesSaves(t *testing.T) {
 	}
 	// The starting year and a rate.
 	page := save(nil, map[string]any{"block:us_stat.vm20.npr_rates.seed": map[string]any{"year": "2021", "gt20": "0.03"}})
-	if got := text(); !strings.Contains(got, "year: 2021") || !strings.Contains(got, "gt20: 0.03\n") || refused(page) != "" {
+	if got := text(); !strings.Contains(got, "year: 2021") || !strings.Contains(got, "gt20: 0.03}") || refused(page) != "" {
 		t.Fatalf("the starting rates after the save (%s):\n%s", refused(page), got)
 	}
 	before := text()

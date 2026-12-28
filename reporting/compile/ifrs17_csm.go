@@ -125,6 +125,10 @@ type IFRS17CSMValues struct {
 	Months    int
 	Statement *IFRS17GroupStatement
 	RAFacts   IFRS17RAFacts
+	// Open are what sign-off waits for on the group's actual amounts
+	// (IFRS17UnallocatedRepaymentText, IFRS17NegativeClaimsText,
+	// IFRS17ComponentsAboveClaimsText).
+	Open []string
 
 	// Held says the group is a group of reinsurance contracts held
 	// (IF6a); Underlying, for a group of contracts issued, what each of
@@ -610,7 +614,99 @@ func pathSum(path []float64, n int) float64 {
 // actual is an actuals item for the group (its own row) and for each of
 // its lines (the line's row).
 func (in csmInputs) actual(item string) (group float64, hasGroup bool, line map[string]float64) {
-	return in.actualOf("actuals", item)
+	group, hasGroup, line = in.actualOf("actuals", item)
+	if item != "claims" || hasGroup || in.held {
+		return group, hasGroup, line
+	}
+	// Investment components given with the claims left blank are the whole
+	// of the claims: no insurance claims (owner, 2026-12-24; the close says
+	// so, IFRS17ZeroClaimsText). Not where a row of the line's names a cohort
+	// the close does not have: a mistyped name would take every cohort's
+	// insurance claims to zero.
+	own, hasOwn, rows := in.actualOf("actuals", "investment_components")
+	_, _, misnamed := in.actualOf("actuals", misnamedComponents)
+	if hasOwn {
+		if len(line) == 0 && len(misnamed) == 0 {
+			return own, true, line
+		}
+		return group, hasGroup, line
+	}
+	for l, row := range rows {
+		_, given := line[l]
+		if _, typo := misnamed[l]; !given && !typo {
+			line[l] = row
+		}
+	}
+	return group, hasGroup, line
+}
+
+// zeroClaims are what claims left blank are taken as the investment
+// components given for (actual): the group itself, or the lines whose rows
+// it takes; the group where another of the line's has claims of its own.
+// Not a line whose components go to no group (unallocated): they show in
+// its claims, and its open item says so. fresh, a group with no opening,
+// says a line only where no group recognized before does.
+func (in csmInputs) zeroClaims(n int, fresh bool) []string {
+	if in.held {
+		return nil
+	}
+	_, ownClaims, claims := in.actualOf("actuals", "claims")
+	_, own, rows := in.actualOf("actuals", "investment_components")
+	_, _, misnamed := in.actualOf("actuals", misnamedComponents)
+	switch {
+	case ownClaims:
+		return nil
+	case own:
+		if len(claims) == 0 && len(misnamed) == 0 {
+			return []string{GroupLabelWords(in.unit)}
+		}
+		return nil
+	}
+	var out []string
+	for _, l := range in.lines {
+		_, given := rows[l]
+		_, both := claims[l]
+		if _, typo := misnamed[l]; !given || both || typo {
+			continue
+		}
+		before := in.recognizedBefore(l)
+		switch {
+		case fresh && len(before) > 1, !fresh && in.unallocated(l, n):
+		case in.claimsByCohort(l):
+			out = append(out, GroupLabelWords(in.unit))
+		default:
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// sharedByWeight are the lines whose investment components row the group
+// shares with others recognized before, by one weight with its claims, and
+// whether the actuals give the line those claims too.
+func (in csmInputs) sharedByWeight(n int) (lines []string, claimsToo []bool) {
+	_, own, rows := in.actual("investment_components")
+	if own || in.held {
+		return nil, nil
+	}
+	_, ownClaims, claims := in.actualOf("actuals", "claims")
+	for _, l := range in.lines {
+		if rows[l] == 0 || len(in.recognizedBefore(l)) < 2 || in.unallocated(l, n) {
+			continue
+		}
+		_, given := claims[l]
+		lines, claimsToo = append(lines, l), append(claimsToo, given && !ownClaims)
+	}
+	return lines, claimsToo
+}
+
+// claimsByCohort reports whether the actuals give a group of the line l
+// claims of its own.
+func (in csmInputs) claimsByCohort(l string) bool {
+	r := in.reads["actuals"]
+	return r != nil && slices.ContainsFunc(r.Scalars, func(s runner.Scalar) bool {
+		return s.Name == "actuals.claims" && slices.Contains(in.unitLines[l], s.Owner)
+	})
 }
 
 // actualOf is actual from the read ref (the close's actuals step; a
@@ -667,10 +763,13 @@ func (in csmInputs) cashBefore(shareOnly bool) (p0 float64, paidLines []string) 
 }
 
 // cashTerm is one signed term of P₀: an actuals item's amount (premiums
-// positive, acquisition, claims and expenses negative).
+// positive, acquisition, claims and expenses negative); of a claims term,
+// principal is the part that is an investment component, as given (the
+// claims include it), positive.
 type cashTerm struct {
-	item  string
-	value float64
+	item      string
+	value     float64
+	principal float64
 }
 
 // cashBeforeTerms are P₀'s signed terms in the order cashBefore adds them
@@ -692,11 +791,19 @@ func (in csmInputs) cashBeforeTerms(shareOnly bool) (terms []cashTerm, paidLines
 		lineRows[it] = l
 	}
 	if hasGroupPremium && !shareOnly {
+		principal, _, _ := in.actual("investment_components")
+		if _, given := group["claims"]; !given {
+			principal = 0
+		}
 		for _, it := range items {
-			terms = append(terms, cashTerm{it, sign[it] * group[it]})
+			terms = append(terms, cashTerm{item: it, value: sign[it] * group[it]})
+			if it == "claims" {
+				terms[len(terms)-1].principal = principal
+			}
 		}
 		return terms, nil
 	}
+	_, _, principal := in.actual("investment_components")
 	for _, l := range in.lines {
 		paid := in.recs.paid[l]
 		if paid == 0 {
@@ -704,10 +811,10 @@ func (in csmInputs) cashBeforeTerms(shareOnly bool) (terms []cashTerm, paidLines
 		}
 		prem, ok := lineRows["premiums"][l]
 		if !ok {
-			terms = append(terms, cashTerm{"premiums", paid})
+			terms = append(terms, cashTerm{item: "premiums", value: paid})
 			paidLines = append(paidLines, l)
 			if acq, ok := lineRows["acquisition"][l]; ok {
-				terms = append(terms, cashTerm{"acquisition", -in.noPremiumRowShare(l, paid) * acq})
+				terms = append(terms, cashTerm{item: "acquisition", value: -in.noPremiumRowShare(l, paid) * acq})
 			}
 			continue
 		}
@@ -718,7 +825,7 @@ func (in csmInputs) cashBeforeTerms(shareOnly bool) (terms []cashTerm, paidLines
 			// with no premiums row (noPremiumRowShare, the statement's
 			// acqShare).
 			if acq, ok := lineRows["acquisition"][l]; ok {
-				terms = append(terms, cashTerm{"acquisition", -in.noPremiumRowShare(l, paid) * acq})
+				terms = append(terms, cashTerm{item: "acquisition", value: -in.noPremiumRowShare(l, paid) * acq})
 			}
 			continue
 		}
@@ -727,7 +834,10 @@ func (in csmInputs) cashBeforeTerms(shareOnly bool) (terms []cashTerm, paidLines
 			share = paid / all // the records take at most the line's row
 		}
 		for _, it := range items {
-			terms = append(terms, cashTerm{it, sign[it] * share * lineRows[it][l]})
+			terms = append(terms, cashTerm{item: it, value: sign[it] * share * lineRows[it][l]})
+			if _, given := lineRows["claims"][l]; given && it == "claims" {
+				terms[len(terms)-1].principal = share * principal[l]
+			}
 		}
 	}
 	return terms, paidLines
@@ -787,6 +897,70 @@ func (in csmInputs) experience(part, item string, joinersPaid bool, n int) (expe
 	return in.experienceBy(expectedOf, item, group, lineRow)
 }
 
+// investmentExperience is experience of the investment components. B96(c)
+// compares those that became payable in the period with those expected to.
+// The actuals' rows are taken as the ones that became payable, whenever they
+// are paid. A limitation: nothing carries one payable at the close and paid
+// later. Given in the period it becomes payable, the margin takes it then,
+// and the liability for incurred claims does not show it as owed. Given when
+// paid, the margin takes it a period late, and an outstanding claim given
+// for it until then counts in the service expenses
+// (TestIFRS17RepaymentPayableThenPaid).
+//
+// The claims rows include them, so the records issued in the period take
+// the same share of a line's investment components as of its claims
+// (joinerShares, P₀'s), and none where the claims are the group's own row
+// or blank: the principal stays with the gross benefit it is part of
+// (IFRS 17 24, 44, 84, 85). For the same reason a line's groups share its
+// row by the weight they share its claims by, the claims each expected with
+// the components in them, not by the components each expected (owner,
+// 2026-12-24). So a group's difference from expected is not zero where the
+// line's is, unless the actuals give it by cohort. A line's repayment none of
+// its groups expected goes to its sole group recognized before; with several
+// nothing says whose it is, and it goes to none (unallocatedRepayments).
+func (in csmInputs) investmentExperience(n int) (expected, actual float64, expectedLines []string) {
+	components := func(unit string) float64 { return pathSum(in.openingPath(unit, IFRS17InvestmentComponent), n) }
+	return in.shareBy(components, func(l, unit string) float64 { return in.componentsWeight(l, unit, n) }, "investment_components", nil, in.lessJoinersPrincipal)
+}
+
+// componentsWeight is a group's weight in the line l's investment components
+// row: the claims it expected with the components in them, 0 where none of
+// the line's groups expected any components.
+func (in csmInputs) componentsWeight(l, unit string, n int) float64 {
+	components := func(o string) float64 { return pathSum(in.openingPath(o, IFRS17InvestmentComponent), n) }
+	if !slices.ContainsFunc(in.unitLines[l], func(o string) bool { return components(o) != 0 }) {
+		return 0
+	}
+	return components(unit) + pathSum(in.openingPath(unit, IFRS17Claims), n)
+}
+
+// unallocated reports whether the line l's investment components row, more
+// than the joining contracts' share, goes to none of its groups: several
+// recognized before, whose weights come to nothing (shareBy).
+func (in csmInputs) unallocated(l string, n int) bool {
+	_, own, rows := in.actual("investment_components")
+	before := in.recognizedBefore(l)
+	if own || in.held || len(before) < 2 || in.lessJoinersPrincipal(l, rows[l]) == 0 {
+		return false
+	}
+	total := 0.0
+	for _, o := range in.unitLines[l] {
+		total += in.componentsWeight(l, o, n)
+	}
+	return total == 0
+}
+
+// lessJoinersPrincipal is the line l's investment components row less the
+// part in the claims its records issued in the period take.
+func (in csmInputs) lessJoinersPrincipal(l string, row float64) float64 {
+	_, own, claims := in.actual("claims")
+	if _, given := claims[l]; own || !given {
+		return row
+	}
+	newShare, _ := in.joinerShares()
+	return row - newShare[l]*row
+}
+
 // lessJoinersPaid is the line l's premiums row less the premiums the
 // line's records issued in the period paid before the close; 0 where they
 // paid more than a row that is not negative (they take at most the line's
@@ -802,6 +976,12 @@ func (in csmInputs) lessJoinersPaid(l string, row float64) float64 {
 // expectedOf, the group's own row adjusted by group and each line's row by
 // lineRow (nil: as given).
 func (in csmInputs) experienceBy(expectedOf func(unit string) float64, item string, group func(float64) float64, lineRow func(string, float64) float64) (expected, actual float64, expectedLines []string) {
+	return in.shareBy(expectedOf, func(_, unit string) float64 { return expectedOf(unit) }, item, group, lineRow)
+}
+
+// shareBy is experienceBy with the groups' shares of a line's row by
+// weight, not by the expected amounts.
+func (in csmInputs) shareBy(expectedOf func(unit string) float64, weight func(line, unit string) float64, item string, group func(float64) float64, lineRow func(string, float64) float64) (expected, actual float64, expectedLines []string) {
 	expected = expectedOf(in.unit)
 	g, hasG, line := in.actual(item)
 	if hasG {
@@ -823,10 +1003,13 @@ func (in csmInputs) experienceBy(expectedOf func(unit string) float64, item stri
 		}
 		total := 0.0
 		for _, other := range in.unitLines[l] {
-			total += expectedOf(other)
+			total += weight(l, other)
 		}
 		if total != 0 {
-			actual += row * expected / total
+			actual += row * weight(l, in.unit) / total
+		} else if item == "investment_components" && !in.held && len(in.recognizedBefore(l)) == 1 {
+			// A sole cohort owns the repayment even when it forecast none.
+			actual += row
 		}
 	}
 	if !given {
@@ -935,7 +1118,7 @@ func rollCSM(in csmInputs) (IFRS17CSMValues, []string, string) {
 	n := 0
 	accretion := 0.0
 	if openRef != "" && in.blobs != nil {
-		snap, err := scenarios.LoadSnapshot(in.blobs.Path(store.Hash(openRef)))
+		snap, err := scenarios.LoadSnapshotAsRun(in.blobs.Path(store.Hash(openRef)))
 		if err != nil || len(snap.Curves) != 1 {
 			return v, nil, fmt.Sprintf("the opening locked-in curve of the %s cannot be read", GroupLabelWords(in.unit))
 		}
@@ -977,7 +1160,7 @@ func rollCSM(in csmInputs) (IFRS17CSMValues, []string, string) {
 				info = append(info, IFRS17ExpectedPremiumsText(l))
 			}
 		}
-		e, a, _ := in.experience(IFRS17InvestmentComponent, "investment_components", false, n)
+		e, a, _ := in.investmentExperience(n)
 		it[IFRS17CSMInvCompExp] = e - a
 	}
 	S := it[IFRS17CSMNew] + it[IFRS17CSMModelSetup] + it[IFRS17CSMExperience] + it[IFRS17CSMNonEconomic] + it[IFRS17CSMPremiumExp] + it[IFRS17CSMInvCompExp]

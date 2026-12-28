@@ -223,7 +223,14 @@ func MarketFileShape() any { return snapshotFile{} }
 
 // LoadSnapshot reads and checks a market data snapshot. Errors are joined,
 // each naming its key.
-func LoadSnapshot(path string) (*Snapshot, error) {
+func LoadSnapshot(path string) (*Snapshot, error) { return loadSnapshot(path, false) }
+
+// LoadSnapshotAsRun is LoadSnapshot for a past close's own copy, which
+// nobody can put right once the close is signed: two shock sets whose names
+// share result files, refused since 0.3.1, are read as that close read them.
+func LoadSnapshotAsRun(path string) (*Snapshot, error) { return loadSnapshot(path, true) }
+
+func loadSnapshot(path string, asRun bool) (*Snapshot, error) {
 	var f snapshotFile
 	l, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: MarketPathKeys}, &f)
 	if err != nil {
@@ -372,7 +379,7 @@ func LoadSnapshot(path string) (*Snapshot, error) {
 		}
 		s.Shocks = append(s.Shocks, sd)
 	}
-	errs = append(errs, s.readShockSets(f.ShockSets, path)...)
+	errs = append(errs, s.readShockSets(f.ShockSets, path, asRun)...)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -389,13 +396,14 @@ const ReservedShockSet = "shocks"
 // deterministic, no set is named as a curve or a shock is, and none is
 // named shocks (ReservedShockSet). A definition
 // file is relative to the snapshot file.
-func (s *Snapshot) readShockSets(sets map[string]shockSetFile, path string) []error {
+func (s *Snapshot) readShockSets(sets map[string]shockSetFile, path string, asRun bool) []error {
 	var errs []error
 	names := make([]string, 0, len(sets))
 	for n := range sets {
 		names = append(names, n)
 	}
 	slices.Sort(names)
+	files := yamlx.FileNames{} // a close names a set's result files by it
 	for _, n := range names {
 		f := sets[n]
 		where := "shock_sets." + n
@@ -403,6 +411,9 @@ func (s *Snapshot) readShockSets(sets map[string]shockSetFile, path string) []er
 		set := ShockSet{Name: n, Base: true}
 		if n == "" {
 			add("a shock set needs a name")
+		}
+		if err := files.Take("shock set", n, "result files"); err != nil && !asRun {
+			add("%w", err)
 		}
 		if n == ReservedShockSet {
 			add("%q is reserved: a plan's <step>.shocks names the snapshot step's shocks: set (or every shock); give the set another name", n)

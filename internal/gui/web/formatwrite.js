@@ -31,7 +31,10 @@ export const sniffColumns = (sniffed) => (sniffed ? sniffed.columns.map((c) => (
 // said in a banner, when it is not saved.
 export async function saveFormat({ path, edit, sample, columns, layout, restore }) {
   const r = await api.layoutSave({ path, edit, sample, product: "", columns, layout, restore_columns: !!restore }).catch((e) => ({ error: e.message }));
-  if (!r || r.error) { shell.banner("bad", "Not saved:", [r ? r.error : "the format could not be saved"]); return false; }
+  if (!r || r.error || (restore && r.ok !== true)) {
+    shell.banner("bad", "Not saved:", [r?.error || "The format save was not confirmed. Try again."]);
+    return false;
+  }
   return true;
 }
 

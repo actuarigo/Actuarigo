@@ -213,6 +213,9 @@ func (s *Server) saveSensitivityList(path string, list []sensitivityForm, creati
 	if creating {
 		return s.files().WriteNew(path, raw)
 	}
+	if was, exists, err := readDoc(s.files(), path); err == nil && exists {
+		raw, _ = patchedOnto(was, raw) // the others keep their text and notes
+	}
 	return s.files().Write(path, raw)
 }
 
@@ -237,7 +240,7 @@ func (s *Server) pointRunFile(path string) error {
 }
 
 type createSensReq struct {
-	Path       string   `json:"path"`
+	Path       string   `json:"path" path:"file"`
 	Name       string   `json:"name"`
 	Lines      []string `json:"lines"`
 	Financials bool     `json:"financials"`
@@ -532,7 +535,12 @@ func (s *Server) sensitivityEffects(r *http.Request) (any, error) {
 		for i := range e {
 			words[i] = effectSentences(e[i])
 		}
-		out[x.Name] = map[string]any{"effects": words, "errors": []string{}}
+		still := []string{} // one line an input
+		for k, text := range notChanged(e) {
+			still = append(still, inputLabel(k)+": "+text)
+		}
+		slices.Sort(still)
+		out[x.Name] = map[string]any{"effects": words, "not_changed": still, "errors": []string{}}
 	}
 	return out, nil
 }

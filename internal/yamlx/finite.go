@@ -122,7 +122,10 @@ func exponentNoPoint(s string) bool {
 // A quoted string is text, and is left to the loader's own checks. Text
 // that does not parse is left to the decoder, which reports it.
 func CheckFinite(raw []byte, path string) error {
-	f, err := parser.ParseBytes(raw, 0)
+	if err := CheckEncoding(raw, path); err != nil {
+		return err
+	}
+	f, err := parser.ParseBytes(WithoutMark(raw), 0)
 	if err != nil {
 		return nil
 	}

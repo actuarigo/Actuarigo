@@ -74,6 +74,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/sensitivities/effects", handle(s.sensitivityEffects))
 	m.HandleFunc("GET /api/sensitivities/changes", handle(s.sensitivityChanges))
 	m.HandleFunc("POST /api/sensitivities/target", handle(s.sensitivityTarget))
+	m.HandleFunc("GET /api/sensitivities/lost-item", handle(s.lostItemOf))
+	m.HandleFunc("POST /api/sensitivities/lost-item", handle(s.repairLostItem))
 	m.HandleFunc("POST /api/sensitivities/rename", handle(s.sensitivityRename))
 	m.HandleFunc("GET /api/layout/every", handle(s.everyProductLayout))
 	m.HandleFunc("GET /api/layout/stress", handle(s.stressPage))
@@ -135,9 +137,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/library", handle(s.libraryList))
 	m.HandleFunc("POST /api/library/use", handle(s.libraryUse))
 	m.HandleFunc("POST /api/table/write", handle(s.tableWrite))
+	m.HandleFunc("POST /api/table/take-back", handle(s.tableTakeBack))
 	m.HandleFunc("POST /api/table/check", handle(s.tableCheck))
 	m.HandleFunc("GET /api/tables", handle(s.tablesBrowse))
 	m.HandleFunc("POST /api/tables/add", handle(s.tablesAdd))
+	m.HandleFunc("POST /api/tables/pick", handle(s.tablePick))
 	m.HandleFunc("GET /api/tables/export", handle(s.tablesExportStart))
 	m.HandleFunc("POST /api/tables/export", handle(s.tablesExport))
 	m.HandleFunc("POST /api/tables/import", handle(s.tablesImport))
@@ -235,7 +239,7 @@ func readProjection(path string) (projectionForm, error) {
 	if err := yamlx.CheckFinite(raw, path); err != nil {
 		return p, err
 	}
-	err = yaml.NewDecoder(bytes.NewReader(raw), yaml.DisallowUnknownField()).Decode(&p)
+	err = yamlx.NewDecoder(raw, yaml.DisallowUnknownField()).Decode(&p)
 	return p, err
 }
 
@@ -255,7 +259,7 @@ func linesOf(raw []byte) ([]lineForm, error) {
 	var p struct {
 		Lines []lineForm `yaml:"lines_of_business"`
 	}
-	err := yaml.Unmarshal(raw, &p)
+	err := yamlx.Unmarshal(raw, &p)
 	return inheritLines(p.Lines), err
 }
 
@@ -352,7 +356,7 @@ func (s *Server) runFileFor(path, projection string) (runFileResp, error) {
 
 // saveReq names the run file Check and Run read, as saved.
 type saveReq struct {
-	Path string `json:"path"`
+	Path string `json:"path" path:"file"`
 	// SkipSensitivities runs (or checks) without the run file's
 	// sensitivities (the "Run sensitivities" box on Projections › Settings unticked).
 	SkipSensitivities bool `json:"skip_sensitivities,omitempty"`
@@ -432,7 +436,7 @@ func mergedLines(path string) []lineForm {
 	}
 	text, _ := n.Canonical()
 	var lines []lineForm
-	if yaml.Unmarshal(text, &lines) != nil {
+	if yamlx.Unmarshal(text, &lines) != nil {
 		return nil
 	}
 	return inheritLines(lines)
@@ -890,6 +894,7 @@ type place struct {
 // with permission set, so the picker can say how to allow it.
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	files := s.files()
+	readQueryPaths(r)
 	q := r.URL.Query()
 	dir, exact := strings.TrimSpace(q.Get("dir")), q.Get("exact") != ""
 	home := s.homeFolder()
@@ -1017,7 +1022,7 @@ func (s *Server) getFile(r *http.Request) (any, error) {
 }
 
 type fileReq struct {
-	Path    string `json:"path"`
+	Path    string `json:"path" path:"file"`
 	Content string `json:"content"`
 	Kind    string `json:"kind"`
 }
@@ -1038,7 +1043,12 @@ func (s *Server) putFile(r *http.Request) (any, error) {
 	if err := disk.Write(req.Path, []byte(req.Content)); err != nil {
 		return nil, err
 	}
-	err = validate(req.Kind, req.Path)
+	if req.Kind == string(docStrategy) {
+		// As the strategy page's Save checks it: on the model's rating scheme.
+		err = s.checkInRun(docStrategy, req.Path)
+	} else {
+		err = validate(req.Kind, req.Path)
+	}
 	return map[string]any{"ok": err == nil, "errors": uiTexts(err), "messages": uiMessagesOrEmpty(err)}, nil
 }
 
@@ -1250,7 +1260,7 @@ func (s *Server) inCloses(real string) bool {
 		return false
 	}
 	for _, v := range st.Reporting {
-		setup, err := reporting.LoadSetup(v.File, v.Name)
+		setup, _, err := reporting.ReadSetup(v.File, v.Name)
 		if err != nil || setup.Periods == "" {
 			continue
 		}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
@@ -227,11 +228,11 @@ func readSalesPlan(cache map[string]salesPlanRead, path string) (read salesPlanR
 	} else {
 		read.cells = yamlx.Rel(path, cells)
 	}
-	if layout := strings.TrimSpace(p.CellsLayout); strings.HasPrefix(layout, projection.BuiltinPrefix) {
-		read.parentLayout = layout == projection.BuiltinStandardLayout
+	if ref := strings.TrimSpace(p.CellsLayout); layout.Builtin(ref) {
+		read.parentLayout = ref == projection.BuiltinStandardLayout
 	} else {
-		read.layout = yamlx.Rel(path, layout)
-		read.lineLayout = layout == ""
+		read.layout = yamlx.Rel(path, ref)
+		read.lineLayout = ref == ""
 	}
 	return read
 }

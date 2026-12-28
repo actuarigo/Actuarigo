@@ -27,7 +27,7 @@ function column(c, id) {
     h("div", { class: "gh" }, h("span", { text: c.title }), c.rows.length ? h("span", { class: "bmeasure", "data-heading": id, text: c.heading }) : null), list);
 }
 
-pages.register("structure/block", async ({ args }) => {
+pages.register("structure/block", async ({ args, shown }) => {
   const name = args[0];
   const main = shell.main();
   const frame = shell.frame({ title: name, crumbs: [{ label: "Structure" }, { label: "Mapping", href: "#/structure/mapping" }, { label: name }] });
@@ -36,9 +36,11 @@ pages.register("structure/block", async ({ args }) => {
   try {
     [data, saved] = await Promise.all([api.structureBlock(name), api.structure()]);
   } catch (e) {
+    if (!shown()) return;
     fill(frame.body, h("p", { class: "muted" }, "The model has no block " + name + ". ", h("a", { href: "#/structure/entities", text: "Entities" })));
     return;
   }
+  if (!shown()) return;
   structureRail(saved, "mapping");
   frame.set([{ label: "Structure" }, { label: "Mapping", href: "#/structure/mapping" }, { label: data.name }], data.name, null);
   fill(frame.body,

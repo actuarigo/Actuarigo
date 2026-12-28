@@ -190,21 +190,22 @@ func (t *Template) Bond(month int, cv Curve, spreads *SpreadTable) Bond {
 	b := Bond{ID: fmt.Sprintf("%s@%d", t.Name, month), Template: t.Name, SBACategory: t.SBACategory, Rating: t.Rating, AssetClass: t.AssetClass, StatementSchedule: ScheduleBonds, Floating: t.Floating,
 		Frequency: t.Frequency, Maturity: addMonths(t.val, month+t.TermMonths), purchased: month, tmpl: t, spreads: spreads,
 		Portfolio: PortfolioReinvestment, assumed: t.assumed, pbr: t.pbr}
-	for m := month + b.step(); m <= month+t.TermMonths; m += b.step() {
-		b.couponMonths = append(b.couponMonths, m)
-	}
-	sum, dn := 0.0, 0.0
-	for _, m := range b.couponMonths {
-		dn = discount(1+cv.Rate(month, m-month)+s, m-month)
+	step := b.step()
+	b.couponMonths = make([]int, t.TermMonths/step)
+	var d discountSeries
+	sum, dn, fd := 0.0, 0.0, 0.0
+	for i := range b.couponMonths {
+		term := (i + 1) * step
+		b.couponMonths[i] = month + term
+		dn = d.factor(1+cv.Rate(month, term)+s, term)
 		sum += dn
+		if t.Floating {
+			fd += forward(cv, month, term-step, t.IndexMonths) * dn
+		}
 	}
 	b.CouponRate = float64(t.Frequency) * (1 - dn) / sum
 	if t.Floating {
 		b.Index, b.IndexMonths = t.Index, t.IndexMonths
-		fd := 0.0
-		for _, m := range b.couponMonths {
-			fd += forward(cv, month, m-b.step()-month, t.IndexMonths) * discount(1+cv.Rate(month, m-month)+s, m-month)
-		}
 		b.Spread = (float64(t.Frequency)*(1-dn) - fd) / sum
 		b.CouponRate = cv.Rate(month, t.IndexMonths) + b.Spread
 	}

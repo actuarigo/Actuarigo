@@ -15,9 +15,10 @@
 // left out as the base has them. The old routes
 // (#/sensitivities/override/<file>?product=…[&all=1]) redirect here.
 
-import { api } from "../api.js";
-import { pages, shell, addRedirect } from "../shell.js";
-import { h, resolvePath, dirname } from "../ui.js";
+import { api, ApiError } from "../api.js";
+import { pages, shell, addRedirect, route } from "../shell.js";
+import { h, resolvePath, dirname, fill, editText, button } from "../ui.js";
+import { dropdown } from "../kit.js";
 import { model } from "../model.js";
 import { sensFile, sensInforce } from "./sensitivities.js";
 import { resolveSection, keptQuery, sectionIndex } from "./sectioned.js";
@@ -81,13 +82,14 @@ addRedirect(async (path) => {
 // financials): #/sensitivity/<name>/<part>/….
 export const sensRoutes = {};
 
-pages.register("sensitivity", async ({ args }) => {
+pages.register("sensitivity", async ({ args, shown }) => {
   if (sensRoutes[args[1]]) return sensRoutes[args[1]](args);
   const name = args[0] || "";
   // #/sensitivity/<name>: its own page (SN3b, senspage.js).
   if (!args[1]) return sensitivityPage(name, new URLSearchParams(location.hash.split("?")[1] || "").get("in") || "");
   const m = await model();
   const sens = await readSens(m, name, new URLSearchParams(location.hash.split("?")[1] || "").get("in") || "");
+  if (!shown()) return;
   if (!sens) throw new Error("The run has no sensitivity " + name + ".");
   const every = args[1] === "products";
   const lineName = every ? "" : args[1] === "product" ? args[2] || "" : "";
@@ -103,6 +105,7 @@ pages.register("sensitivity", async ({ args }) => {
   // One product's: its layout with a sensitivity's own groups (the
   // server's, UP1b: prudent-estimate mortality), never its own page's.
   const layout = sensLayout((await api.everyLayout(every ? "" : lineName)).layout);
+  if (!shown()) return;
   // The route's own parts: [id, section, sub] (sectioned.js), id the
   // line, or "products".
   const skip = every ? 2 : 3;
@@ -118,6 +121,7 @@ pages.register("sensitivity", async ({ args }) => {
   const named = parts[1] || "";
   if (!parts[1] && !q0.get("s")) {
     const doc = await (every ? api.allLinesDoc(file, true) : api.doc("liability", file, line.product, true)).catch(() => null);
+    if (!shown()) return;
     const best = firstChange(layout, doc, ["basis_name"]);
     if (best) parts[1] = best.section;
   }
@@ -143,6 +147,7 @@ pages.register("sensitivity", async ({ args }) => {
     items: others.map(([l, label]) => ({ label, value: l || "*", on: l === lineName })),
     pick: (v) => { const a = page ? page.at() : at; location.hash = sensHref(name, v === "*" ? "" : v, a.section, a.sub); } } });
   const read = every ? await sensInforce(m, true, products, "") : await sensInforce(m, false, line.product, lineName);
+  if (!shown()) return;
   page = await sensSections({ name, who, layout, href, skip, resolve: (ps, q) => resolveSection(layout, ps, q, {}), at, itemName, index, railTop, base: sensHref(name, lineName),
     // The one quiet note: a changed input some product does not take.
     note: (form, words) => (every ? notApplied(layout, form.overrides() || [], words) : ""),
@@ -152,6 +157,54 @@ pages.register("sensitivity", async ({ args }) => {
       // products the sensitivity has a file for open on its page, the
       // others on their own (the base's).
       perProduct: () => h("span", { class: "per-product" }, m.lines.filter((l) => !l.new_sales_of).flatMap((l, i) => [i ? " · " : "",
-        h("a", { href: sens.lines.some(([x]) => x === l.name) ? sensHref(name, l.name, here().section, here().sub) : "#/product/" + enc(l.name) + "/" + here().section, text: l.name })])) }) });
+        h("a", { href: sens.lines.some(([x]) => x === l.name) ? sensHref(name, l.name, here().section, here().sub) : "#/product/" + enc(l.name) + "/" + here().section, text: l.name })])) }) }).catch((err) => {
+    if (!shown() || every || !(err instanceof ApiError) || err.status !== 409) throw err;
+    return repairLost(file, err.message, shown);
+  });
   return page;
 });
+
+// A change to an item the product no longer has (or has twice) has no safe
+// effective value. Keep the normal form closed: the change is given another
+// item of the product, or dropped, and only the sensitivity file is written.
+async function repairLost(file, message, shown) {
+  const { lost } = await api.lostItem(file);
+  if (!shown()) return;
+  shell.clearBanners();
+  const controls = [];
+  const act = async (fn) => {
+    for (const c of controls) c.disabled = true;
+    try {
+      const result = await shell.queueSave(() => controls[0].isConnected && fn());
+      if (!result) return;
+      if (result.ok) shell.changed();
+      if (!controls[0].isConnected) return;
+      if (!result.ok) shell.banner("bad", result.saved ? "Saved, but the file does not load:" : "Not saved:", result.errors);
+      else await route();
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+    } finally {
+      for (const c of controls) c.disabled = false;
+    }
+  };
+  const repair = (to) => act(() => api.repairLostItem({ path: file, key: lost.key, name: lost.name, item: lost.item, to }));
+  const text = button("Edit sensitivity as text", () => act(async () => {
+    const r = await editText(file, "assumptions");
+    return r && { ...r, saved: true };
+  }), "small", { "data-repair-text": "" });
+  controls.push(text);
+  let pick = null;
+  if (lost && lost.names.length) {
+    pick = dropdown("Change this " + lost.noun + " instead", lost.names.map((n) => [n, n]), "", (v) => { if (v) return repair(v); });
+    pick.setAttribute("data-repair-pick", "");
+    controls.push(pick);
+  }
+  const drop = lost ? button("Drop this change", () => repair(""), "small", { "data-repair-drop": "" }) : null;
+  if (drop) controls.push(drop);
+  fill(shell.main(), h("div", { class: "card", "data-repair-item": lost ? lost.key : "" },
+    h("h2", { text: !lost ? "Check this sensitivity" : lost.name ? "Check the " + lost.noun + " \u201c" + lost.name + "\u201d" : "Check a change with no name" }),
+    h("p", { role: "alert", text: lost ? lost.text : message }),
+    pick ? h("p", {}, "If it was renamed, pick the " + lost.noun + " this change is for: ", pick) : null,
+    drop ? h("p", {}, "If it was removed: ", drop) : null,
+    text));
+}

@@ -73,6 +73,10 @@ type Node struct {
 	Raw   string
 	File  string
 	Line  int
+	// unset marks a rule a link's merge wrote with no value, for records of
+	// a base that leaves the key out (rulelinks.go): an operator over it is
+	// one over the key left out.
+	unset bool
 }
 
 // Get returns a map's value at key, or nil.
@@ -125,15 +129,25 @@ func Extends(doc *Node) (string, error) {
 // ParseFile reads a YAML file into a Node tree. An empty file is an empty
 // map.
 func ParseFile(path string) (*Node, []byte, error) {
-	raw, err := ReadYAML(path)
+	n, raw, err := parseFileBytes(path)
+	return n, WithoutMark(raw), err
+}
+
+// parseFileBytes is ParseFile returning the file's own bytes, a byte-order
+// mark kept, for a caller that hashes them.
+func parseFileBytes(path string) (*Node, []byte, error) {
+	raw, err := ReadYAMLBytes(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	n, err := parseNode(raw, path)
+	n, err := parseNode(WithoutMark(raw), path)
 	return n, raw, err
 }
 
 func parseNode(raw []byte, path string) (*Node, error) {
+	if err := CheckEncoding(raw, path); err != nil {
+		return nil, err
+	}
 	f, err := parser.ParseBytes(raw, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -378,6 +392,11 @@ func (l *chainLoad) chain(path string, seen []string) (*Node, []string, []byte, 
 			err = errNeedsBase(n, key)
 		}
 	}
+	if err == nil && basePath == "" && l.opts.RuleWord != nil {
+		if n, key := findRuleLink(doc, ""); n != nil {
+			err = errLinkNeedsBase(n, key)
+		}
+	}
 	if err != nil || basePath == "" {
 		return doc, []string{path}, raw, err
 	}
@@ -390,7 +409,7 @@ func (l *chainLoad) chain(path string, seen []string) (*Node, []string, []byte, 
 	rewritePaths(base, l.opts.PathKeys, filepath.Dir(full), filepath.Dir(path), false)
 	dropDependents(base, doc, l.opts.Dependents)
 	l.shortLists(base, doc, path, "")
-	merged, err := l.merge(base, doc)
+	merged, err := l.merge(base, doc, path)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -398,19 +417,35 @@ func (l *chainLoad) chain(path string, seen []string) (*Node, []string, []byte, 
 }
 
 // merge merges child over base: Merge, or with operators (Options.
-// Operators) mergeOps, keeping what each resolved to.
-func (l *chainLoad) merge(base, child *Node) (*Node, error) {
+// Operators) mergeOps, keeping what each resolved to. path is the file the
+// merged paths are relative to.
+func (l *chainLoad) merge(base, child *Node, path string) (*Node, error) {
+	from := base
+	if l.opts.RuleWord != nil && HasRuleLinks(child) {
+		// The base's rules as this file sees them: a code's table, whose
+		// path is otherwise resolved after the merge, moves out of codes.
+		from = base.clone()
+		resolveCodePaths(from, l.opts.PathKeys, path)
+	}
+	if err := resolveNamedItems(base, from, child, &l.opts); err != nil {
+		return nil, err
+	}
+	if l.opts.RuleWord != nil && HasRuleLinks(child) {
+		if err := ResolveRuleLinks(from, child, l.opts.RuleWord, l.opts.LeftOutRules...); err != nil {
+			return nil, err
+		}
+	}
 	if !l.opts.Operators {
 		return Merge(base, child), nil
 	}
-	return mergeOps(base, child, "", l.opts.PathKeys, &l.ops)
+	return mergeOps(base, child, "", &l.opts, &l.ops)
 }
 
 // read reads one file of a chain or a layer: its tree, checked for NaN and
 // ±Inf at the user's own lines, without its format_version (returned), and
 // with its moved keys at their new places (one warning each).
 func (l *chainLoad) read(path string) (*Node, []byte, int, error) {
-	doc, raw, err := ParseFile(path)
+	doc, raw, err := parseFileBytes(path)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -425,6 +460,8 @@ func (l *chainLoad) read(path string) (*Node, []byte, int, error) {
 		if err := checkNoOperators(doc); err != nil {
 			return nil, nil, 0, err
 		}
+	} else if err := checkOperatorLists(doc, ""); err != nil {
+		return nil, nil, 0, err
 	}
 	if len(l.opts.Moves) > 0 {
 		warns, err := ApplyMoves(doc, l.opts.Moves)
@@ -443,10 +480,13 @@ func (l *chainLoad) read(path string) (*Node, []byte, int, error) {
 // PathKeys) rewritten from its own folder to the chain's. A layer is read as
 // a chain's file is (format_version, moved keys); Edit, when set, then
 // changes its tree before it merges (removes keys). A layer must not extend
-// another: Edit removes an extends key the caller has already followed.
+// another: Edit removes an extends key the caller has already followed. Over,
+// when set, then changes the chain the layer merges over: a value's form, for
+// a part of it to merge into.
 type Layer struct {
 	Path string
 	Edit func(doc *Node) error
+	Over func(chain, layer *Node)
 }
 
 // ReadLayer reads a file as a layer is read (format_version, NaN and ±Inf,
@@ -472,13 +512,16 @@ func (l *chainLoad) layers(doc *Node, path string) (*Node, []string, error) {
 				return nil, nil, err
 			}
 		}
+		if ly.Over != nil {
+			ly.Over(doc, top)
+		}
 		if v := top.Get(ExtendsKey); v != nil {
 			return nil, nil, fmt.Errorf("%s:%d: %q is not supported in this file: it is merged over another, and extends none", ly.Path, v.Line, ExtendsKey)
 		}
 		rewritePaths(top, l.opts.PathKeys, filepath.Dir(ly.Path), filepath.Dir(path), false)
 		dropDependents(doc, top, l.opts.Dependents)
 		l.shortLists(doc, top, ly.Path, "")
-		if doc, err = l.merge(doc, top); err != nil {
+		if doc, err = l.merge(doc, top, path); err != nil {
 			return nil, nil, err
 		}
 		files = append([]string{ly.Path}, files...)
@@ -558,7 +601,7 @@ func rebasePath(path, fromDir, toDir string) string {
 		}
 		fromDir, toDir = af, at
 	}
-	source := filepath.Join(fromDir, path)
+	source := joinSaved(fromDir, path)
 	if rel, err := filepath.Rel(toDir, source); err == nil {
 		return filepath.ToSlash(rel)
 	}
@@ -585,7 +628,7 @@ func resolveCodePaths(doc *Node, pathKeys []string, child string) {
 		if err != nil || path == "" || filepath.IsAbs(path) || fromDir == toDir {
 			return
 		}
-		source := filepath.Join(fromDir, path)
+		source := joinSaved(fromDir, path)
 		if rel, err := filepath.Rel(toDir, source); err == nil {
 			n.Str = filepath.ToSlash(rel)
 		} else {
@@ -593,6 +636,12 @@ func resolveCodePaths(doc *Node, pathKeys []string, child string) {
 		}
 	})
 }
+
+// FromTableAnywhere is the path key of every {from_table: file} of a
+// document, wherever it stands: a loader whose values can be read from a
+// table lists it in its path keys, so a base's tables stay next to the base
+// and Loaded.Paths holds each table the loader opens.
+const FromTableAnywhere = "**." + FromTableKey
 
 // PathValue is a file a document names at one of its path keys: the key
 // (as pathKeys gives it, without its words) and the path, resolved against
@@ -616,13 +665,26 @@ func PathsAt(doc *Node, pathKeys []string, path string) []PathValue {
 	return out
 }
 
+// Files are the paths of values (those at one of keys, when any is given),
+// sorted, each once.
+func Files(values []PathValue, keys ...string) []string {
+	var out []string
+	for _, v := range values {
+		if len(keys) == 0 || slices.Contains(keys, v.Key) {
+			out = append(out, v.Path)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // eachPath calls f with every path at one of pathKeys in doc (see
 // RewritePaths): a text value that is not blank, not one of its key's
 // words and not a number (isNumberText).
 func eachPath(doc *Node, pathKeys []string, f func(key string, n *Node, code bool)) {
 	for _, pk := range pathKeys {
 		key, words, _ := strings.Cut(pk, ":")
-		if key == "**.from_table" {
+		if key == FromTableAnywhere {
 			// from_table is a file name inside any varying assumption, including
 			// rules and named blocks. Preserve its origin across extends/layers.
 			var visit func(*Node)
@@ -633,7 +695,7 @@ func eachPath(doc *Node, pathKeys []string, f func(key string, n *Node, code boo
 				if n.Kind == MapNode {
 					for i, name := range n.Keys {
 						v := n.Values[i]
-						if name == "from_table" && v.Kind == ScalarNode && v.IsStr && strings.TrimSpace(v.Str) != "" && !isNumberText(v.Str) {
+						if name == "from_table" && v.Kind == ScalarNode && v.IsStr && strings.TrimSpace(v.Str) != "" { // a file whatever its text ("2026")
 							f(key, v, false)
 						} else {
 							visit(v)
@@ -673,7 +735,11 @@ func pathAt(n *Node, parts, keep []string, code bool, f func(*Node, bool)) {
 			pathAt(v, parts[1:], keep, code, f)
 		}
 	case len(parts) > 0 && n.Kind == MapNode && strings.HasSuffix(parts[0], "[]"):
-		if list := n.Get(strings.TrimSuffix(parts[0], "[]")); list != nil && list.Kind == SeqNode {
+		list := n.Get(strings.TrimSuffix(parts[0], "[]"))
+		if by, _ := namedChanges(list); by != nil {
+			list = by // items given by name (nameditems.go)
+		}
+		if list != nil && list.Kind == SeqNode {
 			for _, item := range list.Items {
 				pathAt(item, parts[1:], keep, code, f)
 			}
@@ -913,7 +979,7 @@ func reset(v any) {
 // unknown) and the error, pointed at the source.
 func decodeError(err error, text []byte, pos []Pos) (int, error) {
 	if kt := (*KeyTypeError)(nil); errors.As(err, &kt) && kt.Line >= 1 && kt.Line <= len(pos) {
-		return kt.Line, fmt.Errorf("%s:%d: %s", pos[kt.Line-1].File, pos[kt.Line-1].Line, kt.Msg)
+		return kt.Line, kt.at(pos[kt.Line-1].File, pos[kt.Line-1].Line)
 	}
 	msg := err.Error()
 	// Keep the message's first line, without the decoder's quote of the
@@ -1048,6 +1114,7 @@ func LoadExtends(path string, pathKeys []string, v any) (File, []string, error) 
 // not UTF-8), no key decodes to "extends" unless the word is in the text,
 // so such a file is answered without the decode.
 func HasExtends(raw []byte) bool {
+	raw = WithoutMark(raw)
 	if !bytes.Contains(raw, []byte(ExtendsKey)) && bytes.IndexAny(raw, "\\!\x00") < 0 {
 		return false
 	}

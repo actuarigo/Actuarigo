@@ -103,8 +103,8 @@
 //     a pure endowment, and the maturity benefit (maturity_pct_of_face × the
 //     face) is a pure endowment there, in A and the cash values; the cash
 //     value at maturity is that benefit. An endowment is never term without
-//     cash values. Survival benefits are not valued: a record with any is
-//     refused (projection/endowment.go).
+//     cash values. Survival benefits are not valued: a record with one
+//     above 0% of the face is refused (projection/endowment.go).
 //   - Reduced paid-up is not supported (a lapse takes the cash value or
 //     extended term), so the basis gives no paid-up NSPs.
 //

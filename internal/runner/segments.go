@@ -313,6 +313,7 @@ func (sh *shared) loadSegmentPool(g projection.Segment, ports []string, strategy
 		return nil, fmt.Errorf("structure: segment %s: %w", g.Name, err)
 	}
 	sh.inputs.noteAbsent(poolAbsent(cfg)...)
+	sh.companyIn().recordAssets(cfg) // its strategy may be no other pool's
 	return selectSegmentHoldings(cfg, g, ports)
 }
 

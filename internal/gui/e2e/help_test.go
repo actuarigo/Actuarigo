@@ -159,7 +159,9 @@ func TestHelpMenu(t *testing.T) {
 // Product documentation opens the product page's document; the list is
 // the index's table of documents that the app embeds: every product linked
 // to its document (every product has one), the pages beside the index
-// (asset classes, limitations ...) linked too, and tables.md not shown.
+// (asset classes, limitations ...) linked too, and tables.md and
+// validation.md not shown: a page that names one shows the name as text,
+// with no link.
 // Following a row opens its document under "Help › Product documentation".
 func TestHelpProductDocumentation(t *testing.T) {
 	e := newEnv(t)
@@ -195,7 +197,7 @@ func TestHelpProductDocumentation(t *testing.T) {
 	}
 	var docs []string
 	e.js(`[...document.querySelectorAll("#main tbody tr")].map(r => r.dataset.doc)`, &docs)
-	if strings.Contains(strings.Join(docs, "|"), "tables.md") || len(docs) < 13 {
+	if strings.Contains(strings.Join(docs, "|"), "tables.md") || strings.Contains(strings.Join(docs, "|"), "validation.md") || len(docs) < 13 {
 		t.Errorf("the list: %q", docs)
 	}
 	var holds string
@@ -223,6 +225,18 @@ func TestHelpProductDocumentation(t *testing.T) {
 			t.Errorf("%s: no headings in the rail", c[0])
 		}
 		e.noErrors(c[0])
+	}
+
+	// The documents the repository holds and Help does not show.
+	for _, c := range [][2]string{{"README.md", "tables.md"}, {"README.md", "validation.md"}, {"quick_start.md", "validation.md"}, {"limitations.md", "validation.md"}} {
+		e.open("/help/docs/" + c[0])
+		e.wait(`!!document.querySelector("#main article h2")`)
+		var links, named int
+		e.js(fmt.Sprintf(`[...document.querySelectorAll("#main article a")].filter(a => a.getAttribute("href").includes(%q)).length`, c[1]), &links)
+		e.js(fmt.Sprintf(`[...document.querySelectorAll("#main article .md-offline code")].filter(n => n.textContent === %q).length`, c[1]), &named)
+		if links != 0 || named != 1 {
+			t.Errorf("%s: %d links to %s and %d mentions as text, want 0 and 1", c[0], links, c[1], named)
+		}
 	}
 	e.noErrors("product documentation")
 }

@@ -14,16 +14,7 @@ import "testing"
 // fall in, so a line can fail at one valuation date and hold at another.
 //
 // Only real findings go here: a relation that should hold and does not.
-var knownFindings = map[string]string{
-	// NEW (USL02_1 Phase 2): ISWL's contract steps moved to the
-	// monthiversary, where main fails the same way at cash_flow_timing 0 (so
-	// it predates this change): G027_ISWL_SINGLE_F60, a thin single premium
-	// fund with a loan, coi_charges 704.4402121266, rolled forward
-	// 704.4402103276 at month 12 (an anniversary): 2.6e-9 of the charge, a net
-	// amount at risk about 0.013 apart on a face of 5,000,000, above the
-	// round-off allowance. Not traced.
-	"roll-forward/inforce/iswl_loans/2026-04-30": "ISWL with a loan rolled forward at the monthiversary step: coi_charges 1.8e-6 apart at month 12 (NEW, USL02_1 Phase 2)",
-}
+var knownFindings = map[string]string{}
 
 // knownFull are the findings only the full set (-invariants.full) shows,
 // on records the pairwise set does not generate; the full set reads

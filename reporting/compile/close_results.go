@@ -89,7 +89,7 @@ type CloseInputSource struct {
 }
 
 func (c *compiler) noteCloseInput(fs *fstep, why string, input CloseInput) {
-	if input.Reason != "" {
+	if input.Reason != "" && !c.built {
 		source := CloseInputSource{Basis: fs.b.name, Diagnostic: why, Input: input}
 		if !slices.Contains(c.req.CloseInputs, source) {
 			c.req.CloseInputs = append(c.req.CloseInputs, source)

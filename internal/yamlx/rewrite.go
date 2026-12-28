@@ -6,10 +6,12 @@ package yamlx
 // re-indented, and SetVersion writes the format_version line.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -28,6 +30,15 @@ type textLines struct {
 	doc   *Node
 }
 
+// The YAML scanner can count CR and LF separately. Parse a normalized
+// copy so key positions address the original lines split on LF.
+func parseLines(raw []byte) (*Node, error) {
+	if bytes.Contains(raw, []byte("\r\n")) {
+		raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	}
+	return parseNode(raw, "")
+}
+
 func indentOf(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
 
 func blankOrComment(s string) bool {
@@ -42,6 +53,9 @@ func (t *textLines) entries(m *Node, limit int) ([]entry, error) {
 	var out []entry
 	for i, k := range m.Keys {
 		kl := m.KeyPos[i].Line - 1
+		if kl < 0 || kl >= len(t.lines) || kl > limit {
+			return nil, fmt.Errorf("cannot locate %s at line %d", k, kl+1)
+		}
 		if i > 0 && kl == out[len(out)-1].keyLine {
 			return nil, fmt.Errorf("line %d: a block written on one line ({...}) cannot be rewritten; write it one key a line", kl+1)
 		}
@@ -141,7 +155,7 @@ func RewriteMoves(raw []byte, moves []Move) ([]byte, []string, error) {
 
 // rewriteRenames renames each rename's key on its own line, in place.
 func rewriteRenames(raw []byte, renames []Move) ([]byte, []string, error) {
-	doc, err := parseNode(raw, "")
+	doc, err := parseLines(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -176,7 +190,7 @@ func rewriteRenames(raw []byte, renames []Move) ([]byte, []string, error) {
 
 // rewriteMoves is RewriteMoves for moves that are not renames.
 func rewriteMoves(raw []byte, moves []Move) ([]byte, []string, error) {
-	doc, err := parseNode(raw, "")
+	doc, err := parseLines(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -432,13 +446,18 @@ func blockNode(doc *Node, key string) *Node {
 // when the file already names v.
 func SetVersion(raw []byte, v int) ([]byte, error) {
 	line := fmt.Sprintf("%s: %d", FormatVersionKey, v)
-	if loc := versionLine.FindIndex(raw); loc != nil {
-		if string(raw[loc[0]:loc[1]]) == line {
-			return raw, nil
+	if start, end, vs, ve, ok := versionLoc(raw); ok {
+		if string(raw[vs:ve]) == strconv.Itoa(v) {
+			return raw, nil // the line's spacing and note are the file's own
 		}
-		return append(append(append([]byte(nil), raw[:loc[0]]...), line...), raw[loc[1]:]...), nil
+		return append(append(append([]byte(nil), raw[:start]...), line...), raw[end:]...), nil
 	}
-	doc, err := parseNode(raw, "")
+	if n := markLen(raw); n > 0 {
+		// A byte-order mark stays the first thing in the file.
+		out, err := SetVersion(raw[n:], v)
+		return append(slices.Clone(raw[:n]), out...), err
+	}
+	doc, err := parseLines(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -454,9 +473,19 @@ func SetVersion(raw []byte, v int) ([]byte, error) {
 			at = doc.KeyPos[0].Line - 1 // the comments are the file's header
 		}
 	}
-	out := append(slices.Clone(lines[:at]), line, "")
+	// The added lines end as the file's first line does, so a file with
+	// Windows (CRLF) line endings keeps them.
+	cr := ""
+	if strings.HasSuffix(lines[0], "\r") && len(lines) > 1 {
+		cr = "\r"
+	}
+	blank := cr // the blank line after it; at the end, the file's last newline
+	if at == len(lines) {
+		blank = ""
+	}
+	out := append(slices.Clone(lines[:at]), line+cr, blank)
 	if at == len(lines) && at > 0 && lines[at-1] == "" {
-		out = append(slices.Clone(lines[:at-1]), line, "")
+		out = append(slices.Clone(lines[:at-1]), line+cr, blank)
 	}
 	out = append(out, lines[at:]...)
 	return []byte(strings.Join(out, "\n")), nil
@@ -468,7 +497,7 @@ func SetVersion(raw []byte, v int) ([]byte, error) {
 // have the key. A key inside a block written on one line ({...}) is an
 // error: the caller writes its value with Node.Flow.
 func EntryText(raw []byte, key string) (text string, ok bool, err error) {
-	doc, err := parseNode(raw, "")
+	doc, err := parseLines(raw)
 	if err != nil {
 		return "", false, err
 	}
@@ -499,7 +528,7 @@ var valueAt = regexp.MustCompile(`(:\s*)(["']?)([A-Za-z_][A-Za-z0-9_]*)(["']?)(\
 // a colon, so a map's keys are kept. It returns the new text and the
 // rewrites made ("old -> new"); a file without the key is returned as it is.
 func RewriteEntryValues(raw []byte, key string, old map[string]string) ([]byte, []string, error) {
-	doc, err := parseNode(raw, "")
+	doc, err := parseLines(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -553,4 +582,6 @@ func (n *Node) Flow() string {
 }
 
 // ParseText parses a file's text into its tree (source names it in errors).
-func ParseText(raw []byte, source string) (*Node, error) { return parseNode(raw, source) }
+func ParseText(raw []byte, source string) (*Node, error) {
+	return parseNode(WithoutMark(raw), source)
+}

@@ -3,6 +3,7 @@ package assets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"slices"
@@ -39,7 +40,7 @@ func parRates(n, months int) *scenarios.InterestRates {
 // scenarioSet is n scenarios of the trading block (bonds holdings,
 // months long), scenario k on its own rates with outflows of 500 + 50k a month,
 // each with its own config (ForScenario), as the runner gives a solve.
-func scenarioSet(t *testing.T, n, bonds, months int, strategy string) ([]*Config, []Options) {
+func scenarioSet(t testing.TB, n, bonds, months int, strategy string) ([]*Config, []Options) {
 	t.Helper()
 	base := solveFixture(t, tradingRows(bonds), "", strategy)
 	base.InterestRates, base.Scenario = parRates(n, months), 0
@@ -56,95 +57,172 @@ func scenarioSet(t *testing.T, n, bonds, months int, strategy string) ([]*Config
 	return cfgs, opts
 }
 
-// spans records when each scenario's projections run: the first and the
-// last month-end of any of its projections (Options.MonthEndCashFlow, which
-// adds nothing).
-type spans struct {
+// flight records which scenarios' projections are in flight, on a clock of
+// its own that ticks at every month-end of any scenario's projections
+// (Options.MonthEndCashFlow, which adds nothing): a scenario is in flight
+// from the tick of its first month-end to the tick of its last. No wall
+// clock is read, so a busy machine changes nothing it records.
+//
+// It also holds the first scenarios at their first month-end until hold of
+// them are there together, so that many are in flight at once whenever the
+// solve runs that many side by side, on any number of cores, and never
+// when it does not: stuck is set (and the held scenarios let go) when they
+// have not gathered in flightWait.
+type flight struct {
 	mu          sync.Mutex
-	first, last []time.Time
+	tick        int
+	first, last []int // each scenario's first and last tick, 0 before its first month-end
+	hold, in    int
+	gathered    chan struct{}
+	letGo       sync.Once
+	stuck       bool
 }
 
-func watch(opts []Options) *spans {
-	s := &spans{first: make([]time.Time, len(opts)), last: make([]time.Time, len(opts))}
+// flightWait is how long the held scenarios wait for each other: reached
+// only when the solve never has hold scenarios in flight at once, the
+// failure the hold is there to show.
+const flightWait = 30 * time.Second
+
+func watch(opts []Options, hold int) *flight {
+	f := &flight{first: make([]int, len(opts)), last: make([]int, len(opts)), hold: hold, gathered: make(chan struct{})}
 	for k := range opts {
 		opts[k].MonthEndCashFlow = func(int, *Result) float64 {
-			now := time.Now()
-			s.mu.Lock()
-			if s.first[k].IsZero() {
-				s.first[k] = now
+			f.mu.Lock()
+			f.tick++
+			arrived := f.first[k] == 0
+			if arrived {
+				f.first[k] = f.tick
+				f.in++
+				if f.in == f.hold {
+					f.letGo.Do(func() { close(f.gathered) })
+				}
 			}
-			s.last[k] = now
-			s.mu.Unlock()
+			f.last[k] = f.tick
+			f.mu.Unlock()
+			if !arrived {
+				return 0
+			}
+			select {
+			case <-f.gathered:
+			case <-time.After(flightWait):
+				f.letGo.Do(func() {
+					f.mu.Lock()
+					f.stuck = true
+					f.mu.Unlock()
+					close(f.gathered)
+				})
+			}
+			f.mu.Lock()
+			f.tick++
+			f.last[k] = f.tick
+			f.mu.Unlock()
 			return 0
 		}
 	}
-	return s
+	return f
 }
 
-// overlaps reports whether some two scenarios' spans overlap.
-func (s *spans) overlaps() bool {
-	for i := range s.first {
-		for j := i + 1; j < len(s.first); j++ {
-			if s.first[i].Before(s.last[j]) && s.first[j].Before(s.last[i]) {
-				return true
+// most is the most scenarios in flight at one tick. Some scenario's first
+// tick is such a tick.
+func (f *flight) most() int {
+	most := 0
+	for i := range f.first {
+		n := 0
+		for j := range f.first {
+			if f.first[j] <= f.first[i] && f.first[i] <= f.last[j] {
+				n++
 			}
 		}
+		most = max(most, n)
 	}
-	return false
+	return most
 }
 
 // finishOrder is the scenarios (from 1) in the order their last projection
 // ended.
-func (s *spans) finishOrder() []int {
-	order := make([]int, len(s.last))
+func (f *flight) finishOrder() []int {
+	order := make([]int, len(f.last))
 	for k := range order {
 		order[k] = k + 1
 	}
-	for i := 1; i < len(order); i++ {
-		for j := i; j > 0 && s.last[order[j]-1].Before(s.last[order[j-1]-1]); j-- {
-			order[j], order[j-1] = order[j-1], order[j]
-		}
-	}
+	slices.SortFunc(order, func(a, b int) int { return f.last[a-1] - f.last[b-1] })
 	return order
 }
 
-// TestScenarioSolvesSideBySide: with a bound of 4 the nine scenarios of
-// a run-off set run side by side (their projections overlap) and the set
-// finishes well inside the time it takes one after another (bound 1), the
-// same answer either way. A loose ratio, so a busy machine does not fail
-// it; skipped on one core.
+// TestScenarioSolvesSideBySide: the nine scenarios of a run-off set run
+// one after another in the set's order under a bound of 1, and exactly as
+// many at once as the bound allows under a bound of 2, of 4, of more than
+// the set has (all nine) and of 0 (the machine's cores), the same answer
+// in the same number of iterations every time. Nothing here reads a wall
+// clock, so it holds on one core and on a busy machine; how much sooner a
+// set finishes side by side is BenchmarkScenarioSolves's to measure.
 func TestScenarioSolvesSideBySide(t *testing.T) {
-	if runtime.NumCPU() < 2 {
-		t.Skip("one core: nothing runs side by side")
-	}
-	timed := func(workers int) (time.Duration, *spans, SetResult) {
-		cfgs, opts := scenarioSet(t, 9, 60, 180, tradingStrategy+noBorrowing)
-		sp := watch(opts)
+	const n = 9
+	var serial SetResult
+	for _, workers := range []int{1, 2, 4, 16, 0} {
+		atOnce := min(workers, n)
+		if workers == 0 {
+			atOnce = min(runtime.NumCPU(), n)
+		}
+		cfgs, opts := scenarioSet(t, n, 10, 60, tradingStrategy+noBorrowing)
+		f := watch(opts, atOnce)
 		start := time.Now()
 		res, err := SolveRun{Workers: workers}.SolveSet(cfgs, opts, RunOffSet{})
 		wall := time.Since(start)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("bound %d: %v", workers, err)
 		}
 		if !res.Settled {
 			t.Fatalf("bound %d: not settled: %s", workers, res.Reason)
 		}
-		return wall, sp, res
+		t.Logf("bound %d: at most %d scenarios at once, finish order %v, %v (not checked)", workers, f.most(), f.finishOrder(), wall)
+		if f.stuck {
+			t.Errorf("bound %d: %d scenarios were never in flight at once", workers, atOnce)
+		}
+		for k, tick := range f.first {
+			if tick == 0 {
+				t.Errorf("bound %d: scenario %d projected nothing", workers, k+1)
+			}
+		}
+		if got := f.most(); got != atOnce {
+			t.Errorf("bound %d: at most %d scenarios' projections in flight at once, want %d", workers, got, atOnce)
+		}
+		if workers == 1 {
+			serial = res
+			if order := f.finishOrder(); !slices.IsSorted(order) {
+				t.Errorf("bound 1: finish order %v, want the set's", order)
+			}
+			continue
+		}
+		if serial.StartMarketValue != res.StartMarketValue || !slices.Equal(serial.PerScenario, res.PerScenario) || serial.Iterations != res.Iterations {
+			t.Errorf("bound 1: %v %v (%d iterations); bound %d: %v %v (%d)", serial.StartMarketValue, serial.PerScenario, serial.Iterations, workers, res.StartMarketValue, res.PerScenario, res.Iterations)
+		}
 	}
-	serial, ssp, sres := timed(1)
-	parallel, psp, pres := timed(4)
-	t.Logf("one after another %v, finish order %v; bound 4 %v, finish order %v", serial, ssp.finishOrder(), parallel, psp.finishOrder())
-	if ssp.overlaps() {
-		t.Error("bound 1: two scenarios' projections overlap")
-	}
-	if !psp.overlaps() {
-		t.Error("bound 4: no two scenarios' projections overlap")
-	}
-	if sres.StartMarketValue != pres.StartMarketValue || !slices.Equal(sres.PerScenario, pres.PerScenario) || sres.Iterations != pres.Iterations {
-		t.Errorf("bound 1: %v %v (%d iterations); bound 4: %v %v (%d)", sres.StartMarketValue, sres.PerScenario, sres.Iterations, pres.StartMarketValue, pres.PerScenario, pres.Iterations)
-	}
-	if parallel > serial*4/5 {
-		t.Errorf("bound 4 took %v, one after another %v: want well under", parallel, serial)
+}
+
+// BenchmarkScenarioSolves is the speed of a nine-scenario run-off set one
+// after another (workers=1) and side by side under a bound of 4
+// (workers=4). tools/perf_check.sh runs it at a release, on an idle machine,
+// and fails unless workers=4 takes at most 80% of workers=1's time: the
+// requirement TestScenarioSolvesSideBySide held to until 2026-12-22, when
+// two hosted runs failed it at 81% and 85% for want of a free second
+// processor, not for anything in the solve.
+func BenchmarkScenarioSolves(b *testing.B) {
+	for _, workers := range []int{1, 4} {
+		b.Run(fmt.Sprintf("workers=%d", workers), func(b *testing.B) {
+			for range b.N {
+				b.StopTimer()
+				cfgs, opts := scenarioSet(b, 9, 60, 180, tradingStrategy+noBorrowing)
+				b.StartTimer()
+				res, err := SolveRun{Workers: workers}.SolveSet(cfgs, opts, RunOffSet{})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if !res.Settled {
+					b.Fatalf("not settled: %s", res.Reason)
+				}
+			}
+		})
 	}
 }
 

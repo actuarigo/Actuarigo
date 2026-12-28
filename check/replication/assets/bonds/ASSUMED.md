@@ -28,10 +28,9 @@ migration, transaction costs, market-value output, or purchases enter the model.
 
 - **Curve.** The documented tenor interpolation is linear and flat at the
   edges. In the other dimension, a missing scenario month uses the latest
-  preceding row, including after the last row. The original replication
-  instead interpolated each tenor linearly across the starter's months 0, 12
-  and 60 and held the last value thereafter. Use
-  `--legacy-time-interpolation` to reproduce that original choice. It has
+  preceding row, including after the last row. That is the engine's convention, and this check follows it.
+  `--legacy-time-interpolation` instead interpolates each tenor linearly across the starter's months 0, 12
+  and 60 and holds the last value thereafter. It has
   no effect on fixed starter balances or receipts or on the written fixture
   calling in month 6, an exact knot. It does affect the optional floater.
 - **Floating reset.** Use the opening entered rate through the first scheduled
@@ -102,7 +101,7 @@ of `engine_export.go.txt` and temporary fixture files outside the repository.
 The exporter loads one holding at a time through the public engine
 `assets.LoadPool` and calls `assets.Project` with `NoTrades` and `Unscaled`.
 It reads the starter's unchanged valuation date, scenario, layout and
-assumptions, taking only the relevant row from the original holdings file.
+assumptions, taking only the relevant row from the starter's holdings file.
 The written YAML supplies the exact holding, call prices, sparse curve rows,
 and assumptions to both calculations. The engine reads the written prices
 through a standard companion call schedule. No engine code or internal
@@ -115,7 +114,7 @@ contractual cash is coupon plus principal, and its scheduled principal is
 total principal less called principal. The export infers the effective coupon
 and default rates from the monthly accrual and default loss, and reads the
 annual book yield directly from the calibrated bond. No cash account,
-market-value or investment-trading outputs were in the independent build.
+market-value or investment-trading outputs are compared.
 Dollar tolerance is $0.01 per cell, rate tolerance is 1e-10 as a decimal, and
 identifiers, month numbers and dates must match exactly. Each fixed-rate case
 compares 21 distinct numeric lines (17 monetary and 4 rate lines) plus 3 key
@@ -132,24 +131,18 @@ plus 3 key fields and a check that the annual book yield is blank.
 All 630 field checks across the written case's 30 post-call months are
 zero or blank. The written bond's six-month totals are $29.82 coupon cash,
 $1,002.93 principal cash, $6.04 in default losses, and $17.05 realized gain.
-The three core holdings have no distinct breaks and no engine findings.
+The three core holdings have no distinct breaks.
 
-**DOCUMENTATION SILENT.** The one distinct break in the optional floater
-was the original sparse-curve time convention. The current bond method
-(§2.1) describes interpolation across tenors only. The engine holds the
-most recently supplied curve for missing months, a reasonable convention. At month 4, the first reset to use a missing curve row,
-the engine held the month-0 3-month rate at 3.50% and added the 0.69% margin
-for a 4.19% coupon. The original replication interpolated the month-3
-3-month rate to 3.525% and added the same margin for 4.215%. This cut the
-engine's monthly accrual to $746.65 from $751.10, a difference of $4.45 or
-0.5931% of the original amount. The engine's month-6 coupon was $13.36
-lower. Total coupons were $36,480.61 instead of $37,001.83, $521.23 or
-1.4087% lower. Before alignment, this one cause produced 210 differing cells,
+**Interpolation across months.** With `--legacy-time-interpolation` the optional floater does not agree.
+Asset classes §2.1 interpolates across tenors only, and the engine holds the
+most recently supplied curve for missing months. At month 4, the first reset to use a missing curve row,
+the engine holds the month-0 3-month rate at 3.50% and adds the 0.69% margin
+for a 4.19% coupon. The interpolated month-3
+3-month rate is 3.525%, and the same margin gives 4.215%. The
+engine's monthly accrual is $746.65 against $751.10, a difference of $4.45 or
+0.5931% of the interpolated amount. The engine's month-6 coupon is $13.36
+lower. Total coupons are $36,480.61 instead of $37,001.83, $521.23 or
+1.4087% lower. This one cause produces 210 differing cells,
 168 monetary and 42 rate cells across 7 distinct lines (6 monetary and
-1 rate). The largest dollar difference was $73.51
-in the final coupon at month 48 (3.1056% of the original coupon).
-No other assumptions were changed.
-
-Proposed addition to §2.1: “Interpolate between tenors on the same curve,
-not between projection months. A missing scenario month uses the most
-recent supplied row, and months after the last row use that last row.”
+1 rate). The largest dollar difference is $73.51
+in the final coupon at month 48 (3.1056% of the interpolated coupon).

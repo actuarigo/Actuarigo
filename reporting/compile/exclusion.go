@@ -13,9 +13,11 @@ package compile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -34,7 +36,8 @@ import (
 // the solve's value (a collar's reserve R: VM-20 6.A.2.b.i's adjusted DR,
 // VM-22 7.C.2.a's adjusted scenario reserve) and the present value of the
 // block's benefits net of ceded benefits on the solve's discount path
-// (HasPV when the solve gives one: a collar).
+// (HasPV when the solve gives one: a collar), and of its benefits before
+// what is ceded (PVGrossBenefits).
 type ScenarioReserve struct {
 	Cell       string
 	Block      string
@@ -43,6 +46,8 @@ type ScenarioReserve struct {
 	Reserve    float64
 	PVBenefits float64
 	HasPV      bool
+
+	PVGrossBenefits float64
 }
 
 // cellNodes builds a run step with assumption cells (plan.RunStep.
@@ -175,6 +180,9 @@ func cellReserve(res *Result, fs *fstep, block string, out runner.SolveOutcome) 
 	r := ScenarioReserve{Cell: fs.cell, Block: block, Scenario: sc, Published: pub, Reserve: s.Value}
 	if len(out.PVBenefits) == 1 {
 		r.PVBenefits, r.HasPV = out.PVBenefits[0], true
+	}
+	if len(out.PVGrossBenefits) == 1 {
+		r.PVGrossBenefits = out.PVGrossBenefits[0]
 	}
 	res.ScenarioReserves = []ScenarioReserve{r}
 }
@@ -577,6 +585,23 @@ const DefaultThreshold = 0.06
 // published number of VM-20 App1.F's baseline economic scenario, 9.
 const DefaultBaseline = 9
 
+// ExclusionZeroBenefits is the share of the present value of benefits
+// before reinsurance at or below which the exclusion ratio's c, the same
+// after reinsurance, is zero: what is left is the rounding of a block
+// ceded in full, whose size and sign turn on how the treaties split it.
+// Sums over a projection's months leave about 1e-16 to 1e-13 of the gross
+// amount; a share really retained, even one part in a million, is far
+// above 1e-9.
+const ExclusionZeroBenefits = 1e-9
+
+// noRatio is the stochastic exclusion ratio test of the group who (in
+// words) not computed for want of a denominator: why the whole cause, short
+// its clause in the line of the steps waiting for the test.
+func noRatio(who, why, short string) *Result {
+	return &Result{NotComputed: "not computed: " + why + ", so its stochastic exclusion ratio test cannot be computed",
+		Awaited: "the stochastic exclusion test of " + who + ", " + short}
+}
+
 // exclusionRatioNode is the stochastic exclusion ratio test (VM-20 6.A.2;
 // VM-22 7.C) of its member's group over the run step of: reads (assumption
 // cells and a solve): a = the baseline scenario's (args baseline, the
@@ -584,7 +609,9 @@ const DefaultBaseline = 9
 // of every other scenario and cell (VM-20's 15, VM-22's 47); c = the
 // baseline's PV of benefits net of ceded benefits on a's discount path
 // (benefits: pv_benefits, the one there is; blank the same). The ratio
-// (b − a)/c passes below threshold (blank 6%, VM-20 6.A.2.a). A group over
+// (b − a)/c passes below threshold (blank 6%, VM-20 6.A.2.a). With c zero
+// (ExclusionZeroBenefits: a group ceded in full) or negative the ratio
+// says nothing, and the test is not computed, never a pass. A group over
 // several blocks is one solve (unitGroupOf). Its boolean is the gate's value: true
 // when the test passes or the group is certified (elections.set_certified,
 // 6.A.1.a.iii), false when it fails or the election says not to run it
@@ -660,11 +687,12 @@ func (c *compiler) exclusionRatioNode(fs *fstep, m string, u *unitCtx, id string
 			cell string
 			pub  int
 		}
-		sum, pv, hasPV := map[key]float64{}, map[key]float64{}, map[key]bool{}
+		sum, pv, gross, hasPV := map[key]float64{}, map[key]float64{}, map[key]float64{}, map[key]bool{}
 		for _, s := range r.ScenarioReserves {
 			k := key{s.Cell, s.Published}
 			sum[k] += s.Reserve
 			pv[k] += s.PVBenefits
+			gross[k] += s.PVGrossBenefits
 			if _, seen := hasPV[k]; !seen {
 				hasPV[k] = true
 			}
@@ -679,8 +707,13 @@ func (c *compiler) exclusionRatioNode(fs *fstep, m string, u *unitCtx, id string
 			return &Result{NotComputed: "not computed: the run's solve gives no present value of benefits on its discount (a collar does)"}, nil
 		}
 		cv := pv[ak]
-		if cv == 0 {
-			return &Result{NotComputed: fmt.Sprintf("not computed: the present value of benefits on the baseline scenario %d is zero", baseline)}, nil
+		switch who := words(group); {
+		case gross[ak] == 0 && cv == 0:
+			return noRatio(who, fmt.Sprintf("%s has no benefits on the baseline scenario %d", who, baseline), "which has no benefits"), nil
+		case math.Abs(cv) <= ExclusionZeroBenefits*math.Abs(gross[ak]):
+			return noRatio(who, fmt.Sprintf("the benefits of %s are ceded in full, or all but a rounding amount", who), "whose benefits are ceded in full"), nil
+		case cv < 0:
+			return noRatio(who, fmt.Sprintf("the benefits of %s after reinsurance have a negative present value on the baseline scenario %d", who, baseline), "whose benefits after reinsurance are negative"), nil
 		}
 		keys := make([]key, 0, len(sum))
 		for k := range sum {
@@ -987,6 +1020,7 @@ func (c *compiler) exclusionGroupsNode(fs *fstep, id string, emit emitter) (stri
 		}
 		out := &Result{Units: map[string]map[string][]string{}}
 		cats := map[string]map[string]bool{} // group → its categories
+		own := map[string]string{}           // "<block>/<category>" → the block (or line) it is the own group of
 		for cat, byLine := range g.Units {
 			for line, ids := range byLine {
 				name := elected[blockOf[line]]
@@ -996,6 +1030,7 @@ func (c *compiler) exclusionGroupsNode(fs *fstep, id string, emit emitter) (stri
 						owner = line
 					}
 					name = owner + "/" + cat
+					own[name] = owner
 				}
 				if cats[name] == nil {
 					cats[name] = map[string]bool{}
@@ -1009,6 +1044,9 @@ func (c *compiler) exclusionGroupsNode(fs *fstep, id string, emit emitter) (stri
 				}
 				out.Units[name][line] = append(out.Units[name][line], ids...)
 			}
+		}
+		if err := ownGroupNameTaken(groups, own); err != nil && !c.setup.AsRun {
+			return nil, fmt.Errorf("%s: %w", filepath.Base(c.setup.File), err)
 		}
 		if split == SplitByCategory {
 			// Only a group of two or more categories has its categories
@@ -1026,8 +1064,75 @@ func (c *compiler) exclusionGroupsNode(fs *fstep, id string, emit emitter) (stri
 				sort.Strings(byLine[line])
 			}
 		}
+		if split == "" { // the groups themselves, before any test or reserve can fail
+			if line := groupsNotFormed(c.setup.USStat.Chapters[ch], func(g string) bool { return out.Units[g] != nil }, c.groupWords(fs)); line != "" {
+				out.Information = []string{line}
+			}
+		}
 		return out, nil
 	}})
+}
+
+// ownGroupNameTaken is an error when a named group has the name, or the
+// result files' name (rungraph.FileName), of the group a block no group
+// lists has of its own (own: "<block>/<category>" → the block): the two
+// would be tested as one, or one's files written over the other's. Only
+// the close knows the blocks' own groups; the names in the valuation's
+// file are checked against each other where it is read (reporting
+// sharedGroupNames).
+func ownGroupNameTaken(groups []reporting.BlockGroup, own map[string]string) error {
+	byFile := map[string]string{}
+	for name := range own {
+		byFile[rungraph.FileName(name)] = name
+	}
+	var errs []error
+	for _, g := range groups {
+		if name, taken := byFile[rungraph.FileName(g.Name)]; taken && len(g.Blocks) > 0 {
+			errs = append(errs, fmt.Errorf("Exclusion test groups: group %q has the name the program gives %s's own group (%s). Give the group another name.", g.Name, own[name], name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// groupsNotFormed names, in one line, the groups the valuation's file gives
+// an amount or a certification for that no record of the chapter is in at
+// this close (a block renamed in the file by hand or gone, or its business
+// all on other methods or run off): what is given for them is left out. ""
+// for none. words is a group in plain labels (GroupWords).
+func groupsNotFormed(ch reporting.ChapterChoices, formed func(string) bool, words func(string) string) string {
+	given := map[string][]string{}
+	for g, a := range ch.Amounts {
+		if a.PIMR != 0 {
+			given[g] = append(given[g], "allocated PIMR "+thousands(a.PIMR))
+		}
+		if a.Additional != 0 {
+			given[g] = append(given[g], "additional amount for the stochastic reserve "+thousands(a.Additional))
+		}
+	}
+	for _, x := range []struct {
+		names []string
+		what  string
+	}{
+		{ch.SetCertified, "certified for the stochastic exclusion test"},
+		{ch.DetCertified, "certified for the deterministic exclusion test"},
+		{ch.NonMaterialSG, "secondary guarantee marked not material"},
+	} {
+		for _, g := range x.names {
+			if !slices.Contains(given[g], x.what) {
+				given[g] = append(given[g], x.what)
+			}
+		}
+	}
+	var out []string
+	for _, g := range slices.Sorted(maps.Keys(given)) {
+		if !formed(g) {
+			out = append(out, fmt.Sprintf("%s (%s)", words(g), strings.Join(given[g], ", ")))
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "Left out, because no VM-20 business is in these exclusion test groups at this date: " + strings.Join(out, "; ") + "."
 }
 
 // SplitByCategory is exclusion_groups' split: category (US4): each group

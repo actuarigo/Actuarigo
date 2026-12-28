@@ -117,8 +117,9 @@ type FileInfo struct {
 	Class     string // the asset class whose file it is; "" for the universe
 	Role      string // holdings, cashflows or universe
 	File      string
-	Layout    string // the layout file, or a built-in's reserved name
-	Record    string // the layout's record
+	Layout    string   // the layout file, or a built-in's reserved name
+	Tables    []string // files read by the layout's derived fields
+	Record    string   // the layout's record
 	SHA256    string
 	Stats     layout.ReadStats
 	// Orphans are, for a cash flow file, the asset IDs of flows no holding
@@ -438,7 +439,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 		}
 		sum := sha256.Sum256(body)
 		fi := &FileInfo{Portfolio: p.Name, Class: p.Classes[ref.class].name(), Role: role, File: ref.File, Layout: ref.Layout, SHA256: hex.EncodeToString(sum[:])}
-		if strings.HasPrefix(ref.Layout, "builtin:") {
+		if layout.Builtin(ref.Layout) {
 			return body, nil, fi, nil
 		}
 		l, err := LoadLayout(ref.Layout)
@@ -446,6 +447,7 @@ func (c *Config) readPortfolio(p *PortfolioSpec, a *PortfolioAssumptions, cls []
 			return nil, nil, nil, err
 		}
 		fi.Record = l.Catalog().RecordName()
+		fi.Tables = DerivedFiles(l)
 		fi.Absent = absentIn(body, l)
 		return body, l, fi, nil
 	}

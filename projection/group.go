@@ -472,7 +472,7 @@ func (e *Engine) groupBy(mp *ModelPoint, memo *lookupMemo[groupBasis], k *groupK
 	// date, which the issue date places in a policy month. A bad issue date
 	// is left for the projection to report.
 	if !mp.IssueDate.IsZero() {
-		if dur, paid, ok := e.preparedDurations(mp); ok && (productGroupsByDuration(e.cfg.Product) || e.nonforf == nil) &&
+		if dur, paid, ok := e.preparedDurations(mp); ok && !e.scopeByIssueDate && (productGroupsByDuration(e.cfg.Product) || e.nonforf == nil) &&
 			mp.Annuity.FirstPaymentDate.IsZero() {
 			k.IssueDate, k.DurationMonths, k.PaidMonths = time.Time{}, dur, paid
 		}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // RatedAgeGradeOff reduces an experience mortality age rating linearly
@@ -41,6 +43,12 @@ func (g *RatedAgeGrading) For(p Policy) (*RatedAgeGradeOff, error) {
 	if g.flat != nil {
 		return g.flat, nil
 	}
+	switch none := [2]bool{g.StartAge.asLeftOut(p), g.EndAge.asLeftOut(p)}; none {
+	case [2]bool{true, true}: // rules with no value, or no table row: the full rating, as both keys left out
+		return nil, nil
+	case [2]bool{true, false}, [2]bool{false, true}:
+		return nil, fmt.Errorf("%s needs both start_age and end_age (one is blank for this policy)", gradeOffKey)
+	}
 	s, err1 := g.StartAge.For(p)
 	e, err2 := g.EndAge.For(p)
 	if err := errors.Join(err1, err2); err != nil {
@@ -63,8 +71,8 @@ func (g *RatedAgeGrading) Validate() error {
 }
 
 type ratedAgeGradeOffFile struct {
-	StartAge *Varying[float64] `yaml:"start_age" blank:"0" blankclass:"feature"`
-	EndAge   *Varying[float64] `yaml:"end_age" blank:"0" blankclass:"feature"`
+	StartAge *Varying[float64] `yaml:"start_age" operator:"base" blank:"full rating" blankclass:"feature"`
+	EndAge   *Varying[float64] `yaml:"end_age" operator:"base" blank:"full rating" blankclass:"feature"`
 }
 
 const gradeOffKey = "mortality.rated_age_grade_off"
@@ -77,24 +85,22 @@ func (f *ratedAgeGradeOffFile) build() (*RatedAgeGrading, error) {
 		return nil, fmt.Errorf("%s needs both start_age and end_age", gradeOffKey)
 	}
 	g := &RatedAgeGrading{StartAge: f.StartAge.Named(gradeOffKey + ".start_age"), EndAge: f.EndAge.Named(gradeOffKey + ".end_age")}
-	if g.StartAge.IsFlat() && g.EndAge.IsFlat() {
-		s, e := g.StartAge.Values()[0], g.EndAge.Values()[0]
-		if math.Trunc(s) != s || math.Trunc(e) != e || s < 0 || e > 120 || e <= s {
-			return nil, fmt.Errorf("%s needs whole ages with 0 <= start_age < end_age <= 120", gradeOffKey)
-		}
-		g.flat = &RatedAgeGradeOff{StartAge: int(s), EndAge: int(e)}
-		return g, g.flat.Validate()
-	}
 	// Each age whole and in 0..120 (its values, and each read per policy);
 	// start_age < end_age per policy (For).
-	age := func(x float64) error {
+	age := func(key string, x float64) error {
 		if math.Trunc(x) != x || x < 0 || x > 120 {
-			return fmt.Errorf("%s needs whole ages with 0 <= start_age < end_age <= 120 (%v)", gradeOffKey, x)
+			return &yamlx.ValueError{Key: key, Value: x, Rule: "must be a whole age from 0 to 120"}
 		}
 		return nil
 	}
-	errs := append(g.StartAge.Validate(age), g.EndAge.Validate(age)...)
-	return g, errors.Join(errs...)
+	if err := errors.Join(append(Check(&g.StartAge, gradeOffKey+".start_age", age), Check(&g.EndAge, gradeOffKey+".end_age", age)...)...); err != nil {
+		return g, err
+	}
+	if g.StartAge.IsFlat() && g.EndAge.IsFlat() && !g.StartAge.HasNoValue() && !g.EndAge.HasNoValue() {
+		g.flat = &RatedAgeGradeOff{StartAge: int(g.StartAge.Values()[0]), EndAge: int(g.EndAge.Values()[0])}
+		return g, g.flat.Validate()
+	}
+	return g, nil
 }
 
 func (g *RatedAgeGradeOff) Validate() error {

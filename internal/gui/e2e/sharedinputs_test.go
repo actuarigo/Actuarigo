@@ -127,8 +127,7 @@ func TestRangeEditor(t *testing.T) {
 	click("[data-paste]")
 	e.js(`(() => { const i = document.querySelector('#harness input[aria-label="Lapse as a list"]');
 		const d = new DataTransfer(); d.setData("text", `+jsonString(strings.Join(col, "\n"))+`);
-		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
-		i.dispatchEvent(new Event("change")); return true; })()`, nil)
+		i.value = ""; i.focus(); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); return true; })()`, nil)
 	pasted := e.out()
 	if rows := e.rangeRows(); len(rows) != 5 || rows[0] != "1 to 3|0.1" || rows[3] != "10 to 10|0.05" || rows[4] != "11 on|0.04" {
 		t.Errorf("the pasted column's ranges: %q", rows)

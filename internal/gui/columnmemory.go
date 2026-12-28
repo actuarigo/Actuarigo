@@ -55,7 +55,7 @@ func fieldEntry(lines []string, field string) (from, to int, indent string, ok b
 	in := false
 	key := regexp.MustCompile(`^( +)` + regexp.QuoteMeta(field) + `:(?:\s|$)`)
 	for i, l := range lines {
-		if l != "" && l[0] != ' ' && l[0] != '#' {
+		if l != "" && l != "\r" && l[0] != ' ' && l[0] != '#' {
 			in, indent = strings.HasPrefix(l, "fields:"), ""
 			continue
 		}

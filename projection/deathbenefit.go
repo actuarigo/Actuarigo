@@ -467,13 +467,15 @@ func (b DeathBenefitBasis) CorridorAt(attainedAge int) float64 {
 
 // Validate checks the basis.
 func (b DeathBenefitBasis) Validate() error {
-	var errs []error // nil entries are fine: errors.Join drops them
+	var errs []error
 	for i, x := range b.Corridor.Rates {
-		errs = append(errs, yamlx.AtLeast(fmt.Sprintf("corridor factor at age %d", b.Corridor.StartAge+i), x, 1))
+		if yamlx.AtLeast("", x, 1) != nil { // the label only for a failure
+			errs = append(errs, yamlx.AtLeast(fmt.Sprintf("corridor factor at age %d", b.Corridor.StartAge+i), x, 1))
+		}
 	}
-	errs = append(errs, yamlx.AboveMinusOne("NAR discount rate", b.NARDiscountRate))
+	errs = yamlx.AppendErrs(errs, yamlx.AboveMinusOne("NAR discount rate", b.NARDiscountRate))
 	if g := b.GMDB; g != nil {
-		errs = append(errs,
+		errs = yamlx.AppendErrs(errs,
 			yamlx.AboveMinusOne("GMDB roll-up rate", g.RollUp),
 			yamlx.NonNegativeInt("GMDB roll-up to age", g.RollUpToAge))
 		switch g.Withdrawals {

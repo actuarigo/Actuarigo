@@ -77,9 +77,10 @@ function atQuery() {
 
 // appPage registers one of the app's own help pages (web/help/<file>).
 function appPage(id, label, file) {
-  pages.register(id, async () => {
+  pages.register(id, async ({ shown }) => {
     shell.setCrumbs(crumbs({ label }));
     const doc = await api.help(file, "app");
+    if (!shown()) return;
     shell.main().append(h("article", { class: "card helpdoc" }, render(doc.text, { link: linker("#/" + id, "", new Set()) })));
     atQuery();
   });
@@ -99,8 +100,10 @@ pages.register("help/docs", async ({ args }) => (args.length ? docPage(args.join
 // the index says it holds. A row for a document not written yet, or one
 // the menu does not show, is left out.
 async function listPage() {
+  const shown = shell.opened();
   shell.setCrumbs(crumbs({ label: "Product documentation" }));
   const [list, index] = await Promise.all([docs(), api.help("README.md")]);
+  if (!shown()) return;
   const byName = Object.fromEntries(list.map((d) => [d.name, d]));
   const lines = index.text.split("\n");
   const at = lines.findIndex((l) => /^##\s+Documents\s*$/.test(l));
@@ -117,7 +120,7 @@ async function listPage() {
   }
   shell.main().append(h("section", { class: "card section helpdoc" },
     h("header", {}, h("h2", { text: "Product documentation" })),
-    h("p", { class: "muted", text: "What the model calculates, product by product, the valuation bases and the assets, and how it was checked." }),
+    h("p", { class: "muted", text: "What the model calculates, product by product, the valuation bases and the assets, and their limitations." }),
     h("div", { class: "md-tablewrap" }, h("table", { class: "md-table helplist" },
       h("thead", {}, h("tr", {}, h("th", { text: "Document" }), h("th", { text: "What it holds" }))),
       h("tbody", {}, rows.map(([d, holds]) => h("tr", { "data-products": d.product || "", "data-doc": d.name },
@@ -140,7 +143,9 @@ function imager(dir) {
 // search filters them); at, the crumbs when it is not opened from Product
 // documentation (the Quick start).
 async function docPage(name, at) {
+  const shown = shell.opened();
   const [list, doc] = await Promise.all([docs(), api.help(name)]);
+  if (!shown()) return;
   const embedded = new Set(list.map((d) => d.name));
   const title = (list.find((d) => d.name === name) || {}).title || name;
   shell.setCrumbs(at || crumbs({ label: "Product documentation", href: "#/help/docs" }, { label: title }));

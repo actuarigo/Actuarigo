@@ -61,7 +61,7 @@ func rulesPathOf(dir string, v any) string {
 		return ""
 	}
 	if !filepath.IsAbs(p) {
-		p = filepath.Join(dir, filepath.FromSlash(p))
+		p = yamlx.Resolve(dir, p)
 	}
 	return p
 }
@@ -186,8 +186,10 @@ func (e ruleEdits) has(prefix string) bool {
 // (edits, by rules key, each already in the file's type) into the rules
 // file's changes: each block touched written whole (wholeValue), or blank
 // (wholeValue of nil: "not given", kept a blank key so the file still
-// says it leaves the rule to each portfolio). A block whose rows are sent
-// unchanged is not written. Cost tables copied beside the rules file are
+// says it leaves the rule to each portfolio); default costs put back to
+// Default leave the file (nil), so a close does not say the file leaves
+// them blank (ACT-181). A block whose rows are sent unchanged is not
+// written. Cost tables copied beside the rules file are
 // added to *made.
 func (s *Server) rulesBlocks(vc *valuationCtx, rules, base map[string]any, rulesPath string, edits ruleEdits, made *[]string) (map[string]any, error) {
 	out := map[string]any{}
@@ -212,7 +214,10 @@ func (s *Server) rulesBlocks(vc *valuationCtx, rules, base map[string]any, rules
 		}
 		cur := blockOf(rules, ruleDefaults)
 		if !sameRule(cur, next) {
-			out[ruleDefaults] = wholeOf(next)
+			out[ruleDefaults] = nil
+			if !ruleBlank(next) {
+				out[ruleDefaults] = wholeOf(next)
+			}
 		}
 	}
 	if edits.has(ruleSpreads) {
@@ -445,7 +450,7 @@ func (s *Server) rulesFileRead(vc *valuationCtx) string {
 	}
 	if def, _ := settingDefault(vc.plan, sbaAssetRulesSetting).(string); def != "" && vc.plan != nil {
 		if !filepath.IsAbs(def) {
-			def = filepath.Join(vc.plan.Dir, def)
+			def = yamlx.Resolve(vc.plan.Dir, def)
 		}
 		return def
 	}
@@ -587,7 +592,7 @@ func (s *Server) modelStrategies() []modelStrategy {
 		ms := modelStrategy{Name: st.Name, File: st.File}
 		path := st.File
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(filepath.Dir(s.modelPath()), path)
+			path = yamlx.Rel(s.modelPath(), path)
 		}
 		raw, err := s.files().Read(path)
 		var doc map[string]any

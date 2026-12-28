@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/internal/runner"
-	"github.com/actuarigo/actuarigo/projection"
 )
 
 // sensFilesOf are the sensitivities files the model's projections name,
@@ -96,7 +96,12 @@ func (s *Server) planPortfolio(name string) (*removePlan, error) {
 			plan.Deletable = append(plan.Deletable, abs)
 		}
 	}
-	return plan, nil
+	lines, err := projectionLines(plan.model)
+	if err != nil {
+		return nil, err
+	}
+	s.refuseDeals(plan, lines, []string{name})
+	return plan, s.planStructure(plan, []string{name})
 }
 
 // planStrategy is the plan for removing a strategy no projection or
@@ -122,7 +127,11 @@ func (s *Server) planStrategy(name string) (*removePlan, error) {
 			users = append(users, removeUser{Name: p.Name, Kind: "projection"})
 		}
 	}
-	if len(users) > 0 {
+	blocks, err := s.strategyBlocks(plan.model, name)
+	if err != nil {
+		return nil, err
+	}
+	if users = append(users, blocks...); len(users) > 0 {
 		plan.refuseUsedBy(users, "choose another strategy there first")
 	}
 	dir := filepath.Dir(plan.model)
@@ -202,7 +211,7 @@ func (s *Server) planAssetLayout(plan *removePlan, abs string) (*removePlan, err
 	for _, p := range ps {
 		for _, f := range p.files() {
 			u := removeUser{Name: p.Name, Kind: "portfolio"}
-			if !strings.HasPrefix(f.Layout, projection.BuiltinPrefix) && resolve(dir, f.Layout) == abs && !slices.Contains(users, u) {
+			if !layout.Builtin(f.Layout) && resolve(dir, f.Layout) == abs && !slices.Contains(users, u) {
 				users = append(users, u)
 			}
 		}

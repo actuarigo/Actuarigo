@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/internal/layout"
 	"github.com/actuarigo/actuarigo/projection"
 )
 
@@ -66,10 +67,13 @@ func stamps(cfg *assets.Config) map[string]fileStamp {
 	out := map[string]fileStamp{}
 	poolFiles(cfg, func(_, path, _ string) {
 		path = strings.TrimSpace(path)
-		if path == "" || path == "none" || strings.HasPrefix(path, "builtin:") {
+		if path == "" || path == "none" || layout.Builtin(path) {
 			return
 		}
 		st, _ := stampOf(path) // unreadable now: the zero stamp, unequal to a readable one later
+		if racy(st.mod) {
+			st = fileStamp{} // it may change with no new stamp: loaded again next time
+		}
 		out[path] = st
 	})
 	return out

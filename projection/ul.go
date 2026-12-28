@@ -433,8 +433,11 @@ func (e *Engine) ulAccounts(mp *ModelPoint, ul *assumptions.PolicyUniversalLife,
 		if shadow, err = ulGuarantees(ul, mp, pb.Lapse, avb, contractTableLastAge(pb, mp.IssueAge)); err != nil {
 			return nil, err
 		}
-		if mg, ok := avb.Guarantee.(*MultiGuarantee); ok && e.rollAt > 0 { // a rolled snapshot's state at the start of month rollAt
-			mg.rollMonth = mp.DurationMonths + e.rollAt
+		if mg, ok := avb.Guarantee.(*MultiGuarantee); ok {
+			mg.begin(e.n)
+			if e.rollAt > 0 { // a rolled snapshot's state at the start of month rollAt
+				mg.rollMonth = mp.DurationMonths + e.rollAt
+			}
 		}
 		for k, v := range shadow {
 			values[k] = v

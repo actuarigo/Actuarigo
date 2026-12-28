@@ -1353,8 +1353,8 @@ func missingDefault(name, dflt, help string) string {
 type keepPreviewReq struct {
 	Line        string           `json:"line"`
 	KeepRecords []map[string]any `json:"keep_records"`
-	Inforce     string           `json:"inforce,omitempty"` // with layout: the wizard's sample (absolute)
-	Layout      *layoutState     `json:"layout,omitempty"`  // the wizard's layout, in place of the line's
+	Inforce     string           `json:"inforce,omitempty" path:"file"` // with layout: the wizard's sample (absolute)
+	Layout      *layoutState     `json:"layout,omitempty"`              // the wizard's layout, in place of the line's
 }
 
 // keepTotal is one numeric field's total, over the file and the rows kept.
@@ -1843,7 +1843,7 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 	type acc struct {
 		g          *recentGroup
 		ages, face float64
-		common     []map[uint16]float64
+		recs       []*issuedRecord
 		key        []string
 		age        int
 	}
@@ -1863,15 +1863,12 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		k := strings.Join(key, "\x00")
 		a := groups[k]
 		if a == nil {
-			a = &acc{g: &recentGroup{Values: map[string]string{}}, key: key, age: lowAge, common: make([]map[uint16]float64, len(ir.fields))}
+			a = &acc{g: &recentGroup{Values: map[string]string{}}, key: key, age: lowAge}
 			for i, f := range by {
 				a.g.Values[f] = key[i]
 			}
 			if band > 0 {
 				a.g.Values["issue_age"] = ageBandText(lowAge, band)
-			}
-			for i := range a.common {
-				a.common[i] = map[uint16]float64{}
 			}
 			groups[k] = a
 			order = append(order, a)
@@ -1882,11 +1879,7 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		a.g.Share += amount(rec)
 		a.ages += float64(rec.age) * rec.count
 		a.face += rec.face * rec.count
-		for i, v := range rec.vals {
-			if v != issuedMany {
-				a.common[i][v] += rec.count
-			}
-		}
+		a.recs = append(a.recs, rec)
 		total += amount(rec)
 	}
 	sort.SliceStable(order, func(i, j int) bool {
@@ -1900,7 +1893,8 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 	})
 	// The cells: the grouped fields, issue age, face, modal premium (left
 	// out under a rate_per_1000 premium), each other field the product
-	// needs at the group's most common value, and the weight.
+	// needs at the group's most common value among policies that have the
+	// values already taken (commonValues), and the weight.
 	rated := basis != nil && basis.Premium != nil && basis.Premium.Type == assumptions.RatePer1000
 	cols := slices.Clone(by)
 	cols = append(cols, "issue_age", "face")
@@ -1925,6 +1919,7 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		}
 		out.Groups = append(out.Groups, a.g)
 		n := a.g.Policies
+		common := commonValues(ir.fields, a.recs)
 		row := make([]string, 0, len(out.Columns))
 		for _, c := range cols {
 			switch {
@@ -1938,8 +1933,7 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 				row = append(row, "") // filled below using the mode the cell actually takes
 			default:
 				fi := fieldIdx[c]
-				v, _ := commonest(a.common[fi])
-				row = append(row, ir.values[fi][v])
+				row = append(row, ir.values[fi][common[fi]])
 			}
 		}
 		if modalCol >= 0 {
@@ -1955,6 +1949,49 @@ func recentIssuesOf(out *recentResp, ir *issuedRecords, product string, basis *a
 		}
 		out.Rows = append(out.Rows, append(row, strconv.FormatFloat(a.g.Share, 'g', -1, 64)))
 	}
+}
+
+// commonValues is a group's value of each field, as indexes into the
+// field's values. Where some policy holds the commonest value of every field
+// at once, those are the values. Otherwise the fields are taken in turn, the
+// premium mode first, each the commonest among the policies that hold the
+// values already taken: the values are then some policy's own, never two
+// that no policy combines (a single premium paid for three years).
+func commonValues(fields []string, recs []*issuedRecord) []uint16 {
+	pick := func(fi int, recs []*issuedRecord) (uint16, bool) {
+		by := map[uint16]float64{}
+		for _, rec := range recs {
+			if v := rec.vals[fi]; v != issuedMany {
+				by[v] += rec.count
+			}
+		}
+		return commonest(by)
+	}
+	out := make([]uint16, len(fields))
+	for fi := range fields {
+		out[fi], _ = pick(fi, recs)
+	}
+	if slices.ContainsFunc(recs, func(rec *issuedRecord) bool { return slices.Equal(rec.vals, out) }) {
+		return out
+	}
+	order := make([]int, 0, len(fields))
+	if i := slices.Index(fields, "premium_mode"); i >= 0 {
+		order = append(order, i)
+	}
+	for fi := range fields {
+		if fields[fi] != "premium_mode" {
+			order = append(order, fi)
+		}
+	}
+	for _, fi := range order {
+		v, ok := pick(fi, recs)
+		if !ok {
+			continue // past issuedCap values: none is kept
+		}
+		out[fi] = v
+		recs = slices.DeleteFunc(slices.Clone(recs), func(rec *issuedRecord) bool { return rec.vals[fi] != v })
+	}
+	return out
 }
 
 // commonest is the value with the most policies (the first seen on a tie).

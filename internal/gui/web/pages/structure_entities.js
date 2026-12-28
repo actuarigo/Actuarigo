@@ -7,6 +7,7 @@
 // dialog's pattern (confirmStructureSave). The page computes nothing.
 import { api } from "../api.js";
 import { pages, shell } from "../shell.js";
+import { leavePicks } from "../picker.js";
 import { h, button, fill, toast, switchInput } from "../ui.js";
 import { askName, nameProblem } from "../model.js";
 import { controlTable, dropdown, row, krows, sourceField, textCell, menuAt } from "../kit.js";
@@ -26,7 +27,9 @@ const askLabel = (name, label) => askName({ title: "Show " + name + " as", initi
   help: "What the pages show for " + name + ". Blank: " + name + "." });
 
 async function entitiesPage() {
+  const shown = shell.opened();
   let saved = await api.structure();
+  if (!shown()) return;
   let data = saved;
   let edits = []; // the renames and removals since the last save
   const changed = new Set();
@@ -159,10 +162,10 @@ async function entitiesPage() {
         { label: "Products", align: "right" }, { label: "Portfolios", align: "right" }],
       rows: view().blocks.map(blockRow), add: { label: "Add a block", run: addBlock, id: "add-block" } })));
   };
-  shell.setActions([button("Revert", () => shell.queueSave(() => {
+  shell.setActions([button("Revert", () => (leavePicks(), shell.queueSave(() => {
     data = saved; edits = []; changed.clear(); shell.setDirty(false); draw();
-  }), "", { id: "entities-revert" })]);
-  shell.setSave(() => shell.queueSave(async () => {
+  })), "", { id: "entities-revert" })]);
+  shell.setSave(() => shell.queuePageSave(async () => {
     const documents = Object.fromEntries([...changed].map((kind) => [kind, data.documents[kind]]));
     const dry = await api.saveStructure({ documents, edits, dry: true });
     if (!(await confirmStructureSave(dry.plan))) return false;

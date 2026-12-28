@@ -85,5 +85,5 @@ func readLayout(path, example string) ([]byte, error) {
 	if dataByName(path) {
 		return nil, &DataFileError{Path: path, Example: example}
 	}
-	return yamlx.ReadYAML(path)
+	return yamlx.ReadYAMLBytes(path) // yamlx.Parse hashes them
 }

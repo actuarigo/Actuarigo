@@ -1,10 +1,14 @@
-// ui.js: the page's building blocks: h() makes elements, store() holds
-// state with subscribers, mount() redraws a subtree, and field() returns the
-// widget for a schema field's kind. No virtual DOM: a page redraws the part
-// it owns when its state changes.
-
+// Schema controls and the page-facing exports of the shared helpers.
+import { h, button, fill, modal, askText, segmented, SEG_BASE, switchInput } from "./dom.js";
+import { num, splitNumbers, listProblem, decimalText, wholeNumber, typing, heldBefore, showKept } from "./numbers.js";
+import { pickFile, basename, tableIntoModel, pickVisit, pickFrom, pickOnBase } from "./picker.js";
 import { api } from "./api.js";
-import { sourceField, shortUnit, blankShort, sourceMenu, SOURCE_MENU, sensSwitch } from "./kit.js";
+import { forget } from "./mistyped.js";
+import { sourceField, shortUnit, blankShort, sourceMenu, SOURCE_MENU, sensSwitch, tablePick } from "./kit.js";
+
+export { h, button, fill, mount, modal, closeModals, askText, segmented, SEG_BASE, switchInput, toast } from "./dom.js";
+export { num, splitNumbers, splitByComma, howToType, listProblem, decimalText, wholeNumber, typing, heldBefore, showKept, saving, visitNow, undoing } from "./numbers.js";
+export { pickFile, basename, dirname } from "./picker.js";
 
 // baseRaw is what the base has for a field on a sensitivity's page: one
 // product's value (s.baseValue, a varying field's one rule's), every
@@ -23,92 +27,6 @@ function baseLabel(s, options, value, dflt) {
   const o = b === undefined || b === null ? null : (options || []).find((x) => String(typeof x === "object" ? x.value : x) === String(b));
   const byWord = (options || []).find((x) => typeof x === "object" && String(x.value) === String(s.base));
   return (o && (o.label || String(o.value || o))) || (byWord && byWord.label) || s.base || "none";
-}
-
-// h(tag, attrs, ...children): attrs set classes (class), text (text),
-// listeners (onclick, oninput, ...), aria-/data- attributes and properties.
-export function h(tag, attrs, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k === "text") el.textContent = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k.startsWith("aria-") || k.startsWith("data-") || k === "for" || k === "role") el.setAttribute(k, v);
-    else el[k] = v;
-  }
-  append(el, children);
-  return el;
-}
-
-function append(el, children) {
-  for (const c of children.flat(Infinity)) {
-    if (c === null || c === undefined || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-}
-
-// fill(el, ...children): el's children replaced, nulls and arrays allowed.
-export function fill(el, ...children) {
-  el.replaceChildren();
-  append(el, children);
-  return el;
-}
-
-// mount(el, render): draws render() into el and returns a function that
-// redraws it.
-export function mount(el, render) {
-  const redraw = () => {
-    const out = render();
-    el.replaceChildren();
-    append(el, [out]);
-  };
-  redraw();
-  return redraw;
-}
-
-export const button = (label, onclick, cls, attrs) => h("button", { type: "button", class: cls, onclick, ...attrs }, label);
-
-// openModals are the questions modal() is asking now, each its close.
-const openModals = new Set();
-
-// closeModals closes every question still open, as Cancel: the page
-// that asked it is gone (shell.js route), so its answer has nothing left
-// to change (walk finding 148: Base answered on a page drawn again).
-export const closeModals = () => { for (const close of [...openModals]) close(undefined); };
-
-// modal({title, body, actions, wide}): a dialog; resolves to the value of
-// the action chosen (undefined when closed).
-export function modal({ title, body, actions, wide }) {
-  return new Promise((resolve) => {
-    const dlg = h("dialog", { class: wide ? "wide" : "", "aria-label": title });
-    const close = (v) => { openModals.delete(close); dlg.close(); dlg.remove(); resolve(v); };
-    openModals.add(close);
-    dlg.append(
-      h("div", { class: "dhead" }, h("h2", { text: title }), button("✕", () => close(undefined), "x", { "aria-label": "Close" })),
-      h("div", { class: "dbody" }, body),
-      h("div", { class: "dfoot" }, (actions || [{ label: "Close" }]).map((a) =>
-        button(a.label, async () => { if (a.run && (await a.run()) === false) return; close(a.value); }, a.primary ? "primary" : ""))),
-    );
-    dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(undefined); });
-    document.body.append(dlg);
-    dlg.showModal();
-  });
-}
-
-// askText({title, label, initial}): one line of text asked in the dialog
-// (modal): a text box holding initial, Cancel and OK; Enter is OK, Escape
-// Cancel. Resolves to the text as typed, or null when canceled. The
-// page's own question in place of the browser's prompt box, which a
-// desktop window does not show.
-export async function askText({ title, label, initial = "" }) {
-  const input = h("input", { type: "text", value: initial, "aria-label": label, "data-ask-text": "",
-    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); input.closest("dialog")?.querySelector(".dfoot .primary")?.click(); } } });
-  const asked = modal({ title, body: h("label", { class: "field" }, h("span", { class: "label", text: label }), input),
-    actions: [{ label: "Cancel" }, { label: "OK", primary: true, value: true }] });
-  input.focus();
-  input.select();
-  return (await asked) ? input.value : null;
 }
 
 // editText(path, kind): the file's text in a dialog; Save text writes it
@@ -187,19 +105,9 @@ export async function askSharedFormat(others) {
     actions: [{ label: "Cancel" }, { label: "Copy it for this product only", value: "copy" }, { label: "Change it for every product", primary: true, value: "all" }] });
 }
 
-export function toast(msg, kind) {
-  let box = document.querySelector(".toasts");
-  if (!box) document.body.append((box = h("div", { class: "toasts", role: "status" })));
-  const t = h("div", { class: "toast " + (kind || ""), text: msg });
-  box.append(t);
-  setTimeout(() => t.remove(), kind === "bad" ? 7000 : 3500);
-}
-
 // ---- field widgets ----------------------------------------------------
 
 const isAbs = (p) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
-export const dirname = (p) => p.slice(0, Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"))) || "/";
-export const basename = (p) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
 export const resolvePath = (base, p) => (!p || isAbs(p) || !base ? p : base.replace(/[\\/]$/, "") + "/" + p);
 
 // clone is a deep copy of a JSON value (undefined and null pass through).
@@ -227,31 +135,10 @@ export function bigMoney(x) {
   return "$" + Math.round(v).toLocaleString("en-US");
 }
 
-// num reads a typed number: null when blank (saved as no value, never 0),
-// the number when the text is a finite number, NaN otherwise (the box is
-// marked invalid and nothing is saved: checkNumber).
-export function num(text) {
-  const s = String(text ?? "").trim();
-  if (s === "") return null;
-  const x = Number(s);
-  return Number.isFinite(x) ? x : NaN;
-}
-
-// wholeNumber keeps long decimal integers as text. Ordinary whole-number
-// fields keep their existing numeric values when the digits fit safely.
-export function wholeNumber(text, exact) {
-  const s = text.trim();
-  if (s === "") return null;
-  if (/^[+-]?\d+$/.test(s) && (exact || !Number.isSafeInteger(Number(s)))) return s;
-  const x = num(s);
-  return !Number.isNaN(x) && (exact || Number.isInteger(x) && !Number.isSafeInteger(x)) ? s : x;
-}
-
 // integerDigits returns a BigInt for an integer used in browser arithmetic.
 export function integerDigits(value) {
   const text = String(value ?? "").trim();
   if (!text) return null;
-  try { return BigInt(text); } catch { /* try decimal or scientific notation */ }
   const m = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(text);
   if (!m) return null;
   const digits = m[2] + (m[3] || "");
@@ -299,8 +186,6 @@ export const tenorWords = (t) => {
   return m ? `${m[1]} ${m[2] === "y" ? "year" : "month"}${m[1] === "1" ? "" : "s"}` : String(t ?? "");
 };
 
-export const decimalText = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? "" : String(+Number(x).toPrecision(12)));
-
 // per1000Text is an annual rate per 1,000 lives, an addition to mortality's
 // echo: 0.0005 is "0.5 per 1,000 per year".
 export const per1000Text = (x) => `${+(Number(x) * 1000).toFixed(6)} per 1,000 per year`;
@@ -344,13 +229,15 @@ export function rateEcho(inp, opt = {}) {
 // The element returned holds the input; its setValue(x) shows a value
 // written elsewhere (the other box of the same rate), without onValue.
 export function rateBox(label, value, onValue, opt = {}) {
-  const inp = h("input", { type: "text", class: "inp rate" + (opt.class ? " " + opt.class : ""), inputMode: "decimal", value: decimalText(value), "aria-label": label,
+  let held = value;
+  const put = typing(onValue, () => onValue(held ?? null));
+  const inp = h("input", { type: "text", class: "inp rate" + (opt.class ? " " + opt.class : ""), inputMode: "decimal", value: decimalText(value) || (typeof value === "string" ? value : ""), "aria-label": label, // (text the file holds is shown)
     placeholder: opt.placeholder || "", "data-key": opt.key || null, "data-rate": "",
-    oninput: () => { const x = checkNumber(inp); if (!Number.isNaN(x)) onValue(x); } });
+    oninput: () => put(checkNumber(inp)) });
   const r = rateEcho(inp, opt);
   const box = h("span", { class: "ratebox" }, inp, r.echo, opt.unit ? h("span", { class: "unit", text: opt.unit }) : null, r.hint);
   box.input = inp;
-  box.setValue = (x) => { inp.value = decimalText(x); r.update(); };
+  box.setValue = (x) => { held = x; put.reset(); inp.value = decimalText(x); r.update(); };
   return box;
 }
 
@@ -399,130 +286,18 @@ export function sumsTo(values, total, tolerance) {
   return Math.abs(sum - total) <= tolerance;
 }
 
-// lastDir is the folder the picker last listed: it opens there next time
-// (within the session) unless the field already has a file.
-let lastDir = "";
-
-// pickFile({start, mode, title}): the file browser; resolves to an absolute
-// path, or undefined. start is the field's file (its folder opens, the file
-// picked) or a folder to open when the picker has not been used yet. Above
-// the list: the shortcuts (the model folder, Home, Desktop, Documents,
-// Downloads, the drives on Windows) and a box for a typed or pasted path
-// (~ is home; a folder opens, a file opens its folder and is picked). A
-// folder that cannot be listed says so inside the dialog and the list stays
-// where it was. Keyboard: every row answers Enter (a folder opens, a file
-// is chosen), the arrows move between rows, Backspace goes up. In the
-// desktop window the system's own Open dialog answers instead, opened at
-// the same place (DW4: api.pick); the page's browser is for a browser tab
-// and for a window whose dialog fails.
-//
-// With name (a file to write, XL2a's Export to Excel…): a folder is picked
-// (mode dir) with a File name box under the list filled with name, the
-// primary button labeled action; it resolves to {dir, name}, or undefined.
-// The desktop window's own folder dialog is followed by the name, asked.
-export async function pickFile({ start, mode, title, name, action }) {
-  mode = name !== undefined ? "dir" : mode || "file";
-  // A field's file opens its folder with it picked; else the last folder.
-  const hasFile = mode !== "dir" && start && !/[\\/]$/.test(start) && /\.[^.\\/]+$/.test(basename(start));
-  const first = hasFile || !lastDir ? start || "" : lastDir;
-  try {
-    const r = await api.pick(title || "Choose a file", mode, first);
-    if (r && r.native) {
-      if (!r.path) return undefined;
-      lastDir = mode === "dir" ? r.path : dirname(r.path);
-      if (name === undefined) return r.path;
-      const n = await askText({ title: title || "File name", label: "File name", initial: name });
-      return n === null ? undefined : { dir: r.path, name: n };
-    }
-  } catch (e) { /* the page's own browser, below */ }
-  let chosen, cur = null;
-  const where = h("code", { class: "small muted" });
-  const err = h("div", { class: "werr small pick-error hidden", role: "alert" });
-  const places = h("div", { class: "row places", role: "group", "aria-label": "Places" });
-  const list = h("div", { class: "browser", role: "listbox", "aria-label": "Files" });
-  const goBox = h("input", { type: "text", class: "mono grow", placeholder: "Go to a folder or file", "aria-label": "Go to a folder or file", spellcheck: false,
-    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); goTo(); } } });
-  const say = (e, dir) => {
-    const name = basename(String(dir || "").replace(/[\\/]+$/, "")) || dir;
-    err.textContent = e.permission
-      ? `Actuarigo is not allowed to open ${name}. On a Mac, allow it under System Settings › Privacy & Security › Files and Folders (or Full Disk Access), then try again.`
-      : e.message;
-    err.classList.remove("hidden");
-  };
-  const rows = () => [...list.querySelectorAll(".entry")];
-  const pick = (r, e) => {
-    chosen = r.dir + r.sep + e.name;
-    rows().forEach((x) => x.classList.toggle("sel", x.dataset.name === e.name && !x.classList.contains("up")));
-  };
-  const up = () => cur && cur.parent && load(cur.parent, { focus: true });
-  const load = async (dir, { focus, exact } = {}) => {
-    let r;
-    try {
-      r = await api.browse(dir, mode, true, exact);
-    } catch (e) {
-      say(e, dir);
-      return false;
-    }
-    err.classList.add("hidden");
-    cur = r;
-    lastDir = r.dir;
-    where.textContent = r.dir;
-    if (!places.childNodes.length) fill(places, (r.places || []).map((p) => button(p.label, () => load(p.path, { focus: true }), "small", { title: p.path, "data-place": p.label })));
-    const row = (cls, label, attrs) => h("div", { class: "entry " + cls, tabIndex: 0, role: "option", ...attrs }, label);
-    fill(list,
-      r.parent ? row("dir up", "↑ Up to " + r.parent_name, { onclick: up, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); up(); } } }) : null,
-      (r.entries || []).map((e) => row(e.dir ? "dir" : "", e.name, { "data-name": e.name,
-        onclick: () => (e.dir ? load(r.dir + r.sep + e.name, { focus: true }) : pick(r, e)),
-        ondblclick: () => { if (!e.dir) { pick(r, e); dlgDone(); } },
-        onkeydown: (k) => {
-          if (k.key !== "Enter") return;
-          k.preventDefault();
-          if (e.dir) load(r.dir + r.sep + e.name, { focus: true });
-          else { pick(r, e); dlgDone(); }
-        } })));
-    chosen = mode === "dir" ? r.dir : undefined;
-    if (r.file && mode !== "dir") {
-      const e = (r.entries || []).find((x) => x.name === r.file);
-      if (e) { pick(r, e); rows().find((x) => x.dataset.name === r.file)?.scrollIntoView({ block: "nearest" }); }
-    }
-    if (focus) (rows().find((x) => x.classList.contains("sel")) || rows()[0])?.focus();
-    return true;
-  };
-  const goTo = async () => {
-    const p = goBox.value.trim();
-    if (p && (await load(p, { exact: true, focus: true }))) goBox.value = "";
-  };
-  list.addEventListener("keydown", (e) => {
-    const all = rows(), i = all.indexOf(document.activeElement);
-    if (e.key === "Backspace") { e.preventDefault(); up(); }
-    else if (e.key === "ArrowDown" && i < all.length - 1) { e.preventDefault(); all[i + 1].focus(); }
-    else if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); all[i - 1].focus(); }
-  });
-  let dlgDone = () => {};
-  const nameBox = name === undefined ? null : h("input", { type: "text", class: "mono grow", value: name, "aria-label": "File name", "data-pick-name": "", spellcheck: false,
-    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); dlgDone(); } } });
-  const p = modal({ title: title || "Choose a file", wide: true, body: [places, h("div", { class: "row" }, goBox, button("Go", goTo, "small")), where, err, list,
-    nameBox ? h("label", { class: "row pick-name" }, h("span", { text: "File name" }), nameBox) : null],
-    actions: [{ label: "Cancel" }, { label: action || "Choose", primary: true, value: "ok" }] });
-  dlgDone = () => document.querySelector("dialog .dfoot .primary")?.click();
-  if (!(await load(first, { focus: true })) && first) await load("", { focus: true });
-  if (nameBox) { nameBox.focus(); nameBox.setSelectionRange(0, Math.max(0, name.lastIndexOf(".")) || name.length); }
-  if ((await p) !== "ok") return undefined;
-  return nameBox ? { dir: chosen, name: nameBox.value } : chosen;
-}
-
 // numberInput is a number box. A rate or share (def.rate, from its unit
 // in schema.go) is typed as a decimal, with its percent echo beside it
 // and, for a share (def.share), the hint above 1 (rateEcho).
 // Its gray text is def.placeholder, else the field's default.
 function numberInput(def, value, onChange) {
   const muted = def.role === "scale" || def.role === "additive";
+  const put = typing(onChange, heldBefore(value, onChange));
   const inp = h("input", { type: "text", inputMode: "decimal", value: value ?? "", "aria-label": def.name, placeholder: def.placeholder ?? (def.default != null && typeof def.default !== "object" ? String(def.default) : ""),
     "data-rate": def.rate ? "" : null,
     oninput: () => {
       wrap.classList.remove("muted-value");
-      const x = checkNumber(inp, wholeNumberField(def) ? (t) => wholeNumber(t, def.exact_integer) : num, msg);
-      if (!Number.isNaN(x)) onChange(x);
+      put(checkNumber(inp, wholeNumberField(def) ? (t) => wholeNumber(t, def.exact_integer) : num, msg));
     } });
   const neutral = (def.role === "scale" && Number(value) === 1) || (def.role === "additive" && Number(value) === 0);
   const msg = h("span", { class: "errtext" });
@@ -533,6 +308,13 @@ function numberInput(def, value, onChange) {
   const wrap = h("div", { class: "num-input" + (def.after ? " sentence" : "") + (muted && neutral ? " muted-value" : "") }, def.prefix ? h("span", { class: "opsym", text: def.prefix }) : null, inp, r ? r.echo : null, tail, msg, r ? r.hint : null);
   return wrap;
 }
+
+// ruleSens is a field's sensitivity state for a value inside the rules
+// editor (ctx.inRule): a new rule list replaces the whole inherited value,
+// so its cells are editable at once, while the field itself still says Base
+// (or Scale or Add, which the rules replace).
+const ruleSens = (ctx) => (ctx.inRule && ctx.sensitivity?.state
+  ? Object.create(ctx.sensitivity, { state: { value: "" }, lose: { value: true } }) : ctx.sensitivity || null);
 
 // numberField is a number on a kit page: the source field, Value only
 // (a Varying field's in-force source is varies.js'), its unit in the unit
@@ -554,17 +336,19 @@ function numberField(def, value, onChange, ctx) {
     m.textContent = msg;
   };
   const opts = ctx.source || {};
+  const sens = ruleSens(ctx);
+  const put = typing(onChange, heldBefore(value, onChange, sens));
   const shown = wholeNumberField(def) ? String(value) : decimalText(value) || String(value);
   el = sourceField({ name: def.name, value: value === null || value === undefined ? "" : shown, unit: shortUnit(def),
     blankMeaning: def.blank, placeholder: def.placeholder ?? (def.default != null && typeof def.default !== "object" ? String(def.default) : ""),
     sources: opts.sources, columns: opts.columns, more: opts.more, inherited: !!ctx.inherited, disabled: !!def.disabled,
-    onSource: opts.onSource, sensitivity: ctx.sensitivity || null,
+    onSource: opts.onSource, sensitivity: sens,
     onValue: (t) => {
       const x = wholeNumberField(def) ? wholeNumber(t, def.exact_integer) : num(t);
-      if (Number.isNaN(x)) return say(`Must be a number — you typed ${t.trim()}`);
-      if (x !== null && def.share && (x < 0 || x > 1)) say(`Must be between 0 and 1 — you typed ${t.trim()}`);
+      if (Number.isNaN(x)) say(`Must be a number — you typed ${t.trim()}`);
+      else if (x !== null && def.share && (x < 0 || x > 1)) say(`Must be between 0 and 1 — you typed ${t.trim()}`);
       else say("");
-      onChange(x);
+      put(x);
     } });
   if (el.input && def.rate) el.input.dataset.rate = "";
   return el;
@@ -590,8 +374,20 @@ export async function tableChoices(dir, cur, o = {}) {
   return [{ label: SOURCE_MENU.table, value: "drawer", drawer: { dir, cur: cur || "", noNew: !!o.noNew, rule: !!o.noNew, own: !!o.own, relative: !!o.relative, shape: o.shape || "" }, now: cur ? basename(String(cur)) : "" }];
 }
 
-// browseTable asks for a table file from the file picker (null when none).
-export const browseTable = (dir, cur, title) => pickFile({ start: resolvePath(dir, cur) || dir, title });
+// browseTable asks for a table file from the file picker (nothing when
+// none): one outside the model is copied into it first, and the copy is
+// the answer (picker.js tableIntoModel). uses is the table the input
+// reads now (cur, unless the input is on something else): picked again it
+// is no change, as in the table browser (kit.js drawerPick), so the read
+// keeps its columns and its other keys (ACT-458). On Base it is a change:
+// the base's table becomes the sensitivity's own.
+export const browseTable = async (dir, cur, title, uses = cur) => {
+  const at = pickVisit(), onBase = pickOnBase();
+  const p = await pickFile({ start: resolvePath(dir, cur) || dir, title });
+  if (!p) pickFrom(null);
+  const file = await tableIntoModel(p, { at, name: title, uses });
+  return file && !onBase && tablePick({ dir, cur: uses }).same(file) ? undefined : file;
+};
 
 // fileSource is a table source field on Table (tableField's): ctx may
 // also give named (#name without a page of its own), toValue() ("Value"
@@ -606,18 +402,29 @@ function fileSource(def, value, onChange, ctx, std) {
   // asked (ctx.named); elsewhere the path as written.
   const named = !!ctx.tableHref || !!ctx.named;
   const shown = (p) => (named ? tableName(p) : p);
-  const set = (p) => { cur = p; if (el.input) { el.input.value = shown(p); el.input.title = p; } onChange(p); look(); };
+  // A rule's table, one of several, opens its own file: the key's page alone
+  // would stand for every rule (tablepage.js).
+  const chev = ctx.inRule && ctx.pageHref ? h("a", { class: "chev", "data-table-page": def.key || "", "aria-label": def.name + ": open the table", text: "›" }) : null;
+  const link = () => { if (chev) { chev.hidden = !cur || isFlatRate(cur); chev.href = ctx.pageHref + "?file=" + encodeURIComponent(cur || ""); } };
+  link();
+  const set = (p) => { cur = p; if (el.input) { el.input.value = shown(p); el.input.title = p; } onChange(p); link(); look(); };
   const browse = async () => {
     const p = await browseTable(dir, cur, def.name);
     if (p) set(p);
   };
+  const sensitivity = ruleSens(ctx);
   const more = ctx.more || [];
   // The coverage check of a table on a line's records (TB2a, D12: the
   // amber field), a standard table's included (TB5).
-  const coverage = ctx.line && def.key && cur && !isFlatRate(cur) ? { line: ctx.line, key: def.key, file: cur, between: ctx.tableBetween || undefined } : null;
+  const coverage = ctx.line && def.key && cur && !isFlatRate(cur) ? { line: ctx.line, key: def.coverageKey || def.key, file: cur, between: ctx.tableBetween || undefined } : null;
   const el = sourceField({ name: def.name, value: shown(cur), unit: def.unit_tab || "table", tab: "Table", inherited: !!ctx.inherited, blankMeaning: def.blank, coverage, tableCoverage: !!coverage,
-    sensitivity: ctx.sensitivity || null,
-    onValue: (t) => { if (!named || (el.input && document.activeElement === el.input)) { cur = named ? t.trim() : t; el.input.title = cur; onChange(cur); } },
+    sensitivity,
+    onValue: (t) => {
+      // A rate typed where only a table file loads is not taken: said at
+      // the field, the table kept (def.no_flat_rate).
+      if (def.no_flat_rate) { const flatTyped = isFlatRate(t); labelErr(el, flatTyped ? NO_FLAT_RATE : ""); if (flatTyped) return; }
+      if (!named || (el.input && document.activeElement === el.input)) { cur = named ? t.trim() : t; el.input.title = cur; onChange(cur); link(); }
+    },
     menu: async () => ({
       // The standard menu (kit.js sourceMenu): ctx.extra's Default and
       // In-force (the improvement scale's, UI03), Value with ctx.toValue,
@@ -639,7 +446,7 @@ function fileSource(def, value, onChange, ctx, std) {
       } }) });
   // On a sensitivity's page a table on Base is not tinted (P5).
   el.classList.add("table");
-  if (!(ctx.sensitivity && ctx.sensitivity.state === "base")) el.classList.add("linked");
+  if (sensitivity?.state !== "base") el.classList.add("linked");
   if (el.input && !named) { el.input.inputMode = "text"; if (cur) el.input.title = cur; if (!def.blank) el.input.placeholder = "table file"; }
   if (el.input && named) {
     const inp = el.input;
@@ -690,6 +497,10 @@ function fileSource(def, value, onChange, ctx, std) {
   // Every field on Table reaches its table's page (TB2b, D4): a chevron,
   // the file shown as written.
   if (!ctx.tableHref && def.table_shape) setTimeout(look, 0);
+  if (ctx.inRule) {
+    if (ctx.tableHref) setTimeout(look, 0);
+    return chev ? h("div", { class: "tsrc", "data-table-source": def.key || "" }, el, chev) : el;
+  }
   if (!ctx.tableHref && ctx.pageHref && cur) return h("div", { class: "tsrc", "data-table-source": def.key || "" }, el,
     h("a", { class: "chev", href: ctx.pageHref, "data-table-page": def.key || "", "aria-label": def.name + ": open the table", text: "›" }));
   if (!ctx.tableHref) return el;
@@ -726,6 +537,23 @@ export const tableHooks = {};
 // varies by policy (v_path). Elsewhere (a rule's table in the rules
 // editor) Value and Table; with ctx.toValue (the improvement's scale) the
 // table source as it was.
+// labelErr marks a source field (el) wrong, msg under its row's label (a
+// kit row's, else its form field's; with neither, after it); "" clears both.
+export function labelErr(el, msg) {
+  el.classList.toggle("err", !!msg);
+  const row = el.closest(".row"), form = el.closest(".field");
+  const host = (row && row.querySelector(":scope > .lbl")) || (form && form.querySelector(".lbl")) || form || row || el.parentNode;
+  if (!host) return;
+  let m = host.querySelector(":scope > .errtext[data-num-err]");
+  if (!msg) { if (m) m.remove(); return; }
+  if (!m) host.append((m = h("div", { class: "errtext", "data-num-err": "" })));
+  m.textContent = msg;
+}
+
+// NO_FLAT_RATE is what a field that takes only a table file says of a
+// rate typed in its place.
+export const NO_FLAT_RATE = "Takes a table file, not a single rate: choose a table file";
+
 export function tableField(def, value, onChange, ctx) {
   // A standard table's {file, between} (TB5): its file shown, the mapping
   // kept while the file stays.
@@ -758,12 +586,16 @@ export function tableField(def, value, onChange, ctx) {
     // files themselves, picked as they are.
     // A table of a declared shape takes no flat rate (a spread table is
     // read by rating and years to maturity).
-    return sourceMenu({ mode, noDefault: !whole, noValue: !!def.table_shape, blank: def.blank ? blankShort(def.blank) : "none", valueSmall: "one rate for the whole table",
+    // def.no_flat_rate: the loader takes only a table file (the bonus
+    // cash value table), so no Value, here or in a rule's row.
+    return sourceMenu({ mode, noDefault: !whole, noValue: !!def.table_shape || !!def.no_flat_rate, blank: def.blank ? blankShort(def.blank) : "none", valueSmall: "one rate for the whole table",
       columns: varying ? cols : false, columnOn: (c) => mode === "inforce" && codes && c.value === codesHeader(),
       // (A table of a declared shape: a file picked is written relative
       // to the field's folder, as its file is spelled.)
       tables: await tableChoices(ctx.dir || "", mode === "table" ? path : "", { relative: !!def.table_shape, shape: def.table_shape || "" }), tablesAsIs: true, varies: varying ? {} : false, more: ctx.more || [] }).items;
   };
+  // The codes dialog's context: whether a code may read a flat rate.
+  const codesCtx = def.no_flat_rate ? { ...ctx, noFlatRate: true } : ctx;
   const codesHeader = () => (codes && tableHooks.codesWords ? tableHooks.codesWords(ctx, codes).header : codes ? codes.from_inforce : "");
   const redraw = (m) => { mode = m; box.dataset.tableMode = m; draw(); };
   const pick = async (v, anchor) => {
@@ -774,7 +606,7 @@ export function tableField(def, value, onChange, ctx) {
       return true;
     }
     if (v.startsWith("inforce:")) {
-      const r = tableHooks.codes && (await tableHooks.codes(ctx, v.slice(8), codes));
+      const r = tableHooks.codes && (await tableHooks.codes(codesCtx, v.slice(8), codes));
       if (r) ctx.form.setValue(def.key, [{ when: {}, raw: r }]);
       return true;
     }
@@ -794,25 +626,19 @@ export function tableField(def, value, onChange, ctx) {
   const draw = () => {
     if (mode === "table") return box.replaceChildren(fileSource(def, cur, (p) => { cur = p; onChange(p); }, ctx, std));
     let el;
-    const err = (msg) => {
-      el.classList.toggle("err", !!msg);
-      const row = box.closest(".field");
-      const host = row ? row.querySelector(".lbl") || row : null;
-      if (!host) return;
-      let m = host.querySelector(":scope > .errtext[data-num-err]");
-      if (!msg) { if (m) m.remove(); return; }
-      if (!m) host.append((m = h("div", { class: "errtext", "data-num-err": "" })));
-      m.textContent = msg;
-    };
+    const err = (msg) => labelErr(el, msg);
+    const was = cur, before = heldBefore(was, onChange, ctx.sensitivity);
+    const put = typing((x) => { cur = x; onChange(x); }, () => { cur = was; before(); });
     const typed = (t) => {
       const x = num(t);
       // A file name typed (a path, or ending .csv) is the table itself:
       // Table, as picked from the menu.
       if (Number.isNaN(x) && /[\\/]|\.csv$/i.test(t.trim())) { err(""); cur = t.trim(); onChange(cur); return; }
-      if (Number.isNaN(x)) return err(`Must be a number — you typed ${t.trim()}`);
+      if (Number.isNaN(x)) { err(`Must be a number — you typed ${t.trim()}`); return put(x); }
+      // A rate typed where only a table file loads is not taken.
+      if (def.no_flat_rate) return err(NO_FLAT_RATE);
       err("");
-      cur = x;
-      onChange(x);
+      put(x);
     };
     if (mode === "inforce") {
       const w = tableHooks.codesWords ? tableHooks.codesWords(ctx, codes) : { header: codes.from_inforce, text: "" };
@@ -824,7 +650,7 @@ export function tableField(def, value, onChange, ctx) {
         if (!lbl || !box.isConnected) return;
         lbl.querySelectorAll("[data-table-codes]").forEach((x) => x.remove());
         lbl.append(h("small", { "data-table-codes": "" }, w.text + " ",
-          button("Edit codes", async () => { const r = tableHooks.codes && (await tableHooks.codes(ctx, w.header, codes)); if (r) ctx.form.setValue(def.key, [{ when: {}, raw: r }]); }, "link small", { "data-table-edit-codes": "" })));
+          button("Edit codes", async () => { const r = tableHooks.codes && (await tableHooks.codes(codesCtx, w.header, codes)); if (r) ctx.form.setValue(def.key, [{ when: {}, raw: r }]); }, "link small", { "data-table-edit-codes": "" })));
       }, 0);
       return;
     }
@@ -832,7 +658,8 @@ export function tableField(def, value, onChange, ctx) {
     // rate.
     el = sourceField({ name: def.name, mode, value: mode === "value" ? decimalText(cur) || (cur ?? "") : "", unit: mode === "value" ? valueUnit : def.unit_tab || "table",
       blankMeaning: def.blank, inherited: !!ctx.inherited, menu, pick: true, sensitivity: ctx.sensitivity || null,
-      onValue: (t) => { if (mode === "default" && String(t).trim() === "") return; typed(t); } });
+      // Cleared again, a Default is as it was before the typing.
+      onValue: (t) => { if (mode === "default" && String(t).trim() === "") { err(""); return put(NaN); } typed(t); } });
     if (mode === "default" && el.input) el.input.addEventListener("blur", () => { if (!blank(cur)) setTimeout(() => box.isConnected && redraw("value"), 0); });
     if (mode === "value" && el.input) el.input.dataset.flatRate = "";
     // A Default that is a table of its own (ctx.defaultHref: a shipped
@@ -980,14 +807,20 @@ export function rangeEditor(o) {
   const valueCell = (r, i, ci, onValue = () => {}) => {
     const c = cols[ci];
     const f = fromOf(i);
+    const was = r.v[ci];
+    const set = (x) => { r.v[ci] = x; emit(); comp(); onValue(); };
+    // (A cell left blank keeps what it held, and shows it: in a list by
+    // year the loader reads a blank as 0, never as no value.)
+    const put = typing(set, () => set(was));
     if (c.choice) {
       return h("div", { class: "rc rval rchoice" }, segmented(`${c.name || o.name}, ${yearsText(f, r.to)}`, c.choice, r.v[ci] ?? c.first,
         (x) => { r.v[ci] = x; emit(); comp(); onValue(); }, { class: "small" }));
     }
     const inp = h("input", { type: "text", inputMode: "decimal", class: "rv", value: shown(r.v[ci]), "data-col": ci,
       "aria-label": `${c.name || o.name}, ${yearsText(f, r.to)}`,
-      oninput: () => { const x = checkNumber(inp); if (x !== null && !Number.isNaN(x)) { r.v[ci] = x; emit(); comp(); onValue(); } } });
+      oninput: () => put(checkNumber(inp) ?? NaN) });
     const echo = c.rate ? rateEcho(inp, { share: c.share }) : null;
+    showKept(inp, () => shown(r.v[ci]), echo && echo.update);
     return h("div", { class: "rc rval" }, inp, echo ? [echo.echo, echo.hint] : null);
   };
   let comp = () => {};
@@ -1002,10 +835,12 @@ export function rangeEditor(o) {
       placeholder: last ? "end" : "",
       onchange: () => {
         const text = inp.value.trim();
-        const t = Number(text);
-        const bad = (m) => { inp.classList.add("invalid"); inp.setAttribute("aria-invalid", "true"); err.say("to", m); };
+        const t = num(text);
+        // (The box's title has Save refused, and named: mistyped.js.)
+        const bad = (m) => { inp.classList.add("invalid"); inp.setAttribute("aria-invalid", "true"); inp.title = `Must be a whole number from ${f} — you typed ${text}`; err.say("to", m); };
         if (text === "" && !last) return bad(`${o.through} is blank above the last row: only the last row may be left blank, to run to the end of the policy.`);
-        if (text !== "" && (!Number.isInteger(t) || t < f)) {
+        if (text !== "" && !Number.isInteger(t)) return bad(`Must be a ${Number.isNaN(t) ? "" : "whole "}number — you typed ${text}`);
+        if (text !== "" && t < f) {
           return bad(i === 0 ? `${o.through} must be a whole number, 1 or more.` : `${o.through} ${text} is not after the row above (month ${f - 1}).`);
         }
         r.to = text === "" ? null : t;
@@ -1020,8 +855,8 @@ export function rangeEditor(o) {
     if (r.to === null) return h("div", { class: "rc ryears" }, h("span", { class: "rfrom", text: String(f) }), h("span", { class: "muted", text: " on" }));
     const inp = h("input", { type: "text", inputMode: "numeric", class: "rto", value: String(r.to), "aria-label": `${o.name}, ${plural(cell)} from ${f}: to`,
       onchange: () => {
-        const t = Number(inp.value.trim());
-        if (!Number.isInteger(t) || t < f) { inp.classList.add("invalid"); inp.title = `A whole number from ${f}`; return; }
+        const t = num(inp.value);
+        if (!Number.isInteger(t) || t < f) { inp.classList.add("invalid"); inp.title = `Must be a whole number from ${f} — you typed ${inp.value.trim()}`; return; }
         r.to = t;
         // The ranges below start after it: those it now covers are merged in.
         while (rows[i + 1] && rows[i + 1].to !== null && rows[i + 1].to <= t) rows.splice(i + 1, 1);
@@ -1100,38 +935,76 @@ export function rangeEditor(o) {
   };
   const listText = () => toLists()[0].map(shown).join(", ");
   const columnsText = () => { const ls = toLists(); return (ls[0] || []).map((_, y) => ls.map((l) => shown(l[y])).join("\t")).join("\n"); };
+  // readPaste reads the paste box: the lists, or problem, why it cannot. A
+  // spreadsheet's column pasted (pasted: its lines) is a text a line; a line
+  // with tabs is a cell a tab. A blank line keeps its place, and is a problem:
+  // left out, the values after it would each move up a year.
+  let pasted = null;
   const readPaste = (text) => {
-    const lines = String(text).replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
-    let lists;
     if (oneColumn) {
-      const first = lines.flatMap((l) => l.split(/[\s,;]+/)).filter(Boolean).map(num);
-      lists = cols.map((c, ci) => (ci === 0 ? first : first.map(() => c.first ?? 0)));
+      const texts = (pasted && pasted.text === text ? pasted.lines : splitNumbers(text));
+      return { problem: listProblem(texts, undefined, { noBlank: true }), lists: cols.map((c, ci) => texts.map((t) => (ci === 0 ? num(t) : c.first ?? 0))) };
     }
-    else lists = cols.map((c, ci) => lines.map((l) => num(l.split(/\t|[\s,;]+/).filter(Boolean)[ci])));
-    if (lists.some((l) => l.some((x) => x === null || (typeof x === "number" && Number.isNaN(x))))) return null;
-    return lists;
+    const body = String(text).replace(/\r/g, "").replace(/\s+$/, "");
+    const typed = body ? body.split("\n") : [], lines = typed.map((l) => (l.includes("\t") ? l.split("\t") : splitNumbers(l)));
+    let problem = "";
+    for (const [i, l] of lines.entries()) for (const [ci, c] of cols.entries()) {
+      const where = () => ` in ${c.label || c.name}, line ${i + 1}`;
+      problem = problem || listProblem([l[ci]], where, { noBlank: true, one: typed[i].includes("\t") });
+    }
+    return { problem, lists: cols.map((_, ci) => lines.map((l) => num(l[ci]))) };
+  };
+  const pasteErr = h("div", { class: "errtext", "data-list-err": "" });
+  // refuse marks the paste box, and says why under it ("": it reads).
+  const refuse = (el, problem) => {
+    el.classList.toggle("invalid", !!problem);
+    if (problem) el.setAttribute("aria-invalid", "true"); else el.removeAttribute("aria-invalid");
+    el.title = pasteErr.textContent = problem;
   };
   const pasteBox = () => {
+    pasteErr.textContent = "";
     const apply = (el) => {
-      const ls = checkNumber(el, (t) => readPaste(t) || NaN);
-      if (Number.isNaN(ls)) return;
-      rows = fromLists(ls, !everyYear);
+      const r = readPaste(el.value);
+      refuse(el, r.problem);
+      pasteErr.dataset.listText = el.value;
+      // (Text typed again by a page drawn again: its box is shown.)
+      if (r.problem) { pasting = true; el.classList.remove("hidden"); pasteHint.classList.remove("hidden"); return; }
+      rows = fromLists(r.lists, !everyYear);
       change();
     };
     if (oneColumn) {
       // A spreadsheet column pasted into the one-line box keeps its years
-      // apart: its line breaks become commas.
+      // apart: its line breaks become commas, and so does the place it is
+      // pasted at. It is read at once: a value a page sets fires no change
+      // when the box is left. Rows of several columns are no list: said, and
+      // nothing pasted.
       const inp = h("input", { type: "text", class: "mono" + (pasting ? "" : " hidden"), value: listText(), "aria-label": o.name + " as a list", spellcheck: false,
         onchange: (e) => apply(e.target),
         onpaste: (e) => {
           const t = e.clipboardData && e.clipboardData.getData("text");
           if (!t || !/[\n\t]/.test(t)) return;
           e.preventDefault();
-          inp.setRangeText(t.replace(/\r/g, "").trim().split(/[\n\t]+/).join(", "), inp.selectionStart, inp.selectionEnd, "end");
+          const byLine = t.replace(/\r/g, "").replace(/\s+$/, "").split("\n").map((l) => l.replace(/\t+$/, ""));
+          if (byLine.length > 1 && byLine.some((l) => l.includes("\t"))) { refuse(inp, "Paste one column: these rows have more. Nothing was pasted."); return; }
+          const lines = byLine.flatMap((l) => l.split("\t")).map((l) => l.trim());
+          const before = inp.value.slice(0, inp.selectionStart).replace(/\s*[,;]?\s*$/, ""), after = inp.value.slice(inp.selectionEnd).replace(/^\s*[,;]?\s*/, "");
+          inp.value = [before, lines.join(", "), after].filter((x, i) => i === 1 || x !== "").join(", ");
+          pasted = before || after ? null : { text: inp.value, lines };
+          inp.dispatchEvent(new Event("change", { bubbles: true }));
         } });
       return inp;
     }
     return h("textarea", { class: "mono" + (pasting ? "" : " hidden"), rows: 6, value: columnsText(), "aria-label": o.name + " as columns", spellcheck: false, onchange: (e) => apply(e.target) });
+  };
+  // (A space separates here, so 1 000 is two values: said while it is open.)
+  const pasteHint = h("div", { class: "muted small", "data-paste-hint": "", text: "A space separates values: type 1000, not 1 000." });
+  // letGo: the box closed over text that was refused: the text goes, and
+  // its message, and the values stay as the rows show them.
+  const letGo = (el) => {
+    if (!pasteErr.textContent) return;
+    forget(el);
+    el.value = oneColumn ? listText() : columnsText();
+    refuse(el, "");
   };
   const draw = () => {
     const fs = folds();
@@ -1170,8 +1043,9 @@ export function rangeEditor(o) {
       h("div", { class: "row rfoot" },
         button(o.addLabel || "+ Add a range", add, "small", { "data-add-range": "" }),
         rows.length && !direct ? button(everyYear ? "Show ranges" : "Show every year", () => { everyYear = !everyYear; rows = fromLists(toLists(), !everyYear); draw(); }, "link small", { "aria-pressed": String(everyYear), "data-every-year": "" }) : null,
-        button(o.pasteFirst || (many ? "Paste columns" : "Paste a column"), () => { pasting = !pasting; paste.classList.toggle("hidden", !pasting); if (pasting) paste.focus(); }, "link small", { "data-paste": "" })),
-      paste);
+        button(o.pasteFirst || (many ? "Paste columns" : "Paste a column"), () => { pasting = !pasting; for (const el of [paste, pasteHint]) el.classList.toggle("hidden", !pasting); if (pasting) paste.focus(); else letGo(paste); }, "link small", { "data-paste": "" })),
+      paste, pasteErr, pasteHint);
+    pasteHint.classList.toggle("hidden", !pasting);
   };
   draw();
   return box;
@@ -1181,7 +1055,9 @@ function pathInput(def, value, onChange, ctx) {
   const inp = h("input", { type: "text", value: value ?? "", "aria-label": def.name, placeholder: def.placeholder || "file, relative to this file", spellcheck: false, oninput: () => onChange(inp.value) });
   const preview = h("div");
   const browse = button("Browse", async () => {
-    const p = await pickFile({ start: resolvePath(ctx.dir, inp.value) || ctx.dir, title: def.name });
+    // A table (def.is_table) goes into the model; any other file is named
+    // where it is.
+    const p = await (def.is_table || def.kind === "v_path" ? browseTable(ctx.dir, inp.value, def.name) : pickFile({ start: resolvePath(ctx.dir, inp.value) || ctx.dir, title: def.name }));
     if (p) { inp.value = p; onChange(p); }
   }, "small");
   const show = def.kind === "v_path" || /\.csv$/i.test(inp.value || "") ? button("Preview", async () => {
@@ -1214,6 +1090,14 @@ export function choiceOptions(def) {
   return (def.options || []).map((o) => (typeof o === "string" ? { value: o, label: o.replace(/_/g, " ") } : { label: o.value, ...o }));
 }
 
+// ownPart is what a setting not typed of a block says on Every product, where
+// it is each product's own ("each product's own", ctx.ownPart: form.js); ""
+// elsewhere, and inside a rule, whose settings left out run at their blanks.
+// beside: the part is a scale or spread (by its key) beside the tenor or
+// earned rate typed, which a save clears, so it runs at its blank; one the
+// file still leaves to each product (ctx.leftParts) is theirs.
+export const ownPart = (ctx, beside = "") => (ctx && !ctx.inRule && (!beside || (ctx.leftParts || []).includes(beside)) && ctx.ownPart) || "";
+
 const widgets = {};
 
 // register(kind, fn) adds a widget for a kind (widgets.js, decrement.js).
@@ -1237,9 +1121,9 @@ export function field(def, value, onChange, ctx) {
       if (ctx && ctx.kit && !def.after && !def.prefix) return numberField(def, value, onChange, ctx);
       return numberInput(def, value, onChange);
     case "bool": {
-      // A yes/no left blank is no.
+      // A yes/no left blank is no (def.unmarked: neither, not chosen yet).
       const on = value === true || value === "true";
-      const off = !on;
+      const off = !on && !(def.unmarked && (value === undefined || value === null));
       // A layout may name the two answers for its page (options true and
       // false: "No, withdrawals only").
       // In a sensitivity (SN2b): Base · On · Off in the switch's place, a
@@ -1265,6 +1149,15 @@ export function field(def, value, onChange, ctx) {
     }
     case "choice": {
       const opts = choiceOptions(def);
+      // An option with no value ("") is the key left blank, named: chosen,
+      // it clears the key; a sensitivity's own blank where the base sets
+      // one (Default), else Base.
+      const blankOption = opts.some((o) => o.value === "");
+      const picked = (v) => {
+        const sn = ctx && ctx.sensitivity;
+        if (v !== "" || !blankOption) return onChange(v);
+        return sn ? sn.pick(sn.every || sn.baseSet ? "default" : "base") : onChange(null);
+      };
       // A layout's pick (def.pick): the options side by side, the field's
       // default chosen while nothing is written.
       // In a sensitivity (SN2a) Base first, its words the base's choice.
@@ -1273,8 +1166,8 @@ export function field(def, value, onChange, ctx) {
       // the value the page holds now.
       const baseChoice = s && (s.baseValue !== undefined ? s.baseValue : value) != null ? (s.baseValue !== undefined ? s.baseValue : value) : def.default;
       const sens = s ? { state: s.state === "base" ? "base" : "", base: s.every ? baseLabel(s, opts, value, def.default) : (opts.find((o) => o.value === String(baseChoice ?? "")) || {}).label || baseLabel(s, opts, value, def.default), title: s.baseTitle, pick: s.pick } : null;
-      if (def.pick || (ctx && ctx.kit && !def.dropdown && opts.length <= 4 && !opts.some((o) => o.group))) return segmented(def.name, opts.map((o) => [o.value, o.label]), value ?? def.default, onChange, { sensitivity: sens });
-      const option = (o) => h("option", { value: o.value, text: o.label, selected: o.value === String(value) });
+      if (def.pick || (ctx && ctx.kit && !def.dropdown && opts.length <= 4 && !opts.some((o) => o.group))) return segmented(def.name, opts.map((o) => [o.value, o.label]), value ?? def.default ?? (blankOption ? "" : undefined), picked, { sensitivity: sens });
+      const option = (o) => h("option", { value: o.value, text: o.label, selected: o.value === String(value ?? "") });
       // Options with a group go under one <optgroup> per group, in order.
       const parts = [];
       for (const o of opts) {
@@ -1288,13 +1181,13 @@ export function field(def, value, onChange, ctx) {
       if (sens) {
         const onBase = sens.state === "base";
         const sel = h("select", { class: "dd" + (onBase ? "" : " linked"), "aria-label": def.name, "data-sens-choice": onBase ? "base" : "",
-          onchange: () => (sel.value === SEG_BASE ? sens.pick("base") : onChange(sel.value)) },
+          onchange: () => (sel.value === SEG_BASE ? sens.pick("base") : picked(sel.value)) },
         h("option", { value: SEG_BASE, text: "Base · " + sens.base, selected: onBase, "data-seg-base": "" }), parts);
         sel.value = onBase ? SEG_BASE : String(value ?? "");
         return sel;
       }
-      const sel = h("select", { class: "dd", "aria-label": def.name, onchange: () => onChange(sel.value) },
-        !opts.some((o) => o.value === String(value)) ? h("option", { value: value ?? "", text: value ?? "—" }) : null, parts);
+      const sel = h("select", { class: "dd", "aria-label": def.name, onchange: () => picked(sel.value) },
+        !opts.some((o) => o.value === String(value ?? "")) ? h("option", { value: value ?? "", text: value ?? "—" }) : null, parts);
       return sel;
     }
     case "date":
@@ -1325,67 +1218,4 @@ export function field(def, value, onChange, ctx) {
     }
   }
   return yamlInput(def, value, onChange);
-}
-
-// segmented(name, options, value, onPick, opt) is the pick-one control:
-// one of a few options, a radio group drawn as one bar (styled once, .seg
-// in style.css), the arrow keys moving between options. options are
-// [value, label, description?] or {value, label, description, title,
-// content (nodes in place of the label), disabled, attrs (on the label)};
-// value is the option chosen (none matching: none chosen, as a required
-// yes/no not answered yet); onPick(value) gets the option's own value
-// (not its text). A description is shown under the control while its
-// option is chosen. name labels the group (aria-label, data-seg). The
-// element returned has set(value), choosing an option without onPick.
-// opt.class adds classes to the bar; opt.idPrefix names each radio
-// PREFIX-value (else the ids are the control's own).
-// Sensitivity mode (SN2a, P2, P7): opt.sensitivity ({state, base, title,
-// pick}) puts "Base · <what the base has>" first, chosen while the
-// sensitivity does not change the choice (state "base"; picking it calls
-// pick("base")); any other option chosen is the sensitivity's own, and the
-// bar is tinted (.linked, P5).
-let segs = 0;
-export const SEG_BASE = "\u0000base";
-export function segmented(name, options, value, onPick, opt = {}) {
-  const sens = opt.sensitivity;
-  if (sens) {
-    const onBase = sens.state === "base";
-    const el = segmented(name, [{ value: SEG_BASE, label: "Base · " + (sens.base || "as the base has it"), title: sens.title || null, attrs: { "data-seg-base": "" } }, ...options],
-      onBase ? SEG_BASE : value, (v) => {
-        (el.querySelector(".seg") || el).classList.toggle("linked", v !== SEG_BASE);
-        return v === SEG_BASE ? sens.pick("base") : onPick(v);
-      }, { ...opt, sensitivity: null, class: ((opt.class || "") + " sseg" + (onBase ? "" : " linked")).trim() });
-    return el;
-  }
-  const group = "seg-" + ++segs;
-  const opts = options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1], description: o[2] } : o));
-  const desc = opts.some((o) => o.description) ? h("div", { class: "help seg-desc", "data-seg-desc": "" }) : null;
-  const say = (v) => {
-    if (!desc) return;
-    const o = opts.find((x) => x.value === v);
-    desc.textContent = (o && o.description) || "";
-    desc.classList.toggle("hidden", !desc.textContent);
-  };
-  const bar = h("div", { class: "seg" + (opt.class ? " " + opt.class : ""), role: "radiogroup", "aria-label": name, "data-seg": name });
-  opts.forEach((o, i) => {
-    const id = opt.idPrefix ? opt.idPrefix + "-" + String(o.value) : group + "-" + i;
-    const r = h("input", { type: "radio", name: group, id, value: String(o.value), checked: o.value === value, disabled: !!o.disabled,
-      onchange: () => { say(o.value); onPick(o.value); } });
-    bar.append(r, h("label", { for: id, title: o.title, "data-value": String(o.value), ...(o.attrs || {}) }, o.content ?? o.label));
-  });
-  const set = (v) => {
-    bar.querySelectorAll("input[type=radio]").forEach((r, i) => { r.checked = opts[i].value === v; });
-    say(v);
-  };
-  say(value);
-  if (!desc) { bar.set = set; return bar; }
-  const wrap = h("div", { class: "segwrap" }, bar, desc);
-  wrap.set = set;
-  return wrap;
-}
-
-// Yes/No switch with a label, for feature toggles and Advanced.
-export function switchInput(label, on, onChange) {
-  const inp = h("input", { type: "checkbox", checked: !!on, "aria-label": label, onchange: () => { inp.parentNode.classList.toggle("off", !inp.checked); onChange(inp.checked); } });
-  return h("label", { class: "switch sw" + (on ? "" : " off") }, inp, h("span"));
 }

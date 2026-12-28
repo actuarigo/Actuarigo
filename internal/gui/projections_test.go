@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -699,5 +700,32 @@ func TestNoProjectionsKeepsModel(t *testing.T) {
 	s3.OpenModel(model)
 	if s3.prefs.RunFile != p1 {
 		t.Errorf("OpenModel's current: %q, want %q", s3.prefs.RunFile, p1)
+	}
+}
+
+// A projection's own scenario set saved to a file that does not load is
+// saved, and what keeps it from loading listed (ACT-425).
+func TestProjectionOverrideListsErrors(t *testing.T) {
+	s, model := scenariosModel(t)
+	if code, _, body := postProjectionsOf(t, s, projectionsReq{Action: "create", Name: "p5"}); code != 200 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	run := filepath.Join(model, "projections", "p5.yaml")
+	set := projectionsReq{Action: "override", RunFile: run, Set: map[string]any{"scenarios.interest": "scenarios/up_interest.yaml"}}
+	if code, resp, body := postProjectionsOf(t, s, set); code != 200 || len(resp.Errors) > 0 {
+		t.Fatalf("a projection that loads: %d %q %s", code, resp.Errors, body)
+	}
+	proj := filepath.Join(model, "projections", "p5.projection.yaml")
+	raw, _ := os.ReadFile(proj)
+	if err := os.WriteFile(proj, regexp.MustCompile(`(?m)^time_step:.*$`).ReplaceAll(raw, []byte("time_step: weekly")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set.Set = map[string]any{"scenarios.interest": "scenarios/base_interest.yaml"}
+	code, resp, body := postProjectionsOf(t, s, set)
+	if code != 200 || len(resp.Errors) != 1 || !strings.Contains(resp.Errors[0], "weekly") {
+		t.Errorf("a projection that does not load: %d %q %s", code, resp.Errors, body)
+	}
+	if text := read(t, proj); !strings.Contains(text, "base_interest.yaml") {
+		t.Errorf("not saved:\n%s", text)
 	}
 }

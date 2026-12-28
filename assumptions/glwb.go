@@ -322,6 +322,14 @@ func LoadGLWBWithdrawalTable(path string) (*GLWBWithdrawalTable, error) {
 	return &GLWBWithdrawalTable{Path: path, grid: g}, nil
 }
 
+// What a run uses for an income rider's yes/no choices that the file leaves
+// out. The loader and the riders page (internal/gui, liabilityItemMeta) both read
+// them from here.
+const (
+	BlankRollUpUntilFirstWithdrawal = true
+	BlankRatchetAfterWithdrawals    = true
+)
+
 // glwbFile is the glwb block as the file gives it: one block, or one
 // design of a list (with its name).
 type glwbFile struct {
@@ -335,7 +343,7 @@ type glwbFile struct {
 	UtilizationByPolicyYear *Varying[[]float64]  `yaml:"utilization_by_policy_year" read:"monthly" blank:"0" blankclass:"feature"`      // one of the two utilization keys
 	Efficiency              *float64             `yaml:"efficiency" blank:"1" blankclass:"multiplicative"`                              // optional; default 1
 	ExcessTreatment         *string              `yaml:"excess_treatment"`                                                              // optional; default pro_rata
-	FeePct                  *float64             `yaml:"fee_pct" blank:"0" blankclass:"additive"`                                       // optional; default 0
+	FeePct                  *float64             `yaml:"fee_pct" blank:"0" blankclass:"additive" meaning:"fee_base"`                    // optional; default 0
 	OldFeePct               *float64             `yaml:"fee_pct_of_benefit_base" deprecated:"fee_pct" blank:"0" blankclass:"additive"`  // fee_pct's old name, read with a warning (Renames)
 	FeeBase                 *string              `yaml:"fee_base"`                                                                      // optional; default benefit_base
 	FeeYears                *int                 `yaml:"fee_years" blank:"for life" blankclass:"additive"`                              // optional; default for life
@@ -371,10 +379,10 @@ type incomeAvailableFile struct {
 }
 
 type rollUpFile struct {
-	Rate                 *float64 `yaml:"rate" blank:"0" blankclass:"rate"`
-	Type                 *string  `yaml:"type"`                                      // optional; default compound
-	Multiplier           *float64 `yaml:"multiplier" blank:"0" blankclass:"feature"` // credited_interest_multiple only; blank: 0, as the rider runs it (no multiple of the credited rate)
-	Years                *int     `yaml:"years" blank:"0" blankclass:"feature"`
+	Rate                 *float64 `yaml:"rate" blank:"0" blankclass:"rate" kindby:"roll_up.type"`
+	Type                 *string  `yaml:"type"`                                                            // optional; default compound
+	Multiplier           *float64 `yaml:"multiplier" blank:"0" blankclass:"feature" kindby:"roll_up.type"` // credited_interest_multiple only; blank: 0, as the rider runs it (no multiple of the credited rate)
+	Years                *int     `yaml:"years" blank:"0" blankclass:"feature" meaning:"roll_up.from"`
 	UntilFirstWithdrawal *bool    `yaml:"until_first_withdrawal"` // optional; default true
 	From                 *string  `yaml:"from"`                   // optional; default issue
 }
@@ -414,6 +422,10 @@ func (s *stepTableFile) loadTable(base string) error {
 	s.v, s.rates = v, Varying[[]float64]{}
 	return err
 }
+
+// readsRates reports whether the table is a {from_table: file} by age, read
+// or still to be read (ReadGLWB).
+func (s *stepTableFile) readsRates() bool { return s.rates.IsSet() || s.rates.fromTable != nil }
 
 func (s *stepTableFile) declareIndexes(ix []string) { s.rates.declareIndexes(ix) }
 func (s *stepTableFile) readMonthly()               { s.rates.readMonthly() }
@@ -609,8 +621,8 @@ func (f *glwbFile) build(key string) (*GLWB, []error) {
 	g, errs := f.buildOnce(key)
 	if f.Reads.Any() {
 		file := *f
-		g.PerPolicy = NewItemPolicy(key, file.Reads, func(p Policy) (*GLWB, error) {
-			ff, err := ReadItem(file, file.Reads, p)
+		g.PerPolicy = NewItemPolicy(key, key, file.Reads, func(reads ItemReads, p Policy) (*GLWB, error) {
+			ff, err := ReadItem(file, reads, p)
 			if err != nil {
 				return nil, err
 			}
@@ -627,16 +639,16 @@ func (f *glwbFile) build(key string) (*GLWB, []error) {
 // buildOnce is build for the file as it is: the basis' rider, or a
 // policy's (its numbers set, GLWB.PerPolicy).
 func (f *glwbFile) buildOnce(key string) (*GLWB, []error) {
-	g := &GLWB{Ratchet: RatchetAnnual, RatchetAfterWithdrawals: true, Efficiency: 1, ExcessTreatment: ExcessProRata}
+	g := &GLWB{Ratchet: RatchetAnnual, RatchetAfterWithdrawals: BlankRatchetAfterWithdrawals, Efficiency: 1, ExcessTreatment: ExcessProRata}
 	b := &block{key: key}
 	if r := f.RollUp; r != nil {
-		g.RollUp = GLWBRollUp{Type: RollUpCompound, From: RollUpFromIssue, UntilFirstWithdrawal: true}
+		g.RollUp = GLWBRollUp{Type: RollUpCompound, From: RollUpFromIssue, UntilFirstWithdrawal: BlankRollUpUntilFirstWithdrawal}
 		g.RollUp.Type = choice(b, r.Type, "roll_up.type", g.RollUp.Type, RollUpCompound, RollUpSimple, RollUpCreditedInterest)
 		credited := g.RollUp.Type == RollUpCreditedInterest
 		switch {
 		case r.Rate != nil: // blank: 0
 			if g.RollUp.Rate = *r.Rate; *r.Rate < 0 || *r.Rate >= 1 || math.IsNaN(*r.Rate) {
-				b.addf("roll_up.rate = %v must be in [0, 1)", *r.Rate)
+				b.add(&yamlx.ValueError{Key: b.at("roll_up.rate"), Value: *r.Rate, Rule: "must be in [0, 1)"})
 			}
 		}
 		switch {
@@ -661,7 +673,7 @@ func (f *glwbFile) buildOnce(key string) (*GLWB, []error) {
 		} else {
 			g.WithdrawalTable = &GLWBWithdrawalTable{Path: p}
 		}
-	case f.WithdrawalPct != nil && f.WithdrawalPct.rates.IsSet():
+	case f.WithdrawalPct != nil && f.WithdrawalPct.readsRates():
 		var err error
 		g.WithdrawalRates, err = f.WithdrawalPct.rateSchedule(b.at("withdrawal_pct_by_age"), false)
 		b.add(err)
@@ -675,7 +687,7 @@ func (f *glwbFile) buildOnce(key string) (*GLWB, []error) {
 	switch {
 	case f.UtilizationByAge != nil && f.UtilizationByPolicyYear != nil:
 		b.errorf("give utilization_by_age or utilization_by_policy_year, not both")
-	case f.UtilizationByAge != nil && f.UtilizationByAge.rates.IsSet():
+	case f.UtilizationByAge != nil && f.UtilizationByAge.readsRates():
 		var err error
 		g.ByPolicyYear = true
 		g.UtilizationByPolicyYear, err = f.UtilizationByAge.rateSchedule(b.at("utilization_by_age"), true)
@@ -743,7 +755,7 @@ func (f *glwbFile) buildOnce(key string) (*GLWB, []error) {
 			checked(b, m.Moneyness, at+".moneyness", yamlx.NonNegative)
 			checked(b, m.Value, at+".value", yamlx.NonNegative)
 			if n := len(g.LapseFactor); n > 0 && *m.Moneyness <= g.LapseFactor[n-1].At {
-				b.addf("%s.moneyness = %v must be above the moneyness before it (%v)", at, *m.Moneyness, g.LapseFactor[n-1].At)
+				b.add(&yamlx.ValueError{Key: b.at(at + ".moneyness"), Value: *m.Moneyness, Rule: fmt.Sprintf("must be above the moneyness before it (%v)", g.LapseFactor[n-1].At)})
 			}
 			g.LapseFactor = append(g.LapseFactor, Step{At: *m.Moneyness, Value: *m.Value})
 		}

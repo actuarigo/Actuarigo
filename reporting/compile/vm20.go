@@ -248,7 +248,7 @@ func (c *compiler) vm20MinimumNode(fs *fstep, m string, u *unitCtx, id string, g
 					bridge = &vm20Bridge{drIDs: grossDR[group], srIDs: grossSR[group], drCat: groups[9], srCat: groups[10]}
 				}
 			}
-			parts, notes, why := vm20Group(in, words, catWords, group, basis, cats, nprIDs[group], drIDs[group], srIDs[group], groups[5], groups[6], amounts[group], bridge)
+			parts, notes, said, why := vm20Group(in, words, catWords, group, basis, cats, nprIDs[group], drIDs[group], srIDs[group], groups[5], groups[6], amounts[group], bridge)
 			if why == "" && passedOwnTest(in, ownTest[group]) && slices.ContainsFunc(parts, func(p VM20Part) bool { return p.HasSR }) {
 				// It passes its own test, so the stochastic reserve (and the
 				// deterministic one with it) ran because the group must
@@ -279,6 +279,7 @@ func (c *compiler) vm20MinimumNode(fs *fstep, m string, u *unitCtx, id string, g
 			}
 			out.VM20 = append(out.VM20, parts...)
 			out.Notes = append(out.Notes, notes...)
+			info = append(info, said...)
 			out.Scalars = append(out.Scalars, runner.Scalar{Name: name, Level: runner.LevelEntity, Owner: group, Value: total})
 		}
 		out.Information = info
@@ -334,6 +335,22 @@ func nprParts(r *Result, basis string, add func(line string, x float64, d *float
 	}
 }
 
+// keptNPR is nprParts over the records kept alone (line → record; nil every
+// record): a pool's part of its units (sr_pool.go). A step's lines' totals
+// without records are given whole.
+func keptNPR(r *Result, basis string, kept map[string]map[string]bool, add func(line string, x float64, d *float64)) {
+	if kept != nil && len(r.Records) > 0 {
+		only := &Result{}
+		for _, v := range r.Records {
+			if kept[v.Line][v.ID] {
+				only.Records = append(only.Records, v)
+			}
+		}
+		r = only
+	}
+	nprParts(r, basis, add)
+}
+
 // vm20Group is one exclusion test group's VM20Parts (vm20MinimumNode),
 // from its NPR, DR and SR nodes (a gated-out step's member collects no
 // value: not calculated) and, for a group of two or more categories, the
@@ -345,13 +362,16 @@ func nprParts(r *Result, basis string, add func(line string, x float64, d *float
 // gates select after reinsurance are those before reinsurance (bridge's
 // steps), each category's less its credit for the reinsurance, its NPR
 // before less after (VM-20 8.C.18, with no margin, applied before the
-// amounts).
-func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, basis string, cats map[string]string, nprIDs, drIDs, srIDs, drCat, srCat []string, amt reporting.GroupAmounts, bridge *vm20Bridge) ([]VM20Part, []string, string) {
+// amounts). What goes to the categories by NPR then goes by their NPR
+// before reinsurance: the reserve before reinsurance excludes the ceded
+// reinsurance (8.D.2), so each category's after it is its own before less
+// its credit.
+func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, basis string, cats map[string]string, nprIDs, drIDs, srIDs, drCat, srCat []string, amt reporting.GroupAmounts, bridge *vm20Bridge) ([]VM20Part, []string, []string, string) {
 	npr, dpa, gross := map[string]float64{}, map[string]float64{}, map[string]float64{}
 	for _, d := range nprIDs {
 		r, why := result(in[d])
 		if why != "" {
-			return nil, nil, why
+			return nil, nil, nil, why
 		}
 		if r == nil {
 			continue
@@ -367,34 +387,39 @@ func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, b
 		}
 	}
 	if len(npr) == 0 {
-		return nil, nil, fmt.Sprintf("not computed: the net premium reserve of %s has no line valued", words(group))
+		return nil, nil, nil, fmt.Sprintf("not computed: the net premium reserve of %s has no line valued", words(group))
 	}
 	dr, hasDR, why := solveSum(in, drIDs)
 	if why != "" {
-		return nil, nil, why
+		return nil, nil, nil, why
 	}
 	sr, hasSR, why := solveSum(in, srIDs)
 	if why != "" {
-		return nil, nil, why
+		return nil, nil, nil, why
 	}
-	var notes []string
+	var notes, info []string // info: the notes the close says itself
 	if bridge != nil {
 		// 8.C.18: the gates are this side's; the values before reinsurance.
 		var has bool
 		if hasDR {
 			if dr, has, why = solveSum(in, bridge.drIDs); why != "" || !has {
-				return nil, nil, notThere(why, "the deterministic reserve before reinsurance of "+words(group))
+				return nil, nil, nil, notThere(why, "the deterministic reserve before reinsurance of "+words(group))
 			}
 		}
 		if hasSR {
 			if sr, has, why = solveSum(in, bridge.srIDs); why != "" || !has {
-				return nil, nil, notThere(why, "the stochastic reserve before reinsurance of "+words(group))
+				return nil, nil, nil, notThere(why, "the stochastic reserve before reinsurance of "+words(group))
 			}
 		}
 		drCat, srCat = bridge.drCat, bridge.srCat
 		if hasDR || hasSR {
 			notes = append(notes, fmt.Sprintf("%s cedes only to yearly renewable term treaties whose rates are not guaranteed: its modeled reserves after reinsurance are those before reinsurance less the credit for the reinsurance, its net premium reserve before less after (VM-20 8.C.18, with no margin)", capital(words(group))))
 		}
+	}
+	// The NPRs by which what is the group's goes to its categories.
+	share, side := npr, ""
+	if bridge != nil {
+		share, side = gross, " before reinsurance"
 	}
 	order := slices.Sorted(maps.Keys(npr))
 	sort.SliceStable(order, func(i, j int) bool {
@@ -405,12 +430,12 @@ func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, b
 		totalNPR += npr[cat]
 	}
 	// split is total to the categories pro rata to values (runner.Allocate),
-	// by their NPR (the NPR step's per-record values summed by category,
-	// driver step:<npr>) when values are nil, or equally when the values
+	// by their NPR (share: the NPR step's per-record values summed by
+	// category, driver step:<npr>) when values are nil, or equally when the values
 	// sum to zero or less.
 	split := func(total float64, driver string, values map[string]float64) map[string]float64 {
 		if values == nil {
-			values = npr
+			values = share
 		}
 		parts, err := runner.Allocate(runner.Scalar{Name: group, Level: runner.LevelEntity, Owner: group, Value: total}, order, driver, values)
 		if err != nil {
@@ -438,26 +463,46 @@ func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, b
 		if hasDR {
 			own, why := byUnit(in, drCat, group)
 			if why != "" {
-				return nil, nil, why
+				return nil, nil, nil, why
 			}
 			if len(own) != len(order) {
 				// 4.C allocates by the categories' own: without them all,
 				// no category's part can be published.
-				return nil, nil, fmt.Sprintf("not computed: %s holds more than one reserving category and its categories' own deterministic reserves (VM-20 4.C) are not all there", words(group))
+				return nil, nil, nil, fmt.Sprintf("not computed: %s holds more than one reserving category and its categories' own deterministic reserves (VM-20 4.C) are not all there", words(group))
 			}
-			sum := 0.0
-			for _, cat := range order {
-				sum += own[cat]
+			values := make([]float64, len(order))
+			for i, cat := range order {
+				values[i] = own[cat]
 			}
-			ok := sum != 0
-			if ok {
-				drOf = split(dr, "specified", own) // 4.C: in proportion to their own
-			} else {
-				drOf = split(dr, byNPR, nil)
+			sum := sumValues(values)
+			// What goes by NPR: equal parts when the NPRs are no share.
+			nprs := make([]float64, len(order))
+			for i, cat := range order {
+				nprs[i] = share[cat]
+			}
+			weights, equal := sharesOf(nprs)
+			by := "by net premium reserve" + side
+			if equal {
+				by = "equally, as their net premium reserves" + side + " sum to zero or less or have opposite signs"
+			}
+			shares, rule := splitByOwn(dr, values, weights)
+			for i, x := range shares {
+				drOf[order[i]] = x
 			}
 			switch {
-			case !ok:
-				notes = append(notes, fmt.Sprintf("%s: its categories' own deterministic reserves sum to zero: the group's is allocated to them by net premium reserve", capital(words(group))))
+			case rule.kept():
+				said := make([]string, len(order))
+				for i, cat := range order {
+					said[i] = fmt.Sprintf("%s %.2f", catWords(cat), own[cat])
+				}
+				reason := "have opposite signs and nearly cancel"
+				if rule == splitOtherSign {
+					reason = "sum to an amount of the opposite sign to the group's"
+				}
+				line := fmt.Sprintf("%s: its categories' own deterministic reserves %s (%s), so the group's is not allocated in proportion to them. Each category keeps its own, and the difference between their sum, %.2f, and the group's, %.2f, is allocated %s. VM-20 4.C does not say what to do in this case.", capital(words(group)), reason, strings.Join(said, ", "), sum, dr, by)
+				notes, info = append(notes, line), append(info, line)
+			case rule == splitWeightsOnly:
+				notes = append(notes, fmt.Sprintf("%s: its categories' own deterministic reserves are zero: the group's is allocated to them %s", capital(words(group)), by))
 			case math.Abs(sum-dr) > 1e-9*math.Max(1, math.Abs(dr)):
 				notes = append(notes, fmt.Sprintf("%s: its categories' own deterministic reserves sum to %.2f and the group's is %.2f: the group's is allocated to them in proportion (VM-20 4.C)", capital(words(group)), sum, dr))
 			}
@@ -465,10 +510,10 @@ func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, b
 		if hasSR {
 			own, why := byUnit(in, srCat, group)
 			if why != "" {
-				return nil, nil, why
+				return nil, nil, nil, why
 			}
 			if len(own) != len(order) {
-				return nil, nil, fmt.Sprintf("not computed: %s holds more than one reserving category and its categories' stand-alone stochastic reserves (VM-20 5.G) are not all there", words(group))
+				return nil, nil, nil, fmt.Sprintf("not computed: %s holds more than one reserving category and its categories' stand-alone stochastic reserves (VM-20 5.G) are not all there", words(group))
 			}
 			maps.Copy(srOf, own)
 		}
@@ -507,7 +552,7 @@ func vm20Group(in rungraph.Inputs, words, catWords func(string) string, group, b
 		parts = append(parts, p)
 		notes = append(notes, fmt.Sprintf("%s, %s: net premium reserve %.2f plus %.2f, %s", capital(words(group)), catWords(cat), p.NPR, p.Excess, formula))
 	}
-	return parts, notes, ""
+	return parts, notes, info, ""
 }
 
 // VM20Record is one policy's VM-20 reserve (2.C): its line, record id,
@@ -554,7 +599,8 @@ func VM20Rows(recs []VM20Record) [][]string {
 // step's), and each entity's VM-20 reserve, pre-reinsurance reserve, credit
 // and each category's after and before reinsurance (entity scalars named as
 // the close's balances: vm20_reserve_pre, vm20_credit, vm20_<category>,
-// vm20_<category>_pre).
+// vm20_<category>_pre). An entity with a block the chapter does not value
+// has no entity scalar.
 func (c *compiler) vm20AllocationNode(fs *fstep, m string, id string, groups [][]string, deps []string, emit emitter) (string, error) {
 	fail := func(why string) (string, error) {
 		c.requireInput(fs, why)
@@ -577,6 +623,7 @@ func (c *compiler) vm20AllocationNode(fs *fstep, m string, id string, groups [][
 			}
 		}
 	}
+	withheld := c.withheldEntities(fs.b, fs.scope.chapter)
 	name, driver, words, catWords := fs.id, runner.StepDriverPrefix+t.id, c.groupWords(fs), c.categoryWords(fs)
 	return emit(rungraph.Node{ID: id, Deps: deps, Run: func(_ context.Context, in rungraph.Inputs) (rungraph.Output, error) {
 		var units map[string]map[string][]string
@@ -639,6 +686,11 @@ func (c *compiler) vm20AllocationNode(fs *fstep, m string, id string, groups [][
 					unavailableBlocks[block] = unavailableGroups[group]
 				}
 				unavailableEntities[entityOf[block]] = true
+			}
+		}
+		for e, why := range withheld {
+			if why != "" {
+				unavailableEntities[e] = true // no total over its other blocks
 			}
 		}
 		// Each record's policy minimum NPR and gross NPR: the NPR step's

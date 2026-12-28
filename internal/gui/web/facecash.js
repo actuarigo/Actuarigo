@@ -12,9 +12,22 @@ import { model } from "./model.js";
 import { alsoSet } from "./alsoset.js";
 import { leafSchedule } from "./widgets.js";
 import { tablePages } from "./kit.js";
+import { leafRow } from "./itempage.js";
+import { losePick, pickLanding, tookAway, wasAway } from "./picker.js";
 
 const given = (x) => x !== undefined && x !== null && x !== "";
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+// isRead: a list by policy year read per policy ({from_inforce}, {from_table}).
+const isRead = (v) => isObj(v) && (given(v.from_inforce) || given(v.from_table));
+
+// lateFor: whether a pick lands after its design was changed (now: the design
+// it goes with is the one drawn; own: the widget's, told of each change by
+// tookAway), though chosen again since. It is not used, and that is said.
+function lateFor(name, now, own) {
+  if (now && !wasAway(own)) return false;
+  if (pickLanding()) losePick(name, "the design was changed");
+  return true;
+}
 
 // part is one labeled input, data-part its inner key (the read-back puts
 // a loader error on it).
@@ -44,14 +57,15 @@ function growthNote(ctx) {
 // until the page is drawn again.
 function faceAmount(def, value, onChange, ctx) {
   const v = isObj(value) ? value : null;
-  const sched = v && Array.isArray(v.face_by_policy_year) ? v.face_by_policy_year : null;
+  const sched = v && (Array.isArray(v.face_by_policy_year) || isRead(v.face_by_policy_year)) ? v.face_by_policy_year : null;
   let mode = sched ? (sched.length === 1 && Number(sched[0]) === 1 ? "level" : "schedule") : "growth";
   const growth = v && isObj(v.face_growth) ? { ...v.face_growth } : {};
-  let years = sched && mode === "schedule" ? sched.slice() : [1];
-  const box = h("div", { class: "facecash", "data-face": "" });
+  const copy = (x) => (Array.isArray(x) ? x.slice() : x);
+  let years = sched && mode === "schedule" ? copy(sched) : [1];
+  const box = h("div", { class: "facecash", "data-face": "" }), own = {};
   const emit = () => {
     if (mode === "level") return onChange({ face_by_policy_year: [1] });
-    if (mode === "schedule") return onChange({ face_by_policy_year: years.slice() });
+    if (mode === "schedule") return onChange({ face_by_policy_year: copy(years) });
     const g = {};
     for (const k of ["basis", "step", "to_policy_year", "max_multiple"]) if (given(growth[k])) g[k] = growth[k];
     onChange({ face_growth: g });
@@ -60,28 +74,34 @@ function faceAmount(def, value, onChange, ctx) {
     const pick = segmented(def.name + ": design", [
       ["level", "Level", "The face at issue for the life of the policy."],
       ["growth", "Grows at each policy's rate", "Each policy's face grows at its own rate, the face growth in the in-force file."],
-      ["schedule", "Set by policy year", "The face is a multiple of the face at issue, by policy year."]], mode, (m) => { mode = m; emit(); draw(); });
+      ["schedule", "Set by policy year", "The face is a multiple of the face at issue, by policy year."]], mode, (m) => { tookAway(own); mode = m; emit(); draw(); });
     let body = null;
     if (mode === "growth") {
+      // A number given per policy (rules, a column, a table) is the varied
+      // input, a row with its own label; one number, the plain field.
+      const num = (k, name, def, help) => {
+        const said = h("div", { class: "help", text: help });
+        if (growth[k] === null || typeof growth[k] !== "object") return part(k, name, field({ key: k, name, ...def }, growth[k], set(k)), said);
+        return h("div", { class: "field", "data-part": k }, leafRow(ctx, k, name, growth[k], (x) => { if (!lateFor(name, mode === "growth", own)) set(k)(x); }, { unit: def.unit }), said);
+      };
       const set = (k) => (x) => { if (given(x)) growth[k] = x; else delete growth[k]; emit(); };
       body = h("div", { class: "fields", "data-part": "face_growth" },
         h("div", { class: "note small", "data-face-column": "", text: growthNote(ctx) }),
         part("basis", "How it grows", segmented("How it grows", [["compound", "Compound"], ["simple", "Simple"]], growth.basis || "compound", set("basis"))),
         part("step", "Applied", segmented("Applied", [["monthly", "Monthly"], ["annual", "At each anniversary"]], growth.step || "monthly", set("step"))),
-        part("to_policy_year", "Stops after policy year", field({ key: "to_policy_year", name: "Stops after policy year", kind: "integer" }, growth.to_policy_year, set("to_policy_year")),
-          h("div", { class: "help", text: "Blank: never stops." })),
-        part("max_multiple", "Never more than", field({ key: "max_multiple", name: "Never more than", kind: "number", unit: "× the face at issue" }, growth.max_multiple, set("max_multiple")),
-          h("div", { class: "help", text: "A multiple of the face at issue. Blank: no cap." })));
-    } else if (mode === "schedule" && ctx.kit && (ctx.inRule ? ctx.rulePlace : def.key)) {
+        num("to_policy_year", "Stops after policy year", { kind: "integer" }, "Blank: never stops."),
+        num("max_multiple", "Never more than", { kind: "number", unit: "× the face at issue" }, "A multiple of the face at issue. Blank: no cap."));
+    } else if (mode === "schedule" && (ctx.kit && (ctx.inRule ? ctx.rulePlace : def.key) || isRead(years))) {
       // The standard field (TB3): a list by policy year a Table opening
       // its table page (by its place in the death benefit: a rule's among
       // several by its index, ctx.rulePlace), one multiple for every year
       // Value; left blank, level. With no place a table page reads, the
       // ranges.
-      const key = (ctx.inRule ? ctx.rulePlace : def.key) + ".face_by_policy_year";
-      const el = leafSchedule("Multiple of the face at issue", years, (x, quiet) => { years = Array.isArray(x) && x.length ? x : [1]; emit(); if (!quiet) draw(); },
+      const place = ctx.kit ? (ctx.inRule ? ctx.rulePlace : def.key) : "";
+      const key = place ? place + ".face_by_policy_year" : "";
+      const el = leafSchedule("Multiple of the face at issue", years, (x, quiet) => { if (lateFor("Multiple of the face at issue", mode === "schedule", own)) return; years = isRead(x) || Array.isArray(x) && x.length ? x : [1]; emit(); if (!quiet) draw(); },
         { unit: "× face at issue", blank: "1, the face at issue", ctx, valueSmall: "one multiple, every year", tableHref: key && tablePages.href ? tablePages.href(key) : null,
-          listOnly: { columns: "Not read per policy", varies: "The face varies by policy: its Varies by" } });
+          reads: true, varyNote: "The face varies by policy: its Varies by" });
       body = h("div", { "data-part": "face_by_policy_year", "data-table-key": key },
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("span", { text: "Multiple of the face at issue" }), el.err), el),
         h("div", { class: "help vfoot", text: "The last value repeats for later years." }));
@@ -168,7 +188,8 @@ function nfNote(ctx) {
 // pctBody edits a share of face by policy year (o, pct_of_face's body):
 // the shares as ranges (decimals), then whether a year's value holds for
 // the year or grows monthly to it. Its label, when the file gives one, is
-// listed under "Also set in the file".
+// listed under "Also set in the file". ctx.late: whether a pick now landing in
+// the shares is not used (cashValue's).
 function pctBody(o, onChange, ctx) {
   const v = { ...o };
   const emit = () => { const out = { ...v }; if (!out.interpolate) delete out.interpolate; onChange(out); };
@@ -180,15 +201,17 @@ function pctBody(o, onChange, ctx) {
   const drawShares = () => {
     // Off a kit page, or a rule's among several (no place a table page
     // reads): the ranges.
-    if (!ctx.kit || !ctx.cvPlace) {
+    if ((!ctx.kit || !ctx.cvPlace) && !isRead(v.by_policy_year)) {
       fill(box, rangeEditor({ name: "Share of face", cell: "policy year", columns: [{ name: "Share of face", label: "Share of face", rate: true, share: true }],
         values: [Array.isArray(v.by_policy_year) ? v.by_policy_year : []], onChange: (ls) => { v.by_policy_year = ls[0]; emit(); } }), foot);
       return;
     }
-    // Its table page names it by its place in the cash value (TB3).
+    // Its table page names it by its place in the cash value (TB3). A part
+    // of a greater or lesser of holds a list only: the loader reads no
+    // number of a part per policy.
     const key = ctx.cvPlace ? ctx.cvPlace + ".pct_of_face.by_policy_year" : "";
-    const el = leafSchedule("Share of face", v.by_policy_year, (x, quiet) => { if (x === null) delete v.by_policy_year; else v.by_policy_year = x; emit(); if (!quiet) drawShares(); },
-      { unit: "share", blank: "none", ctx, varyNote: "the cash values vary by policy: their Varies by", tableHref: key && tablePages.href ? tablePages.href(key) : null });
+    const el = leafSchedule("Share of face", v.by_policy_year, (x, quiet) => { if (ctx.late && ctx.late()) return; if (x === null) delete v.by_policy_year; else v.by_policy_year = x; emit(); if (!quiet) drawShares(); },
+      { unit: "share", blank: "none", ctx, reads: !ctx.cvPart, varyNote: "the cash values vary by policy: their Varies by", tableHref: key && tablePages.href ? tablePages.href(key) : null });
     fill(box, h("div", { class: "row", "data-table-key": key }, h("div", { class: "lbl" }, h("span", { text: "Share of face" }), el.err), el), foot);
   };
   drawShares();
@@ -217,9 +240,10 @@ function cashValue(def, value, onChange, ctx) {
   let cur = isObj(value) ? value : null;
   // The shares typed, kept across a switch of design.
   let shares = kind === "pct" ? cur.pct_of_face : { by_policy_year: [0] };
-  const box = h("div", { class: "facecash", "data-cv": "" });
+  const box = h("div", { class: "facecash", "data-cv": "" }), own = {};
   const set = (v) => { cur = v; onChange(v); };
   const choose = (k) => {
+    tookAway(own);
     kind = k;
     if (k === "none") set(NONE());
     else if (k === "nf") set(NF());
@@ -241,7 +265,7 @@ function cashValue(def, value, onChange, ctx) {
     const at = { ...ctx, cvPlace: ctx.inRule ? ctx.rulePlace || "" : def.key || "" };
     if (kind === "combine") body = combine(cur, set, at);
     else if (shown === "nf") body = single("nf", cur || NF(), set, at);
-    else if (shown === "pct") body = single("pct", cur, (x) => { shares = x.pct_of_face; set(x); }, at);
+    else if (shown === "pct") body = single("pct", cur, (x) => { shares = x.pct_of_face; set(x); }, { ...at, late: () => lateFor("Share of face", shown === "pct", own) });
     fill(box, pick, body);
   };
   // Nothing written: shown as the engine reads it, once the line's basis
@@ -281,7 +305,7 @@ function combine(v, onChange, ctx) {
       });
       return h("div", { class: "cvpart", "data-cv-part": String(i) },
         h("div", { class: "row small" }, h("span", { class: "muted", text: "Part " + (i + 1) }), remove),
-        pick, single(pk, p, (x) => { parts[i] = x; emit(); }, { ...ctx, cvPlace: ctx.cvPlace ? `${ctx.cvPlace}.${which}[${i}]` : "" }));
+        pick, single(pk, p, (x) => { parts[i] = x; emit(); }, { ...ctx, cvPart: true, cvPlace: ctx.cvPlace ? `${ctx.cvPlace}.${which}[${i}]` : "" }));
     });
     fill(box,
       part(which, "Pays the", segmented("Pays the", [["greatest_of", "Greater"], ["least_of", "Lesser"]], which, (x) => { which = x; emit(); })),

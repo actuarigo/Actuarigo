@@ -1,16 +1,14 @@
 # Endowment replication assumptions and scope
 
-This is an independent base-scenario calculation, not a statement of how the
-projection engine implements any undocumented convention. The calculation uses
+This is an independent base-scenario calculation. Its conventions are its own,
+except those listed under [Conventions aligned with the engine](#conventions-aligned-with-the-engine). The calculation uses
 `docs/actuarial/products/endowment.md` §§1–4, starter inputs for serialization
 and their tables for inputs, and `docs/actuarial/us_statutory.md` for the scope
-of YRT reserve credit and statutory exclusions. No source implementation, tests,
-specs, existing check scripts, audit scripts, or engine output were read. No
-accidental exposure to prohibited material occurred during the independent build.
+of YRT reserve credit and statutory exclusions. It shares no code with the engine and takes no engine output.
 
 | Item | Assumption | Impact if another interpretation applies |
 |---|---|---|
-| Endowment-specific inputs | In the absence of an endowment in the starter, the first-pass fixture uses tentative keys for maturity, survival and cash values. The projection reads the same assumptions, layout, in-force and treaty files as the proposed engine run. Binding their representations to the accepted input schema is still required if rejected. | A strict loader can reject a fixture before amounts are compared. Any schema change must preserve the values and design used by the independent calculator. |
+| Endowment-specific inputs | The starter has no endowment, so the fixture writes its own inputs for maturity, survival and cash values, in the engine's input schema. The projection reads the same assumptions, layout, in-force and treaty files as the engine run. | A strict loader can reject a fixture before amounts are compared. Any schema change must preserve the values and design used by the independent calculator. |
 | Face growth | Chose monthly compound growth on the face in force as of valuation. Treat growth for a month as applied before that month's death, survival and maturity calculations. Opening cash value uses the face recorded as of valuation. | Could move face-linked cash flows and cash values by about one month of growth (roughly 0.21% in the selected fixture). |
 | Return of premium | Reconstruct the full modal-premium history, including a payment due on the first of the current policy month. Compound annual-effective interest to mid-month, even when the general cash flow timing differs. Subtract the actual gross prior survival benefits, since a repayment of loan does not reduce the benefit generated. | A different historical payment or accrual boundary can move early graded/return-of-premium death benefits. In this fixture, the larger of the graded amount and the return of premium governs during the first two years. |
 | Cash value and loan | Gross cash values and net exit payments are shown separately. Compare overloan status with the cash value interpolated to the cash flow timing, with no balance-triggered lapse at maturity. Accrue the balance from opening to cash flow, apply recovery, then accrue to month-end on any remaining balance. Do not add the writeoff as a separate cash payment. | The overview does not specify the precise accrual, lapse trigger, or cash reporting timing. Timing moves loan repayments, cash, loan balances and net projected reserve. This fixture is not overloaned and makes two nonzero survival repayments. |
@@ -33,8 +31,8 @@ accidental exposure to prohibited material occurred during the independent build
   and YRT. It reaches maturity in projected month 25.
 - No riders, dividends, bonuses, pure endowments, horizon surrender, special
   lapse timing, shock lapse or chargebacks are exercised. Riders and
-  with-profits arithmetic is not specified in this overview, and the relevant
-  feature formats were not established by the permitted starter inputs.
+  with-profits arithmetic is not specified in this overview, and the starter
+  has no example of these features.
   Separate tax is not configured. The selected `pct_of_premium` is maintenance
   expense as described by the starter. Cash value is schedule-based, with no
   statutory nonforfeiture. No legacy or VM-20 NPR, deterministic or stochastic
@@ -54,19 +52,18 @@ python check/replication/endowment/rich.py /tmp/actuarigo-endowment-audit/end_ri
 Standalone checks confirmed 36 rows per policy and continuity of both
 in-force count and reserve across months. Deaths, lapses and maturity count
 sum to the one opening policy on each case. Only the rich case has nonzero
-survival benefits, loan recoveries and YRT. No engine run or comparison was
-done by the independent builder.
+survival benefits, loan recoveries and YRT.
 
-## Reconciliation after the clean-room freeze
+## Conventions aligned with the engine
 
-The section above describes the frozen first pass. The current fixture uses
-the same economics and the CLI's strict serialization: an `endowment` block,
+The table above gives the choices made from the documentation alone. The files `end_typ_clean_room.csv` and
+`end_rich_clean_room.csv` hold that calculation. The fixture uses the CLI's strict serialization: an `endowment` block,
 `endowment.maturity_pct_of_face`, a list of `{policy_year, pct_of_face}` under
 `endowment.survival_benefits`, `endowment.face_after_survival_benefit`,
 `cash_values.pct_of_face.by_policy_year` and `interpolate`, and a blank
 `policy_loans` block to activate the recorded loan. The line explicitly selects
-the PV projection reserve. The independent code was aligned after freeze to
-the following conventions. Agreement after alignment does not adjudicate
+the PV projection reserve. The scripts follow the engine on
+the following conventions, so they are not independent on them. Agreement does not adjudicate
 whether a different convention would be preferable.
 
 - Face-linked cash value uses the face at the duration being valued. The face
@@ -98,17 +95,17 @@ whether a different convention would be preferable.
   `cash_value` method is inapplicable on its exact input with no explicit
   cash-value schedule or nonforfeiture basis.
 
-## First comparison and final coverage
+## Coverage, and differences before alignment
 
-Both policies tie in the final run across all 36 projected months. The
+Both policies tie in the aligned run across all 36 projected months. The
 typical case ties 56/56 Tier 1, 2/2 Tier 2 and 12/12 diagnostics. The rich
 case ties 68/68 Tier 1, 4/4 Tier 2 and 12/12 diagnostics. Those Tier 1
 denominators include all-zero and derived lines (24 and 38 nonzero,
 respectively). The maximum dollar gap is $0.0000004771 due to printed
-precision. No confirmed ENGINE finding. A literal reading of the graded
+precision. A literal reading of the graded
 formula is wrong for a design that also reduces its death face.
 
-The table is computed from the frozen first normalized comparison. Difference = independent minus engine, divided by the absolute engine line for % (not a size relative to policy face). M0 is valuation/opening. Currency values are expected totals for exactly one opening policy; per-policy values are labeled. For a homogeneous block scaled by K opening policies, expected total-dollar and count rows scale by K while per-policy and percentage figures do not. Rates use a separate 1e-7 diagnostic tolerance and not the $0.01 cash tolerance.
+The tables compare the calculation made from the documentation alone with the engine. Difference = independent minus engine, divided by the absolute engine line for % (not a size relative to policy face). M0 is valuation/opening. Currency values are expected totals for exactly one opening policy; per-policy values are labeled. For a homogeneous block scaled by K opening policies, expected total-dollar and count rows scale by K while per-policy and percentage figures do not. Rates use a separate 1e-7 diagnostic tolerance and not the $0.01 cash tolerance.
 
 ### end_typ
 
@@ -118,7 +115,7 @@ The table is computed from the frozen first normalized comparison. Difference = 
 | `qx_monthly` | 14 | 0 | 3.55784e-05 | -3.55784e-05 | -100% | post-maturity diagnostics continue |
 | `attained_age` | 14 | 0 | 42 | -42 | -100% | post-maturity diagnostics continue |
 
-All lines not listed already tied on the respective case’s frozen first comparison.
+All lines not listed tie without the alignment.
 
 ### end_rich
 
@@ -146,14 +143,13 @@ All lines not listed already tied on the respective case’s frozen first compar
 | `qx_monthly` | 26 | 0 | 4.19038e-05 | -4.19038e-05 | -100% | post-maturity diagnostics continue |
 | `attained_age` | 26 | 0 | 43 | -43 | -100% | post-maturity diagnostics continue |
 
-All lines not listed already tied on the respective case’s frozen first comparison.
+All lines not listed tie without the alignment.
 
 ## CLI reproduction
 
 
 ```sh
-env PATH=/workspace/.toolchains/go/bin:$PATH GOPATH=/workspace/.gopath GOCACHE=/workspace/.gocache go build -o /tmp/endowment-repro-engine ./cmd/actuarigo
-cd /workspace/actuariago_vc
+go build -o /tmp/endowment-repro-engine ./cmd/actuarigo
 base=/tmp/endowment-repro
 export PYTHONDONTWRITEBYTECODE=1
 python3 check/replication/endowment/fixtures.py "$base"
@@ -164,7 +160,7 @@ for line in end_typ end_rich; do
   python3 check/replication/endowment/reconcile.py "$base/$line.csv" "$base/out_$line/$line" "$base/$line-normalized.csv"
   python3 check/replication/endowment/reconcile.py "check/replication/endowment/${line}_clean_room.csv" "$base/out_$line/$line" "$base/$line-first.csv" --stage first
 done
-# The first-pass reconciliation deliberately exits 1. The two final PV runs above exit 0.
+# The comparison of the documentation-only files deliberately exits 1. The two aligned PV runs above exit 0.
 sed -i 's/reserve_method: pv_cash_flows/reserve_method: cash_value/' "$base/end_rich/projection.yaml"
 /tmp/endowment-repro-engine -projection "$base/end_rich/projection.yaml" -nonforfeiture none -financials none -seriatim -detail all -out "$base/cv_end_rich"
 python3 check/replication/endowment/reconcile.py "$base/end_rich.csv" "$base/out_end_rich/end_rich" "$base/end_rich-final.csv" --cash-value-dir "$base/cv_end_rich/end_rich"

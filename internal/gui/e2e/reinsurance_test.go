@@ -175,7 +175,7 @@ func TestReinsuranceYRTAboveRetention(t *testing.T) {
 	if strings.Contains(text, "nar_basis") {
 		t.Errorf("nar_basis written on a term line:\n%s", text)
 	}
-	if proj := e.readFile("e2e_projection.yaml"); !regexp.MustCompile(`name: term\n(\s+[a-z_]+: .*\n)*\s+reinsurance: reinsurance_term\.yaml\n`).MatchString(proj) {
+	if proj := e.readFile("e2e_projection.yaml"); !regexp.MustCompile(`(?m)^  - \{name: term, .*, reinsurance: reinsurance_term\.yaml\}$`).MatchString(proj) {
 		t.Errorf("the projection does not name the file:\n%s", proj)
 	}
 	var most string
@@ -448,6 +448,13 @@ func TestReinsuranceTreatyRows(t *testing.T) {
 	}
 	e.seg("Takes effect", "always")
 	e.typeIn(`#treaty-page [data-row='recapture_after_policy_year'] input`, "")
+	// The fee held is kept without a recapture, and the page says once that
+	// it is not used.
+	var said []string
+	e.js(`[...document.querySelectorAll("#treaty-page [data-recapture-fee-unused]")].map((x) => x.textContent)`, &said)
+	if len(said) != 1 || !strings.Contains(said[0], "not used until a recapture year or date") {
+		t.Errorf("the recapture cleared with a fee held, the page says %q", said)
+	}
 	if msg := e.treatySave(); msg != "" {
 		t.Fatalf("not saved: %s", msg)
 	}
@@ -456,6 +463,9 @@ func TestReinsuranceTreatyRows(t *testing.T) {
 		if strings.Contains(b, gone) {
 			t.Errorf("%s still in\n%s", gone, b)
 		}
+	}
+	if !strings.Contains(b, "recapture_fee_pct_of_ceded_reserve: 0.02") {
+		t.Errorf("the fee is not kept in\n%s", b)
 	}
 	e.noErrors("treaty rows")
 }

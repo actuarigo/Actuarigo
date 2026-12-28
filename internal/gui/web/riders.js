@@ -22,7 +22,7 @@ register("v_rider_rate", (def, value, onChange, ctx) => {
   const premium = /premium_per_1000$/.test(def.key || "");
   return h("div", { class: "riderrate", "data-rider-rate": def.key },
     h("label", { class: "row small" }, h("span", { class: "muted", text: "Table" }),
-      field({ key: def.key + ".table", name: (def.name || "Rate") + " table", kind: "path" }, v.table || "", (p) => { v.table = p; emit(); }, ctx)),
+      field({ key: def.key + ".table", name: (def.name || "Rate") + " table", kind: "path", is_table: true }, v.table || "", (p) => { v.table = p; emit(); }, ctx)),
     h("label", { class: "row small" }, h("span", { class: "muted", text: "Scale" }),
       field({ key: def.key + ".scalar", name: (def.name || "Rate") + " scale", kind: "number" }, v.scalar ?? "", (x) => { v.scalar = x; emit(); }, ctx),
       h("span", { class: "muted small", text: "× table (blank: 1)" })),
@@ -108,7 +108,17 @@ function riderPage(f, items, n, ctx, emit, back) {
     fill(words, r.text || "The rider reads back here once it is complete.", ...(r.errors || []).map((e) => h("div", { class: "errtext", text: e.message })));
     words.classList.toggle("pending", !r.text);
   });
-  const K = itemKit(f.item || [], it, { ...ctx, sensIndex: n, sensItem: f.key + "[" + n + "]" }, (again) => { emit(again); clearTimeout(timer); timer = setTimeout(describe, 150); });
+  // A premium mode goes with a rate per 1,000 (the loader refuses one
+  // without it): the rate put back to Default (none: no rider premium)
+  // takes its mode with it, and the mode's row is drawn only beside a rate
+  // (ACT-157).
+  const rated = () => hasRate(it);
+  const drawnRated = rated();
+  const K = itemKit(f.item || [], it, { ...ctx, itemPlace: f.key + "[" + n + "].", sensIndex: n, sensItem: f.key + "[" + n + "]" }, (again) => {
+    if (!rated() && it.premium_mode !== undefined) { delete it.premium_mode; again = true; }
+    if (rated() !== drawnRated) again = true;
+    emit(again); clearTimeout(timer); timer = setTimeout(describe, 150);
+  });
   // Premium: a rate per 1,000 or a share of the base premium (picking one
   // clears the other).
   const share = K.given("premium_pct_of_base_premium") && !K.given("premium_per_1000");
@@ -131,7 +141,7 @@ function riderPage(f, items, n, ctx, emit, back) {
       kind: { dropdown: true }, life: {} })),
     kgroup("Claims", ...K.rows(["claim_rate", "claim_cost_per_1000", "incidence", "acceleration", "mortality", "benefit_basis"],
       { mortality: { note: "Blank: the base's mortality on the second life" } })),
-    kgroup("Premium", charged, ...K.rows(share ? ["premium_pct_of_base_premium", "premium_years"] : ["premium_per_1000", "premium_years", "premium_mode"], {
+    kgroup("Premium", charged, ...K.rows(share ? ["premium_pct_of_base_premium", "premium_years"] : ["premium_per_1000", "premium_years", ...(drawnRated ? ["premium_mode"] : [])], {
       premium_per_1000: { rateUsed: true, unit: "per 1,000" }, premium_years: { placeholder: "as long as it covers" }, premium_mode: { dropdown: true } })),
     kgroup("Term", ...K.rows(["to_age", "term_years"], { to_age: { unit: "age", placeholder: "no limit" }, term_years: { placeholder: "no limit" } })),
     kgroup("After a claim", ...K.rows(["premiums_after_claim", "residual_death_benefit"])),
@@ -147,5 +157,9 @@ function riderPage(f, items, n, ctx, emit, back) {
   if (also) page.lastElementChild.before(kgroup("Also set in the file", h("div", { class: "row" }, also)));
   return page;
 }
+
+// hasRate is whether a rider gives a premium rate per 1,000 (any source:
+// a table, a column, rules); left out, it is Default, no rider premium.
+const hasRate = (it) => it.premium_per_1000 !== undefined && it.premium_per_1000 !== null && it.premium_per_1000 !== "";
 
 registerEditor("riders", ridersPage);

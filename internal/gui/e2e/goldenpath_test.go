@@ -146,7 +146,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 		t.Errorf("a blank preneed: %d still needed: %s", n, names)
 	}
 	e.chooseTable("[id='field-mortality.table']", filepath.Join(dir, "tables", "USA_Mortality", "2015_preneed_basic_alb.csv"))
-	e.wait(`document.querySelector("[id='field-mortality.table'] input[type=text]").title.endsWith("/tables/USA_Mortality/2015_preneed_basic_alb.csv")`)
+	e.wait(`document.querySelector("[id='field-mortality.table'] input[type=text]").title.endsWith("/tables/2015_preneed_basic_alb.csv")`)
 	e.toSection("features")
 	e.typeIn("[id='field-maturity_age'] input[type=text]", "0")
 	e.toSection("modeling")
@@ -195,7 +195,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 		t.Fatalf("the assumptions did not save: %s", text)
 	}
 	raw, _ := os.ReadFile(assumptionsPath)
-	for _, want := range []string{"basis_name: golden_preneed", "discount_rate: 0.045", "maturity_age: 0", "table: ../tables/USA_Mortality/2015_preneed_basic_alb.csv",
+	for _, want := range []string{"basis_name: golden_preneed", "discount_rate: 0.045", "maturity_age: 0", "table: tables/2015_preneed_basic_alb.csv",
 		"rates_by_policy_year: [0.08, 0.05, 0.04, 0.03, 0.02]", "{channel: DIRECT, value: 1.25}", "premium_tax: 0.02"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("the saved assumptions lack %q:\n%s", want, raw)
@@ -345,7 +345,7 @@ func TestGoldenPathPreneed(t *testing.T) {
 	e2.toSection("commissions")
 	e2.wait(`!!document.querySelector("[data-cost-list='commissions.items']")`)
 	form.Upfront = e2.itemRate("commissions.items", 0)
-	if form.Basis != "golden_preneed" || form.Discount != "0.045" || form.Table != "../tables/USA_Mortality/2015_preneed_basic_alb.csv" || form.PerPolicy != "18" || form.Tax != "0.02" ||
+	if form.Basis != "golden_preneed" || form.Discount != "0.045" || form.Table != "tables/2015_preneed_basic_alb.csv" || form.PerPolicy != "18" || form.Tax != "0.02" ||
 		form.Upfront != "0.08" || form.Scalar != "channel" {
 		t.Errorf("reopened, the product page shows %+v", form)
 	}
@@ -470,7 +470,7 @@ func TestGoldenPathFDA(t *testing.T) {
 	}
 	e.toSection("mortality")
 	e.chooseTable("[id='field-mortality.table']", filepath.Join(dir, "tables", "USA_Mortality", "2012_iam_period_anb.csv"))
-	e.wait(`document.querySelector("[id='field-mortality.table'] input[type=text]").title.endsWith("/tables/USA_Mortality/2012_iam_period_anb.csv")`)
+	e.wait(`document.querySelector("[id='field-mortality.table'] input[type=text]").title.endsWith("/tables/2012_iam_period_anb.csv")`)
 	e.toSection("lapse")
 	e.pasteList("[id='field-lapse.rates_by_policy_year']", "0.02, 0.03, 0.04, 0.05, 0.06, 0.15, 0.08")
 	if n, names := e.stillNeeded(); n != 0 {
@@ -490,7 +490,7 @@ func TestGoldenPathFDA(t *testing.T) {
 		t.Fatalf("the assumptions did not save: %s", text)
 	}
 	raw, _ := os.ReadFile(assumptionsPath)
-	for _, want := range []string{"basis_name: golden_fda", "discount_rate: 0.045", "table: ../tables/USA_Mortality/2012_iam_period_anb.csv",
+	for _, want := range []string{"basis_name: golden_fda", "discount_rate: 0.045", "table: tables/2012_iam_period_anb.csv",
 		"rates_by_policy_year: [0.02, 0.03, 0.04, 0.05, 0.06, 0.15, 0.08]", "stub: {rate: 0.035}", "renewal: {rate: 0.035}", "guarantee_months: 12", "floor: 0.01",
 		"surrender_charge_by_policy_year: [0.06, 0.05, 0.04, 0.03, 0.02]", "free_withdrawal: 0.1", `free_withdrawal_on_full_surrender: "true"`, "policy_fee: 0",
 		"maturity_age: 0"} {
@@ -579,7 +579,7 @@ func TestGoldenPathFDA(t *testing.T) {
 	e2.toSection("expenses")
 	e2.wait(`!!document.querySelector("[data-cost-list='expenses.items']")`)
 	form.PerPolicy = e2.itemRate("expenses.items", 0)
-	if form.Basis != "golden_fda" || form.Discount != "0.045" || form.Table != "../tables/USA_Mortality/2012_iam_period_anb.csv" || form.PerPolicy != "75" ||
+	if form.Basis != "golden_fda" || form.Discount != "0.045" || form.Table != "tables/2012_iam_period_anb.csv" || form.PerPolicy != "75" ||
 		form.Rates != "0.035,0.035" || !strings.HasPrefix(form.Lapse, "0.02, 0.03, 0.04") || !strings.HasPrefix(form.Charge, "0.06, 0.05") {
 		t.Errorf("reopened, the product page shows %+v", form)
 	}

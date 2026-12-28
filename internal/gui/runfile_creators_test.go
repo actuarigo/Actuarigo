@@ -24,7 +24,8 @@ var runFileCreators = map[string]string{
 // runFileWriters are the only functions that may turn a run file into
 // text or write it themselves: putRunFile, behind mayWriteRunFile.
 var runFileWriters = map[string]string{
-	"putRunFile": "the one write of a run file, behind mayWriteRunFile",
+	"putRunFile":     "the one write of a run file, behind mayWriteRunFile",
+	"patchedRunFile": "the text putRunFile writes over a run file, its own text kept",
 }
 
 // runFileFindings are the calls in a file that write a run file outside

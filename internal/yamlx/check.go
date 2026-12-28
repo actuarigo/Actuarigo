@@ -31,6 +31,9 @@ type ValueError struct {
 }
 
 func (e *ValueError) Error() string {
+	if e.Value == nil { // a blank where a value goes
+		return e.Key + ": " + e.Rule
+	}
 	if s, ok := e.Value.(string); ok {
 		return fmt.Sprintf("%s %q %s", e.Key, s, e.Rule)
 	}
@@ -85,6 +88,51 @@ func ValueMessages(err error) []string {
 	var ve *ValueError
 	if errors.As(err, &ve) {
 		return []string{err.Error()}
+	}
+	return nil
+}
+
+// ValueMessage is a ValueError and the message a loader gives it in.
+type ValueMessage struct {
+	Text string
+	Err  *ValueError
+}
+
+// ValueMessagesInContext is ValueMessages with each wrap's own words kept:
+// a wrap around a join ("mortality.improvement: rule 1: %w") gives each of
+// the join's messages after its words, so a check deep in a list of rules
+// is still said at its key and rule ("mortality.improvement: rule 2: scale:
+// improvement scale 0.0456: give a table file"). A join (an errors.Join, a
+// LayeredError and its file path) adds no words. A GUI save's refusal says
+// these (ACT-258).
+func ValueMessagesInContext(err error) []ValueMessage {
+	if err == nil {
+		return nil
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []ValueMessage
+		for _, e := range j.Unwrap() {
+			out = append(out, ValueMessagesInContext(e)...)
+		}
+		return out
+	}
+	for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+		if _, ok := e.(interface{ Unwrap() []error }); ok {
+			outer, inner := err.Error(), e.Error()
+			prefix := ""
+			if strings.HasSuffix(outer, inner) {
+				prefix = outer[:len(outer)-len(inner)]
+			}
+			out := ValueMessagesInContext(e)
+			for i := range out {
+				out[i].Text = prefix + out[i].Text
+			}
+			return out
+		}
+	}
+	var ve *ValueError
+	if errors.As(err, &ve) {
+		return []ValueMessage{{err.Error(), ve}}
 	}
 	return nil
 }
@@ -223,11 +271,23 @@ func AtLeastInt(key string, n, min int) error {
 	return nil
 }
 
+// AppendErrs appends the errors in more that are not nil, so a validator
+// collects only its failures (errors.Join would drop the nils, but each
+// one still grows the slice).
+func AppendErrs(errs []error, more ...error) []error {
+	for _, err := range more {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
 // each runs check on every element, at key[i], and returns the first error.
 func each(key string, vs []float64, check func(string, float64) error) error {
 	for i, v := range vs {
-		if err := check(fmt.Sprintf("%s[%d]", key, i), v); err != nil {
-			return err
+		if check("", v) != nil {
+			return check(fmt.Sprintf("%s[%d]", key, i), v)
 		}
 	}
 	return nil
@@ -254,4 +314,42 @@ func AtLeasts(key string, vs []float64, min float64) error {
 // Withins is Within for each element: the first bad one, at key[i].
 func Withins(key string, vs []float64, lo, hi float64) error {
 	return each(key, vs, func(k string, v float64) error { return Within(k, v, lo, hi) })
+}
+
+// NotWhole is the check's error for a number that must be whole and is not
+// (an age, a policy year, a count of months): "<key> = <x> must be a whole
+// number", or with a unit, "<key> = <x> must be a whole number of <unit>".
+// A ValueError, so a GUI save that sets it is refused at its field and the
+// file left as it was, as for a value outside its range (ACT-258). The caller
+// decides x is not whole; this only says so.
+func NotWhole(key string, x float64, unit string) error {
+	rule := "must be a whole number"
+	if unit != "" {
+		rule += " of " + unit
+	}
+	return &ValueError{Key: key, Value: x, Rule: rule}
+}
+
+// Worded is ve said in a loader's own words (text): its message is text, and
+// ValueErrors and ValueMessages find ve behind it, so a GUI save that sets
+// the value is refused at its field like any other ValueError (ACT-258). For
+// a check whose message is not "<key> = <value> <rule>" ("the value typed,
+// 92.5, is not a whole number"; "improvement scale 0.01: give a table file").
+func Worded(text string, ve *ValueError) error { return &worded{text: text, ve: ve} }
+
+type worded struct {
+	text string
+	ve   *ValueError
+}
+
+func (e *worded) Error() string { return e.text }
+func (e *worded) Unwrap() error { return e.ve }
+
+// TableOnly is the error for a number x given where an input takes only a
+// table file (an improvement scale, a bonus cash value table), in the
+// loader's words "<label>: give a table file" (label: the input and the
+// value as written), typed as what's ValueError (Worded). A table file's
+// name, even of a file not there yet, is never this error.
+func TableOnly(label, what string, x float64) error {
+	return Worded(label+": give a table file", &ValueError{Key: what, Value: x, Rule: "takes a table file, not a number"})
 }

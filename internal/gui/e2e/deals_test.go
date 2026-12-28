@@ -404,8 +404,8 @@ func TestDealResultsAndRoundTrip(t *testing.T) {
 	os.WriteFile(filepath.Join(e.td, "deals/second.yaml"), []byte("deal: Second\ntreaties:\n  - name: co_second\n    form: coinsurance\n    quota_share: 0.1\n    allowance_pct_of_premium_by_policy_year: []\n"), 0o644)
 	p := filepath.Join(e.td, "e2e_projection.yaml")
 	raw, _ := os.ReadFile(p)
-	os.WriteFile(p, bytes.Replace(raw, []byte("    reinsurance:\n      - file: deals/closed_block_2026.yaml\n        allowance_overrides:\n          funds_withheld_1: []\n"),
-		[]byte("    reinsurance:\n      - file: deals/closed_block_2026.yaml\n        allowance_overrides:\n          funds_withheld_1: []\n      - deals/second.yaml\n"), 1), 0o644)
+	os.WriteFile(p, bytes.Replace(raw, []byte("reinsurance: [{file: deals/closed_block_2026.yaml, allowance_overrides: {funds_withheld_1: []}}]"),
+		[]byte("reinsurance: [{file: deals/closed_block_2026.yaml, allowance_overrides: {funds_withheld_1: []}}, deals/second.yaml]"), 1), 0o644)
 	fda := e.dealLines()["fda"]
 	if names := fda.ReinsurancePaths(); len(names) != 2 {
 		t.Fatalf("fda names %v:\n%s", names, e.readFile("e2e_projection.yaml"))

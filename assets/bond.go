@@ -394,16 +394,6 @@ func checkClass(class string) (string, error) {
 	return c, yamlx.Hint(err, "or blank: other")
 }
 
-// appendErrs appends the errors that are not nil.
-func appendErrs(errs []error, more ...error) []error {
-	for _, err := range more {
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errs
-}
-
 // parseBond reads a bond's row: get returns a field's value in the
 // engine's text form ("" for blank, and for a field the file does not
 // have). warn receives the row's load warnings.
@@ -450,7 +440,7 @@ func parseRow(get func(string) string, warn func(string), kind rowKind) (Bond, e
 		wac = t == CouponWAC
 	}
 	b.Par, b.BookValue, b.MarketValue, b.CouponRate = num("par"), num("book_value"), num("market_value"), num("coupon_rate")
-	errs = appendErrs(errs, yamlx.Positive("par", b.Par),
+	errs = yamlx.AppendErrs(errs, yamlx.Positive("par", b.Par),
 		yamlx.Positive("book_value", b.BookValue), yamlx.Positive("market_value", b.MarketValue))
 	// A floater's current coupon may be negative: an index reset below 0
 	// with no floor (a rolled holdings file writes it as projected).
@@ -526,7 +516,7 @@ func parseRow(get func(string) string, warn func(string), kind rowKind) (Bond, e
 				errs.addf("accrued_interest = %v must not be above 0 on a negative coupon_rate %v", v, b.CouponRate)
 			}
 		} else {
-			errs = appendErrs(errs, yamlx.NonNegative("accrued_interest", v))
+			errs = yamlx.AppendErrs(errs, yamlx.NonNegative("accrued_interest", v))
 		}
 		b.accruedGiven = &v
 	}
@@ -907,6 +897,7 @@ func (b *Bond) schedFlows(sch *schedule, t int, par, accrued float64, cv Curve, 
 // dirtyValueSched is dirtyValue on the expected flows of a scheduled bond
 // along sch (schedFlows), each discounted at the curve at month t + spread s.
 func (b *Bond) dirtyValueSched(sch *schedule, t int, s, par, accrued float64, cv Curve) float64 {
+	var d discountSeries
 	pv, bad := 0.0, false
 	b.schedFlows(sch, t, par, accrued, cv, func(u int, cf float64) {
 		base := 1 + cv.Rate(t, u-t) + s
@@ -914,7 +905,7 @@ func (b *Bond) dirtyValueSched(sch *schedule, t int, s, par, accrued float64, cv
 			bad = true
 			return
 		}
-		pv += cf * discount(base, u-t)
+		pv += cf * d.factor(base, u-t)
 	})
 	if bad {
 		return math.Inf(1)
@@ -958,6 +949,13 @@ func (b *Bond) valuedRate(i, t int, cv Curve) float64 {
 // periods that reset after t are projected at the curve's forward index
 // rates (valuedRate).
 func (b *Bond) dirtyValue(t int, s, par float64, cv Curve) float64 {
+	var d discountSeries
+	var factors []float64
+	var maturity, step int
+	if c, ok := cv.(*monthlyCurve); ok && len(b.couponMonths) > 0 {
+		maturity, step = b.MaturityMonth()-t, b.step()
+		factors = c.coupons(t, maturity, step, s)
+	}
 	pv := 0.0
 	for i, u := range b.couponMonths {
 		if u <= t {
@@ -967,11 +965,18 @@ func (b *Bond) dirtyValue(t int, s, par float64, cv Curve) float64 {
 		if i == len(b.couponMonths)-1 {
 			cf += par
 		}
-		base := 1 + cv.Rate(t, u-t) + s
+		term := u - t
+		k := len(b.couponMonths) - 1 - i
+		// A short final period can put earlier coupons off the regular grid.
+		if k < len(factors) && maturity-k*step == term {
+			pv += cf * factors[k]
+			continue
+		}
+		base := 1 + cv.Rate(t, term) + s
 		if base <= 0 {
 			return math.Inf(1)
 		}
-		pv += cf * discount(base, u-t)
+		pv += cf * d.factor(base, term)
 	}
 	return pv
 }
@@ -1047,11 +1052,18 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-// discount is base^(−months/12), by exp and log: faster than math.Pow, and
-// market values and analytics discount every remaining cash flow of every
-// holding every month.
-func discount(base float64, months int) float64 {
-	return math.Exp(-float64(months) / 12 * math.Log(base))
+// discountSeries reuses the last logarithm within one cash flow stream.
+// This also covers flat extrapolation. Keep the original exponent at each
+// term so a factor is independent of the other payments in the stream.
+type discountSeries struct {
+	base, logBase float64
+}
+
+func (d *discountSeries) factor(base float64, months int) float64 {
+	if base != d.base || base == 0 {
+		d.base, d.logBase = base, math.Log(base)
+	}
+	return math.Exp(-float64(months) / 12 * d.logBase)
 }
 
 // survival0 is the bond's survival from defaults since purchase at the

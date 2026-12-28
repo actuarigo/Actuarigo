@@ -3,6 +3,7 @@ package assumptions
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -49,6 +50,10 @@ type SurvivalBenefit struct {
 	PctOfFace  float64
 }
 
+// Pays reports whether the benefit pays anything: one of 0% of the face is
+// none, wherever a survival benefit is refused or changes a method.
+func (sb SurvivalBenefit) Pays() bool { return sb.PctOfFace != 0 }
+
 // The endowment switches' values; the first of each is the default.
 var (
 	FaceAfterSurvivalValues     = []string{"unchanged", "reduced"}
@@ -63,6 +68,11 @@ type PolicyEndowment struct {
 	Reduced bool
 	// NoDeathBenefit is death_benefit: none (a pure endowment).
 	NoDeathBenefit bool
+}
+
+// PaysSurvival reports whether any survival benefit pays (SurvivalBenefit.Pays).
+func (e *PolicyEndowment) PaysSurvival() bool {
+	return slices.ContainsFunc(e.SurvivalBenefits, SurvivalBenefit.Pays)
 }
 
 // For resolves the block for one policy.
@@ -129,6 +139,9 @@ func (f *endowmentFile) build(src *scenarioSource) (*Endowment, error) {
 	e.DeathBenefit = choice(b, f.DeathBenefit, "death_benefit", e.DeathBenefit, EndowmentDeathBenefitValues...)
 	if f.SurvivalBenefits != nil {
 		v := Varying[[]survivalBenefitFile](*f.SurvivalBenefits)
+		if v.fromTable != nil || v.hasRowTable() { // no table holds a list of payments: never read as none
+			b.addf("survival_benefits takes a list of payments ({policy_year, pct_of_face}), not %s", fromTableKey)
+		}
 		var err error
 		e.SurvivalBenefits, err = MapVarying(v, b.at("survival_benefits"), func(list []survivalBenefitFile) ([]SurvivalBenefit, error) {
 			out, err := buildSurvivalBenefits(list, e.FaceAfterSurvival == "reduced")
@@ -163,7 +176,8 @@ func buildSurvivalBenefits(list []survivalBenefitFile, reduced bool) ([]Survival
 		case y < 1:
 			errs = append(errs, yamlx.AtLeastInt(fmt.Sprintf("[%d]: policy_year", i), y, 1))
 		case len(out) > 0 && y <= out[len(out)-1].PolicyYear:
-			errs = append(errs, fmt.Errorf("[%d]: policy_year %d must be after the one before (%d): list them in increasing policy years", i, y, out[len(out)-1].PolicyYear))
+			errs = append(errs, yamlx.Worded(fmt.Sprintf("[%d]: policy_year %d must be after the one before (%d): list them in increasing policy years", i, y, out[len(out)-1].PolicyYear),
+				&yamlx.ValueError{Key: "policy_year", Value: y, Rule: "must be after the one before"}))
 		}
 		if err := yamlx.NonNegative(fmt.Sprintf("[%d]: pct_of_face", i), pct); err != nil {
 			errs = append(errs, err)

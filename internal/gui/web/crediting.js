@@ -17,11 +17,12 @@
 // editor (one rule's value, and the field drawn on its own while
 // searching or in overrides mode).
 
-import { h, button, fill, field, register, rateBox, decimalText, pctText, segmented, checkNumber, switchInput, num, tableChoices, browseTable, tenorWords } from "./ui.js";
+import { h, button, fill, field, register, rateBox, decimalText, pctText, segmented, checkNumber, switchInput, num, typing, heldBefore, tableChoices, browseTable, tenorWords, ownPart } from "./ui.js";
 import { registerEditor, editor, one, flat } from "./form.js";
 import { noFileYet, perPolicyHint, inforceColumns, attrColumn, readColumn, columnWarningEls, leafSource } from "./widgets.js";
-import { sourceField, formula, blankShort, sourceMenu, dropdown } from "./kit.js";
+import { sourceField, formula, blankShort, sourceMenu, dropdown, tablePart, readPicked } from "./kit.js";
 import { varyBy, openRules } from "./varies.js";
+import { choiceReplaced, readingColumn, heldDraw, losePick, tookAway, lostAway } from "./picker.js";
 
 const CURRENT = "credited_rate";
 const given = (x) => x !== undefined && x !== null && x !== "";
@@ -77,34 +78,77 @@ function floorWarning(src, floor) {
   if (k === "declared") return given(src.rate) && Number(src.rate) < f ? `Credited at the ${pctText(f)} minimum` : null;
   const scalar = given(src.scalar) ? Number(src.scalar) : 1;
   if (!(scalar > 0)) return null;
-  const at = (f - (Number(src.spread) || 0)) / scalar;
+  if (isObj(src.spread)) return null; // each policy's own
+  const at = (f - (given(src.spread) ? Number(src.spread) : 0)) / scalar;
   const what = k === "earned" ? "NIER" : `${src.tenor} rate`;
   return `Credited at the ${pctText(f)} minimum when the ${what} is below ${pctText(+at.toPrecision(10))}`;
 }
 
 // The remembered inputs of each choice of a rate (renewal, issue), kept
-// across redraws and the choices, by field key, rate and choice.
-const remembered = {};
+// across redraws and the choices, by the opening of a document (its form's
+// values), field key, rate and choice: what was picked on one product's page
+// is not another's, and what was discarded is not offered again.
+const remembered = new WeakMap();
 
 // memOf is the remembered inputs a value's rows read and write: the field
 // key's while the value is drawn once; while it is one rule's among
 // several (ctx.ruleIndex, varies.js) the rows' own, so nothing typed in
 // one rule's rows reaches another's.
-const memOf = (key, ctx) => (ctx.ruleIndex !== undefined ? { renewal: {}, issue: {} } : (remembered[key] ||= { renewal: {}, issue: {} }));
+const memOf = (key, ctx) => {
+  const fresh = { renewal: {}, issue: {} };
+  if (ctx.ruleIndex !== undefined || !ctx.values) return fresh;
+  if (!remembered.has(ctx.values)) remembered.set(ctx.values, {});
+  return (remembered.get(ctx.values)[key] ||= fresh);
+};
 
 // freshSource is a choice's inputs (mem: a key's remembered, which:
 // renewal or issue, k the choice): the remembered ones, else its defaults.
-const freshSource = (mem, which, k, tenors) => (mem[which][k] ||= k === "declared" ? {} : k === "scenario" ? { tenor: tenors[0] || "5y", spread: 0 } : { earned_rate: "portfolio", spread: 0 });
+const freshSource = (mem, which, k, tenors) => (mem[which][k] ||= k === "declared" ? {} : k === "scenario" ? { tenor: tenors[0] || "5y" } : { earned_rate: "portfolio" });
 
-// cleanSource is a choice's inputs as the file takes them; a scale the
-// page does not draw is kept.
-const cleanSource = (k, s, tenors) => {
+// cleanSource is a choice's inputs as the file takes them: a scale of 1 and
+// a blank spread are left out, a number read per policy (a table, a column)
+// as it was picked. base is the base's rate on a sensitivity's page: a scale
+// it states is kept at 1 too, or the rate would never be the base's again.
+const cleanSource = (k, s, tenors, base) => {
   if (k === "declared") return given(s.rate) ? { rate: s.rate } : {};
   const out = k === "scenario" ? { tenor: s.tenor || tenors[0] || "5y" } : { earned_rate: s.earned_rate || "portfolio" };
-  if (given(s.scalar) && Number(s.scalar) !== 1) out.scalar = s.scalar;
-  out.spread = Number(s.spread) || 0;
+  if (given(s.scalar) && (Number(s.scalar) !== 1 || (isObj(base) && given(base.scalar)))) out.scalar = s.scalar;
+  if (given(s.spread)) out.spread = s.spread;
   return out;
 };
+
+// chosenOf is the choice a rate (which) of the rules v is on now; "" for an
+// at-issue rate not set (the renewal rate's).
+const chosenOf = (v, which) => (which === "renewal" && v.hold_stub === true ? "hold" : which === "issue" && v[which] === undefined ? "" : kindOf(v[which]));
+
+// choicesOf notes, as the rows are drawn, each rate of v on another choice than
+// before: a pick made under the one before is not used, though it is chosen
+// again (picker.js tookAway).
+const choicesOf = (v) => {
+  const was = {};
+  return () => { for (const w of ["stub", "renewal", "issue"]) { const k = chosenOf(v, w); if (w in was && was[w] !== k) tookAway(v, w); was[w] = k; } };
+};
+
+// sourcePut writes a number of a rate's inputs for its choice k, as they are
+// now (a pick may land after another of them was changed): put(name, part, x),
+// name the input's. A pick that lands after another choice was made does not
+// undo it, and is said not to be used. aside: the rows of a choice not made
+// (remembered, not written until it is); base: cleanSource's.
+const sourcePut = (v, mem, which, k, tenors, emit, { aside, base } = {}) => (name, part, x) => {
+  const on = chosenOf(v, which) === k;
+  if (!on && !aside) return losePick(name);
+  if (!aside && lostAway(v, which, name)) return undefined;
+  const now = which === "stub" ? { ...v.stub } : mem[which][k];
+  if (given(x)) now[part] = x; else delete now[part];
+  if (!on) return undefined;
+  v[which] = cleanSource(k, now, tenors, base);
+  return emit();
+};
+
+// readsWords is a number read per policy in words: its table or its column.
+const readsWords = (x) => String(x.from_table || x.from_inforce || "");
+// ceilingText is a ceiling the page lists, in words.
+const ceilingText = (x) => (isObj(x) ? readsWords(x) : pctText(x));
 
 // written is the rules as the file takes them: a source left empty is
 // left out (the loader names it), hold_stub only when on.
@@ -169,18 +213,32 @@ function creditingRows(def, value, onChange, ctx) {
     warnAll();
   };
 
-  // source draws a rate's inputs for its choice k (declared, scenario,
-  // earned) on the object s, calling set() after each edit.
-  const source = (name, k, s, set) => {
-    if (k === "declared") return rateBox(name, s.rate, (x) => { if (given(x)) s.rate = x; else delete s.rate; set(); }, { key: key + "." + name });
-    const spread = h("input", { type: "text", class: "inp narrow", inputMode: "decimal", value: decimalText(s.spread ?? 0), "aria-label": name + ": spread", "data-spread": "",
-      oninput: () => { const x = checkNumber(spread); if (!Number.isNaN(x)) { s.spread = x ?? 0; set(); } } });
+  // perPolicy is a number each policy has its own of (picked from a table or
+  // a column) as the standard field, which names its source; null for one
+  // number, drawn in its box.
+  const perPolicy = (name, x, set, opt) => {
+    if (!isObj(x)) return null;
+    const el = leafSource(name, x, set, { ctx, varyNote: "these rules already vary by policy", redraw: () => redraw(), ...opt });
+    return h("span", { class: "row" }, el, el.err);
+  };
+
+  // source draws the inputs of a rate (which) for its choice k (declared,
+  // scenario, earned) from the object s; aside: a choice not made (sourcePut).
+  const source = (name, which, k, s, aside) => {
+    const was = s.spread;
+    const put = sourcePut(v, mem, which, k, tenors, emit, { aside });
+    const setRate = (x) => put(name, "rate", x);
+    if (k === "declared") return perPolicy(name, s.rate, setRate) || rateBox(name, s.rate, setRate, { key: key + "." + name });
+    const setSpread = (x) => put(name + ": spread", "spread", x);
+    const type = typing(setSpread, () => setSpread(was));
+    const spread = perPolicy(name + ": spread", s.spread, setSpread, { blank: "0" }) || h("input", { type: "text", class: "inp narrow", inputMode: "decimal", value: given(s.spread) ? decimalText(s.spread) : "", placeholder: "0", "aria-label": name + ": spread", "data-spread": "",
+      oninput: (e) => type(checkNumber(e.target)) });
     if (k === "scenario") {
-      const sel = h("select", { "aria-label": name + ": tenor", "data-tenor": "", onchange: () => { s.tenor = sel.value; set(); } },
+      const sel = h("select", { "aria-label": name + ": tenor", "data-tenor": "", onchange: () => put(name + ": tenor", "tenor", sel.value) },
         [...new Set([s.tenor, ...(tenors.length ? tenors : ["5y"])].filter(Boolean))].map((t) => h("option", { value: t, text: tenorWords(t), selected: t === s.tenor })));
       return h("span", { class: "row crediting-src" }, sel, h("span", { text: " scenario rate + " }), spread);
     }
-    const inc = h("select", { "aria-label": name + ": earned rate", "data-income": "", onchange: () => { s.earned_rate = inc.value === "gross" ? { portfolio: "ALL", income: "gross" } : "portfolio"; set(); } },
+    const inc = h("select", { "aria-label": name + ": earned rate", "data-income": "", onchange: () => put(name + ": earned rate", "earned_rate", inc.value === "gross" ? { portfolio: "ALL", income: "gross" } : "portfolio") },
       h("option", { value: "net", text: "Net", selected: !grossOf(s) }), h("option", { value: "gross", text: "Gross", selected: grossOf(s) }));
     return h("span", { class: "row crediting-src" }, h("span", { text: "NIER " }), inc, h("span", { text: " + " }), spread);
   };
@@ -195,16 +253,18 @@ function creditingRows(def, value, onChange, ctx) {
       if (k === chosen || k === "hold") continue;
       const s = fresh(which, k);
       if (k === "declared" && !given(s.rate)) continue;
-      parts.push(h("span", { class: "row", "data-shows": k }, h("span", { text: label + " shows: " }), source(label + " (" + which + ")", k, s, () => {})));
+      parts.push(h("span", { class: "row", "data-shows": k }, h("span", { text: label + " shows: " }), source(label + " (" + which + ")", which, k, s, true)));
     }
     return parts.length ? h("div", { class: "crediting-others muted small", "data-others": which }, ...parts) : null;
   };
   // scaleNote is a scale the page does not draw, set in the file.
   const scaleNote = (s) => (isObj(s) && given(s.scalar) && Number(s.scalar) !== 1 && kindOf(s) !== "declared"
-    ? h("div", { class: "help muted small", "data-also-scalar": "" }, `Also set in the file: scale ${decimalText(s.scalar)} × the rate`) : null);
+    ? h("div", { class: "help muted small", "data-also-scalar": "" }, `Also set in the file: ${isObj(s.scalar) ? "each policy's scale" : "scale " + decimalText(s.scalar)} × the rate`) : null);
   const slot = (k) => (slots[k] = h("div", { "data-warn-slot": k }));
 
+  const choices = choicesOf(v);
   const draw = () => {
+    choices();
     slots = {};
     const cur = current(ctx, floorOf(v));
     const fromFile = !!(cur && cur.column);
@@ -217,37 +277,31 @@ function creditingRows(def, value, onChange, ctx) {
     // not written, the value before the edit kept (as a number box's text
     // that is not a number).
     const gmErr = h("div", { class: "errtext", "data-num-err": "" });
-    let gmBefore = v.guarantee_months;
+    const gmWas = v.guarantee_months;
+    const gmPut = typing((x) => { if (given(x)) v.guarantee_months = x; else delete v.guarantee_months; emit(); },
+      () => { if (given(gmWas)) v.guarantee_months = gmWas; else delete v.guarantee_months; emit(); });
     const gmInput = h("input", { type: "text", class: "inp narrow", inputMode: "numeric", "aria-label": years ? "Rate guaranteed for (years)" : "Rate declared every (months)",
       value: !given(v.guarantee_months) ? "" : String(years ? v.guarantee_months / 12 : v.guarantee_months),
-      onfocus: () => { gmBefore = v.guarantee_months; },
       oninput: () => {
         const t = gmInput.value.trim();
-        const n = Number(t);
-        const msg = t !== "" && !Number.isFinite(n) ? `Must be a number — you typed ${t}` : t !== "" && !years && !Number.isInteger(n) ? `Must be a whole number of months — you typed ${t}` : "";
+        const n = num(t);
+        const msg = Number.isNaN(n) ? `Must be a number — you typed ${t}` : t !== "" && !years && !Number.isInteger(n) ? `Must be a whole number of months — you typed ${t}` : "";
         gmErr.textContent = msg;
         gmInput.classList.toggle("invalid", !!msg);
-        if (msg) {
-          if (v.guarantee_months !== gmBefore) {
-            if (given(gmBefore)) v.guarantee_months = gmBefore; else delete v.guarantee_months;
-            emit();
-          }
-          return;
-        }
-        if (t === "") delete v.guarantee_months;
-        else v.guarantee_months = years ? Math.round(n * 12) : n;
-        emit();
+        gmPut(msg ? NaN : t === "" ? null : years ? Math.round(n * 12) : n);
       } });
     const gm = row("guarantee_months", years ? "Rate guaranteed for" : "Rate declared every", [contractual()],
-      h("span", { class: "row" }, gmInput, h("span", { class: "muted", text: years ? " years" : " months, from issue" })), gmErr);
+      perPolicy("Rate declared every", v.guarantee_months, (x) => { if (given(x)) v.guarantee_months = x; else delete v.guarantee_months; emit(); }, { unit: "months", blank: "every month" })
+        || h("span", { class: "row" }, gmInput, h("span", { class: "muted", text: years ? " years" : " months, from issue" })), gmErr);
 
     // 2. Guaranteed minimum: a decimal rate, or read per record from an
     // in-force attribute (leaf_number, widgets.js).
     // mem.floor is the number it was, offered back while it is read.
     if (given(v.floor) && !isObj(v.floor)) mem.floor = v.floor;
+    const setFloor = (x) => { if (given(x) && !isObj(x)) mem.floor = x; if (given(x)) v.floor = x; else delete v.floor; emit(); };
     const floorRow = row("floor", "Guaranteed minimum", [contractual()],
-      field({ key: "floor", name: "Guaranteed minimum", kind: "leaf_number", num_kind: "number", unit: "annual", rate: true, before: mem.floor }, v.floor,
-        (x) => { if (given(x) && !isObj(x)) mem.floor = x; if (given(x)) v.floor = x; else delete v.floor; emit(); }, ctx));
+      isObj(v.floor) && given(v.floor.from_table) ? perPolicy("Guaranteed minimum", v.floor, setFloor, { blank: "0" }) : field({ key: "floor", name: "Guaranteed minimum", kind: "leaf_number", num_kind: "number", unit: "annual", rate: true, before: mem.floor }, v.floor,
+        setFloor, ctx));
 
     // An ISWL's guaranteed fund rate (another key, def.draws), here
     // while the rules are one value (else above them: credBlock).
@@ -261,10 +315,12 @@ function creditingRows(def, value, onChange, ctx) {
         `not used: every policy has a current rate (${cur.column}) · `, button("show", () => { stubShown = true; draw(); }, "link small")), slot("current"));
     } else {
       const stub = isObj(v.stub) ? v.stub : {};
+      const setStub = (x) => sourcePut(v, mem, "stub", "declared", tenors, emit)("Current (stub) rate", "rate", x);
       const stubInput = kindOf(stub) === "scenario"
-        ? h("span", { class: "row" }, source("Current (stub) rate", "scenario", stub, () => { v.stub = clean("scenario", stub); emit(); }),
+        ? h("span", { class: "row" }, source("Current (stub) rate", "stub", "scenario", stub),
           button("Use one rate", () => { v.stub = {}; emit(); draw(); }, "link small", { "data-stub-one": "" }))
-        : rateBox("Current (stub) rate", stub.rate, (x) => { v.stub = given(x) ? { rate: x } : {}; emit(); }, { key: key + ".stub" });
+        : perPolicy("Current (stub) rate", stub.rate, setStub, { blank: "0" })
+          || rateBox("Current (stub) rate", stub.rate, setStub, { key: key + ".stub" });
       const pick = !cur || !cur.link ? null : fromFile
         ? h("div", { class: "leafread small", "data-stub-read": "" },
           h("span", { class: "summary", text: `From the in-force file: ${cur.column} (blank: ${given(stub.rate) ? pctText(stub.rate) : "stop"})` }), " ",
@@ -292,7 +348,7 @@ function creditingRows(def, value, onChange, ctx) {
     }, { idPrefix: segIds("renewal", key, ctx) });
     const renRow = row("renewal", "Renewal rate", [], renSeg,
       hold ? h("div", { class: "help", text: "Each policy keeps its current rate (from the in-force file, else the current (stub) rate) for the whole projection." })
-        : source("Renewal rate", renKind, renewal, () => { v.renewal = clean(renKind, renewal); emit(); }),
+        : source("Renewal rate", "renewal", renKind, renewal),
       hold ? null : others("renewal", renKind, renChoices), scaleNote(v.renewal), slot("renewal"));
 
     // 5. The at-issue rate for new business; blank: the renewal rate's.
@@ -308,7 +364,7 @@ function creditingRows(def, value, onChange, ctx) {
       const issSeg = segmented("At issue rate for new business", issChoices, issKind, (k) => { v.issue = clean(k, fresh("issue", k)); emit(); draw(); },
         { idPrefix: segIds("issue", key, ctx) });
       issueRow = row("issue", "At issue rate for new business", [], issSeg,
-        source("At issue rate for new business", issKind, issue, () => { v.issue = clean(issKind, issue); emit(); }),
+        source("At issue rate for new business", "issue", issKind, issue),
         others("issue", issKind, issChoices), scaleNote(v.issue), slot("issue"),
         !ctx.newBusiness ? h("div", { class: "row" }, button("Same as renewal", () => { delete v.issue; issueShown = false; emit(); draw(); }, "link small", { "data-issue-clear": "" })) : null);
     }
@@ -316,15 +372,17 @@ function creditingRows(def, value, onChange, ctx) {
     // 6. The ceiling: only while a rate reads a scenario or the earned
     // rate; one a file gives with every rate declared is listed.
     const reads = [hold ? null : v.renewal, issueShown ? v.issue : null, v.stub].some((x) => ["scenario", "earned"].includes(kindOf(x)));
+    const setCeiling = (x) => { if (given(x)) v.ceiling = x; else delete v.ceiling; emit(); };
     const ceilingRow = reads
-      ? row("ceiling", "Ceiling", [], rateBox("Ceiling", v.ceiling, (x) => { if (given(x)) v.ceiling = x; else delete v.ceiling; emit(); }, { unit: "per year", key: key + ".ceiling" }),
+      ? row("ceiling", "Ceiling", [], perPolicy("Ceiling", v.ceiling, setCeiling, { blank: "none" }) || rateBox("Ceiling", v.ceiling, setCeiling, { unit: "per year", key: key + ".ceiling" }),
         h("div", { class: "help", text: "Blank: no ceiling." }))
-      : given(v.ceiling) ? h("div", { class: "help muted small", "data-also-ceiling": "" }, `Also set in the file: a ceiling of ${pctText(v.ceiling)} · `,
+      : given(v.ceiling) ? h("div", { class: "help muted small", "data-also-ceiling": "" }, `Also set in the file: a ceiling of ${ceilingText(v.ceiling)} · `,
         button("remove", () => { delete v.ceiling; emit(); draw(); }, "link small")) : null;
 
     fill(box, gm, floorRow, fund, stubRow, renRow, issueRow, ceilingRow);
     warnAll();
   };
+  const redraw = heldDraw(draw, () => box.isConnected);
   draw();
   const link = ctx.inforce && ctx.inforce.shown ? ctx.inforce : null;
   if (link && link.listen) link.listen(draw, () => box.isConnected);
@@ -368,13 +426,14 @@ const krow = (part, label, control, opt = {}) => h("div", { class: "row" + (opt.
 function plainNumRow(label, x, set, opt = {}) {
   const err = h("div", { class: "errtext", "data-num-err": "" });
   const show = opt.show || decimalText;
+  const put = typing((v) => set(v === null ? null : opt.read ? opt.read(v) : v), heldBefore(x, set, opt.sens));
   const el = sourceField({ name: label, value: given(x) ? show(x) : "", unit: opt.unit ?? "rate / year", placeholder: opt.placeholder || "", blankMeaning: opt.placeholder ? undefined : opt.blank, more: opt.more, inherited: !!opt.inherited, sensitivity: opt.sens || null,
     onValue: (t) => {
       const v = num(t);
       const msg = Number.isNaN(v) ? `Must be a number — you typed ${t.trim()}` : "";
       err.textContent = msg;
       el.classList.toggle("err", !!msg);
-      if (!Number.isNaN(v)) set(v === null ? null : opt.read ? opt.read(v) : v);
+      put(v);
     } });
   return krow(opt.part, label, el, { ...opt, under: [err, ...(opt.under || [])] });
 }
@@ -382,7 +441,8 @@ function plainNumRow(label, x, set, opt = {}) {
 // fundKit is an ISWL's guaranteed fund rate on the kit (def.draws): the
 // full source field (Value, In-force column, Varies by…: varies.js
 // variedInput) while the key can vary by policy (v_number), else a typed
-// number; written through the form.
+// number; written through the form. On a sensitivity's page it has its own
+// state (Base and its words), never the block's.
 // leafRow is a block's number as the standard source field (widgets.js
 // leafSource) in a kit row, its error under the label.
 function leafRow(label, x, set, opt = {}) {
@@ -396,8 +456,8 @@ function fundKit(fundKey, ctx, inherited) {
   const ed = editor("varied");
   const v = (ctx.values || {})[fundKey];
   if (ed && fd && fd.kind === "v_number") {
-    return h("div", { class: "krowset", "data-part": "guaranteed_rate" },
-      ed({ ...fd, name: label }, v, (x) => ctx.form.setValue(fundKey, x, false), { ...ctx, field: fd, name: label, inherited }));
+    return h("div", { class: "krowset", "data-part": "guaranteed_rate", "data-key": fundKey },
+      ed({ ...fd, name: label }, v, (x) => ctx.form.setValue(fundKey, x, false), { ...ctx, ...tablePart(fundKey), field: fd, name: label, inherited, ...(ctx.form.sensCtx ? ctx.form.sensCtx(fundKey) : {}) }));
   }
   return plainNumRow(label, Array.isArray(v) ? one(v) : v, (x) => ctx.form.setValue(fundKey, x, false), { part: "guaranteed_rate", inherited });
 }
@@ -408,11 +468,12 @@ const tenorAdjective = (t) => String(t || "").replace(/^(\d+)y$/, "$1-year").rep
 // formulaParts is a rate source in words for the formula line: [the rate
 // (bold), the spread] ("the 5-year scenario rate", " − 1%").
 function formulaParts(k, s) {
-  if (k === "declared") return [given(s.rate) ? pctText(s.rate) : "the declared rate", ""];
+  if (k === "declared") return [isObj(s.rate) ? "each policy's declared rate" : given(s.rate) ? pctText(s.rate) : "the declared rate", ""];
   let w = k === "earned" ? (grossOf(s) ? "the gross earned rate" : "the net earned rate") : `the ${tenorAdjective(s.tenor)} scenario rate`;
-  const sc = given(s.scalar) ? Number(s.scalar) : 1;
-  if (sc !== 1) w = `${decimalText(sc)} × ${w}`;
-  const sp = Number(s.spread) || 0;
+  if (isObj(s.scalar)) w = `each policy's scale × ${w}`;
+  else if (given(s.scalar) && Number(s.scalar) !== 1) w = `${decimalText(s.scalar)} × ${w}`;
+  if (isObj(s.spread)) return [w, " + each policy's spread"];
+  const sp = given(s.spread) ? Number(s.spread) : 0;
   return [w, sp < 0 ? ` − ${pctText(-sp)}` : sp > 0 ? ` + ${pctText(sp)}` : ""];
 }
 
@@ -437,13 +498,16 @@ function kitGroups(def, value, onChange, ctx, vary) {
   // Every number of the block is the standard field (UI03), but a blank
   // cell's value under a column read ("Where the file is blank": opt.plain).
   const blockVary = vary ? (at) => varyBy(at, ctx, written(v), (rules, start) => vary(rules, start)) : null;
-  const numRow = (label, x, set, opt = {}) => (opt.plain ? plainNumRow(label, x, set, opt) : leafRow(label, x, set, { ...opt, ctx, vary: blockVary }));
+  // at is a number's own key in the block, for its table's page; none in a
+  // rule among several (ctx.inRule).
+  const at = (k) => (ctx.field && ctx.field.key === def.key && !ctx.inRule ? def.key + "." + k : "");
+  const numRow = (label, x, set, opt = {}) => (opt.plain ? plainNumRow(label, x, set, opt) : leafRow(label, x, set, { ...opt, ctx, vary: blockVary, redraw: () => redraw() }));
   const v = isObj(value) ? { ...value } : {};
   // A sensitivity's page (SN2b §2): each number its own field, on Base
   // while it is the base's (ctx.sensPart, form.js); bv the base's rules.
   const bv0 = ctx.sensBase !== undefined ? one(ctx.sensBase) : undefined;
   const bv = isObj(bv0) ? bv0 : {};
-  const ps = (id, bx, x, set, show = decimalText) => (ctx.sensPart ? ctx.sensPart(id, bx, x, set, given(bx) && !isObj(bx) ? show(bx) : undefined) : null);
+  const ps = (id, bx, x, set, show = decimalText, blank = undefined) => (ctx.sensPart ? ctx.sensPart(id, bx, x, set, isObj(bx) ? readsWords(bx) : given(bx) ? show(bx) : blank) : null);
   const bpart = (which) => (isObj(bv[which]) ? bv[which] : {});
   const key = (ctx.field && ctx.field.key) || def.key || "crediting";
   const tenors = (ctx.choices && ctx.choices.tenors) || [];
@@ -466,11 +530,15 @@ function kitGroups(def, value, onChange, ctx, vary) {
     }
     if (ctx.warn) ctx.warn("crediting:" + key, count);
   };
+  // unset: no renewal rate typed on every product (ownPart): each
+  // product's own, so no choice is marked and the formula says so.
+  const unset = () => !!ownPart(ctx) && v.hold_stub !== true && !(isObj(v.renewal) && Object.values(v.renewal).some(given));
   // renewalFormula is the renewal rate's formula line, in words.
   const renewalFormula = () => {
     const months = given(v.guarantee_months) ? Number(v.guarantee_months) : null;
     const every = months ? (ctx.years ? `, set every ${decimalText(months / 12)} ${months === 12 ? "year" : "years"}` : `, set every ${months} ${months === 1 ? "month" : "months"}`) : "";
     if (v.hold_stub === true) return ["Renewal rate = ", h("b", { text: "each policy's current rate" }), ", kept for the whole projection."];
+    if (unset()) return ["Renewal rate = ", h("b", { text: "each product's own" }), every + "."];
     const k = kindOf(v.renewal);
     const [w, sp] = formulaParts(k, isObj(v.renewal) ? v.renewal : {});
     return ["Renewal rate = ", h("b", { text: w }), sp, every + "."];
@@ -481,41 +549,41 @@ function kitGroups(def, value, onChange, ctx, vary) {
     if (formulaEl) fill(formulaEl, ...renewalFormula());
   };
 
-  // sourceRows are a rate's sub-rows for its choice k on the object s
-  // (set() after each edit): Declared its rate; Scenario the tenor, the
+  // sourceRows are a rate's sub-rows for its choice k, its numbers read
+  // from s: Declared its rate; Scenario the tenor, the
   // scale and the spread; Earned rate net or gross, the scale and the
   // spread.
-  const sourceRows = (which, label, k, s, set, opt = {}) => {
+  const sourceRows = (which, label, k, s, opt = {}) => {
+    const put = sourcePut(v, mem, which, k, tenors, emit, { base: bv[which] });
     if (k === "declared") {
-      const setRate = (x) => { if (given(x)) s.rate = x; else delete s.rate; set(); };
+      const setRate = (x) => put(label, "rate", x);
       return [numRow(label, s.rate, setRate,
-        { sub: true, inherited, more: opt.more, attrs: { "data-rate-of": which }, sens: ps(which + ".rate", bpart(which).rate, s.rate, setRate) })];
+        { sub: true, blank: opt.blank || "0", inherited, more: opt.more, place: at(which + ".rate"), attrs: { "data-rate-of": which }, sens: ps(which + ".rate", bpart(which).rate, s.rate, setRate) })];
     }
     const rows = [];
     if (k === "scenario") {
       const tenOpts = [...new Set([s.tenor, bpart(which).tenor, ...(tenors.length ? tenors : ["5y"])].filter(Boolean))];
       // On a sensitivity's page, Base first (the base's tenor).
-      const tSens = ps(which + ".tenor", bpart(which).tenor, s.tenor, (x) => { if (given(x)) s.tenor = x; else delete s.tenor; set(); }, String);
-      const sel = tSens ? dropdown(label + ": tenor", tenOpts.map((t) => [t, tenorWords(t)]), s.tenor, (v) => { s.tenor = v; set(); }, { sensitivity: tSens })
-        : h("select", { class: "dd", "aria-label": label + ": tenor", "data-tenor": "", onchange: () => { s.tenor = sel.value; set(); } },
+      const tSens = ps(which + ".tenor", bpart(which).tenor, s.tenor, (x) => put(label + ": tenor", "tenor", x), String);
+      const sel = tSens ? dropdown(label + ": tenor", tenOpts.map((t) => [t, tenorWords(t)]), s.tenor, (t) => put(label + ": tenor", "tenor", t), { sensitivity: tSens })
+        : h("select", { class: "dd", "aria-label": label + ": tenor", "data-tenor": "", onchange: () => put(label + ": tenor", "tenor", sel.value) },
           tenOpts.filter((t) => t !== bpart(which).tenor || t === s.tenor || tenors.includes(t)).map((t) => h("option", { value: t, text: tenorWords(t), selected: t === s.tenor })));
       if (tSens) sel.dataset.tenor = "";
       rows.push(krow(null, "Tenor", sel, { sub: true, attrs: { "data-tenor-of": which } }));
     } else {
-      rows.push(krow(null, "Net of defaults, investment expenses and gains or losses", switchInput(label + ": net", !grossOf(s), (on) => {
-        s.earned_rate = on ? "portfolio" : { portfolio: "ALL", income: "gross" };
-        set();
-      }), { sub: true, attrs: { "data-net-of": which } }));
+      rows.push(krow(null, "Net of defaults, investment expenses and gains or losses", switchInput(label + ": net", !grossOf(s), (on) => put(label + ": net", "earned_rate", on ? "portfolio" : { portfolio: "ALL", income: "gross" })), { sub: true, attrs: { "data-net-of": which } }));
     }
-    const setScalar = (x) => { if (given(x)) s.scalar = x; else delete s.scalar; set(); };
-    const setSpread = (x) => { s.spread = given(x) ? x : 0; set(); };
-    rows.push(numRow("× the rate", given(s.scalar) ? s.scalar : 1, setScalar,
-      { sub: true, unit: "×", inherited, attrs: { "data-scalar-of": which }, sens: ps(which + ".scalar", given(bpart(which).scalar) ? bpart(which).scalar : 1, given(s.scalar) ? s.scalar : 1, setScalar) }));
-    rows.push(numRow("Spread", s.spread ?? 0, setSpread, { sub: true, inherited, attrs: { "data-spread-of": which }, sens: ps(which + ".spread", bpart(which).spread ?? 0, s.spread ?? 0, setSpread) }));
+    const setScalar = (x) => put(label + ": × the rate", "scalar", x);
+    const setSpread = (x) => put(label + ": spread", "spread", x);
+    rows.push(numRow("× the rate", s.scalar, setScalar,
+      { sub: true, beside: which + ".scalar", unit: "×", blank: "1", inherited, place: at(which + ".scalar"), attrs: { "data-scalar-of": which }, sens: ps(which + ".scalar", bpart(which).scalar, s.scalar, setScalar, decimalText, "1") }));
+    rows.push(numRow("Spread", s.spread, setSpread, { sub: true, beside: which + ".spread", blank: "0", inherited, place: at(which + ".spread"), attrs: { "data-spread-of": which }, sens: ps(which + ".spread", bpart(which).spread, s.spread, setSpread, decimalText, "0") }));
     return rows;
   };
 
+  const choices = choicesOf(v);
   const draw = () => {
+    choices();
     slots = {};
     const floor = floorOf(v);
     const cur = current(ctx, floor);
@@ -530,39 +598,48 @@ function kitGroups(def, value, onChange, ctx, vary) {
     const stubTable = isObj(stub.rate) && given(stub.rate.from_table);
     const mode = fromFile ? "inforce" : scen ? "scenario" : stubTable ? "table" : !given(stub.rate) ? "default" : "value";
     if (given(stub.rate) && !isObj(stub.rate)) mem.stubRate = stub.rate;
-    const unread = async () => (!fromFile || (await cur.link.writeFormat((L) => { delete L.fields[CURRENT]; })));
+    const unread = async () => (!fromFile || (await readingColumn(() => cur.link.writeFormat((L) => { delete L.fields[CURRENT]; }))));
     const stubMenu = async () => {
+      // A column read on a page with no in-force sources of its own (a
+      // sensitivity's, which never changes the format, P9): another source
+      // would run for the file's blanks alone, so none is offered.
+      if (fromFile && !cur.link) {
+        const { items, opt: mopt } = sourceMenu({ mode, noDefault: true, noValue: true, columns: false, varies: { disabled: !blockVary }, elsewhere: { label: "Change on the product's In-force page" } });
+        return { items, opt: mopt, pick: async (x) => (x === "more:Varies by…" && blockVary ? blockVary(stubEl.querySelector(".src")) : undefined) };
+      }
       // On the product page (its in-force sources): the file's columns,
       // or a line saying there is no file yet; after the tables, a tenor
       // of the scenarios (the standard menu, kit.js sourceMenu).
       const cols = cur && cur.link ? cur.list : [];
-      const { items, opt: mopt } = sourceMenu({ mode, blank: "0", columns: (cur && cur.link) || noFileYet(ctx) ? cols : false, columnOn: (c) => fromFile && cur.column === c.value,
+      const { items, opt: mopt } = sourceMenu({ mode, own: ownPart(ctx), blank: "0", columns: (cur && cur.link) || noFileYet(ctx) ? cols : false, columnOn: (c) => fromFile && cur.column === c.value,
         tables: await tableChoices(ctx.dir || "", stubTable ? stub.rate.from_table : ""),
         after: [{ heading: "Scenario rate" }, ...[...new Set([...(tenors.length ? tenors : ["5y"]), ...(scen ? [stub.tenor] : [])])].map((t) => ({ label: tenorWords(t), value: "tenor:" + t, on: mode === "scenario" && stub.tenor === t }))],
         varies: { disabled: !blockVary } });
-      const rel = (p) => { const d = ctx.dir || ""; return d && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]+/, "") : p; };
       return { items, opt: mopt, pick: async (x) => {
         if (!x) return;
         if (x === "more:Varies by…") return blockVary && blockVary(stubEl.querySelector(".src"));
         if (x === "default") { if (!(await unread())) return; v.stub = {}; emit(); return draw(); }
         if (x === "browse" || x.startsWith("table:")) {
+          const was = chosenOf(v, "stub");
           const p = x === "browse" ? await browseTable(ctx.dir || "", stubTable ? stub.rate.from_table : "", "Current credited rate") : x.slice(6);
           if (!p || !(await unread())) return;
-          v.stub = { rate: { from_table: rel(p) } }; emit(); return draw();
+          // (Another choice made while the table was read stays.)
+          if (chosenOf(v, "stub") !== was) return losePick("Current credited rate");
+          if (lostAway(v, "stub", "Current credited rate")) return;
+          v.stub = { rate: readPicked(ctx.dir, stub.rate, p) }; emit(); return draw();
         }
         const [kind, ...rest] = x.split(":");
         const name = rest.join(":");
         if (kind === "inforce") {
           // The pick maps credited_rate (policies.js mapField: a column
           // another field reads is moved, asked first).
-          await (cur.link.mapField ? cur.link.mapField(CURRENT, name) : cur.link.writeFormat((L) => { L.fields[CURRENT] = { column: name }; }));
+          await readingColumn(() => (cur.link.mapField ? cur.link.mapField(CURRENT, name) : cur.link.writeFormat((L) => { L.fields[CURRENT] = { column: name }; })), choiceReplaced);
         } else if (kind === "value") {
           if (!(await unread())) return;
           if (scen) v.stub = given(mem.stubRate) ? { rate: mem.stubRate } : {};
         } else if (kind === "tenor") {
           if (!(await unread())) return;
-          v.stub = { tenor: name, spread: Number(stub.spread) || 0 };
-          if (given(stub.scalar)) v.stub.scalar = stub.scalar;
+          v.stub = cleanSource("scenario", { ...stub, tenor: name }, tenors);
         }
         emit();
         draw();
@@ -570,17 +647,17 @@ function kitGroups(def, value, onChange, ctx, vary) {
     };
     const stubErr = h("div", { class: "errtext", "data-num-err": "" });
     const bstub = bpart("stub");
-    const stubSens = !fromFile && !scen && !stubTable && !isObj(bstub.rate) ? ps("stub.rate", bstub.rate, stub.rate, (x) => { v.stub = given(x) ? { ...stub, rate: x } : {}; emit(); }) : null;
+    const stubSens = !fromFile && !scen && !stubTable && !isObj(bstub.rate) ? ps("stub.rate", bstub.rate, stub.rate, (x) => sourcePut(v, mem, "stub", "declared", tenors, emit)("Current credited rate", "rate", x)) : null;
+    const stubWas = v.stub;
+    const putStub = typing((x) => { v.stub = x === null ? {} : { rate: x }; emit(); }, () => { if (stubWas === undefined) delete v.stub; else v.stub = stubWas; emit(); });
     const stubEl = sourceField({ name: "Current credited rate", mode, tab: scen && !fromFile ? "Scenario" : undefined, sensitivity: stubSens,
-      value: fromFile ? cur.column : scen ? stub.tenor : stubTable ? String(stub.rate.from_table) : given(stub.rate) ? decimalText(stub.rate) : "", unit: "rate / year", inherited, blankMeaning: fromFile || scen ? undefined : "0",
+      value: fromFile ? cur.column : scen ? stub.tenor : stubTable ? String(stub.rate.from_table) : given(stub.rate) ? decimalText(stub.rate) : "", unit: "rate / year", inherited, own: ownPart(ctx), blankMeaning: fromFile || scen ? undefined : ownPart(ctx) || "0",
       menu: async () => stubMenu(),
       onValue: (t) => {
         const x = num(t);
         stubErr.textContent = Number.isNaN(x) ? `Must be a number — you typed ${t.trim()}` : "";
         stubEl.classList.toggle("err", Number.isNaN(x));
-        if (Number.isNaN(x)) return;
-        v.stub = x === null ? {} : { rate: x };
-        emit();
+        putStub(x);
       } });
     const blanks = fromFile && cur.blanks != null ? cur.blanks : null;
     const stubRows = [krow("stub", "Current credited rate", stubEl, { under: [stubErr, slot("stub")],
@@ -589,21 +666,22 @@ function kitGroups(def, value, onChange, ctx, vary) {
       stubRows.push(numRow("Where the file is blank", scen ? null : stub.rate, (x) => { v.stub = given(x) ? { rate: x } : {}; emit(); },
         { sub: true, inherited, plain: true, placeholder: scen ? "the " + stub.tenor + " scenario rate" : "", attrs: { "data-stub-blank": "" } }));
     } else if (scen) {
-      stubRows.push(numRow("Spread", stub.spread ?? 0, (x) => { v.stub = { ...stub, spread: given(x) ? x : 0 }; emit(); },
-        { sub: true, inherited, attrs: { "data-spread-of": "stub" } }));
+      const putStubSource = sourcePut(v, mem, "stub", "scenario", tenors, emit);
+      stubRows.push(numRow("Spread", stub.spread, (x) => putStubSource("Current credited rate: spread", "spread", x),
+        { sub: true, beside: "stub.spread", blank: "0", inherited, place: at("stub.spread"), attrs: { "data-spread-of": "stub" } }));
     }
     const years = !!ctx.years;
     const setMonths = (x) => { if (given(x)) v.guarantee_months = x; else delete v.guarantee_months; emit(); };
     const showMonths = years ? (m) => String(m / 12) : (m) => String(m);
     const declared = numRow("Declared every", v.guarantee_months, setMonths,
-      { part: "guarantee_months", unit: years ? "years" : "months", inherited, blank: "every month", show: showMonths, read: years ? (y) => Math.round(y * 12) : (m) => m,
+      { part: "guarantee_months", place: at("guarantee_months"), unit: years ? "years" : "months", inherited, blank: "every month", show: showMonths, read: years ? (y) => Math.round(y * 12) : (m) => m,
         sens: ps("guarantee_months", bv.guarantee_months, v.guarantee_months, setMonths, showMonths) });
 
     // Renewal rate.
     const hold = v.hold_stub === true;
     const renKind = hold ? "hold" : kindOf(v.renewal);
     const renewal = !hold ? (mem.renewal[renKind] = isObj(v.renewal) ? { ...v.renewal } : freshSource(mem, "renewal", renKind, tenors)) : null;
-    const renSeg = segmented("Renewal rate is", RENEWAL_CHOICES, renKind, (k) => {
+    const renSeg = segmented("Renewal rate is", RENEWAL_CHOICES, unset() ? undefined : renKind, (k) => {
       if (k === "hold") { v.hold_stub = true; delete v.renewal; } else { delete v.hold_stub; v.renewal = cleanSource(k, freshSource(mem, "renewal", k, tenors), tenors); }
       emit(); draw();
     }, { idPrefix: segIds("krenewal", key, ctx),
@@ -618,7 +696,7 @@ function kitGroups(def, value, onChange, ctx, vary) {
     formulaEl = formula(...renewalFormula());
     formulaEl.dataset.creditingFormula = "";
     const renewalRows = [krow("renewal", "Renewal rate is", renSeg, { under: [slot("renewal")] }),
-      hold ? [] : sourceRows("renewal", "Renewal rate", renKind, renewal, () => { v.renewal = cleanSource(renKind, renewal, tenors); emit(); }, { more: varies }),
+      hold ? [] : sourceRows("renewal", "Renewal rate", renKind, renewal, { more: varies }),
       formulaEl];
 
     // Guarantee: an ISWL's guaranteed fund rate, the guaranteed minimum (a
@@ -637,13 +715,13 @@ function kitGroups(def, value, onChange, ctx, vary) {
     if (given(v.floor) && !isObj(v.floor)) mem.floor = v.floor;
     // The standard field (UI03, leafSource): Default (0), Value, a column,
     // a table, Varies by… (the block).
-    const floorEl = leafSource("Guaranteed minimum rate", v.floor, (x) => {
+    const floorEl = leafSource("Guaranteed minimum rate", v.floor, (x, quiet) => {
       const was = !isObj(v.floor);
       if (x === null || x === undefined) delete v.floor; else v.floor = x;
       if (typeof x === "number") mem.floor = x;
       emit();
-      if (typeof x !== "number" || !was) draw();
-    }, { unit: "rate / year", blank: "0", inherited, ctx, vary: blockVary,
+      if (!quiet && (typeof x !== "number" || !was)) draw();
+    }, { place: at("floor"), unit: "rate / year", blank: "0", inherited, ctx, vary: blockVary,
       sens: !floorRead && !isObj(bv.floor) ? ps("floor", bv.floor, v.floor, (x) => { if (x === null || x === undefined) delete v.floor; else v.floor = x; emit(); }) : null });
     const floorErr = floorEl.err;
     const floorRows = [krow("floor", "Guaranteed minimum rate", floorEl, { under: [floorErr, ...(floorRead ? columnWarningEls(ctx.summary, floorCol) : [])] })];
@@ -654,9 +732,9 @@ function kitGroups(def, value, onChange, ctx, vary) {
     const issueOn = v.issue !== undefined;
     const reads = [hold ? null : v.renewal, issueOn ? v.issue : null, v.stub].some((x) => ["scenario", "earned"].includes(kindOf(x)));
     const ceiling = reads
-      ? numRow("Ceiling", v.ceiling, (x) => { if (given(x)) v.ceiling = x; else delete v.ceiling; emit(); }, { part: "ceiling", inherited, placeholder: "blank: none",
+      ? numRow("Ceiling", v.ceiling, (x) => { if (given(x)) v.ceiling = x; else delete v.ceiling; emit(); }, { part: "ceiling", place: at("ceiling"), inherited, placeholder: "blank: none",
         sens: ps("ceiling", bv.ceiling, v.ceiling, (x) => { if (given(x)) v.ceiling = x; else delete v.ceiling; emit(); }) })
-      : given(v.ceiling) ? krow("ceiling", "Ceiling", h("span", { class: "val", "data-also-ceiling": "" }, `${pctText(v.ceiling)} · set in the file · `,
+      : given(v.ceiling) ? krow("ceiling", "Ceiling", h("span", { class: "val", "data-also-ceiling": "" }, `${ceilingText(v.ceiling)} · set in the file · `,
         button("remove", () => { delete v.ceiling; emit(); draw(); }, "link")), { dim: true }) : null;
 
     // New sales: the at-issue rate (blank: the renewal rate's); a muted
@@ -675,11 +753,11 @@ function kitGroups(def, value, onChange, ctx, vary) {
         bIss ? (ISSUE_CHOICES.find(([k]) => k === bIss) || [])[1] : "Same as renewal") : null;
       const issSeg = segmented("At-issue rate for new sales", ISSUE_CHOICES, issKind, (k) => { v.issue = cleanSource(k, freshSource(mem, "issue", k, tenors), tenors); emit(); draw(); },
         { idPrefix: segIds("kissue", key, ctx), sensitivity: issSens });
-      issueRows = [krow("issue", "At-issue rate for new sales", issSeg, { under: [slot("issue")], note: issueOn ? "" : hold ? "Not set: give one for policies issued in the projection" : "Same as renewal" })];
+      issueRows = [krow("issue", "At-issue rate for new sales", issSeg, { under: [slot("issue")], note: issueOn ? "" : hold ? "Not set: give one for policies issued in the projection" : ownPart(ctx) ? "Each product's own" : "Same as renewal" })];
       if (issueOn) {
-        issueRows.push(...sourceRows("issue", "At-issue rate", issKind, issue, () => { v.issue = cleanSource(issKind, issue, tenors); emit(); }));
+        issueRows.push(...sourceRows("issue", "At-issue rate", issKind, issue, { blank: hold ? "none" : "the renewal rate" }));
         issueRows.push(h("div", { class: "row sub" }, h("div", { class: "lbl" },
-          button("Same as renewal", () => { delete v.issue; emit(); draw(); }, "link", { "data-issue-clear": "" }))));
+          button(ownPart(ctx) ? "Each product's own" : "Same as renewal", () => { delete v.issue; emit(); draw(); }, "link", { "data-issue-clear": "" }))));
       }
     }
 
@@ -690,6 +768,8 @@ function kitGroups(def, value, onChange, ctx, vary) {
       kgroup("new_sales", "New sales", issueRows));
     warnAll();
   };
+  // (Drawn once the picks on their way are in the rows they were made in.)
+  const redraw = heldDraw(draw, () => box.isConnected);
   draw();
   box.redraw = draw;
   return box;
@@ -709,7 +789,9 @@ function kitCrediting(f, value, onChange, ctx) {
       // Rules that say nothing, from rules that said nothing (a
       // sensitivity's Value with nothing typed), are no change: written,
       // they would read as rules with every rate blank.
-      const groups = kitGroups(f, one(rules), (x) => { if (empty(x) && empty(one(rules))) return; rules = flat(x); onChange(rules); }, { ...ctx, field: f },
+      // (Nor is a pick that lands after Varies by… was chosen written over
+      // the rules editor drawn in the groups' place.)
+      const groups = kitGroups(f, one(rules), (x) => { if (box.isConnected && !box.contains(groups)) return losePick("Crediting"); if (empty(x) && empty(one(rules))) return; rules = flat(x); onChange(rules); }, { ...ctx, field: f },
         (next, d) => { if (next) { rules = next; onChange(rules); } start = next ? null : d; draw(); });
       fill(box, groups);
       box.dataset.view = "one";
@@ -736,7 +818,11 @@ function kitCrediting(f, value, onChange, ctx) {
   };
   draw();
   const link = ctx.inforce && ctx.inforce.shown ? ctx.inforce : null;
-  if (link && link.listen) link.listen(() => { if (box.dataset.view === "one") draw(); }, () => box.isConnected);
+  if (link && link.listen) {
+    // (Drawn once a column being read for one of its rows is in it.)
+    const again = heldDraw(() => { if (box.dataset.view === "one") draw(); }, () => box.isConnected);
+    link.listen(again, () => box.isConnected);
+  }
   return box;
 }
 

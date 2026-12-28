@@ -62,6 +62,7 @@ const sn4FieldsJS = `(async () => {
 			grayed: !!n.querySelector('.sbase'), baseText: txt(n.querySelector('.sbase')), menu: [], noMenu: false,
 			// A Value box left empty is blank (P6: nothing written until typed).
 			text: n.hasAttribute('data-text'),
+			named: !!n.closest('[data-by-line] [data-part]'),
 			empty: n.dataset.source === 'value' && !!n.querySelector('input, select') && !n.querySelector('input, select').value.trim() };
 		const src = n.querySelector('.src');
 		if (!src || src.tagName !== 'BUTTON' || src.disabled) f.noMenu = true;

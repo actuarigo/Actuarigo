@@ -5,9 +5,13 @@
 #   tools/release_gate.sh 0.2.0                          # no comparison with an earlier release
 #   tools/release_gate.sh 0.2.1 -base release/0.2.0/outputs
 #
+# Before the steps, tools/release_tools.sh: a machine that lacks a program a later step needs (Chrome,
+# Inkscape off macOS, zip, the Python packages) is refused at once, and nothing is written.
+#
 # The steps, in order; it stops at the first failure, and no step can be skipped:
 #   1. the tree is clean (git status --porcelain is empty); the commit is recorded
-#   2. tools/pre_merge.sh --full
+#   2. tools/pre_merge.sh --full (hours on four CPUs: run the gate detached from a session that limits
+#      a command's time)
 #   3. GOARCH=amd64 tools/run_outputs.sh release/VERSION/outputs: every shipped line runs and every
 #      check script passes (P18)
 #   4. with -base DIR (the outputs kept by the last release's gate): tools/compare_outputs.sh DIR
@@ -65,6 +69,10 @@ if [ -e "$REL" ]; then
 	echo "release_gate: $REL exists from an earlier run of the gate: move or remove it first" >&2
 	exit 2
 fi
+tools/release_tools.sh || {
+	echo "release_gate: install what is missing (above), then run the gate again; nothing was checked" >&2
+	exit 2
+}
 mkdir -p "$REL/logs"
 OUTS="$REL/outputs"
 REPORT="$REL/GATE.txt"

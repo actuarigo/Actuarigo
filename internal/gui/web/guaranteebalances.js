@@ -115,7 +115,7 @@ export function balanceRows(form, ctx, product) {
   if (!Array.isArray(list) || !editor("varied")) return [];
   const link = ctx && ctx.inforce;
   const s = (link && link.summary && link.summary()) || (ctx && ctx.summary) || null;
-  const rows = [];
+  const rows = [], now = form.drawn ? form.drawn() : form;
   for (const [i, item] of list.entries()) {
     if (!item || !item.name) continue;
     for (const b of BALANCES[item.kind] || []) {
@@ -126,12 +126,15 @@ export function balanceRows(form, ctx, product) {
       const def = { key: `${key}[${i}].${b.key}`, name: `${b.label} · ${item.name}`, kind: "v_number", unit: "$", blank: legacy || b.blank,
         blankRead: { long: "Rebuild it from issue", short: "rebuild it from issue" } };
       const set = (v) => {
-        const now = clone(form.values()[key] || []);
-        const it = now.find((x) => x && x.name === item.name);
+        const all = clone(form.values()[key] || []);
+        const it = all.find((x) => x && x.name === item.name);
         if (!it) return;
         if (given(v)) it[b.key] = v;
         else delete it[b.key];
-        form.setValue(key, now, false);
+        now.setValue(key, all, false);
+        // (The rows are drawn again as the format is read again: a pick landing
+        // then is not in the row shown.)
+        if (!el.isConnected) form.redraw();
       };
       const el = editor("varied")(def, item[b.key], set, { ...ctx, summary: s || (ctx && ctx.summary), name: def.name });
       rows.push(h("div", { class: "field krows sg-balance", "data-sg-balance": item.name + ":" + b.key, "data-sg-field": b.field }, el));

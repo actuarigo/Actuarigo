@@ -172,7 +172,7 @@ func (s *Server) generatorChoices() []map[string]string {
 }
 
 type generateReq struct {
-	Path      string `json:"path"`
+	Path      string `json:"path" path:"file"`
 	Scenarios int    `json:"scenarios"`
 	Dry       bool   `json:"dry"`
 }

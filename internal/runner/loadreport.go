@@ -385,7 +385,8 @@ func (r *loadReport) write(path string, grouped bool, groups string, notApplied 
 
 // notAppliedRows are the rows of section warning, key sensitivity a line's
 // load_report.csv holds in a sensitivity with all_lines: the keys of its
-// all-lines file the line's product does not take. They are the writing
+// all-lines file the line's product does not take, and its operators that
+// change nothing on the line. They are the writing
 // run's (sh.overlays), never kept with a line's stored result: another
 // sensitivity laying the same values over the line shares the result
 // (lineOverlay.Hash), under its own name.
@@ -398,7 +399,7 @@ func (sh shared) notAppliedRows(line string) []string {
 	for _, k := range ov.notApplied {
 		out = append(out, notAppliedText(ov.sensitivity, line, k))
 	}
-	return out
+	return append(out, ov.unreachedTexts(ov.sensitivity, line)...)
 }
 
 // loadReportHeader is load_report.csv's header.

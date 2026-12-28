@@ -3,8 +3,12 @@ package yamlx
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"reflect"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -35,7 +39,7 @@ func PatchNamedSequence(before, rendered []byte, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := sameLineEnds(before, applySourceEdits(before, edits))
+	out := applySourceEdits(before, edits)
 	// Verify splicing itself, independently of the emitter, before any file write.
 	var got, want any
 	if err := yaml.Unmarshal(out, &got); err != nil {
@@ -74,12 +78,13 @@ func PatchSourceValues(before, rendered []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := sameLineEnds(before, applySourceEdits(before, edits))
-	var got, want any
-	if err := yaml.Unmarshal(out, &got); err != nil {
+	out := applySourceEdits(before, edits)
+	got, err := sourceValues(out)
+	if err != nil {
 		return nil, err
 	}
-	if err := yaml.Unmarshal(rendered, &want); err != nil {
+	want, err := sourceValues(rendered)
+	if err != nil {
 		return nil, err
 	}
 	if !reflect.DeepEqual(sameNumbers(got), sameNumbers(want)) {
@@ -87,12 +92,28 @@ func PatchSourceValues(before, rendered []byte) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// sourceInline is a value on one line, its keys in the order it has them.
 func sourceInline(n ast.Node) string {
+	if _, none := n.(*ast.NullNode); none {
+		return "~" // as the app writes a blank
+	}
+	if x, ok := n.(*ast.StringNode); ok && plainExponent.MatchString(x.Value) {
+		return QuoteTextScalar(x.Value)
+	}
 	var value any
-	if Decode([]byte(n.String()), &value) != nil {
+	if Decode([]byte(n.String()), &value, yaml.UseOrderedMap()) != nil {
 		return n.String()
 	}
-	raw, err := MarshalText(value, yaml.Flow(true))
+	// A number is written out: this library reads 5e-05 as text.
+	number := yaml.CustomMarshaler(func(v float64) ([]byte, error) {
+		s := strconv.FormatFloat(v, 'f', -1, 64)
+		if !strings.Contains(s, ".") {
+			s += ".0"
+		}
+		return []byte(s), nil
+	})
+	raw, err := marshalSourceText(value, yaml.Flow(true), number)
 	if err != nil {
 		return n.String()
 	}
@@ -114,7 +135,55 @@ func sequenceMap(raw []byte) (*ast.MappingNode, error) {
 	if !ok {
 		return nil, fmt.Errorf("expected YAML map")
 	}
+	// Numbers compare as the loaders read them: 010 is ten, 1e-3 a number.
+	// Only the nodes' values change; every span is still the source's.
+	var issue error
+	normalizeNumbers(m, map[string]ast.Node{}, &issue)
+	if issue != nil {
+		return nil, issue
+	}
+	readExponents(m)
 	return m, nil
+}
+
+// plainExponent is a number this library's parser takes for text: one with
+// an exponent and no decimal point.
+var plainExponent = regexp.MustCompile(`^[+-]?[0-9]+[eE][+-]?[0-9]+$`)
+
+// readExponents gives each unquoted value of that form its number.
+func readExponents(n ast.Node) {
+	number := func(v ast.Node) ast.Node {
+		readExponents(v)
+		if x, ok := v.(*ast.StringNode); ok && x.Token.Type == token.StringType && plainExponent.MatchString(x.Value) {
+			if f, err := ParseFinite(x.Value); err == nil {
+				return &ast.FloatNode{BaseNode: x.BaseNode, Token: x.Token, Value: f}
+			}
+		}
+		return v
+	}
+	switch x := n.(type) {
+	case *ast.MappingNode:
+		for _, v := range x.Values {
+			v.Value = number(v.Value)
+		}
+	case *ast.SequenceNode:
+		for i, v := range x.Values {
+			x.Values[i] = number(v)
+		}
+	}
+}
+
+// sourceValues are a text's values, read as sequenceMap reads them.
+func sourceValues(raw []byte) (map[string]any, error) {
+	m, err := sequenceMap(raw)
+	if err != nil {
+		return nil, err
+	}
+	var v map[string]any
+	if err := yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(m, &v); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 func sequenceField(m *ast.MappingNode, key string) *ast.MappingValueNode {
 	for _, v := range m.Values {
@@ -130,21 +199,45 @@ type sourceEdit struct {
 	text       string
 }
 
+// applySourceEdits splices the edits into raw, each with the line ending of
+// the line it is on, so a file with CRLF, LF or both keeps every other line's.
 func applySourceEdits(raw []byte, edits []sourceEdit) []byte {
+	crlf := bytes.Contains(raw, []byte("\r\n"))
 	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
 	out := append([]byte(nil), raw...)
 	for _, e := range edits {
+		if crlf {
+			e.text = strings.ReplaceAll(e.text, "\r\n", "\n")
+			if crlfAt(raw, e.start) {
+				e.text = strings.ReplaceAll(e.text, "\n", "\r\n")
+			}
+		}
 		out = append(append(append([]byte(nil), out[:e.start]...), e.text...), out[e.end:]...)
 	}
 	return out
 }
+
+// crlfAt reports whether at's line ends in CRLF; the last line, with no
+// ending, and an insertion after the last ending are as the line before.
+func crlfAt(raw []byte, at int) bool {
+	i := bytes.IndexByte(raw[at:], '\n')
+	if i < 0 {
+		i = bytes.LastIndexByte(raw[:at], '\n')
+	} else {
+		i += at
+	}
+	return i > 0 && raw[i-1] == '\r'
+}
+
 func sourceOffset(raw []byte, t *token.Token) int {
-	line, col, at := 1, 1, 0
-	for at < len(raw) && line < t.Position.Line {
-		if raw[at] == '\n' {
-			line++
+	col, at := 1, 0
+	for range t.Position.Line - 1 {
+		n := bytes.IndexByte(raw[at:], '\n')
+		if n < 0 {
+			at = len(raw)
+			break
 		}
-		at++
+		at += n + 1
 	}
 	for at < len(raw) && col < t.Position.Column {
 		_, size := utf8.DecodeRune(raw[at:])
@@ -263,15 +356,35 @@ func sourceSpan(raw []byte, n ast.Node) (int, int) {
 // Each decoder initializes once, then serves the recursive value comparisons.
 func sourceComparison(before, rendered []byte) func(ast.Node, ast.Node) bool {
 	old, next := yaml.NewDecoder(bytes.NewReader(before)), yaml.NewDecoder(bytes.NewReader(rendered))
+	type decoded struct {
+		value any
+		ok    bool
+	}
+	// Each node once: a list's rows are compared with one another.
+	reader := func(d *yaml.Decoder) func(ast.Node) decoded {
+		seen := map[ast.Node]decoded{}
+		return func(n ast.Node) decoded {
+			v, ok := seen[n]
+			if !ok {
+				var x any
+				err := d.DecodeFromNode(n, &x)
+				v = decoded{sameNumbers(x), err == nil}
+				seen[n] = v
+			}
+			return v
+		}
+	}
+	was, is := reader(old), reader(next)
 	return func(a, b ast.Node) bool {
-		var x, y any
-		return old.DecodeFromNode(a, &x) == nil && next.DecodeFromNode(b, &y) == nil && reflect.DeepEqual(sameNumbers(x), sameNumbers(y))
+		x, y := was(a), is(b)
+		return x.ok && y.ok && reflect.DeepEqual(x.value, y.value)
 	}
 }
 
 // sameNumbers is a decoded value with every number a float64, so that a
 // number the file writes 1.0 and an emitter 1 compare equal: the file's
-// spelling is kept where the value is the same.
+// spelling is kept where the value is the same. Nothing else that looks
+// alike is: "2" is text, and a list of one rule is not its number.
 func sameNumbers(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
@@ -309,10 +422,13 @@ func sourceReconcile(oldRaw, newRaw []byte, old, next ast.Node, equal func(ast.N
 	}
 	if a, ok := old.(*ast.SequenceNode); ok {
 		if b, ok := next.(*ast.SequenceNode); ok {
-			return reconcileSourceSequence(oldRaw, newRaw, a, b, equal)
+			return reconcileSourceSequence(oldRaw, newRaw, a, b, nil, equal)
 		}
 	}
 	s, e := sourceSpan(oldRaw, old)
+	if x, ok := next.(*ast.StringNode); ok && old.GetToken().Type == token.DoubleQuoteType && s < e {
+		return []sourceEdit{{s, e, QuoteTextScalar(x.Value)}}, nil // text in quotes stays in them
+	}
 	return []sourceEdit{{s, e, sourceInline(next)}}, nil
 }
 
@@ -337,7 +453,7 @@ func kindSwap(raw, nextRaw []byte, a *ast.MappingNode, field, other *ast.Mapping
 	}
 	old, next := field.Value, other.Value
 	ko, kn := valueKind(old), valueKind(next)
-	if scalarKind(ko) == scalarKind(kn) {
+	if scalarKind(ko) == scalarKind(kn) && old.GetToken().Type != token.ImplicitNullType {
 		return sourceEdit{}, false
 	}
 	kt := field.Key.GetToken()
@@ -449,7 +565,7 @@ func kindSwap(raw, nextRaw []byte, a *ast.MappingNode, field, other *ast.Mapping
 	switch kn {
 	case "map":
 		for _, mv := range mapValues(next) {
-			lines = append(lines, pad+mv.Key.GetToken().Value+": "+renderedText(nextRaw, mv.Value))
+			lines = append(lines, pad+addedKey(mv.Key)+": "+renderedText(nextRaw, mv.Value))
 		}
 	default:
 		for _, item := range next.(*ast.SequenceNode).Values {
@@ -459,7 +575,7 @@ func kindSwap(raw, nextRaw []byte, a *ast.MappingNode, field, other *ast.Mapping
 					if i == 0 {
 						lead = pad + "- "
 					}
-					lines = append(lines, lead+mv.Key.GetToken().Value+": "+renderedText(nextRaw, mv.Value))
+					lines = append(lines, lead+addedKey(mv.Key)+": "+renderedText(nextRaw, mv.Value))
 				}
 				continue
 			}
@@ -707,6 +823,9 @@ func fileStyle(raw []byte, a *ast.MappingNode, field *ast.MappingValueNode, kind
 }
 
 func reconcileSourceMap(raw, nextRaw []byte, a, b *ast.MappingNode, equal func(ast.Node, ast.Node) bool) ([]sourceEdit, error) {
+	if a.IsFlowStyle && addsAndRemoves(a, b) {
+		return rebuiltFlowMap(raw, nextRaw, a, b, equal)
+	}
 	var edits []sourceEdit
 	for _, field := range a.Values {
 		other := sequenceField(b, field.Key.GetToken().Value)
@@ -781,10 +900,13 @@ func reconcileSourceMap(raw, nextRaw []byte, a, b *ast.MappingNode, equal func(a
 	var added []string
 	for _, field := range b.Values {
 		if sequenceField(a, field.Key.GetToken().Value) == nil {
-			added = append(added, field.Key.GetToken().Value+": "+sourceInline(field.Value))
+			added = append(added, addedKey(field.Key)+": "+sourceInline(field.Value))
 		}
 	}
-	if len(added) > 0 && a.IsFlowStyle {
+	kept := len(b.Values) - len(added)
+	if len(added) > 0 && a.IsFlowStyle && kept == len(a.Values) && kept > 0 {
+		edits = append(edits, flowAdditions(raw, a, b)...)
+	} else if len(added) > 0 && a.IsFlowStyle {
 		_, end := sourceSpan(raw, a)
 		sep := ""
 		if len(a.Values) > 0 && len(b.Values) > len(added) {
@@ -792,9 +914,98 @@ func reconcileSourceMap(raw, nextRaw []byte, a, b *ast.MappingNode, equal func(a
 		}
 		edits = append(edits, sourceEdit{end - 1, end - 1, sep + strings.Join(added, ", ")})
 	} else if len(added) > 0 {
-		edits = append(edits, blockAdditions(raw, a, b)...)
+		edits = append(edits, blockAdditions(raw, nextRaw, a, b)...)
 	}
 	return edits, nil
+}
+
+// dateKey is a date as a key, which reads the same without quotes.
+var dateKey = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// addedKey is a key as it is written, one in quotes in them. The encoder
+// quotes a date; the files write a close's date plain.
+func addedKey(key ast.MapKeyNode) string {
+	switch t := key.GetToken(); t.Type {
+	case token.DoubleQuoteType, token.SingleQuoteType:
+		if dateKey.MatchString(t.Value) {
+			return t.Value
+		}
+		return QuoteTextScalar(t.Value)
+	default:
+		return t.Value
+	}
+}
+
+// addsAndRemoves reports whether b has a field a lacks and lacks one a has.
+func addsAndRemoves(a, b *ast.MappingNode) bool {
+	lacks := func(x, y *ast.MappingNode) bool {
+		for _, f := range x.Values {
+			if sequenceField(y, f.Key.GetToken().Value) == nil {
+				return true
+			}
+		}
+		return false
+	}
+	return lacks(a, b) && lacks(b, a)
+}
+
+// rebuiltFlowMap writes the one-line map a with b's fields in b's order,
+// those a has in its own text but for what changed in them.
+func rebuiltFlowMap(raw, nextRaw []byte, a, b *ast.MappingNode, equal func(ast.Node, ast.Node) bool) ([]sourceEdit, error) {
+	var fields []string
+	for _, g := range b.Values {
+		f := sequenceField(a, g.Key.GetToken().Value)
+		if f == nil {
+			fields = append(fields, addedKey(g.Key)+": "+sourceInline(g.Value))
+			continue
+		}
+		edits, err := sourceReconcile(raw, nextRaw, f.Value, g.Value, equal)
+		if err != nil {
+			return nil, err
+		}
+		start := sourceOffset(raw, f.Key.GetToken())
+		_, end := sourceSpan(raw, f.Value)
+		for i := range edits {
+			edits[i].start -= start
+			edits[i].end -= start
+		}
+		fields = append(fields, string(applySourceEdits(raw[start:end], edits)))
+	}
+	s, e := sourceSpan(raw, a)
+	return []sourceEdit{{s + 1, e - 1, strings.Join(fields, ", ")}}, nil
+}
+
+// flowAdditions are the edits adding to the one-line map a, which keeps all
+// its fields, the fields of b it lacks, each after the one that comes
+// before it in b; one with none before it goes first.
+func flowAdditions(raw []byte, a, b *ast.MappingNode) []sourceEdit {
+	var edits []sourceEdit
+	var run []string
+	at := -1
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		text := strings.Join(run, ", ")
+		if at < 0 {
+			first := sourceOffset(raw, a.Values[0].Key.GetToken())
+			edits = append(edits, sourceEdit{first, first, text + ", "})
+		} else {
+			edits = append(edits, sourceEdit{at, at, ", " + text})
+		}
+		run = nil
+	}
+	for _, field := range b.Values {
+		key := field.Key.GetToken().Value
+		if f := sequenceField(a, key); f != nil {
+			flush()
+			_, at = sourceSpan(raw, f.Value)
+			continue
+		}
+		run = append(run, addedKey(field.Key)+": "+sourceInline(field.Value))
+	}
+	flush()
+	return edits
 }
 
 // emptiedBlockList reports whether a, a block list with items, becomes b,
@@ -816,7 +1027,7 @@ func emptiedBlockList(a, b ast.Node) bool {
 // b and that a keeps (in b's order), so a field put back returns to its
 // place; a field with none before it goes first. (The field a deletes
 // there is deleted first: its edit, at the same offset, comes earlier.)
-func blockAdditions(raw []byte, a, b *ast.MappingNode) []sourceEdit {
+func blockAdditions(raw, nextRaw []byte, a, b *ast.MappingNode) []sourceEdit {
 	indent := strings.Repeat(" ", a.Values[0].Key.GetToken().Position.Column-1)
 	var edits []sourceEdit
 	var run []string
@@ -840,10 +1051,27 @@ func blockAdditions(raw []byte, a, b *ast.MappingNode) []sourceEdit {
 			at = sourceLineEnd(raw, end)
 			continue
 		}
-		run = append(run, key+": "+sourceInline(field.Value))
+		run = append(run, addedField(nextRaw, b, field, indent))
 	}
 	flush()
 	return edits
+}
+
+// addedField is the text of a field a save adds to a block map, but for the
+// first line's indentation: a list of blocks (- file: ...) as the save has
+// it, at the new place; anything else on the key's line.
+func addedField(nextRaw []byte, b *ast.MappingNode, field *ast.MappingValueNode, indent string) string {
+	key := field.Key.GetToken()
+	seq, ok := field.Value.(*ast.SequenceNode)
+	if !ok || b.IsFlowStyle || seq.IsFlowStyle || len(seq.Values) == 0 || len(mapValues(seq.Values[0])) == 0 || isFlowMap(seq.Values[0]) {
+		return addedKey(field.Key) + ": " + sourceInline(field.Value)
+	}
+	lines := strings.Split(string(nextRaw[sourceOffset(nextRaw, key):fieldEnd(nextRaw, field, false)]), "\n")
+	was := strings.Repeat(" ", key.Position.Column-1)
+	for i := 1; i < len(lines); i++ {
+		lines[i] = indent + strings.TrimPrefix(lines[i], was)
+	}
+	return strings.Join(lines, "\n")
 }
 func sourceLineStart(raw []byte, at int) int {
 	for at > 0 && raw[at-1] != '\n' {
@@ -873,33 +1101,167 @@ func sourceName(n ast.Node) string {
 	_ = yaml.Unmarshal([]byte(f.Value.String()), &name)
 	return name
 }
-func reconcileSourceSequence(raw, nextRaw []byte, a, b *ast.SequenceNode, equal func(ast.Node, ast.Node) bool) ([]sourceEdit, error) {
-	// Named objects and scalar membership both retain the exact source spans
-	// of surviving entries, including each entry's inline annotation.
-	old := map[string]int{}
-	for i, n := range a.Values {
-		old[sourceName(n)] = i
+
+// sequenceMatches assigns each old span at most once. Reserve unchanged
+// rows before considering edits, so an insertion cannot steal a later
+// rule's annotation. A missing or repeated name is never an identifier. gone
+// are the rows of a the save took out, where that is known.
+func sequenceMatches(raw []byte, a, b *ast.SequenceNode, gone []int, equal func(ast.Node, ast.Node) bool) map[int]int {
+	used := make([]bool, len(a.Values))
+	matches, _ := rowOrigins(a, b, equal)
+	bind := func(i, j int) { used[i] = true; matches[j] = i }
+	for _, i := range matches {
+		used[i] = true
 	}
-	// A same-position unmatched name is a rename only when the item count is
-	// unchanged. Deletion never transfers a removed item's notes to another.
-	if len(a.Values) == len(b.Values) && len(a.Values) > 0 {
-		_, mapped := a.Values[0].(*ast.MappingNode)
-		if mapped {
-			nextNames := map[string]bool{}
-			for _, n := range b.Values {
-				nextNames[sourceName(n)] = true
+	sameSize := len(a.Values) == len(b.Values)
+	if sameSize {
+		for j, n := range b.Values {
+			if _, ok := matches[j]; !ok && !used[j] && equal(a.Values[j], n) {
+				bind(j, j)
 			}
-			for i, n := range b.Values {
-				name := sourceName(n)
-				if _, found := old[name]; !found && !nextNames[sourceName(a.Values[i])] {
-					old[name] = i
+		}
+	}
+	if len(a.Values)-len(gone) != len(b.Values) {
+		gone = nil // rows were added too, or the file has others
+	}
+	for j, i := range repeatedRows(raw, a, b, func(i int) bool { return !used[i] }, func(j int) bool { _, ok := matches[j]; return !ok }, gone, equal) {
+		bind(i, j)
+	}
+	// A rule whose value alone changed is the one with its conditions; of
+	// several, the first the save did not take out, those of b in turn.
+	// (Rows added beside it, sameSize and the rest: by place, below.)
+	rest := func(n int, taken func(int) bool) (out []int) {
+		for i := range n {
+			if !taken(i) {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	left := rest(len(a.Values), func(i int) bool { return used[i] })
+	right := rest(len(b.Values), func(j int) bool { _, ok := matches[j]; return ok })
+	if len(left)*len(right) <= MaxRowPairs {
+		for _, last := range []bool{false, true} { // rows the save took out come last
+			for _, j := range right {
+				if _, ok := matches[j]; ok {
+					continue
+				}
+				for _, i := range left {
+					if !used[i] && slices.Contains(gone, i) == last && sameConditions(a.Values[i], b.Values[j], equal) {
+						bind(i, j)
+						break
+					}
 				}
 			}
 		}
 	}
+	if sameSize {
+		for j, n := range b.Values {
+			if _, ok := matches[j]; ok || used[j] {
+				continue
+			}
+			_, wasMap := a.Values[j].(*ast.MappingNode)
+			_, isMap := n.(*ast.MappingNode)
+			_, wasList := a.Values[j].(*ast.SequenceNode)
+			_, isList := n.(*ast.SequenceNode)
+			// (A map that says nothing the row there said is another row:
+			// the note is not its own.)
+			// (A number of a list, a rate by year, is its place's.)
+			if wasMap && isMap && sharesField(a.Values[j], n, equal) || wasList && isList || isNumber(a.Values[j]) && isNumber(n) {
+				bind(j, j)
+			}
+		}
+	}
+	copiesInOrder(a, matches)
+	return matches
+}
+
+// copiesInOrder gives the rows of a that say the same, and that b keeps or
+// changes, to b's rows in a's order.
+func copiesInOrder(a *ast.SequenceNode, matches map[int]int) {
+	kept := map[string][]int{} // b's rows, by what the row of a says
+	for _, j := range slices.Sorted(maps.Keys(matches)) {
+		text := sourceInline(a.Values[matches[j]])
+		kept[text] = append(kept[text], j)
+	}
+	for _, js := range kept {
+		var is []int
+		for _, j := range js {
+			is = append(is, matches[j])
+		}
+		slices.Sort(is)
+		for n, j := range js {
+			matches[j] = is[n]
+		}
+	}
+}
+
+func isNumber(n ast.Node) bool {
+	switch n.(type) {
+	case *ast.IntegerNode, *ast.FloatNode:
+		return true
+	}
+	return false
+}
+
+// sharesField reports whether two rows have a field with one value, or
+// nothing but one key.
+func sharesField(a, b ast.Node, equal func(ast.Node, ast.Node) bool) bool {
+	x, y := mapValues(a), mapValues(b)
+	if len(x) == 1 && len(y) == 1 {
+		return x[0].Key.GetToken().Value == y[0].Key.GetToken().Value
+	}
+	for _, f := range x {
+		for _, g := range y {
+			if f.Key.GetToken().Value == g.Key.GetToken().Value && equal(f.Value, g.Value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sameConditions reports whether two unnamed rules differ in their value
+// at most.
+func sameConditions(a, b ast.Node, equal func(ast.Node, ast.Node) bool) bool {
+	x, ok := a.(*ast.MappingNode)
+	y, ok2 := b.(*ast.MappingNode)
+	if !ok || !ok2 || len(x.Values) != len(y.Values) || sequenceField(x, "value") == nil || sequenceField(y, "value") == nil || sourceName(a) != "" || sourceName(b) != "" {
+		return false
+	}
+	for _, f := range x.Values {
+		k := f.Key.GetToken().Value
+		if g := sequenceField(y, k); g == nil || k != "value" && !equal(f.Value, g.Value) {
+			return false
+		}
+	}
+	return true
+}
+
+func reconcileSourceSequence(raw, nextRaw []byte, a, b *ast.SequenceNode, gone []int, equal func(ast.Node, ast.Node) bool) ([]sourceEdit, error) {
+	matches := sequenceMatches(raw, a, b, gone, equal)
+	// With no changes in membership or order, edit in place. In
+	// particular there is no need to reconstruct separators or notes.
+	aligned := len(a.Values) == len(b.Values) && len(matches) == len(b.Values)
+	for j, i := range matches {
+		if i != j {
+			aligned = false
+		}
+	}
+	if aligned {
+		var edits []sourceEdit
+		for j, n := range b.Values {
+			part, err := sourceReconcile(raw, nextRaw, a.Values[j], n, equal)
+			if err != nil {
+				return nil, err
+			}
+			edits = append(edits, part...)
+		}
+		return edits, nil
+	}
 	var chunks []string
-	for _, n := range b.Values {
-		i, found := old[sourceName(n)]
+	for j, n := range b.Values {
+		i, found := matches[j]
 		if found {
 			start, end := sourceSpan(raw, a.Values[i])
 			if !a.IsFlowStyle {
@@ -920,8 +1282,10 @@ func reconcileSourceSequence(raw, nextRaw []byte, a, b *ast.SequenceNode, equal 
 			chunk := string(nextRaw[s:e])
 			if a.IsFlowStyle {
 				chunk = sourceInline(n)
-			}
-			if !a.IsFlowStyle {
+			} else if isMap := len(mapValues(n)) > 0; isMap && !slices.ContainsFunc(a.Values, func(row ast.Node) bool { return !isFlowMap(row) }) {
+				// Beside rows on one line each, one more.
+				chunk = strings.Repeat(" ", a.Entries[0].Start.Position.Column-1) + "- " + renderedText(nextRaw, n) + "\n"
+			} else {
 				indent := a.Start.Position.Column - 1
 				if len(a.Entries) > 0 {
 					indent = a.Entries[0].Start.Position.Column - 1
@@ -944,9 +1308,9 @@ func reconcileSourceSequence(raw, nextRaw []byte, a, b *ast.SequenceNode, equal 
 	s, e := sourceSpan(raw, a)
 	if a.IsFlowStyle {
 		var text strings.Builder
-		for j, n := range b.Values {
+		for j := range b.Values {
 			gap := ", "
-			if i, ok := old[sourceName(n)]; ok {
+			if i, ok := matches[j]; ok {
 				start, _ := sourceSpan(raw, a.Values[i])
 				prev := s + 1
 				if i > 0 {
@@ -982,13 +1346,31 @@ func reconcileSourceSequence(raw, nextRaw []byte, a, b *ast.SequenceNode, equal 
 	}
 	// Preserve all existing gaps (including comments) by attaching each gap to
 	// the following retained item. Removed items own their own annotations.
-	for j, n := range b.Values {
-		if i, ok := old[sourceName(n)]; ok {
+	// A comment above the first row is that row's where another row has its
+	// own above it; else it heads the list, and stays there.
+	gap := func(i int) int { // where the lines above row i start
+		at := sourceLineStart(raw, sourceOffset(raw, a.Entries[i].Start))
+		lines := strings.Split(string(raw[:at]), "\n")
+		n := len(lines) - 1
+		return at - len(strings.Join(lines[gapStart(lines[:n], n):], "\n"))
+	}
+	rowsOwn := false
+	for i := 1; i < len(a.Values); i++ {
+		at := sourceLineStart(raw, sourceOffset(raw, a.Entries[i].Start))
+		rowsOwn = rowsOwn || bytes.Contains(raw[gap(i):at], []byte("#"))
+	}
+	if rowsOwn {
+		s = gap(0)
+	}
+	for j := range b.Values {
+		if i, ok := matches[j]; ok {
 			at := sourceLineStart(raw, sourceOffset(raw, a.Entries[i].Start))
 			prev := at
 			if i > 0 {
 				_, prev = sourceSpan(raw, a.Values[i-1])
 				prev = sourceLineEnd(raw, prev)
+			} else if rowsOwn {
+				prev = s
 			}
 			if prev < at {
 				chunks[j] = string(raw[prev:at]) + chunks[j]
@@ -1000,14 +1382,4 @@ func reconcileSourceSequence(raw, nextRaw []byte, a, b *ast.SequenceNode, equal 
 		return nil, nil
 	}
 	return []sourceEdit{{s, e, string(out)}}, nil
-}
-
-// sameLineEnds gives the lines a patch inserted the file's own ends: a file
-// written with CRLF (Windows) keeps CRLF on every line, the new ones too.
-func sameLineEnds(before, out []byte) []byte {
-	if !bytes.Contains(before, []byte("\r\n")) {
-		return out
-	}
-	lf := bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))
-	return bytes.ReplaceAll(lf, []byte("\n"), []byte("\r\n"))
 }

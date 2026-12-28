@@ -37,7 +37,7 @@ func TestIFRS17DeathInvestmentComponentNetOfCharge(t *testing.T) {
 		DeathAV:         []float64{20000, 6000}, SurrenderAV: []float64{50000, 0},
 		SurrenderCharges: []float64{7500, 0}, MaturityAV: []float64{0, 0},
 	}
-	a.DeathCash = &projection.DeathCashAggregate{DeathCashValue: []float64{20000, 4000}}
+	a.DeathCash = &projection.DeathCashAggregate{DeathCashValue: []float64{20000, 4000}, SurrenderMVAGains: []float64{0, 0}}
 	got, err := IFRS17FCF(a, func(_ int, _ float64) float64 { return 1 }, IFRS17Basis{
 		MaintenanceShare: 1, AcquisitionShare: 1, InvestmentComponent: "account_value",
 	})

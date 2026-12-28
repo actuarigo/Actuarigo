@@ -2,7 +2,6 @@ package projection
 
 import (
 	"math"
-	"strings"
 	"testing"
 )
 
@@ -50,9 +49,9 @@ func TestOpeningBalanceGrowsAtRecordRate(t *testing.T) {
 }
 
 // A line whose policy_loans gives no charged_rate takes each record's
-// loan_rate: a record with a balance and no rate is the record's error (in
-// the reader, a row error), one with no balance projects.
-func TestNoChargedRateNeedsRecordRate(t *testing.T) {
+// loan_rate: a record with a balance and no rate is charged 0%, so its
+// balance does not grow.
+func TestNoChargedRateIsZero(t *testing.T) {
 	e := tradLoanEngine(t, 24, []float64{0}, 0, 0.9)
 	e.basis.PolicyLoans.NoChargedRate = true
 	mp := multiPay()
@@ -61,14 +60,18 @@ func TestNoChargedRateNeedsRecordRate(t *testing.T) {
 		t.Fatalf("no balance: %v", err)
 	}
 	mp.Loans.Balance = 50
-	if _, err := e.Project(mp); err == nil || !strings.Contains(err.Error(), "loan_balance 50 has no loan_rate, and policy_loans gives no charged_rate") {
-		t.Fatalf("a balance with no rate: %v", err)
-	}
-	mp.Loans.Rate = ptr(0.05)
-	r := projectTrad(t, e, mp)
-	f := &r.Flows
-	stay := f.InForce[0] - f.Deaths[0] - f.Lapses[0]
-	if got, want := f.Loans.BalanceEOM[0], stay*50*math.Pow(1.05, 1.0/12); !near(got, want, 1e-9*want) {
-		t.Fatalf("the record's rate: balance %v, want %v", got, want)
+	for _, c := range []struct {
+		name   string
+		record *float64
+		rate   float64
+	}{{"blank", nil, 0}, {"zero", ptr(0.0), 0}, {"the record's rate", ptr(0.05), 0.05}} {
+		mp.Loans.Rate = c.record
+		r := projectTrad(t, e, mp)
+		f := &r.Flows
+		for m, stay := range []float64{f.InForce[1], f.InForce[2]} {
+			if got, want := f.Loans.BalanceEOM[m], stay*50*math.Pow(1+c.rate, float64(m+1)/12); !near(got, want, 1e-9*want) {
+				t.Fatalf("%s: month %d balance %v, want %v", c.name, m+1, got, want)
+			}
+		}
 	}
 }

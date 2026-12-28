@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/gui"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // SN4 (SN4_sweep §1): the UI03/UI04/AC4/TB4 walk's
@@ -30,8 +32,9 @@ import (
 //   - every input is the standard field, its menu exactly Base · Scale × ·
 //     Add + · — · Default · Value · In-force column › · Table… · — · Varies
 //     by…, Scale and Add present exactly when the schema says the engine
-//     takes one (P2), or the input is on the unique list (uniqueInputs,
-//     classUnique) with its reason;
+//     takes one (P2), or, on a row of a number per name (bylinerates.js),
+//     exactly sn4WantNamed, or the input is on the unique list
+//     (uniqueInputs, classUnique) with its reason;
 //   - each section's rows are the product or class page's (labels, order
 //     and groups), less what SN2b §1.6 and SN3a §1.3 leave out;
 //   - a field on Base is grayed, untinted and shows what the base has;
@@ -75,20 +78,35 @@ var sn4Checks = []string{
 // inputs the walk newly found, to decide as Convert or Unique) are the
 // walk's one exceptions list: sn4_exceptions_test.go.
 
-// sn4Want is the P2 menu: Scale and Add when the input takes them.
-func sn4Want(scale bool) string {
+// sn4Want is the P2 menu: Scale and Add when the input takes them;
+// Default unless the schema says the engine has none for it (noDefault:
+// the collateral's rate on standard loans, ACT-163).
+func sn4Want(scale bool, noDefault ...bool) string {
 	head := "Base"
 	if scale {
 		head += " · Scale × · Add +"
 	}
+	if len(noDefault) > 0 && noDefault[0] {
+		return head + " · — · Value · In-force column · Table… · — · Varies by…"
+	}
 	return head + " · — · Default · Value · In-force column · Table… · — · Varies by…"
 }
+
+// sn4WantNamed is the menu of a row of a number per name (the earned rate by
+// product, a strategy's shares by bond or bucket: bylinerates.js): its loader
+// reads a number and nothing else, so no In-force column, Table or Varies by.
+const sn4WantNamed = "Base · — · Default · Value"
+
+// sn4NoDefault prefixes a key in sn4Ops' map whose schema field offers no
+// Default (no_default).
+const sn4NoDefault = "!no_default:"
 
 type sn4Field struct {
 	Key, Label, Source, Sens string
 	Linked, Grayed, NoMenu   bool
 	Empty                    bool // a Value box left empty: blank, untinted (P6)
 	Text                     bool // a typed name or month: untinted on Value (decided 2026-11-09)
+	Named                    bool // a row of a number per name (sn4WantNamed)
 	BaseText                 string
 	Menu                     []string
 }
@@ -135,10 +153,14 @@ type sn4Sweep struct {
 	cases  map[string]bool // the cases walked
 	fields int
 	pages  int
+
+	walks   map[string]*sn4Walk // the cases expected (sn4_coverage_test.go): nil until started
+	tabs    []*sn4Tab
+	crashed []string
 }
 
 func newSN4Sweep() *sn4Sweep {
-	return &sn4Sweep{fail: map[string]map[string]bool{}, exc: map[string]map[string]bool{}, logged: map[string]map[string]bool{}, hit: map[string]bool{}, cases: map[string]bool{}}
+	return &sn4Sweep{fail: map[string]map[string]bool{}, exc: map[string]map[string]bool{}, logged: map[string]map[string]bool{}, hit: map[string]bool{}, cases: map[string]bool{}, walks: map[string]*sn4Walk{}}
 }
 
 func (s *sn4Sweep) put(to map[string]map[string]bool, k, where string) {
@@ -185,9 +207,6 @@ func itemRel(rel string) string {
 }
 
 func (s *sn4Sweep) report(t *testing.T) {
-	for _, k := range slices.Sorted(maps.Keys(s.fail)) {
-		t.Errorf("SN4: %s [%s]", k, strings.Join(slices.Sorted(maps.Keys(s.fail[k])), ", "))
-	}
 	for _, k := range slices.Sorted(maps.Keys(s.exc)) {
 		t.Logf("SN4 exception: %s [%s]", k, strings.Join(slices.Sorted(maps.Keys(s.exc[k])), ", "))
 	}
@@ -205,6 +224,24 @@ func (s *sn4Sweep) report(t *testing.T) {
 			}
 		}
 	}
+	d, longest := s.longest()
+	t.Logf("SN4 tabs: %d opened, the longest open %.0f s (%s)", len(s.tabs), d.Seconds(), longest)
+	// What failed last: a job's log keeps a failed test's last lines.
+	for _, k := range slices.Sorted(maps.Keys(s.fail)) {
+		t.Errorf("SN4: %s [%s]", k, strings.Join(slices.Sorted(maps.Keys(s.fail[k])), ", "))
+	}
+	broken, gaps := s.broken(), s.gaps()
+	for _, x := range broken {
+		t.Errorf("SN4 infrastructure failure: %s", x)
+	}
+	for _, x := range gaps {
+		t.Errorf("SN4 incomplete coverage: %s", x)
+	}
+	state := "COMPLETE"
+	if len(gaps) > 0 {
+		state = "INCOMPLETE (the counts below are of the pages read only)"
+	}
+	t.Logf("SN4 coverage %s: %d of %d cases walked to their end; %d infrastructure failures", state, len(s.walks)-len(gaps), len(s.walks), len(broken))
 	t.Logf("SN4: %d pages, %d fields walked; %d failures, %d excepted", s.pages, s.fields, len(s.fail), len(s.exc))
 }
 
@@ -212,11 +249,61 @@ func (s *sn4Sweep) report(t *testing.T) {
 // operator flag, every kind and every list item's).
 func (e *env) sn4Ops() map[string]bool {
 	var ops map[string]bool
-	e.js(`(async () => { const { api } = await import("./api.js"); const s = await api.schema(); const o = {};
-		const add = (fs, pre) => { for (const f of fs || []) { const k = pre + f.key; o[k] = o[k] || !!f.operator; if (pre) o[f.key] = o[f.key] || !!f.operator; add(f.item, k + "."); } };
+	e.js(`(async () => { const sn4NoDefault = `+jsString(sn4NoDefault)+`; const { api } = await import("./api.js"); const s = await api.schema(); const o = {};
+		const add = (fs, pre) => { for (const f of fs || []) { const k = pre + f.key; o[k] = o[k] || !!f.operator; if (pre) o[f.key] = o[f.key] || !!f.operator; if (f.no_default) o[sn4NoDefault + k] = true; add(f.item, k + "."); } };
 		for (const k of Object.values(s.kinds)) add(k.fields, "");
 		return o; })()`, &ops)
 	return ops
+}
+
+// sn4Unset says, from the files on disk, whether a key has nothing for an
+// operator to apply to on any of lines (every line of the model with none
+// named): no line whose product takes the key gives a value there. A list, and some numbers (assumptions.NumericKey.NeedsBase),
+// have no default to apply it to, so the run would stop.
+func (e *env) sn4Unset(lines ...string) func(key string) bool {
+	e.t.Helper()
+	var m struct {
+		Lines    []struct{ Name, Product, Assumptions string }
+		Products map[string][]string // a key's products, none for every one
+	}
+	e.js(`(async () => { const { model } = await import("./model.js"); const { api } = await import("./api.js");
+		const m = await model(true), s = await api.schema(), products = {};
+		for (const k of Object.values(s.kinds)) for (const f of k.fields || []) if ((f.products || []).length) products[f.key] = f.products;
+		return { lines: m.lines.map((l) => ({ name: l.name, product: l.product, assumptions: l.assumptions })), products }; })()`, &m)
+	needs := map[string]bool{}
+	for _, k := range assumptions.NumericKeys() {
+		needs[k.Key] = k.NeedsBase
+	}
+	unset, given := map[string]bool{}, map[string]bool{}
+	read := 0
+	for _, l := range m.Lines {
+		if len(lines) > 0 && !slices.Contains(lines, l.Name) {
+			continue
+		}
+		path := l.Assumptions
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(e.td, path)
+		}
+		doc, _, _, err := yamlx.LoadMergedWith(path, assumptions.Options(nil))
+		if err != nil {
+			e.t.Fatalf("%s: %v", l.Name, err)
+		}
+		read++
+		for k, needed := range needs {
+			if ps := m.Products[k]; !needed || len(ps) > 0 && !slices.Contains(ps, l.Product) {
+				continue
+			}
+			if n := doc.At(k); n == nil || n.Kind == yamlx.NullNode || n.Kind == yamlx.SeqNode && len(n.Items) == 0 {
+				unset[k] = true
+			} else {
+				given[k] = true
+			}
+		}
+	}
+	if read == 0 {
+		e.t.Fatalf("no file read for %v", lines)
+	}
+	return func(key string) bool { return unset[key] && !given[key] }
 }
 
 // rows are a sweepJS page's groups and rows, "group › row" in order.
@@ -283,8 +370,10 @@ func (e *env) sn4ReadSens(route, prefix, where string) (sn4Read, sn4Fields, []sn
 // check applies §1's field checks to one sensitivity page (rel, the route
 // after the product, class type or portfolio): opNeedsBase, an asset or
 // financials page, whose Scale and Add are offered only over a base number
-// (form.js scalable).
-func (s *sn4Sweep) check(where, rel string, r sn4Read, f sn4Fields, sw []sn4Switch, two, breaks []string, ops map[string]bool, opNeedsBase bool) {
+// (form.js scalable). unset (a product's page) says which keys have none
+// to scale (sn4Unset): Scale and Add are offered on every other operator
+// key, and on none of those.
+func (s *sn4Sweep) check(where, rel string, r sn4Read, f sn4Fields, sw []sn4Switch, two, breaks []string, ops map[string]bool, unset func(key string) bool, opNeedsBase bool) {
 	s.mu.Lock()
 	s.cases[where] = true
 	s.pages++
@@ -318,6 +407,14 @@ func (s *sn4Sweep) check(where, rel string, r sn4Read, f sn4Fields, sw []sn4Swit
 		want := hasScale
 		if known {
 			want = op
+			key := x.Key
+			if x.Label == "Guaranteed maximum" {
+				// Drawn under its charge, in the charge's row (charges.js).
+				key = strings.Replace(key, ".charges.", ".charges.guaranteed.", 1)
+			}
+			if unset != nil && unset(key) {
+				want = false
+			}
 			if opNeedsBase && op && !hasScale && !hasAdd {
 				// The base sets no number here: nothing to scale (form.js
 				// scalable; SN3a).
@@ -329,10 +426,14 @@ func (s *sn4Sweep) check(where, rel string, r sn4Read, f sn4Fields, sw []sn4Swit
 		switch {
 		case x.NoMenu:
 			s.bad(where, rel, x.Label, "menu", "no menu")
-		case got == sn4Want(want):
+		case x.Named:
+			if got != sn4WantNamed {
+				s.bad(where, rel, x.Label, "menu", got)
+			}
+		case got == sn4Want(want, ops[sn4NoDefault+x.Key]):
 		case hasScale != hasAdd:
 			s.bad(where, rel, x.Label, "scale", fmt.Sprintf("offers Scale × %v and Add + %v: one without the other (%s takes an operator: %v)", hasScale, hasAdd, x.Key, want))
-		case got == sn4Want(!want):
+		case got == sn4Want(!want, ops[sn4NoDefault+x.Key]):
 			if hasScale {
 				s.bad(where, rel, x.Label, "scale", "offers Scale × and Add +; the engine takes neither ("+x.Key+")")
 			} else {
@@ -628,13 +729,12 @@ type sn4Product struct {
 }
 
 // sn4Lifetime is a walk's tab's deadline, and sn4Every how many routes a
-// tab walks before a fresh one. A tab, and its browser context, lives on to
-// its test's end, so every fresh tab is one more live context on a shared
-// Chrome, and with many (the walks beside the rest of the sweep tier)
+// tab walks before a fresh one. A tab left open, and its browser context, lives
+// on to its test's end, one more live context on a shared Chrome, and with
+// many (the walks beside the rest of the sweep tier)
 // Chrome stops making tabs. So a walk keeps one tab long, with a deadline
-// A base table one can type in fails always: it is a write to the base's
-// table, never on the exceptions list (P9; TestSN4TableCheckBites).
-// long enough for its routes under load, and takes a fresh one rarely.
+// long enough for its routes under load, takes a fresh one rarely, and
+// closes each when it is done with it (sn4Sweep.tab).
 const sn4Lifetime = 25 * time.Minute
 
 const sn4Every = 30
@@ -653,8 +753,10 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 	where := "one:" + line
 	prefixP := "#/product/" + line + "/"
 	prefixS := "#/sensitivity/" + url.PathEscape(sens) + "/product/" + url.PathEscape(line) + "/"
-	e := newE()
+	w := sw.begin(where)
+	e := sw.tab(newE(), where)
 	e.open("/product/" + line + "/policies")
+	unset := e.sn4Unset(line)
 	var rels []string
 	e.js(`[...document.querySelectorAll("#rail nav.list a")].map(a => a.getAttribute("href").slice(1).split("?")[0])`, &rels)
 	queue := []string{}
@@ -669,9 +771,11 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 	add(prefixP, rels)
 	for i := 0; i < len(queue) && i < 120; i++ {
 		rel := queue[i]
+		w.next(rel, len(queue))
 		if i > 0 && i%sn4Every == 0 {
 			e.noErrors(where)
-			e = newE()
+			sw.closeTab(e)
+			e = sw.tab(newE(), where)
 			e.open("/product/" + line + "/policies")
 		}
 		pr, plinks := e.sn4ReadPage("/product/"+line+"/"+rel, prefixP)
@@ -680,11 +784,14 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 		add(prefixS, f.Links)
 		switch {
 		case pr.Missing && r.Missing:
+			w.absent = append(w.absent, rel)
 			continue
 		case r.Missing:
+			w.read++
 			sw.bad(where, rel, "(the page)", "rows", "the product page has it; the sensitivity has no such page")
 			continue
 		}
+		w.read++
 		var tb sn4Table
 		if sn4TablePage.MatchString(rel) {
 			e.js(sn4TableJS, &tb)
@@ -692,7 +799,7 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 				f.Choices = nil // its shape is edited as on the product (tableCheck)
 			}
 		}
-		sw.check(where, rel, r, f, swi, two, breaks, ops, false)
+		sw.check(where, rel, r, f, swi, two, breaks, ops, unset, false)
 		if sn4TablePage.MatchString(rel) {
 			sw.tableCheck(where, rel, tb)
 			if strings.Contains(rel, "table:") {
@@ -719,7 +826,9 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 		}
 	}
 	e.noErrors(where)
-	t.Logf("SN4 walk %s: %d routes: %v", where, len(queue), queue)
+	sw.closeTab(e)
+	w.finish(queue)
+	t.Logf("SN4 walk %s: %s: %v", where, w, queue)
 }
 
 // walkSensEvery walks the every-product sensitivity sens of a model,
@@ -728,8 +837,10 @@ func walkSensLine(t *testing.T, newE func() *env, line, sens string, sw *sn4Swee
 func walkSensEvery(t *testing.T, newE func() *env, model, sens string, sw *sn4Sweep, ops map[string]bool, prod *sn4Product) {
 	where := "every:" + model
 	prefixS := "#/sensitivity/" + url.PathEscape(sens) + "/products/"
-	e := newE()
+	w := sw.begin(where)
+	e := sw.tab(newE(), where)
 	e.open(strings.TrimPrefix(prefixS, "#") + "lapse")
+	unset := e.sn4Unset()
 	var rels []string
 	e.js(`[...document.querySelectorAll("#rail nav.list a")].map(a => a.getAttribute("href").slice(1).split("?")[0])`, &rels)
 	queue := []string{}
@@ -744,15 +855,19 @@ func walkSensEvery(t *testing.T, newE func() *env, model, sens string, sw *sn4Sw
 	add(rels)
 	for i := 0; i < len(queue) && i < 120; i++ {
 		rel := queue[i]
+		w.next(rel, len(queue))
 		if i > 0 && i%(2*sn4Every) == 0 {
 			e.noErrors(where)
-			e = newE()
+			sw.closeTab(e)
+			e = sw.tab(newE(), where)
 			e.open(strings.TrimPrefix(prefixS, "#") + "lapse")
 		}
 		r, f, swi, two, breaks := e.sn4ReadSens(strings.TrimPrefix(prefixS, "#")+rel, prefixS, where+" · "+rel)
 		if r.Missing {
+			w.absent = append(w.absent, rel)
 			continue
 		}
+		w.read++
 		add(f.Links)
 		var tb sn4Table
 		if sn4TablePage.MatchString(rel) {
@@ -761,7 +876,7 @@ func walkSensEvery(t *testing.T, newE func() *env, model, sens string, sw *sn4Sw
 				f.Choices = nil // its shape is edited as on the product (tableCheck)
 			}
 		}
-		sw.check(where, rel, r, f, swi, two, breaks, ops, false)
+		sw.check(where, rel, r, f, swi, two, breaks, ops, unset, false)
 		if sn4TablePage.MatchString(rel) {
 			sw.tableCheck(where, rel, tb)
 			if strings.Contains(rel, "table:") {
@@ -794,7 +909,9 @@ func walkSensEvery(t *testing.T, newE func() *env, model, sens string, sw *sn4Sw
 	}
 	prod.mu.Unlock()
 	e.noErrors(where)
-	t.Logf("SN4 walk %s: %d routes: %v", where, len(queue), queue)
+	sw.closeTab(e)
+	w.finish(queue)
+	t.Logf("SN4 walk %s: %s: %v", where, w, queue)
 }
 
 // sn4Pages checks the UI02 rule on the sensitivity's page of each name,
@@ -826,10 +943,18 @@ func TestSN4WalkProducts(t *testing.T) {
 	// the other walks (beside them, under load, a Chrome stopped making
 	// tabs and the walks ran past their deadlines).
 	serial(t)
+	t.Run("accounting", sn4AccountingBites)
 	sw := newSN4Sweep()
+	sw.expect("every:fixtures")
+	for _, l := range sn4LineNames(walkProjection) {
+		sw.expect("one:" + l)
+	}
+	for _, typ := range ui02Types {
+		sw.expect("one:new_"+typ, "every:new_"+typ)
+	}
 	t.Run("walk", func(t *testing.T) {
 		t.Run("fixtures", func(t *testing.T) {
-			first := newEnvWith(t, walkProjection)
+			first := sw.tab(newEnvWith(t, walkProjection), "fixtures")
 			model := filepath.Dir(first.td)
 			var lines []string
 			first.open("/liabilities/products")
@@ -841,6 +966,7 @@ func TestSN4WalkProducts(t *testing.T) {
 			first.sn4Create(reqs...)
 			ops := first.sn4Ops()
 			sw.sn4Pages(first, "fixtures", "sn4_every", "sn4_"+lines[0])
+			sw.closeTab(first) // set up: the walks outlast its lifetime
 			prod := &sn4Product{rows: map[string]map[string][]string{}, align: map[string]map[string][]alignRow{}}
 			t.Run("one", func(t *testing.T) {
 				for _, l := range lines {
@@ -857,11 +983,12 @@ func TestSN4WalkProducts(t *testing.T) {
 		for _, typ := range ui02Types {
 			t.Run("new_"+typ, func(t *testing.T) {
 				name := "new_" + typ
-				first := newEnvWith(t, emptyProjection)
+				first := sw.tab(newEnvWith(t, emptyProjection), name)
 				first.newProduct(typ, name)
 				model := filepath.Dir(first.td)
 				first.sn4Create(`{name: "sn4_every", all_lines: true}`, fmt.Sprintf(`{name: "sn4_one", lines: [%q]}`, name))
 				ops := first.sn4Ops()
+				sw.closeTab(first)
 				prod := &sn4Product{rows: map[string]map[string][]string{}, align: map[string]map[string][]alignRow{}}
 				newE := func() *env { return newEnvOnWithTimeout(t, model, sn4Lifetime) }
 				walkSensLine(t, newE, name, "sn4_one", sw, ops, prod)
@@ -891,7 +1018,8 @@ type sn4Classes struct {
 func walkSensStress(t *testing.T, newE func() *env, where, sens, portfolio string, sw *sn4Sweep, ops map[string]bool, cl sn4Classes, extra ...string) {
 	route := stressRoute(sens, portfolio, "")
 	prefixS := "#" + route + "/"
-	e := newE()
+	w := sw.begin(where)
+	e := sw.tab(newE(), where)
 	e.open(route)
 	e.quietPage()
 	var rels []string
@@ -927,17 +1055,21 @@ func walkSensStress(t *testing.T, newE func() *env, where, sens, portfolio strin
 	}
 	for i := 0; i < len(queue) && i < 80; i++ {
 		rel := queue[i]
+		w.next(rel, len(queue))
 		if i > 0 && i%sn4Every == 0 {
 			e.noErrors(where)
-			e = newE()
+			sw.closeTab(e)
+			e = sw.tab(newE(), where)
 			e.open(route)
 		}
 		r, f, swi, two, breaks := e.sn4ReadSens(strings.TrimPrefix(prefixS, "#")+rel, prefixS, where+" · "+rel)
 		if r.Missing {
+			w.absent = append(w.absent, rel)
 			continue
 		}
+		w.read++
 		add(f.Links)
-		sw.check(where, rel, r, f, swi, two, breaks, ops, true)
+		sw.check(where, rel, r, f, swi, two, breaks, ops, nil, true)
 		if sn4TablePage.MatchString(rel) {
 			var tb sn4Table
 			e.js(sn4TableJS, &tb)
@@ -997,7 +1129,9 @@ func walkSensStress(t *testing.T, newE func() *env, where, sens, portfolio strin
 		})
 	}
 	e.noErrors(where)
-	t.Logf("SN4 walk %s: %d routes: %v", where, len(queue), queue)
+	sw.closeTab(e)
+	w.finish(queue)
+	t.Logf("SN4 walk %s: %s: %v", where, w, queue)
 }
 
 // walkSensOwn walks a sensitivity's own pages that mirror no product or
@@ -1011,7 +1145,8 @@ func walkSensStress(t *testing.T, newE func() *env, where, sens, portfolio strin
 // compare with, the walk logs that and compares each page with itself.
 func walkSensOwn(t *testing.T, newE func() *env, where, route, mirror string, sw *sn4Sweep, ops map[string]bool) {
 	prefixS := "#" + route + "/"
-	e := newE()
+	w := sw.begin(where)
+	e := sw.tab(newE(), where)
 	e.open(route)
 	e.quietPage()
 	var rels []string
@@ -1038,21 +1173,27 @@ func walkSensOwn(t *testing.T, newE func() *env, where, route, mirror string, sw
 	e.open(route)
 	for i := 0; i < len(queue) && i < 60; i++ {
 		rel := queue[i]
+		w.next(rel, len(queue))
 		if i > 0 && i%(2*sn4Every) == 0 {
 			e.noErrors(where)
-			e = newE()
+			sw.closeTab(e)
+			e = sw.tab(newE(), where)
 			e.open(route)
 		}
 		r, f, swi, two, breaks := e.sn4ReadSens(strings.TrimPrefix(prefixS, "#")+rel, prefixS, where+" · "+rel)
 		if r.Missing {
+			w.absent = append(w.absent, rel)
 			continue
 		}
+		w.read++
 		add(f.Links)
-		sw.check(where, rel, r, f, swi, two, breaks, ops, true)
+		sw.check(where, rel, r, f, swi, two, breaks, ops, nil, true)
 		sw.align(where, rel, r.Align, ref)
 	}
 	e.noErrors(where)
-	t.Logf("SN4 walk %s: %d routes: %v", where, len(queue), queue)
+	sw.closeTab(e)
+	w.finish(queue)
+	t.Logf("SN4 walk %s: %s: %v", where, w, queue)
 }
 
 // The asset pass: on the coverage starter with one class of each type
@@ -1067,11 +1208,17 @@ func TestSN4WalkStresses(t *testing.T) {
 	// tabs and the walks ran past their deadlines).
 	serial(t)
 	sw := newSN4Sweep()
+	starters := []string{"assets_coverage", "alm"}
+	for _, starter := range starters {
+		sw.expect("stress-every:"+starter, "strategy:"+starter, "financials:"+starter)
+	}
 	t.Run("walk", func(t *testing.T) {
-		for _, starter := range []string{"assets_coverage", "alm"} {
+		for _, starter := range starters {
 			t.Run(starter, func(t *testing.T) {
 				e, model, cl := sn4Starter(t, starter)
+				sw.tab(e, starter)
 				ports := cl.portfolios
+				sw.expect("stress:" + starter + "/" + ports[0])
 				// A class table: the ALM bonds' expense read from a table by
 				// rating (SN3a's TestSN3aClassTableCopied), its page walked.
 				var extra []string
@@ -1085,14 +1232,15 @@ func TestSN4WalkStresses(t *testing.T) {
 				e.sn4Create(fmt.Sprintf(`{name: "sn4_p", portfolios: [%q]}`, ports[0]), `{name: "sn4_every", all_portfolios: true}`, `{name: "sn4_strategy", strategy_variant: true}`, `{name: "sn4_fin", financials: true}`)
 				ops := e.sn4Ops()
 				sw.sn4Pages(e, starter, "sn4_p", "sn4_every", "sn4_strategy", "sn4_fin")
-				newE := func() *env { return sn4StartStarter(t, model) }
-				walkSensStress(t, newE, "stress:"+starter+"/"+ports[0], "sn4_p", ports[0], sw, ops, cl, extra...)
-				walkSensStress(t, newE, "stress-every:"+starter, "sn4_every", "", sw, ops, cl, extra...)
 				var sf []string
 				e.js(`(async () => { const { api } = await import("./api.js"); const { model } = await import("./model.js"); const { sensFile } = await import("./pages/sensitivities.js");
 					const m = await model(true); const { run } = await sensFile(m.st); const dir = m.st.run_file.replace(/[\\/][^\\/]*$/, "");
 					const f = run.values.financials || ""; return [String(run.values.strategy || ""), f ? (/^([A-Za-z]:)?[\\/]/.test(f) ? f : dir + "/" + f) : ""]; })()`, &sf)
 				strat, fin := sf[0], sf[1]
+				sw.closeTab(e) // set up: the walks may outlast its lifetime
+				newE := func() *env { return sn4StartStarter(t, model) }
+				walkSensStress(t, newE, "stress:"+starter+"/"+ports[0], "sn4_p", ports[0], sw, ops, cl, extra...)
+				walkSensStress(t, newE, "stress-every:"+starter, "sn4_every", "", sw, ops, cl, extra...)
 				walkSensOwn(t, newE, "strategy:"+starter, "/sensitivity/sn4_strategy/strategy", "/strategy/"+url.PathEscape(strat), sw, ops)
 				walkSensOwn(t, newE, "financials:"+starter, "/sensitivity/sn4_fin/financials", "/doc/financials/"+url.PathEscape(fin), sw, ops)
 			})

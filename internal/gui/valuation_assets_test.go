@@ -213,6 +213,9 @@ func TestValuationCostTablesDefault(t *testing.T) {
 	if d := lookupPath(rulesDoc(t, rulesPath), ruleDefaults); !ruleBlank(d) {
 		t.Fatalf("Default left the default costs %v", d)
 	}
+	if rules := rulesDoc(t, rulesPath); hasKey(rules, ruleDefaults) {
+		t.Fatalf("Default left a blank default costs key: %v", rules)
+	}
 	own, _ = assets.LoadOverlay(rulesPath)
 	if m := assets.MergeOverlays(base, own); m.DefaultsFrom != basePath || !m.DefaultCostTables() {
 		t.Fatalf("the shipped tables no longer apply from the basis's own rules (from %s)", m.DefaultsFrom)
@@ -517,4 +520,29 @@ func mustCtx(t *testing.T, s *Server, name string) *valuationCtx {
 		t.Fatal(err)
 	}
 	return vc
+}
+
+// Saving an unchanged blank can leave the period absent in the rules.
+// Reopen the page and run the saved valuation through the close.
+func TestValuationBlankGradeIn(t *testing.T) {
+	s, dir := valuationServer(t, false)
+	path := filepath.Join(dir, "reporting", "sba_asset_rules.yaml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(raw, []byte(", grade_months: 120"), nil, 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ebsCloseMade(t, dir, "ebs")
+	const key = "rules:replace.spreads.grade_months"
+	const url = "/api/valuation?name=ebs"
+	reportingOK(t, s, "POST", url, map[string]any{"values": map[string]any{key: nil}})
+	page := reportingOK(t, s, "GET", url, nil)
+	if row := valuationRowOf(page, key); row["value"] != nil || !strings.HasPrefix(row["blank"].(string), "1 month") {
+		t.Fatalf("reopened grade-in: %v", row)
+	}
+	if end := runValuationOf(t, s, "ebs"); end.Error != "" || end.Stopped != "" || end.DoneNote != "" || end.Out == "" {
+		t.Fatalf("blank grade-in: %+v", end)
+	}
 }

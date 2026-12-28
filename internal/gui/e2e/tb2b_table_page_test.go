@@ -324,6 +324,9 @@ func TestTableTwoIndexes(t *testing.T) {
 	}
 	e.save()
 	e.wait(`location.hash === "#/product/ul/premiums/table:` + key + `" && !!document.querySelector("input[data-col-index='1']")`)
+	// The saved table's own route reads it again: drawn once that is in.
+	e.quietPage()
+	e.wait(`!!document.querySelector("select[data-shape-rows]") && !!document.querySelector("input[data-col-index='1']")`)
 	csv, _ := os.ReadFile(filepath.Join(e.td, "tables", "liability_assumptions_ul_premium_persistency.csv"))
 	if tableBody(t, csv) != "attained_age,calendar_year,rate\n40,2026,0.9\n40,2028,0.8\n60,2026,0.7\n60,2028,0.6\n" {
 		t.Errorf("the table %q", csv)

@@ -13,6 +13,9 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -75,7 +78,11 @@ func genPreneedBlock(n int) []byte {
 // layout, and builds the preneed engine on testdata/perf/<basis>.yaml.
 func perfBlock(tb testing.TB, basis string, n int) ([]ModelPoint, *Engine) {
 	tb.Helper()
-	b, err := loadFixture(tb, "../testdata/perf/"+basis+".yaml")
+	path := "../testdata/perf/" + basis + ".yaml"
+	if basis == "read_basis" {
+		path = readBasis(tb)
+	}
+	b, err := loadFixture(tb, path)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -92,6 +99,31 @@ func perfBlock(tb testing.TB, basis string, n int) ([]ModelPoint, *Engine) {
 		tb.Fatal(err)
 	}
 	return mps, e
+}
+
+// readBasis writes testdata/perf/typed_basis.yaml with a number of each
+// block read per policy, at the same values: the last growth year by a rule
+// list, the percent of face from a table. It is no file of testdata/, whose
+// every basis the assumptions page opens and saves
+// (TestTB4EveryFileUntouchedSave): the page doesn't save these two forms.
+func readBasis(tb testing.TB) string {
+	tb.Helper()
+	dir, err := filepath.Abs("../testdata/perf")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	path := filepath.Join(tb.TempDir(), "read_basis.yaml")
+	text := fmt.Sprintf(`extends: %q
+basis_name: perf_read
+death_benefit:
+  face_growth: {to_policy_year: [{sex: female, value: 10}, {value: 10}]}
+cash_values:
+  pct_of_face: {by_policy_year: {from_table: %q}}
+`, filepath.Join(dir, "typed_basis.yaml"), filepath.Join(dir, "pct_of_face.csv"))
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		tb.Fatal(err)
+	}
+	return path
 }
 
 // BenchmarkPreneedBlock projects 20,000 generated preneed records on each
@@ -123,6 +155,28 @@ func BenchmarkPreneedBlock(b *testing.B) {
 	}
 }
 
+// BenchmarkPreneedReads is BenchmarkPreneedBlock's block with a death
+// benefit and a cash value block, their numbers typed and then read per
+// policy at the same values: what a read costs a policy.
+func BenchmarkPreneedReads(b *testing.B) {
+	const n = 5000
+	defer SetVerifyWrittenSets(verifyWritten.Load())
+	SetVerifyWrittenSets(false)
+	for _, basis := range []string{"typed", "read"} {
+		b.Run(basis, func(b *testing.B) {
+			mps, e := perfBlock(b, basis+"_basis", n)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := e.Run(context.Background(), NewSliceSource(mps), RunOptions{Workers: 1}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/(float64(b.N)*n*float64(e.Months())), "ns/policy-month")
+		})
+	}
+}
+
 // allocsCeilings are the most allocations per policy TestAllocsPerPolicy
 // allows on each line: the measured counts, averaged over 10 runs (stable
 // to 0.01 from run to run), so one more allocation on more than 2% of a
@@ -147,21 +201,79 @@ func BenchmarkPreneedBlock(b *testing.B) {
 // from run to run: IUL 529.17 (529.08 to 529.25 under load) to 529.00; UL and
 // preneed unchanged. The expense and commission items, resolved once per basis
 // when flat (the target commissions no longer resolved per policy): UL 209.50
-// to 191.50, IUL 529.00 to 512.00.
+// to 191.50, IUL 529.00 to 512.00. Lazy validation labels, value-based
+// term overrides and reserved guarantee history bring UL to 40.00 and
+// IUL to 148.17.
+// preneed_reads (ACT-420) is the preneed line with a death benefit and a cash
+// value number read per policy: 18.00 with both typed; the basis lookup makes
+// the two blocks anew (12 more) and the engine the pattern and the cash value
+// basis from them (12 more).
 var allocsCeilings = []struct {
 	line    string
 	ceiling float64
 }{
 	{"preneed", 3.00},
-	{"ul", 191.50},
-	{"iul", 512.00},
+	{"preneed_reads", 42.00},
+	{"ul", 40.00},
+	{"iul", 148.17},
+	{"ul, items by rules", 65.00},
+	{"iul, items by rules", 257.17},
+}
+
+// allocsItemRules are the lines whose list items give a number by rules, so
+// that each policy builds its own item (assumptions.ItemPolicy.For): the
+// testdata line's text with each first string replaced by the second. The
+// other lines' items are flat, resolved once per basis. Riders, treaties,
+// secondary guarantees and the GLWB build theirs the same way, not
+// measured here.
+var allocsItemRules = map[string]struct {
+	line  reuseLine
+	edits [][2]string
+}{
+	"ul, items by rules": {reuseLine{ProductUL, "liability_assumptions_ul.yaml", "actuarigo_ul.yaml", "modelpoints_ul.csv", ""}, [][2]string{
+		{"from_policy_year: 2\n", "from_policy_year: [{sex: F, value: 3}, {value: 2}]\n"},
+		{"rate: 60.00\n", "rate: [{sex: F, value: 55.00}, {value: 60.00}]\n"},
+	}},
+	"iul, items by rules": {reuseLine{ProductIUL, "liability_assumptions_iul.yaml", "actuarigo_iul.yaml", "modelpoints_iul.csv", ""}, [][2]string{
+		{"floor: 0.0025\n", "floor: [{sex: F, value: 0.005}, {value: 0.0025}]\n"},
+	}},
+}
+
+// tableFile is a fixture's table, named from its folder.
+var tableFile = regexp.MustCompile(`table: ([^\s}]+\.csv)`)
+
+// itemRulesEngine is reuseEngine on an edited copy of the line's basis.
+func itemRulesEngine(t testing.TB, name string) (*Engine, []ModelPoint) {
+	t.Helper()
+	c := allocsItemRules[name]
+	raw, err := os.ReadFile("../testdata/" + c.line.basis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.Abs("../testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := tableFile.ReplaceAllString(string(raw), "table: "+filepath.ToSlash(dir)+"/$1")
+	for _, e := range c.edits {
+		if n := strings.Count(text, e[0]); n != 1 {
+			t.Fatalf("%s: %q is in the fixture %d times, want once", name, e[0], n)
+		}
+		text = strings.Replace(text, e[0], e[1], 1)
+	}
+	path := filepath.Join(t.TempDir(), "basis.yaml")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return reuseEngineOn(t, c.line, path)
 }
 
 // TestAllocsPerPolicy counts the allocations of projecting and adding up
 // one policy, on one reused buffer, and fails above its line's ceiling
 // (allocsCeilings): 200 generated preneed policies on the profile basis,
 // and the testdata UL and IUL lines, where most of the account value steps
-// run. Allocation counts are the same on every machine, but not under the
+// run, as they are and with list items' numbers by rules
+// (allocsItemRules). Allocation counts are the same on every machine, but not under the
 // race detector or with optimizations off.
 func TestAllocsPerPolicy(t *testing.T) {
 	if raceEnabled || optimizationsOff() {
@@ -175,10 +287,14 @@ func TestAllocsPerPolicy(t *testing.T) {
 		switch c.line {
 		case "preneed":
 			mps, e = perfBlock(t, "profile_basis", 200)
+		case "preneed_reads":
+			mps, e = perfBlock(t, "read_basis", 200)
 		case "ul":
 			e, mps = reuseEngine(t, reuseLine{ProductUL, "liability_assumptions_ul.yaml", "actuarigo_ul.yaml", "modelpoints_ul.csv", ""})
 		case "iul":
 			e, mps = reuseEngine(t, reuseLine{ProductIUL, "liability_assumptions_iul.yaml", "actuarigo_iul.yaml", "modelpoints_iul.csv", ""})
+		default:
+			e, mps = itemRulesEngine(t, c.line)
 		}
 		cf := e.NewCashFlows()
 		agg := NewAggregate(e.Months())
@@ -232,4 +348,34 @@ func optimizationsOff() bool {
 		}
 	}
 	return false
+}
+
+// BenchmarkULBlock follows TestAllocsPerPolicy, including aggregation on
+// reused buffers. One iteration projects the full fixture line.
+func BenchmarkULBlock(b *testing.B) {
+	defer SetVerifyWrittenSets(verifyWritten.Load())
+	SetVerifyWrittenSets(false)
+	for _, l := range []reuseLine{
+		{ProductUL, "liability_assumptions_ul.yaml", "actuarigo_ul.yaml", "modelpoints_ul.csv", ""},
+		{ProductIUL, "liability_assumptions_iul.yaml", "actuarigo_iul.yaml", "modelpoints_iul.csv", ""},
+	} {
+		b.Run(l.product, func(b *testing.B) {
+			e, mps := reuseEngine(b, l)
+			cf, agg := e.NewCashFlows(), NewAggregate(e.Months())
+			project := func() {
+				for _, mp := range mps {
+					s, err := e.ProjectInto(mp, cf)
+					if err != nil {
+						b.Fatal(err)
+					}
+					agg.AddPolicy(cf, s)
+				}
+			}
+			project()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				project()
+			}
+		})
+	}
 }

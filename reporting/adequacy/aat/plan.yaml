@@ -1,0 +1,16 @@
+# These calculations have not been vetted. Do not rely on them for valuation reporting.
+format_version: 1
+after: close
+tax: pre_tax
+discount: treasury_1y
+release: linear_monthly
+variants: [base, npr_only]
+common: [schema_version, notice, close_id, valuation_date, entity, scope_kind, scope_id, set, scenario, variant, availability, reason]
+files:
+  coverage.csv: [block, line, cell, chapter, coverage_reason, records, net_reserve, additional, other, accumulations, weight, source]
+  opening.csv: [segment, holding, book, accrued, cash, share, assigned, scale, allocated, unused]
+  ledger.csv: [imr_total, imr_nonadmitted, imr_admitted, pimr, avr_excluded, target, available, allocated, gap, opening_surplus, authority]
+  path.csv: [month, date, december, terminal, book, accrued, cash, net_flow, nii, realized, recognized, deferred, release, raw_imr, unadmitted_increment, admitted_imr, legacy, npr, vm20, additional, other, accumulations, assets, liabilities, surplus, treasury, discount, pv, limit, breach]
+  summary.csv: [horizon, coverage, first_breach, first_negative, min_surplus, monthly_deficit, monthly_month, annual_deficit, annual_month, raw_end, asset_delta, liability_delta, adjusted_end, pv_end, end_shortfall, pv_shortfall, extra_assets, bound, probes, evidence]
+  trials.csv: [trial_id, trial_amount, member, member_amount, settled, breach, minimum_month, raw_end, asset_delta, liability_delta, adjusted_end]
+  detail.csv: [month, line, cell, segment, holding, event_sequence, component, value, unit, source]

@@ -30,6 +30,7 @@ import (
 	"slices"
 
 	"github.com/actuarigo/actuarigo/assets"
+	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
@@ -41,13 +42,31 @@ type stressClass struct {
 	spec      assets.ClassSpec
 	types     []string // assets.ClassSpec.LayerTypes
 	values    map[string]any
+	doc       *yamlx.Node // its file, its chain merged; nil for none
 	err       error
 }
 
 // stressScope is the model's portfolios a stress reaches, by name, in
 // model order: every portfolio the run selects (all), or those whose
-// assumptions file the one-portfolio stress at path extends.
+// assumptions file the one-portfolio stress at path extends, only the ones
+// it changes (stressUses) when a sensitivity names it.
 func (s *Server) stressScope(path string, all bool) []assets.PortfolioSpec {
+	if all {
+		return s.stressScopeOf(path, true, nil)
+	}
+	uses, _ := s.stressUses(path)
+	return s.stressScopeOf(path, false, usedPortfolios(uses))
+}
+
+// stressOver is the one portfolio a sensitivity changes with the stress at
+// path, by its name: none when the stress does not extend its file.
+func (s *Server) stressOver(path, portfolio string) []assets.PortfolioSpec {
+	return s.stressScopeOf(path, false, []string{portfolio})
+}
+
+// stressScopeOf is stressScope over the portfolios named (none: every one
+// the stress extends).
+func (s *Server) stressScopeOf(path string, all bool, named []string) []assets.PortfolioSpec {
 	model := s.modelPath()
 	if model == "" {
 		return nil
@@ -65,7 +84,7 @@ func (s *Server) stressScope(path string, all bool) []assets.PortfolioSpec {
 	}
 	var out []assets.PortfolioSpec
 	for _, p := range ps {
-		if p.Assumptions == "" {
+		if p.Assumptions == "" || len(named) > 0 && !slices.Contains(named, p.Name) {
 			continue
 		}
 		pa := resolve(dir, p.Assumptions)
@@ -84,6 +103,96 @@ func (s *Server) stressScope(path string, all bool) []assets.PortfolioSpec {
 	return out
 }
 
+// stressUse is a portfolio a sensitivity changes with a stress file, the
+// projection the sensitivity is in ("" the open one) and whether that
+// projection runs it (sensitivities_run).
+type stressUse struct {
+	portfolio, sensitivity, projection string
+	runs                               bool
+}
+
+// where names the use's portfolio in a refusal, with what the page does not
+// show of it: another projection, or that the sensitivity is not run.
+func (u stressUse) where() string {
+	switch {
+	case u.projection != "":
+		return "Portfolio " + u.portfolio + " in projection " + u.projection
+	case !u.runs:
+		return "Portfolio " + u.portfolio + " (sensitivity " + u.sensitivity + ", which is not in this projection's run list)"
+	}
+	return "Portfolio " + u.portfolio
+}
+
+// usedPortfolios are the uses' portfolios, each once.
+func usedPortfolios(uses []stressUse) []string {
+	var out []string
+	for _, u := range uses {
+		if !slices.Contains(out, u.portfolio) {
+			out = append(out, u.portfolio)
+		}
+	}
+	return out
+}
+
+// stressUses are the portfolios the stress file at path is checked over:
+// a run merges it over those its sensitivities change with it
+// (portfolios: {name: path}) alone, though others share the assumptions
+// file it extends. They are every sensitivity's of the open projection
+// that names the file, run or not (each is a page of its own over this
+// file), and those another projection runs (runner.PickSensitivities). A
+// portfolio's first use is the one a refusal names: one the open
+// projection runs, else another projection's, else one not run. named is
+// false for a file no sensitivity of any projection names.
+func (s *Server) stressUses(path string) (uses []stressUse, named bool) {
+	files := s.files()
+	of := func(projection, file string, pick []string) (run, idle []stressUse) {
+		list, err := s.parsed.sensitivities(file)
+		if err != nil {
+			return nil, nil
+		}
+		picked, _ := runner.PickSensitivities(list, pick) // none on an error: its run stops before it reads any
+		for _, x := range list {
+			runs := slices.ContainsFunc(picked, func(p runner.Sensitivity) bool { return p.Name == x.Name })
+			for _, name := range x.PortfolioOrder {
+				if !yamlx.SamePath(files.Stat, x.Portfolios[name], path) {
+					continue
+				}
+				if u := (stressUse{name, x.Name, projection, runs}); runs {
+					run = append(run, u)
+				} else {
+					idle = append(idle, u)
+				}
+			}
+		}
+		return run, idle
+	}
+	var idle []stressUse
+	if rf, ctx, err := s.sensContext(); err == nil && ctx.Path != "" {
+		uses, idle = of("", ctx.Path, rf.SensitivitiesRun)
+	}
+	model := s.modelPath()
+	if model == "" {
+		return append(uses, idle...), len(uses)+len(idle) > 0
+	}
+	for _, f := range runFileCandidates(files, model) {
+		if yamlx.SamePath(files.Stat, f, s.prefs.RunFile) {
+			continue
+		}
+		rf, ok := readRunFileWith(files, f)
+		if !ok || rf.Sensitivities == "" {
+			continue
+		}
+		dir := filepath.Dir(f)
+		if !slices.Contains(projectionChainOf(&s.parsed, files, resolve(dir, rf.Projection)), model) {
+			continue // another model's run file
+		}
+		run, other := of(projectionNameOf(f), resolve(dir, rf.Sensitivities), rf.SensitivitiesRun)
+		uses, named = append(uses, run...), named || len(other) > 0
+	}
+	uses = append(uses, idle...)
+	return uses, named || len(uses) > 0
+}
+
 // stressClasses are the classes of the portfolios with their keys'
 // values (the class file's fields of the stress's schema).
 func (s *Server) stressClasses(ps []assets.PortfolioSpec, sch documentSchema) []stressClass {
@@ -92,8 +201,9 @@ func (s *Server) stressClasses(ps []assets.PortfolioSpec, sch documentSchema) []
 		for _, k := range p.Classes {
 			c := stressClass{portfolio: p.Name, spec: k, types: k.LayerTypes(), values: map[string]any{}}
 			if k.Assumptions != "" {
-				doc, _, _, err := yamlx.LoadMergedWith(k.Assumptions, yamlx.Options{PathKeys: assets.ClassPathKeys, Operators: true})
+				doc, _, _, err := yamlx.LoadMergedWith(k.Assumptions, assets.FileOptions(assets.ClassPathKeys, nil))
 				if err == nil {
+					c.doc = doc
 					text, _ := doc.Canonical()
 					var v map[string]any
 					if v, err = parseGeneric(classFieldsOf(sch), text); err == nil {
@@ -106,6 +216,76 @@ func (s *Server) stressClasses(ps []assets.PortfolioSpec, sch documentSchema) []
 		}
 	}
 	return out
+}
+
+// tableKeys are the keys of an asset file that name a table, wherever one
+// is.
+var tableKeys = []string{"**." + yamlx.FromTableKey}
+
+// assetBaseNode is the file at extends, its chain merged, as the asset stress
+// or strategy variant at path, which extends it, sees it: for a portfolio's
+// stress with each class key its classes agree on, as addStressBase gives the
+// page.
+func (s *Server) assetBaseNode(sch documentSchema, path, extends string) (*yamlx.Node, error) {
+	keys := append(slices.Clone(overrideKinds[sch.Kind]), tableKeys...)
+	base, _, _, err := yamlx.LoadMergedWith(extends, assets.FileOptions(keys, nil))
+	if err != nil {
+		return nil, err
+	}
+	dir := docDir(path)
+	yamlx.RewritePaths(base, keys, filepath.Dir(extends), dir)
+	if sch.Kind != docPortfolioStress {
+		return base, nil
+	}
+	classes := s.stressClasses(s.stressScope(path, false), sch)
+	own := ownAcross(sch, classes, false)
+	for _, f := range classFieldsOf(sch) {
+		if o, ok := own[f.Key]; !ok || !o.Same || base.At(f.Key) != nil {
+			continue
+		}
+		i := slices.IndexFunc(classes, func(c stressClass) bool { return c.takesKey(f.Key) })
+		n := classes[i].doc.At(f.Key)
+		if n == nil {
+			continue
+		}
+		over := keyed(f.Key, n)
+		yamlx.RewritePaths(over, tableKeys, filepath.Dir(classes[i].spec.Assumptions), dir)
+		base = yamlx.Merge(base, over)
+	}
+	return base, nil
+}
+
+// linkedValues puts the rows a stress leaves to its base (from_base) at the
+// base's values: its class keys', which are in no file it extends. A row left
+// to classes that differ has no value: each class's own.
+func (s *Server) linkedValues(resp *docResp, sch documentSchema, path string) error {
+	d := ruleDoc{kind: sch.Kind, path: path, fields: sch.Fields, word: assumptions.HoldingRuleWord}
+	child, _, err := yamlx.ParseFile(path)
+	if err != nil {
+		return err
+	}
+	for _, f := range classFieldsOf(sch) {
+		n := child.At(f.Key)
+		if !yamlx.HasRuleLinks(n) {
+			continue
+		}
+		if d.base == nil {
+			if d.base, err = s.assetBaseNode(sch, path, resp.ExtendsPath); err != nil {
+				return err
+			}
+		}
+		over := keyed(f.Key, n)
+		if err := yamlx.ResolveRuleLinks(d.base, over, d.word); err != nil {
+			return err
+		}
+		resp.Values[f.Key] = nil
+		if n := over.At(f.Key); n != nil {
+			if resp.Values[f.Key], err = d.pageValue(f.Key, n); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // classFieldsOf are a stress schema's fields a class file takes.
@@ -197,7 +377,7 @@ func rebaseReads(v any, from, to string) any {
 		out := make(map[string]any, len(x))
 		for k, e := range x {
 			if t, ok := e.(string); ok && k == "from_table" && t != "" && !filepath.IsAbs(t) {
-				out[k] = relTo(to, filepath.Join(from, t))
+				out[k] = relTo(to, resolve(from, t))
 				continue
 			}
 			out[k] = rebaseReads(e, from, to)
@@ -229,7 +409,7 @@ func portfoliosOwn(sch documentSchema, ps []assets.PortfolioSpec) map[string]own
 	errs := make([]error, len(ps))
 	for i, p := range ps {
 		vals[i] = map[string]any{}
-		doc, _, _, err := yamlx.LoadMergedWith(p.Assumptions, yamlx.Options{PathKeys: assets.PortfolioPathKeys, Operators: true})
+		doc, _, _, err := yamlx.LoadMergedWith(p.Assumptions, assets.FileOptions(assets.PortfolioPathKeys, nil))
 		if err == nil {
 			text, _ := doc.Canonical()
 			var v map[string]any
@@ -451,11 +631,7 @@ func (s *Server) assetScope(r *http.Request) (any, error) {
 		ps = s.stressScope("", true)
 	} else {
 		for _, name := range x.PortfolioOrder {
-			for _, p := range s.stressScope(x.Portfolios[name], false) {
-				if p.Name == name {
-					ps = append(ps, p)
-				}
-			}
+			ps = append(ps, s.stressOver(x.Portfolios[name], name)...)
 		}
 	}
 	for _, p := range ps {

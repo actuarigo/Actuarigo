@@ -369,6 +369,17 @@ func (c *parseCache) layout(path string) (*projection.InforceLayout, error) {
 	return l, err
 }
 
+// sensitivities is runner.LoadSensitivities(path), which reads that one
+// file. The list is shared, and only read: by stressUses.
+func (c *parseCache) sensitivities(path string) ([]runner.Sensitivity, error) {
+	v, _, err := c.get(cacheKey{kind: "sensitivities", path: path}, nil, func() (loaded, error) {
+		list, err := runner.LoadSensitivities(path)
+		return loaded{value: list, files: []string{path}}, err
+	})
+	list, _ := v.([]runner.Sensitivity)
+	return list, err
+}
+
 // projectionLines is projectionLines(path), a copy.
 func (c *parseCache) projectionLines(path string) ([]lineForm, error) {
 	if c == nil {
@@ -451,15 +462,17 @@ type chainStep struct {
 	stop bool
 }
 
-// extendsOf is extendsChain's step at the file abs: yamlx.ParseFile, then
+// extendsOf is extendsChain's step at the file abs: its YAML, then
 // yamlx.Extends.
 func (c *parseCache) extendsOf(abs string) chainStep {
 	v, _, _ := c.get(cacheKey{kind: "extends", path: abs}, nil, func() (loaded, error) {
-		doc, raw, err := yamlx.ParseFile(abs)
-		var exact []fileHash
-		if raw != nil {
-			exact = []fileHash{hashBytes(abs, raw)}
+		// The file's own bytes: a later call checks the file on disk.
+		raw, err := yamlx.ReadYAMLBytes(abs)
+		if err != nil {
+			return loaded{value: chainStep{stop: true}}, nil
 		}
+		exact := []fileHash{hashBytes(abs, raw)}
+		doc, err := yamlx.ParseText(raw, abs)
 		if err != nil {
 			return loaded{value: chainStep{stop: true}, exact: exact}, nil
 		}

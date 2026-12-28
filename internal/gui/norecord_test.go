@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/actuarigo/actuarigo/assumptions"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
 
@@ -171,6 +174,202 @@ func TestNoRecordFields(t *testing.T) {
 		}
 		if r := slices.Contains(refused, f.Key); r != f.NoRecord {
 			t.Errorf("%s: the loader refuses from_inforce = %v, but noRecord = %v", f.Key, r, f.NoRecord)
+		}
+	}
+}
+
+// resolvedDiff is the first place two policies' assumptions differ, "" for
+// none: their values, not the rules they were resolved from (Varying) nor
+// the files' names, and a long list (a table's) by its length.
+func resolvedDiff(a, b *assumptions.PolicyBasis) string {
+	seen := map[[2]uintptr]bool{}
+	var walk func(a, b reflect.Value, at string) string
+	walk = func(a, b reflect.Value, at string) string {
+		if a.IsValid() != b.IsValid() || a.IsValid() && a.Type() != b.Type() {
+			return at
+		}
+		if !a.IsValid() || strings.HasPrefix(a.Type().Name(), "Varying[") {
+			return ""
+		}
+		differ := func(x, y any) string {
+			if x == y {
+				return ""
+			}
+			return fmt.Sprintf("%s is %v, %v left out", at, x, y)
+		}
+		switch a.Kind() {
+		case reflect.Pointer:
+			if a.IsNil() || b.IsNil() {
+				return differ(a.IsNil(), b.IsNil())
+			}
+			if k := [2]uintptr{a.Pointer(), b.Pointer()}; !seen[k] {
+				seen[k] = true
+				return walk(a.Elem(), b.Elem(), at)
+			}
+		case reflect.Interface:
+			return walk(a.Elem(), b.Elem(), at)
+		case reflect.Struct:
+			for i := range a.NumField() {
+				if d := walk(a.Field(i), b.Field(i), at+"."+a.Type().Field(i).Name); d != "" {
+					return d
+				}
+			}
+		case reflect.Slice, reflect.Array:
+			if a.Len() != b.Len() || a.Len() > 300 {
+				return differ(a.Len(), b.Len())
+			}
+			for i := range a.Len() {
+				if d := walk(a.Index(i), b.Index(i), fmt.Sprintf("%s[%d]", at, i)); d != "" {
+					return d
+				}
+			}
+		case reflect.Map:
+			return differ(a.Len(), b.Len())
+		case reflect.Func:
+			return differ(a.IsNil(), b.IsNil())
+		case reflect.Float64, reflect.Float32:
+			return differ(a.Float(), b.Float())
+		case reflect.Bool:
+			return differ(a.Bool(), b.Bool())
+		case reflect.String:
+			if !strings.HasSuffix(a.String(), ".yaml") {
+				return differ(a.String(), b.String())
+			}
+		default:
+			if a.CanInt() {
+				return differ(a.Int(), b.Int())
+			}
+			if a.CanUint() {
+				return differ(a.Uint(), b.Uint())
+			}
+		}
+		return ""
+	}
+	return walk(reflect.ValueOf(a), reflect.ValueOf(b), "")
+}
+
+// blankListsElsewhere are lists no fixture here takes as they stand (another
+// method's, or needed where they are read): TestBlankRuleRunsAsLeftOut
+// (internal/drift) runs them or names why none can.
+var blankListsElsewhere = []string{"post_level_term.flat_multiple", "post_level_term.excess_lapse_reference",
+	"premium.pct_by_policy_year", "dividends.terminal_bonus.per_1000_of_sa_by_policy_year"}
+
+// A rule left blank (Any other on Default) loads as the page writes it, for
+// every number and list by policy year a product's file takes, where the loader checks it
+// (recordSetup): in the product's own file, in a file over it (a named
+// sensitivity's) and in one laid over the line's (all_lines). A number the
+// loader refuses when it is given cannot be what its blank is written as:
+// redetermination.every_years is 0, no redetermination, only when left out.
+// And its policies resolve to what they do with the key left out: a 0 can be
+// a value of its own (a guaranteed maximum charge of 0), not the blank. (A
+// redetermination's block is there for the other policies: its period is
+// compared in TestBlankInWordsRunsAsLeftOut. The collateral's rate has no
+// default to compare with.)
+func TestBlankRuleLoads(t *testing.T) {
+	t.Parallel()
+	td := copyTree(t)
+	write := func(name string, doc any) string {
+		out, err := yaml.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(td, name)
+		if err := os.WriteFile(p, out, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// resolve loads a file, with a layer over it when given, and gives what
+	// one of the policies the blank rule matches resolves to.
+	resolve := func(p, layer string) (*assumptions.PolicyBasis, error) {
+		opts := fixtureOptions(t, p)
+		if layer != "" {
+			opts.Layers = []yamlx.Layer{{Path: layer}}
+		}
+		b, err := assumptions.LoadBasisWith(p, opts)
+		if err != nil {
+			return nil, err
+		}
+		pb, err := b.For(assumptions.Policy{Sex: assumptions.Male, IssueAge: 45, PlanCode: "X", UWClass: "standard", Smoker: assumptions.Nonsmoker})
+		if err != nil && strings.Contains(err.Error(), "no rule matches") {
+			t.Fatalf("%s: a policy it has no rule for: %v", p, err) // not a fixture to skip
+		}
+		return &pb, err
+	}
+	for _, f := range assumptionFields {
+		if f.Kind != kindVNumber && !isVectorKind(f.Kind) || f.OmitDefault { // keys of a feature the loader does not take
+			continue
+		}
+		one := f.Default
+		if isVectorKind(f.Kind) {
+			one = []any{0.01}
+		} else if x, ok := recordOne[f.Key]; ok {
+			one = x
+		} else if one == nil {
+			one = 0.0
+		}
+		text, err := emitField(f, []any{map[string]any{"when": map[string]any{"sex": "female"}, "value": one}, map[string]any{"when": map[string]any{}, "value": nil}}, "", "")
+		if err != nil {
+			t.Errorf("%s: %v", f.Key, err)
+			continue
+		}
+		var written map[string]any
+		if err := yaml.Unmarshal([]byte("k:"+text), &written); err != nil {
+			t.Fatal(err)
+		}
+		tried := false
+		for _, base := range recordBases {
+			raw, err := os.ReadFile(filepath.Join(td, base))
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := func(v any) map[string]any {
+				var d map[string]any
+				if err := yaml.Unmarshal(raw, &d); err != nil {
+					t.Fatal(err)
+				}
+				if setup := recordSetup[f.Key]; setup != nil {
+					setup(d)
+				}
+				setRaw(d, f.Key, v)
+				return d
+			}
+			file := write("blankrule.yaml", doc(one))
+			if _, err := resolve(file, ""); err != nil {
+				continue // the fixture does not take the key
+			}
+			// A list is compared with a rule given no value (value: ~): giving
+			// one at all can turn on what the key left out does not (a load
+			// split at target), whatever it gives these policies.
+			var out any
+			if isVectorKind(f.Kind) {
+				out = []any{map[string]any{"sex": "female", "value": one}, map[string]any{"value": nil}}
+			}
+			left, err := resolve(write("blankrule_left_out.yaml", doc(out)), "")
+			if err != nil {
+				continue // nor the key left out (a grade-off's end age, its start age given)
+			}
+			tried = true
+			child, over := map[string]any{"extends": "blankrule.yaml"}, map[string]any{}
+			setRaw(child, f.Key, written["k"])
+			setRaw(over, f.Key, written["k"])
+			for how, files := range map[string][2]string{
+				"product":     {write("blankrule_product.yaml", doc(written["k"]))},
+				"sensitivity": {write("blankrule_child.yaml", child)},
+				"all_lines":   {file, write("blankrule_over.yaml", over)},
+			} {
+				got, err := resolve(files[0], files[1])
+				if err != nil {
+					t.Errorf("%s in %s (%s), written%s: %v", f.Key, base, how, text, err)
+					continue
+				}
+				if d := resolvedDiff(got, left); d != "" && !strings.HasSuffix(f.Key, ".redetermination.every_years") && f.Key != "policy_loans.credited_rate_on_collateral" {
+					t.Errorf("%s in %s (%s), written%s: a policy resolves otherwise than with the key left out: %s", f.Key, base, how, text, d)
+				}
+			}
+		}
+		if !tried && !strings.HasPrefix(f.Key, "mortality.rated_age_grade_off.") && !slices.Contains(blankListsElsewhere, f.Key) { // a grade-off's ages go together
+			t.Errorf("%s: no fixture loads it both given and left out", f.Key)
 		}
 	}
 }

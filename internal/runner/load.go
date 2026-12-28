@@ -63,9 +63,7 @@ func loadWithAssetState(o Options, inputs *runInputs, state assetLoadState) (sh 
 		run.addHashed("scenarios", l.LayoutFile, l.LayoutSHA256)
 		run.addHashed("scenarios", l.DataFile, l.DataSHA256)
 	}
-	if set := sh.settings; strings.TrimSpace(o.Scenarios) == "" && set.HasScenarios() && len(set.ScenarioNums) == 1 {
-		sh.scenario = set.ScenarioNums[0]
-	}
+	sh.scenario = singleScenario(o, sh.settings)
 	if sh.settings.Lines, sh.notes, err = oldFormLines(sh.settings.Lines); err != nil {
 		return sh, nil, fmt.Errorf("%s: %w", o.Projection, err)
 	}
@@ -84,12 +82,15 @@ func loadWithAssetState(o Options, inputs *runInputs, state assetLoadState) (sh 
 		// that does not load (left out, with a note), nor for holding no
 		// product (the run projects its portfolios, or nothing).
 		var left []string
+		// Only selected lines need record-dependent band checks. Reuse the
+		// checked sets for eligibility, reserve loading and projection.
+		scope.view.checkMappedBands(&sh.settings, scope.lines)
 		if o.Select.Own {
 			// A valuation's own lines: one that does not load stops it, as
 			// in a run of every line (PF1d).
 			lines, sh.ownAssets = scope.lines, scope.assets
 		} else {
-			lines, left = sh.loadable(o, scope.lines)
+			lines, left = sh.loadable(o, scope)
 		}
 		sh.notes = append(sh.notes, scope.notes...)
 		sh.notes = append(sh.notes, left...)
@@ -103,39 +104,8 @@ func loadWithAssetState(o Options, inputs *runInputs, state assetLoadState) (sh 
 		run.addAll("structure", st.Files) // what a line is in, and what backs it
 	}
 	sh.notes = append(sh.notes, partialRunWarnings(sh.settings.Lines, lines)...)
-	// Reinsurance has no run default: a line names its own file or has none.
-	// Its treaties are read before its reserve: a valuation reads the
-	// product's reserve method for a treaty that reads the reserve.
-	if sh.treaties, err = lineTreaties(lines); err != nil {
+	if err := sh.loadLineSettings(o, scope, lines); err != nil {
 		return sh, nil, err
-	}
-	if sh.resBasis, err = lineReserves(o, lines, sh.treaties); err != nil {
-		return sh, nil, err
-	}
-	for _, l := range lines {
-		if !o.Valuation && reserves.NoStatutoryBasis(l.Reserve) {
-			sh.notes = append(sh.notes, noStatutoryBasisNote(l.Name))
-		}
-		if rb := sh.resBasis[l.Name]; rb != nil && rb.Method == "us_stat" {
-			sh.notes = append(sh.notes, fmt.Sprintf("line %s: reserves on method us_stat (%s): %s", l.Name, rb.SourceFile, yamlx.UnvettedNote))
-			for _, n := range rb.Notes(l.Product) {
-				sh.notes = append(sh.notes, fmt.Sprintf("line %s: %s", l.Name, n))
-			}
-		}
-	}
-	// An endowment line takes a nonforfeiture basis only when it names its
-	// own (USL01_2b): the run's does not apply to it.
-	nfFile := func(l projection.Line) string {
-		if l.Product == projection.ProductEndowment && l.Nonforfeiture == "" {
-			return "none"
-		}
-		return l.Nonforfeiture
-	}
-	if sh.nfBasis, err = lineBases(lines, o.Nonforfeiture, nfFile, reserves.LoadUSSNFL); err != nil {
-		return sh, nil, err
-	}
-	if o.Gross {
-		sh.treaties = map[string]*reinsurance.Treaties{}
 	}
 	if o.RecordFilter != nil && o.RecordFilterHash == "" {
 		return sh, nil, errors.New("a record filter needs its hash, for the LCF key")
@@ -148,12 +118,7 @@ func loadWithAssetState(o Options, inputs *runInputs, state assetLoadState) (sh 
 	for _, l := range lines {
 		sh.anchors = sh.anchors || sh.anchorsLine(l.Name)
 	}
-	if scope == nil {
-		sh.pool, sh.poolNotes, err = selectPool(o, sh.settings)
-	} else {
-		sh.pool, sh.poolNotes, err = selectScopedPool(o, sh.settings, scope)
-	}
-	if err != nil {
+	if err := sh.selectPortfolios(o, scope); err != nil {
 		return sh, nil, err
 	}
 	// A selection holding no product projects nothing: statements are
@@ -202,6 +167,85 @@ func loadWithAssetState(o Options, inputs *runInputs, state assetLoadState) (sh 
 		return sh, nil, err
 	}
 	return sh, lines, nil
+}
+
+// loadLineSettings loads what the lines name beside their assumptions: the
+// treaties, reserve bases and nonforfeiture bases a line is checked and set
+// up on (checkLineBasis, lineEngine), with their notes. scope is the run's
+// selection by structure, nil for none.
+func (sh *shared) loadLineSettings(o Options, scope *runScope, lines []projection.Line) error {
+	// Reinsurance has no run default: a line names its own file or has none.
+	// Its treaties are read before its reserve: a valuation reads the
+	// product's reserve method for a treaty that reads the reserve.
+	var err error
+	if scope == nil {
+		sh.treaties, err = lineTreaties(&sh.settings, lines)
+	} else {
+		sh.treaties = make(map[string]*reinsurance.Treaties, len(lines))
+		for _, l := range lines {
+			sh.treaties[l.Name] = scope.view.treaties[l.Name]
+		}
+		err = treatyErrors(lines, scope.view.failed)
+	}
+	if err != nil {
+		return err
+	}
+	if o.Valuation {
+		for _, ts := range sh.treaties {
+			if ts != nil {
+				ts.AtClose = true
+			}
+		}
+	}
+	if sh.resBasis, err = lineReserves(o, lines, sh.treaties); err != nil {
+		return err
+	}
+	for _, l := range lines {
+		if !o.Valuation && reserves.NoStatutoryBasis(l.Reserve) {
+			sh.notes = append(sh.notes, noStatutoryBasisNote(l.Name))
+		}
+		if rb := sh.resBasis[l.Name]; rb != nil && rb.Method == "us_stat" {
+			sh.notes = append(sh.notes, fmt.Sprintf("line %s: reserves on method us_stat (%s): %s", l.Name, rb.SourceFile, yamlx.UnvettedNote))
+			for _, n := range rb.Notes(l.Product) {
+				sh.notes = append(sh.notes, fmt.Sprintf("line %s: %s", l.Name, n))
+			}
+		}
+	}
+	// An endowment line takes a nonforfeiture basis only when it names its
+	// own (USL01_2b): the run's does not apply to it.
+	nfFile := func(l projection.Line) string {
+		if l.Product == projection.ProductEndowment && l.Nonforfeiture == "" {
+			return "none"
+		}
+		return l.Nonforfeiture
+	}
+	if sh.nfBasis, err = lineBases(lines, o.Nonforfeiture, nfFile, reserves.LoadUSSNFL); err != nil {
+		return err
+	}
+	if o.Gross {
+		sh.treaties = map[string]*reinsurance.Treaties{}
+	}
+	return nil
+}
+
+// selectPortfolios picks the run's asset portfolios (sh.pool), by structure
+// under scope; no holding is read.
+func (sh *shared) selectPortfolios(o Options, scope *runScope) (err error) {
+	if scope == nil {
+		sh.pool, sh.poolNotes, err = selectPool(o, sh.settings)
+	} else {
+		sh.pool, sh.poolNotes, err = selectScopedPool(o, sh.settings, scope)
+	}
+	return err
+}
+
+// singleScenario is the projection's one scenario, which a single run is
+// on; 0 with none, or with several.
+func singleScenario(o Options, set projection.Settings) int {
+	if strings.TrimSpace(o.Scenarios) == "" && set.HasScenarios() && len(set.ScenarioNums) == 1 {
+		return set.ScenarioNums[0]
+	}
+	return 0
 }
 
 // checkIULOptionIndices checks each shared legacy US statutory settings
@@ -545,25 +589,30 @@ func lineBases[T any](lines []projection.Line, runDefault string, own func(proje
 // and gives each line its treaties: its files' joined in list order, with
 // its allowance overrides (reinsurance.Join); nil for a line with none.
 // Each line's treaty set is checked as a set, with the line's product
-// (projection.CheckTreatySet), and band by band (CheckBands) before any
-// policy is read. Every line's errors are reported together, line by line.
-func lineTreaties(lines []projection.Line) (map[string]*reinsurance.Treaties, error) {
-	out, failed := lineTreatiesEach(lines)
+// (projection.CheckTreatySet), and band by band: on the line's own policies
+// when the check needs them (bandTreaties), else at the largest shares. Every
+// line's errors are reported together, line by line.
+func lineTreaties(set *projection.Settings, lines []projection.Line) (map[string]*reinsurance.Treaties, error) {
+	out, failed := lineTreatiesEach(set, lines, false)
+	if err := treatyErrors(lines, failed); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func treatyErrors(lines []projection.Line, failed map[string]error) error {
 	var errs []error
 	for _, l := range lines {
 		if err := failed[l.Name]; err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return errors.Join(errs...)
 }
 
 // lineTreatiesEach is lineTreaties line by line: each line's treaties, and
 // for each line whose files do not load or join, its error (failed).
-func lineTreatiesEach(lines []projection.Line) (out map[string]*reinsurance.Treaties, failed map[string]error) {
+func lineTreatiesEach(set *projection.Settings, lines []projection.Line, structureOnly bool) (out map[string]*reinsurance.Treaties, failed map[string]error) {
 	byPath := map[string]*reinsurance.Treaties{}
 	bad := map[string]error{}
 	out, failed = map[string]*reinsurance.Treaties{}, map[string]error{}
@@ -584,13 +633,13 @@ func lineTreatiesEach(lines []projection.Line) (out map[string]*reinsurance.Trea
 				lineErrs = append(lineErrs, err)
 				continue
 			}
-			links = append(links, reinsurance.Link{Treaties: ts, AllowanceOverrides: f.AllowanceOverrides})
+			links = append(links, reinsurance.Link{Treaties: ts, AllowanceOverrides: f.AllowanceOverrides, OverridesFile: set.SourceFile})
 		}
 		if len(lineErrs) > 0 {
 			failed[l.Name] = fmt.Errorf("line %s: %w", l.Name, errors.Join(lineErrs...))
 			continue
 		}
-		ts, err := JoinLineTreaties(l.Name, l.Product, links)
+		ts, err := joinTreaties(set, l, links, structureOnly, nil)
 		if err != nil {
 			failed[l.Name] = err
 			continue
@@ -600,19 +649,35 @@ func lineTreatiesEach(lines []projection.Line) (out map[string]*reinsurance.Trea
 	return out, failed
 }
 
-// JoinLineTreaties joins a line's treaty files (its links, loaded) into
-// the line's treaty set and checks the set as a run does when the lines
-// load: the treaty-set rules with the line's product
-// (projection.CheckTreatySet) and the bands (CheckBands), every error
-// joined, each naming the line. The set is returned with a check's error
-// (nil only when the files do not join), so the GUI can draw what it
-// refuses.
+// JoinLineTreaties checks a set without records: a share read from them is
+// unknown, and adds nothing to a band.
 func JoinLineTreaties(line, product string, links []reinsurance.Link) (*reinsurance.Treaties, error) {
+	return joinTreaties(&projection.Settings{}, projection.Line{Name: line, Product: product}, links, false, nil)
+}
+
+// JoinTreatiesForLine joins and checks the treaties as a run does. Return
+// the set even on a validation error so the editor can draw its ladders. set
+// is the line's projection.
+func JoinTreatiesForLine(set *projection.Settings, l projection.Line, links []reinsurance.Link, bounds *reinsurance.ShareBounds) (*reinsurance.Treaties, error) {
+	return joinTreaties(set, l, links, false, bounds)
+}
+
+func joinTreaties(set *projection.Settings, l projection.Line, links []reinsurance.Link, structureOnly bool, bounds *reinsurance.ShareBounds) (*reinsurance.Treaties, error) {
+	line, product := l.Name, l.Product
 	ts, err := reinsurance.Join(links)
 	if err != nil {
 		return nil, lineErr(line, err)
 	}
 	if ts != nil {
+		if ts.Dated() {
+			ts = ts.On(calendarOf(set))
+		}
+		if ts.NeedsRecords() {
+			if structureOnly {
+				return ts, projection.CheckTreatySet(line, product, ts)
+			}
+			ts = bandTreaties(set, l, ts, bounds)
+		}
 		// Each message names the line.
 		if err := errors.Join(projection.CheckTreatySet(line, product, ts), ts.CheckBands(line)); err != nil {
 			return ts, err
@@ -699,14 +764,14 @@ func selectLines(all []projection.Line, spec string) ([]projection.Line, error) 
 // nonforfeiture file cannot be found or read, or whose in-force file is
 // not there. Such a line is left out as a run of every portfolio leaves
 // out an incomplete one; a line lines: names still stops the run.
-func (sh shared) loadable(o Options, lines []projection.Line) (keep []projection.Line, notes []string) {
+func (sh shared) loadable(o Options, scope *runScope) (keep []projection.Line, notes []string) {
 	named := splitList(o.Lines)
-	for _, l := range lines {
+	for _, l := range scope.lines {
 		if slices.Contains(named, l.Name) {
 			keep = append(keep, l)
 			continue
 		}
-		if err := sh.lineLoads(o, l); err != nil {
+		if err := sh.lineLoads(o, l, scope.view); err != nil {
 			notes = append(notes, fmt.Sprintf("product %s is left out: %v", l.Name, err))
 			continue
 		}
@@ -717,14 +782,13 @@ func (sh shared) loadable(o Options, lines []projection.Line) (keep []projection
 
 // lineLoads is the first error of loading the files line l names, nil
 // when each loads.
-func (sh shared) lineLoads(o Options, l projection.Line) error {
+func (sh shared) lineLoads(o Options, l projection.Line, view *scopeView) error {
 	one := []projection.Line{l}
-	if _, failed := lineTreatiesEach(one); failed[l.Name] != nil {
-		return failed[l.Name]
+	if err := view.failed[l.Name]; err != nil {
+		return err
 	}
 	if l.Reserve != (projection.ReserveSetting{}) {
-		ts, _ := lineTreatiesEach(one)
-		if _, err := lineReserves(o, one, ts); err != nil {
+		if _, err := lineReserves(o, one, view.treaties); err != nil {
 			return err
 		}
 	}

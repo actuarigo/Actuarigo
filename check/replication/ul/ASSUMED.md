@@ -5,14 +5,14 @@ Scope is the starter `us_ulsg` block, scenario 1, gross liability cash flows, fo
 ## Policy selection
 
 - **U0003147, typical.** Least total relative absolute distance from the block medians for issue age, face, opening account value and modal premium, across all 5,200 records. Its account value is sufficient for the GPT corridor to bind later.
-- **U0001829, feature-rich.** All 5,200 records are annual-pay, option A, nonsmoking UL1, and have the same blank optional fields and guarantee design. This female policy exercises the female COI multiplier, both target and excess commission, current and renewal rates, in-force surrender charges, positive charges waived under an otherwise effective guarantee, then a forced lapse without payment when the guarantee expires. To find a distinct stress case, inspected older female records with enough scheduled premium for the specified-premium test and ranked by low initial account value relative to face. No record among the first 90 of this focused search exercised both waiver and a binding corridor. No claim of exhaustive optimality.
+- **U0001829, feature-rich.** All 5,200 records are annual-pay, option A, nonsmoking UL1, and have the same blank optional fields and guarantee design. This female policy exercises the female COI multiplier, both target and excess commission, current and renewal rates, in-force surrender charges, positive charges waived under an otherwise effective guarantee, then a forced lapse without payment when the guarantee expires. It comes from older female records with enough scheduled premium for the specified-premium test, ranked by low initial account value relative to face. No record among the first 90 of that ranking has both a waiver and a binding corridor. The search is not exhaustive.
 
 ## Choices where the product overview is incomplete
 
 | Missing detail | Here | What another choice would change |
 |---|---|---|
 | GPT factors are referenced, not all printed | Use the conventional 7702(d) attained-age schedule (the specified endpoints and the worked example's age-60 factor are in the overview). | The benefit, NAR and COI change when the corridor binds. |
-| Scenario sampling between input nodes | Use the most recent annual effective 10-year spot quote at or before the start of the rate-reset month, with valuation-date time zero. The frozen documentation-only run interpolated linearly before this convention was confirmed. | An end-of-month quote or linear interpolation changes credited interest, account values and cash flows. |
+| Scenario sampling between input nodes | Use the most recent annual effective 10-year spot quote at or before the start of the rate-reset month, with valuation-date time zero. This follows the engine. | An end-of-month quote or linear interpolation changes credited interest, account values and cash flows. |
 | Whether an explicit opening credited rate overrides an immediately due reset | At a reset on the first projected day there is no stub remaining, so take renewal. In both selected records the initial month is inside the opening guarantee period. | No effect for either selected record. |
 | Select table behavior and ultimate construction | Use starter CSV metadata. Map nonsmoker to `NS`. If duration passes the last select column, use that column at the same attained age with the corresponding adjusted issue age, capped to the table's ages. The highest attained age represented in COI is 120, so blank maturity is 121. | Holding the last cell at the original issue age would materially lower later COI and mortality. |
 | Surrender charge schedule beyond explicit rows | The final scheduled year is 10, and the amount is zero from year 11. Treat a missing duration as zero instead of holding the last tabular charge. | Holding year 10 would lower cash and surrender value indefinitely instead of ending the charge. |
@@ -29,7 +29,7 @@ Tier 1 includes the scheduled premium, premium load, policy and face fees, AV ch
 
 Tier 2 is limited to the product overview's explicit projection PV formula and the AV/CV measures already output. Neither the product overview nor the US statutory overview specifies full Model 585 guaranteed funding, CRVM allowance and alternative minimum arithmetic or the VM-20 ULSG guarantee leg's funding formulas. Statutory formula reserves are omitted, as are VM-20 deterministic/stochastic calculations, assets, SBA and other scenarios. Any supplemental projection PV figures are not statutory reserves.
 
-The frozen documentation-only calculation did not consult engine output, implementation or audit tools. Subsequent reconciliation aligned sparse interest-rate sampling, the paid-premium memo after guarantee expiry, and the default/voluntary lapse count split. The shared mortality table is a starter assumption input.
+The calculation shares no code with the engine and takes no engine output. It follows the engine on three conventions, and is not independent on them: sparse interest-rate sampling, the paid-premium memo after guarantee expiry, and the default/voluntary lapse count split. The shared mortality table is a starter assumption input.
 
 ## Reproduce
 
@@ -64,7 +64,7 @@ premiums, at the discount rate, with no floor; the account value; the cash
 value.” The reserve check therefore compares negative PV of future net
 cash flow, weighted account value, and weighted cash value at opening and
 subsequent month boundaries. The starter's statutory VM-20 ULSG reserve is
-not among those methods and was not checked.
+not among those methods and is not checked.
 
 The script's named mapping lists the exact scope. Total commission is compared
 and its CLI upfront/trail split is checked for addition. A separate comparison
@@ -75,13 +75,13 @@ remains in scope. Once all surrender charges have ended, the script uses
 the direct per-policy cash value as the per-policy AV when dividing by rounded
 CLI counts would lose precision.
 
-## First breaks in the frozen comparison
+## Differences before alignment
 
-The frozen Tier 1 comparison tied 29 of 49 measures for U0003147 and 30 of 49
-for U0001829. Both now tie 49 of 49. Each of the three optional projection
+Without the aligned conventions, the Tier 1 comparison ties 29 of 49 measures for U0003147 and 30 of 49
+for U0001829. With them, both tie 49 of 49. Each of the three optional projection
 reserve methods also ties for both policies. The table shows the first breaks
 for the two causes and representative downstream effects. Differences are CLI
-minus frozen calculator, and percentages use the frozen calculator value as
+minus the calculation before alignment, and percentages use that value as
 denominator.
 
 | Output | U0003147 first break, change (% change) | U0001829 first break, change (% change) | Cause |
@@ -96,15 +96,12 @@ denominator.
 
 ### Sparse renewal quotes
 
-The product overview specifies that renewal rates may take a point from the
-scenario but does not say which quote to use between nodes. The frozen
-calculator interpolated. The reconciled calculator uses the last supplied
-quote, matching the engine. For example, U0003147 resets at time 4 using the
+Asset classes §2.1 says a month without a supplied curve uses the most recent one. Before alignment the
+calculation interpolates between the nodes. The aligned calculation uses the last supplied
+quote, as the engine does. For example, U0003147 resets at time 4 using the
 time-0 annual rate of 4.20%, not the interpolated 4.206667%. The lower account
 value also explains why U0001829 has less available to cover its month-266
 charges and posts a larger waived guarantee cost.
-Suggested addition to UL §3 step 1: “For a renewal rate drawn from a scenario,
-use the most recent quote at or before the start of the reset month.”
 
 ### Paid memo after expiry
 
@@ -115,7 +112,7 @@ without accruing more minimum due or extending protection. Suggested
 addition to UL §3.4: “The paid-premium memo continues to add payments while
 the policy is in force after expiry, but minimum due stops accruing.”
 
-The calculator also aligned one count split below tolerance. In U0001829
+The calculation also follows the engine on one count split below tolerance. In U0001829
 month 282, the engine deducts voluntary surrenders from the post-death lives
 before counting the rest as forced lapses. The forced count is lower by
 0.000523377 lives (−0.210759%), while total lapses and payments are unchanged.

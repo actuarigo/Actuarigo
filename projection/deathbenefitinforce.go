@@ -51,11 +51,25 @@ func (e *Engine) SetDeathBenefitInForce(on bool) { e.deathBenefitInForce = on }
 // term's limited share).
 func (e *Engine) addDBInForce(a *Aggregate, cf *CashFlows, mp *ModelPoint) error {
 	d := orNew(&a.DBInForce, a.Len(), dbInForceAggCols)
-	n := min(a.Len(), len(cf.InForce))
-	x := d.DeathBenefitInForce
+	if err := e.addDeathCover(d.DeathBenefitInForce, cf, mp, nil); err != nil {
+		return err
+	}
+	return e.addTreatyCoverage(a, cf, mp)
+}
+
+// addDeathCover totals gross cover for a nil share, or the share ceded
+// on this policy in each month, including months with no expected death.
+func (e *Engine) addDeathCover(x []float64, cf *CashFlows, mp *ModelPoint, share []float64) error {
+	n := min(len(x), len(cf.InForce))
+	add := func(t int, amount float64) {
+		if share != nil {
+			amount *= share[t]
+		}
+		x[t] += amount
+	}
 	for t := range n {
 		if cf.InForce[t] != 0 {
-			x[t] += cf.InForce[t] * monthDeathBenefit(cf, t)
+			add(t, cf.InForce[t]*monthDeathBenefit(cf, t))
 		}
 	}
 	if eti := cf.ETI; eti != nil {
@@ -70,7 +84,7 @@ func (e *Engine) addDBInForce(a *Aggregate, cf *CashFlows, mp *ModelPoint) error
 		}
 		for t := range min(n, len(eti.AmountInForce)) {
 			if eti.AmountInForce[t] != 0 {
-				x[t] += limit.paidUp(dur0+t, eti.AmountInForce[t])
+				add(t, limit.paidUp(dur0+t, eti.AmountInForce[t]))
 			}
 		}
 	}
@@ -78,7 +92,7 @@ func (e *Engine) addDBInForce(a *Aggregate, cf *CashFlows, mp *ModelPoint) error
 		if ci := r.policy.ci; ci != nil {
 			for t := range min(n, len(r.ResidualInForce)) {
 				if r.ResidualInForce[t] != 0 {
-					x[t] += r.ResidualInForce[t] * (1 - ci.amount) * cf.DeathBenefit[t]
+					add(t, r.ResidualInForce[t]*(1-ci.amount)*cf.DeathBenefit[t])
 				}
 			}
 		}
@@ -90,7 +104,7 @@ func (e *Engine) addDBInForce(a *Aggregate, cf *CashFlows, mp *ModelPoint) error
 			amount := r.policy.riders[i].amount
 			for t := range min(n, len(col.InForce)) {
 				if col.InForce[t] != 0 {
-					x[t] += col.InForce[t] * amount
+					add(t, col.InForce[t]*amount)
 				}
 			}
 		}

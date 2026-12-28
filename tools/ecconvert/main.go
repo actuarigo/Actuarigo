@@ -49,7 +49,6 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
-	"github.com/goccy/go-yaml"
 )
 
 func main() {
@@ -139,7 +138,7 @@ func (c *converter) load(p string) (*doc, error) {
 	var top struct {
 		Extends string `yaml:"extends"`
 	}
-	if err := yaml.Unmarshal([]byte(text), &top); err != nil {
+	if err := yamlx.Unmarshal([]byte(text), &top); err != nil {
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
 	d := &doc{path: abs, lines: strings.Split(text, "\n")}
@@ -760,7 +759,7 @@ func (c *converter) convert(p string) ([]byte, bool, error) {
 	}
 	text := strings.Join(lines, "\n")
 	var check any
-	if err := yaml.Unmarshal([]byte(text), &check); err != nil {
+	if err := yamlx.Unmarshal([]byte(text), &check); err != nil {
 		return nil, false, fmt.Errorf("the converted file does not read: %w\n%s", err, text)
 	}
 	return []byte(unhide(text)), !bytes.Equal([]byte(unhide(text)), []byte(unhide(strings.Join(d.lines, "\n")))), nil

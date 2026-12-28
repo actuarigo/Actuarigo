@@ -47,7 +47,7 @@ export function ruleText(r) {
   switch (testOf(r)) {
     case "in": return `${f} in ${(r.in || []).map((v) => valueText(str(v))).join(", ")}`;
     case "not_in": return `${f} not in ${(r.not_in || []).map((v) => valueText(str(v))).join(", ")}`;
-    case "between": return `${f} between ${r.between[0]} and ${r.between[1]}`;
+    case "between": return `${f} between ${r.between[0] ?? "(blank)"} and ${r.between[1] ?? "(blank)"}`;
     case "blank": return r.blank ? `${f} is blank` : `${f} is not blank`;
     case "": return f;
   }
@@ -94,7 +94,7 @@ function stateOf(r) {
   } else if (t === "not_in") {
     s.listed = (r.not_in || []).map(str);
   } else if (t === "between") {
-    [s.low, s.high] = r.between.map(String);
+    [s.low, s.high] = r.between.map((x) => String(x ?? ""));
   } else if (t === "blank") {
     s.blank = !!r.blank;
   } else if (t) {
@@ -226,6 +226,9 @@ export async function editKeepRows({ m, line, save, prefill, source }) {
   };
 
   const ruleRow = (s, i) => {
+    // Text a number box cannot read leaves Save waiting: why, once it is left.
+    const why = h("p", { class: "muted small hidden", "data-keep-unread": i });
+    const unread = (e) => { const bad = e.target.validity.badInput; e.target.classList.toggle("invalid", bad); why.classList.toggle("hidden", !bad); why.textContent = bad ? `The text in ${e.target.getAttribute("aria-label")} is not a number.` : ""; };
     const fieldPick = h("select", { "aria-label": "Field", "data-keep-field": i, onchange: (e) => chooseField(s, e.target.value) },
       h("option", { value: "", text: "Choose a field…", selected: !s.field }),
       fieldOptions().map(([v, t]) => h("option", { value: v, text: t, selected: v === s.field })),
@@ -254,21 +257,21 @@ export async function editKeepRows({ m, line, save, prefill, source }) {
       }
     } else if (s.field && s.test === "between") {
       value = h("div", { class: "row" },
-        h("input", { type: "number", value: s.low, "aria-label": "Low", "data-keep-low": i, oninput: (e) => { s.low = e.target.value; changed(); } }),
+        h("input", { type: "number", value: s.low, "aria-label": "Low", "data-keep-low": i, oninput: (e) => { s.low = e.target.value; changed(); }, onblur: unread }),
         h("span", { text: "and" }),
-        h("input", { type: "number", value: s.high, "aria-label": "High", "data-keep-high": i, oninput: (e) => { s.high = e.target.value; changed(); } }));
+        h("input", { type: "number", value: s.high, "aria-label": "High", "data-keep-high": i, oninput: (e) => { s.high = e.target.value; changed(); }, onblur: unread }));
     } else if (s.field && s.test === "blank") {
       value = h("select", { "aria-label": "Blank", "data-keep-blank": i, onchange: (e) => { s.blank = e.target.value === "1"; changed(); } },
         h("option", { value: "1", text: "keep blank cells only", selected: s.blank }), h("option", { value: "0", text: "keep the cells that are not blank", selected: !s.blank }));
     } else if (s.field && NUMBER_TESTS.includes(s.test)) {
-      value = h("input", { type: "number", value: s.number, "aria-label": "Value", "data-keep-number": i, oninput: (e) => { s.number = e.target.value; changed(); } });
+      value = h("input", { type: "number", value: s.number, "aria-label": "Value", "data-keep-number": i, oninput: (e) => { s.number = e.target.value; changed(); }, onblur: unread });
     }
     const range = s.field && fi && fi.min != null && s.test !== "in" && s.test !== "not_in" && s.test !== "blank"
       ? h("div", { class: "muted small", "data-keep-range": i, text: `In the file: ${fi.min.toLocaleString("en-US")} to ${fi.max.toLocaleString("en-US")}` }) : null;
     return h("div", { class: "keep-rule card", "data-keep-rule-row": i },
       h("div", { class: "row" }, h("span", { class: "muted small", text: i ? "and" : "Keep rows where" }), fieldPick, testPick,
         button("Remove", () => { rules.splice(i, 1); draw(); }, "small", { "aria-label": "Remove rule " + (i + 1) })),
-      value, range);
+      value, why, range);
   };
 
   let timer = null, seq = 0;

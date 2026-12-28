@@ -1,13 +1,11 @@
-# VM-20 clean-room decisions
+# VM-20 net premium reserve rebuild
 
 This is an independent formula replication, not a valuation. The regulatory
 source is the NAIC Valuation Manual, January 1, 2026 edition (VM-20 §§2.A,
-2.C, 3.B–E, 6.B, 8.B, local transcription checked against its linked source
-metadata). The product sources are the starter input files, the shipped rates,
+2.C, 3.B–E, 6.B, 8.B). The product sources are the starter input files, the shipped rates,
 and `docs/actuarial/us_statutory.md` and the universal life product overview.
-No Go implementation, tests, specs or raw engine reserve outputs were opened
-during the build. The orchestrator supplied only stripped projection/opening
-files with cash flows, balances, policy counts and guarantee mechanics.
+The rebuild shares no code with the engine and takes no engine reserve. It takes the engine's projection and opening
+files, with cash flows, balances, policy counts and guarantee mechanics.
 
 ## Cases and reproduction
 
@@ -38,7 +36,7 @@ pre- and post-level guaranteed premiums, annual lapse, mortality, the net
 premium and the terminal or required fund. The other CSVs contain as-of-date
 intermediates and each reserve candidate. Read an empty cell as unavailable or
 inapplicable, not zero. These numbers use a 2025 close with the 2026 manual
-as requested and the starter issue-year yield series and seeds, not an
+and the starter issue-year yield series and seeds, not an
 externally asserted market curve.
 
 ## Regulatory choices and silences
@@ -49,10 +47,10 @@ externally asserted market curve.
 | Mortality, §3.C.1 | Use 2017 CSO loaded ANB select-and-ultimate. Elect uncategorized smoker/nonsmoker tables under the assumption that the plan distinguishes smoking for nonforfeiture too. The select table continues on the last duration by attained age. No preferred class election or certification is assumed. `--composite` repeats the check on composite rates. | Smoking changes the table in the default run. Preferred vs ordinary nonsmoking does not. The composite option erases the smoking split. No extra mortality adjustment under §3.C.1.g or rating under §3.C.1.f without support. |
 | Term settlement and timing, §§3.B.3, 3.C.3.b, 3.C.4 and 3.D.1 | Continued guaranteed premium determines each ART year's period. Deaths are uniform with immediate settlement. Lapses occur only after each year's deaths. The last payable premium year, with no later premium, gets zero lapse. The pre/post shock split uses the largest uncapped ratio and restores issue equivalence. At a fractional year use linearly interpolated terminal values plus the unearned whole annual valuation premium, with unpaid installments held separately as a due/deferred asset. At an anniversary, before the premium due the next morning, no unearned or due/deferred premium is held. COI to next paid-to date uses pro-rata annual q unless the caller supplies months remaining. Post-expiry rows and term cash value are zero. | Depending on the band's timing, month-end age, anniversary convention, exact provisions for modal premiums or interpretation of next paid-to date, the term reserve and especially its floor can differ. All shipped term case inputs here are annual. |
 | ULSG no-guarantee path, §3.B.5.d | Roll the contract monthly rather than collapsing its monthly COI and charges to annual Model 585 arithmetic. Use starter maximum charges (including maximum COI select 4 and attained-age continuation), 2% guaranteed crediting floor, GPT corridor, start-of-month NAR and maturity at 121. Interpret the starter age-95 premium stop as contractual and solve the level annual premium from issue and the requisite AV from each date. Project from greater of actual and requisite AV. Expense balance uses the next-year value discounted under §3.B.5.d.iii; death benefits interpolate within a month and maturity pays remaining AV. | The Model 585 annual convention described in the product overview, a different reading of premium-permitted years, policy-year ending age, NAR discount or age interpolation can materially change required fund, benefit PV and funding ratio. |
-| Specified-premium guarantee, §§3.B.1 and 3.B.5.c | Treat the monthly due specification as a cumulative test with early payments permitted, so the default fully funded amount is $2,400 times contractual years to age 90 and the level measure is $2,400 times anniversaries paid. Use supplied cumulative premiums and active flag when present. At close, reconstruct cumulative premiums on the schedule, following the product description of missing opening state. Use the longest period, not a separate exhaustive test of all shorter periods, since no independent alternative funding requirement was supplied. While not yet expired but reported lost, use no-guarantee path alone. The NSP uses level face because the SG only guarantees coverage at face, not funds creating a contingent corridor benefit. For issue SG net-premium equivalence, include projected death and surrender benefits during the guarantee period, no endowment at SG expiry, and 1% annual lapse at the end of each year. | The starter product overview does not settle prepayability for the statutory FFSG denominator, guarantee opening flags, the discontinued vs expired distinction, or exactly how to model guarantee-period death and surrender benefits and fractional reserve expense. Override ASG, FFSG and LSG for contract evidence. Read rows marked `assumed_contract_funding` as candidate estimates. |
+| Specified-premium guarantee, §§3.B.1 and 3.B.5.c | Treat the monthly due specification as a cumulative test with early payments permitted, so the default fully funded amount is $2,400 times contractual years to age 90 and the level measure is $2,400 times anniversaries paid. Use supplied cumulative premiums and active flag when present. At close, reconstruct cumulative premiums on the schedule, following the product description of missing opening state. Use the longest period, not a separate exhaustive test of all shorter periods, since there is no independent alternative funding requirement. While not yet expired but reported lost, use no-guarantee path alone. The NSP uses level face because the SG only guarantees coverage at face, not funds creating a contingent corridor benefit. For issue SG net-premium equivalence, include projected death and surrender benefits during the guarantee period, no endowment at SG expiry, and 1% annual lapse at the end of each year. | The starter product overview does not settle prepayability for the statutory FFSG denominator, guarantee opening flags, the discontinued vs expired distinction, or exactly how to model guarantee-period death and surrender benefits and fractional reserve expense. Override ASG, FFSG and LSG for contract evidence. Read rows marked `assumed_contract_funding` as candidate estimates. |
 | UL floor, §3.D.2 | Take account value and surrender value per survivor from the projection where available. Use tabular annual q divided by 12 times the current NAR for COI to the next processing date. | Using constant-force monthly q, contractual NAR discount or a different processing date changes the floor. |
 | Ceded NPR, §§3.E and 8.B | Assume no credit for ULSG, term face at or below the starter treaty retention of $200,000, or an ended contract. Other term ceded NPR credits stay blank pending separately supplied values; no independent YRT reserve credit claimed here. | Direct NPR is available. Net NPR depends on the credit, with reserve minima and excess reflecting the side being measured. |
-| DET, §6.B | Term is ineligible and starter ULSG is marked material, so neither may pass. No SET was rebuilt. An explicitly supplied non-material ULSG case passing SET may test with zero lapse, undiscounted annual premiums and the no-SG valuation net premium schedule, plus the contract gross premium if specified. Compare PE and CSO death PV on the reconstructed funding trajectory, and use PE to recompute issue valuation net premiums if the group death PV is higher, per §6.B.5.d. The docs instead disclose use of CSO and automatic failure on higher PE, so do not silently copy that departure. | A numerical result needs complete PE mortality and homogeneous membership. Non-materiality is an external input. A qualifying certification may be accepted as given, never generated. No complete eligible real counterpart was supplied during this build. |
+| DET, §6.B | Term is ineligible and starter ULSG is marked material, so neither may pass. No SET is rebuilt. An explicitly supplied non-material ULSG case passing SET may test with zero lapse, undiscounted annual premiums and the no-SG valuation net premium schedule, plus the contract gross premium if specified. Compare PE and CSO death PV on the reconstructed funding trajectory, and use PE to recompute issue valuation net premiums if the group death PV is higher, per §6.B.5.d. The docs instead disclose use of CSO and automatic failure on higher PE, so do not silently copy that departure. | A numerical result needs complete PE mortality and homogeneous membership. Non-materiality is an external input. A qualifying certification may be accepted as given, never generated. There is no complete eligible real counterpart here. |
 | Reserve aggregation, §§2.A and 2.C | Read DR and SR as given per group, category and side. Use only NPR where permitted, otherwise the applicable larger supplied reserve less NPR net of the deferred asset, floored at zero excess. Allocate excess in proportion to producing policies' minimum NPRs. Leave allocation unavailable on a zero NPR denominator. | Different group membership or legal eligibility changes the calculation. Missing DR or required SR leaves the minimum blank rather than treating the omitted reserve as zero. |
 
 ## Optional file contract
@@ -85,11 +83,12 @@ aggregate minimum of $2,500. A separate non-material ULSG check with zero
 synthetic PE mortality tested the premium comparison and the no-DR/SR branch.
 These arithmetic fixtures are not represented as engine results.
 
-## Reconciliation revision
+## Conventions aligned with the engine
 
-The table above records the clean-room pass. The checked-in results now use
-these applicable revisions. The term paid-to floor remains unchanged in the
-rebuild because substituting the engine's half-year base would hide the finding.
+The table above gives the choices made from the regulation and the documentation alone. The checked-in results follow the engine on
+the points below, and are not independent on them. The term floor is not aligned. The rebuild holds it to the next
+paid-to date, and so does the engine. The regular script `independent_vm20_npr.py` recalculates
+that floor at every month-end.
 
 - The term reserve before the floor is half the sum of the prior terminal
   reserve, the annual valuation net premium, and the next terminal reserve. The two terminal reserves are independently held at zero.
@@ -101,7 +100,7 @@ rebuild because substituting the engine's half-year base would hide the finding.
   and the preferred variant uses the preferred nonsmoker key picked by the
   configured mortality table. They are lookup tests, not evidence of a
   qualified preferred election. Mortality, lapse, valuation rates, premiums,
-  and terminal values were verified in a Go-method probe using the same
+  and terminal values agree with the engine's methods on the same
   guaranteed schedules. The printed projection mortality table is distinct.
 - The ULSG no-guarantee candidate uses the documented Model 585 annual roll.
   Age 95 is a planned premium stop, not a separately supplied contractual
@@ -111,12 +110,12 @@ rebuild because substituting the engine's half-year base would hide the finding.
   next anniversary's allowance between anniversaries. An underfunded opening
   guarantee without catch-up does not continue just because the inherited
   guarantee label is active.
-- The starter reconciliation runs attached no treaties. Pass --no-ceded for
+- The starter comparison runs attach no treaties. Pass --no-ceded for
   those, unlike the separate reporting fixture with YRT. Long-tail ULSG
   exposures need high precision via --policy-given to support a cent-per-
   policy tolerance, because the public CSV rounds the count.
 - For the eligible reporting fixture's disclosed CSO DET, use zero lapse,
   the larger annual valuation net premium of the two ULSG legs while both
   are in range, and the fixture's specified gross premium and payment term.
-  The numeric net, gross and failure tied. The §6.B.5.d PE adjustment was
-  not independently checked. Took the SET outcome and DR/SR as given.
+  The numeric net, gross and failure tie. The §6.B.5.d PE adjustment is
+  not independently checked. The SET outcome and DR/SR are taken as given.

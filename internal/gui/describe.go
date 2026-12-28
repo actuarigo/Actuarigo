@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/actuarigo/actuarigo/assumptions"
 )
 
 // described is a value's words.
@@ -171,7 +173,7 @@ type describeRequest struct {
 	Values  map[string]any `json:"values"`
 	// Path is the document's, for a block that reads files relative to it
 	// (the charges table's COI tables).
-	Path string `json:"path"`
+	Path string `json:"path" path:"file"`
 	// Line is the product's line, for a rate table's words on the line's
 	// in-force records (coverageWords).
 	Line string `json:"line"`
@@ -263,6 +265,40 @@ func describeValue(req describeRequest) (described, error) {
 		out.Items[i] = item(i, v)
 	}
 	return out, nil
+}
+
+// sourced is a loaded value that says where each policy's comes from.
+type sourced interface{ Source() assumptions.ReadSource }
+
+// isGiven reports whether an assumption is given: also one read from a
+// table, which a read-back's loader leaves unread (the run reads it), so it
+// holds no rules yet (Varying.IsSet).
+func isGiven[T any](v assumptions.Varying[T]) bool { return v.IsSet() || v.Source().Table != "" }
+
+// oneSource is the in-force column or the table every policy's value comes
+// from; ok false for one value or rules of the page's own.
+func oneSource(v sourced) (s assumptions.ReadSource, ok bool) {
+	s = v.Source()
+	return s, s.Column != "" || s.Table != ""
+}
+
+// variesWords is a value that is not one for every policy, in words: what
+// with its source ("a rate read per policy from the table caps.csv",
+// readWords), or for rules "a rate that varies by policy". word puts a
+// blank cell's value in words.
+func variesWords(v sourced, what string, word func(float64) string) string {
+	if s, ok := oneSource(v); ok {
+		return what + " " + readWords(s, word)
+	}
+	return what + " that varies by policy"
+}
+
+// variesShort is variesWords for a summary: "a rate from table caps.csv".
+func variesShort(v sourced, what string) string {
+	if s, ok := oneSource(v); ok {
+		return what + " " + readShort(s)
+	}
+	return what + " that varies by policy"
 }
 
 // errorsAt are loader errors, each with the inner key it names after key

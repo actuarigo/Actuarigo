@@ -7,8 +7,9 @@
 // choice adds the file, written on Save.
 
 import { api } from "../api.js";
-import { h, button, basename, dirname, num, decimalText, segmented, switchInput, tableField } from "../ui.js";
+import { h, button, basename, dirname, num, typing, decimalText, segmented, switchInput, tableField } from "../ui.js";
 import { shell, routeShown } from "../shell.js";
+import { losePick, tookAway, lostAway, NOT_TAKEN } from "../picker.js";
 import { kgroup, row, mutedRow, linkRow, formula, note, fileNote, dropdown, sourceField, tablePages } from "../kit.js";
 import { projectionSection, plural, assetsLink } from "./projection_sections.js";
 
@@ -49,6 +50,7 @@ projectionSection("assets", {
       }
       const v = ctx.fin.doc.values;
       v.investment_income = to;
+      if (to !== "nier") tookAway(stash, "nier");
       // The other option's key is cleared, kept here until the page closes so
       // switching back restores it.
       const [drop, back] = to === "asset_portfolio" ? ["nier", "opening_assets.scale_to"] : ["opening_assets.scale_to", "nier"];
@@ -65,8 +67,12 @@ projectionSection("assets", {
     const rateRow = (v) => {
       const file = tableOf(v.nier);
       const field = tableField(RATE, file || v.nier, (x) => {
+        // (A table can land after the asset selection was changed.)
+        if (ctx.income() !== "nier") { losePick("Rate", NOT_TAKEN); return; }
+        if (lostAway(stash, "nier", "Rate")) return;
         v.nier = x === null || x === undefined || x === "" ? null : typeof x === "number" ? x : { from_table: String(x) };
         ctx.finChanged();
+        if (!field.isConnected) drawAssets();
       }, { dir: dirname(ctx.fin.path), tableHref: tableHref("nier"), blankAs: "value" });
       const r = row("Rate", field, { key: "nier", note: "By projection year" });
       r.id = "field-nier";
@@ -92,13 +98,18 @@ projectionSection("assets", {
         const has = own()[l.name] != null;
         const r = row((l.new_sales_of || l.name) + " new sales", null, { key: "nier_by_line." + l.name });
         r.dataset.line = l.name;
+        // (Left blank, there is no rate of its own: the same rate. The
+        // loader takes the product's entry left out, statements.go
+        // nier_by_line.)
+        const was = own()[l.name] ?? null;
+        const put = typing((x) => setOwn(l.name, x), () => setOwn(l.name, was));
         const box = sourceField({ name: l.name + "'s own rate", value: has ? decimalText(own()[l.name]) : "", unit: "per year",
           onValue: (t) => {
             const x = num(t);
             const err = r.querySelector("[data-row-err]");
             box.classList.toggle("err", Number.isNaN(x));
             err.textContent = Number.isNaN(x) ? `Must be a number — you typed ${t.trim()}` : "";
-            if (x !== null && !Number.isNaN(x)) setOwn(l.name, x);
+            put(x);
           } });
         box.input.setAttribute("data-nier", l.name);
         box.classList.toggle("hidden", !has);

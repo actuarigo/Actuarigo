@@ -20,7 +20,7 @@ import (
 	"github.com/actuarigo/actuarigo/scenarios"
 )
 
-// decimals is the precision every value is written with: well inside a
+// decimals is the default CSV precision: well inside a
 // double's, so a last-digit difference between architectures (1e-12
 // relative at most) almost never shows.
 const decimals = 10
@@ -130,8 +130,9 @@ func (o *stagedOutput) removeOwned(path string) {
 
 type csvOut struct {
 	*stagedOutput
-	w    *bufio.Writer
-	line []byte
+	w         *bufio.Writer
+	line      []byte
+	precision int
 }
 
 // rows writes a scenario's rows: scenario,time,values.
@@ -143,7 +144,7 @@ func (o *csvOut) rows(k int, vals [][]float64) error {
 		b = strconv.AppendInt(b, int64(t), 10)
 		for _, v := range row {
 			b = append(b, ',')
-			b = strconv.AppendFloat(b, v+0, 'f', decimals, 64) // +0: no "-0.0000000000"
+			b = strconv.AppendFloat(b, v+0, 'f', o.precision, 64) // +0: no "-0.0000000000"
 		}
 		b = append(b, '\n')
 		o.line = b
@@ -183,7 +184,7 @@ func (w *writers) openCSV(final string, header []string) (*csvOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := &csvOut{stagedOutput: f, w: bufio.NewWriterSize(f.f, 1<<20)}
+	o := &csvOut{stagedOutput: f, precision: decimals, w: bufio.NewWriterSize(f.f, 1<<20)}
 	if _, err := o.w.WriteString(strings.Join(header, ",") + "\n"); err != nil {
 		return nil, err
 	}
@@ -201,6 +202,10 @@ func newWriters(c *Config, p Plan, opt Options) (*writers, error) {
 	if w.interest, err = w.openCSV(csvBeside(c.Output.Interest), cols); err != nil {
 		w.abort()
 		return nil, err
+	}
+	if c.defaultNY7() {
+		// Monthly fractions of a basis point must round-trip through the scenario file.
+		w.interest.precision = -1
 	}
 	if len(p.Indices) > 0 {
 		if w.index, err = w.openCSV(csvBeside(c.Output.Index), append(append([]string(nil), head...), p.Indices...)); err != nil {

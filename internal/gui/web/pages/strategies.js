@@ -42,7 +42,9 @@
 
 import { api } from "../api.js";
 import { askName } from "../model.js";
-import { h, button, modal, toast, basename, dirname, field, fill, pickFile, clone, pctText, rateBox, sumsTo, checkNumber, TOLERANCE, tenorWords, wholeNumber, integerDigits, integerPageValue } from "../ui.js";
+import { typedName } from "../dom.js";
+import { h, button, modal, toast, basename, dirname, field, fill, pickFile, clone, pctText, rateBox, sumsTo, checkNumber, typing, heldBefore, TOLERANCE, tenorWords, wholeNumber, integerDigits, integerPageValue } from "../ui.js";
+import { relTo } from "../picker.js";
 import { pages, shell, reroute } from "../shell.js";
 import { openDocument, openTablePage } from "./doc.js";
 import { TABLE_SUB } from "../kit.js";
@@ -111,11 +113,12 @@ function card(list, st) {
       whileRunning(removeButton(async () => { if (await removeStrategy(st.name)) reroute(); }, { "data-remove": st.name }))));
 }
 
-pages.register("assets/strategies", async () => {
+pages.register("assets/strategies", async ({ shown }) => {
   const main = shell.main();
   shell.setCrumbs([]);
   fill(main, h("p", { class: "muted", text: "Reading the strategies…" }));
   const list = await api.portfolios();
+  if (!shown()) return;
   shell.setActions([button("New strategy…", () => newStrategy(list), "primary", { id: "new-strategy" })]);
   fill(main, h("h1", { text: "Reinvestment strategies" }), incomeNote(list),
     h("p", { class: "muted small" }, "What a projection does with its cash: each projection runs one strategy, or none (hold to maturity, keep cash in cash), chosen under Assets on the projection's page. ",
@@ -166,6 +169,7 @@ function steps(v, key, byYear, inner) {
 // openStrategy opens a strategy file (the model's, or a sensitivity's
 // variant) on the strategy page.
 export async function openStrategy(path, opts) {
+  const shown = shell.opened();
   const top = h("div", { class: "strategy-page" });
   const advancedForm = h("div", { id: "strategy-form" });
   let page = null;
@@ -175,6 +179,7 @@ export async function openStrategy(path, opts) {
     return secs.map((s) => ({ id: "section-" + s.replace(/\W+/g, "-"), label: s }));
   };
   const state = await api.state();
+  if (!shown()) return;
   const st = { errors: {}, universe: null, stash: {}, costs: null, reportingOn: state.reporting_on === true };
   page = await openDocument({ kind: "strategy", path, reportingState: state, name: opts.name, crumbs: opts.crumbs, back: opts.back, above: top, formHost: advancedForm, rail,
     tablePageHref: opts.tablePageHref,
@@ -183,12 +188,13 @@ export async function openStrategy(path, opts) {
     onChange: () => {},
     check: () => checkPage(page, st, draw),
     afterWrite: () => readUniverse().then(draw) });
+  if (!shown()) return;
   const readUniverse = async () => {
     st.universe = await api.strategyUniverse(path).catch(() => null);
     st.costs = st.universe && st.universe.costs;
   };
   page.strategyName = opts.name;
-  const draw = () => { drawPage(top, page, st, opts, path, advancedForm, draw, readUniverse); page.drawRail(); };
+  const draw = () => { if (!shown()) return; drawPage(top, page, st, opts, path, advancedForm, draw, readUniverse); page.drawRail(); };
   // Back from the wizard's New file format… (layout=, the format it
   // saved): the universe file is read through it once saved.
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -200,6 +206,7 @@ export async function openStrategy(path, opts) {
     toast("Save to read it through " + basename(l));
   }
   await readUniverse();
+  if (!shown()) return page;
   draw();
   page.form.redraw();
   return page;
@@ -305,8 +312,9 @@ function drawPage(top, page, st, opts, path, advancedForm, draw, readUniverse) {
 }
 
 function numInput(label, value, onChange, attrs, read) {
+  const put = typing(onChange, heldBefore(value, onChange));
   const inp = h("input", { type: "text", inputMode: "decimal", class: "narrow", value: value ?? "", "aria-label": label, ...(attrs || {}),
-    oninput: () => { const x = checkNumber(inp, read); if (!Number.isNaN(x)) onChange(x); } });
+    oninput: () => put(checkNumber(inp, read)) });
   return inp;
 }
 // shareInput is a share typed as a decimal (0.2 is 20%), with its percent
@@ -428,7 +436,7 @@ function buysCard(page, st, card, err, draw, kind) {
   const tRow = (t, i) => {
     // An item's nested keys come flat: floating.index.
     const floating = !!t["floating.index"];
-    const name = h("input", { type: "text", value: t.name || "", "aria-label": "Name of bond " + (i + 1), class: "name", onchange: () => rename(i, name.value.trim()) });
+    const name = h("input", { type: "text", value: t.name || "", "aria-label": "Name of bond " + (i + 1), class: "name", onchange: () => rename(i, typedName(name, t.name || "", ["cash", ...names, ...liveT().filter((_, j) => j !== i).map((x) => x.name || "")].filter((x) => x !== t.name))) });
     const coupon = h("div", { class: "row tight" }, sel("Coupon of " + t.name, [{ id: "fixed", label: "fixed" }, { id: "floating", label: "floating" }], floating ? "floating" : "fixed",
       (x) => { setT(i, { "floating.index": x === "floating" ? tenors[0] || "3m" : null }); draw(); }),
     floating ? h("span", { class: "muted small", text: "on" }) : null,
@@ -457,7 +465,7 @@ function buysCard(page, st, card, err, draw, kind) {
     const ok = await modal({ title: "Set the shares here?", body: h("p", { text: "The shares move from the file's share column to this strategy file, by row name. Its format then stops reading the column; the file itself is not changed." }),
       actions: [{ label: "Cancel" }, { label: "Move them here", primary: true, value: true }] });
     if (!ok) return;
-    if (shell.dirty && !(await page.save())) return;
+    if (shell.unsaved && !(await page.save())) return;
     const r = await api.changeStrategies({ action: "move_weights", name: page.strategyName });
     if (!r.ok) { shell.banner("bad", "Not moved:", r.errors); return; }
     shell.changed();
@@ -550,7 +558,7 @@ function bucketsCard(page, st, card, err, draw) {
   const uBuckets = file ? (st.universe.rows || []).filter((r) => r.bucket) : [];
   const bRow = (b, i) => {
     const band = b.term_band || [];
-    const name = h("input", { type: "text", class: "name", value: b.name || "", "aria-label": "Name of bucket " + (i + 1), onchange: () => rename(i, name.value.trim()) });
+    const name = h("input", { type: "text", class: "name", value: b.name || "", "aria-label": "Name of bucket " + (i + 1), onchange: () => rename(i, typedName(name, b.name || "", liveB().filter((_, j) => j !== i).map((x) => x.name || ""))) });
     const fromUni = uBuckets.filter((r) => r.bucket === b.name).map((r) => r.name);
     const buysCell = h("div", { class: "buyslist" }, rowNames.map((n) => {
       const on = (b.templates || []).includes(n) || fromUni.includes(n);
@@ -667,12 +675,11 @@ function advancedCard(page, st, card, advancedForm, path, opts, draw, readUniver
   const u = st.universe;
   // help is a key's help as the schema gives it, the one string.
   const help = (k) => (page.schema.kinds.strategy.fields.find((f) => f.key === k) || {}).help || "";
-  const rel = (p) => { const d = dirname(path); return p && p.startsWith(d + "/") ? p.slice(d.length + 1) : p; };
   const choose = async () => {
     const f = await pickFile({ start: u && u.file, title: "File of what it buys (CSV)" });
     if (!f) return;
     if (!v["universe.layout"]) form.setValue("universe.layout", "builtin:purchase_universe", false);
-    form.setValue("universe.file", rel(f), false);
+    form.setValue("universe.file", relTo(dirname(path), f), false);
     // The table's bonds and their shares are put aside while the file is read.
     for (const k of ["templates", "weights", "weights_by_projection_year"]) if (v[k] != null) { st.stash[k] = clone(v[k]); form.setValue(k, null, false); }
     toast("Save to read it");
@@ -763,11 +770,12 @@ function laterChecks(later, key, id, e) {
   });
 }
 
-pages.register("strategy", async ({ args }) => {
+pages.register("strategy", async ({ args, shown }) => {
   const name = args[0];
   const main = shell.main();
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const list = await api.portfolios();
+  if (!shown()) return;
   const st = list.strategies.find((x) => x.name === name);
   shell.setCrumbs([{ label: name }]);
   if (!st) { fill(main, h("p", { class: "muted" }, `The model has no strategy ${name}. `, h("a", { href: "#/assets/strategies", text: "Reinvestment strategies" }))); return; }

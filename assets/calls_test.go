@@ -288,6 +288,18 @@ func TestParCallErrors(t *testing.T) {
 			t.Fatalf("error %v", err)
 		}
 	})
+	t.Run("blank threshold", func(t *testing.T) { // DefaultCallThreshold, as with no calls block
+		for _, calls := range []string{"", "calls: {}\n", "calls: {threshold: ~}\n"} {
+			d := newPoolDir(t)
+			c, err := loadCalls(t, d, callAssumptions+calls, dropRates(-1, 0), bonds(callBond("C1", "2029-01-31", "1"))(d)...)
+			if err != nil {
+				t.Fatalf("%q: %v", calls, err)
+			}
+			if got := c.Bonds[0].call.threshold; got != DefaultCallThreshold {
+				t.Errorf("%q: threshold %v, want %v", calls, got, DefaultCallThreshold)
+			}
+		}
+	})
 	t.Run("Go hook and call fields", func(t *testing.T) {
 		d := newPoolDir(t)
 		c, err := loadCalls(t, d, callAssumptions, dropRates(-1, 0), bonds(callBond("C1", "2029-01-31", "1"))(d)...)

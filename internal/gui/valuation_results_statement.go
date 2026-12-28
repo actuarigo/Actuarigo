@@ -78,9 +78,15 @@ type resultsGroupsDecl struct {
 	npr, dr, sr, reserve    string
 	file                    string
 	fileGroup, fileBlock    string
+	fileCategory            string
 	fileNPR, fileExcess     string
 	nprWord, drWord, srWord string
 	reserveWord, line       string
+	// The line's last sentence, on the shaded cell; with a group of more
+	// than one reserving category, the two sentences in its place.
+	shaded, byCategory string
+	// The entity's figure the groups add to: none, no total of them.
+	total resultsSource
 	// What a reserve not needed says: by the test that let it off.
 	passed string
 }
@@ -138,7 +144,8 @@ var usStatStatement = &resultsStatementDecl{
 	creditWord: "Credit for reinsurance", preWord: "Before reinsurance",
 	groups: resultsGroupsDecl{heading: "VM-20 by group", groupWord: "Group",
 		npr: "vm20.npr", dr: "vm20.dr_max", sr: "vm20.sr_max", reserve: "vm20.minimum",
-		file: compile.VM20ReservesFile, fileGroup: "group", fileBlock: "block", fileNPR: "minimum_npr", fileExcess: "allocated_excess",
+		total: resultsSource{node: "vm20.allocation", scalar: "vm20_reserve_entity"},
+		file:  compile.VM20ReservesFile, fileGroup: "group", fileBlock: "block", fileCategory: "category", fileNPR: "minimum_npr", fileExcess: "allocated_excess",
 		nprWord: "Net premium reserve", drWord: "Deterministic reserve", srWord: "Stochastic reserve", reserveWord: "VM-20 reserve",
 		// The engine's minimum reserve (VM-20 2.A, compile's vm20Group):
 		// the net premium reserve plus the excess over it of the
@@ -146,8 +153,10 @@ var usStatStatement = &resultsStatementDecl{
 		// deferred premium asset added to it and the group's amounts taken
 		// in; the shaded cell is the net premium reserve when there is no
 		// excess, else the greater of the other two.
-		line:   "A group's VM-20 reserve is the greatest of the three, the deterministic and stochastic reserves taken with the due and deferred premium asset added and the group's amounts. The shaded one sets it.",
-		passed: "Passed the test"},
+		line:       "A group's VM-20 reserve is the greatest of the three, the deterministic and stochastic reserves taken with the due and deferred premium asset added and the group's amounts.",
+		byCategory: "A group of more than one reserving category is tested category by category and its reserve is their sum, so it can differ from the greatest of the figures shown and none is shaded. For the other groups, the shaded one sets it.",
+		shaded:     "The shaded one sets it.",
+		passed:     "Passed the test"},
 	tests: resultsTestsDecl{heading: "Exclusion tests", ratioWord: "Stochastic exclusion ratio", resultWord: "Result", detWord: "Deterministic exclusion test",
 		set: "vm20.set_ok", setRatio: "vm20.set_ok", setPass: "vm20.set_ok.pass", det: "vm20.det_ok", detPass: "vm20.det_ok.pass"},
 	alternative: resultsAlternativeDecl{heading: "Alternative investment strategy",
@@ -200,6 +209,7 @@ type statementReader struct {
 type groupPolicies struct {
 	npr, excess float64
 	blocks      []string
+	categories  []string
 }
 
 // readCloseResults reads the saved reporting readback through the GUI's file
@@ -283,7 +293,7 @@ func (r *statementReader) readPolicies(path string) error {
 	}
 	g := r.decl.groups
 	col := func(name string) int { return slices.Index(rows[0], name) }
-	ig, ib, in, ie := col(g.fileGroup), col(g.fileBlock), col(g.fileNPR), col(g.fileExcess)
+	ig, ib, in, ie, ic := col(g.fileGroup), col(g.fileBlock), col(g.fileNPR), col(g.fileExcess), col(g.fileCategory)
 	if ig < 0 || ib < 0 || ie < 0 || (r.close == nil && in < 0) {
 		return nil
 	}
@@ -308,6 +318,9 @@ func (r *statementReader) readPolicies(path string) error {
 		p.excess += ex
 		if !slices.Contains(p.blocks, row[ib]) {
 			p.blocks = append(p.blocks, row[ib])
+		}
+		if ic >= 0 && !slices.Contains(p.categories, row[ic]) {
+			p.categories = append(p.categories, row[ic])
 		}
 	}
 	return nil
@@ -645,9 +658,12 @@ func (r *statementReader) legacyExclusionReason(step, ratio, pass, group string)
 func (r *statementReader) groupsTable(e, label string, groups []resultsGroup, suffix string) resultsTable {
 	g := r.decl.groups
 	t := resultsTable{ID: "groups", Entity: e, Heading: g.heading + suffix, Columns: []string{g.groupWord, g.nprWord, g.drWord, g.srWord, g.reserveWord},
-		Numeric: []bool{false, true, true, true, true}, Line: g.line}
+		Numeric: []bool{false, true, true, true, true}, Line: g.line + " " + g.shaded}
 	var nprTotal, resTotal float64
-	nprWhole, resWhole := true, true
+	// A block with no reserve has no group here: with no figure for the
+	// entity, a total of the groups listed would leave it out unsaid.
+	whole := r.entityValue(g.total, e, nil, nil, nil) != nil
+	nprWhole, resWhole := whole, whole
 	reasonCell := func(why string) resultsCell { return resultsCell{Text: why, Reason: true} }
 	for _, grp := range groups {
 		line := resultsLine{Kind: "block", Name: grp.name, Label: grp.label}
@@ -691,8 +707,14 @@ func (r *statementReader) groupsTable(e, label string, groups []resultsGroup, su
 		cells := []resultsCell{cell(npr, nprWhy), cell(dr, drWhy), cell(sr, srWhy), cell(res, resWhy)}
 		// The one that sets the reserve (the engine's minimum reserve):
 		// the net premium reserve with no excess over it, else the
-		// greater of the deterministic and stochastic reserves.
-		if pol != nil && res != nil {
+		// greater of the deterministic and stochastic reserves. That test
+		// is by reserving category (VM-20 2.A), so no figure of a group of
+		// more than one sets its reserve.
+		several := pol != nil && len(pol.categories) > 1
+		if several {
+			t.Line = g.line + " " + g.byCategory
+		}
+		if pol != nil && res != nil && !several {
 			switch {
 			case pol.excess == 0:
 				cells[0].Sets = true
@@ -807,7 +829,7 @@ func (r *statementReader) notValuedNote(e period.RequirementEntry) (string, bool
 		return strings.HasPrefix(id, r.vc.regime+"/not_valued/")
 	})) {
 		if e.Consequence != "" {
-			return e.Consequence, true
+			return strings.TrimPrefix(e.Consequence, "not computed: "), true
 		}
 		return e.Text, true
 	}

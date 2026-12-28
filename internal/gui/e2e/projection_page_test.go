@@ -281,12 +281,12 @@ func TestProjectionPage(t *testing.T) {
 		if !strings.HasPrefix(id, "field-") || id == "field-runs" || id == "field-sensitivities_run" || want == "Liabilities" {
 			continue
 		}
-		e.wait(`!!document.querySelector(` + jsString(`[id="`+id+`"].landed`) + `)`)
+		e.wait(landedOn(id))
 	}
 
 	// The old route lands on the page's Scenarios.
 	e.open("/projections/settings?s=scenarios-card")
-	e.wait(`location.hash === "#/projection?s=scenarios-card" && !!document.querySelector("#scenarios-card.landed") && document.getElementById("page-title").textContent === "Scenarios"`)
+	e.wait(`location.hash === "#/projection?s=scenarios-card" && ` + landedOn("scenarios-card") + ` && document.getElementById("page-title").textContent === "Scenarios"`)
 
 	// An unknown name: Home, saying so.
 	e.open("/projection/nope")

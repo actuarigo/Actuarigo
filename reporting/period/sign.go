@@ -247,7 +247,8 @@ func (f *Folder) List() ([]Summary, error) { return listIn(f.Dir) }
 // chains are the closes folders of every valuation of the model, the
 // folder's own first: retention's periods (EB2a §4.2). A valuation file
 // that does not load is an error: retention never sweeps without seeing
-// every valuation.
+// every valuation. One its page is to put right (reporting.Repair) names
+// its folder all the same.
 func (f *Folder) chains() ([]string, error) {
 	out := []string{f.Dir}
 	if f.model == "" {
@@ -258,7 +259,7 @@ func (f *Folder) chains() ([]string, error) {
 		return nil, fmt.Errorf("the model's valuations: %w", err)
 	}
 	for _, v := range set.Reporting {
-		setup, err := reporting.LoadSetup(v.File, v.Name)
+		setup, _, err := reporting.ReadSetup(v.File, v.Name)
 		if err != nil {
 			return nil, fmt.Errorf("valuation %s: %w", v.Name, err)
 		}

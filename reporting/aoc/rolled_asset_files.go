@@ -153,7 +153,7 @@ func amendNearestList(st *store.Store, set InputSet, model, key, what string, ap
 			return InputSet{}, false, err
 		}
 		var doc yaml.MapSlice
-		if err := yaml.UnmarshalWithOptions(body, &doc, yaml.UseOrderedMap()); err != nil {
+		if err := yamlx.Unmarshal(body, &doc, yaml.UseOrderedMap()); err != nil {
 			return InputSet{}, false, err
 		}
 		m, ok := rolledYAMLField(doc, key).([]any)

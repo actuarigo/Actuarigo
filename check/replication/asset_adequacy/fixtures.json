@@ -1,0 +1,26 @@
+{
+  "valuation": "2025-12-31",
+  "cases": {
+    "match": {"months":12, "bond":100, "deposit":0, "coupon":0.12, "market":0.12,
+              "payment":1, "override":{"12":101}, "pv_monthly":0.01},
+    "mismatch": {"months":12, "bond":100, "deposit":0, "coupon":0.12, "market":0.12,
+                 "payment":0, "override":{"2":27.01,"12":82.5}, "reserves":{"0":100,"2":75,"12":0}},
+    "imr": {"months":24, "bond":200, "deposit":0, "coupon":0.12, "market":0.12,
+            "payment":0.5, "override":{"12":26,"24":80}, "reserves":{"0":96,"12":72,"24":0},
+            "imr":4, "annual_release":[3,1], "avr":2, "credit_loss":2},
+    "negative": {"months":12, "bond":100, "deposit":0, "coupon":0.12, "market":0.12,
+                 "payment":1, "override":{"12":101}, "reserves":{"0":104,"12":0},
+                 "imr":-4, "annual_release":[-4]},
+    "reserve": {"months":24, "bond":100, "deposit":0, "coupon":0.12, "market":0.06,
+                "payment":1, "override":{"24":106}, "reserves":{"0":100,"12":108,"24":0},
+                "npr":{"0":80,"12":88,"24":0}},
+    "recovery": {"months":24, "bond":100, "deposit":0, "coupon":0.12, "market":0.06,
+                 "payment":1, "override":{"24":96}, "reserves":{"0":100,"6":120,"7":100,"12":110,"13":100,"24":0}},
+    "ny": {"months":132, "bond":0, "deposit":100, "coupon":0, "market":0.06,
+           "payment":0, "override":{"132":160}, "reserves":{"0":100,"132":0}},
+    "weak": {"months":12, "bond":100, "deposit":0, "coupon":0, "market":0,
+             "payment":0, "override":{"12":105}, "reserves":{"0":100,"12":0}},
+    "strong": {"months":12, "bond":50, "deposit":50, "coupon":0.288, "market":0,
+               "payment":0, "override":{"12":105}, "reserves":{"0":100,"12":0}}
+  }
+}

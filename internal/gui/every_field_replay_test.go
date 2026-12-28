@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +49,9 @@ import (
 // leaves other bytes fails unless replayRestoreKnown holds it, exactly.
 // A save the page refuses is retried with the field's other candidates
 // (candidates) and the fields it depends on (replayWith); refused by all,
-// the case is listed as not exercised with the page's reason.
+// the case is listed as not exercised with the page's reason. Only
+// replayRefusalKnown may be refused, and each must still be refused
+// when selected.
 //
 // A varied field (Varies by…) is also set from a table, from an in-force
 // column where its source menu offers one, and as Varies by rules, not only
@@ -57,7 +60,7 @@ import (
 // By default each field is replayed on the first product type that takes
 // it, and on a sensitivity's file as a value only (the fast subset);
 // REPLAY_ALL=1 replays every product type and every source everywhere. Set
-// REPLAY_REPORT to a file to write the counts and every failure there.
+// REPLAY_REPORT to a file to write the counts, failures and case identities.
 func TestEveryFieldSaveReplay(t *testing.T) {
 	r := &replayRun{all: os.Getenv("REPLAY_ALL") != "", counts: map[string]int{},
 		held: map[string]heldDiff{}, ran: map[string]int{}, heldNow: map[string]bool{},
@@ -87,6 +90,9 @@ func TestEveryFieldSaveReplay(t *testing.T) {
 		if h := r.heldRead[key]; r.readRan[key] && !r.readNow[key] {
 			r.fail(t, h.area, h.name, h.source, "held in replayReadBackKnown but no longer reads back as held: take it off the list")
 		}
+	}
+	if n := r.selected(); n != len(r.outcomes) {
+		r.fail(t, "coverage", "unique outcomes", "all", fmt.Sprintf("%d selected but %d distinct outcomes", n, len(r.outcomes)))
 	}
 	r.report(t)
 }
@@ -123,11 +129,6 @@ const replayHeldReason = "same on main (b40bb414), raised in the walk3 PR, not f
 // here fails, as does one that differs otherwise; an entry whose case
 // runs and no longer differs fails too: the list only shrinks.
 var replayRestoreKnown = map[string][]heldDiff{
-	"a key blanked with a switch left as key: ~ once back on Base": {
-		{"sensitivity", "Sensitivity › Financial statements › Investment income › Earned rate by product", "financials/nier_by_line", "value", "line 6 \"\" now \"opening_assets:\"; line 7 \"\" now \"  scale_to: ~\""},
-		{"sensitivity", "Sensitivity › Financial statements › Investment income › Investment income", "financials/investment_income", "value", "line 6 \"\" now \"opening_assets:\"; line 7 \"\" now \"  scale_to: ~\""},
-		{"sensitivity", "Sensitivity › Financial statements › Investment income › Net investment earned rate", "financials/nier", "value", "line 6 \"\" now \"opening_assets:\"; line 7 \"\" now \"  scale_to: ~\""},
-	},
 	"quoted booleans": {
 		{"product", "Endowment › Modeling › Lapse at the horizon", "liability/lapse_at_horizon", "value", "line 3 \"\" now \"lapse_at_horizon: \\\"false\\\"\""},
 		{"product", "Fixed deferred annuity (FDA / MYGA) › Modeling › Lapse at the horizon", "liability/lapse_at_horizon", "value", "line 3 \"\" now \"lapse_at_horizon: \\\"false\\\"\""},
@@ -146,43 +147,7 @@ var replayRestoreKnown = map[string][]heldDiff{
 		{"document", "Market data snapshot › General › Valuation date", "market/valuation_date", "value", "line 5 \"valuation_date: 2026-01-31\" now \"valuation_date: \\\"2026-01-31\\\"\""},
 		{"document", "Projection › General › Scenarios to run", "projection/scenarios.run", "value", "line 16 \"  run: 1\" now \"  run: \\\"1\\\"\""},
 		{"document", "Projection › General › Valuation date", "projection/valuation_date", "value", "line 9 \"valuation_date: 2026-01-31   # projection month 1 starts the next day\" now \"valuation_date: \\\"2026-01-31\\\" # projection month 1 starts the next day\""},
-		{"document", "Scenario generator › Generator › Scenarios", "generator/scenarios", "value", "line 5 \"scenarios: 5\" now \"scenarios: \\\"5\\\"\""},
 		{"document", "Valuation › General › First valuation date", "valuation/first_valuation_date", "value", "line 9 \"first_valuation_date: 2026-01-31\" now \"first_valuation_date: \\\"2026-01-31\\\"\""},
-	},
-	"the all-lines file's header replaced": {
-		{"sensitivity", "Every product › Expenses and commissions › Expense scale", "every/liability/expenses.scale", "in-force", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Expense scale", "every/liability/expenses.scale", "rules", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Expense scale", "every/liability/expenses.scale", "table", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Expense scale", "every/liability/expenses.scale", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Premium tax", "every/liability/expenses.premium_tax", "in-force", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Premium tax", "every/liability/expenses.premium_tax", "rules", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Premium tax", "every/liability/expenses.premium_tax", "table", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Expenses and commissions › Premium tax", "every/liability/expenses.premium_tax", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › General › Discount rate", "every/liability/discount_rate", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › General › Lapse at the horizon", "every/liability/lapse_at_horizon", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Addition to the rate", "every/liability/mortality.additive", "in-force", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Addition to the rate", "every/liability/mortality.additive", "rules", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Addition to the rate", "every/liability/mortality.additive", "table", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Addition to the rate", "every/liability/mortality.additive", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Central date of the company experience", "every/liability/mortality.toward.experience_date", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Company rates alone through", "every/liability/mortality.toward.company_to", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Credibility method", "every/liability/mortality.toward.credibility_method", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Credibility", "every/liability/mortality.toward.credibility", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Date of the industry table", "every/liability/mortality.toward.table_date", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Grading ends at", "every/liability/mortality.toward.grade_to", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Industry table", "every/liability/mortality.toward.table", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Last duration with 50 or more claims", "every/liability/mortality.toward.claims_duration", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Margins", "every/liability/mortality.toward.margins", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Mortality improvement", "every/liability/mortality.improvement", "rules", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Mortality improvement", "every/liability/mortality.improvement", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Mortality monthly conversion", "every/liability/mortality.monthly_conversion", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Mortality table", "every/liability/mortality.table", "rules", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Mortality table", "every/liability/mortality.table", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Scale", "every/liability/mortality.scalar", "in-force", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Scale", "every/liability/mortality.scalar", "rules", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Scale", "every/liability/mortality.scalar", "table", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Scale", "every/liability/mortality.scalar", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
-		{"sensitivity", "Every product › Mortality › Weights", "every/liability/mortality.toward.weights", "value", "line 1 \"# Sensitivity every on every product: merged over each product's assumptions; add only what it changes.\" now \"# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's\"; line 2 \"# A product that does not take a value is left alone. Paths are relative to this file.\" now \"# assumptions, each key below replacing the line's own (a line's product that does not take\"; line 3 \"\" now \"# a key is left alone); a number written {times: x} or {plus: x} scales or adds to each\""},
 	},
 	"an ISWL table left as table: \"\"": {
 		{"product", "Interest-sensitive whole life (ISWL) › Product features › Increased sum assured cash value table", "liability/interest_sensitive_whole_life.pua_cash_value_rate.table", "rules", "line 3 \"\" now \"interest_sensitive_whole_life:\"; line 4 \"\" now \"  pua_cash_value_rate:\"; line 5 \"\" now \"    table: \\\"\\\"\""},
@@ -328,93 +293,30 @@ var replayRestoreKnown = map[string][]heldDiff{
 		{"product", "Whole life › Product features › When a policy stops paying during the premium period", "liability/eti_election", "value", "line 3 \"\" now \"eti_election: 0\""},
 	},
 	"a fixture's text rewritten: comments, number forms, key order, flow and block style": {
-		{"document", "Market data snapshot › General › Curves › Extrapolation method", "market/curves/extrapolation.method", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
 		{"document", "Reinvestment strategy › What it buys › Change the mix later › Shares", "strategy/weights_by_projection_year/weights", "value", "line 7 \"weights: {corp_a_10y: 0.6, corp_bbb_5y: 0.4}\" now \"shortfall: sell_shortest\"; line 8 \"shortfall: sell_shortest\" now \"min_trade: 1000\"; line 9 \"min_trade: 1000\" now \"\""},
 		{"document", "Financial statements › Investment income › Earned rate by product", "financials/nier_by_line", "value", "line 8 \"opening_assets: {scale_to: liabilities_plus_surplus}   # the holdings scaled to the opening reserves plus surplus\" now \"initial_surplus: 250000   # company capital and surplus at the valuation date\"; line 9 \"initial_surplus: 250000   # company capital and surplus at the valuation date\" now \"opening_assets:\"; line 10 \"\" now \"  scale_to: liabilities_plus_surplus\""},
-		{"document", "Market data snapshot › General › Curves › Convergence tolerance", "market/curves/extrapolation.convergence_tolerance", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
 		{"document", "Reinvestment strategy › What it buys › Change the mix later › From year", "strategy/weights_by_projection_year/from_year", "value", "line 7 \"weights: {corp_a_10y: 0.6, corp_bbb_5y: 0.4}\" now \"shortfall: sell_shortest\"; line 8 \"shortfall: sell_shortest\" now \"min_trade: 1000\"; line 9 \"min_trade: 1000\" now \"\""},
-		{"document", "Scenario generator › AIRG › Mean reversion point", "generator/airg.mean_reversion_point.value", "value", "line 14 \"  mean_reversion_point: {history: ust20_history.csv}\" now \"  mean_reversion_point:\"; line 15 \"output:\" now \"    history: ust20_history.csv\"; line 16 \"  interest: out/airg_interest.yaml\" now \"output:\""},
 		{"document", "Scenario generator › Starting curve › Or a curve file", "generator/starting_curve.file", "value", "line 10 \"  values: {3m: 0.0437, 6m: 0.0424, 1y: 0.0416, 2y: 0.0425, 3y: 0.0427, 5y: 0.0438,\" now \"  values: {10y: 0.0458, 1y: 0.0416, 20y: 0.0486, 2y: 0.0425, 30y: 0.0478, 3m: 0.0437, 3y: 0.0427, 5y: 0.0438, 6m: 0.0424, 7y: 0.0448}\"; line 11 \"           7y: 0.0448, 10y: 0.0458, 20y: 0.0486, 30y: 0.0478}\" now \"airg:\"; line 12 \"airg:\" now \"  parameters: default\""},
 		{"document", "Asset overlay › Bonds › Default rate by rating", "asset_overlay/replace.defaults.by_rating", "value", "line 5 \"  defaults: {method: par_decrement, rate: 0.001, by_rating: {AA: 0.0005, A: 0.001}}\" now \"  defaults: {method: par_decrement, rate: 0.001, by_rating: {A: 0.001, AA: 0.0005}}\""},
-		{"document", "Asset overlay › Strategy › Investment strategy", "asset_overlay/replace.strategy", "value", "line 6 \"  strategy: {kind: invest_new_money, weights: {short: 0.3, middle: 0.4, long: 0.3}, shortfall: sell_pro_rata, min_trade: 0.000001}\" now \"  strategy: {kind: invest_new_money, min_trade: 0.000001, shortfall: sell_pro_rata, weights: {long: 0.3, middle: 0.4, short: 0.3}}\""},
 		{"document", "Financial statements › Investment income › Net investment earned rate", "financials/nier", "value", "line 8 \"opening_assets: {scale_to: liabilities_plus_surplus}   # the holdings scaled to the opening reserves plus surplus\" now \"initial_surplus: 250000   # company capital and surplus at the valuation date\"; line 9 \"initial_surplus: 250000   # company capital and surplus at the valuation date\" now \"opening_assets:\"; line 10 \"\" now \"  scale_to: liabilities_plus_surplus\""},
-		{"document", "Market data snapshot › General › Curves › Compounding", "market/curves/rates.compounding", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
-		{"document", "Market data snapshot › General › Curves › Name", "market/curves/name", "value", "line 4 \"- name: rf\" now \"  - name: rf\"; line 5 \"  source: synthetic flat\" now \"    source: synthetic flat\"; line 6 \"  values:\" now \"    values: {10y: 0, 1y: 0, 3m: 0, 5y: 0}\""},
-		{"document", "Market data snapshot › General › Curves › Published", "market/curves/published", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
-		{"document", "Market data snapshot › General › Curves › Quoted as", "market/curves/rates.type", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
-		{"document", "Market data snapshot › General › Curves › Rates by tenor", "market/curves/values", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
 		{"document", "Market data snapshot › General › Curves › Rates file", "market/curves/file", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
-		{"document", "Market data snapshot › General › Curves › Source", "market/curves/source", "value", "line 9 \"    values: {3m: 0.028, 1y: 0.03, 5y: 0.035, 10y: 0.04}\" now \"    values: {10y: 0.04, 1y: 0.03, 3m: 0.028, 5y: 0.035}\""},
 		{"document", "Market data snapshot › General › Parameters › Name", "market/parameters/name", "value", "line 10 \"shocks:\" now \"\"; line 11 \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\" now \"shocks:\"; line 12 \"  - {name: s2, base: rf, kind: parallel, shift: -0.01}\" now \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\""},
 		{"document", "Market data snapshot › General › Parameters › Source", "market/parameters/source", "value", "line 10 \"shocks:\" now \"\"; line 11 \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\" now \"shocks:\"; line 12 \"  - {name: s2, base: rf, kind: parallel, shift: -0.01}\" now \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\""},
 		{"document", "Market data snapshot › General › Parameters › Unit", "market/parameters/unit", "value", "line 10 \"shocks:\" now \"\"; line 11 \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\" now \"shocks:\"; line 12 \"  - {name: s2, base: rf, kind: parallel, shift: -0.01}\" now \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\""},
 		{"document", "Market data snapshot › General › Parameters › Value", "market/parameters/value", "value", "line 10 \"shocks:\" now \"\"; line 11 \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\" now \"shocks:\"; line 12 \"  - {name: s2, base: rf, kind: parallel, shift: -0.01}\" now \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\""},
-		{"document", "Market data snapshot › General › Shock sets", "market/shock_sets", "value", "line 16 \"shock_sets:\" now \"shock_sets: {graded: {curve: rf, deterministic: graded_definition.yaml}, ny7: {curve: rf, deterministic: ny7}, three: {curve: rf, shocks: [s3, s1, s5]}, three_no_base: {base: false, curve: rf, shocks: [s3, s1, s5]}}\"; line 17 \"  three: {curve: rf, shocks: [s3, s1, s5]}\" now \"\"; line 18 \"  three_no_base: {curve: rf, shocks: [s3, s1, s5], base: false}\" now \"\""},
-		{"document", "Market data snapshot › General › Shocks", "market/shocks", "value", "line 10 \"shocks:\" now \"shocks: [{name: s1, base: rf, kind: parallel, shift: 0.01}, {name: s2, base: rf, kind: parallel, shift: -0.01}, {name: s3, base: rf, kind: parallel, shift: 0.02}, {name: s4, base: rf, kind: parallel, shift: -0.02}, {name: s5, base: rf, kind: twist, long: 0.005, pivot: 5y, short: -0.005}]\"; line 11 \"  - {name: s1, base: rf, kind: parallel, shift: 0.01}\" now \"shock_sets:\"; line 12 \"  - {name: s2, base: rf, kind: parallel, shift: -0.01}\" now \"  three: {curve: rf, shocks: [s3, s1, s5]}\""},
-		{"document", "Projection › General › Asset portfolios › Assumptions", "projection/asset_portfolios/assumptions", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › Assumptions", "projection/asset_portfolios/classes/assumptions", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › File format", "projection/asset_portfolios/classes/layout", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › Files read beside it › File format", "projection/asset_portfolios/classes/companions/layout", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › Files read beside it › File", "projection/asset_portfolios/classes/companions/file", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › Holdings file", "projection/asset_portfolios/classes/file", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › Name", "projection/asset_portfolios/classes/name", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Classes › Type", "projection/asset_portfolios/classes/type", "value", "line 165 \"    assumptions: ../ebs/assets/assumptions.yaml\" now \"    classes:\"; line 166 \"    classes:\" now \"      - name: p_term\"; line 167 \"      - {name: p_term, file: assets/holdings_term.csv, layout: ../ebs/assets/layout.yaml, assumptions: ../ebs/assets/class_assumptions.yaml}\" now \"        file: assets/holdings_term.csv\""},
-		{"document", "Projection › General › Asset portfolios › Name", "projection/asset_portfolios/name", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
-		{"document", "Projection › General › Asset portfolios › Tags", "projection/asset_portfolios/tags", "value", "line 29 \"    assumptions: assets/portfolio_assumptions.yaml   # rating scheme, default method, sale priority\" now \"    classes:\"; line 30 \"    classes:                                         # each holdings file with its own assumptions\" now \"      - name: Bonds\"; line 31 \"      - name: Bonds\" now \"        type: bonds\""},
 		{"document", "Projection › General › Interest rate scenarios", "projection/scenarios.interest", "value", "line 15 \"  interest: assets/interest_scenarios.yaml   # the curve the crediting rate and the assets read\" now \"  interest: assets/interest_scenarios.yaml        # the curve the crediting rate and the assets read\""},
-		{"document", "Projection › General › Products in this model › Allow repeated policy IDs", "projection/lines_of_business/allow_duplicate_ids", "value", "line 15 \"    reinsurance: deal_7.yaml\" now \"    reserve_method: pv_cash_flows\"; line 16 \"    reserve_method: pv_cash_flows\" now \"    reinsurance: deal_7.yaml\"; line 22 \"    reinsurance: deal_7.yaml\" now \"    reserve_method: pv_cash_flows\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Allowance by policy year", "reinsurance/treaties/allowance_pct_of_premium_by_policy_year", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Band from (retention)", "reinsurance/treaties/excess_of_retention", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Band up to (layer limit)", "reinsurance/treaties/layer_limit", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Ceding commission (% of ceded reserve)", "reinsurance/treaties/initial_ceding_commission_pct_of_ceded_reserve", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Ceding commission", "reinsurance/treaties/initial_ceding_commission", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Covers", "reinsurance/treaties/applies_to", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Interest credited", "reinsurance/treaties/modco_rate", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Name", "reinsurance/treaties/name", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Only records tagged with it", "reinsurance/treaties/applies_to_treaty_field", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Rates are not guaranteed", "reinsurance/treaties/rates_not_guaranteed", "value", "line 13 \"    layer_limit: 10000000\" now \"    quota_share: 0.4\"; line 14 \"    quota_share: 0.40\" now \"    layer_limit: 10000000\"; line 16 \"    rates:\" now \"    rates: {table: yrt_rates_made_up.csv, scalar: 1}\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Recapture after policy year", "reinsurance/treaties/recapture_after_policy_year", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Recapture fee (% of ceded reserve)", "reinsurance/treaties/recapture_fee_pct_of_ceded_reserve", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Recapture fee", "reinsurance/treaties/recapture_fee", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Recapture on a date", "reinsurance/treaties/recapture_date", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Reinsurer", "reinsurance/treaties/reinsurer", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Retention follows the amount at risk", "reinsurance/treaties/retention_basis", "value", "line 13 \"    layer_limit: 10000000\" now \"    quota_share: 0.4\"; line 14 \"    quota_share: 0.40\" now \"    layer_limit: 10000000\"; line 16 \"    rates:\" now \"    rates: {table: yrt_rates_made_up.csv, scalar: 1}\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Share ceded", "reinsurance/treaties/quota_share", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Takes effect", "reinsurance/treaties/effective", "value", "line 6 \"  - {name: synthetic_modco, form: modco, quota_share: 0.5, modco_rate: 0.04, allowance_pct_of_premium_by_policy_year: []}\" now \"  - name: synthetic_modco\"; line 7 \"\" now \"    form: modco\"; line 8 \"\" now \"    quota_share: 0.5\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Treaty fee per policy", "reinsurance/treaties/per_policy_annual", "value", "line 13 \"    layer_limit: 10000000\" now \"    quota_share: 0.4\"; line 14 \"    quota_share: 0.40\" now \"    layer_limit: 10000000\"; line 16 \"    rates:\" now \"    rates: {table: yrt_rates_made_up.csv, scalar: 1}\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › Works on what the treaties above leave you", "reinsurance/treaties/applies_to_retained", "value", "line 13 \"    layer_limit: 10000000\" now \"    quota_share: 0.4\"; line 14 \"    quota_share: 0.40\" now \"    layer_limit: 10000000\"; line 16 \"    rates:\" now \"    rates: {table: yrt_rates_made_up.csv, scalar: 1}\""},
-		{"document", "Reinsurance treaties › Reinsurance › Treaties › YRT rates", "reinsurance/treaties/rates", "value", "line 13 \"    layer_limit: 10000000\" now \"    quota_share: 0.4\"; line 14 \"    quota_share: 0.40\" now \"    layer_limit: 10000000\"; line 16 \"    rates:\" now \"    rates: {table: yrt_rates_made_up.csv, scalar: 1}\""},
+		{"document", "Reinsurance treaties › Reinsurance › Treaties › YRT rates", "reinsurance/treaties/rates", "value", "line 18 \"      scalar: 1.00\" now \"      scalar: 1\""},
 		{"document", "Reinvestment strategy › Cash › Cash rate", "strategy/cash.rate", "value", "line 17 \"cash: {rate: {tenor: 3m, scalar: 1.0, spread: -0.0025}, minimum_pct: 0.01}\" now \"cash: {rate: {tenor: 3m, scalar: 1, spread: -0.0025}, minimum_pct: 0.01}\""},
 		{"document", "Reinvestment strategy › Costs of what it buys › Default rate", "strategy/bought_assets.defaults.rate", "value", "line 28 \"      - {rating: BB, value: 0.0060}\" now \"      - {rating: BB, value: 0.006}\"; line 29 \"      - {value: 0.0020}\" now \"      - {value: 0.002}\""},
 		{"document", "Reinvestment strategy › Costs of what it buys › Investment expense", "strategy/bought_assets.investment_expense", "value", "line 21 \"  investment_expense: 0.0010\" now \"  investment_expense: 0.001\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › Coupons a year", "strategy/templates/frequency", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › Floating on tenor", "strategy/templates/floating.index", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › Rating", "strategy/templates/rating", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › SBA category", "strategy/templates/sba_category", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › Sector", "strategy/templates/asset_class", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › Spread", "strategy/templates/spread", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
-		{"document", "Reinvestment strategy › What it buys › What it buys › Term", "strategy/templates/term_years", "value", "line 12 \"  - {name: corp_a_10y,  term_years: 10, frequency: 2, rating: A}\" now \"  - name: corp_a_10y\"; line 13 \"  - {name: corp_bbb_5y, term_years: 5,  frequency: 2, rating: BBB}\" now \"    term_years: 10\"; line 14 \"\" now \"    frequency: \\\"2\\\"\""},
 		{"document", "Run › Advanced › Detail for policies", "run/detail", "value", "line 13 \"detail: SML100000,SML100002    # list the policies you want monthly detail for (comma-separated IDs)\" now \"detail: \\\"SML100000,SML100002\\\"  # list the policies you want monthly detail for (comma-separated IDs)\""},
-		{"document", "Sales plan › General › Every policy", "plan/mix.every_policy", "value", "line 9 \"  every_policy:\" now \"  every_policy: {pay_years: 1, premium_mode: single}\"; line 10 \"    premium_mode: single\" now \"  splits:\"; line 11 \"    pay_years: 1\" now \"    plan_code: {SPDA7: 0.70, SPDA5: 0.30}\""},
+		{"document", "Sales plan › General › Every policy", "plan/mix.every_policy", "value", "line 10 \"    premium_mode: single\" now \"    pay_years: 1\"; line 11 \"    pay_years: 1\" now \"    premium_mode: single\""},
 		{"document", "Sales plan › General › Issue day", "plan/issue_day", "value", "line 7 \"size: annual_premium\" now \"\"; line 8 \"mix:\" now \"size: annual_premium\"; line 9 \"  every_policy:\" now \"mix:\""},
-		{"document", "Sales plan › General › Splits", "plan/mix.splits", "value", "line 12 \"  splits:\" now \"  splits: {issue_age: {45-49: 0.06, 50-54: 0.1, 55-59: 0.17, 60-64: 0.24, 65-69: 0.21, 70-74: 0.13, 75-79: 0.06, 80-84: 0.03}, modal_premium: {\\\"100000\\\": 0.3, \\\"25000\\\": 0.2, \\\"250000\\\": 0.15, \\\"50000\\\": 0.35}, plan_code: {SPDA5: 0.3, SPDA7: 0.7}, sex: {F: 0.45, M: 0.55}}\"; line 13 \"    plan_code: {SPDA7: 0.70, SPDA5: 0.30}\" now \"  only:\"; line 14 \"    sex: {M: 0.55, F: 0.45}\" now \"    - when: {plan_code: SPDA5}\""},
+		{"document", "Sales plan › General › Splits", "plan/mix.splits", "value", "line 13 \"    plan_code: {SPDA7: 0.70, SPDA5: 0.30}\" now \"    plan_code: {SPDA7: 0.7, SPDA5: 0.3}\"; line 15 \"    issue_age: {45-49: 0.06, 50-54: 0.10, 55-59: 0.17, 60-64: 0.24, 65-69: 0.21, 70-74: 0.13, 75-79: 0.06, 80-84: 0.03}\" now \"    issue_age: {45-49: 0.06, 50-54: 0.1, 55-59: 0.17, 60-64: 0.24, 65-69: 0.21, 70-74: 0.13, 75-79: 0.06, 80-84: 0.03}\"; line 16 \"    modal_premium: {25000: 0.20, 50000: 0.35, 100000: 0.30, 250000: 0.15}\" now \"    modal_premium: {25000: 0.2, 50000: 0.35, 100000: 0.3, 250000: 0.15}\""},
 		{"document", "Sales plan › General › Through each year", "plan/seasonality", "value", "line 7 \"size: annual_premium\" now \"\"; line 8 \"mix:\" now \"size: annual_premium\"; line 9 \"  every_policy:\" now \"mix:\""},
 		{"document", "Scenario generator › Forward curve › Floor", "generator/forward.floor", "value", "line 11 \"  floor: 0.0\" now \"  floor: 0\""},
 		{"document", "Scenario generator › Generator › Funds", "generator/funds", "value", "line 10 \"funds: {SP500: Large Cap, BONDS: Long Inv Corp Bonds}\" now \"funds: {BONDS: Long Inv Corp Bonds, SP500: Large Cap}\""},
-		{"document", "Scenario generator › Starting curve › Rates by tenor", "generator/starting_curve.values", "value", "line 10 \"  values: {3m: 0.0437, 6m: 0.0424, 1y: 0.0416, 2y: 0.0425, 3y: 0.0427, 5y: 0.0438,\" now \"  values: {10y: 0.0458, 1y: 0.0416, 20y: 0.0486, 2y: 0.0425, 30y: 0.0478, 3m: 0.0437, 3y: 0.0427, 5y: 0.0438, 6m: 0.0424, 7y: 0.0448}\"; line 11 \"           7y: 0.0448, 10y: 0.0458, 20y: 0.0486, 30y: 0.0478}\" now \"airg:\"; line 12 \"airg:\" now \"  parameters: default\""},
-		{"document", "Sensitivities › General › Sensitivities › Every portfolio", "sensitivities/sensitivities/all_portfolios", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Sensitivities › General › Sensitivities › Every product", "sensitivities/sensitivities/all_lines", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Sensitivities › General › Sensitivities › Financial statements", "sensitivities/sensitivities/financials", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Sensitivities › General › Sensitivities › Name", "sensitivities/sensitivities/name", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Sensitivities › General › Sensitivities › Portfolios changed", "sensitivities/sensitivities/portfolios", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Sensitivities › General › Sensitivities › Products changed", "sensitivities/sensitivities/lines", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Sensitivities › General › Sensitivities › Strategy", "sensitivities/sensitivities/strategy", "value", "line 6 \"    all_lines: sens/all_stress.yaml\" now \"    lines:\"; line 7 \"    lines:\" now \"      preneed: sens/preneed_stress.yaml\"; line 8 \"      preneed: sens/preneed_stress.yaml\" now \"      fda: sens/fda_stress.yaml\""},
-		{"document", "Valuation › General › Moody's averages", "valuation/us_stat.vm20.npr_rates.series", "value", "line 15 \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}\" now \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, \\\"10to20\\\": 0.035, gt20: 0.0325}}\""},
-		{"document", "Valuation › General › Rate, guarantees of 10 to 20 years", "valuation/us_stat.vm20.npr_rates.seed.10to20", "value", "line 15 \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}\" now \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, \\\"10to20\\\": 0.035, gt20: 0.0325}}\""},
-		{"document", "Valuation › General › Rate, guarantees of 10 years or less", "valuation/us_stat.vm20.npr_rates.seed.le10", "value", "line 15 \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}\" now \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, \\\"10to20\\\": 0.035, gt20: 0.0325}}\""},
-		{"document", "Valuation › General › Rate, guarantees over 20 years", "valuation/us_stat.vm20.npr_rates.seed.gt20", "value", "line 15 \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}\" now \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, \\\"10to20\\\": 0.035, gt20: 0.0325}}\""},
-		{"document", "Valuation › General › Values by close", "valuation/at_close", "value", "line 20 \"at_close:\" now \"at_close: {\\\"2026-01-31\\\": {market: ../market/2026-01-31.yaml}}\"; line 21 \"  2026-01-31:\" now \"\"; line 22 \"    market: ../market/2026-01-31.yaml\" now \"\""},
-		{"document", "Valuation › General › Year", "valuation/us_stat.vm20.npr_rates.seed.year", "value", "line 15 \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, 10to20: 0.035, gt20: 0.0325}}\" now \"    npr_rates: {series: ../../../us_stat/moodys_june30.csv, seed: {year: 2020, le10: 0.035, \\\"10to20\\\": 0.035, gt20: 0.0325}}\""},
+		{"document", "Valuation › General › Values by close", "valuation/at_close", "value", "line 21 \"  2026-01-31:\" now \"  2026-01-31: {market: ../market/2026-01-31.yaml}\"; line 22 \"    market: ../market/2026-01-31.yaml\" now \"\""},
 	},
 }
 
@@ -430,7 +332,8 @@ const (
 type replayRun struct {
 	all      bool
 	mu       sync.Mutex
-	counts   map[string]int // area/source → cases
+	outcomes map[refusalKey]string
+	counts   map[string]int // area/source → selected cases, including refusals
 	failures []string
 	refused  []string // not exercised: the page said Not saved
 	pairs    []string // the cases of two edits in one save
@@ -465,6 +368,26 @@ func (r *replayRun) fail(t *testing.T, area, name, source, what string) {
 	t.Error(line)
 }
 
+func (r *replayRun) selected() int {
+	selected := 0
+	for _, n := range r.counts {
+		selected += n
+	}
+	return selected
+}
+
+// A retry adds no case. Count successful saves independently of the
+// failure list, which can also contain read-back or restore defects.
+func (r *replayRun) coverageSummary() string {
+	exercised := 0
+	for _, outcome := range r.outcomes {
+		if outcome == "exercised" {
+			exercised++
+		}
+	}
+	return fmt.Sprintf("coverage: %d selected, %d exercised, %d refused", r.selected(), exercised, len(r.refused))
+}
+
 func (r *replayRun) report(t *testing.T) {
 	var b strings.Builder
 	areas := map[string]int{}
@@ -486,6 +409,7 @@ func (r *replayRun) report(t *testing.T) {
 		}
 		fmt.Fprintf(&b, "%s)\n", strings.Join(parts, ", "))
 	}
+	fmt.Fprintln(&b, r.coverageSummary())
 	sort.Strings(r.failures)
 	fmt.Fprintf(&b, "failing: %d\n", len(r.failures))
 	for _, f := range r.failures {
@@ -524,6 +448,16 @@ func (r *replayRun) report(t *testing.T) {
 	}
 	t.Log("\n" + b.String())
 	if p := os.Getenv("REPLAY_REPORT"); p != "" {
+		// Keep the console summary short. The artifact also identifies every case.
+		var rows []string
+		for k, outcome := range r.outcomes {
+			rows = append(rows, fmt.Sprintf("%s\t%s\t%s\t%s\t%s", k.area, k.product, k.id, k.source, outcome))
+		}
+		sort.Strings(rows)
+		fmt.Fprintln(&b, "area\tproduct\tfield\tsource\toutcome")
+		for _, row := range rows {
+			fmt.Fprintln(&b, row)
+		}
 		if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
 			t.Error(err)
 		}
@@ -536,9 +470,11 @@ const (
 	replayTable = "replay_rates.csv"
 	replayAttr  = "replay_attr"
 	// replayWholeTable is a table of 2s, for a field that takes whole
-	// numbers or at least 1; replaySmallTable one of 0.001s.
+	// numbers or at least 1; replaySmallTable one of 0.001s;
+	// replayOneTable one of 1s, for a field that takes only 0 or 1.
 	replayWholeTable = "replay_whole.csv"
 	replaySmallTable = "replay_small.csv"
+	replayOneTable   = "replay_one.csv"
 )
 
 // replayRules is a Varies by rule list: one value for one sex, another for
@@ -702,8 +638,10 @@ type replayDep struct {
 // the value set, id=value): set with it in one save, as the page asks
 // before it takes the field (the loader's message names each).
 var replayWith = map[string][]replayDep{
-	// "Present value test maturity = 0 must be at least 1".
-	"liability/account_value.contract.minimum_cash_value.present_value_test.max_rate_over_contract": {{"liability/account_value.contract.minimum_cash_value.present_value_test.maturity_years", float64(5)}},
+	// "deficit_interest_rate applies with zero_av_charges: deficit": a
+	// sensitivity's save of it beside Waive charges is refused unwritten.
+	"liability/universal_life.deficit_interest_rate":         {{"liability/universal_life.zero_av_charges", "deficit"}},
+	"liability/indexed_universal_life.deficit_interest_rate": {{"liability/indexed_universal_life.zero_av_charges", "deficit"}},
 	// "nier is for investment income: nier; remove it or switch".
 	// ("opening_assets is for investment income: asset_portfolio").
 	"financials/nier":         {{"financials/investment_income", "nier"}, {"financials/opening_assets.scale_to", nil}},
@@ -729,8 +667,8 @@ var replayWith = map[string][]replayDep{
 	"market/curves/extrapolation.method=smith_wilson":   {{"market/curves/extrapolation.last_liquid_point", "10y"}, {"market/curves/extrapolation.ultimate_forward_rate", 0.036}, {"market/curves/extrapolation.convergence_point", "60y"}, {"market/curves/extrapolation.convergence_tolerance", 0.0001}},
 	"market/curves/extrapolation.method=flat_forward":   {{"market/curves/extrapolation.last_liquid_point", "10y"}},
 	"market/curves/extrapolation.last_liquid_point":     {{"market/curves/extrapolation.method", "flat_forward"}},
-	"market/curves/extrapolation.ultimate_forward_rate": {{"market/curves/extrapolation.method", "smith_wilson"}, {"market/curves/extrapolation.last_liquid_point", "10y"}, {"market/curves/extrapolation.convergence_point", "60y"}},
-	"market/curves/extrapolation.convergence_point":     {{"market/curves/extrapolation.method", "smith_wilson"}, {"market/curves/extrapolation.last_liquid_point", "10y"}, {"market/curves/extrapolation.ultimate_forward_rate", 0.036}},
+	"market/curves/extrapolation.ultimate_forward_rate": {{"market/curves/extrapolation.method", "smith_wilson"}, {"market/curves/extrapolation.last_liquid_point", "10y"}, {"market/curves/extrapolation.convergence_point", "60y"}, {"market/curves/extrapolation.convergence_tolerance", 0.0001}},
+	"market/curves/extrapolation.convergence_point":     {{"market/curves/extrapolation.method", "smith_wilson"}, {"market/curves/extrapolation.last_liquid_point", "10y"}, {"market/curves/extrapolation.ultimate_forward_rate", 0.036}, {"market/curves/extrapolation.convergence_tolerance", 0.0001}},
 	"market/curves/extrapolation.convergence_tolerance": {{"market/curves/extrapolation.method", "smith_wilson"}, {"market/curves/extrapolation.last_liquid_point", "10y"}, {"market/curves/extrapolation.ultimate_forward_rate", 0.036}, {"market/curves/extrapolation.convergence_point", "60y"}},
 	// "give exactly one of values or file"; a parameter's "missing
 	// required key value".
@@ -738,6 +676,9 @@ var replayWith = map[string][]replayDep{
 	"market/parameters/name":   {{"market/parameters/value", 0.01}},
 	"market/parameters/source": {{"market/parameters/value", 0.01}},
 	"market/parameters/unit":   {{"market/parameters/value", 0.01}},
+	// A rider's premium mode goes only with a rate per 1,000 (K29, ACT-157:
+	// "Premium mode of rider replay is set with no rate per 1,000").
+	"liability/riders/premium_mode": {{"liability/riders/premium_per_1000", map[string]any{"table": "riders/adb_prem_per_1000.csv"}}},
 	// A row filter: "give one test"; a test's "missing required key field".
 	"projection/lines_of_business/keep_records/field":    {{"projection/lines_of_business/keep_records/at_least", float64(0)}},
 	"projection/lines_of_business/keep_records/above":    {{"projection/lines_of_business/keep_records/field", "issue_age"}},
@@ -753,7 +694,7 @@ var replayWith = map[string][]replayDep{
 	"reinsurance/assets.portfolio":        {{"reinsurance/deal", "replay"}},
 	"reinsurance/assets.kind":             {{"reinsurance/deal", "replay"}},
 	"reinsurance/intercompany.assumed_by": {{"reinsurance/deal", "replay"}},
-	// "a recapture fee needs a recapture"; "a ceding commission at
+	// A recapture fee is used only with a recapture; "a ceding commission at
 	// inception needs effective".
 	"reinsurance/treaties/recapture_fee":                                  {{"reinsurance/treaties/recapture_after_policy_year", float64(10)}},
 	"reinsurance/treaties/recapture_fee_pct_of_ceded_reserve":             {{"reinsurance/treaties/recapture_after_policy_year", float64(10)}},
@@ -774,6 +715,8 @@ var replayWith = map[string][]replayDep{
 // sample, by id, where the kind's sample cannot be one: a date as text, a
 // mix's one weight, a file the replay writes (dir is the file's folder).
 var replaySamples = map[string]func(dir string) any{
+	"market/curves/extrapolation.convergence_point": func(string) any { return "60y" },
+	"market/curves/extrapolation.last_liquid_point": func(string) any { return "10y" },
 	"reinsurance/treaties/effective":                func(string) any { return "2026-01-31" },
 	"asset_overlay/reinvest_as.mix/weight":          func(string) any { return float64(1) },
 	"strategy/templates/rating":                     func(string) any { return "BBB" },
@@ -879,6 +822,15 @@ func (d *replayDoc) seeded(t *testing.T, c replayCase) []byte {
 	req.Values[top.Key] = seedItem(top)
 	if opened.ExtendsPath != "" || d.allLines {
 		req.Overrides = append(slices.Clone(req.Overrides), top.Key)
+	}
+	// Seed a declaration under the method that reads it, with the kind
+	// that accepts all three fields, including the rate on bonuses.
+	if top.Key == "dividends.bonus.rate_by_declaration" {
+		req.Values["dividends.method"] = top.Method
+		req.Values["dividends.bonus.kind"] = "super_compound"
+		if opened.ExtendsPath != "" || d.allLines {
+			req.Overrides = append(req.Overrides, "dividends.method", "dividends.bonus.kind")
+		}
 	}
 	if out := apiSaveDoc(t, d.s, req); out["saved"] == true {
 		d.withItem[top.Key], _ = os.ReadFile(d.path)
@@ -1076,7 +1028,7 @@ func (r *replayRun) replay(t *testing.T, d *replayDoc, c replayCase) bool {
 		}
 	}
 	if want == nil {
-		r.notExercised(c, strings.Join(refusals, "; then "))
+		r.notExercised(t, c, strings.Join(refusals, "; then "))
 		return false
 	}
 	again := d.open(t)
@@ -1088,7 +1040,7 @@ func (r *replayRun) replay(t *testing.T, d *replayDoc, c replayCase) bool {
 	out := d.restore(t, opened)
 	r.baseWritten(t, d, c, "the restore")
 	if out["saved"] != true {
-		r.notExercised(c, fmt.Sprintf("set %s, the restore: %v", short(want), out["errors"]))
+		r.notExercised(t, c, fmt.Sprintf("set %s, the restore: %v", short(want), out["errors"]))
 		return false
 	}
 	now, _ := os.ReadFile(d.path)
@@ -1096,6 +1048,7 @@ func (r *replayRun) replay(t *testing.T, d *replayDoc, c replayCase) bool {
 	if string(now) != string(original) {
 		diff = byteDiff(original, now)
 	}
+	r.checkCoverage(t, c, "")
 	if r.restored(t, c, diff) && c.source == srcValue {
 		d.clean = append(d.clean, replaySet{c, want})
 	}
@@ -1134,16 +1087,41 @@ func (r *replayRun) readBack(t *testing.T, c replayCase, want, got string, ok bo
 }
 
 // notExercised lists a case the page refused, with its reason.
-func (r *replayRun) notExercised(c replayCase, why string) {
+func (r *replayRun) notExercised(t *testing.T, c replayCase, why string) {
+	if why == "" {
+		why = "no candidate value"
+	}
 	if c.quiet {
 		if c.why != nil && *c.why == "" {
 			*c.why = why
 		}
 		return
 	}
-	r.mu.Lock()
-	r.refused = append(r.refused, fmt.Sprintf("%s | %s | %s | %s: %s", c.area, c.name, c.id, c.source, why))
-	r.mu.Unlock()
+	r.checkCoverage(t, c, why)
+}
+
+// Check only final outcomes in this run. A successful retry on a later
+// document fixture exercises the case. An unselected case says nothing.
+func (r *replayRun) checkCoverage(t *testing.T, c replayCase, refusal string) {
+	t.Helper()
+	outcome := "exercised"
+	if refusal != "" {
+		outcome = "refused"
+	}
+	r.recordOutcome(t, c, outcome)
+	status, problem := c.coverage(replayRefusalKnown, refusal)
+	id := c.id
+	if c.product != "" {
+		id = c.product + "/" + id
+	}
+	if refusal != "" {
+		r.mu.Lock()
+		r.refused = append(r.refused, fmt.Sprintf("%s | %s | %s | %s: %s (%s)", c.area, c.name, id, c.source, refusal, status))
+		r.mu.Unlock()
+	}
+	if problem != "" {
+		r.fail(t, c.area, c.name, c.source, id+": "+problem)
+	}
 }
 
 // restored checks a restore's difference from the original bytes ("" for
@@ -1199,10 +1177,15 @@ func (r *replayRun) pair(t *testing.T, d *replayDoc, area string, sameItem bool)
 	}
 	name := area + " › two edits in one save"
 	r.count(area, "two edits")
+	pair := replayCase{area: area, source: "two edits", name: name}
+	outcome := "failed"
+	defer func() { r.recordOutcome(t, pair, outcome) }()
 	if len(sets) < 2 {
 		r.fail(t, area, name, srcValue, "no two fields to set together")
 		return
 	}
+	pair.product = sets[0].c.product
+	pair.id = sets[0].c.id + "+" + sets[1].c.id
 	name += ": " + sets[0].c.name + " and " + sets[1].c.name
 	original := d.seeded(t, sets[0].c)
 	os.WriteFile(d.path, original, 0o644)
@@ -1213,6 +1196,7 @@ func (r *replayRun) pair(t *testing.T, d *replayDoc, area string, sameItem bool)
 		r.fail(t, area, name, srcValue, fmt.Sprintf("Not saved: %v", out["errors"]))
 		return
 	}
+	outcome = "exercised"
 	again := d.open(t)
 	for _, x := range sets {
 		if got := x.c.field.readIn(again.Values[x.c.field.path[0].Key]); !sameValue(jsonRound(x.v), got) {
@@ -1265,9 +1249,14 @@ func (r *replayRun) candidates(d *replayDoc, c replayCase, cur any) []any {
 	add(wholeNumbers(first))
 	add(smallNumbers(first))
 	add(numbersAs(first, 0.002, replaySmallTable))
+	if c.source == srcTable || c.source == srcRules {
+		add(numbersAs(first, 1, replayOneTable))
+	}
 	if c.source == srcValue && (leaf.Kind == kindChoice || leaf.Kind == kindVChoice) {
 		for _, o := range leaf.Options {
-			if leaf.Kind == kindVChoice {
+			if n, err := strconv.Atoi(o); err == nil && numberChoices(leaf) {
+				add(float64(n)) // as the page sends it
+			} else if leaf.Kind == kindVChoice {
 				add(roundTripRule(o))
 			} else {
 				add(o)
@@ -1700,6 +1689,7 @@ func replayTables(dir string) {
 	os.WriteFile(filepath.Join(dir, replayTable), []byte("policy_year,rate\n1,0.01\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, replayWholeTable), []byte("policy_year,rate\n1,2\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, replaySmallTable), []byte("policy_year,rate\n1,0.001\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, replayOneTable), []byte("policy_year,rate\n1,1\n"), 0o644)
 }
 
 // replayLineModel is a model with one line of each product type, each on
@@ -1886,7 +1876,7 @@ func (r *replayRun) documents(t *testing.T) {
 					}
 				}
 				c.quiet = false
-				r.notExercised(c, fmt.Sprintf("%s (refused on each of %d start files)", why, len(docs)))
+				r.notExercised(t, c, fmt.Sprintf("%s (refused on each of %d start files)", why, len(docs)))
 			})
 			if kind == docFinancials {
 				r.pair(t, doc(0), "document", false)

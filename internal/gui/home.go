@@ -24,7 +24,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/scenarios"
-	"github.com/goccy/go-yaml"
 )
 
 // homeProduct is one product as a projection runs it: a line with no
@@ -214,7 +213,7 @@ func modelLines(files Files, model string) ([]lineForm, error) {
 	var p struct {
 		Lines []lineForm `yaml:"lines_of_business"`
 	}
-	if err := yaml.Unmarshal(raw, &p); err != nil {
+	if err := yamlx.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
 	return inheritLines(p.Lines), nil

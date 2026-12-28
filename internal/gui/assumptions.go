@@ -18,7 +18,6 @@ import (
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
-	"github.com/goccy/go-yaml"
 )
 
 // The assumption manager edits a liability assumptions YAML as a form. Every
@@ -129,9 +128,15 @@ type assumptionField struct {
 	Share bool `json:"share,omitempty"`
 	// Defaulted keys may be left out of the file, which means Default. The
 	// form always shows them, filled with Default when the file has none.
-	Defaulted bool   `json:"defaulted,omitempty"`
-	Group     string `json:"group,omitempty"`     // optional block the key belongs to
-	VecStart  int    `json:"vec_start,omitempty"` // policy year of a vector's first element
+	Defaulted bool `json:"defaulted,omitempty"`
+	// BlankWrites is the value a blank (Default, a blank rule) is written
+	// as while the field shows (its DependsOn holds): its declared blank
+	// meaning (BlankDefault), for a key the loader needs given there, where
+	// leaving it out would leave a file that does not load
+	// (blankwrites.go).
+	BlankWrites any    `json:"-"`
+	Group       string `json:"group,omitempty"`     // optional block the key belongs to
+	VecStart    int    `json:"vec_start,omitempty"` // policy year of a vector's first element
 	// First is the value "+ year" adds to an empty vector: 1 for a
 	// multiplier or scale (TestVectorFirstValues), else 0 (left out).
 	First any `json:"first,omitempty"`
@@ -162,10 +167,22 @@ type assumptionField struct {
 	// is its Default (Defaulted) or plainly none.
 	Blank        string              `json:"blank,omitempty"`
 	BlankDefault *yamlx.BlankDefault `json:"blank_default,omitempty"`
+	// PartBlanks are, for a block drawn whole, what the run uses for each
+	// choice inside it that the file leaves out, by its key: the loader's own
+	// declaration (mvaPartBlanks), which the page marks. Unlike Default,
+	// which is what the block starts from when switched on.
+	PartBlanks map[string]any `json:"part_blanks,omitempty"`
 	// Fill marks a key of a block a product always has (account_value for
 	// an FDA) that its page starts at Default when the file leaves it out
 	// (fillBlocks): a starting value, never a required input.
 	Fill bool `json:"-"`
+	// Parts marks a block whose settings an every-product file gives one by
+	// one (partKinds): opened there, its page starts with nothing filled in,
+	// as a setting not typed is each product's own.
+	Parts bool `json:"parts,omitempty"`
+	// Merges marks a block or rate an every-product file gives by its
+	// settings (partKinds): there a setting not typed is each product's own.
+	Merges bool `json:"merges,omitempty"`
 	// Prefill: a new list item starts with this key filled (a list item's
 	// key in another file kind's schema, meta.Prefill): a starting value,
 	// never a required input.
@@ -208,8 +225,9 @@ type assumptionField struct {
 	Floor *fieldPart `json:"floor,omitempty"`
 	// EmptyList lets a list field (kindVItemList) be saved empty, as
 	// []: for a list that may have no items (an endowment's survival
-	// benefits). Without it an empty list is refused, so a save cannot
-	// quietly drop a line's FIA strategies or secondary guarantees.
+	// benefits; riders and secondary guarantees switched on with none
+	// yet). Without it an empty list is refused, so a save cannot quietly
+	// drop a line's FIA strategies.
 	EmptyList bool `json:"-"`
 	// OmitEmpty leaves a vector out of the file when it is empty, for one
 	// whose key, even as [], switches on what it belongs to (the UL load
@@ -220,15 +238,23 @@ type assumptionField struct {
 	// in-force file ({from_inforce: a}): the page offers no From the
 	// in-force file view for it (TestNoRecordFields finds them).
 	NoRecord bool `json:"no_record,omitempty"`
+	// NoDefault marks a key the engine has no default for wherever the
+	// page draws it (the collateral's rate on standard loans, which only
+	// account value products take): its source menu offers no Default,
+	// since a blank would not run (loancollateral.go refuses the save).
+	NoDefault bool `json:"no_default,omitempty"`
 
 	// The form's schema (schema.go); placeField fills them by rule when a
 	// field leaves them out.
-	Name      string            `json:"name"`                 // plain words, as the form shows it; Label is the short label
-	Names     map[string]string `json:"names,omitempty"`      // a different name for some products
-	Feature   string            `json:"feature,omitempty"`    // the feature (features) that owns it; "" always on
-	DependsOn *dependsOn        `json:"depends_on,omitempty"` // shown only while another field has a value
-	Composite string            `json:"composite,omitempty"`  // the decrement it is part of
-	Role      string            `json:"role,omitempty"`       // its role there: base, scale, additive or shape
+	Name    string            `json:"name"`              // plain words, as the form shows it; Label is the short label
+	Names   map[string]string `json:"names,omitempty"`   // a different name for some products
+	Feature string            `json:"feature,omitempty"` // the feature (features) that owns it; "" always on
+	// HeldWith are the keys of a list's item that give this number its
+	// meaning (assumptions.ItemKeys): a sensitivity holds them together.
+	HeldWith  []string   `json:"held_with,omitempty"`
+	DependsOn *dependsOn `json:"depends_on,omitempty"` // shown only while another field has a value
+	Composite string     `json:"composite,omitempty"`  // the decrement it is part of
+	Role      string     `json:"role,omitempty"`       // its role there: base, scale, additive or shape
 	// Section, Block and Order are where the fallback layout
 	// (layout_fallback.go) places the field: its section, the sub-heading
 	// it sits under there (Credited rate, Surrender charges, ...; "" for
@@ -255,6 +281,9 @@ type assumptionField struct {
 	// of numbers: assumptions.NumericKeys) that a file over a base may
 	// scale or add to ({times: x}, {plus: x}) instead of replacing.
 	Operator bool `json:"operator,omitempty"`
+	// OperatorBase marks one of them an operator is refused on where the
+	// base gives no value (assumptions.NumericKey.NeedsBase).
+	OperatorBase bool `json:"operator_base,omitempty"`
 	// Rules is the subject a varies-by field's rules match: "" for
 	// policies (ruleDims), holdingRules for asset holdings
 	// (holdingRuleDims; assumptions.HoldingRules).
@@ -270,6 +299,24 @@ type assumptionField struct {
 	// field on Table on any page, and its table page reads and writes the
 	// table in that shape (spreadtable.go).
 	TableShape string `json:"table_shape,omitempty"`
+	// IsTable: the file a path key names is a table, copied into the model
+	// when it is picked outside it (tablePick), never a holdings, in-force
+	// or scenario file.
+	IsTable bool `json:"is_table,omitempty"`
+	// NoFlatRate: the table file key's loader takes no number in place of
+	// its file (assumptions.StandardInput.FlatRate false: the bonus cash
+	// value table), read from the loader, never set by hand. Its source
+	// menus offer no Value, in the field, a rule's row or a code's table,
+	// and a save writing one is refused before the file is written
+	// (flatRateRefusal, tableonly.go).
+	NoFlatRate bool `json:"no_flat_rate,omitempty"`
+	// NoTablePage: the field's value is a block of parts or a list of items
+	// (assumptions.BlockKeys, read from the loader's types, never set by
+	// hand; a document's list), so no one table stands for it: the page
+	// offers neither the arrow to its table page nor New table… on it, or
+	// on a part that has no page of its own (web/form.js tablePlace). A
+	// block with an inline table form of its own (an ART scale) keeps its.
+	NoTablePage bool `json:"no_table_page,omitempty"`
 	// TableKind is the kind of table (yamlx.TableKinds) the field's table
 	// input takes, where it declares one (CL4a): the table browser lists
 	// that kind first. It never hides a table or refuses one, and a run
@@ -361,13 +408,15 @@ func productsTaking(block string) []string {
 }
 
 func init() {
-	numeric := map[string]bool{}
+	numeric, needsBase := map[string]bool{}, map[string]bool{}
 	for _, k := range assumptions.NumericKeys() {
-		numeric[k.Key] = true
+		numeric[k.Key], needsBase[k.Key] = true, k.NeedsBase
 	}
-	overTime := assumptions.OverTimeKeys()
+	overTime, blocks := assumptions.OverTimeKeys(), assumptions.BlockKeys()
 	for i := range assumptionFields {
 		f := &assumptionFields[i]
+		_, form := dedicatedListOf(f.Key, f.Kind)
+		f.NoTablePage = blocks[f.Key] && form == "" && f.Kind != kindRateTable && f.Kind != kindVNumber
 		if b, ok := assumptions.NumericBlank(f.Key); ok {
 			f.BlankDefault = &b
 			if b.Class != yamlx.Multiplicative && f.Blank != "" {
@@ -384,7 +433,14 @@ func init() {
 		}
 		assumptionFields[i].Products = productsTaking(fieldBlock(assumptionFields[i].Key))
 		assumptionFields[i].Operator = numeric[assumptionFields[i].Key] && !assumptionFields[i].ValueOnly
+		assumptionFields[i].OperatorBase = assumptionFields[i].Operator && needsBase[assumptionFields[i].Key]
 		assumptionFields[i].Indexes = overTime[assumptionFields[i].Key]
+		// Every file an assumptions file names is a table.
+		f.Parts, f.Merges = mapKinds[f.Kind] && partKinds[f.Kind], partKinds[f.Kind]
+		assumptionFields[i].IsTable = f.Kind == kindPath || f.Kind == kindVPath
+		if si, ok := assumptions.StandardInputOf(f.Key); ok && f.Kind == kindVPath {
+			f.NoFlatRate = !si.FlatRate
+		}
 	}
 }
 
@@ -454,13 +510,13 @@ var loanFields = []assumptionField{
 	{Key: "policy_loans.type", Section: "Policy loans", Label: "Loan type", Kind: kindChoice, Group: optionalLoanKeys,
 		Options: assumptions.LoanTypeValues, Defaulted: true, Default: assumptions.LoanTypeValues[0],
 		Help: "'standard': the loaned value moves to a fixed collateral account. 'participating': it stays in the account value and keeps earning its credited rate or index credits, so the loan's net cost is the rate charged less what it earns."},
-	{Key: "policy_loans.charged_rate", Blank: "each policy's own loan rate from the in-force file", Section: "Policy loans", Label: "Loan rate", Kind: kindVRate, Group: optionalLoanKeys, Default: 0.06, Unit: "annual",
-		Help: "Annual effective rate charged on the loan balance and added to it, the same every year. A record's own loan rate replaces it. Blank: each policy's own loan rate, from the in-force file."},
+	{Key: "policy_loans.charged_rate", Blank: "each policy's own loan rate from the in-force file, 0% where it has none", Section: "Policy loans", Label: "Loan rate", Kind: kindVRate, Group: optionalLoanKeys, Default: 0.06, Unit: "annual",
+		Help: "Annual effective rate charged on the loan balance and added to it, the same every year. A record's own loan rate replaces it. Blank: each policy's own loan rate from the in-force file, 0% where it has none."},
 	{Key: "policy_loans.charged_rate_by_policy_year", Section: "Policy loans", Label: "Loan rate charged by policy year", Legacy: true, OmitDefault: true, Kind: kindVector, Group: optionalLoanKeys, VecStart: 1, Defaulted: true, Default: []any{},
 		Help: "Loan rates are constant: the loader reads this only when every value is equal, as the one rate. Give the loan rate instead."},
 	{Key: "policy_loans.credited_rate_on_collateral", Section: "Policy loans", Label: "Collateral earns", Kind: kindVNumber, Group: optionalLoanKeys, Default: 0.04, Unit: "annual",
-		DependsOn: loanStandard,
-		Help:      "Annual effective rate credited on the loaned part of the account value (the collateral account), the same every year, for standard loans on universal life, indexed universal life and interest-sensitive whole life."},
+		DependsOn: loanStandard, NoDefault: true,
+		Help: "Annual effective rate credited on the loaned part of the account value (the collateral account), the same every year, for standard loans on universal life, indexed universal life and interest-sensitive whole life."},
 	{Key: "policy_loans.credited_rate_on_collateral_by_policy_year", Section: "Policy loans", Label: "Rate credited on the collateral by policy year", Legacy: true, OmitDefault: true, Kind: kindVector, Group: optionalLoanKeys, VecStart: 1, Defaulted: true, Default: []any{},
 		DependsOn: loanStandard,
 		Help:      "Loan rates are constant: the loader reads this only when every value is equal, as the one rate. Give the rate the collateral earns instead."},
@@ -493,7 +549,7 @@ var loanFields = []assumptionField{
 // riderFields is the riders list (preneed, whole life, term, endowment, UL,
 // IUL and ISWL).
 var riderFields = []assumptionField{
-	{Key: "riders", Section: "Riders", Label: "Riders", Kind: kindVItemList, Group: "riders",
+	{Key: "riders", Section: "Riders", Label: "Riders", Kind: kindVItemList, Group: "riders", EmptyList: true,
 		Default:   []any{map[string]any{"name": "ADB", "kind": "accidental_death", "claim_rate": map[string]any{"table": ""}}},
 		ListPaths: []string{"claim_rate.table", "claim_cost_per_1000.table", "incidence.table", "mortality.table", "premium_per_1000.table"},
 		Help:      "The riders a policy can hold. Add each rider below: its kind, its claims and premium, and how long it covers. The in-force file's rider codes are matched to them in Policy details › Riders."},
@@ -655,7 +711,7 @@ var baseFields = []assumptionField{
 			{ID: string(assumptions.FlatMultipleDeterioration), Label: "Flat multiple by post-level year"}},
 		Help: "Static: the persisters' extra mortality is set once, at the jump, and wears off as select rates grade to ultimate. Cohort: lapsers and persisters are followed year by year, so deaths add up. Flat multiple: a multiple of the persisters' rate by post-level year."},
 	{Key: "post_level_term.flat_multiple", Section: "Post-level term", Label: "Deterioration multiple by post-level year", Kind: kindVVector, Group: optionalPLTKeys, VecStart: 1, First: 1.0, Unit: "× base mortality",
-		Defaulted: true, Default: []any{}, DependsOn: &dependsOn{Key: "post_level_term.deterioration_method", Values: []string{string(assumptions.FlatMultipleDeterioration)}},
+		Defaulted: true, Default: []any{}, BlankWrites: []any{1.0}, DependsOn: &dependsOn{Key: "post_level_term.deterioration_method", Values: []string{string(assumptions.FlatMultipleDeterioration)}},
 		Help: "The persisters' mortality is multiplied by this by post-level year; a 1 ends the deterioration."},
 	{Key: "post_level_term.excess_lapse_reference", Section: "Post-level term", Label: "Excess lapse reference by post-level year", Kind: kindVVector, Group: optionalPLTKeys, VecStart: 1,
 		Defaulted: true, Default: []any{}, DependsOn: &dependsOn{Key: "post_level_term.deterioration_method", Values: []string{string(assumptions.CohortDeterioration)}},
@@ -702,7 +758,7 @@ var baseFields = []assumptionField{
 	{Key: "premium.bonus_by_policy_year", Section: "Premium", Label: "Premium bonus by policy year", Kind: kindVVector, Group: optionalPremKeys, Unit: "share of premium", VecStart: 1, Defaulted: true, Default: []any{},
 		Help: "Share of each premium credited to the account value on top of the premium, in policy years 1, 2, …: 0.03, 0 is a first-year bonus. FDA and UL."},
 	{Key: "premium.mode", Section: "Premium", Label: "Premium mode", Kind: kindVChoice, Group: optionalPremKeys,
-		Options: assumptions.PremiumModeValues, Inforce: "premium_mode",
+		Options: assumptions.PremiumModeValues, Inforce: "premium_mode", Blank: "each policy's own mode",
 		Help: "How often each policy pays: annual, semiannual, quarterly or monthly (single on a deferred annuity only). Can vary by policy. Blank: each record's premium_mode from the in-force file."},
 	{Key: "premium.scale_by_policy_year", Section: "Premium", Label: "Premium scale by policy year", Kind: kindVVector, Group: optionalPremKeys, VecStart: 1, First: 1.0, Defaulted: true, Default: []any{}, OmitEmpty: true,
 		Help: "Multiplies each record's premium, by policy year: 1, 1, 1, 1, 1, 1.6 steps it up in year 6; 0 is a premium holiday. Periodic premiums only, not with 'fixed pct' or post-level term. A record's own premiums by year replace it. Blank: level."},
@@ -782,8 +838,9 @@ var fdaFields = []assumptionField{
 		Help: "Whether the contract guarantees its interest rates on premiums paid after issue. Read only by the US statutory reserve (CARVM): a flexible premium contract needs it, as the annuity valuation rate adds 0.05 to its weight without the guarantee."},
 
 	{Key: "account_value.contract.market_value_adjustment", Blank: "no adjustment (a blank market rate); a blank period is the guarantee period", Section: "Market value adjustment", Label: "Market value adjustment", Kind: kindVMVA, Group: optionalMVAKeys,
-		Default: map[string]any{"formula": "standard", "limit_to_surrender_charge": false, "period_months": 12, "renews": true, "market_rate": map[string]any{"tenor": "5y", "scalar": 1.0, "spread": 0.0}},
-		Help:    "On surrender, the account value above the free withdrawal is paid times 1 plus the MVA less the surrender charge. The MVA compares the crediting rate declared for the guarantee period with the market rate today (the spread is on the market rate only), over the years left in the period; none after the period unless it renews, nor on withdrawals. Its period must be the crediting's guarantee period."},
+		PartBlanks: mvaPartBlanks(assumptions.ContractMVABlanks),
+		Default:    map[string]any{"formula": "standard", "limit_to_surrender_charge": false, "period_months": 12, "renews": true, "market_rate": map[string]any{"tenor": "5y", "scalar": 1.0, "spread": 0.0}},
+		Help:       "On surrender, the account value above the free withdrawal is paid times 1 plus the MVA less the surrender charge. The MVA compares the crediting rate declared for the guarantee period with the market rate today (the spread is on the market rate only), over the years left in the period; none after the period unless it renews, nor on withdrawals. Its period must be the crediting's guarantee period."},
 	{Key: "account_value.contract.glwb", Blank: "no withdrawals and no use (0 at every age)", Section: "GLWB rider", Label: "Lifetime income riders", Kind: kindVItemList, Group: "account_value.contract.glwb", ListPaths: []string{"withdrawal_pct_table"},
 		Default: map[string]any{"withdrawal_pct_by_age": []any{map[string]any{"age": 65, "value": 0.05}}, "utilization_by_age": []any{map[string]any{"age": 65, "value": 1.0}}},
 		Help:    "Guaranteed lifetime withdrawal benefit: a benefit base that rolls up and steps up, and guaranteed withdrawals from it, paid by the company for life once the account value runs out. One rider every policy holds, or several designs, each policy holding the one its in-force glwb_rider names."},
@@ -874,7 +931,7 @@ var ulFields = []assumptionField{
 	{Key: "universal_life.net_cash_value_trigger_from_policy_year", Blank: "from issue (policy year 1)", Fill: true, Section: "Universal life", Label: "Net cash value trigger from policy year", Kind: kindVNumber, Group: ulKeys, Defaulted: true, Default: 1.0, Unit: "policy year",
 		Help: "With lapse on 'net cash value': the first policy year tested on it; before it, only an empty account value is a default. 1 tests from issue, defaulting a new sale whose surrender charge exceeds its account value; 11, for example, gives a no-lapse period."},
 
-	{Key: "universal_life.secondary_guarantees", Blank: "none; a guarantee with no kind or duration holds nothing", Section: "Secondary guarantees", Label: "Secondary guarantees", Kind: kindVItemList, Group: optionalSGKeys,
+	{Key: "universal_life.secondary_guarantees", Blank: "none; a guarantee with no kind or duration holds nothing", Section: "Secondary guarantees", Label: "Secondary guarantees", Kind: kindVItemList, Group: optionalSGKeys, EmptyList: true,
 		Default:   []any{map[string]any{"name": "sg_specified", "kind": "specified_premium", "lifetime": true, "specified_premium_annual": 1200.0}},
 		ListPaths: []string{"coi.table", "minimum_premium_annual.table"},
 		Help:      "No-lapse guarantees: a policy whose account value runs out stays in force while a guarantee still in its term passes its test. Add each guarantee below: its kind, its term, catch-up and its kind's terms."},
@@ -892,7 +949,8 @@ var ulFields = []assumptionField{
 // with an FDA's account_value block take the same labels and help.
 var fiaFields = []assumptionField{
 	{Key: "fixed_indexed_annuity.contract.market_value_adjustment", Blank: "no adjustment without a market rate; the reference rate is the fixed account’s guaranteed rate, or no adjustment when there is no fixed account", Section: "Market value adjustment", Label: "Market value adjustment", Kind: kindVMVA, Group: "fixed_indexed_annuity.contract.market_value_adjustment",
-		Help: "The adjustment compares the reference and market rates over the time left in the period. It applies to a surrender and to the part of a withdrawal above the free amount."},
+		PartBlanks: mvaPartBlanks(assumptions.ContractMVABlanks),
+		Help:       "The adjustment compares the reference and market rates over the time left in the period. It applies to a surrender and to the part of a withdrawal above the free amount."},
 
 	{Key: "fixed_indexed_annuity.premium_type", Fill: true, Section: "Fixed indexed annuity", Label: "Premium type", Kind: kindChoice, Group: fiaKeys,
 		Options: names(assumptions.SinglePremium, assumptions.FlexiblePremium), Defaulted: true, Default: "single",
@@ -1134,8 +1192,9 @@ var iswlFields = []assumptionField{
 		Options: []string{"false"}, Defaulted: true, Default: "false",
 		Help: "Not available in Actuarigo for interest-sensitive whole life: a lapse takes the cash value."},
 	{Key: "interest_sensitive_whole_life.market_value_adjustment", Blank: "no adjustment (a blank market rate)", Section: "Interest-sensitive whole life", Label: "Market value adjustment", Kind: kindVMVA, Group: optionalISWLMVA,
-		Default: map[string]any{"renews": true, "market_rate": map[string]any{"tenor": "10y", "scalar": 1.0, "spread": 0.0}},
-		Help:    "Adjusts the fund's surrender value first, comparing the accumulation rate declared for the guarantee period with the market rate today, compounded over the years left. The period is the accumulation rate's guarantee period (if set here, it must be the same). Death benefits, withdrawals and increased sum assured take none. Needs a % of fund surrender charge."},
+		PartBlanks: mvaPartBlanks(assumptions.ISWLMVABlanks),
+		Default:    map[string]any{"renews": true, "market_rate": map[string]any{"tenor": "10y", "scalar": 1.0, "spread": 0.0}},
+		Help:       "Adjusts the fund's surrender value first, comparing the accumulation rate declared for the guarantee period with the market rate today, compounded over the years left. The period is the accumulation rate's guarantee period (if set here, it must be the same). Death benefits, withdrawals and increased sum assured take none. Needs a % of fund surrender charge."},
 }
 
 // ruleDims are the policy characteristics a rule can match on, in the order
@@ -1160,6 +1219,8 @@ type rule struct {
 	// from_inforce, codes): the page shows it read-only, and it is written
 	// back as it was. The assumption is then this one rule.
 	Raw any `json:"raw,omitempty"`
+	// NoValue, on a save, writes a rule with no value (linkBlankRows).
+	NoValue bool `json:"-"`
 }
 
 // rawYAML is a value to write back as the file gave it (rule.Raw).
@@ -1169,7 +1230,7 @@ type rawYAML struct{ v any }
 // it reads values from the in-force file (from_inforce, codes, default).
 func rawRules(node any) ([]rule, bool) {
 	isValueKey := func(m map[string]any) bool {
-		for _, k := range []string{"from_inforce", "from_table", "codes", "default"} {
+		for _, k := range []string{"from_inforce", "from_table", "codes", "default", yamlx.FromBaseKey} {
 			if _, ok := m[k]; ok {
 				return true
 			}
@@ -1196,7 +1257,7 @@ func rawRules(node any) ([]rule, bool) {
 // keys the file leaves out are nil.
 func parseAssumptions(raw []byte) (map[string]any, error) {
 	var doc map[string]any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := yamlx.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
 	if doc == nil {
@@ -1228,6 +1289,12 @@ func parseAssumptions(raw []byte) (map[string]any, error) {
 		}
 		if f.Kind == kindVItemList { // one list for every policy
 			out[f.Key] = []rule{{When: map[string]any{}, Value: node}}
+			continue
+		}
+		// A Model 805 formula is not a numeric rule. Keep the complete
+		// formula when saving other terms, including the CMT series.
+		if m, ok := node.(map[string]any); ok && strings.HasSuffix(f.Key, ".minimum_cash_value.rate") && m["model805"] != nil {
+			out[f.Key] = []rule{{When: map[string]any{}, Raw: m}}
 			continue
 		}
 		rules, err := toRules(node)
@@ -1267,6 +1334,7 @@ func lookup(doc map[string]any, key string) (any, bool) {
 // toRules turns a Varying node into rules, normalizing the conditions (one
 // plan or a list → a list; M/F → male/female).
 func toRules(node any) ([]rule, error) {
+	node = withoutStops(node)
 	if rules, ok := rawRules(node); ok {
 		return rules, nil
 	}
@@ -1523,13 +1591,14 @@ func emitOverrides(values map[string]any, overrides map[string]bool, ops map[str
 `)
 	fmt.Fprintf(&b, "\n%s: %d\n%s: %s\n", yamlx.FormatVersionKey, upgrade.Current(upgrade.KindLiability), yamlx.ExtendsKey, yamlString(relTo(dir, base)))
 	baseDoc, _, _, _ := yamlx.LoadMergedWith(base, assumptions.Options(nil))
-	return emitOwnKeys(&b, values, overrides, ops, dir, baseDoc)
+	return emitOwnKeys(&b, values, overrides, ops, dir, baseDoc, nil)
 }
 
 // emitAllLines writes a sensitivity's all-lines file (internal/runner
 // alllines.go) with only the keys in overrides: no extends and no
-// basis_name, as it is merged over every line's assumptions.
-func emitAllLines(values map[string]any, overrides map[string]bool, ops map[string]fieldOp, dir string) ([]byte, error) {
+// basis_name, as it is merged over every line's assumptions. rules are the
+// blocks written as rules though they have one value (rulesKept).
+func emitAllLines(values map[string]any, overrides map[string]bool, ops map[string]fieldOp, dir string, rules func(key string) bool) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(`# A sensitivity's all-lines file, saved by the Actuarigo GUI: merged over every line's
 # assumptions, each key below replacing the line's own (a line's product that does not take
@@ -1538,12 +1607,14 @@ func emitAllLines(values map[string]any, overrides map[string]bool, ops map[stri
 # merged into it key by key. Paths are relative to this file.
 `)
 	fmt.Fprintf(&b, "\n%s: %d\n", yamlx.FormatVersionKey, upgrade.Current(upgrade.KindLiability))
-	return emitOwnKeys(&b, values, overrides, ops, dir, nil)
+	return emitOwnKeys(&b, values, overrides, ops, dir, nil, rules)
 }
 
 // emitOwnKeys writes the keys in overrides after a file's header, and a
-// key with an operator (ops) as the operator.
-func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bool, ops map[string]fieldOp, dir string, base *yamlx.Node) ([]byte, error) {
+// key with an operator (ops) as the operator. rules, on every product, says
+// which blocks of one value are written as rules (rulesKept): the others are
+// written as their parts (blockparts.go). nil elsewhere: all are rules.
+func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bool, ops map[string]fieldOp, dir string, base *yamlx.Node, rules func(key string) bool) ([]byte, error) {
 	if err := checkOps(ops); err != nil {
 		return nil, err
 	}
@@ -1586,7 +1657,7 @@ func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bo
 		}
 		if v == nil {
 			switch {
-			case f.Group != "" && groupOff(f.Group, values):
+			case f.Group != "" && blockOff(f.Group, values, overrides, ops, base):
 				// The block is off: written once, as group: ~, where the
 				// base sets it (inherited); a block the base does not set
 				// is left out whole. With no base (an all-lines file, a
@@ -1599,6 +1670,10 @@ func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bo
 						fmt.Fprintf(b, "%s%s: ~\n", ind, leaf)
 					}
 				}
+			case f.Group != "" && nothingSet(f.Group, values, overrides, ops) && (!inherited(base, f.Group) || base == nil && optionalBlock(f.Group)):
+				// Cleared alone, in a block the base does not set, or that
+				// some product may not have: left out (key: ~ would give
+				// the product the block).
 			default:
 				// Only this key is removed from the base (the rate given
 				// by policy year in place of the base's one rate; the lapse
@@ -1617,17 +1692,33 @@ func emitOwnKeys(b *bytes.Buffer, values map[string]any, overrides map[string]bo
 			}
 			continue
 		}
+		inParts := rules != nil && !rules(f.Key)
+		if inParts && f.Kind == kindVImprove && noPart(v) {
+			continue // opened on every product, nothing typed
+		}
 		ind, leaf := nw.open(f.Key)
 		var text string
 		var err error
-		if rules, rerr := decodeRules(v); mapKinds[f.Kind] && rerr == nil && len(rules) == 1 && len(rules[0].When) == 0 {
+		if rs, rerr := decodeRules(v); mapKinds[f.Kind] && rerr == nil && len(rs) == 1 && len(rs[0].When) == 0 {
 			var s string
-			s, err = emitValue(f.Kind, rules[0].Value, dir)
+			s, err = emitValue(f.Kind, rs[0].Value, dir)
 			text = fmt.Sprintf("\n%s  - {value: %s}", ind, s)
+			if parts, ok := partsText(f, rs[0].Value, s); err == nil && inParts && ok {
+				text = " " + parts
+			}
 		} else {
 			text, err = emitField(f, v, dir, ind)
-			if err == nil && liabilityMapRemoval(f) {
+			if _, given := v.(listChanges); err == nil && !given && liabilityMapRemoval(f) {
 				text = withMapRemovals(text, base.At(f.Key))
+			}
+			if err == nil && base == nil {
+				parts, ok := "", false
+				if f.Kind == kindVRate && inParts && !strings.Contains(text, "\n") {
+					parts, ok = partsText(f, v, text)
+				}
+				if text = wholeRate(f, text, ind); ok {
+					text = " " + parts
+				}
 			}
 		}
 		if err != nil {
@@ -1683,11 +1774,53 @@ func groupOff(group string, values map[string]any) bool {
 	return true
 }
 
+// blockOff reports whether a save switches a block off as one (block: ~):
+// it sets the block's own key (a list: secondary guarantees) or every key of
+// the block at none, with no operator, as a feature's Off does. One key
+// cleared, or a feature that is only part of the block, is that key alone at
+// none: the block's other keys are the base's. A key may be missing where
+// not every product that takes the block takes it (the page does not hold it
+// when no product of the run does) and, in a feature's block, where the base
+// does not set it (Off over a base, and a dividend method changed, send the
+// keys the base sets; onlyCleared tells one cleared).
+func blockOff(group string, values map[string]any, set map[string]bool, ops map[string]fieldOp, base *yamlx.Node) bool {
+	if !nothingSet(group, values, set, ops) {
+		return false
+	}
+	taking := productsTaking(fieldBlock(group))
+	everyTaker := func(g assumptionField) bool {
+		return !slices.ContainsFunc(taking, func(p string) bool { return len(g.Products) > 0 && !slices.Contains(g.Products, p) })
+	}
+	feature := base != nil && featureOf(group) != ""
+	return set[group] || !slices.ContainsFunc(assumptionFields, func(g assumptionField) bool {
+		return g.Group == group && !set[g.Key] && everyTaker(g) && !(feature && !inherited(base, g.Key))
+	})
+}
+
+// nothingSet reports whether a save gives no key of a block a value or an
+// operator.
+func nothingSet(group string, values map[string]any, set map[string]bool, ops map[string]fieldOp) bool {
+	return groupOff(group, values) && !slices.ContainsFunc(assumptionFields, func(g assumptionField) bool {
+		_, op := ops[g.Key]
+		return op && set[g.Key] && g.Group == group
+	})
+}
+
+// optionalBlock reports whether a product may leave a block out: a
+// feature's, or one inside another block. The rest are a product's own
+// (universal_life, premium), in every product that takes them.
+func optionalBlock(group string) bool {
+	return featureOf(group) != "" || strings.Contains(group, ".")
+}
+
 func indent(n int) string { return strings.Repeat("  ", n) }
 
 // emitField returns the text after "key:" (a leading space for inline values,
 // or a newline and indented lines for block values).
 func emitField(f assumptionField, v any, dir, ind string) (string, error) {
+	if c, ok := v.(listChanges); ok {
+		return c.render(ind), nil
+	}
 	switch f.Kind {
 	case kindText, kindChoice, kindBool:
 		switch v.(type) {
@@ -1699,6 +1832,9 @@ func emitField(f assumptionField, v any, dir, ind string) (string, error) {
 			}
 		}
 		if f.List {
+			if s, ok := v.(string); ok && textList(s) == "[]" {
+				return "", errOmit // the box emptied: the blank, not a list of none
+			}
 			return " " + textList(v), nil
 		}
 		return " " + yamlString(fmt.Sprint(v)), nil
@@ -1761,15 +1897,18 @@ func emitField(f assumptionField, v any, dir, ind string) (string, error) {
 		return "", err
 	}
 	if len(rules) == 0 {
-		return "", errors.New("no value")
+		return "", errOmit // every rule removed: blank again
 	}
 	if len(rules) == 1 && rules[0].Raw != nil {
 		return " " + flow(rules[0].Raw), nil
 	}
-	if len(rules) == 1 && len(rules[0].When) == 0 && rules[0].Value == nil && (f.Defaulted || f.Kind == kindVNumber) {
+	if len(rules) == 1 && len(rules[0].When) == 0 && rules[0].Value == nil && (f.Defaulted || f.Kind == kindVNumber || f.Kind == kindVRate) {
 		// A blank number takes the loader's declared blank meaning. Do
 		// not send nil to the numeric renderer, or write a synthetic 0.
 		return "", errOmit
+	}
+	if len(rules) == 1 && len(rules[0].When) == 0 && f.Kind == kindVART && blankART(rules[0].Value) {
+		return "", errOmit // neither part given: the loader's blank meaning
 	}
 	if len(f.ListPaths) > 0 && len(rules) == 1 {
 		rules[0].Value = relListPaths(rules[0].Value, f.ListPaths, dir)
@@ -1809,17 +1948,43 @@ func emitField(f assumptionField, v any, dir, ind string) (string, error) {
 	}
 	var b strings.Builder
 	for i, r := range rules {
-		val := r.Value
-		// A rule left blank on a number that starts blank (UI02_2d) is that
-		// number's blank meaning, its Default: the same as before the page
-		// started it blank.
-		if val == nil && startsBlankNumber(f.Key) {
-			val = f.Default
+		if r.NoValue {
+			cond, err := emitWhen(r.When)
+			if err != nil {
+				return "", fmt.Errorf("rule %d: %w", i+1, err)
+			}
+			if cond = strings.TrimSuffix(cond, ", "); cond == "" {
+				cond = "value: ~" // every other record, blank
+			}
+			fmt.Fprintf(&b, "\n%s  - {%s}", ind, cond)
+			continue
 		}
-		s, err := emitValue(f.Kind, val, dir)
+		val := r.Value
+		// A rule left blank is written as the value the key left out runs
+		// at, its Default, or blank where that is not one number.
+		blank := false
+		if val == nil {
+			val, blank = blankRuleValue(f)
+		}
+		if val == nil && !blank && f.Kind == kindVNumber {
+			return "", fmt.Errorf(noRuleValue, i+1)
+		}
+		s, err := "~", error(nil)
+		// (A rate left blank in a rule, its floor too, is written blank:
+		// the loader reads the key's own blank for the rule's policies.)
+		if !(val == nil && f.Kind == kindVNumber || f.Kind == kindVRate && (val == nil || blankSource(val))) {
+			s, err = emitValue(f.Kind, val, dir)
+		}
+		// A rule cannot be left out: its policies would match no rule.
 		if errors.Is(err, errOmit) {
-			// A rule cannot be left out: its policies would match no rule.
-			err = errors.New("choose a table file")
+			switch f.Kind {
+			case kindVChoice: // written blank: its policies run at the blank's meaning
+				s, err = `""`, nil
+			case kindVPath:
+				err = errors.New("choose a table file")
+			default:
+				err = errors.New("give it a value")
+			}
 		}
 		if err != nil {
 			return "", fmt.Errorf("rule %d: %w", i+1, err)
@@ -1901,7 +2066,7 @@ func decodeRules(v any) ([]rule, error) {
 		if when == nil {
 			when = map[string]any{}
 		}
-		out = append(out, rule{When: when, Value: m["value"], Raw: m["raw"]})
+		out = append(out, rule{When: when, Value: m["value"], Raw: m["raw"], NoValue: m["no_value"] == true})
 	}
 	return out, nil
 }
@@ -1939,7 +2104,8 @@ func emitWhen(when map[string]any) (string, error) {
 			if err1 != nil || err2 != nil {
 				return "", errors.New("issue_age must be two whole numbers")
 			}
-			fmt.Fprintf(&b, "issue_age: [%d, %d], ", int(lo), int(hi))
+			// (One that is not whole is the file's own: newPartAges.)
+			fmt.Fprintf(&b, "issue_age: [%s, %s], ", fmtNum(lo), fmtNum(hi))
 		default: // plan, uw_class, cohort, an attribute
 			if m, ok := v.(map[string]any); ok {
 				r, err := emitRange(d, m)
@@ -2038,6 +2204,36 @@ func atDefault(f assumptionField, v any) bool {
 	return fmt.Sprint(x) == fmt.Sprint(d)
 }
 
+// noRuleValue refuses a rule left blank on an asset holding's number.
+const noRuleValue = "rule %d has no value; give it one"
+
+// blankRuleValue is what a rule with no value is written as on a field: the
+// value the key left out runs at; nil (written blank, value: ~) where that
+// is not one number (the deemed maturity, a stop age of never), which the loader reads as the key
+// left out for the rule's policies. ok is false on an asset holding's rules,
+// where a blank can mean the portfolio's own value.
+func blankRuleValue(f assumptionField) (v any, ok bool) {
+	b, declared := assumptions.NumericBlank(f.Key)
+	x, number := b.Number()
+	switch {
+	case startsBlankNumber(f.Key) && (number || !declared || f.Kind != kindVNumber):
+		return f.Default, true
+	case f.Rules == holdingRules:
+	case f.Kind == kindVNumber:
+		if number {
+			return x, true
+		}
+		return nil, true
+	case f.Kind == kindVChoice && f.Defaulted:
+		if s, _ := f.Default.(string); s != "" {
+			return s, true
+		}
+	case f.Kind == kindVChoice:
+		return "", true // written blank: each policy's own (premium.mode)
+	}
+	return nil, false
+}
+
 // omitted reports whether a field's value is left out of the file: one value
 // for every policy, left blank.
 func omitted(f assumptionField, v any, dir string) bool {
@@ -2091,13 +2287,16 @@ func emitValue(kind string, v any, dir string) (string, error) {
 		if !ok {
 			return "", errors.New("expected start_age and rates")
 		}
-		age, err := leafNumber(m["start_age"], true)
-		if err != nil {
-			return "", fmt.Errorf("start_age: %w", err)
-		}
 		rates, err := emitVector(m["rates"])
 		if err != nil {
 			return "", err
+		}
+		if m["start_age"] == nil || m["start_age"] == "" {
+			return fmt.Sprintf("{rates: %s}", rates), nil // blank: the loader's age 0
+		}
+		age, err := leafNumber(m["start_age"], true)
+		if err != nil {
+			return "", fmt.Errorf("start_age: %w", err)
 		}
 		return fmt.Sprintf("{start_age: %s, rates: %s}", age, rates), nil
 	case kindVCashValue:
@@ -2162,7 +2361,7 @@ func emitValue(kind string, v any, dir string) (string, error) {
 		}
 		list, ok := v.([]any)
 		if !ok || len(list) == 0 {
-			return "", errors.New("expected a list of strategies")
+			return "", errors.New("none given: add one")
 		}
 		b, err := json.Marshal(list)
 		return string(b), err
@@ -2198,9 +2397,35 @@ func (f *flowMap) number(key string, required bool) {
 	f.add(key, s)
 }
 
+// blankART reports whether an ART scale has neither its age nor any rate
+// given: a switch just turned on, left as drawn.
+func blankART(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v == nil
+	}
+	rates, list := m["rates"].([]any)
+	return (m["start_age"] == nil || m["start_age"] == "") && (m["rates"] == nil || m["rates"] == "" || list && len(rates) == 0)
+}
+
+// wholeLeaf is leafNumber for a whole number of a block, at its key: a
+// fraction typed is a value the field cannot take (yamlx.NotWhole, the key
+// in words), never rounded or cut.
+func wholeLeaf(key string, v any) (string, error) {
+	if n, err := num(v); err == nil && n != math.Trunc(n) {
+		return "", yamlx.NotWhole(strings.ReplaceAll(key, "_", " "), n, "")
+	}
+	s, err := leafNumber(v, true)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", key, err)
+	}
+	return s, nil
+}
+
 // leafNumber writes a number of a block: the number (a whole one when
-// whole is set), or, read per record from an in-force attribute, the
-// {from_inforce: a, default: d} the page gives (assumptions/blockleaves.go).
+// whole is set), or the read per policy the page gives, {from_inforce: a,
+// default: d} or {from_table: f}, with every other key it holds (a table's
+// columns and between, an operator's apply: assumptions/blockleaves.go).
 func leafNumber(v any, whole bool) (string, error) {
 	write := func(x any) (string, error) {
 		n, err := num(x)
@@ -2221,7 +2446,9 @@ func leafNumber(v any, whole bool) (string, error) {
 		if t == nil || file == "" {
 			return "", errors.New("choose the table to read it from")
 		}
-		return "{from_table: " + yamlString(file) + "}", nil
+		read := maps.Clone(m)
+		read["from_table"] = file
+		return flow(read), nil
 	}
 	attr := strings.TrimSpace(fmt.Sprint(m["from_inforce"]))
 	if m["from_inforce"] == nil || attr == "" {
@@ -2230,21 +2457,23 @@ func leafNumber(v any, whole bool) (string, error) {
 	if err := assumptions.CheckAttributeName(attr); err != nil {
 		return "", err
 	}
-	out := "{from_inforce: " + attr
+	read := maps.Clone(m)
+	read["from_inforce"] = attr
 	if d := m["default"]; d != nil && strings.TrimSpace(fmt.Sprint(d)) != "" {
-		s, err := write(d)
-		if err != nil {
+		if _, err := write(d); err != nil {
 			return "", fmt.Errorf("blank cells: %w", err)
 		}
-		out += ", default: " + s
+		read["default"], _ = num(d)
+	} else {
+		delete(read, "default")
 	}
-	return out + "}", nil
+	return flow(read), nil
 }
 
 // source writes a rate source; one not given is left out (the loader says
 // where one is needed: a product being finished writes what it has).
 func (f *flowMap) source(key string) {
-	if f.m[key] == nil {
+	if f.m[key] == nil || blankSource(f.m[key]) {
 		return
 	}
 	s, err := emitRateSource(f.m[key])
@@ -2252,6 +2481,21 @@ func (f *flowMap) source(key string) {
 		f.err = fmt.Errorf("%s: %w", key, err)
 	}
 	f.add(key, s)
+}
+
+// blankSource reports a rate source with nothing given ({}, its one rate
+// put on Default): blank, as the loader reads it (rateSourceFile.blank).
+func blankSource(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, x := range m {
+		if x != nil && x != "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *flowMap) String() string { return "{" + strings.Join(f.fields, ", ") + "}" }
@@ -2289,7 +2533,8 @@ func readPerPolicy(x any) bool { _, ok := x.(map[string]any); return ok }
 // no floor as the number, else the rate source with its floor, such as
 // {tenor: 5y, scalar: 1, spread: 0, floor: 0.015}; a number of it read per
 // policy as leafNumber writes it ({rate: {from_inforce: a}, floor:
-// {from_table: f}}).
+// {from_table: f}}). A floor with the rate on Default is written alone
+// ({floor: 0.02}): the loader's rate of 0, never below the floor.
 func emitRate(v any) (string, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -2315,13 +2560,20 @@ func emitRate(v any) (string, error) {
 			return fmtNum(n), nil
 		}
 	}
-	s, err := emitRateSource(src)
-	if err != nil || floor == nil || floor == "" {
-		return s, err
+	floorAlone := floor != nil && floor != "" && blankSource(src)
+	s := ""
+	if !floorAlone {
+		var err error
+		if s, err = emitRateSource(src); err != nil || floor == nil || floor == "" {
+			return s, err
+		}
 	}
 	n, err := leafNumber(floor, false)
 	if err != nil {
 		return "", fmt.Errorf("floor: %w", err)
+	}
+	if floorAlone {
+		return "{floor: " + n + "}", nil
 	}
 	return strings.TrimSuffix(s, "}") + ", floor: " + n + "}", nil
 }
@@ -2380,9 +2632,17 @@ func (f *flowMap) creditingSource(key string) {
 	f.add(key, e.String())
 }
 
+// mvaPartBlanks is a loader's MVA blanks by their keys in the file.
+func mvaPartBlanks(b assumptions.MVABlanks) map[string]any {
+	return map[string]any{"formula": string(b.Formula), "limit_to_surrender_charge": b.LimitToSurrenderCharge, "renews": b.Renews}
+}
+
 // emitMVA writes a market value adjustment, such as
 // {formula: linear, period_months: 60, renews: true, market_rate: {tenor: 5y}, floor: -0.1, cap: 0.1}.
 func emitMVA(v any) (string, error) {
+	if v == nil {
+		return "{}", nil // switched on with nothing given: no adjustment
+	}
 	f, err := newFlowMap(v, "the market value adjustment")
 	if err != nil {
 		return "", err
@@ -2393,7 +2653,13 @@ func emitMVA(v any) (string, error) {
 	if on, ok := f.m["limit_to_surrender_charge"].(bool); ok {
 		f.add("limit_to_surrender_charge", strconv.FormatBool(on))
 	}
-	f.number("period_months", false) // an ISWL's may be left out; the loader says where one is needed
+	if f.has("period_months") { // an ISWL's may be left out; the loader says where one is needed
+		n, err := wholeLeaf("period_months", f.m["period_months"])
+		if err != nil {
+			return "", err
+		}
+		f.add("period_months", n)
+	}
 	// renews is written whenever the form has it, off too: an ISWL's MVA
 	// renews unless it says renews: false.
 	if on, ok := f.m["renews"].(bool); ok {
@@ -2414,9 +2680,10 @@ func emitDynamicLapse(v any) (string, error) {
 		return "", err
 	}
 	f.source("market_rate")
-	f.number("sensitivity", true)
-	f.number("floor", true)
-	f.number("cap", true)
+	// A blank one is left out: the loader's 0, no floor, no cap.
+	f.number("sensitivity", false)
+	f.number("floor", false)
+	f.number("cap", false)
 	return f.String(), f.err
 }
 
@@ -2440,7 +2707,7 @@ func emitCashValue(v any) (string, error) {
 			label()
 		case "pct_of_face":
 			label()
-			vec, err := emitVector(opts["by_policy_year"])
+			vec, err := emitLeaf(opts["by_policy_year"], emitVector)
 			if err != nil {
 				return "", fmt.Errorf("pct_of_face: %w", err)
 			}
@@ -2479,7 +2746,7 @@ func emitDeathBenefit(v any) (string, error) {
 		return "", errors.New("a death benefit is one of face_growth or face_by_policy_year")
 	}
 	if sched, ok := m["face_by_policy_year"]; ok {
-		vec, err := emitVector(sched)
+		vec, err := emitLeaf(sched, emitVector)
 		if err != nil {
 			return "", fmt.Errorf("face_by_policy_year: %w", err)
 		}
@@ -2499,7 +2766,7 @@ func emitDeathBenefit(v any) (string, error) {
 		if g[k] == nil || g[k] == "" {
 			continue
 		}
-		s, err := leafNumber(g[k], false)
+		s, err := emitLeaf(g[k], func(v any) (string, error) { return leafNumber(v, false) })
 		if err != nil {
 			return "", fmt.Errorf("face_growth.%s: %w", k, err)
 		}
@@ -2510,8 +2777,8 @@ func emitDeathBenefit(v any) (string, error) {
 	return "{face_growth: {" + strings.Join(fields, ", ") + "}}", nil
 }
 
-// improvementPairs orders an improvement's keys: rate or scale, type,
-// base_year, then last_year and years when set.
+// improvementPairs orders an improvement's keys: rate or scale, type, then
+// base_year, last_year and years when set.
 func improvementPairs(v any, dir string) ([][2]string, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -2525,8 +2792,8 @@ func improvementPairs(v any, dir string) ([][2]string, error) {
 			return nil, errors.New("choose a scale table file")
 		}
 		out = append(out, [2]string{"scale", yamlString(relTo(dir, p))})
-	} else {
-		r, err := leafNumber(m["rate"], false)
+	} else if r := m["rate"]; r != nil && r != "" { // blank: left out, the loader's 0
+		r, err := leafNumber(r, false)
 		if err != nil {
 			return nil, fmt.Errorf("rate: %w", err)
 		}
@@ -2537,34 +2804,34 @@ func improvementPairs(v any, dir string) ([][2]string, error) {
 		t = "generational"
 	}
 	out = append(out, [2]string{"type", yamlString(t)})
-	if _, read := m["base_year"].(map[string]any); read {
-		y, err := leafNumber(m["base_year"], true)
-		if err != nil {
-			return nil, fmt.Errorf("base_year: %w", err)
+	for _, k := range []string{"base_year", "last_year", "years"} { // blank: left out, the loader's
+		if x := m[k]; x != nil && strings.TrimSpace(fmt.Sprint(x)) != "" {
+			y, err := wholeLeaf(k, x)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, [2]string{k, y})
 		}
-		out = append(out, [2]string{"base_year", y})
-	} else {
-		y, err := num(m["base_year"])
-		if err != nil {
-			return nil, errors.New("base_year must be a year")
-		}
-		out = append(out, [2]string{"base_year", strconv.Itoa(int(y))})
-	}
-	if l, ok := m["last_year"]; ok && l != nil && strings.TrimSpace(fmt.Sprint(l)) != "" {
-		y, err := leafNumber(l, true)
-		if err != nil {
-			return nil, errors.New("last_year must be a year")
-		}
-		out = append(out, [2]string{"last_year", y})
-	}
-	if l, ok := m["years"]; ok && l != nil && strings.TrimSpace(fmt.Sprint(l)) != "" {
-		y, err := leafNumber(l, true)
-		if err != nil {
-			return nil, errors.New("years must be a whole number of years")
-		}
-		out = append(out, [2]string{"years", y})
 	}
 	return out, nil
+}
+
+// emitLeaf writes a number, or a list by policy year, of a block: typed
+// through typed, a read from a column or a table through leafNumber, and
+// rules, the other form the loader takes there, as the page holds them,
+// whole. The loader checks it on the save.
+func emitLeaf(v any, typed func(any) (string, error)) (string, error) {
+	switch x := v.(type) {
+	case map[string]any:
+		return leafNumber(x, false)
+	case []any:
+		if len(x) > 0 {
+			if _, rules := x[0].(map[string]any); rules {
+				return flow(x), nil
+			}
+		}
+	}
+	return typed(v)
 }
 
 func emitVector(v any) (string, error) {
@@ -2584,6 +2851,9 @@ func emitVector(v any) (string, error) {
 	}
 	parts := make([]string, len(l))
 	for i, x := range l {
+		if x == nil {
+			return "", fmt.Errorf("number %d in the list is blank: give a number (0 for none)", i+1)
+		}
 		n, err := num(x)
 		if err != nil {
 			return "", fmt.Errorf("element %d: %w", i+1, err)
@@ -2739,7 +3009,7 @@ type overrideView struct {
 // readOverrides reads a file that extends another: its merged values, its
 // base's values, and which fields it sets itself.
 func readOverrides(path string, raw []byte, prod string) (*overrideView, error) {
-	moved := assumptions.Options(nil)
+	moved := pageOptions()
 	doc, chain, _, err := yamlx.LoadMergedWith(path, moved)
 	if err != nil {
 		return nil, err
@@ -2764,7 +3034,7 @@ func readOverrides(path string, raw []byte, prod string) (*overrideView, error) 
 	}
 	fillBlocks(values, prod)
 	var own map[string]any
-	if err := yaml.Unmarshal(raw, &own); err != nil {
+	if err := yamlx.Unmarshal(raw, &own); err != nil {
 		return nil, err
 	}
 	if own == nil {
@@ -2818,7 +3088,7 @@ func chainSources(bases []string) map[string]string {
 			continue
 		}
 		var m map[string]any
-		if yaml.Unmarshal(raw, &m) != nil || m == nil {
+		if yamlx.Unmarshal(raw, &m) != nil || m == nil {
 			continue
 		}
 		yamlx.MoveMap(m, assumptions.UpgradeMoves)

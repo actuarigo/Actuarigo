@@ -295,6 +295,7 @@ func summaryNonFinite(s *Summary) (string, float64) {
 		{"horizon_inforce", s.Horizon.InForce}, {"horizon_value", s.Horizon.Value}, {"horizon_lapsed", s.Horizon.Lapsed},
 		{"horizon_paid", s.Horizon.Paid}, {"horizon_loan_netting", s.Horizon.LoanNetting}, {"horizon_loan_write_off", s.Horizon.LoanWriteOff},
 		{"horizon_ceded_paid", s.Horizon.CededPaid}, {"horizon_cash", s.Horizon.Cash},
+		{"horizon_contingent_dividend", s.Horizon.ContingentDividend},
 	} {
 		if notFinite(f.v) {
 			return f.name, f.v

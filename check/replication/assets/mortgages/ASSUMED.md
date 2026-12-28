@@ -1,6 +1,6 @@
 # Starter commercial mortgage loans
 
-This started as a docs-only, loan-level cash flow replication, not a regulatory validation. It uses the base starter asset assumptions on two holdings in `p_us_wl`: CM1 `m2_0000` and CM2 `m2_0005`. Both are fixed-rate, monthly-pay loans with no interest-only period and book value equal to par at the valuation date. Both balloon before the original amortization term ends. No engine code, tests, or results were used to build the independent schedule.
+This is a loan-level cash flow replication from the documentation, not a regulatory validation. It uses the base starter asset assumptions on two holdings in `p_us_wl`: CM1 `m2_0000` and CM2 `m2_0005`. Both are fixed-rate, monthly-pay loans with no interest-only period and book value equal to par at the valuation date. Both balloon before the original amortization term ends. The independent schedule uses no engine code or results.
 
 Run from the repository root with `python3 -B check/replication/assets/mortgages/replicate.py` (Python 3 and PyYAML). It reads `examples/starter/model/config/projection.yaml` with its run dates from `projections/all_blocks.projection.yaml`, the selected portfolio and mortgage class assumptions listed there, the listed holding layout, and the listed holdings CSV. It writes `monthly.csv` next to the script by default. Pass `--output PATH` to specify another output file.
 
@@ -19,7 +19,7 @@ The output is sorted by asset ID and projection month. `scheduled_interest` is i
 
 ## Native engine tie-out
 
-From the repository root, regenerate the original replication into a temporary
+From the repository root, write the replication into a temporary
 file, export each native one-holding projection, and compare them:
 
 ```sh
@@ -45,19 +45,16 @@ It compares reported principal to the sum of the independent scheduled
 principal, balloon, and prepayment. The engine does not emit a stand-alone
 balloon amount. Market value, cash balances, and other native output series
 that the independent schedule does not reconstruct are not compared. The
-replication script is unchanged, and regenerating its output reproduced
-the original `monthly.csv` byte for byte.
+replication's output is `monthly.csv`.
 
 | Holding | Months tied / compared | Dollar checks tied / compared | Label checks tied / compared | Maximum absolute dollar difference | Distinct monetary breaks |
 |---|---:|---:|---:|---:|---:|
 | `m2_0000` (CM1) | 720 / 720 | 6,480 / 6,480 | 1,440 / 1,440 | $0.000000000319 | 0 |
 | `m2_0005` (CM2) | 720 / 720 | 6,480 / 6,480 | 1,440 / 1,440 | $0.000000004194 | 0 |
 
-There is one shared **DOCUMENTATION SILENT** presentation convention, and
-no valuation or cash-flow break to turn into a failing audit test.
-Asset classes §3.2 says “Principal at maturity | The par left: the balloon”
-but does not map the regular installment and residual balloon to the
-reported principal. The first apparent difference in each case comes
+There is one difference in presentation, and no valuation or cash-flow difference.
+The engine reports the regular installment and the residual balloon at maturity
+as one principal amount. This check shows them apart. The first apparent difference in each case comes
 from comparing the independent balloon column alone to the engine's
 total, not from the loan paying a different amount:
 
@@ -67,17 +64,7 @@ total, not from the loan paying a different amount:
 | `m2_0005` | Month 23, November 2027 | $4,356.35 | $368,882.34 | $373,238.68 | 1.17% |
 
 Rounded components may not sum to the rounded total. The remaining-term
-boundary was also implicit in §3.2, but the original replication's 15
-and 95 remaining installments matched, so it caused no apparent break.
-There were no ENGINE, DOCUMENTATION WRONG, or REPLICATION breaks.
-
-Proposed clarification for Asset classes §3.2:
-
-> To find the installments already paid, count backward on the loan's
-> payment dates from maturity. Count dates on or before the valuation
-> date but after the interest-only period ends. Subtract those payments
-> from the original amortization payment count.
->
-> At a mortgage's maturity, the cash-flow report includes the regular
-> principal installment and the balloon paid in total principal. It
-> does not show the balloon in a separate column.
+boundary is a reading of §3.2, which gives the payment over the amortizing payments left:
+the installments already paid are counted back on the loan's payment dates from maturity, on or before
+the valuation date and after the interest-only period. The 15 and 95 remaining installments
+of the two holdings match the engine's.

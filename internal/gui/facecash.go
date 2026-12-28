@@ -24,11 +24,11 @@ const cashDefaultWords = "A lapsing policy is paid the nonforfeiture minimum, or
 // in words, rule by rule.
 func describeDeathBenefit(f assumptionField, _ string, value any, key string) described {
 	return describeRules(f, value, key, faceDefaultWords, func(raw []byte) (string, error) {
-		s, err := assumptions.ReadDeathBenefit(raw)
+		s, reads, err := assumptions.ReadDeathBenefit(raw)
 		if err != nil {
 			return "", err
 		}
-		return faceWords(s), nil
+		return faceWords(s, reads), nil
 	})
 }
 
@@ -36,9 +36,16 @@ func describeDeathBenefit(f assumptionField, _ string, value any, key string) de
 // words, rule by rule.
 func describeCashValues(f assumptionField, _ string, value any, key string) described {
 	return describeRules(f, value, key, cashDefaultWords, func(raw []byte) (string, error) {
-		s, err := assumptions.ReadCashValue(raw)
+		s, reads, err := assumptions.ReadCashValue(raw)
 		if err != nil {
 			return "", err
+		}
+		if src, ok := reads.Source("pct_of_face.by_policy_year"); ok {
+			w := "a share of face by policy year"
+			if s.Interpolate {
+				w = "a share of face growing monthly to each year-end's, by policy year"
+			}
+			return "A lapsing policy is paid " + w + ", " + readWords(src, shareWord) + ".", nil
 		}
 		return "A lapsing policy is paid " + cashWords(s) + ".", nil
 	})
@@ -144,8 +151,13 @@ func lowerFirst(s string) string {
 // faceWords is a death benefit in words: "Face is level at the face at
 // issue.", "Face grows at each policy's own rate, simple, at each
 // anniversary, through policy year 10, never above 1.5 times the face at
-// issue.", or a schedule by policy year.
-func faceWords(s *assumptions.DeathBenefitSpec) string {
+// issue.", or a schedule by policy year. reads are its numbers read per
+// policy, said with their source ("through a policy year set per policy by
+// rules on sex").
+func faceWords(s *assumptions.DeathBenefitSpec, reads assumptions.ItemReads) string {
+	if src, ok := reads.Source("face_by_policy_year"); ok {
+		return "Face is set by policy year as a multiple of the face at issue, " + readWords(src, timesWord) + "."
+	}
 	if s.FaceByPolicyYear != nil {
 		if len(s.FaceByPolicyYear) == 1 && s.FaceByPolicyYear[0] == 1 {
 			return "Face is level: the face at issue for the life of the policy."
@@ -160,10 +172,14 @@ func faceWords(s *assumptions.DeathBenefitSpec) string {
 		step = "at each anniversary"
 	}
 	w := "Face grows at each policy's own rate, " + basis + ", " + step
-	if s.ToPolicyYear > 0 {
+	if src, ok := reads.Source("face_growth.to_policy_year"); ok {
+		w += ", through a policy year " + readWords(src, nil)
+	} else if s.ToPolicyYear > 0 {
 		w += ", through policy year " + strconv.Itoa(s.ToPolicyYear)
 	}
-	if s.MaxMultiple > 0 {
+	if src, ok := reads.Source("face_growth.max_multiple"); ok {
+		w += ", never above a multiple of the face at issue " + readWords(src, timesWord)
+	} else if s.MaxMultiple > 0 {
 		w += ", never above " + timesWord(s.MaxMultiple) + " times the face at issue"
 	}
 	return w + "."

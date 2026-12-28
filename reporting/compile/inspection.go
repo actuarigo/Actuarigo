@@ -14,6 +14,9 @@ type InactiveStep struct {
 }
 
 func (c *compiler) recordInactive(fs *fstep, member string) {
+	if c.built {
+		return
+	}
 	for _, value := range c.req.Inactive {
 		if value.Basis == fs.b.name && value.Step == fs.id && value.Member == member {
 			return

@@ -345,6 +345,9 @@ var policyPairs = func() pairs[Aggregate, CashFlows] {
 // TreatyAggregate is one treaty's ceded flows summed over a group of
 // policies (CededFlows, but for the per-policy share).
 type TreatyAggregate struct {
+	// DatedCoverage totals benefits ceded while a dated coinsurance
+	// treaty is in force, only for runs requesting coverage units.
+	DatedCoverage       *TreatyCoverage
 	Name                string
 	Form                reinsurance.Form
 	Premiums            []float64
@@ -423,6 +426,9 @@ func NewTreatyAggregate(name string, form reinsurance.Form, n int) *TreatyAggreg
 func (ta *TreatyAggregate) Add(o *TreatyAggregate) {
 	ta.SettlesRecapture, ta.Inception = ta.SettlesRecapture || o.SettlesRecapture, ta.Inception || o.Inception
 	treatyAggCols.add(ta, o)
+	if o.DatedCoverage != nil {
+		treatyCoverageCols.add(orNew(&ta.DatedCoverage, len(ta.Premiums), treatyCoverageCols), o.DatedCoverage)
+	}
 	ta.OpeningCededReserve += o.OpeningCededReserve
 	ta.OpeningYRTCredit += o.OpeningYRTCredit
 	ta.LegacyYRTValued = ta.LegacyYRTValued || o.LegacyYRTValued

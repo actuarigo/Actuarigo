@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/yamlx"
@@ -148,4 +150,58 @@ func inherited(base *yamlx.Node, key string) bool {
 	}
 	n := base.At(key)
 	return n != nil && n.Kind != yamlx.NullNode
+}
+
+// leftToBase are the keys a sensitivity's save was sent at none that the
+// file it wrote does not hold: one cleared alone in a block a product may
+// not have, or one blanked only as its block's none in a block the save
+// removed the ~ of. Each is the base's again, and the page shows it so: left
+// at none there, its next save would write it as key: ~.
+func leftToBase(req docReq, text []byte) []string {
+	if req.Kind != docLiability || req.Template || !req.AllLines && req.Extends == "" {
+		return nil
+	}
+	doc, blanked := parsedDoc(text), setOf(req.Blanked)
+	var out []string
+	for _, k := range req.Overrides {
+		if _, op := req.Operators[k]; op || !blankValue(req.Values[k]) || !req.AllLines && !blanked[k] {
+			continue
+		}
+		if !childSets(doc, k) { // (or a block above it at ~)
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// operatorsOn are a save's operators without those inside a block it
+// switches off: every key of the block sent at none, its feature not on. An
+// operator left there would keep the block on.
+func operatorsOn(req docReq, values map[string]any, set map[string]bool, base *yamlx.Node) map[string]fieldOp {
+	out := maps.Clone(req.Operators)
+	for _, f := range assumptionFields {
+		if _, op := out[f.Key]; op && f.Group != "" && f.Feature != "" && !slices.Contains(req.On, f.Feature) && blockOff(f.Group, values, set, nil, base) {
+			delete(out, f.Key)
+		}
+	}
+	return out
+}
+
+// onlyCleared are the keys a save over a base sets at none in a block of a
+// feature the page has on, where the base sets them: cleared, each its own
+// blank, though the base's block may hold nothing else. A key its choice
+// does not take (a bonus once the dividend method is the scale) is not
+// cleared but removed, its block with it.
+func onlyCleared(req docReq, set map[string]bool, base *yamlx.Node) []string {
+	blanked := setOf(req.Blanked)
+	var out []string
+	for _, f := range assumptionFields {
+		if _, op := req.Operators[f.Key]; op || !set[f.Key] || blanked[f.Key] || req.Values[f.Key] != nil {
+			continue
+		}
+		if f.Key != f.Group && featureOf(f.Group) != "" && slices.Contains(req.On, f.Feature) && forMethod(f, req.Values) && inherited(base, f.Key) {
+			out = append(out, f.Key)
+		}
+	}
+	return out
 }

@@ -1704,9 +1704,9 @@ func TestLoadPostLevelTermReviewKeys(t *testing.T) {
 		"method":              {pltYAML + "  deterioration_method: dynamic\n", "deterioration_method"},
 		"multiple missing":    {pltYAML + "  deterioration_method: flat_multiple\n", "needs post_level_term.flat_multiple"},
 		"multiple off method": {pltYAML + "  flat_multiple: [2]\n", "flat_multiple goes with"},
-		"multiple zero":       {pltYAML + "  deterioration_method: flat_multiple\n  flat_multiple: [2, 0]\n", "multiple 2 = 0"},
+		"multiple zero":       {pltYAML + "  deterioration_method: flat_multiple\n  flat_multiple: [2, 0]\n", "flat_multiple[1] = 0"},
 		"reference off":       {pltYAML + "  excess_lapse_reference: [0.1]\n", "excess_lapse_reference goes with"},
-		"reference of 1":      {pltYAML + "  deterioration_method: cohort\n  excess_lapse_reference: [1]\n", "rate 1 = 1"},
+		"reference of 1":      {pltYAML + "  deterioration_method: cohort\n  excess_lapse_reference: [1]\n", "excess_lapse_reference[0] = 1"},
 	} {
 		if _, err := LoadBasis(writeBasis(t, validYAML+c.body)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)

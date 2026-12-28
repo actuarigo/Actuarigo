@@ -406,6 +406,14 @@ func TestUSStatTwoEntities(t *testing.T) {
 				t.Errorf("the %s pool: %+v", x.cat, o)
 			}
 		}
+		// ACT-352: the categories' own deterministic reserves, about
+		// 1,750,600 and −453,174, have opposite signs without nearly
+		// canceling, so the group's 1,416,014 is in proportion to them.
+		for block, want := range map[string]float64{"a_ulsg": 1910609.61, "a_wl": 292693.20} {
+			if v := scalar(t, p.Dir, "us_stat/reserve/block="+block); math.Abs(v-want) > 0.01 {
+				t.Errorf("%s: reserve %v, want %v", block, v, want)
+			}
+		}
 		if _, err := readNode(p.Dir, "us_stat/vm20.sr/subgroup=ulsg_and_wl"); err == nil {
 			t.Errorf("the group is solved across its categories too")
 		}

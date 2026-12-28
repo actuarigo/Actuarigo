@@ -17,7 +17,7 @@ func TestAuditIFRS17UniversalLifeDeathInvestmentComponent(t *testing.T) {
 	}
 	// The run's cash value at death: the one death would have been paid
 	// 6,000 − 2,000 = 4,000 on surrender, below its 10,000 death benefit.
-	a.DeathCash = &projection.DeathCashAggregate{DeathCashValue: []float64{4000}}
+	a.DeathCash = &projection.DeathCashAggregate{DeathCashValue: []float64{4000}, SurrenderMVAGains: []float64{0}}
 	got, err := IFRS17FCF(a, func(_ int, _ float64) float64 { return 1 }, IFRS17Basis{
 		MaintenanceShare: 1, AcquisitionShare: 1, InvestmentComponent: "account_value",
 	})

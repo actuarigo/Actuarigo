@@ -200,13 +200,15 @@ func TestNewItemByYearTable(t *testing.T) {
 	}{
 		{false, "expenses", "expenses.items", "Maintenance", "liability_assumptions_endowment.yaml"},
 		{false, "commissions", "commissions.items", "Trail", "liability_assumptions_endowment.yaml"},
-		{true, "commissions", "commissions.items", "Trail", "sens/is_endowment.yaml"},
+		// The sensitivity already inherits Trail and its output column.
+		{true, "commissions", "commissions.items", "Extra trail", "sens/is_endowment.yaml"},
 	} {
 		where := map[bool]string{false: "product", true: "sensitivity"}[c.sens] + " " + c.section
 		route := "/product/endowment/" + c.section
 		if c.sens {
 			route = sensRoute(itemSrcSens, "endowment", c.section)
 		}
+		base := e.stateOf("liability_assumptions_endowment.yaml")
 		e.open(route)
 		e.reload()
 		add := "[data-add-item='" + c.list + "']"
@@ -228,12 +230,22 @@ func TestNewItemByYearTable(t *testing.T) {
 		e.clickSel(`.ktablepage [data-row-add]`)
 		e.wait(`!!document.querySelector(` + jsString(gridCell(key, 1)) + `)`)
 		e.retype(gridCell(key, 1), "0.02")
-		if msg := e.isSave(); msg != "" {
+		if msg := e.saveDocument(filepath.Join(e.td, c.file)); msg != "" {
 			t.Fatalf("%s: not saved: %s", where, msg)
+		}
+		if c.sens && e.stateOf("liability_assumptions_endowment.yaml") != base {
+			t.Fatal("sensitivity changed the base")
 		}
 		text := e.readFile(c.file)
 		if k := strings.Index(text, "name: "+c.name+"\n"); k < 0 || !strings.Contains(text[k:], "rate_by_policy_year: [0.03, 0.02]") {
 			t.Errorf("%s: the new item is not saved as typed:\n%s", where, text)
+		}
+		e.coldOpen(route + "/" + n)
+		link := costRow(c.list, "rate_by_policy_year") + " a[data-table-open]"
+		e.wait(`!!document.querySelector(` + jsString(link) + `)`)
+		e.clickSel(link)
+		for i, want := range []string{"0.03", "0.02"} {
+			e.wait(`document.querySelector(` + jsString(gridCell(key, i)) + `)?.value === ` + jsString(want))
 		}
 	}
 	e.noErrors("new item by year")

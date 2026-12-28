@@ -179,7 +179,7 @@ func TestOverlayHash(t *testing.T) {
 		return a
 	}
 	hash := func(a *allLinesFile, product string) string {
-		ov := lineOverlay{layers: []yamlx.Layer{a.layer(product)}, notApplied: a.notApplied(product), allLines: a}
+		ov := lineOverlay{layers: []yamlx.Layer{a.layer(projection.Line{Product: product}, &overLines{}, nil)}, notApplied: a.notApplied(product), allLines: a}
 		h, err := ov.Hash()
 		if err != nil {
 			t.Fatal(err)

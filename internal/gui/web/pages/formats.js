@@ -82,7 +82,7 @@ menus.status("liabilities/formats", async () => {
   return { tags: [{ text, kind: "warn" }], attention: text };
 });
 
-pages.register("liabilities/formats", async ({ args }) => {
+pages.register("liabilities/formats", async ({ args, shown }) => {
   if (args[0] === "new" || args[0] === "edit") {
     // The wizard's old routes: the product's In-force file page (line=, or
     // the first product reading the layout), else this list.
@@ -90,6 +90,7 @@ pages.register("liabilities/formats", async ({ args }) => {
     let to = q.get("line") ? inforceHref(q.get("line")) : "";
     if (!to && q.get("layout")) {
       const r = await api.layouts().catch(() => ({ layouts: [] }));
+      if (!shown()) return;
       const l = (r.layouts || []).find((x) => x.path === q.get("layout"));
       if (l && l.lines.length) to = inforceHref(l.lines[0]);
     }
@@ -103,6 +104,7 @@ pages.register("liabilities/formats", async ({ args }) => {
   shell.setActions([]);
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const [m, r] = await Promise.all([model(), api.layouts()]);
+  if (!shown()) return;
   const list = [...r.layouts.filter((l) => l.lines.length), ...r.layouts.filter((l) => !l.lines.length)];
   fill(main, h("div", { class: "stack" }, list.length ? list.map((l) => card(m, l)) : h("p", { class: "muted", text: "No in-force file formats yet: a product's Policies › In-force file page sets one up from its file." })));
   const want = new URLSearchParams(location.hash.split("?")[1] || "").get("layout");
@@ -165,7 +167,7 @@ function assetCard(l) {
     table, l.builtin ? h("details", {}, h("summary", { class: "small", text: "The file format as text" }), h("pre", { class: "mono small", text: l.text })) : null);
 }
 
-pages.register("assets/formats", async ({ args }) => {
+pages.register("assets/formats", async ({ args, shown }) => {
   if (args[0] === "new" || args[0] === "edit") {
     const q = new URLSearchParams(location.hash.split("?")[1] || "");
     return openWizard({ edit: args[0] === "edit" ? q.get("layout") : "", query: q });
@@ -176,6 +178,7 @@ pages.register("assets/formats", async ({ args }) => {
   shell.setActions([button("New file format…", newAssetFormat, "primary", { id: "new-asset-format" })]);
   fill(main, h("p", { class: "muted", text: "Opening…" }));
   const [r, list] = await Promise.all([api.assetLayouts(), api.portfolios().catch(() => null)]);
+  if (!shown()) return;
   fill(main, h("div", { class: "stack" }, incomeNote(list),
     h("p", { class: "muted small" }, "How the bond holdings, external assets, external cash flow and what-it-buys files are read. ",
       h("a", { href: "#/help/asset_formats", text: "Asset file formats" }), " · ", h("a", { href: "#/help/external_cashflows", text: "External cash flow files" })),

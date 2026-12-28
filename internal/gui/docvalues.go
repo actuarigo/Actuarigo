@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"os"
@@ -87,6 +88,8 @@ func plainValue(v any) any { return plain(v) }
 // plain turns an ordered decoded YAML value into plain maps.
 func plain(v any) any {
 	switch x := v.(type) {
+	case rawYAML: // Nested reads must reach liabilityToOld as maps before its JSON round trip.
+		return plain(x.v)
 	case yaml.MapSlice:
 		m := make(map[string]any, len(x))
 		for _, it := range x {
@@ -334,6 +337,12 @@ func parseGeneric(fields []assumptionField, raw []byte) (map[string]any, error) 
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Key, err)
 		}
+		switch v.(type) {
+		case int, int64, uint64:
+			if f.Kind == kindText {
+				v = fmt.Sprint(v) // text the file writes as a number (run: 1): what the page types
+			}
+		}
 		out[f.Key] = v
 	}
 	return out, nil
@@ -492,12 +501,89 @@ func whenRaw(when map[string]any) map[string]any {
 	return m
 }
 
+// blankRate reports whether a rate source (kindRateSource) gives none of
+// its parts: blank, its key left out as before it was given. (A scale or
+// spread alone is a sensitivity's part over the base's tenor.)
+func blankRate(f assumptionField, v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok || f.Kind != kindRateSource {
+		return false
+	}
+	for _, x := range m {
+		if !emptyValue(x) {
+			return false
+		}
+	}
+	return true
+}
+
+// clearedBlanks is a generic document's save with each field cleared (its box
+// emptied, or Value picked and none typed) blank: over a base the key is
+// written ~, as the page's Default pick is, so that the field runs as the page
+// shows it and not as the base's. The base of a stress's class input is each
+// class's file and an every-portfolio file has no one base, so the save does
+// not look for the base's value. A list by year that holds nothing is left out
+// where there is no base, as in a product's file (emitField): the loaders
+// refuse an empty list, and a blank never stops a save. A field with no blank
+// meaning is sent as it is (a list with none, Blank, too: a generator's
+// shifts, refused in the loader's words).
+func clearedBlanks(req docReq) docReq {
+	if req.Kind == docLiability {
+		return req
+	}
+	sch, err := schemaFor(req.Kind)
+	if err != nil {
+		return req
+	}
+	over := map[string]bool{}
+	if req.Extends != "" || req.AllLines {
+		over = setOf(req.Overrides)
+	}
+	req.Values, req.Blanked = maps.Clone(req.Values), slices.Clone(req.Blanked)
+	for _, f := range sch.Fields {
+		v := req.Values[f.Key]
+		_, op := req.Operators[f.Key]
+		own := over[f.Key] && !op
+		if emptied := f.Blank != "" && emptiedList(f, v); !emptied && !(own && blankValue(v) && (f.Blank != "" || f.BlankDefault != nil)) {
+			continue
+		}
+		req.Values[f.Key] = nil
+		if own && !slices.Contains(req.Blanked, f.Key) {
+			req.Blanked = append(req.Blanked, f.Key)
+		}
+	}
+	return earnedRateWritten(req)
+}
+
+// emptiedList reports whether v, a list by year's value, is a list that holds
+// nothing, or one rule for every holding with such a list.
+func emptiedList(f assumptionField, v any) bool {
+	l, ok := v.([]any)
+	switch {
+	case !ok:
+		return false
+	case f.Kind == kindVector:
+		return len(l) == 0
+	case f.Kind != kindVVector || len(l) != 1:
+		return false
+	}
+	m, _ := l[0].(map[string]any)
+	x, ok := m["value"].([]any)
+	return ok && len(x) == 0 && blankValue([]any{map[string]any{"when": m["when"], "raw": m["raw"]}})
+}
+
+// numberChoices reports whether a field's choices are whole numbers (a
+// template's coupons a year), which the page holds as text.
+func numberChoices(f assumptionField) bool {
+	return len(f.Options) > 0 && !slices.ContainsFunc(f.Options, func(o string) bool { _, err := strconv.Atoi(o); return err != nil })
+}
+
 // rawItem is an item's values as the YAML map they stand for.
 func rawItem(fields []assumptionField, m map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 	for _, f := range fields {
 		v, ok := m[f.Key]
-		if !ok || v == nil {
+		if !ok || v == nil || blankRate(f, v) {
 			continue
 		}
 		r, err := rawOf(f, v)
@@ -550,10 +636,7 @@ func flow(v any) string {
 		for k := range x {
 			keys = append(keys, k)
 		}
-		_, reads := x["from_inforce"]
-		if _, holdings := x["from_holdings"]; holdings {
-			reads = true
-		}
+		reads := x["from_inforce"] != nil || x["from_holdings"] != nil || x["from_table"] != nil
 		rank := func(k string) int {
 			if i := slices.Index(readKeyOrder, k); reads && i >= 0 {
 				return len(flowKeyOrder) + 1 + i
@@ -585,10 +668,10 @@ func flow(v any) string {
 var flowKeyOrder = []string{"name", "rate", "tenor", "table", "scale", "scalar", "spread", "by_issue_age", "type", "base_year", "last_year", "years",
 	"fixed_growth", "measure", "dividend_yield", "specified_by_policy_year", "age", "moneyness", "value"}
 
-// readKeyOrder puts a value read from the in-force file last, in the
-// order the loader documents it: {channel: bank, from_inforce: lapse_adj,
-// default: 1.2}.
-var readKeyOrder = []string{"from_inforce", "from_holdings", "codes", "default"}
+// readKeyOrder puts a value read from the in-force file or a table last, in
+// the order the loader documents it: {channel: bank, from_inforce:
+// lapse_adj, default: 1.2}, {from_table: f.csv, columns: {SEG: plan}}.
+var readKeyOrder = []string{"from_inforce", "from_holdings", "from_table", "columns", "between", "past_last_row", "past_last_column", "codes", "default", "apply"}
 
 // renderLeaf is the text after "key:" for a field's raw value (rawOf) at
 // an indent.
@@ -659,6 +742,9 @@ func renderLeaf(f assumptionField, raw any, dir, ind string) (string, error) {
 	case kindText, kindChoice, kindDate:
 		if f.List {
 			return " " + textList(raw), nil
+		}
+		if _, isText := raw.(string); !isText && f.Kind == kindChoice && numberChoices(f) {
+			return " " + flow(raw), nil // a number the file or the page has as one
 		}
 		return " " + yamlString(fmt.Sprint(raw)), nil
 	case kindPath:
@@ -1055,6 +1141,9 @@ func readDoc(files Files, path string) ([]byte, bool, error) {
 	raw, err := files.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
+	}
+	if err == nil {
+		err = yamlx.CheckEncoding(raw, path)
 	}
 	return raw, err == nil, err
 }

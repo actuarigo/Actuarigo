@@ -84,7 +84,7 @@ func (r *rolled) rollSegments(st *store.Store, in rollIn, ro *runner.Rolled, rel
 // rolledSegmentCash changes only explicitly supplied standalone cash values.
 func rolledSegmentCash(body []byte, cashByName map[string]float64) ([]byte, []string, error) {
 	var doc yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions(body, &doc, yaml.UseOrderedMap()); err != nil {
+	if err := yamlx.Unmarshal(body, &doc, yaml.UseOrderedMap()); err != nil {
 		return nil, nil, err
 	}
 	i := slices.IndexFunc(doc, func(x yaml.MapItem) bool { return x.Key == "segments" })

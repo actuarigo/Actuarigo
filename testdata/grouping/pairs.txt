@@ -1549,6 +1549,16 @@ model point C18 records 1 policies 1 av 0 premium 615
 model point C19 records 1 policies 1 av 0 premium 360
 model point C20 records 1 policies 1 av 0 premium 525
 stats {Records:20 ModelPoints:20 GaveUp:false Warnings:[]} read {Read:20 Accepted:20 Rejected:0 LeftOut:0 Filtered:0}
+== reporting/ifrs17_repayment/universal_life/projection.yaml
+-- line guaranteed ul <testdata>/reporting/ifrs17_repayment/universal_life/inforce.csv <testdata>/reporting/ifrs17_repayment/universal_life/layout.yaml
+guaranteed -> guaranteed
+model point guaranteed records 1 policies 100 av 0 premium 0
+stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}
+== reporting/ifrs17_repayment/whole_life/projection.yaml
+-- line plain whole_life <testdata>/reporting/ifrs17_repayment/whole_life/inforce.csv <testdata>/reporting/ifrs17_repayment/whole_life/layout.yaml
+new -> new
+model point new records 1 policies 100 av 0 premium 1400
+stats {Records:1 ModelPoints:1 GaveUp:false Warnings:[]} read {Read:1 Accepted:1 Rejected:0 LeftOut:0 Filtered:0}
 == reporting/index_scenarios/projection.yaml
 -- line fia fia <testdata>/reporting/index_scenarios/fia.csv <testdata>/inforce/actuarigo_fia.yaml
 FIA_ONE -> FIA_ONE

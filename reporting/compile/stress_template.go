@@ -2,12 +2,11 @@ package compile
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
-	"github.com/goccy/go-yaml"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 )
 
 // An empty multiplier is an unfilled template, not an implicit unit stress.
@@ -16,7 +15,7 @@ import (
 // UP2b), is that sensitivity's alone.
 func unfilledStress(path string) (string, error) {
 	path, name := runner.SplitSensitivity(path)
-	data, err := os.ReadFile(path)
+	data, err := yamlx.ReadYAML(path)
 	if err != nil {
 		return path, err
 	}
@@ -26,7 +25,7 @@ func unfilledStress(path string) (string, error) {
 			AllLines string `yaml:"all_lines"`
 		} `yaml:"sensitivities"`
 	}
-	if err = yaml.Unmarshal(data, &doc); err != nil {
+	if err = yamlx.Unmarshal(data, &doc); err != nil {
 		return path, err
 	}
 	for _, sens := range doc.Sensitivities {
@@ -35,14 +34,14 @@ func unfilledStress(path string) (string, error) {
 		}
 		file := sens.AllLines
 		if !filepath.IsAbs(file) {
-			file = filepath.Join(filepath.Dir(path), file)
+			file = stressFile(path, file)
 		}
-		data, err = os.ReadFile(file)
+		data, err = yamlx.ReadYAML(file)
 		if err != nil {
 			return file, err
 		}
 		var values any
-		if err = yaml.Unmarshal(data, &values); err != nil {
+		if err = yamlx.Unmarshal(data, &values); err != nil {
 			return file, err
 		}
 		var walk func(any, string) error

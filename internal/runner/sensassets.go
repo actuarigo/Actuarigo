@@ -92,8 +92,8 @@ func (sr *sensitivityRun) assetPool(o Options, sh shared) (*assets.PoolSpec, []s
 		doc, _, err := yamlx.ReadLayer(sr.AllPortfolios, yamlx.Options{Operators: true})
 		if err != nil {
 			errs = append(errs, err)
-		} else if v := doc.Get(yamlx.ExtendsKey); v != nil {
-			errs = append(errs, fmt.Errorf("%s:%d: extends is not allowed in an all-portfolios file: it is merged over every portfolio's assumptions, so names no base", sr.AllPortfolios, v.Line))
+		} else if err := CheckAllPortfoliosFile(sr.AllPortfolios, doc); err != nil {
+			errs = append(errs, err)
 		} else if err := assets.CheckTaken(sr.AllPortfolios, spec.Portfolios, doc); err != nil {
 			errs = append(errs, err)
 		}
@@ -157,6 +157,19 @@ func (sr *sensitivityRun) assetPool(o Options, sh shared) (*assets.PoolSpec, []s
 		}
 	}
 	return &spec, notes, nil
+}
+
+// CheckAllPortfoliosFile refuses what an all-portfolios file (doc, read from
+// file) cannot say: a base, and rules left to one (from_base), as an
+// all-lines file does (readAllLines).
+func CheckAllPortfoliosFile(file string, doc *yamlx.Node) error {
+	if v := doc.Get(yamlx.ExtendsKey); v != nil {
+		return fmt.Errorf("%s:%d: extends is not allowed in an all-portfolios file: it is merged over every portfolio's assumptions, so names no base", file, v.Line)
+	}
+	if n, k := yamlx.RuleLink(doc); n != nil {
+		return fmt.Errorf("%s:%d: %s: %s is not allowed in an all-portfolios file: it replaces a rule list whole on every portfolio", file, n.Line, k, yamlx.FromBaseKey)
+	}
+	return nil
 }
 
 // layerDoc is a layer's tree as it merges (its Edit applied).

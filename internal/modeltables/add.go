@@ -49,6 +49,9 @@ type Added struct {
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 	Words  string `json:"words"`
+	// Failed: refused because the file, or the tables folder, could not be
+	// read or written, not for what the file is.
+	Failed bool `json:"-"`
 }
 
 // AddReport is what adding several files did: each file's Added, in the
@@ -117,12 +120,16 @@ func addOne(files Files, root, dir, src string) Added {
 		return refuse("it is not a CSV file")
 	}
 	if fi, err := files.Stat(src); err != nil {
+		a.Failed = true
 		return refuse("it cannot be found or read")
 	} else if fi.IsDir() {
 		return refuse("it is a folder, not a CSV file")
+	} else if fi.Size() > yamlx.MaxTableBytes {
+		return refuse("it is larger than " + strconv.FormatInt(yamlx.MaxTableBytes>>20, 10) + " MB, the most a table may be")
 	}
 	raw, err := files.Read(src)
 	if err != nil {
+		a.Failed = true
 		return refuse("it cannot be read")
 	}
 	if reason := CheckCSV(raw); reason != "" {
@@ -150,7 +157,7 @@ func addOne(files Files, root, dir, src string) Added {
 			continue // taken by a different file: never replaced
 		}
 		if err := files.Write(dst, raw); err != nil {
-			a.File, a.Link = "", ""
+			a.File, a.Link, a.Failed = "", "", true
 			return refuse("it could not be written into the tables folder")
 		}
 		a.State = AddCopied
@@ -161,6 +168,40 @@ func addOne(files Files, root, dir, src string) Added {
 		}
 		return a
 	}
+}
+
+// Inside is file's path under the folder root ("" when it is not in it, at
+// any depth). One reached through a link to a folder (a model opened through
+// one, or a file picked through one) is named under root.
+func Inside(root, file string) string {
+	if inFolder(root, file) {
+		return file
+	}
+	r, err := filepath.EvalSymlinks(root)
+	f, err2 := filepath.EvalSymlinks(file)
+	if err != nil || err2 != nil || !inFolder(r, f) {
+		return ""
+	}
+	rel, _ := filepath.Rel(r, f)
+	return filepath.Join(root, rel)
+}
+
+func inFolder(root, file string) bool {
+	rel, err := filepath.Rel(root, file)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// PickWords says what adding a table picked for an input did (a not
+// refused): the copy the input reads, and that the original is not read.
+func PickWords(a Added) string {
+	out := "Copied " + a.Name + " into this model's tables."
+	switch a.State {
+	case AddRenamed:
+		out = "Copied " + a.Name + " into this model's tables as " + filepath.Base(a.File) + ": the model already has a different " + a.Name + "."
+	case AddInModel:
+		out = "This model's tables already have this table, as " + filepath.Base(a.File) + ": that copy is used."
+	}
+	return out + " Later changes to the original file do not reach the model."
 }
 
 // CheckCSV is why raw is not a CSV the table readers can open ("" when it

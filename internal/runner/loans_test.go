@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -183,5 +184,123 @@ func TestLoansCedeGrossBenefits(t *testing.T) {
 	}
 	if n == 0 || netting <= 0 {
 		t.Fatalf("%d months compared, netting %v", n, netting)
+	}
+}
+
+// ACT-379: a blank loan rate runs at 0%. On products whose policy loans
+// give no charged rate, a policy with a balance and no rate of its own
+// writes the files the same policy given a loan rate of 0 does; a policy
+// with its own rate keeps it. A sensitivity that types one group's rate
+// and leaves the rest on Base runs those at 0% too.
+func TestRunBlankLoanRateIsZero(t *testing.T) {
+	td := filepath.Join(copyTree(t), "testdata")
+	at := func(name string) string { return filepath.Join(td, name) }
+	edit := func(name string, f func(string) string) {
+		t.Helper()
+		raw, err := os.ReadFile(at(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := f(string(raw))
+		if text == string(raw) {
+			t.Fatalf("%s: nothing changed", name)
+		}
+		if err := os.WriteFile(at(name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(at(name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := []string{"wl_loans", "ul_loans"}
+	sens := "format_version: 2\nsensitivities:\n"
+	for _, name := range []string{"linked", "typed"} {
+		sens += "  - {name: " + name + ", lines: {"
+		rest := map[string]string{"linked": "{from_base: true}", "typed": "{value: 0}"}[name]
+		for i, l := range lines {
+			f := name + "_" + l + ".yaml"
+			write(f, "extends: "+l+".yaml\npolicy_loans:\n  charged_rate: [{sex: female, value: 0.07}, "+rest+"]\n")
+			sens += []string{"", ", "}[i] + l + ": " + f
+		}
+		sens += "}}\n"
+	}
+	write("sens_blank_rate.yaml", sens)
+	for _, l := range lines {
+		edit(l+".yaml", func(s string) string {
+			return strings.Replace(s, "  charged_rate: 0.06\n", "  overloan_lapse: true\n", 1)
+		})
+	}
+	// A woman with a whole life loan and no rate, for the typed rate.
+	edit("modelpoints_wl_loans.csv", func(s string) string { return strings.Replace(s, ",test,0,\n", ",test,3000,\n", 1) })
+	p := writeLoanProjection(t, "", "")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _ := filepath.Abs("../../testdata")
+	p = at("projection_blank_rate.yaml")
+	write("projection_blank_rate.yaml", strings.ReplaceAll(string(raw), src, td))
+	run := func(sens string) string {
+		t.Helper()
+		o := Options{Projection: p, Sensitivities: sens, Nonforfeiture: at("nonforfeiture/preneed_us_snfl.yaml"),
+			Financials: at("financials.yaml"), Out: t.TempDir(), Detail: "all", PolicySummary: true, LoadReport: true}
+		if err := Run(context.Background(), o); err != nil {
+			t.Fatal(err)
+		}
+		return o.Out
+	}
+	blank, sensitivity := run(""), run(at("sens_blank_rate.yaml"))
+	for _, l := range lines {
+		edit("modelpoints_"+l+".csv", func(s string) string {
+			rows := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+			for i, r := range rows {
+				if strings.HasSuffix(r, ",") { // no rate
+					rows[i] = r + "0"
+				}
+			}
+			return strings.Join(rows, "\n") + "\n"
+		})
+	}
+	// The same files but for run_inputs.csv, which holds the in-force
+	// file's hash.
+	sameTrees(t, run(""), blank, "run_inputs.csv")
+	// The sensitivity's rows on Base against the same rows typed as 0, over
+	// the product whose policies give no rate.
+	// (aggregate_summary.csv names the basis file and its hash: compared
+	// without them).
+	typed, linked := filepath.Join(sensitivity, "sensitivities", "typed"), filepath.Join(sensitivity, "sensitivities", "linked")
+	summaries := []string{"aggregate_summary.csv", filepath.Join("wl_loans", "aggregate_summary.csv"), filepath.Join("ul_loans", "aggregate_summary.csv")}
+	sameTrees(t, typed, linked, summaries...)
+	for _, f := range summaries {
+		a, b := readCSV(t, filepath.Join(typed, f)), readCSV(t, filepath.Join(linked, f))
+		for i := range a {
+			for j, h := range a[0] {
+				if !strings.HasPrefix(h, "basis_") && a[i][j] != b[i][j] {
+					t.Errorf("%s row %d %s: %s typed as 0, %s on Base", f, i, h, a[i][j], b[i][j])
+				}
+			}
+		}
+	}
+	// The rates charged, from month 1's interest: 0% blank, 8% the record's
+	// own, 7% typed for a woman in the sensitivity.
+	for _, c := range []struct {
+		file string
+		rate float64
+	}{
+		{"wl_loans/WL20_M35_A", 0}, {"wl_loans/WL20_M50_A", 0.08}, {"ul_loans/UL_A_M55_PREF", 0},
+		{"sensitivities/linked/wl_loans/WL20_M35_A", 0}, {"sensitivities/linked/wl_loans/WLP100_F45_A", 0.07},
+		{"sensitivities/linked/ul_loans/UL_B_F40", 0.07}, {"sensitivities/linked/ul_loans/UL_A_M55_PREF", 0},
+	} {
+		d := readCSV(t, filepath.Join(sensitivity, c.file+"_cashflows.csv"))
+		bal, _ := strconv.ParseFloat(d[1][column(t, d, "loan_balance_bom")], 64)
+		got, _ := strconv.ParseFloat(d[1][column(t, d, "loan_interest_accrued")], 64)
+		// Interest to the end of the month on the policies that stay, to
+		// the cash flow timing on those that leave: within 1% of the rate.
+		if want := bal * (math.Pow(1+c.rate, 1.0/12) - 1); bal <= 0 || mathAbs(got-want) > 0.01*want {
+			t.Errorf("%s: interest %v on %v, want about %v", c.file, got, bal, want)
+		}
 	}
 }

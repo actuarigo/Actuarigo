@@ -47,6 +47,9 @@ var allowedImports = map[string][]string{
 	// reporting/compile say which prescribed tables a model's runs read
 	// (the functions beside each read of tables.Prescribed).
 	"internal/modeltables": {"assets", "assumptions", "internal/runner", "internal/tablebook", "internal/xlsx", "internal/yamlx", "projection", "reporting", "reporting/compile", "tables"},
+	// Writes a copied model's paths with \ for the tests that run it as one
+	// saved on Windows (ACT-386): a leaf, imported by tests only.
+	"internal/backslash": {},
 	// The build's stamp (CL2a): the one reader of the binary's build
 	// information and the one maker of "actuarigo <version> (rev <commit>)";
 	// standard library only. The runner, reporting/period, the GUI and the
@@ -112,7 +115,7 @@ var allowedImports = map[string][]string{
 	"internal/gui": {"internal/buildstamp", "internal/modeltables", "internal/rungraph", "internal/xlsx", "reporting/compile", "reporting/period", "reporting/plan", "reporting/session", "assets", "assumptions", "financials", "internal/layout", "internal/runner", "internal/store", "internal/upgrade", "internal/yamlx", "projection", "regimes", "reinsurance", "reporting", "reserves", "scenarios", "scenarios/generate", "tables"},
 	// internal/gui: a close's results workbook is built from the valuation
 	// pages' own exhibits (VX, gui.Workbooks), as the GUI builds it.
-	"cmd/actuarigo":     {"internal/gui", "reporting/session", "financials", "internal/buildstamp", "internal/modeltables", "internal/runner", "internal/upgrade", "internal/yamlx", "projection", "reporting", "reporting/aoc", "reporting/period", "scenarios", "scenarios/generate"},
+	"cmd/actuarigo":     {"internal/gui", "reporting/session", "financials", "internal/buildstamp", "internal/layout", "internal/modeltables", "internal/runner", "internal/upgrade", "internal/yamlx", "projection", "reporting", "reporting/aoc", "reporting/period", "scenarios", "scenarios/generate"},
 	"cmd/actuarigo-gui": {".", "internal/buildstamp", "internal/gui"}, // ".": the module root's embedded documentation, for Help
 	// The standalone CSV migration tool shares the table metadata codec.
 	"tools/convert_select_ultimate": {"internal/yamlx"},
@@ -129,7 +132,10 @@ var allowedImports = map[string][]string{
 	// The built-in bases (EB1a): their files embedded, written into a run
 	// store through yamlx; nothing of the engine.
 	"regimes":   {"internal/yamlx"},
-	"reporting": {"internal/yamlx", "regimes"},
+	"reporting": {"internal/yamlx", "regimes", "reporting/adequacy"},
+	// Optional statutory election and CSV interchange, shared by setup,
+	// period snapshots and compiler. Resolve pools on the held structure.
+	"reporting/adequacy": {"internal/yamlx", "projection"},
 	// The plan format (VB01_2g): loads plan.yaml through yamlx; nothing else.
 	"reporting/plan": {"internal/yamlx"},
 	// The plan compiler (VB01_5a): the compiler builds graphs of runner
@@ -139,14 +145,14 @@ var allowedImports = map[string][]string{
 	// deterministic engine run on the snapshot's curve, consumed as the
 	// GUI and the CLI consume it; tables for the shipped 2017 CSO the VM-20
 	// chapter writes beside its net premium reserve basis, US4).
-	"reporting/compile": {"assets", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "regimes", "reporting", "reporting/plan", "scenarios", "scenarios/generate", "tables"},
+	"reporting/compile": {"internal/layout", "assets", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "regimes", "reporting", "reporting/adequacy", "reporting/plan", "scenarios", "scenarios/generate", "tables"},
 	// The period (VB01_6a): inputs snapshotted into the store, the model
 	// loaded through the runner, compiled and executed as a run graph, the
 	// node outputs written and retained; projection for groups.csv (VB01_7a);
 	// scenarios for the files a market snapshot names (VB01_12a, namedBy).
 	// VB02_2c: assumptions supplies the canonical liability basis/overlay
 	// loader for engine-owned stress readbacks, moved intact out of the GUI.
-	"reporting/period": {"assumptions", "internal/buildstamp", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "regimes", "reporting", "reporting/compile", "reporting/plan", "scenarios"},
+	"reporting/period": {"assumptions", "internal/buildstamp", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "regimes", "reporting", "reporting/adequacy", "reporting/compile", "reporting/plan", "scenarios"},
 	// The analysis of change's ladder (VB01_8a): each rung a period's
 	// inputs with roles replaced (the store's blobs; the rolled snapshot and
 	// the new issues through the runner and the in-force reader), compiled
@@ -155,7 +161,7 @@ var allowedImports = map[string][]string{
 	// (scenarios), VB01_12b.
 	"reporting/session": {"reporting/aoc", "reporting/period"},
 	// AoC reuses the treaty loader for declared asset associations; it performs no projection here.
-	"reporting/aoc": {"assets", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "reinsurance", "reporting", "reporting/compile", "reporting/period", "reporting/plan", "scenarios"},
+	"reporting/aoc": {"internal/layout", "assets", "internal/rungraph", "internal/runner", "internal/store", "internal/yamlx", "projection", "reinsurance", "reporting", "reporting/compile", "reporting/period", "reporting/plan", "scenarios"},
 	// Test-only packages: no non-test imports.
 	"internal/archtest":   {},
 	"internal/drift":      {},
@@ -371,10 +377,10 @@ func TestThirdPartyModules(t *testing.T) {
 // (projection/products.go). When a refactor removes one, lower its count
 // here (or delete the entry) so that the slot is not reused.
 var productComparisons = map[string]int{
-	"internal/runner/load.go:loadWithAssetState": 1,
-	"projection/group.go:groupBy":                2,
-	"projection/inforce.go:accept":               1,
-	"projection/stream.go:AddPolicy":             1,
+	"internal/runner/load.go:loadLineSettings": 1,
+	"projection/group.go:groupBy":              2,
+	"projection/inforce.go:accept":             1,
+	"projection/stream.go:AddPolicy":           1,
 }
 
 func TestProductComparisons(t *testing.T) {

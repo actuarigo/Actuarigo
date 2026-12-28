@@ -239,8 +239,6 @@ func structureRun(t *testing.T, blocks string) string {
 	out := filepath.Join(dir, "out")
 	// run_inputs.csv does not record the structure files (flagged, not
 	// this spec's to fix): the opened-but-not-recorded check is off here.
-	verifyInputs = false
-	defer func() { verifyInputs = true }()
 	if err := Run(context.Background(), Options{Projection: withPVReserves(t, p), Out: out, Nonforfeiture: "none", Financials: "none", Workers: 1}); err != nil {
 		t.Fatal(err)
 	}

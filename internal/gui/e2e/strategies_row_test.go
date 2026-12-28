@@ -287,6 +287,42 @@ func TestStrategiesRowPairCount(t *testing.T) {
 	e.noErrors("strategies row, number of pairs")
 }
 
+// A number of pairs that is not a number stays in its box, marked, and Save
+// columns is refused: it was read as one pair. A number typed clears it.
+func TestStrategiesRowPairCountMistyped(t *testing.T) {
+	e := fiaEnv(t)
+	e.freshFile(filepath.Join(e.td, "inforce", "fia_pairs.csv"))
+	e.fileColumns()
+	e.wait(`!!document.getElementById("strat-npairs")`)
+	const box, pairs = `document.getElementById("strat-npairs")`, `document.querySelectorAll("#strat-pairs select[data-role=description]").length`
+	was := e.fiaFormat()
+	var before, now int
+	var held string
+	var marked bool
+	e.js(pairs, &before)
+	e.sfType(box, "1e")
+	e.js(`(`+box+`.blur(), true)`, nil)
+	e.js(box+`.value`, &held)
+	e.js(box+`.classList.contains("invalid")`, &marked)
+	if e.js(pairs, &now); held != "1e" || !marked || now != before {
+		t.Errorf("1e typed: the box holds %q, marked %v, %d pairs drawn, were %d", held, marked, now, before)
+	}
+	e.clickSel("#strat-save-columns")
+	e.sfRest()
+	var said string
+	if e.js(`document.getElementById("strategies-body").textContent`, &said); !strings.Contains(said, "“1e” in Number of pairs is not a number.") || e.fiaFormat() != was {
+		t.Errorf("Save columns with 1e: not said, or the format written:\n%s", e.fiaFormat())
+	}
+	e.sfType(box, "4")
+	e.js(`(`+box+`.blur(), true)`, nil)
+	e.wait(pairs + ` === 4 && !` + box + `.classList.contains("invalid")`)
+	e.clickSel("#strat-save-columns")
+	waitFor(t, func() bool {
+		return strings.Contains(e.fiaFormat(), "columns: [STRAT1_DESC, STRAT2_DESC, STRAT3_DESC, STRAT4_DESC]")
+	})
+	e.noErrors("strategies row, a mistyped number of pairs")
+}
+
 // Leave these policies out: the description is written to leave_out, the
 // card no longer lists it, and a run that skips bad records reports those
 // rows rejected with the reason.

@@ -121,8 +121,9 @@ func wholeAbove0(key, unit string, limit int) func(float64) error {
 }
 
 // extensionFor resolves the extension rule for a holding: nil when none of
-// trigger, share and months resolves for it; an error when some but not
-// all do (D15), or when they reach a holding that is neither a mortgage
+// trigger, share and months has a value for it; an error when some do and
+// another is not given for it (D15; a rule with no value is a trigger of 0,
+// and no extension for a share or months), or when they reach a holding that is neither a mortgage
 // nor a CMBS tranche. b is the holding (for the default refinance term).
 func (a *ClassAssumptions) extensionFor(h assumptions.Holding, b *Bond, misses *assumptions.HoldingMisses) (*extensionRule, error) {
 	x := &a.extension
@@ -131,11 +132,17 @@ func (a *ClassAssumptions) extensionFor(h assumptions.Holding, b *Bond, misses *
 		r    *assumptions.HoldingRules[float64]
 	}{{"trigger", &x.Trigger}, {"share", &x.Share}, {"months", &x.Months}}
 	var on, off []string
+	none := false // its share or months blank: nothing extends
 	for _, k := range keys {
-		if k.r.IsSet() && !k.r.NoRow(h, misses) && k.r.Matches(h) { // a table with no row: as the key not given (TB1b)
-			on = append(on, k.name)
-		} else {
+		switch {
+		case !k.r.IsSet() || k.r.NoRow(h, misses): // a table with no row: as the key not given (TB1b)
 			off = append(off, k.name)
+		case k.r.Matches(h):
+			on = append(on, k.name)
+		case !k.r.LeftOut(h):
+			off = append(off, k.name)
+		default: // a rule with no value: a trigger of 0, no share or months
+			none = none || k.name != "trigger"
 		}
 	}
 	refi := x.RefinanceTermYears.IsSet() && !x.RefinanceTermYears.NoRow(h, misses) && x.RefinanceTermYears.Matches(h)
@@ -155,6 +162,8 @@ func (a *ClassAssumptions) extensionFor(h assumptions.Holding, b *Bond, misses *
 		verb := map[bool]string{true: "does", false: "do"}
 		return nil, fmt.Errorf("extension: %s: %s resolve%s for it but %s %s not: an extension rule needs trigger, share and months together, or none of them",
 			holdingName(h), strings.Join(on, " and "), map[bool]string{true: "s", false: ""}[len(on) == 1], strings.Join(off, " and "), verb[len(off) == 1])
+	case none:
+		return nil, nil
 	}
 	rule := &extensionRule{}
 	var months float64

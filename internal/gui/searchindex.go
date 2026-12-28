@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
 
@@ -673,7 +674,7 @@ func (s *Server) assetEntries(ps []portfolioForm, ss []strategyForm) []searchEnt
 			Tags []string `yaml:"tags"`
 		} `yaml:"lines_of_business"`
 	}
-	_ = yaml.Unmarshal(raw, &m)
+	_ = yamlx.Unmarshal(raw, &m)
 	for _, l := range m.Lines {
 		for _, t := range l.Tags {
 			tag(t, "product "+l.Name)
@@ -710,7 +711,7 @@ func (s *Server) sensitivityEntries(runDir, rel, projDir string, lines []lineFor
 		} `yaml:"sensitivities"`
 	}
 	raw, err := s.files().Read(path)
-	if err != nil || yaml.UnmarshalWithOptions(raw, &file, yaml.UseOrderedMap()) != nil {
+	if err != nil || yamlx.Unmarshal(raw, &file, yaml.UseOrderedMap()) != nil {
 		return nil
 	}
 	productOf := map[string]string{}
@@ -794,7 +795,7 @@ func (s *Server) overrideNames(path, product string) []string {
 func (s *Server) financialsOverrideNames(path string) []string {
 	own, ok := cachedRead(s.files(), "own", path, func(raw []byte) (map[string]any, error) {
 		var m map[string]any
-		err := yaml.Unmarshal(raw, &m)
+		err := yamlx.Unmarshal(raw, &m)
 		return m, err
 	})
 	if !ok {

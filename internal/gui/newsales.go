@@ -29,7 +29,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
-	"github.com/goccy/go-yaml"
 )
 
 // reserve is the line's reserve keys as the engine reads them.
@@ -132,7 +131,7 @@ func (s *Server) writtenLines(proj string) []lineForm {
 	var p struct {
 		Lines []lineForm `yaml:"lines_of_business"`
 	}
-	if yaml.Unmarshal(raw, &p) != nil {
+	if yamlx.Unmarshal(raw, &p) != nil {
 		return nil
 	}
 	return p.Lines
@@ -157,7 +156,7 @@ func planSummary(files Files, path string) (string, error) {
 			PoliciesPerYear  *float64 `yaml:"policies_per_year" blank:"0" blankclass:"feature"`
 		} `yaml:"issues"`
 	}
-	if err := yaml.Unmarshal(raw, &f); err != nil {
+	if err := yamlx.Unmarshal(raw, &f); err != nil {
 		return "", err
 	}
 	if len(f.Issues) == 0 {
@@ -263,12 +262,12 @@ type salesCheckReq struct {
 	Line        string         `json:"line"` // the line's name, in the warnings
 	Parent      string         `json:"parent"`
 	Product     string         `json:"product"`
-	Assumptions string         `json:"assumptions"`
+	Assumptions string         `json:"assumptions" path:"file"`
 	Values      map[string]any `json:"values"`
 	Cells       string         `json:"cells"`
 	// PlanDir is the folder the plan is (or will be) in: a cells_layout
 	// path is relative to it.
-	PlanDir string `json:"plan_dir"`
+	PlanDir string `json:"plan_dir" path:"file"`
 	// Layout is the line's in-force layout (relative to the model), the
 	// cells' when the plan names none; blank: the parent's.
 	Layout string `json:"layout"`
@@ -300,31 +299,49 @@ func (s *Server) salesCheck(r *http.Request) (any, error) {
 		out.Errors = append(out.Errors, planWords(splitErr(err))...)
 		return out, nil
 	}
-	proj := s.modelPath()
 	planDir := req.PlanDir
 	if planDir == "" {
-		planDir = filepath.Dir(proj)
+		planDir = filepath.Dir(s.modelPath())
 	}
-	planPath := filepath.Join(planDir, "sales_"+req.Line+".yaml")
 	sch, _ := schemaFor(docPlan)
 	text, err := emitGeneric(sch, req.Values, planDir)
 	if err != nil {
 		return fail(err)
 	}
-	dir := filepath.Dir(proj)
-	var layout *projection.InforceLayout
+	p, warnings, err := s.loadSalesText(req, filepath.Join(planDir, salesPlanName(req.Line)), text)
+	out.Warnings = append(out.Warnings, warnings...)
+	if err != nil {
+		return fail(err)
+	}
+	p.Line = req.Line
+	out.OK, out.Cells = true, len(p.Cells)
+	out.Years = p.PreviewOwn().Years
+	return out, nil
+}
+
+// loadSalesText reads a plan's text, with the request's cells, as a run
+// reads it at planPath: salesCheck's reading, and a kept plan's
+// (checkKeptPlan). The warnings are returned with an error too.
+func (s *Server) loadSalesText(req salesCheckReq, planPath string, text []byte) (*runner.Plan, []string, error) {
+	var (
+		err      error
+		warnings []string
+		layout   *projection.InforceLayout
+		proj     = s.modelPath()
+		dir      = filepath.Dir(proj)
+	)
 	if req.Layout != "" {
 		if layout, err = projection.LoadInforceLayout(resolve(dir, req.Layout)); err != nil {
-			return fail(err)
+			return nil, warnings, err
 		}
 	} else if req.Parent != "" {
 		lines, err := projectionLines(proj)
 		if err != nil {
-			return nil, err
+			return nil, warnings, err
 		}
 		if i := slices.IndexFunc(lines, func(l lineForm) bool { return l.Name == req.Parent }); i >= 0 && lines[i].InforceLayout != "" {
 			if layout, err = projection.LoadInforceLayout(resolve(dir, lines[i].InforceLayout)); err != nil {
-				return fail(err)
+				return nil, warnings, err
 			}
 		}
 	}
@@ -333,7 +350,7 @@ func (s *Server) salesCheck(r *http.Request) (any, error) {
 		if b, err := s.runBasis(resolve(dir, req.Assumptions)); err == nil {
 			basis = b
 		} else {
-			out.Warnings = append(out.Warnings, "The assumptions do not load yet, so the kinds of policy are checked against the product only.")
+			warnings = append(warnings, "The assumptions do not load yet, so the kinds of policy are checked against the product only.")
 		}
 	}
 	// A linked line's cells take what they do not give from the parent's
@@ -344,7 +361,7 @@ func (s *Server) salesCheck(r *http.Request) (any, error) {
 	if req.Parent != "" && layout != nil {
 		lines, err := projectionLines(proj)
 		if err != nil {
-			return nil, err
+			return nil, warnings, err
 		}
 		if i := slices.IndexFunc(lines, func(l lineForm) bool { return l.Name == req.Parent }); i >= 0 && lines[i].Inforce != "" {
 			inh = &runner.Inherit{Parent: req.Parent, Inforce: resolve(dir, lines[i].Inforce), Layout: layout}
@@ -355,12 +372,9 @@ func (s *Server) salesCheck(r *http.Request) (any, error) {
 	}
 	p, err := runner.CheckPlanText(planPath, text, []byte(req.Cells), layout, req.Product, basis, inh)
 	if err != nil {
-		return fail(errors.New(strings.ReplaceAll(err.Error(), planDir+string(filepath.Separator), "")))
+		return nil, warnings, errors.New(strings.ReplaceAll(err.Error(), filepath.Dir(planPath)+string(filepath.Separator), ""))
 	}
-	p.Line = req.Line
-	out.OK, out.Cells = true, len(p.Cells)
-	out.Years = p.PreviewOwn().Years
-	return out, nil
+	return p, warnings, nil
 }
 
 // salesField is an in-force field as the new-sales steps offer it, with

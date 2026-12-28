@@ -46,12 +46,11 @@ func drawnElsewhere(page, label string) bool {
 
 // TestUI03ItemPagesStandard is TestUI03EveryInputStandard on the item
 // pages of the products that have them (FIA, IUL, FDA, preneed
-// reinsured): each number offers the five sources, or is on the
-// unique list.
+// reinsured): each number offers the five sources (a list field, all
+// but Table and Varies by: listInputs), or is on the unique list.
 func TestUI03ItemPagesStandard(t *testing.T) {
 	parallel(t)
 	var mu sync.Mutex
-	want := []string{"Default", "Value", "In-force", "Table", "Varies by"}
 	short := map[string]bool{}
 	seen := 0
 	t.Run("walk", func(t *testing.T) {
@@ -64,16 +63,7 @@ func TestUI03ItemPagesStandard(t *testing.T) {
 					mu.Lock()
 					defer mu.Unlock()
 					seen++
-					var missing []string
-					for _, w := range want {
-						found := false
-						for _, o := range in.Offers {
-							found = found || o == w
-						}
-						if !found {
-							missing = append(missing, w)
-						}
-					}
+					missing := missingSources(page, in)
 					if len(missing) > 0 {
 						short[fmt.Sprintf("%s · %s (%s): missing %s [%s]", page, in.Label, in.Kind, strings.Join(missing, ", "), line)] = true
 					}

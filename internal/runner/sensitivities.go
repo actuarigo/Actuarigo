@@ -124,7 +124,7 @@ func (l *sensLines) UnmarshalYAML(raw []byte) error {
 	// raw is a fragment of a file yamlx.Load has read, which scanned the
 	// whole file for NaN and ±Inf (yamlx.CheckFinite) before decoding.
 	var ms yaml.MapSlice
-	if err := yaml.UnmarshalWithOptions(raw, &ms, yaml.UseOrderedMap()); err != nil {
+	if err := yamlx.Unmarshal(raw, &ms, yaml.UseOrderedMap()); err != nil {
 		return err
 	}
 	out := sensLines{}
@@ -320,9 +320,9 @@ type sensitivityRun struct {
 	rewrite map[string]projection.Line
 }
 
-// pickSensitivities keeps the sensitivities named (all when names is
-// empty), in the file's order.
-func pickSensitivities(list []Sensitivity, names []string) ([]Sensitivity, error) {
+// PickSensitivities keeps the sensitivities named (all when names is
+// empty), in the file's order: a run's sensitivities_run.
+func PickSensitivities(list []Sensitivity, names []string) ([]Sensitivity, error) {
 	if len(names) == 0 {
 		return list, nil
 	}
@@ -359,7 +359,7 @@ func prepareSensitivities(o Options, sh shared, lines []projection.Line) ([]*sen
 		return nil, err
 	}
 	sh.inputs.scoped(scopeSensitivities).add("sensitivities", o.Sensitivities)
-	if list, err = pickSensitivities(list, o.SensitivitiesRun); err != nil {
+	if list, err = PickSensitivities(list, o.SensitivitiesRun); err != nil {
 		return nil, fmt.Errorf("%s: %w", o.Sensitivities, err)
 	}
 	byName := map[string]projection.Line{}

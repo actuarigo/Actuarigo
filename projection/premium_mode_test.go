@@ -171,3 +171,81 @@ func TestPremiumModeChecks(t *testing.T) {
 		t.Errorf("single on a flexible FDA: err = %v, want the record refused", err)
 	}
 }
+
+// A policy premium.mode gives no mode (no rule that matches, a blank one, or
+// a table with no row for it) keeps its record's own, a blank one's default included: it reads
+// and projects as the key left out (ACT-346).
+func TestPremiumModeBlankKeepsRecords(t *testing.T) {
+	for _, c := range []struct {
+		product, inforce, layout, basis string
+		column, rule, value             string // the records given a mode
+	}{
+		{ProductTerm, "modelpoints_term_rates.csv", "actuarigo_standard.yaml", "liability_assumptions_term_rates.yaml", "sex", "sex", "F"},
+		{ProductFDA, "modelpoints_fda_flex.csv", "actuarigo_fda.yaml", "liability_assumptions_fda_flex.yaml", "sex", "sex", "F"},
+		{ProductEndowment, "modelpoints_endowment.csv", "actuarigo_standard.yaml", "liability_assumptions_endowment.yaml", "plan_code", "plan", "E20"},
+	} {
+		raw, err := os.ReadFile("../testdata/" + c.inforce)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		at := -1
+		for i, h := range strings.Split(lines[0], ",") {
+			if h == "premium_mode" {
+				at = i
+			}
+		}
+		table := filepath.Join(t.TempDir(), "modes.csv")
+		if err := os.WriteFile(table, []byte(c.column+",value\n"+c.value+",monthly\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// Every third record's own mode blank.
+		for i := 1; i < len(lines); i += 3 {
+			f := strings.Split(lines[i], ",")
+			if f[at] == "single" {
+				continue // its one payment is not a blank's default here
+			}
+			f[at] = ""
+			lines[i] = strings.Join(f, ",")
+		}
+		file := filepath.Join(t.TempDir(), "rows.csv")
+		if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		plain, err := loadFixture(t, "../testdata/"+c.basis)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(b *assumptions.Basis) []ModelPoint {
+			return readFixture(t, file, "../testdata/inforce/"+c.layout, c.product, b)
+		}
+		want := read(plain)
+		for name, mode := range map[string]string{
+			"a blank rule": "\n    - {" + c.rule + ": " + c.value + ", value: monthly}\n    - {value: \"\"}",
+			"no rule":      "\n    - {" + c.rule + ": " + c.value + ", value: monthly}",
+			"a table":      "{from_table: " + table + "}",
+		} {
+			b, err := modeBasis(t, "../testdata/"+c.basis, mode)
+			if err != nil {
+				t.Fatalf("%s, %s: %v", c.product, name, err)
+			}
+			got, own, given := read(b), 0, 0
+			for i, mp := range got {
+				if c.rule == "plan" && mp.PlanCode == c.value || c.rule == "sex" && mp.Sex == assumptions.Female {
+					given++
+					if mp.PremiumMode != Monthly {
+						t.Errorf("%s, %s: %s has mode %s, want monthly", c.product, name, mp.ID, mp.PremiumMode)
+					}
+					continue
+				}
+				own++
+				if !reflect.DeepEqual(mp, want[i]) {
+					t.Errorf("%s, %s: %s reads as %+v, want its record's own mode: %+v", c.product, name, mp.ID, mp, want[i])
+				}
+			}
+			if own == 0 || given == 0 || len(got) != len(want) {
+				t.Errorf("%s, %s: %d on their own mode, %d given one, of %d", c.product, name, own, given, len(want))
+			}
+		}
+	}
+}

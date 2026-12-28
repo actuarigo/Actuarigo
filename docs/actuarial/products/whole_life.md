@@ -8,7 +8,7 @@ Amounts are in one currency. Rates are decimals: 0.045 is 4.5%.
 
 | Feature | Covered |
 |---|---|
-| Premiums | Single premium, or level premiums annual, semiannual, quarterly or monthly for a number of years. The amount per payment comes from each record, a share of the face or a premium rate table. The rate table uses `(rate per 1,000 × premium face / 1,000 + annual policy fee) × mode factor`. The rate varies by issue age and policy year. A blank Premium face uses the face at issue. |
+| Premiums | Single premium, or level premiums annual, semiannual, quarterly or monthly for a number of years. The amount per payment comes from each record, a share of the face or a premium rate table. The rate table uses `(rate per 1,000 × premium face / 1,000 + annual policy fee) × mode factor`. The mode factor is `1 / payments a year` unless the product's file gives one. The rate varies by issue age and policy year. A blank Premium face uses the face at issue. |
 | Premium changes | A multiple of the premium by policy year, or each record's own premium by policy year |
 | Face | Level, or growing (compound or simple, monthly or at anniversaries, stopped after a policy year or capped), or a schedule by policy year as a multiple of the face at issue |
 | Limited death benefit | In the first policy months: a share of the face, the premiums paid times a multiple, or the greater or lesser of the two; then the full face. Accidental deaths can take the full face. |
@@ -48,7 +48,7 @@ One record per policy, or per group of identical policies. The file is the posit
 | Dividend option | Optional. Cash, paid-up additions, accumulate or premium reduction. Blank: paid-up additions. Read only while the page's dividend option is left as each record's own; another choice there applies to every policy. |
 | Paid-up additions, dividend accumulations, premium credit | Optional. Per policy at the valuation date. Blank: 0. |
 | Premium credit held | Optional. Per policy in force, the premium credit of policies already gone that is held to the next anniversary and paid in cash then. Blank: 0. |
-| Loan balance and loan rate | Optional. Per policy, interest added to date. Blank: no loan, and the page's rate. A loan with no rate on the record or on the page is refused, and so is a balance above the opening cash value, with the paid-up additions' cash value and accumulations: the policy is overloaned at the valuation date. |
+| Loan balance and loan rate | Optional. Per policy, interest added to date. Blank: no loan, and the page's rate. A loan with no rate on the record or on the page runs at 0%, so its balance does not grow. A balance above the opening cash value, with the paid-up additions' cash value and accumulations, is refused: the policy is overloaned at the valuation date. |
 | Extended term fields | Optional. For a record already on extended term: its amount, the policy month its cover ends, and any pure endowment |
 | Riders | Optional. The riders attached, their amounts, and a second life's sex and issue age. Riders given the same for every record, with no amounts, are held with no amount. An accidental death or term rider then stops the run, as it needs an amount. |
 
@@ -79,11 +79,17 @@ No input is required. These blanks change what is paid:
 - A blank first dividend year is 2: the first dividend is at the end of policy year 2.
 - A blank purchase rate table buys paid-up additions at 1 per 1 of face. A blank cash value table for paid-up additions takes the purchase rates. A blank scale for paid-up additions takes the face's scale.
 - A blank accumulation rate is 0.
+- A face schedule on a record whose own growth rate is not 0 stops the run. A face schedule read from an in-force column is one number for every policy year, so a level face.
+- A policy that a payment mode's rules or table give nothing keeps the record's own mode. A premium that is a share of the face, read from an in-force column, is 0 for a policy whose cell is blank.
 - A maturity age read for each policy must be a whole age from 1 to 150, or 0 for none.
 - A blank expense, commission or premium tax is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1.
-- A blank terminal dividend start is policy year 1, and a blank terminal multiple takes the scale multiple.
+- A blank terminal dividend start is policy year 1. A blank terminal multiple takes the scale multiple, and so does a policy that the multiple's rules or table give nothing. A blank Terminal bonus paid on is death and maturity.
+- In mortality improvement, a blank yearly rate is 0, a blank base year is 2015, and a blank last year or number of years is no limit. A policy that the yearly rate's table has no row for is improved on the scale beside it.
+- A rider's blank scale on its rates is 1, and its blank commission or expense rate is the base policy's. The same holds for a policy that the rider's rules or table give nothing. A rider's premium mode needs a rate per 1,000, and is refused without one. Where a rider's rates are chosen by an in-force code, a record with a code not listed stops the run unless a rate is given for any other code.
+- A part of a greatest or least of several cash values takes its shares typed, not from a table or a column.
+- With attached bonuses, the cash value of a bonus comes from a table file: one table, a table for each in-force code, or a table for each rule. A single rate is refused.
 - A blank extended term cover is the face less the loan, and a blank extended term mortality scale is 1.
-- A blank loan rate on the page takes each record's loan rate. A policy lapses when its loan reaches the cash value unless that is switched off.
+- A blank loan rate on the page takes each record's loan rate, else 0%. A policy lapses when its loan reaches the cash value unless that is switched off.
 
 ## 3. The month, in order
 
@@ -179,7 +185,7 @@ A lapse during the premium-paying period takes extended term when extended term 
 | Item | Rule |
 |---|---|
 | Net cash value | Month-end base cash value, or opening base cash value for a lapse before a premium due that month, less the month-end loan balance. At 0 or less, the lapse takes cash value instead of extended term. |
-| Amount | The face less the loan, or the face. It then follows the face's pattern from the lapse. |
+| Amount | The face less the loan, or the face. It then follows the face's pattern from the lapse. In a period of the limited death benefit, a death is paid the amount times the period's face share, with the accidental share still paid in full if that is chosen. |
 | Period | The longest whole number of months whose net single premium on the nonforfeiture basis is at most the net cash value. Less than one month: the lapse takes the cash value. |
 | Excess | A net cash value above the net single premium of cover to the end buys a pure endowment, paid at the end of cover |
 | Decrements | Deaths at the experience rates times the extended term mortality scale; lapses at the extended term lapse rates, paid the net single premium of the cover left; expiry at the end of the period |
@@ -210,6 +216,28 @@ A commission is heaped in policy year 1 and renewal after, unless it is set to h
 
 Each item has its own column, named from its name, in each policy's monthly detail and in the aggregate cash flows. The item columns add up to the expense and commission totals, except for premium tax and a rider's own commission and expense rates.
 
+### 3.6 The US minimum cash value
+
+The minimum cash value of the US Standard Nonforfeiture Law is `present value of future death benefits − adjusted premium × present value of future premiums of 1 a year`, and not less than 0. It is on the nonforfeiture basis's mortality table and interest rate for the issue date. The basis is unvetted.
+
+| Item | Formula, at issue |
+|---|---|
+| Net level premium | `present value of the death benefits / present value of premiums of 1 a year` |
+| Capped net level premium | The net level premium, at most `premium cap × average face`. The average is over the first ten policy years. |
+| Expense allowance | `share of face × average face + share of premium × capped net level premium` |
+| Adjusted premium | `(present value of the death benefits + expense allowance) / present value of premiums of 1 a year` |
+
+The starter model's basis has a share of face of 0.01, a share of premium of 1.25 and a premium cap of 0.04. A basis may also set:
+
+| Option | Effect |
+|---|---|
+| Rate from the valuation rate | 125% of the valuation rate, to the nearest 0.0025 and not below the floor given, in place of a fixed rate |
+| Uniform percentage premiums | The adjusted premiums are one percentage of the contract premiums. Without it, a line whose only cash value is the minimum is refused if its premiums change by policy year. |
+| Change in benefit | The adjusted premium recomputed at a change in the face (4) |
+| Average amount of a graded death benefit | The face before grading (the default), the graded amounts, or a uniform amount |
+| Small-value exemption | A policy whose cash value and paid-up benefit never exceed a given share of the face at any anniversary has no minimum |
+| Cap on the pure endowment | The pure endowment that extended term buys is at most the face. The value left unused is given in the run log and not paid. |
+
 ## 4. Reserves and valuation
 
 | Basis | Method | Status |
@@ -219,13 +247,22 @@ Each item has its own column, named from its name, in each policy's monthly deta
 | US statutory, VM-20 | Policies issued from 1 January 2020, and from 2017 where the entity elects it. The net premium reserve of the All Other category is the Commissioners' Reserve Valuation Method on the 2017 CSO loaded table, with no deficiency reserve, as a mean reserve with a due and deferred premium asset. The deterministic and stochastic reserves are calculated where the exclusion tests require them. | Unvetted |
 | US nonforfeiture | The Standard Nonforfeiture Law minimum cash values by the adjusted premium method, and extended term on the same basis. Unless the basis specifies otherwise, death benefits are discounted to the middle of the month of death. | Unvetted |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the policy's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
-| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender or a maturity pays. The cash value of a policy that dies stays in claims. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender or a maturity pays, without a terminal dividend that is paid on surrender and not at maturity. The cash value of a policy that dies stays in claims. | Unvetted |
 
 Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
 The reserve a projection holds is the Reserve method on the product's Valuation settings: a method of the Projection row, or Legacy US statutory, the legacy reserve on the settings file named there. With no method, no reserve is calculated. With Legacy US statutory and no settings file, none is calculated either, and the run's information says so. A valuation reports on its own basis whatever the method. Only the ceded reserve of a coinsurance, modified coinsurance or funds withheld treaty reads the product's method in a valuation. A US statutory valuation takes the legacy reserve's settings file from the same row, and without one counts the product's policies as not valued.
 
 The [US statutory](../us_statutory.md), [EBS](../ebs.md) and [IFRS 17](../ifrs17.md) documents describe each basis.
+
+A record with a change in the face is valued under the nonforfeiture basis's change-in-benefit option, which is unvetted. The adjusted premium is recomputed at the change:
+
+| Change | Adjusted premium after it |
+|---|---|
+| Increase | `(present value of benefits on the new face + additional expense allowance − cash value at the change) / premium annuity from the change` |
+| Decrease | The same, with no additional allowance. Nothing limits the cash value carried over the change, so the adjusted premium can be negative. The treatment of a decrease is one reading of the law and has not been checked against statute or industry practice. |
+
+The option takes a level face and level premiums still due at the change, and refuses other records with a change. Without that option, or with no nonforfeiture basis, such a record runs from issue on its current face, and the run log counts these records.
 
 ## 5. A worked example
 
@@ -317,4 +354,4 @@ The independent checks do not cover the following.
 - policy loans on a participating policy, where the balance is settled against paid-up additions, accumulations and the terminal dividend (the loan check's whole life lines are not participating);
 - the VM-20 deterministic and stochastic reserves on whole life beyond a one-policy test case.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

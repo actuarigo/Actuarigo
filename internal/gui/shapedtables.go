@@ -316,7 +316,7 @@ func csvRecords(raw []byte) (header []string, rows [][]string) {
 type tableCheckReq struct {
 	// Path is where it is written ("" for a new table not yet named, said
 	// as Name).
-	Path   string     `json:"path"`
+	Path   string     `json:"path" path:"file"`
 	Name   string     `json:"name,omitempty"`
 	Key    string     `json:"key"`
 	Header []string   `json:"header"`

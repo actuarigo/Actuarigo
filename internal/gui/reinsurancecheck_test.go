@@ -5,21 +5,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/reinsurance"
 )
 
 // reinsModel is a model with one line, product, naming treaties.yaml
 // (text), beside the made-up YRT table.
-func reinsModel(t *testing.T, product, text string) (*Server, string) {
+func reinsModel(t testing.TB, product, text string) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	raw, err := os.ReadFile("../../testdata/yrt_rates_made_up.csv")
@@ -306,4 +310,243 @@ func TestTreatiesJSNoBandArithmetic(t *testing.T) {
 			t.Errorf("%s adds up shares or checks bands", page)
 		}
 	}
+}
+
+func TestReinsuranceMappedEditorReads(t *testing.T) {
+	stampsSettleAtOnce(t)
+	s, path := reinsModel(t, "term", `treaties:
+  - {name: mapped, form: yrt, excess_of_retention: 200000, quota_share: {from_inforce: share}, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+  - {name: other, form: yrt, excess_of_retention: 200000, quota_share: 0.5, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+`)
+	dir := filepath.Dir(path)
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	layout := strings.Replace(read("../../testdata/inforce/actuarigo_standard.yaml"), "attributes:\n", "attributes:\n  share: {column: share}\n", 1)
+	write("x.yaml", layout)
+	rows := strings.Split(read("../../testdata/modelpoints_term.csv"), "\n")
+	data := rows[0] + ",share,other\n" + rows[1] + ",0.40,0.51\n"
+	write("x.csv", data)
+	opens := 0
+	defer yamlx.SetOpenHook(func(name string) {
+		if name == filepath.Join(dir, "x.csv") {
+			opens++
+		}
+	})()
+	req := reinsCheckReq{Line: "ul_pool"}
+	check := func(want float64, ok bool) {
+		t.Helper()
+		got := postReinsCheck(t, s, req)
+		if got.OK != ok || len(got.Ladders) == 0 || got.Ladders[0].Bands[1].Total != want {
+			t.Fatalf("want band %v: %+v", want, got)
+		}
+	}
+	check(0.9, true)
+	doc := apiGetDoc(t, s, docReinsurance, path, "")
+	doc.Values["treaties"].([]any)[1].(map[string]any)["quota_share"] = []any{map[string]any{"when": map[string]any{}, "value": 0.6}}
+	req.Files = []reinsCheckFile{{Path: path, Values: doc.Values}}
+	check(1, true)
+	if opens != 1 {
+		t.Errorf("editor opened the same in-force file %d times", opens)
+	}
+	req.Files = nil
+	write("projection.yaml", read(filepath.Join(dir, "projection.yaml"))+"    new_business: plan.yaml\n")
+	check(0.9, true)
+	write("x.yaml", strings.Replace(layout, "column: share", "column: other", 1))
+	check(1.01, false)
+	write("x.csv", strings.Replace(data, "0.51", "0.50", 1))
+	check(1, true)
+
+	// A failed metadata check must bypass the cached bounds even when
+	// the runner can still read the underlying file.
+	for _, name := range []string{"x.csv", "x.yaml"} {
+		s.fs = deniedTreatyStat{Files: Disk(), path: filepath.Join(dir, name)}
+		before := opens
+		check(1, true)
+		if opens != before+1 {
+			t.Errorf("expected a fresh in-force read when Stat failed for %s", name)
+		}
+	}
+}
+
+// Largest shares on different policies are drawn and checked on one policy
+// at a time, an edit to a layer included, without a second read; a share no
+// policy gives is said and does not stop the page.
+func TestReinsuranceCheckOnPolicies(t *testing.T) {
+	stampsSettleAtOnce(t)
+	s, path := reinsModel(t, "term", `treaties:
+  - {name: a, form: yrt, excess_of_retention: 200000, quota_share: {from_inforce: s1}, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+  - {name: b, form: yrt, excess_of_retention: 200000, quota_share: {from_inforce: s2}, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+`)
+	dir := filepath.Dir(path)
+	layout, err := os.ReadFile("../../testdata/inforce/actuarigo_standard.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("../../testdata/modelpoints_term.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(string(data), "\n")
+	inforce := filepath.Join(dir, "x.csv")
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "x.yaml"), strings.Replace(string(layout), "attributes:\n", "attributes:\n  s1: {column: s1}\n  s2: {column: s2}\n", 1))
+	records := func(first, last string) {
+		write(inforce, rows[0]+",s1,s2\n"+rows[1]+","+first+"\n"+rows[2]+","+last+"\n")
+	}
+	opens := 0
+	defer yamlx.SetOpenHook(func(name string) {
+		if name == inforce {
+			opens++
+		}
+	})()
+	records("0.60,0.30", "0.30,0.55")
+	req := reinsCheckReq{Line: "ul_pool"}
+	got := postReinsCheck(t, s, req)
+	if b := got.Ladders[0].Bands[1]; !got.OK || !got.OnPolicies || len(got.Unread) != 0 || math.Abs(b.Total-0.9) > 1e-12 || len(b.Treaties) != 2 {
+		t.Fatalf("disjoint: %+v", got)
+	}
+	doc := apiGetDoc(t, s, docReinsurance, path, "")
+	doc.Values["treaties"].([]any)[1].(map[string]any)["excess_of_retention"] = 500000
+	req.Files = []reinsCheckFile{{Path: path, Values: doc.Values}}
+	got = postReinsCheck(t, s, req)
+	if !got.OK || got.Ladders[0].Bands[1].Total != 0.6 || math.Abs(got.Ladders[0].Bands[2].Total-0.9) > 1e-12 || opens != 1 {
+		t.Fatalf("edited, %d opens: %+v", opens, got)
+	}
+	req.Files = nil
+	records("0.60,0.300", "0.30,0.80")
+	if got = postReinsCheck(t, s, req); got.OK || !strings.Contains(got.Errors[0].Text, "110%") {
+		t.Fatalf("one policy over: %+v", got)
+	}
+	records(",0.70", "bad,0.300")
+	if got = postReinsCheck(t, s, req); !got.OK || !slices.Equal(got.Unread, []string{"a"}) || got.Ladders[0].Bands[1].Total != 0.7 {
+		t.Fatalf("not read: %+v", got)
+	}
+}
+
+// Flat shares of treaties limited by issue date are checked on the policies
+// too, as the run checks them, and the page's words give the dates. The file
+// is read once until it, the treaties' kind or the valuation date changes.
+func TestReinsuranceCheckIssueDates(t *testing.T) {
+	stampsSettleAtOnce(t)
+	const treaties = `treaties:
+  - {name: a, form: yrt, excess_of_retention: 200000, quota_share: 0.6, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+  - {name: b, form: yrt, excess_of_retention: 200000, quota_share: 0.5, applies_to: inforce_only, effective: DATE, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+`
+	s, path := reinsModel(t, "term", strings.Replace(treaties, "DATE", "2010-01-15", 1))
+	dir := filepath.Dir(path)
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := strings.Split(read("../../testdata/modelpoints_term.csv"), "\n")
+	write("x.csv", rows[0]+"\n"+rows[1]+"\n") // issued 2018-03-01
+	write("x.yaml", read("../../testdata/inforce/actuarigo_standard.yaml"))
+	opens := 0
+	defer yamlx.SetOpenHook(func(name string) {
+		if name == filepath.Join(dir, "x.csv") {
+			opens++
+		}
+	})()
+	check := func(what string, over bool, wantOpens int) {
+		t.Helper()
+		got := postReinsCheck(t, s, reinsCheckReq{Line: "ul_pool"})
+		if got.OK == over || !got.OnPolicies || opens != wantOpens {
+			t.Fatalf("%s, %d reads: %+v", what, opens, got)
+		}
+		if over && (got.Errors[0].Ladder == nil || !strings.Contains(got.Errors[0].Text, "issued before 2020-01-15") || got.Ladders[*got.Errors[0].Ladder].When != "on policies issued before 2020-01-15") {
+			t.Errorf("%s: %+v", what, got)
+		}
+	}
+	check("before every policy", false, 1)
+	check("again", false, 1)
+	write(filepath.Base(path), strings.Replace(treaties, "DATE", "2020-01-15", 1))
+	check("another date", true, 1)
+	write("x.csv", strings.ReplaceAll(read(filepath.Join(dir, "x.csv")), "2018-03-01", "2020-03-01"))
+	check("another file", false, 2)
+	check("again", false, 2)
+}
+
+// BenchmarkReinsuranceCheckDated is the page's check of a line whose flat
+// shares pass 100% for some issue date, on 200,000 records issued over 30
+// years: a page opened again, or an edit.
+func BenchmarkReinsuranceCheckDated(b *testing.B) {
+	stampsSettleAtOnce(b)
+	s, path := reinsModel(b, "term", `treaties:
+  - {name: a, form: yrt, excess_of_retention: 200000, quota_share: 0.6, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+  - {name: b, form: yrt, excess_of_retention: 200000, quota_share: 0.5, applies_to: inforce_only, effective: 1990-01-15, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+`)
+	dir := filepath.Dir(path)
+	layout, err := os.ReadFile("../../testdata/inforce/actuarigo_standard.yaml")
+	if err != nil {
+		b.Fatal(err)
+	}
+	data, err := os.ReadFile("../../testdata/modelpoints_term.csv")
+	if err != nil {
+		b.Fatal(err)
+	}
+	rows := strings.Split(string(data), "\n")
+	_, fields, _ := strings.Cut(rows[1], ",")
+	before, after, ok := strings.Cut(fields, "2018-03-01")
+	if !ok {
+		b.Fatal("no issue date")
+	}
+	var csv strings.Builder
+	csv.WriteString(rows[0] + "\n")
+	first := time.Date(1995, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 200000 {
+		fmt.Fprintf(&csv, "p%d,%s%s%s\n", i, before, first.AddDate(0, 0, i%(30*365)).Format(time.DateOnly), after)
+	}
+	for name, body := range map[string]string{"x.yaml": string(layout), "x.csv": csv.String()} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if _, err := s.checkLineTreaties(reinsCheckReq{Line: "ul_pool"}); err != nil { // the first read
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		got, err := s.checkLineTreaties(reinsCheckReq{Line: "ul_pool"})
+		if err != nil || !got.OK || !got.OnPolicies {
+			b.Fatal(got, err)
+		}
+	}
+}
+
+type deniedTreatyStat struct {
+	Files
+	path string
+}
+
+func (f deniedTreatyStat) Stat(path string) (fs.FileInfo, error) {
+	if path == f.path {
+		return nil, fs.ErrPermission
+	}
+	return f.Files.Stat(path)
 }

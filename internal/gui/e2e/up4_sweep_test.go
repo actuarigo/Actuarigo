@@ -361,8 +361,8 @@ func usFill(e *env, model string, w usWalk) {
 	e.usAt(v, "liabilities/aggregation", "Stochastic reserve aggregation")
 	for name, blocks := range w.sets {
 		e.clickSel("#add-set")
-		e.wait(`!!document.querySelector('[data-table="` + usSets + `"] tr[data-row="new-0"] input.ctext')`)
-		e.typeIn(`[data-table="`+usSets+`"] tr[data-row="new-0"] input.ctext`, name)
+		e.wait(`!!document.querySelector('[data-table="` + usSets + `"] tr[data-row="set"] input.ctext')`)
+		e.typeIn(`[data-table="`+usSets+`"] tr[data-row="set"] input.ctext`, name)
 		e.wait(`!!document.querySelector('[data-table="` + usSets + `"] tr[data-row="` + name + `"]')`)
 		for _, b := range blocks {
 			e.clickSel(`[data-table="` + usSets + `"] tr[data-row="` + name + `"] [data-block="` + b + `"] input`)

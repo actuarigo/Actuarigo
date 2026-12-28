@@ -23,7 +23,6 @@ import (
 	"github.com/actuarigo/actuarigo/internal/upgrade"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
-	"github.com/goccy/go-yaml"
 )
 
 // TemplatesFolder is the folder, next to the model's projection file, that
@@ -110,7 +109,7 @@ func (s *Server) getTemplates(r *http.Request) (any, error) {
 // places.
 func ownMap(raw []byte) (map[string]any, error) {
 	own := map[string]any{}
-	if err := yaml.Unmarshal(raw, &own); err != nil {
+	if err := yamlx.Unmarshal(raw, &own); err != nil {
 		return nil, err
 	}
 	if own == nil {
@@ -240,5 +239,5 @@ func emitTemplate(values map[string]any, overrides map[string]bool, dir string) 
 # only keys every product takes. Paths are relative to this file.
 `)
 	fmt.Fprintf(&b, "\n%s: %d\n", yamlx.FormatVersionKey, upgrade.Current(upgrade.KindLiability))
-	return emitOwnKeys(&b, values, overrides, nil, dir, nil)
+	return emitOwnKeys(&b, values, overrides, nil, dir, nil, nil)
 }

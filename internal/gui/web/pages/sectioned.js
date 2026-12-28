@@ -106,7 +106,7 @@ export function sectionNav(o) {
     // Following a search result (its section's link) ends the search, or
     // the form would draw the matches again instead of the page.
     // (A route carrying ?q= is the magnifier's: it keeps its words.)
-    if (page.clearSearch && !new URLSearchParams(query || "").get("q")) page.clearSearch();
+    if (page.clearSearch && !new URLSearchParams(query || "").get("q")) page.clearSearch({ section: next.section, sub: next.sub });
     const fr = o.frameFor(next);
     page.frame.set(fr.crumbs, fr.title, fr.back);
     page.form.set({ section: next.section, sub: next.sub });

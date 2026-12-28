@@ -268,7 +268,6 @@ func (s *tb4Sweep) report(t *testing.T) {
 func TestTB4WalkNewProducts(t *testing.T) {
 	parallel(t)
 	sw := newTB4Sweep()
-	want := []string{"Default", "Value", "In-force", "Table", "Varies by"}
 	short := map[string]map[string]bool{}
 	t.Run("walk", func(t *testing.T) {
 		for _, typ := range ui02Types {
@@ -298,12 +297,7 @@ func TestTB4WalkNewProducts(t *testing.T) {
 					if signedOff(page, in.Label) {
 						return
 					}
-					var missing []string
-					for _, w := range want {
-						if !slices.Contains(in.Offers, w) {
-							missing = append(missing, w)
-						}
-					}
+					missing := missingSources(page, in)
 					for _, o := range in.Offers {
 						if x, ok := strings.CutPrefix(o, "other: "); ok {
 							missing = append(missing, "not "+x)

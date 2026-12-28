@@ -723,6 +723,7 @@ func written(t *ImportTab, root, workbook string) ([]byte, error) {
 		if t.cur.For == "" && m.For == tags.For {
 			m.For = ""
 		}
+		m.AcrossColumns = t.cur.AcrossColumns // a tab does not say
 	}
 	m.Workbook, m.Imported = workbook, Today()
 	out.Metadata = m

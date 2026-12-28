@@ -11,6 +11,8 @@
 // card each, with Open and "New template…"; New product's "based on…" and
 // Duplicate's "extend" offer them above the products.
 
+import { saveTransaction } from "../save_transaction.js";
+import { documentStep } from "../save_document.js";
 import { api } from "../api.js";
 import { h, button, toast, basename, field, fill } from "../ui.js";
 import { pages, shell } from "../shell.js";
@@ -25,32 +27,53 @@ import { newProduct } from "./newproduct.js";
 // saveLines writes the projection's lines.
 export async function saveLines(m, lines) {
   const values = { ...m.proj.values, lines_of_business: lines };
-  const r = await api.saveDoc({ kind: "projection", path: m.st.projection, values });
-  if (!r.saved || !r.ok) shell.banner("bad", "Not saved:", r.errors);
-  if (r.saved) shell.changed();
-  return r.saved;
+  const step = documentStep("Model", { kind: "projection", path: m.st.projection, values: structuredClone(values) });
+  let writing = true;
+  const save = saveTransaction([step], () => writing);
+  let result = await save();
+  // Resolve a lost reply without replaying the caller's edit. New sales
+  // also needs to know when its provisional link is still uncertain.
+  if (result.status === "unknown") {
+    writing = false;
+    const checked = await save();
+    if (checked.status === "unknown") throw new Error(result.message);
+    if (!checked.pending.length) result = checked;
+  }
+  if (result.pending.length) {
+    shell.banner("bad", result.message);
+    return false;
+  }
+  shell.changed();
+  return true;
 }
 
-// leaveOutOfRuns keeps a new line out of every projection's runs until it
-// has an in-force file: a run file whose lines list is empty (every line,
-// with no entity or block selected) names the others; one that lists its lines does not list the new one.
-// Only the listed projections are read: with none (or the list not read)
-// there is nothing to update, and no run file is written (MF1a, D6).
-export async function leaveOutOfRuns(m, names, changedRuns) {
-  const list = await api.projections(true).catch(() => null);
-  const runs = list ? list.projections.map((p) => p.run_file) : [];
-  for (const path of runs) {
-    const run = await api.doc("run", path, "", true).catch(() => null);
-    if (!run || !run.exists) continue;
-    const cur = run.values.lines;
-    if (cur && cur.length) continue;
-    // A selection by entity or block stays living: no lines beside it
-    // (the run leaves out a product with no in-force file).
-    if ((run.values.entities || []).length || (run.values.blocks || []).length) continue;
-    if (changedRuns && !changedRuns.has(path)) changedRuns.set(path, run.values);
-    const result = await api.saveDoc({ kind: "run", path, values: { ...run.values, lines: names } });
-    if (changedRuns && !result.saved) throw new Error("Could not update " + path);
+// Only an unrestricted run needs an explicit list of the old lines.
+// Read every listed file before creation, so a failed read cannot look
+// like an empty list of projections.
+export async function runUpdates(names, changedRuns) {
+  const list = await api.projections(true);
+  const steps = [];
+  for (const { run_file: path, name } of list.projections) {
+    const run = await api.doc("run", path, "", true);
+    if (!run.exists || !run.values) throw new Error("Cannot read " + path);
+    if (["lines", "entities", "blocks"].some(key => run.values[key]?.length)) continue;
+    steps.push(documentStep("Run list for " + name, async () => {
+      const fresh = await api.doc("run", path, "", true);
+      if (!fresh.exists || JSON.stringify(fresh.values) !== JSON.stringify(run.values)) {
+        throw new Error("Check the changed run file before retrying.");
+      }
+      if (changedRuns && !changedRuns.has(path)) changedRuns.set(path, run.values);
+      return { kind: "run", path, values: { ...run.values, lines: names } };
+    }));
   }
+  return steps;
+}
+
+// New sales also keeps the originals for its switch-off rollback.
+export async function leaveOutOfRuns(names, changedRuns) {
+  const save = saveTransaction(await runUpdates(names, changedRuns));
+  const result = await save();
+  if (result.pending.length) throw new Error(result.message);
 }
 
 // salesMeta is a new-sales line's meta: its plan's summary and, on a
@@ -178,10 +201,11 @@ async function newTemplate(dir, taken) {
 
 let render = () => {};
 
-pages.register("liabilities/products", async () => {
+pages.register("liabilities/products", async ({ shown }) => {
   const main = shell.main();
   render = async () => {
     const [m, tl] = await Promise.all([model(), api.templates(true).catch(() => null)]);
+    if (!shown()) return;
     const templates = tl ? tl.templates : [];
     const dir = (tl && tl.dir) || m.dir + "/shared";
     shell.setCrumbs([], basename(m.st.projection));

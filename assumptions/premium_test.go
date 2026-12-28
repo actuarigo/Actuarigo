@@ -112,6 +112,53 @@ premium:
 	}
 }
 
+// ACT-429: a fixed_pct premium's share read from an in-force column loads
+// with or without a default. A record whose cell is blank, and one its table
+// has no row for, pay the key's blank, 0 (they were refused: "needs
+// premium.pct_by_policy_year"); a share not given at all is refused still.
+func TestPremiumShareReadPerPolicy(t *testing.T) {
+	share := func(pct string, plan string, attrs map[string]string, files ...string) []float64 {
+		t.Helper()
+		path := writeBasis(t, validYAML+"premium: {type: fixed_pct, pct_of: face, pct_by_policy_year: "+pct+"}\n")
+		for _, body := range files {
+			if err := os.WriteFile(filepath.Join(filepath.Dir(path), "share.csv"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b, err := LoadBasis(path)
+		if err != nil {
+			t.Fatalf("%s: %v", pct, err)
+		}
+		pb, err := b.For(Policy{Sex: Male, IssueAge: 50, PlanCode: plan, Attrs: attrs})
+		if err != nil {
+			t.Fatalf("%s: %v", pct, err)
+		}
+		return pb.Premium.PctByPolicyYear
+	}
+	const table = "plan,rate\nA,0.03\n"
+	for _, c := range []struct {
+		name string
+		got  []float64
+		want float64
+	}{
+		{"a cell", share("{from_inforce: share}", "A", map[string]string{"share": "0.02"}), 0.02},
+		{"a blank cell", share("{from_inforce: share}", "A", map[string]string{"share": ""}), 0},
+		{"a blank cell, a default", share("{from_inforce: share, default: [0.01]}", "A", map[string]string{"share": ""}), 0.01},
+		{"a rule's blank cell", share("[{plan: A, from_inforce: share}, {value: [0.04]}]", "A", map[string]string{"share": ""}), 0},
+		{"a table's row", share("{from_table: share.csv}", "A", nil, table), 0.03},
+		{"no table row", share("{from_table: share.csv}", "B", nil, table), 0},
+	} {
+		if !slices.Equal(c.got, []float64{c.want}) {
+			t.Errorf("%s: %v, want [%v]", c.name, c.got, c.want)
+		}
+	}
+	for _, pct := range []string{"[]", "[{plan: A, value: [0.01]}, {value: []}]"} {
+		if _, err := LoadBasis(writeBasis(t, validYAML+"premium: {type: fixed_pct, pct_of: face, pct_by_policy_year: "+pct+"}\n")); err == nil || !strings.Contains(err.Error(), "needs premium.pct_by_policy_year") {
+			t.Errorf("%s: %v, want the share asked for", pct, err)
+		}
+	}
+}
+
 // A rate_per_1000 premium: a table per 1,000 of face by issue age and policy
 // year (key columns allowed), a fee and modal factors, each varying by
 // policy; each key's errors.

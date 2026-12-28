@@ -58,6 +58,7 @@ var StrategyPathKeys = []string{
 	"spreads.long_term_table",
 	"spreads.pbr_rating_table",
 	"spreads.rating_columns",
+	yamlx.FromTableAnywhere,
 }
 
 // strategyDoc is a strategy file's keys: the old strategy: block's at the
@@ -124,6 +125,7 @@ type StrategyInfo struct {
 	Name         string
 	SourceFiles  []string // the file, then the bases it extends; nil for none
 	SourceSHA256 string
+	TableFiles   []string  // the tables bought_assets' values are read from ({from_table: file})
 	Universe     *FileInfo // the purchase universe, or nil
 	Operators    []string
 }
@@ -135,11 +137,11 @@ type StrategyInfo struct {
 // strategy checked on its own).
 func (c *Config) loadStrategy(name, path string, port *PortfolioAssumptions, cls *ClassAssumptions, reject func(file string, r layout.Rejection)) (*StrategyInfo, error) {
 	var d strategyDoc
-	ld, err := yamlx.LoadWith(path, yamlx.Options{PathKeys: StrategyPathKeys, Operators: true}, &d)
+	ld, err := yamlx.LoadWith(path, FileOptions(StrategyPathKeys, nil), &d)
 	if err != nil {
 		return nil, err
 	}
-	info := &StrategyInfo{Name: name, SourceFiles: ld.Sources, SourceSHA256: ld.SHA256, Operators: ld.Operators}
+	info := &StrategyInfo{Name: name, SourceFiles: ld.Sources, SourceSHA256: ld.SHA256, TableFiles: yamlx.Files(ld.Paths, yamlx.FromTableAnywhere), Operators: ld.Operators}
 	if err := resolveTables(&d, path); err != nil {
 		if fe := (*yamlx.FileError)(nil); errors.As(err, &fe) {
 			return nil, fe
@@ -173,7 +175,7 @@ func (c *Config) loadStrategy(name, path string, port *PortfolioAssumptions, cls
 				errs = append(errs, err)
 			} else {
 				parts.universe = uv
-				info.Universe = &FileInfo{Role: "universe", File: file, Layout: lay, Record: RecordPurchaseUniverse, SHA256: uv.sha256, Stats: uv.stats, Unread: uv.unread, Absent: uv.absent}
+				info.Universe = &FileInfo{Role: "universe", File: file, Layout: lay, Tables: uv.tables, Record: RecordPurchaseUniverse, SHA256: uv.sha256, Stats: uv.stats, Unread: uv.unread, Absent: uv.absent}
 			}
 		}
 	}
@@ -263,15 +265,26 @@ func (c *Config) applyBought(b *boughtFile, u *universe, port *PortfolioAssumpti
 			errs = append(errs, err)
 		}
 	}
+	// A holding a rule of bought_assets gives no value is as with the key
+	// left out: cls's.
+	clsExpense := cls != nil && (!b.InvestmentExpense.IsSet() || expense.SomeLeftOut())
+	clsRate := cls != nil && (!ownRate || rate.SomeLeftOut())
+	named := []interface{ Attributes() []string }{expense, rate, sale}
+	if clsExpense {
+		named = append(named, cls.expense)
+	}
+	if clsRate {
+		named = append(named, cls.rate)
+	}
 	var declared []string
 	file := "the strategy's templates"
 	if u != nil {
 		declared, file = u.attrs, u.file
 	}
-	for _, a := range ruleAttributes(expense, rate, sale) {
+	for _, a := range ruleAttributes(named...) {
 		if !contains(declared, a) {
 			from := "bought_assets rules name"
-			if cls != nil && (!b.InvestmentExpense.IsSet() && slices.Contains(cls.expense.Attributes(), a) || !ownRate && slices.Contains(cls.rate.Attributes(), a)) {
+			if clsExpense && slices.Contains(cls.expense.Attributes(), a) || clsRate && slices.Contains(cls.rate.Attributes(), a) {
 				from = fmt.Sprintf("%s's rules (what the strategy buys takes them, as bought_assets does not give them) name", cls.SourceFile)
 			}
 			errs = append(errs, fmt.Errorf("%s the attribute %s, which %s does not declare", from, a, file))
@@ -287,17 +300,27 @@ func (c *Config) applyBought(b *boughtFile, u *universe, port *PortfolioAssumpti
 			StatementSchedule: ScheduleBonds, Attrs: t.Attrs}
 		x := &holdingAssumptions{scalars: scalars, tier: 1}
 		var err error
-		if sale.IsSet() {
+		if sale.IsSet() && !sale.LeftOut(h) {
 			if x.tier, err = sale.ForHolding(h); err != nil {
 				errs = append(errs, err)
 			}
 		}
-		if x.expense, x.expenseAt, err = resolveRate(&expense, h, misses); err != nil {
+		expense, rate, byRating := &expense, &rate, byRating
+		if clsExpense && expense.LeftOut(h) && !expense.NoRow(h, nil) {
+			expense = &cls.expense
+		}
+		if ownRate && clsRate && rate.LeftOut(h) && !rate.NoRow(h, nil) {
+			rate, byRating = &cls.rate, cls.byRating
+			if b.Defaults.Scalars == nil {
+				x.scalars = cls.scalars
+			}
+		}
+		if x.expense, x.expenseAt, err = resolveRate(expense, h, misses); err != nil {
 			errs = append(errs, err)
 		}
 		if q, ok := byRating[h.Rating]; ok && h.Rating != "" {
 			x.defaultRate = q
-		} else if x.defaultRate, x.rateAt, err = resolveRate(&rate, h, misses); err != nil {
+		} else if x.defaultRate, x.rateAt, err = resolveRate(rate, h, misses); err != nil {
 			errs = append(errs, err)
 		}
 		t.assumed = x

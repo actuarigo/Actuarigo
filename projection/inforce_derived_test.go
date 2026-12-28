@@ -150,3 +150,30 @@ func mustRead(t *testing.T, p string) string {
 	}
 	return string(b)
 }
+
+// A date the format gives by rules or a table (ACT-170) is read for each
+// policy as a column's is; one that is not a date is the format's error.
+func TestInforceDatesDerived(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "first.csv"), []byte("plan_code,value\nA,2026-07-01\nB,2027/01/01\n"), 0o644)
+	const csv = "ID,PLAN,SEX,AGE,FACE\n1,A,F,60,0\n2,B,M,70,0\n"
+	read := func(issue string) ([]ModelPoint, error) {
+		l, err := ParseInforceLayout([]byte("name: dates\nfile: {type: delimited, header: true}\nfields:\n  id: {column: ID}\n  plan_code: {column: PLAN}\n  sex: {column: SEX}\n  issue_age: {column: AGE}\n  face: {column: FACE}\n  policy_count: {value: 1}\n  premium_mode: {value: annual}\n  pay_years: {value: 20}\n  issue_date: "+issue+"\n"), filepath.Join(dir, "f.yaml"))
+		if err != nil {
+			return nil, err
+		}
+		return readAll(csv, l)
+	}
+	for _, spec := range []string{"[{plan: A, value: 2026-07-01}, {value: 2027-01-01}]", "{from_table: first.csv}"} {
+		mps, err := read(spec)
+		if err != nil {
+			t.Fatalf("%s: %v", spec, err)
+		}
+		if a, b := mps[0].IssueDate.Format("2006-01-02"), mps[1].IssueDate.Format("2006-01-02"); a != "2026-07-01" || b != "2027-01-01" {
+			t.Errorf("%s: issue dates %s, %s", spec, a, b)
+		}
+	}
+	if _, err := read("[{value: 7/1/2026}]"); err == nil || !strings.Contains(err.Error(), `fields.issue_date: date "7/1/2026" must be YYYY-MM-DD`) {
+		t.Errorf("not a date: %v", err)
+	}
+}

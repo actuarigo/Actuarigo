@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/actuarigo/actuarigo/internal/rungraph"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/actuarigo/actuarigo/reporting/plan"
-	"github.com/goccy/go-yaml"
 )
 
 func (o ReadbackOptions) defaults() ReadbackOptions {
@@ -89,7 +89,7 @@ func (p *Period) readNodes(o ReadbackOptions) ([]NodeReadback, error) {
 		var header struct {
 			Node string `yaml:"node"`
 		}
-		if err = yaml.Unmarshal(raw, &header); err != nil {
+		if err = yamlx.Unmarshal(raw, &header); err != nil {
 			return nil, err
 		}
 		v, err := rungraph.ReadScalarsWith(filepath.Dir(file), header.Node, o.ReadFile)
@@ -183,33 +183,149 @@ func (p *Period) ReadResults(options ReadbackOptions) ([]DisplayBasisResults, er
 	return BuildResults(view, nodes, prior), nil
 }
 
-// ReadStepRows are the rows of step (a step's ID in the close's plans) as
-// ReadResults gives them, read from that step's own result files only: a
-// close's headline is one step, not its thousands of results. A node is
-// the step's when its ID is the step's or under it, or an alias of one is
-// (BuildResults); its file name begins with the step's
-// (rungraph.FileName), so only those files are read. The prior close is
-// not read: the rows carry no prior value or change.
-func (p *Period) ReadStepRows(options ReadbackOptions, step string) ([]DisplayScalar, error) {
-	view, err := p.InspectForDisplay()
+// stepInspection needs only the declarations and ownership of a step.
+// Only an absent graph can be a legacy close. A stale or damaged graph
+// must not silently select evidence from a different run.
+func (p *Period) stepInspection(o ReadbackOptions) (*Inspection, map[string]bool, error) {
+	o = o.defaults()
+	raw, err := o.ReadFile(filepath.Join(p.Dir, ResultsFolder, DisplayGraphFile))
+	if errors.Is(err, os.ErrNotExist) {
+		view, err := p.InspectForDisplay()
+		return view, nil, err
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	graph, err := DecodeDisplayGraph(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	inputs, err := p.Inputs()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !graph.Complete || graph.Snapshot != DisplaySnapshotKey(inputs) {
+		return nil, nil, errors.New("incomplete display graph or different input snapshot")
+	}
+	// Requirements is written last, after the completed graph.
+	if _, err := o.ReadFile(filepath.Join(p.Dir, RequirementsFile)); err != nil {
+		return nil, nil, err
+	}
+	view := &Inspection{Aliases: graph.Aliases}
+	ids := make(map[string]bool, len(graph.Nodes))
+	for _, n := range graph.Nodes {
+		ids[n.ID] = true
+	}
+	for alias, target := range graph.Aliases {
+		if !ids[target] {
+			return nil, nil, fmt.Errorf("display graph alias %q has unknown target %q", alias, target)
+		}
+	}
+	view.Plans, err = p.stepPlans(inputs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return view, ids, nil
+}
+
+// stepPlans loads the snapshot's declarations without loading policies or
+// preparing scenarios. Keep YAML sources of inherited settings even when
+// the runner recorded them under another role.
+func (p *Period) stepPlans(inputs []Input) ([]*plan.Plan, error) {
+	scratch, err := os.MkdirTemp("", "actuarigo-step-")
 	if err != nil {
 		return nil, err
 	}
-	names := map[string]bool{}
-	var prefixes []string
+	defer os.RemoveAll(scratch)
+	var sources []Input
+	for _, in := range inputs {
+		if in.Role == RoleOpening {
+			continue
+		}
+		if !p.f.st.Has(in.Hash) {
+			return nil, fmt.Errorf("missing snapshot input %s", in.File)
+		}
+		switch in.Role {
+		case RoleModel, RoleSetup, RolePlan:
+			sources = append(sources, in)
+		default:
+			switch strings.ToLower(filepath.Ext(in.File)) {
+			case ".yaml", ".yml":
+				sources = append(sources, in)
+			}
+		}
+	}
+	dir := filepath.Join(scratch, WorkFolder)
+	plans, err := p.loadStepPlans(dir, sources)
+	if errors.Is(err, os.ErrNotExist) {
+		// A settings file can extend a source with any extension.
+		all := slices.DeleteFunc(slices.Clone(inputs), func(in Input) bool { return in.Role == RoleOpening })
+		return p.loadStepPlans(dir, all)
+	}
+	return plans, err
+}
+
+func (p *Period) loadStepPlans(dir string, sources []Input) ([]*plan.Plan, error) {
+	w, err := p.f.materialize(dir, sources)
+	if err != nil {
+		return nil, err
+	}
+	cl, err := p.f.openClose(w, p.Meta, true)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := snapshotPlans(w, cl.setup, sources)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPlanPaths(w, cl.setup, plans, p.Meta.ValuationDate); err != nil {
+		return nil, err
+	}
+	return plans, nil
+}
+
+// ReadStepRows returns the same rows as ReadResults for one step, without
+// reading prior values or changes. Resolve aliases to their stored node
+// before filtering files. A graph node alone promises no scalar.
+func (p *Period) ReadStepRows(options ReadbackOptions, step string) ([]DisplayScalar, error) {
+	view, ids, err := p.stepInspection(options)
+	if err != nil {
+		return nil, err
+	}
+	owners := map[string]bool{}
 	for _, pl := range view.Plans {
 		for _, st := range pl.Steps {
-			if st.ID != step {
-				continue
+			if st.ID == step {
+				owners[pl.Regime+"/"+step] = true
 			}
-			id := pl.Regime + "/" + st.ID
-			names[rungraph.FileName(id)+scalarsFile] = true
-			prefixes = append(prefixes, rungraph.FileName(id+"/"))
-			for alias, to := range view.Aliases {
-				if alias == id || strings.HasPrefix(alias, id+"/") {
-					names[rungraph.FileName(to)+scalarsFile] = true
-				}
+		}
+	}
+	owns := func(id string) bool {
+		for owner := range owners {
+			if id == owner || strings.HasPrefix(id, owner+"/") {
+				return true
 			}
+		}
+		return false
+	}
+	names := map[string]bool{}
+	var prefixes []string
+	if ids == nil {
+		// Legacy compilations may omit nodes expanded during execution.
+		for owner := range owners {
+			names[rungraph.FileName(owner)+scalarsFile] = true
+			prefixes = append(prefixes, rungraph.FileName(owner+"/"))
+		}
+	} else {
+		for id := range ids {
+			if owns(id) {
+				names[rungraph.FileName(id)+scalarsFile] = true
+			}
+		}
+	}
+	for alias, to := range view.Aliases {
+		if owns(alias) {
+			names[rungraph.FileName(to)+scalarsFile] = true
 		}
 	}
 	options.keep = func(name string) bool {

@@ -104,3 +104,19 @@ func TestHoldingSetKey(t *testing.T) {
 		t.Error("an attribute set as a holding key")
 	}
 }
+
+// A holdings format's field takes a rule's own table, as an asset file's
+// inputs do; a rule with no value, or a table's missing row, is a blank cell.
+func TestHoldingFieldRuleOwnTable(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "t.csv"), []byte("rating,value\nAAA,101\nBBB,99\n"), 0o644)
+	r, err := NewHoldingFieldRules([]any{map[string]any{"rating": "A", "value": 100}, map[string]any{"kind": "bonds", "from_table": "t.csv"}, map[string]any{"value": nil}}, "call_price", filepath.Join(dir, "bonds.yaml"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for h, want := range map[[2]string]string{{"A", "bonds"}: "100", {"AAA", "bonds"}: "101", {"BBB", "bonds"}: "99", {"BB", "bonds"}: "", {"BBB", "mortgages"}: ""} {
+		if got, err := r.HoldingText(Holding{Rating: h[0], Kind: h[1]}); err != nil || got != want {
+			t.Errorf("%v: %q %v, want %q", h, got, err, want)
+		}
+	}
+}

@@ -88,11 +88,13 @@ func valuationSetup(set *projection.Settings, name string) (reporting.Setup, err
 	if err != nil {
 		return reporting.Setup{}, err
 	}
-	return reporting.LoadSetupOrTemplate(v.File, v.Name)
+	setup, _, err := reporting.ReadSetupOrTemplate(v.File, v.Name)
+	return setup, err
 }
 
 // reportingFolder is the closes folder of the model's valuation named name
-// (reportingName), its file loaded (valuationSetup).
+// (reportingName), its file loaded as a run loads it: one its page is to
+// put right (reporting.Repair) is refused.
 func (s *Server) reportingFolder(name string, log io.Writer) (*period.Folder, reporting.Setup, error) {
 	st, err := valuationModelSettings(s.modelPath())
 	if err != nil {
@@ -102,6 +104,9 @@ func (s *Server) reportingFolder(name string, log io.Writer) (*period.Folder, re
 		return nil, reporting.Setup{}, notFound(period.ErrNoReporting)
 	}
 	setup, err := valuationSetup(&st, name)
+	if err == nil {
+		setup, err = reporting.LoadSetupOrTemplate(setup.File, setup.Name)
+	}
 	if err != nil {
 		return nil, setup, err
 	}
@@ -602,7 +607,7 @@ func patchLeaves(raw []byte, req map[string]any) ([]byte, error) {
 	if kept, err := yamlx.PreserveListComments(before, next); err == nil {
 		next = kept
 	}
-	return next, nil
+	return yamlx.KeepSource(before, next, nil), nil // what the save leaves as it was, in the file's own text
 }
 
 // wholeValue is a value patchLeaves writes whole at its key (a block of

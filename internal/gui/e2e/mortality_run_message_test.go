@@ -48,10 +48,29 @@ func TestMortalityTableRunMessage(t *testing.T) {
 	if shown != "0.015150" {
 		t.Fatalf("starter Male rate at attained age 73 is %q", shown)
 	}
+	// The page opened from the Tables view refuses the rate, the file as it
+	// was.
+	table := filepath.Join(dir, "tables", "USA_Mortality", "2012_iam_period_anb.csv")
+	raw := string(mustRead(t, table))
 	e.typeIn(cell, "5")
-	e.save()
-	e.wait(`[...document.querySelectorAll(".toast")].some(t => t.textContent === "Saved")`)
-	e.reload()
+	var saved bool
+	e.js(saveClick, &saved)
+	if b := e.banners(); saved || !strings.Contains(b, "Not saved") || !strings.Contains(b, `2012_iam_period_anb.csv line 84 col 3: bad rate "5"`) || string(mustRead(t, table)) != raw {
+		t.Fatalf("a rate of 5: saved %v, the page says %q, the file as it was: %v", saved, b, string(mustRead(t, table)) == raw)
+	}
+	// So the rate comes to the file from outside the app.
+	if strings.Count(raw, "0.015150") != 1 {
+		t.Fatal("the table's rate is not the one this test reads")
+	}
+	var at string
+	e.js(`location.hash`, &at)
+	e.js(`(location.hash = "#/liabilities/tables", true)`, nil)
+	const drop = `[...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Leave" || b.textContent === "Discard")`
+	e.wait(`!!` + drop)
+	e.js(`(`+drop+`.click(), true)`, nil)
+	e.wait(`location.hash === "#/liabilities/tables" && !document.querySelector("dialog")`)
+	writeTo(t, table, strings.Replace(raw, "0.015150", "5", 1))
+	e.open(strings.TrimPrefix(at, "#"))
 	expand()
 	e.js(`document.querySelector('`+cell+`').value`, &shown)
 	if shown != "5" {

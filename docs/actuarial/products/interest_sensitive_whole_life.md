@@ -41,7 +41,7 @@ One record per policy, or per group of identical policies. The file is the posit
 | Increased sum assured | Per policy, bought with excess interest before the valuation date. Blank: 0. |
 | Credited rate | Optional. The accumulation rate declared for the rest of the guarantee period in progress. Blank: set from the crediting assumptions. |
 | Death benefit option | A, level, or B, the fund plus the base sum assured. Blank: A. |
-| Loan balance and loan rate | Optional. Per policy at the valuation date, and the annual rate charged on it. A balance above the fund is refused. A participating loan may be up to the fund plus the increased sum assured's cash value. |
+| Loan balance and loan rate | Optional. Per policy at the valuation date, and the annual rate charged on it. A balance above the fund is refused, unless the record gives the collateral, as a rolled-forward file does. It may then be up to the fund plus the increased sum assured's cash value. A participating loan may be up to the fund plus the increased sum assured's cash value. |
 | Riders and rider amounts | Optional. The riders attached, by name, and each one's amount |
 
 The valuation date is the last day of a month. A valuation date on any other day is refused. The projection starts the day after it, and each projected month is a calendar month. Policy months and policy years count from the issue date as moved. A record dated after the valuation date is refused.
@@ -65,7 +65,7 @@ The valuation date is the last day of a month. A valuation date on any other day
 
 An input is a single value, a column of the in-force file, a table, or a value that varies by a column such as plan code.
 
-No input is required. A blank premium load, policy fee, charge on the fund, surrender charge, expense, commission or premium tax is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank new business rate is the renewal rate. A blank cost of insurance table charges nothing. A blank fund factor is 1, and so is a blank factor while paying. If the guaranteed fund rate is blank, it takes the common accumulation rate floor. If floors differ or are read per policy, it is 0. A blank excess interest choice buys paid-up additions at each anniversary. A blank purchase rate is 1 per 1 of increased sum assured, and a blank cash value rate is the purchase rate. A blank market rate means no market value adjustment. While excess interest buys paid-up additions, the guaranteed fund rate must equal the guaranteed minimum accumulation rate, and a different one is refused.
+No input is required. A blank premium load, policy fee, charge on the fund, surrender charge, expense, commission or premium tax is zero. An expense item with no base is charged per policy, and a commission item with no base on premium. A blank inflation is none, a blank From policy year is issue, a blank To policy year is for life, and a blank expense scale is 1. A blank new business rate is the renewal rate. In a crediting rate, a blank current or renewal rate is 0, a blank scale is 1 and a blank spread is 0. A policy that the ceiling's rules or table give nothing takes the blank ceiling. In mortality improvement, a blank yearly rate is 0, a blank base year is 2015, and a blank last year or number of years is no limit. A policy that the yearly rate's table has no row for is improved on the scale beside it. A blank cost of insurance table charges nothing. A blank fund factor is 1, and so is a blank factor while paying. If the guaranteed fund rate is blank, it takes the common accumulation rate floor. If floors differ or are read per policy, it is 0. A blank excess interest choice buys paid-up additions at each anniversary. A blank purchase rate is 1 per 1 of increased sum assured, and a blank cash value rate is the purchase rate. A blank market rate means no market value adjustment. With an adjustment, a blank floor or cap is no limit, a blank period is the guarantee period, and a blank choice of whether it renews is that it renews. A loan with no rate on the record or the page runs at 0%. Standard loans need the rate the collateral earns, and are refused without one. A policy that the collateral rate's table has no row for earns 0. A rider's blank scale on its rates is 1, and its blank commission or expense rate is the base policy's. The same holds for a policy that the rider's rules or table give nothing. A rider's premium mode needs a rate per 1,000, and is refused without one. Where a rider's rates are chosen by an in-force code, a record with a code not listed stops the run unless a rate is given for any other code. While excess interest buys paid-up additions, the guaranteed fund rate must equal the guaranteed minimum accumulation rate, and a different one is refused.
 
 ## 3. The month, in order
 
@@ -105,6 +105,19 @@ For one group of policies, each month:
 13. With lapse everything at the horizon, the policies still in force at the end of the last month lapse then. Each is paid its month-end fund and the cash value of its increased sum assured, with no surrender charge, market value adjustment or factor while paying, discounted from the month-end.
 
 The cash value at a month-end is the fund's surrender value then, with the surrender charge, market value adjustment and factor of the policy month that follows, plus the increased sum assured's cash value. The account value in the outputs is the fund plus the increased sum assured's cash value.
+
+| Reported amount, in total | What it is |
+|---|---|
+| Excess interest | The month-end excess, less what was left of the month before's excess after any conversion, for the policies that stay |
+| Surrender charges | `lapses × (fund at the cash flow timing − fund's surrender value before the market value adjustment)`. The factor while paying is in that surrender value, and the increased sum assured is not. |
+| Market value adjustment | `lapses × (fund's surrender value − the same value before the adjustment)` |
+| Change in the increased sum assured's cash value | `cash value in force at the month-end − cash value in force at the start of the month`, so what deaths and lapses take out of force is in it |
+| Rider death claims | Accidental death and term rider claims, also included in death benefits |
+| Rider claims | Claims paid to a living policyholder, apart from death benefits |
+
+A rider's premiums fall due with the base policy's and stop with them. With premium-paying years of its own, a rider premium per 1,000 is due with the base policy's while those are payable, then on the rider's own mode to the end of its years. On a single premium policy it is due on the rider's own mode from issue, annually if that is blank.
+
+For a yearly renewable term treaty based on the death benefit, retention and the ceded share are applied to the death benefit at the start of the month, the increased sum assured included, before the month's premium and before any loan is deducted. Recoveries use the resulting ceded amount per policy and the death count. Risk premium uses one twelfth of the annual rate per 1,000 of opening ceded exposure, and is reported apart from the premiums ceded under coinsurance.
 
 ### 3.1 The death benefit
 
@@ -166,7 +179,7 @@ Each item has its own column, named from its name, in each policy's monthly deta
 | US statutory, legacy | Model 585 as fixed premium universal life. The funding ratio is 1 and the guaranteed maturity premium is the scheduled premium. The guaranteed maturity fund is rolled annually from issue on the contract's guarantees. The reserve is the prorated net level reserve less the prorated CRVM allowance, and not less than the Section 5B alternative minimum. The increased sum assured held at each valuation date is valued as paid-up whole life. Month-ends between anniversaries are interpolated. The record's current sum assured and premium are taken as those at issue. | Unvetted |
 | US statutory, VM-20 | All Other: the net premium reserve is the legacy method on the VM-20 band's mortality table and rate, with each death benefit valued as paid immediately | Unvetted |
 | Bermuda EBS | The projected cash flows enter the best estimate liability of the policy's block, on the scenario-based approach or the standard approach. A block on the scenario-based approach also has a lapse cost. A risk margin is calculated. | Unvetted |
-| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender pays, the increased sum assured's cash value included. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid. | Unvetted |
+| IFRS 17 | The general model. The projected cash flows of the policy's cohort are measured at a current discount curve, with a risk adjustment and a contractual service margin. Unless the valuation chooses otherwise, coverage units are the death benefit in force and the investment component is what a surrender pays less a positive market value adjustment, the increased sum assured's cash value included. On a death it is what a surrender would pay before any market value adjustment, capped at the death benefit paid, but without the increased sum assured's cash value, which is counted in claims: see [Known issues](../known_issues.md#results-and-inputs-to-check). | Unvetted |
 
 Unvetted: no actuary has signed off the method as built, and it has not been reconciled to a filed valuation. These calculations have not been vetted. Do not rely on them for valuation reporting.
 
@@ -254,6 +267,7 @@ The documentation tests compare the tagged figures in this section with a fresh 
 - The base sum assured is level. Changes to the sum assured or the premium that a policyholder asks for are not projected. The premium per payment can change by the policy-year share of face or by a policy-year multiple of the record's premium.
 - A policy has one accumulation rate. Premiums paid at different times do not carry separate rate guarantees.
 - Policy loans are the balances at the valuation date. No new loans are taken and none is repaid.
+- A rider has no premium schedule of its own while the base policy pays: its premiums fall due with the base policy's. A rider paid monthly on a policy that pays quarterly is not supported.
 - Inputs are checked for form and range, not for plausibility.
 
 ## 7. How it was checked
@@ -298,4 +312,4 @@ Among the features no independent calculation covers:
 - the EBS valuation of this product;
 - the IFRS 17 measurement of this product.
 
-Last reviewed: 2026-12-15, 0.3.0.
+Last reviewed: 2026-12-25, 0.3.1.

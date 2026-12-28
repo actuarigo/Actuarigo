@@ -196,9 +196,19 @@ func riskFreeFiles(p *yamlx.Node, curves []string, ppath, dir string) []string {
 		}
 		doc.Keys, doc.Values, doc.KeyPos = append(doc.Keys, "shock_sets"), append(doc.Values, taken), append(doc.KeyPos, yamlx.Pos{})
 	}
+	// Read in dir, where a file whose name holds a \ is found by that name
+	// (yamlx.Rel); a path that leaves the set names none of its files.
+	named := func(doc *yamlx.Node, keys []string, in string) []string {
+		var rels []string
+		for _, f := range yamlx.PathsAt(doc, keys, filepath.Join(dir, in)) {
+			if rel, err := filepath.Rel(dir, f.Path); err == nil && filepath.IsLocal(rel) {
+				rels = append(rels, rel)
+			}
+		}
+		return rels
+	}
 	var out []string
-	for _, f := range yamlx.PathsAt(doc, marketFileKeys, ppath) {
-		rel := filepath.Clean(f.Path)
+	for _, rel := range named(doc, marketFileKeys, ppath) {
 		out = append(out, rel)
 		if ext := strings.ToLower(filepath.Ext(rel)); ext != ".yaml" && ext != ".yml" {
 			continue
@@ -207,9 +217,7 @@ func riskFreeFiles(p *yamlx.Node, curves []string, ppath, dir string) []string {
 		if err != nil {
 			continue // not a layout this rung reads: the run says what is wrong with it
 		}
-		for _, d := range yamlx.PathsAt(layout, []string{"file.path"}, rel) {
-			out = append(out, filepath.Clean(d.Path))
-		}
+		out = append(out, named(layout, []string{"file.path"}, rel)...)
 	}
 	return out
 }

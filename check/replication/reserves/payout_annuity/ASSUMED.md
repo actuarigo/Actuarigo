@@ -1,8 +1,9 @@
 # Payout annuity reserve rebuild
 
 The opening reserves are $155,665.29 for the typical policy and $186,492.03 for
-the feature-rich policy. These are independent benchmarks on the stated basis,
-not reconciled results or amounts for valuation reporting.
+the feature-rich policy with `--cashflow-calendar-q`. These are independent benchmarks on the stated basis,
+not reconciled results or amounts for valuation reporting. The default follows the engine on the
+mortality year, and gives $155,467.39 and $186,315.51.
 
 ## Reproduction
 
@@ -22,7 +23,7 @@ from the month of issue. Column `month` is elapsed projection months, so 0 is
 the opening reserve. Values in reserve-component columns are totals for the
 record, without rounding. State-specific values are conditional on one policy
 in that state. Reserve per in-force policy is total reserve divided by remaining
-expected contracts of any state, not by original policy count.
+expected contracts of any state, not by opening policy count.
 
 For a fresh engine run, export the non-reserve monthly detail with these columns
 and use `python rebuild.py --detail DIR --output OUTPUT_DIR`:
@@ -36,24 +37,24 @@ and use `python rebuild.py --detail DIR --output OUTPUT_DIR`:
   and the primary and secondary monthly mortality rates when available.
 
 By default `projected_weights.csv` supplies those same non-reserve counts from
-the sanitized engine extracts. The compact file just selects these five columns,
-unchanged, from the two files provided by the orchestrator with reserves
-disabled. The SHA-256 of each full supplied extract is
+engine extracts made with reserves
+disabled. The compact file selects these five columns,
+unchanged. The SHA-256 of each full extract is
 `f503020b24c26a2915f8e429fdbecce99509a2fedca1cdf94ef6281e9f9ceb8e` for
 S0000001 and
 `f44b029948bb98751d95ff6281765c1d10326068c81f261fcb385a8a133dd51d` for
 AUGMENTED_S0000001. Subsequent beginning-of-month counts are the preceding
-month-end weights. No such input was available beyond month 720, so the final
+month-end weights. There is no such input beyond month 720, so the final
 close rolls the last weights forward independently and all states are expired.
-At the valuation date, the cohort uses each record's original policy counts and
-initial status. A separate policy projection is used only when no sanitized
-weights have been supplied. The benchmark is independent of the engine's reserve
+At the valuation date, the cohort uses each record's opening policy counts and
+initial status. A separate policy projection is used only when no
+weights are supplied. The benchmark is independent of the engine's reserve
 outputs, not of the separately tested non-reserve exposure projection.
 
 ## Case choices
 
 - The typical record is the starter's S0000001, life-only monthly. The starter
-  projects this record under Bermuda EBS. The audit uses the original insurance
+  projects this record under Bermuda EBS. The check uses the record's insurance
   terms and applies the US statutory basis in a standalone payout line, without
   mutating the starter. The basis uses actual published non-jumbo VM-V
   rates in place of the starter's illustrative fixed rate for this vintage.
@@ -77,7 +78,7 @@ outputs, not of the separately tested non-reserve exposure projection.
 
 ## Sources and implementation choices
 
-- Legacy interest is the published SVL immediate payout equivalent. The audited
+- Legacy interest is the published SVL immediate payout equivalent. The
   fixtures give the applicable annual rates as distinct fixed-band inputs
   from NY DFS's historical Category C, p. 7. This isolates reserve mechanics
   and selection across legacy bands, not recomputation from Moody's inputs.
@@ -130,17 +131,15 @@ outputs, not of the separately tested non-reserve exposure projection.
   would increase the provision. All deferred benefits have zero surrender
   value.
 
-## Reconciliation additions
+## Reconciliation
 
-The opening figures above are the original independent, cash-flow-calendar-year
-benchmarks. The default rebuild now holds the mortality rate corresponding to
+The default rebuild holds the mortality rate corresponding to
 the calendar year of each policy anniversary until the next anniversary. The
 2012 IAR annual rate is still rounded once to the nearest millionth. VM-M
 §1.J.2 and A-821 ¶¶13–14 set the annual formula but do not specify how to
-rebase fractional mortality when January falls within a policy year. The
-statutory overview describes a within-year convention but does not identify
-which calendar year's mortality serves the whole policy year. Use
-`--cashflow-calendar-q` to restore the original January reset.
+rebase fractional mortality when January falls within a policy year. US statutory §4 (Payout annuities)
+gives the engine's choice, the calendar year at each policy anniversary. The rebuild
+is not independent on that choice. Use `--cashflow-calendar-q` for a January reset.
 
 The engine's projection details publish the cash-flow mortality basis,
 not the valuation mortality rates. Its policy summary and log identify the
@@ -150,12 +149,11 @@ bucket, bucket reference period, or rate key is emitted. There is no competing
 reserve candidate on the configured rates. Reserve per surviving contract
 can be derived from the published total and projected counts where nonzero.
 
-To tie the values, run the generator with `--manual-deferred`, which supplies
-the independently sourced 2025 Q3 bucket D rate of 5.25% only as a fixed
-deferred input. The VM-V formula alone leaves the featured deferred income
-annuity unvalued, and the deferred-rate slot will not accept the VM-V formula.
-The manual run is a dollar check, not a test of the engine's VM-V bucket
-selection on the featured record.
+The engine values the featured deferred income annuity on the VM-V formula, and the comparison ties
+with it: 725 of 725 reserve and basis lines, at an opening reserve of $186,315.51. The option
+`--manual-deferred` instead supplies the independently sourced 2025 Q3 bucket D rate of 5.25% as a fixed
+deferred input. That run is a dollar check, not a test of the engine's VM-V bucket
+selection. Leave the option out to test the selection.
 
 ```sh
 work=/tmp/reserve-audit/payout_annuity

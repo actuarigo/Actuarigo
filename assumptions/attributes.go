@@ -59,6 +59,33 @@ type Attributes struct {
 // in-force attributes its assumptions use.
 func AttributeUsesOf(x any) Attributes {
 	var out Attributes
+	walkAssumptions(x, func(h stdHolder) {
+		for _, t := range h.standardTables() {
+			out.Builtins = append(out.Builtins, t.builtins()...)
+			out.tables = append(out.tables, t)
+			if uses := t.uses(); len(uses) > 0 {
+				out.Uses = append(out.Uses, uses...)
+			}
+		}
+	}, func(a attributed) {
+		out.Builtins = append(out.Builtins, a.builtinUses()...)
+		if t, ok := a.(tableHolder); ok {
+			out.tables = append(out.tables, t.readTables()...)
+		}
+		if l, ok := a.(leftOutHolder); ok {
+			out.leftOut = append(out.leftOut, l.leftOutSources()...)
+		}
+		if uses := a.attributeUses(); len(uses) > 0 {
+			out.Uses = append(out.Uses, uses...)
+			out.checks = append(out.checks, a)
+		}
+	})
+	return out
+}
+
+// walkAssumptions calls table with each input read from a standard table
+// under x and found with each assumption, in AttributeUsesOf's order.
+func walkAssumptions(x any, table func(stdHolder), found func(attributed)) {
 	seen := map[uintptr]bool{}
 	attr, std := reflect.TypeFor[attributed](), reflect.TypeFor[stdHolder]()
 	var walk func(v reflect.Value)
@@ -70,29 +97,12 @@ func AttributeUsesOf(x any) Attributes {
 		// allocate a copy of each.)
 		if v.CanInterface() && !(v.Kind() == reflect.Pointer && v.IsNil()) && (v.Kind() == reflect.Interface || v.Type().Implements(std)) {
 			if h, ok := v.Interface().(stdHolder); ok { // an input's own type read from a standard table (TB5)
-				for _, t := range h.standardTables() {
-					out.Builtins = append(out.Builtins, t.builtins()...)
-					out.tables = append(out.tables, t)
-					if uses := t.uses(); len(uses) > 0 {
-						out.Uses = append(out.Uses, uses...)
-					}
-				}
+				table(h)
 				return
 			}
 		}
 		if v.Kind() != reflect.Pointer && v.Type().Implements(attr) && v.CanInterface() {
-			a := v.Interface().(attributed)
-			out.Builtins = append(out.Builtins, a.builtinUses()...)
-			if t, ok := a.(tableHolder); ok {
-				out.tables = append(out.tables, t.readTables()...)
-			}
-			if l, ok := a.(leftOutHolder); ok {
-				out.leftOut = append(out.leftOut, l.leftOutSources()...)
-			}
-			if uses := a.attributeUses(); len(uses) > 0 {
-				out.Uses = append(out.Uses, uses...)
-				out.checks = append(out.checks, a)
-			}
+			found(v.Interface().(attributed))
 			return
 		}
 		switch v.Kind() {
@@ -128,7 +138,6 @@ func AttributeUsesOf(x any) Attributes {
 		}
 	}
 	walk(reflect.ValueOf(x))
-	return out
 }
 
 // Names lists the attributes used, sorted.

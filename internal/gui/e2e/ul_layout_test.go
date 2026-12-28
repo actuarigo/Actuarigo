@@ -257,7 +257,7 @@ func TestULPremiumsPage(t *testing.T) {
 		t.Fatal("not saved")
 	}
 	raw := e.readFile("liability_assumptions_ul.yaml")
-	for _, want := range []string{"type: fixed_pct", "pct_of: face", "pct_by_policy_year: [0.02]", "{plan: ULP, value: [1, 0.9, 0.85, 0.8, 0.75]}"} {
+	for _, want := range []string{"type: fixed_pct", "pct_of: face", "pct_by_policy_year: [0.02]", "{plan: ULP, value: [1.0, 0.90, 0.85, 0.80, 0.75]}"} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("the saved file has no %q:\n%s", want, raw)
 		}

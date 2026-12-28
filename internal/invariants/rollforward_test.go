@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/actuarigo/actuarigo/internal/runner"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/goccy/go-yaml"
 )
@@ -145,7 +145,84 @@ func newRollRun(t *testing.T, m *model, tp *template, rc *rollContext, v time.Ti
 			rr.carried, rr.rolled = append(rr.carried, r), append(rr.rolled, out...)
 		}
 	}
+	if tp.product == "iul" || tp.product == "iswl" {
+		rr.carryExactAccounts(t)
+	}
 	return rr
+}
+
+// carryExactAccounts corrects the precision lost in ten-place detail. An
+// error in the printed survivor count is magnified by dividing large funds
+// by that count. The roll file also gives the actual renewed rate even when
+// the term return was zero. Keep the rest of the independently built record
+// (including allocations, guarantees and index history) and compare the
+// restarted projection with the original uninterrupted run.
+func (rr *rollRun) carryExactAccounts(t *testing.T) {
+	t.Helper()
+	carried := slices.Concat(rr.carried, rr.newCarried)
+	if len(carried) == 0 {
+		return
+	}
+	file := rr.stem + "_accounts.yaml"
+	rr.m.writeProjection(t, projectionSpec{file: file, valuation: rr.v, lines: rr.line(carried)})
+	dir := t.TempDir()
+	opts := runner.Options{Projection: rr.m.path(file), Nonforfeiture: rr.m.path("nonforfeiture/preneed_us_snfl.yaml"), Financials: "none", Workers: 1, Batch: batch}
+	if err := runner.RollSnapshot(opts, 1, dir); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(dir, "rolled", rr.tp.name, "inforce_t1")
+	_, records, err := readRecords(base+".csv", base+"_layout.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]record{}
+	for _, r := range records {
+		byID[r["id"]] = r
+	}
+	for _, r := range slices.Concat(rr.rolled, rr.newRolled) {
+		exact := byID[r["id"]]
+		if exact == nil {
+			t.Fatalf("missing rolled survivor %s", r["id"])
+		}
+		checkSnapshotBalances(t, rr.first, rr.tp, exact)
+		for _, key := range []string{"policy_count", "account_value", "guaranteed_fund", "increased_face", "loan_balance", "loan_collateral", "strategy_values", "strategy_current_rates", "shadow_account_value", "credited_rate"} {
+			if v, ok := exact[key]; ok {
+				r[key] = v
+			}
+		}
+	}
+}
+
+// checkSnapshotBalances ties the restart to the uninterrupted run before
+// using any snapshot fields. Multiply the per-policy openings back to
+// totals so a rounded survivor count never appears in a denominator.
+func checkSnapshotBalances(t *testing.T, first string, tp *template, r record) {
+	t.Helper()
+	rows, err := readCSVFile(filepath.Join(first, tp.name, r["id"]+"_cashflows.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, next, ok := detailRows(rows)
+	if !ok {
+		t.Fatalf("%s: missing detail at restart", r["id"])
+	}
+	check := func(key string, got, want float64) {
+		t.Helper()
+		if !cellEqual(fmtNum(got), fmtNum(want), relTol, absTol) {
+			t.Errorf("%s: snapshot %s total %.17g, uninterrupted %.17g", r["id"], key, got, want)
+		}
+	}
+	count := num(r["policy_count"])
+	check("policy_count", count, next.f("inforce_bom"))
+	check("loan_balance", count*num(r["loan_balance"]), end.f("loan_balance_eom"))
+	check("loan_collateral", count*num(r["loan_collateral"]), end.f("collateral_value_eom"))
+	if tp.product == "iswl" {
+		check("account_value", count*num(r["account_value"]), end.f("fund_eom"))
+		check("guaranteed_fund", count*num(r["guaranteed_fund"]), end.f("guaranteed_fund_eom"))
+		check("increased_face", count*num(r["increased_face"]), next.f("increased_face_bom"))
+	} else {
+		check("account_value", count*num(r["account_value"]), end.f("account_value_eom"))
+	}
 }
 
 func (rr *rollRun) line(records []record) []genLine {
@@ -172,11 +249,15 @@ func (rr *rollRun) diff(t *testing.T, label string, carried, rolled []record, ca
 	if d := shiftedDiff(filepath.Join(whole, tp.name, "aggregate_cashflows.csv"), filepath.Join(second, tp.name, "aggregate_cashflows.csv"), "group"); d != "" {
 		diffs = append(diffs, "aggregate_cashflows.csv: "+d)
 	}
+	rolledIDs := map[string]bool{}
+	for _, r := range rolled {
+		rolledIDs[r["id"]] = true
+	}
 	for _, r := range carried {
 		a := filepath.Join(rr.first, tp.name, r["id"]+"_cashflows.csv")
 		b := filepath.Join(second, tp.name, r["id"]+"_cashflows.csv")
-		if _, err := os.Stat(b); err != nil {
-			continue
+		if tp.spia && !rolledIDs[r["id"]] {
+			continue // split annuitant states have separate IDs and compare in aggregate
 		}
 		if d := shiftedDiff(a, b, ""); d != "" {
 			diffs = append(diffs, r["id"]+" ("+cases[r["id"]].String()+"): "+d)
@@ -490,9 +571,7 @@ func rollState(tp *template, rc *rollContext, r record, rows [][]string, v time.
 		} else if missing := rollStrategies(rc, r, out, m1, perPolicy); missing != "" {
 			return nil, missing
 		}
-		if missing := rollLoan(out, m1, perPolicy); missing != "" {
-			return nil, missing
-		}
+		rc.rollLoan(out, m1, perPolicy)
 		if missing := rollGuarantees(rc, r, out, rows[0], m1, perPolicy); missing != "" {
 			return nil, missing
 		}
@@ -501,29 +580,22 @@ func rollState(tp *template, rc *rollContext, r record, rows [][]string, v time.
 		out["guaranteed_fund"] = perPolicy(m1.f("guaranteed_fund_eom"))
 		out["increased_face"] = perPolicy(m2.f("increased_face_bom"))
 		out["credited_rate"] = m1["credited_rate"]
-		if missing := rollLoan(out, m1, perPolicy); missing != "" {
-			return nil, missing
-		}
+		rc.rollLoan(out, m1, perPolicy)
 	default:
 		return nil, "a product the roll-forward does not know (" + tp.product + ")"
 	}
 	return []record{out}, ""
 }
 
-// rollLoan carries an account value product's policy loan. The record
-// gives the loan balance, and the loan's collateral account inside the
-// account value starts equal to it; once the collateral is credited at its
-// own rate it is a state of its own, which the record cannot give.
-func rollLoan(out record, m1 detailRow, perPolicy func(float64) string) string {
-	if !m1.has("loan_balance_eom") {
-		return ""
+// Debt and collateral accrue at different rates. Carry both, including
+// explicit zero collateral, so the loader need not infer it from debt.
+func (rc *rollContext) rollLoan(out record, m1 detailRow, perPolicy func(float64) string) {
+	if m1.has("loan_balance_eom") {
+		out["loan_balance"] = perPolicy(m1.f("loan_balance_eom"))
+		if !rc.participatingLoan && m1.has("collateral_value_eom") {
+			out["loan_collateral"] = perPolicy(m1.f("collateral_value_eom"))
+		}
 	}
-	l, c := m1.f("loan_balance_eom"), m1.f("collateral_value_eom")
-	if math.Abs(l-c) > relTol*math.Max(l, c)+absTol {
-		return "a loan's collateral account apart from the loan balance (no in-force field)"
-	}
-	out["loan_balance"] = perPolicy(l)
-	return ""
 }
 
 // rollGLWB carries a GLWB's state: the benefit base, and whether the
@@ -663,8 +735,9 @@ func rollStrategies(rc *rollContext, r, out record, m1 detailRow, perPolicy func
 // line's strategies (index and method) and the index levels at V and V'
 // (projection months 0 and 1 of the run's scenario).
 type rollContext struct {
-	strategies map[string]strategyInfo
-	order      []string // the strategies in the basis' order
+	participatingLoan bool
+	strategies        map[string]strategyInfo
+	order             []string // the strategies in the basis' order
 	// defaultAllocation is the basis' default_premium_allocation.
 	defaultAllocation map[string]float64
 	level0, level1    map[string]float64
@@ -681,6 +754,11 @@ func newRollContext(t *testing.T, m *model, tp *template) *rollContext {
 	t.Helper()
 	rc := &rollContext{strategies: map[string]strategyInfo{}, level0: map[string]float64{}, level1: map[string]float64{}}
 	doc := mergedBasis(t, m, tp)
+	if loans := doc.Get("policy_loans"); loans != nil {
+		if kind := loans.Get("type"); kind != nil {
+			rc.participatingLoan = kind.Str == "participating"
+		}
+	}
 	rc.defaultAllocation, rc.sgInterest = map[string]float64{}, map[string]float64{}
 	for _, block := range []string{"universal_life", "indexed_universal_life"} {
 		if b := doc.Get(block); b != nil && b.Get("secondary_guarantees") != nil {

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,10 @@ func (s *Server) reportingWordsOf(name string) *reportingWords {
 func (w *reportingWords) plainError(err error) error {
 	if err == nil {
 		return nil
+	}
+	var taken nameTakenError
+	if errors.As(err, &taken) {
+		return err
 	}
 	text := w.plain(err.Error())
 	if text == err.Error() {

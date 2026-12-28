@@ -165,16 +165,12 @@ var about = map[string]string{
 	"deterministic": "a deterministic set read from your own definition file (shifts of the starting curve)",
 	"forward":       "the starting curve rolled forward on its implied forwards, with optional parallel shifts",
 	"goes_import":   "the NAIC's prescribed GOES scenarios imported from the provider's published file (stochastic set, the 16 exclusion-test scenarios or scenario 12): Treasury curves and fund returns, starting on the date in the file's name and the file's own curve; nothing is generated (" + GOESUnchecked + ")",
-	"ny7":           "the New York 7: Regulation 126 cash flow testing scenarios",
+	"ny7":           "the New York 7: Regulation 126 cash flow testing scenarios. " + yamlx.UnvettedNote,
 }
 
 // About is a generator's one-line description.
 func About(name string) string {
-	s := about[name]
-	if src, ok := untranscribed[name]; ok {
-		s += " (no shipped definition yet: to be transcribed from " + src + "; give your own)"
-	}
-	return s
+	return about[name]
 }
 
 // Names are the generators a config may name, sorted.

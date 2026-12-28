@@ -386,7 +386,7 @@ func (p *assetPlan) original(path string) ([]byte, error) {
 	if raw, ok := p.pending[path]; ok {
 		return raw, nil
 	}
-	return os.ReadFile(path)
+	return readText(path)
 }
 
 // readLegacy reads a legacy asset file as the step finds it.
@@ -516,7 +516,7 @@ func (p *assetPlan) legacyFile(path string) (*legacyFile, error) {
 		return nil, err
 	}
 	for _, f := range append(files, struct{ path, kind, text string }{strat, KindStrategy, st}) {
-		if old, err := os.ReadFile(f.path); err == nil && !bytes.Equal(old, []byte(f.text)) {
+		if old, err := readText(f.path); err == nil && !bytes.Equal(old, []byte(f.text)) {
 			return nil, fmt.Errorf("%s exists: move it away, or upgrade %s by hand", f.path, path)
 		}
 		if err := p.set(f.path, f.kind, []byte(f.text), "new file, from "+from); err != nil {

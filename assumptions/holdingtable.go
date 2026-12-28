@@ -274,7 +274,7 @@ func (v *Varying[T]) loadHoldingTable(base string, t *pendingTable) error {
 		return fmt.Errorf("%s: a scale or an addition applies to numbers; this table holds text", t.key)
 	}
 	tab := &rateTable{key: t.key, file: t.file.File, scalar: true, unbounded: true, holdings: true, text: text, valueColumn: t.valueColumn, units: t.units, ops: t.ops, between: t.file.Between, pastRow: t.file.PastRow, pastColumn: t.file.PastColumn}
-	r, err := openTable(yamlx.Rel(base, t.file.File))
+	r, err := openTableOf(base, t.file.File)
 	if err != nil {
 		return fmt.Errorf("%s: %w", t.key, err)
 	}
@@ -304,6 +304,7 @@ func (v *Varying[T]) loadHoldingTable(base string, t *pendingTable) error {
 	}
 	out := Varying[T]{name: v.name, path: t.key, table: tab, holdings: true}
 	for _, c := range combos {
+		tab.ruleLines = append(tab.ruleLines, firstLine(c.lines))
 		if text {
 			first := c.texts[0]
 			if tab.index != "" { // the first row along the index; its schedule steps over the rows' positions
@@ -390,13 +391,13 @@ func (h *HoldingRules[T]) pendingTables() []error { return h.v.pendingTables() }
 // (its indexes tag; none for a key read once per holding).
 func (h *HoldingRules[T]) declareIndexes(ix []string) { h.v.declareIndexes(ix) }
 
-// Table is the file the rules were read from (from_table), "" for rules
-// written in the YAML.
+// Table is the file the rules were read from (from_table; the first, where
+// rules have tables of their own), "" for rules written in the YAML.
 func (h HoldingRules[T]) Table() string {
-	if h.v.table == nil {
-		return ""
+	if ts := h.tables(); len(ts) > 0 {
+		return ts[0].file
 	}
-	return h.v.table.file
+	return ""
 }
 
 // Index is the holding index the table's rows step along (HoldingIndexes),
@@ -408,14 +409,18 @@ func (h HoldingRules[T]) Index() string {
 	return h.v.table.index
 }
 
-// Indexes lists a holding table's axes when the input reads over time.
+// Indexes lists the tables' axes when the input reads over time.
 func (h HoldingRules[T]) Indexes() []string {
-	if h.v.table == nil || h.v.table.scheds == nil {
-		return nil
-	}
-	out := []string{h.v.table.index}
-	if h.v.table.index2 != "" {
-		out = append(out, h.v.table.index2)
+	var out []string
+	for _, t := range h.tables() {
+		if t.scheds == nil {
+			continue
+		}
+		for _, ix := range []string{t.index, t.index2} {
+			if ix != "" && !slices.Contains(out, ix) {
+				out = append(out, ix)
+			}
+		}
 	}
 	return out
 }
@@ -441,50 +446,79 @@ func (h HoldingRules[T]) TableBetween() string {
 // of the first rule that matches it; nil when the table has no index or no
 // row for the holding.
 func (h HoldingRules[T]) Schedule(x Holding) *IndexSchedule {
-	if h.v.table == nil || h.v.table.scheds == nil {
+	t, i := h.rowFor(x)
+	if t == nil || i < 0 || t.scheds == nil {
 		return nil
 	}
-	for i, r := range h.v.rules {
-		if r.when.matchesHolding(x) {
-			return h.v.table.scheds[i]
+	return t.scheds[i]
+}
+
+// rowFor is the table that gives the holding's rule, the key's own or its
+// rule's, and the rule's place in it: -1 where the table has no row for the
+// holding; a nil table where a rule of the YAML takes it, or none does.
+func (h HoldingRules[T]) rowFor(x Holding) (*rateTable, int) {
+	i := slices.IndexFunc(h.v.rules, func(r rule[T]) bool { return r.when.matchesHolding(x) })
+	if h.v.table != nil {
+		return h.v.table, i
+	}
+	for _, t := range h.v.rowTables {
+		switch {
+		case i == t.closing:
+			return t.tab, -1
+		case i >= t.first && i < t.closing:
+			return t.tab, t.rows[i-t.first]
 		}
 	}
-	return nil
+	return nil, -1
+}
+
+// tables are the tables the rules were read from: the key's own, or its
+// rules'.
+func (h HoldingRules[T]) tables() []*rateTable {
+	if h.v.table != nil {
+		return []*rateTable{h.v.table}
+	}
+	var out []*rateTable
+	for _, t := range h.v.rowTables {
+		out = append(out, t.tab)
+	}
+	return out
 }
 
 // ScheduleText is a table of text's schedule for the holding (Schedule)
 // and its texts: the schedule's value along the index is the position of
 // the text that applies. nil for none.
 func (h HoldingRules[T]) ScheduleText(x Holding) (*IndexSchedule, []string) {
-	if h.v.table == nil || h.v.table.textRows == nil {
+	t, i := h.rowFor(x)
+	if t == nil || i < 0 || t.textRows == nil {
 		return nil, nil
 	}
-	for i, r := range h.v.rules {
-		if r.when.matchesHolding(x) {
-			return h.v.table.scheds[i], h.v.table.textRows[i]
-		}
-	}
-	return nil, nil
+	return t.scheds[i], t.textRows[i]
 }
 
-// NoRow reports whether the rules are a table with no row for the
-// holding, which then runs at the key's blank value, and counts it in m
+// NoRow reports whether the holding's value is a table's, the key's own or a
+// rule's, with no row for it, which then runs at the key's blank value, and counts it in m
 // (nil counts nothing).
 func (h HoldingRules[T]) NoRow(x Holding, m *HoldingMisses) bool {
-	if h.v.table == nil || h.Matches(x) {
+	t, i := h.rowFor(x)
+	if t == nil || i >= 0 {
 		return false
 	}
-	m.add(h.v.table, x)
+	m.add(t, x)
 	return true
 }
 
 // validateSchedules runs check on each value along an index after the
 // first (the rule's own value, which Validate checks).
 func (h *HoldingRules[T]) validateSchedules(check func(T) error) []error {
-	t := h.v.table
-	if t == nil || t.scheds == nil {
-		return nil
+	var errs []error
+	for _, t := range h.tables() {
+		errs = append(errs, validateSchedules(t, check)...)
 	}
+	return errs
+}
+
+func validateSchedules[T any](t *rateTable, check func(T) error) []error {
 	var errs []error
 	for _, s := range t.scheds {
 		for j := 1; j < len(s.Values); j++ {

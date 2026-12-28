@@ -12,7 +12,7 @@
 // ⋯ menu puts the base's back. The help is the label's tooltip, never a
 // paragraph.
 
-import { h, clone } from "./ui.js";
+import { h, clone, num } from "./ui.js";
 import { listRows } from "./kit.js";
 import { itemKit, itemMenu } from "./itempage.js";
 import { registerEditor, same } from "./form.js";
@@ -50,7 +50,7 @@ const ruleOf = (it, dims) => {
   const when = {};
   for (const k of dims) if (given(it[k])) when[k] = String(it[k]).split(",").map((x) => x.trim()).filter(Boolean);
   const t = String(it.value ?? "").trim();
-  return { when, value: t === "" ? null : /^\d+$/.test(t) ? Number(t) : t };
+  return { when, value: t === "" ? null : /^\d+$/.test(t) ? num(t) : t };
 };
 
 function salePriority(f, value, onChange, ctx) {

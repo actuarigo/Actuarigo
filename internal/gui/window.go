@@ -220,7 +220,7 @@ func (s *Server) postPick(r *http.Request) (any, error) {
 	var req struct {
 		Title string `json:"title"`
 		Mode  string `json:"mode"`
-		Start string `json:"start"`
+		Start string `json:"start" path:"file"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return nil, err

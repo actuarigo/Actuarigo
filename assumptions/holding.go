@@ -2,7 +2,9 @@ package assumptions
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // Holding is one asset holding as a varies-by rule sees it (HoldingRules,
@@ -143,12 +145,52 @@ func (h HoldingRules[T]) ForHolding(x Holding) (T, error) { return h.v.ForHoldin
 // value resolves to): a holding no rule matches has no value, where an
 // assumption is on only for the holdings its rules reach.
 func (h HoldingRules[T]) Matches(x Holding) bool {
-	for _, r := range h.v.rules {
-		if r.when.matchesHolding(x) {
-			return true
+	r := h.ruleFor(x)
+	return r != nil && !r.row.isStop() && !r.holdingLeftOut()
+}
+
+// LeftOut reports whether the holding is as with the key left out: a rule
+// takes it that has no value (one a stress leaves to a class without the key
+// among them), or whose table has no row for it.
+func (h HoldingRules[T]) LeftOut(x Holding) bool {
+	r := h.ruleFor(x)
+	return r != nil && r.holdingLeftOut()
+}
+
+// SomeLeftOut reports whether some rule leaves its holdings as with the key
+// left out (LeftOut).
+func (h HoldingRules[T]) SomeLeftOut() bool {
+	return slices.ContainsFunc(h.v.rules, func(r rule[T]) bool { return r.holdingLeftOut() })
+}
+
+// holdingLeftOut reports whether the holdings a rule takes are as with the
+// key left out (LeftOut).
+func (r *rule[T]) holdingLeftOut() bool {
+	return r.row.isMiss() || r.row.isLeft() || r.blankValue && r.from == ""
+}
+
+// HoldingRuleWord is a holding rule condition's value in one spelling, as the
+// asset loader reads it (a rating, a sector and a statement schedule in any
+// case), for the rules a file leaves to its base (yamlx rulelinks.go).
+// Any other key's value is its text, as matchesHolding compares it.
+func HoldingRuleWord(key, text string) string {
+	switch key {
+	case "rating", "statement_schedule":
+		return strings.ToUpper(strings.TrimSpace(text))
+	case "sector":
+		return strings.ToLower(strings.TrimSpace(text))
+	}
+	return text
+}
+
+// ruleFor is the first rule that matches the holding, nil for none.
+func (h HoldingRules[T]) ruleFor(x Holding) *rule[T] {
+	for i := range h.v.rules {
+		if h.v.rules[i].when.matchesHolding(x) {
+			return &h.v.rules[i]
 		}
 	}
-	return false
+	return nil
 }
 
 // Values returns every value the file gives, in rule order (Varying.Values).

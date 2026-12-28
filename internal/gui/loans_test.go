@@ -74,14 +74,23 @@ func TestDescribePolicyLoans(t *testing.T) {
 		!strings.Contains(d.Text, "stays in force") || !strings.Contains(d.Text, "loans are an asset") {
 		t.Errorf("one rate: %q", d.Text)
 	}
-	// Some loans with no rate in the file: the one rate, or the run stops.
+	// Some loans with no rate in the file: the one rate, or 0%.
 	d = words(projection.ProductWholeLife, map[string]any{loanChargedKey: flatRule(0.05), loanCtxPolicies: 10.0, loanCtxWithRate: 7.0, loanCtxRateColumn: "LOANRATE"})
 	if !strings.Contains(d.Text, "(5% per year where a policy has none)") {
 		t.Errorf("missing rates, one rate: %q", d.Text)
 	}
 	d = words(projection.ProductWholeLife, map[string]any{loanCtxPolicies: 10.0, loanCtxWithRate: 7.0, loanCtxRateColumn: "LOANRATE"})
-	if !strings.Contains(d.Text, "3 policies have a loan and no rate: the run stops and lists them.") {
-		t.Errorf("missing rates, stop: %q %v", d.Text, d.Errors)
+	if !strings.Contains(d.Text, "growing at each policy's own loan rate from the in-force file (0% per year where a policy has none)") {
+		t.Errorf("missing rates, blank: %q %v", d.Text, d.Errors)
+	}
+	// No rate anywhere: 0%, or each policy's own while no file is read.
+	d = words(projection.ProductWholeLife, map[string]any{loanCtxPolicies: 10.0, loanCtxWithRate: 0.0})
+	if !strings.HasPrefix(d.Text, "10 policies keep their loans, growing at 0% per year and never repaid. A policy lapses") {
+		t.Errorf("no rate, a file: %q %v", d.Text, d.Errors)
+	}
+	d = words(projection.ProductWholeLife, map[string]any{})
+	if !strings.HasPrefix(d.Text, "Each policy keeps its loan at the valuation date, growing at each policy's own loan rate (0% per year where a policy has none) and never repaid. A policy lapses") {
+		t.Errorf("no rate, no file: %q %v", d.Text, d.Errors)
 	}
 	d = words(projection.ProductEndowment, map[string]any{loanChargedKey: flatRule(0.07), loanRepayKey: false})
 	if !strings.Contains(d.Text, "Survival benefits are paid in full") {

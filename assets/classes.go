@@ -164,7 +164,7 @@ func (k ClassSpec) LayerTypes() []string {
 		return []string{k.Type}
 	case k.Holdings.Layout == BuiltinLegacyHoldings:
 		return []string{ClassBonds, ClassExternal}
-	case k.Holdings.Layout == "" || strings.HasPrefix(k.Holdings.Layout, "builtin:"):
+	case k.Holdings.Layout == "" || layout.Builtin(k.Holdings.Layout):
 		return nil
 	}
 	l, err := LoadLayout(k.Holdings.Layout)

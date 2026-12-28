@@ -1,6 +1,10 @@
 package projection
 
-import "github.com/actuarigo/actuarigo/assumptions"
+import (
+	"fmt"
+
+	"github.com/actuarigo/actuarigo/assumptions"
+)
 
 // ReserveLabel identifies a valuation basis (nonforfeiture values, financial
 // statements): what it covers, on what valuation basis, under which
@@ -130,7 +134,7 @@ type IssueCashValues struct {
 // and issue cash-value provider as a projection. It changes only the
 // caller's copy of the model point and projects no monthly cash flows.
 func (e *Engine) PrepareTermIssueCashValues(mp *ModelPoint, pb *assumptions.PolicyBasis) (IssueCashValues, bool) {
-	if e.cashValues == nil && e.nonforf == nil && e.specCV[pb.CashValues] == nil {
+	if e.cashValues == nil && e.nonforf == nil && pb.CashValues == nil {
 		return IssueCashValues{}, false
 	}
 	if err := e.prepare(mp); err != nil {
@@ -139,7 +143,11 @@ func (e *Engine) PrepareTermIssueCashValues(mp *ModelPoint, pb *assumptions.Poli
 	if mp.Premium == nil && pb.Premium != nil {
 		mp.Premium = premiumPatternFromBasis(pb.Premium)
 	}
-	mp.setRatePremium(e.specFace[pb.DeathBenefit])
+	face, err := e.facePattern(pb.DeathBenefit)
+	if err != nil {
+		return IssueCashValues{}, false
+	}
+	mp.setRatePremium(face)
 	if err := e.prepareTraditionalContract(mp, pb); err != nil {
 		return IssueCashValues{}, false
 	}
@@ -191,9 +199,9 @@ func (v IssueCashValues) Values(mp *ModelPoint, months int) ([]float64, error) {
 	if err != nil {
 		return nil, err
 	}
-	cvb := e.cashValues
-	if cvb == nil && pb.CashValues != nil {
-		cvb = e.specCV[pb.CashValues]
+	cvb, err := e.cashValueBasis(pb.CashValues)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", mp.ID, err)
 	}
 	m := *mp
 	m.DurationMonths = 0

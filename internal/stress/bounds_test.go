@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/actuarigo/actuarigo/assets"
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/runner"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
 	"github.com/actuarigo/actuarigo/scenarios"
 )
@@ -87,8 +89,11 @@ func TestE11Batch(t *testing.T) {
 }
 
 // E8: a YAML file 50,000 levels deep (flow brackets; and 1,000 by
-// indentation), or larger than the limit, errors before it is parsed, in
-// well under a second.
+// indentation), or larger than the limit, errors before it is parsed and
+// before anything grows to its size. The check is the bytes allocated up to
+// the refusal, which load does not change as it does the time: about 2.3 times
+// what may be read (the file, up to the limit), and 4.5 under the race
+// detector.
 func TestE8YAMLDepth(t *testing.T) {
 	dir := t.TempDir()
 	deep := filepath.Join(dir, "deep.yaml")
@@ -101,13 +106,27 @@ func TestE8YAMLDepth(t *testing.T) {
 	write(t, deepBlock, block.String())
 	big := filepath.Join(dir, "big.yaml")
 	write(t, big, "basis_name: "+strings.Repeat("x", 17<<20)+"\n")
-	for _, p := range []string{deep, deepBlock, big} {
-		began := time.Now()
-		_, err := assumptions.LoadBasis(p)
-		overLimit(t, filepath.Base(p), err, filepath.Base(p))
-		if d := time.Since(began); d > 500*time.Millisecond {
-			t.Errorf("%s: %s to refuse", filepath.Base(p), d)
+	huge := filepath.Join(dir, "huge.yaml") // four times the limit, most of it never read
+	write(t, huge, "basis_name: x\n")
+	if err := os.Truncate(huge, 4*yamlx.MaxYAMLBytes); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{deep, deepBlock, big, huge} {
+		st, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
 		}
+		within(t, 5*time.Second, func() { // only so that a hang fails here
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := assumptions.LoadBasis(p)
+			runtime.ReadMemStats(&after)
+			overLimit(t, filepath.Base(p), err, filepath.Base(p))
+			used, most := after.TotalAlloc-before.TotalAlloc, 6*uint64(min(st.Size(), yamlx.MaxYAMLBytes))
+			if used > most {
+				t.Errorf("%s: %d bytes allocated to refuse %d, want at most %d", filepath.Base(p), used, st.Size(), most)
+			}
+		})
 	}
 }
 

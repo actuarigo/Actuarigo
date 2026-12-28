@@ -54,7 +54,7 @@ func (p *Period) MarketCurves() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := scenarios.LoadSnapshot(w.at(markets[0].File))
+	snapshot, err := scenarios.LoadSnapshotAsRun(w.at(markets[0].File))
 	if err != nil {
 		return nil, err
 	}

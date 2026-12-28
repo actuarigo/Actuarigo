@@ -19,15 +19,16 @@
 // (the shadow COI's rate basis) are listed under Also set in the file.
 
 import { h, button, field, fill, clone, decimalText, pctText, rangeEditor, segmented, rateBox, switchInput } from "./ui.js";
-import { registerEditor, flat, one, editor } from "./form.js";
+import { registerEditor, flat, one, editor, formOf } from "./form.js";
 import { leafRow, tableRulesField } from "./itempage.js";
-import { row, tablePages } from "./kit.js";
+import { row, tablePages, tablePart } from "./kit.js";
 import { variesEditor } from "./varies.js";
 import { formulaBlock, roundShown, leafSchedule } from "./widgets.js";
 import { alsoSet } from "./alsoset.js";
 import { summary } from "./charges.js";
 import { shell } from "./shell.js";
 import { api } from "./api.js";
+import { heldDraw, eitherOr } from "./picker.js";
 import { BALANCES, pickOnSave } from "./guaranteebalances.js";
 
 const given = (x) => x !== undefined && x !== null && x !== "";
@@ -46,6 +47,11 @@ const KINDS = {
 // part is one labeled input of a guarantee, data-part its inner key (the
 // read-back puts a loader error on it).
 const part = (key, label, ...body) => h("div", { class: "field sg-part", "data-part": key }, h("div", { class: "label" }, h("span", { class: "fname", text: label })), h("div", { class: "control" }, ...body));
+
+// BONUS and LOADS are the keys of a shadow account's interest bonus, and of
+// its premium load: one, or split at the target.
+const BONUS = ["interest_bonus", "interest_bonus_from_year"];
+const LOADS = ["premium_load_by_policy_year", "premium_load_up_to_target_by_policy_year", "premium_load_excess_by_policy_year"];
 
 // open are the charges rows opened, by guarantee name and row id.
 const open = new Set();
@@ -70,7 +76,9 @@ function guaranteeForm(schema, item, onChange, ctx) {
   // each change.
   let test = null;
   const changed = () => { onChange(item); if (test) test.update(); };
+  const forms = eitherOr(item);
   const set = (k, v) => {
+    if (forms.lost(k, def(k).name)) return;
     if (v === undefined || v === null || v === "") delete item[k];
     else item[k] = v;
     changed();
@@ -108,14 +116,17 @@ function guaranteeForm(schema, item, onChange, ctx) {
   // Default · Value · In-force · Table · Varies by…. A Varying key through
   // the varied input on its rules; a plain one through leafRow, written in
   // the file's form (the loader reads it per policy, items.go).
+  // (opt.form: the choice it goes with, where another form of the key has its
+  // own input.)
   const std = (k, label, unit, blank, opt = {}) => {
+    const put = (x) => { if (!opt.form || !forms.lost(opt.form, label)) set(k, x); };
     const d = def(k);
-    const sctx = { ...ctx, sub: !!opt.sub, sensitivity: S(k) };
+    const sctx = { ...ctx, ...tablePart(placeOf(k)), sub: !!opt.sub, sensitivity: S(k) };
     if (/^v_/.test(d.kind) && editor("varied")) {
-      const el = h("div", { class: "krowset sg-std", "data-part": k }, editor("varied")({ ...d, name: label, unit: unit ?? d.unit, blank: blank ?? d.blank }, item[k], (v) => set(k, v && v.length ? v : null), { ...sctx, name: label }));
+      const el = h("div", { class: "krowset sg-std", "data-part": k }, editor("varied")({ ...d, name: label, unit: unit ?? d.unit, blank: blank ?? d.blank }, item[k], (v) => put(v && v.length ? v : null), { ...sctx, name: label }));
       return el;
     }
-    const el = leafRow(sctx, k, label, item[k], (x) => set(k, x), { unit: unit || "", blank: blank || "", sub: !!opt.sub });
+    const el = leafRow(sctx, k, label, item[k], put, { unit: unit || "", blank: blank || "", sub: !!opt.sub });
     el.dataset.part = k;
     el.classList.add("sg-std");
     return el;
@@ -137,7 +148,7 @@ function guaranteeForm(schema, item, onChange, ctx) {
     // field (UI04), its meaning the segment's tooltip.
     const k = mode === "age" ? "to_age" : "to_policy_year";
     return [part("duration", "Runs",
-      segmented("Runs", [["age", "To age", "To the policy anniversary at this attained age."], ["years", "For policy years", "To the end of this policy year."], ["life", "For life", "For the life of the policy."]], mode, (m) => { state.runs = m; write(m, n); draw(); },
+      segmented("Runs", [["age", "To age", "To the policy anniversary at this attained age."], ["years", "For policy years", "To the end of this policy year."], ["life", "For life", "For the life of the policy."]], mode, (m) => { state.runs = m; forms.chose({ age: ["to_age"], years: ["to_policy_year"] }[m] || [], ["to_age", "to_policy_year"]); write(m, n); draw(); },
         { sensitivity: bItem ? (() => {
           const bm = bItem.lifetime === true ? "life" : given(bItem.to_policy_year) ? "years" : "age";
           const same = bm === mode && JSON.stringify([item.to_age, item.to_policy_year, item.lifetime]) === JSON.stringify([bItem.to_age, bItem.to_policy_year, bItem.lifetime]);
@@ -202,18 +213,19 @@ function guaranteeForm(schema, item, onChange, ctx) {
     // The table or the amount, each the standard field (UI04): the table
     // through the shared table field on {table}, the amount the varied
     // input.
+    const premiumPlace = isObj(m.v) ? placeOf("minimum_premium_annual.table") : "";
     const body = mode === "table"
-      ? h("div", { class: "krowset sg-std", "data-part": "minimum_premium_annual" }, row("Minimum premium table",
+      ? h("div", { class: "krowset sg-std", "data-part": "minimum_premium_annual", "data-table-key": premiumPlace }, row("Minimum premium table",
         tableRulesField({ key: "minimum_premium_annual", name: "Minimum premium table", unit_tab: "per 1,000", blank: "no minimum" }, isObj(m.v) || !given(m.v) ? item.minimum_premium_annual : null,
           // Varied for real (Varies by…: a rule per value), the guarantee is
           // drawn again: its rules in place (TB4, D13).
-          (v, redraw) => { set("minimum_premium_annual", v); if (redraw && v && one(v) === undefined) draw(); }, ctx), { sub: true, key: "minimum_premium_annual" }))
-      : std("minimum_premium_annual", "Minimum premium", "$ / yr", "none", { sub: true });
+          (v, redraw) => { if (forms.lost("minimum:table", "Minimum premium table")) return; set("minimum_premium_annual", v); if (redraw && v && one(v) === undefined) draw(); }, { ...ctx, ...tablePart(premiumPlace) }), { sub: true, key: "minimum_premium_annual" }))
+      : std("minimum_premium_annual", "Minimum premium", "$ / yr", "none", { sub: true, form: "minimum:amount" });
     const acc = item.accrual || "monthly";
     return [
       part("minimum_premium_kind", "Minimum premium",
         segmented("Minimum premium", [["table", "Per 1,000 of face", "A CSV of annual rates per 1,000 of face by issue age and policy year."], ["amount", "An amount", "An annual amount per policy."]], mode,
-          (v) => { state.minimum = v; if (v !== mode) setOne("minimum_premium_annual", null); draw(); })),
+          (v) => { state.minimum = v; forms.chose(["minimum:" + v], ["minimum:table", "minimum:amount"]); if (v !== mode) setOne("minimum_premium_annual", null); draw(); })),
       body,
       part("accrual", "Accumulated",
         h("div", { class: "row sg-inline" },
@@ -247,7 +259,7 @@ function guaranteeForm(schema, item, onChange, ctx) {
         // opening its table page), on the rate's rules.
         const d = def("credited_rate_by_policy_year");
         body = editor("varied")({ ...d, kind: "v_vector", name: "Credited rate", unit: "rate / yr", blank: "none", vec_start: 1 }, item.credited_rate_by_policy_year ?? null,
-          (v) => set("credited_rate_by_policy_year", v && v.length ? v : null), { ...ctx, name: "Credited rate", sub: true, tableKey: ctx.itemPlace ? ctx.itemPlace + ".credited_rate_by_policy_year" : "" });
+          (v) => { if (!forms.lost("credited:years", "Credited rate")) set("credited_rate_by_policy_year", v && v.length ? v : null); }, { ...ctx, name: "Credited rate", sub: true, tableKey: ctx.itemPlace ? ctx.itemPlace + ".credited_rate_by_policy_year" : "" });
       } else {
         const src = isObj(c.v) ? { ...c.v } : {};
         const put = (k, x) => { if (given(x)) src[k] = x; else delete src[k]; setOne("credited_rate_by_policy_year", Object.keys(src).length ? { ...src } : null); };
@@ -258,7 +270,7 @@ function guaranteeForm(schema, item, onChange, ctx) {
           h("span", { text: "+" }), rateBox("Spread", src.spread ?? null, (x) => put("spread", x), { key: "spread" }), h("span", { text: "per year" }));
       }
       credited = [segmented("Credited rate", [["years", "A rate by policy year"], ["scenario", "A scenario rate"]], mode,
-        (v) => { state.credited = v; if (v !== mode) setOne("credited_rate_by_policy_year", null); draw(); }), body];
+        (v) => { state.credited = v; forms.chose(["credited:" + v], ["credited:years"]); if (v !== mode) setOne("credited_rate_by_policy_year", null); draw(); }), body];
     }
     const bonusOn = given(item.interest_bonus) || given(item.interest_bonus_from_year) || state.bonus;
     return [
@@ -267,6 +279,7 @@ function guaranteeForm(schema, item, onChange, ctx) {
       part("interest_bonus", "Interest bonus",
         h("div", { class: "row sg-inline" }, switchInput("Interest bonus", bonusOn, (on) => {
           state.bonus = on;
+          forms.chose(on ? BONUS : [], BONUS);
           if (!on) { delete item.interest_bonus; delete item.interest_bonus_from_year; onChange(item); }
           draw();
         }))),
@@ -371,6 +384,7 @@ function guaranteeForm(schema, item, onChange, ctx) {
 
     const splitSwitch = h("div", { class: "row small sg-split", "data-sg-split": "" }, switchInput("Premium load split at the target premium", split, (on) => {
       state.split = on;
+      forms.chose(on ? LOADS.slice(1) : LOADS.slice(0, 1), LOADS);
       if (on) delete item.premium_load_by_policy_year;
       else { delete item.premium_load_up_to_target_by_policy_year; delete item.premium_load_excess_by_policy_year; }
       onChange(item); draw();
@@ -404,7 +418,8 @@ function guaranteeForm(schema, item, onChange, ctx) {
     return new Set([...common, ...per]);
   };
 
-  function draw() {
+  const draw = heldDraw(drawBox, () => box.isConnected);
+  function drawBox() {
     const k = KINDS[kind] || { label: kind };
     const kd = def("kind");
     const kc = (kd.choices || []).find((c) => c.id === kind);
@@ -419,7 +434,7 @@ function guaranteeForm(schema, item, onChange, ctx) {
       ...(kind === "shadow_account" ? [...interest(), ...shadowCharges()] : kind === "cumulative_premium" ? minimumPremiums() : kind === "specified_premium" ? specifiedPremium() : []),
       alsoSet({ value: item, drawn: drawnKeys(), schema, advanced: ctx.advanced, product: ctx.product }));
   }
-  draw();
+  drawBox();
   return box;
 }
 
@@ -495,8 +510,8 @@ function guaranteesBlock(block, entries, ctx) {
   // openings' columns chosen when the page is saved (pickOnSave): seen
   // are the names the page has had saved or drawn.
   if (list && ctx.form) {
-    if (!seenNames.has(ctx.form)) seenNames.set(ctx.form, new Set((values[list.key] || []).map((x) => x && x.name)));
-    const seen = seenNames.get(ctx.form);
+    if (!seenNames.has(formOf(ctx))) seenNames.set(formOf(ctx), new Set((values[list.key] || []).map((x) => x && x.name)));
+    const seen = seenNames.get(formOf(ctx));
     ctx.beforeSave(async () => {
       const now = values[list.key], generation = shell.editGeneration;
       const out = await pickOnSave(ctx, now, seen);

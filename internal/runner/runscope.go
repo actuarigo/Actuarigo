@@ -351,7 +351,7 @@ func lineNames(lines []projection.Line) []string {
 // selection leaves out never stops the run, and one it holds stops it when
 // the run loads its treaties.
 func scopeStructure(set *projection.Settings) *scopeView {
-	treaties, failed := lineTreatiesEach(set.Lines)
+	treaties, failed := lineTreatiesEach(set, set.Lines, true)
 	st, _ := deriveStructure(set, treaties, nil)
 	if st == nil {
 		st = &projection.Structure{}

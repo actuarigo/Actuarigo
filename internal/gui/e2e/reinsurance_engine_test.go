@@ -343,3 +343,135 @@ func TestReinsuranceHandWrittenBasis(t *testing.T) {
 	}
 	e.noErrors("hand-written basis")
 }
+
+func TestReinsuranceMappedBandSave(t *testing.T) {
+	t.Run("inforce", func(t *testing.T) { mappedBandSave(t, "") })
+	t.Run("legacy", func(t *testing.T) { mappedBandSave(t, ", new_business: nb_term.yaml") })
+}
+
+func mappedBandSave(t *testing.T, sales string) {
+	t.Helper()
+	proj := strings.Replace(e2eProjection, "inforce: modelpoints_term.csv, inforce_layout: inforce/actuarigo_standard.yaml", "inforce: modelpoints_term.csv, inforce_layout: shares.yaml, reinsurance: shares_yrt.yaml"+sales, 1)
+	e := newEnvWith(t, proj)
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(e.td, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("shares.yaml", strings.Replace(e.readFile("inforce/actuarigo_standard.yaml"), "attributes:\n", "attributes:\n  reins_share: {column: reins_share}\n", 1))
+	rows := strings.Split(strings.TrimSpace(e.readFile("modelpoints_term.csv")), "\n")
+	rows[0] += ",reins_share"
+	for i := 1; i < len(rows); i++ {
+		rows[i] += ",0.40"
+	}
+	write("modelpoints_term.csv", strings.Join(rows, "\n")+"\n")
+	write("shares_yrt.yaml", `treaties:
+  - {name: first, form: yrt, excess_of_retention: 200000, quota_share: {from_inforce: reins_share}, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+  - {name: second, form: yrt, excess_of_retention: 200000, quota_share: 0.45, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+`)
+	e.open("/product/term/reinsurance")
+	e.reinsOn()
+	e.openTreaty("second")
+	e.wait(`!!document.querySelector("#ladder .kband:not([data-filler])")`)
+	e.typeIn("#treaty-page [data-row='quota_share'] input", "0.5")
+	e.wait(`!!document.querySelector('#ladder .kband[data-total="0.9"]')`)
+	if msg := e.treatySave(); msg != "" {
+		t.Fatal(msg)
+	}
+	saved := e.readFile("shares_yrt.yaml")
+	if !strings.Contains(saved, "from_inforce: reins_share") || !strings.Contains(saved, "quota_share: 0.5") {
+		t.Fatalf("saved treaties: %s", saved)
+	}
+	e.noErrors("mapped treaty")
+}
+
+// Shares read from the policies, saved from the page, reopened from disk
+// and loaded as a run loads them (ACT-174): largest shares on different
+// policies, a share not every record gives, and a line of new sales alone.
+// One policy ceding more than all of a band still shows so, and the run
+// refuses it.
+func TestReinsuranceSharesOnPolicies(t *testing.T) {
+	const inforce = "  - {name: shared, product: term, inforce: shares.csv, inforce_layout: shares.yaml, assumptions: liability_assumptions_term.yaml, reinsurance: shares_yrt.yaml}\n"
+	const sales = "  - {name: shared, product: term, new_business: shares_plan.yaml, inforce_layout: shares.yaml, assumptions: liability_assumptions_term.yaml, reinsurance: shares_yrt.yaml}\n"
+	const varies = "Each band is drawn for the policy that cedes the most of it: first and second have shares that vary by policy."
+	for _, tc := range []struct {
+		name, line, one, two string // the shares of the first two policies (or cells)
+		before, total, note  string // the band's total as opened, and with third at 10%
+		over                 string // the run's words, "" when it loads
+		dated                string // second's applies_to and effective date
+	}{
+		{"disjoint peaks", inforce, "0.60,0.25", "0.25,0.60", "0.9", "0.95", varies, "", ""},
+		{"some not read", inforce, "0.60,0.25", ",0.60", "0.9", "0.95", varies, "", ""},
+		{"none read", inforce, ",0.25", ",0.60", "0.65", "0.7", "Drawn without first: no policy it covers gives its share.", "", ""},
+		{"new sales only", sales, "0.60,0.25", "0.25,0.60", "0.9", "0.95", varies, "", ""},
+		{"one policy over", inforce, "0.60,0.25", "0.60,0.35", "1", "1.05", varies, "105% in total (first 60%, second 35%, third 10%)", ""},
+		{"dated, issued after", inforce, "0.60,0.50", "0.25,0.35", "0.65", "0.7", "Drawn without second: no policy it covers gives its share.", "", ", applies_to: inforce_only, effective: 2010-01-15"},
+		{"dated, issued before", inforce, "0.60,0.35", "0.25,0.35", "1", "1.05", varies, "(on policies issued before 2020-01-15) — 105% in total (first 60%, second 35%, third 10%) on policy T10_M30_A, issued 2018-03-01", ", applies_to: inforce_only, effective: 2020-01-15"},
+		{"dated, sold before", sales, "0.60,0.50", "0.25,0.35", "0.65", "0.7", "Drawn without second: no policy it covers gives its share.", "", ", applies_to: new_business_only, effective: 2027-06-15"},
+		{"dated, sold before, in force then", sales, "0.60,0.35", "0.25,0.35", "1", "1.05", varies, "on sales plan cell 1, issued 2026-02-01", ", applies_to: inforce_only, effective: 2027-06-15"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnvWith(t, e2eProjection+tc.line)
+			write := func(name, body string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(e.td, name), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			withShares := func(from, to string) {
+				rows := strings.Split(e.readFile(from), "\n")
+				write(to, rows[0]+",first_share,second_share\n"+rows[1]+","+tc.one+"\n"+rows[2]+","+tc.two+"\n")
+			}
+			write("shares.yaml", strings.Replace(e.readFile("inforce/actuarigo_standard.yaml"), "attributes:\n", "attributes:\n  first_share: {column: first_share}\n  second_share: {column: second_share}\n", 1))
+			withShares("modelpoints_term.csv", "shares.csv")
+			withShares("nb_cells_term.csv", "shares_cells.csv")
+			write("shares_plan.yaml", "cells: shares_cells.csv\nissues:\n  - {from: 2026-02, to: 2026-12, policies_per_month: 10}\n")
+			const others = `treaties:
+  - {name: first, form: yrt, excess_of_retention: 200000, quota_share: {from_inforce: first_share}, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+  - {name: second, form: yrt, excess_of_retention: 200000, quota_share: {from_inforce: second_share}, rates: {table: yrt_rates_made_up.csv, scalar: 1}SECOND}
+`
+			write("shares_yrt.yaml", strings.Replace(others, "SECOND", tc.dated, 1)+`  - {name: third, form: yrt, excess_of_retention: 200000, quota_share: 0.05, rates: {table: yrt_rates_made_up.csv, scalar: 1}}
+`)
+			load := func() error {
+				return runner.Check(runner.Options{Projection: filepath.Join(e.td, "e2e_projection.yaml"), Lines: "shared", Nonforfeiture: "none", Financials: "none"})
+			}
+			if err := load(); err != nil {
+				t.Fatalf("as opened: %v", err)
+			}
+			e.open("/product/shared/reinsurance")
+			e.reinsOn()
+			e.wait(`(document.querySelector("#reins-varies") || {}).textContent === ` + strconv.Quote(tc.note))
+			e.openTreaty("third")
+			e.wait(`!!document.querySelector('#ladder .kband[data-total="` + tc.before + `"]')`)
+			e.typeIn("#treaty-page [data-row='quota_share'] input", "0.1")
+			e.wait(`!!document.querySelector('#ladder .kband[data-total="` + tc.total + `"]')`)
+			if msg := e.treatySave(); msg != "" {
+				t.Fatal(msg)
+			}
+			saved, err := reinsurance.Load(filepath.Join(e.td, "shares_yrt.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, column := range []string{"first_share", "second_share"} {
+				if tr := saved.Treaties[i]; tr.QuotaShare.Source().Column != column || tr.Lower() != 200000 {
+					t.Errorf("treaty %s changed: %+v", tr.Name, tr.QuotaShare.Source())
+				}
+			}
+			if third := saved.Treaties[2]; third.MaxShare() != 0.1 || third.Lower() != 200000 {
+				t.Errorf("saved %v of the layer from %v", third.MaxShare(), third.Lower())
+			}
+			e.reload()
+			e.openTreaty("third")
+			e.wait(`!!document.querySelector('#ladder .kband[data-total="` + tc.total + `"]') && document.querySelector("#treaty-page [data-row='quota_share'] input").value !== ""`)
+			var over string
+			e.js(`(document.querySelector("#ladder .kband.over [data-band-error]") || {}).textContent || ""`, &over)
+			err = load()
+			if tc.over == "" && (err != nil || over != "") || tc.over != "" && (err == nil || !strings.Contains(err.Error(), tc.over) || !strings.Contains(over, tc.over)) {
+				t.Errorf("want %q; the page says %q, the run %v", tc.over, over, err)
+			}
+			e.screenshot("act174 " + tc.name)
+			e.noErrors(tc.name)
+		})
+	}
+}

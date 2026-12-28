@@ -423,3 +423,82 @@ func TestUSStatResultsNotValued(t *testing.T) {
 		t.Errorf("the note's lines %+v, the close's sentences %q", r.Missing, said)
 	}
 }
+
+// ACT-353 on the page: with a line of block iul crediting the asset
+// portfolio's earned rate, no VM-20 figure of the entity is shown over its
+// other blocks (its total, credit and before reinsurance, and the total of
+// the groups), and the note says why once, linking to Covered business.
+func TestUSStatResultsEarnedRateLine(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	root := t.TempDir()
+	repo, _ := filepath.Abs("../..")
+	for _, d := range []string{"regimes", "testdata", "tables"} {
+		if err := os.CopyFS(filepath.Join(root, d), os.DirFS(filepath.Join(repo, d))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(root, "testdata/us_stat/fixture_iul_assumptions.yaml")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := bytes.Replace(raw, []byte("declared_rate_by_policy_year: [0.035]"), []byte("declared_rate_by_policy_year: {earned_rate: portfolio, target_spread: 0.01}"), 1)
+	if bytes.Equal(edited, raw) {
+		t.Fatal("the fixture's iul has no declared rate to change")
+	}
+	valuation := filepath.Join(root, "testdata/reporting/us_stat_all_products/valuation.yaml")
+	setup, err := os.ReadFile(valuation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := filepath.Join(root, "run.yaml")
+	for name, text := range map[string]string{
+		file:                                   string(edited),
+		valuation:                              string(setup) + "financials: ../../../financials.yaml\n",
+		filepath.Join(root, "financials.yaml"): "format_version: 3\ninvestment_income: asset_portfolio\ninitial_surplus: 0\n",
+		run:                                    "projection: testdata/reporting/us_stat_all_products/projection.yaml\nnonforfeiture: none\nfinancials: none\nout: out\n",
+	} {
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	s, err := New(run, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.OpenRunFile(run)
+	reportingOK(t, s, "POST", "/api/valuation/close?name=us_stat_all", map[string]any{"date": "2026-01-31"})
+	if end := runValuationOf(t, s, "us_stat_all"); end.Error != "" {
+		t.Fatalf("the run: %+v", end)
+	}
+	r := resultsOf(t, s, "us_stat_all")
+	reserve := tableOf(t, r, "reserve")
+	none := func(what string, c resultsCell) {
+		t.Helper()
+		if c.Value != nil || c.Text != resultsAmount(nil).Text {
+			t.Errorf("%s: %+v, want no amount", what, c)
+		}
+	}
+	// Columns: legacy, VM-20, statutory.
+	for _, name := range []string{"iul", "co", "credit", "before"} {
+		none(name+" VM-20", tableLine(t, reserve, name).Cells[1])
+		none(name+" statutory", tableLine(t, reserve, name).Cells[2])
+	}
+	for _, name := range []string{"term", "wl", "ul", "iswl"} {
+		for i, c := range tableLine(t, reserve, name).Cells {
+			if c.Value == nil {
+				t.Errorf("block %s, column %d has no amount: %+v", name, i, c)
+			}
+		}
+	}
+	total := tableLine(t, tableOf(t, r, "groups"), "co").Cells
+	none("the groups' net premium reserve", total[0])
+	none("the groups' reserve", total[len(total)-1])
+	const why = "Block iul is not valued: its line iul credits the asset portfolio's earned rate, and a US statutory close does not value such a line."
+	if len(r.Missing) != 1 || r.Missing[0].Text != why || r.Missing[0].Href != "#/valuation/us_stat_all/covered" {
+		t.Errorf("the note: %+v, want %q", r.Missing, why)
+	}
+}

@@ -2,8 +2,8 @@ package period
 
 import (
 	"errors"
+	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/reporting/plan"
-	"github.com/goccy/go-yaml"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -212,7 +212,7 @@ func (p *Period) ReadRequirements(options ReadbackOptions) (*RequirementsReadbac
 	} else if err != nil {
 		return nil, err
 	} else {
-		if err = yaml.Unmarshal(raw, &req); err != nil {
+		if err = yamlx.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		req.Entries, err = DecodeRequirementEntries(raw)

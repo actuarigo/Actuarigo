@@ -289,11 +289,7 @@ func (s *Server) stressPage(r *http.Request) (any, error) {
 			return nil, notFound(errors.New(x.Name + " does not change " + name))
 		}
 		out.File = file
-		for _, p := range s.stressScope(file, false) {
-			if p.Name == name {
-				scope = append(scope, p)
-			}
-		}
+		scope = s.stressOver(file, name)
 	}
 	for _, p := range scope {
 		out.Portfolios = append(out.Portfolios, p.Name)
@@ -364,7 +360,7 @@ func fieldNameOf(sch documentSchema, key string) string {
 // yet), neither the projection's own (the key left out: Base; never the
 // projection's own name or none, P6).
 type sensStrategyReq struct {
-	Path     string `json:"path"`
+	Path     string `json:"path" path:"file"`
 	Name     string `json:"name"`
 	Strategy string `json:"strategy"`
 	Variant  bool   `json:"variant"`

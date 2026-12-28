@@ -17,7 +17,6 @@ import (
 	"github.com/actuarigo/actuarigo/assumptions"
 	"github.com/actuarigo/actuarigo/internal/yamlx"
 	"github.com/actuarigo/actuarigo/projection"
-	"github.com/goccy/go-yaml"
 )
 
 // Document kinds, as the GUI's document schemas name them.
@@ -87,7 +86,7 @@ var Versioned = []string{KindLiability, KindReinsurance, KindAssets, KindSensiti
 // basis).
 func Kind(raw []byte) string {
 	var doc map[string]any
-	if yaml.Unmarshal(raw, &doc) != nil {
+	if yamlx.Unmarshal(raw, &doc) != nil {
 		return ""
 	}
 	has := func(keys ...string) bool {
@@ -182,7 +181,7 @@ func kindOfFile(path string, seen []string) (string, error) {
 	if slices.Contains(seen, abs) {
 		return "", fmt.Errorf("%s: %w", seen[0], errExtendsCycle)
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := readText(path)
 	if err != nil {
 		return "", err
 	}
@@ -359,7 +358,7 @@ func periodVersion(raw []byte) int {
 			Groups   string `yaml:"groups"`
 		} `yaml:"history"`
 	}
-	if yaml.Unmarshal(raw, &doc) == nil {
+	if yamlx.Unmarshal(raw, &doc) == nil {
 		for _, h := range doc.History {
 			if h.Balances != "" || h.Groups != "" {
 				return 2
@@ -382,7 +381,7 @@ type Change struct {
 // returns the change, nil when the file is current or not a kind the
 // upgrade knows.
 func File(path, kind string) (*Change, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readText(path)
 	if err != nil {
 		return nil, err
 	}
@@ -392,6 +391,7 @@ func File(path, kind string) (*Change, error) {
 // FileText is File of a file whose text is raw (the text an earlier step
 // will write, in a preview).
 func FileText(path, kind string, raw []byte) (*Change, error) {
+	raw = yamlx.WithoutMark(raw)
 	var err error
 	if kind == "" {
 		if kind, err = KindOfFile(path); err != nil {
@@ -416,6 +416,13 @@ func FileText(path, kind string, raw []byte) (*Change, error) {
 	return &Change{Path: path, Kind: kind, Old: raw, New: out, Made: made}, nil
 }
 
+// readText is a file's text without a byte-order mark; writing puts the
+// mark back (yamlx.KeepMark).
+func readText(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	return yamlx.WithoutMark(raw), err
+}
+
 // Write writes a change, keeping the old text beside it as PATH.v1.bak
 // (an existing backup is kept as it is).
 func (c *Change) Write() error {
@@ -425,7 +432,7 @@ func (c *Change) Write() error {
 	}
 	bak := c.Path + ".v1.bak"
 	if _, err := os.Stat(bak); os.IsNotExist(err) {
-		if err := yamlx.WriteFileAtomic(bak, c.Old, info.Mode().Perm()); err != nil {
+		if err := yamlx.WriteFileAtomic(bak, yamlx.KeepMark(c.Path, c.Old), info.Mode().Perm()); err != nil {
 			return err
 		}
 	}

@@ -39,7 +39,6 @@ import (
 	"github.com/actuarigo/actuarigo/reporting/compile"
 	"github.com/actuarigo/actuarigo/reporting/period"
 	"github.com/actuarigo/actuarigo/scenarios"
-	"github.com/goccy/go-yaml"
 )
 
 // valuationJob is the run state's kind for a valuation's run.
@@ -139,7 +138,7 @@ func valuationLabelOf(model, name string) string {
 		return valuationLabel(name, "")
 	}
 	if v, err := period.ValuationOf(*view, name); err == nil {
-		if setup, err := reporting.LoadSetupOrTemplate(v.File, v.Name); err == nil {
+		if setup, _, err := reporting.ReadSetupOrTemplate(v.File, v.Name); err == nil {
 			return valuationLabel(name, setup.Basis())
 		}
 	}
@@ -686,7 +685,7 @@ func modelRel(model, path string) string {
 // are (vinFile and vinSetting: the valuation's file; vinRules: its rules).
 func changedInputs(vc *valuationCtx, rules bool, old, now []byte, date string) []string {
 	var a, b map[string]any
-	if yaml.Unmarshal(old, &a) != nil || yaml.Unmarshal(now, &b) != nil {
+	if yamlx.Unmarshal(old, &a) != nil || yamlx.Unmarshal(now, &b) != nil {
 		return nil
 	}
 	var out []string

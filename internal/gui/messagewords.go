@@ -19,6 +19,7 @@ package gui
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -135,6 +136,12 @@ func messageKeyPlaces() map[string]keyPlace {
 		for _, f := range assumptionFields {
 			add(f.Key, f.Label, "", "")
 		}
+		// A minimum cash value's Model 805 rate, which no page types.
+		for _, k := range [][2]string{{"cmt", "CMT"}, {"floor", "floor"}, {"indexed_extra_reduction", "extra reduction for an indexed account"}} {
+			for _, b := range []string{"account_value", "fixed_indexed_annuity"} {
+				add(b+".contract.minimum_cash_value.rate.model805."+k[0], "Minimum cash value rate, Model 805 "+k[1], "", "")
+			}
+		}
 		for _, f := range projection.Catalog() {
 			add(f.Name, f.Label, whereInforce, hrefInforce)
 		}
@@ -158,7 +165,7 @@ func messageKeyPlaces() map[string]keyPlace {
 		}
 		// The other documents' keys, and the liability lists' items
 		// (strategies[].renewal.budget): no page of their own to link.
-		for _, metas := range []map[string]meta{portfolioMeta, strategyMeta, assetMeta, treatyMeta, financialsMeta, planMeta, generatorMeta(), liabilityItemMeta, sensitivityMeta} {
+		for _, metas := range []map[string]meta{portfolioMeta, classMeta, strategyMeta, assetMeta, treatyMeta, financialsMeta, planMeta, generatorMeta(), liabilityItemMeta, sensitivityMeta} {
 			keys := make([]string, 0, len(metas))
 			for k := range metas {
 				keys = append(keys, k)
@@ -232,14 +239,19 @@ var (
 	readsIndex    = regexp.MustCompile(`: reads index (\S+) from the index scenarios, so give `)
 	needsScenario = regexp.MustCompile(`(?:, so give|: give) (projection\.scenarios\.(?:interest|index))\b`)
 	chooseKey     = regexp.MustCompile(`(?:: choose |^choose |; choose )(projection\.scenarios\.(?:interest|index))\b`)
+	// "takes the setting eti_amount" (everyProductStops): the label as the
+	// page has it, quoted, then where.
+	takesSetting = regexp.MustCompile(`takes the setting ([a-z0-9_.]+)$`)
 	// "fixed_indexed_annuity.strategies[0] (SP500_CAP).renewal.budget": an
 	// item of a list, named.
 	listItemPrefix  = regexp.MustCompile(`^.*?\b[a-z_]+\[\d+\](?: \([^)]*\))?: `)
 	listItemMissing = regexp.MustCompile(`\b([a-z_]+)\[(\d+)\](?: \(([^)]*)\))?: missing required key "([a-z_]+)"(?: \((?:or ([a-z_ ]+)|\{[^}]*\})\))?`)
-	listItemKey     = regexp.MustCompile(`\b(?:[a-z_]+\.)*([a-z_]+)\[(\d+)\](?: \(([^)]*)\))?((?:\.[a-z_]+)+)`)
+	// (A key past the list may hold digits after its first letter:
+	// premium_per_1000.)
+	listItemKey = regexp.MustCompile(`\b((?:[a-z_]+\.)*)([a-z_]+)\[(\d+)\](?: \(([^)]*)\))?((?:\.[a-z_][a-z0-9_]*)+)`)
 	// A header column a file lacks, quoted as the file writes it: the
 	// user's own name, never a label.
-	quotedColumn = regexp.MustCompile(`column "[^"]*"`)
+	quotedColumn = regexp.MustCompile(`(?:column|group|group names?) "[^"]*"(?: and "[^"]*")?`)
 	cashflowID   = regexp.MustCompile(`cashflow_id (\S+) has`)
 	// A US statutory basis with no method for a product (US4 question 10:
 	// indexed UL and ISWL on the VM-20 chapter's net premium reserve).
@@ -290,7 +302,29 @@ func reserveWords(msg string) string {
 var itemWords = map[string]string{
 	"strategies": "strategy", "secondary_guarantees": "secondary guarantee", "riders": "rider", "glwb": "income rider",
 	"survival_benefits": "survival benefit", "treaties": "treaty", "templates": "purchase template",
+	"expenses.items": "expense", "commissions.items": "commission",
 	"lines_of_business": "product", "asset_portfolios": "asset portfolio",
+}
+
+// riderModeAlone is the rider loader's refusal of a premium mode with no
+// rate per 1,000 (assumptions riderFile.build): the rider by its name
+// (the loader's rider_N for one with none).
+var riderModeAlone = regexp.MustCompile(`riders(?: |\[\d+\]\.?)([^:;]*): premium_mode goes with premium_per_1000 \(a premium as a share of the base premium is paid with the base's\)`)
+
+// riderModeWords says that refusal in the rider page's labels: the mode is
+// the input the rider cannot use while its rate per 1,000 is on Default
+// (ACT-157). It names the rider's Premium mode for the message's link.
+func riderModeWords(msg string, ref func(string)) string {
+	return riderModeAlone.ReplaceAllStringFunc(msg, func(s string) string {
+		name := strings.TrimSpace(riderModeAlone.FindStringSubmatch(s)[1])
+		if name == "" {
+			name = "a rider"
+		} else {
+			name = "rider " + name
+		}
+		ref("riders[].premium_mode")
+		return "Premium mode of " + name + " is set with no rate per 1,000: a premium mode goes only with a rate per 1,000 (a premium charged as a share of the base premium is paid with the base's)"
+	})
 }
 
 // noMethodWords says a US statutory basis's refusal of a product it has no
@@ -300,6 +334,22 @@ func noMethodWords(msg string) string {
 	return usStatNoMethod.ReplaceAllStringFunc(msg, func(s string) string {
 		return "the US statutory reserve method is not available for " + productLabel(usStatNoMethod.FindStringSubmatch(s)[1]) + " in this version"
 	})
+}
+
+// nothingToScale is the refusal of an operator over a value the base does
+// not give (yamlx.NothingToApplyTo).
+var nothingToScale = regexp.MustCompile(`: \{(?:times|plus): [^{}]*\}(?: then \{(?:times|plus): [^{}]*\})* has nothing to apply to \(the base does not set it\)`)
+
+// nothingToScaleWords says that refusal by what the page calls the edit
+// (Scale, Add), after the setting's label.
+func nothingToScaleWords(s string) string {
+	switch scale, add := strings.Contains(s, "{times:"), strings.Contains(s, "{plus:"); {
+	case scale && add:
+		return " has no value to scale or add to"
+	case add:
+		return " has no value to add to"
+	}
+	return " has no value to scale"
 }
 
 // premiumShareNeeds is the loader's refusal of a premium that is a share
@@ -346,9 +396,73 @@ func survivalWords(msg string) string {
 	})
 }
 
+// iswlFloor is the loader's refusal of an ISWL guaranteed minimum other
+// than the guaranteed fund rate (assumptions, checkFloor), the file before
+// it: the line's own, which a sensitivity's value is not in.
+var iswlFloor = regexp.MustCompile(`(?:\S+\.ya?ml: )?interest_sensitive_whole_life\.accumulation_rate\.floor = (\S+) must equal guaranteed_rate (\S+) with increase paid_up_additions, so the fund never falls below the guaranteed fund \(or use increase credited_to_fund\)`)
+
+// iswlFloorWords says it in the page's words, both rates by their labels.
+func iswlFloorWords(s string) string {
+	return iswlFloor.ReplaceAllString(s, `interest_sensitive_whole_life.accumulation_rate.floor ($1) must equal the guaranteed fund rate ($2) while excess interest buys paid-up additions: set them equal, or credit excess interest to the fund`)
+}
+
+// productType is how the engine names a product by its type ("a ul product
+// splits …") after a message has named the product itself (everyProductStops).
+var productType = regexp.MustCompile(`^(Product [^:]+: )an? [a-z_]+ product `)
+
+// The run's refusals of a line on the statements and bases it is set up on
+// (runner's checkLineBasis), which a save of an every-product file says too.
+var (
+	earnedGross   = regexp.MustCompile(`crediting earned_rate income gross: the financials' investment_income is .*$`)
+	earnedPool    = regexp.MustCompile(`(?:earned_rate: portfolio|a crediting earned_rate on asset_portfolio financials) reads the asset pool's earned rate, (?:so give|but the financials') .*$`)
+	loansOnAssets = regexp.MustCompile(`(?:line [^:]+: )?(?:[^: ]*: )?policy loans are not yet supported with investment_income: .*$`)
+	noPortfolios  = regexp.MustCompile(`investment income is asset_portfolio but this projection selects no portfolios`)
+	notALine      = regexp.MustCompile(`, not a line of the projection \(lines ([^)]*)\)`)
+	noETIBasis    = regexp.MustCompile(`eti_election is 1 but the line has no nonforfeiture basis.*$`)
+)
+
+// lineBasisWords says them in the page's words.
+func lineBasisWords(s string) string {
+	s = earnedGross.ReplaceAllString(s, "the crediting rate is a gross earned rate, and the financial statements earn a fixed rate, which has no net and gross: choose Net, or statements whose investment income is from the asset portfolios")
+	s = earnedPool.ReplaceAllString(s, "the crediting reads the portfolio's earned rate: choose financial statements whose investment income is from the asset portfolios")
+	s = loansOnAssets.ReplaceAllString(s, "policy loans are not yet supported with investment income from the asset portfolios: choose financial statements with a fixed rate on reserves")
+	s = noPortfolios.ReplaceAllString(s, "the investment income is from the asset portfolios, and this projection selects none")
+	s = notALine.ReplaceAllString(s, ", not a product of this projection ($1)")
+	return noETIBasis.ReplaceAllString(s, "a policy that stops paying takes extended term, which needs a nonforfeiture basis: choose one, or have it take the cash value")
+}
+
+// A treaty's numbers refused beside, or without, another.
+var (
+	treatyEffective = regexp.MustCompile(`(?:treaties\[\d+\] \(([^)]*)\): )?a ceding commission at inception needs effective \(the date it is paid\)`)
+	treatyPair      = regexp.MustCompile(`(?:treaties\[\d+\] \(([^)]*)\): )?give ([a-z_]+) or ([a-z_]+), not both`)
+)
+
+// treatyPairWords says them by the treaty page's labels.
+func treatyPairWords(s string) string {
+	named := func(name string) string {
+		if name == "" {
+			return ""
+		}
+		return "treaty " + name + ": "
+	}
+	s = treatyEffective.ReplaceAllStringFunc(s, func(x string) string {
+		return named(treatyEffective.FindStringSubmatch(x)[1]) + "a ceding commission is paid when the treaty starts: set " + treatyMeta["treaties[].effective"].Name + " to the valuation date or a date, or clear the commission"
+	})
+	return treatyPair.ReplaceAllStringFunc(s, func(x string) string {
+		m := treatyPair.FindStringSubmatch(x)
+		a, b := treatyMeta["treaties[]."+m[2]].Name, treatyMeta["treaties[]."+m[3]].Name
+		if a == "" || b == "" {
+			return x
+		}
+		return named(m[1]) + "give " + a + " or " + b + ", not both"
+	})
+}
+
 // uiText is a message the engine wrote, in the page's words.
 func uiText(msg string) message {
 	full := yamlx.ShortMessage(msg)
+	full = productType.ReplaceAllString(full, "${1}this product type ")
+	full = lineBasisWords(full)
 	full = holdingsFieldWords(full)
 	full = readsIndex.ReplaceAllString(full, " reads index $1 from the index scenarios: choose ")
 	full = readsTenor.ReplaceAllString(full, "reads a scenario rate: choose ")
@@ -359,18 +473,26 @@ func uiText(msg string) message {
 	// An external asset's cash flows, named by the holdings file's
 	// cashflow_id column (it has no input of its own to name).
 	full = cashflowID.ReplaceAllString(full, "its cash flows ($1) have")
+	full = nothingToScale.ReplaceAllStringFunc(full, nothingToScaleWords)
 	full = noMethodWords(full)
+	full = iswlFloorWords(full)
 	full = premiumShareWords(full)
 	full = reserveWords(full)
 	full = nierWords(full)
 	full = survivalWords(full)
 	full = decoderWords(full)
+	full = treatyPairWords(full)
 	var refs []messageRef
 	ref := func(key string, p keyPlace) {
 		if !slices.ContainsFunc(refs, func(r messageRef) bool { return r.Key == key }) {
 			refs = append(refs, messageRef{Key: key, Label: p.label, Where: p.where, Href: p.href})
 		}
 	}
+	full = riderModeWords(full, func(k string) {
+		if p, ok := placeOf(k); ok {
+			ref(k, p)
+		}
+	})
 	// A list item's missing key: "treaty yrt_1 has no share ceded (or band
 	// from (retention), or band up to (layer limit))".
 	full = listItemMissing.ReplaceAllStringFunc(full, func(s string) string {
@@ -415,7 +537,11 @@ func uiText(msg string) message {
 	// A list's item: "Option budget at renewal of strategy SP500_CAP".
 	full = listItemKey.ReplaceAllStringFunc(full, func(s string) string {
 		m := listItemKey.FindStringSubmatch(s)
-		key := m[1] + "[]" + m[4]
+		list := m[2]
+		if list == "items" { // the expenses' or commissions' items
+			list = m[1] + list
+		}
+		key := list + "[]" + m[5]
 		p, ok := placeOf(key)
 		for !ok && strings.Contains(key, ".") { // the nearest labeled key above it
 			key = key[:strings.LastIndexByte(key, '.')]
@@ -425,12 +551,12 @@ func uiText(msg string) message {
 			return s
 		}
 		ref(key, p)
-		what := itemWords[m[1]]
+		what := itemWords[list]
 		if what == "" {
 			what = "item"
 		}
-		name := m[3]
-		n, _ := strconv.Atoi(m[2])
+		name := m[4]
+		n, _ := strconv.Atoi(m[3])
 		if name == "" {
 			name = "number " + strconv.Itoa(n+1)
 		}
@@ -451,7 +577,17 @@ func uiText(msg string) message {
 		}
 		return out
 	})
-	// Keep the header columns a file is missing as the file writes them.
+	full = takesSetting.ReplaceAllStringFunc(full, func(s string) string {
+		k := takesSetting.FindStringSubmatch(s)[1]
+		p, ok := placeOf(k)
+		if !ok {
+			return s
+		}
+		ref(k, p)
+		return strings.TrimSpace(`takes the setting "` + p.label + `" ` + p.where)
+	})
+	// Keep a header column or a valuation's group as the file writes it: a
+	// group's "/" ("<block>/<category>") is not a path's.
 	var kept []string
 	full = quotedColumn.ReplaceAllStringFunc(full, func(s string) string {
 		kept = append(kept, s)
@@ -601,7 +737,26 @@ func uiMessage(err error) message {
 func uiMessages(err error) []message {
 	var out []message
 	seen := map[string]bool{}
+	var named *yamlx.NamedItemError
+	errors.As(err, &named)
+	var mixed *yamlx.MixedItemError
+	errors.As(err, &mixed)
 	for _, raw := range splitErr(err) {
+		if mixed != nil && strings.Contains(raw, mixed.Error()) {
+			if m := (message{Text: mixedItemWords(mixed)}); !seen[m.Text] {
+				seen[m.Text] = true
+				out = append(out, m)
+			}
+			continue
+		}
+		if named != nil && strings.Contains(raw, fmt.Sprintf("replacement %q %s", named.Name, named.Reason)) {
+			// A sensitivity's change to one expense by name, said in words.
+			if m := (message{Text: namedItemWords(named)}); !seen[m.Text] {
+				seen[m.Text] = true
+				out = append(out, m)
+			}
+			continue
+		}
 		if ms, ok := holdingsLoadWords(raw); ok {
 			for _, m := range ms {
 				if !seen[m.Text] {
@@ -706,6 +861,20 @@ func holdingsLoadWords(raw string) (out []message, ok bool) {
 			Refs: []messageRef{holdingsLinkRef}})
 	}
 	return append(out, others...), true
+}
+
+// ofProduct is the engine's name for the product an error is of, at its start
+// (a decoder's "line 1, column 1" is a place in a file).
+var ofProduct = regexp.MustCompile(`^line ([^:,]+): `)
+
+// projectionMessages are why the projection does not run as it is, one
+// message each (uiMessages), a product called one.
+func projectionMessages(err error) []message {
+	ms := uiMessages(err)
+	for i := range ms {
+		ms[i].Text = ofProduct.ReplaceAllString(ms[i].Text, "Product $1: ")
+	}
+	return ms
 }
 
 // uiTexts are uiMessages' texts.

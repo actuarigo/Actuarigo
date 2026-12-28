@@ -104,8 +104,25 @@ func plainWordReadsAsText(s string) bool {
 // layout and field options, and TextScalar for built-in string values and
 // map keys. It does not override named string types or yaml.MapSlice keys.
 func MarshalText(v any, opts ...yaml.EncodeOption) ([]byte, error) {
+	return marshalText(v, TextScalar, opts...)
+}
+
+// marshalSourceText is MarshalText for a file's own text, where an unquoted
+// 1e3 is a number (readExponents): the text "1e3" is quoted.
+func marshalSourceText(v any, opts ...yaml.EncodeOption) ([]byte, error) {
+	return marshalText(v, sourceTextScalar, opts...)
+}
+
+func sourceTextScalar(s string) string {
+	if plainExponent.MatchString(s) {
+		return QuoteTextScalar(s)
+	}
+	return TextScalar(s)
+}
+
+func marshalText(v any, scalar func(string) string, opts ...yaml.EncodeOption) ([]byte, error) {
 	text := yaml.CustomMarshaler(func(s string) ([]byte, error) {
-		return []byte(TextScalar(s)), nil
+		return []byte(scalar(s)), nil
 	})
 	return yaml.MarshalWithOptions(v, append(opts, text)...)
 }

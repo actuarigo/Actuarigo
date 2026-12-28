@@ -346,15 +346,22 @@ func (f *premiumFile) buildWith(table func(string) (*PremiumRateTable, error)) (
 	}
 	p.PctOf = choice(b, f.PctOf, "pct_of", p.PctOf, PctOfFace, PctOfAccountValue)
 	p.PctByPolicyYear = optional(b, f.Pct, "pct_by_policy_year", []float64{})
+	if p.Type == FixedPct { // a record with no share pays 0; an empty list is no premium pattern
+		p.PctByPolicyYear.blankReadsAs([]float64{0})
+	}
 	p.FrontEndLoad = optional(b, f.FrontEndLoad, "front_end_load_by_policy_year", []float64{})
 	p.Bonus = optional(b, f.Bonus, "bonus_by_policy_year", []float64{})
 	p.ScaleByPolicyYear = optional(b, f.Scale, "scale_by_policy_year", []float64{})
 	if f.Mode != nil {
 		var err error
 		p.Mode, err = MapVarying(*f.Mode, b.at("mode"), func(s string) (string, error) {
+			if strings.TrimSpace(s) == "" { // blank: each record's own mode
+				return "", nil
+			}
 			return yamlx.Choice(b.at("mode"), s, PremiumModeValues...)
 		})
 		b.add(err)
+		p.Mode.blankWhenUnmatched("")
 	}
 
 	hasPct := false
@@ -414,7 +421,7 @@ func (f *premiumFile) buildRates(b *block, p *Premium, table func(string) (*Prem
 		p.RateTable = Flat(noPremiumRates()).Named(b.at("rate_table"))
 	} else {
 		paths := given(b, tablePaths(f.RateTable), "rate_table")
-		t, err := mapVarying(paths, table)
+		t, err := mapVarying(paths, blankAs(table, noPremiumRates))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", b.at("rate_table"), err))
 		}
@@ -511,7 +518,8 @@ func (b *Basis) validatePremium() error {
 		errs = append(errs, fmt.Errorf("%s.scale_by_policy_year: post-level term premiums (ART) are already a pattern of their own; leave the scale out of a line with post_level_term", key))
 	}
 	if terms == nil && slices.Contains(p.Mode.Values(), "single") {
-		errs = append(errs, fmt.Errorf("%s.mode single applies to a deferred annuity (FDA, FIA) only; a single premium policy here is premium_mode single on its record, or use annual, semiannual, quarterly or monthly", key))
+		errs = append(errs, yamlx.Worded(key+".mode single applies to a deferred annuity (FDA, FIA) only; a single premium policy here is premium_mode single on its record, or use annual, semiannual, quarterly or monthly",
+			&yamlx.ValueError{Key: key + ".mode", Value: "single", Rule: "applies to a deferred annuity only"}))
 	}
 	if terms != nil && terms.PremiumType != FlexiblePremium && (p.Type == FixedPct || p.Modified()) {
 		errs = append(errs, fmt.Errorf("%s: a single premium annuity takes only front_end_load_by_policy_year and bonus_by_policy_year from the premium block (its premium is the record's, at issue); leave out type fixed_pct and scale_by_policy_year, or set %s.premium_type: flexible", key, annuity))

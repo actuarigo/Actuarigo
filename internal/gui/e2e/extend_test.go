@@ -106,7 +106,7 @@ func TestDuplicateExtend(t *testing.T) {
 	}
 	proj := filepath.Join(e.td, "e2e_projection.yaml")
 	raw, _ := os.ReadFile(proj)
-	if !regexp.MustCompile(`name: term_x\b(\n[^\n]*){0,4}assumptions: liability_assumptions_term_x\.yaml`).Match(raw) {
+	if !regexp.MustCompile(`(?m)^  - \{name: term_x, .*assumptions: liability_assumptions_term_x\.yaml`).Match(raw) {
 		t.Errorf("the projection does not point term_x at its file:\n%s", raw)
 	}
 	before := e.sameRun(proj, filepath.Join(t.TempDir(), "before"))
@@ -198,7 +198,7 @@ func TestNewProductBasedOn(t *testing.T) {
 // and loads, and the base is unchanged.
 func TestBasedOnMVA(t *testing.T) {
 	e := newEnvWith(t, emptyProjection[:len(emptyProjection)-len("lines_of_business: []\n")]+
-		"lines_of_business:\n  - {name: fda_mva, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: fda_mva_base.yaml}\n")
+		"scenarios: {interest: interest_scenarios.yaml, run: 1}\nlines_of_business:\n  - {name: fda_mva, product: fda, inforce: modelpoints_fda.csv, inforce_layout: inforce/actuarigo_fda.yaml, assumptions: fda_mva_base.yaml}\n")
 	base := filepath.Join(e.td, "fda_mva_base.yaml")
 	os.WriteFile(base, []byte(`format_version: 2
 extends: liability_assumptions_fda.yaml
@@ -228,8 +228,10 @@ account_value:
 		pick("From product", "fda_mva");
 		[...d.querySelectorAll(".dfoot button")].find(b => b.textContent === "Create").click();
 		return true; })()`, nil)
-	e.noInforceFile()
-	e.wait(`location.hash === "#/product/fda_child/policies/inforce" && !!document.getElementById("based-on")`)
+	// Loading projection settings (including the renewal curve) requires
+	// an in-force file and layout on the new line too.
+	e.pickPath(filepath.Join(e.td, "modelpoints_fda.csv"))
+	e.wait(`location.hash === "#/product/fda_child/policies/inforce?attached=1" && !!document.getElementById("based-on")`)
 	e.toSection("features/mva")
 	e.wait(`!!document.querySelector("#feature-mva.on")`)
 	e.clickSel("#feature-mva .switch")
@@ -239,10 +241,11 @@ account_value:
 	}
 	e.click("dialog .dfoot", "Turn off")
 	e.wait(`!document.querySelector("#feature-mva.on")`)
-	if !e.saveSetup() {
-		t.Fatal("the save did not finish")
-	}
 	child := filepath.Join(e.td, "liability_assumptions_fda_child.yaml")
+	if msg := e.saveDocument(child); msg != "" {
+		t.Fatal(msg)
+	}
+
 	own := strings.Join(ownKeys(t, child), "\n")
 	if !strings.Contains(own, "extends: fda_mva_base.yaml") || !strings.Contains(own, "market_value_adjustment") {
 		t.Errorf("the new file does not override the MVA:\n%s", own)
@@ -257,6 +260,8 @@ account_value:
 	if after, _ := os.ReadFile(base); !bytes.Equal(before, after) {
 		t.Errorf("the base changed:\n%s", after)
 	}
+	e.reload()
+	e.wait(`!!document.querySelector("#feature-mva:not(.on)")`)
 	e.noErrors("based on MVA")
 }
 

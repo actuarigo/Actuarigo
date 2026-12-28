@@ -214,13 +214,15 @@ func TestJumpRatioCellBlankAndInvalid(t *testing.T) {
 	if !invalid.Class || !invalid.Aria || invalid.Msg != "Not a number: this value is not saved." {
 		t.Errorf("abc: %+v", invalid)
 	}
-	var dirty bool
-	e.js(`!document.getElementById("unsaved").classList.contains("hidden")`, &dirty)
-	if dirty {
-		t.Error("abc changed the page's value")
+	// (The page counts the text as unsaved, so leaving asks: ACT-350.) Its
+	// value is as it was: Save is refused and the file unchanged.
+	before := e.readFile("liability_assumptions_term_plt.yaml")
+	var saved bool
+	e.js(saveClick, &saved)
+	if saved || e.readFile("liability_assumptions_term_plt.yaml") != before {
+		t.Errorf("abc: saved %v, or the file changed", saved)
 	}
 	set("")
-	var saved bool
 	e.js(saveClick, &saved)
 	text, _ := os.ReadFile(file)
 	line := ""
@@ -233,7 +235,7 @@ func TestJumpRatioCellBlankAndInvalid(t *testing.T) {
 	e.js(`[...document.querySelectorAll(".banner")].map((b) => b.textContent).join(" | ")`, &banner)
 	// The blank goes to the save as no value: a point needs both numbers,
 	// so the save refuses it and the file keeps its points (never a 0).
-	if saved || !strings.Contains(banner, "Jump ratio → shock lapse: point 2: element 1") || !strings.Contains(line, "[[1.5, 0.166], [2.5, 0.306],") {
+	if saved || !strings.Contains(banner, "Jump ratio → shock lapse: point 2: number 1 in the list is blank") || !strings.Contains(line, "[[1.5, 0.166], [2.5, 0.306],") {
 		t.Errorf("saved %v (%s), the jump ratios: %q", saved, banner, line)
 	}
 }

@@ -33,7 +33,11 @@ var Disk Files = localFiles{}
 
 type localFiles struct{}
 
-func (localFiles) Read(path string) ([]byte, error) { return yamlx.ReadFile(path) }
+// Read drops a YAML file's byte-order mark, as every YAML reader does.
+func (localFiles) Read(path string) ([]byte, error) {
+	raw, err := yamlx.ReadFile(path)
+	return yamlx.WithoutYAMLMark(path, raw), err
+}
 
 func (localFiles) Write(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

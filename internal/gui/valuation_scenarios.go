@@ -779,7 +779,7 @@ func (s *Server) saveMarket(vc *valuationCtx, m *marketSave) (*marketSaveOut, er
 		}
 		file, _ := v.(string)
 		if !filepath.IsAbs(file) {
-			file = filepath.Join(filepath.Dir(vc.setup.File), file)
+			file = yamlx.Rel(vc.setup.File, file)
 		}
 		was := name
 		switch {
@@ -826,7 +826,7 @@ func (s *Server) saveMarket(vc *valuationCtx, m *marketSave) (*marketSaveOut, er
 		if m.fileSent {
 			file, _ = m.file.(string)
 			if file != "" && !filepath.IsAbs(file) {
-				file = filepath.Join(filepath.Dir(vc.setup.File), file)
+				file = yamlx.Rel(vc.setup.File, file)
 			}
 		}
 		source := scenariosBuilt
@@ -993,7 +993,7 @@ func decimalProblem(h valuationHome, v any) string {
 func (s *Server) valuationCurveCheck(r *http.Request, vc *valuationCtx) (any, error) {
 	req, err := decode[struct {
 		Input  string     `json:"input"`
-		Path   string     `json:"path"`
+		Path   string     `json:"path" path:"file"`
 		Header []string   `json:"header"`
 		Rows   [][]string `json:"rows"`
 	}](r)
@@ -1259,7 +1259,7 @@ func equalDocs(a, b map[string]any) bool { return fmt.Sprint(a) == fmt.Sprint(b)
 // server's words: its name, what it holds, or why it cannot be read.
 func (s *Server) valuationScenarioFile(r *http.Request, vc *valuationCtx) (any, error) {
 	req, err := decode[struct {
-		Path  string `json:"path"`
+		Path  string `json:"path" path:"file"`
 		Input string `json:"input"` // a dated row's (UP2e): its words
 	}](r)
 	if err != nil {
@@ -1270,7 +1270,7 @@ func (s *Server) valuationScenarioFile(r *http.Request, vc *valuationCtx) (any, 
 		return scenarioFileWords{}, nil
 	}
 	if !filepath.IsAbs(p) {
-		p = filepath.Join(filepath.Dir(vc.setup.File), p)
+		p = yamlx.Rel(vc.setup.File, p)
 	}
 	if said, ok := valuationDatedFile(vc, req.Input, p); ok {
 		return said, nil

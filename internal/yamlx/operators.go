@@ -16,7 +16,11 @@ package yamlx
 //	a number                   the number × or + the operand
 //	a list of numbers          element by element
 //	a varies-by rule list      each rule's value (or its list, element by element);
-//	                           a from_inforce rule as below
+//	                           a from_inforce rule as below; a rule with no value
+//	                           is the number the key's blank stands for (a scale's
+//	                           1), or stays blank where it stands for none (no
+//	                           maximum, another input's value) or the key takes a
+//	                           list (Options.BlankNumber)
 //	{from_inforce: a, ...}     kept for the loader, as apply: [{times: x}], applied
 //	                           to each record's value when it is read; the default too
 //	{from_inforce: a, codes}   each code's value, and the default when it is a number
@@ -26,6 +30,11 @@ package yamlx
 //	                           rule's own from_table likewise
 //	absent                     kept as it is, for the loader's default step: a key
 //	                           with a default takes it, any other is an error
+//
+// A file gives a key one operator: a list of them ([{times: 2}, {plus: 0.1}])
+// is refused as the file is read (checkOperatorLists), whatever reads it (a
+// child, a sensitivity's override, an all-lines file). Only the merge makes
+// such a list, for operators of several files over an absent base.
 //
 // Operators compose in chain order: base 0.65, then {times: 1.1}, then
 // {times: 1.2} is 0.65 × 1.1 × 1.2. A resolved number is written with the
@@ -194,27 +203,36 @@ func FindOperator(n *Node) (*Node, string) {
 
 // OperandsOnly is a copy of the tree with every operator replaced by its
 // operand: for a strict check of a file's keys before it merges over a
-// base (an all-lines file), where an operator stands for a number.
-func OperandsOnly(n *Node) *Node {
+// base (an all-lines file), where an operator stands for a number. On a
+// key of lists (dotted) it stands for a list of numbers, so its operand is
+// a list of one.
+func OperandsOnly(n *Node, lists ...string) *Node {
 	c := n.clone()
-	var walk func(n *Node)
-	walk = func(n *Node) {
+	operand := func(op *Node, key string) *Node {
+		if slices.Contains(lists, key) {
+			return &Node{Kind: SeqNode, Items: []*Node{op.Values[0]}, File: op.File, Line: op.Line}
+		}
+		return op.Values[0]
+	}
+	var walk func(n *Node, prefix string)
+	walk = func(n *Node, prefix string) {
 		for i, v := range n.Values {
+			key := join(prefix, n.Keys[i])
 			if IsOperator(v) {
-				n.Values[i] = v.Values[0]
+				n.Values[i] = operand(v, key)
 				continue
 			}
-			walk(v)
+			walk(v, key)
 		}
 		for i, it := range n.Items {
 			if IsOperator(it) {
 				n.Items[i] = it.Values[0]
 				continue
 			}
-			walk(it)
+			walk(it, prefix+"[]")
 		}
 	}
-	walk(c)
+	walk(c, "")
 	return c
 }
 
@@ -254,6 +272,32 @@ func checkNoOperators(doc *Node) error {
 	return nil
 }
 
+// checkOperatorLists is the error for a file that gives a key a list of
+// operators. Merged, the list would replace the base's value, not apply to
+// it. A read's own operators (apply) are such a list.
+func checkOperatorLists(n *Node, prefix string) error {
+	if n == nil {
+		return nil
+	}
+	if _, ok, _ := PendingOps(n, prefix); ok && n.Kind == SeqNode {
+		return fmt.Errorf("%s:%d: %s: one operator per key (times or plus), not a list of them; chain files to combine", n.File, n.Line, prefix)
+	}
+	for i, k := range n.Keys {
+		if k == ApplyKey {
+			continue
+		}
+		if err := checkOperatorLists(n.Values[i], join(prefix, k)); err != nil {
+			return err
+		}
+	}
+	for _, it := range n.Items {
+		if err := checkOperatorLists(it, prefix); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // NothingToApplyTo is the error for an operator left over an absent base
 // on a key with no default.
 func NothingToApplyTo(key string, ops []Op) error {
@@ -268,10 +312,10 @@ func opsWritten(ops []Op) string {
 	return strings.Join(parts, " then ")
 }
 
-// mergeOps is Merge reading operators (see the top of this file): pathKeys
-// name the keys whose values are files (for the error on one), and each
-// operator resolved adds a line to notes.
-func mergeOps(base, child *Node, prefix string, pathKeys []string, notes *[]string) (*Node, error) {
+// mergeOps is Merge reading operators (see the top of this file): opts'
+// PathKeys name the keys whose values are files (for the error on one), and
+// each operator resolved adds a line to notes.
+func mergeOps(base, child *Node, prefix string, opts *Options, notes *[]string) (*Node, error) {
 	if base == nil || base.Kind != MapNode || child.Kind != MapNode {
 		return child, nil
 	}
@@ -285,7 +329,18 @@ func mergeOps(base, child *Node, prefix string, pathKeys []string, notes *[]stri
 				errs = append(errs, err)
 				continue
 			}
-			res, note, err := applyOp(bv, cv, op, key, pathKeys)
+			o := opts
+			if opts.BlankIdle != nil && opts.BlankIdle(key, func(name string) bool {
+				n := child.Get(name)
+				if n == nil {
+					n = base.Get(name)
+				}
+				return n != nil && n.Kind != NullNode
+			}) {
+				idle := *opts
+				idle.BlankNumber, o = nil, &idle
+			}
+			res, note, err := applyOp(bv, cv, op, key, o)
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -297,7 +352,7 @@ func mergeOps(base, child *Node, prefix string, pathKeys []string, notes *[]stri
 		case cv.Kind == NullNode:
 			base.Delete(k)
 		case bv != nil && bv.Kind == MapNode && cv.Kind == MapNode && !IsOperator(bv):
-			m, err := mergeOps(bv, cv, key, pathKeys, notes)
+			m, err := mergeOps(bv, cv, key, opts, notes)
 			if err != nil {
 				errs = append(errs, err)
 			}
@@ -312,7 +367,8 @@ func mergeOps(base, child *Node, prefix string, pathKeys []string, notes *[]stri
 // applyOp applies op (written at node at) to base, the key's value in the
 // merged base (nil when absent), and returns the key's new value and the
 // run log's line for it ("" when left for the loader).
-func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, string, error) {
+func applyOp(base, at *Node, op Op, key string, opts *Options) (*Node, string, error) {
+	pathKeys := opts.PathKeys
 	if base == nil || base.Kind == NullNode {
 		return at, "", nil // the loader's default step
 	}
@@ -353,9 +409,23 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 		}
 		return out, true
 	}
-	// value applies op to a rule's (or a code's) value: a number or a
-	// list of numbers.
+	// value applies op to a rule's value, a code's or a default: a number or a list
+	// of numbers. A blank one (~) is the number the key's blank stands for,
+	// or stays blank (Options.BlankNumber).
+	var blankNumber *Node
+	if opts.BlankNumber != nil {
+		if x, ok := opts.BlankNumber(key); ok {
+			blankNumber = &Node{Kind: ScalarNode, Raw: FormatNumber(op.Apply(x)), File: at.File, Line: at.Line}
+		}
+	}
+	blankFrom := opts.BlankFrom != nil && opts.BlankFrom(key)
 	value := func(n *Node) (*Node, bool) {
+		if n != nil && n.Kind == NullNode {
+			if blankNumber != nil {
+				return blankNumber, true
+			}
+			return n, true
+		}
 		if n != nil && n.Kind == SeqNode {
 			return numList(n)
 		}
@@ -363,10 +433,11 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 		return r, ok
 	}
 	// fromInforce adds op to a from_inforce (from_holdings) read's operators and applies it
-	// to its default (a number); a copy.
+	// to its default (a number, or blank); a copy. A blank default is
+	// the loader's (it knows whether a blank cell has one).
 	fromInforce := func(m *Node) (*Node, error) {
 		c := withApply(m, at)
-		if d := c.Get("default"); d != nil {
+		if d := c.Get("default"); d != nil && d.Kind != NullNode {
 			r, ok := value(d)
 			if !ok {
 				return nil, notNumber("text")
@@ -394,11 +465,26 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 		// A varies-by rule list: each rule's value, keeping its conditions.
 		out := &Node{Kind: SeqNode, File: base.File, Line: base.Line}
 		reads, readKey := 0, ""
+		// A rule with conditions and no value is blank too, in a list that
+		// gives values (a list of named items gives none, and is refused).
+		given := slices.ContainsFunc(base.Items, func(r *Node) bool {
+			return r.Get("value") != nil || r.Get(FromTableKey) != nil || readOf(r) != ""
+		})
 		for _, rule := range base.Items {
 			if rule.Kind != MapNode {
 				return nil, "", notNumber("a list that is not of numbers")
 			}
 			switch {
+			case rule.unset || isLeftOut(rule):
+				out.Items = append(out.Items, overUnset(rule, at))
+			case rule.Get(FromBaseKey) != nil:
+				// Records the base has no value for (a code it does not list,
+				// no rule): they stop, and are not blank.
+				out.Items = append(out.Items, rule)
+			case blankFrom && blankRuleNode(rule):
+				c := rule.clone()
+				c.Delete("value")
+				out.Items = append(out.Items, overUnset(c, at))
 			case rule.Get("value") != nil:
 				r, ok := value(rule.Get("value"))
 				if !ok {
@@ -422,6 +508,12 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 				}
 				out.Items = append(out.Items, c)
 				reads++
+			case blankNumber != nil:
+				c := rule.clone()
+				c.set("value", blankNumber, Pos{File: at.File, Line: at.Line})
+				out.Items = append(out.Items, c)
+			case given:
+				out.Items = append(out.Items, rule)
 			default:
 				return nil, "", notNumber("a list that is not of numbers")
 			}
@@ -448,7 +540,7 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 				return nil, "", err
 			}
 			note := fmt.Sprintf("%s: %s %s %s", key, readKey, inline(attr), sym)
-			if d := c.Get("default"); d != nil {
+			if d := c.Get("default"); d != nil && d.Kind != NullNode {
 				note += fmt.Sprintf(" (default %s)", d.Raw)
 			}
 			return c, note, nil
@@ -459,6 +551,9 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 			return nil, "", notNumber(describeValue(cc, key, pathKeys))
 		}
 		for i, v := range cc.Values {
+			if v.Kind == NullNode {
+				continue // a code with no value is an error, not a blank: the loader's to refuse
+			}
 			r, ok := value(v)
 			if !ok {
 				return nil, "", notNumber(describeValue(v, key, pathKeys))
@@ -466,7 +561,7 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 			cc.Values[i] = r
 		}
 		note := fmt.Sprintf("%s: each of %d codes", key, len(cc.Keys))
-		if d := c.Get("default"); d != nil {
+		if d := c.Get("default"); d != nil && d.Kind != NullNode { // blank: a cell not in codes stops
 			if r, ok := value(d); ok {
 				c.set("default", r, Pos{File: at.File, Line: at.Line})
 				note += " and the default"
@@ -487,7 +582,7 @@ func applyOp(base, at *Node, op Op, key string, pathKeys []string) (*Node, strin
 // of reporting/compile).
 func ApplyOperator(base *Node, op Op, key string) (*Node, error) {
 	at := &Node{Kind: MapNode, Keys: []string{op.Key()}, KeyPos: []Pos{{}}, Values: []*Node{{Kind: ScalarNode, Raw: op.Text}}}
-	r, _, err := applyOp(base, at, op, key, nil)
+	r, _, err := applyOp(base, at, op, key, &Options{})
 	return r, err
 }
 

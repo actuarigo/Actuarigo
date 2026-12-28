@@ -17,8 +17,34 @@ import (
 	"testing"
 )
 
+// The fixture already maps modal_premium. Returning to that source asks
+// whether to rewrite a shared format. Keep the existing mapping and let
+// the queued format operation finish before saving the premium itself.
+// sharedFormatAsked waits for the page to ask whether a premium column
+// mapped in an in-force format other lines share is mapped for them too, or
+// to map it with no question (a format of the line's own): whether it asked.
+func (e *env) sharedFormatAsked() bool {
+	e.t.Helper()
+	// Either comes after the page's own requests: waited for as long as one
+	// is in flight, not for a fixed time a loaded machine outlasts (Save was
+	// then clicked under the question, and wrote nothing).
+	const question = `!!document.querySelector("dialog #shared-format")`
+	e.waitAnswered(question + ` || (!document.querySelector("dialog") && !!document.querySelector("[data-scheduled-premium='fixed_amount'] [data-mapped='modal_premium']"))`)
+	var asked bool
+	e.js(question, &asked)
+	return asked
+}
+
+func (e *env) keepSharedPremiumFormat() {
+	e.t.Helper()
+	e.wait(`!!document.querySelector("dialog #shared-format")`)
+	e.click("dialog .dfoot", "Cancel")
+	e.wait(`!document.querySelector("dialog") && !!document.querySelector("[data-scheduled-premium='fixed_amount'] [data-mapped='modal_premium']")`)
+}
+
 func TestPremiumTypePinKept(t *testing.T) {
 	e := moreEnv(t)
+	format := e.stateOf("inforce/actuarigo_standard.yaml")
 	text := moreEndow + "premium:\n  type: fixed_amount\n"
 	os.WriteFile(filepath.Join(e.td, "more_endow.yaml"), []byte(text), 0o644)
 	sel := "[data-scheduled-premium]"
@@ -31,11 +57,18 @@ func TestPremiumTypePinKept(t *testing.T) {
 	if !e.morePick(field, "inforce:modal_premium") {
 		t.Fatal("no In-force column modal_premium")
 	}
-	var saved bool
-	e.js(saveClick, &saved)
+	e.keepSharedPremiumFormat()
+	if msg := e.saveDocument(filepath.Join(e.td, "more_endow.yaml")); msg != "" {
+		t.Fatal(msg)
+	}
+	if e.stateOf("inforce/actuarigo_standard.yaml") != format {
+		t.Fatal("the shared mapping changed")
+	}
+	e.reload()
+	e.wait(`!!document.querySelector("[data-scheduled-premium='fixed_amount'] [data-mapped='modal_premium']")`)
 	got := e.readFile("more_endow.yaml")
-	if !saved || !strings.Contains(got, "type: fixed_amount") {
-		t.Errorf("the file's own premium type dropped (saved %v):\n%s", saved, got)
+	if !strings.Contains(got, "type: fixed_amount") {
+		t.Errorf("the file's own premium type dropped:\n%s", got)
 	}
 	if strings.Contains(got, "scale_by_policy_year") {
 		t.Errorf("a key the user never touched written:\n%s", got)
@@ -55,7 +88,9 @@ func TestPremiumTypePinKept(t *testing.T) {
 	for _, v := range []string{"fixed_pct", "fixed_amount"} {
 		e.js(`(async () => { document.querySelector('`+seg+` label[data-value="`+v+`"]').click(); await new Promise((r) => setTimeout(r, 400)); return true; })()`, nil)
 	}
-	e.js(saveClick, &saved)
+	if msg := e.saveDocument(filepath.Join(e.td, "sens/pin_own.yaml")); msg != "" {
+		t.Fatal(msg)
+	}
 	got = e.readFile("sens/pin_own.yaml")
 	if !strings.Contains(got, "type: fixed_amount") || strings.Contains(got, "scale_by_policy_year") {
 		t.Errorf("the sensitivity's own premium type, a share and back:\n%s", got)

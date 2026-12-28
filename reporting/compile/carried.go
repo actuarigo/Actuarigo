@@ -76,7 +76,7 @@ func linesStored(o *runner.SolveOutcome) bool {
 // type.
 var SolveCarried = []string{"Scale", "StartMarketValue", "Iterations", "Settled", "Reason", "Notes", "Tolerance",
 	"PerScenario", "ScenarioReserves", "SegmentReserves", "Binding", "Reserve", "StartValue", "Required", "Additional", "Sufficient",
-	"Recovery", "Scenarios", "ReadBack", "Passes", "Reprojected", "PVBenefits", "OverlayNotes", "Stored", "Lines", "LinesRun"}
+	"Recovery", "Scenarios", "ReadBack", "Passes", "Reprojected", "PVBenefits", "PVGrossBenefits", "OverlayNotes", "Stored", "Lines", "LinesRun"}
 
 // SolveDropped are the fields of runner.SolveOutcome the node cache does
 // not carry: the projections at the answer, which no reader of a node's
@@ -104,6 +104,7 @@ type CachedSolve struct {
 	ReadBack                string
 	Passes, Reprojected     int
 	PVBenefits              []float64
+	PVGrossBenefits         []float64
 	OverlayNotes            []string
 	Stored                  []store.Hash
 	Lines                   []map[string]store.Hash // each coupled value's key in the LCF store
@@ -127,7 +128,7 @@ func CarrySolve(o *runner.SolveOutcome) *CachedSolve {
 	return &CachedSolve{Lines: lines, LinesRun: CachedRun{Sensitivity: r.Sensitivity, Interest: r.Interest, Index: r.Index, Gross: r.Gross}, Scale: o.Scale, StartMarketValue: o.StartMarketValue, Iterations: o.Iterations, Settled: o.Settled, Reason: o.Reason,
 		Notes: o.Notes, Tolerance: o.Tolerance, PerScenario: o.PerScenario, ScenarioReserves: o.ScenarioReserves, SegmentReserves: o.SegmentReserves,
 		Binding: o.Binding, Reserve: o.Reserve, StartValue: o.StartValue, Required: o.Required, Additional: o.Additional, Sufficient: o.Sufficient,
-		Recovery: o.Recovery, Scenarios: o.Scenarios, ReadBack: o.ReadBack, Passes: o.Passes, Reprojected: o.Reprojected, PVBenefits: o.PVBenefits,
+		Recovery: o.Recovery, Scenarios: o.Scenarios, ReadBack: o.ReadBack, Passes: o.Passes, Reprojected: o.Reprojected, PVBenefits: o.PVBenefits, PVGrossBenefits: o.PVGrossBenefits,
 		OverlayNotes: o.OverlayNotes, Stored: o.Stored}
 }
 
@@ -138,7 +139,7 @@ func (s *CachedSolve) Outcome() *runner.SolveOutcome {
 		return nil
 	}
 	o := &runner.SolveOutcome{Recovery: s.Recovery, Scenarios: s.Scenarios, ReadBack: s.ReadBack, Passes: s.Passes, Reprojected: s.Reprojected,
-		PVBenefits: s.PVBenefits, OverlayNotes: s.OverlayNotes, Stored: s.Stored}
+		PVBenefits: s.PVBenefits, PVGrossBenefits: s.PVGrossBenefits, OverlayNotes: s.OverlayNotes, Stored: s.Stored}
 	o.Scale, o.StartMarketValue, o.Iterations, o.Settled, o.Reason = s.Scale, s.StartMarketValue, s.Iterations, s.Settled, s.Reason
 	o.Notes, o.Tolerance = s.Notes, s.Tolerance
 	o.PerScenario, o.ScenarioReserves, o.SegmentReserves, o.Binding = s.PerScenario, s.ScenarioReserves, s.SegmentReserves, s.Binding
